@@ -9,8 +9,9 @@ import Common.ShaderLib.World;
 struct Batch {
     uint instance;
     uint firstMeshlet;
+    /** The number of meshlets, or for PLANTS the number of plants. */
     uint count;
-    uint unused;
+    uint firstPlant;
 };
 
 StructuredBuffer<Instance> m_Instances;
@@ -115,9 +116,19 @@ float4 getWorldSphere(Instance instance, float4 rows[3], uint pose, Meshlet mesh
     return float4(transformPoint(rows, sphere.xyz), sphere.w * largestScale(rows));
 }
 
+/** Returns a sphere in world space around all vertices of a meshlet of a plant, however the wind moves them. */
+float4 getPlantSphere(Instance instance, PlantState state, Meshlet meshlet) {
+    float4 sphere = meshlet.boundingSphere();
+    float scale = state.scale * state.size;
+    float3 center = transformVector(instance.world, sphere.xyz) * state.size;
+    float radius = (sphere.w + state.getLargestWidening(instance)) * scale;
+    radius += state.getLargestMotion(center, radius);
+    return float4(state.origin + center, radius * 1.001);
+}
+
 /** Tests whether all triangles face away from the camera. */
 bool facesAway(Instance instance, Meshlet meshlet) {
-    if ((instance.flags & CULL_BACK_FACES) == 0 || (instance.flags & SKINNED) != 0 || m_PixelsPerUnit < 0) {
+    if ((instance.flags & CULL_BACK_FACES) == 0 || (instance.flags & (SKINNED | PLANTS)) != 0 || m_PixelsPerUnit < 0) {
         return false;
     }
     float4 cone = meshlet.cone();
@@ -198,8 +209,13 @@ void main(uint3 group : SV_GroupID, uint thread : SV_GroupIndex) {
         return;
     }
     candidate = m_HiddenMeshlets[hidden];
-    Instance instance = m_Instances[candidate.instance];
-    float4 sphere = getWorldSphere(instance, instance.world, instance.pose, Meshlet(candidate.meshlet));
+    Instance instance = loadInstance(m_Instances, candidate);
+    float4 sphere;
+    if ((instance.flags & PLANTS) != 0) {
+        sphere = getPlantSphere(instance, PlantState(instance), Meshlet(candidate.meshlet));
+    } else {
+        sphere = getWorldSphere(instance, instance.world, instance.pose, Meshlet(candidate.meshlet));
+    }
     if (!isHidden(sphere.xyz, sphere.w)) {
         addVisible(candidate, instance.flags);
     }
@@ -212,18 +228,32 @@ void main(uint3 group : SV_GroupID, uint thread : SV_GroupIndex) {
         return;
     }
     candidate.instance = batch.instance;
-    candidate.meshlet = batch.firstMeshlet + thread * MESHLET_SIZE;
-    Instance instance = m_Instances[candidate.instance];
+    bool isPlant = (m_Instances[batch.instance].flags & PLANTS) != 0;
+    candidate.meshlet = batch.firstMeshlet + (isPlant ? 0 : thread * MESHLET_SIZE);
+    candidate.plant = isPlant ? batch.firstPlant + thread : 0;
+    Instance instance = loadInstance(m_Instances, candidate);
     Meshlet meshlet = Meshlet(candidate.meshlet);
     float scale = largestScale(instance.world);
     if (!hasRightDetail(instance, meshlet, scale) || facesAway(instance, meshlet)) {
         return;
     }
-    float4 sphere = getWorldSphere(instance, instance.world, instance.pose, meshlet);
+    float4 sphere;
+    float4 previousSphere;
+    if (isPlant) {
+        PlantState state = PlantState(instance);
+        if (state.size <= 0) {
+            return;
+        }
+        sphere = getPlantSphere(instance, state, meshlet);
+        // Where the wind has moved it since then is only a guess, but the second round finds the rest.
+        previousSphere = sphere;
+    } else {
+        sphere = getWorldSphere(instance, instance.world, instance.pose, meshlet);
+        previousSphere = getWorldSphere(instance, instance.previousWorld, instance.previousPose, meshlet);
+    }
     if (!isInFrustum(sphere.xyz, sphere.w)) {
         return;
     }
-    float4 previousSphere = getWorldSphere(instance, instance.previousWorld, instance.previousPose, meshlet);
     if (isHidden(previousSphere.xyz, previousSphere.w)) {
         uint slot;
         InterlockedAdd(m_Arguments[COUNT_HIDDEN], 1, slot);
