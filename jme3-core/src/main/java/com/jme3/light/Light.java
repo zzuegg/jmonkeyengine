@@ -33,8 +33,10 @@ package com.jme3.light;
 
 import com.jme3.bounding.BoundingBox;
 import com.jme3.bounding.BoundingSphere;
+import com.jme3.bounding.BoundingVolume;
 import com.jme3.export.*;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
 import com.jme3.scene.Spatial;
 import com.jme3.util.TempVars;
@@ -305,6 +307,33 @@ public abstract class Light implements Savable, Cloneable {
      * @param owner the Spatial whose distance is to be determined
      */
     protected abstract void computeLastDistance(Spatial owner);
+
+    /**
+     * Computes the value by which lights are sorted. In contrast to
+     * {@link #computeLastDistance(com.jme3.scene.Spatial)}, this can be called
+     * from several threads, because it doesn't leave the result in the light.
+     *
+     * @param owner the Spatial whose distance is to be determined
+     * @return the sort key, lower values come first
+     */
+    float computeSortDistance(Spatial owner) {
+        // Unknown subclass
+        synchronized (this) {
+            computeLastDistance(owner);
+            return lastDistance;
+        }
+    }
+
+    /**
+     * Computes the squared distance from a position to the bounds of a spatial.
+     */
+    static float distanceSquared(Spatial owner, Vector3f position) {
+        BoundingVolume bound = owner.getWorldBound();
+        if (bound != null) {
+            return bound.distanceSquaredTo(position);
+        }
+        return owner.getWorldTranslation().distanceSquared(position);
+    }
     
     /**
      * Returns the light type

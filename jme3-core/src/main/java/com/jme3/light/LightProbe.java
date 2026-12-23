@@ -308,6 +308,14 @@ public class LightProbe extends Light implements Savable {
     }
 
     @Override
+    float computeSortDistance(Spatial owner) {
+        if (getClass() != LightProbe.class) {
+            return super.computeSortDistance(owner);
+        }
+        return distanceSquared(owner, position);
+    }
+
+    @Override
     public Type getType() {
         return Type.Probe;
     }

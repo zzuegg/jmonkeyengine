@@ -179,6 +179,14 @@ public class PointLight extends Light {
         }
     }
 
+    @Override
+    float computeSortDistance(Spatial owner) {
+        if (getClass() != PointLight.class) {
+            return super.computeSortDistance(owner);
+        }
+        return distanceSquared(owner, position);
+    }
+
     /**
      * Returns the world space position of the light.
      *

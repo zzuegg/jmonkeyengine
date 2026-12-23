@@ -122,6 +122,14 @@ public class DirectionalLight extends Light {
         lastDistance = -1; 
     }
 
+    @Override
+    float computeSortDistance(Spatial owner) {
+        if (getClass() != DirectionalLight.class) {
+            return super.computeSortDistance(owner);
+        }
+        return -1;
+    }
+
     /**
      * Returns the direction vector of the light.
      * 
