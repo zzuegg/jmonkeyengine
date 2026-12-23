@@ -48,6 +48,7 @@ import com.jme3.renderer.Caps;
 import com.jme3.renderer.Limits;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
+import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameKeys;
 import com.jme3.renderer.framegraph.FrameTexture;
@@ -67,10 +68,12 @@ import com.jme3.texture.image.ColorSpace;
 import com.jme3.util.NativeObject;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.WeakHashMap;
 
 /**
  * Lets each room reflect itself. For {@link RenderSlots#LOCAL_REFLECTIONS}, together with
@@ -102,16 +105,23 @@ public class LocalReflections extends RenderTechnique {
     /** How long a new probe takes to appear, in seconds. */
     private static final float FADE_TIME = 0.3f;
 
+    /** For how many frames a probe keeps its place without being used. */
+    private static final int KEEP_FRAMES = 300;
+
     /** A place in the texture. */
     private static final class Tile {
         final int index;
         LightProbe probe;
-        /** What was copied, to notice when a probe was made again. */
+        /** What was copied, to notice when a probe was made again, or null for nothing. */
         Image source;
         int sourceId;
         Vector3f[] coefficients;
         float strength;
+        /** The frames of the last use, the last copy, and the last change of the strength. */
         long lastUse;
+        long lastCopy;
+        long lastFade;
+        final float[] record = new float[ReflectionProbes.RECORD_LENGTH];
 
         Tile(int index) {
             this.index = index;
@@ -122,7 +132,37 @@ public class LocalReflections extends RenderTechnique {
             // The same image gets a new id if the graphics card has lost it.
             return source == image && sourceId == image.getId() && coefficients == probe.getShCoeffs();
         }
+
+        void clear() {
+            probe = null;
+            source = null;
+            coefficients = null;
+        }
     }
+
+    /** A probe that this frame can use. */
+    private static final class Candidate {
+        LightProbe probe;
+        double volume;
+        float distance;
+        int layer;
+        /** Null if it has no place in the texture. */
+        Tile tile;
+    }
+
+    /** What belongs to one view port. All of them share the texture. */
+    private static final class View {
+        final List<LightProbe> probes = new ArrayList<>();
+        final List<float[]> records = new ArrayList<>();
+        long lastFrame = -1;
+    }
+
+    private static final Comparator<Candidate> BY_DISTANCE = (a, b) -> Float.compare(a.distance, b.distance);
+    private static final Comparator<Candidate> BY_VOLUME = (a, b) -> Double.compare(a.volume, b.volume);
+    private static final Comparator<Candidate> BY_LAYER = (a, b) -> a.layer != b.layer
+            ? Integer.compare(a.layer, b.layer) : Double.compare(a.volume, b.volume);
+    /** Those that are waiting for the longest time first. */
+    private static final Comparator<Candidate> BY_COPY = (a, b) -> Long.compare(a.tile.lastCopy, b.tile.lastCopy);
 
     private float blendDistance = 0.3f;
     private int resolution = 512;
@@ -140,12 +180,15 @@ public class LocalReflections extends RenderTechnique {
     private FrameBuffer frameBuffer;
     private final List<Tile> tiles = new ArrayList<>();
     private final Map<LightProbe, Tile> tileOfProbe = new IdentityHashMap<>();
-    private final Map<LightProbe, Float> distances = new IdentityHashMap<>();
-    private final Map<LightProbe, Integer> layers = new IdentityHashMap<>();
-    private final List<LightProbe> wanted = new ArrayList<>();
-    private final List<LightProbe> probes = new ArrayList<>();
-    private final List<float[]> records = new ArrayList<>();
+    private final Map<ViewPort, View> views = new WeakHashMap<>();
+    /** Used again in each frame. */
+    private final List<Candidate> pool = new ArrayList<>();
+    private final List<Candidate> wanted = new ArrayList<>();
+    private final List<Candidate> outdated = new ArrayList<>();
+    private final Vector3f tempOffset = new Vector3f();
+    private final Quaternion tempRotation = new Quaternion();
     private int maxTextureSize;
+    /** Counts frames, in each of which every view port is drawn once at most. */
     private long frame;
 
     /**
@@ -213,7 +256,7 @@ public class LocalReflections extends RenderTechnique {
 
     /**
      * Sets how many light probes are used at the same time. If there are more, those that are
-     * close to the camera are chosen.
+     * close to the camera are chosen. Each view port has this many.
      *
      * @param maxProbes the number of probes (2 to 64, default 32)
      */
@@ -266,11 +309,12 @@ public class LocalReflections extends RenderTechnique {
             createMap(8);
         }
         FrameTexture handle = builder.importTexture("Local reflections", map);
-        ReflectionProbes result = new ReflectionProbes(handle, probes, records);
+        View view = views.computeIfAbsent(builder.getViewPort(), key -> new View());
+        ReflectionProbes result = new ReflectionProbes(handle, view.probes, view.records);
         // The texture is drawn to with a frame buffer of its own, because it can grow.
         builder.addPass("Local reflections").keep().execute(context -> {
             result.setBlendDistance(blendDistance);
-            update(context, objects.getLightProbes());
+            update(context, view, objects.getLightProbes());
         });
         builder.publish(FrameKeys.LOCAL_REFLECTIONS, result);
     }
@@ -302,9 +346,7 @@ public class LocalReflections extends RenderTechnique {
         while (tiles.size() < rows * columns) {
             tiles.add(new Tile(tiles.size()));
         }
-        for (Tile tile : tiles) {
-            tile.source = null;
-        }
+        forgetCopies();
     }
 
     private void releaseMap() {
@@ -319,84 +361,117 @@ public class LocalReflections extends RenderTechnique {
         }
     }
 
-    private void update(PassContext context, List<LightProbe> all) {
-        frame++;
-        LightProbe largest = chooseProbes(context.getCamera().getLocation(), all);
-        boolean first = tileOfProbe.isEmpty();
-        // The graphics card can lose the texture.
-        boolean grown = !first && map.getImage().getId() == NativeObject.INVALID_ID;
-        if (grown) {
-            for (Tile tile : tiles) {
-                tile.source = null;
-            }
+    private void update(PassContext context, View view, List<LightProbe> all) {
+        if (view.lastFrame == frame) {
+            frame++;
         }
-        if (wanted.size() > tiles.size()) {
-            int capacity = tiles.size();
-            while (capacity < wanted.size()) {
-                capacity *= 2;
-            }
-            createMap(Math.min(capacity, maxProbes));
-            grown = true;
+        // Nothing needs to fade in if there was no picture before.
+        boolean first = view.lastFrame < 0 || view.lastFrame < frame - KEEP_FRAMES;
+        view.lastFrame = frame;
+        if (map.getImage().getId() == NativeObject.INVALID_ID) {
+            // The graphics card has lost the texture, or it is new.
+            forgetCopies();
         }
+        dropUnusedTiles();
+        first |= tileOfProbe.isEmpty();
+        Candidate largest = chooseProbes(context.getCamera().getLocation(), all);
         // Those that are in use must not lose their place.
-        for (LightProbe probe : wanted) {
-            Tile tile = tileOfProbe.get(probe);
-            if (tile != null) {
-                tile.lastUse = frame;
+        for (int i = 0; i < wanted.size(); i++) {
+            Candidate candidate = wanted.get(i);
+            candidate.tile = tileOfProbe.get(candidate.probe);
+            if (candidate.tile != null) {
+                candidate.tile.lastUse = frame;
             }
         }
-        int copies = 0;
-        for (LightProbe probe : wanted) {
-            Tile tile = tileOfProbe.get(probe);
-            boolean isNew = tile == null;
-            // What was visible before the texture was replaced must not disappear.
-            boolean urgent = first || grown && !isNew || probe == largest && isNew;
-            if ((isNew || !tile.isCurrent()) && (copies < copiesPerFrame || urgent)) {
-                if (isNew) {
-                    tile = claimTile(probe);
-                    tile.strength = first || probe == largest ? 1f : 0f;
-                }
-                copy(context, tile);
-                copies++;
-            }
-        }
+        copyTiles(context, largest, first);
 
-        probes.clear();
-        records.clear();
+        view.probes.clear();
+        view.records.clear();
         findLayers(largest);
-        wanted.sort(Comparator.<LightProbe>comparingInt(layers::get).thenComparingDouble(LocalReflections::getVolume));
-        for (LightProbe probe : wanted) {
-            Tile tile = tileOfProbe.get(probe);
-            if (tile != null && probe != largest) {
-                addRecord(tile);
+        wanted.sort(BY_LAYER);
+        for (int i = 0; i < wanted.size(); i++) {
+            Candidate candidate = wanted.get(i);
+            Tile tile = candidate.tile;
+            if (tile == null) {
+                continue;
+            }
+            if (candidate == largest) {
+                // There is nothing below it to fade from.
+                tile.strength = 1f;
+            } else if (tile.lastFade != frame) {
+                tile.lastFade = frame;
                 tile.strength = Math.min(1f, tile.strength + context.getTpf() / FADE_TIME);
             }
+            updateRecord(tile, candidate.layer);
+            view.records.add(tile.record);
+            view.probes.add(tile.probe);
         }
-        if (largest != null) {
-            addRecord(tileOfProbe.get(largest));
+        for (int i = 0; i < pool.size(); i++) {
+            // Probes can hold on to a whole scene.
+            pool.get(i).probe = null;
+            pool.get(i).tile = null;
+        }
+        wanted.clear();
+        outdated.clear();
+    }
+
+    /** Copies probes that are new or were made again, but not too many at once. */
+    private void copyTiles(PassContext context, Candidate largest, boolean first) {
+        int copies = 0;
+        // Without a picture of the largest one there would be nothing in many places.
+        if (largest != null && largest.tile == null && claimTile(largest)) {
+            copies++;
+            copy(context, largest.tile);
+        }
+        for (int i = 0; i < wanted.size(); i++) {
+            Candidate candidate = wanted.get(i);
+            if (candidate.tile == null && (first || copies < copiesPerFrame) && claimTile(candidate)) {
+                candidate.tile.strength = first ? 1f : 0f;
+                copies++;
+                copy(context, candidate.tile);
+            }
+        }
+        // What was visible before the texture was replaced must not disappear. This includes
+        // tiles that were lost while others were claimed.
+        for (int i = 0; i < wanted.size(); i++) {
+            Tile tile = wanted.get(i).tile;
+            if (tile != null && tile.source == null) {
+                copies++;
+                copy(context, tile);
+            } else if (tile != null && !tile.isCurrent()) {
+                outdated.add(wanted.get(i));
+            }
+        }
+        outdated.sort(BY_COPY);
+        for (int i = 0; i < outdated.size() && copies < copiesPerFrame; i++, copies++) {
+            copy(context, outdated.get(i).tile);
         }
     }
 
     /** Finds the probes for this frame, the closest ones first, and returns the largest one. */
-    private LightProbe chooseProbes(Vector3f camera, List<LightProbe> all) {
-        wanted.clear();
-        distances.clear();
-        LightProbe largest = null;
+    private Candidate chooseProbes(Vector3f camera, List<LightProbe> all) {
+        Candidate largest = null;
         for (int i = 0; i < all.size(); i++) {
             LightProbe probe = all.get(i);
             if (probe.getPrefilteredEnvMap() == null || probe.getShCoeffs() == null) {
                 continue;
             }
-            wanted.add(probe);
-            distances.put(probe, probe.getPosition().distance(camera) - getReach(probe));
-            if (largest == null || getVolume(probe) > getVolume(largest)) {
-                largest = probe;
+            if (wanted.size() == pool.size()) {
+                pool.add(new Candidate());
+            }
+            Candidate candidate = pool.get(wanted.size());
+            candidate.probe = probe;
+            candidate.volume = getVolume(probe);
+            candidate.distance = probe.getPosition().distance(camera) - getReach(probe);
+            wanted.add(candidate);
+            if (largest == null || candidate.volume > largest.volume) {
+                largest = candidate;
             }
         }
         if (largest != null) {
-            distances.put(largest, Float.NEGATIVE_INFINITY);
+            largest.distance = Float.NEGATIVE_INFINITY;
         }
-        wanted.sort(Comparator.comparingDouble(distances::get));
+        wanted.sort(BY_DISTANCE);
         while (wanted.size() > Math.min(maxProbes, tileLimit)) {
             wanted.remove(wanted.size() - 1);
         }
@@ -407,32 +482,31 @@ public class LocalReflections extends RenderTechnique {
      * A probe that contains others comes in a later layer, and gets what light those leave.
      * Neighbors are in the same layer and share the light.
      */
-    private void findLayers(LightProbe largest) {
-        layers.clear();
-        wanted.sort(Comparator.comparingDouble(LocalReflections::getVolume));
+    private void findLayers(Candidate largest) {
+        wanted.sort(BY_VOLUME);
         int highest = 0;
         for (int i = 0; i < wanted.size(); i++) {
-            LightProbe probe = wanted.get(i);
-            int layer = 0;
+            Candidate candidate = wanted.get(i);
+            candidate.layer = 0;
             for (int j = 0; j < i; j++) {
-                LightProbe other = wanted.get(j);
-                if (getVolume(other) < getVolume(probe) && contains(probe, other.getPosition())) {
-                    layer = Math.max(layer, layers.get(other) + 1);
+                Candidate other = wanted.get(j);
+                if (other.volume < candidate.volume && other.layer >= candidate.layer
+                        && contains(candidate.probe, other.probe.getPosition())) {
+                    candidate.layer = other.layer + 1;
                 }
             }
-            layers.put(probe, layer);
-            highest = Math.max(highest, layer);
+            highest = Math.max(highest, candidate.layer);
         }
         if (largest != null) {
-            layers.put(largest, highest);
+            largest.layer = highest;
         }
     }
 
-    private static boolean contains(LightProbe probe, Vector3f point) {
-        Vector3f offset = point.subtract(probe.getPosition());
+    private boolean contains(LightProbe probe, Vector3f point) {
+        Vector3f offset = point.subtract(probe.getPosition(), tempOffset);
         if (probe.getArea() instanceof OrientedBoxProbeArea) {
             OrientedBoxProbeArea box = (OrientedBoxProbeArea) probe.getArea();
-            box.getRotation().inverse().multLocal(offset);
+            tempRotation.set(box.getRotation()).inverseLocal().multLocal(offset);
             Vector3f extent = box.getExtent();
             return Math.abs(offset.x) <= extent.x && Math.abs(offset.y) <= extent.y
                     && Math.abs(offset.z) <= extent.z;
@@ -440,20 +514,64 @@ public class LocalReflections extends RenderTechnique {
         return offset.length() <= probe.getArea().getRadius();
     }
 
-    private Tile claimTile(LightProbe probe) {
+    /** Gives a probe a place, unless all of them are in use and there is no room for more. */
+    private boolean claimTile(Candidate candidate) {
+        Tile tile = findFreeTile();
+        if (tile == null) {
+            // Other view ports can use other probes, so there can be more than maxProbes.
+            int capacity = Math.min(tiles.size() * 2, tileLimit);
+            if (capacity <= tiles.size()) {
+                return false;
+            }
+            createMap(capacity);
+            tile = findFreeTile();
+            if (tile == null) {
+                return false;
+            }
+        }
+        if (tile.probe != null) {
+            tileOfProbe.remove(tile.probe);
+        }
+        tile.clear();
+        tile.probe = candidate.probe;
+        tile.lastUse = frame;
+        tile.lastFade = frame;
+        tileOfProbe.put(candidate.probe, tile);
+        candidate.tile = tile;
+        return true;
+    }
+
+    /** Returns the tile that was not used for the longest time, or null if all are in use. */
+    private Tile findFreeTile() {
         Tile oldest = null;
-        for (Tile tile : tiles) {
-            if (oldest == null || tile.lastUse < oldest.lastUse) {
+        for (int i = 0; i < tiles.size(); i++) {
+            Tile tile = tiles.get(i);
+            if (tile.probe == null) {
+                return tile;
+            }
+            // Another view port may have used it in the frame before, and draw later.
+            if (tile.lastUse < frame - 1 && (oldest == null || tile.lastUse < oldest.lastUse)) {
                 oldest = tile;
             }
         }
-        if (oldest.probe != null) {
-            tileOfProbe.remove(oldest.probe);
-        }
-        oldest.probe = probe;
-        oldest.lastUse = frame;
-        tileOfProbe.put(probe, oldest);
         return oldest;
+    }
+
+    private void dropUnusedTiles() {
+        for (int i = 0; i < tiles.size(); i++) {
+            Tile tile = tiles.get(i);
+            // Without a copy, one that comes back later is like a new one.
+            if (tile.probe != null && tile.lastUse < frame - (tile.source == null ? 1 : KEEP_FRAMES)) {
+                tileOfProbe.remove(tile.probe);
+                tile.clear();
+            }
+        }
+    }
+
+    private void forgetCopies() {
+        for (int i = 0; i < tiles.size(); i++) {
+            tiles.get(i).source = null;
+        }
     }
 
     private void copy(PassContext context, Tile tile) {
@@ -479,20 +597,22 @@ public class LocalReflections extends RenderTechnique {
         context.getRenderer().setFrameBuffer(frameBuffer);
         context.getRenderManager().setCamera(camera, false, map.getImage().getWidth(), map.getImage().getHeight());
         mesh.render(material, context.getRenderManager());
+        material.clearParam("CubeMap");
+        tile.lastCopy = frame;
         // Only now, because the first use gives the image its id.
         tile.source = source.getImage();
         tile.sourceId = tile.source.getId();
         tile.coefficients = tile.probe.getShCoeffs();
     }
 
-    private void addRecord(Tile tile) {
+    private void updateRecord(Tile tile, int layer) {
         LightProbe probe = tile.probe;
-        float[] record = new float[ReflectionProbes.RECORD_LENGTH];
+        float[] record = tile.record;
         set(record, 0, probe.getPosition(), tile.strength);
         if (probe.getArea() instanceof OrientedBoxProbeArea) {
             OrientedBoxProbeArea box = (OrientedBoxProbeArea) probe.getArea();
             set(record, 1, box.getExtent(), 1f);
-            Quaternion toLocal = box.getRotation().inverse();
+            Quaternion toLocal = tempRotation.set(box.getRotation()).inverseLocal();
             record[8] = toLocal.getX();
             record[9] = toLocal.getY();
             record[10] = toLocal.getZ();
@@ -500,7 +620,8 @@ public class LocalReflections extends RenderTechnique {
         } else {
             // Larger ones are used by EnvironmentProbeControl, and would overflow.
             float radius = Math.min(probe.getArea().getRadius(), 1e9f);
-            set(record, 1, new Vector3f(radius, radius, radius), 0f);
+            set(record, 1, tempOffset.set(radius, radius, radius), 0f);
+            Arrays.fill(record, 8, 11, 0f);
             record[11] = 1f;
         }
         Vector3f[] coefficients = tile.coefficients;
@@ -515,9 +636,7 @@ public class LocalReflections extends RenderTechnique {
         record[23] = resolution / width;
         record[27] = resolution / height;
         record[31] = resolution;
-        record[35] = layers.get(probe);
-        records.add(record);
-        probes.add(probe);
+        record[35] = layer;
     }
 
     private static void set(float[] record, int texel, Vector3f value, float w) {
@@ -546,11 +665,8 @@ public class LocalReflections extends RenderTechnique {
     @Override
     protected void cleanup(RenderManager renderManager) {
         releaseMap();
-        probes.clear();
-        records.clear();
-        wanted.clear();
-        distances.clear();
-        layers.clear();
+        views.clear();
+        pool.clear();
         material = null;
         mesh = null;
     }

@@ -50,6 +50,7 @@ import com.jme3.math.Vector3f;
 import com.jme3.post.technique.GroundTruthAmbientOcclusion;
 import com.jme3.post.technique.ScreenSpaceReflections;
 import com.jme3.post.technique.SubsurfaceScattering;
+import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
@@ -64,6 +65,8 @@ import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
 import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Sphere;
+import com.jme3.texture.FrameBuffer;
+import com.jme3.texture.Image;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -411,6 +414,129 @@ class TestLocalReflections {
         }
     }
 
+    /** View ports with different probes share a graph, and must not take the texture from each other. */
+    @Test
+    void severalViewPorts() throws Exception {
+        List<List<Frame>> pictures = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            boolean several = i == 1;
+            pictures.add(HdrRenderer.render(WIDTH / 2, HEIGHT / 2, app -> {
+                setUp(app, true);
+                look(app, new Vector3f(-5.8f, 2.2f, 0.4f), new Vector3f(0f, 0.6f, 0f));
+                setPipeline(app, true);
+                addProbes(app.getRootNode(), 3);
+                if (several) {
+                    Node other = new Node("Other");
+                    other.attachChild(walls.clone());
+                    addProbes(other, 7);
+                    other.updateGeometricState();
+                    ViewPort view = app.getRenderManager().createPreView("Other", app.getCamera().clone());
+                    FrameBuffer target = new FrameBuffer(64, 64, 1);
+                    target.addColorTarget(FrameBuffer.FrameBufferTarget.newTarget(Image.Format.RGBA8));
+                    target.setDepthTarget(FrameBuffer.FrameBufferTarget.newTarget(Image.Format.Depth));
+                    view.setOutputFrameBuffer(target);
+                    view.setClearFlags(true, true, true);
+                    view.attachScene(other);
+                    view.setPipeline(app.getViewPort().getPipeline());
+                }
+            }, wait(20)));
+        }
+        double difference = 0;
+        for (int i = 0; i < 20; i++) {
+            difference = Math.max(difference, getDifference(pictures.get(0).get(i), pictures.get(1).get(i)));
+        }
+        System.out.println("difference with another view port " + difference);
+        assertEquals(0.0, difference, 1e-4);
+    }
+
+    private void addProbes(Node node, int count) {
+        for (int i = 0; i < count; i++) {
+            LightProbe probe = new LightProbe();
+            probe.setPosition(new Vector3f(-60f + 3f * i, -20f, 0f));
+            probe.setPrefilteredMap(cold.getPrefilteredEnvMap());
+            probe.setNbMipMaps(cold.getNbMipMaps());
+            probe.setShCoeffs(cold.getShCoeffs());
+            probe.getArea().setRadius(1f);
+            probe.setReady(true);
+            node.addLight(probe);
+        }
+    }
+
+    /** Probes that come back after their copies were lost must not show anything else. */
+    @Test
+    void probesComeBack() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>(wait(4));
+        steps.add(app -> {
+            warm.setEnabled(false);
+            cold.setEnabled(false);
+        });
+        steps.add(app -> { });
+        steps.add(app -> app.getRenderer().resetGLObjects());
+        steps.addAll(wait(3));
+        steps.add(app -> {
+            warm.setEnabled(true);
+            cold.setEnabled(true);
+        });
+        steps.addAll(wait(200));
+        List<Frame> frames = HdrRenderer.render(WIDTH / 2, HEIGHT / 2, app -> {
+            setUp(app, true);
+            look(app, new Vector3f(-5.8f, 2.2f, 0.4f), new Vector3f(0f, 0.6f, 0f));
+            setPipeline(app, true).setCopiesPerFrame(1);
+        }, steps);
+        Frame with = frames.get(3);
+        Frame without = frames.get(9);
+        double wrong = 0;
+        for (int i = 10; i < frames.size(); i++) {
+            float[] values = frames.get(i).rgba;
+            double sum = 0;
+            for (int j = 0; j < values.length; j++) {
+                float low = Math.min(with.rgba[j], without.rgba[j]);
+                float high = Math.max(with.rgba[j], without.rgba[j]);
+                sum += Math.max(0f, Math.max(low - values[j], values[j] - high));
+            }
+            wrong = Math.max(wrong, sum / values.length);
+        }
+        double end = getDifference(with, frames.get(frames.size() - 1));
+        System.out.println("difference while probes come back " + wrong + ", at the end " + end);
+        assertTrue(getDifference(with, without) > 0.05, "The test shows nothing");
+        assertEquals(0.0, wrong, 0.003);
+        assertEquals(0.0, end, 1e-4);
+    }
+
+    /** The last probe is used everywhere, and must show the right side far away from its area. */
+    @Test
+    void farAwayFromTheOnlyRoom() throws Exception {
+        for (int i = 0; i < 2; i++) {
+            boolean sphere = i == 1;
+            for (float distance : new float[]{4f, 8f, 30f, 300f}) {
+                List<Frame> frames = HdrRenderer.render(64, 64, app -> {
+                    walls = new Node("Walls");
+                    things = new Node("Things");
+                    addWall(app, -3.05f, 1.5f, 0f, 0.05f, 1.5f, 3f, ColorRGBA.Green);
+                    addWall(app, 3.05f, 1.5f, 0f, 0.05f, 1.5f, 3f, ColorRGBA.Red);
+                    walls.updateGeometricState();
+                    LightProbe probe = LocalReflections.createRoomProbe(app.getRenderManager(), app.getAssetManager(),
+                            new BoundingBox(new Vector3f(0f, 1.5f, 0f), 3f, 1.5f, 3f), walls);
+                    if (sphere) {
+                        probe.setAreaType(LightProbe.AreaType.Spherical);
+                        probe.getArea().setRadius(3f);
+                    }
+                    app.getRootNode().addLight(probe);
+                    app.getRootNode().attachChild(things);
+                    add(app, things, new Box(0.1f, 5f, 5f), ColorRGBA.White, null, 1f, 0f)
+                            .setLocalTranslation(distance + 0.1f, 1.5f, 0f);
+                    look(app, new Vector3f(distance - 1f, 1.5f, 0f), new Vector3f(distance, 1.5f, 0f));
+                    setPipeline(app, true);
+                }, wait(3));
+                Frame frame = frames.get(2);
+                float red = frame.get(32, 32, 0);
+                float green = frame.get(32, 32, 1);
+                System.out.println("difference at " + distance + ", sphere " + sphere + ": red " + red + ", green " + green);
+                assertTrue(green > 0.8f && red < 0.1f, "The wrong side at " + distance + ": " + red + ", " + green);
+            }
+        }
+    }
+
     /** Phones can lose everything that is on the graphics card. */
     @Test
     void survivesLostContext() throws Exception {
@@ -478,15 +604,8 @@ class TestLocalReflections {
             boolean many = i == 1;
             List<Consumer<SimpleApplication>> steps = new ArrayList<>(wait(3));
             steps.add(app -> {
-                for (int j = 0; many && j < 40; j++) {
-                    LightProbe probe = new LightProbe();
-                    probe.setPosition(new Vector3f(-60f + 3f * j, -20f, 0f));
-                    probe.setPrefilteredMap(cold.getPrefilteredEnvMap());
-                    probe.setNbMipMaps(cold.getNbMipMaps());
-                    probe.setShCoeffs(cold.getShCoeffs());
-                    probe.getArea().setRadius(1f);
-                    probe.setReady(true);
-                    app.getRootNode().addLight(probe);
+                if (many) {
+                    addProbes(app.getRootNode(), 40);
                 }
             });
             steps.addAll(wait(30));
