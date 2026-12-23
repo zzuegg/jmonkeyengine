@@ -29,6 +29,10 @@ client.addClientStateListener(new ClientStateListener() {
 client.start();
 ```
 
+`connectToServer` waits until the server answers, up to 10 seconds, and throws an `IOException` if it doesn't.
+Call it on a
+thread of its own, so that the game doesn't freeze.
+
 Listeners are called on network threads. Use `enqueue` of your application to change the scene.
 
 A lost packet only delays the messages of its own channel, and a player who vanished is noticed after 10
@@ -66,47 +70,75 @@ Messages are reliable unless you call `setReliable(false)`. Use that for values 
 ## Keep objects in sync
 
 For positions of players, vehicles and balls, don't send messages yourself. Describe what an object has, and
-the engine sends the differences, moves objects smoothly on the clients, and hides the delay for the player's
-own object:
+the engine sends only the differences and moves the objects smoothly on the clients.
 
-<!-- import com.jme3.network.sync.RemoteObject; -->
+Both sides share the description:
+
 ```java
 public class Karts {
 
-    static final SyncSchema KART = new SyncSchema("kart");
-    static final VectorField POSITION = KART.vector("position", 0.005f); // 5 mm
-    static final AngleField HEADING = KART.angle("heading", 12);         // 12 bits
+    public static final SyncSchema KART = new SyncSchema("kart");
+    public static final VectorField POSITION = KART.vector("position", 0.005f); // 5 mm
+    public static final AngleField HEADING = KART.angle("heading", 12);         // 12 bits
 
-    // Both sides need the same: 60 steps per second, an update after every 3
-    static SyncProtocol protocol() {
-        return new SyncProtocol(60, 3).add(KART);
-    }
-
-    // Server, before server.start()
-    static HostedObject createKart(Server server) {
-        SyncHostedService sync = new SyncHostedService(protocol());
-        server.getServices().addService(sync);
-        return sync.create(KART);
-    }
-
-    // Server, after each step of the game
-    static void moveKart(SyncHostedService sync, HostedObject kart, Vector3f position, int step) {
-        POSITION.set(kart.getValues(), position);
-        sync.update(step);
-    }
-
-    // Client, in each frame
-    static void showKarts(SyncClientService sync, Spatial spatial) {
-        sync.update();
-        for (RemoteObject kart : sync.getObjects()) {
-            spatial.setLocalTranslation(POSITION.get(kart.getValues(), new Vector3f()));
-        }
+    public static SyncProtocol createProtocol() {
+        return new SyncProtocol(60, 3).add(KART); // 60 steps per second, an update after every 3
     }
 }
 ```
 
-[jme3-networking](../jme3-networking/README.md#keeping-objects-in-sync) explains the rest: player input,
-prediction, fair shots, and limits for the traffic. `jme3test.network.TestObjectSync` is a small game to try.
+The server creates the objects, and writes their new state after each step of the game:
+
+<!-- import guide.karts.Karts; given: Server server, Vector3f position, float heading, int step -->
+```java
+SyncHostedService sync = new SyncHostedService(Karts.createProtocol());
+server.getServices().addService(sync); // before server.start()
+HostedObject kart = sync.create(Karts.KART);
+
+// After each step. The number of the step grows by 1 every time.
+Karts.POSITION.set(kart.getValues(), position);
+Karts.HEADING.set(kart.getValues(), heading);
+sync.update(step);
+```
+
+A client shows them. `RemoteObject` is the class in `com.jme3.network.sync`:
+
+<!-- import guide.karts.Karts; import com.jme3.network.sync.RemoteObject; given: Client client, Spatial model -->
+```java
+SyncClientService sync = new SyncClientService(Karts.createProtocol());
+client.getServices().addService(sync); // before client.start()
+Map<RemoteObject, Spatial> spatials = new HashMap<>();
+sync.addListener(new SyncListener() {
+    @Override
+    public void objectAdded(RemoteObject object) {
+        Spatial spatial = model.clone();
+        rootNode.attachChild(spatial);
+        spatials.put(object, spatial);
+    }
+
+    @Override
+    public void objectRemoved(RemoteObject object) {
+        spatials.remove(object).removeFromParent();
+    }
+});
+
+// In each frame
+sync.update();
+for (RemoteObject kart : sync.getObjects()) {
+    Spatial spatial = spatials.get(kart);
+    spatial.setLocalTranslation(Karts.POSITION.get(kart.getValues(), new Vector3f()));
+    float heading = Karts.HEADING.get(kart.getValues());
+    spatial.setLocalRotation(new Quaternion().fromAngleAxis(heading, Vector3f.UNIT_Y));
+}
+```
+
+Call all methods of a service on one thread, usually the main thread.
+
+This way, players see everything a little late, also their own kart. `SyncProtocol.setInput` and
+`SyncClientService.predict` remove that delay for the object that a player controls.
+
+[jme3-networking](../jme3-networking/README.md#keeping-objects-in-sync) explains them, and also
+ fair shots, and limits for the traffic. `jme3test.network.TestObjectSync` is a small game to try.
 
 ## Test with a bad network
 
@@ -115,7 +147,10 @@ On your own computer, every network is perfect. Make it worse:
 ```java
 TransportSettings settings = new TransportSettings();
 settings.setSimulatedConditions(NetworkConditions.PERFECT.withLatency(80).withJitter(20).withLoss(0.05f));
+Client client = UdpNetwork.connectToServer("My Game", 1, "localhost", 5110, settings);
 ```
+
+The numbers are for one direction. Set them on one side only, or they count twice.
 
 ## Security
 

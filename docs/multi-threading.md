@@ -113,7 +113,7 @@ instead.
 
 ## Limits
 
-* Only the scenes of the main view port are updated in parallel. Give others the same executor with
-  `Node.setUpdateExecutor`.
+* Only the scenes that the main view port has when the state is enabled are updated in parallel. Give others the same
+  executor with `Node.setUpdateExecutor`.
 * Controls of unrelated spatials may run in another order than before.
 * Drawing itself still uses one thread.

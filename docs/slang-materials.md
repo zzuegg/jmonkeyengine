@@ -22,7 +22,8 @@ This works when the engine was installed in your local Maven repository. If your
 source with `includeBuild`, Gradle can't find the native libraries that way. Take them from the build instead:
 
 ```groovy
-def engine = gradle.includedBuild('jmonkeyengine')
+def jmeVersion = '3.10.0-SNAPSHOT'
+def engine = gradle.includedBuild('jmonkeyengine') // the name of the folder
 dependencies {
     runtimeOnly "org.jmonkeyengine:jme3-slang:$jmeVersion"
     ['linux-x64', 'linux-arm64', 'windows-x64', 'windows-arm64', 'macos-x64', 'macos-arm64'].each {
@@ -34,8 +35,9 @@ dependencies {
 
 `jmeVersion` has to be the version that the engine's build prints, such as `3.10.0-SNAPSHOT`.
 
-Without the compiler, materials use their GLSL shaders, and nothing else changes. `Caps.Slang` tells whether Slang
-is used.
+Without the compiler, materials use their GLSL shaders. Most things look the same then, but the GLSL version of
+`PBRLighting` leaves out some newer effects, such as clear coat and glass. `Caps.Slang` tells whether the compiler is
+available.
 
 ## Write a material
 
@@ -117,8 +119,9 @@ comments describe how to use them.
 
 ## Offer GLSL too
 
-A technique in Slang and one in GLSL can have the same name. Put the Slang one first. The engine takes the
-first one that works on the computer. Without a GLSL technique, a material needs the compiler or precompiled
+A technique in Slang and one in GLSL can have the same name. The engine takes the Slang one where it works, and the
+GLSL one everywhere else. Their order doesn't matter. Without a GLSL technique, a material needs the compiler or
+precompiled
 shaders on every platform.
 
 ## Edit shaders while the game runs

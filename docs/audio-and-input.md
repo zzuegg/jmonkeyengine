@@ -10,11 +10,14 @@ music.setPositional(false);
 music.setGroup(AudioGroup.get("Music"));
 music.play();
 
-AudioGroup.get("Music").setVolume(0.5f);          // a slider in the settings
-AudioGroup.get("Music").fadeVolume(0.2f, 1.5f);   // quieter while someone speaks
+AudioGroup.get("Music").setVolume(0.5f);           // a slider in the settings
+AudioGroup.get("Music").fadeVolume(0.2f, 1.5f);    // quieter while someone speaks
 AudioGroup.get("Effects").setPaused(true);        // the pause menu
 AudioGroup.get("Effects").setHighFreqVolume(0.2f); // muffled, under water
 ```
+
+Fading changes the volume of the group, so fade back to the player's own setting afterwards. Muffling needs a sound
+system that supports audio effects.
 
 A group exists as soon as you ask for its name. Groups can be inside other groups with `setParent`. The name of
 the group is saved with the sound in `.j3o` files.
@@ -31,6 +34,9 @@ audioRenderer.setHeadphoneMode(HeadphoneMode.On);            // tells front from
 Usually 64 sounds can be heard at once. If more are playing, those with the highest priority are heard, and
 among them the loudest. The others go on silently, and come back when there is room.
 
+A sound in the world has to be a mono file, or `play()` throws an exception. For stereo files, call
+`setPositional(false)`, as for the music above.
+
 Use few and simple meshes for the walls. Offer headphone mode as a setting: with speakers it sounds wrong.
 
 ## Jump to a time
@@ -39,6 +45,7 @@ Use few and simple meshes for the walls. Offer headphone mode as a setting: with
 
 ```java
 AudioNode track = new AudioNode(assetManager, "Sound/Environment/Nature.ogg", AudioData.DataType.Stream);
+track.setPositional(false);
 track.play();
 track.setTimeOffset(12f);
 ```
@@ -59,6 +66,9 @@ inputManager.addRawInputListener(new RawInputListenerAdapter() {
 inputManager.startTextInput(); // when a text field gets the keyboard
 inputManager.stopTextInput();  // when it loses it
 ```
+
+Key events still arrive meanwhile. Turn off the controls of your game while somebody types, or a W in a name also
+makes the character walk.
 
 `inputManager.getClipboardText()` and `setClipboardText` copy and paste. The text fields of
 [jme3-ui](../jme3-ui/README.md) do all of this for you.

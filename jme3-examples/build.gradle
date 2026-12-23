@@ -138,12 +138,18 @@ configurations {
     // What a game that uses everything in the guides (docs/*.md) compiles against.
     guides {
         canBeConsumed = false
+        attributes {
+            attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_API))
+        }
     }
 }
 
 // Compiles the Java examples in the guides, see GuideExamplesTest.
 tasks.named('test') {
     def guides = rootProject.fileTree('docs') { include '**/*.md' }
+    // The guides link to them.
+    inputs.files(rootProject.fileTree('.') { include '*.md', 'jme3-*/README.md', 'games/*/*.md' })
+            .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(guides).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(configurations.guides).withNormalizer(ClasspathNormalizer)
     systemProperty 'guides.folder', rootProject.file('docs').path

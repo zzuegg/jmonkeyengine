@@ -51,7 +51,8 @@ If you try one of them, please report what you find, also if it works.
 
 ## For authors
 
-The Java examples in these guides are compiled by a test, and links between files are checked:
+A test compiles the Java examples in these guides and checks the links between files. Examples in other languages, such
+as Slang and Gradle, have to be tried by hand:
 
 ```bash
 ./gradlew :jme3-examples:test --tests '*GuideExamplesTest'

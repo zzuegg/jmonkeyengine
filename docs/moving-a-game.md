@@ -9,8 +9,12 @@ This fork is not on Maven Central, so your game has to use its source. Clone it 
 parts are not on the `master` branch, which follows the official engine, but on the branch with these guides:
 
 ```bash
-git clone -b claude/project-thread-vt3pkg https://github.com/zzuegg/jmonkeyengine.git
+git clone --depth 1 -b claude/project-thread-vt3pkg https://github.com/zzuegg/jmonkeyengine.git
 ```
+
+Keep `--depth 1`. The build takes its version from the tags in the repository, and with all of them it picks an old
+one. Without them, the version is `3.10.0-SNAPSHOT`, as in these guides. Look for `Build Version` in the output of
+Gradle if a game can't find the engine. `-PjmeVersionName=3.10.0-SNAPSHOT` sets it by hand.
 
 Then choose one of two ways.
 
@@ -20,6 +24,9 @@ the jars of `org.jmonkeyengine` with this source, whatever version your `build.g
 ```groovy
 includeBuild '../jmonkeyengine'
 ```
+
+The engine is then built by the Gradle of your game, so use the version in the engine's
+`gradle/wrapper/gradle-wrapper.properties`.
 
 [Slang shaders](slang-materials.md#turn-it-on) need a few more lines this way.
 
@@ -33,7 +40,7 @@ cd jmonkeyengine
 Then add `mavenLocal()` as the first repository of the game, and use the version `3.10.0-SNAPSHOT`.
 
 Building the engine needs JDK 17 or newer, as described in the [README](../README.md#how-to-build-the-engine-from-source).
-Games still run on Java 11. If Gradle asks for an Android SDK, install one, for example with Android Studio.
+Games still run on Java 11.
 
 ## 2. Check that the game still works
 
@@ -55,6 +62,9 @@ Many bugs of the original engine are fixed here. Look out for these changes if y
 | Audio | A sound that is `Playing` may have the channel -1: more sounds can play than are heard at once |
 | Models | glTF files are read more exactly. Skinned meshes are placed by their joints, flat shading is used where normals are missing, and color textures with 16 bits are read as sRGB |
 | Models | The parts of a skinned glTF model may hang somewhere else in the scene graph than before. Find them by name, not by their position |
+| Lighting | Several mistakes of the `Lighting` material are fixed: colors that counted twice with single pass lighting per vertex, fog that got too dense with many lights, lights that were too weak on opaque objects, and a `HSVOffset` that did nothing |
+| Shadows | Objects that are scaled unevenly or animated no longer lose their shadows |
+| Gamma | Surfaces that are rendered off screen get the right gamma correction |
 | Terrain | Lights, highlights and normal maps on terrain are corrected, so terrain can look a bit different |
 
 ## 3. Turn on what you need
@@ -70,7 +80,7 @@ Many bugs of the original engine are fixed here. Look out for these changes if y
 
 Your own GLSL shaders and `.j3md` files keep working, also with Vulkan. There is no need to port them to Slang.
 
-## Check your own changes
+## If something looks different
 
-[jme3-quality](../jme3-quality/README.md) compares this engine with the released one: pictures, speed, loading
-of assets, and whether existing games still compile.
+Please report it. For work on the engine itself, [jme3-quality](../jme3-quality/README.md) compares it with the
+released one: pictures, speed, loading of assets, and whether existing games still compile.

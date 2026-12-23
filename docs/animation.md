@@ -51,6 +51,9 @@ public class GraphGame extends SimpleApplication {
 }
 ```
 
+A trigger stays set until a transition uses it. In this example, a jump that is asked for in the air starts after the
+landing.
+
 The graph takes the clips from the model's `AnimComposer`. Don't run actions of the composer at the same time.
 `jme3test.model.anim.TestAnimationGraph` is a larger example.
 
@@ -103,6 +106,9 @@ retargeter.map("mixamorig:LeftArm", "upperArm_L");
 targetComposer.addAnimClip(retargeter.retarget(sourceComposer.getAnimClip("Walk")));
 ```
 
+Both models have to face the same way. If they don't, tell the difference with `setSourceToTarget`. If an animation
+graph is already running on the target, call its `invalidate()` after adding clips.
+
 `KeyframeReducer` makes imported clips smaller by leaving out keys that nobody can see.
 
 ## Crowds
@@ -126,7 +132,8 @@ for (int i = 0; i < 1000; i++) {
 
 Baked clips are calculated once, so the processor has almost nothing left to do for these characters. Changes
 between two clips are a little less exact. Use them for characters in the distance, and pass `null` to
-`setBakedClips` to go back.
+`setBakedClips` to go back. They follow the `AnimComposer` while it plays a single clip. Characters with an animation
+graph are always calculated by the processor, and so are mixed clips.
 
 `jme3test.model.anim.TestCrowd` switches between the three ways of drawing.
 
@@ -135,9 +142,10 @@ What to know:
 * It works with the materials `PBRLighting`, `Lighting` and `Unshaded`. `crowd.isInstanced(character)` tells
   whether a character is drawn with the others.
 * Characters with the same material share it. To change one, give it another material.
-* Take a character out with `removeCharacter` before it becomes a ragdoll.
+* Call `removeCharacter` before a character becomes a ragdoll. It stays attached to the node, but is drawn by itself.
 
 ## Limits
 
-* Characters with morph targets are drawn one by one.
+* Characters are drawn one by one if they have morph targets, lights or material parameter overrides of their own, or a
+  negative scale.
 * A crowd that casts shadows draws all of its characters, also those outside the view.

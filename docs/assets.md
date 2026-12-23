@@ -5,7 +5,7 @@ Everything still goes through the asset manager. Your `.j3o`, `.j3m`, `.gltf` an
 ## Load in the background
 
 `loadModel` stops the game until the model is there. `loadModelAsync` returns at once, and calls you back when
-the model can be drawn without a pause:
+the textures and meshes of the model are on the graphics card:
 
 ```java
 assetManager.loadModelAsync("Models/Tank/tank.j3o")
@@ -15,6 +15,9 @@ assetManager.loadModelAsync("Models/Tank/tank.j3o")
 
 The files are read on other threads, and sent to the graphics card in small steps. The callbacks run on the
 main thread, so they can change the scene.
+
+Shaders are prepared as well, except those of `PBRLighting` and other materials that use light probes. A short pause
+can remain when the first object with such a shader is drawn.
 
 There are also `loadTextureAsync` and `loadMaterialAsync`, and `loadAssetAsync` for any `AssetKey`. Keep the
 returned request for a loading screen, to cancel it, or to change what is loaded first:
@@ -32,14 +35,18 @@ call `assetManager.updateAsyncLoading(renderManager)` in each frame.
 
 ## See changes while the game runs
 
-Turn on hot reload before anything is loaded, and register the asset folder of your project first:
+Turn on hot reload before anything is loaded. The asset folder of your project has to come before the classpath,
+which holds copies of the same files:
 
 ```java
+assetManager.unregisterLocator("/", ClasspathLocator.class);
 assetManager.registerLocator("src/main/resources", FileLocator.class);
+assetManager.registerLocator("/", ClasspathLocator.class);
 assetManager.setHotReload(true);
 ```
 
-Save a texture, material, shader or model, and the running game shows it within a second. A file with an error
+The path is relative to the folder in which the game is started. Save a texture, material, shader or model, and
+the running game shows it within a second. A file with an error
 is reported in the log, and the last good version stays. Values that your code has set are kept.
 
 Two things to know: files inside a JAR are not watched, and the parts and controls of an animated model are new
@@ -48,9 +55,12 @@ development, so leave it off in the released game.
 
 ## glTF
 
-More files load, and they look closer to what their authors saw. Among the extensions are clear coat, sheen,
-iridescence, anisotropy, transmission and volume (glass), texture transforms, material variants, instancing, visibility, compressed
-meshes, animated materials and KTX2 textures.
+More files load, and they look closer to what their authors saw. Among the extensions are texture transforms,
+material variants, instancing, visibility, compressed meshes, animated materials and KTX2 textures.
+
+Clear coat, sheen, iridescence, anisotropy and glass work too, but only with [Slang](slang-materials.md). Without it,
+they are left out without a message. Glass shows a bent image of what is behind it only when a frame graph
+draws the scene, the new way to put together lighting and effects (`jme3test.post.TestFrameGraph`).
 
 Models with material variants, such as a shoe in several colors, can be switched:
 
@@ -60,8 +70,7 @@ Set<String> names = MaterialVariantControl.findVariants(shoe);
 MaterialVariantControl.selectVariant(shoe, "blue");
 ```
 
-Glass needs [Slang](slang-materials.md). It only shows a bent image of what is behind it when the frame graph
-draws the scene. Animated cameras are not loaded.
+Cameras are loaded and can move, but animations of their settings, such as the field of view, are not.
 
 ## Compressed textures
 
@@ -72,16 +81,17 @@ load like any other texture:
 Texture rock = assetManager.loadTexture("Textures/Rock.ktx2");
 ```
 
-Create them on your development computer:
+Create them on your development computer, in the folder of the engine:
 
 ```bash
-./gradlew :jme3-ktx:compressTextures --args="--tiling path/to/colors"
-./gradlew :jme3-ktx:compressTextures --args="--normal --tiling path/to/normal-maps"
+./gradlew :jme3-ktx:compressTextures --args="--tiling /full/path/to/colors"
+./gradlew :jme3-ktx:compressTextures --args="--normal --tiling /full/path/to/normal-maps"
 ```
 
 This writes a `.ktx2` file next to each image. The default, `uastc`, has high quality and works everywhere.
 `--encoding etc1s` makes very small files with visible losses. Use `--linear` for data such as roughness, and
-`--normal` for normal maps, or they get the wrong brightness. Other options are listed when you start it
+`--normal` for normal maps, or they get the wrong brightness. For textures of glTF models and for cube maps, add
+`--top-row-first`. Other options are listed when you start it
 without files. `TextureCompressor` does the same from Java.
 
 ## Load texture detail when it is needed
@@ -117,13 +127,14 @@ new ModelOptimizer().optimize(model);
 BinaryExporter.getInstance().save(model, new File("assets/Models/Teapot.j3o"));
 ```
 
-This also adds a `LodControl` that chooses the level, and small groups of triangles called meshlets, which the
-visibility buffer uses to skip hidden parts. Do it once on a development computer. The saved file loads
+This also adds a `LodControl` that chooses the level, and small groups of triangles called meshlets, which
+`VisibilityBuffer`, an optional way to draw scenes with many triangles, uses to skip hidden parts. Do it once on
+a development computer. The saved file loads
 everywhere. Prepare a model before you batch it.
 
 ## Limits
 
 * Creating KTX2 files and preparing models needs native code for Windows, Linux or macOS. Loading them doesn't.
 * Tested without a real graphics card, and not on Android or iOS.
-* KTX2 files with ready-made BC7, ETC2 or ASTC data can't be flipped. Create them with the bottom row first,
-  as `compressTextures` does, or they are upside down.
+* KTX2 files with ready-made BC7, ETC2 or ASTC data can't be flipped while loading. They have to start with the
+  bottom row, or with the top row for glTF models and cube maps. Otherwise they are upside down.

@@ -40,6 +40,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -60,10 +61,11 @@ import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * Compiles the Java examples in the guides, so that they stay correct when the
- * engine changes. Also checks the links between the files of the repository.
+ * engine changes. Also checks the links in them to files and headings of the repository.
  *
  * <p>There are two kinds of examples:
  * <ul>
@@ -72,7 +74,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * use without declaring it is listed in a comment right above the example, which
  * readers don't see: {@code <!-- given: Spatial model, float speed -->}
  * </ul>
- * Classes of the engine are imported automatically, except those whose name exists
+ * A class in one example can be used by others: "public class Karts" is in the package
+ * guide.karts.
+ * <p>Classes of the engine are imported automatically, except those whose name exists
  * several times. These need an import in the comment, before "given", such as
  * {@code <!-- import com.jme3.ui.widget.Button; given: ... -->}.
  */
@@ -81,7 +85,12 @@ public class GuideExamplesTest {
     private static final Pattern EXAMPLE = Pattern.compile(
             "(?:<!--\\s*(?<imports>(?:import [^;]+;\\s*)*)(?:given:(?<given>.*?))?\\s*-->\\s*\\n)?"
             + "```java\\n(?<code>.*?)\\n```", Pattern.DOTALL);
-    private static final Pattern LINK = Pattern.compile("]\\((?!https?:|#)([^)#\\s]+)(#[^)]*)?\\)");
+    private static final Pattern LINK = Pattern.compile("]\\((?!https?:)([^)#\\s]*)(?:#([^)]*))?\\)");
+    private static final Pattern FENCE = Pattern.compile("(?m)^\\s*```(.*)$");
+    /**
+     * What a guide can contain beside Java. Anything else is probably a typo that keeps an example from being compiled.
+     */
+    private static final Set<String> OTHER_LANGUAGES = Set.of("", "bash", "groovy", "hlsl", "css");
     private static final Pattern CLASS_NAME = Pattern.compile("(?<![.\\w])[A-Z]\\w*");
 
     private static final class Example extends SimpleJavaFileObject {
@@ -109,6 +118,7 @@ public class GuideExamplesTest {
     @Test
     public void testExamplesCompile(@TempDir Path output) throws IOException {
         String classpath = System.getProperty("guides.classpath");
+        assumeTrue(classpath != null, "Run this test with Gradle");
         Map<String, Set<String>> engineClasses = findEngineClasses(classpath);
         List<Example> examples = new ArrayList<>();
         for (Path guide : findGuides()) {
@@ -132,16 +142,30 @@ public class GuideExamplesTest {
 
     @Test
     public void testLinks() throws IOException {
+        assumeTrue(System.getProperty("guides.folder") != null, "Run this test with Gradle");
         List<String> missing = new ArrayList<>();
         for (Path guide : findGuides()) {
             Matcher matcher = LINK.matcher(readText(guide));
             while (matcher.find()) {
-                if (!Files.exists(guide.resolveSibling(matcher.group(1)))) {
-                    missing.add(guide.getFileName() + ": " + matcher.group(1));
+                Path target = matcher.group(1).isEmpty() ? guide : guide.resolveSibling(matcher.group(1));
+                String anchor = matcher.group(2);
+                if (!Files.exists(target) || anchor != null && !findAnchors(target).contains(anchor)) {
+                    missing.add(guide.getFileName() + ": " + matcher.group());
                 }
             }
         }
-        assertTrue(missing.isEmpty(), "Links to missing files:\n" + String.join("\n", missing));
+        assertTrue(missing.isEmpty(), "Links to missing files or headings:\n" + String.join("\n", missing));
+    }
+
+    /**
+     * Names the headings of a file like GitHub does.
+     */
+    private static Set<String> findAnchors(Path file) throws IOException {
+        return readText(file).lines()
+                .filter(line -> line.matches("#+ .*"))
+                .map(line -> line.replaceFirst("#+ ", "").strip().toLowerCase(Locale.ROOT)
+                        .replaceAll("[^\\p{L}\\p{N} _-]", "").replace(' ', '-'))
+                .collect(Collectors.toSet());
     }
 
     private static List<Path> findGuides() throws IOException {
@@ -163,8 +187,12 @@ public class GuideExamplesTest {
             String code = matcher.group("code");
             int line = (int) text.substring(0, matcher.start("code")).lines().count() + 1;
             String name = guide.getFileName().toString().replaceAll("\\W", "_");
-            String packageName = "guide." + name + "_line" + line;
             boolean isComplete = code.startsWith("import ") || code.contains("public class ");
+            // Other examples can import the class Karts from guide.karts.
+            Matcher publicClass = Pattern.compile("public class (\\w+)").matcher(code);
+            String packageName = publicClass.find()
+                    ? "guide." + publicClass.group(1).toLowerCase(Locale.ROOT)
+                    : "guide." + name + "_line" + line;
 
             String imports = matcher.group("imports") == null ? "" : matcher.group("imports");
             String given = matcher.group("given") == null ? "" : matcher.group("given");
@@ -189,8 +217,7 @@ public class GuideExamplesTest {
             String className = "Example";
             String source;
             if (isComplete) {
-                Matcher publicClass = Pattern.compile("public class (\\w+)").matcher(code);
-                assertTrue(publicClass.find(), "No public class in line " + line + " of " + guide);
+                assertTrue(publicClass.find(0), "No public class in line " + line + " of " + guide);
                 className = publicClass.group(1);
                 source = header + "\n" + code;
             } else {
@@ -199,6 +226,12 @@ public class GuideExamplesTest {
                 source = header + "\n" + code + "\n}}";
             }
             result.add(new Example(packageName + "." + className, source, guide.getFileName().toString(), line - 2));
+        }
+        Matcher fences = FENCE.matcher(text);
+        while (fences.find()) {
+            String language = fences.group(1);
+            assertTrue(language.equals("java") || OTHER_LANGUAGES.contains(language),
+                    "Unknown language \"" + language + "\" in " + guide);
         }
         // Otherwise, an example would be skipped without notice.
         long count = text.lines().filter(textLine -> textLine.strip().startsWith("```java")).count();
