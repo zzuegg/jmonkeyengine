@@ -255,6 +255,28 @@ public class InputManagerTest {
     }
 
     @Test
+    public void disconnectedJoystickReleasesWhatItHeld() {
+        inputManager.addMapping("Move", new JoyAxisTrigger(0, 0, false));
+        inputManager.addMapping("Fire", new JoyButtonTrigger(0, 0));
+        inputManager.addMapping("Other", new JoyButtonTrigger(1, 0));
+        inputManager.addListener(recordAction, "Move", "Fire", "Other");
+        inputManager.addListener(recordAnalog, "Move", "Fire");
+        TestJoystick other = new TestJoystick(inputManager, joy, 1);
+
+        axis(1f);
+        joy.queue.add(new JoyButtonEvent(stick.button, true));
+        joy.queue.add(new JoyButtonEvent(other.button, true));
+        frame(10);
+        inputManager.fireJoystickDisconnectedEvent(stick);
+        analogSum = 0;
+        frame(10);
+
+        Collections.sort(actions);
+        assertEquals(Arrays.asList("Fire+", "Fire-", "Move+", "Move-", "Other+"), actions);
+        assertEquals(0f, analogSum, TOLERANCE);
+    }
+
+    @Test
     public void listenersMayRemoveMappingsWhileBeingCalled() {
         KeyTrigger w = new KeyTrigger(KeyInput.KEY_W);
         String[] names = {"A", "B", "C", "D"};
