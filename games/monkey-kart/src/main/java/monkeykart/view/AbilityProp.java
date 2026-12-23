@@ -14,6 +14,8 @@ import org.jmonkeyengine.games.shared.monkey.Prop;
 final class AbilityProp {
 
     private static final float FOLD_TIME = 0.25f;
+    /** The copter carries a whole kart and has to be seen from behind it. */
+    private static final float ROTOR_SCALE = 3.2f;
 
     private final Spatial character;
     private final String name;
@@ -37,6 +39,9 @@ final class AbilityProp {
         model = prop.attach(assets, character, name, place);
         animations = KartView.findComposer(model);
         rotor = ((Node) model).getChild("Rotor");
+        if (rotor != null) {
+            rotor.setLocalScale(ROTOR_SCALE);
+        }
         if (!isHat) {
             model.setCullHint(CullHint.Always);
         }
