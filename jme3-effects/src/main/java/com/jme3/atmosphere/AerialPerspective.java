@@ -57,6 +57,7 @@ public class AerialPerspective {
     private final Vector3f rayCorner = new Vector3f();
     private final Vector3f rayRight = new Vector3f();
     private final Vector3f rayUp = new Vector3f();
+    private final Vector2f sliceRange = new Vector2f(0f, 96f);
     private float maxDistance = 96f;
 
     /**
@@ -73,7 +74,8 @@ public class AerialPerspective {
     }
 
     /**
-     * Returns the distance after which the air gets no denser.
+     * Returns the distance after which the air gets no denser, for a camera
+     * inside the atmosphere.
      *
      * @return the distance (in kilometers)
      */
@@ -118,9 +120,20 @@ public class AerialPerspective {
 
         Material material = volume.getMaterial();
         atmosphere.getParameters().applyTo(material);
-        atmosphere.applyViewTo(material, atmosphere.toAltitude(camera.getLocation().y));
+        float altitude = atmosphere.toAltitude(camera.getLocation().y);
+        float thickness = atmosphere.getParameters().getThickness();
+        if (altitude > thickness) {
+            // From space, spend the slices on the air: from its top to the horizon.
+            float start = altitude - thickness;
+            float radius = atmosphere.getParameters().getPlanetRadius();
+            float horizon = (float) Math.sqrt(altitude * (2.0 * radius + altitude));
+            sliceRange.set(start, Math.max(maxDistance, horizon - start));
+        } else {
+            sliceRange.set(0f, maxDistance);
+        }
+        atmosphere.applyViewTo(material, altitude);
         applyRaysTo(material);
-        material.setFloat("MaxDistance", maxDistance);
+        material.setVector2("SliceRange", sliceRange.clone());
         volume.render(renderManager);
     }
 
@@ -132,7 +145,7 @@ public class AerialPerspective {
     public void applyTo(Material material) {
         material.setTexture("AerialPerspectiveLut", volume.getTexture());
         material.setVector2("AerialPerspectiveSize", new Vector2f(SLICE_SIZE, SLICE_COUNT));
-        material.setFloat("AerialPerspectiveDistance", maxDistance * atmosphere.getUnitsPerKilometer());
+        material.setVector2("AerialPerspectiveRange", sliceRange.mult(atmosphere.getUnitsPerKilometer()));
         material.setVector3("SunIlluminance", atmosphere.illuminanceVector());
     }
 

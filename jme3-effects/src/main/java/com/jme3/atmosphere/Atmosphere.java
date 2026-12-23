@@ -207,7 +207,9 @@ public class Atmosphere {
 
     /**
      * Calculates the color that the sun's light has at a height of the scene,
-     * for use in a {@link com.jme3.light.DirectionalLight}.
+     * for use in a {@link com.jme3.light.DirectionalLight}. It suits materials that
+     * divide diffuse light by pi, such as PBRLighting.j3md. Divide it by pi for
+     * those that do not, such as Lighting.j3md.
      *
      * @param worldHeight a Y coordinate
      * @param store storage for the result, or null for a new color
@@ -249,7 +251,7 @@ public class Atmosphere {
         updateTables(renderManager);
         float altitude = toAltitude(camera.getLocation().y);
         boolean moved = Math.abs(altitude - skyAltitude) > skyAltitude * ALTITUDE_TOLERANCE;
-        if (skyVersion != tableVersion || moved || skySunHeight != sunDirection.y) {
+        if (skyView.isLost() || skyVersion != tableVersion || moved || skySunHeight != sunDirection.y) {
             skyVersion = tableVersion;
             skyAltitude = altitude;
             skySunHeight = sunDirection.y;
@@ -264,7 +266,7 @@ public class Atmosphere {
      * Renders the tables that depend on neither the view nor the sun.
      */
     void updateTables(RenderManager renderManager) {
-        if (tableVersion != parameters.getVersion()) {
+        if (transmittance.isLost() || multiScattering.isLost() || tableVersion != parameters.getVersion()) {
             tableVersion = parameters.getVersion();
             parameters.applyTo(transmittance.getMaterial());
             transmittance.render(renderManager);
@@ -308,7 +310,5 @@ public class Atmosphere {
         transmittance.cleanup();
         multiScattering.cleanup();
         skyView.cleanup();
-        tableVersion = 0;
-        skyVersion = 0;
     }
 }

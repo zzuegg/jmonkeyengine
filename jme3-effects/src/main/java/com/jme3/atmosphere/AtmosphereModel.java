@@ -55,6 +55,7 @@ public class AtmosphereModel {
 
     private final AtmosphereParameters parameters;
     private int tableVersion;
+    private int multiVersion;
 
     // Copied from the parameters, because these values are read in the innermost loops.
     private double radius;
@@ -118,7 +119,7 @@ public class AtmosphereModel {
      * @return the radiance (alpha is 1)
      */
     public ColorRGBA getSkyRadiance(float altitude, Vector3f direction, Vector3f sun, ColorRGBA store) {
-        updateTables();
+        updateSkyTables();
         double[] result = new double[3];
         skyRadiance(Math.max(altitude, 0f), direction.x, direction.y, direction.z, sun, result);
         return color(result, store);
@@ -156,7 +157,7 @@ public class AtmosphereModel {
      * @return the irradiance (alpha is 1)
      */
     public ColorRGBA getSkyIrradiance(float altitude, Vector3f sun, ColorRGBA store) {
-        updateTables();
+        updateSkyTables();
         double[] sum = new double[3];
         double[] sample = new double[3];
         int rings = 6;
@@ -252,7 +253,17 @@ public class AtmosphereModel {
             mieExtinction[c] += mie[c];
         }
         fillTransmittance();
-        fillMultiScattering();
+    }
+
+    /**
+     * Fills the table that only the sky needs, which takes far longer than the other.
+     */
+    private void updateSkyTables() {
+        updateTables();
+        if (multiVersion != tableVersion) {
+            multiVersion = tableVersion;
+            fillMultiScattering();
+        }
     }
 
     private void fillTransmittance() {

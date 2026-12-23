@@ -7,7 +7,7 @@ MaterialDef Aerial Perspective {
         Texture2D DepthTexture
         Texture2D AerialPerspectiveLut -LINEAR
         Vector2 AerialPerspectiveSize
-        Float AerialPerspectiveDistance
+        Vector2 AerialPerspectiveRange
         Vector3 SunIlluminance
         Vector3 RayCorner
         Vector3 RayRight

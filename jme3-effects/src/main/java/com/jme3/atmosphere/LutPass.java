@@ -43,6 +43,7 @@ import com.jme3.texture.FrameBuffer.FrameBufferTarget;
 import com.jme3.texture.Image;
 import com.jme3.texture.Texture;
 import com.jme3.texture.Texture2D;
+import com.jme3.util.NativeObject;
 
 /**
  * Renders one of the atmosphere's lookup tables into a texture.
@@ -103,6 +104,14 @@ final class LutPass {
         renderManager.renderGeometry(triangle);
         renderManager.setForcedTechnique(forcedTechnique);
         renderManager.setForcedMaterial(forcedMaterial);
+    }
+
+    /**
+     * Tests whether the texture has no contents, because it was never rendered
+     * or because the display has been restarted since.
+     */
+    boolean isLost() {
+        return texture.getImage().getId() == NativeObject.INVALID_ID;
     }
 
     void cleanup() {

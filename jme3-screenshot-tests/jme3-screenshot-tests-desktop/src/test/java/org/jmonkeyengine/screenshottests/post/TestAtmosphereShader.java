@@ -31,6 +31,7 @@
  */
 package org.jmonkeyengine.screenshottests.post;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.asset.AssetManager;
@@ -44,7 +45,7 @@ import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
 import com.jme3.scene.Geometry;
-import com.jme3.scene.shape.Box;
+import com.jme3.scene.shape.FullscreenTriangle;
 import com.jme3.system.AppSettings;
 import com.jme3.texture.FrameBuffer;
 import com.jme3.texture.FrameBuffer.FrameBufferTarget;
@@ -85,6 +86,30 @@ public class TestAtmosphereShader {
     @Test
     public void testSkyChangesSmoothly() throws Exception {
         run(TestAtmosphereShader::animate);
+    }
+
+    /**
+     * A display restart deletes all textures. So does cleanup(), at the end of the frame.
+     */
+    @Test
+    public void testTablesAreRestored() throws Exception {
+        run((renderManager, assetManager) -> {
+            Atmosphere atmosphere = new Atmosphere(assetManager);
+            Geometry sky = createSky(assetManager);
+            Camera camera = createCamera();
+            FrameBuffer target = createTarget();
+            float[] before = render(renderManager, atmosphere, sky, camera, target);
+            atmosphere.cleanup();
+            render(renderManager, atmosphere, sky, camera, target);
+            renderManager.getRenderer().postFrame();
+            float[] afterCleanup = render(renderManager, atmosphere, sky, camera, target);
+            renderManager.getRenderer().cleanup();
+            renderManager.getRenderer().initialize();
+            float[] afterRestart = render(renderManager, atmosphere, sky, camera, target);
+            assertTrue(before[0] > 0f);
+            assertArrayEquals(before, afterCleanup, 1e-4f);
+            assertArrayEquals(before, afterRestart, 1e-4f);
+        });
     }
 
     private static void run(Check check) throws Exception {
@@ -217,7 +242,7 @@ public class TestAtmosphereShader {
     private static Geometry createSky(AssetManager assetManager) {
         Material material = new Material(assetManager, "Common/MatDefs/Atmosphere/AtmosphereSky.j3md");
         material.setFloat("SunDiskLimit", 0f);
-        Geometry sky = new Geometry("Sky", new Box(1f, 1f, 1f));
+        Geometry sky = new Geometry("Sky", new FullscreenTriangle());
         sky.setMaterial(material);
         sky.updateGeometricState();
         return sky;

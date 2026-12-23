@@ -73,7 +73,9 @@ public class ScenarioAtmosphere {
         /** From the altitude of an airliner. */
         AIRLINER(30f, 90f, 12f, -10f, 1f, 0),
         /** From the altitude of a space station. */
-        SPACE(20f, 40f, 400f, -17f, 1f, 0);
+        SPACE(20f, 40f, 400f, -17f, 1f, 0),
+        /** Straight down on the mountains from space. */
+        NADIR(40f, 40f, 150f, -89f, 1f, 0);
 
         final float sunElevation;
         final float sunAzimuth;
@@ -106,7 +108,7 @@ public class ScenarioAtmosphere {
                 SimpleApplication application = (SimpleApplication) app;
                 AssetManager assetManager = app.getAssetManager();
                 Camera camera = app.getCamera();
-                camera.setFrustumPerspective(60f, camera.getAspect(), 1f, 100000f);
+                camera.setFrustumPerspective(60f, camera.getAspect(), 1f, Math.max(100000f, view.altitude * 1500f));
                 camera.setLocation(new Vector3f(0f, view.altitude * 1000f, 9000f));
                 float pitch = view.pitch * FastMath.DEG_TO_RAD;
                 camera.lookAtDirection(new Vector3f(0f, FastMath.sin(pitch), -FastMath.cos(pitch)), Vector3f.UNIT_Y);

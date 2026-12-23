@@ -19,7 +19,7 @@ MaterialDef Atmosphere Lookup Tables {
         Vector3 RayCorner
         Vector3 RayRight
         Vector3 RayUp
-        Float MaxDistance
+        Vector2 SliceRange
     }
 
     Technique Transmittance {

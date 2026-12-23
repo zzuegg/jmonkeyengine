@@ -11,8 +11,8 @@ uniform vec3 m_SunDirection;
 uniform vec3 m_RayCorner;
 uniform vec3 m_RayRight;
 uniform vec3 m_RayUp;
-// Kilometers
-uniform float m_MaxDistance;
+// Kilometers. x: distance at which the first slice starts, y: distance from there to the end of the last
+uniform vec2 m_SliceRange;
 varying vec2 texCoord;
 
 void main() {
@@ -25,7 +25,7 @@ void main() {
     float f = (slice + 1.0) / m_LutSize.y;
     // Terrain may lie below the ideal sphere, so the ground does not end the ray.
     vec2 range = Atmosphere_intersectTop(m_CameraAltitude, direction.y);
-    range.y = min(range.y, m_MaxDistance * f * f);
+    range.y = min(range.y, m_SliceRange.x + m_SliceRange.y * f * f);
     vec3 radiance = vec3(0.0);
     vec3 transmittance = vec3(1.0);
     if (range.y > range.x) {
