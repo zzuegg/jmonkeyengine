@@ -111,6 +111,22 @@ final class AssetFolders {
         return null;
     }
 
+    /** Returns the file that is loaded in place of this one, or null if it is this one or none. */
+    Path hiding(String name, Path file) {
+        Path found = fileOf(name);
+        return found == null || !Files.exists(found) || isSame(found, file) ? null : found;
+    }
+
+    /** Upper and lower case can be the same file. */
+    static boolean isSame(Path one, Path other) {
+        try {
+            return one.equals(other) || other != null && Files.exists(one) && Files.exists(other)
+                    && Files.isSameFile(one, other);
+        } catch (IOException ex) {
+            return true;
+        }
+    }
+
     /** Returns when a file was changed, or null if it does not exist. */
     static FileTime timeOf(Path file) {
         try {

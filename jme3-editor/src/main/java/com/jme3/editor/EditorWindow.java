@@ -92,6 +92,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -107,8 +108,6 @@ import java.util.logging.Logger;
 final class EditorWindow {
 
     private static final Logger LOGGER = Logger.getLogger(EditorWindow.class.getName());
-    /** The name of a scene that was never saved, for its backup. */
-    private static final String UNNAMED = "New scene.j3o";
     private static final long AUTOSAVE_NANOS = 120_000_000_000L;
     /** How far away empty nodes are shown. */
     private static final float EMPTY_RANGE = 80;
@@ -155,6 +154,8 @@ final class EditorWindow {
     /** The file that is open, or null if it was never saved. */
     private Path file;
     private long autosaved = System.nanoTime();
+    /** The automatic backup of the scene that is open, or null if there is none yet. */
+    private Path ownBackup;
     private final UiAction asLinks = new UiAction("Insert models as links", () -> { }).checkable(true);
     private final UiAction showEmpty = new UiAction("Empty nodes", () -> { }).checkable(true);
     private String title;
@@ -230,7 +231,7 @@ final class EditorWindow {
     // -------------------------------------------------------------- actions
 
     private void addActions(UiState ui, MenuBar menus, Toolbar tools) {
-        UiAction create = action(ui, "New scene", "file", "ctrl+n", () -> unlessModified(this::newScene));
+        UiAction create = action(ui, "New scene", "file", "ctrl+n", () -> unlessModified(this::startScene));
         UiAction open = action(ui, "Open...", "folder", "ctrl+o", () -> unlessModified(this::chooseScene));
         UiAction save = action(ui, "Save", "save", "ctrl+s", () -> save(() -> { }));
         UiAction saveAs = action(ui, "Save as...", null, "ctrl+shift+s", () -> saveAs(() -> { }));
@@ -255,7 +256,7 @@ final class EditorWindow {
         UiAction scale = action(ui, "Scale", null, "r", () -> modes.setValue(Mode.SCALE));
 
         menus.addMenu("File", new Menu().add(create).add(open).addSeparator().add(save).add(saveAs).addSeparator()
-                .add("Asset folder...", () -> unlessModified(() -> chooseFolder(this::newScene)))
+                .add("Asset folder...", () -> unlessModified(() -> chooseFolder(this::startScene)))
                 .add("Add another asset folder...", this::addFolder)
                 .add("Add classes of the game...", this::chooseJar).addSeparator()
                 .add("Quit", this::quit));
@@ -429,7 +430,8 @@ final class EditorWindow {
     }
 
     private void highlightMarkers() {
-        List<Spatial> items = document.getSelection().getItems();
+        Set<Spatial> items = Collections.newSetFromMap(new IdentityHashMap<>());
+        items.addAll(document.getSelection().getItems());
         shownMarkers.forEach((item, marker) -> {
             if (items.contains(item)) {
                 marker.addClass("chosen");
@@ -505,14 +507,21 @@ final class EditorWindow {
         newScene();
         assetManager.addClassLoader(gameClasses);
         if (first.isEmpty()) {
-            chooseFolder(() -> { });
+            chooseFolder(this::offerUnnamed);
             return;
         }
-        setFolders(first);
+        folders.set(first);
+        showFolders();
+        if (SceneEditor.getMissingFolders().isEmpty()) {
+            SceneEditor.rememberFolders(first);
+        } else {
+            messages.show(MessageKind.WARNING, "Folder not found",
+                    String.join("\n", SceneEditor.getMissingFolders()));
+        }
         if (scene != null) {
             open(scene);
         } else {
-            offerAutosave(null, folders.getFirst().resolve(UNNAMED), List.of());
+            offerUnnamed();
         }
     }
 
@@ -522,9 +531,13 @@ final class EditorWindow {
     }
 
     private void foldersChanged() {
+        showFolders();
+        SceneEditor.rememberFolders(folders.getAll());
+    }
+
+    private void showFolders() {
         browser.refresh();
         browser.setFolder(new Asset(""));
-        SceneEditor.rememberFolders(folders.getAll());
     }
 
     private void chooseFolder(Runnable next) {
@@ -573,11 +586,17 @@ final class EditorWindow {
                 .openModal(screen);
     }
 
+    private void startScene() {
+        newScene();
+        offerUnnamed();
+    }
+
     void newScene() {
         Node scene = new Node("Scene");
         scene.setShadowMode(ShadowMode.CastAndReceive);
         document.open(scene, null, List.of(), null);
         file = null;
+        ownBackup = null;
         view.getCamera().setLocation(new Vector3f(6, 5, 9));
         view.lookAt(Vector3f.ZERO);
     }
@@ -606,12 +625,19 @@ final class EditorWindow {
         return file == null ? folders.getFirst() : file.getParent();
     }
 
-    /** Returns the name for the asset manager, or tells the user that there is none. */
+    /** Returns the name for the asset manager, or tells the user that games could not load the file. */
     private String nameOf(Path chosen) {
         String name = folders.nameOf(chosen);
         if (name == null) {
             messages.show(MessageKind.WARNING, "Outside of the asset folders",
-                    "Games can only load what is in " + folders.getAll().get(0) + ".");
+                    "Games can only load what is in " + folders.getFirst() + '.');
+            return null;
+        }
+        Path other = folders.hiding(name, chosen);
+        if (other != null) {
+            messages.show(MessageKind.WARNING, "Hidden by another file",
+                    "Games would load " + other + ", because its asset folder comes first.");
+            return null;
         }
         return name;
     }
@@ -633,6 +659,7 @@ final class EditorWindow {
     private void show(Spatial scene, List<String> losses, String name, Path from, FileTime time) {
         document.open(scene, name, losses, time);
         file = from;
+        ownBackup = null;
         autosaved = System.nanoTime();
         view.focusOn(document.getRoot());
         if (!losses.isEmpty()) {
@@ -644,28 +671,37 @@ final class EditorWindow {
 
     // ---------------------------------------------------- automatic backups
 
+    /** Offers the backup of a scene that never had a name, if nothing would be lost by opening it. */
+    private void offerUnnamed() {
+        if (!folders.isEmpty() && file == null && !document.isModified()) {
+            offerAutosave(null, null, List.of());
+        }
+    }
+
     /**
      * Asks whether to go on with what was not saved, for example after a power failure.
      *
      * @param losses what the scene itself has lost, which its backup does not have either
      */
     private void offerAutosave(String name, Path of, List<String> losses) {
-        Path backup = of == null ? null : SceneFiles.autosaveOf(of);
+        Path backup = backupOf(of);
         FileTime time = AssetFolders.timeOf(backup);
-        FileTime scene = AssetFolders.timeOf(of);
-        if (time == null || scene != null && scene.compareTo(time) > 0) {
+        if (time == null) {
             return;
         }
+        FileTime scene = AssetFolders.timeOf(of);
+        boolean old = scene != null && scene.compareTo(time) > 0;
         new MessageBox(MessageKind.QUESTION, "Open the automatic backup?",
                 "The editor was closed before the last changes of " + (name == null ? "a new scene" : name)
-                + " were saved.")
+                + " were saved." + (old ? " The file has been changed since then." : ""))
                 .option("Open backup", () -> {
                     try {
-                        Loaded loaded = files.openAutosave(name == null ? UNNAMED : name, backup);
+                        Loaded loaded = files.openAutosave(name == null ? "New scene" : name, backup);
                         List<String> all = new ArrayList<>(losses);
                         all.addAll(loaded.losses);
-                        show(loaded.scene, all, name, name == null ? null : of, scene);
+                        show(loaded.scene, all, name, of, scene);
                         document.setUnsaved();
+                        ownBackup = backup;
                     } catch (SceneFileException ex) {
                         fail("The backup can't be opened", ex);
                     }
@@ -673,28 +709,53 @@ final class EditorWindow {
                 .option("Delete backup", () -> delete(backup)).cancel("Later").openModal(screen);
     }
 
-    /** Keeps the changes every few minutes, but not while the user is moving something. */
-    private void autosave() {
-        if (folders.isEmpty() || !document.isModified() || gizmo.isActive()
-                || System.nanoTime() - autosaved < AUTOSAVE_NANOS) {
-            return;
-        }
-        autosaveNow();
+    private Path backupOf(Path of) {
+        return of == null ? folders.getFirst().resolve(".unnamed.autosave") : SceneFiles.autosaveOf(of);
     }
 
+    /** Keeps the changes every few minutes, but not while the user is moving something. */
+    private void autosave() {
+        if (!document.isModified()) {
+            // Everything was undone or saved.
+            deleteAutosave();
+        } else if (!folders.isEmpty() && !gizmo.isActive() && System.nanoTime() - autosaved > AUTOSAVE_NANOS) {
+            autosaveNow();
+        }
+    }
+
+    /** This must not fail, whatever happens, because the editor also calls it when it has to stop. */
     void autosaveNow() {
         autosaved = System.nanoTime();
         try {
             document.syncLights();
-            SceneFiles.autosave(document.getRoot(), file == null ? folders.getFirst().resolve(UNNAMED) : file);
-        } catch (IOException | RuntimeException ex) {
+            Path backup = backupOf(file);
+            if (!backup.equals(ownBackup) && Files.exists(backup)) {
+                keepOlder(backup);
+            }
+            SceneFiles.autosave(document.getRoot(), backup);
+            ownBackup = backup;
+        } catch (IOException | RuntimeException | Error ex) {
             LOGGER.log(Level.WARNING, "The automatic backup failed", ex);
         }
     }
 
+    /** The user has not decided about this backup yet, so it becomes a scene of its own. */
+    private void keepOlder(Path backup) throws IOException {
+        String name = file == null ? "New scene" : file.getFileName().toString().replaceFirst("\\.[^.]*$", "");
+        Path to = null;
+        for (int number = 1; to == null || Files.exists(to); number++) {
+            to = backup.resolveSibling(name + " backup " + number + SceneFiles.ENDING);
+        }
+        Files.move(backup, to);
+        browser.refresh();
+        messages.show(MessageKind.INFO, "The older backup is kept", to.getFileName().toString());
+    }
+
+    /** Only deletes what belongs to this scene, and not a backup that the user has not decided about. */
     private void deleteAutosave() {
-        if (!folders.isEmpty()) {
-            delete(SceneFiles.autosaveOf(file == null ? folders.getFirst().resolve(UNNAMED) : file));
+        if (ownBackup != null) {
+            delete(ownBackup);
+            ownBackup = null;
         }
     }
 
@@ -742,29 +803,20 @@ final class EditorWindow {
                 : name.substring(name.lastIndexOf('/') + 1).replaceFirst("\\.[^.]*$", "") + SceneFiles.ENDING;
         new FileDialog(FileDialog.Mode.SAVE, folderOfScene()).filter("Scenes", "j3o").setFileName(suggestion)
                 .onChoose(chosen -> {
-                    String wanted = nameOf(chosen.get(0));
+                    String given = chosen.get(0).getFileName().toString();
+                    Path target = chosen.get(0).resolveSibling(
+                            SceneFiles.isScene(given) ? given : given + SceneFiles.ENDING);
+                    String wanted = nameOf(target);
                     if (wanted == null) {
                         return;
                     }
-                    String ending = SceneFiles.isScene(wanted) ? "" : SceneFiles.ENDING;
-                    Path target = chosen.get(0).resolveSibling(chosen.get(0).getFileName() + ending);
-                    if (!document.getLosses().isEmpty() && isSameFile(target, file)) {
+                    if (!document.getLosses().isEmpty() && AssetFolders.isSame(target, file)) {
                         messages.show(MessageKind.WARNING, "Not saved",
                                 "Parts of this file could not be read and would be lost. Choose another name.");
                         return;
                     }
-                    write(wanted + ending, target, next);
+                    write(wanted, target, next);
                 }).openModal(screen);
-    }
-
-    /** Upper and lower case can be the same file. */
-    private static boolean isSameFile(Path one, Path other) {
-        try {
-            return one.equals(other) || other != null && Files.exists(one) && Files.exists(other)
-                    && Files.isSameFile(one, other);
-        } catch (IOException ex) {
-            return true;
-        }
     }
 
     void write(String name, Path target, Runnable next) {

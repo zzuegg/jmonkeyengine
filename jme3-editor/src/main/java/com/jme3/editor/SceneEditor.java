@@ -53,6 +53,7 @@ import java.util.stream.Collectors;
  */
 public class SceneEditor extends SimpleApplication {
 
+    private static final List<String> MISSING_FOLDERS = new ArrayList<>();
     private static final String FOLDER_KEY = "assetFolder";
 
     private final List<Path> folders;
@@ -122,11 +123,21 @@ public class SceneEditor extends SimpleApplication {
         return settings;
     }
 
+    /** Returns the folders that could not be opened again, for example because a drive is not connected. */
+    static List<String> getMissingFolders() {
+        return MISSING_FOLDERS;
+    }
+
     private static List<Path> lastFolders() {
         List<Path> result = new ArrayList<>();
         for (String last : preferences().get(FOLDER_KEY, "").split(Pattern.quote(File.pathSeparator))) {
-            if (!last.isEmpty() && Files.isDirectory(Path.of(last))) {
+            if (last.isEmpty()) {
+                continue;
+            }
+            if (Files.isDirectory(Path.of(last))) {
                 result.add(Path.of(last));
+            } else {
+                MISSING_FOLDERS.add(last);
             }
         }
         return result;

@@ -36,12 +36,15 @@ import com.jme3.asset.ModelKey;
 import com.jme3.light.AreaLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
+import com.jme3.light.LightProbe;
 import com.jme3.light.PointLight;
 import com.jme3.light.SpotLight;
+import com.jme3.material.MatParamOverride;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
+import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.AssetLinkNode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
@@ -49,6 +52,7 @@ import com.jme3.scene.Spatial;
 import com.jme3.scene.control.BillboardControl;
 import com.jme3.scene.instancing.InstancedNode;
 import com.jme3.scene.shape.Box;
+import com.jme3.shader.VarType;
 import com.jme3.system.JmeSystem;
 import java.util.ArrayList;
 import java.util.List;
@@ -337,6 +341,8 @@ public class SceneCommandsTest {
         link.attachLinkedChild(assetManager, key);
         link.setLocalTranslation(1, 2, 3);
         link.setUserData("kind", "tea");
+        link.addControl(new BillboardControl());
+        link.addMatParamOverride(new MatParamOverride(VarType.Float, "Glow", 2f));
         root.attachChildAt(link, 1);
         document.update();
         assertTrue(SceneDocument.isSealed(link));
@@ -346,6 +352,9 @@ public class SceneCommandsTest {
         Node copy = (Node) root.getChild(1);
         assertEquals("Pot", copy.getName());
         assertEquals("tea", copy.getUserData("kind"));
+        assertSame(copy, copy.getControl(BillboardControl.class).getSpatial());
+        assertSame(link, link.getControl(BillboardControl.class).getSpatial());
+        assertEquals(1, copy.getLocalMatParamOverrides().size());
         assertEquals(new Vector3f(1, 2, 3), copy.getLocalTranslation());
         assertTrue(!SceneDocument.isSealed(copy) && copy.getQuantity() == 1);
     }
@@ -354,5 +363,49 @@ public class SceneCommandsTest {
     void onlyNodesWithNothingInThemAreEmpty() {
         assertEquals(List.of("Inner", "Last"), document.getEmptyNodes().stream().map(Spatial::getName).sorted()
                 .collect(Collectors.toList()));
+    }
+
+    @Test
+    void aCopiedLightProbeCanBeMovedAlone() {
+        LightProbe probe = new LightProbe();
+        probe.setPosition(new Vector3f(1, 2, 3));
+        probe.getArea().setRadius(7);
+        Node lamp = new Node("Lamp");
+        lamp.addLight(probe);
+        root.attachChild(lamp);
+        document.update();
+        // Both are selected, but there must be only one copy of the light.
+        document.getSelection().set(List.of(lamp, document.getHandle(probe)));
+        commands.duplicate();
+        assertEquals(1, root.getLocalLightList().size());
+        assertEquals(1, lamp.getLocalLightList().size());
+        LightProbe copy = (LightProbe) root.getChild("Lamp 2").getLocalLightList().get(0);
+        copy.setPosition(new Vector3f(9, 9, 9));
+        copy.getArea().setRadius(1);
+        assertEquals(new Vector3f(1, 2, 3), probe.getPosition());
+        assertEquals(7, probe.getArea().getRadius());
+    }
+
+    @Test
+    void aStackStaysAStackWhenItIsPutDown() {
+        Material material = new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md");
+        List<Spatial> stack = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            Geometry box = new Geometry("Box", new Box(1, 1, 1));
+            box.setMaterial(material);
+            box.setLocalTranslation(30, 9 - 3 * i, 0);
+            stack.add(box);
+        }
+        Geometry sky = new Geometry("Sky", new Box(50, 5, 50));
+        sky.setMaterial(material);
+        sky.setQueueBucket(Bucket.Sky);
+        root.attachChild(sky);
+        stack.forEach(root::attachChild);
+        document.update();
+        document.updateGeometry();
+        document.getSelection().set(stack);
+        commands.putDown();
+        assertEquals(1, stack.get(1).getLocalTranslation().y, 1e-4f);
+        assertEquals(3, stack.get(0).getLocalTranslation().y, 1e-4f);
     }
 }

@@ -183,16 +183,44 @@ public class SceneFilesTest {
     @Test
     void linksStayLinksAndAreFound() throws Exception {
         files.save(new Node("Part"), folder.resolve("part.j3o"), List.of());
-        ModelKey key = new ModelKey("part.j3o");
-        AssetLinkNode link = new AssetLinkNode("Link", key);
-        link.attachLinkedChild(files.openLinked(key), key);
         Node scene = new Node("Scene");
-        scene.attachChild(link);
+        scene.attachChild(link("part.j3o"));
         files.save(scene, folder.resolve("scene.j3o"), List.of());
         Spatial read = files.open("scene.j3o").scene;
         assertEquals("Part", ((Node) ((Node) read).getChild("Link")).getChild(0).getName());
         assertTrue(SceneFiles.hasLink(read, "part.j3o"));
         assertFalse(SceneFiles.hasLink(read, "scene.j3o"));
+    }
+
+    @Test
+    void aLinkedModelMayMissFilesThatItsLoaderDoesNotNeed() throws Exception {
+        Files.writeString(folder.resolve("chair.obj"), "mtllib chair.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+        Node scene = new Node("Scene");
+        scene.attachChild(link("chair.obj"));
+        Path file = folder.resolve("scene.j3o");
+        files.save(scene, file, List.of());
+        SceneFiles.Loaded again = files.open("scene.j3o");
+        assertEquals(List.of(), again.losses);
+        files.save(again.scene, file, List.of());
+    }
+
+    @Test
+    void aMissingLinkedFileIsNamed() throws Exception {
+        files.save(new Node("Part"), folder.resolve("part.j3o"), List.of());
+        Node scene = new Node("Scene");
+        scene.attachChild(link("part.j3o"));
+        Files.delete(folder.resolve("part.j3o"));
+        assetManager.clearCache();
+        SceneFiles.SceneFileException ex = assertThrows(SceneFiles.SceneFileException.class,
+                () -> files.save(scene, folder.resolve("scene.j3o"), List.of()));
+        assertTrue(ex.getMessage().contains("part.j3o"), ex.getMessage());
+    }
+
+    private AssetLinkNode link(String name) throws Exception {
+        ModelKey key = new ModelKey(name);
+        AssetLinkNode link = new AssetLinkNode("Link", key);
+        link.attachLinkedChild(files.openLinked(key), key);
+        return link;
     }
 
     @Test
@@ -213,10 +241,16 @@ public class SceneFilesTest {
         Path file = folder.resolve("scene.j3o");
         files.save(new Node("Saved"), file, List.of());
         byte[] before = Files.readAllBytes(file);
-        SceneFiles.autosave(new Node("Changed"), file);
+        SceneFiles.autosave(new Node("Changed"), SceneFiles.autosaveOf(file));
         assertArrayEquals(before, Files.readAllBytes(file));
         assertEquals("Changed", files.openAutosave("scene.j3o", SceneFiles.autosaveOf(file)).scene.getName());
         assertEquals("Saved", files.open("scene.j3o").scene.getName());
+
+        // Models of other formats have backups too.
+        Path model = folder.resolve("level.gltf");
+        Files.writeString(model, "{}");
+        SceneFiles.autosave(new Node("Changed"), SceneFiles.autosaveOf(model));
+        assertEquals("Changed", files.openAutosave("level.gltf", SceneFiles.autosaveOf(model)).scene.getName());
     }
 
     @Test
@@ -237,6 +271,9 @@ public class SceneFilesTest {
             assertEquals(one.resolve("new.txt"), folders.fileOf("Models/new.txt"));
             assertEquals("Models/second.txt", folders.nameOf(two.resolve("second.txt")));
             assertNull(folders.nameOf(folder.resolve("else.txt")));
+            assertEquals(one.resolve("both.txt"), folders.hiding("Models/both.txt", two.resolve("both.txt")));
+            assertNull(folders.hiding("Models/both.txt", one.resolve("both.txt")));
+            assertNull(folders.hiding("Models/new.txt", two.resolve("new.txt")));
         } finally {
             folders.set(List.of());
         }

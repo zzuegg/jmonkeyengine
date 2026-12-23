@@ -59,6 +59,7 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -123,6 +124,9 @@ final class SceneFiles {
         private final List<String> missingClasses = new ArrayList<>();
         private final List<String> missingFiles = new ArrayList<>();
         private final Set<AssetKey<?>> requested = new LinkedHashSet<>();
+        /** What is being loaded now: a file, and what it needs. */
+        private final List<AssetKey<?>> loading = new ArrayList<>();
+        private final Set<AssetKey<?>> ofOthers = new HashSet<>();
 
         private Watch(AssetManager assetManager, boolean onlyScenes) {
             this.assetManager = assetManager;
@@ -153,8 +157,15 @@ final class SceneFiles {
         @SuppressWarnings("rawtypes")
         public void assetDependencyNotFound(AssetKey parent, AssetKey missing) {
             // Loaders of other formats also look for files that do not have to be there.
-            if (Thread.currentThread() == thread && onlyScenes) {
+            if (Thread.currentThread() != thread || !onlyScenes) {
+                return;
+            }
+            loading.remove(missing);
+            if (loading.stream().allMatch(key -> key.getExtension().isEmpty() || key.getExtension().startsWith("j3"))) {
                 missing(missing);
+            } else {
+                // The scene only has a link to such a model, so it loses nothing.
+                ofOthers.add(missing);
             }
         }
 
@@ -163,17 +174,24 @@ final class SceneFiles {
         public void assetRequested(AssetKey key) {
             if (Thread.currentThread() == thread) {
                 requested.add(key);
+                // The engine does not say when it has found something in the cache.
+                if (key.getCacheType() == null || assetManager.getFromCache((AssetKey<?>) key) == null) {
+                    loading.add(key);
+                }
             }
         }
 
         @Override
         @SuppressWarnings("rawtypes")
         public void assetLoaded(AssetKey key) {
-            // Only missing ones matter.
+            if (Thread.currentThread() == thread) {
+                loading.remove(key);
+            }
         }
 
         /** Finds files that were deleted and are only still there because the asset manager keeps them. */
         private void checkRequested() throws IOException {
+            requested.removeAll(ofOthers);
             for (AssetKey<?> key : requested) {
                 AssetInfo info = assetManager.locateAsset(key);
                 if (info == null) {
@@ -236,7 +254,8 @@ final class SceneFiles {
     /** Opens the automatic backup of a scene instead of the scene. */
     Loaded openAutosave(String name, Path file) throws SceneFileException {
         assetManager.clearCache();
-        return load(name, new ModelKey(name), file);
+        // The model can have another format, but its backup is always a scene.
+        return load(name, new ModelKey(name + ENDING), file);
     }
 
     /** Loads a model as a game does that finds a link to it. */
@@ -260,10 +279,10 @@ final class SceneFiles {
     }
 
     private Loaded load(String name, ModelKey key, Path backup) throws SceneFileException {
-        try (Watch watch = new Watch(assetManager, isScene(name))) {
+        try (Watch watch = new Watch(assetManager, isScene(key.getName()))) {
             Object asset;
             try {
-                asset = isScene(name) ? loadFile(key, backup) : assetManager.loadModel(key);
+                asset = isScene(key.getName()) ? loadFile(key, backup) : assetManager.loadModel(key);
             } catch (AssetNotFoundException ex) {
                 throw new SceneFileException("The file " + ex.getMessage() + " does not exist in the asset folder.",
                         List.of(), ex);
@@ -282,7 +301,7 @@ final class SceneFiles {
         }
     }
 
-    private static ModelKey keyOf(String name) {
+    static ModelKey keyOf(String name) {
         String lower = name.toLowerCase(Locale.ROOT);
         if (lower.endsWith(".gltf") || lower.endsWith(".glb")) {
             // Games keep in the extras what the engine does not know, and it would be missing after saving.
@@ -354,20 +373,22 @@ final class SceneFiles {
 
     /** Tells whether a link to a file is in a scene, or in anything that it links to. */
     static boolean hasLink(Spatial scene, String name) {
-        boolean[] found = new boolean[1];
-        scene.depthFirstTraversal(item -> {
-            if (item instanceof AssetLinkNode) {
-                for (ModelKey key : ((AssetLinkNode) item).getAssetLoaderKeys()) {
-                    found[0] |= key.getName().equals(name);
-                }
-            }
-        });
-        return found[0];
+        return linksOf(scene).stream().anyMatch(key -> key.getName().equals(name));
     }
 
-    /** Writes what is there now, without any check, beside the file of the scene. */
-    static void autosave(Spatial scene, Path file) throws IOException {
-        replace(autosaveOf(file), write(scene), false);
+    private static Set<ModelKey> linksOf(Spatial scene) {
+        Set<ModelKey> keys = new LinkedHashSet<>();
+        scene.depthFirstTraversal(item -> {
+            if (item instanceof AssetLinkNode) {
+                keys.addAll(((AssetLinkNode) item).getAssetLoaderKeys());
+            }
+        });
+        return keys;
+    }
+
+    /** Writes what is there now, without any check. */
+    static void autosave(Spatial scene, Path backup) throws IOException {
+        replace(backup, write(scene), false);
     }
 
     private static byte[] write(Spatial scene) throws IOException {
@@ -429,6 +450,12 @@ final class SceneFiles {
 
     /** Turns a scene into the content of a file, and makes sure that nothing is lost. */
     private byte[] verified(Spatial scene, Collection<String> accepted) throws IOException, SceneFileException {
+        for (ModelKey key : linksOf(scene)) {
+            if (assetManager.getFromCache(key) == null && assetManager.locateAsset(key) == null) {
+                throw new SceneFileException("The scene was not saved. It has a link to " + key.getName()
+                        + ", which is missing. Put the file back, or delete the link.", List.of(), null);
+            }
+        }
         byte[] data = write(scene);
         try (Watch watch = new Watch(assetManager, true)) {
             BinaryImporter importer = BinaryImporter.getInstance();

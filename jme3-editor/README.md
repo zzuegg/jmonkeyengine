@@ -45,7 +45,8 @@ saves.
   the object its own material.
 - Linked models (`AssetLinkNode`), terrains and instanced nodes can be moved, but their insides can't be changed.
 - Changes that are not saved are kept every two minutes, and when the editor has to stop because of an error, in
-  `.MyScene.j3o.autosave`. The editor offers them when you open the scene again.
+  `.MyScene.j3o.autosave`. The editor offers them when you open the scene again. A backup that
+  you have not decided about is never replaced: it becomes a scene such as `MyScene backup 1.j3o`.
 
 ## Limits
 

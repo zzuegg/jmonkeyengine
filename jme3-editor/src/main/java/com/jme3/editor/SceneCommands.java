@@ -32,28 +32,36 @@
 package com.jme3.editor;
 
 import com.jme3.asset.AssetManager;
+import com.jme3.asset.ModelKey;
 import com.jme3.bounding.BoundingBox;
 import com.jme3.collision.CollisionResult;
 import com.jme3.collision.CollisionResults;
 import com.jme3.light.Light;
+import com.jme3.light.LightProbe;
+import com.jme3.light.OrientedBoxProbeArea;
+import com.jme3.material.MatParamOverride;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Ray;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
+import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.AssetLinkNode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
+import com.jme3.scene.Spatial.CullHint;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.shape.Cylinder;
 import com.jme3.ui.editor.History;
 import com.jme3.ui.editor.SceneMover;
+import com.jme3.scene.control.Control;
 import com.jme3.util.clone.Cloner;
 import com.jme3.util.clone.IdentityCloneFunction;
 import com.jme3.util.mikktspace.MikktspaceTangentGenerator;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -90,6 +98,8 @@ final class SceneCommands {
     private final List<Spatial> copied = new ArrayList<>();
     private final List<Transform> copiedPlaces = new ArrayList<>();
     private final List<Light> copiedLights = new ArrayList<>();
+    /** What had the lights. In another scene, they light all of it. */
+    private final List<Spatial> copiedOwners = new ArrayList<>();
 
     SceneCommands(SceneDocument document, AssetManager assetManager) {
         this.document = document;
@@ -224,7 +234,7 @@ final class SceneCommands {
         List<Spatial> owners = new ArrayList<>();
         List<Light> lightCopies = new ArrayList<>();
         for (Light light : lights) {
-            Light copy = light.clone();
+            Light copy = copyOf(light);
             copy.setName(uniqueName(document.getHandle(light).getName(), names));
             lightCopies.add(copy);
             owners.add(document.getHandle(light).getOwner());
@@ -255,7 +265,49 @@ final class SceneCommands {
         cloner.setCloneFunction(Mesh.class, new IdentityCloneFunction<Mesh>());
         // Only the item, and not what it hangs on.
         cloner.setClonedValue(item.getParent(), null);
-        return cloner.clone(item);
+        Spatial copy = cloner.clone(item);
+        ownProbes(copy);
+        return copy;
+    }
+
+    /** Copies of light probes share their place and area with the original, so moving one would move both. */
+    private static void ownProbes(Spatial copy) {
+        copy.depthFirstTraversal(item -> {
+            List<Light> lights = new ArrayList<>();
+            item.getLocalLightList().forEach(lights::add);
+            if (lights.stream().anyMatch(light -> light instanceof LightProbe)) {
+                lights.forEach(item::removeLight);
+                lights.forEach(light -> item.addLight(copyOf(light)));
+            }
+        });
+    }
+
+    static Light copyOf(Light light) {
+        if (!(light instanceof LightProbe)) {
+            return light.clone();
+        }
+        LightProbe probe = (LightProbe) light;
+        LightProbe copy = new LightProbe();
+        copy.setName(probe.getName());
+        copy.setColor(probe.getColor());
+        copy.setEnabled(probe.isEnabled());
+        copy.setPrefilteredMap(probe.getPrefilteredEnvMap());
+        copy.setNbMipMaps(probe.getNbMipMaps());
+        if (probe.getShCoeffs() != null) {
+            copy.setShCoeffs(Arrays.stream(probe.getShCoeffs()).map(Vector3f::clone).toArray(Vector3f[]::new));
+        }
+        copy.setReady(probe.isReady());
+        copy.setAreaType(probe.getAreaType());
+        if (probe.getArea() instanceof OrientedBoxProbeArea) {
+            OrientedBoxProbeArea from = (OrientedBoxProbeArea) probe.getArea();
+            OrientedBoxProbeArea to = (OrientedBoxProbeArea) copy.getArea();
+            to.setExtent(from.getExtent().clone());
+            to.setRotation(from.getRotation().clone());
+        } else {
+            copy.getArea().setRadius(probe.getArea().getRadius());
+        }
+        copy.setPosition(probe.getPosition().clone());
+        return copy;
     }
 
     /** Remembers what is selected, for {@link #paste}. */
@@ -268,11 +320,15 @@ final class SceneCommands {
         copied.clear();
         copiedPlaces.clear();
         copiedLights.clear();
+        copiedOwners.clear();
         for (Spatial item : items) {
             copied.add(copyOf(item));
             copiedPlaces.add(item.getWorldTransform().clone());
         }
-        lights.forEach(light -> copiedLights.add(light.clone()));
+        for (Light light : lights) {
+            copiedLights.add(copyOf(light));
+            copiedOwners.add(document.getHandle(light).getOwner());
+        }
     }
 
     /**
@@ -297,18 +353,24 @@ final class SceneCommands {
             items.add(item);
         }
         List<Light> lights = new ArrayList<>();
-        for (Light light : copiedLights) {
-            Light copy = light.clone();
+        List<Spatial> owners = new ArrayList<>();
+        for (int i = 0; i < copiedLights.size(); i++) {
+            Light light = copiedLights.get(i);
+            Light copy = copyOf(light);
+            owners.add(document.contains(copiedOwners.get(i)) ? copiedOwners.get(i) : document.getRoot());
             copy.setName(uniqueName(light.getName() == null ? LightHandle.describe(light) : light.getName(), names));
             lights.add(copy);
         }
-        Spatial owner = document.getRoot();
         history().run("paste", () -> {
             items.forEach(parent::attachChild);
-            lights.forEach(owner::addLight);
+            for (int i = 0; i < lights.size(); i++) {
+                owners.get(i).addLight(lights.get(i));
+            }
         }, () -> {
             items.forEach(Spatial::removeFromParent);
-            lights.forEach(owner::removeLight);
+            for (int i = 0; i < lights.size(); i++) {
+                owners.get(i).removeLight(lights.get(i));
+            }
         });
         document.update();
         List<Spatial> added = new ArrayList<>(items);
@@ -319,27 +381,39 @@ final class SceneCommands {
 
     /** Moves what is selected down onto what is below, or onto the ground at height 0. */
     void putDown() {
-        List<Spatial> items = new ArrayList<>();
+        List<Spatial> items = parts();
+        if (items.isEmpty()) {
+            return;
+        }
+        // The lowest one first, so that a stack stays a stack.
+        items.sort(Comparator.comparingDouble(SceneCommands::bottomOf));
         List<Vector3f> before = new ArrayList<>();
         List<Vector3f> after = new ArrayList<>();
-        List<Spatial> parts = parts();
-        for (Spatial item : parts) {
-            Vector3f place = item.getWorldTranslation();
-            float bottom = place.y;
-            Vector3f from = place.clone();
+        List<Spatial> waiting = new ArrayList<>(items);
+        for (Spatial item : items) {
+            Vector3f from = item.getWorldTranslation().clone();
             if (item.getWorldBound() instanceof BoundingBox) {
+                // From the top, because it can be sunk into the ground.
                 BoundingBox box = (BoundingBox) item.getWorldBound();
-                bottom = box.getCenter().y - box.getYExtent();
-                from.set(box.getCenter());
+                from.set(box.getCenter()).addLocal(0, box.getYExtent(), 0);
             }
-            float ground = groundBelow(from, parts);
-            items.add(item);
+            Vector3f place = item.getWorldTranslation().clone();
+            place.y += groundBelow(from, waiting) - bottomOf(item);
             before.add(item.getLocalTranslation().clone());
-            after.add(item.getParent().worldToLocal(place.add(0, ground - bottom, 0), null));
+            after.add(item.getParent().worldToLocal(place, null));
+            item.setLocalTranslation(after.get(after.size() - 1));
+            document.updateGeometry();
+            waiting.remove(item);
         }
-        if (!items.isEmpty()) {
-            history().run("put down", () -> place(items, after), () -> place(items, before));
+        history().run("put down", () -> place(items, after), () -> place(items, before));
+    }
+
+    private static double bottomOf(Spatial item) {
+        if (item.getWorldBound() instanceof BoundingBox) {
+            BoundingBox box = (BoundingBox) item.getWorldBound();
+            return box.getCenter().y - box.getYExtent();
         }
+        return item.getWorldTranslation().y;
     }
 
     private static void place(List<Spatial> items, List<Vector3f> places) {
@@ -348,15 +422,22 @@ final class SceneCommands {
         }
     }
 
+    private static boolean isIn(Spatial item, List<Spatial> parts) {
+        for (Spatial at = item; at != null; at = at.getParent()) {
+            if (parts.contains(at)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private float groundBelow(Vector3f from, List<Spatial> without) {
         CollisionResults hits = new CollisionResults();
         document.getRoot().collideWith(new Ray(from, new Vector3f(0, -1, 0)), hits);
         for (CollisionResult hit : hits) {
-            Spatial at = hit.getGeometry();
-            while (at != null && !without.contains(at)) {
-                at = at.getParent();
-            }
-            if (at == null) {
+            Geometry geometry = hit.getGeometry();
+            if (geometry.getQueueBucket() != Bucket.Sky && geometry.getCullHint() != CullHint.Always
+                    && hit.getContactNormal().y > 0 && !isIn(geometry, without)) {
                 return hit.getContactPoint().y;
             }
         }
@@ -374,6 +455,8 @@ final class SceneCommands {
         List<Spatial> copies = new ArrayList<>();
         for (Spatial link : links) {
             Node copy = new Node(link.getName());
+            copy.setBatchHint(link.getLocalBatchHint());
+            link.getLocalMatParamOverrides().forEach(override -> copy.addMatParamOverride((MatParamOverride) override.clone()));
             copy.setLocalTransform(link.getLocalTransform().clone());
             copy.setCullHint(link.getLocalCullHint());
             copy.setShadowMode(link.getLocalShadowMode());
@@ -382,13 +465,37 @@ final class SceneCommands {
                 copy.setUserData(key, link.getUserData(key));
             }
             for (Light light : link.getLocalLightList()) {
-                copy.addLight(light.clone());
+                copy.addLight(copyOf(light));
             }
-            ((Node) link).getChildren().forEach(child -> copy.attachChild(copyOf(child)));
+            contentOf((AssetLinkNode) link).forEach(copy::attachChild);
+            // Controls can only be copied with what they belong to.
+            Spatial other = copyOf(link);
+            while (other.getNumControls() > 0) {
+                Control control = other.getControl(0);
+                other.removeControl(control);
+                copy.addControl(control);
+            }
             copies.add(copy);
         }
         history().run("make own copy", () -> swap(places, copies, false), () -> swap(places, copies, true));
         select(copies);
+    }
+
+    /** Copies what a link shows, with the extras of glTF files, which links leave out as games do. */
+    private List<Spatial> contentOf(AssetLinkNode link) {
+        List<Spatial> result = new ArrayList<>();
+        for (ModelKey key : link.getAssetLoaderKeys()) {
+            ModelKey full = SceneFiles.keyOf(key.getName());
+            if (full.getClass() == ModelKey.class || assetManager.locateAsset(full) == null) {
+                result.clear();
+                break;
+            }
+            result.add(copyOf(assetManager.loadModel(full)));
+        }
+        if (result.isEmpty()) {
+            link.getChildren().forEach(child -> result.add(copyOf(child)));
+        }
+        return result;
     }
 
     private static void swap(List<Place> places, List<Spatial> copies, boolean back) {
@@ -464,9 +571,11 @@ final class SceneCommands {
     }
 
     private List<Light> lights() {
+        List<Spatial> parts = parts();
         List<Light> result = new ArrayList<>();
         for (Spatial item : document.getSelection().getItems()) {
-            if (item instanceof LightHandle) {
+            // The light of something that is also selected goes with it.
+            if (item instanceof LightHandle && !isIn(((LightHandle) item).getOwner(), parts)) {
                 result.add(((LightHandle) item).getLight());
             }
         }

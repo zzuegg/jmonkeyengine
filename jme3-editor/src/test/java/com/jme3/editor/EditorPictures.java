@@ -336,9 +336,25 @@ public final class EditorPictures {
         step(() -> editor.getWindow().open("Scenes/Work.j3o"));
         step(() -> editor.getWindow().getDocument().getSelection().set(part("Floor")));
         step(() -> key(KeyInput.KEY_DELETE, 0));
+        step(() -> expect(editor.getWindow().getDocument().isModified(), "Nothing was deleted"));
         step(() -> editor.getWindow().autosaveNow());
+        step(() -> expect(Files.exists(assets.get(0).resolve("Scenes/.Work.j3o.autosave")), "There is no backup"));
         step(() -> editor.getWindow().open("Scenes/Work.j3o"));
         picture("w3-backup");
+        // A backup that waits for a decision is kept when there is another one.
+        step(() -> clickText("Later", 0));
+        step(() -> editor.getWindow().getDocument().getSelection().set(part("Car")));
+        step(() -> key(KeyInput.KEY_DELETE, 0));
+        step(() -> editor.getWindow().autosaveNow());
+        step(() -> expect(Files.exists(assets.get(0).resolve("Scenes/Work backup 1.j3o")), "A backup is lost"));
+        step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL));
+        step(() -> { });
+        step(() -> expect(!Files.exists(assets.get(0).resolve("Scenes/.Work.j3o.autosave")),
+                "There is a backup of what was undone"));
+        step(() -> editor.getWindow().getDocument().getSelection().set(part("Floor")));
+        step(() -> key(KeyInput.KEY_DELETE, 0));
+        step(() -> editor.getWindow().autosaveNow());
+        step(() -> editor.getWindow().open("Scenes/Work.j3o"));
         step(() -> clickText("Open backup", 0));
         step(() -> expect(part("Floor") == null && part("Car") instanceof AssetLinkNode, "This is not the backup"));
         step(() -> expect(editor.getWindow().getDocument().isModified(), "The backup counts as saved"));
@@ -374,10 +390,16 @@ public final class EditorPictures {
         picture("t3-saved");
         step(() -> timed("Opening the copy", () -> editor.getWindow().open("Scenes/Tour.j3o")));
         picture("t4-copy");
+        timeFrames("with");
+        menu("View", "Empty nodes");
+        timeFrames("without");
+    }
+
+    private void timeFrames(String how) {
         long[] start = new long[1];
         step(() -> start[0] = System.nanoTime());
         step(() -> wait = 30);
-        step(() -> System.out.printf("30 frames take %.0f ms%n", (System.nanoTime() - start[0]) / 1e6));
+        step(() -> System.out.printf("30 frames %s markers take %.0f ms%n", how, (System.nanoTime() - start[0]) / 1e6));
     }
 
     private static void timed(String what, Runnable command) {
