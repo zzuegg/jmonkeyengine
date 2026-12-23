@@ -41,6 +41,7 @@ final class TrayRace extends Entity {
     private static final float COUNT = 3;
     private static final float STRIPE = 11;                     // how long a striped patch is
     private static final float STRIPE_WIDTH = 1.05f;            // half of it
+    private static final float TRAYS = 1.65f;                   // how far apart they stay
     private static final float HOP = 6.2f;
     private static final float GRAVITY = 20;
     private static final float START = 5;
@@ -329,6 +330,14 @@ final class TrayRace extends Entity {
             if (Math.abs(BALLS[i] - dash.s) < 3 && dash.air <= 0 && dash.s < BALLS[i]) {
                 dash.lift = HOP;
             }
+        }
+        // the trays push each other aside
+        float between = dash.side - me.side;
+        float near = TRAYS - FastMath.sqrt(between * between + (dash.s - me.s) * (dash.s - me.s));
+        if (near > 0 && Math.abs(me.air - dash.air) < .5f) {
+            float push = Math.signum(between == 0 ? 1 : between) * Math.min(near, 5 * dt);
+            me.side = FastMath.clamp(me.side - push * .5f, -half - .5f, half + .5f);
+            dash.side += push;
         }
         boolean leads = me.s > dash.s;
         if (leads != ahead && me.s > 20) {

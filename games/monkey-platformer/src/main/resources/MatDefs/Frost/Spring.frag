@@ -48,5 +48,5 @@ void main(){
     float glint = pow(max(dot(n, normalize(s + v)), 0.0), 260.0) * 1.2 * calm;
     vec3 color = mix(water, m_Sky.rgb, fresnel) + m_SunColor.rgb * glint;
     float alpha = mix(0.93, 0.55, shallow * 0.8);
-    gl_FragColor = vec4(color, clamp(alpha + fresnel * 0.4 + foam, 0.0, 1.0));
+    gl_FragColor = vec4(color, clamp(alpha + fresnel * 0.4 + foam, 0.0, 0.9));
 }

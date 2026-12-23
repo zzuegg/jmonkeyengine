@@ -4,6 +4,8 @@ import com.jme3.effect.ParticleEmitter;
 import com.jme3.effect.ParticleMesh;
 import com.jme3.effect.shapes.EmitterBoxShape;
 import com.jme3.material.Material;
+import com.jme3.material.RenderState.BlendEquationAlpha;
+import com.jme3.material.RenderState.BlendMode;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
@@ -64,6 +66,8 @@ final class Kettle extends Entity {
         ParticleEmitter e = new ParticleEmitter("Steam", ParticleMesh.Type.Triangle, count);
         Material m = new Material(session.getAssets(), "Common/MatDefs/Misc/Particle.j3md");
         m.setTexture("Texture", session.getAssets().loadTexture("Effects/puff.png"));
+        m.getAdditionalRenderState().setBlendMode(BlendMode.Alpha);
+        m.getAdditionalRenderState().setBlendEquationAlpha(BlendEquationAlpha.Max);
         e.setMaterial(m);
         e.setStartColor(new ColorRGBA(.80f, .88f, .96f, .20f));
         e.setEndColor(new ColorRGBA(.85f, .92f, 1, 0));

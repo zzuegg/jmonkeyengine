@@ -16,6 +16,8 @@ MaterialDef Stripes {
 
         RenderState {
             Blend Alpha
+            // The alpha channel tells the sun shadows how much light is not from the sun, and must not add up to 1
+            BlendEquationAlpha Max
             DepthWrite Off
             FaceCull Off
             PolyOffset -1 -1

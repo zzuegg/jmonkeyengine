@@ -18,6 +18,7 @@ uniform sampler2D m_SnowColor;
 uniform sampler2D m_SnowSurface;
 uniform float m_Radius;
 uniform float m_Hidden;
+uniform vec3 m_Behind;
 
 varying vec3 at;
 varying vec3 axisX;
@@ -41,11 +42,13 @@ float pebbles(vec3 q){
 }
 
 void main(){
-    // A pattern of holes that stays on the screen, for a ball that stands in front of Jaime
+    // A round window with a pattern of holes that stays on the screen, for a ball that stands in front of Jaime
     if(m_Hidden > 0.01){
+        vec3 way = normalize(m_Behind - g_CameraPosition);
+        float hidden = m_Hidden * smoothstep(1.45, 0.75, length(cross(PBRLightingUtils_getWorldPosition() - g_CameraPosition, way)));
         ivec2 s = ivec2(gl_FragCoord.xy) & 3;
         int order = ((s.x ^ s.y) & 1) * 8 + (s.y & 1) * 4 + (((s.x ^ s.y) >> 1) & 1) * 2 + ((s.y >> 1) & 1);
-        if(float(order) + 0.5 < m_Hidden * 16.0) discard;
+        if(float(order) + 0.5 < hidden * 16.0) discard;
     }
     vec3 p = PBRLightingUtils_getWorldPosition();
     vec3 n = PBRLightingUtils_getWorldNormal();

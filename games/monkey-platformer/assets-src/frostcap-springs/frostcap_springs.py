@@ -10,6 +10,8 @@ from pathlib import Path
 
 import numpy as np
 from scipy.ndimage import gaussian_filter
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "shared" / "assets-src" / "nature"))
 from artlib import Gltf, Part, box, join, smooth_normals, tube, unit  # noqa: E402
@@ -27,9 +29,9 @@ CAMP = (48, -2, 14.5, 15.0)
 FIELD = (-45, -7, 13.5, 14.0)
 PEAK = (0, -62, 11, 34.0)
 PLACES = [LANDING, MEADOW, TERRACE, COURT, CAMP, FIELD, PEAK]
-SHELF = (-20, 20, -4, 13, 7.0)                                 # x0, x1, z0, z1, height
+SHELF = (-20, 20, -5.2, 13, 7.0)                               # x0, x1, z0, z1, height
 LAKE = (-12, 12, -32, -4, 6.5)
-FAR_BANK = (-14, 14, -45, -32, 7.0)
+FAR_BANK = (-14, 14, -45, -30.8, 7.0)
 STEAM_LEDGE = (-46, 20.5, 7.5, 15.0)
 FRIEND_LEDGE = (-46, -26.5, 6.5, 22.5)
 ALCOVE = (43.5, 14.0)                                          # below the camp, behind the door of ice
@@ -452,6 +454,16 @@ def peak(level, rng):
     level.on("lantern", -9, 48, 1.2, id="chimes", name="Music in the Air", group="chimes")
 
 
+def whole(pos, tri):
+    """Only the island itself, without the crumbs that carving left in the air."""
+    links = np.concatenate([tri[:, [0, 1]], tri[:, [1, 2]]])
+    _, part = connected_components(coo_matrix((np.ones(len(links)), links.T), shape=(len(pos), len(pos))), directed=False)
+    keep = part == np.bincount(part).argmax()
+    at = np.cumsum(keep) - 1
+    print("crumbs", len(np.unique(part)) - 1)
+    return pos[keep], at[tri[keep[tri[:, 0]]]]
+
+
 def main():
     resources = Path(sys.argv[1])
     rng = np.random.default_rng(31)
@@ -465,7 +477,7 @@ def main():
         k = n.get("extras", {}).get("kind")
         kinds[k] = kinds.get(k, 0) + 1
     print("markers", kinds)
-    pos, tri = v.mesh()
+    pos, tri = whole(*v.mesh())
     normal = unit(0.6 * smooth_normals(pos, tri) + 0.4 * v.gradient(pos))
     terrain = Part(pos, tri, None, normal, paint(v, pos, normal))
     for (i, j), chunk in chunks(terrain, 25.0):

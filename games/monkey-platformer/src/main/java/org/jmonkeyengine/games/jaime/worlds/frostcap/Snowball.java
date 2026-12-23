@@ -651,9 +651,10 @@ final class Snowball extends Entity {
         model.setLocalScale(shownRadius);
         model.getMaterial().setFloat("Radius", shownRadius);
         // a ball between him and the camera is seen through
-        float wanted = state == State.HELD || ridden ? 0 : cover(session);
+        float wanted = state != State.FREE || ridden ? 0 : cover(session);
         hidden += (wanted - hidden) * (1 - (float) Math.exp(-9 * tpf));
         model.getMaterial().setFloat("Hidden", hidden < .02f ? 0 : hidden);
+        model.getMaterial().setVector3("Behind", session.getView().getNode().getLocalTranslation().add(0, .6f, 0));
     }
 
     /** How much of Jaime it hides from the camera. */
@@ -668,7 +669,7 @@ final class Snowball extends Entity {
             return 0;
         }
         float beside = d.subtractLocal(to.multLocal(along)).length();
-        return .6f * FastMath.clamp((shownRadius + .15f - beside) / .5f, 0, 1);
+        return .85f * FastMath.clamp((shownRadius + .15f - beside) / .5f, 0, 1);
     }
 
     // --- access ------------------------------------------------------------------------------------------
