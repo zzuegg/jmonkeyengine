@@ -51,7 +51,7 @@ public final class GlyphRun {
 
     private static final int CAPACITY = 64;
     /** Stops damaged fonts that replace glyphs by ever more glyphs. */
-    private static final int MAX_LENGTH = 1 << 16;
+    private static final int MAX_GROWTH = 1 << 16;
 
     int length;
     int[] glyphs = new int[CAPACITY];
@@ -72,6 +72,8 @@ public final class GlyphRun {
     /** The glyph that a mark is attached to, or -1. */
     int[] anchors = new int[CAPACITY];
     private int numLigatures;
+    /** The number of glyphs before any substitution. */
+    private int numAdded;
 
     /**
      * Creates an empty run.
@@ -85,6 +87,7 @@ public final class GlyphRun {
     public void clear() {
         length = 0;
         numLigatures = 0;
+        numAdded = 0;
     }
 
     /**
@@ -97,6 +100,7 @@ public final class GlyphRun {
      */
     public void add(int glyph, int codePoint, int start, int end) {
         reserve(length + 1);
+        numAdded++;
         int at = length++;
         glyphs[at] = glyph;
         codePoints[at] = codePoint;
@@ -127,9 +131,6 @@ public final class GlyphRun {
     }
 
     private void reserve(int size) {
-        if (size > MAX_LENGTH) {
-            throw new IndexOutOfBoundsException("Too many glyphs");
-        }
         if (size > glyphs.length) {
             int capacity = Math.max(size, glyphs.length * 2);
             glyphs = Arrays.copyOf(glyphs, capacity);
@@ -160,6 +161,9 @@ public final class GlyphRun {
 
     /** Repeats a glyph so that it is there a number of times. */
     void repeat(int at, int count) {
+        if (length + count - 1 > MAX_GROWTH + 4L * numAdded) {
+            throw new IndexOutOfBoundsException("Too many glyphs");
+        }
         reserve(length + count - 1);
         move(at + 1, at + count);
         length += count - 1;

@@ -48,7 +48,7 @@ import java.util.function.IntFunction;
  */
 final class TextShaper {
 
-    private static final int CACHE_SIZE = 1024;
+    private static final int CACHE_SIZE = 4096;
     private static final int TAB_SPACES = 4;
     private static final String MIRRORED = "()<>[]{}\u00ab\u00bb\u2039\u203a\u2264\u2265\u2045\u2046"
             + "\u207d\u207e\u208d\u208e\u2208\u220b\u226a\u226b\u2282\u2283\u2286\u2287\u2308\u2309\u230a\u230b"
