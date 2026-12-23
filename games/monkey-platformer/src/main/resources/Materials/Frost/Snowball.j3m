@@ -1,0 +1,6 @@
+Material Snowball : MatDefs/Frost/Snowball.j3md {
+    MaterialParameters {
+        SnowColor : Repeat Textures/Frost/Snow_Color.png
+        SnowSurface : Repeat Textures/Frost/Snow_Surface.png
+    }
+}

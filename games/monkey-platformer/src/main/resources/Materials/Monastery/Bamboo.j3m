@@ -1,0 +1,7 @@
+Material Bamboo : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : .20 .32 .06 1.0
+        SecondColor : .42 .44 .13 1.0
+        Roughness : .45
+    }
+}

@@ -1,6 +1,7 @@
 package org.jmonkeyengine.games.jaime.worlds.monastery;
 
 import com.jme3.asset.AssetManager;
+import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Node;
 import java.util.ArrayList;
@@ -10,6 +11,7 @@ import org.jmonkeyengine.games.jaime.entity.Entity;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.world.Level;
 import org.jmonkeyengine.games.jaime.worlds.WorldRules;
+import org.jmonkeyengine.games.shared.world.DaylightState;
 
 /** Cloud Monastery: the air remembers how Jaime flew, and carries everything the same way. */
 public final class MonasteryRules extends WorldRules {
@@ -21,6 +23,7 @@ public final class MonasteryRules extends WorldRules {
     private final List<Gate> gates = new ArrayList<>();
     private final ScriptWords words = new ScriptWords(this);
     private WindView view;
+    private Petals petals;
 
     /** @param test true for the grey test level */
     public MonasteryRules(boolean test) {
@@ -41,6 +44,7 @@ public final class MonasteryRules extends WorldRules {
             case "storm" -> new Storm(session, this, marker);
             case "cloudchild" -> new CloudChild(session, this, marker);
             case "pinwheel" -> new Pinwheel(session, this, marker);
+            case "hint" -> new Hint(marker);
             case "goat" -> new Goat(session, this, marker);
             case "kite" -> {
                 KiteRider kite = new KiteRider(session, this, marker);
@@ -57,14 +61,35 @@ public final class MonasteryRules extends WorldRules {
     }
 
     @Override
+    public String music() {
+        return "Sounds/CloudMonastery.ogg";
+    }
+
+    /** An early morning: the sun has just come over the clouds. */
+    @Override
+    public void light(DaylightState daylight) {
+        daylight.setSun(new Vector3f(-.62f, -.46f, -.50f), new ColorRGBA(5.2f, 3.9f, 2.7f, 1));
+        daylight.setSkyColors(new ColorRGBA(.10f, .24f, .52f, 1), new ColorRGBA(1.00f, .70f, .56f, 1), new ColorRGBA(.86f, .70f, .70f, 1));
+        daylight.setClouds(new ColorRGBA(1.30f, 1.02f, .86f, 1), new ColorRGBA(.46f, .42f, .62f, 1), .36f);
+    }
+
+    @Override
     public void start(Session session) {
         view = new WindView(session.getAssets());
         session.getScene().attachChild(view.getNode());
+        session.getSounds().loop("breeze", null, .14f, 0);
+        if (!test) {
+            petals = new Petals(session.getAssets());
+            session.getScene().attachChild(petals.getGeometry());
+        }
     }
 
     @Override
     public void step(Session session, float dt) {
         wind.step(session, dt);
+        if (petals != null) {
+            petals.step(session, dt);
+        }
     }
 
     @Override

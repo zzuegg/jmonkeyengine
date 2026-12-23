@@ -1,0 +1,9 @@
+Material Flag : MatDefs/Nature/Foliage.j3md {
+    MaterialParameters {
+        BaseColor : .80 .70 .52 1.0
+        TipColor : .70 .10 .05 1.0
+        Transmission : 1.0 .9 .7 1.0
+        Veins : 0.0
+        Wind : 0.45 1.4 0.25
+    }
+}

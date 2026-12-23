@@ -153,6 +153,9 @@ MaterialDef Phong Lighting {
         // Shadows of the sun, set by the frame graph
         Texture2D SunShadowMap -LINEAR
         Vector4Array SunShadowData
+        // The light of the sun that gets through the clouds, see SunLightMap.glsllib
+        Texture2D SunLightMap -LINEAR
+        Vector4Array SunLightMapData
 
         // Fog in front of transparent objects, set by the frame graph
         Texture2D FogGrid
@@ -201,6 +204,7 @@ MaterialDef Phong Lighting {
             CLUSTERED_LIGHTS : ClusterLights
 
             SUN_SHADOWS : SunShadowMap
+            SUN_LIGHT_MAP : SunLightMap
             FOG_GRID : FogGrid
         }
     }
@@ -258,6 +262,7 @@ MaterialDef Phong Lighting {
             CLUSTERED_LIGHTS : ClusterLights
 
             SUN_SHADOWS : SunShadowMap
+            SUN_LIGHT_MAP : SunLightMap
             FOG_GRID : FogGrid
 
         }
@@ -304,6 +309,7 @@ MaterialDef Phong Lighting {
             FOG_EXPSQ : ExpSqFog
 
             SUN_SHADOWS : SunShadowMap
+            SUN_LIGHT_MAP : SunLightMap
             FOG_GRID : FogGrid
         }
     }
@@ -361,6 +367,7 @@ MaterialDef Phong Lighting {
             FOG_EXPSQ : ExpSqFog
 
             SUN_SHADOWS : SunShadowMap
+            SUN_LIGHT_MAP : SunLightMap
             FOG_GRID : FogGrid
         }
     }

@@ -1,0 +1,9 @@
+Material Bloom : MatDefs/Nature/Foliage.j3md {
+    MaterialParameters {
+        BaseColor : 0.85 0.10 0.38 1.0
+        TipColor : 1.0 0.45 0.62 1.0
+        Transmission : 0.85 0.10 0.38 1.0
+        Veins : 0.35
+        Wind : 0.0 1.0 0.0
+    }
+}

@@ -1,0 +1,40 @@
+MaterialDef Spring {
+
+    // The surface of a hot spring: turquoise in the middle, paler at the rim, simmering. Drawn from the world position.
+    MaterialParameters {
+        // r plates, g flow, b slow, a fine grain
+        Texture2D Noise -LINEAR
+        // Its middle in x and z, and half its size
+        Vector4 Area
+        Color Deep : 0.010 0.21 0.29 1.0
+        Color Shallow : 0.10 0.55 0.52 1.0
+        Color Sky : 0.42 0.60 0.86 1.0
+        // The way that sunlight travels, and its color
+        Vector3 SunDirection : -0.5 -0.7 -0.4
+        Color SunColor : 4.0 3.6 3.0 1.0
+        Boolean Round
+    }
+
+    Technique {
+        VertexShader GLSL300 GLSL150 : MatDefs/Frost/Spring.vert
+        FragmentShader GLSL300 GLSL150 : MatDefs/Frost/Spring.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldMatrix
+            CameraPosition
+            Time
+        }
+
+        Defines {
+            ROUND : Round
+        }
+
+        RenderState {
+            Blend Alpha
+            // The alpha channel tells the sun shadows how much light is not from the sun, and must not add up to 1
+            BlendEquationAlpha Max
+            DepthWrite Off
+        }
+    }
+}

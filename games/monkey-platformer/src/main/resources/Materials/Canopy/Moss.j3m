@@ -1,0 +1,8 @@
+Material Moss : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        ColorMap : Repeat Textures/Canopy/Moss_Color.png
+        SurfaceMap : Repeat Textures/Canopy/Moss_Surface.png
+        Triplanar : true
+        Tiling : 0.55
+    }
+}

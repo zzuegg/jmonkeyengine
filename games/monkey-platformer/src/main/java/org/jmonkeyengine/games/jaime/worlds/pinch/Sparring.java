@@ -197,7 +197,23 @@ final class Sparring {
         go(session, in, place.x, place.z);
     }
 
+    /** Runs somewhere, and around the rock that is in the way. */
     private void go(Session session, InputFrame in, float x, float z) {
+        Vector3f p = session.getPlayer().getPosition();
+        Vector3f way = new Vector3f(x - p.x, 0, z - p.z);
+        float distance = way.length();
+        way.normalizeLocal();
+        for (Level.Marker rock : pinch.getRocks()) {
+            Vector3f d = rock.position().subtract(p).setY(0);
+            float along = d.dot(way);
+            float across = d.x * way.z - d.z * way.x;
+            float room = rock.number("radius", 1) + .9f;
+            if (along > 0 && along < Math.min(distance, 4) && Math.abs(across) < room) {
+                float side = across > 0 ? -1 : 1;
+                Script.steer(session, in, rock.position().x + way.z * side * (room + .4f), rock.position().z - way.x * side * (room + .4f), 1);
+                return;
+            }
+        }
         Script.steer(session, in, x, z, 1);
     }
 

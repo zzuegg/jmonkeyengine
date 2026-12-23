@@ -1,0 +1,8 @@
+Material Feather : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.20 0.105 0.050 1.0
+        SecondColor : 0.72 0.54 0.32 1.0
+        Roughness : 0.8
+        TintVariation : 0.30
+    }
+}

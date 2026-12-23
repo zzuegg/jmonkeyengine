@@ -1,0 +1,30 @@
+MaterialDef Cloud Sea {
+
+    // A sea of clouds on a flat disc: its billows are noise that drifts slowly. In the distance it becomes the horizon.
+    MaterialParameters {
+        // r billows, g detail, b coverage, tileable
+        Texture2D CloudNoise -LINEAR
+        Color Light : 1.0 0.93 0.86 1.0
+        Color Shade : 0.50 0.52 0.72 1.0
+        // the same color as the horizon of the sky
+        Color Horizon : 0.8 0.7 0.6 1.0
+        Vector3 SunDirection : -0.5 -0.5 -0.5
+        Float Height : 7.5
+        // Where it starts to fade into the horizon, and where nothing else is left
+        Vector2 Fade : 90.0 620.0
+        Float Speed : 1.0
+        Boolean UseVertexColor : true
+    }
+
+    Technique {
+        VertexShader GLSL300 GLSL150 : MatDefs/Monastery/CloudSea.vert
+        FragmentShader GLSL300 GLSL150 : MatDefs/Monastery/CloudSea.frag
+
+        WorldParameters {
+            WorldMatrix
+            ViewProjectionMatrix
+            CameraPosition
+            Time
+        }
+    }
+}

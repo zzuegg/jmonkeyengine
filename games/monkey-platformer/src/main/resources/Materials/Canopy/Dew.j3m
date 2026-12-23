@@ -1,0 +1,9 @@
+Material Dew : MatDefs/Canopy/Dew.j3md {
+    MaterialParameters {
+        Tint : 0.45 0.80 0.95 1.0
+    }
+    AdditionalRenderState {
+        Blend PremultAlpha
+        DepthWrite Off
+    }
+}
