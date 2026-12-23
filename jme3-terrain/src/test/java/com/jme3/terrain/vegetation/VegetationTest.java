@@ -48,12 +48,14 @@ import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
+import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.shape.Box;
 import com.jme3.shader.VarType;
 import com.jme3.system.NullRenderer;
 import com.jme3.scene.VertexBuffer;
+import com.jme3.scene.mesh.IndexBuffer;
 import com.jme3.terrain.collision.BaseAWTTest;
 import com.jme3.terrain.geomipmap.TerrainGrid;
 import com.jme3.terrain.geomipmap.TerrainQuad;
@@ -907,5 +909,21 @@ public class VegetationTest extends BaseAWTTest {
             copy.updateGeometricState();
             Assertions.assertEquals(1f, other.getDensity(100f, 30f));
         }
+    }
+
+    @Test
+    public void testModelWithoutIndex() {
+        Mesh mesh = new Mesh();
+        mesh.setBuffer(VertexBuffer.Type.Position, 3, new float[]{0, 0, 0, 1, 0, 0, 0, 1, 0});
+        mesh.updateCounts();
+        Geometry triangle = new Geometry("triangle", mesh);
+        triangle.setMaterial(new Material(getAssetManager(), "Common/MatDefs/Light/PBRLighting.j3md"));
+        PlantModel model = PlantModel.create(getAssetManager(), triangle, 0);
+        IndexBuffer indices = model.parts.get(0).getMesh().getIndexBuffer();
+        Assertions.assertEquals(3, indices.size());
+        for (int i = 0; i < 3; i++) {
+            Assertions.assertEquals(i, indices.get(i));
+        }
+        Assertions.assertNull(mesh.getBuffer(VertexBuffer.Type.Index));
     }
 }

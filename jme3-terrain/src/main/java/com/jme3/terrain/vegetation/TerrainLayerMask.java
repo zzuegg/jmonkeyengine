@@ -222,15 +222,16 @@ public class TerrainLayerMask implements VegetationMask, Savable {
                 if (map == null && layer < 4) {
                     map = material.getParamValue("Alpha");
                 }
-                String picture = "AlbedoMap_" + layer;
-                exists = material.getMaterialDef().getMaterialParam(picture) == null
-                        || material.getParamValue(picture) != null;
+                exists = hasPicture(material, layer);
             }
             // Without a map, a material shows only its first layer.
             everywhere = exists && map == null && layer == 0 ? 1f : 0f;
             if (exists && map instanceof Texture && ((Texture) map).getImage() != null) {
                 image = ((Texture) map).getImage();
                 try {
+                    if (image.getData().isEmpty() || image.getData(0) == null) {
+                        throw new UnsupportedOperationException("It is only on the graphics card.");
+                    }
                     if (image.getFormat() == Image.Format.RGBA8) {
                         bytes = image.getData(0);
                     } else {
@@ -243,6 +244,21 @@ public class TerrainLayerMask implements VegetationMask, Savable {
                     everywhere = 1f;
                 }
             }
+        }
+
+        /**
+         * Returns whether the material shows a layer. The definitions name their textures
+         * differently.
+         */
+        private static boolean hasPicture(Material material, int layer) {
+            String[] names = {"AlbedoMap_" + layer,
+                layer == 0 ? "DiffuseMap" : "DiffuseMap_" + layer, "Tex" + (layer + 1)};
+            for (String name : names) {
+                if (material.getMaterialDef().getMaterialParam(name) != null) {
+                    return material.getParamValue(name) != null;
+                }
+            }
+            return true;
         }
 
         @Override

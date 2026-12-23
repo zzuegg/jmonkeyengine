@@ -230,6 +230,17 @@ public class Vegetation extends Node {
     }
 
     /**
+     * Replaces all kinds of plants. Unlike {@link #addType(VegetationType)}, this also takes types
+     * without a model, such as those whose file was missing. They show nothing.
+     *
+     * @param types the new types (aliases created)
+     */
+    public void setTypes(List<VegetationType> types) {
+        this.types = new ArrayList<>(types);
+        refresh();
+    }
+
+    /**
      * Returns the terrain on which the plants grow.
      *
      * @return the pre-existing instance, or null for another kind of ground
