@@ -119,7 +119,7 @@ public final class Effects {
         r.geometry.setLocalTranslation(-1, -1, 0);
         r.pivot.attachChild(r.geometry);
         r.pivot.rotate(-FastMath.HALF_PI, 0, 0);
-        r.pivot.setLocalTranslation(at.x, at.y + .05f * scale, at.z);
+        r.pivot.setLocalTranslation(at.x, at.y + .05f * Math.max(.6f, scale), at.z);
         r.size = size * scale;
         r.life = life;
         r.color = color.clone();

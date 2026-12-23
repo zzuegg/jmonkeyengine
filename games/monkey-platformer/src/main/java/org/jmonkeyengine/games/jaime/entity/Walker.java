@@ -15,9 +15,16 @@ public final class Walker {
     public float facing;
     public float fall;
     private final float size;
+    private final float scale;
     private boolean stopped;
 
     public Walker(Vector3f at, float size) {
+        this(at, size, 1);
+    }
+
+    /** @param scale less than 1 for something that also fits below low ceilings */
+    public Walker(Vector3f at, float size, float scale) {
+        this.scale = scale;
         position = at.clone();
         previous.set(at);
         this.size = size;
@@ -37,12 +44,12 @@ public final class Walker {
         CollisionWorld.Hit hit = session.getHit();
         fall -= 24 * dt;
         position.addLocal(FastMath.sin(facing) * speed * dt, fall * dt, FastMath.cos(facing) * speed * dt);
-        if (world.sphere(position.add(0, size + .3f, 0), size, n -> n.y < .6f && n.y > -.5f, hit)) {
+        if (world.sphere(position.add(0, size + .3f * scale, 0), size, n -> n.y < .6f && n.y > -.5f, hit)) {
             position.addLocal(hit.normal.x * hit.distance, 0, hit.normal.z * hit.distance);
             stopped = true;
         }
-        if (world.ray(position.add(0, .7f, 0), DOWN, fall > 0 ? .7f : 1.1f, hit) && hit.normal.y > .6f) {
-            position.y += .7f - hit.distance;
+        if (world.ray(position.add(0, .7f * scale, 0), DOWN, (fall > 0 ? .7f : 1.1f) * scale, hit) && hit.normal.y > .6f) {
+            position.y += .7f * scale - hit.distance;
             fall = 0;
         } else if (fall <= 0 && fall > -3) {
             position.set(previous);
