@@ -123,6 +123,8 @@ public class CustomContentManager {
 
         if (gltfLoader.getInfo().getKey() instanceof GltfModelKey) {
             this.key = (GltfModelKey) gltfLoader.getInfo().getKey();
+        } else {
+            this.key = null;
         }
 
         // For extensions that are USED but not supported, print a warning

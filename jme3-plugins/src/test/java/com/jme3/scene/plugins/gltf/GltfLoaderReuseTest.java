@@ -31,7 +31,9 @@
  */
 package com.jme3.scene.plugins.gltf;
 
+import com.jme3.asset.AssetLoadException;
 import com.jme3.asset.AssetManager;
+import com.jme3.asset.ModelKey;
 import com.jme3.asset.plugins.FileLocator;
 import com.jme3.light.Light;
 import com.jme3.scene.Spatial;
@@ -98,5 +100,15 @@ public class GltfLoaderReuseTest {
         writeLights("second.gltf", "blue");
         Assertions.assertEquals(List.of("red"), loadLights("first.gltf"));
         Assertions.assertEquals(List.of("blue"), loadLights("second.gltf"));
+    }
+
+    @Test
+    public void lenientKeyDoesNotAffectTheNextFile() {
+        String file = "gltf/TriangleUnsupportedExtensionRequired.gltf";
+        GltfModelKey lenient = new GltfModelKey(file);
+        lenient.setStrict(false);
+        assetManager.loadModel(lenient);
+        assetManager.clearCache();
+        Assertions.assertThrows(AssetLoadException.class, () -> assetManager.loadModel(new ModelKey(file)));
     }
 }
