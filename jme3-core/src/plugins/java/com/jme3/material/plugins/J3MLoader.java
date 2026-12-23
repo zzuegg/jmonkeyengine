@@ -713,7 +713,24 @@ public class J3MLoader implements AssetLoader {
         presetDefines.clear();
     }
 
+    /**
+     * Forgets what the previous load left behind. A loader is used again for
+     * the next file, also after a file that could not be read to its end.
+     */
+    private void reset() {
+        material = null;
+        materialDef = null;
+        technique = null;
+        renderState = null;
+        isUseNodes = false;
+        langSize = 0;
+        presetDefines.clear();
+        shaderLanguages.clear();
+        shaderNames.clear();
+    }
+
     private void loadFromRoot(List<Statement> roots) throws IOException{
+        reset();
         if (roots.size() == 2){
             Statement exception = roots.get(0);
             String line = exception.getLine();
@@ -754,7 +771,12 @@ public class J3MLoader implements AssetLoader {
 
             String extendedMat = split[1].trim();
 
+            // The definition may be loaded by this same loader, which
+            // replaces the key and leaves the definition's state behind.
+            AssetKey materialKey = key;
             MaterialDef def = assetManager.loadAsset(new AssetKey<MaterialDef>(extendedMat));
+            key = materialKey;
+            reset();
             if (def == null) {
                 throw new MatParseException("Extended material " + extendedMat + " cannot be found.", materialStat);
             }

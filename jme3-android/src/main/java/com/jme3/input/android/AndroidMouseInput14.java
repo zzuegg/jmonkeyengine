@@ -169,14 +169,14 @@ public class AndroidMouseInput14 implements MouseInput {
         int deltaX=currentMouseState.updateX(x);
         int deltaY=currentMouseState.updateY(y);
         int wheel=currentMouseState.incrementWheel(deltaWheel);
-        eventQueue.add(new MouseMotionEvent(x, y, deltaX, deltaY, wheel, deltaWheel));
+        eventQueue.add(new MouseMotionEvent(x, y, deltaX, deltaY, wheel, deltaWheel, 0f, deltaWheel));
     }
 
     protected void addMouseMotionEventRelativePositions(int deltaX, int deltaY, int deltaWheel) {
         int x=currentMouseState.incrementX(deltaX);
         int y=currentMouseState.incrementY(deltaY);
         int wheel=currentMouseState.incrementWheel(deltaWheel);
-        eventQueue.add(new MouseMotionEvent(x, y, deltaX, deltaY, wheel, deltaWheel));
+        eventQueue.add(new MouseMotionEvent(x, y, deltaX, deltaY, wheel, deltaWheel, 0f, deltaWheel));
     }
 
     protected boolean addMouseButtonEvent(boolean left, boolean right, boolean center, int x, int y) {

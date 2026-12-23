@@ -48,7 +48,8 @@ import com.jme3.renderer.Camera;
 import com.jme3.renderer.Limits;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.RendererException;
-import com.jme3.renderer.opengl.GLRenderer;
+import com.jme3.renderer.vulkan.VulkanRenderer;
+import com.jme3.renderer.vulkan.VulkanSurface;
 import com.jme3.system.AppSettings;
 import com.jme3.system.Displays;
 import com.jme3.system.DisplayScaleUtils;
@@ -73,13 +74,17 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
+import java.nio.LongBuffer;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import org.lwjgl.PointerBuffer;
 import org.lwjgl.Version;
 import org.lwjgl.sdl.SDL;
 import org.lwjgl.sdl.SDLInit;
@@ -90,6 +95,10 @@ import org.lwjgl.sdl.SDL_Surface;
 import org.lwjgl.sdl.SDLStdinc;
 import org.lwjgl.system.Configuration;
 import org.lwjgl.system.MemoryStack;
+import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.system.SharedLibrary;
+import org.lwjgl.vulkan.VK;
+import org.lwjgl.vulkan.VkInstance;
 
 import static org.lwjgl.sdl.SDLError.*;
 import static org.lwjgl.sdl.SDLEvents.*;
@@ -99,6 +108,7 @@ import static org.lwjgl.sdl.SDLPixels.*;
 import static org.lwjgl.sdl.SDLSurface.*;
 import static org.lwjgl.sdl.SDLStdinc.SDL_setenv_unsafe;
 import static org.lwjgl.sdl.SDLVideo.*;
+import static org.lwjgl.sdl.SDLVulkan.*;
 import static org.lwjgl.system.APIUtil.apiGetFunctionAddress;
 import static org.lwjgl.system.JNI.invokePPZ;
 import static org.lwjgl.system.MemoryUtil.NULL;
@@ -308,15 +318,25 @@ public abstract class LwjglWindow extends LwjglContext implements Runnable {
         configureNvidiaThreadedOptimizations();
         useAngle = AppSettings.ANGLE_GLES3.equals(settings.getRenderer());
         configureVideoDriverHints(settings);
-        configureOpenGLDriverHints(settings);
+        final boolean vulkan = isVulkan();
+        if (!vulkan) {
+            configureOpenGLDriverHints(settings);
+        }
 
         if (!SDL_InitSubSystem(SDL_WINDOW_SUBSYSTEM_FLAGS)) {
             throw new IllegalStateException("Unable to initialize SDL video subsystem: " + SDL_GetError());
         }
 
         SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
-        SDL_GL_ResetAttributes();
-        configureGLAttributes(settings);
+        if (vulkan && JmeSystem.getPlatform().getOs() == Platform.Os.MacOS
+                && VK.getFunctionProvider() instanceof SharedLibrary) {
+            // Without a Vulkan SDK, only LWJGL knows where the bundled driver is.
+            SDL_Vulkan_LoadLibrary(((SharedLibrary) VK.getFunctionProvider()).getPath());
+        }
+        if (!vulkan) {
+            SDL_GL_ResetAttributes();
+            configureGLAttributes(settings);
+        }
 
         display = settings.isFullscreen() ? getDisplay(settings.getDisplay()) : SDL_GetPrimaryDisplay();
         SDL_DisplayMode videoMode = SDL_GetCurrentDisplayMode((int) display);
@@ -349,7 +369,7 @@ public abstract class LwjglWindow extends LwjglContext implements Runnable {
             }
         }
 
-        long windowFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN;
+        long windowFlags = (vulkan ? SDL_WINDOW_VULKAN : SDL_WINDOW_OPENGL) | SDL_WINDOW_HIDDEN;
         if (settings.isResizable()) {
             windowFlags |= SDL_WINDOW_RESIZABLE;
         }
@@ -366,17 +386,8 @@ public abstract class LwjglWindow extends LwjglContext implements Runnable {
         SDL_SetWindowPosition(window, requestX, requestY);
         applyFullscreenMode(settings, requestWidth, requestHeight);
 
-        glContext = SDL_GL_CreateContext(window);
-        if (glContext == NULL) {
-            throw new RuntimeException("Failed to create SDL GL context: " + SDL_GetError());
-        }
-
-        if (!SDL_GL_MakeCurrent(window, glContext)) {
-            throw new RuntimeException("Failed to make SDL GL context current: " + SDL_GetError());
-        }
-
-        if (!SDL_GL_SetSwapInterval(settings.isVSync() ? 1 : 0)) {
-            LOGGER.log(Level.WARNING, "Unable to set SDL swap interval: {0}", SDL_GetError());
+        if (!vulkan) {
+            createGLContext(settings);
         }
 
         setWindowIcon(settings);
@@ -390,6 +401,68 @@ public abstract class LwjglWindow extends LwjglContext implements Runnable {
         allowSwapBuffers = settings.isSwapBuffers();
 
         updateSizes(false);
+    }
+
+    private void createGLContext(AppSettings settings) {
+        glContext = SDL_GL_CreateContext(window);
+        if (glContext == NULL) {
+            throw new RuntimeException("Failed to create SDL GL context: " + SDL_GetError());
+        }
+
+        if (!SDL_GL_MakeCurrent(window, glContext)) {
+            throw new RuntimeException("Failed to make SDL GL context current: " + SDL_GetError());
+        }
+
+        if (!SDL_GL_SetSwapInterval(settings.isVSync() ? 1 : 0)) {
+            LOGGER.log(Level.WARNING, "Unable to set SDL swap interval: {0}", SDL_GetError());
+        }
+    }
+
+    @Override
+    protected VulkanSurface createVulkanSurface() {
+        return new VulkanSurface() {
+            @Override
+            public List<String> getRequiredExtensions() {
+                List<String> result = new ArrayList<>();
+                PointerBuffer names = SDL_Vulkan_GetInstanceExtensions();
+                if (names == null) {
+                    throw new RendererException("Vulkan is not available: " + SDL_GetError());
+                }
+                for (int i = 0; i < names.capacity(); i++) {
+                    result.add(MemoryUtil.memUTF8(names.get(i)));
+                }
+                return result;
+            }
+
+            @Override
+            public long createSurface(VkInstance instance) {
+                if (type == Type.OffscreenSurface) {
+                    return 0L;
+                }
+                try (MemoryStack stack = MemoryStack.stackPush()) {
+                    LongBuffer surface = stack.mallocLong(1);
+                    if (!SDL_Vulkan_CreateSurface(window, instance, null, surface)) {
+                        throw new RendererException("Failed to create a Vulkan surface: " + SDL_GetError());
+                    }
+                    return surface.get(0);
+                }
+            }
+
+            @Override
+            public int getWidth() {
+                return framebufferWidth;
+            }
+
+            @Override
+            public int getHeight() {
+                return framebufferHeight;
+            }
+
+            @Override
+            public boolean isVSync() {
+                return settings.isVSync();
+            }
+        };
     }
 
     private void applyFullscreenMode(AppSettings settings, int width, int height) {
@@ -791,6 +864,9 @@ public abstract class LwjglWindow extends LwjglContext implements Runnable {
 
     @Override
     protected boolean isDefaultFramebufferSrgb() {
+        if (isVulkan()) {
+            return false;
+        }
         try (MemoryStack stack = MemoryStack.stackPush()) {
             IntBuffer value = stack.mallocInt(1);
             if (SDL_GL_GetAttribute(SDL_GL_FRAMEBUFFER_SRGB_CAPABLE, value)) {
@@ -1000,7 +1076,7 @@ public abstract class LwjglWindow extends LwjglContext implements Runnable {
     }
 
     protected boolean renderFrameWithBlitFramebuffer() {
-        if (!(renderer instanceof GLRenderer) || !useBlitFramebuffer()) {
+        if (renderer == null || !useBlitFramebuffer()) {
             return false;
         }
 
@@ -1014,11 +1090,10 @@ public abstract class LwjglWindow extends LwjglContext implements Runnable {
             return false;
         }
 
-        GLRenderer glRenderer = (GLRenderer) renderer;
         RenderManager renderManager = getApplicationListener().getRenderManager();
         FrameBuffer restoreMainFramebuffer = previousMainFramebuffer;
 
-        glRenderer.setMainFrameBufferOverride(blitFramebuffer);
+        renderer.setMainFrameBufferOverride(blitFramebuffer);
         try {
             listener.update();
             // The application may have left another frame buffer bound.
@@ -1028,10 +1103,10 @@ public abstract class LwjglWindow extends LwjglContext implements Runnable {
                 restoreMainFramebuffer = currentMainFramebuffer;
             }
         } finally {
-            glRenderer.setMainFrameBufferOverride(restoreMainFramebuffer);
+            renderer.setMainFrameBufferOverride(restoreMainFramebuffer);
         }
 
-        glRenderer.setMainFrameBufferOverride(null);
+        renderer.setMainFrameBufferOverride(null);
         Camera previousCamera = renderManager.getCurrentCamera();
         try {
             if (blitResolveFramebuffer != null) {
@@ -1043,7 +1118,7 @@ public abstract class LwjglWindow extends LwjglContext implements Runnable {
                     throw failure;
                 }
             }
-            glRenderer.setFrameBuffer(null);
+            renderer.setFrameBuffer(null);
             int blitWidth = Math.max(getFramebufferWidth(), 1);
             int blitHeight = Math.max(getFramebufferHeight(), 1);
             if (blitCamera.getWidth() != blitWidth
@@ -1058,7 +1133,7 @@ public abstract class LwjglWindow extends LwjglContext implements Runnable {
             blitGeometry.updateGeometricState();
             renderManager.renderGeometry(blitGeometry);
         } finally {
-            glRenderer.setMainFrameBufferOverride(restoreMainFramebuffer);
+            renderer.setMainFrameBufferOverride(restoreMainFramebuffer);
             if (previousCamera != null) {
                 renderManager.setCamera(previousCamera, false);
             }
@@ -1087,7 +1162,9 @@ public abstract class LwjglWindow extends LwjglContext implements Runnable {
         if (renderable.get()) {
             try {
                 if ((type != Type.Canvas) && allowSwapBuffers && autoFlush) {
-                    if (!SDL_GL_SwapWindow(window)) {
+                    if (renderer instanceof VulkanRenderer) {
+                        ((VulkanRenderer) renderer).present();
+                    } else if (!SDL_GL_SwapWindow(window)) {
                         String error = SDL_GetError();
                         pollEvents(true);
                         if (!isTransientSwapFailure()) {
@@ -1227,6 +1304,13 @@ public abstract class LwjglWindow extends LwjglContext implements Runnable {
     }
 
     protected void restartContext() {
+        if (isVulkan() != AppSettings.LWJGL_VULKAN.equals(settings.getRenderer())) {
+            // The application and its scene processors keep the renderer object.
+            String current = isVulkan() ? AppSettings.LWJGL_VULKAN : AppSettings.LWJGL_OPENGL45;
+            LOGGER.log(Level.WARNING, "Changing the renderer from {0} to {1} needs a new start of the application.",
+                    new Object[]{current, settings.getRenderer()});
+            settings.setRenderer(current);
+        }
         try {
             synchronized (SDLInit.class) {
                 destroyContext();

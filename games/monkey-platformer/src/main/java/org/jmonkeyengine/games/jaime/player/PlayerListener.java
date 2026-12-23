@@ -1,0 +1,8 @@
+package org.jmonkeyengine.games.jaime.player;
+
+/** Told about the moments that sounds, particles and the level react to. */
+public interface PlayerListener {
+    enum Event { JUMP, BIG_JUMP, LAND, HARD_LAND, WALL_JUMP, SPIN, DIVE, POUND, POUND_HIT, SKID, SPLASH, GRAB_VINE, HURT, SLEEP }
+
+    void onPlayer(Event event, float strength);
+}

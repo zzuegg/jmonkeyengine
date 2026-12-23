@@ -1,0 +1,6 @@
+Material LagoonSky : MatDefs/CloudySky.j3md {
+    MaterialParameters {
+        SkyMap : Textures/Sky/Lagoon.hdr
+        CloudNoise : Repeat Textures/Sky/CloudNoise.png
+    }
+}

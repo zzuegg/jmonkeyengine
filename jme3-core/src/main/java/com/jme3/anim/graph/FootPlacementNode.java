@@ -185,7 +185,7 @@ public class FootPlacementNode extends IkNode {
      *
      * @return the index of the joint, or -1 if there is none
      */
-    private static int findChild(PoseLayout layout, int joint) {
+    static int findChild(PoseLayout layout, int joint) {
         for (int i = 0; i < layout.getTargetCount(); ++i) {
             if (layout.getParent(i) == joint) {
                 return i;

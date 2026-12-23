@@ -120,8 +120,24 @@ public class AtmosphereState extends BaseAppState {
      * @param parameters describes the planet (not null, alias created)
      */
     public AtmosphereState(AssetManager assetManager, DirectionalLight sun, AtmosphereParameters parameters) {
+        this(assetManager, sun, new Atmosphere(assetManager, parameters));
+        if (sun != null) {
+            atmosphere.setSunDirection(sun.getDirection().negate());
+        }
+    }
+
+    /**
+     * Creates the sky of an existing atmosphere, for example of a loaded
+     * {@link CloudsFilter}. The sun stays where the atmosphere has it.
+     *
+     * @param assetManager loads the shaders (not null)
+     * @param sun the light that this state should point away from the sun and
+     *     color to match the sky, or null for none (alias created)
+     * @param atmosphere the atmosphere to show (not null, alias created)
+     */
+    public AtmosphereState(AssetManager assetManager, DirectionalLight sun, Atmosphere atmosphere) {
         this.sun = sun;
-        atmosphere = new Atmosphere(assetManager, parameters);
+        this.atmosphere = atmosphere;
         Material material = new Material(assetManager, "Common/MatDefs/Atmosphere/AtmosphereSky.j3md");
         material.setFloat("SunDiskLimit", 0f);
         sky = new Geometry("Atmosphere Sky", new FullscreenTriangle());
@@ -131,9 +147,6 @@ public class AtmosphereState extends BaseAppState {
         sky.setQueueBucket(RenderQueue.Bucket.Sky);
         sky.setCullHint(Spatial.CullHint.Never);
         sky.setShadowMode(RenderQueue.ShadowMode.Off);
-        if (sun != null) {
-            atmosphere.setSunDirection(sun.getDirection().negate());
-        }
     }
 
     /**

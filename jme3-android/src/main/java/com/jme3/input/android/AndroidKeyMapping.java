@@ -32,6 +32,7 @@
 
 package com.jme3.input.android;
 
+import android.view.KeyEvent;
 import com.jme3.input.KeyInput;
 import java.util.logging.Logger;
 
@@ -150,10 +151,79 @@ public class AndroidKeyMapping {
     }
 
     public static int getJmeKey(int androidKey) {
-        if (androidKey > ANDROID_TO_JME.length) {
-            return androidKey;
-        } else {
+        if (androidKey < ANDROID_TO_JME.length) {
             return ANDROID_TO_JME[androidKey];
+        } else if (androidKey >= KeyEvent.KEYCODE_F1 && androidKey <= KeyEvent.KEYCODE_F10) {
+            return KeyInput.KEY_F1 + androidKey - KeyEvent.KEYCODE_F1;
+        }
+
+        switch (androidKey) {
+            case KeyEvent.KEYCODE_PAGE_UP:
+                return KeyInput.KEY_PGUP;
+            case KeyEvent.KEYCODE_PAGE_DOWN:
+                return KeyInput.KEY_PGDN;
+            case KeyEvent.KEYCODE_ESCAPE:
+                return KeyInput.KEY_ESCAPE;
+            case KeyEvent.KEYCODE_FORWARD_DEL:
+                return KeyInput.KEY_DELETE;
+            case KeyEvent.KEYCODE_CTRL_LEFT:
+                return KeyInput.KEY_LCONTROL;
+            case KeyEvent.KEYCODE_CTRL_RIGHT:
+                return KeyInput.KEY_RCONTROL;
+            case KeyEvent.KEYCODE_CAPS_LOCK:
+                return KeyInput.KEY_CAPITAL;
+            case KeyEvent.KEYCODE_SCROLL_LOCK:
+                return KeyInput.KEY_SCROLL;
+            case KeyEvent.KEYCODE_META_LEFT:
+                return KeyInput.KEY_LMETA;
+            case KeyEvent.KEYCODE_META_RIGHT:
+                return KeyInput.KEY_RMETA;
+            case KeyEvent.KEYCODE_MOVE_HOME:
+                return KeyInput.KEY_HOME;
+            case KeyEvent.KEYCODE_MOVE_END:
+                return KeyInput.KEY_END;
+            case KeyEvent.KEYCODE_INSERT:
+                return KeyInput.KEY_INSERT;
+            case KeyEvent.KEYCODE_F11:
+                return KeyInput.KEY_F11;
+            case KeyEvent.KEYCODE_F12:
+                return KeyInput.KEY_F12;
+            case KeyEvent.KEYCODE_NUM_LOCK:
+                return KeyInput.KEY_NUMLOCK;
+            case KeyEvent.KEYCODE_NUMPAD_0:
+                return KeyInput.KEY_NUMPAD0;
+            case KeyEvent.KEYCODE_NUMPAD_1:
+                return KeyInput.KEY_NUMPAD1;
+            case KeyEvent.KEYCODE_NUMPAD_2:
+                return KeyInput.KEY_NUMPAD2;
+            case KeyEvent.KEYCODE_NUMPAD_3:
+                return KeyInput.KEY_NUMPAD3;
+            case KeyEvent.KEYCODE_NUMPAD_4:
+                return KeyInput.KEY_NUMPAD4;
+            case KeyEvent.KEYCODE_NUMPAD_5:
+                return KeyInput.KEY_NUMPAD5;
+            case KeyEvent.KEYCODE_NUMPAD_6:
+                return KeyInput.KEY_NUMPAD6;
+            case KeyEvent.KEYCODE_NUMPAD_7:
+                return KeyInput.KEY_NUMPAD7;
+            case KeyEvent.KEYCODE_NUMPAD_8:
+                return KeyInput.KEY_NUMPAD8;
+            case KeyEvent.KEYCODE_NUMPAD_9:
+                return KeyInput.KEY_NUMPAD9;
+            case KeyEvent.KEYCODE_NUMPAD_DIVIDE:
+                return KeyInput.KEY_DIVIDE;
+            case KeyEvent.KEYCODE_NUMPAD_MULTIPLY:
+                return KeyInput.KEY_MULTIPLY;
+            case KeyEvent.KEYCODE_NUMPAD_SUBTRACT:
+                return KeyInput.KEY_SUBTRACT;
+            case KeyEvent.KEYCODE_NUMPAD_ADD:
+                return KeyInput.KEY_ADD;
+            case KeyEvent.KEYCODE_NUMPAD_DOT:
+                return KeyInput.KEY_DECIMAL;
+            case KeyEvent.KEYCODE_NUMPAD_ENTER:
+                return KeyInput.KEY_NUMPADENTER;
+            default:
+                return androidKey;
         }
     }
 

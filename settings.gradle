@@ -109,10 +109,12 @@ include 'jme3-desktop'
 include 'jme3-lwjgl'
 include 'jme3-lwjgl3'
 include 'jme3-slang'
+include 'jme3-meshopt'
 include 'jme3-saferallocator'
 
 // Other external dependencies
 include 'jme3-jbullet'
+include 'jme3-jolt'
 include 'jme3-niftygui'
 include 'jme3-jogg'
 include 'jme3-android'
