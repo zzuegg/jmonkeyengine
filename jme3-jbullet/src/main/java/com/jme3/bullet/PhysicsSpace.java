@@ -300,16 +300,14 @@ public class PhysicsSpace {
             @Override
             public void internalTick(DynamicsWorld dw, float f) {
                 //execute task list
-                AppTask task = pQueue.poll();
-                task = pQueue.poll();
+                AppTask<?> task = pQueue.poll();
                 while (task != null) {
-                    while (task.isCancelled()) {
-                        task = pQueue.poll();
-                    }
-                    try {
-                        task.invoke();
-                    } catch (Exception ex) {
-                        logger.log(Level.SEVERE, null, ex);
+                    if (!task.isCancelled()) {
+                        try {
+                            task.invoke();
+                        } catch (Exception ex) {
+                            logger.log(Level.SEVERE, null, ex);
+                        }
                     }
                     task = pQueue.poll();
                 }
@@ -340,7 +338,6 @@ public class PhysicsSpace {
             public boolean contactAdded(ManifoldPoint cp, com.bulletphysics.collision.dispatch.CollisionObject colObj0,
                     int partId0, int index0, com.bulletphysics.collision.dispatch.CollisionObject colObj1, int partId1,
                     int index1) {
-                System.out.println("contact added");
                 return true;
             }
         });
@@ -365,7 +362,6 @@ public class PhysicsSpace {
 
             @Override
             public boolean contactDestroyed(Object userPersistentData) {
-                System.out.println("contact destroyed");
                 return true;
             }
         });
@@ -408,7 +404,6 @@ public class PhysicsSpace {
 
     public static <V> Future<V> enqueueOnThisThread(Callable<V> callable) {
         AppTask<V> task = new AppTask<>(callable);
-        System.out.println("created AppTask");
         pQueueTL.get().add(task);
         return task;
     }
