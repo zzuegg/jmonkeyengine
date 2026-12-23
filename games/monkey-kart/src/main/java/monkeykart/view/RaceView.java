@@ -21,6 +21,7 @@ import monkeykart.race.ItemBox;
 import monkeykart.race.ItemType;
 import monkeykart.race.Kart;
 import monkeykart.race.Mango;
+import monkeykart.race.Parcel;
 import monkeykart.race.Projectile;
 import monkeykart.race.Race;
 import monkeykart.race.RaceEvent;
@@ -51,6 +52,10 @@ public final class RaceView {
     private final List<TurntableView> turntables = new ArrayList<>();
     private final List<GongView> gongs = new ArrayList<>();
     private final Spatial gadgetModel;
+    private final ParcelView parcel;
+    private final List<GumView> gums = new ArrayList<>();
+    /** One kart of the pair that each strand is between, or null. */
+    private final List<Kart> gumOwners = new ArrayList<>();
     private float time;
 
     public RaceView(AssetManager assets, Race race, List<Driver> drivers) {
@@ -105,6 +110,14 @@ public final class RaceView {
         }
         gadgetModel = models.load("Models/Items/QuickFix.glb");
         gadgetModel.setShadowMode(ShadowMode.CastAndReceive);
+        parcel = new ParcelView(models, node);
+        for (int i = 0; i < race.karts().size() / 2; i++) {
+            GumView gum = new GumView(models);
+            gums.add(gum);
+            gumOwners.add(null);
+            node.attachChild(gum.node());
+        }
+        projectileModels.put(ItemType.ECHO_MASK, echo());
         projectileModels.put(ItemType.BANANA_PEEL, models.load("Models/Items/BananaPeel.glb"));
         projectileModels.put(ItemType.COCONUT, models.load("Models/Items/Coconut.glb"));
         projectileModels.put(ItemType.PARROT, models.load("Models/Items/Parrot.glb"));
@@ -112,6 +125,20 @@ public final class RaceView {
 
     public Node node() {
         return node;
+    }
+
+    /** @return a kart of dark wood with a mask where the driver should be */
+    private Spatial echo() {
+        Node echo = new Node("Echo");
+        Node kart = (Node) models.load("Models/Karts/Kart.glb");
+        kart.setMaterial(models.material("EchoWood"));
+        Spatial mask = models.load("Models/Items/EchoMask.glb");
+        // It looks to where the echo drives, which is the front of the kart.
+        mask.setLocalTranslation(0f, 0.42f, 0.02f);
+        mask.setLocalScale(1.25f);
+        echo.attachChild(kart);
+        echo.attachChild(mask);
+        return echo;
     }
 
     public Driver driver(Kart kart) {
@@ -132,6 +159,11 @@ public final class RaceView {
                 burst(event.position, 0.9f, new ColorRGBA(0.2f, 0.9f, 1f, 1f));
                 break;
             case BOUNCE:
+                if (event.item == ItemType.ECHO_MASK) {
+                    burst(event.position, 0.5f, new ColorRGBA(0.45f, 0.2f, 0.9f, 1f));
+                    burst(event.position, 1f, new ColorRGBA(0.2f, 1f, 0.8f, 1f));
+                    break;
+                }
                 burst(event.position, 0.2f, new ColorRGBA(0.9f, 0.7f, 0.35f, 1f));
                 break;
             case SHIELD_BROKEN:
@@ -165,6 +197,20 @@ public final class RaceView {
                 break;
             case GONG:
                 burst(event.position, 1.7f, new ColorRGBA(1f, 0.72f, 0.2f, 1f));
+                break;
+            case PARCEL_TAKEN:
+                parcel.taken();
+                burst(event.position, 1.8f, new ColorRGBA(1f, 0.85f, 0.35f, 1f));
+                break;
+            case PARCEL_BURST:
+                parcel.burst(event.position);
+                burst(event.position, 1.6f, new ColorRGBA(1f, 0.45f, 0.1f, 1f));
+                burst(event.position, 1.1f, new ColorRGBA(1f, 0.85f, 0.3f, 1f));
+                burst(event.position, 0.5f, new ColorRGBA(0.75f, 0.55f, 0.35f, 1f));
+                break;
+            case GUMMED:
+            case GUM_TORN:
+                burst(event.position, 0.6f, new ColorRGBA(1f, 0.3f, 0.55f, 1f));
                 break;
             case WALL_HIT:
             case KART_HIT:
@@ -218,6 +264,10 @@ public final class RaceView {
             gong.update(tpf);
         }
         updateGadgets(tpf);
+        Parcel ticking = race.parcel();
+        parcel.update(tpf, ticking, ticking == null ? null : karts.get(ticking.holder.index).node(),
+                ticking == null ? null : karts.get(ticking.sender.index).node());
+        updateGum(tpf);
         updateProjectiles(tpf, ahead);
         for (Iterator<Map.Entry<ParticleEmitter, Float>> i = bursts.entrySet().iterator(); i.hasNext();) {
             Map.Entry<ParticleEmitter, Float> entry = i.next();
@@ -297,6 +347,28 @@ public final class RaceView {
         }
     }
 
+    private void updateGum(float tpf) {
+        // A strand stays with the same pair, or it would start anew when another one ends.
+        for (int i = 0; i < gums.size(); i++) {
+            Kart kart = gumOwners.get(i);
+            if (kart != null && kart.gummed == null) {
+                gumOwners.set(i, null);
+                gums.get(i).hide();
+            }
+        }
+        for (Kart kart : race.karts()) {
+            if (kart.gummed != null && !gumOwners.contains(kart) && !gumOwners.contains(kart.gummed)) {
+                gumOwners.set(gumOwners.indexOf(null), kart);
+            }
+        }
+        for (int i = 0; i < gums.size(); i++) {
+            Kart kart = gumOwners.get(i);
+            if (kart != null) {
+                gums.get(i).update(tpf, karts.get(kart.index).node(), karts.get(kart.gummed.index).node());
+            }
+        }
+    }
+
     private void updateProjectiles(float tpf, float ahead) {
         for (Projectile p : race.projectiles()) {
             Spatial model = projectiles.get(p);
@@ -312,6 +384,10 @@ public final class RaceView {
                 case COCONUT:
                     model.setLocalRotation(new Quaternion().fromAngles(0f, heading, 0f)
                             .mult(new Quaternion().fromAngles(p.age * 60f % FastMath.TWO_PI, 0f, 0f)));
+                    break;
+                case ECHO_MASK:
+                    model.setLocalRotation(new Quaternion().fromAngles(0f, p.yaw, 0.05f * FastMath.sin(p.age * 21f)));
+                    model.setLocalScale(Math.max(0.05f, Math.min(1f, p.age * 5f)));
                     break;
                 case PARROT:
                     model.setLocalRotation(new Quaternion().fromAngles(0f, heading, 0f));

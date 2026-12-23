@@ -67,6 +67,10 @@ public final class RenderSlots {
      */
     public static final RenderSlot LIGHTING = new RenderSlot("Lighting");
     /**
+     * Spreads light below the surface of skin, wax and similar materials.
+     */
+    public static final RenderSlot SUBSURFACE_SCATTERING = new RenderSlot("SubsurfaceScattering");
+    /**
      * Fills the pixels where no object was drawn.
      */
     public static final RenderSlot SKY = new RenderSlot("Sky");
@@ -139,9 +143,10 @@ public final class RenderSlots {
     public static final RenderSlot FINISHING = new RenderSlot("Finishing");
 
     static final List<RenderSlot> STANDARD = Collections.unmodifiableList(Arrays.asList(
-            GEOMETRY, DECALS, SHADOWS, AMBIENT_OCCLUSION, GLOBAL_ILLUMINATION, LIGHTING, SKY,
-            REFLECTIONS, ATMOSPHERE, CLOUDS, WATER, TRANSPARENCY, PARTICLES, VOLUMETRICS, EFFECTS,
-            ANTI_ALIASING, DEPTH_OF_FIELD, MOTION_BLUR, EXPOSURE, BLOOM, COLOR_GRADING,
+            GEOMETRY, DECALS, SHADOWS, AMBIENT_OCCLUSION, GLOBAL_ILLUMINATION, LIGHTING,
+            SUBSURFACE_SCATTERING, SKY, REFLECTIONS, ATMOSPHERE, CLOUDS, WATER, TRANSPARENCY,
+            PARTICLES, VOLUMETRICS, EFFECTS, ANTI_ALIASING, DEPTH_OF_FIELD, MOTION_BLUR,
+            EXPOSURE, BLOOM, COLOR_GRADING,
             TONE_MAPPING, FINISHING));
 
     private RenderSlots() {

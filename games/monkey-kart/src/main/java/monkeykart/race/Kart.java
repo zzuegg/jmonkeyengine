@@ -79,6 +79,10 @@ public final class Kart {
     /** While positive, a kart in front with Stripe Rush pulls this one along. */
     public float draftTime;
     float closeCallTime;
+    /** The kart at the other end of the gum, or null. */
+    public Kart gummed;
+    float gumTime;
+    final RecentPath recent = new RecentPath();
 
     /** Laps begun, 0 before the start line is crossed for the first time. */
     public int lap;
@@ -196,6 +200,8 @@ public final class Kart {
         other.surface = under;
         endDrift();
         other.endDrift();
+        recent.clear();
+        other.recent.clear();
     }
 
     private static void swap(Vector3f a, Vector3f b) {
@@ -217,6 +223,7 @@ public final class Kart {
     }
 
     void placeAt(Track track, float distance, float side) {
+        recent.clear();
         track.point(distance, side, position);
         track.direction(distance, forward);
         yaw = FastMath.atan2(forward.x, forward.z);
@@ -234,7 +241,40 @@ public final class Kart {
         driftLevel = 0;
     }
 
+    /** Ties two karts together. */
+    void tie(Kart other, float seconds) {
+        gummed = other;
+        gumTime = seconds;
+        other.gummed = this;
+        other.gumTime = seconds;
+    }
+
+    void tearGum(Race race) {
+        if (gummed != null) {
+            race.emit(RaceEvent.Type.GUM_TORN, this, null, position, 1f);
+            gummed.gummed = null;
+            gummed = null;
+        }
+    }
+
+    /** @return how much the gum changes the top speed: it pulls the one behind and holds the one in front */
+    private float pullOfGum(Track track) {
+        if (gummed == null) {
+            return 1f;
+        }
+        float gap = track.ahead(place.distance, gummed.place.distance);
+        float pull = FastMath.clamp((Math.abs(gap) - 5f) / 18f, 0f, 1f);
+        return gap > 0f ? 1f + 0.24f * pull : 1f - 0.14f * pull;
+    }
+
     void boost(Race race, float seconds) {
+        boostAlone(race, seconds);
+        if (gummed != null && gummed.controllable()) {
+            gummed.boostAlone(race, seconds);
+        }
+    }
+
+    private void boostAlone(Race race, float seconds) {
         if (seconds > boostTime) {
             if (boostTime <= 0f) {
                 race.emit(RaceEvent.Type.BOOST, this, null, position, seconds);
@@ -251,6 +291,14 @@ public final class Kart {
 
     /** @return whether the hit had an effect */
     boolean hit(Race race) {
+        boolean spins = hitAlone(race);
+        if (spins && gummed != null) {
+            gummed.hitAlone(race);
+        }
+        return spins;
+    }
+
+    private boolean hitAlone(Race race) {
         if (uses(Ability.NOSE_BALLOON) || safeTime > 0f || chargeTime > 0f || rescueTime > 0f) {
             return false;
         }
@@ -292,6 +340,12 @@ public final class Kart {
             endAbility(race);
         }
         abilityTime = Math.max(0f, abilityTime - dt);
+        if (gummed != null) {
+            gumTime -= dt;
+            if (gumTime <= 0f || rescueTime > 0f || finished || position.distanceSquared(gummed.position) > 60f * 60f) {
+                tearGum(race);
+            }
+        }
 
         if (rescueTime > 0f) {
             rescueTime -= dt;
@@ -383,6 +437,7 @@ public final class Kart {
             } else if (draftTime > 0f) {
                 top *= 1.12f;
             }
+            top *= pullOfGum(track);
             if (hooked != null) {
                 top = Math.max(top, hooked.speed() + 14f);
             }
@@ -444,6 +499,7 @@ public final class Kart {
         velocity.z = forward.z * ahead + right.z * slip;
 
         move(race, track, dt);
+        recent.record(this, dt);
     }
 
     /**

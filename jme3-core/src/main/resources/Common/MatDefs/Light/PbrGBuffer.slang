@@ -6,6 +6,10 @@ module PbrGBuffer;
 import Common.ShaderLib.GBuffer;
 import Common.ShaderLib.PbrLighting;
 
+#ifdef SUBSURFACE
+uniform int m_SubsurfaceProfile;
+#endif
+
 public GBufferSurface toGBuffer(PbrSurface surface) {
     GBufferSurface result = GBufferSurface(surface.normal);
 #ifdef SPECGLOSSPIPELINE
@@ -17,5 +21,10 @@ public GBufferSurface toGBuffer(PbrSurface surface) {
     result.occlusion = surface.occlusion;
     result.emission = surface.emission + surface.bakedLight * surface.getDiffuseColor();
     result.roughness = sqrt(saturate(getFilteredAlpha(surface)));
+#ifdef SUBSURFACE
+    result.subsurface = surface.subsurface;
+    result.translucency = surface.translucency;
+    result.subsurfaceProfile = m_SubsurfaceProfile;
+#endif
     return result;
 }
