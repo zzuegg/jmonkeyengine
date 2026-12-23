@@ -1,0 +1,5 @@
+Material Sky : MatDefs/Nature/Sky.j3md {
+    MaterialParameters {
+        CloudNoise : Repeat Textures/Nature/CloudNoise.png
+    }
+}
