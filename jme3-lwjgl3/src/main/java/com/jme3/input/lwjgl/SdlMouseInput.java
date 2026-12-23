@@ -32,6 +32,7 @@
 package com.jme3.input.lwjgl;
 
 import com.jme3.cursors.plugins.JmeCursor;
+import com.jme3.input.CursorShape;
 import com.jme3.input.JoyInput;
 import com.jme3.input.MouseInput;
 import com.jme3.input.MouseMotionAccumulator;
@@ -48,6 +49,7 @@ import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.util.ArrayDeque;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Queue;
@@ -72,6 +74,7 @@ public class SdlMouseInput implements MouseInput, SdlEventListener {
     private static final int WHEEL_SCALE = 120;
 
     private final Map<JmeCursor, long[]> jmeToSdlCursorMap = new HashMap<>();
+    private final Map<CursorShape, Long> systemCursors = new EnumMap<>(CursorShape.class);
     // Motion and buttons share a queue, so that they are reported in order.
     private final Queue<InputEvent> mouseEvents = new ArrayDeque<>();
     private final Vector2f inputScale = new Vector2f(1f, 1f);
@@ -88,6 +91,7 @@ public class SdlMouseInput implements MouseInput, SdlEventListener {
     private int mouseX;
     private int mouseY;
     private int mouseWheel;
+    private float wheelRemainder;
     private int currentWidth;
     private int currentHeight;
     private float windowCoordWidth = 1f;
@@ -206,13 +210,18 @@ public class SdlMouseInput implements MouseInput, SdlEventListener {
             if (event.wheel().windowID() != context.getWindowId()) {
                 return;
             }
-            int wheelDelta = event.wheel().integer_y() * WHEEL_SCALE;
-            if (wheelDelta == 0) {
-                wheelDelta = Math.round(event.wheel().y() * WHEEL_SCALE);
+            // Precise wheels and touchpads report parts of a notch. SDL also counts
+            // them up to whole notches, which must not be added on top.
+            wheelRemainder += event.wheel().y() * WHEEL_SCALE;
+            int wheelDelta = Math.round(wheelRemainder);
+            wheelRemainder -= wheelDelta;
+            if (wheelDelta == 0 && event.wheel().x() == 0f && event.wheel().y() == 0f) {
+                return;
             }
             mouseWheel += wheelDelta;
             MouseMotionEvent mouseMotionEvent =
-                    new MouseMotionEvent(mouseX, mouseY, 0, 0, mouseWheel, wheelDelta);
+                    new MouseMotionEvent(mouseX, mouseY, 0, 0, mouseWheel, wheelDelta,
+                            event.wheel().x(), event.wheel().y());
             mouseMotionEvent.setTime(event.wheel().timestamp());
             mouseEvents.add(mouseMotionEvent);
             return;
@@ -352,6 +361,12 @@ public class SdlMouseInput implements MouseInput, SdlEventListener {
             }
         }
         jmeToSdlCursorMap.clear();
+        for (long sdlCursor : systemCursors.values()) {
+            if (sdlCursor != MemoryUtil.NULL) {
+                SDL_DestroyCursor(sdlCursor);
+            }
+        }
+        systemCursors.clear();
         mouseEvents.clear();
         initialized = false;
         LOGGER.fine("SDL mouse destroyed.");
@@ -449,7 +464,49 @@ public class SdlMouseInput implements MouseInput, SdlEventListener {
         } else {
             currentCursor = null;
             currentCursorDelays = null;
-            SDL_SetCursor(MemoryUtil.NULL);
+            // NULL would only redraw the current cursor.
+            SDL_SetCursor(SDL_GetDefaultCursor());
+        }
+    }
+
+    @Override
+    public boolean setCursorShape(CursorShape shape) {
+        long cursor = systemCursors.computeIfAbsent(shape, key -> SDL_CreateSystemCursor(toSdlCursor(key)));
+        if (cursor == MemoryUtil.NULL) {
+            return false;
+        }
+
+        currentCursor = null;
+        currentCursorDelays = null;
+        return SDL_SetCursor(cursor);
+    }
+
+    private static int toSdlCursor(CursorShape shape) {
+        switch (shape) {
+            case TEXT:
+                return SDL_SYSTEM_CURSOR_TEXT;
+            case POINTER:
+                return SDL_SYSTEM_CURSOR_POINTER;
+            case CROSSHAIR:
+                return SDL_SYSTEM_CURSOR_CROSSHAIR;
+            case MOVE:
+                return SDL_SYSTEM_CURSOR_MOVE;
+            case RESIZE_HORIZONTAL:
+                return SDL_SYSTEM_CURSOR_EW_RESIZE;
+            case RESIZE_VERTICAL:
+                return SDL_SYSTEM_CURSOR_NS_RESIZE;
+            case RESIZE_NWSE:
+                return SDL_SYSTEM_CURSOR_NWSE_RESIZE;
+            case RESIZE_NESW:
+                return SDL_SYSTEM_CURSOR_NESW_RESIZE;
+            case NOT_ALLOWED:
+                return SDL_SYSTEM_CURSOR_NOT_ALLOWED;
+            case WAIT:
+                return SDL_SYSTEM_CURSOR_WAIT;
+            case PROGRESS:
+                return SDL_SYSTEM_CURSOR_PROGRESS;
+            default:
+                return SDL_SYSTEM_CURSOR_DEFAULT;
         }
     }
 

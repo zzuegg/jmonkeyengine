@@ -87,4 +87,15 @@ public interface MouseInput extends Input {
      * @param cursor The cursor to use.
      */
     public void setNativeCursor(JmeCursor cursor);
+
+    /**
+     * Shows a cursor of the operating system.
+     *
+     * @param shape the cursor. DEFAULT isn't used, because
+     * {@link #setNativeCursor(JmeCursor)} is called instead.
+     * @return false if this isn't supported
+     */
+    public default boolean setCursorShape(CursorShape shape) {
+        return false;
+    }
 }

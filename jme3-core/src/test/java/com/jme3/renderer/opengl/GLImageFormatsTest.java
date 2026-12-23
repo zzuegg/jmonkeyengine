@@ -73,7 +73,7 @@ public class GLImageFormatsTest {
                 GLExt.GL_RGBA8, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, true);
 
         assertGles3SwizzledFormat(formats[1][Image.Format.BGR8.ordinal()],
-                GLExt.GL_SRGB8_EXT, GL.GL_RGB, GL.GL_UNSIGNED_BYTE, false);
+                GLExt.GL_SRGB8_ALPHA8_EXT, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, true);
         assertGles3SwizzledFormat(formats[1][Image.Format.ARGB8.ordinal()],
                 GLExt.GL_SRGB8_ALPHA8_EXT, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, true);
         assertGles3SwizzledFormat(formats[1][Image.Format.BGRA8.ordinal()],
