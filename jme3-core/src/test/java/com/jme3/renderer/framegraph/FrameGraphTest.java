@@ -287,6 +287,20 @@ class FrameGraphTest {
     }
 
     @Test
+    void lightingFallsBackToForwardLighting() {
+        graph.setTechnique(RenderSlots.LIGHTING, new TestTechnique(b -> { }) {
+            @Override
+            public boolean isSupported(Renderer renderer) {
+                return false;
+            }
+        });
+        render();
+        assertSame(ForwardLighting.class, graph.getTechnique(RenderSlots.LIGHTING).getClass());
+        graph.setTechnique(RenderSlots.LIGHTING, null);
+        assertNull(graph.getTechnique(RenderSlots.LIGHTING));
+    }
+
+    @Test
     void techniqueCanAddPassesToOtherSlots() {
         graph.setTechnique(RenderSlots.TONE_MAPPING, effect("ToneMap"));
         graph.setTechnique(RenderSlots.ANTI_ALIASING, new RenderTechnique() {
