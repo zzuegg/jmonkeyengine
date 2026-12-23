@@ -131,6 +131,19 @@ public class BlendAction extends BlendableAction {
         return true;
     }
 
+    @Override
+    public boolean movesOnlyJoints() {
+        if (getClass() != BlendAction.class) {
+            return false;
+        }
+        for (Action action : actions) {
+            if (!action.movesOnlyJoints()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     protected Action[] getActions() {
         return actions;
     }

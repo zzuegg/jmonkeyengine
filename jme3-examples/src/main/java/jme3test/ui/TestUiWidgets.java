@@ -205,13 +205,17 @@ public class TestUiWidgets extends SimpleApplication {
     private UiElement charts() {
         float[] players = new float[60];
         float[] matches = new float[60];
+        float[] ping = new float[60];
         for (int i = 0; i < 60; i++) {
             players[i] = 40 + 20 * FastMath.sin(i * 0.2f) + i * 0.4f;
             matches[i] = 30 + 12 * FastMath.cos(i * 0.31f);
+            ping[i] = 60 + 25 * FastMath.sin(i * 0.15f + 2);
         }
         Chart lines = new Chart()
                 .add(new Series("Players", Series.Kind.LINE).setValues(players))
-                .add(new Series("Matches", Series.Kind.LINE).setValues(matches));
+                .add(new Series("Matches", Series.Kind.LINE).setValues(matches))
+                .addRight(new Series("Ping", Series.Kind.LINE).setValues(ping));
+        lines.getRightAxis().setUnit(" ms");
         lines.setZoomable(true);
 
         Chart bars = new Chart()
