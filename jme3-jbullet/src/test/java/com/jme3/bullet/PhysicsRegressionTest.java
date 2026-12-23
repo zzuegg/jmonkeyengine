@@ -156,6 +156,18 @@ public class PhysicsRegressionTest {
     }
 
     /**
+     * Joints used to forget that collisions between their bodies are off.
+     */
+    @Test
+    public void testJointCollisionFlag() {
+        Point2PointJoint joint = new Point2PointJoint(box(1f), box(1f), new Vector3f(), new Vector3f(0f, 2f, 0f));
+        Assertions.assertTrue(copy(joint).isCollisionBetweenLinkedBodys());
+
+        joint.setCollisionBetweenLinkedBodys(false);
+        Assertions.assertFalse(copy(joint).isCollisionBetweenLinkedBodys());
+    }
+
+    /**
      * Loading a static body used to fail when assertions were enabled.
      */
     @Test
