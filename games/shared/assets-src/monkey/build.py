@@ -201,7 +201,29 @@ def build(job):
     e.run(folder, "Monkey" if jaime else name)
     print("%-9s %6d triangles %8d bytes  height %.2f" % (name, e.triangles, len(e.g.bin), e.high[1]), flush=True)
     return dict(name=name, title=m.title, model="Models/Monkey/" + ("Monkey.gltf" if jaime else "%s/%s.gltf" % (name, name)), height=round(float(e.high[1]), 3),
-                radius=round(float(m.radius()), 3), kartScale=m.kart_scale, color=m.accent_color, clipSpeed=round(1 / (m.rig.leg * m.size) ** .5, 3))
+                radius=round(float(m.radius()), 3), kartScale=m.kart_scale, vineDistance=round(m.rig.vine * m.size, 3), color=m.accent_color, clipSpeed=round(1 / (m.rig.leg * m.size) ** .5, 3))
+
+
+def animate(job):
+    """Replaces only the animations of a finished character, which are the last things in its files."""
+    name, out = job
+    m = CAST[name]()
+    path = os.path.join(out, "Monkey" if name == "Jaime" else os.path.join(name, name))
+    with open(path + ".gltf") as f:
+        doc = json.load(f)
+    with open(path + ".bin", "rb") as f:
+        data = f.read()
+    first = min(s["input"] for a in doc["animations"] for s in a["samplers"])
+    view = doc["accessors"][first]["bufferView"]
+    e = Export(m, "")
+    e.g.accessors, e.g.views = doc["accessors"][:first], doc["bufferViews"][:view]
+    e.g.bin = type(e.g.bin)(data[:doc["bufferViews"][view]["byteOffset"]])
+    doc.update(animations=e.animations(), accessors=e.g.accessors, bufferViews=e.g.views)
+    doc["buffers"][0]["byteLength"] = len(e.g.bin)
+    with open(path + ".bin", "wb") as f:
+        f.write(e.g.bin)
+    with open(path + ".gltf", "w") as f:
+        json.dump(doc, f, separators=(",", ":"))
 
 
 def main():
@@ -209,12 +231,16 @@ def main():
     parser.add_argument("names", nargs="*")
     parser.add_argument("--out", default=os.path.join(HERE, "../../src/main/resources/Models/Monkey"))
     parser.add_argument("--textures", action="store_true", help="also write the shared textures")
+    parser.add_argument("--clips", action="store_true", help="only replace the animations of characters that were built before")
     a = parser.parse_args()
     os.makedirs(a.out, exist_ok=True)
-    if a.textures or not a.names:
+    if a.textures or not (a.names or a.clips):
         textures.write_shared(a.out)
     names = a.names or list(CAST)
     with multiprocessing.Pool(min(len(names), os.cpu_count())) as pool:
+        if a.clips:
+            pool.map(animate, [(n, a.out) for n in names], 1)
+            return
         infos = pool.map(build, [(n, a.out) for n in names], 1)
     file = os.path.join(a.out, "cast.json")
     known = {}

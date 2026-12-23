@@ -46,7 +46,7 @@ import javax.imageio.ImageIO;
  *
  * A shot is {@code Name[+Name...]:clip:time:yaw:distance[:height][:options]}: the characters side by side, the time in
  * the clip as a fraction, the angle of the camera around them in degrees (0 is the front) and its distance and aim
- * height in metres. The option nofur shows the cheap version.
+ * height in metres. The option nofur shows the cheap version, vine adds a vine at the distance for climbing.
  */
 public final class CastReview extends SimpleApplication {
     /** The offscreen surface holds linear colors. */
@@ -66,6 +66,7 @@ public final class CastReview extends SimpleApplication {
     private int columns = 6;
     private boolean frames;
     private BufferedImage sheet;
+    private Geometry vine;
     private int frame = -4;
 
     private CastReview() {
@@ -124,6 +125,10 @@ public final class CastReview extends SimpleApplication {
         ground.setMaterial(m);
         ground.setShadowMode(RenderQueue.ShadowMode.Receive);
         rootNode.attachChild(ground);
+
+        vine = new Geometry("Vine", new Box(.012f, 1, .012f));
+        vine.setMaterial(m);
+        vine.setShadowMode(RenderQueue.ShadowMode.CastAndReceive);
 
         FilterPostProcessor post = new FilterPostProcessor(assetManager);
         post.setNumSamples(4);
@@ -203,6 +208,11 @@ public final class CastReview extends SimpleApplication {
             c.setCurrentAction(shot[1]);
             c.setTime(AnimComposer.DEFAULT_LAYER, Float.parseFloat(shot[2]) * c.getAnimClip(shot[1]).getLength() * .9999f);
             rootNode.attachChild(n);
+            vine.removeFromParent();
+            if (options.contains("vine")) {
+                vine.setLocalTranslation(n.getLocalTranslation().add(0, 1, Cast.load(assetManager).get(name).getVineDistance()));
+                rootNode.attachChild(vine);
+            }
         }
         float yaw = Float.parseFloat(shot[3]) * FastMath.DEG_TO_RAD;
         float distance = Float.parseFloat(shot[4]);

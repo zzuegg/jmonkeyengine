@@ -60,6 +60,7 @@ public final class Cast {
         private float radius;
         private float kartScale;
         private float clipSpeed;
+        private float vineDistance;
 
         private Member() {
         }
@@ -118,6 +119,15 @@ public final class Cast {
          */
         public float getKartScale() {
             return kartScale;
+        }
+
+        /**
+         * How far in front of the character a vine has to be for the hands to close around it in Climb and ClimbIdle.
+         *
+         * @return metres
+         */
+        public float getVineDistance() {
+            return vineDistance;
         }
 
         /**

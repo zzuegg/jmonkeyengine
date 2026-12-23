@@ -20,7 +20,7 @@ class Gogo(Monkey):
     iris, eye_r, eye = ("#c07a2c", "#5e2c0c"), .040, (.060, .952, .124)
     cloth_color, belt_color, accent_color = "#7d8c46", "#c9a873", "#f2b632"
     fur_length, head_fur_length = .020, .014
-    proportions = dict(leg=.60, torso=1.12, shoulders=1.75, hips=1.42, depth=1.45, arm=1.22, hand=1.50, foot=1.35, head=1.02, neck=.55,
+    proportions = dict(vine=.25, leg=.60, torso=1.12, shoulders=1.75, hips=1.42, depth=1.45, arm=1.22, hand=1.50, foot=1.35, head=1.02, neck=.55,
                        head_forward=.050, seat=1.4)
     chest, belly, pelvis, neck_r = (1.85, 1.20, 1.60), (1.62, 1.10, 1.62), (1.42, 1.05, 1.30), 2.0
     arm_r, leg_r = (1.75, 1.95, 2.15, 1.75), (1.45, 1.75, 1.75, 1.60)
@@ -98,7 +98,7 @@ class Gogo(Monkey):
         return mix(petals, hearts, smoothstep(.014, .011, d.min(1)))
 
     def posture(self):
-        return each(aSo=9, sp=9, np=-9, lSx=.028, aSe=6, lSw=6, raised=26)
+        return each(aSo=9, sp=9, np=-9, lSx=.028, aSe=6, lSw=6, raised=26, gSy=-.14)
 
     def clips(self):
         def idle(u, t):
@@ -123,7 +123,7 @@ class Pip(Monkey):
     iris, eye_r, eye, iris_size, pupil_size = ("#5aa06a", "#1d4a36"), .062, (.072, .952, .106), 1.12, 1.3
     cloth_color, accent_color = "#5f9e3e", "#5f9e3e"
     fur_length, head_fur_length = .020, .018
-    proportions = dict(leg=.62, torso=.74, shoulders=.86, hips=.95, arm=.84, hand=.98, foot=1.0, head=1.24, neck=.55, tail=1.12, seat=1.0, seat_forward=.055)
+    proportions = dict(vine=.20, leg=.62, torso=.74, shoulders=.86, hips=.95, arm=.84, hand=.98, foot=1.0, head=1.24, neck=.55, tail=1.12, seat=1.0, seat_forward=.055)
     arm_r, leg_r = (.9, .95, 1, 1), (.95, 1, 1, 1)
     tail_r = (.034, .040, .046, .050, .022)
     skull, jowl = (.172, .158, .155), (.085, .070, .080)
@@ -211,7 +211,7 @@ class Pip(Monkey):
         return paint
 
     def posture(self):
-        return each(aSo=10, raised=20)
+        return each(aSo=10, raised=20, gSy=-.12)
 
     def clips(self):
         def idle(u, t):
@@ -238,7 +238,7 @@ class Nana(Monkey):
     iris, eye_r, eye = ("#6f8fae", "#2c4358"), .044, (.062, .960, .122)
     accent_color, cloth_color, belt_color, metal_color = "#2f9c95", "#8a5a34", "#5b3a1e", "#d9a441"
     fur_length, head_fur_length = .034, .020
-    proportions = dict(leg=.60, torso=1.02, shoulders=1.30, hips=1.35, depth=1.30, arm=1.36, hand=1.18, foot=1.15, head=1.06, neck=.55, head_forward=.030, seat=1.5)
+    proportions = dict(vine=.25, leg=.60, torso=1.02, shoulders=1.30, hips=1.35, depth=1.30, arm=1.36, hand=1.18, foot=1.15, head=1.06, neck=.55, head_forward=.030, seat=1.5)
     chest, belly, pelvis, neck_r = (1.35, 1.05, 1.25), (1.58, 1.18, 1.60), (1.45, 1.10, 1.35), 1.5
     arm_r, leg_r = (1.15, 1.25, 1.45, 1.2), (1.25, 1.35, 1.35, 1.25)
     has_tail = False
@@ -344,7 +344,7 @@ class Nana(Monkey):
         return paint
 
     def posture(self):
-        return each(raised=16, aSo=12, aSe=16, aSs=8, sp=8, np=-8, lSx=.022, lSw=8)
+        return each(raised=16, aSo=12, aSe=16, aSs=8, sp=8, np=-8, lSx=.022, lSw=8, gSy=-.10)
 
     def clips(self):
         def idle(u, t):
@@ -881,7 +881,7 @@ class Bandit(Monkey):
     iris, eye, eye_r, iris_size, pupil_size = ("#e8d24a", "#8a6a10"), (.064, .965, .116), .048, .85, .70
     cloth_color, accent_color, belt_color = "#4b4a3a", "#5a3f8c", "#6b4a2a"
     fur_length, head_fur_length = .022, .020
-    proportions = dict(leg=.82, torso=.92, shoulders=1.02, hips=1.0, arm=1.08, hand=1.12, foot=1.08, head=.98, neck=.6, head_forward=.040, seat=1.0)
+    proportions = dict(vine=.20, leg=.82, torso=.92, shoulders=1.02, hips=1.0, arm=1.08, hand=1.12, foot=1.08, head=.98, neck=.6, head_forward=.040, seat=1.0)
     belly = (1.08, 1.0, 1.10)
     arm_r, leg_r = (1.0, 1.05, 1.15, 1.1), (1, 1.05, 1.05, 1.05)
     has_tail = False
