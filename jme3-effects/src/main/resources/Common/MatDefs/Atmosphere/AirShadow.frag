@@ -20,6 +20,8 @@ uniform vec3 m_RayUp;
 uniform vec4 m_DepthToView;
 // How far the camera is above the ground, in world units
 uniform float m_CameraHeight;
+// The same for the water, or a huge number
+uniform float m_SeaDistance;
 #ifdef CLOUDS
     uniform sampler2D m_CloudColor;
     uniform sampler2D m_CloudDistance;
@@ -48,9 +50,17 @@ void main() {
         end = min(end, viewDepth * rayLength);
     }
     ray /= rayLength;
-    if (m_CameraHeight > 0.0 && ray.y < 0.0) {
-        // Not below the sea, which may not be in the depth buffer
-        end = min(end, m_CameraHeight / -ray.y);
+    if (m_SeaDistance <= 0.0) {
+        gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0 / viewDepth);
+        return;
+    }
+    if (ray.y < 0.0) {
+        // The water may not be in the depth buffer
+        end = min(end, m_SeaDistance / -ray.y);
+        // The ground of the sky never is, but terrain can be lower than that
+        if (depth == 1.0 && m_CameraHeight > 0.0) {
+            end = min(end, m_CameraHeight / -ray.y);
+        }
     }
 
     float cloudStart = 1.0e30;

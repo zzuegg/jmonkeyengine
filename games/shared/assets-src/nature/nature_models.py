@@ -8,8 +8,8 @@ from pathlib import Path
 
 import numpy as np
 
-from artlib import (Gltf, Part, bake_ao, basis, decimate, grid_faces, icosphere, join, rot_axis, rot_z, smooth_normals,
-                    tube, unit)
+from artlib import (Part, bake_ao, basis, decimate, grid_faces, icosphere, join, rot_axis, rot_z, smooth_normals,
+                    tube, unit, write_model)
 
 
 def leaf(length, width, droop=0.3, fold=0.25, segments=4, profile=None, across=3):
@@ -320,17 +320,13 @@ MODELS = {
     "FlowersYellow": lambda: flowers(35, "Nature/PetalYellow"),
     "FlowersWhite": lambda: flowers(36, "Nature/PetalWhite"),
     "GrassTuft": lambda: grass(41, 26, 0.46, 0.30),
-    "GrassTuftLow": lambda: grass(42, 9, 0.46, 0.30),
 }
 
 
 def main():
     out = Path(sys.argv[1]) / "Models" / "Nature"
     for name in sys.argv[2:] or MODELS:
-        g = Gltf()
-        for node, collide, parts in MODELS[name]():
-            g.node(node, g.mesh(name + node, parts), extras=None if collide else {"collide": False})
-        g.write(out / f"{name}.gltf")
+        write_model(out / name, MODELS[name]())
 
 
 if __name__ == "__main__":

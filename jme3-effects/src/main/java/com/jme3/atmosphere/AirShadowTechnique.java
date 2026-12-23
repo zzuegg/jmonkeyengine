@@ -38,6 +38,7 @@ import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
 import com.jme3.material.Material;
 import com.jme3.renderer.RenderManager;
+import com.jme3.renderer.Renderer;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameKeys;
@@ -55,11 +56,13 @@ import java.util.WeakHashMap;
  * This is the {@link AirShadowFilter} for a frame graph:
  *
  * <pre>
- * graph.addTechnique(RenderSlots.VOLUMETRICS, new AirShadowTechnique(sky.getAtmosphere()));
+ * graph.addTechnique(RenderSlots.WATER, new AirShadowTechnique(sky.getAtmosphere()));
  * </pre>
  *
- * <p>It must run after the {@link AerialPerspectiveTechnique}, the
- * {@link CloudsTechnique} and any water.</p>
+ * <p>Add it after the water, if there is any. It must run after the
+ * {@link AerialPerspectiveTechnique}, but before transparent objects and
+ * particles, because these are not in the depth buffer. A
+ * {@link CloudsTechnique} can run before or after it.</p>
  *
  * <p>Objects cast such shadows if their shadow mode is
  * {@link com.jme3.renderer.queue.RenderQueue.ShadowMode#Cast} or
@@ -71,6 +74,7 @@ public class AirShadowTechnique extends RenderTechnique {
 
     private Atmosphere atmosphere;
     private float distance = 10f;
+    private float seaLevel = Float.NEGATIVE_INFINITY;
     private AssetManager assetManager;
     /** A graph can serve several view ports. */
     private final Map<ViewPort, View> views = new WeakHashMap<>();
@@ -132,6 +136,36 @@ public class AirShadowTechnique extends RenderTechnique {
         this.distance = distance;
     }
 
+    /**
+     * Returns the height of the water's surface.
+     *
+     * @return the Y coordinate (in world units), or negative infinity for no
+     *     water
+     */
+    public float getSeaLevel() {
+        return seaLevel;
+    }
+
+    /**
+     * Sets the height of the water's surface, if there is water. Shadows end
+     * there, and there are none while the camera is under water.
+     *
+
+     * @param height the desired Y coordinate (in world units), or negative
+     *     infinity for no water (default)
+     */
+    public void setSeaLevel(float height) {
+        if (Float.isNaN(height) || height == Float.POSITIVE_INFINITY) {
+            throw new IllegalArgumentException("The height must be a number: " + height);
+        }
+        seaLevel = height;
+    }
+
+    @Override
+    public boolean isSupported(Renderer renderer) {
+        return Atmosphere.isSupported(renderer);
+    }
+
     @Override
     protected void initialize(AssetManager assetManager, RenderManager renderManager) {
         this.assetManager = assetManager;
@@ -161,7 +195,7 @@ public class AirShadowTechnique extends RenderTechnique {
         FrameTexture depth = builder.get(FrameKeys.SCENE_DEPTH);
         // Without a target, so that it can render its own maps
         builder.addPass("Update air shadow").keep().execute(context -> {
-            view.airShadow.update(context.getRenderManager(), context.getViewPort(), clouds, distance);
+            view.airShadow.update(context.getRenderManager(), context.getViewPort(), clouds, distance, seaLevel);
             ViewRays.applyDepthTo(view.material, context.getViewPort().getCamera());
         });
         FrameTexture shadow = builder.createTexture("AirShadow",
@@ -191,6 +225,7 @@ public class AirShadowTechnique extends RenderTechnique {
         OutputCapsule oc = ex.getCapsule(this);
         oc.write(atmosphere, "atmosphere", null);
         oc.write(distance, "distance", 10f);
+        oc.write(seaLevel, "seaLevel", Float.NEGATIVE_INFINITY);
     }
 
     @Override
@@ -199,5 +234,6 @@ public class AirShadowTechnique extends RenderTechnique {
         InputCapsule ic = im.getCapsule(this);
         atmosphere = (Atmosphere) ic.readSavable("atmosphere", null);
         distance = ic.readFloat("distance", 10f);
+        seaLevel = ic.readFloat("seaLevel", Float.NEGATIVE_INFINITY);
     }
 }

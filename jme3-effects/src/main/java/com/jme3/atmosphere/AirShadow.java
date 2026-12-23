@@ -74,8 +74,10 @@ final class AirShadow {
      *
      * @param clouds the clouds that hide the air behind them, or null for none
      * @param distance how far the shadows reach (in kilometers, &gt;0)
+     * @param seaLevel the height of the water, or negative infinity for none
      */
-    void update(RenderManager renderManager, ViewPort viewPort, Clouds clouds, float distance) {
+    void update(RenderManager renderManager, ViewPort viewPort, Clouds clouds, float distance,
+            float seaLevel) {
         Camera camera = viewPort.getCamera();
         occlusion.update(renderManager, viewPort, atmosphere.getSunDirection(null),
                 distance * atmosphere.getUnitsPerKilometer());
@@ -90,6 +92,7 @@ final class AirShadow {
         ViewRays.applyDepthTo(material, camera);
         material.setVector3("CameraPosition", new Vector3f(camera.getLocation()));
         material.setFloat("CameraHeight", camera.getLocation().y - atmosphere.getGroundHeight());
+        material.setFloat("SeaDistance", Math.min(camera.getLocation().y - seaLevel, 1e30f));
         if (clouds == null) {
             material.clearParam("CloudColor");
         } else {

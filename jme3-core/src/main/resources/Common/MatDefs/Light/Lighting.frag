@@ -193,6 +193,9 @@ void main(){
        #if __VERSION__ >= 110
           if(spotFallOff <= 0.0){
               gl_FragColor.rgb = AmbientSum * diffuseColor.rgb;
+              #ifdef USE_FOG
+                  gl_FragColor = MaterialFog_calculateFogColor(vec4(gl_FragColor));
+              #endif
               gl_FragColor.a   = alpha;
               return;
           }

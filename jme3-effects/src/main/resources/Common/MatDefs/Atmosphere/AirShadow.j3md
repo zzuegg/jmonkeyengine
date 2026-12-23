@@ -18,6 +18,7 @@ MaterialDef Air Shadow {
         Vector3 RayUp
         Vector4 DepthToView
         Float CameraHeight
+        Float SeaDistance
         // From CloudsResolve.frag
         Texture2D CloudColor -LINEAR
         Texture2D CloudDistance -LINEAR
