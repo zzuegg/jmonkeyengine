@@ -125,7 +125,8 @@ public class CustomContentManager {
 
     void init(GltfLoader gltfLoader) {
         this.gltfLoader = gltfLoader;
-        // The glTF loader is reused for several files, and extension loaders may keep data of the previous one.
+        // The loader is used for many files, but an extension loader may keep state
+        // of the file it was created for.
         loadedExtensionLoaders.clear();
 
         if (gltfLoader.getInfo().getKey() instanceof GltfModelKey) {
