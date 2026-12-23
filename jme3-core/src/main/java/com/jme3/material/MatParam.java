@@ -80,6 +80,20 @@ public class MatParam implements Savable, Cloneable {
     }
 
     /**
+     * Creates a parameter with the name of its definition, without building the prefixed name again.
+     *
+     * @param type       the type of the parameter
+     * @param definition the parameter in the material definition
+     * @param value      the desired parameter value (alias created)
+     */
+    MatParam(VarType type, MatParam definition, Object value) {
+        this.type = type;
+        this.name = definition.name;
+        this.prefixedName = definition.prefixedName;
+        this.value = value;
+    }
+
+    /**
      * Serialization only. Do not use.
      */
     protected MatParam() {
