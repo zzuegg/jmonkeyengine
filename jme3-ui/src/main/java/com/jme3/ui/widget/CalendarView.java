@@ -32,6 +32,7 @@
 package com.jme3.ui.widget;
 
 import com.jme3.input.KeyInput;
+import com.jme3.ui.Narrator;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.event.EventType;
 import com.jme3.ui.event.KeyEvent;
@@ -39,6 +40,7 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.Month;
 import java.time.YearMonth;
+import java.time.format.DateTimeFormatter;
 import java.time.format.TextStyle;
 import java.time.temporal.ChronoUnit;
 import java.time.temporal.WeekFields;
@@ -372,6 +374,19 @@ public class CalendarView extends ValueElement<LocalDate> {
 
     private String nameOf(Month month, TextStyle style) {
         return month.getDisplayName(style, locale);
+    }
+
+    @Override
+    protected String getSpokenValue(Narrator narrator) {
+        String pattern =
+                level == DAYS ? "EEEE d MMMM yyyy" : level == MONTHS ? "LLLL yyyy" : "yyyy";
+        String text = DateTimeFormatter.ofPattern(pattern, locale).format(cursor);
+        boolean chosen = !isMixed() && cursor.equals(getValue()) && level == DAYS;
+        return text
+                + (chosen ? ", " + narrator.translate("chosen") : "")
+                + (level == DAYS && !isAllowed(cursor)
+                        ? ", " + narrator.translate("not available")
+                        : "");
     }
 
     private void showAll() {

@@ -367,6 +367,9 @@ public class UiState extends BaseAppState {
         if (visible && getApplication().getInputManager() != null) {
             getApplication().getInputManager().setCursorShape(shapeOf(input.getCursor()));
         }
+        if (context.getNarrator() != null) {
+            context.getNarrator().update(input, tpf);
+        }
         context.update();
     }
 

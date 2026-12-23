@@ -196,7 +196,9 @@ public class RichText extends UiElement implements UiRoot.Updating {
         typed = 0;
         onTyped = done;
         setVisible(0);
-        if (getRoot() != null) {
+        if (getRoot() != null && getRoot().getContext().isReducedMotion()) {
+            showAll();
+        } else if (getRoot() != null) {
             getRoot().addUpdating(this);
         }
         return this;

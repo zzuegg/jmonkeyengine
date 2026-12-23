@@ -948,6 +948,14 @@ public class UiInput {
         return send(EventType.SCROLL, over.spatial, event(over.spatial, -1, x, y)).isConsumed();
     }
 
+    float getPointerX() {
+        return lastX;
+    }
+
+    float getPointerY() {
+        return lastY;
+    }
+
     /**
      * Returns what is under the pointer.
      *
