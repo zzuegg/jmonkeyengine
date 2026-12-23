@@ -69,6 +69,7 @@ import com.jme3.util.ListMap;
 import com.jme3.util.SafeArrayList;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -113,6 +114,19 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
     private boolean transparent = false;
     private boolean receivesShadows = false;
     private int sortingId = -1;
+    /**
+     * The shader that has the parameters of this material, as they were when
+     * {@link Shader#getParameterChangeCount()} returned appliedChangeCount. Null
+     * if a parameter has changed since then, or if overrides were applied that
+     * can change without notice.
+     */
+    private Shader appliedShader;
+    private int appliedChangeCount;
+    private int appliedParamCount;
+    /**
+     * The overrides that were applied, each followed by its value
+     */
+    private ArrayList<Object> appliedOverrides = new ArrayList<>();
 
     /**
      * Manages and tracks texture and buffer binding units for rendering.
@@ -262,10 +276,12 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
             mat.paramValues = new ListMap<String, MatParam>();
             for (int i = 0; i < paramValues.size(); i++) {
                 Map.Entry<String, MatParam> entry = paramValues.getEntry(i);
-                mat.paramValues.put(entry.getKey(), entry.getValue().clone());
+                mat.putParam(entry.getKey(), entry.getValue().clone());
             }
 
             mat.sortingId = -1;
+            mat.appliedShader = null;
+            mat.appliedOverrides = new ArrayList<>();
             
             return mat;
         } catch (CloneNotSupportedException ex) {
@@ -521,6 +537,19 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
         return paramValues;
     }
 
+    private void putParam(String name, MatParam param) {
+        param.setOwner(this);
+        paramValues.put(name, param);
+        parameterChanged();
+    }
+
+    /**
+     * Must be called whenever a parameter was added or removed, or has a new value.
+     */
+    void parameterChanged() {
+        appliedShader = null;
+    }
+
     /**
      * Check if setting the parameter given the type and name is allowed.
      * @param type The type that the "set" function is designed to set
@@ -552,7 +581,7 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
         } else {
             MatParam val = getParam(name);
             if (val == null) {
-                paramValues.put(name, new MatParam(type, def.getMaterialParam(name), value));
+                putParam(name, new MatParam(type, def.getMaterialParam(name), value));
             } else {
                 val.setValue(value);
             }
@@ -590,6 +619,7 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
         }
 
         paramValues.remove(name);
+        parameterChanged();
         if (matParam instanceof MatParamTexture) {
             sortingId = -1;
         }
@@ -620,7 +650,7 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
 
         if (param == null) {
             param = new MatParamTexture(type, def.getMaterialParam(name), value, colorSpace);
-            paramValues.put(name, param);
+            putParam(name, param);
         } else {
             param.setTextureValue(value);
             param.setColorSpace(colorSpace);
@@ -948,6 +978,7 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
         technique = null;
         techniques.clear();
         sortingId = -1;
+        parameterChanged();
     }
 
     /**
@@ -995,6 +1026,9 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
         }
 
         paramValues = newValues;
+        for (int i = 0; i < paramValues.size(); i++) {
+            paramValues.getValue(i).setOwner(this);
+        }
         def = newDef;
         defVersion = def.getVersion();
         if (Objects.equals(additionalState, oldMaterial.additionalState)) {
@@ -1153,6 +1187,119 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
     }
 
     /**
+     * Sets the uniforms of the shader to the parameters of this material and
+     * the overrides, and all others to their default value.
+     */
+    private BindUnits applyParameters(Renderer renderer, Shader shader,
+            SafeArrayList<MatParamOverride> worldOverrides, SafeArrayList<MatParamOverride> forcedOverrides) {
+        boolean remember = true;
+        int count = countAppliedOverrides(worldOverrides, 0);
+        count = countAppliedOverrides(forcedOverrides, count);
+        if (count != appliedOverrides.size() || !updateAppliedParameters(renderer, shader)) {
+            appliedShader = null;
+            appliedOverrides.clear();
+            remember = ownsAllParameters() && rememberOverrides(worldOverrides) && rememberOverrides(forcedOverrides);
+            clearUniformsSetByCurrent(shader);
+            updateShaderMaterialParameters(renderer, shader, worldOverrides, forcedOverrides);
+            resetUniformsNotSetByCurrent(shader);
+        }
+        appliedShader = remember ? shader : null;
+        appliedChangeCount = shader.getParameterChangeCount();
+        appliedParamCount = paramValues.size();
+        return bindUnits;
+    }
+
+    /**
+     * Tests whether this material notices all changes of its parameters. It
+     * doesn't if the application has added one to the map directly.
+     */
+    private boolean ownsAllParameters() {
+        for (int i = 0; i < paramValues.size(); i++) {
+            if (paramValues.getValue(i).getOwner() != this) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Compares the overrides with those that were applied to the last object.
+     *
+     * @param overrides the overrides, or null
+     * @param start where to start in appliedOverrides, or -1 if there was a difference
+     * @return the end in appliedOverrides, or -1 if there is a difference
+     */
+    private int countAppliedOverrides(SafeArrayList<MatParamOverride> overrides, int start) {
+        if (overrides == null || start < 0) {
+            return start;
+        }
+        int index = start;
+        for (MatParamOverride override : overrides.getArray()) {
+            if (override.isEnabled()) {
+                if (index >= appliedOverrides.size() || appliedOverrides.get(index) != override
+                        || !Objects.equals(appliedOverrides.get(index + 1), override.getValue())) {
+                    return -1;
+                }
+                index += 2;
+            }
+        }
+        return index;
+    }
+
+    /**
+     * Adds to appliedOverrides.
+     *
+     * @param overrides the overrides, or null
+     * @return false if a value can change without notice
+     */
+    private boolean rememberOverrides(SafeArrayList<MatParamOverride> overrides) {
+        if (overrides != null) {
+            for (MatParamOverride override : overrides.getArray()) {
+                if (override.isEnabled()) {
+                    if (!isNumber(override.getVarType())) {
+                        return false;
+                    }
+                    appliedOverrides.add(override);
+                    appliedOverrides.add(override.getValue());
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Tests for the types whose values can't be changed in place.
+     */
+    private static boolean isNumber(VarType type) {
+        return type == VarType.Float || type == VarType.Int || type == VarType.Boolean;
+    }
+
+    /**
+     * Updates the uniforms if the shader still has the parameters of this
+     * material from the last object. Then only those must be set that can
+     * change without notice: applications change vectors, colors, matrices and
+     * arrays in place, and textures and buffers must be bound again.
+     *
+     * @return false if all parameters must be set
+     */
+    private boolean updateAppliedParameters(Renderer renderer, Shader shader) {
+        if (shader != appliedShader || shader.getParameterChangeCount() != appliedChangeCount
+                || paramValues.size() != appliedParamCount || !ownsAllParameters()) {
+            return false;
+        }
+        bindUnits.textureUnit = 0;
+        bindUnits.bufferUnit = 0;
+        for (int i = 0; i < paramValues.size(); i++) {
+            MatParam param = paramValues.getValue(i);
+            VarType type = param.getVarType();
+            if (!isNumber(type)) {
+                updateShaderMaterialParameter(renderer, type, shader, param, bindUnits, true);
+            }
+        }
+        return true;
+    }
+
+    /**
      * Runs the compute shader of the current technique, with the parameters of
      * this material. World parameters that depend on an object are undefined.
      *
@@ -1234,10 +1381,8 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
             replaceSlangTechnique(renderManager, ex);
             return prepareShader(renderManager);
         }
-        clearUniformsSetByCurrent(shader);
         renderManager.updateUniformBindings(shader);
-        updateShaderMaterialParameters(renderer, shader, NO_OVERRIDES, overrides);
-        resetUniformsNotSetByCurrent(shader);
+        applyParameters(renderer, shader, NO_OVERRIDES, overrides);
         return shader;
     }
 
@@ -1435,18 +1580,12 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
             return;
         }
         
-        // Begin tracking which uniforms were changed by material.
-        clearUniformsSetByCurrent(shader);
-        
         // Set uniform bindings
         renderManager.updateUniformBindings(shader);
         
         // Set material parameters
-        BindUnits units = updateShaderMaterialParameters(renderer, shader, overrides, renderManager.getForcedMatParams());
+        BindUnits units = applyParameters(renderer, shader, overrides, renderManager.getForcedMatParams());
 
-        // Clear any uniforms not changed by material.
-        resetUniformsNotSetByCurrent(shader);
-        
         // Delegate rendering to the technique
         technique.render(renderManager, shader, geometry, lights, units);
     }
@@ -1562,7 +1701,7 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
                                           param.getName());
             } else {
                 checkSetParam(param.getVarType(), param.getName());
-                paramValues.put(param.getName(), param);
+                putParam(param.getName(), param);
             }
         }
 

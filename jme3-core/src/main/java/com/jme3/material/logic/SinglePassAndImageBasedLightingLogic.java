@@ -40,7 +40,6 @@ import com.jme3.renderer.*;
 import com.jme3.scene.Geometry;
 import com.jme3.shader.*;
 import com.jme3.texture.TextureCubeMap;
-import com.jme3.util.TempVars;
 
 import java.util.*;
 
@@ -64,6 +63,7 @@ public final class SinglePassAndImageBasedLightingLogic extends DefaultTechnique
     private static final String DEFINE_NB_PROBES = "NB_PROBES";
     private static final String DEFINE_USE_AMBIENT_LIGHT = "USE_AMBIENT_LIGHT";
     private final RenderState additiveState = new RenderState();
+    private final LightData lightData = new LightData();
 
     private boolean useAmbientLight;
     private final ColorRGBA ambientLightColor = new ColorRGBA(0, 0, 0, 1);
@@ -127,9 +127,6 @@ public final class SinglePassAndImageBasedLightingLogic extends DefaultTechnique
             return 0;
         }
 
-        Uniform lightData = shader.getUniform(LIGHT_DATA);
-        lightData.setVector4Length(numLights * 3);//8 lights * max 3
-        Uniform lightCount = shader.getUniform(LIGHT_COUNT);
         // Emission, indirect lighting and fog belong to the first pass only.
         shader.getUniform(IS_FIRST_LIGHT_PASS).setValue(VarType.Boolean, startIndex == 0);
         Uniform ambientColor = shader.getUniform(AMBIENT_LIGHT_COLOR);
@@ -173,81 +170,10 @@ public final class SinglePassAndImageBasedLightingLogic extends DefaultTechnique
             lightProbeData.setValue(VarType.Matrix4, LightProbe.FALLBACK_MATRIX);
         }
 
-        int lightDataIndex = 0;
-        TempVars vars = TempVars.get();
-        Vector4f tmpVec = vars.vect4f1;
-        int curIndex;
-        int endIndex = numLights + startIndex;
-        for (curIndex = startIndex; curIndex < endIndex && curIndex < lightList.size(); curIndex++) {
-            Light l = lightList.get(curIndex);
-            if(l.getType() == Light.Type.Ambient){
-                endIndex++;
-                continue;
-            }
-            ColorRGBA color = l.getColor();
-            //Color
-
-            if(l.getType() != Light.Type.Probe){
-                lightData.setVector4InArray(color.getRed(),
-                        color.getGreen(),
-                        color.getBlue(),
-                        l.getType().getId(),
-                        lightDataIndex);
-                lightDataIndex++;
-            }
-
-            switch (l.getType()) {
-                case Directional:
-                    DirectionalLight dl = (DirectionalLight) l;
-                    Vector3f dir = dl.getDirection();
-                    //Data directly sent in view space to avoid a matrix mult for each pixel
-                    tmpVec.set(dir.getX(), dir.getY(), dir.getZ(), 0.0f);
-                    lightData.setVector4InArray(tmpVec.getX(), tmpVec.getY(), tmpVec.getZ(), -1, lightDataIndex);
-                    lightDataIndex++;
-                    //PADDING
-                    lightData.setVector4InArray(0,0,0,0, lightDataIndex);
-                    lightDataIndex++;
-                    break;
-                case Point:
-                    PointLight pl = (PointLight) l;
-                    Vector3f pos = pl.getPosition();
-                    float invRadius = pl.getInvRadius();
-                    tmpVec.set(pos.getX(), pos.getY(), pos.getZ(), 1.0f);
-
-                    lightData.setVector4InArray(tmpVec.getX(), tmpVec.getY(), tmpVec.getZ(), invRadius, lightDataIndex);
-                    lightDataIndex++;
-                    //PADDING
-                    lightData.setVector4InArray(0,0,0,0, lightDataIndex);
-                    lightDataIndex++;
-                    break;
-                case Spot:
-                    SpotLight sl = (SpotLight) l;
-                    Vector3f pos2 = sl.getPosition();
-                    Vector3f dir2 = sl.getDirection();
-                    float invRange = sl.getInvSpotRange();
-                    float spotAngleCos = sl.getPackedAngleCos();
-                    tmpVec.set(pos2.getX(), pos2.getY(), pos2.getZ(),  1.0f);
-
-                    lightData.setVector4InArray(tmpVec.getX(), tmpVec.getY(), tmpVec.getZ(), invRange, lightDataIndex);
-                    lightDataIndex++;
-
-                    tmpVec.set(dir2.getX(), dir2.getY(), dir2.getZ(),  0.0f);
-                    lightData.setVector4InArray(tmpVec.getX(), tmpVec.getY(), tmpVec.getZ(), spotAngleCos, lightDataIndex);
-                    lightDataIndex++;
-                    break;
-                default:
-                    throw new UnsupportedOperationException("Unknown type of light: " + l.getType());
-            }
-        }
-        vars.release();
-        lightCount.setValue(VarType.Int, lightDataIndex / 3);
-
-        // pad unused buffer space
-        while (lightDataIndex < numLights * 3) {
-            lightData.setVector4InArray(0f, 0f, 0f, 0f, lightDataIndex);
-            lightDataIndex++;
-        }
-        return curIndex;
+        int nextIndex = lightData.collect(lightList, startIndex, numLights);
+        lightData.apply(shader.getUniform(LIGHT_DATA), null);
+        shader.getUniform(LIGHT_COUNT).setValue(VarType.Int, lightData.getNumLights());
+        return nextIndex;
     }
 
     private int setProbeData(RenderManager rm, int lastTexUnit, Uniform lightProbeData, Uniform shCoeffs,
