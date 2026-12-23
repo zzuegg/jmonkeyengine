@@ -58,7 +58,8 @@ import java.util.List;
  *
  * While the sound is playing, the line to the listener is tested against the
  * obstacles 10 times per second. A scene with few and simple meshes is best
- * for this, for example the walls without the furniture.
+ * for this, for example the walls without the furniture. Instances of the sound
+ * keep the occlusion that they have when they are started.
  */
 public class AudioOcclusionControl extends AbstractControl {
 
@@ -200,8 +201,7 @@ public class AudioOcclusionControl extends AbstractControl {
     @Override
     protected void controlUpdate(float tpf) {
         AudioNode sound = (AudioNode) spatial;
-        boolean playing = sound.getStatus() == AudioSource.Status.Playing && sound.isPositional();
-        if (!playing || listener == null || obstacles == null) {
+        if (sound.getStatus() != AudioSource.Status.Playing || !sound.isPositional()) {
             wasPlaying = false;
             return;
         }
@@ -209,7 +209,7 @@ public class AudioOcclusionControl extends AbstractControl {
         timeToUpdate -= tpf;
         if (timeToUpdate <= 0f || !wasPlaying) {
             timeToUpdate = updateInterval;
-            target = findOcclusion(sound.getWorldTranslation(), listener.getLocation());
+            target = findOcclusion(sound.getWorldTranslation());
         }
 
         if (wasPlaying) {
@@ -224,7 +224,23 @@ public class AudioOcclusionControl extends AbstractControl {
         wasPlaying = true;
     }
 
-    private float findOcclusion(Vector3f from, Vector3f to) {
+    /**
+     * Called by the audio node before it plays a sound or an instance of it,
+     * which keeps the occlusion that it has then.
+     */
+    void prepareToPlay() {
+        AudioNode sound = (AudioNode) spatial;
+        if (enabled && sound.isPositional() && sound.getStatus() == AudioSource.Status.Stopped) {
+            sound.setOcclusion(findOcclusion(sound.getWorldTranslation()));
+        }
+    }
+
+    private float findOcclusion(Vector3f from) {
+        if (listener == null || obstacles == null) {
+            return 0f;
+        }
+
+        Vector3f to = listener.getLocation();
         float distance = from.distance(to);
         if (!(distance > 0f)) {
             return 0f;

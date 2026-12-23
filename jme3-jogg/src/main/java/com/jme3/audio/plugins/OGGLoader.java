@@ -209,8 +209,7 @@ public class OGGLoader implements AssetLoader {
         // Must truncate.
         int numSamples;
         if (oggStream instanceof CachedOggStream){
-            CachedOggStream cachedOggStream = (CachedOggStream) oggStream;
-            numSamples = (int) cachedOggStream.getLastOggPage().getAbsoluteGranulePosition();
+            numSamples = (int) ((SeekableVorbisStream) loStream).getLength();
         }else{
             UncachedOggStream uncachedOggStream = (UncachedOggStream) oggStream;
             numSamples = (int) uncachedOggStream.getLastOggPage().getAbsoluteGranulePosition();

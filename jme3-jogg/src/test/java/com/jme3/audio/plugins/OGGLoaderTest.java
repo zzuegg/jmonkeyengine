@@ -39,6 +39,8 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.Arrays;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -107,6 +109,30 @@ public class OGGLoaderTest {
         assertEquals(0, readAll(stream).length);
         stream.setTime(0f);
         assertArrayEquals(samples, readAll(stream));
+    }
+
+    @Test
+    public void filesCanBeCutOutOfLongerOnes() throws IOException {
+        // Moves the positions of all pages with sound, as if 10 seconds were missing before them.
+        byte[] cutOut = file.clone();
+        ByteBuffer data = ByteBuffer.wrap(cutOut).order(ByteOrder.LITTLE_ENDIAN);
+        for (int page = 0; page < cutOut.length;) {
+            if (data.getLong(page + 6) > 0) {
+                data.putLong(page + 6, data.getLong(page + 6) + 10 * RATE);
+            }
+            int numSegments = cutOut[page + 26] & 0xff;
+            int size = 27 + numSegments;
+            for (int i = 0; i < numSegments; i++) {
+                size += cutOut[page + 27 + i] & 0xff;
+            }
+            page += size;
+        }
+
+        AudioStream stream = loadStream(cutOut, true);
+        assertEquals(3f, stream.getDuration(), 0.001f);
+        assertArrayEquals(samples, readAll(stream));
+        stream.setTime(1.5f);
+        assertArrayEquals(Arrays.copyOfRange(samples, 3 * RATE / 2 * FRAME_SIZE, samples.length), readAll(stream));
     }
 
     private static byte[] loadBuffer(byte[] file) throws IOException {

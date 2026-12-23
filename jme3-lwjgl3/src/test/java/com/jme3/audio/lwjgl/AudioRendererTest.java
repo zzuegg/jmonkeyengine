@@ -648,6 +648,50 @@ public class AudioRendererTest {
     }
 
     @Test
+    public void instancesKeepTheirParameters() {
+        AudioGroup group = AudioGroup.get("Test instances");
+        AudioNode node = node(buffer(level(0.8f, 9f)));
+        node.setGroup(group);
+        node.playInstance();
+        node.setVolume(0.1f);
+        assertEquals(0.8f, loudestAfterUpdate(), TOLERANCE);
+
+        group.setVolume(0.5f);
+        assertEquals(0.4f, loudestAfterUpdate(), TOLERANCE);
+        group.setVolume(1f);
+    }
+
+    @Test
+    public void soundsWithoutAChannelWaitWhileEverythingIsPaused() {
+        for (int i = 0; i < 64; i++) {
+            node(buffer(level(0.01f, 9f))).play();
+        }
+        AudioNode waiting = node(buffer(level(0.01f, 1f)));
+        waiting.setPriority(-1);
+        waiting.play();
+        renderer.pauseAll();
+        renderer.update(5f);
+
+        assertEquals(AudioSource.Status.Playing, waiting.getStatus());
+        assertEquals(0f, waiting.getPlaybackTime());
+        renderer.resumeAll();
+        renderer.update(5f);
+        assertEquals(AudioSource.Status.Stopped, waiting.getStatus());
+    }
+
+    @Test
+    public void soundsCanStartOverRightAfterTheirEnd() {
+        AudioNode node = node(buffer(level(0.5f, 0.2f)));
+        node.play();
+        alc.render(0.3f);
+
+        node.setTimeOffset(0f);
+
+        assertEquals(0.5f, loudest(alc.render(0.1f)), TOLERANCE);
+        assertEquals(AudioSource.Status.Playing, node.getStatus());
+    }
+
+    @Test
     public void filtersCanChangeWhileSoundsPlay() {
         LowPassFilter filter = new LowPassFilter(1f, 1f);
         for (int i = 0; i < 2; i++) {
@@ -662,6 +706,13 @@ public class AudioRendererTest {
 
         alc.render(0.05f);
         assertEquals(0.1f, loudest(alc.render(0.1f)), TOLERANCE);
+
+        // Another sound with the filter starts before the next update.
+        filter.setVolume(0.8f);
+        AudioNode silent = node(buffer(level(0f, 2f)));
+        silent.setDryFilter(filter);
+        silent.play();
+        assertEquals(0.4f, loudestAfterUpdate(), TOLERANCE);
     }
 
     @Test

@@ -34,6 +34,7 @@ package com.jme3.audio.plugins;
 import de.jarnbjo.ogg.EndOfOggStreamException;
 import de.jarnbjo.ogg.LogicalOggStream;
 import de.jarnbjo.ogg.OggPage;
+import de.jarnbjo.vorbis.VorbisStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.List;
@@ -51,6 +52,10 @@ class SeekableVorbisStream implements LogicalOggStream {
     /** The page and the segment in which the last packet that ends on a page begins, or -1. */
     private final int[] lastPacketPage;
     private final int[] lastPacketSegment;
+    /** The number of packets that end on a page. */
+    private final int[] numPacketsOnPage;
+    /** The position of the first sample. */
+    private final long startPosition;
     /** The position after the headers. */
     private int firstPage;
     private int firstSegment;
@@ -67,6 +72,7 @@ class SeekableVorbisStream implements LogicalOggStream {
         this.pages = pages;
         lastPacketPage = new int[pages.size()];
         lastPacketSegment = new int[pages.size()];
+        numPacketsOnPage = new int[pages.size()];
 
         for (int i = 0; i < HEADER_COUNT; i++) {
             headers[i] = readPacket();
@@ -74,7 +80,48 @@ class SeekableVorbisStream implements LogicalOggStream {
         firstPage = page;
         firstSegment = segment;
         findPackets();
+        startPosition = findStartPosition();
         reset();
+    }
+
+    /**
+     * Finds the position of the first sample. It isn't 0 if the file was cut
+     * out of a longer one.
+     */
+    private long findStartPosition() throws IOException {
+        int numPackets = 0;
+        for (int i = firstPage; i < pages.size() - 1; i++) {
+            numPackets += numPacketsOnPage[i];
+            long end = pages.get(i).getAbsoluteGranulePosition();
+            if (numPackets == 0 || end < 0) {
+                continue;
+            }
+
+            reset();
+            VorbisStream decoder = new VorbisStream(this);
+            // Most sounds begin with packets of the full size.
+            int blockSize = decoder.getIdentificationHeader().getBlockSize1();
+            if (end == (numPackets - 1L) * blockSize / 2) {
+                return 0;
+            }
+
+            int frameSize = decoder.getIdentificationHeader().getChannels() * 2;
+            byte[] packet = new byte[blockSize * frameSize];
+            long numSamples = 0;
+            // The first packet has no samples of its own.
+            for (int j = 1; j < numPackets; j++) {
+                numSamples += decoder.readPcm(packet, 0, packet.length) / frameSize;
+            }
+            return Math.max(0, end - numSamples);
+        }
+        return 0;
+    }
+
+    /**
+     * Returns the number of samples in each channel.
+     */
+    long getLength() {
+        return Math.max(0, getMaximumGranulePosition() - startPosition);
     }
 
     private void findPackets() {
@@ -85,6 +132,7 @@ class SeekableVorbisStream implements LogicalOggStream {
             int[] lengths = pages.get(i).getSegmentLengths();
             for (int j = i == firstPage ? firstSegment : 0; i >= firstPage && j < lengths.length; j++) {
                 if (lengths[j] < 255) {
+                    numPacketsOnPage[i]++;
                     lastPacketPage[i] = startPage;
                     lastPacketSegment[i] = startSegment;
                     startPage = i;
@@ -129,7 +177,7 @@ class SeekableVorbisStream implements LogicalOggStream {
         nextHeader = 0;
         // The position of the last page tells where the sound was cut, not where its packets end.
         for (int i = pages.size() - 2; i >= firstPage; i--) {
-            long end = pages.get(i).getAbsoluteGranulePosition();
+            long end = pages.get(i).getAbsoluteGranulePosition() - startPosition;
             if (end > 0 && end <= sample && lastPacketPage[i] >= 0) {
                 // A decoder needs a packet before the one which it can play first.
                 page = lastPacketPage[i];

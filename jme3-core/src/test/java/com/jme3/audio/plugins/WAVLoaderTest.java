@@ -191,6 +191,22 @@ public class WAVLoaderTest {
         }
     }
 
+    @Test
+    public void emptySoundDoesNotContainTheNextChunk() throws IOException {
+        byte[] file = riff(format(1, 16), chunk("data", new byte[0]), chunk("LIST", new byte[500]));
+
+        assertEquals(0, ((AudioBuffer) load(file, false)).getData().remaining());
+        assertEquals(0, readAll((AudioStream) load(file, true)).length);
+    }
+
+    @Test
+    public void positionOfLongStreamsIsKnown() throws IOException {
+        AudioStream stream = (AudioStream) load(riff(format(2, 16), chunk("data", samples(4))), true);
+        stream.setTime(300_000f); // 1.2 GB
+
+        assertEquals(1_200_000_000, stream.getUnqueuedBufferBytes());
+    }
+
     private static void assertSamples(double[] expected, byte[] actual, String message) {
         assertEquals(expected.length * 2, actual.length, message);
         ByteBuffer data = ByteBuffer.wrap(actual).order(ByteOrder.LITTLE_ENDIAN);

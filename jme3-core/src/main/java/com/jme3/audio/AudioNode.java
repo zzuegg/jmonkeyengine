@@ -237,6 +237,7 @@ public class AudioNode extends Node implements AudioSource {
         if (positional && data.getChannels() > 1) {
             throw new IllegalStateException("Only mono audio is supported for positional audio nodes");
         }
+        prepareOcclusion();
         getRenderer().playSource(this);
     }
 
@@ -250,7 +251,15 @@ public class AudioNode extends Node implements AudioSource {
         if (positional && data.getChannels() > 1) {
             throw new IllegalStateException("Only mono audio is supported for positional audio nodes");
         }
+        prepareOcclusion();
         getRenderer().playSourceInstance(this);
+    }
+
+    private void prepareOcclusion() {
+        AudioOcclusionControl control = getControl(AudioOcclusionControl.class);
+        if (control != null) {
+            control.prepareToPlay();
+        }
     }
 
     /**

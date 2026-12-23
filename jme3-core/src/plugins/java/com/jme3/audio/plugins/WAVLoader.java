@@ -107,6 +107,30 @@ public class WAVLoader implements AssetLoader {
         }
 
         /**
+         * Guesses if another chunk begins here, and not sound data.
+         */
+        boolean isChunkNext() throws IOException {
+            byte[] header = new byte[8];
+            in.mark(header.length);
+            int length = 0;
+            int numRead;
+            while (length < header.length && (numRead = in.read(header, length, header.length - length)) > 0) {
+                length += numRead;
+            }
+            in.reset();
+            if (length < header.length) {
+                return true; // There is no sound data either.
+            }
+
+            for (int i = 0; i < 4; i++) {
+                if (header[i] < ' ' || header[i] > '~') {
+                    return false;
+                }
+            }
+            return ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN).getInt(4) >= 0;
+        }
+
+        /**
          * Returns the stream with the rest of the file.
          */
         InputStream getRest() {
@@ -445,7 +469,7 @@ public class WAVLoader implements AssetLoader {
                     int numChannels = audioData.getChannels();
                     int sampleRate = audioData.getSampleRate();
                     // Recorders write one of these sizes first and never correct it if they are interrupted.
-                    boolean sizeKnown = chunkSize != 0 && chunkSize != -1;
+                    boolean sizeKnown = chunkSize == 0 ? in.isChunkNext() : chunkSize != -1;
                     long size = sizeKnown ? chunkSize & 0xffffffffL : Long.MAX_VALUE;
                     SampleInputStream samples = new SampleInputStream(info, in.getRest(), inOffset, size,
                             format, numChannels, sampleRate);

@@ -114,6 +114,7 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     // State and capabilities
     private boolean audioDisabled = false;
     private boolean supportEfx = false;
+    // Filters that have to be attached again to all sources which use them.
     private final List<Filter> changedFilters = new ArrayList<>();
     private final ChannelMix candidateMix = new ChannelMix(); // Used to compare sounds
     private boolean supportPauseDevice = false;
@@ -736,7 +737,6 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
             return;
         }
 
-        changedFilters.clear();
         for (AudioSource src : channelSources) {
             if (src != null) {
                 addIfChanged(src.getDryFilter());
@@ -760,6 +760,7 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
                 applySourceReverbFilter(i, src);
             }
         }
+        changedFilters.clear();
     }
 
     private void addIfChanged(Filter filter) {
@@ -862,6 +863,8 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
      */
     private int getMixedFilter(Filter filter, BandPassFilter mixed, float volume, float highFreqVolume) {
         if (filter != null && filter.isUpdateNeeded()) {
+            // Other sources with this filter need it again, too.
+            addIfChanged(filter);
             updateFilter(filter);
         }
         if (volume == 1f && highFreqVolume == 1f) {
@@ -1522,8 +1525,13 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     private void releaseChannel(int index) {
         AudioSource src = channelSources[index];
         boolean instance = index != src.getChannel();
-        boolean finished = convertStatus(al.alGetSourcei(channels[index], AL_SOURCE_STATE)) == Status.Stopped;
-        float time = getChannelPlaybackTime(index, src.getAudioData());
+        boolean finished = false;
+        float time = playbackTimes[index];
+        // A lost device stops all sources, which then have no position.
+        if (!isDeviceDisconnected()) {
+            finished = convertStatus(al.alGetSourcei(channels[index], AL_SOURCE_STATE)) == Status.Stopped;
+            time = getChannelPlaybackTime(index, src.getAudioData());
+        }
         clearChannel(index);
 
         if (!instance) {
@@ -1643,7 +1651,12 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
 
         int sourceId = channels[index];
         if (data instanceof AudioBuffer) {
+            boolean finished = convertStatus(al.alGetSourcei(sourceId, AL_SOURCE_STATE)) == Status.Stopped;
             al.alSourcef(sourceId, AL_SEC_OFFSET, time);
+            if (finished) {
+                // It reached its end since the last update.
+                startSource(index, src, isPaused(src, false));
+            }
         } else {
             // Without this, the buffers in the queue would be heard first.
             closeStreamQueue(index);
@@ -1692,7 +1705,7 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
             VirtualSound sound = it.next();
             AudioSource src = sound.src;
             AudioData data = src.getAudioData();
-            if (isPaused(src, sound.instance)) {
+            if (devicePaused || isPaused(src, sound.instance)) {
                 continue;
             }
 
@@ -1979,16 +1992,16 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
      * @param src The audio source to play.
      */
     @Override
-    public void playSourceInstance(AudioSource src) {
+    public void playSourceInstance(AudioSource node) {
         checkDead();
         synchronized (threadLock) {
             if (audioDisabled) {
                 return;
             }
 
-            AudioData audioData = src.getAudioData();
+            AudioData audioData = node.getAudioData();
             if (audioData == null) {
-                logger.log(Level.WARNING, "playSourceInstance called on source with null AudioData: {0}", src);
+                logger.log(Level.WARNING, "playSourceInstance called on source with null AudioData: {0}", node);
                 return;
             }
             if (audioData instanceof AudioStream) {
@@ -1999,6 +2012,8 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
             if (audioData.isUpdateNeeded()) {
                 updateAudioData(audioData);
             }
+
+            AudioSource src = new SoundInstance(node);
 
             // Allocate a temporary channel
             int index = findChannel(src);
@@ -2346,6 +2361,186 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
             this.instance = instance;
             this.time = time;
             this.readPosition = readPosition;
+        }
+    }
+
+    /**
+     * Keeps the parameters that a source has when an instance of it is
+     * started, because later changes don't affect the instance. Only its group
+     * and its filters can still change it.
+     */
+    private static class SoundInstance implements AudioSource {
+
+        private final String name;
+        private final AudioData data;
+        private final Filter dryFilter;
+        private final Filter reverbFilter;
+        private final AudioGroup group;
+        private final int priority;
+        private final float occlusion;
+        private final float volume;
+        private final float pitch;
+        private final float timeOffset;
+        private final Vector3f position;
+        private final Vector3f velocity;
+        private final Vector3f direction;
+        private final boolean positional;
+        private final boolean directional;
+        private final boolean reverbEnabled;
+        private final float maxDistance;
+        private final float refDistance;
+        private final float innerAngle;
+        private final float outerAngle;
+
+        SoundInstance(AudioSource src) {
+            name = src.toString();
+            data = src.getAudioData();
+            dryFilter = src.getDryFilter();
+            reverbFilter = src.getReverbFilter();
+            group = src.getGroup();
+            priority = src.getPriority();
+            occlusion = src.getOcclusion();
+            volume = src.getVolume();
+            pitch = src.getPitch();
+            timeOffset = src.getTimeOffset();
+            position = src.getPosition().clone();
+            velocity = src.getVelocity().clone();
+            direction = src.getDirection().clone();
+            positional = src.isPositional();
+            directional = src.isDirectional();
+            reverbEnabled = src.isReverbEnabled();
+            maxDistance = src.getMaxDistance();
+            refDistance = src.getRefDistance();
+            innerAngle = src.getInnerAngle();
+            outerAngle = src.getOuterAngle();
+        }
+
+        @Override
+        public void setChannel(int channel) {
+        }
+
+        @Override
+        public int getChannel() {
+            return -1;
+        }
+
+        @Override
+        public Filter getDryFilter() {
+            return dryFilter;
+        }
+
+        @Override
+        public AudioData getAudioData() {
+            return data;
+        }
+
+        @Override
+        public void setStatus(Status status) {
+        }
+
+        @Override
+        public Status getStatus() {
+            return Status.Playing;
+        }
+
+        @Override
+        public boolean isLooping() {
+            return false;
+        }
+
+        @Override
+        public float getPitch() {
+            return pitch;
+        }
+
+        @Override
+        public float getVolume() {
+            return volume;
+        }
+
+        @Override
+        public float getTimeOffset() {
+            return timeOffset;
+        }
+
+        @Override
+        public float getPlaybackTime() {
+            return 0f;
+        }
+
+        @Override
+        public Vector3f getPosition() {
+            return position;
+        }
+
+        @Override
+        public Vector3f getVelocity() {
+            return velocity;
+        }
+
+        @Override
+        public boolean isReverbEnabled() {
+            return reverbEnabled;
+        }
+
+        @Override
+        public Filter getReverbFilter() {
+            return reverbFilter;
+        }
+
+        @Override
+        public float getMaxDistance() {
+            return maxDistance;
+        }
+
+        @Override
+        public float getRefDistance() {
+            return refDistance;
+        }
+
+        @Override
+        public boolean isDirectional() {
+            return directional;
+        }
+
+        @Override
+        public Vector3f getDirection() {
+            return direction;
+        }
+
+        @Override
+        public float getInnerAngle() {
+            return innerAngle;
+        }
+
+        @Override
+        public float getOuterAngle() {
+            return outerAngle;
+        }
+
+        @Override
+        public boolean isPositional() {
+            return positional;
+        }
+
+        @Override
+        public int getPriority() {
+            return priority;
+        }
+
+        @Override
+        public AudioGroup getGroup() {
+            return group;
+        }
+
+        @Override
+        public float getOcclusion() {
+            return occlusion;
+        }
+
+        @Override
+        public String toString() {
+            return "instance of " + name;
         }
     }
 

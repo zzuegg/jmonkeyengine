@@ -229,7 +229,9 @@ public class AudioStream extends AudioData implements Closeable {
             ((SeekableStream) in).setTime(time);
             eof = false;
             
-            unqueuedBuffersBytes = (int) Math.round((double) time * getSampleRate()) * getChannels() * getBitsPerSample() / 8;
+            int frameSize = getChannels() * getBitsPerSample() / 8;
+            long position = Math.round((double) time * getSampleRate()) * frameSize;
+            unqueuedBuffersBytes = (int) Math.min(position, Integer.MAX_VALUE / frameSize * frameSize);
         } else {
             throw new IllegalStateException(
                     "Cannot use setTime on a stream that "

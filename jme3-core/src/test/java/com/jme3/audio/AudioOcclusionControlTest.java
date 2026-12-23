@@ -38,6 +38,7 @@ import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.shape.Box;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -97,6 +98,36 @@ public class AudioOcclusionControlTest {
         assertEquals(0.1f, sound.getOcclusion(), 0.01f);
         update(0.1f);
         assertEquals(0f, sound.getOcclusion(), 1e-4f);
+    }
+
+    @Test
+    public void soundPassesWithoutObstacles() {
+        init();
+        sound.getControl(AudioOcclusionControl.class).setObstacles(null);
+        update(1f);
+        update(1f);
+
+        assertEquals(0f, sound.getOcclusion(), 1e-4f);
+    }
+
+    @Test
+    public void occlusionIsKnownBeforeASoundIsPlayed() {
+        init();
+        sound.setStatus(AudioSource.Status.Stopped);
+        listener.setLocation(new Vector3f(1f, 0f, 0f));
+        sound.setAudioData(new AudioBuffer(), new AudioKey("test"));
+        sound.getAudioData().setupFormat(1, 16, 44100);
+        AudioContext.setAudioRenderer(Mockito.mock(AudioRenderer.class));
+        try {
+            sound.playInstance();
+            assertEquals(0f, sound.getOcclusion(), 1e-4f);
+
+            listener.setLocation(new Vector3f(-5f, 0f, 0f));
+            sound.playInstance();
+            assertEquals(0.6f, sound.getOcclusion(), 1e-4f);
+        } finally {
+            AudioContext.setAudioRenderer(null);
+        }
     }
 
     @Test
