@@ -240,7 +240,8 @@ class TestGlobalIllumination {
     /** The light probe of the sky lights a closed room, unless the grid knows better. */
     @Test
     void dimsLightProbesInClosedRooms() throws Exception {
-        PathTracedBoxes scene = createClosedRoom();
+        // Its direct light would shine through the walls without shadows.
+        PathTracedBoxes scene = createClosedRoom().sun(null);
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         steps.add(app -> { });
         steps.add(app -> graph.setTechnique(RenderSlots.REFLECTIONS, new ShowReflections()));

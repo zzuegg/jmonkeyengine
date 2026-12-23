@@ -41,6 +41,7 @@ import com.jme3.math.Vector3f;
 import com.jme3.math.Vector4f;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
+import com.jme3.renderer.Renderer;
 import com.jme3.renderer.framegraph.IlluminationGrid;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.scene.Geometry;
@@ -169,7 +170,7 @@ final class ProbeSunShadows {
 
         RenderManager rm = context.getRenderManager();
         rm.setCamera(camera, false, context.getWidth(), context.getHeight());
-        com.jme3.renderer.Renderer renderer = rm.getRenderer();
+        Renderer renderer = rm.getRenderer();
         renderer.setClipRect(level % 2 * MAP_SIZE, level / 2 * MAP_SIZE, MAP_SIZE, MAP_SIZE);
         renderer.clearBuffers(false, true, false);
         renderer.clearClipRect();
@@ -224,6 +225,10 @@ final class ProbeSunShadows {
     Vector4f[] getAxes(Vector3f view) {
         for (int i = 0; i < maps.length; i++) {
             Map map = maps[i];
+            if (!map.rendered) {
+                // There was no sun yet, so the shader does not use it.
+                continue;
+            }
             double depth = map.far - map.near;
             set(axes[i * 3], map.right, 1 / map.halfSize, project(map, map.right, view) / map.halfSize);
             set(axes[i * 3 + 1], map.up, 1 / map.halfSize, project(map, map.up, view) / map.halfSize);
