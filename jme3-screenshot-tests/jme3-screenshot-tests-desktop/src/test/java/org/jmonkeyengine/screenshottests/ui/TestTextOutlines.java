@@ -132,7 +132,8 @@ class TestTextOutlines {
         settings.setAudioRenderer(null);
         settings.setUseInput(false);
         settings.setGammaCorrection(false);
-        settings.setRenderer(System.getProperty(ScreenshotTest.RENDERER_SYSTEM_PROPERTY, settings.getRenderer()));
+        settings.setRenderer(System.getProperty(ScreenshotTest.RENDERER_SYSTEM_PROPERTY,
+                AppSettings.LWJGL_OPENGL45));
         App app = new App();
         app.setSettings(settings);
         app.setShowSettings(false);

@@ -8,6 +8,11 @@ import Common.ShaderLib.GBuffer;
 import Common.MatDefs.Light.PbrMaterial;
 import Common.MatDefs.Light.PbrGBuffer;
 
+// PbrMaterial.slang and PBRLighting.slang have the same condition.
+#if defined(TWO_SIDED) || defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
+#define HAS_TWO_SIDES
+#endif
+
 uniform float4 m_BaseColor;
 uniform float4 m_FogColor;
 uniform float2 m_LinearFog;
@@ -44,7 +49,7 @@ struct Varyings {
 #ifdef TRANSMISSION
     float scale;
 #endif
-#if defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
+#ifdef HAS_TWO_SIDES
     // 1 if a negative scale turns the order of the vertices around
     nointerpolation int isMirrored;
 #endif
@@ -78,7 +83,7 @@ VertexOutput vertexMain(VertexInput input, VertexTransform transform) {
 #ifdef USE_VERTEX_COLORS_AS_SUN_INTENSITY
     output.varyings.sunIntensity = input.inColor.r;
 #endif
-#if defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
+#ifdef HAS_TWO_SIDES
     output.varyings.isMirrored = transform.isMirrored() ? 1 : 0;
 #endif
 #ifdef TRANSMISSION
@@ -127,12 +132,12 @@ SurfaceInput getSurfaceInput(Varyings input) {
 
 [shader("fragment")]
 float4 fragmentMain(Varyings input
-#if defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
+#ifdef HAS_TWO_SIDES
         , bool isFrontFace : SV_IsFrontFace
 #endif
         ) : SV_Target {
     SurfaceInput point = getSurfaceInput(input);
-#if defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
+#ifdef HAS_TWO_SIDES
     point.isFrontFace = isFrontFace != (input.isMirrored != 0);
 #endif
 
@@ -183,10 +188,18 @@ float4 fragmentMain(Varyings input
 
 // Fills the G-buffer for deferred lighting.
 [shader("fragment")]
-GBufferOutput gBufferMain(Varyings input, float4 pixel : SV_Position) {
+GBufferOutput gBufferMain(Varyings input, float4 pixel : SV_Position
+#ifdef HAS_TWO_SIDES
+        , bool isFrontFace : SV_IsFrontFace
+#endif
+        ) {
+    SurfaceInput point = getSurfaceInput(input);
+#ifdef HAS_TWO_SIDES
+    point.isFrontFace = isFrontFace != (input.isMirrored != 0);
+#endif
     PbrSurface surface;
     float alpha;
-    if (!evaluateSurface(getSurfaceInput(input), surface, alpha)) {
+    if (!evaluateSurface(point, surface, alpha)) {
         discard;
     }
     GBufferSurface result = toGBuffer(surface);

@@ -3,7 +3,7 @@ package monkeykart.race;
 import com.jme3.math.Vector3f;
 import monkeykart.track.TrackPosition;
 
-/** An item on the loose: a peel, a coconut or a parrot. */
+/** An item on the loose: a peel, a coconut, a parrot or an echo of a kart. */
 public final class Projectile {
     public final ItemType type;
     /** Whoever threw it last. */
@@ -16,6 +16,10 @@ public final class Projectile {
     public float age;
     public int bounces;
     public boolean gone;
+    /** The direction in which an echo looks, which is where it drives to. */
+    public float yaw;
+    /** The way of an echo, see {@link RecentPath#backwards()}, otherwise null. */
+    float[] path;
     /** Whether it has settled on the road. */
     public boolean resting;
 

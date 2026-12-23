@@ -56,8 +56,10 @@ public final class Gong {
                 return;
             }
         }
+        // An echo would undo what its owner did there.
         for (Projectile projectile : race.projectiles()) {
-            if (!projectile.resting && isAt(race.track(), projectile.position, projectile.place)) {
+            if (!projectile.resting && projectile.type != ItemType.ECHO_MASK
+                    && isAt(race.track(), projectile.position, projectile.place)) {
                 touch(race, projectile.owner, before);
                 return;
             }
