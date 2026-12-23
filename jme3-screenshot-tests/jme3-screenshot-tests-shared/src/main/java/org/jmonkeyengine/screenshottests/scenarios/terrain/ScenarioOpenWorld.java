@@ -92,7 +92,7 @@ public class ScenarioOpenWorld {
         /** From above the clouds. */
         HIGH(new Vector3f(-2000f, 6000f, 9000f), -12f, -25f, 30f, 60f, 0.6f),
         /** Along the shaded side of the mountains, with the setting sun behind them. */
-        SUNSET(new Vector3f(-2200f, 500f, 6500f), 12f, 3f, 7f, 14f, 0.38f);
+        SUNSET(new Vector3f(-2200f, 500f, 6500f), 12f, 3f, 7f, 14f, 0.45f);
 
         final Vector3f location;
         final float yaw;
