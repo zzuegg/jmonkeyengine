@@ -735,8 +735,10 @@ public class PhysicsRigidBody extends PhysicsCollisionObject {
 
         setPhysicsLocation((Vector3f) capsule.readSavable("physicsLocation", new Vector3f()));
         setPhysicsRotation((Matrix3f) capsule.readSavable("physicsRotation", new Matrix3f()));
-        setLinearVelocity((Vector3f) capsule.readSavable("linearVelocity", new Vector3f()));
-        setAngularVelocity((Vector3f) capsule.readSavable("angularVelocity", new Vector3f()));
+        if (mass != 0f) { // Bullet rejects velocities on static bodies
+            setLinearVelocity((Vector3f) capsule.readSavable("linearVelocity", new Vector3f()));
+            setAngularVelocity((Vector3f) capsule.readSavable("angularVelocity", new Vector3f()));
+        }
 
         joints = capsule.readSavableArrayList("joints", null);
     }
