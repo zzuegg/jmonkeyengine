@@ -168,6 +168,15 @@ MaterialDef PBR Lighting {
             //   6 - exposure
             //   7 - alpha
             //   8 - geometryNormals
+
+        // Set by VisibilityBuffer.
+        ShaderStorageBufferObject VisibilityGeometry
+        ShaderStorageBufferObject VisibilityInstances
+        ShaderStorageBufferObject VisibilityMeshlets
+        ShaderStorageBufferObject VisibilityTriangles
+        ShaderStorageBufferObject VisibilityTiles
+        Texture2D VisibilityTexture
+        Int VisibilityMaterial
     }
 
     Technique {
@@ -351,6 +360,46 @@ MaterialDef PBR Lighting {
             FORWARD_ONLY_EXPOSURE : StaticSunIntensity
             FORWARD_ONLY_HORIZON_FADE : HorizonFade
             FORWARD_ONLY_DEBUG : DebugValuesMode
+        }
+    }
+
+    // Fills the G-buffer for objects that VisibilityBuffer has drawn.
+    Technique VisibilityGBuffer {
+
+        VertexShader   Slang : Common/MatDefs/Light/PBRVisibility.slang
+        FragmentShader Slang : Common/MatDefs/Light/PBRVisibility.slang
+
+        Defines {
+            BASECOLORMAP : BaseColorMap
+            NORMALMAP : NormalMap
+            NORMALSCALE : NormalScale
+            METALLICMAP : MetallicMap
+            ROUGHNESSMAP : RoughnessMap
+            EMISSIVEMAP : EmissiveMap
+            EMISSIVE : Emissive
+            SPECGLOSSPIPELINE : UseSpecGloss
+            PARALLAXMAP : ParallaxMap
+            NORMALMAP_PARALLAX : PackedNormalParallax
+            STEEP_PARALLAX : SteepParallax
+            LIGHTMAP : LightMap
+            USE_PACKED_MR: MetallicRoughnessMap
+            USE_PACKED_SG: SpecularGlossinessMap
+            SPECULARMAP : SpecularMap
+            SPECULAR_AA : UseSpecularAA
+            SPECULAR_AA_SCREEN_SPACE_VARIANCE : SpecularAASigma
+            SPECULAR_AA_THRESHOLD : SpecularAAKappa
+            GLOSSINESSMAP : GlossinessMap
+            NORMAL_TYPE: NormalType
+            VERTEX_COLOR : UseVertexColor
+            AO_MAP: LightMapAsAOMap
+            AO_PACKED_IN_MR_MAP : AoPackedInMRMap
+            AO_STRENGTH : AoStrength
+            HSV_OFFSET : HSVOffset
+            EXPLICIT_GRADIENTS : VisibilityTexture
+
+            // Materials that use one of these are drawn with the technique GBuffer.
+            RASTER_ONLY_ALPHA : AlphaDiscardThreshold
+            RASTER_ONLY_TEXCOORD : SeparateTexCoord
         }
     }
 

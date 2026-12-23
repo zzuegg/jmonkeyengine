@@ -165,14 +165,43 @@ final class VulkanSwapchain {
         VkSurfaceFormatKHR.Buffer formats = VkSurfaceFormatKHR.calloc(count.get(0), stack);
         VulkanDevice.check(vkGetPhysicalDeviceSurfaceFormatsKHR(device.physicalDevice, device.surface, count,
                 formats), "list surface formats");
-        for (int i = 0; i < formats.capacity(); i++) {
+        VkSurfaceFormatKHR best = formats.get(0);
+        for (int i = 1; i < formats.capacity(); i++) {
             VkSurfaceFormatKHR format = formats.get(i);
-            if ((format.format() == VK_FORMAT_B8G8R8A8_UNORM || format.format() == VK_FORMAT_R8G8B8A8_UNORM)
-                    && format.colorSpace() == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) {
-                return format;
+            if (rate(format.format(), format.colorSpace()) > rate(best.format(), best.colorSpace())) {
+                best = format;
             }
         }
-        return formats.get(0);
+        return best;
+    }
+
+    /**
+     * Rates how well a format shows final colors. Drivers that offer an sRGB
+     * format have to offer the same one without conversion too.
+     */
+    static int rate(int format, int colorSpace) {
+        int rating;
+        switch (format) {
+            case VK_FORMAT_B8G8R8A8_UNORM:
+            case VK_FORMAT_R8G8B8A8_UNORM:
+            case VK_FORMAT_A8B8G8R8_UNORM_PACK32:
+                rating = 3;
+                break;
+            case VK_FORMAT_A2B10G10R10_UNORM_PACK32:
+            case VK_FORMAT_A2R10G10B10_UNORM_PACK32:
+                rating = 2;
+                break;
+            case VK_FORMAT_B8G8R8A8_SRGB:
+            case VK_FORMAT_R8G8B8A8_SRGB:
+            case VK_FORMAT_A8B8G8R8_SRGB_PACK32:
+            case VK_FORMAT_R8G8B8_SRGB:
+            case VK_FORMAT_B8G8R8_SRGB:
+                rating = 0;
+                break;
+            default:
+                rating = 1;
+        }
+        return rating + (colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR ? 4 : 0);
     }
 
     private int choosePresentMode(MemoryStack stack) {
