@@ -327,6 +327,12 @@ public class SelectorKernel extends AbstractKernel
 
             // And wait for it
             join();
+
+            // Without this, the clients would never notice that the server is gone
+            for( NioEndpoint p : endpointKeys.keySet() ) {
+                cancel( p );
+            }
+            selector.close();
         }
 
         /**
