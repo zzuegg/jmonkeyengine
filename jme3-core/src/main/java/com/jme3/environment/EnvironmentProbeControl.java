@@ -42,6 +42,7 @@ import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
 import com.jme3.light.LightProbe;
 import com.jme3.math.Vector3f;
+import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
 import com.jme3.scene.Geometry;
@@ -267,9 +268,16 @@ public class EnvironmentProbeControl extends LightProbe implements Control {
         if (!isEnabled()) return;
         if (bakeNeeded) {
             bakeNeeded = false;
+            // The view that is being drawn may hide geometries, but the baker needs all of its own.
+            Predicate<Geometry> renderFilter = rm.getRenderFilter();
+            rm.setRenderFilter(null);
+            // The children are culled with this right after the bake, which changes it.
+            Camera.FrustumIntersect intersection = spatial.getLastFrustumIntersection();
             try {
                 rebakeNow(rm);
             } finally {
+                rm.setRenderFilter(renderFilter);
+                spatial.setLastFrustumIntersection(intersection);
                 rm.getRenderer().setFrameBuffer(vp.getOutputFrameBuffer());
                 rm.setCamera(vp.getCamera(), false);
             }

@@ -1,0 +1,21 @@
+// Tells whether the sun shines on a point, from the map of com.jme3.atmosphere.SunOcclusion.
+#ifndef __SUN_OCCLUSION_GLSLLIB__
+#define __SUN_OCCLUSION_GLSLLIB__
+
+uniform highp sampler2D m_SunOcclusionMap;
+uniform mat4 m_SunOcclusionMatrix;
+// World units. xyz: center of the map, w: distance from there that it covers
+uniform vec4 m_SunOcclusionRange;
+uniform float m_SunOcclusionBias;
+
+// Returns 1 in the sun and 0 in the shadow, for a position in world space.
+float SunOcclusion_sunlight(vec3 position) {
+    vec3 p = (m_SunOcclusionMatrix * vec4(position, 1.0)).xyz;
+    float lit = step(p.z - m_SunOcclusionBias, texture2D(m_SunOcclusionMap, p.xy).r);
+    // Shadows end softly where the map does.
+    vec2 fromCenter = abs(p.xy * 2.0 - 1.0);
+    float inside = 1.0 - smoothstep(0.85, 1.0, max(fromCenter.x, fromCenter.y));
+    return mix(1.0, lit, inside);
+}
+
+#endif

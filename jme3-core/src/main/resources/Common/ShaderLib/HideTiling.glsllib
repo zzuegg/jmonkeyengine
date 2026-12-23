@@ -1,0 +1,107 @@
+#ifndef __HIDE_TILING_MODULE__
+#define __HIDE_TILING_MODULE__
+
+// Texture lookups that hide how often a texture repeats, if HIDE_TILING is defined. The ground is
+// covered with triangles, and each of their corners shows the texture with an offset of its own.
+// The three are blended, mostly near the edges, so that contrast is kept. Normal maps
+// need no special treatment, because the texture is never rotated. The pattern repeats only after
+// 128 textures, so texture coordinates must continue where one mesh meets the next.
+//
+// Based on "Practical Real-Time Hex-Tiling" by Morten S. Mikkelsen, JCGT 2022.
+
+#if defined(HIDE_TILING) && __VERSION__ >= 130
+
+// Triangles per repetition of the texture. This and the angles of the triangles are chosen so that
+// nothing changes when texture coordinates are shifted by 128, which endless terrain relies on.
+#define HIDE_TILING_DENSITY 2.0
+#define HIDE_TILING_PERIOD 128.0
+
+// How much of the following textures can be seen. Below 1/1000 they
+// aren't read, and the result is 0.
+float HideTiling_visibility = 1.0;
+
+struct HideTiling_Layout {
+    vec3 weights;
+    vec2 offsets[3];
+};
+
+// Returns the same on every GPU, since the numbers are small.
+vec2 HideTiling_Hash(vec2 corner) {
+    vec2 p = mod(corner, HIDE_TILING_PERIOD);
+    vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.xx + p3.yz) * p3.zy);
+}
+
+HideTiling_Layout HideTiling_GetLayout(vec2 texCoord) {
+    vec2 grid = texCoord * HIDE_TILING_DENSITY;
+    grid.x -= 0.5 * grid.y;
+    vec2 cell = floor(grid);
+    vec2 inCell = grid - cell;
+
+    // Both triangles of a cell share the corners (1, 0) and (0, 1).
+    float upper = step(1.0, inCell.x + inCell.y);
+    vec2 corner = vec2(upper);
+    vec3 weights = upper == 0.0
+            ? vec3(1.0 - inCell.x - inCell.y, inCell.x, inCell.y)
+            : vec3(inCell.x + inCell.y - 1.0, 1.0 - inCell.y, 1.0 - inCell.x);
+
+    // Keep the blended area small, and drop what can't be seen without a visible edge.
+    weights *= weights;
+    weights *= weights * weights;
+    weights /= weights.x + weights.y + weights.z;
+    weights = max(weights - 0.01, 0.0);
+    weights /= weights.x + weights.y + weights.z;
+
+    HideTiling_Layout result;
+    result.weights = weights;
+    result.offsets[0] = HideTiling_Hash(cell + corner);
+    result.offsets[1] = HideTiling_Hash(cell + vec2(1.0, 0.0));
+    result.offsets[2] = HideTiling_Hash(cell + vec2(0.0, 1.0));
+    return result;
+}
+
+vec4 HideTiling_Texture(in sampler2D map, vec2 texCoord, float visibility) {
+    // The offsets jump between triangles, so the GPU can't choose the mipmap by itself.
+    vec2 dx = dFdx(texCoord);
+    vec2 dy = dFdy(texCoord);
+    if (visibility * HideTiling_visibility < 0.001) {
+        return vec4(0.0);
+    }
+
+    HideTiling_Layout tiling = HideTiling_GetLayout(texCoord);
+    vec4 result = vec4(0.0);
+    for (int i = 0; i < 3; i++) {
+        if (tiling.weights[i] > 0.0) {
+            result += tiling.weights[i]
+                    * textureGrad(map, texCoord + tiling.offsets[i], dx, dy);
+        }
+    }
+    return result;
+}
+
+vec4 HideTiling_TextureArray(in sampler2DArray map, vec2 texCoord, float layer, float visibility) {
+    vec2 dx = dFdx(texCoord);
+    vec2 dy = dFdy(texCoord);
+    if (visibility * HideTiling_visibility < 0.001) {
+        return vec4(0.0);
+    }
+
+    HideTiling_Layout tiling = HideTiling_GetLayout(texCoord);
+    vec4 result = vec4(0.0);
+    for (int i = 0; i < 3; i++) {
+        if (tiling.weights[i] > 0.0) {
+            result += tiling.weights[i]
+                    * textureGrad(map, vec3(texCoord + tiling.offsets[i], layer), dx, dy);
+        }
+    }
+    return result;
+}
+
+#else
+
+#define HideTiling_Texture(map, texCoord, visibility) texture2D(map, texCoord)
+#define HideTiling_TextureArray(map, texCoord, layer, visibility) texture2DArray(map, vec3(texCoord, layer))
+
+#endif
+#endif
