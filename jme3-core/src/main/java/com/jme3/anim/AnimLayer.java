@@ -63,6 +63,10 @@ public class AnimLayer implements JmeCloneable, Savable {
      * The name of Action currently running on this layer, or null if none.
      */
     private String currentActionName;
+    /**
+     * Counts the calls that set the current Action.
+     */
+    private int startCount;
     
     /**
      * Limits the portion of the model animated by this layer. If null, this
@@ -199,6 +203,7 @@ public class AnimLayer implements JmeCloneable, Savable {
     public void setCurrentAction(String actionName, Action actionToRun, boolean loop) {
         this.time = 0.0;
         this.currentAction = actionToRun;
+        this.startCount++;
         this.currentActionName = actionName;
         this.loop = loop;
     }
@@ -273,8 +278,14 @@ public class AnimLayer implements JmeCloneable, Savable {
 
         // update the current Action, filtered by this layer's mask:
         action.setMask(mask);
+        int startCountBefore = startCount;
         boolean running = action.interpolate(time);
         action.setMask(null);
+
+        if (startCount != startCountBefore) {
+            // A callback tween started an Action, maybe the same one again.
+            return;
+        }
 
         if (!running) { // went past the end of the current Action
             time = 0.0;
