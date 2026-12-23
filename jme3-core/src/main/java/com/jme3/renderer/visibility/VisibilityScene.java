@@ -184,6 +184,13 @@ final class VisibilityScene {
                 || positions.getFormat() != VertexBuffer.Format.Float || positions.getNumComponents() != 3) {
             return false;
         }
+        for (VertexBuffer buffer : mesh.getBufferList().getArray()) {
+            // Interleaved buffers have no data of their own.
+            if (buffer.getData() == null || buffer.getFormat() == VertexBuffer.Format.Half
+                    || buffer.getFormat() == VertexBuffer.Format.Double) {
+                return false;
+            }
+        }
         MeshletData meshlets = mesh.getMeshletData();
         if (meshlets == null && mesh.getTriangleCount() == 0) {
             return false;

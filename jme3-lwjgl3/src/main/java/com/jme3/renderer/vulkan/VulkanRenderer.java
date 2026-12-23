@@ -141,10 +141,8 @@ public final class VulkanRenderer implements Renderer {
         final int indexType;
         /** True if the GPU can't read the components as floats itself. */
         final boolean needsFloats;
-        /** The components as 32-bit floats, created when a shader reads them so. */
-        VulkanBuffer floats;
-        /** The components as 32-bit integers, for shaders that disagree about the sign. */
-        VulkanBuffer integers;
+        /** Attributes as 32-bit floats or integers, created when a shader can't read the original. */
+        final Map<Integer, VulkanBuffer> converted = new HashMap<>(2);
 
         GeometryBuffer(VulkanBuffer buffer, int indexType, boolean needsFloats) {
             this.buffer = buffer;
@@ -154,11 +152,8 @@ public final class VulkanRenderer implements Renderer {
 
         void destroy() {
             buffer.destroy();
-            if (floats != null) {
-                floats.destroy();
-            }
-            if (integers != null) {
-                integers.destroy();
+            for (VulkanBuffer copy : converted.values()) {
+                copy.destroy();
             }
         }
     }
@@ -1346,6 +1341,7 @@ public final class VulkanRenderer implements Renderer {
             copyRect(source, level, layer, slice, 0, 0, copy, 0, 0, 0, 0, 0, copy.width, copy.height);
             source = copy;
             level = 0;
+            layer = 0;
             slice = 0;
         }
         if (raw) {
@@ -2102,33 +2098,61 @@ public final class VulkanRenderer implements Renderer {
     }
 
     /** Returns a buffer with the components converted to 32-bit floats or integers. */
-    private VulkanBuffer convertedBuffer(VertexBuffer vb, GeometryBuffer buffer, boolean integers) {
-        VulkanBuffer result = integers ? buffer.integers : buffer.floats;
+    private VulkanBuffer convertedBuffer(VertexBuffer vb, VertexBuffer storage, GeometryBuffer buffer,
+            boolean integers) {
+        int key = vb.getOffset() << 6 | vb.getFormat().ordinal() << 2 | (vb.isNormalized() ? 2 : 0)
+                | (integers ? 1 : 0);
+        VulkanBuffer result = buffer.converted.get(key);
         if (result != null) {
             return result;
         }
-        Buffer data = vb.getData();
-        int count = data instanceof ByteBuffer ? data.limit() / vb.getFormat().getComponentSize() : data.limit();
-        long source = MemoryUtil.memAddress0(data);
-        long size = count * 4L;
+        Buffer data = storage.getData();
+        long source = MemoryUtil.memAddress0(data) + vb.getOffset();
+        int components = vb.getNumComponents();
+        int vertexSize = components * vb.getFormat().getComponentSize();
+        int stride = vb.getStride() != 0 ? vb.getStride() : vertexSize;
+        long bytes = (long) data.limit() * (data instanceof ByteBuffer ? 1 : storage.getFormat().getComponentSize());
+        int vertices = (int) Math.max(0L, (bytes - vb.getOffset() - vertexSize + stride) / stride);
+        long size = Math.max(1, vertices) * components * 4L;
         result = new VulkanBuffer(device, size, VulkanBuffer.GEOMETRY_USAGE,
-                vb.getUsage() == VertexBuffer.Usage.Static ? VulkanBuffer.Memory.Device
+                storage.getUsage() == VertexBuffer.Usage.Static ? VulkanBuffer.Memory.Device
                         : VulkanBuffer.Memory.Upload);
         long address = result.address != 0L ? result.address : commands.allocate(size, 16);
-        for (int i = 0; i < count; i++) {
-            if (integers) {
-                MemoryUtil.memPutInt(address + i * 4L, (int) component(vb, source, i));
-            } else {
-                MemoryUtil.memPutFloat(address + i * 4L, component(vb, source, i));
+        for (int vertex = 0, i = 0; vertex < vertices; vertex++) {
+            for (int component = 0; component < components; component++, i++) {
+                if (integers) {
+                    MemoryUtil.memPutInt(address + i * 4L,
+                            integerComponent(vb.getFormat(), source + (long) vertex * stride, component));
+                } else {
+                    MemoryUtil.memPutFloat(address + i * 4L,
+                            component(vb, source + (long) vertex * stride, component));
+                }
             }
         }
         finishUpload(result, size);
-        if (integers) {
-            buffer.integers = result;
-        } else {
-            buffer.floats = result;
-        }
+        buffer.converted.put(key, result);
         return result;
+    }
+
+    private static int integerComponent(VertexBuffer.Format format, long source, int i) {
+        switch (format) {
+            case Byte:
+                return MemoryUtil.memGetByte(source + i);
+            case UnsignedByte:
+                return MemoryUtil.memGetByte(source + i) & 0xff;
+            case Short:
+                return MemoryUtil.memGetShort(source + i * 2L);
+            case UnsignedShort:
+                return MemoryUtil.memGetShort(source + i * 2L) & 0xffff;
+            default:
+                return MemoryUtil.memGetInt(source + i * 4L);
+        }
+    }
+
+    /** Returns true if the components of an interleaved buffer are not where the GPU can read them. */
+    private static boolean isMisaligned(VertexBuffer vb) {
+        int size = vb.getFormat().getComponentSize();
+        return vb.getOffset() % size != 0 || vb.getStride() % size != 0;
     }
 
     private static boolean isUnsigned(VertexBuffer.Format format) {
@@ -2700,13 +2724,17 @@ public final class VulkanRenderer implements Renderer {
                 vertexOffsets[i] = vb.getOffset();
                 int components = vb.getNumComponents();
                 int columnComponents = Math.min(4, components);
-                if (buffer.needsFloats && !input.isInteger()) {
-                    vertexHandles[i] = convertedBuffer(vb, buffer, false).handle;
+                boolean misaligned = isMisaligned(vb);
+                boolean needsFloats = storage == vb ? buffer.needsFloats : needsConversion(vb);
+                if ((needsFloats || misaligned) && !input.isInteger()) {
+                    vertexHandles[i] = convertedBuffer(vb, storage, buffer, false).handle;
+                    vertexOffsets[i] = 0;
                     format = vertexFormat(VertexBuffer.Format.Float, columnComponents, false, false);
                     stride = components * 4;
-                } else if (input.isInteger() && isSmallInteger(vb.getFormat())
-                        && vb.getStride() == 0 && isUnsigned(vb.getFormat()) != isUnsigned(input)) {
-                    vertexHandles[i] = convertedBuffer(vb, buffer, true).handle;
+                } else if (input.isInteger() && (misaligned || isSmallInteger(vb.getFormat())
+                        && isUnsigned(vb.getFormat()) != isUnsigned(input))) {
+                    vertexHandles[i] = convertedBuffer(vb, storage, buffer, true).handle;
+                    vertexOffsets[i] = 0;
                     format = vertexFormat(isUnsigned(input) ? VertexBuffer.Format.UnsignedInt
                             : VertexBuffer.Format.Int, columnComponents, false, true);
                     stride = components * 4;

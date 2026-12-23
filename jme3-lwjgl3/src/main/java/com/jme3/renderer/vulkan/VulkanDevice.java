@@ -71,6 +71,7 @@ import org.lwjgl.vulkan.VkPhysicalDeviceAccelerationStructurePropertiesKHR;
 import org.lwjgl.vulkan.VkPhysicalDeviceDepthClipControlFeaturesEXT;
 import org.lwjgl.vulkan.VkPhysicalDeviceFeatures;
 import org.lwjgl.vulkan.VkPhysicalDeviceFeatures2;
+import org.lwjgl.vulkan.VkPhysicalDeviceMaintenance5FeaturesKHR;
 import org.lwjgl.vulkan.VkPhysicalDeviceLimits;
 import org.lwjgl.vulkan.VkPhysicalDeviceProperties;
 import org.lwjgl.vulkan.VkPhysicalDeviceProperties2;
@@ -91,6 +92,7 @@ import static org.lwjgl.vulkan.EXTVertexAttributeDivisor.VK_EXT_VERTEX_ATTRIBUTE
 import static org.lwjgl.vulkan.KHRAccelerationStructure.VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME;
 import static org.lwjgl.vulkan.KHRDeferredHostOperations.VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME;
 import static org.lwjgl.vulkan.KHRPortabilityEnumeration.*;
+import static org.lwjgl.vulkan.KHRMaintenance5.VK_KHR_MAINTENANCE_5_EXTENSION_NAME;
 import static org.lwjgl.vulkan.KHRRayQuery.VK_KHR_RAY_QUERY_EXTENSION_NAME;
 import static org.lwjgl.vulkan.KHRSurface.*;
 import static org.lwjgl.vulkan.KHRSwapchain.VK_KHR_SWAPCHAIN_EXTENSION_NAME;
@@ -299,6 +301,8 @@ final class VulkanDevice {
                     = VkPhysicalDeviceDepthClipControlFeaturesEXT.calloc(stack).sType$Default();
             VkPhysicalDeviceVertexAttributeDivisorFeaturesEXT hasDivisor
                     = VkPhysicalDeviceVertexAttributeDivisorFeaturesEXT.calloc(stack).sType$Default();
+            VkPhysicalDeviceMaintenance5FeaturesKHR hasMaintenance5
+                    = VkPhysicalDeviceMaintenance5FeaturesKHR.calloc(stack).sType$Default();
             VkPhysicalDeviceFeatures2 has = VkPhysicalDeviceFeatures2.calloc(stack).sType$Default()
                     .pNext(has13).pNext(has12).pNext(has11);
             if (deviceExtensions.contains(VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME)) {
@@ -306,6 +310,9 @@ final class VulkanDevice {
             }
             if (deviceExtensions.contains(VK_EXT_VERTEX_ATTRIBUTE_DIVISOR_EXTENSION_NAME)) {
                 has.pNext(hasDivisor);
+            }
+            if (deviceExtensions.contains(VK_KHR_MAINTENANCE_5_EXTENSION_NAME)) {
+                has.pNext(hasMaintenance5);
             }
             boolean rayExtensions = ALLOW_RAY_TRACING && deviceExtensions.containsAll(RAY_QUERY_EXTENSIONS);
             VkPhysicalDeviceAccelerationStructureFeaturesKHR hasStructures
@@ -410,6 +417,11 @@ final class VulkanDevice {
             if (vertexAttributeDivisor) {
                 enabled.add(VK_EXT_VERTEX_ATTRIBUTE_DIVISOR_EXTENSION_NAME);
                 use.pNext(hasDivisor.pNext(0L));
+            }
+            if (hasMaintenance5.maintenance5()) {
+                // Points have a size of one if a shader doesn't set it, as in OpenGL.
+                enabled.add(VK_KHR_MAINTENANCE_5_EXTENSION_NAME);
+                use.pNext(hasMaintenance5.pNext(0L));
             }
             if (rayQuery) {
                 enabled.addAll(RAY_QUERY_EXTENSIONS);

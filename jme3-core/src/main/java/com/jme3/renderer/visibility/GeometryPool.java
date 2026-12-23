@@ -78,8 +78,7 @@ final class GeometryPool {
         /** The number of triangles in all levels of detail together. */
         int triangleCount;
         private MeshletData source;
-        private VertexBuffer positionBuffer;
-        private int updateCount;
+        private int version;
         private int changes;
         private long lastChange;
     }
@@ -128,22 +127,20 @@ final class GeometryPool {
      */
     Entry get(Mesh mesh) {
         Entry entry = entries.get(new Key(mesh, null));
-        VertexBuffer positionBuffer = mesh.getBuffer(Type.Position);
-        int updateCount = 0;
+        int version = 0;
         for (VertexBuffer vertexBuffer : mesh.getBufferList().getArray()) {
-            updateCount += vertexBuffer.getUpdateCount();
+            // Buffers can be replaced as well as changed.
+            version = 31 * version + System.identityHashCode(vertexBuffer) + vertexBuffer.getUpdateCount();
         }
         if (entry == null) {
             entry = new Entry();
             entries.put(new Key(mesh, unused), entry);
-        } else if (entry.positionBuffer != positionBuffer || entry.updateCount != updateCount
-                || mesh.getMeshletData() != entry.source) {
+        } else if (entry.version != version || mesh.getMeshletData() != entry.source) {
             entry.changes = frame - entry.lastChange > STABLE_FRAMES ? 1 : entry.changes + 1;
             entry.lastChange = frame;
             release(entry);
         }
-        entry.positionBuffer = positionBuffer;
-        entry.updateCount = updateCount;
+        entry.version = version;
         entry.source = mesh.getMeshletData();
         if (entry.size == 0) {
             if (entry.changes > MAX_CHANGES && frame - entry.lastChange <= STABLE_FRAMES) {
