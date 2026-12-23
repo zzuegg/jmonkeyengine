@@ -32,8 +32,10 @@
 package com.jme3.app.state;
 
 import com.jme3.app.Application;
+import com.jme3.parallel.ParallelExecutor;
 import com.jme3.renderer.RenderManager;
 import com.jme3.util.SafeArrayList;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.ConcurrentMap;
@@ -96,6 +98,20 @@ public class AppStateManager {
 
     private final Application app;
 
+    /**
+     * Updates parallel states, or null to update them sequentially.
+     */
+    private ParallelExecutor parallelExecutor = null;
+    /**
+     * The states for which updateSteps was made.
+     */
+    private AppState[] plannedStates = null;
+    /**
+     * What to update, in order: ordinary states and groups of parallel states.
+     * Null if there are only ordinary states.
+     */
+    private Object[] updateSteps = null;
+
     public AppStateManager(Application app) {
         this.app = app;
     }
@@ -107,6 +123,28 @@ public class AppStateManager {
      */
     public Application getApplication() {
         return app;
+    }
+
+    /**
+     * Sets the executor for updates of attached states that implement
+     * {@link ParallelAppState}. It takes effect in the next update. Has no effect
+     * on other states.
+     *
+     * @param executor the executor to use (alias created), or null to update all
+     * states sequentially (default=null)
+     * @see MultiThreadingAppState
+     */
+    public void setParallelExecutor(ParallelExecutor executor) {
+        this.parallelExecutor = executor;
+    }
+
+    /**
+     * Returns the executor for updates of parallel states.
+     *
+     * @return the pre-existing instance, or null if updates are sequential
+     */
+    public ParallelExecutor getParallelExecutor() {
+        return parallelExecutor;
     }
 
     protected AppState[] getInitializing() {
@@ -363,14 +401,66 @@ public class AppStateManager {
 
         // Update enabled states
         AppState[] array = getStates();
-        for (AppState state : array) {
-            if (state.isEnabled()) {
-                if (app.getAppProfiler() != null) {
-                    app.getAppProfiler().appSubStep(state.getClass().getSimpleName());
-                }
-                state.update(tpf);
+        if (array != plannedStates) {
+            updateSteps = planUpdate(array);
+            plannedStates = array;
+        }
+        if (updateSteps == null) {
+            for (AppState state : array) {
+                updateState(state, tpf);
+            }
+            return;
+        }
+
+        ParallelExecutor executor = parallelExecutor;
+        for (Object step : updateSteps) {
+            if (step instanceof ParallelStateGroup) {
+                ((ParallelStateGroup) step).update(executor, tpf);
+            } else {
+                updateState((AppState) step, tpf);
             }
         }
+    }
+
+    private void updateState(AppState state, float tpf) {
+        if (state.isEnabled()) {
+            if (app.getAppProfiler() != null) {
+                app.getAppProfiler().appSubStep(state.getClass().getSimpleName());
+            }
+            state.update(tpf);
+        }
+    }
+
+    private Object[] planUpdate(AppState[] array) {
+        if (!hasParallelState(array)) {
+            return null;
+        }
+        List<Object> steps = new ArrayList<>();
+        List<ParallelAppState> group = new ArrayList<>();
+        for (AppState state : array) {
+            if (state instanceof ParallelAppState) {
+                group.add((ParallelAppState) state);
+                continue;
+            }
+            if (!group.isEmpty()) {
+                steps.add(new ParallelStateGroup(app, group));
+                group.clear();
+            }
+            steps.add(state);
+        }
+        if (!group.isEmpty()) {
+            steps.add(new ParallelStateGroup(app, group));
+        }
+        return steps.toArray();
+    }
+
+    private static boolean hasParallelState(AppState[] array) {
+        for (AppState state : array) {
+            if (state instanceof ParallelAppState) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
