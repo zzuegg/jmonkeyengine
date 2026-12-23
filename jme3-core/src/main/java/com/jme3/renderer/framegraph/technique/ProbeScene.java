@@ -36,8 +36,6 @@ import com.jme3.bounding.BoundingSphere;
 import com.jme3.bounding.BoundingVolume;
 import com.jme3.light.Light;
 import com.jme3.light.LightList;
-import com.jme3.light.PointLight;
-import com.jme3.light.SpotLight;
 import com.jme3.material.Material;
 import com.jme3.math.FastMath;
 import com.jme3.math.Matrix4f;
@@ -205,7 +203,7 @@ final class ProbeScene {
     private void addPartialLights(LightList list, float share) {
         for (int i = 0; i < list.size(); i++) {
             Light light = list.get(i);
-            boolean isLamp = light instanceof PointLight || light instanceof SpotLight;
+            boolean isLamp = ProbeLamps.isLamp(light);
             // A light stays a little longer, so that a single object does not switch it all the time.
             if (light.isEnabled() && !lights.contains(light)
                     && (isLamp || share >= (previousLights.contains(light) ? 0.4f : 0.5f))) {

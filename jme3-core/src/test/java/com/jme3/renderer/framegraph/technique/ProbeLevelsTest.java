@@ -39,6 +39,7 @@ import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.PointLight;
 import com.jme3.material.Material;
+import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
@@ -354,6 +355,38 @@ class ProbeLevelsTest {
                 }
             }
         }
+    }
+
+    @Test
+    void lampsAreCapturedAgainWhenTheyReachFarther() {
+        ProbeLamps lamps = new ProbeLamps(levels.levels * levels.tilesPerLevel);
+        PointLight lamp = new PointLight(new Vector3f(1f, 2f, 3f), ColorRGBA.White, 10f);
+        assertEquals(1, capture(lamps, lamp));
+        assertEquals(0, capture(lamps, lamp));
+        assertEquals(10f, lamps.getTileRange(lamps.getTile(lamp)));
+        lamp.setRadius(5f);
+        assertEquals(0, capture(lamps, lamp));
+        lamp.setRadius(20f);
+        lamps.update(List.of(lamp), List.of());
+        // What the tile knows, until it is captured.
+        assertEquals(10f, lamps.getTileRange(lamps.getTile(lamp)));
+        assertEquals(1, capture(lamps, lamp));
+        assertEquals(20f, lamps.getTileRange(lamps.getTile(lamp)));
+        // No end
+        lamp.setRadius(0f);
+        assertEquals(1, capture(lamps, lamp));
+        assertEquals(0, capture(lamps, lamp));
+    }
+
+    /** Returns how many tiles were captured. */
+    private int capture(ProbeLamps lamps, PointLight lamp) {
+        lamps.update(List.of(lamp), List.of());
+        batch.clear(300f);
+        lamps.select(batch, 8);
+        for (int i = 0; i < batch.size(); i++) {
+            lamps.markCaptured(batch.tiles[i], batch.getPosition(i));
+        }
+        return batch.size();
     }
 
     @Test

@@ -54,6 +54,8 @@ final class ProbeLamps {
     private final Light[] lamps = new Light[MAX_LAMPS];
     /** Where the tile was captured. */
     private final Vector3f[] places = new Vector3f[MAX_LAMPS];
+    /** How far the tile knows what is in the way. */
+    private final float[] ranges = new float[MAX_LAMPS];
     private final boolean[] captured = new boolean[MAX_LAMPS];
     private final boolean[] outdated = new boolean[MAX_LAMPS];
     private final long[] captureTime = new long[MAX_LAMPS];
@@ -132,10 +134,10 @@ final class ProbeLamps {
                 outdated[slot] = true;
             }
             Vector3f position = getCapturePosition(lamp);
-            if (!position.equals(places[slot])) {
+            float range = getRange(lamp);
+            if (!position.equals(places[slot]) || range > ranges[slot]) {
                 outdated[slot] = true;
             }
-            float range = getRange(lamp);
             for (int j = 0; j < changes.size() && !outdated[slot]; j++) {
                 ProbeScene.Change change = changes.get(j);
                 // Also true for objects without bounds.
@@ -193,14 +195,15 @@ final class ProbeLamps {
     void markCaptured(int tile, Vector3f place) {
         int slot = tile - firstTile;
         places[slot].set(place);
+        ranges[slot] = getRange(lamps[slot]);
         captured[slot] = true;
         outdated[slot] = false;
         captureTime[slot] = time;
     }
 
-    /** Returns the range of the lamp that a tile belongs to. */
+    /** Returns the range that the lamp had when its tile was captured. */
     float getTileRange(int tile) {
-        return getRange(lamps[tile - firstTile]);
+        return ranges[tile - firstTile];
     }
 
     /** Returns the tile of a lamp, or -1 if it has none that is ready. */

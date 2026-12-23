@@ -92,7 +92,8 @@ float getLampShadow(int index, vec3 position) {
             GI_DISTANCE_TILE, GI_DISTANCE_INNER), 0.0).rg;
     // A tile has few directions, so it is not exact far away. Nothing is known if the lamp is
     // inside of something, such as a light bulb.
-    float excess = distance * 0.95 - seen.x;
+    // The tile ends at the range that the lamp had. Farther away, nothing is known to be in the way.
+    float excess = min(distance, texelFetch(m_LampTexture, ivec2(4, index), 0).y) * 0.95 - seen.x;
     if (seen.x <= 0.0 || excess <= 0.0) {
         return 1.0;
     }

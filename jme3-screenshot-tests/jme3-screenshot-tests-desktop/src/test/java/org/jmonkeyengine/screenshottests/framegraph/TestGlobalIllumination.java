@@ -290,6 +290,31 @@ class TestGlobalIllumination {
         assertTrue(error < 0.35, "differs from path tracing by " + error);
     }
 
+    /** A lamp without a range, so far away that it lights everything like a sun. */
+    @Test
+    void lampsShineFarAway() throws Exception {
+        Vector3f direction = new Vector3f(-0.6f, -0.8f, 0f);
+        float distance = 320f;
+        ColorRGBA color = new ColorRGBA(8f, 7f, 6f, 1f);
+        Vector3f eye = new Vector3f(3f, 2f, 5f);
+        Vector3f target = new Vector3f(0f, 0.5f, 0f);
+        List<HdrRenderer.Frame> bounced = new ArrayList<>();
+        for (boolean isSun : new boolean[]{true, false}) {
+            PathTracedBoxes scene = new PathTracedBoxes()
+                    .add(-6, -0.5, -6, 6, 0, 6, WHITE)
+                    .add(-3.4, 0, -4, -3, 4, 4, RED);
+            if (isSun) {
+                scene.sun(new DirectionalLight(direction, color));
+            } else {
+                scene.lamp(new PointLight(direction.mult(-distance), color.mult(distance * distance)));
+            }
+            List<HdrRenderer.Frame> frames = render(scene, eye, target);
+            bounced.add(subtract(frames.get(1), frames.get(0)));
+        }
+        double difference = compare("far", bounced.get(0), bounced.get(1));
+        assertTrue(difference < 0.1, "the lamp differs from a sun by " + difference);
+    }
+
     /** A panel in the ceiling, with and without a mesh that shows where it is. */
     @Test
     void areaLightsBounce() throws Exception {

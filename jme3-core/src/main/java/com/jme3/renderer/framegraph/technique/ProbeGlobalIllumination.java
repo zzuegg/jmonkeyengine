@@ -804,6 +804,7 @@ public class ProbeGlobalIllumination extends RenderTechnique {
                 data[j + 13] = place.x - camera.x;
                 data[j + 14] = place.y - camera.y;
                 data[j + 15] = place.z - camera.z;
+                data[j + 17] = view.lamps.getTileRange(tile);
             }
         }
         lamps.upload(found.size() * LAMP_VALUES);
