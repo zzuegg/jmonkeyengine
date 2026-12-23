@@ -44,6 +44,7 @@ import com.jme3.math.Vector3f;
 import com.jme3.post.FilterPostProcessor;
 import com.jme3.post.filters.FXAAFilter;
 import com.jme3.post.filters.ToneMapFilter;
+import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.scene.Spatial;
 import com.jme3.util.SkyFactory;
 import com.jme3.util.SkyFactory.EnvMapType;
@@ -75,6 +76,7 @@ public class TestOcean extends SimpleApplication implements ActionListener {
         rootNode.addLight(new AmbientLight(ColorRGBA.White.mult(0.3f)));
 
         FilterPostProcessor fpp = new FilterPostProcessor(assetManager);
+        ocean.setShadowDistance(200f);
         fpp.addFilter(new OceanFilter(ocean));
         fpp.addFilter(new ToneMapFilter(Vector3f.UNIT_XYZ.mult(11f)));
         fpp.addFilter(new FXAAFilter());
@@ -88,6 +90,7 @@ public class TestOcean extends SimpleApplication implements ActionListener {
             OceanFloatControl control = new OceanFloatControl(ocean.getWaves(), 5f, 2f);
             control.setHeading(3f * angle);
             boat.addControl(control);
+            boat.setShadowMode(RenderQueue.ShadowMode.Cast);
             rootNode.attachChild(boat);
         }
 

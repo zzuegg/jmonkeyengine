@@ -151,6 +151,8 @@ public class OceanRenderer {
     private ViewPort reflectionView;
     private ReflectionProcessor reflectionProcessor;
 
+    private OceanShadows shadows;
+
     private Atmosphere atmosphere;
     private AerialPerspective air;
 
@@ -239,6 +241,7 @@ public class OceanRenderer {
             updateSky(viewPort, tpf);
             updateAir(viewPort.getCamera());
             float seaLevel = textures.getWaves().getSeaLevel();
+            updateShadows(viewPort, seaLevel);
             // In the trough of a wave, the eye can be above the water but below sea level.
             float submerged = seaLevel - viewPort.getCamera().getLocation().y;
             if (ocean.isReflectObjects() && submerged < getWaveReach()) {
@@ -358,6 +361,24 @@ public class OceanRenderer {
             air.update(renderManager, camera);
             shadingMaterial.setFloat("PlanetRadius", radius * units);
             air.applyTo(shadingMaterial);
+        }
+    }
+
+    private void updateShadows(ViewPort viewPort, float seaLevel) {
+        Vector3f toSun = shadingMaterial.getParamValue("SunDirection");
+        boolean sunVisible = !ColorRGBA.BlackNoAlpha.equals(shadingMaterial.getParamValue("SunColor"))
+                && toSun.y > 0f;
+        if (shadows != null && (ocean.getShadowDistance() <= 0f || shadows.getSize() != ocean.getShadowMapSize())) {
+            freeShadows();
+        }
+        if (ocean.getShadowDistance() > 0f && sunVisible) {
+            if (shadows == null) {
+                shadows = new OceanShadows(assetManager, ocean.getShadowMapSize());
+            }
+            shadows.update(renderManager, viewPort, toSun, ocean.getShadowDistance(), seaLevel, getWaveReach(),
+                    shadingMaterial);
+        } else {
+            shadingMaterial.clearParam("ShadowMap");
         }
     }
 
@@ -580,6 +601,14 @@ public class OceanRenderer {
         }
     }
 
+    private void freeShadows() {
+        shadingMaterial.clearParam("ShadowMap");
+        if (shadows != null) {
+            shadows.cleanup();
+            shadows = null;
+        }
+    }
+
     private void freeReflection() {
         shadingMaterial.clearParam("ReflectionMap");
         shadingMaterial.clearParam("ReflectionDepth");
@@ -597,6 +626,7 @@ public class OceanRenderer {
     public void cleanup() {
         textures.cleanup();
         freeAir();
+        freeShadows();
         freeReflection();
         for (FrameBuffer buffer : skyBuffers) {
             buffer.dispose();
