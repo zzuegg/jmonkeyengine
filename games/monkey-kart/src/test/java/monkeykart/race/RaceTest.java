@@ -79,16 +79,17 @@ class RaceTest {
         }
     }
 
-    @Test
-    void sameSeedGivesTheSameRace() {
+    @ParameterizedTest
+    @ValueSource(strings = {"LagoonLoop", "CanopySwitchyard"})
+    void sameSeedGivesTheSameRace(String name) {
         String[] ends = new String[2];
         for (int run = 0; run < 2; run++) {
-            Race race = new Race(load("LagoonLoop"), 42);
+            Race race = new Race(load(name), 42);
             Ability[] abilities = Ability.values();
             for (int i = 0; i < 8; i++) {
                 race.addComputer(race.addKart(KartStats.BALANCED, abilities[i]), 0.3f + 0.08f * i);
             }
-            // Into the third lap, when the side road is open.
+            // Into the third lap, when all side roads were open.
             run(race, 90f);
             assertEquals(3, race.stage());
             StringBuilder end = new StringBuilder();

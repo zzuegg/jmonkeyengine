@@ -92,18 +92,60 @@ class GongTest {
     }
 
     @Test
-    void whoeverIsOnAClosedBridgeMayFinishIt() {
-        kart.placeAt(track, track.at(pair.first, 0.5f), 0f);
-        race.turn(0);
-        assertFalse(isOpen(pair.first));
-        assertTrue((race.usedRoads() >> pair.first - 1 & 1) != 0);
-        for (int i = 0; i < 60; i++) {
+    void standingInAGongRingsItOnce() {
+        Gong gong = gongOnMainRoad(0);
+        kart.placeAt(track, gong.distance(), gong.side());
+        race.clearEvents();
+        for (int i = 0; i < 600; i++) {
             race.step();
         }
-        assertEquals(pair.first, track.roadAt(kart.place.distance));
-        assertTrue(kart.grounded);
-        kart.placeAt(track, 5f, 0f);
-        assertFalse((race.usedRoads() >> pair.first - 1 & 1) != 0);
+        assertEquals(1, gongEvents().size());
+    }
+
+    @Test
+    void thrownThingsRingGongs() {
+        Gong gong = gongOnMainRoad(0);
+        kart.placeAt(track, gong.distance() - 12f, gong.side());
+        race.clearEvents();
+        kart.item = ItemType.COCONUT;
+        kart.input.useItem = true;
+        for (int i = 0; i < 120 && gongEvents().isEmpty(); i++) {
+            race.step();
+            kart.input.useItem = false;
+        }
+        assertEquals(1, gongEvents().size());
+        assertEquals(kart, gongEvents().get(0).kart);
+        assertTrue(track.ahead(kart.place.distance, gong.distance()) > 5f, "the kart rang it by itself");
+    }
+
+    @Test
+    void whoeverIsOnAClosedBridgeMayFinishIt() {
+        for (int number = 0; number < track.definition().switches.size(); number++) {
+            TrackDefinition.Switch each = track.definition().switches.get(number);
+            int road = isOpen(each.first) ? each.first : each.second;
+            Race other = new Race(track, 1);
+            Kart driver = other.addKart(KartStats.BALANCED, Ability.CHEST_DRUM);
+            other.addComputer(driver, 0.8f);
+            while (!other.isRunning()) {
+                other.step();
+            }
+            driver.placeAt(track, track.at(road, 0.1f), 0f);
+            if ((other.openRoads() >> road - 1 & 1) != 0) {
+                other.turn(number);
+            }
+            float end = track.mainDistance(track.at(road, 1f));
+            float highest = 0f;
+            for (int i = 0; i < 2400 && track.ahead(end, driver.place.distance) < 15f; i++) {
+                int before = track.roadAt(driver.place.distance);
+                assertTrue(before != road || (other.usedRoads() >> road - 1 & 1) != 0);
+                other.step();
+                highest = Math.max(highest, Math.abs(driver.position.y
+                        - track.height(driver.place.distance, driver.place.side)));
+            }
+            assertEquals(0, track.roadAt(driver.place.distance), "road " + road);
+            assertTrue(track.ahead(end, driver.place.distance) >= 15f, "did not leave road " + road);
+            assertTrue(highest < 1.5f, "a jump of " + highest + " m on road " + road);
+        }
     }
 
     @Test

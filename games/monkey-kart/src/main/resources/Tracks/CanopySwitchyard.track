@@ -269,8 +269,8 @@
    ]
   },
   {
-   "from": 0.545,
-   "to": 0.955,
+   "from": 0.53,
+   "to": 0.97,
    "fromSide": -0.9,
    "toSide": -0.9,
    "width": 10,
@@ -279,33 +279,41 @@
    "ground": "asphalt",
    "road": [
     {
-     "x": 158,
+     "x": 169,
+     "y": 19,
+     "z": -43,
+     "width": 10,
+     "shoulder": 2,
+     "bank": 0
+    },
+    {
+     "x": 148,
+     "y": 18.5,
+     "z": -66,
+     "width": 10,
+     "shoulder": 2,
+     "bank": 0
+    },
+    {
+     "x": 136,
      "y": 18,
-     "z": -86,
+     "z": -94,
      "width": 10,
      "shoulder": 2,
      "bank": 0
     },
     {
-     "x": 147,
+     "x": 120,
      "y": 17,
-     "z": -116,
+     "z": -120,
      "width": 10,
      "shoulder": 2,
      "bank": 0
     },
     {
-     "x": 126,
+     "x": 94,
      "y": 16.5,
-     "z": -137,
-     "width": 10,
-     "shoulder": 2,
-     "bank": 0
-    },
-    {
-     "x": 96,
-     "y": 16.5,
-     "z": -144,
+     "z": -136,
      "width": 10,
      "shoulder": 2,
      "bank": 0
@@ -313,23 +321,23 @@
     {
      "x": 62,
      "y": 16.5,
-     "z": -139,
+     "z": -138,
      "width": 10,
      "shoulder": 2,
      "bank": 0
     },
     {
-     "x": 31,
+     "x": 36,
      "y": 17,
-     "z": -123,
+     "z": -127,
      "width": 10,
      "shoulder": 2,
      "bank": 0
     },
     {
-     "x": 12,
-     "y": 17,
-     "z": -100,
+     "x": 18,
+     "y": 17.3,
+     "z": -108,
      "width": 10,
      "shoulder": 2,
      "bank": 0
@@ -644,10 +652,10 @@
  "landmarks": [
   {
    "model": "Models/Scenery/HollowTree.glb",
-   "x": -0.5,
-   "y": 17.2,
-   "z": -103,
-   "angle": 0
+   "x": 204,
+   "y": 20,
+   "z": 15,
+   "angle": 2
   },
   {
    "model": "Models/Scenery/VillageTree.glb",

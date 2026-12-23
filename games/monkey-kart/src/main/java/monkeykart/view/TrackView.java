@@ -44,8 +44,13 @@ public final class TrackView {
     private final Node node = new Node("Track");
     private final Node sky = new Node("Sky");
     private final DirectionalLight sun = new DirectionalLight();
-    /** The fences across the side roads that are not open yet, by the number of the road. */
+    /**
+     * The fences across the side roads that are not open. The one at the beginning of the first side
+     * road comes first, then the one at its end, and so on.
+     */
     private final Map<Integer, Geometry> gates = new HashMap<>();
+    /** One bit for each side road that is open or has karts on it. */
+    private int usedRoads;
     /** Holds what sinks into the mist when a side road is closed, by the number of the road. */
     private final Map<Integer, Bridge> bridges = new HashMap<>();
     private final List<Patch> patches = new ArrayList<>();
@@ -386,7 +391,7 @@ public final class TrackView {
         Material bamboo = material("Fence");
         float length = lengthOf(number);
         int posts = Math.round(length / 3.2f);
-        MeshData[] closed = new MeshData[track.sideRoadCount()];
+        MeshData[] closed = new MeshData[2 * track.sideRoadCount()];
         int perPiece = 20;
         for (int start = 0; start < posts; start += perPiece) {
             MeshData fence = new MeshData();
@@ -413,10 +418,13 @@ public final class TrackView {
                     MeshData data = fence;
                     if (fork > 0) {
                         // This piece disappears when the side road opens.
-                        if (closed[fork - 1] == null) {
-                            closed[fork - 1] = new MeshData();
+                        float past = track.ahead(track.at(fork, 0f), d);
+                        float left = track.ahead(d, track.at(fork, 1f));
+                        int gate = 2 * (fork - 1) + (past > left ? 1 : 0);
+                        if (closed[gate] == null) {
+                            closed[gate] = new MeshData();
                         }
-                        data = closed[fork - 1];
+                        data = closed[gate];
                     }
                     surface(d, side, -0.7f, a);
                     surface(d, side, 1.25f, b);
@@ -438,7 +446,7 @@ public final class TrackView {
             }
         }
         for (int r = 0; r < closed.length; r++) {
-            if (closed[r] != null && (definition.sideRoads.get(r).fromLap > 1 || isSwitched(r + 1))) {
+            if (closed[r] != null && (definition.sideRoads.get(r / 2).fromLap > 1 || isSwitched(r / 2 + 1))) {
                 gates.put(r, add(node, "Gate", closed[r].build(true), bamboo, ShadowMode.CastAndReceive));
             }
         }
@@ -461,6 +469,13 @@ public final class TrackView {
         lamp.setLocalScale(1.3f);
         lamp.setShadowMode(ShadowMode.CastAndReceive);
         node.attachChild(lamp);
+        if (definition.theme.raised) {
+            // Its own trunk, because it stays when the bridge is gone.
+            MeshData trunk = new MeshData();
+            Vector3f top = lamp.getLocalTranslation().add(0f, 0.2f, 0f);
+            trunk.tube(new Vector3f(top.x, Math.min(top.y, terrain.height(top.x, top.z)) - 1f, top.z), top, 0.24f, 10, 0.4f);
+            add(node, "Post", trunk.build(true), material("BridgeWood"), ShadowMode.CastAndReceive);
+        }
         return light;
     }
 
@@ -557,6 +572,7 @@ public final class TrackView {
      * @param usedRoads one bit for each side road that is open or has karts on it
      */
     public void updateBridges(float tpf, int openRoads, int usedRoads) {
+        this.usedRoads = usedRoads;
         for (Map.Entry<Integer, Bridge> entry : bridges.entrySet()) {
             int bit = entry.getKey() - 1;
             entry.getValue().update(tpf, (openRoads >> bit & 1) != 0, (usedRoads >> bit & 1) != 0);
@@ -581,7 +597,9 @@ public final class TrackView {
         }
         for (Map.Entry<Integer, Geometry> gate : gates.entrySet()) {
             Geometry fence = gate.getValue();
-            boolean open = (openRoads >> gate.getKey() & 1) != 0;
+            boolean isExit = gate.getKey() % 2 == 1;
+            // Whoever is on a closed road can still leave it.
+            boolean open = ((isExit ? openRoads | usedRoads : openRoads) >> gate.getKey() / 2 & 1) != 0;
             float depth = fence.getLocalTranslation().y;
             depth = tpf <= 0f ? (open ? -2.2f : 0f) : Math.max(open ? -2.2f : 0f, depth - tpf * 1.6f);
             fence.setLocalTranslation(0f, depth, 0f);

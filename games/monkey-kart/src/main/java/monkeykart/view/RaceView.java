@@ -226,6 +226,15 @@ public final class RaceView {
         }
     }
 
+    /** Places a thing where it belongs, or below that while its bridge is down. */
+    private void sink(Spatial model, int road, Vector3f position) {
+        Sinking bridge = bridges.get(road);
+        model.setLocalTranslation(position.x, position.y - (bridge == null ? 0f : bridge.depth()), position.z);
+        if (bridge != null) {
+            bridge.hide(model);
+        }
+    }
+
     private void updateMangoes() {
         for (Map.Entry<Mango, Spatial> entry : mangoes.entrySet()) {
             Mango mango = entry.getKey();
@@ -259,6 +268,7 @@ public final class RaceView {
                 i.remove();
                 continue;
             }
+            sink(entry.getValue(), gadget.road, gadget.position);
             // Springs open with some overshoot, and trembles before it breaks.
             float t = Math.min(1f, gadget.age * 3f);
             float size = 1f + FastMath.pow(1f - t, 2f) * FastMath.sin(t * 9f) * 1.2f - FastMath.pow(1f - t, 4f);
@@ -278,7 +288,7 @@ public final class RaceView {
                 projectiles.put(p, model);
                 node.attachChild(model);
             }
-            model.setLocalTranslation(p.position.add(p.velocity.mult(ahead)));
+            sink(model, race.track().roadAt(p.place.distance), p.position.add(p.velocity.mult(ahead)));
             float heading = FastMath.atan2(p.velocity.x, p.velocity.z);
             switch (p.type) {
                 case COCONUT:

@@ -18,6 +18,8 @@ public final class Gong {
     public final Vector3f position = new Vector3f();
     /** The number of the switch that it belongs to. */
     public final int number;
+    /** Whether something was in it before, so that whoever stands there rings it only once. */
+    private boolean touched;
     /** Seconds since it was hit, or a large number. */
     public float ringing = 1000f;
     final TrackPosition place = new TrackPosition();
@@ -46,24 +48,27 @@ public final class Gong {
 
     void step(Race race, float dt) {
         ringing += dt;
-        if (ringing < REST) {
-            return;
-        }
+        boolean before = touched;
+        touched = false;
         for (Kart kart : race.karts()) {
             if (kart.rescueTime <= 0f && isAt(race.track(), kart.position, kart.place)) {
-                ring(race, kart);
+                touch(race, kart, before);
                 return;
             }
         }
         for (Projectile projectile : race.projectiles()) {
             if (!projectile.resting && isAt(race.track(), projectile.position, projectile.place)) {
-                ring(race, projectile.owner);
+                touch(race, projectile.owner, before);
                 return;
             }
         }
     }
 
-    private void ring(Race race, Kart kart) {
+    private void touch(Race race, Kart kart, boolean before) {
+        touched = true;
+        if (before || ringing < REST) {
+            return;
+        }
         ringing = 0f;
         race.turn(number);
         race.emit(RaceEvent.Type.GONG, kart, null, position, number);

@@ -192,6 +192,7 @@ public final class RaceState extends BaseAppState {
         race.clearEvents();
         scene.update(0f, race.stage(), race.openRoads());
         scene.view().updateBridges(0f, race.openRoads(), race.usedRoads());
+        view.update(0f, 0f);
         chase.reset();
     }
 

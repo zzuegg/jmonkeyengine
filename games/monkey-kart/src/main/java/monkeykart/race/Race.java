@@ -323,11 +323,17 @@ public final class Race {
         return Collections.unmodifiableList(gongs);
     }
 
-    /** @return one bit for each side road that is open or has a kart on it */
+    /** @return one bit for each side road that is open or has a kart or something flying on it */
     public int usedRoads() {
         int used = openRoads;
         for (Kart kart : karts) {
             int road = track.roadAt(kart.place.distance);
+            if (road > 0) {
+                used |= 1 << road - 1;
+            }
+        }
+        for (Projectile projectile : projectiles) {
+            int road = projectile.resting ? 0 : track.roadAt(projectile.place.distance);
             if (road > 0) {
                 used |= 1 << road - 1;
             }
@@ -673,6 +679,7 @@ public final class Race {
                 track.point(distance, side, gadget.position);
                 track.direction(distance, temp);
                 gadget.yaw = FastMath.atan2(temp.x, temp.z);
+                gadget.road = track.roadAt(distance);
                 gadgets.add(gadget);
                 kart.boost(this, 0.5f);
                 break;
