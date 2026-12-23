@@ -309,7 +309,7 @@ public final class Shell extends Entity {
         PlayerBody player = session.getPlayer();
         if (held != null) {
             Move move = player.getMove();
-            if (!session.isPlaying() || move == Move.HURT || move == Move.SWIM || move == Move.CLIMB || in.ability || in.crouch && !player.isGrounded()) {
+            if (!session.isPlaying() || move == Move.HURT || move == Move.SWIM || move == Move.FLOAT || move == Move.CLIMB || in.ability || in.crouch && !player.isGrounded()) {
                 held.putDown(session, false);
                 return null;
             }

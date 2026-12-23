@@ -117,7 +117,7 @@ public abstract class RayTracedTechnique extends RenderTechnique {
         Camera camera = context.getCamera();
         world.apply(material);
         material.setMatrix4("InverseViewProjection", camera.getViewProjectionMatrix().invert());
-        material.setVector3("CameraLocation", camera.getLocation());
+        material.setVector3("CameraLocation", PreviousCamera.getEye(camera));
         material.setVector3("CameraForward", camera.getDirection());
         material.setInt("Frame", (int) (context.getFrame() & 1023));
     }
@@ -131,7 +131,7 @@ public abstract class RayTracedTechnique extends RenderTechnique {
         return builder.find(FrameKeys.SCENE_DEPTH) == null ? null : builder.find(FrameKeys.NORMALS);
     }
 
-    private static Texture loadBlueNoise(AssetManager assetManager) {
+    static Texture loadBlueNoise(AssetManager assetManager) {
         Texture noise = assetManager.loadTexture(new TextureKey("Common/Textures/BlueNoise128.png", false));
         noise.getImage().setColorSpace(ColorSpace.Linear);
         noise.setMinFilter(Texture.MinFilter.NearestNoMipMaps);

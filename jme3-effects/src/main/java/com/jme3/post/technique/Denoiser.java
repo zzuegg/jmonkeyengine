@@ -126,18 +126,21 @@ public final class Denoiser {
     public FrameTexture build(FrameGraphBuilder builder, FrameTexture noisy, FrameHistory surface) {
         FrameHistory average = builder.createHistory(name + " average", TextureDesc.screen(Format.RGBA16F));
         FrameHistory length = builder.createHistory(name + " length", TextureDesc.screen(Format.R16F));
+        FrameHistory recent = builder.createHistory(name + " recent", TextureDesc.screen(Format.RGBA8));
         PreviousCamera previous = new PreviousCamera();
         builder.addPass(name + " settings").keep().execute(context -> update(context, previous,
                 context.isHistoryValid(average) && context.isHistoryValid(surface)));
 
         FrameTexture velocity = motion.build(builder);
         builder.addPass(name + " average").write(average.current()).write(length.current())
+                .write(recent.current())
                 .fullscreen(temporal)
                 .texture("Signal", noisy)
                 .texture("Surface", surface.current())
                 .texture("PreviousSurface", surface.previous())
                 .texture("PreviousSignal", average.previous())
                 .texture("PreviousLength", length.previous())
+                .texture("PreviousRecent", recent.previous())
                 .texture("Velocity", velocity)
                 .texture("Depth", builder.get(FrameKeys.SCENE_DEPTH));
 
@@ -176,7 +179,6 @@ public final class Denoiser {
         temporal.setVector2("JitterChange", previous.getJitterChange(camera, original));
         previous.set(camera, original, context.getFrame());
 
-        float height = (camera.getFrustumTop() - camera.getFrustumBottom()) / camera.getFrustumNear();
-        filter.setFloat("PixelSize", height / camera.getHeight());
+        filter.setFloat("PixelSize", PreviousCamera.getPixelSize(camera));
     }
 }

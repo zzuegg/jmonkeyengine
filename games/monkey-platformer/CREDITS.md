@@ -9,11 +9,26 @@ BSD-3-Clause.
 | `Effects/*` | `effects.py` |
 | `Levels/MangoCove/*`, `Models/Cove/*` | `mango-cove/mango_cove.py` and `mango-cove/cove_props.py` |
 | `Materials/Cove/*` | written by hand |
+| `Levels/ClockworkCarnival/*`, `Models/Carnival/*` | `clockwork-carnival/carnival.py` and `clockwork-carnival/carnival_props.py` |
+| `Textures/Carnival/*` | `clockwork-carnival/textures.py` |
+| `Materials/Carnival/*` | written by hand |
+| `Sounds/ClockworkCarnival.ogg`, `Sounds/wind.ogg` | `clockwork-carnival/music.py` |
+| `Levels/EmberCaldera/*`, `Models/Caldera/*`, `Textures/Caldera/*` | `ember-caldera/ember_caldera.py`, `caldera_models.py` and `caldera_textures.py` |
+| `Materials/Caldera/*` | written by hand |
+| `Sounds/Ember*`, `Sounds/geyser.ogg`, `Sounds/sizzle.ogg` | `ember-caldera/music.py` |
+| `Levels/SunkenTemple/*`, `Models/Temple/*`, `Textures/Temple/*` | `sunken-temple/sunken_temple.py`, `temple_models.py` and `temple_textures.py` |
+| `Materials/Temple/*`, `MatDefs/Temple/*` | written by hand |
+| `Sounds/SunkenTemple.ogg`, `Sounds/{gong,rush,spit,jelly,river}.ogg` | `sunken-temple/music.py` |
 | `Interface/*.png` | `interface.py` |
 | `Interface/jaime.jss` | written by hand |
-| `Sounds/*`, music included | `sounds.py` |
+| all other `Sounds/*`, music included | `sounds.py` |
 
 The fonts and Jaime come from `games/shared`.
 
 To rebuild the island (15 seconds): `cd assets-src/mango-cove && pip install -r ../../../shared/assets-src/nature/requirements.txt &&
 python mango_cove.py ../../src/main/resources`. The plants, rocks and ground textures come from `games/shared`, too.
+
+The carnival is rebuilt the same way: `cd assets-src/clockwork-carnival && python carnival.py ../../src/main/resources`.
+
+The temple, from this directory: `python assets-src/sunken-temple/sunken_temple.py src/main/resources` (5 seconds). Its models,
+textures and music have scripts of their own next to it, which take the same argument; `music.py` takes none.

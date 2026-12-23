@@ -3,6 +3,10 @@
 
 uniform mat4 g_ViewMatrix;
 uniform vec3 g_CameraPosition;
+#ifndef IMPOSTOR
+    uniform mat4 g_ViewProjectionMatrix;
+#endif
+#import "Common/ShaderLib/ViewDirection.glsllib"
 varying vec3 wNormal;
 #ifndef IMPOSTOR
     varying vec3 wPosition;
@@ -29,7 +33,8 @@ void main() {
         }
     #endif
     #if !defined(IMPOSTOR) && !defined(BLADES) && !defined(FIXED_NORMALS)
-        if (Vegetation_isBackSide(normal, g_CameraPosition - wPosition)) {
+        if (Vegetation_isBackSide(normal, ViewDirection_get(wPosition, g_CameraPosition,
+                g_ViewMatrix, g_ViewProjectionMatrix))) {
             normal = -normal;
         }
     #endif

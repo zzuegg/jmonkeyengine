@@ -28,9 +28,9 @@ root {
 .mango { background-image: "Interface/mango.png"; }
 .lantern { background-image: "Interface/lantern.png"; }
 #hud .message { position: absolute; left: 0; right: 0; bottom: 92px; align-items: center; gap: 6px; text-align: center; }
-#hud .big { font: "Interface/Fonts/JaimeTitle/JaimeTitle-Regular.ttf"; font-size: 60px; color: var(--accent); text-outline-width: 4px;
+#hud .big { white-space: nowrap; font: "Interface/Fonts/JaimeTitle/JaimeTitle-Regular.ttf"; font-size: 60px; color: var(--accent); text-outline-width: 4px;
     text-shadow: 0 4px 6px rgba(0, 0, 0, 0.45); }
-#hud .small { font: "Interface/Fonts/Fredoka/Fredoka-SemiBold.ttf"; font-size: 30px; max-width: 860px; }
+#hud .small { font: "Interface/Fonts/Fredoka/Fredoka-SemiBold.ttf"; font-size: 30px; align-self: stretch; padding: 0 200px; }
 
 #hud .key { min-width: 38px; height: 38px; padding: 3px 9px 0 9px; border-radius: 12px; border: 2px #5a2c0e; background: #fff5dc; color: #3a1c05;
     text-align: center; text-outline-width: 0; font: "Interface/Fonts/Fredoka/Fredoka-SemiBold.ttf"; font-size: 24px;

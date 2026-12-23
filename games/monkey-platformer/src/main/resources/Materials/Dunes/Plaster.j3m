@@ -1,0 +1,10 @@
+Material Plaster : MatDefs/Dunes/LakeOfLight.j3md {
+    MaterialParameters {
+        Color : 0.82 0.60 0.36 1.0
+        Veins : 0.96 0.80 0.55 1.0
+        Size : 5.0
+        Speed : 0.008
+        Contrast : 0.45
+        CloudNoise : Repeat Textures/Nature/CloudNoise.png
+    }
+}

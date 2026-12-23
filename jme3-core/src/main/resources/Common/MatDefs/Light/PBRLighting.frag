@@ -20,6 +20,13 @@ uniform vec4 g_LightData[NB_LIGHTS];
 uniform int g_LightCount;
 uniform bool g_IsFirstLightPass;
 uniform vec3 g_CameraPosition;
+uniform mat4 g_ViewMatrix;
+uniform mat4 g_ViewProjectionMatrix;
+#import "Common/ShaderLib/ViewDirection.glsllib"
+
+#ifdef CLUSTERED_LIGHTS
+    #import "Common/ShaderLib/ClusteredLights.glsllib"
+#endif
 
 #ifdef USE_FOG
     #import "Common/ShaderLib/MaterialFog.glsllib"
@@ -27,7 +34,7 @@ uniform vec3 g_CameraPosition;
 
 void main(){
     vec3 wpos = PBRLightingUtils_getWorldPosition();
-    vec3 worldViewDir = normalize(g_CameraPosition - wpos);
+    vec3 worldViewDir = ViewDirection_get(wpos, g_CameraPosition, g_ViewMatrix, g_ViewProjectionMatrix);
     
     // Create a blank PBRSurface.
     PBRSurface surface = PBRLightingUtils_createPBRSurface(worldViewDir);
@@ -53,7 +60,18 @@ void main(){
           surface
         );
     }
-
+    #ifdef CLUSTERED_LIGHTS
+        if (g_IsFirstLightPass) {
+            ClusterRange lights = ClusteredLights_find((g_ViewMatrix * vec4(wpos, 1.0)).xyz);
+            for (int i = 0; i < lights.count; i++) {
+                vec4 lightData0;
+                vec4 lightData1;
+                vec4 lightData2;
+                ClusteredLights_read(ClusteredLights_getIndex(lights, i), lightData0, lightData1, lightData2);
+                PBRLightingUtils_computeDirectLightContribution(lightData0, lightData1, lightData2, surface);
+            }
+        }
+    #endif
 
     // Calculate env probes
     PBRLightingUtils_computeProbesContribution(surface);

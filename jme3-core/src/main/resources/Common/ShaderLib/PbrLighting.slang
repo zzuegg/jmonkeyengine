@@ -2,7 +2,7 @@
  * Lights physically based surfaces with the lights and light probes of the
  * scene. A material fills in a PbrSurface and calls shade():
  *
- *     PbrSurface surface = PbrSurface(position, normal, cameraPosition);
+ *     PbrSurface surface = PbrSurface(position, normal, getDirectionToCamera(position));
  *     surface.albedo = m_ColorMap.Sample(texCoord).rgb;
  *     surface.roughness = 0.4;
  *     return float4(shade(surface), 1);
@@ -10,8 +10,8 @@
  * Defines: those of Lights and LightProbes, SPECULAR_AA,
  * SPECULAR_AA_SCREEN_SPACE_VARIANCE, SPECULAR_AA_THRESHOLD, EXPOSUREMAP,
  * STATIC_SUN_INTENSITY, USE_VERTEX_COLORS_AS_SUN_INTENSITY,
- * BRIGHTEN_INDOOR_SHADOWS and EXPLICIT_GRADIENTS, see TextureCoord. Terrain
- * says EXPOSURE instead of INTENSITY. For the
+ * BRIGHTEN_INDOOR_SHADOWS, SUN_SHADOWS and EXPLICIT_GRADIENTS, see TextureCoord.
+ * Terrain says EXPOSURE instead of INTENSITY. For the
  * optional parts of a surface: CLEARCOAT, SHEEN, ANISOTROPY, IRIDESCENCE,
  * DIFFUSE_TRANSMISSION, RETROREFLECTION and TRANSMISSION, for which see also
  * Refraction.
@@ -21,6 +21,7 @@ module PbrLighting;
 import Common.ShaderLib.PBR;
 import Common.ShaderLib.Lights;
 import Common.ShaderLib.LightProbes;
+import Common.ShaderLib.SunShadows;
 import Common.ShaderLib.PbrLayers;
 #ifdef TRANSMISSION
 import Common.ShaderLib.OpaqueScene;
@@ -113,7 +114,7 @@ public struct PbrSurface {
     public Volume volume;
 #endif
 
-    public __init(float3 position, float3 normal, float3 cameraPosition) {
+    public __init(float3 position, float3 normal, float3 viewDirection) {
         this.position = position;
         this.geometryNormal = normalize(normal);
         this.normal = geometryNormal;
@@ -121,7 +122,7 @@ public struct PbrSurface {
         normalDx = 0.0;
         normalDy = 0.0;
 #endif
-        this.viewDirection = normalize(cameraPosition - position);
+        this.viewDirection = viewDirection;
         albedo = 1.0;
         metallic = 0.0;
         dielectricSpecular = 0.04;
@@ -487,8 +488,11 @@ public float3 shade(PbrSurface surface, out LightFromBehind behind) {
     Shading shading = Shading(surface);
     float3 result = 0.0;
     float strongestLocalLight = 0.0;
-    for (int i = 0; i < getLightCount(); i++) {
-        LightSample light = sampleLight(i, surface.position);
+    LightRange lights = findLights(surface.position);
+    for (int i = 0; i < lights.count; i++) {
+        LightSample light = lights.sample(i, surface.position);
+        light.attenuation *= getSunLight(float(light.type), -light.direction, surface.position,
+                surface.geometryNormal);
         float3 reflected = shading.shadeLight(light.direction).combine(shading.belowClearcoat);
 #ifdef SUN_EXPOSURE
         if (light.type == LightType::Directional) {

@@ -95,6 +95,7 @@ public final class Session implements PlayerListener {
     private float accumulator;
     private float time;
     private final Progress game;
+    private List<World> worlds;                                 // those that exist, once somebody asks
     private final Progress.World progress;
     private int mangoes;
     private int lanternsInLevel;
@@ -113,6 +114,7 @@ public final class Session implements PlayerListener {
     private float cameraYaw;
     private float pause;
     private boolean cameraReset = true;
+    private Vector3f sight;
 
     /** Visits a level for the first time with all abilities, and does not remember anything. */
     public Session(AssetManager assets, Level level, WorldRules rules, Camera camera, Sounds sounds, Messages messages) {
@@ -140,6 +142,7 @@ public final class Session implements PlayerListener {
         player = new PlayerBody(level.getWorld(), level.getVines(), this);
         player.setSeaLevel(level.getSeaLevel());
         player.setHooks(level.getHooks());
+        player.setWaters(level.getWaters());
         List<Vector3f> scraps = new ArrayList<>();
         player.setScraps(scraps);
         game.getAbilities().forEach(player::learn);
@@ -212,7 +215,7 @@ public final class Session implements PlayerListener {
         for (Level.MovingPlatform p : level.getPlatforms()) {
             p.show(alpha);
         }
-        view.setCarrying(held != null);
+        view.setCarrying(held != null || rules.isCarrying());
         view.setRiding(isRiding());
         view.update(player, previous, previousFacing, alpha, tpf);
         for (Entity e : entities) {
@@ -224,6 +227,7 @@ public final class Session implements PlayerListener {
     }
 
     private void step(float yaw) {
+        sight = null;
         cameraYaw = yaw;
         time += STEP;
         mangoChainTime -= STEP;
@@ -339,6 +343,11 @@ public final class Session implements PlayerListener {
         return partner;
     }
 
+    /** Shows some words to the player. */
+    public void hint(String text) {
+        messages.hint(text);
+    }
+
     /** What the friend says now. */
     public String getLine() {
         return partner.getLines()[line].trim();
@@ -356,7 +365,15 @@ public final class Session implements PlayerListener {
 
     /** True if he has found enough lanterns for a world. */
     public boolean isOpen(World world) {
-        return game.getLanternCount() >= world.getLanterns();
+        return game.getLanternCount() >= getNeeded(world);
+    }
+
+    /** How many lanterns a world needs to open. */
+    public int getNeeded(World world) {
+        if (worlds == null) {
+            worlds = World.available(assets);
+        }
+        return world.getLanterns(worlds);
     }
 
     public boolean wasVisited(World world) {
@@ -402,7 +419,9 @@ public final class Session implements PlayerListener {
         if (rested) {
             player.restore();
         }
-        if (checkpoint != null) {
+        if (rules.getWakePlace() != null) {
+            player.place(rules.getWakePlace(), player.getFacing());
+        } else if (checkpoint != null) {
             player.place(checkpoint.getWakePlace(), checkpoint.getYaw());
         } else {
             player.place(level.getSpawn(), level.getSpawnYaw());
@@ -464,7 +483,10 @@ public final class Session implements PlayerListener {
     @Override
     public void onPlayer(Event event, float strength) {
         Vector3f at = player.getPosition();
-        Vector3f foot = at.add(0, .1f, 0);
+        float scale = player.isTiny() ? player.getSize() : 1;
+        Vector3f foot = at.add(0, .1f * scale, 0);
+        // when he is tiny, everything is seen from close by
+        effects.setScale(event == Event.SHRINK || event == Event.GROW ? 1 : Math.min(1, scale * 1.6f));
         switch (event) {
             case JUMP -> sounds.play(Sounds.Id.JUMP, at);
             case BIG_JUMP -> {
@@ -473,7 +495,7 @@ public final class Session implements PlayerListener {
             }
             case WALL_JUMP -> {
                 sounds.play(Sounds.Id.JUMP, at, 1, .1f);
-                effects.dust(at.add(0, .5f, 0), 6, 1, DUST);
+                effects.dust(at.add(0, .5f * scale, 0), 6, 1, DUST);
             }
             case LAND -> {
                 sounds.play(Sounds.Id.LAND, at, .4f + .6f * strength, .08f);
@@ -497,29 +519,34 @@ public final class Session implements PlayerListener {
             }
             case SPLASH -> {
                 sounds.play(Sounds.Id.SPLASH, at, .5f + .5f * strength, .06f);
-                Vector3f surface = new Vector3f(at.x, level.getSeaLevel() + .05f, at.z);
+                Vector3f surface = player.getWater() != null ? at.add(0, .5f, 0) : new Vector3f(at.x, level.getSeaLevel() + .05f, at.z);
                 effects.dust(surface, 8 + (int) (14 * strength), 2.6f, FOAM);
                 effects.ring(surface, 1.8f, FOAM);
             }
             case GRAB_VINE -> sounds.play(Sounds.Id.VINE, at);
             case HURT -> {
                 sounds.play(Sounds.Id.HURT, at);
-                effects.sparks(at.add(0, .7f, 0), 10, 3, new ColorRGBA(1, .5f, .3f, 1));
+                effects.sparks(at.add(0, .7f * scale, 0), 10, 3, new ColorRGBA(1, .5f, .3f, 1));
             }
             case WINGS_OPEN -> {
                 sounds.play(Sounds.Id.CHECKPOINT, at, .6f, .05f);
-                effects.sparks(at.add(0, .7f, 0), 16, 3, FIREFLIES);
+                effects.sparks(at.add(0, .7f * scale, 0), 16, 3, FIREFLIES);
             }
             case FLAP -> {
                 view.flap();
                 sounds.play(Sounds.Id.SPIN, at, .8f, .1f);
-                effects.sparks(at.add(0, .6f, 0), 6, 1.5f, FIREFLIES);
+                effects.sparks(at.add(0, .6f * scale, 0), 6, 1.5f, FIREFLIES);
             }
-            case WINGS_CLOSE -> effects.sparks(at.add(0, .7f, 0), 12, 3, FIREFLIES);
+            case WINGS_CLOSE -> effects.sparks(at.add(0, .7f * scale, 0), 12, 3, FIREFLIES);
             case HOOK -> sounds.play(Sounds.Id.VINE, at, 1, .1f);
             case SHRINK, GROW -> {
                 sounds.pitch(Sounds.Id.JUMP, at, event == Event.SHRINK ? 1.7f : .75f);
-                effects.sparks(at.add(0, .5f, 0), 14, 3, FIREFLIES);
+                effects.sparks(at.add(0, .5f * scale, 0), 14, 3, FIREFLIES);
+            }
+            case CANT_SHRINK, CANT_GROW -> {
+                sounds.pitch(Sounds.Id.BONK, at, event == Event.CANT_GROW ? .8f : 1.4f);
+                effects.ring(at.add(0, .3f * player.getSize(), 0), 1.1f, new ColorRGBA(1, .35f, .25f, .9f));
+                view.wobble();
             }
             case INFLATE -> sounds.pitch(Sounds.Id.JUMP, at, .55f);
             case JET -> {
@@ -566,6 +593,16 @@ public final class Session implements PlayerListener {
         return r;
     }
 
+    /** Asks the camera to show a place next to Jaime. Has to be repeated in every step in which it matters. */
+    public void keepInView(Vector3f place) {
+        sight = place;
+    }
+
+    /** The place that should be in the picture, or null. */
+    public Vector3f getSight() {
+        return sight;
+    }
+
     /** The camera that shows the level, for things that look different from afar. */
     public Camera getCamera() {
         return camera;
@@ -576,6 +613,9 @@ public final class Session implements PlayerListener {
     }
 
     private boolean isRiding() {
+        if (rules.isRiding(this)) {
+            return true;
+        }
         for (Entity e : entities) {
             if (e instanceof Shell s && s.isSliding() && s.isRidden(player)) {
                 return true;

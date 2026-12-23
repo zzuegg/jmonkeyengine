@@ -64,10 +64,20 @@ public final class DefaultLightFilter implements LightFilter {
 
     @Override
     public void filterLights(Geometry geometry, LightList filteredLightList) {
+        filterLights(geometry, geometry.getWorldLightList(), filteredLightList);
+    }
+
+    /**
+     * Finds the lights of a list that affect an object.
+     *
+     * @param geometry the object (not null)
+     * @param worldLights the lights to test, starting with the ones closest to the object
+     *     (not null, unaffected)
+     * @param filteredLightList receives the lights that affect the object (not null)
+     */
+    public void filterLights(Geometry geometry, LightList worldLights, LightList filteredLightList) {
         TempVars vars = null; // only for the lights that need it, because most don't
         try {
-            LightList worldLights = geometry.getWorldLightList();
-
             for (int i = 0; i < worldLights.size(); i++) {
                 Light light = worldLights.get(i);
 

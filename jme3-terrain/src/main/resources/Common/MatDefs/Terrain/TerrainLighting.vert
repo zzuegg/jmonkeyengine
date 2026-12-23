@@ -1,6 +1,7 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
 #import "Common/MatDefs/Terrain/StreamingTerrain.glsllib"
 #import "Common/ShaderLib/Lighting.glsllib"
+#import "Common/ShaderLib/ViewDirection.glsllib"
 
 uniform mat4 g_WorldViewProjectionMatrix;
 uniform mat4 g_WorldViewMatrix;
@@ -39,6 +40,12 @@ varying vec4 SpecularSum;
 #endif
 
 
+#ifdef SUN_SHADOWS
+    uniform mat4 g_WorldMatrix;
+    varying vec3 sunShadowPosition;
+    varying vec3 sunShadowNormal;
+#endif
+
 void main(){
     vec3 position = inPosition;
     vec3 normal = inNormal;
@@ -56,7 +63,13 @@ void main(){
 
     vec3 wvPosition = (g_WorldViewMatrix * pos).xyz;
     vec3 wvNormal  = normalize(g_NormalMatrix * normal);
-    vec3 viewDir = normalize(-wvPosition);
+    #ifdef SUN_SHADOWS
+        sunShadowPosition = (g_WorldMatrix * pos).xyz;
+        // The space of the view only differs by a rotation.
+        sunShadowNormal = wvNormal * mat3(g_ViewMatrix);
+    #endif
+    vec3 viewDir = ViewDirection_isParallel(g_WorldViewProjectionMatrix)
+            ? vec3(0.0, 0.0, 1.0) : normalize(-wvPosition);
 
     vec4 wvLightPos = (g_ViewMatrix * vec4(g_LightPosition.xyz,clamp(g_LightColor.w,0.0,1.0)));
     wvLightPos.w = g_LightPosition.w;

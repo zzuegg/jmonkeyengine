@@ -42,11 +42,15 @@ import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import com.jme3.post.technique.MipBloom;
+import com.jme3.post.technique.RayTracedReflections;
+import com.jme3.post.technique.ScreenSpaceReflections;
 import com.jme3.post.technique.ToneMapping;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
+import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
 import com.jme3.renderer.framegraph.technique.ForwardLighting;
+import com.jme3.renderer.framegraph.technique.ForwardPlusLighting;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Sphere;
@@ -55,7 +59,7 @@ import java.util.List;
 
 /**
  * Moves many lights through a hall of pillars. Press space to swap the lighting technique,
- * and compare the frame rates.
+ * and compare the frame rates. R turns reflections on and off, which need deferred lighting.
  */
 public class TestDeferredLighting extends SimpleApplication implements ActionListener {
 
@@ -115,7 +119,8 @@ public class TestDeferredLighting extends SimpleApplication implements ActionLis
         text.setLocalTranslation(10f, cam.getHeight() - 10f, 0f);
         guiNode.attachChild(text);
         inputManager.addMapping("swap", new KeyTrigger(KeyInput.KEY_SPACE));
-        inputManager.addListener(this, "swap");
+        inputManager.addMapping("reflections", new KeyTrigger(KeyInput.KEY_R));
+        inputManager.addListener(this, "swap", "reflections");
         updateText();
     }
 
@@ -142,8 +147,18 @@ public class TestDeferredLighting extends SimpleApplication implements ActionLis
 
     @Override
     public void onAction(String name, boolean isPressed, float tpf) {
-        if (isPressed) {
-            if (graph.getTechnique(RenderSlots.LIGHTING) instanceof DeferredLighting) {
+        if (isPressed && name.equals("reflections")) {
+            if (graph.getTechnique(RenderSlots.REFLECTIONS) == null) {
+                graph.setTechnique(RenderSlots.REFLECTIONS, new RayTracedReflections(), new ScreenSpaceReflections());
+            } else {
+                graph.removeTechnique(graph.getTechnique(RenderSlots.REFLECTIONS));
+            }
+            updateText();
+        } else if (isPressed) {
+            RenderTechnique current = graph.getTechnique(RenderSlots.LIGHTING);
+            if (current instanceof DeferredLighting) {
+                graph.setTechnique(RenderSlots.LIGHTING, new ForwardPlusLighting(), new ForwardLighting());
+            } else if (current instanceof ForwardPlusLighting) {
                 graph.setTechnique(RenderSlots.LIGHTING, new ForwardLighting());
             } else {
                 graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting(), new ForwardLighting());
@@ -153,6 +168,7 @@ public class TestDeferredLighting extends SimpleApplication implements ActionLis
     }
 
     private void updateText() {
-        text.setText(LIGHTS + " lights, space: " + graph.getTechnique(RenderSlots.LIGHTING));
+        text.setText(LIGHTS + " lights, space: " + graph.getTechnique(RenderSlots.LIGHTING)
+                + ", R: " + graph.getTechnique(RenderSlots.REFLECTIONS));
     }
 }

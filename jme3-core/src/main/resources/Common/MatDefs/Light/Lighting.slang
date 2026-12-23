@@ -10,6 +10,9 @@ import Common.ShaderLib.VertexTransform;
 import Common.ShaderLib.BlinnPhong;
 import Common.ShaderLib.Fog;
 import Common.ShaderLib.Lights;
+#ifndef SINGLE_PASS_LIGHTING
+import Common.ShaderLib.PassLight;
+#endif
 import Common.ShaderLib.TextureCoord;
 import Common.MatDefs.Light.PhongMaterial;
 
@@ -27,14 +30,6 @@ uniform float4 m_FogColor;
 uniform float2 m_LinearFog;
 uniform float m_ExpFog;
 uniform float m_ExpSqFog;
-
-#ifndef SINGLE_PASS_LIGHTING
-// See MultiPassLightingLogic. The position is in the world, but the direction
-// of a spotlight is relative to the camera.
-uniform float4 g_LightColor;
-uniform float4 g_LightPosition;
-uniform float4 g_LightDirection;
-#endif
 
 struct VertexInput {
     float3 inPosition;
@@ -86,21 +81,6 @@ struct VertexOutput {
     float4 position : SV_Position;
     Varyings varyings;
 };
-
-#ifndef SINGLE_PASS_LIGHTING
-/**
- * Returns the light of this pass, relative to the camera.
- */
-LightData getPassLight() {
-    LightData light;
-    light.colorAndType = g_LightColor;
-    float w = g_LightColor.w > 0 ? 1 : 0;
-    light.position = float4(mul(g_ViewMatrix, float4(g_LightPosition.xyz, w)).xyz,
-            g_LightPosition.w);
-    light.spot = g_LightDirection;
-    return light;
-}
-#endif
 
 [shader("vertex")]
 VertexOutput vertexMain(VertexInput input, VertexTransform transform) {
@@ -168,21 +148,23 @@ float3 lightSurface(Varyings input, PhongSurface surface) {
     return shade(surface);
 #endif
 #else
+    LightData light = getPassLight();
     float3 color = shadeAmbient(surface);
 #ifdef VERTEX_LIGHTING
     float2 amount = input.lightAmount;
 #else
-    float spotFalloff = getSpotFalloff(g_LightDirection, input.toLight);
+    float spotFalloff = getSpotFalloff(light.spot, input.toLight);
     if (spotFalloff <= 0) {
         return color;
     }
     float2 amount = getLightAmount(input.position, surface.normal,
             normalize(input.lightDirection.xyz)) * input.lightDirection.w * spotFalloff;
+    amount *= getSunLight(surface, light.colorAndType.w, light.position.xyz);
 #endif
 #ifdef COLORRAMP
     color *= rampLight(amount.x);
 #endif
-    return color + shade(surface, g_LightColor.rgb, amount);
+    return color + shade(surface, light.colorAndType.rgb, amount);
 #endif
 }
 

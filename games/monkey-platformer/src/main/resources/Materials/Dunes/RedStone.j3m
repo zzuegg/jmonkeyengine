@@ -1,0 +1,11 @@
+Material RedStone : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        ColorMap : Repeat Textures/Dunes/RedRock_Color.png
+        SurfaceMap : Repeat Textures/Dunes/RedRock_Surface.png
+        Triplanar : true
+        Tiling : 0.14
+        TopColor : Repeat Textures/Dunes/DuneSand_Color.png
+        TopSurface : Repeat Textures/Dunes/DuneSand_Surface.png
+        TopTiling : 0.22
+    }
+}

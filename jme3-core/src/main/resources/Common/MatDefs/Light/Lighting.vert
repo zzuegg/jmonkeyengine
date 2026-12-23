@@ -1,5 +1,6 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
 #import "Common/ShaderLib/Instancing.glsllib"
+#import "Common/ShaderLib/ViewDirection.glsllib"
 #import "Common/ShaderLib/Skinning.glsllib"
 #import "Common/ShaderLib/Lighting.glsllib"
 #import "Common/ShaderLib/MorphAnim.glsllib"
@@ -80,13 +81,18 @@ varying vec3 lightVec;
         // vec3 worldPos = (g_WorldMatrix * modelSpacePos).xyz;
         vec3 worldPos = TransformWorld(modelSpacePos).xyz;
 
-        vec3 I = normalize( g_CameraPosition - worldPos  ).xyz;
+        vec3 I = ViewDirection_get(worldPos, g_CameraPosition, g_ViewMatrix, g_ViewProjectionMatrix);
         // vec3 N = normalize( (g_WorldMatrix * vec4(inNormal, 0.0)).xyz );
         vec3 N = normalize( TransformWorld(vec4(modelSpaceNorm, 0.0)).xyz );
 
         refVec.xyz = reflect(I, N);
         refVec.w   = m_FresnelParams.x + m_FresnelParams.y * pow(1.0 + dot(I, N), m_FresnelParams.z);
     }
+#endif
+
+#if defined(SUN_SHADOWS) && !defined(VERTEX_LIGHTING)
+    varying vec3 sunShadowPosition;
+    varying vec3 sunShadowNormal;
 #endif
 
 void main(){
@@ -121,7 +127,14 @@ void main(){
 
    vec3 wvPosition = TransformWorldView(modelSpacePos).xyz;// (g_WorldViewMatrix * modelSpacePos).xyz;
    vec3 wvNormal  = normalize(TransformNormal(modelSpaceNorm));//normalize(g_NormalMatrix * modelSpaceNorm);
-   vec3 viewDir = normalize(-wvPosition);
+   vec3 toCamera = ViewDirection_isParallel(g_ViewProjectionMatrix) ? vec3(0.0, 0.0, 1.0) : -wvPosition;
+   vec3 viewDir = normalize(toCamera);
+   #if defined(SUN_SHADOWS) && !defined(VERTEX_LIGHTING)
+      sunShadowPosition = TransformWorld(modelSpacePos).xyz;
+      // The space of the view only differs by a rotation.
+      sunShadowNormal = wvNormal * mat3(g_ViewMatrix);
+   #endif
+
   
    vec4 wvLightPos = (g_ViewMatrix * vec4(g_LightPosition.xyz,clamp(g_LightColor.w,0.0,1.0)));
    wvLightPos.w = g_LightPosition.w;
@@ -141,7 +154,7 @@ void main(){
    #endif
  
    #if defined(NORMALMAP) && !defined(VERTEX_LIGHTING)
-     vViewDir  = -wvPosition * tbnMat;    
+     vViewDir  = toCamera * tbnMat;    
      #if (defined(PARALLAXMAP) || (defined(NORMALMAP_PARALLAX) && defined(NORMALMAP))) 
          vViewDirPrlx = vViewDir;
      #endif
@@ -151,7 +164,7 @@ void main(){
      vNormal = wvNormal;
      vViewDir = viewDir;
      #if defined(PARALLAXMAP)
-        vViewDirPrlx  =  -wvPosition * tbnMat;
+        vViewDirPrlx  =  toCamera * tbnMat;
      #endif
      lightComputeDir(wvPosition, lightColor.w, wvLightPos, vLightDir, lightVec);
    #endif

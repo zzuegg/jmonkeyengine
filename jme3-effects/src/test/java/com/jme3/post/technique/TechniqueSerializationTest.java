@@ -33,6 +33,7 @@ package com.jme3.post.technique;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.DesktopAssetManager;
@@ -69,14 +70,20 @@ class TechniqueSerializationTest {
         shadows.setLampRadius(0.3f);
         shadows.setIntensity(0.9f);
 
-        RayTracedAmbientOcclusion occlusion = new RayTracedAmbientOcclusion();
-        occlusion.setRadius(2f);
-        occlusion.setIntensity(1.5f);
+        RayTracedAmbientOcclusion tracedOcclusion = new RayTracedAmbientOcclusion();
+        tracedOcclusion.setRadius(2f);
+        tracedOcclusion.setIntensity(1.5f);
 
         RayTracedReflections reflections = new RayTracedReflections();
         reflections.setIntensity(0.8f);
         reflections.setMaxRoughness(0.4f);
         reflections.setMaxDistance(50f);
+        ScreenSpaceReflections screenReflections = new ScreenSpaceReflections();
+        screenReflections.setIntensity(0.7f);
+        screenReflections.setMaxRoughness(0.3f);
+        screenReflections.setMaxDistance(40f);
+        screenReflections.setThickness(0.2f);
+        screenReflections.setMaxSteps(48);
 
         TemporalAntiAliasing antiAliasing = new TemporalAntiAliasing();
         antiAliasing.setFrames(8);
@@ -88,10 +95,17 @@ class TechniqueSerializationTest {
         autoExposure.setIgnoredParts(0.3f, 0.4f);
         autoExposure.setCenterWeight(0.6f);
 
+        GroundTruthAmbientOcclusion occlusion = new GroundTruthAmbientOcclusion();
+        occlusion.setRadius(2.5f);
+        occlusion.setIntensity(1.5f);
+        occlusion.setQuality(GroundTruthAmbientOcclusion.Quality.HIGH);
+        occlusion.setBentNormals(true);
+        occlusion.setTemporal(false);
+
         FrameGraph graph = new FrameGraph(assetManager);
         graph.setTechnique(RenderSlots.SHADOWS, shadows);
-        graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, occlusion);
-        graph.setTechnique(RenderSlots.REFLECTIONS, reflections);
+        graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, tracedOcclusion, occlusion);
+        graph.setTechnique(RenderSlots.REFLECTIONS, reflections, screenReflections);
         graph.setTechnique(RenderSlots.EXPOSURE, autoExposure);
         graph.setTechnique(RenderSlots.ANTI_ALIASING, antiAliasing);
         graph.setTechnique(RenderSlots.BLOOM, fft, mip);
@@ -113,13 +127,19 @@ class TechniqueSerializationTest {
         assertEquals(0.3f, loadedShadows.getLampRadius());
         assertEquals(0.9f, loadedShadows.getIntensity());
         assertEquals(lamp.getPosition(), ((PointLight) loadedShadows.getLights()[1]).getPosition());
-        RayTracedAmbientOcclusion loadedOcclusion = loaded.getTechnique(RayTracedAmbientOcclusion.class);
-        assertEquals(2f, loadedOcclusion.getRadius());
-        assertEquals(1.5f, loadedOcclusion.getIntensity());
+        RayTracedAmbientOcclusion loadedTracedOcclusion = loaded.getTechnique(RayTracedAmbientOcclusion.class);
+        assertEquals(2f, loadedTracedOcclusion.getRadius());
+        assertEquals(1.5f, loadedTracedOcclusion.getIntensity());
         RayTracedReflections loadedReflections = loaded.getTechnique(RayTracedReflections.class);
         assertEquals(0.8f, loadedReflections.getIntensity());
         assertEquals(0.4f, loadedReflections.getMaxRoughness());
         assertEquals(50f, loadedReflections.getMaxDistance());
+        ScreenSpaceReflections loadedScreenReflections = loaded.getTechnique(ScreenSpaceReflections.class);
+        assertEquals(0.7f, loadedScreenReflections.getIntensity());
+        assertEquals(0.3f, loadedScreenReflections.getMaxRoughness());
+        assertEquals(40f, loadedScreenReflections.getMaxDistance());
+        assertEquals(0.2f, loadedScreenReflections.getThickness());
+        assertEquals(48, loadedScreenReflections.getMaxSteps());
         ToneMapping loadedToneMapping = loaded.getTechnique(ToneMapping.class);
         assertEquals(ToneMapping.Curve.NEUTRAL, loadedToneMapping.getCurve());
         assertEquals(-1f, loadedToneMapping.getExposure());
@@ -133,6 +153,12 @@ class TechniqueSerializationTest {
         assertEquals(0.3f, loadedExposure.getDarkestPart());
         assertEquals(0.4f, loadedExposure.getBrightestPart());
         assertEquals(0.6f, loadedExposure.getCenterWeight());
+        GroundTruthAmbientOcclusion loadedOcclusion = loaded.getTechnique(GroundTruthAmbientOcclusion.class);
+        assertEquals(2.5f, loadedOcclusion.getRadius());
+        assertEquals(1.5f, loadedOcclusion.getIntensity());
+        assertEquals(GroundTruthAmbientOcclusion.Quality.HIGH, loadedOcclusion.getQuality());
+        assertTrue(loadedOcclusion.isBentNormals());
+        assertFalse(loadedOcclusion.isTemporal());
         assertEquals(8, loaded.getTechnique(TemporalAntiAliasing.class).getFrames());
     }
 }

@@ -1,0 +1,14 @@
+Material Dune Ground : MatDefs/Nature/Ground.j3md {
+    MaterialParameters {
+        GrassColor : Repeat Textures/Dunes/PaleStone_Color.png
+        GrassSurface : Repeat Textures/Dunes/PaleStone_Surface.png
+        SandColor : Repeat Textures/Dunes/DuneSand_Color.png
+        SandSurface : Repeat Textures/Dunes/DuneSand_Surface.png
+        DirtColor : Repeat Textures/Nature/Dirt_Color.png
+        DirtSurface : Repeat Textures/Nature/Dirt_Surface.png
+        RockColor : Repeat Textures/Dunes/RedRock_Color.png
+        RockSurface : Repeat Textures/Dunes/RedRock_Surface.png
+        Tiling : 0.2 0.16 0.3 0.09
+        WetHeight : -1000.0
+    }
+}

@@ -14,6 +14,7 @@ import Common.ShaderLib.ColorAdjust;
 import Common.ShaderLib.Lights;
 import Common.ShaderLib.Parallax;
 import Common.ShaderLib.SphereMap;
+import Common.ShaderLib.SunShadows;
 import Common.ShaderLib.TangentFrame;
 import Common.ShaderLib.TextureCoord;
 
@@ -107,6 +108,8 @@ public struct PhongSurface {
     public float3 position;
     /** Has a length of 1, or is 0 if the vertices are lit. */
     public float3 normal;
+    /** The normal of the mesh, without the normal map. */
+    public float3 geometryNormal;
     public float3 ambient;
     public float3 diffuse;
     public float3 specular;
@@ -126,7 +129,7 @@ public struct PhongSurface {
  *     reflection is
  */
 public float4 getReflection(float3 worldPosition, float3 worldNormal) {
-    float3 toCamera = normalize(g_CameraPosition - worldPosition);
+    float3 toCamera = getDirectionToCamera(worldPosition);
     float strength = m_FresnelParams.x + m_FresnelParams.y
             * pow(1 + dot(toCamera, worldNormal), m_FresnelParams.z);
     return float4(reflect(toCamera, worldNormal), strength);
@@ -177,7 +180,7 @@ public bool evaluateSurface(SurfaceInput input, out PhongSurface surface, out fl
 #endif
 #ifdef HEIGHT_MAP
     if (frame.isValid) {
-        float3 view = frame.toTangent(normalize(-input.position));
+        float3 view = frame.toTangent(getViewDirectionToCamera(input.position));
 #ifdef STEEP_PARALLAX
         texCoord = steepParallaxOffset(HEIGHT_MAP, HEIGHT_CHANNEL, view, texCoord,
                 m_ParallaxHeight);
@@ -195,6 +198,7 @@ public bool evaluateSurface(SurfaceInput input, out PhongSurface surface, out fl
     }
 #endif
     surface.normal = normal;
+    surface.geometryNormal = normalize(input.normal);
 #endif
 
     float4 diffuse = 1;
@@ -255,7 +259,7 @@ public bool evaluateSurface(SurfaceInput input, out PhongSurface surface, out fl
  * @return the diffuse part in x, and the specular part in y
  */
 public float2 getLightAmount(float3 position, float3 normal, float3 lightDirection) {
-    return getBlinnPhong(normal, normalize(-position), lightDirection, m_Shininess);
+    return getBlinnPhong(normal, getViewDirectionToCamera(position), lightDirection, m_Shininess);
 }
 
 /**
@@ -268,6 +272,23 @@ public float2 getLightAmount(float3 position, float3 normal, LightData light) {
     float4 direction = getLightDirection(light.colorAndType.w, light.position, position);
     return getLightAmount(position, normal, direction.xyz)
             * direction.w * getSpotFalloff(light.spot, direction.xyz);
+}
+
+/**
+ * Returns the part of a light that the shadows of the frame graph leave.
+ *
+ * @param lightType 0 for directional lights
+ * @param lightDirection the direction of a directional light
+ */
+public float getSunLight(PhongSurface surface, float lightType, float3 lightDirection) {
+#ifdef SUN_SHADOWS
+    // Vectors times the matrix turn from the view back to the world.
+    float3x3 toView = float3x3(g_ViewMatrix);
+    if (lightType < 0.5 && isSun(mul(lightDirection, toView))) {
+        return getSunLight(mul(surface.position, toView), mul(surface.geometryNormal, toView), 0.0);
+    }
+#endif
+    return 1;
 }
 
 /**
@@ -319,10 +340,12 @@ public float3 shade(PhongSurface surface, float3 lightColor, float2 amount) {
  */
 public float3 shade(PhongSurface surface) {
     float3 color = shadeAmbient(surface);
-    for (int i = 0; i < getLightCount(); i++) {
-        LightData light = getLightData(i);
+    LightRange lights = findViewLights(surface.position);
+    for (int i = 0; i < lights.count; i++) {
+        LightData light = lights.getViewData(i);
         color += shade(surface, light.colorAndType.rgb,
-                getLightAmount(surface.position, surface.normal, light));
+                getLightAmount(surface.position, surface.normal, light)
+                        * getSunLight(surface, light.colorAndType.w, light.position.xyz));
     }
     return color;
 }

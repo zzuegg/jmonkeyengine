@@ -4,6 +4,11 @@ MaterialDef Dashed {
         Vector4 Color
     }
     Technique {
+        VertexShader   Slang : Common/MatDefs/Misc/Dashed.slang
+        FragmentShader Slang : Common/MatDefs/Misc/Dashed.slang
+    }
+
+    Technique {
         WorldParameters {
             WorldViewProjectionMatrix
         }
