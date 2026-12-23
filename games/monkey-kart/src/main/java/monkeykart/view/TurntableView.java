@@ -1,0 +1,180 @@
+package monkeykart.view;
+
+import com.jme3.asset.AssetManager;
+import com.jme3.material.Material;
+import com.jme3.math.FastMath;
+import com.jme3.math.Quaternion;
+import com.jme3.math.Vector3f;
+import com.jme3.renderer.queue.RenderQueue.ShadowMode;
+import com.jme3.scene.Geometry;
+import com.jme3.scene.Node;
+import com.jme3.scene.Spatial;
+import com.jme3.scene.Spatial.CullHint;
+import monkeykart.race.Turntable;
+import monkeykart.track.TrackDefinition;
+
+/** The floor of a carousel, or a gear with its teeth. Glowing arrows show which way it turns. */
+final class TurntableView {
+
+    private static final int ARROWS = 8;
+    private static final float THICKNESS = 1.6f;
+    private static final float ROOT = 0.25f;
+    private static final float TIP = 0.19f;
+
+    private final Node node = new Node("Turntable");
+    private final Turntable turntable;
+    private final Geometry leftArrows;
+    private final Geometry rightArrows;
+    private final Quaternion turn = new Quaternion();
+
+    TurntableView(AssetManager assets, Models models, TrackDefinition.Theme theme, Turntable turntable) {
+        this.turntable = turntable;
+        boolean isGear = turntable.teeth > 0;
+        Material material = material(assets, theme, isGear ? "GearPlate" : "CarouselFloor");
+        add("Floor", isGear ? gear() : disc(), material, ShadowMode.CastAndReceive);
+        if (isGear) {
+            MeshData axle = new MeshData();
+            axle.tube(new Vector3f(0f, -30f, 0f), new Vector3f(0f, -THICKNESS, 0f), 1.6f, 20, 0.2f);
+            axle.tube(new Vector3f(0f, -THICKNESS - 1f, 0f), new Vector3f(0f, -THICKNESS, 0f), 3.4f, 28, 0.2f);
+            add("Axle", axle, material(assets, theme, "DarkMetal"), ShadowMode.CastAndReceive);
+        } else {
+            Spatial hub = models.load("Models/Scenery/Carousel.glb");
+            TrackView.fogAll(hub, theme);
+            hub.setLocalScale(turntable.hub / 6f);
+            hub.setShadowMode(ShadowMode.CastAndReceive);
+            node.attachChild(hub);
+        }
+        Material light = material(assets, theme, "ArrowLight");
+        leftArrows = add("Arrows", arrows(1f), light, ShadowMode.Off);
+        rightArrows = add("Arrows", arrows(-1f), light, ShadowMode.Off);
+        node.setLocalTranslation(turntable.position);
+        update(0f);
+    }
+
+    Node node() {
+        return node;
+    }
+
+    private static Material material(AssetManager assets, TrackDefinition.Theme theme, String name) {
+        Material material = Blending.load(assets, "Materials/" + name + ".j3m");
+        TrackView.fog(material, theme);
+        return material;
+    }
+
+    private Geometry add(String name, MeshData mesh, Material material, ShadowMode shadows) {
+        Geometry geometry = new Geometry(name, mesh.build(true));
+        geometry.setMaterial(material);
+        geometry.setShadowMode(shadows);
+        node.attachChild(geometry);
+        return geometry;
+    }
+
+    /** A corner of the floor, with the texture laid over the whole of it. */
+    private static int corner(MeshData data, float angle, float radius, float height, Vector3f normal, float size) {
+        float x = FastMath.sin(angle) * radius;
+        float z = FastMath.cos(angle) * radius;
+        return data.vertex(new Vector3f(x, height, z), normal, 0.5f + 0.5f * x / size, 0.5f + 0.5f * z / size);
+    }
+
+    /** Lies on the road, so it only has a thin edge. */
+    private MeshData disc() {
+        MeshData data = new MeshData();
+        int parts = 96;
+        float height = 0.035f;
+        int centre = corner(data, 0f, 0f, height, Vector3f.UNIT_Y, turntable.radius);
+        for (int i = 0; i < parts; i++) {
+            float from = i * FastMath.TWO_PI / parts;
+            float to = (i + 1) * FastMath.TWO_PI / parts;
+            data.triangle(centre, corner(data, from, turntable.radius, height, Vector3f.UNIT_Y, turntable.radius),
+                    corner(data, to, turntable.radius, height, Vector3f.UNIT_Y, turntable.radius));
+        }
+        return data;
+    }
+
+    private MeshData gear() {
+        MeshData data = new MeshData();
+        float inner = turntable.radius;
+        float outer = inner + Turntable.TOOTH;
+        float size = inner * 1.1f;
+        float pitch = FastMath.TWO_PI / turntable.teeth;
+        int centre = corner(data, 0f, 0f, 0f, Vector3f.UNIT_Y, size);
+        for (int i = 0; i < turntable.teeth; i++) {
+            float middle = i * pitch;
+            int parts = 4;
+            for (int k = 0; k < parts; k++) {
+                float from = middle + (-ROOT + 2f * ROOT * k / parts) * pitch;
+                float to = middle + (-ROOT + 2f * ROOT * (k + 1) / parts) * pitch;
+                data.triangle(centre, corner(data, from, inner, 0f, Vector3f.UNIT_Y, size),
+                        corner(data, to, inner, 0f, Vector3f.UNIT_Y, size));
+                from = middle + (ROOT + (1f - 2f * ROOT) * k / parts) * pitch;
+                to = middle + (ROOT + (1f - 2f * ROOT) * (k + 1) / parts) * pitch;
+                data.triangle(centre, corner(data, from, inner, 0f, Vector3f.UNIT_Y, size),
+                        corner(data, to, inner, 0f, Vector3f.UNIT_Y, size));
+                wall(data, from, inner, to, inner);
+            }
+            float root = ROOT * pitch;
+            float tip = TIP * pitch;
+            data.quad(corner(data, middle - root, inner, 0f, Vector3f.UNIT_Y, size),
+                    corner(data, middle - tip, outer, 0f, Vector3f.UNIT_Y, size),
+                    corner(data, middle + tip, outer, 0f, Vector3f.UNIT_Y, size),
+                    corner(data, middle + root, inner, 0f, Vector3f.UNIT_Y, size));
+            wall(data, middle - root, inner, middle - tip, outer);
+            wall(data, middle - tip, outer, middle + tip, outer);
+            wall(data, middle + tip, outer, middle + root, inner);
+        }
+        return data;
+    }
+
+    /** A piece of the edge. The outside is to the right on the way from one end to the other. */
+    private static void wall(MeshData data, float from, float fromRadius, float to, float toRadius) {
+        Vector3f a = new Vector3f(FastMath.sin(from) * fromRadius, 0f, FastMath.cos(from) * fromRadius);
+        Vector3f b = new Vector3f(FastMath.sin(to) * toRadius, 0f, FastMath.cos(to) * toRadius);
+        Vector3f normal = new Vector3f(-(b.z - a.z), 0f, b.x - a.x).normalizeLocal();
+        float length = a.distance(b) * 0.1f;
+        int topA = data.vertex(a, normal, 0f, 0.02f);
+        int topB = data.vertex(b, normal, length, 0.02f);
+        a.y = -THICKNESS;
+        b.y = -THICKNESS;
+        int lowA = data.vertex(a, normal, 0f, 0.10f);
+        int lowB = data.vertex(b, normal, length, 0.10f);
+        data.quad(topA, lowA, lowB, topB);
+    }
+
+    /** @param direction 1 for arrows that point to the left around the middle, -1 for the others */
+    private MeshData arrows(float direction) {
+        MeshData data = new MeshData();
+        boolean isGear = turntable.teeth > 0;
+        float lane = isGear ? turntable.radius * 0.80f : turntable.radius * 0.685f;
+        float half = isGear ? 0.9f : 1.7f;
+        float length = isGear ? 1.0f : 1.6f;
+        float height = isGear ? 0.02f : 0.055f;
+        for (int i = 0; i < ARROWS; i++) {
+            for (int part = 0; part < 2; part++) {
+                float middle = i * FastMath.TWO_PI / ARROWS + part * direction * 1.5f * length / lane;
+                for (int s = -1; s <= 1; s += 2) {
+                    int[] v = new int[4];
+                    for (int k = 0; k < 4; k++) {
+                        // From the point of the arrow to the end of one arm and back.
+                        boolean atPoint = k == 0 || k == 3;
+                        float along = (atPoint ? length : 0f) - (k > 1 ? 0.75f * length : 0f);
+                        v[k] = corner(data, middle + direction * along / lane, lane + (atPoint ? 0f : s * half),
+                                height, Vector3f.UNIT_Y, 1f);
+                    }
+                    if (s * direction > 0f) {
+                        data.quad(v[0], v[3], v[2], v[1]);
+                    } else {
+                        data.quad(v[0], v[1], v[2], v[3]);
+                    }
+                }
+            }
+        }
+        return data;
+    }
+
+    /** @param ahead seconds that the picture is ahead of the last step of the race */
+    void update(float ahead) {
+        node.setLocalRotation(turn.fromAngles(0f, turntable.yaw + turntable.angle + turntable.rate * ahead, 0f));
+        leftArrows.setCullHint(turntable.rate > 0f ? CullHint.Inherit : CullHint.Always);
+        rightArrows.setCullHint(turntable.rate > 0f ? CullHint.Always : CullHint.Inherit);
+    }
+}

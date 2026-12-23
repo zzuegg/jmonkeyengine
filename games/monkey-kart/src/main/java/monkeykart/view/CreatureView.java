@@ -15,10 +15,12 @@ import com.jme3.scene.Spatial.CullHint;
 import com.jme3.scene.shape.Torus;
 import monkeykart.race.Crab;
 import monkeykart.race.Creature;
+import monkeykart.race.Pendulum;
 import monkeykart.race.Race;
 import monkeykart.race.Snapvine;
 import monkeykart.race.Totem;
 import monkeykart.race.Toucan;
+import monkeykart.track.Track;
 
 /** Shows a creature on the track and moves its parts. The models are those of the platformer, but larger. */
 abstract class CreatureView {
@@ -34,12 +36,23 @@ abstract class CreatureView {
         node.attachChild(model);
     }
 
-    static CreatureView create(AssetManager assets, Creature creature) {
+    /** For creatures that are made for this game only. */
+    private CreatureView(Spatial model) {
+        this.model = new Node("Model");
+        this.model.attachChild(model);
+        this.model.setShadowMode(ShadowMode.CastAndReceive);
+        node.attachChild(this.model);
+    }
+
+    static CreatureView create(AssetManager assets, Creature creature, Track track) {
         if (creature instanceof Crab) {
             return new CrabView(assets, (Crab) creature);
         }
         if (creature instanceof Snapvine) {
             return new SnapvineView(assets, (Snapvine) creature);
+        }
+        if (creature instanceof Pendulum) {
+            return new PendulumView(assets, (Pendulum) creature, track);
         }
         if (creature instanceof Totem) {
             return new TotemView(assets, (Totem) creature);
@@ -207,6 +220,30 @@ abstract class CreatureView {
             tilt.fromAngleAxis(FastMath.acos(FastMath.clamp(normal.y, -1f, 1f)), axis);
         }
         ring.setLocalRotation(tilt.mult(new Quaternion().fromAngles(-FastMath.HALF_PI, 0f, 0f)));
+    }
+
+    /** Hangs from a gate that spans the road. */
+    private static final class PendulumView extends CreatureView {
+        private final Pendulum pendulum;
+
+        PendulumView(AssetManager assets, Pendulum pendulum, Track track) {
+            super(new Models(assets).load("Models/Scenery/Pendulum.glb"));
+            this.pendulum = pendulum;
+            Spatial frame = new Models(assets).load("Models/Scenery/PendulumFrame.glb");
+            frame.setLocalTranslation(0f, -pendulum.pivot.y + track.roadHeight(pendulum.distance(), 0f), 0f);
+            frame.setLocalScale((track.barrier(pendulum.distance()) + 1.2f) / 9.9f, 1f, 1f);
+            frame.setShadowMode(ShadowMode.CastAndReceive);
+            node.attachChild(frame);
+            node.setLocalTranslation(pendulum.pivot);
+            node.setLocalRotation(turn.fromAngles(0f, pendulum.yaw, 0f).clone());
+            TrackView.fogAll(node, track.definition().theme);
+        }
+
+        @Override
+        void update(Race race, float tpf, float time, float ahead) {
+            // To the right of the road is -X here.
+            model.setLocalRotation(turn.fromAngles(0f, 0f, -pendulum.angle(race, ahead)));
+        }
     }
 
     private static final class TotemView extends CreatureView {

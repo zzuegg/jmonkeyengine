@@ -22,7 +22,7 @@ class TrackTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"LagoonLoop", "DrumTemple", "CanopySwitchyard"})
+    @ValueSource(strings = {"LagoonLoop", "DrumTemple", "CanopySwitchyard", "ClockworkCarnival"})
     void placesSurviveTheRoundTripThroughTheWorld(String name) {
         Track track = load(name);
         Vector3f point = new Vector3f();
@@ -39,7 +39,7 @@ class TrackTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"LagoonLoop", "DrumTemple", "CanopySwitchyard"})
+    @ValueSource(strings = {"LagoonLoop", "DrumTemple", "CanopySwitchyard", "ClockworkCarnival"})
     void bendsAreWiderThanTheRoad(String name) {
         Track track = load(name);
         for (float d = 0f; d < track.length(); d += 1f) {
@@ -49,7 +49,7 @@ class TrackTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"LagoonLoop", "CanopySwitchyard"})
+    @ValueSource(strings = {"LagoonLoop", "CanopySwitchyard", "ClockworkCarnival"})
     void sideRoadsLeaveAndJoinTheMainRoad(String name) {
         Track track = load(name);
         Vector3f point = new Vector3f();
@@ -79,7 +79,7 @@ class TrackTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"LagoonLoop", "CanopySwitchyard"})
+    @ValueSource(strings = {"LagoonLoop", "CanopySwitchyard", "ClockworkCarnival"})
     void placesChangeRoadsOnlyWhereTheyAreOpen(String name) {
         Track track = load(name);
         Vector3f point = new Vector3f();
@@ -102,7 +102,7 @@ class TrackTest {
 
     /** Drives straight across a fork and a join in every direction. */
     @ParameterizedTest
-    @ValueSource(strings = {"LagoonLoop", "CanopySwitchyard"})
+    @ValueSource(strings = {"LagoonLoop", "CanopySwitchyard", "ClockworkCarnival"})
     void noInvisibleWallsBetweenRoads(String name) {
         Track track = load(name);
         Vector3f point = new Vector3f();

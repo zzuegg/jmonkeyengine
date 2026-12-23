@@ -686,6 +686,10 @@ public final class Track {
             hash = 31 * hash + Objects.hash(group.kind, group.sideRoad, group.at, group.count,
                     group.spacing, group.side, group.range, group.fromLap);
         }
+        for (TrackDefinition.Turntable turntable : definition.turntables) {
+            hash = 31 * hash + Objects.hash(turntable.at, turntable.offset, turntable.radius, turntable.hub,
+                    turntable.speed, turntable.teeth, turntable.phase);
+        }
         if (definition.tempo > 0f) {
             hash = 31 * hash + Float.hashCode(definition.tempo);
         }

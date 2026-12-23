@@ -1,0 +1,568 @@
+{
+ "name": "Clockwork Carnival",
+ "idea": "The road turns. Ride the carousels and giant gears the right way round, and remember that they change direction every lap.",
+ "laps": 3,
+ "rescueHeight": -14,
+ "theme": {
+  "groundMaterial": "Materials/CarnivalGround.j3m",
+  "skyMaterial": "Materials/CarnivalSky.j3m",
+  "waterMaterial": null,
+  "music": "Sounds/Music/DrumTemple.ogg",
+  "sunDirection": [
+   0.55,
+   -0.62,
+   0.4
+  ],
+  "sunColor": [
+   0.72,
+   0.74,
+   1.0
+  ],
+  "sunBrightness": 3.2,
+  "fogColor": [
+   0.2,
+   0.14,
+   0.34
+  ],
+  "fogDensity": 0.0026,
+  "waterHeight": -16,
+  "hillHeight": 14,
+  "rimHeight": 40,
+  "terrainSeed": 47,
+  "gapReach": 18
+ },
+ "road": [
+  {
+   "x": 0,
+   "y": 2,
+   "z": -70,
+   "width": 16,
+   "shoulder": 4,
+   "bank": 0
+  },
+  {
+   "x": 0,
+   "y": 2,
+   "z": -10,
+   "width": 16,
+   "shoulder": 4,
+   "bank": 0
+  },
+  {
+   "x": 0,
+   "y": 2,
+   "z": 35,
+   "width": 17,
+   "shoulder": 4,
+   "bank": 0
+  },
+  {
+   "x": 0,
+   "y": 2,
+   "z": 72,
+   "width": 40,
+   "shoulder": 3,
+   "bank": 0
+  },
+  {
+   "x": 0,
+   "y": 2,
+   "z": 100,
+   "width": 44,
+   "shoulder": 3,
+   "bank": 0
+  },
+  {
+   "x": 0,
+   "y": 2,
+   "z": 128,
+   "width": 40,
+   "shoulder": 3,
+   "bank": 0
+  },
+  {
+   "x": 4,
+   "y": 2,
+   "z": 168,
+   "width": 17,
+   "shoulder": 4,
+   "bank": 2
+  },
+  {
+   "x": 34,
+   "y": 2.5,
+   "z": 214,
+   "width": 16,
+   "shoulder": 5,
+   "bank": 7
+  },
+  {
+   "x": 86,
+   "y": 3,
+   "z": 234,
+   "width": 17,
+   "shoulder": 4,
+   "bank": 3
+  },
+  {
+   "x": 130,
+   "y": 3,
+   "z": 236,
+   "width": 22,
+   "shoulder": 3,
+   "bank": 0
+  },
+  {
+   "x": 170,
+   "y": 3,
+   "z": 236,
+   "width": 28,
+   "shoulder": 3,
+   "bank": 0
+  },
+  {
+   "x": 210,
+   "y": 3,
+   "z": 236,
+   "width": 28,
+   "shoulder": 3,
+   "bank": 0
+  },
+  {
+   "x": 250,
+   "y": 3,
+   "z": 236,
+   "width": 22,
+   "shoulder": 3,
+   "bank": 0
+  },
+  {
+   "x": 296,
+   "y": 3.5,
+   "z": 226,
+   "width": 17,
+   "shoulder": 4,
+   "bank": 5
+  },
+  {
+   "x": 330,
+   "y": 5,
+   "z": 190,
+   "width": 16,
+   "shoulder": 5,
+   "bank": 8
+  },
+  {
+   "x": 338,
+   "y": 7,
+   "z": 140,
+   "width": 17,
+   "shoulder": 4,
+   "bank": 2
+  },
+  {
+   "x": 338,
+   "y": 7.5,
+   "z": 100,
+   "width": 40,
+   "shoulder": 3,
+   "bank": 0
+  },
+  {
+   "x": 338,
+   "y": 7.5,
+   "z": 72,
+   "width": 44,
+   "shoulder": 3,
+   "bank": 0
+  },
+  {
+   "x": 338,
+   "y": 7.5,
+   "z": 44,
+   "width": 40,
+   "shoulder": 3,
+   "bank": 0
+  },
+  {
+   "x": 334,
+   "y": 7,
+   "z": 2,
+   "width": 17,
+   "shoulder": 4,
+   "bank": 2
+  },
+  {
+   "x": 306,
+   "y": 6,
+   "z": -46,
+   "width": 16,
+   "shoulder": 5,
+   "bank": 8
+  },
+  {
+   "x": 258,
+   "y": 4.5,
+   "z": -60,
+   "width": 16,
+   "shoulder": 5,
+   "bank": 3
+  },
+  {
+   "x": 212,
+   "y": 3.5,
+   "z": -82,
+   "width": 16,
+   "shoulder": 5,
+   "bank": -6
+  },
+  {
+   "x": 184,
+   "y": 3,
+   "z": -128,
+   "width": 16,
+   "shoulder": 5,
+   "bank": 3
+  },
+  {
+   "x": 140,
+   "y": 2.5,
+   "z": -164,
+   "width": 16,
+   "shoulder": 5,
+   "bank": 7
+  },
+  {
+   "x": 82,
+   "y": 2,
+   "z": -170,
+   "width": 17,
+   "shoulder": 4,
+   "bank": 3
+  },
+  {
+   "x": 28,
+   "y": 2,
+   "z": -148,
+   "width": 16,
+   "shoulder": 5,
+   "bank": 7
+  }
+ ],
+ "sideRoads": [
+  {
+   "from": 0.262,
+   "to": 0.438,
+   "fromSide": -0.9,
+   "toSide": -0.9,
+   "width": 10,
+   "shoulder": 2.5,
+   "message": "",
+   "ground": "asphalt",
+   "road": [
+    {
+     "x": 112,
+     "y": 3,
+     "z": 208,
+     "width": 11,
+     "shoulder": 2.5,
+     "bank": 0
+    },
+    {
+     "x": 152,
+     "y": 3,
+     "z": 191,
+     "width": 12,
+     "shoulder": 2.5,
+     "bank": 0
+    },
+    {
+     "x": 200,
+     "y": 3,
+     "z": 189,
+     "width": 12,
+     "shoulder": 2.5,
+     "bank": 0
+    },
+    {
+     "x": 246,
+     "y": 3,
+     "z": 200,
+     "width": 11,
+     "shoulder": 2.5,
+     "bank": 0
+    }
+   ]
+  }
+ ],
+ "turntables": [
+  {
+   "at": 0.13374,
+   "radius": 20,
+   "hub": 6,
+   "speed": 10
+  },
+  {
+   "at": 0.31736,
+   "radius": 13,
+   "speed": 9,
+   "teeth": 12,
+   "phase": 0.0
+  },
+  {
+   "at": 0.33951,
+   "radius": 13,
+   "speed": -9,
+   "teeth": 12,
+   "phase": 0.2618
+  },
+  {
+   "at": 0.36166,
+   "radius": 13,
+   "speed": 9,
+   "teeth": 12,
+   "phase": 0.0
+  },
+  {
+   "at": 0.38381,
+   "radius": 13,
+   "speed": -9,
+   "teeth": 12,
+   "phase": 0.2618
+  },
+  {
+   "at": 0.57423,
+   "radius": 20,
+   "hub": 6,
+   "speed": -10
+  }
+ ],
+ "boostPads": [
+  {
+   "at": 0.04,
+   "side": 0,
+   "width": 5,
+   "length": 7
+  },
+  {
+   "at": 0.62,
+   "side": -0.5,
+   "width": 4,
+   "length": 7
+  },
+  {
+   "at": 0.62,
+   "side": 0.5,
+   "width": 4,
+   "length": 7
+  },
+  {
+   "sideRoad": 1,
+   "at": 0.12,
+   "side": 0,
+   "width": 4,
+   "length": 7
+  },
+  {
+   "at": 0.9,
+   "side": 0.4,
+   "width": 4,
+   "length": 7
+  }
+ ],
+ "itemBoxes": [
+  {
+   "at": 0.075,
+   "count": 5
+  },
+  {
+   "at": 0.245,
+   "count": 5
+  },
+  {
+   "at": 0.51,
+   "count": 5
+  },
+  {
+   "at": 0.74,
+   "count": 5
+  }
+ ],
+ "mangoes": [
+  {
+   "at": 0.018,
+   "count": 6,
+   "from": -0.5,
+   "to": 0.5
+  },
+  {
+   "at": 0.185,
+   "count": 6,
+   "from": 0.5,
+   "to": 0.5
+  },
+  {
+   "at": 0.455,
+   "count": 6,
+   "from": 0.6,
+   "to": -0.3
+  },
+  {
+   "at": 0.67,
+   "count": 7,
+   "from": -0.6,
+   "to": 0.2
+  },
+  {
+   "at": 0.8,
+   "count": 7,
+   "from": 0.5,
+   "to": -0.5
+  },
+  {
+   "sideRoad": 1,
+   "at": 0.5,
+   "count": 5,
+   "from": -0.4,
+   "to": 0.4
+  },
+  {
+   "at": 0.94,
+   "count": 6,
+   "from": 0.4,
+   "to": -0.4
+  }
+ ],
+ "creatures": [
+  {
+   "kind": "pendulum",
+   "sideRoad": 1,
+   "at": 0.3,
+   "count": 3,
+   "spacing": 26,
+   "range": 0.95
+  },
+  {
+   "kind": "pendulum",
+   "at": 0.835,
+   "count": 2,
+   "spacing": 24,
+   "range": 0.85
+  }
+ ],
+ "gaps": [
+  {
+   "from": 0.30581,
+   "to": 0.39536
+  }
+ ],
+ "openEdges": [],
+ "rows": [
+  {
+   "model": "Models/Scenery/LightPole.glb",
+   "from": 0.012,
+   "to": 0.085,
+   "spacing": 15,
+   "beside": 0.9,
+   "lights": 6.2
+  },
+  {
+   "model": "Models/Scenery/LightPole.glb",
+   "from": 0.18,
+   "to": 0.255,
+   "spacing": 15,
+   "beside": 0.9,
+   "lights": 6.2
+  },
+  {
+   "model": "Models/Scenery/LightPole.glb",
+   "from": 0.445,
+   "to": 0.525,
+   "spacing": 15,
+   "beside": 0.9,
+   "lights": 6.2
+  },
+  {
+   "model": "Models/Scenery/LightPole.glb",
+   "from": 0.62,
+   "to": 0.82,
+   "spacing": 15,
+   "beside": 0.9,
+   "lights": 6.2
+  },
+  {
+   "model": "Models/Scenery/LightPole.glb",
+   "from": 0.86,
+   "to": 0.985,
+   "spacing": 15,
+   "beside": 0.9,
+   "lights": 6.2
+  }
+ ],
+ "scenery": [
+  {
+   "model": "Models/Scenery/TentRed.glb",
+   "count": 26,
+   "minDistance": 11,
+   "maxDistance": 70,
+   "minScale": 0.9,
+   "maxScale": 1.2,
+   "seed": 3
+  },
+  {
+   "model": "Models/Scenery/TentBlue.glb",
+   "count": 20,
+   "minDistance": 11,
+   "maxDistance": 80,
+   "minScale": 0.9,
+   "maxScale": 1.2,
+   "seed": 8
+  },
+  {
+   "model": "Models/Scenery/Booth.glb",
+   "count": 34,
+   "minDistance": 6,
+   "maxDistance": 30,
+   "minScale": 1,
+   "maxScale": 1.2,
+   "seed": 5
+  },
+  {
+   "model": "Models/Scenery/Tree.glb",
+   "count": 150,
+   "minDistance": 8,
+   "maxDistance": 130,
+   "minScale": 1,
+   "maxScale": 1.7,
+   "seed": 6
+  },
+  {
+   "model": "Models/Scenery/Bush.glb",
+   "count": 140,
+   "minDistance": 4,
+   "maxDistance": 60,
+   "minScale": 1.2,
+   "maxScale": 2.6,
+   "seed": 9,
+   "visibleDistance": 110
+  }
+ ],
+ "landmarks": [
+  {
+   "model": "Models/Scenery/FerrisWheel.glb",
+   "x": 170,
+   "y": 2,
+   "z": 70,
+   "angle": 15,
+   "scale": 1.25
+  },
+  {
+   "model": "Models/Scenery/ClockTower.glb",
+   "x": 180,
+   "y": 1,
+   "z": 290,
+   "angle": 0,
+   "scale": 1.2
+  }
+ ]
+}

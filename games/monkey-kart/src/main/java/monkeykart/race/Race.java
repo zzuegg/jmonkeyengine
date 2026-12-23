@@ -51,6 +51,7 @@ public final class Race {
     /** Whether the second road of each switch is open instead of the first. */
     private final boolean[] turned;
     private final List<Gong> gongs = new ArrayList<>();
+    private final List<Turntable> turntables = new ArrayList<>();
 
     public Race(Track track, long seed) {
         this(track, seed, true);
@@ -65,6 +66,9 @@ public final class Race {
             for (TrackDefinition.Gong gong : track.definition().switches.get(i).gongs) {
                 gongs.add(new Gong(gong, i, track));
             }
+        }
+        for (TrackDefinition.Turntable turntable : track.definition().turntables) {
+            turntables.add(new Turntable(turntable, track));
         }
         openRoads = roadsOpenIn(1);
         for (TrackDefinition.BoxRow row : withItems ? track.definition().itemBoxes
@@ -202,7 +206,26 @@ public final class Race {
                     break;
             }
         }
-        return track.surface(distance, side);
+        Surface surface = track.surface(distance, side);
+        if (surface == Surface.NONE && turntableAt(distance, side) != null
+                && height > track.roadHeight(distance, side) - 1.2f) {
+            return Surface.ROAD;
+        }
+        return surface;
+    }
+
+    /** @return the turning ground at a place, or null */
+    Turntable turntableAt(float distance, float side) {
+        for (Turntable turntable : turntables) {
+            if (turntable.covers(distance, side)) {
+                return turntable;
+            }
+        }
+        return null;
+    }
+
+    public List<Turntable> turntables() {
+        return Collections.unmodifiableList(turntables);
     }
 
     public boolean isRunning() {
@@ -245,6 +268,9 @@ public final class Race {
         }
         for (ComputerDriver driver : computers) {
             driver.update(STEP);
+        }
+        for (Turntable turntable : turntables) {
+            turntable.step(this, STEP);
         }
         for (Kart kart : karts) {
             kart.step(this, STEP);
@@ -369,6 +395,9 @@ public final class Race {
             stage = lap;
             openRoads = roadsOpenIn(stage);
             emit(RaceEvent.Type.STAGE, null, null, kart.position, stage);
+            if (!turntables.isEmpty()) {
+                emit(RaceEvent.Type.TURNED_AROUND, null, null, kart.position, stage % 2 == 1 ? 1f : -1f);
+            }
         }
         if (lap > track.definition().laps) {
             kart.finished = true;
@@ -865,6 +894,13 @@ public final class Race {
         if (p.resting) {
             // Unless the floor below it is gone.
             if (surface(p.place.distance, p.place.side, p.position.y) != Surface.NONE) {
+                Turntable turntable = turntableAt(p.place.distance, p.place.side);
+                if (turntable != null) {
+                    turntable.speedAt(p.position, p.velocity);
+                    advance(p);
+                    p.velocity.zero();
+                    keepInside(p, 0.4f);
+                }
                 return;
             }
             p.resting = false;

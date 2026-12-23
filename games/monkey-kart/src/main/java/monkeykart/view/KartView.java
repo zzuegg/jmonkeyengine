@@ -199,7 +199,7 @@ final class KartView {
     void update(float tpf, float ahead, Vector3f hooked) {
         float speed = kart.speed();
         Vector3f position = node.getLocalTranslation();
-        position.set(kart.velocity).multLocal(ahead).addLocal(kart.position);
+        kart.positionAhead(ahead, position);
         if (kart.rescueTime > 0f && kart.rescued) {
             // Lowered back onto the road.
             position.y += kart.rescueTime * 2.2f;

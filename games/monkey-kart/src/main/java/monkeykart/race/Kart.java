@@ -100,6 +100,11 @@ public final class Kart {
     private float airTime;
     private int driftLevel;
     private float lastSafeDistance;
+    /** The speed of the turning ground below, which comes on top of the velocity. */
+    final Vector3f carried = new Vector3f();
+    private Turntable ground;
+    /** Radians per second that the ground below turns by. */
+    public float turnRate;
     private final Vector3f forward = new Vector3f();
     private final Vector3f right = new Vector3f();
     private final Vector3f normal = new Vector3f();
@@ -166,6 +171,10 @@ public final class Kart {
         other.progress -= gap;
         swap(position, other.position);
         swap(velocity, other.velocity);
+        swap(carried, other.carried);
+        Turntable turning = ground;
+        ground = other.ground;
+        other.ground = turning;
         swap(up, other.up);
         float number = yaw;
         yaw = other.yaw;
@@ -197,6 +206,11 @@ public final class Kart {
         b.set(x, y, z);
     }
 
+    /** Where a moment later it will be, for smooth drawing. */
+    public Vector3f positionAhead(float seconds, Vector3f store) {
+        return store.set(velocity).addLocal(carried).multLocal(seconds).addLocal(position);
+    }
+
     void placeAt(Track track, float distance, float side) {
         track.point(distance, side, position);
         track.direction(distance, forward);
@@ -205,6 +219,8 @@ public final class Kart {
         place.side = side;
         lastSafeDistance = place.distance;
         velocity.zero();
+        carried.zero();
+        ground = null;
         track.normal(distance, side, up);
         grounded = true;
         surface = track.surface(distance, side);
@@ -425,11 +441,70 @@ public final class Kart {
         move(race, track, dt);
     }
 
+    /**
+     * Turning ground carries the kart along. The velocity is measured against that ground, so it
+     * changes when the kart gets on or off, and whoever leaves in the direction of the turn is faster.
+     */
+    private void ride(Race race, float dt) {
+        Turntable now = grounded && !isHovering() ? race.turntableAt(place.distance, place.side) : null;
+        if (now != ground) {
+            velocity.addLocal(carried.x, 0f, carried.z);
+            if (now == null) {
+                carried.zero();
+            } else {
+                now.speedAt(position, carried);
+                velocity.subtractLocal(carried.x, 0f, carried.z);
+            }
+            ground = now;
+        }
+        turnRate = 0f;
+        if (now == null) {
+            return;
+        }
+        now.speedAt(position, carried);
+        turnRate = now.rate;
+        float turned = now.rate * dt;
+        yaw = FastMath.normalize(yaw + turned, -FastMath.PI, FastMath.PI);
+        float x = velocity.x;
+        velocity.x = x + velocity.z * turned;
+        velocity.z -= x * turned;
+    }
+
+    /** What stands in the middle of a carousel pushes the kart away. */
+    private void collideWithHub(Race race, Track track) {
+        if (ground == null || ground.hub <= 0f) {
+            return;
+        }
+        float ex = position.x - ground.position.x;
+        float ez = position.z - ground.position.z;
+        float gap = FastMath.sqrt(ex * ex + ez * ez);
+        float room = ground.hub + RADIUS;
+        if (gap >= room || gap < 0.01f) {
+            return;
+        }
+        ex /= gap;
+        ez /= gap;
+        position.x += ex * (room - gap);
+        position.z += ez * (room - gap);
+        float inward = -(velocity.x * ex + velocity.z * ez);
+        if (inward > 0f) {
+            velocity.x += ex * inward * 1.3f;
+            velocity.z += ez * inward * 1.3f;
+            if (inward > 3f) {
+                endDrift();
+                race.emit(RaceEvent.Type.WALL_HIT, this, null, position, inward);
+            }
+        }
+        track.locate(position, place.distance, place);
+    }
+
     private void move(Race race, Track track, float dt) {
         float before = place.distance;
         float sideBefore = place.side;
-        position.x += velocity.x * dt;
-        position.z += velocity.z * dt;
+        ride(race, dt);
+        position.x += (velocity.x + carried.x) * dt;
+        position.z += (velocity.z + carried.z) * dt;
+        collideWithHub(race, track);
         track.locate(position, before, place);
         track.changeRoad(position, place, race.openRoads());
 
