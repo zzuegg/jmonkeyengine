@@ -1,0 +1,6 @@
+Material PaintBlue : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.04 0.18 0.75 1.0
+        Roughness : 0.4
+    }
+}

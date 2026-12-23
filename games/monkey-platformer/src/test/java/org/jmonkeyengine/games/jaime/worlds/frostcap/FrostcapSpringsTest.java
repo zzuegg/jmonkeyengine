@@ -49,7 +49,7 @@ class FrostcapSpringsTest {
 
     @Test
     void theWayUpToThePeakLeadsThroughTheWallOfIce() {
-        play(0, 1.8f, 84, "go 0 66; go 0 52; " + BALL + "grow 1.15 -8 36 8 54; push 0 30; push 0 21; push 0 12; go 8 6; go 17 6; go 29 12; "
+        play(0, 1.8f, 84, "go 0 66; go 0 52; " + BALL + "grow 1.15 -8 36 8 54; push 0 30; push 0 21; push -4 5; go 5 10.5; go 17 6; go 29 12; "
                 + "go 38 14; go 41 7; go 43 0; go 52 -10; go 53.5 -22; go 55 -32; go 48.5 -41; go 42 -50; go 32 -55; go 23 -60; go 9 -62");
         assertTrue(player.getPosition().y > 33, () -> "only at " + player.getPosition());
     }

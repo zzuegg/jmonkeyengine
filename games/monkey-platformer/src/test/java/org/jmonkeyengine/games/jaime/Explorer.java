@@ -11,6 +11,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.jmonkeyengine.games.jaime.entity.Lantern;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.player.Move;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
@@ -37,6 +38,7 @@ final class Explorer {
         final Level.Marker marker;
         final boolean lantern;
         boolean reached;
+        Vector3f from;                                         // where he was when he got it
 
         Goal(Level.Marker marker) {
             this.marker = marker;
@@ -53,7 +55,7 @@ final class Explorer {
 
         @Override
         public String toString() {
-            return marker.text("id", marker.kind()) + " at " + marker.position();
+            return marker.text("id", marker.kind()) + " at " + marker.position() + (from == null ? "" : " from " + from);
         }
     }
 
@@ -69,6 +71,7 @@ final class Explorer {
         final boolean sea;
         final List<Place> next = new ArrayList<>();
         boolean edge;
+        boolean deadly;                                        // he can fall from here, and starts again elsewhere
 
         Place(Vector3f at, boolean sea) {
             this.at = at;
@@ -318,8 +321,12 @@ final class Explorer {
                 step(0);
             }
             in.moveY = 1;
-            for (int k = 0; k < 300 && body.getMove() == Move.CLIMB; k++) {
-                step(0);
+            float height = -1000;
+            while (body.getMove() == Move.CLIMB && body.getPosition().y > height + .01f) {
+                height = body.getPosition().y;
+                for (int k = 0; k < 20 && body.getMove() == Move.CLIMB; k++) {
+                    step(0);
+                }
             }
             float yaw = i * FastMath.TWO_PI / DIRECTIONS;
             press(yaw);
@@ -410,11 +417,15 @@ final class Explorer {
         }
         if (p.y < level.getKillHeight() || Math.abs(p.x) > BORDER || Math.abs(p.z) > BORDER) {
             dead = true;
+            if (from != null) {
+                from.deadly = true;
+            }
             return;
         }
         for (Goal goal : goals) {
-            if (!goal.reached && goal.touches(p)) {
+            if (!goal.reached && goal.touches(p) && !(goal.lantern && Lantern.isBehindWall(level.getWorld(), p, .6f, goal.marker.position()))) {
                 goal.reached = true;
+                goal.from = p.clone();
             }
         }
     }
@@ -476,7 +487,7 @@ final class Explorer {
         }
         List<Place> traps = new ArrayList<>();
         for (Place p : places.values()) {
-            if (!home.contains(p)) {
+            if (!home.contains(p) && !p.deadly) {
                 traps.add(p);
             }
         }
