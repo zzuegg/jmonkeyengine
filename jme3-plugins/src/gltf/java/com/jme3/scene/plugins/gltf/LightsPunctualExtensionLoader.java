@@ -34,6 +34,7 @@ package com.jme3.scene.plugins.gltf;
 import com.jme3.plugins.json.JsonArray;
 import com.jme3.plugins.json.JsonElement;
 import com.jme3.plugins.json.JsonObject;
+import com.jme3.anim.property.VisibilityProperty;
 import com.jme3.asset.AssetLoadException;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
@@ -44,8 +45,12 @@ import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Node;
 import com.jme3.scene.control.LightControl;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -61,6 +66,7 @@ public class LightsPunctualExtensionLoader implements ExtensionLoader {
     private static final float GLTF_LIGHT_COMPAT_SCALE = 0.0009f;
 
     private final Set<NodeNeedingLight> pendingNodes = new LinkedHashSet<>();
+    private final Map<Integer, List<Light>> lightInstances = new HashMap<>();
     private final HashMap<Integer, Light> lightDefinitions = new HashMap<>();
 
     @Override
@@ -218,12 +224,21 @@ public class LightsPunctualExtensionLoader implements ExtensionLoader {
             LightControl control = new LightControl(light);
             control.setInvertAxisDirection(true);
             node.addControl(control);
+            VisibilityProperty.updateLight(control);
+            lightInstances.computeIfAbsent(lightIndex, index -> new ArrayList<>()).add(light);
         } else {
             throw new AssetLoadException("KHR_lights_punctual extension accessed undefined light at index " + lightIndex);
         }
     }
 
-    private float toCompatIntensity(float intensity) {
+    /**
+     * Returns the lights that were created for a light of the file. Each node that uses it gets its own.
+     */
+    List<Light> getLightInstances(int lightIndex) {
+        return lightInstances.getOrDefault(lightIndex, Collections.emptyList());
+    }
+
+    static float toCompatIntensity(float intensity) {
         return intensity * GLTF_LIGHT_COMPAT_SCALE;
     }
 
@@ -258,7 +273,7 @@ public class LightsPunctualExtensionLoader implements ExtensionLoader {
      *            The light's intensity in lumens (or equivalent)
      * @return The cutoff distance where the light falls below a visible threshold
      */
-    private float getCutoffDistance(ColorRGBA color, float scaledIntensity) {
+    static float getCutoffDistance(ColorRGBA color, float scaledIntensity) {
         final float visibleThreshold = 0.001f;
         final float maxRange = 10000f;
 
