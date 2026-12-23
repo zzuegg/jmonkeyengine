@@ -52,6 +52,7 @@ import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Quad;
 import com.jme3.util.SkyFactory;
 import com.jme3.util.SkyFactory.EnvMapType;
+import com.jme3.water.ocean.Ocean;
 import com.jme3.water.ocean.OceanFilter;
 import com.jme3.water.ocean.OceanFloatControl;
 import com.jme3.water.ocean.WaterType;
@@ -105,7 +106,7 @@ public class ScenarioOcean {
                 pole.setLocalTranslation(3f, 0f, -8f);
                 rootNode.attachChild(pole);
 
-                OceanFilter ocean = new OceanFilter();
+                Ocean ocean = new Ocean();
                 ocean.setWaterType(WaterType.Tropical);
                 ocean.getWaves().getSpectrum().setWindSpeed(7f);
                 ocean.getWaves().getSpectrum().setFetch(20_000f);
@@ -119,7 +120,7 @@ public class ScenarioOcean {
                 rootNode.attachChild(boat);
 
                 FilterPostProcessor fpp = new FilterPostProcessor(assetManager);
-                fpp.addFilter(ocean);
+                fpp.addFilter(new OceanFilter(ocean));
                 simpleApplication.getViewPort().addProcessor(fpp);
 
                 Camera camera = simpleApplication.getCamera();

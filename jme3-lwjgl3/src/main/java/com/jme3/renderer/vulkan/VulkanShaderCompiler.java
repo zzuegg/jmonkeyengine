@@ -53,6 +53,8 @@ final class VulkanShaderCompiler {
 
     private static final int MIN_VERSION = 150;
 
+    /** The compiler ignores the extension that adds storage buffers to older versions. */
+    private static final Pattern STORAGE_BUFFER = Pattern.compile("\\bbuffer\\s+\\w+\\s*\\{");
     private static final Pattern CONTINUED_LINE = Pattern.compile("\\\\\\r?\\n");
     private static final Pattern POINT_COORD = Pattern.compile("\\bgl_PointCoord\\b");
     private static final Pattern VERTEX_ID = Pattern.compile("\\bgl_VertexID\\b");
@@ -153,7 +155,7 @@ final class VulkanShaderCompiler {
         ShaderType type = source.getType();
         int declared = Integer.parseInt(source.getLanguage().substring("GLSL".length()));
         int version = Math.max(declared, MIN_VERSION);
-        if (type == ShaderType.Compute) {
+        if (type == ShaderType.Compute || STORAGE_BUFFER.matcher(source.getSource()).find()) {
             version = Math.max(version, 430);
         }
         if (source.getSource().contains("GL_EXT_ray_query")) {

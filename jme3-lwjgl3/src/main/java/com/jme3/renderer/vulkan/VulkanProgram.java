@@ -626,9 +626,12 @@ final class VulkanProgram {
         }
 
         private void addBuffer(SpvcReflectedResource block, ResourceKind kind) {
-            String name = spvc_compiler_get_name(compiler, block.base_type_id());
+            // GLSL calls it by the name of the block, Slang by the name of the variable, since all its
+            // structured buffers have the same type.
+            String typeName = spvc_compiler_get_name(compiler, block.base_type_id());
+            String name = stage.precompiled ? spvc_compiler_get_name(compiler, block.id()) : typeName;
             if (name == null || name.isEmpty()) {
-                name = block.nameString();
+                name = stage.precompiled ? typeName : block.nameString();
             }
             Resource resource = resourcesByName.get(name);
             if (resource == null) {
