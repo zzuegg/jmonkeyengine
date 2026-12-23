@@ -46,12 +46,6 @@ import java.util.logging.Logger;
 public class DXTFlipper {
     private static final Logger logger = Logger.getLogger(DXTFlipper.class.getName());
 
-    private static final ByteBuffer bb = ByteBuffer.allocate(8);
-
-    static {
-        bb.order(ByteOrder.LITTLE_ENDIAN);
-    }
-
     /**
      * A private constructor to inhibit instantiation of this class.
      */
@@ -85,7 +79,7 @@ public class DXTFlipper {
         byte c0 = block[0];
         byte c1 = block[1];
 
-        bb.clear();
+        ByteBuffer bb = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN);
         bb.put(block, 2, 6).flip();
         bb.clear();
         long l = bb.getLong();

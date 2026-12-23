@@ -6,6 +6,7 @@ sys.path.insert(0, os.path.join(HERE, "../../shared/assets-src/monkey"))
 from sdf import *
 
 OUT = os.path.join(HERE, "../src/main/resources/Models")
+SHARED = os.path.join(HERE, "../../shared/src/main/resources/Models/Creatures")
 rng = np.random.default_rng(5)
 
 
@@ -30,7 +31,9 @@ def smoothstep(a, b, x):
 class Model:
     """Collects parts into named nodes and writes them as glTF."""
 
-    def __init__(self, name):
+    def __init__(self, name, folder=None):
+        """Without a folder it belongs to this game; creatures are shared by all games."""
+        self.out = os.path.join(SHARED, folder) if folder else os.path.join(OUT, name)
         self.name, self.bin = name, bytearray()
         self.views, self.acc, self.meshes, self.mats, self.nodes, self.names = [], [], [], [], [], {}
 
@@ -79,7 +82,7 @@ class Model:
             nd["mesh"] = len(self.meshes) - 1
 
     def save(self):
-        out = os.path.join(OUT, self.name)
+        out = self.out
         os.makedirs(out, exist_ok=True)
         top = [i for i, n in enumerate(self.nodes) if n.pop("_top", False)]
         for i, m in enumerate(self.mats):
@@ -243,13 +246,13 @@ def gadgets():
     for i in range(9):
         t, r = rng.uniform(0, 6.28), rng.uniform(.05, .42)
         c = (np.cos(t) * r, .10 + .30 * (1 - r / .45), np.sin(t) * r)
-        heap.append(box(c, tuple(rng.uniform(.05, .17, 3)), .02, rot(*rng.uniform(-1, 1, 3))))
+        heap.append(box(c, tuple(rng.uniform(.05, .17, 3)), .02, rot(*rng.uniform(-60, 60, 3))))
     m.part("Pile", union(*heap[:5]), (-.75, -.05, -.75), (.75, .75, .75), .02, 900, wood)
     m.part("Pile", union(*heap[5:]), (-.75, -.05, -.75), (.75, .75, .75), .02, 700, blue)
     def gear(p):
         r, a = np.hypot(p[:, 0], p[:, 2]), np.arctan2(p[:, 0], p[:, 2])
         return np.maximum(np.maximum(r - .24 - .035 * np.clip(3 * np.sin(a * 9), -1, 1), .08 - r), np.abs(p[:, 1]) - .035) * .7
-    for at, tilt in (((.30, .30, .22), (1.1, 0, .3)), ((-.28, .34, -.05), (.2, .4, -.9)), ((.02, .56, -.10), (.5, 0, .2))):
+    for at, tilt in (((.30, .30, .22), (65, 0, 15)), ((-.28, .34, -.05), (10, 25, -50)), ((.02, .56, -.10), (28, 0, 12))):
         turn = rot(*tilt)
         lo, hi = np.array(at) - .3, np.array(at) + .3
         m.part("Pile", lambda p, turn=turn, at=at: gear((p - np.array(at)) @ turn), tuple(lo), tuple(hi), .012, 700, brass)
@@ -271,7 +274,7 @@ def gadgets():
     m.node("Blades", (0, .42, 0), "Fan")
     for i in range(5):
         t = i * np.pi * .4
-        blade = lambda p, t=t: ellipsoid((.33, 0, 0), (.27, .022, .13))(p @ rot(0, t, 0) @ rot(.45, 0, 0))
+        blade = lambda p, t=t: ellipsoid((.33, 0, 0), (.27, .022, .13))(p @ rot(0, np.degrees(t), 0) @ rot(26, 0, 0))
         m.part("Blades", blade, (-.62, -.12, -.62), (.62, .12, .62), .016, 260, brass)
     m.part("Blades", ellipsoid((0, .01, 0), (.12, .10, .12)), (-.15, -.12, -.15), (.15, .15, .15), .014, 260, steel)
 
@@ -329,7 +332,7 @@ def acorncap():
 
 def totem():
     """A sleeping stone face with a crown; the eyes are a node of their own that the game opens."""
-    m = Model("Totem")
+    m = Model("Totem", "Totem")
     m.node("Totem")
     stone = lambda p, n: (.80 + .20 * np.sin(p[:, 0] * 9 + 3 * np.sin(p[:, 1] * 7)) * np.sin(p[:, 2] * 11 + 2))[:, None] * np.where(
         (n[:, 1] > .55)[:, None], linear("#8fb070"), linear("#c9c2b2"))
@@ -365,7 +368,7 @@ def windchime():
 
 def crab():
     """The coconut crab: half a coconut for a shell, big claws, eyes on stalks. Its parts are nodes that the game moves."""
-    m = Model("Crab")
+    m = Model("Crab", "Crab")
     husk, skin, white = material("#6a4426", .9), material("#d9562c", .45), material("#f6f1e4", .25)
     m.node("Crab")
     m.node("Body", (0, .20, 0), "Crab")
@@ -403,6 +406,115 @@ def crab():
     m.save()
 
 
+def shell():
+    """Half a coconut, hollow side down. "Solid" is the plain shape that the game stands on."""
+    m = Model("Shell")
+    m.node("Shell")
+    husk, white = material("#6a4426", .9), material("#f3ead6", .6)
+    grain = lambda p: .010 * np.sin(p[:, 0] * 60 + 6 * np.sin(p[:, 2] * 14)) * np.sin(p[:, 1] * 17 + 2)
+    outer = lambda p: np.maximum(ellipsoid((0, .06, 0), (.42, .37, .42))(p) + grain(p), .0 - p[:, 1])
+    inner = ellipsoid((0, .0, 0), (.35, .33, .35))
+    m.part("Shell", cut(outer, inner, k=.015), (-.47, -.04, -.47), (.47, .48, .47), .017, 2600, husk,
+           lambda p, n: (.82 + .18 * np.sin(p[:, 0] * 60 + 6 * np.sin(p[:, 2] * 14)))[:, None])
+    m.part("Shell", torus((0, .012, 0), .385, .022), (-.45, -.03, -.45), (.45, .05, .45), .012, 700, white)
+    m.node("Solid", (0, 0, 0), "Shell")
+    m.part("Solid", cylinder((0, 0, 0), (0, .42, 0), .40, .30), (-.5, -.05, -.5), (.5, .5, .5), .04, 90, husk)
+    m.save()
+
+
+def toucan():
+    """The toucan bomber, with flying goggles; wings, head and the gourd it carries are nodes."""
+    m = Model("Toucan", "Toucan")
+    black, white, orange = material("#1b2026", .55), material("#fff3d8", .6), material("#ff9a1f", .3)
+    m.node("Toucan")
+    body = smooth(.08, ellipsoid((0, 0, 0), (.24, .23, .36)), ellipsoid((0, .06, .24), (.17, .18, .17)))
+    m.part("Toucan", body, (-.32, -.32, -.45), (.32, .32, .5), .016, 1500, material("#ffffff", .55),
+           lambda p, n: np.where((p[:, 2] > .02 + .9 * np.maximum(0, p[:, 1] + .02))[:, None], linear("#fff3d8"), linear("#1f262e")))
+    for x in (-.09, 0, .09):
+        far = (x * 1.9, .03, -.82)
+        m.part("Toucan", leaf((x, .02, -.28), far, .075, .010, .02), (min(x, far[0]) - .1, -.08, -.86), (max(x, far[0]) + .1, .16, -.2), .012, 200,
+               black if x else material("#d9402c", .55))
+    m.part("Toucan", both(cone((.08, -.18, -.02), (.09, -.30, .04), .022, .018)), (-.15, -.36, -.08), (.15, -.12, .12), .01, 160, orange)
+    m.node("Head", (0, .16, .30), "Toucan")
+    m.part("Head", ellipsoid((0, .06, .04), (.17, .17, .18)), (-.2, -.15, -.18), (.2, .26, .25), .013, 700, material("#ffffff", .55),
+           lambda p, n: np.where((p[:, 2] + .8 * (.05 - p[:, 1]) > .10)[:, None], linear("#fff3d8"), linear("#1f262e")))
+    beak = path([(0, .05, .16), (0, .07, .32), (0, .04, .48), (0, -.05, .58)], [.095, .092, .070, .028])
+    m.part("Head", beak, (-.13, -.12, .08), (.13, .2, .64), .013, 900, material("#ffffff", .25),
+           lambda p, n: np.where((p[:, 2] > .50)[:, None], linear("#23201c"), linear("#ff9a1f") * (1 - .0) * np.where(p[:, 1] < .035, .72, 1.0)[:, None]))
+    m.part("Head", both(torus((.105, .11, .145), .058, .017, (1, 1, 1))), (-.2, .0, .05), (.2, .2, .24), .010, 700, material("#e8b84a", .3, 1))
+    m.part("Head", both(ellipsoid((.105, .11, .140), (.050, .05, .035))), (-.18, .04, .08), (.18, .18, .2), .010, 300, material("#7fd4ff", .1))
+    strap = lambda p: np.maximum(np.abs(ellipsoid((0, .06, .04), (.182, .182, .192))(p)) - .008, np.abs(p[:, 1] - .11) - .020)
+    m.part("Head", strap, (-.21, .05, -.18), (.21, .17, .26), .009, 500, material("#7a3f22", .8))
+    for s, side in ((1, "L"), (-1, "R")):
+        m.node("Wing" + side, (s * .20, .08, .05), "Toucan")
+        for i, (dx, dz, w) in enumerate(((.78, .02, .16), (.70, -.16, .13), (.55, -.30, .11), (.36, -.36, .10))):
+            far = (s * dx, -.01 * i, dz)
+            m.part("Wing" + side, leaf((0, 0, -.02 * i), far, w, .014, .04), (min(0, far[0]) - .18, -.12, min(0, dz) - .2), (max(0, far[0]) + .18, .14, max(0, dz) + .2), .014, 240,
+                   black if i != 3 else material("#2f7fb0", .5))
+    m.node("Load", (0, -.36, .02), "Toucan")
+    m.part("Load", gourdshape(), (-.25, -.3, -.25), (.25, .35, .25), .015, 700, material("#ffffff", .4), gourdtint)
+    m.save()
+    m = Model("Gourd", "Toucan")
+    m.node("Gourd")
+    m.part("Gourd", gourdshape(), (-.25, -.3, -.25), (.25, .35, .25), .014, 900, material("#ffffff", .4), gourdtint)
+    m.save()
+
+
+def gourdshape():
+    ribs = lambda p: .012 * np.cos(np.arctan2(p[:, 0], p[:, 2]) * 8)
+    f = smooth(.05, ellipsoid((0, -.06, 0), (.21, .18, .21)), ellipsoid((0, .12, 0), (.10, .10, .10)), cone((0, .2, 0), (.03, .28, 0), .025, .018))
+    return lambda p: f(p) + ribs(p) * (p[:, 1] < .1)
+
+
+def gourdtint(p, n):
+    top = smoothstep(.16, .22, p[:, 1])[:, None]
+    stripes = (.80 + .20 * np.cos(np.arctan2(p[:, 0], p[:, 2]) * 8))[:, None]
+    return (linear("#ff9a2e") * (1 - top) + linear("#5f7a2a") * top) * stripes
+
+
+def snapvine():
+    """The snapvine: leaves at its root, one piece of stem along +Z that the game repeats, and a head with two jaws."""
+    m = Model("Snapvine", "Snapvine")
+    m.node("Snapvine")
+    green, dark = material("#4b9a35", .5), material("#356b28", .6)
+    for i in range(7):
+        t = i * np.pi * 2 / 7
+        far = (np.cos(t) * .85, .10 + .06 * (i % 2), np.sin(t) * .85)
+        m.part("Snapvine", leaf((np.cos(t) * .08, .05, np.sin(t) * .08), far, .19, .012, .14), tuple(min(0, c) - .26 for c in far), tuple(max(0, c) + .26 for c in far),
+               .016, 260, green if i % 2 else dark)
+    m.part("Snapvine", ellipsoid((0, .05, 0), (.24, .16, .24)), (-.3, -.05, -.3), (.3, .28, .3), .02, 300, dark)
+    m.node("Stem", (0, 0, 0), "Snapvine")
+    m.part("Stem", union(cylinder((0, 0, 0), (0, 0, 1), .065), cone((0, .05, .5), (0, .13, .56), .022, .004)), (-.1, -.1, -.03), (.1, .16, 1.03), .02, 260, green)
+    m.node("Head", (0, 1.3, .5), "Snapvine")
+    m.part("Head", ellipsoid((0, 0, -.02), (.16, .16, .16)), (-.2, -.2, -.2), (.2, .2, .2), .015, 300, green)
+    for i in range(6):
+        t = i * np.pi / 3
+        far = (np.cos(t) * .36, np.sin(t) * .36, -.10)
+        m.part("Head", leaf((np.cos(t) * .10, np.sin(t) * .10, -.06), far, .10, .012, .02), tuple(min(0, c) - .16 for c in far), tuple(max(0, c) + .16 for c in far), .014, 160, material("#ffb52e", .5))
+    red = material("#ffffff", .35)
+    for name, s in (("Upper", 1), ("Lower", -1)):
+        m.node(name, (0, 0, .02), "Head")
+        dome = ellipsoid((0, 0, .26), (.27, .25, .33))
+        half = lambda p, s=s: np.maximum(np.maximum(dome(p), -(ellipsoid((0, 0, .27), (.22, .20, .28))(p))), .004 - s * p[:, 1])
+
+        def tint(p, n, s=s):
+            spots = np.sin(p[:, 0] * 26 + 1) * np.sin(p[:, 2] * 24) > .62
+            skin = np.where(spots[:, None], linear("#ffe9a8"), linear("#d9302c") if s > 0 else linear("#b8264a"))
+            inside = ellipsoid((0, 0, .26), (.25, .23, .31))(p) < 0
+            return np.where(inside[:, None], linear("#ff8fa0"), skin)
+        m.part(name, half, (-.32, min(0, s * .3) - .03, -.12), (.32, max(0, s * .3) + .03, .64), .014, 1500, red, tint)
+        teeth = []
+        for i in range(9):
+            a = np.radians(-80 + i * 20)
+            x, z = np.sin(a) * .245, .26 + np.cos(a) * .305
+            teeth.append(cone((x, s * .02, z), (x * .96, -s * .075, .26 + (z - .26) * .97), .026, .004))
+        m.part(name, union(*teeth), (-.32, -.12, .0), (.32, .12, .64), .011, 700, material("#fff8e6", .25))
+        if s > 0:
+            m.part(name, both(ellipsoid((.12, .20, .30), (.055, .06, .055))), (-.2, .1, .2), (.2, .3, .4), .011, 300, material("#fff8e6", .2))
+            m.part(name, both(ellipsoid((.128, .215, .342), (.026, .034, .02))), (-.2, .15, .3), (.2, .28, .4), .008, 200, material("#15100c", .1))
+    m.save()
+
+
 def torch():
     """Checkpoint: a carved post with a bowl. The game lights the fire."""
     m = Model("Torch")
@@ -437,6 +549,6 @@ def vine():
     m.save()
 
 
-ALL = dict(mango=mango, lantern=lantern, crab=crab, torch=torch, vine=vine, glowflower=glowflower, wings=wings, skyring=skyring, totem=totem, hookring=hookring, gadgets=gadgets, metalcrate=metalcrate, noseballoon=noseballoon, acorncap=acorncap, windchime=windchime)
+ALL = dict(mango=mango, lantern=lantern, crab=crab, torch=torch, vine=vine, glowflower=glowflower, wings=wings, skyring=skyring, totem=totem, hookring=hookring, shell=shell, toucan=toucan, snapvine=snapvine, gadgets=gadgets, metalcrate=metalcrate, noseballoon=noseballoon, acorncap=acorncap, windchime=windchime)
 for name in sys.argv[1:] or ALL:
     ALL[name]()

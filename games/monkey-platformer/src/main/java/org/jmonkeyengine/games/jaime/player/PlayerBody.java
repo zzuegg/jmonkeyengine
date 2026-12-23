@@ -1367,6 +1367,11 @@ public final class PlayerBody {
         return grounded;
     }
 
+    /** What he stands on, or null. */
+    public CollisionMesh getGround() {
+        return grounded ? ground : null;
+    }
+
     public int getHealth() {
         return health;
     }
