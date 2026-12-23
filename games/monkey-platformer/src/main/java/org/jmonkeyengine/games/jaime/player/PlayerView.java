@@ -26,6 +26,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import org.jmonkeyengine.games.jaime.world.Hook;
+import org.jmonkeyengine.games.jaime.world.Water;
 import org.jmonkeyengine.games.shared.monkey.Fur;
 import org.jmonkeyengine.games.shared.monkey.Prop;
 
@@ -41,6 +42,7 @@ public final class PlayerView {
     private static final String MOVE = "Move";
     /** How far in front of him a rope hangs that he holds. */
     private static final float HAND_DISTANCE = .17f;
+    private static final Vector3f MIDDLE = new Vector3f(0, .55f, 0);
     private static final Map<Ability, String> MASKS = Map.of(Ability.CHEST_DRUM, "MaskGogo", Ability.ACORN_COPTER, "MaskPip",
             Ability.NOSE_BALLOON, "MaskLulu", Ability.STRIPE_RUSH, "MaskDash", Ability.QUICK_FIX, "MaskNanaOrang",
             Ability.TAIL_HOOK, "MaskKiki");
@@ -73,6 +75,8 @@ public final class PlayerView {
     private float yaw;
     private float roll;
     private float pitch;
+    private float floating;
+    private final Quaternion lying = new Quaternion();
     private Move last;
     private float idleTime;
     private float blink;
@@ -240,11 +244,32 @@ public final class PlayerView {
         roll += (rollTarget - roll) * k;
         pitch += (pitchTarget - pitch) * k;
         lean.setLocalRotation(new Quaternion().fromAngles(pitch, 0, roll));
+        lieInWater(body, tpf);
 
         animate(body, speed, tpf);
         blink += tpf;
         boolean visible = !body.isSafe() || body.getMove() == Move.HURT || blink % .16f < .10f;
         model.setCullHint(visible ? Spatial.CullHint.Inherit : Spatial.CullHint.Always);
+    }
+
+    /** Turns him around his middle, so that his back points out of the water. */
+    private void lieInWater(PlayerBody body, float tpf) {
+        Water water = body.getWater();
+        floating += ((water == null ? 0 : 1) - floating) * (1 - (float) Math.exp(-(water == null ? 12 : 9) * tpf));
+        if (water != null) {
+            Quaternion wanted = new Quaternion().lookAt(body.getHeading(), water.getOut());
+            wanted = node.getLocalRotation().inverse().multLocal(wanted);
+            lying.slerp(wanted, 1 - (float) Math.exp(-9 * tpf));
+        }
+        if (floating < .01f) {
+            lying.loadIdentity();
+            lean.setLocalTranslation(0, 0, 0);
+            return;
+        }
+        Quaternion r = lean.getLocalRotation().clone();
+        r.slerp(lying, floating);
+        lean.setLocalRotation(r);
+        lean.setLocalTranslation(MIDDLE.subtract(r.mult(MIDDLE)));
     }
 
     /** Something on his body that has its own animation and can be hidden. */
@@ -381,6 +406,10 @@ public final class PlayerView {
             case SWIM -> {
                 play("Swim", .2f);
                 setSpeed(.45f + speed / 4.6f * .75f);
+            }
+            case FLOAT -> {
+                play("Swim", .2f);
+                setSpeed(.45f + body.getVelocity().length() / 5 * .75f);
             }
             case RUSH -> {
                 Vector3f wall = body.getRushWall();

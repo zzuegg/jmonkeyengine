@@ -86,7 +86,7 @@ public final class OrbitCamera {
         focus.x += (target.x - focus.x) * k;
         focus.z += (target.z - focus.z) * k;
         float dy = target.y - focus.y;
-        boolean settled = flying || body.isGrounded() || body.getMove() == Move.CLIMB || body.getMove() == Move.SWIM;
+        boolean settled = flying || body.isGrounded() || body.getMove() == Move.CLIMB || body.getMove() == Move.SWIM || body.getMove() == Move.FLOAT;
         float slack = settled ? 0 : 1.1f;
         float excess = dy > slack ? dy - slack : dy < -.4f ? dy + .4f : settled ? dy : 0;
         focus.y += excess * (1 - (float) Math.exp((dy < -.4f || !settled ? -9 : -5) * tpf));
@@ -96,12 +96,21 @@ public final class OrbitCamera {
             float diff = FastMath.normalize(body.getFacing() - yaw, -FastMath.PI, FastMath.PI);
             yaw += diff * (1 - (float) Math.exp(-3 * tpf));
             pitch += (.22f - body.getFlyPitch() * .55f - pitch) * (1 - (float) Math.exp(-2.5f * tpf));
+        } else if (body.getWater() != null && body.getWater().isRushing()) {
+            // the world turns enough by itself
+        } else if (body.getWater() != null && Math.abs(body.getWater().getOut().y) < .5f) {
+            // the stick means up and sideways on a wall, so he has to see it from the front
+            Vector3f out = body.getWater().getOut();
+            float diff = FastMath.normalize(FastMath.atan2(-out.x, -out.z) - yaw, -FastMath.PI, FastMath.PI);
+            yaw += diff * (1 - (float) Math.exp(-(handled > 1.2f ? 5 : 0) * tpf));
+            pitch += (.05f - pitch) * (1 - (float) Math.exp(-(handled > 1.2f ? 2.5f : 0) * tpf));
         } else if (follows && handled > 1.2f && speed > 1.5f && body.getMove() != Move.CLIMB && body.getMove() != Move.HURT) {
             float heading = FastMath.atan2(body.getVelocity().x, body.getVelocity().z);
             float diff = FastMath.normalize(heading - yaw, -FastMath.PI, FastMath.PI);
             // strongest when he runs sideways; running towards the camera does not turn it around
             yaw += FastMath.sin(diff) * (Math.abs(diff) > 2.4f ? .15f : 1) * 1.15f * Math.min(1, speed / 6) * tpf;
-            pitch += (.30f - pitch) * (1 - (float) Math.exp(-.6f * tpf));
+            boolean below = body.getWater() != null && body.getWater().getOut().y < 0;
+            pitch += ((below ? -.32f : .30f) - pitch) * (1 - (float) Math.exp((below ? -4f : -.6f) * tpf));
         }
 
         float cp = FastMath.cos(pitch);
