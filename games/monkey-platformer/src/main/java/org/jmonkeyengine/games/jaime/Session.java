@@ -34,6 +34,7 @@ import org.jmonkeyengine.games.jaime.player.Move;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
 import org.jmonkeyengine.games.jaime.player.PlayerListener;
 import org.jmonkeyengine.games.jaime.player.PlayerView;
+import org.jmonkeyengine.games.jaime.save.Progress;
 import org.jmonkeyengine.games.jaime.world.CollisionWorld;
 import org.jmonkeyengine.games.jaime.world.Hook;
 import org.jmonkeyengine.games.jaime.world.Level;
@@ -52,6 +53,9 @@ public final class Session implements PlayerListener {
 
     private static final ColorRGBA FIREFLIES = new ColorRGBA(1, .8f, .3f, 1);
     private static final float DRUM_RADIUS = 7;
+    /** The group of the lantern that appears for many mangoes. */
+    private static final String MANY_MANGOES = "mangoes";
+    private static final int MANGOES_FOR_LANTERN = 100;
 
     /** What the screen should tell the player. */
     public interface Messages {
@@ -82,7 +86,10 @@ public final class Session implements PlayerListener {
     private float previousFacing;
     private float accumulator;
     private float time;
+    private final Progress.World progress;
     private int mangoes;
+    private int lanternsInLevel;
+    private boolean manyMangoes;
     private int mangoChain;
     private float mangoChainTime;
     private Checkpoint checkpoint;
@@ -92,7 +99,15 @@ public final class Session implements PlayerListener {
     private float pause;
     private boolean cameraReset = true;
 
+    /** Visits a level for the first time, without remembering anything. */
     public Session(AssetManager assets, Level level, WorldRules rules, Camera camera, Sounds sounds, Messages messages) {
+        this(assets, level, rules, camera, sounds, messages, new Progress().getWorld(""));
+    }
+
+    /** @param progress what was found here before; new lanterns are added to it */
+    public Session(AssetManager assets, Level level, WorldRules rules, Camera camera, Sounds sounds, Messages messages,
+            Progress.World progress) {
+        this.progress = progress;
         this.assets = assets;
         this.level = level;
         this.rules = rules;
@@ -122,12 +137,16 @@ public final class Session implements PlayerListener {
         for (Hook hook : level.getHooks()) {
             add(new HookView(this, hook));
         }
+        quests.add(MANY_MANGOES, false);
         int number = 0;
         for (Level.Marker m : level.getMarkers()) {
             switch (m.kind()) {
                 case "mango" -> add(new Mango(this, m.position()));
-                case "lantern" -> add(new Lantern(this, m.text("id", "lantern" + number++), m.text("name", "A lost lantern"),
+                case "lantern" -> {
+                    lanternsInLevel++;
+                    add(new Lantern(this, m.text("id", "lantern" + number++), m.text("name", "A lost lantern"),
                         m.text("group", null), m.position()));
+                }
                 case "glowflower" -> add(new GlowFlower(this, m.position()));
                 case "bandit" -> add(new Bandit(this, m.position(), m.yaw(), m.number("radius", 14)));
                 case "ring" -> add(new SkyRing(this, m));
@@ -152,6 +171,7 @@ public final class Session implements PlayerListener {
             }
         }
         rules.start(this);
+        progress.setLanternsInWorld(lanternsInLevel);
     }
 
     /** Adds something to the level from the next step on. */
@@ -235,6 +255,13 @@ public final class Session implements PlayerListener {
         }
     }
 
+    /** Takes him back to the last torch he lit, for a player who is stuck. */
+    public void returnToCheckpoint() {
+        if (isPlaying()) {
+            wakeUp(true);
+        }
+    }
+
     private void wakeUp(boolean rested) {
         if (rested) {
             player.restore();
@@ -250,6 +277,12 @@ public final class Session implements PlayerListener {
 
     public void addMango(Vector3f at) {
         mangoes++;
+        progress.setMangoes(mangoes);
+        if (mangoes >= MANGOES_FOR_LANTERN && !manyMangoes) {
+            manyMangoes = true;
+            quests.advance(MANY_MANGOES, 1);
+            messages.hint(MANGOES_FOR_LANTERN + " mangoes! A lantern shines where you arrived.");
+        }
         player.addGlow(.12f);
         player.heal(mangoes % 10 == 0 ? 1 : 0);
         mangoChain = mangoChainTime > 0 ? mangoChain + 1 : 0;
@@ -275,6 +308,7 @@ public final class Session implements PlayerListener {
     public void collectLantern(Lantern lantern) {
         found = lantern;
         lanterns.add(lantern.getId());
+        progress.getLanterns().add(lantern.getId());
         pause = 3.2f;
         player.celebrate(cameraYaw + FastMath.PI);
         sounds.play(Sounds.Id.LANTERN, player.getPosition(), 1, 0);
@@ -495,10 +529,22 @@ public final class Session implements PlayerListener {
         return mangoes;
     }
 
+    /** How many different lanterns were found here, on earlier visits too. */
     public int getLanternCount() {
-        return lanterns.size();
+        return progress.getLanterns().size();
     }
 
+    /** How many lanterns there are. */
+    public int getLanternsInLevel() {
+        return lanternsInLevel;
+    }
+
+    /** True if a lantern was found, now or on an earlier visit. */
+    public boolean isFound(String lantern) {
+        return progress.getLanterns().contains(lantern);
+    }
+
+    /** The lanterns of this visit. */
     public Set<String> getLanterns() {
         return lanterns;
     }

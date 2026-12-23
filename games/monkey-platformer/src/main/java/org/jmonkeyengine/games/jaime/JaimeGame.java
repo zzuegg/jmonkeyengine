@@ -4,35 +4,74 @@ import com.jme3.app.SimpleApplication;
 import com.jme3.app.state.ConstantVerifierState;
 import com.jme3.audio.AudioListenerState;
 import com.jme3.system.AppSettings;
+import com.jme3.system.JmeSystem;
+import org.jmonkeyengine.games.jaime.save.Options;
+import org.jmonkeyengine.games.jaime.save.Storage;
+import org.jmonkeyengine.games.jaime.ui.GameUi;
 
 /** Jaime and the Lost Lanterns. */
 public final class JaimeGame extends SimpleApplication {
 
-    private final String level;
+    private static final int WIDTH = 1280;
+    private static final int HEIGHT = 720;
 
-    private JaimeGame(String level) {
+    private final GameFlow flow;
+
+    private JaimeGame(Storage storage, String testLevel) {
         super(new ConstantVerifierState(), new AudioListenerState());
-        this.level = level;
+        flow = new GameFlow(storage, testLevel, this::changeDisplay);
     }
 
+    /** @param args the name of a level to try without saving, or nothing for the whole game */
     public static void main(String[] args) {
-        JaimeGame game = new JaimeGame(args.length > 0 ? args[0] : "MangoCove");
+        Storage storage = new Storage(JmeSystem.getStorageFolder().toPath().resolve("jaime-lost-lanterns"));
+        JaimeGame game = new JaimeGame(storage, args.length > 0 ? args[0] : null);
         AppSettings settings = new AppSettings(true);
         settings.setTitle("Jaime and the Lost Lanterns");
-        settings.setResolution(1280, 720);
         settings.setResizable(true);
-        settings.setVSync(true);
         settings.setSamples(4);
         settings.setUseJoysticks(true);
         settings.setGammaCorrection(true);
+        apply(storage.loadOptions(), settings);
         game.setSettings(settings);
         game.setShowSettings(false);
         game.start();
     }
 
+    private static void apply(Options options, AppSettings settings) {
+        settings.setVSync(options.verticalSync);
+        settings.setFullscreen(options.fullscreen);
+        // no size means the size of the screen
+        settings.setResolution(options.fullscreen ? -1 : WIDTH, options.fullscreen ? -1 : HEIGHT);
+    }
+
+    private void changeDisplay(Options options) {
+        AppSettings now = context.getSettings();
+        if (now.isFullscreen() != options.fullscreen || now.isVSync() != options.verticalSync) {
+            AppSettings changed = new AppSettings(false);
+            changed.copyFrom(now);
+            boolean resized = now.isFullscreen() != options.fullscreen;
+            int width = now.getWidth();
+            int height = now.getHeight();
+            apply(options, changed);
+            if (!resized) {
+                changed.setResolution(width, height);
+            }
+            setSettings(changed);
+            restart();
+        }
+    }
+
     @Override
     public void simpleInitApp() {
         inputManager.deleteMapping(INPUT_MAPPING_EXIT);          // Esc pauses
-        stateManager.attach(new GameState(level, null));
+        stateManager.attach(new GameUi());
+        stateManager.attach(flow);
+    }
+
+    @Override
+    public void loseFocus() {
+        super.loseFocus();
+        enqueue(flow::pause);
     }
 }
