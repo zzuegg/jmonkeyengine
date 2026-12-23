@@ -1,0 +1,26 @@
+MaterialDef Ray Traced Shadows {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        AccelerationStructure Scene
+        Texture2D Depth
+        Texture2D BlueNoise -LINEAR
+        Matrix4 InverseViewProjection
+        Vector3 CameraLocation
+        Vector3 CameraForward
+        Int Frame
+        Int LightCount
+        Vector4Array LightPositions
+        Vector4Array LightCones
+        Vector4Array LightShapes
+    }
+
+    Technique {
+        VertexShader   Slang : Common/ShaderLib/Fullscreen.slang
+        FragmentShader Slang : Common/MatDefs/RayTracing/ShadowTrace.slang
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+        }
+    }
+}

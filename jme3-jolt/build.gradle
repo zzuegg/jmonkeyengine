@@ -1,0 +1,65 @@
+// The classes that don't touch the native engine are the same for both physics
+// modules. They live in jme3-jbullet and are compiled into this module as well.
+// These are the ones that jme3-jolt replaces:
+def replacedClasses = [
+        'com/jme3/bullet/PhysicsSpace.java',
+        'com/jme3/bullet/collision/PhysicsCollisionEvent.java',
+        'com/jme3/bullet/collision/PhysicsCollisionEventFactory.java',
+        'com/jme3/bullet/collision/PhysicsCollisionObject.java',
+        'com/jme3/bullet/collision/shapes/*CollisionShape.java',
+        'com/jme3/bullet/joints/*Joint.java',
+        'com/jme3/bullet/joints/motors/*Motor.java',
+        'com/jme3/bullet/objects/Physics*.java',
+        'com/jme3/bullet/objects/VehicleWheel.java',
+        'com/jme3/bullet/objects/infos/RigidBodyMotionState.java',
+        'com/jme3/bullet/util/Converter.java',
+        'com/jme3/bullet/util/DebugShapeFactory.java',
+]
+
+def sharedSources = tasks.register('sharedSources', Sync) {
+    description = 'Collects the physics classes shared with jme3-jbullet.'
+    from(project(':jme3-jbullet').file('src/main/java')) {
+        exclude replacedClasses
+    }
+    into layout.buildDirectory.dir('shared-sources')
+}
+
+def sharedTestSources = tasks.register('sharedTestSources', Sync) {
+    description = 'Collects the physics tests shared with jme3-jbullet.'
+    from project(':jme3-jbullet').file('src/test/java')
+    into layout.buildDirectory.dir('shared-test-sources')
+}
+
+sourceSets {
+    main {
+        java {
+            srcDir sharedSources
+        }
+    }
+    test {
+        java {
+            srcDir sharedTestSources
+        }
+
+        System.setProperty "java.awt.headless", "true"
+    }
+}
+
+dependencies {
+    api project(':jme3-core')
+    api project(':jme3-terrain')
+    api libs.jolt.jni
+
+    // Desktop applications already have this module; Android ones must not.
+    compileOnly project(':jme3-desktop')
+
+    runtimeOnly variantOf(libs.jolt.jni) { classifier('ReleaseSp') }
+    runtimeOnly variantOf(libs.jolt.jni.linux.arm64) { classifier('ReleaseSp') }
+    runtimeOnly variantOf(libs.jolt.jni.windows.x8664) { classifier('ReleaseSp') }
+    runtimeOnly variantOf(libs.jolt.jni.windows.arm64) { classifier('ReleaseSp') }
+    runtimeOnly variantOf(libs.jolt.jni.macos.x8664) { classifier('ReleaseSp') }
+    runtimeOnly variantOf(libs.jolt.jni.macos.arm64) { classifier('ReleaseSp') }
+
+    testRuntimeOnly project(':jme3-desktop')
+    testRuntimeOnly libs.jme3.testdata
+}

@@ -31,7 +31,8 @@
  */
 /**
  * Realistic open water: a statistical wave model that can be queried on the
- * CPU, its real-time simulation on the GPU, and the filter that draws it.
+ * CPU, its real-time simulation on the GPU, and what draws it. Start with
+ * {@link com.jme3.water.ocean.Ocean}.
  * <p>
  * This package lives beside {@link com.jme3.water.WaterFilter}, which it
  * neither changes nor replaces.

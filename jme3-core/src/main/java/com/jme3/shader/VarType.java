@@ -37,6 +37,7 @@ import com.jme3.math.Matrix4f;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.math.Vector4f;
+import com.jme3.raytracing.RayTracingScene;
 import com.jme3.shader.bufferobject.BufferObject;
 import com.jme3.texture.Texture;
 import com.jme3.texture.Texture2D;
@@ -80,7 +81,10 @@ public enum VarType {
     Image3D(false, false, true, "image3D", TextureImage.class),
     
     UniformBufferObject(false, false, "custom", BufferObject.class),
-    ShaderStorageBufferObject(false, false, "custom", BufferObject.class);
+    ShaderStorageBufferObject(false, false, "custom", BufferObject.class),
+
+    /** A scene that shaders can trace rays in. Requires {@link com.jme3.renderer.Caps#RayQuery}. */
+    AccelerationStructure(false, false, "accelerationStructureEXT", RayTracingScene.class);
 
     private boolean usesMultiData = false;
     private boolean textureType = false;

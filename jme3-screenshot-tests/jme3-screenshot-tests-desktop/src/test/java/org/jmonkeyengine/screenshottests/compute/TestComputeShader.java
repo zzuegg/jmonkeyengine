@@ -36,7 +36,6 @@ import com.jme3.app.SimpleApplication;
 import com.jme3.app.state.BaseAppState;
 import com.jme3.asset.AssetKey;
 import com.jme3.asset.AssetManager;
-import com.jme3.renderer.Caps;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
 import com.jme3.renderer.TextureUnitException;
@@ -44,6 +43,7 @@ import com.jme3.shader.Shader;
 import com.jme3.shader.ShaderBufferBlock.BufferType;
 import com.jme3.shader.VarType;
 import com.jme3.shader.bufferobject.BufferObject;
+import com.jme3.system.AppSettings;
 import com.jme3.texture.Image.Format;
 import com.jme3.texture.Texture2D;
 import com.jme3.texture.TextureImage;
@@ -63,6 +63,8 @@ public class TestComputeShader extends ScreenshotTestDesktopBase {
 
     @Test
     public void testComputeShader() {
+        Assumptions.assumeFalse(AppSettings.ANGLE_GLES3.equals(System.getProperty("jme.screenshot.renderer")),
+                "The renderer for OpenGL ES has no compute shaders");
         screenshotTest(new ComputeState()).setFramesToTakeScreenshotsOn(1, 4).run(new DesktopRunner());
     }
 
@@ -76,7 +78,6 @@ public class TestComputeShader extends ScreenshotTestDesktopBase {
 
         @Override
         protected void initialize(Application app) {
-            Assumptions.assumeTrue(app.getRenderer().getCaps().contains(Caps.ComputeShader));
             colors.initializeEmpty(8 * 16);
             colorShader = load(app.getAssetManager(), "ComputeTest/Colors.comp");
             imageShader = load(app.getAssetManager(), "ComputeTest/Image.comp");

@@ -91,7 +91,9 @@ final class VulkanBufferPool {
             return new VulkanBuffer(device, size, usage, memory);
         }
         shelf.frames.removeLast();
-        return shelf.buffers.removeLast();
+        VulkanBuffer buffer = shelf.buffers.removeLast();
+        buffer.contentId = device.nextId();
+        return buffer;
     }
 
     /** Takes back a buffer that the GPU doesn't use any more. */

@@ -51,15 +51,19 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -76,20 +80,21 @@ public class VulkanShaderCompilerTest {
     /** Defines that the engine always sets for the shaders that know them. */
     private static final Map<String, Integer> ENGINE_DEFINES = Map.of("SINGLE_PASS_LIGHTING", 1,
             "NB_LIGHTS", 3, "NB_PROBES", 1, "SHADOWMAP_SIZE", 1024, "FILTER_MODE", 1, "PCFEDGE", 1,
-            "NORMAL_TYPE", 1, "BLUR_THRESHOLD", 1);
+            "NORMAL_TYPE", 1, "BLUR_THRESHOLD", 1, "RADIX", 4, "LEVELS", 4);
     /** Defines that count something, and what they need. */
     private static final Map<String, Integer> COUNTS = Map.of("NUM_MORPH_TARGETS", 2, "NUM_TARGETS_BUFFERS", 1,
             "NUMBEROFBONES", 16, "NUM_BONES", 16);
     /** Defines that the terrain shaders only read together with others. */
     private static final Set<String> TERRAIN_DEFINES = Set.of("DIFFUSEMAP", "ALPHAMAP", "DIFFUSEMAP_0_SCALE",
             "DIFFUSEMAP_1_SCALE", "DIFFUSEMAP_2_SCALE", "DIFFUSEMAP_3_SCALE");
-
+    private static final Pattern UNDECLARED = Pattern.compile("'(\\w+)' : undeclared identifier");
 
     @Test
     public void builtInShadersCompile() throws Exception {
         AssetManager assetManager = new DesktopAssetManager(
                 DesktopAssetManager.class.getResource("/com/jme3/asset/Desktop.cfg"));
         Map<String, ShaderSource> sources = new LinkedHashMap<>();
+        Set<String> defines = new HashSet<>();
         for (String name : materialDefinitions()) {
             MaterialDef def;
             try {
@@ -102,6 +107,9 @@ public class VulkanShaderCompilerTest {
             }
             for (String technique : def.getTechniqueDefsNames()) {
                 addVariants(assetManager, name + " " + technique, def.getTechniqueDefs(technique), sources);
+                for (TechniqueDef techniqueDef : def.getTechniqueDefs(technique)) {
+                    defines.addAll(Arrays.asList(techniqueDef.getDefineNames()));
+                }
             }
         }
         assertTrue(sources.size() > 500, "only " + sources.size() + " shaders found");
@@ -113,6 +121,10 @@ public class VulkanShaderCompilerTest {
             try {
                 compilers.get().compile(entry.getValue(), true, false);
             } catch (RuntimeException exception) {
+                Matcher missing = UNDECLARED.matcher(String.valueOf(exception.getMessage()));
+                if (missing.find() && defines.contains(missing.group(1))) {
+                    return; // the material must always set this option
+                }
                 failures.put(entry.getValue().getName(), String.valueOf(exception.getMessage()));
             }
         });

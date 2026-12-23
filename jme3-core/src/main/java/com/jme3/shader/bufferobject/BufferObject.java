@@ -104,6 +104,7 @@ public class BufferObject extends NativeObject implements Savable {
     protected transient DirtyRegionsIterator dirtyRegionsIterator;
 
     protected ByteBuffer data = null;
+    private int gpuOnlySize;
     protected ArrayList<BufferRegion> regions = new ArrayList<BufferRegion>();
     private String name;
 
@@ -148,11 +149,38 @@ public class BufferObject extends NativeObject implements Savable {
 
 
     /**
+     * Makes this a buffer that only shaders write and read. It takes no memory
+     * on the CPU, and its contents are undefined until a shader writes them. Any
+     * data that was set before is lost.
+     *
+     * @param length the size in bytes (greater than 0)
+     */
+    public void initializeGpuOnly(int length) {
+        if (length <= 0) {
+            throw new IllegalArgumentException("The size must be greater than 0: " + length);
+        }
+        setData(null);
+        unsetRegions();
+        gpuOnlySize = length;
+        setUpdateNeeded();
+    }
+
+    /**
+     * Returns the size set by {@link #initializeGpuOnly(int)}.
+     *
+     * @return the size in bytes, or 0 if the contents come from the CPU
+     */
+    public int getGpuOnlySize() {
+        return gpuOnlySize;
+    }
+
+    /**
      * Initialize an empty buffer object of the given length
      * 
      * @param length expected length of the buffer object
      */
     public void initializeEmpty(int length) {
+        gpuOnlySize = 0;
         if (data != null) {
             BufferUtils.destroyDirectBuffer(data);
         }
@@ -166,6 +194,7 @@ public class BufferObject extends NativeObject implements Savable {
      * @param data ByteBuffer containing the data to pass
      */
     public void setData(ByteBuffer data) {
+        gpuOnlySize = 0;
         if (data == null) {
             if (this.data != null) {
                 BufferUtils.destroyDirectBuffer(this.data);
@@ -339,6 +368,7 @@ public class BufferObject extends NativeObject implements Savable {
         oc.write(natureHint.ordinal(), "natureHint", 0);
         oc.writeSavableArrayList(regions, "regions", null);
         oc.write(data, "data", null);
+        oc.write(gpuOnlySize, "gpuOnlySize", 0);
     }
 
     @Override
@@ -352,6 +382,7 @@ public class BufferObject extends NativeObject implements Savable {
             regions.addAll(readRegions);
         }
         data = ic.readByteBuffer("data", null);
+        gpuOnlySize = ic.readInt("gpuOnlySize", 0);
         setUpdateNeeded(true);
     }
 

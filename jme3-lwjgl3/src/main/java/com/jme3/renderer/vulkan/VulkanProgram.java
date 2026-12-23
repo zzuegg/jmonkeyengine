@@ -36,6 +36,7 @@ import com.jme3.math.Quaternion;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.math.Vector4f;
+import com.jme3.raytracing.RayTracingScene;
 import com.jme3.renderer.RendererException;
 import com.jme3.scene.VertexBuffer;
 import com.jme3.shader.Shader.ShaderType;
@@ -66,6 +67,7 @@ import org.lwjgl.vulkan.VkShaderModuleCreateInfo;
 import static org.lwjgl.system.MemoryStack.stackPush;
 import static org.lwjgl.util.spvc.Spv.*;
 import static org.lwjgl.util.spvc.Spvc.*;
+import static org.lwjgl.vulkan.KHRAccelerationStructure.VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
 import static org.lwjgl.vulkan.VK13.*;
 
 /**
@@ -156,7 +158,7 @@ final class VulkanProgram {
     }
 
     enum ResourceKind {
-        Texture, StorageImage, UniformBuffer, StorageBuffer
+        Texture, StorageImage, UniformBuffer, StorageBuffer, AccelerationStructure
     }
 
     /** A texture, image or buffer that the shader reads. */
@@ -178,6 +180,8 @@ final class VulkanProgram {
         final int[] units;
         /** For buffers bound by name. */
         BufferObject buffer;
+        /** For acceleration structures. */
+        RayTracingScene scene;
 
         Resource(String name, ResourceKind kind, int binding, int count, int viewType, int baseType,
                 boolean shadow, boolean multisampled, boolean readOnly, int declaredBinding) {
@@ -202,6 +206,8 @@ final class VulkanProgram {
                     return VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
                 case UniformBuffer:
                     return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+                case AccelerationStructure:
+                    return VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
                 default:
                     return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
             }
@@ -601,6 +607,7 @@ final class VulkanProgram {
                 for (int i = 0; i < buffers.capacity(); i++) {
                     addBuffer(buffers.get(i), ResourceKind.StorageBuffer);
                 }
+                addScenes(list(stack, SPVC_RESOURCE_TYPE_ACCELERATION_STRUCTURE));
             }
         }
 
@@ -641,9 +648,12 @@ final class VulkanProgram {
         }
 
         private void addBuffer(SpvcReflectedResource block, ResourceKind kind) {
-            String name = spvc_compiler_get_name(compiler, block.base_type_id());
+            // GLSL calls it by the name of the block, Slang by the name of the variable, since all its
+            // structured buffers have the same type.
+            String typeName = spvc_compiler_get_name(compiler, block.base_type_id());
+            String name = stage.precompiled ? spvc_compiler_get_name(compiler, block.id()) : typeName;
             if (name == null || name.isEmpty()) {
-                name = block.nameString();
+                name = stage.precompiled ? typeName : block.nameString();
             }
             Resource resource = resourcesByName.get(name);
             if (resource == null) {
@@ -654,6 +664,20 @@ final class VulkanProgram {
             }
             resource.stages |= stage.flag;
             bind(block.id(), RESOURCE_SET, resource.binding);
+        }
+
+        private void addScenes(SpvcReflectedResource.Buffer scenes) {
+            for (int i = 0; i < scenes.capacity(); i++) {
+                SpvcReflectedResource scene = scenes.get(i);
+                Resource resource = resourcesByName.get(scene.nameString());
+                if (resource == null) {
+                    resource = new Resource(scene.nameString(), ResourceKind.AccelerationStructure,
+                            resources.size(), 1, -1, 0, false, false, true, 0);
+                    add(resource);
+                }
+                resource.stages |= stage.flag;
+                bind(scene.id(), RESOURCE_SET, resource.binding);
+            }
         }
 
         private boolean isReadOnlyBuffer(int variable) {
@@ -812,7 +836,10 @@ final class VulkanProgram {
             return false;
         }
         boolean changed = false;
-        if (value instanceof Integer) {
+        if (value instanceof RayTracingScene) {
+            changed = resource.scene != value;
+            resource.scene = (RayTracingScene) value;
+        } else if (value instanceof Integer) {
             int unit = (Integer) value;
             changed = resource.units[0] != unit;
             resource.units[0] = unit;

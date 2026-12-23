@@ -1,0 +1,6 @@
+Material Sail : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.70 0.60 0.42 1.0
+        Roughness : 0.95
+    }
+}

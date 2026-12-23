@@ -227,6 +227,14 @@ public class VertexBuffer extends NativeObject implements Savable, Cloneable {
         MorphTarget11,
         MorphTarget12,
         MorphTarget13,
+        /**
+         * Tells each instance of a skinned mesh where its joint matrices are.
+         * <p>
+         * Format should be {@link Format#Float} and number of components
+         * should be 4: the first joint of the current pose, the first joint of
+         * the previous pose, and two reserved values.
+         */
+        InstanceSkin,
     }
 
     /**
@@ -333,6 +341,7 @@ public class VertexBuffer extends NativeObject implements Savable, Cloneable {
     protected boolean normalized = false;
     protected int instanceSpan = 0;
     protected transient boolean dataSizeChanged = false;
+    private transient int updateCount;
     protected String name;
 
     /**
@@ -534,6 +543,22 @@ public class VertexBuffer extends NativeObject implements Savable, Cloneable {
      */
     public void setNormalized(boolean normalized) {
         this.normalized = normalized;
+    }
+
+    @Override
+    public void setUpdateNeeded() {
+        super.setUpdateNeeded();
+        updateCount++;
+    }
+
+    /**
+     * Counts how often the data was changed. Whoever keeps a copy of the data
+     * can compare it to find out whether the copy is out of date.
+     *
+     * @return a number that is different after every change
+     */
+    public int getUpdateCount() {
+        return updateCount;
     }
 
     /**

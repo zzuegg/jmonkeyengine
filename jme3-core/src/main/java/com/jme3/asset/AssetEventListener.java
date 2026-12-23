@@ -73,4 +73,13 @@ public interface AssetEventListener {
      */
     public void assetDependencyNotFound(AssetKey parentKey, AssetKey dependentAssetKey);
 
+    /**
+     * Called on the application thread when an asset has been updated because its
+     * file was changed. This only happens after a call to
+     * {@link AssetManager#setHotReload(boolean)}.
+     *
+     * @param key the key of the asset
+     */
+    public default void assetReloaded(AssetKey key) {
+    }
 }

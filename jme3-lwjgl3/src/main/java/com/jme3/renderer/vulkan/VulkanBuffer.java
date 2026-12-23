@@ -37,9 +37,11 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.util.vma.VmaAllocationCreateInfo;
 import org.lwjgl.util.vma.VmaAllocationInfo;
 import org.lwjgl.vulkan.VkBufferCreateInfo;
+import org.lwjgl.vulkan.VkBufferDeviceAddressInfo;
 
 import static org.lwjgl.system.MemoryStack.stackPush;
 import static org.lwjgl.util.vma.Vma.*;
+import static org.lwjgl.vulkan.KHRAccelerationStructure.VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
 import static org.lwjgl.vulkan.VK13.*;
 
 /**
@@ -59,6 +61,8 @@ final class VulkanBuffer {
     enum Memory {
         /** GPU memory. The CPU writes directly when the hardware allows it. */
         Device,
+        /** GPU memory that only the GPU accesses. */
+        Private,
         /** CPU-visible memory for data written by the CPU every frame or so. */
         Upload,
         /** CPU-visible memory for reading results back. */
@@ -67,6 +71,7 @@ final class VulkanBuffer {
 
     /** A number that is never reused, unlike the handle. */
     final long id;
+    private final VulkanDevice device;
     private final long allocator;
     private final long allocation;
     final long handle;
@@ -77,13 +82,23 @@ final class VulkanBuffer {
     final long address;
     /** The {@link VulkanCommands#recordingId()} when the main commands used the buffer last. */
     long usedIn = -1;
+    /** Another number each time the {@link VulkanBufferPool} hands out the buffer for new data. */
+    long contentId;
+    private long deviceAddress;
 
     VulkanBuffer(VulkanDevice device, long size, int usage, Memory memory) {
         this.id = device.nextId();
+        this.contentId = id;
         this.allocator = device.allocator;
         this.size = Math.max(size, 4);
         this.usage = usage;
         this.memory = memory;
+        this.device = device;
+        if (device.rayQuery && (usage & (VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT)) != 0) {
+            // Rays may be traced against whatever can be drawn.
+            usage |= VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR
+                    | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+        }
         try (MemoryStack stack = stackPush()) {
             VkBufferCreateInfo info = VkBufferCreateInfo.calloc(stack).sType$Default()
                     .size(this.size).usage(usage);
@@ -95,6 +110,9 @@ final class VulkanBuffer {
                             .flags(VMA_ALLOCATION_CREATE_MAPPED_BIT
                                     | VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT
                                     | VMA_ALLOCATION_CREATE_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD_BIT);
+                    break;
+                case Private:
+                    allocationInfo.usage(VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE);
                     break;
                 case Upload:
                     allocationInfo.flags(VMA_ALLOCATION_CREATE_MAPPED_BIT
@@ -120,6 +138,17 @@ final class VulkanBuffer {
     /** Makes CPU writes visible to the GPU. Does nothing for coherent memory. */
     void flush(long offset, long length) {
         vmaFlushAllocation(allocator, allocation, offset, length);
+    }
+
+    /** Returns the GPU address. The buffer needs VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT. */
+    long deviceAddress() {
+        if (deviceAddress == 0L) {
+            try (MemoryStack stack = stackPush()) {
+                deviceAddress = vkGetBufferDeviceAddress(device.device,
+                        VkBufferDeviceAddressInfo.calloc(stack).sType$Default().buffer(handle));
+            }
+        }
+        return deviceAddress;
     }
 
     void destroy() {

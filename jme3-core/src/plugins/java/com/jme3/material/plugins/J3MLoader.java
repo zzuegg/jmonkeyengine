@@ -558,7 +558,8 @@ public class J3MLoader implements AssetLoader {
                 split[0].equals("FragmentShader") ||
                 split[0].equals("GeometryShader") ||
                 split[0].equals("TessellationControlShader") ||
-                split[0].equals("TessellationEvaluationShader")) {
+                split[0].equals("TessellationEvaluationShader") ||
+                split[0].equals("ComputeShader")) {
             readShaderStatement(statement.getLine());
         }else if (split[0].equals("LightMode")){
             readLightMode(statement.getLine());
@@ -678,7 +679,8 @@ public class J3MLoader implements AssetLoader {
             // is now done by TechniqueDef.
             technique.setShaderFile(technique.hashCode() + "", technique.hashCode() + "", "GLSL100", "GLSL100");
             techniqueDefs.add(technique);
-        }else if (shaderNames.containsKey(Shader.ShaderType.Vertex) && shaderNames.containsKey(Shader.ShaderType.Fragment)) {
+        }else if (shaderNames.containsKey(Shader.ShaderType.Vertex) && shaderNames.containsKey(Shader.ShaderType.Fragment)
+                || shaderNames.containsKey(Shader.ShaderType.Compute)) {
             if (shaderLanguages.size() > 1) {
                 for (int i = 1; i < shaderLanguages.size(); i++) {
                     cloner.clearIndex();
@@ -713,7 +715,24 @@ public class J3MLoader implements AssetLoader {
         presetDefines.clear();
     }
 
+    /**
+     * Forgets what the previous load left behind. A loader is used again for
+     * the next file, also after a file that could not be read to its end.
+     */
+    private void reset() {
+        material = null;
+        materialDef = null;
+        technique = null;
+        renderState = null;
+        isUseNodes = false;
+        langSize = 0;
+        presetDefines.clear();
+        shaderLanguages.clear();
+        shaderNames.clear();
+    }
+
     private void loadFromRoot(List<Statement> roots) throws IOException{
+        reset();
         if (roots.size() == 2){
             Statement exception = roots.get(0);
             String line = exception.getLine();
@@ -754,7 +773,12 @@ public class J3MLoader implements AssetLoader {
 
             String extendedMat = split[1].trim();
 
+            // The definition may be loaded by this same loader, which
+            // replaces the key and leaves the definition's state behind.
+            AssetKey materialKey = key;
             MaterialDef def = assetManager.loadAsset(new AssetKey<MaterialDef>(extendedMat));
+            key = materialKey;
+            reset();
             if (def == null) {
                 throw new MatParseException("Extended material " + extendedMat + " cannot be found.", materialStat);
             }
@@ -838,7 +862,8 @@ public class J3MLoader implements AssetLoader {
 
     protected void initNodesLoader() {
         if (!isUseNodes) {
-            isUseNodes = shaderNames.get(Shader.ShaderType.Vertex) == null && shaderNames.get(Shader.ShaderType.Fragment) == null;
+            isUseNodes = shaderNames.get(Shader.ShaderType.Vertex) == null && shaderNames.get(Shader.ShaderType.Fragment) == null
+                    && shaderNames.get(Shader.ShaderType.Compute) == null;
             if (isUseNodes) {
                 if (nodesLoaderDelegate == null) {
                     nodesLoaderDelegate = new ShaderNodeLoaderDelegate();

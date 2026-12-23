@@ -1,0 +1,142 @@
+#ifndef __GBUFFER_LIB__
+#define __GBUFFER_LIB__
+
+/*
+ * The layout of the G-buffer. A technique named "GBuffer" writes it:
+ *
+ *   #define CUSTOM_FRAGMENT_OUTPUTS
+ *   #define GBUFFER_OUTPUTS
+ *   #import "Common/ShaderLib/GLSLCompat.glsllib"
+ *   #import "Common/ShaderLib/GBuffer.glsllib"
+ *   void main() {
+ *       GBufferSurface surface = GBuffer_newSurface(normal);
+ *       surface.baseColor = ...
+ *       GBuffer_write(surface);
+ *   }
+ *
+ *   0 RGBA8        square root of the base color, ambient occlusion
+ *   1 RG16F        normal in world space, octahedral, -1 to 1
+ *   2 RGBA8        metallic, roughness, square root of the reflectance,
+ *                  shading model (lower 4 bits) and excluded decal layers (upper 4 bits)
+ *   3 RGB111110F   emission and baked light
+ */
+
+struct GBufferSurface {
+    vec3 baseColor;
+    float occlusion;
+    vec3 normal;        // world space, length 1
+    float metallic;
+    float roughness;    // perceptual, its square is the width of the highlight
+    float reflectance;  // reflected from the front where not metallic (F0), usually 0.04
+    float shadingModel; // one of the constants below, up to 15
+    float excludedDecalLayers; // one bit for each of 4 layers that do not reach this surface
+    vec3 emission;      // light that is added as it is, including baked light
+};
+
+const float GBUFFER_MODEL_NONE = 0.0;
+const float GBUFFER_MODEL_STANDARD = 1.0;
+
+GBufferSurface GBuffer_newSurface(vec3 normal) {
+    GBufferSurface surface;
+    surface.baseColor = vec3(1.0);
+    surface.occlusion = 1.0;
+    surface.normal = normal;
+    surface.metallic = 0.0;
+    surface.roughness = 1.0;
+    surface.reflectance = 0.04;
+    surface.shadingModel = GBUFFER_MODEL_STANDARD;
+    surface.excludedDecalLayers = 0.0;
+    surface.emission = vec3(0.0);
+    return surface;
+}
+
+vec2 GBuffer_wrap(vec2 v) {
+    return (1.0 - abs(v.yx)) * vec2(v.x >= 0.0 ? 1.0 : -1.0, v.y >= 0.0 ? 1.0 : -1.0);
+}
+
+vec2 GBuffer_packNormal(vec3 normal) {
+    vec3 n = normal / (abs(normal.x) + abs(normal.y) + abs(normal.z));
+    return n.z >= 0.0 ? n.xy : GBuffer_wrap(n.xy);
+}
+
+vec3 GBuffer_unpackNormal(vec2 packedNormal) {
+    vec3 n = vec3(packedNormal, 1.0 - abs(packedNormal.x) - abs(packedNormal.y));
+    if (n.z < 0.0) {
+        n.xy = GBuffer_wrap(n.xy);
+    }
+    return normalize(n);
+}
+
+vec4 GBuffer_packColor(GBufferSurface surface) {
+    return vec4(sqrt(clamp(surface.baseColor, 0.0, 1.0)), surface.occlusion);
+}
+
+vec4 GBuffer_packMaterial(GBufferSurface surface) {
+    return vec4(surface.metallic, surface.roughness, sqrt(clamp(surface.reflectance, 0.0, 1.0)),
+            (surface.shadingModel + surface.excludedDecalLayers * 16.0) / 255.0);
+}
+
+/**
+ * Packs the emission for a format with 6 bits for red and green, and 5 for blue. Noise
+ * hides the steps that these would leave in smooth gradients.
+ */
+vec3 GBuffer_packEmission(vec3 emission, vec2 pixel) {
+    vec3 color = clamp(emission, 0.0, 64000.0);
+    float noise = fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715)))) - 0.5;
+    return color * (1.0 + noise * vec3(0.0110, 0.0110, 0.0221));
+}
+
+GBufferSurface GBuffer_unpack(vec4 color, vec2 packedNormal, vec4 material, vec3 emission) {
+    GBufferSurface surface;
+    surface.baseColor = color.rgb * color.rgb;
+    surface.occlusion = color.a;
+    surface.normal = GBuffer_unpackNormal(packedNormal);
+    surface.metallic = material.x;
+    surface.roughness = material.y;
+    surface.reflectance = material.z * material.z;
+    float flags = floor(material.w * 255.0 + 0.5);
+    surface.excludedDecalLayers = floor(flags / 16.0);
+    surface.shadingModel = flags - surface.excludedDecalLayers * 16.0;
+    surface.emission = emission;
+    return surface;
+}
+
+/**
+ * Sets the color from a diffuse and a specular color. Exact for gray specular colors
+ * and for surfaces without diffuse color. For others, the sum of both stays right.
+ */
+void GBuffer_setDiffuseAndSpecular(inout GBufferSurface surface, vec3 diffuse, vec3 specular) {
+    diffuse = clamp(diffuse, 0.0, 1.0);
+    specular = clamp(specular, 0.0, 1.0);
+    // Solves (1 - m) * base = diffuse and mix(reflectance, base, m) = specular
+    // for the strongest channels.
+    float reflectance = min(min(specular.r, specular.g), specular.b);
+    float d = max(max(diffuse.r, diffuse.g), diffuse.b);
+    float c = max(max(specular.r, specular.g), specular.b) - reflectance;
+    float b = d + c - reflectance;
+    float root = sqrt(b * b + 4.0 * reflectance * c);
+    float metallic = 0.0;
+    if (c > 0.0) {
+        metallic = b > 0.0 ? 2.0 * c / (b + root) : (root - b) / (2.0 * reflectance);
+    }
+    metallic = clamp(metallic, 0.0, 1.0);
+    surface.metallic = metallic;
+    surface.reflectance = reflectance;
+    surface.baseColor = diffuse + specular - reflectance * (1.0 - metallic);
+}
+
+#ifdef GBUFFER_OUTPUTS
+layout(location = 0) out vec4 outGBufferColor;
+layout(location = 1) out vec4 outGBufferNormal;
+layout(location = 2) out vec4 outGBufferMaterial;
+layout(location = 3) out vec4 outGBufferEmissive;
+
+void GBuffer_write(GBufferSurface surface) {
+    outGBufferColor = GBuffer_packColor(surface);
+    outGBufferNormal = vec4(GBuffer_packNormal(surface.normal), 0.0, 0.0);
+    outGBufferMaterial = GBuffer_packMaterial(surface);
+    outGBufferEmissive = vec4(GBuffer_packEmission(surface.emission, gl_FragCoord.xy), 1.0);
+}
+#endif
+
+#endif

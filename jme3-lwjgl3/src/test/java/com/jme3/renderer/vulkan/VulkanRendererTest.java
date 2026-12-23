@@ -33,6 +33,9 @@ package com.jme3.renderer.vulkan;
 
 import com.jme3.material.RenderState;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.Matrix4f;
+import com.jme3.raytracing.RayTracingMesh;
+import com.jme3.raytracing.RayTracingScene;
 import com.jme3.renderer.Caps;
 import com.jme3.renderer.TextureUnitException;
 import com.jme3.scene.Mesh;
@@ -251,6 +254,51 @@ public class VulkanRendererTest {
     }
 
     @Test
+    public void shadersDecideWhatIsDrawn() {
+        BufferObject groups = new BufferObject();
+        groups.initializeGpuOnly(16);
+        BufferObject arguments = new BufferObject();
+        arguments.initializeGpuOnly(64);
+        BufferObject indices = new BufferObject();
+        indices.initializeGpuOnly(12);
+        Shader count = shader(ShaderType.Compute, "layout(local_size_x = 1) in;\nuniform int m_Count;\n"
+                + "layout(std430, binding = 0) buffer Groups { uint groups[4]; };\n"
+                + "void main() { groups = uint[4](0u, uint(m_Count), 1u, 1u); }");
+        Shader write = shader(ShaderType.Compute, "layout(local_size_x = 1) in;\n"
+                + "layout(std430, binding = 1) buffer Arguments { uint arguments[16]; };\n"
+                + "layout(std430, binding = 2) buffer Indices { uint indices[3]; };\nvoid main() {\n"
+                + "for (int i = 0; i < 16; i++) { arguments[i] = 0u; }\n"
+                + "arguments[4] = 3u; arguments[5] = 1u; indices = uint[3](5u, 6u, 7u); }");
+        Shader clear = shader(ShaderType.Compute, "layout(local_size_x = 1) in;\n"
+                + "layout(std430, binding = 1) buffer Arguments { uint arguments[16]; };\n"
+                + "void main() { arguments[4] = 0u; }");
+        // Without indices the vertices 0 to 2 don't cover anything.
+        Shader draw = shader(ShaderType.Vertex, "void main() { int i = gl_VertexID - 5;\n"
+                + "gl_Position = i < 0 ? vec4(2.0, 2.0, 0.0, 1.0)"
+                + " : vec4(i == 1 ? 3.0 : -1.0, i == 2 ? 3.0 : -1.0, 0.0, 1.0); }", ShaderType.Fragment,
+                "out vec4 color;\nvoid main() { color = vec4(0.0, 1.0, float(gl_PrimitiveID), 1.0); }");
+        for (int i = 0; i < 6; i++) {
+            renderer.setShaderStorageBufferObject(0, groups);
+            renderer.setShaderStorageBufferObject(1, arguments);
+            renderer.setShaderStorageBufferObject(2, indices);
+            count.getUniform("m_Count").setValue(VarType.Int, i % 2);
+            renderer.dispatchCompute(clear, 1, 1, 1);
+            renderer.dispatchCompute(count, 1, 1, 1);
+            renderer.dispatchComputeIndirect(write, groups, 4);
+            clear(null, ColorRGBA.Red);
+            useMainFrameBuffer();
+            renderer.applyRenderState(RenderState.ADDITIONAL);
+            renderer.setShader(draw);
+            renderer.drawIndirect(Mesh.Mode.Triangles, null, arguments, 16);
+            assertPixel(0xff, 0, 0, null);
+            useMainFrameBuffer();
+            renderer.drawIndirect(Mesh.Mode.Triangles, indices, arguments, 16);
+            assertPixel(i % 2 == 0 ? 0xff : 0, i % 2 == 0 ? 0 : 0xff, 0, null);
+            renderer.postFrame();
+        }
+    }
+
+    @Test
     public void computeResultsReachDraws() {
         BufferObject buffer = new BufferObject();
         buffer.initializeEmpty(16);
@@ -393,6 +441,171 @@ public class VulkanRendererTest {
             data.putInt(i * 4, 0).put(i * 4, (byte) red).put(i * 4 + 3, (byte) 255);
         }
         colors.updateData(data);
+    }
+
+    @Test
+    public void raysHitWhatIsInTheScene() {
+        Assumptions.assumeTrue(renderer.getCaps().contains(Caps.RayQuery));
+        Shader shader = rayShader();
+        RayTracingScene scene = new RayTracingScene();
+        assertHit(shader, scene, false);
+        shader = rayShader(); // without any scene
+        assertHit(shader, null, false);
+
+        RayTracingScene.Instance instance = scene.add(new RayTracingMesh(quad(Mesh.Mode.Triangles)));
+        assertHit(shader, scene, true);
+        instance.setTransform(new Matrix4f(1, 0, 0, 5, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1));
+        assertHit(shader, scene, false);
+        instance.setTransform(new Matrix4f());
+        assertHit(shader, scene, true);
+        instance.setMask(2);
+        assertHit(shader, scene, false);
+        instance.setMask(1);
+        assertHit(shader, scene, true);
+        instance.setTransform(new Matrix4f(0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1));
+        assertHit(shader, scene, false);
+        assertTrue(scene.remove(instance));
+
+        for (Mesh.Mode mode : new Mesh.Mode[]{Mesh.Mode.TriangleStrip, Mesh.Mode.TriangleFan}) {
+            instance = scene.add(new RayTracingMesh(quad(mode)));
+            assertHit(shader, scene, true);
+            scene.clear();
+        }
+        // Enough to need more memory for the scene.
+        RayTracingMesh shared = new RayTracingMesh(quad(Mesh.Mode.Triangles));
+        for (int i = 0; i < 200; i++) {
+            scene.add(shared).setTransform(new Matrix4f(1, 0, 0, i * 5, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1));
+        }
+        assertHit(shader, scene, true);
+        scene.dispose();
+        renderer.postFrame();
+    }
+
+    @Test
+    public void raysHitMovedVertices() {
+        Assumptions.assumeTrue(renderer.getCaps().contains(Caps.RayQuery));
+        Shader shader = rayShader();
+        Mesh mesh = quad(Mesh.Mode.Triangles);
+        mesh.setDynamic();
+        RayTracingScene scene = new RayTracingScene();
+        RayTracingMesh rayMesh = new RayTracingMesh(mesh);
+        assertTrue(rayMesh.isDeforming());
+        scene.add(rayMesh);
+        VertexBuffer position = mesh.getBuffer(Type.Position);
+        for (int frame = 0; frame < 140; frame++) {
+            boolean hit = frame % 3 != 0;
+            position.updateData(BufferUtils.createFloatBuffer(quadPositions(hit ? 0f : 4f)));
+            if (frame < 60 || frame > 126) {
+                assertHit(shader, scene, hit);
+            } else {
+                renderer.updateRayTracingScene(scene);
+            }
+            renderer.postFrame();
+        }
+
+        // Positions that a compute shader writes
+        BufferObject positions = new BufferObject();
+        positions.initializeEmpty(4 * RayTracingMesh.POSITION_STRIDE);
+        rayMesh.setPositions(positions);
+        Shader compute = shader(ShaderType.Compute, "layout(local_size_x = 4) in;\nuniform float m_Offset;\n"
+                + "layout(std430, binding = 0) buffer Positions { vec4 positions[]; };\nvoid main() {"
+                + " uint i = gl_GlobalInvocationID.x; positions[i] = vec4((i & 1u) * 2.0 - 1.0 + m_Offset,"
+                + " (i >> 1) * 2.0 - 1.0, 0.0, 1.0); }");
+        for (int frame = 0; frame < 4; frame++) {
+            boolean hit = frame % 2 == 0;
+            compute.getUniform("m_Offset").setValue(VarType.Float, hit ? 0f : 4f);
+            renderer.setShaderStorageBufferObject(0, positions);
+            renderer.dispatchCompute(compute, 1, 1, 1);
+            rayMesh.setUpdateNeeded();
+            assertHit(shader, scene, hit);
+            renderer.postFrame();
+        }
+    }
+
+    @Test
+    public void allScenesNoticeAChangedMesh() {
+        Assumptions.assumeTrue(renderer.getCaps().contains(Caps.RayQuery));
+        Shader shader = rayShader();
+        Mesh mesh = quad(Mesh.Mode.Triangles);
+        RayTracingMesh rayMesh = new RayTracingMesh(mesh);
+        RayTracingScene[] scenes = {new RayTracingScene(), new RayTracingScene()};
+        for (RayTracingScene scene : scenes) {
+            scene.add(rayMesh);
+            assertHit(shader, scene, true);
+        }
+        for (float offset : new float[]{4f, 0f, 4f}) {
+            mesh.setBuffer(Type.Position, 3, quadPositions(offset));
+            for (RayTracingScene scene : scenes) {
+                assertHit(shader, scene, offset == 0f);
+            }
+        }
+        mesh.setBuffer(Type.Position, 3, quadPositions(0f));
+        mesh.setBuffer(Type.Index, 3, new short[0]);
+        assertHit(shader, scenes[0], false);
+        mesh.setBuffer(Type.Index, 3, new short[]{0, 1, 2, 2, 1, 3});
+        assertHit(shader, scenes[0], true);
+        assertHit(shader, scenes[1], true);
+    }
+
+    @Test
+    public void scenesCanBeDeletedAndCreatedAgain() {
+        Assumptions.assumeTrue(renderer.getCaps().contains(Caps.RayQuery));
+        Shader shader = rayShader();
+        for (int i = 0; i < 24; i++) {
+            boolean hit = i % 2 == 0;
+            RayTracingScene scene = new RayTracingScene();
+            RayTracingMesh mesh = new RayTracingMesh(quad(Mesh.Mode.Triangles));
+            scene.add(mesh).setTransform(new Matrix4f(1, 0, 0, hit ? 0 : 5, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1));
+            assertHit(shader, scene, hit);
+            renderer.deleteRayTracingScene(scene);
+            renderer.deleteRayTracingMesh(mesh);
+            if (i % 3 == 0) {
+                assertHit(shader, scene, hit); // creates both again
+                renderer.deleteRayTracingScene(scene);
+                renderer.deleteRayTracingMesh(mesh);
+            }
+            if (i >= 8) {
+                renderer.postFrame(); // the first ones all share a frame
+            }
+        }
+    }
+
+    /** Makes the screen red if a ray along the Z axis hits something, or else green. */
+    private static Shader rayShader() {
+        Shader shader = new Shader();
+        shader.addSource(ShaderType.Vertex, "rays", VERTEX, "", "GLSL450");
+        shader.addSource(ShaderType.Fragment, "rays", "#extension GL_EXT_ray_query : require\n"
+                + "uniform accelerationStructureEXT m_Scene;\nout vec4 color;\nvoid main() {"
+                + " rayQueryEXT query; rayQueryInitializeEXT(query, m_Scene, gl_RayFlagsNoneEXT, 1u,"
+                + " vec3(0.1, 0.2, 3.0), 0.0, vec3(0.0, 0.0, -1.0), 10.0);"
+                + " while (rayQueryProceedEXT(query)) { }"
+                + " bool hit = rayQueryGetIntersectionTypeEXT(query, true) != 0u;"
+                + " bool front = hit && rayQueryGetIntersectionFrontFaceEXT(query, true);"
+                + " color = hit ? vec4(1.0, 0.0, front, 1.0) : vec4(0.0, 1.0, 0.0, 1.0); }", "", "GLSL450");
+        return shader;
+    }
+
+    private static void assertHit(Shader shader, RayTracingScene scene, boolean hit) {
+        if (scene != null) {
+            shader.getUniform("m_Scene").setValue(VarType.AccelerationStructure, scene);
+        }
+        drawToMain(shader, triangle());
+        assertPixel(hit ? 0xff : 0, hit ? 0 : 0xff, hit ? 0xff : 0, null);
+    }
+
+    private static float[] quadPositions(float offset) {
+        return new float[]{offset - 1, -1, 0, offset + 1, -1, 0, offset - 1, 1, 0, offset + 1, 1, 0};
+    }
+
+    /** A square whose front faces positive Z. */
+    private static Mesh quad(Mesh.Mode mode) {
+        Mesh mesh = new Mesh();
+        mesh.setMode(mode);
+        mesh.setBuffer(Type.Position, 3, quadPositions(0f));
+        mesh.setBuffer(Type.Index, 3, mode == Mesh.Mode.TriangleFan ? new short[]{0, 1, 3, 2}
+                : mode == Mesh.Mode.TriangleStrip ? new short[]{0, 1, 2, 3} : new short[]{0, 1, 2, 2, 1, 3});
+        mesh.updateCounts();
+        return mesh;
     }
 
     private static Shader shader(Object... stages) {
