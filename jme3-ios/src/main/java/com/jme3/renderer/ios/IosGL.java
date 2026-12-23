@@ -480,7 +480,7 @@ public class IosGL implements GL, GL2, GLES_30, GLExt, GLFbo {
 
     @Override
     public int glGetQueryObjectiv(int query, int pname) {
-        GLES.glGetQueryiv(query, pname, tempArray);
+        GLES.glGetQueryObjectuiv(query, pname, tempArray);
         return tempArray[0];
     }
 
