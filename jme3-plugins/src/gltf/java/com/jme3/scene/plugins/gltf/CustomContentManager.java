@@ -117,6 +117,9 @@ public class CustomContentManager {
 
     void init(GltfLoader gltfLoader) {
         this.gltfLoader = gltfLoader;
+        // The loader is used for many files, but an extension loader may keep state
+        // of the file it was created for.
+        loadedExtensionLoaders.clear();
 
         if (gltfLoader.getInfo().getKey() instanceof GltfModelKey) {
             this.key = (GltfModelKey) gltfLoader.getInfo().getKey();
