@@ -9,8 +9,15 @@ import org.jmonkeyengine.games.jaime.worlds.WorldRules;
 public final class MangoCoveRules extends WorldRules {
 
     @Override
+    public void start(Session session) {
+        session.getSounds().loop("shore", null, .10f, 0);
+    }
+
+    @Override
     public Entity create(Session session, Level.Marker marker) {
         return switch (marker.kind()) {
+            case "splash" -> new Waterfall(session, marker);
+            case "heavysleeper" -> new HeavySleeper(session, marker);
             case "bell" -> new Bell(session, marker);
             case "tower" -> new ShellTower(session, marker);
             case "bowler" -> new BowlerCrab(session, marker);

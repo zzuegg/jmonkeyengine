@@ -15,6 +15,7 @@ import com.jme3.post.FilterPostProcessor;
 import com.jme3.post.filters.FXAAFilter;
 import com.jme3.post.filters.KHRToneMapFilter;
 import com.jme3.post.filters.SoftBloomFilter;
+import com.jme3.post.filters.TranslucentBucketFilter;
 import com.jme3.post.ssao.SSAOFilter;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
@@ -290,6 +291,8 @@ public class DaylightState extends BaseAppState {
             sea = createSea();
             post.addFilter(sea);
         }
+        // Dust, spray and mist come after the sea, which would paint over them.
+        post.addFilter(new TranslucentBucketFilter());
         SoftBloomFilter bloom = new SoftBloomFilter();
         bloom.setGlowFactor(0.035f);
         post.addFilter(bloom);

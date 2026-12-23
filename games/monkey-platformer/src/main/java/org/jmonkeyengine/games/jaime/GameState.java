@@ -139,6 +139,7 @@ public final class GameState extends BaseAppState {
     @Override
     protected void onDisable() {
         sounds.stopMusic();
+        sounds.stopLoops();
         hud.getRoot().removeFromParent();
         scene.removeFromParent();
     }
