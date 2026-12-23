@@ -304,19 +304,10 @@ public class NavMesh implements Savable {
         if (from == null || to == null) {
             return null;
         }
-        // Any angle: looks for shortcuts between polygons, which avoids some detours. It takes
-        // every shortcut, even through areas with a high cost, so it needs equal costs.
-        Result<List<Long>> found = query.findPath(from.getNearestRef(), to.getNearestRef(),
-                from.getNearestPos(), to.getNearestPos(), filter,
-                anyAngle ? NavMeshQuery.DT_FINDPATH_ANY_ANGLE : 0, Float.MAX_VALUE);
-        if (found.failed() || found.result.isEmpty()) {
+        List<Long> polygons = findPolygons(query, from.getNearestRef(), from.getNearestPos(),
+                to.getNearestRef(), to.getNearestPos(), filter, anyAngle);
+        if (polygons == null) {
             return null;
-        }
-
-        List<Long> polygons = new ArrayList<>(found.result);
-        // Without a complete path, the search may have stopped in the middle of a link.
-        while (polygons.size() > 1 && isLink(polygons.get(polygons.size() - 1))) {
-            polygons.remove(polygons.size() - 1);
         }
         long last = polygons.get(polygons.size() - 1);
         boolean complete = last == to.getNearestRef();
@@ -345,6 +336,37 @@ public class NavMesh implements Savable {
             waypoints.add(new NavPath.Waypoint(NavFilter.toVector(corner.getPos()), link));
         }
         return new NavPath(waypoints, complete);
+    }
+
+    /**
+     * Finds the polygons that a path leads over. Needs the read lock.
+     *
+     * @param anyAngle true if all allowed areas have the same cost
+     * @return a new list that ends on the ground, or null if nothing was found. The path is
+     *     incomplete if it doesn't end with the last polygon.
+     */
+    static List<Long> findPolygons(NavMeshQuery query, long startRef, float[] start, long endRef,
+            float[] end, QueryFilter filter, boolean anyAngle) {
+        // Any angle: looks for shortcuts between polygons, which avoids some detours. It takes
+        // every shortcut, even through areas with a high cost, so it needs equal costs.
+        Result<List<Long>> found = query.findPath(startRef, endRef, start, end, filter,
+                anyAngle ? NavMeshQuery.DT_FINDPATH_ANY_ANGLE : 0, Float.MAX_VALUE);
+        if (found.failed() || found.result.isEmpty()) {
+            return null;
+        }
+        List<Long> polygons = new ArrayList<>(found.result);
+        // Without a complete path, the search may have stopped in the middle of a link.
+        while (polygons.size() > 1 && isLink(query, polygons.get(polygons.size() - 1))) {
+            polygons.remove(polygons.size() - 1);
+        }
+        return polygons;
+    }
+
+    static boolean isLink(NavMeshQuery query, long polygonRef) {
+        Result<Tupple2<MeshTile, Poly>> polygon =
+                query.getAttachedNavMesh().getTileAndPolyByRef(polygonRef);
+        // It may have been removed since the path was found
+        return polygon.succeeded() && polygon.result.first.data.header.layer != 0;
     }
 
     /**

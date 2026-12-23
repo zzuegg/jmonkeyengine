@@ -346,12 +346,17 @@ public class VisibilityBuffer extends RenderTechnique {
 
     @Override
     protected void build(FrameGraphBuilder builder) {
+        // A technique in a later slot can change it.
+        objects.setProbesPerPixel(false);
         FrameTexture visibility = builder.createTexture("Visibility", desc(Format.R32UI));
         FrameTexture depth = builder.createTexture("SceneDepth", TextureDesc.screen(builder.getDepthFormat()));
         int width = builder.getWidth();
         int height = builder.getHeight();
         builder.addPass("Cull meshlets").keep()
                 .execute(context -> {
+                    if (objects.refresh(context.getViewPort(), context.getRenderManager())) {
+                        postQueue(context.getViewPort());
+                    }
                     if (!occlusionCulling) {
                         scene.reset();
                     }

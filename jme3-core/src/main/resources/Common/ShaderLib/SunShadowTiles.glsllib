@@ -1,0 +1,240 @@
+#ifndef __SUN_SHADOW_TILES_LIB__
+#define __SUN_SHADOW_TILES_LIB__
+
+/*
+ * Finer parts of the shadow maps of the sun, rendered by SunShadowTiles.java. Extends
+ * SunShadows.glsllib, which has to be imported before:
+ *
+ *     float light = SunShadowTiles_getLight(fromCamera, normal, error);
+ *
+ * It is free of noise, and needs no derivatives.
+ */
+
+uniform sampler2D m_SunTileMap;
+/*
+ * For each level a square of 64x64 texels, one for each tile near the camera, on top of each
+ * other. The number of its place in the map plus 1, or 0. The fraction is its weight. It is
+ * negative if the tile has the second range of depths.
+ */
+uniform sampler2D m_SunTileTable;
+/*
+ * 0 to 15: for each level, where the camera is in its tile, from 0 to 1, and the texel of
+ *    this tile in the table
+ * 16, 17: how many times larger than a pixel texels can be, or 0 if there are no tiles. Then for
+ *    each range of depths: depth at the camera, depth per world unit, how far depths can be
+ *    wrong in world units
+ */
+uniform vec4 m_SunTileData[18];
+
+// These must match SunShadowTiles.java.
+const int SUN_TILE_SIZE = 128;
+const float SUN_TILE_BORDER = 11.0;
+const float SUN_TILE_INNER = 106.0;
+const int SUN_TILE_FINEST = -10;
+const int SUN_TILE_LEVELS = 16;
+const int SUN_TILE_WINDOW = 64;
+const int SUN_TILE_CHAIN = 5;
+const float SUN_TILE_MIN_GAIN = 1.3;
+
+/** A tile or a cascade around a point. */
+struct SunShadowTiles_Map {
+    int cascade;      // or -1 for a tile
+    ivec2 origin;     // the first texel of the tile
+    vec2 center;      // the texel of the point
+    float texelSize;  // in world units
+    float depth;      // of the point
+    float depthScale; // from world units
+    float bias;       // in world units
+};
+
+vec4 SunShadowTiles_fetch(SunShadowTiles_Map map, ivec2 texel) {
+    if (map.cascade >= 0) {
+        return SunShadows_fetch(map.cascade, texel);
+    }
+    ivec2 first = clamp(texel, ivec2(0), ivec2(SUN_TILE_SIZE - 2)) + map.origin;
+    #if (defined(GL_ES) && __VERSION__ >= 310) || (!defined(GL_ES) && (__VERSION__ >= 400 || defined(GL_ARB_texture_gather)))
+        return textureGather(m_SunTileMap, (vec2(first) + 1.0) / vec2(textureSize(m_SunTileMap, 0)));
+    #else
+        return vec4(texelFetch(m_SunTileMap, first + ivec2(0, 1), 0).r,
+                texelFetch(m_SunTileMap, first + ivec2(1, 1), 0).r,
+                texelFetch(m_SunTileMap, first + ivec2(1, 0), 0).r,
+                texelFetch(m_SunTileMap, first, 0).r);
+    #endif
+}
+
+/** Returns the depth of the surface at 2x2 texels, see SunShadows_getPlane(). */
+vec4 SunShadowTiles_getPlane(SunShadowTiles_Map map, vec2 slope, vec4 x, vec4 y) {
+    vec4 change = min(slope.x * x + slope.y * y, -sqrt(x * x + y * y)) * map.texelSize;
+    return map.depth + (change - map.bias) * map.depthScale;
+}
+
+/**
+ * Looks for surfaces between the point and the sun.
+ *
+ * @return the sum of their distances to the point, how many there are, how many texels were read
+ */
+vec3 SunShadowTiles_findBlockers(SunShadowTiles_Map map, vec2 slope, float radius, int steps) {
+    float reach = clamp(radius / map.texelSize, 1.5, 10.0);
+    vec2 found = vec2(0.0);
+    for (int i = 0; i < steps; i++) {
+        float angle = float(i) * 2.39996323;
+        vec2 offset = vec2(cos(angle), sin(angle)) * sqrt((float(i) + 0.5) / float(steps)) * reach;
+        vec2 texel = floor(map.center + offset - 0.5);
+        vec4 depths = SunShadowTiles_fetch(map, ivec2(texel));
+        vec2 first = texel + 0.5 - map.center;
+        vec4 blocks = 1.0 - step(SunShadowTiles_getPlane(map, slope,
+                first.x + vec4(0.0, 1.0, 1.0, 0.0), first.y + vec4(1.0, 1.0, 0.0, 0.0)), depths);
+        found += vec2(dot(blocks, map.depth - depths) / map.depthScale, dot(blocks, vec4(1.0)));
+    }
+    return vec3(found, float(steps * 4));
+}
+
+/** Averages the light over a disk, see SunShadows_filter(). */
+float SunShadowTiles_filter(SunShadowTiles_Map map, vec2 slope, float radius) {
+    float reach = clamp(radius / map.texelSize, 2.5, 9.5);
+    vec2 start = floor(map.center - reach);
+    int blocks = int(ceil(reach + 0.5));
+    vec2 sum = vec2(0.0);
+    for (int y = 0; y < blocks; y++) {
+        for (int x = 0; x < blocks; x++) {
+            vec2 texel = start + vec2(x, y) * 2.0;
+            vec2 first = texel + 0.5 - map.center;
+            vec4 dx = first.x + vec4(0.0, 1.0, 1.0, 0.0);
+            vec4 dy = first.y + vec4(1.0, 1.0, 0.0, 0.0);
+            vec4 weights = max(1.0 - (dx * dx + dy * dy) / (reach * reach), 0.0);
+            vec4 lit = step(SunShadowTiles_getPlane(map, slope, dx, dy), SunShadowTiles_fetch(map, ivec2(texel)));
+            sum += vec2(dot(weights, lit), dot(weights, vec4(1.0)));
+        }
+    }
+    return sum.x / sum.y;
+}
+
+/** The tiles at a point, from the finest to the coarsest one. */
+struct SunShadowTiles_Tiles {
+    int first;                    // the finest level
+    vec2 position;                // of the point from the camera, as seen from the light
+    int places[SUN_TILE_CHAIN];   // or -1
+    int ranges[SUN_TILE_CHAIN];   // of the depths
+    int cascade;
+};
+
+/**
+ * Returns the finest map around a point that a filter does not leave.
+ *
+ * @param radius of the filter in world units
+ */
+SunShadowTiles_Map SunShadowTiles_getFinest(SunShadowTiles_Tiles tiles, SunShadows_Receiver receiver, float radius) {
+    SunShadowTiles_Map map;
+    float slope = 0.1 + 0.15 * length(receiver.slope);
+    for (int i = 0; i < SUN_TILE_CHAIN; i++) {
+        int level = tiles.first + i;
+        float texelSize = exp2(float(level + SUN_TILE_FINEST));
+        if (tiles.places[i] >= 0 && radius <= texelSize * (SUN_TILE_BORDER - 1.5)) {
+            int columns = textureSize(m_SunTileMap, 0).x / SUN_TILE_SIZE;
+            map.cascade = -1;
+            map.origin = ivec2(tiles.places[i] % columns, tiles.places[i] / columns) * SUN_TILE_SIZE;
+            map.center = fract(tiles.position / (texelSize * SUN_TILE_INNER) + m_SunTileData[level].xy)
+                    * SUN_TILE_INNER + SUN_TILE_BORDER;
+            map.texelSize = texelSize;
+            vec4 range = m_SunTileData[SUN_TILE_LEVELS + tiles.ranges[i]];
+            map.depth = receiver.position.z * range.z + range.y;
+            map.depthScale = range.z;
+            map.bias = receiver.bias + texelSize * slope + range.w;
+            return map;
+        }
+    }
+    map.cascade = SunShadows_coarsen(tiles.cascade, radius, 7.0);
+    map.origin = ivec2(0);
+    map.center = SunShadows_getTexel(map.cascade, receiver.position);
+    map.texelSize = m_SunShadowData[4 + map.cascade].w;
+    map.depth = receiver.depth;
+    map.depthScale = m_SunShadowData[1].w;
+    map.bias = receiver.bias + map.texelSize * slope;
+    return map;
+}
+
+/** The same as SunShadows_getLightPastObjects(), with finer shadows where there are tiles. */
+float SunShadowTiles_getLight(vec3 fromCamera, vec3 normal, float error) {
+    float distance = length(fromCamera);
+    int count = int(m_SunShadowData[3].x);
+    if (count == 0 || distance >= m_SunShadowData[3].y) {
+        return 1.0;
+    }
+    float coarseness = m_SunTileData[SUN_TILE_LEVELS].x;
+    if (coarseness == 0.0) {
+        return SunShadows_getLightPastObjects(fromCamera, normal, error);
+    }
+    SunShadows_Receiver receiver = SunShadows_getReceiver(fromCamera, normal, error);
+    SunShadowTiles_Tiles tiles;
+    tiles.position = receiver.position.xy;
+    tiles.cascade = count - 1;
+    float cascadeTexelSize = m_SunShadowData[3 + count].w;
+    for (int i = count - 1; i >= 0; i--) {
+        float edge = SunShadows_getEdge(i, receiver.position);
+        if (edge > 0.0) {
+            tiles.cascade = i;
+            cascadeTexelSize = mix(cascadeTexelSize, m_SunShadowData[4 + i].w, min(edge / 0.05, 1.0));
+        }
+    }
+
+    // The filter depends on the resolution that is needed, not on the one that is there. So
+    // the edges of the tiles can't be seen.
+    float wanted = (distance * m_SunShadowData[8].y + m_SunShadowData[8].z) * coarseness;
+    float pixelRadius = SunShadows_getPixelSize(fromCamera, normal) * 0.75;
+    float smallest = max(2.5 * cascadeTexelSize, pixelRadius);
+    tiles.first = clamp(int(floor(log2(wanted))) - SUN_TILE_FINEST, 0, SUN_TILE_LEVELS - 1);
+    bool found = false;
+    for (int i = SUN_TILE_CHAIN - 1; i >= 0; i--) {
+        tiles.places[i] = -1;
+        tiles.ranges[i] = 0;
+        int level = tiles.first + i;
+        float texelSize = exp2(float(level + SUN_TILE_FINEST));
+        float gain = cascadeTexelSize / texelSize;
+        if (level >= SUN_TILE_LEVELS || gain <= SUN_TILE_MIN_GAIN) {
+            continue;
+        }
+        ivec2 tile = ivec2(floor(tiles.position / (texelSize * SUN_TILE_INNER) + m_SunTileData[level].xy));
+        if (max(abs(tile.x), abs(tile.y)) >= SUN_TILE_WINDOW / 2) {
+            continue;
+        }
+        tile = (tile + ivec2(m_SunTileData[level].zw) + SUN_TILE_WINDOW) % SUN_TILE_WINDOW;
+        float value = texelFetch(m_SunTileTable, tile + ivec2(0, level * SUN_TILE_WINDOW), 0).r;
+        if (value < 0.0) {
+            tiles.ranges[i] = 1;
+            value = -value;
+        }
+        if (value >= 1.0) {
+            float weight = min(fract(value) / 0.98, 1.0) * min((gain - SUN_TILE_MIN_GAIN) * 2.5, 1.0);
+            tiles.places[i] = int(value) - 1;
+            smallest = mix(smallest, max(2.5 * clamp(wanted, texelSize, texelSize * 2.2), pixelRadius), weight);
+            found = true;
+        }
+    }
+    if (!found) {
+        return SunShadows_getLightPastObjects(fromCamera, normal, error);
+    }
+
+    float tangent = m_SunShadowData[0].w;
+    float softest = m_SunShadowData[8].x;
+    SunShadowTiles_Map map = SunShadowTiles_getFinest(tiles, receiver, smallest);
+    if (softest == 0.0) {
+        return SunShadows_fade(SunShadowTiles_filter(map, receiver.slope, smallest), distance);
+    }
+    float largest = max(min(receiver.depth / m_SunShadowData[1].w * tangent, softest), smallest);
+    vec3 near = SunShadowTiles_findBlockers(map, receiver.slope, smallest, 4);
+    vec3 far = SunShadowTiles_findBlockers(SunShadowTiles_getFinest(tiles, receiver, largest), receiver.slope,
+            largest, 12);
+    if (near.y + far.y == 0.0) {
+        return 1.0;
+    }
+    if (near.y == near.z && far.y == far.z) {
+        return SunShadows_fade(0.0, distance);
+    }
+    vec3 blockers = near.y > 0.0 ? near : far;
+    // The factor makes up for the weights of the filter, which are lower at its edge.
+    float radius = clamp(1.22 * tangent * blockers.x / blockers.y, smallest, max(softest, smallest));
+    return SunShadows_fade(SunShadowTiles_filter(SunShadowTiles_getFinest(tiles, receiver, radius), receiver.slope,
+            radius), distance);
+}
+
+#endif

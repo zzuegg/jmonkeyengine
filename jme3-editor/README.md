@@ -30,6 +30,36 @@ the asset manager, so choose the folder that is the root of your assets, for exa
 - Scenes without lights are shown with a studio light that is not saved. "View / Modern lighting" switches shadows,
   ambient occlusion and bloom off.
 
+## Lighting
+
+- "Add / Light / Light probe" adds a probe that has seen the scene from where it is. Move it and press "Look at the
+  scene again", or bake all probes from the menu after the scene has changed. A probe only sees the scene itself, so
+  without a sky there is no light from above.
+- The panel "Lighting" chooses the techniques and effects of the frame graph: how lights reach surfaces, shadows,
+  ambient occlusion, bounced light, reflections, fog, glow, exposure, colors and more. "Save settings with the scene"
+  starts with those of the editor. All of it can be undone.
+
+The settings are the frame graph itself, kept as user data of the scene. A game shows the scene like this:
+
+```java
+Spatial scene = assetManager.loadModel("Scenes/MyScene.j3o");
+FrameGraph graph = scene.getUserData("FrameGraph");
+CascadedSunShadows shadows = graph.getTechnique(CascadedSunShadows.class);
+if (shadows != null) {
+    // The loaded scene is a copy with its own lights, so tell the shadows which one is their sun.
+    for (Light light : scene.getLocalLightList()) {
+        if (light instanceof DirectionalLight
+                && ((DirectionalLight) light).getDirection().equals(shadows.getLight().getDirection())) {
+            shadows.setLight((DirectionalLight) light);
+        }
+    }
+}
+viewPort.setPipeline(graph);
+```
+
+`graph` is null if the scene has no settings of its own. Lights of child nodes are in the light lists of these nodes.
+Games need the module jme3-effects for the effects. Copies of a scene from the asset manager share one frame graph.
+
 ## Own classes
 
 Scenes with controls or other classes of a game need these classes. Add the jar with
@@ -65,5 +95,5 @@ keyboard, and saves pictures of every screen:
     ./gradlew :jme3-editor:editorPictures -Ppictures="build/pictures 1600 960"
 
 Add `saves` to check that drawing a scene does not change what is saved, `first` to start without a folder, or `motion`
-for frames with a moving camera, `work` for links, the clipboard and backups, or `play` for animations. `tour path/to/assets Scenes/MyScene.j3o`
+for frames with a moving camera, `work` for links, the clipboard and backups, `play` for animations, or `light` for lighting. `tour path/to/assets Scenes/MyScene.j3o`
 opens a scene of your own, saves it as `Scenes/Tour.j3o` and prints how long that takes. Use a copy of the folder.
