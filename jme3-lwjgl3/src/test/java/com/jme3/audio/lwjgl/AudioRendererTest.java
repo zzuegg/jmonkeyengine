@@ -37,6 +37,7 @@ import com.jme3.audio.AudioData;
 import com.jme3.audio.AudioKey;
 import com.jme3.audio.AudioNode;
 import com.jme3.audio.AudioSource;
+import com.jme3.audio.Environment;
 import com.jme3.audio.Listener;
 import com.jme3.audio.openal.ALAudioRenderer;
 import com.jme3.audio.openal.EFX;
@@ -50,7 +51,10 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.anyInt;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
 /**
  * Tests {@link ALAudioRenderer} by checking the sound that it produces.
@@ -142,6 +146,15 @@ public class AudioRendererTest {
         node(buffer(level(0.5f, 0.2f))).play();
 
         assertEquals(0.5f, loudest(alc.render(0.1f)), TOLERANCE);
+    }
+
+    @Test
+    public void reverbDecayLimitIsApplied() {
+        Environment environment = new Environment();
+        environment.setDecayHfLimit(false);
+        renderer.setEnvironment(environment);
+
+        verify(efx).alEffecti(anyInt(), eq(EFX.AL_REVERB_DECAY_HFLIMIT), eq(0));
     }
 
     private static AudioNode node(AudioData data) {
