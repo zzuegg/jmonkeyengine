@@ -9,6 +9,7 @@
 // fog - jayfella
 #ifdef USE_FOG
     #import "Common/ShaderLib/MaterialFog.glsllib"
+    uniform bool g_IsFirstLightPass;
 #endif 
 
 #ifdef HSV_OFFSET
@@ -89,8 +90,11 @@ void main(){
     #if !defined(VERTEX_LIGHTING)
         #if defined(NORMALMAP) || defined(PARALLAXMAP)
             vec3 tbnNormal = normalize(vNormal.xyz);
-            vec3 tbnTangent = normalize(vTangent.xyz - tbnNormal * dot(vTangent.xyz, tbnNormal));
-            vec3 tbnBinormal = normalize(cross(tbnNormal, tbnTangent)) * vTangent.w;
+            vec3 tbnTangent = vTangent.xyz - tbnNormal * dot(vTangent.xyz, tbnNormal);
+            // Without tangents, no direction leans to a side of the texture.
+            float tangentLength = length(tbnTangent);
+            tbnTangent = tangentLength > 0.0001 ? tbnTangent / tangentLength : vec3(0.0);
+            vec3 tbnBinormal = cross(tbnNormal, tbnTangent) * vTangent.w;
             mat3 tbnMat = mat3(tbnTangent, tbnBinormal, tbnNormal);
 
             if (!gl_FrontFacing)
@@ -261,7 +265,7 @@ void main(){
     // add fog after the lighting because shadows will cause the fog to darken
     // which just results in the geometry looking like it's changed color
     #ifdef USE_FOG
-        gl_FragColor = MaterialFog_calculateFogColor(vec4(gl_FragColor));
+        gl_FragColor = MaterialFog_calculateFogColor(vec4(gl_FragColor), g_IsFirstLightPass);
     #endif
 
     gl_FragColor.a = alpha;
