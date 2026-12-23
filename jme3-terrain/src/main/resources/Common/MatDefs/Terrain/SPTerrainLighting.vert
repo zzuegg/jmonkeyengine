@@ -29,6 +29,12 @@ varying vec4 SpecularSum;
 
 
 
+#ifdef SUN_SHADOWS
+    uniform mat4 g_WorldMatrix;
+    varying vec3 sunShadowPosition;
+    varying vec3 sunShadowNormal;
+#endif
+
 void main(){
     vec3 position = inPosition;
     vec3 normal = inNormal;
@@ -46,6 +52,11 @@ void main(){
 
     vec3 wvPosition = (g_WorldViewMatrix * pos).xyz;
     vec3 wvNormal  = normalize(g_NormalMatrix * normal);
+    #ifdef SUN_SHADOWS
+        sunShadowPosition = (g_WorldMatrix * pos).xyz;
+        // The space of the view only differs by a rotation.
+        sunShadowNormal = wvNormal * mat3(g_ViewMatrix);
+    #endif
 
     //--------------------------
     // specific to normal maps:

@@ -206,6 +206,22 @@ public final class ComputerDriver {
                 result = p.place.side + (p.place.side > 0f ? -2.6f : 2.6f);
             }
         }
+        for (Creature creature : race.creatures()) {
+            float gap = track.ahead(kart.place.distance, creature.danger.distance);
+            // Drivers cut it close at a snapvine, which often misses.
+            float room = creature instanceof Snapvine ? creature.dangerReach * (0.55f + 0.35f * skill)
+                    : creature.dangerReach + 0.5f;
+            float apart = creature.danger.side - result;
+            if (creature.dangerReach > 0f && creature.isOut(race) && gap > -1f && gap < 12f + 18f * skill
+                    && Math.abs(apart) < room && sameRoad(track, creature.danger.distance)) {
+                // Past it on the nearer side, but always on the road.
+                float away = apart > 0f ? -1f : 1f;
+                if (Math.abs(creature.danger.side + away * room) > half * 0.9f) {
+                    away = -away;
+                }
+                result = creature.danger.side + away * room;
+            }
+        }
         for (Kart other : race.karts()) {
             float gap = track.ahead(kart.place.distance, other.place.distance);
             if (other != kart && gap > 0.5f && gap < 7f && sameRoad(track, other.place.distance)

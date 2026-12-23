@@ -41,13 +41,14 @@ import com.jme3.ui.style.Styles;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.function.Function;
 
 /**
  * Lets the user choose one of several options from a list that opens on demand.
  * Style sheets call it "dropdown", the list "dropdown-list", and each option
- * "option".
+ * "option". A long list has a field to search in.
  *
  * @param <T> the type of the options
  */
@@ -58,7 +59,15 @@ public class Dropdown<T> extends ValueElement<T> {
     private final ScrollPane pane = new ScrollPane();
     private final Function<? super T, String> text;
     private List<T> options = List.of();
+    /** From this number of options on, the user can search. */
+    private static final int MANY = 12;
+
     private boolean pointed;
+    private Boolean searchable;
+    private final TextField search = new TextField("");
+    /** While searching, the keyboard stays in the field, and this option is lit. */
+    private UiElement lit;
+    private final List<T> found = new ArrayList<>();
 
     /**
      * Creates a dropdown.
@@ -72,7 +81,10 @@ public class Dropdown<T> extends ValueElement<T> {
         this.text = text;
         this.options = new ArrayList<>(options);
         popup.addClass("dropdown-list");
-        popup.add(pane);
+        popup.add(search, pane);
+        search.setPlaceholder("Search");
+        search.onChange(typed -> find());
+        search.on(EventType.KEY_DOWN, this::searchKey);
         add(shown.css("flex: 1"), new Icon("chevron-down"));
         getInteraction().setFocusable(true);
         onClick(e -> {
@@ -108,6 +120,78 @@ public class Dropdown<T> extends ValueElement<T> {
         this.options = new ArrayList<>(options);
     }
 
+    /**
+     * Shows or hides the field to search in. Without this call, it is shown if
+     * there are more than 12 options.
+     *
+     * @param searchable true to show it
+     * @return this dropdown
+     */
+    public Dropdown<T> setSearchable(boolean searchable) {
+        this.searchable = searchable;
+        return this;
+    }
+
+    private boolean isSearchable() {
+        return searchable != null ? searchable : options.size() > MANY;
+    }
+
+    /** Shows the options that contain the typed text. Those that start with it come first. */
+    private void find() {
+        String wanted = search.getValue().trim().toLowerCase(Locale.ROOT);
+        found.clear();
+        for (T option : options) {
+            if (text.apply(option).toLowerCase(Locale.ROOT).startsWith(wanted)) {
+                found.add(option);
+            }
+        }
+        for (T option : options) {
+            if (text.apply(option).toLowerCase(Locale.ROOT).indexOf(wanted) > 0) {
+                found.add(option);
+            }
+        }
+        fill(found);
+        pane.jumpTo(0, 0);
+        List<UiElement> shownOptions = pane.getContent().getElements();
+        light(shownOptions.isEmpty() ? null : shownOptions.get(0));
+        if (found.isEmpty()) {
+            pane.getContent().add(new Label("Nothing found").addClass("dim").css("padding: 6px 10px"));
+        }
+    }
+
+    private void light(UiElement option) {
+        if (lit != null) {
+            lit.setState("lit", false);
+        }
+        lit = option;
+        if (option != null) {
+            option.setState("lit", true);
+        }
+    }
+
+    private void searchKey(KeyEvent e) {
+        List<UiElement> all = pane.getContent().getElements();
+        int index = lit == null ? -1 : all.indexOf(lit);
+        if (e.getKeyCode() == KeyInput.KEY_UP || e.getKeyCode() == KeyInput.KEY_DOWN) {
+            e.consume();
+            index += e.getKeyCode() == KeyInput.KEY_UP ? -1 : 1;
+            if (index >= 0 && index < all.size() && !found.isEmpty()) {
+                light(all.get(index));
+                pane.reveal(0, lit.getY(), 1, lit.getHeight());
+            }
+        } else if (e.getKeyCode() == KeyInput.KEY_RETURN || e.getKeyCode() == KeyInput.KEY_NUMPADENTER) {
+            e.consume();
+            if (index >= 0 && !found.isEmpty()) {
+                choose(found.get(index));
+            }
+        }
+    }
+
+    private void choose(T option) {
+        popup.close();
+        edit(option);
+    }
+
     private void key(KeyEvent e) {
         boolean up = e.getKeyCode() == KeyInput.KEY_UP;
         if ((up || e.getKeyCode() == KeyInput.KEY_DOWN) && !options.isEmpty()) {
@@ -118,14 +202,52 @@ public class Dropdown<T> extends ValueElement<T> {
     }
 
     private void open() {
+        boolean searching = isSearchable();
+        search.setShown(searching);
+        search.setValue("");
+        found.clear();
+        found.addAll(options);
+        UiElement chosen = fill(options);
+        popup.set(Styles.MIN_WIDTH, Length.px(getWidth()));
+        popup.open(this, Popup.Side.BELOW);
+        getRoot().update(0);
+        List<UiElement> list = pane.getContent().getElements();
+        if (chosen == null && !list.isEmpty()) {
+            chosen = list.get(0);
+        }
+        if (searching) {
+            // Shorter lists must not make the popup jump to another width.
+            popup.set(Styles.MIN_WIDTH, Length.px(popup.getWidth()));
+            light(chosen);
+            search.requestFocus();
+        } else if (chosen != null) {
+            getRoot().getContext().getInput().setFocus(chosen, false);
+        }
+        if (searching && chosen != null) {
+            pane.reveal(0, chosen.getY(), 1, chosen.getHeight());
+        }
+    }
+
+    /** Fills the list, and returns the option that is chosen now, or null. */
+    private UiElement fill(List<T> shownOptions) {
         UiElement list = pane.getContent();
         list.detachAllChildren();
+        lit = null;
         UiInput input = getRoot().getContext().getInput();
+        boolean searching = isSearchable();
         UiElement chosen = null;
-        for (T option : options) {
+        for (T option : shownOptions) {
             UiElement e = new UiElement("option").add(new Label(text.apply(option)));
-            e.getInteraction().setFocusable(true);
+            // While searching, a press must not take the keyboard from the field.
+            e.getInteraction().setFocusable(!searching);
+            if (searching) {
+                // An option that only came below a pointer at rest was not chosen.
+                e.on(EventType.POINTER_MOVE, x -> light(e));
+            }
             e.on(EventType.POINTER_ENTER, x -> {
+                if (searching) {
+                    return;
+                }
                 // What is below the pointer can be seen, and scrolling would fight the wheel.
                 pointed = true;
                 input.setFocus(e, false);
@@ -138,8 +260,7 @@ public class Dropdown<T> extends ValueElement<T> {
             });
             e.onClick(x -> {
                 x.consume();
-                popup.close();
-                edit(option);
+                choose(option);
             });
             if (Objects.equals(option, getValue())) {
                 e.setState("checked", true);
@@ -147,15 +268,7 @@ public class Dropdown<T> extends ValueElement<T> {
             }
             list.add(e);
         }
-        popup.set(Styles.MIN_WIDTH, Length.px(getWidth()));
-        popup.open(this, Popup.Side.BELOW);
-        getRoot().update(0);
-        if (chosen == null && !list.getElements().isEmpty()) {
-            chosen = list.getElements().get(0);
-        }
-        if (chosen != null) {
-            input.setFocus(chosen, false);
-        }
+        return chosen;
     }
 
     @Override

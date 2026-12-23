@@ -9,9 +9,11 @@ module PhongTerrainMaterial;
 
 import Common.ShaderLib.BlinnPhong;
 import Common.ShaderLib.Lights;
+import Common.ShaderLib.SunShadows;
 import Common.ShaderLib.TangentFrame;
 import Common.ShaderLib.TextureCoord;
 import Common.ShaderLib.TriPlanar;
+import Common.ShaderLib.World;
 import Common.MatDefs.Terrain.TerrainLayers;
 
 // The parameters of the first layer have no number.
@@ -90,6 +92,10 @@ public struct PhongTerrainSurface {
     public float3 position;
     /** Has a length of 1. */
     public float3 normal;
+#ifdef SUN_SHADOWS
+    /** The normal of the mesh, without a normal map. */
+    public float3 geometryNormal;
+#endif
     public float3 diffuse;
     public float3 specular;
     public float shininess;
@@ -125,7 +131,8 @@ public PhongTerrainSurface evaluateSurface(SurfaceInput input, out float alpha) 
 #ifdef DIFFUSEMAP_$i
         // Each layer covers those before it.
         float4 layerDiffuse = coord.sample(m_DiffuseMap_$i);
-#ifdef USE_ALPHA
+#if defined(USE_ALPHA) && !defined(TRI_PLANAR_MAPPING)
+        // Tri-planar mapping has always ignored USE_ALPHA.
         weight *= layerDiffuse.a;
 #endif
         diffuse = lerp(diffuse, layerDiffuse, weight);
@@ -139,6 +146,9 @@ public PhongTerrainSurface evaluateSurface(SurfaceInput input, out float alpha) 
     PhongTerrainSurface surface;
     surface.position = input.position;
     surface.normal = normalize(input.normal);
+#ifdef SUN_SHADOWS
+    surface.geometryNormal = surface.normal;
+#endif
 #ifdef USE_TANGENTS
     TangentFrame frame = TangentFrame(surface.normal, input.tangent);
     if (frame.isValid) {
@@ -156,13 +166,7 @@ public PhongTerrainSurface evaluateSurface(SurfaceInput input, out float alpha) 
     surface.specular = specularMap;
 #endif
 #endif
-#ifdef ALPHAMAP
-    // The strength of the layers is no opacity. It would dim the lights that
-    // further passes add.
-    alpha = 1;
-#else
     alpha = diffuse.a;
-#endif
     return surface;
 }
 
@@ -180,6 +184,13 @@ public float3 shade(PhongTerrainSurface surface, LightData light) {
     float4 direction = getLightDirection(light.colorAndType.w, light.position, surface.position);
     float2 amount = getBlinnPhong(surface.normal, normalize(-surface.position), direction.xyz,
             surface.shininess) * direction.w * getSpotFalloff(light.spot, direction.xyz);
+#ifdef SUN_SHADOWS
+    // Vectors times the matrix turn from the view back to the world.
+    float3x3 toView = float3x3(g_ViewMatrix);
+    if (light.colorAndType.w < 0.5 && isSun(mul(light.position.xyz, toView))) {
+        amount *= getSunLight(mul(surface.position, toView), mul(surface.geometryNormal, toView), 0);
+    }
+#endif
     return light.colorAndType.rgb * (surface.diffuse * amount.x + surface.specular * amount.y);
 }
 

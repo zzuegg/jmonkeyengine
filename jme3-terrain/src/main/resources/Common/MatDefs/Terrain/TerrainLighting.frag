@@ -603,6 +603,14 @@ varying vec3 lightVec;
 
 
 
+#ifdef SUN_SHADOWS
+    #import "Common/ShaderLib/SunShadows.glsllib"
+    uniform vec4 g_LightPosition;
+    uniform vec4 g_LightColor;
+    varying vec3 sunShadowPosition;
+    varying vec3 sunShadowNormal;
+#endif
+
 void main(){
 
     //----------------------
@@ -620,11 +628,6 @@ void main(){
       #endif
     #else
       vec4 diffuseColor = vec4(1.0);
-    #endif
-    #ifdef ALPHAMAP
-      // The strength of the layers is no opacity. It would dim the lights that
-      // further passes add.
-      diffuseColor.a = 1.0;
     #endif
 
     float spotFallOff = 1.0;
@@ -670,6 +673,10 @@ void main(){
     lightDir.xyz = normalize(lightDir.xyz);
 
     vec2 light = computeLighting(normal, normalize(vViewDir), lightDir.xyz,lightDir.w*spotFallOff,finalShininessValue);
+    #ifdef SUN_SHADOWS
+        light *= SunShadows_getLight(g_LightColor.w, g_LightPosition.xyz, sunShadowPosition,
+                sunShadowNormal);
+    #endif
 
     //--------------------------
     // final color calculations
@@ -678,5 +685,6 @@ void main(){
                     DiffuseSum * diffuseColor  * light.x +
                     SpecularSum * specularColor * light.y;
 
-    //gl_FragColor.a = alpha;
+    // The colors of lights hold their type in alpha.
+    gl_FragColor.a = diffuseColor.a;
 }

@@ -32,6 +32,8 @@
 package jme3test.ui;
 
 import com.jme3.app.SimpleApplication;
+import com.jme3.asset.AssetKey;
+import com.jme3.asset.AssetLoadException;
 import com.jme3.bounding.BoundingBox;
 import com.jme3.bounding.BoundingVolume;
 import com.jme3.export.binary.BinaryExporter;
@@ -58,23 +60,24 @@ import com.jme3.ui.editor.AssetBrowser;
 import com.jme3.ui.editor.AssetLibrary;
 import com.jme3.ui.editor.Curve;
 import com.jme3.ui.editor.CurveEditor;
-import com.jme3.ui.editor.DockPane.Side;
 import com.jme3.ui.editor.DockPane;
+import com.jme3.ui.editor.DockPane.Side;
 import com.jme3.ui.editor.History;
+import com.jme3.ui.editor.NodeGraph;
 import com.jme3.ui.editor.NodeGraph.GraphNode;
 import com.jme3.ui.editor.NodeGraph.Port;
-import com.jme3.ui.editor.NodeGraph;
 import com.jme3.ui.editor.PropertyPanel;
 import com.jme3.ui.editor.SceneMover;
 import com.jme3.ui.editor.SceneSelector;
 import com.jme3.ui.editor.SceneView;
 import com.jme3.ui.editor.Selection;
 import com.jme3.ui.editor.Timeline;
-import com.jme3.ui.editor.TransformGizmo.Mode;
 import com.jme3.ui.editor.TransformGizmo;
+import com.jme3.ui.editor.TransformGizmo.Mode;
 import com.jme3.ui.editor.ViewGizmo;
 import com.jme3.ui.event.EventType;
 import com.jme3.ui.event.UiAction;
+import com.jme3.ui.widget.CodeEditor;
 import com.jme3.ui.widget.FileDialog;
 import com.jme3.ui.widget.Label;
 import com.jme3.ui.widget.Menu;
@@ -84,12 +87,15 @@ import com.jme3.ui.widget.MessageKind;
 import com.jme3.ui.widget.Notifications;
 import com.jme3.ui.widget.RadioGroup;
 import com.jme3.ui.widget.StatusBar;
+import com.jme3.ui.widget.Syntax;
 import com.jme3.ui.widget.TabPane.Tab;
 import com.jme3.ui.widget.Toolbar;
 import com.jme3.ui.widget.TreeView;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -190,6 +196,7 @@ public class TestUiEditor extends SimpleApplication {
         dock.dock(new Tab("Performance", new PerformancePanel(this).css("padding: 12px")), graph.getPane(),
                 Side.RIGHT, 0.42f);
         dock.dock(new Tab("Assets", new AssetBrowser(library)), graph.getPane(), Side.CENTER, 1);
+        dock.dock(new Tab("Shader", makeShader("Common/MatDefs/Misc/Unshaded.frag")), graph.getPane(), Side.CENTER, 1);
         addAnimation(graph);
         dock.dock("Hierarchy", tree, Side.LEFT, 0.17f);
         dock.dock("Properties", properties.scrolling(), Side.RIGHT, 0.26f);
@@ -210,9 +217,22 @@ public class TestUiEditor extends SimpleApplication {
         Label count = new Label("");
         selection.onChange(items -> count.setText(items.isEmpty() ? "" : items.size() + " selected"));
         screen.add(menus, tools, dock, status.add(count), messages);
-        status.setText("Drag the title of a panel to move it. Click objects to select them.");
+        status.setText("Drag the title of a panel to move it. Click objects to select them. Hold the right button and use "
+                + "W A S D to fly.");
         selection.onChange(this::showSelection);
         selection.set(level.getChild("Crate"));
+    }
+
+    /** Shows the source of a shader, with the place of the caret in the status bar. */
+    private CodeEditor makeShader(String name) {
+        try (InputStream in = assetManager.locateAsset(new AssetKey<>(name)).openStream()) {
+            CodeEditor editor = new CodeEditor(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+            editor.onCaret(() -> status.setText("Line " + editor.getCaretLine() + ", column "
+                    + editor.getCaretColumn()));
+            return editor.setSyntax(Syntax.shader());
+        } catch (IOException ex) {
+            throw new AssetLoadException("Cannot read " + name, ex);
+        }
     }
 
     /** Adds a timeline that moves things of the level, and the curves of the same movement. */

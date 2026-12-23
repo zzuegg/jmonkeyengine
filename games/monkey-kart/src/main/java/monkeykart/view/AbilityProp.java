@@ -16,6 +16,8 @@ final class AbilityProp {
     private static final float FOLD_TIME = 0.25f;
     /** The copter carries a whole kart and has to be seen from behind it. */
     private static final float ROTOR_SCALE = 3.2f;
+    /** Made for a running monkey, the wings would hide behind the back of the kart. */
+    private static final float WING_SCALE = 2.6f;
 
     private final Spatial character;
     private final String name;
@@ -41,6 +43,9 @@ final class AbilityProp {
         rotor = ((Node) model).getChild("Rotor");
         if (rotor != null) {
             rotor.setLocalScale(ROTOR_SCALE);
+        }
+        if (kind.equals("LeafWings")) {
+            model.scale(WING_SCALE);
         }
         if (!isHat) {
             model.setCullHint(CullHint.Always);

@@ -37,6 +37,7 @@ import com.jme3.light.DirectionalLight;
 import com.jme3.light.PointLight;
 import com.jme3.light.SpotLight;
 import com.jme3.material.Material;
+import com.jme3.material.RenderState.BlendMode;
 import com.jme3.material.TechniqueDef.LightMode;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
@@ -166,6 +167,12 @@ public class ScenarioTerrainFeatures {
             Material alpha = addLayers();
             alpha.setTexture("DiffuseMap_1", layers[3]);
             alpha.setBoolean("useDiffuseAlpha", true);
+            Material triPlanarAlpha = addLayers();
+            triPlanarAlpha.setTexture("DiffuseMap_1", layers[3]);
+            triPlanarAlpha.setBoolean("useDiffuseAlpha", true);
+            triPlanarAlpha.setBoolean("useTriPlanarMapping", true);
+            // Transparent where the first layer is weak.
+            addLayers().getAdditionalRenderState().setBlendMode(BlendMode.Alpha);
             addAllLayers();
 
             // On the first layer, on another one, and on all of them.
