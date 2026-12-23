@@ -51,6 +51,7 @@ import com.jme3.scene.instancing.InstancedNode;
 import com.jme3.terrain.Terrain;
 import com.jme3.terrain.geomipmap.TerrainQuad;
 import com.jme3.terrain.vegetation.Vegetation;
+import com.jme3.terrain.vegetation.VegetationType;
 import com.jme3.ui.editor.History;
 import com.jme3.ui.editor.Selection;
 import java.nio.file.attribute.FileTime;
@@ -59,6 +60,7 @@ import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -87,6 +89,8 @@ final class SceneDocument {
     private final List<Light> lights = new ArrayList<>();
     private final List<TerrainGround> terrains = new ArrayList<>();
     private final List<Vegetation> plants = new ArrayList<>();
+    /** Plants that the engine can't draw, with the types that they had when it failed. */
+    private final Map<Vegetation, List<VegetationType>> broken = new WeakHashMap<>();
     private final Map<Spatial, Transform> undrawn = new IdentityHashMap<>();
     private final List<Runnable> listeners = new ArrayList<>();
     private Spatial root;
@@ -208,17 +212,32 @@ final class SceneDocument {
      *
      * @param camera what shows the scene
      * @param moving whether everything moves already
+     * @return what went wrong now, or null
      */
-    void updatePlants(Camera camera, float seconds, boolean moving) {
+    RuntimeException updatePlants(Camera camera, float seconds, boolean moving) {
+        RuntimeException[] failure = new RuntimeException[1];
         stage.depthFirstTraversal(part -> {
             if (part instanceof Vegetation) {
-                ((Vegetation) part).setCamera(camera);
+                Vegetation next = (Vegetation) part;
+                if (next.getTypes().equals(broken.get(next))) {
+                    return;
+                }
+                next.setCamera(camera);
                 // The controls of a scene don't run while it is edited.
                 if (!moving && part.getNumControls() == 0) {
-                    part.updateLogicalState(seconds);
+                    try {
+                        part.updateLogicalState(seconds);
+                    } catch (RuntimeException ex) {
+                        // Only the plants are missing. The user can still work with the rest.
+                        broken.put(next, next.getTypes());
+                        next.refresh();
+                        next.setCamera(null);
+                        failure[0] = ex;
+                    }
                 }
             }
         });
+        return failure[0];
     }
 
     LightHandle getHandle(Light light) {

@@ -61,6 +61,7 @@ import com.jme3.texture.Texture;
 import com.jme3.ui.editor.History;
 import com.jme3.ui.editor.SceneMover;
 import com.jme3.scene.control.Control;
+import com.jme3.terrain.Terrain;
 import com.jme3.terrain.vegetation.Vegetation;
 import com.jme3.util.clone.Cloner;
 import com.jme3.util.clone.IdentityCloneFunction;
@@ -372,6 +373,8 @@ final class SceneCommands {
         // Only the items, and not what they hang on.
         items.forEach(item -> cloner.setClonedValue(item.getParent(), null));
         List<Spatial> copies = new ArrayList<>();
+        // Plants find the copy of their terrain only if it is there already.
+        items.stream().filter(SceneCommands::hasTerrain).forEach(cloner::clone);
         items.forEach(item -> copies.add(cloner.clone(item)));
         copies.forEach(SceneCommands::ownProbes);
         TerrainLayers.Separator separator = new TerrainLayers.Separator();
@@ -379,6 +382,12 @@ final class SceneCommands {
             separator.separate(items.get(i), copies.get(i));
         }
         return copies;
+    }
+
+    private static boolean hasTerrain(Spatial item) {
+        boolean[] found = new boolean[1];
+        item.depthFirstTraversal(part -> found[0] |= part instanceof Terrain);
+        return found[0];
     }
 
     /** Copies of light probes share their place and area with the original, so moving one would move both. */

@@ -56,8 +56,10 @@ import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Grows plants without a window. */
@@ -158,7 +160,8 @@ class PlantsTest {
     void plantsGoWithTheirTerrain() {
         Vegetation plants = addGrass();
         SceneCommands commands = new SceneCommands(document, assetManager);
-        document.getSelection().set(List.of(ground.getTerrain(), plants));
+        // The plants first, so that their terrain has no copy yet.
+        document.getSelection().set(List.of(plants, ground.getTerrain()));
         commands.copy();
         commands.duplicate();
         document.update();
@@ -231,5 +234,46 @@ class PlantsTest {
         assertEquals(1, Plants.getGrassHeight(grass));
         assertEquals(ColorRGBA.Yellow, Plants.getGrassColor(grass));
         assertEquals(before[0], grass.getDistance(0));
+    }
+
+    @Test
+    void linksOfPlantsAreFound() throws Exception {
+        AssetLinkNode link = new AssetLinkNode("Tree", new ModelKey("Tree.j3o"));
+        addGrass();
+        assertFalse(SceneFiles.hasLink(document.getRoot(), "Tree.j3o"));
+        Plants.add(ground, Plants.create(link, "Tree"), document, assetManager);
+        assertTrue(SceneFiles.hasLink(document.getRoot(), "Tree.j3o"));
+    }
+
+    @Test
+    void plantsWithoutModelStay() {
+        Vegetation plants = addGrass();
+        VegetationType grass = plants.getTypes().get(0);
+        VegetationType gone = new VegetationType("Gone");
+        plants.setTypes(List.of(grass, gone));
+        VegetationType third = Plants.createGrass(assetManager, "Grass 2");
+        Plants.add(ground, third, document, assetManager);
+        assertEquals(List.of(grass, gone, third), plants.getTypes());
+        Plants.remove(plants, grass, document);
+        assertEquals(List.of(gone, third), plants.getTypes());
+        document.getHistory().undo();
+        assertEquals(List.of(grass, gone, third), plants.getTypes());
+    }
+
+    @Test
+    void modelsThatCanNotBePlantsAreRefused() throws Exception {
+        VegetationType bad = Plants.create(new Geometry("Bare", new Box(1, 1, 1)), "Bare");
+        assertThrows(RuntimeException.class, () -> Plants.check(bad, assetManager));
+        Plants.check(Plants.createGrass(assetManager, "Grass"), assetManager);
+
+        // A game can have saved one all the same. Everything else must go on.
+        Vegetation plants = addGrass();
+        VegetationType grass = plants.getTypes().get(0);
+        plants.setTypes(List.of(bad));
+        Camera camera = new Camera(64, 64);
+        assertNotNull(document.updatePlants(camera, 0.02f, false));
+        assertNull(document.updatePlants(camera, 0.02f, false));
+        plants.setTypes(List.of(grass));
+        grow();
     }
 }

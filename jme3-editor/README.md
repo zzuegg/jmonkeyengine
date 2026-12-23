@@ -65,7 +65,8 @@ the asset manager, so choose the folder that is the root of your assets, for exa
   anything else. A model stays a link to its file.
 - "Grows on" keeps plants to one of the painted layers. They follow the brush: paint earth on the grass, and the grass is gone.
 - Everything is placed by rules: density, sizes, the steepest slope, and groups. The same scene always gets the same plants.
-- Plants stand on the terrain that they were made for, and are deleted with it. They don't take part in collisions.
+- Plants stand on the terrain that they were made for, and are deleted with it. The terrain can be moved and scaled, but
+  not turned. Plants don't take part in collisions, and baked light probes don't see them.
 - Plants only grow around a camera, and a file can't hold one. A game gives it to them after loading the scene:
 
 ```java

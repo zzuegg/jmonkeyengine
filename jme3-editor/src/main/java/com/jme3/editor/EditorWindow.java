@@ -1322,7 +1322,11 @@ final class EditorWindow {
         materialFiles.update(document.getStage(), player.isRunning());
         // Writing a terrain changes it for a moment, so its boxes have to be made again before it is drawn.
         autosave();
-        document.updatePlants(view.getCamera(), tpf, player.isRunning() && !player.isPlayingClip());
+        RuntimeException bare = document.updatePlants(view.getCamera(), tpf,
+                player.isRunning() && !player.isPlayingClip());
+        if (bare != null) {
+            fail("Some plants can't be drawn, so they are not shown", bare);
+        }
         document.updateGeometry();
         if (studioNote.isShown() != look.isStudioShown()) {
             studioNote.setShown(look.isStudioShown());

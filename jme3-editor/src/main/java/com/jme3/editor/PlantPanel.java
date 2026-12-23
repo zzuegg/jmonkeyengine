@@ -35,7 +35,6 @@ import com.jme3.asset.AssetManager;
 import com.jme3.math.ColorRGBA;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Spatial;
-import com.jme3.terrain.geomipmap.TerrainQuad;
 import com.jme3.terrain.vegetation.Vegetation;
 import com.jme3.terrain.vegetation.VegetationType;
 import com.jme3.ui.UiElement;
@@ -54,9 +53,13 @@ import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
 import java.util.function.Function;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /** Adds grass and other plants to a terrain, and changes where and how they grow. */
 final class PlantPanel {
+
+    private static final Logger LOGGER = Logger.getLogger(PlantPanel.class.getName());
 
     private final PropertyPanel panel = new PropertyPanel();
     private final SceneDocument document;
@@ -86,8 +89,9 @@ final class PlantPanel {
 
     /** Shows other rows if there is something else to change. Call it once a frame. */
     void update() {
-        TerrainGround ground = TerrainPanel.find(document);
-        Vegetation plants = ground == null ? null : Plants.of(ground, document);
+        Vegetation selected = findSelected();
+        TerrainGround ground = selected == null ? TerrainPanel.find(document) : groundOf(selected);
+        Vegetation plants = selected != null ? selected : ground == null ? null : Plants.of(ground, document);
         List<VegetationType> types = plants == null ? List.of() : plants.getTypes();
         if (chosen == null || !types.contains(chosen)) {
             chosen = types.isEmpty() ? null : types.get(types.size() - 1);
@@ -95,29 +99,20 @@ final class PlantPanel {
         int layers = ground != null && TerrainLayers.isReady(ground, document.getTerrains())
                 ? TerrainLayers.count(ground.getMaterial()) : 0;
         List<Object> state = Arrays.asList(ground, plants, types, chosen, layers,
-                chosen == null ? 0 : Plants.getLayer(chosen, ground.getTerrain()));
+                chosen == null ? 0 : Plants.getLayer(chosen, plants.getTerrain()), isTurned(ground));
         if (state.equals(shown)) {
             return;
         }
         shown = state;
         panel.clear();
         panel.section("Plants");
-        if (ground == null) {
+        if (ground == null && plants == null) {
             note("Plants grow on a terrain. Add one in the panel Terrain.");
             return;
         }
-        Button grass = new Button("Add grass");
-        grass.onClick(e -> add(ground, Plants.createGrass(assetManager, unique("Grass", types))));
-        panel.row("", grass);
-        AssetField model = new AssetField(library, Asset.Kind.MODEL, "");
-        model.onChange(name -> {
-            if (!name.isEmpty()) {
-                addModel(ground, name, types);
-                // An empty field again, because the next one can be the same.
-                shown = null;
-            }
-        });
-        panel.row("Add a model", model);
+        if (ground != null) {
+            describeAdding(ground, plants, types);
+        }
         if (chosen != null) {
             if (types.size() > 1) {
                 Dropdown<VegetationType> choice = new Dropdown<>(types, chosen, VegetationType::getName);
@@ -128,15 +123,58 @@ final class PlantPanel {
         }
     }
 
-    private void add(TerrainGround ground, VegetationType type) {
-        if (Plants.add(ground, type, document, assetManager)) {
+    /** Returns the plants that were selected last, or null. */
+    private Vegetation findSelected() {
+        List<Spatial> items = document.getSelection().getItems();
+        for (int i = items.size() - 1; i >= 0; i--) {
+            if (items.get(i) instanceof Vegetation && document.getPlants().contains(items.get(i))) {
+                return (Vegetation) items.get(i);
+            }
+        }
+        return null;
+    }
+
+    /** Returns the terrain of plants, or null if they grow on something that only a game knows. */
+    private TerrainGround groundOf(Vegetation plants) {
+        for (TerrainGround next : document.getTerrains()) {
+            if (next.getTerrain() == plants.getTerrain()) {
+                return next;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isTurned(TerrainGround ground) {
+        return ground != null && !ground.getTerrain().getWorldRotation().isIdentity();
+    }
+
+    private void describeAdding(TerrainGround ground, Vegetation plants, List<VegetationType> types) {
+        if (isTurned(ground)) {
+            note("This terrain is turned. Plants don't turn with it, so they stand in the wrong places.");
+        }
+        Button grass = new Button("Add grass");
+        grass.onClick(e -> add(ground, plants, Plants.createGrass(assetManager, unique("Grass", types))));
+        panel.row("", grass);
+        AssetField model = new AssetField(library, Asset.Kind.MODEL, "");
+        model.onChange(name -> {
+            if (!name.isEmpty()) {
+                addModel(ground, plants, name, types);
+                // An empty field again, because the next one can be the same.
+                shown = null;
+            }
+        });
+        panel.row("Add a model", model);
+    }
+
+    private void add(TerrainGround ground, Vegetation plants, VegetationType type) {
+        if (Plants.add(ground, plants, type, document, assetManager)) {
             chosen = type;
         } else {
             messages.accept("This scene is only a terrain. Plants need a scene with the terrain in it.");
         }
     }
 
-    private void addModel(TerrainGround ground, String name, List<VegetationType> types) {
+    private void addModel(TerrainGround ground, Vegetation plants, String name, List<VegetationType> types) {
         Spatial model = loader.apply(name);
         if (model == null) {
             return;
@@ -145,7 +183,15 @@ final class PlantPanel {
         model.depthFirstTraversal(part -> visible[0] |= part instanceof Geometry && ((Geometry) part).getMesh() != null
                 && ((Geometry) part).getTriangleCount() > 0);
         if (visible[0]) {
-            add(ground, Plants.create(model, unique(model.getName(), types)));
+            VegetationType type = Plants.create(model, unique(model.getName(), types));
+            try {
+                Plants.check(type, assetManager);
+            } catch (RuntimeException ex) {
+                LOGGER.log(Level.WARNING, "Cannot use " + name + " as a plant", ex);
+                messages.accept(name + " can't be used as a plant.");
+                return;
+            }
+            add(ground, plants, type);
         } else {
             messages.accept("There is nothing to see in " + name + ".");
         }
@@ -164,7 +210,7 @@ final class PlantPanel {
 
     private void describe(Vegetation plants, VegetationType type, int layers) {
         panel.section(type.getName());
-        int layer = Plants.getLayer(type, (TerrainQuad) plants.getTerrain());
+        int layer = Plants.getLayer(type, plants.getTerrain());
         if (layers > 0 || layer != Plants.EVERYWHERE) {
             List<Integer> places = new ArrayList<>(List.of(Plants.EVERYWHERE));
             for (int i = 0; i < Math.max(layers, layer + 1); i++) {
@@ -224,7 +270,8 @@ final class PlantPanel {
                 }
             }
             Plants.setDistances(type, next);
-        })).setRange(5, 10000);
+            // Searching for grass that is farther away would take all the time.
+        })).setRange(5, Plants.isGrass(type) ? 1000 : 5000);
         Button remove = new Button("Remove these plants");
         remove.onClick(e -> Plants.remove(plants, type, document));
         panel.row("", remove);

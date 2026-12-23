@@ -34,14 +34,17 @@ package com.jme3.editor;
 import com.jme3.asset.AssetManager;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
+import com.jme3.renderer.Camera;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
+import com.jme3.terrain.Terrain;
 import com.jme3.terrain.geomipmap.TerrainQuad;
 import com.jme3.terrain.vegetation.GrassTuft;
 import com.jme3.terrain.vegetation.TerrainLayerMask;
 import com.jme3.terrain.vegetation.Vegetation;
+import com.jme3.terrain.vegetation.VegetationGround;
 import com.jme3.terrain.vegetation.VegetationMask;
 import com.jme3.terrain.vegetation.VegetationType;
 import java.util.ArrayList;
@@ -160,7 +163,7 @@ final class Plants {
     }
 
     /** Returns the layer of the terrain on which plants grow, or {@link #EVERYWHERE} or {@link #OTHER}. */
-    static int getLayer(VegetationType type, TerrainQuad terrain) {
+    static int getLayer(VegetationType type, Terrain terrain) {
         if (type.getNumMasks() == 0) {
             return EVERYWHERE;
         }
@@ -217,12 +220,17 @@ final class Plants {
      * @return false if the terrain is the whole scene, so that nothing can be beside it
      */
     static boolean add(TerrainGround ground, VegetationType type, SceneDocument document, AssetManager assetManager) {
-        Vegetation plants = of(ground, document);
+        return add(ground, of(ground, document), type, document, assetManager);
+    }
+
+    /** Adds plants to those that are there already, if they are not null. */
+    static boolean add(TerrainGround ground, Vegetation plants, VegetationType type, SceneDocument document,
+            AssetManager assetManager) {
         if (plants != null) {
             List<VegetationType> before = plants.getTypes();
             List<VegetationType> after = new ArrayList<>(before);
             after.add(type);
-            document.getHistory().run("add plants", () -> setTypes(plants, after), () -> setTypes(plants, before));
+            document.getHistory().run("add plants", () -> plants.setTypes(after), () -> plants.setTypes(before));
             return true;
         }
         TerrainQuad terrain = ground.getTerrain();
@@ -247,20 +255,39 @@ final class Plants {
             if (after.isEmpty()) {
                 plants.removeFromParent();
             } else {
-                setTypes(plants, after);
+                plants.setTypes(after);
             }
         }, () -> {
             if (after.isEmpty()) {
                 parent.attachChildAt(plants, index);
             } else {
-                setTypes(plants, before);
+                plants.setTypes(before);
             }
         });
     }
 
-    private static void setTypes(Vegetation plants, List<VegetationType> types) {
-        plants.getTypes().forEach(plants::removeType);
-        types.forEach(plants::addType);
+    /**
+     * Tries whether the engine can draw a model as a plant.
+     *
+     * @throws RuntimeException if it can't
+     */
+    static void check(VegetationType type, AssetManager assetManager) {
+        VegetationGround nowhere = new VegetationGround() {
+            @Override
+            public float getSampleDistance() {
+                return 1;
+            }
+
+            @Override
+            public Reader createReader() {
+                return (x, z) -> Float.NaN;
+            }
+        };
+        Vegetation plants = new Vegetation("check", assetManager, nowhere);
+        plants.addType(type);
+        plants.setCamera(new Camera(1, 1));
+        plants.setExecutor(task -> { });
+        plants.updateLogicalState(0);
     }
 
     /** Lets plants grow again where the ground has changed. Until then, they stay as they are. */
