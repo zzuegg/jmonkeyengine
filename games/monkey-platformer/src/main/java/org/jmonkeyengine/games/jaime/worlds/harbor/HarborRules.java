@@ -40,7 +40,8 @@ public final class HarborRules extends WorldRules {
     private static final float COLD = 7;
     /** A friend moves in once this many lanterns of the friend's world are home. */
     private static final int MOVES_IN = 5;
-    private static final Set<String> NOT_IN_A_STORY = Set.of("wickmoth", "hushling", "home", "conductor", "lantern", "mango", "ring", "chime");
+    private static final Set<String> NOT_IN_A_STORY = Set.of("wickmoth", "hushling", "home", "conductor", "lantern", "mango", "ring", "chime",
+            "toychest");
 
     private final boolean test;
     private final Story story;
@@ -139,6 +140,7 @@ public final class HarborRules extends WorldRules {
             case "dweller" -> new Villager(session, marker, field);
             case "home" -> isHome(session, marker) ? new Friend(session, marker) : null;
             case "ship" -> new Ship(marker);
+            case "toychest" -> new ToyChest(session, marker);
             case "mirror" -> {
                 Mirror m = new Mirror(session, marker, this);
                 mirrors.add(m);

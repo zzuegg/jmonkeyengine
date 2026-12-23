@@ -45,6 +45,9 @@ public final class PlayerBody {
     private static final float GENTLE_GLOW = .4f;
     private static final float DRUM_COST = .25f;
     private static final float HOOK_COST = .06f;
+    private static final float SWING_STRAIGHTENS = 2.5f;       // share of the sideways speed that is turned per second
+    private static final float LEAP_SPEED = 6;
+    private static final float LEAP_AIM = 50 * FastMath.DEG_TO_RAD;
     private static final float ROPE = 3.6f;
     private static final float FLAP_COST = .10f;
     private static final float GLIDE_COST = .015f;             // per second
@@ -196,6 +199,11 @@ public final class PlayerBody {
      */
     public void setSmallSize(float smallSize) {
         this.smallSize = smallSize;
+    }
+
+    /** Makes him this small until he is placed somewhere or changes his size, for example to vanish into something. */
+    public void shrinkTo(float share) {
+        setSize(share);
     }
 
     /** True while he is so small that the world has grown around him. */
@@ -984,6 +992,7 @@ public final class PlayerBody {
             airTime = COYOTE;
             set(leap ? Move.JUMP : Move.FALL);
             if (leap) {
+                aimLeap();
                 velocity.y = Math.max(velocity.y * .8f, 0) + 9.5f;
                 listener.onPlayer(Event.JUMP, 1);
             }
@@ -997,6 +1006,16 @@ public final class PlayerBody {
         velocity.x += wishX * push * dt;
         velocity.z += wishZ * push * dt;
         velocity.multLocal(1 - .22f * dt);
+        if (wish > .2f && velocity.x * wishX + velocity.z * wishZ > 0) {
+            // a crooked swing becomes straight, or he would soon circle around the hook; it keeps its speed
+            float speed = horizontalSpeed();
+            float across = (velocity.x * wishZ - velocity.z * wishX) / (wish * wish) * Math.min(1, SWING_STRAIGHTENS * dt);
+            velocity.x -= across * wishZ;
+            velocity.z += across * wishX;
+            float keep = speed / Math.max(horizontalSpeed(), .01f);
+            velocity.x *= keep;
+            velocity.z *= keep;
+        }
         Vector3f out = hands().subtractLocal(hook.position);
         float length = out.length();
         if (length > rope) {
@@ -1010,6 +1029,21 @@ public final class PlayerBody {
         }
         if (horizontalSpeed() > 1.5f) {
             turnTo(FastMath.atan2(velocity.x, velocity.z), wish > .2f ? 6 : 0, dt);
+        }
+    }
+
+    /** Whoever lets go of a hook flies where the stick points, if he swings roughly that way. */
+    private void aimLeap() {
+        float speed = horizontalSpeed();
+        if (wish < .2f || speed < .5f) {
+            return;
+        }
+        float now = FastMath.atan2(velocity.x, velocity.z);
+        float off = FastMath.normalize(FastMath.atan2(wishX, wishZ) - now, -FastMath.PI, FastMath.PI);
+        if (Math.abs(off) < LEAP_AIM) {
+            speed = Math.max(speed, LEAP_SPEED);               // letting go a little late must not only throw him up
+            velocity.x = FastMath.sin(now + off) * speed;
+            velocity.z = FastMath.cos(now + off) * speed;
         }
     }
 

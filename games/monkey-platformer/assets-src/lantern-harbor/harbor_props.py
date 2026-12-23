@@ -18,6 +18,7 @@ from cove_props import BRASS, GLASS, ROPE, SAIL, STONE, WOOD, beam, finish, lath
 
 DARK, WINDOW, PLASTER, STRIPE = "Harbor/DarkWood", "Harbor/Window", "Harbor/Plaster", "Harbor/Stripe"
 MIRROR, LENS, MIST, NET = "Harbor/Mirror", "Harbor/Lens", "Harbor/Mist", "Harbor/Net"
+TOY = "ToyBox/"
 FUR, WING, EYE = "Harbor/MothFur", "Harbor/MothWing", "Harbor/MothEye"
 ROOFS = {"Teal": "Harbor/RoofTeal", "Coral": "Harbor/RoofCoral", "Ochre": "Harbor/RoofOchre", "Indigo": "Harbor/RoofIndigo"}
 artlib.TANGENT_MATERIALS.update([DARK, *ROOFS.values()])
@@ -175,7 +176,7 @@ def house(width, depth, height, color, rng, storeys=1, porch=True):
     for k in range(4):
         h = 1.75 + (0.12 if k in (1, 2) else 0)
         paint.append(beam((x - 0.33 + k * 0.22, -depth / 2 - 0.06, 0.05), (x - 0.33 + k * 0.22, -depth / 2 - 0.06, h), 0.21, 0.08, rng, 0.012))
-    a = np.linspace(0, np.pi, 11)
+    a = np.linspace(0, np.pi, 33)
     arch = np.vstack([[x + 0.52, 0], np.column_stack([x + 0.52 * np.cos(a), 1.6 + 0.42 * np.sin(a)]), [x - 0.52, 0]])
     frame.append(tube(np.column_stack([arch[:, 0], 0 * arch[:, 0] - depth / 2 - 0.08, arch[:, 1]]), 0.07, 7, (1, 0.6)))
     brass.append(icosphere(1, 0.055).moved((x + 0.24, -depth / 2 - 0.13, 0.95)))
@@ -331,6 +332,52 @@ def keeper(rng):
     bands = [lathe([(0.12 - 0.012 * k, 1.03 + 0.11 * k), (0.108 - 0.012 * k, 1.14 + 0.11 * k)], 16) for k in range(4)]
     top = [lathe([(0.0, 1.62), (0.10, 1.62), (0.0, 1.74)], 16), lathe([(0.0, 1.47), (0.11, 1.47), (0.11, 1.49), (0.0, 1.49)], 16)]
     return finish([(DARK, dark), (BRASS, brass), (PLASTER, bands[::2]), (STRIPE, bands[1::2] + top)], 0.0), [(WINDOW, lathe([(0.055, 1.49), (0.07, 1.55), (0.055, 1.62)], 14))]
+
+
+def toy_chest(rng):
+    """The way to the Toy Box: a painted chest of toys. The lid is a node of its own and turns on the hinge at its back."""
+    half, deep, high = 0.85, 0.5, 0.72
+    dark = [beam((x, y, 0.0), (x, y, high), 0.12, 0.12, rng, 0.02) for x in (-half, half) for y in (-deep, deep)]
+    dark += [beam((-half, y, z), (half, y, z), 0.09, 0.09, rng, 0.015) for y in (-deep, deep) for z in (0.06, high - 0.05)]
+    dark += [beam((x, -deep, z), (x, deep, z), 0.09, 0.09, rng, 0.015) for x in (-half, half) for z in (0.06, high - 0.05)]
+    red = [box((2 * half, 0.05, high - 0.05), (0, y, high / 2), 0.01, 1) for y in (-deep, deep)]
+    red += [box((0.05, 2 * deep, high - 0.05), (x, 0, high / 2), 0.01, 1) for x in (-half, half)]
+    red.append(box((2 * half, 2 * deep, 0.05), (0, 0, 0.05), 0.01, 1))
+    # A row of painted diamonds on the front
+    yellow = [box((0.2, 0.03, 0.2), (0, 0, 0), 0.008, 1).moved((x, -deep - 0.025, high / 2), rot_axis(Y, np.pi / 4)) for x in (-0.5, 0.5)]
+    blue = [icosphere(3, 0.27).moved((-0.42, 0.08, 0.60))]
+    white = [tube(np.column_stack([np.cos(a) * 0.272, 0 * a, np.sin(a) * 0.272]) @ rot_axis(X, 0.5).T + [-0.42, 0.08, 0.60], 0.022, 6, cap=False)
+             for a in [np.linspace(0, 2 * np.pi, 29)]]
+    yellow.append(box((0.32, 0.32, 0.32), (0, 0, 0), 0.03, 2).moved((0.08, 0.12, 0.58), rot_z(0.5) @ rot_axis(X, 0.35)))
+    green = [box((0.28, 0.28, 0.28), (0, 0, 0), 0.03, 2).moved((0.50, -0.05, 0.60), rot_z(-0.4) @ rot_axis(Y, 0.4))]
+    brass = [box((0.24, 0.05, 0.16), (0, -deep - 0.045, high - 0.10), 0.015, 1)]
+    chest = finish([(DARK, dark), (TOY + "Red", red), (TOY + "Yellow", yellow), (TOY + "Blue", blue), (TOY + "White", white),
+                    (TOY + "Green", green), (BRASS, brass)], 0.0)
+    a = np.linspace(0, np.pi, 33)
+    arch = np.column_stack([np.cos(a) * (deep + 0.03), np.sin(a) * 0.36])
+
+    def bow(x0, x1, grow, thick):
+        """A piece of the round lid between two places along the chest."""
+        outer, inner = arch * (1 + grow), arch * (1 + grow - thick)
+        ring = np.vstack([outer, inner[::-1]])
+        n = len(ring)
+        pos = np.vstack([np.column_stack([np.full(n, x), ring[:, 0], ring[:, 1] + high]) for x in (x0, x1)])
+        tri = [t for k in range(n) for t in ((k, (k + 1) % n, k + n), ((k + 1) % n, (k + 1) % n + n, k + n))]
+        m = len(arch)
+        for k in range(m - 1):
+            near, far = (k, k + 1, n - 2 - k, n - 1 - k), (k + n, k + 1 + n, 2 * n - 2 - k, 2 * n - 1 - k)
+            tri += [(near[0], near[2], near[1]), (near[0], near[3], near[2]), (far[0], far[1], far[2]), (far[0], far[2], far[3])]
+        pos = pos[np.array(tri).ravel()]
+        uv = np.column_stack([pos[:, 0], pos[:, 1] + pos[:, 2]]) * 0.62
+        flat = Part(pos, np.arange(3 * len(tri)).reshape(-1, 3), uv)  # every face with a normal of its own
+        middle = np.array([(x0 + x1) / 2, 0, high])
+        out = ((flat.pos[flat.tri].mean(1) - middle) * np.cross(flat.pos[flat.tri[:, 1]] - flat.pos[flat.tri[:, 0]],
+                                                               flat.pos[flat.tri[:, 2]] - flat.pos[flat.tri[:, 0]])).sum(1).mean()
+        return flat if out > 0 else Part(flat.pos, flat.tri[:, ::-1])
+    lid = finish([(TOY + "Blue", [bow(-half, half, 0.0, 0.10)]), (DARK, [bow(x - 0.07, x + 0.07, 0.05, 0.12) for x in (-half, 0.0, half)]),
+                  (BRASS, [box((0.18, 0.05, 0.16), (0, -deep - 0.06, high + 0.04), 0.015, 1)])], None)
+    return [("Chest", True, chest), ("Lid", False, lid),
+            ("Glow", False, [(WINDOW, box((2 * half - 0.12, 2 * deep - 0.12, 0.02), (0, 0, 0.36), 0, 1))])]
 
 
 def mirror(rng):
@@ -726,7 +773,7 @@ def write_models(resources):
              "Marimba": marimba(rng(11)), "Bass": gourd_bass(rng(12)), "Horn": horn(rng(13)), "Plank": plank(rng(14))}
     for name, parts in solid.items():
         write_model(out / name, [(name, True, parts)], far=False)
-    for name, nodes in {"Mirror": mirror(rng(15)), "Lighthouse": lighthouse(rng(16)), "FogStone": fog_stone(), "MistRay": mist_ray(), "Wickmoth": wickmoth(),
+    for name, nodes in {"Mirror": mirror(rng(15)), "Lighthouse": lighthouse(rng(16)), "FogStone": fog_stone(), "MistRay": mist_ray(), "Wickmoth": wickmoth(), "ToyChest": toy_chest(rng(18)),
                         "Keeper": [("Keeper", True, k) for k in keeper(rng(17))[:1]] + [("Windows", False, keeper(rng(17))[1])]}.items():
         write_model(out / name, nodes, far=False)
 

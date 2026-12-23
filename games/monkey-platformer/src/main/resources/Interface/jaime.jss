@@ -21,7 +21,11 @@ root {
 #hud .face { position: absolute; left: 28px; top: 26px; size: 94px; }
 #hud .health { position: absolute; inset: 0; image-fit: contain; }
 #hud .firefly { position: absolute; left: 22px; top: 22px; size: 50px; background-image: "Effects/spark.png"; }
-#hud .mask { position: absolute; left: 140px; top: 52px; font: "Interface/Fonts/Fredoka/Fredoka-SemiBold.ttf"; font-size: 28px; }
+#hud .worn { position: absolute; left: 62px; top: 62px; size: 50px; image-fit: contain; }
+#hud .belt { flex-direction: row; align-items: center; gap: 8px; height: 72px; }
+#hud .choice { size: 46px; image-fit: contain; opacity: 0.75; }
+#hud .chosen { size: 70px; opacity: 1; }
+#hud .mask { position: absolute; left: 150px; top: 30px; gap: 2px; font: "Interface/Fonts/Fredoka/Fredoka-SemiBold.ttf"; font-size: 28px; }
 #hud .counters { position: absolute; right: 28px; top: 24px; width: 150sp; gap: 8px; }
 #hud .counter { white-space: nowrap; flex-direction: row; align-items: center; gap: 12px; font: "Interface/Fonts/JaimeTitle/JaimeTitle-Regular.ttf"; font-size: 38px; }
 #hud .icon { size: 50px; image-fit: contain; }

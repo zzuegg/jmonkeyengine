@@ -99,6 +99,9 @@ public final class Menus {
         int count = 0;
         UiElement first = null;
         for (World world : flow.getWorlds()) {
+            if (world.isSecret()) {
+                continue;
+            }
             Progress.World found = progress.getWorld(world.getLevel());
             boolean enough = progress.getLanternCount() >= world.getLanterns(flow.getWorlds());
             boolean open = enough && world.isOnMap(progress, flow.getWorlds());

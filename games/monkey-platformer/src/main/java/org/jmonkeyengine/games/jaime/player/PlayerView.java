@@ -47,6 +47,8 @@ public final class PlayerView {
             Ability.NOSE_BALLOON, "MaskLulu", Ability.STRIPE_RUSH, "MaskDash", Ability.QUICK_FIX, "MaskNanaOrang",
             Ability.TAIL_HOOK, "MaskKiki");
 
+    private static final String WINGS = "LeafWings";
+
     private final Node node = new Node("Jaime");
     private final Node lean = new Node("Lean");
     private final Spatial model;
@@ -116,7 +118,7 @@ public final class PlayerView {
         model.addControl(new Fur(assets, camera));
         lean.attachChild(model);
         Map<String, Prop> props = Prop.load(assets);
-        wings = new Worn(assets, props.get("LeafWings"));
+        wings = new Worn(assets, props.get(WINGS));
         balloon = new Worn(assets, props.get("NoseBalloon"));
         cap = new Worn(assets, props.get("AcornCap"));
         rotor = ((Node) cap.model).getChild("Rotor");
@@ -504,6 +506,11 @@ public final class PlayerView {
         } else {
             play("Idle", .18f);
         }
+    }
+
+    /** The name of the prop that Jaime wears for an ability. */
+    public static String getMask(Ability ability) {
+        return MASKS.getOrDefault(ability, WINGS);
     }
 
     public Node getNode() {
