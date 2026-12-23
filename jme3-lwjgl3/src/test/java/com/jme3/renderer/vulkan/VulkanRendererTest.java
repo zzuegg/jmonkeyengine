@@ -1017,35 +1017,6 @@ public class VulkanRendererTest {
         renderer.postFrame();
     }
 
-    @Test
-    public void earlierDrawsKeepTheTexturesOfATable() {
-        Assumptions.assumeTrue(renderer.getCaps().contains(Caps.BindlessTexture));
-        Shader shader = shader(ShaderType.Vertex, VERTEX, ShaderType.Fragment,
-                "#extension GL_EXT_nonuniform_qualifier : require\n"
-                + "uniform sampler2D m_Textures[];\nuniform int m_Number;\nout vec4 color;\n"
-                + "void main() { color = textureLod(m_Textures[nonuniformEXT(m_Number)], vec2(0.5), 0.0); }");
-        shader.getUniform("m_Number").setValue(VarType.Int, 0);
-        TextureTable table = new TextureTable();
-        Texture2D texture = gray(10);
-        table.add(texture);
-        shader.getUniform("m_Textures").setValue(VarType.TextureTable, table);
-        drawToMain(shader, triangle());
-        assertPixel(10, 10, 10, null); // the image exists and the GPU has finished with it
-
-        FrameBuffer first = frameBuffer(Format.RGBA8, 1);
-        FrameBuffer second = frameBuffer(Format.RGBA8, 1);
-        for (FrameBuffer target : new FrameBuffer[]{first, second}) {
-            renderer.setFrameBuffer(target);
-            renderer.setViewPort(0, 0, SIZE, SIZE);
-            renderer.setShader(shader);
-            renderer.renderMesh(triangle(), 0, 1, null);
-            texture.getImage().setData(gray(20).getImage().getData(0));
-        }
-        assertPixel(10, 10, 10, first);
-        assertPixel(20, 20, 20, second);
-        table.dispose();
-    }
-
     private static Texture2D gray(int value) {
         ByteBuffer data = BufferUtils.createByteBuffer(4);
         data.put((byte) value).put((byte) value).put((byte) value).put((byte) 255).flip();

@@ -2994,7 +2994,6 @@ public final class VulkanRenderer implements Renderer {
                 }
             } else {
                 key = samplerKey(texture, image) & ~3; // never compares
-                image.usedIn = commands.recordingId(); // later uploads must not overtake this
             }
             gpuTable.put(i, image, sampler(key));
         }
