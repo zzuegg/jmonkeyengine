@@ -43,7 +43,7 @@ import java.io.IOException;
 import java.util.Set;
 
 /**
- * A node that adjusts the pose of another one to the surroundings, using
+ * A node that adjusts the pose of another one to the surroundings, usually with
  * inverse kinematics.
  *
  * <p>Targets are in world coordinates. If the graph has root motion, put these
@@ -188,6 +188,14 @@ public abstract class IkNode extends PoseNode {
      */
     Quaternion toArmature(Quaternion world, Quaternion store) {
         return armatureToWorld.getRotation().inverse().mult(world, store);
+    }
+
+    /**
+     * Returns the size of the armature in the world.
+     */
+    float getArmatureScale() {
+        Vector3f scale = armatureToWorld.getScale();
+        return (Math.abs(scale.x) + Math.abs(scale.y) + Math.abs(scale.z)) / 3f;
     }
 
     @Override
