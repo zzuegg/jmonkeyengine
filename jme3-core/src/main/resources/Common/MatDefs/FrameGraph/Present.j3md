@@ -1,0 +1,21 @@
+MaterialDef Present {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Texture
+        Texture2D DepthTexture
+    }
+
+    Technique {
+        VertexShader   GLSL310 GLSL300 GLSL150 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL310 GLSL300 GLSL150 : Common/MatDefs/FrameGraph/Present.frag
+
+        WorldParameters {
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            WRITE_DEPTH : DepthTexture
+        }
+    }
+}
