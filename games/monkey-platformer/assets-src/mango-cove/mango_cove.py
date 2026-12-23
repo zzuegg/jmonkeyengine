@@ -5,9 +5,8 @@ Coordinates are Blender's (X east, Y north, Z up, metres). The writer turns them
 
 Gameplay nodes carry glTF extras. "kind" is one of spawn, mango, lantern (id, name), crab (radius), platform (x, y, z,
 period), vine (length), checkpoint, sea (height), killzone (height), light (radius, r, g, b), splash (radius), glowflower,
-ring (group, order, radius), totem (group, order, height), chime (note), bandit (radius), toucan,
-snapvine and hook. A lantern with a group
-appears when that group is done.
+ring (group, order, radius), totem (group, order, height), chime (note), bandit (radius), toucan, snapvine and hook. A
+lantern with a group appears when that group is done.
 """
 import sys
 import time
@@ -391,7 +390,7 @@ def enemies(level):
         level.marker("bandit", "bandit", (x, y, g(x, y)), radius=radius)
         level.keep_clear(x, y, 1.5)
     for x, y in ((-7, -24), (-18, 27)):
-        level.marker("toucan", "toucan", (x, y, g(x, y)))
+        level.marker("toucan", "toucan", (x, y, g(x, y) + 5))
     for x, y in ((19.0, -23.2), (31.6, -4.5), (-19.4, -11.0), (26.8, 22.6)):  # beside the trails
         level.marker("snapvine", "snapvine", (x, y, g(x, y)))
         level.keep_clear(x, y, 2.0)
