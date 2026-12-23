@@ -34,6 +34,7 @@ package com.jme3.editor;
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.ModelKey;
 import com.jme3.bounding.BoundingBox;
+import com.jme3.decal.Decal;
 import com.jme3.light.AreaLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
@@ -43,6 +44,7 @@ import com.jme3.light.SpotLight;
 import com.jme3.material.MatParamOverride;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Triangle;
 import com.jme3.math.Vector3f;
@@ -435,5 +437,92 @@ public class SceneCommandsTest {
         }
         // A cube with cut edges is a little smaller. A hole would show here too.
         assertEquals(0.978f, volume, 0.01f);
+    }
+
+    @Test
+    void decalsLieOnWhatTheyLookAt() throws Exception {
+        Geometry wall = new Geometry("Wall", new Box(2, 2, 0.5f));
+        wall.setMaterial(new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md"));
+        wall.setLocalRotation(new Quaternion().fromAngleAxis(0.5f, Vector3f.UNIT_Y));
+        root.attachChild(wall);
+        Vector3f normal = wall.getLocalRotation().mult(Vector3f.UNIT_Z);
+        Material material = new Material(assetManager, Decal.MATERIAL);
+        // Beside something that is turned, so in its parent.
+        document.getSelection().set(((Node) root.getChild("Things")).getChild("Inner"));
+        expectUndo(() -> commands.addDecal("Sign", material, normal.mult(0.5f), normal));
+        document.getHistory().redo();
+        document.update();
+        document.updateGeometry();
+        Decal sign = (Decal) root.getChild("Sign");
+        assertEquals("Things", sign.getParent().getName());
+        assertEquals(0, sign.getWorldTranslation().distance(normal.mult(0.5f)), 1e-4f);
+        assertEquals(1, sign.getWorldRotation().mult(Vector3f.UNIT_Z).dot(normal), 1e-4f);
+
+        // In front of the wall and turned a little.
+        sign.setLocalTranslation(sign.getParent().worldToLocal(normal.mult(3), null));
+        sign.rotate(0.1f, 0.05f, 0);
+        document.getHistory().markSaved();
+        document.getSelection().set(sign);
+        expectUndo(commands::putDown);
+        document.getHistory().redo();
+        document.updateGeometry();
+        assertEquals(1, sign.getWorldRotation().mult(Vector3f.UNIT_Z).dot(normal), 1e-4f);
+        assertEquals(0.5f, sign.getWorldTranslation().dot(normal), 1e-3f);
+    }
+
+    @Test
+    void decalsStayOnWhatIsPutDownWithThem() throws Exception {
+        Geometry box = new Geometry("Crate", new Box(1, 1, 1));
+        box.setMaterial(new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md"));
+        box.setLocalTranslation(50, 5, 50);
+        root.attachChild(box);
+        Decal sign = new Decal("Sign", new Material(assetManager, Decal.MATERIAL), 1, 1, 3);
+        sign.setLocalTranslation(50, 6, 50);
+        sign.setLocalRotation(new Quaternion().fromAngleAxis(-FastMath.HALF_PI, Vector3f.UNIT_X));
+        root.attachChild(sign);
+        document.updateGeometry();
+        document.getSelection().set(List.of(sign, box));
+        // One step brings both back.
+        expectUndo(commands::putDown);
+        document.getHistory().redo();
+        document.updateGeometry();
+        assertEquals(1, box.getWorldTranslation().y, 1e-3f);
+        assertEquals(2, sign.getWorldTranslation().y, 1e-3f);
+
+        // What the decal reaches into is not a part of the group.
+        Node group = new Node("Group");
+        root.attachChild(group);
+        group.attachChild(box);
+        group.attachChild(sign);
+        sign.setLocalTranslation(50, 1, 51);
+        group.setLocalTranslation(0, 4, 0);
+        document.updateGeometry();
+        document.getSelection().set(group);
+        commands.putDown();
+        document.updateGeometry();
+        assertEquals(1, box.getWorldTranslation().y, 1e-3f);
+    }
+
+    @Test
+    void copiedDecalsStayInTheSameOrder() throws Exception {
+        Material material = new Material(assetManager, Decal.MATERIAL);
+        Decal low = new Decal("Low", material, 1, 1, 1);
+        Decal top = new Decal("Top", material, 1, 1, 1);
+        Node before = new Node("Decals");
+        before.attachChild(low);
+        before.attachChild(top);
+        root.attachChild(before);
+        document.updateGeometry();
+        document.getSelection().set(List.of(top, low));
+        commands.copy();
+        document.getSelection().set(root);
+        commands.paste();
+        Node after = new Node("Decals");
+        List<Spatial> pasted = new ArrayList<>(document.getSelection().getItems());
+        after.attachChild(pasted.get(1));
+        after.attachChild(pasted.get(0));
+        after.getChild(0).setName("Low");
+        after.getChild(1).setName("Top");
+        assertNull(SceneComparison.compare(before, after));
     }
 }
