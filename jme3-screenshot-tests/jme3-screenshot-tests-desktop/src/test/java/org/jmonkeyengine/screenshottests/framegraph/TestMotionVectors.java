@@ -368,6 +368,25 @@ class TestMotionVectors {
     }
 
     @Test
+    void ownTechniqueInCrowds() throws Exception {
+        for (CrowdNode.PaletteAccess access : new CrowdNode.PaletteAccess[]{
+            CrowdNode.PaletteAccess.Auto, CrowdNode.PaletteAccess.Texture}) {
+            checkOwnTechnique("own technique, crowd " + access, (app, material) -> {
+                CrowdNode crowd = new CrowdNode("Crowd");
+                crowd.setPaletteAccess(access);
+                Node character = skinned(app);
+                character.setMaterial(material);
+                app.getRootNode().attachChild(crowd);
+                assertTrue(crowd.addCharacter(character));
+                return x -> {
+                    moveJoint(character, x * 2f, x);
+                    character.setLocalTranslation(0f, -x, 0f);
+                };
+            });
+        }
+    }
+
+    @Test
     void ownTechniqueWithBones() throws Exception {
         checkOwnTechnique("own technique, bones", (app, material) -> {
             Node other = skinned(app);

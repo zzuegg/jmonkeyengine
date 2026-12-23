@@ -256,6 +256,13 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
      * ambient light: 0 is only direct light and glow, which stay as they are, and 1 is only
      * ambient light. Usual materials write 1, so they get darker as a whole. Afterwards the
      * alpha is 1. Has no effect if the lighting has used the occlusion.
+     * <p>
+     * If an object has more lights than fit into one pass, the engine multiplies the light of
+     * the further passes with their alpha. A material must write 1 in these passes, where
+     * g_IsFirstLightPass is false. All light of such objects then counts as ambient light, so
+     * use clustered lights or enough lights per pass, see
+     * {@link com.jme3.renderer.RenderManager#setSinglePassLightBatchSize(int)}. Without this
+     * technique, or if the lighting uses the occlusion, the alpha stays as the materials write it.
      *
      * @param ambientShareInAlpha true if the materials do so (default false)
      */

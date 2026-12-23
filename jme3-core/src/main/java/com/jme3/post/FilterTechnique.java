@@ -73,7 +73,7 @@ import java.util.function.Supplier;
  * becomes the new image of the scene. Turning the filter off with
  * {@link Filter#setEnabled(boolean)} works, too.
  * <p>
- * A filter belongs to one view port. If several view ports share the graph, use
+ * A filter belongs to one view port at a time. If several view ports share the graph, use
  * {@link #FilterTechnique(Supplier)}, which creates a filter for each of them.
  * <p>
  * Filters see the camera of the view port, without the sub-pixel jitter of temporal
@@ -127,6 +127,7 @@ public class FilterTechnique extends RenderTechnique {
     private Supplier<? extends Filter> factory;
     private final Map<ViewPort, Instance> instances = new IdentityHashMap<>();
     private final Camera camera = new Camera(1, 1);
+    private final Camera queueCamera = new Camera(1, 1);
     private AssetManager assetManager;
     private RenderManager renderManager;
     private float tpf;
@@ -215,8 +216,24 @@ public class FilterTechnique extends RenderTechnique {
         queueFilled = true;
         Instance instance = instances.get(viewPort);
         if (instance != null && instance.initialized && instance.filter.isEnabled()) {
-            instance.filter.postQueue(viewPort.getQueue());
+            postQueue(instance, viewPort);
         }
+    }
+
+    /** Some filters draw the scene again now, into a buffer that has the size of the image. */
+    private void postQueue(Instance instance, ViewPort viewPort) {
+        fill(queueCamera, viewPort, instance.width, instance.height);
+        renderManager.setCamera(queueCamera, false, instance.width, instance.height);
+        instance.filter.postQueue(viewPort.getQueue());
+        renderManager.setCamera(viewPort.getCamera(), false, viewPort.getRenderTargetWidth(),
+                viewPort.getRenderTargetHeight());
+    }
+
+    /** Makes a camera show the same as that of a view port, but fill a whole buffer. */
+    private static void fill(Camera store, ViewPort viewPort, int width, int height) {
+        store.copyFrom(viewPort.getCamera());
+        store.resize(width, height, false);
+        store.setViewPort(0f, 1f, 0f, 1f);
     }
 
     @Override
@@ -245,11 +262,13 @@ public class FilterTechnique extends RenderTechnique {
     }
 
     private Instance createInstance(ViewPort viewPort) {
-        if (factory == null && !instances.isEmpty()) {
+        if (factory == null && !instances.isEmpty() && !freeUnused()) {
             throw new IllegalStateException(filter.getClass().getSimpleName() + " can only be used in one view port. For "
                     + viewPort.getName() + ", create a second frame graph, or give FilterTechnique a factory for filters.");
         }
         Instance instance = new Instance(factory == null ? filter : check(factory.get()));
+        // Now, because it tells when a filter that starts turned off is turned on.
+        instance.filter.setProcessor(new Host(assetManager, null));
         instance.lastUsed = time;
         instances.put(viewPort, instance);
         return instance;
@@ -274,7 +293,7 @@ public class FilterTechnique extends RenderTechnique {
         // The other filters have already been told about this frame.
         instance.filter.preFrame(tpf);
         if (queueFilled) {
-            instance.filter.postQueue(viewPort.getQueue());
+            postQueue(instance, viewPort);
         }
     }
 
@@ -328,9 +347,7 @@ public class FilterTechnique extends RenderTechnique {
 
     private void draw(PassContext context, FrameBuffer target, Material material, boolean depth) {
         Renderer renderer = context.getRenderer();
-        camera.copyFrom(context.getViewPort().getCamera());
-        camera.resize(target.getWidth(), target.getHeight(), false);
-        camera.setViewPort(0f, 1f, 0f, 1f);
+        fill(camera, context.getViewPort(), target.getWidth(), target.getHeight());
         renderer.setFrameBuffer(target);
         renderManager.setCamera(camera, false, target.getWidth(), target.getHeight());
         renderer.setBackgroundColor(ColorRGBA.BlackNoAlpha);
@@ -346,6 +363,24 @@ public class FilterTechnique extends RenderTechnique {
             instance.initialized = false;
             instance.depth = null;
         }
+    }
+
+    /**
+     * Takes the filter away from its view port if that is not rendered any more.
+     *
+     * @return true if the filter can have another view port
+     */
+    private boolean freeUnused() {
+        Map.Entry<ViewPort, Instance> entry = instances.entrySet().iterator().next();
+        ViewPort viewPort = entry.getKey();
+        boolean rendered = viewPort.isEnabled() && (renderManager.getMainViews().contains(viewPort)
+                || renderManager.getPreViews().contains(viewPort) || renderManager.getPostViews().contains(viewPort));
+        if (rendered) {
+            return false;
+        }
+        free(entry.getValue());
+        instances.clear();
+        return true;
     }
 
     private void freeIdle() {

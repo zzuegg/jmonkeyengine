@@ -10,6 +10,10 @@ MaterialDef Slide {
         Boolean UseInstancing
         Int NumberOfBones
         Matrix4Array BoneMatrices
+        ShaderStorageBufferObject JointPalette
+        Texture2D JointPaletteMap
+        ShaderStorageBufferObject BakedJoints
+        Texture2D BakedJointsMap
     }
 
     Technique {
@@ -25,6 +29,10 @@ MaterialDef Slide {
         Defines {
             INSTANCING : UseInstancing
             NUM_BONES : NumberOfBones
+            JOINT_PALETTE : JointPalette
+            JOINT_PALETTE_MAP : JointPaletteMap
+            BAKED_JOINTS : BakedJoints
+            BAKED_JOINTS_MAP : BakedJointsMap
         }
     }
 
@@ -41,6 +49,10 @@ MaterialDef Slide {
         Defines {
             INSTANCING : UseInstancing
             NUM_BONES : NumberOfBones
+            JOINT_PALETTE : JointPalette
+            JOINT_PALETTE_MAP : JointPaletteMap
+            BAKED_JOINTS : BakedJoints
+            BAKED_JOINTS_MAP : BakedJointsMap
             MOTION_VECTORS : MotionDepth
         }
 

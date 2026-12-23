@@ -29,8 +29,11 @@
  *       }
  *   }
  *
- * State FaceCull there, too, if the material doesn't use Back. The vertex shader computes
- * where the vertex is in the world now, and where it was, in the same way:
+ * State FaceCull there, too, if the material doesn't use Back, and PolyOffset if it has one. What
+ * is set in the material itself does not count.
+ *
+ * The vertex shader computes where the vertex is in the world now, and where it was, in the
+ * same way:
  *
  *   #ifdef MOTION_VECTORS
  *       vec3 before = MotionVectors_getPreviousWorld(vec4(inPosition, 1.0));
@@ -89,6 +92,11 @@ vec3 MotionVectors_getPreviousWorld(vec4 position) {
  * Skinning.glsllib before this one.
  */
 void MotionVectors_skinPrevious(inout vec4 position) {
+    #if defined(JOINT_PALETTE) || defined(JOINT_PALETTE_MAP)
+        // Crowds keep the previous joints themselves.
+        Skinning_ComputePrevious(position);
+        return;
+    #else
     if (inHWBoneWeight.x != 0.0) {
         vec3 result = vec3(0.0);
         for (int i = 0; i < 4; i++) {
@@ -99,6 +107,7 @@ void MotionVectors_skinPrevious(inout vec4 position) {
         }
         position = vec4(result, 1.0);
     }
+    #endif
 }
 #endif
 

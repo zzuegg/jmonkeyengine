@@ -41,6 +41,7 @@ import com.jme3.app.SimpleApplication;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.material.Material;
+import com.jme3.material.RenderState;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
 import com.jme3.post.Filter;
@@ -56,6 +57,9 @@ import com.jme3.post.technique.ToneMapping;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
+import com.jme3.renderer.framegraph.technique.ForwardTransparency;
+import com.jme3.renderer.pipeline.ForwardPipeline;
+import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.shape.Box;
@@ -193,6 +197,65 @@ class TestFilterTechnique {
         compare("ssao", app -> new SSAOFilter(2f, 4f, 0.4f, 0.1f));
     }
 
+    /** The normals are in a buffer that is as large as the view port, not as the output. */
+    @Test
+    void ambientOcclusionInHalfTheOutput() throws Exception {
+        HdrRenderer.Frame[] frames = new HdrRenderer.Frame[2];
+        for (int i = 0; i < 2; i++) {
+            boolean half = i == 0;
+            List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+            addSteps(steps, app -> {
+                app.getCamera().setFrustumPerspective(45f, WIDTH / (float) HEIGHT, 1f, 100f);
+                app.getCamera().setViewPort(half ? 0.5f : 0f, 1f, 0f, 1f);
+                graph.setTechnique(RenderSlots.EFFECTS, new FilterTechnique(new SSAOFilter(2f, 4f, 0.4f, 0.1f)));
+                app.getViewPort().setPipeline(graph);
+            });
+            frames[i] = HdrRenderer.render(half ? WIDTH : WIDTH / 2, HEIGHT, this::setUp, steps).get(FRAMES - 1);
+        }
+        frames[0].save("filter-ssao-half", 1f);
+        double error = 0;
+        for (int y = 0; y < HEIGHT; y++) {
+            for (int x = 0; x < WIDTH / 2; x++) {
+                error += Math.abs(frames[0].get(x + WIDTH / 2, y, 1) - frames[1].get(x, y, 1));
+            }
+        }
+        error /= WIDTH / 2 * HEIGHT;
+        assertTrue(error < 0.0005, "Differs from a view port that fills the output: " + error);
+    }
+
+    @Test
+    void ambientOcclusionAtLowerResolution() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        SSAOFilter ssao = new SSAOFilter(2f, 4f, 0.4f, 0.1f);
+        addSteps(steps, app -> {
+            graph.setTechnique(RenderSlots.EFFECTS, new FilterTechnique(ssao));
+            app.getViewPort().setPipeline(graph);
+        });
+        addSteps(steps, app -> graph.setRenderScale(0.5f));
+        addSteps(steps, app -> ssao.setEnabled(false));
+        List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, this::setUp, steps);
+        HdrRenderer.Frame full = frames.get(FRAMES - 1);
+        HdrRenderer.Frame half = frames.get(2 * FRAMES - 1);
+        HdrRenderer.Frame off = frames.get(3 * FRAMES - 1);
+        half.save("filter-ssao-lower-resolution", 1f);
+        double[] darker = new double[2];
+        double error = 0;
+        // Without the edges of objects, which are blurred at half the resolution: the ground in front.
+        int count = 0;
+        for (int y = 5; y < HEIGHT / 4; y++) {
+            for (int x = 5; x < WIDTH - 5; x++) {
+                darker[0] += off.get(x, y, 1) - full.get(x, y, 1);
+                darker[1] += off.get(x, y, 1) - half.get(x, y, 1);
+                error += Math.abs(full.get(x, y, 1) - half.get(x, y, 1));
+                count++;
+            }
+        }
+        System.out.printf("occlusion on the ground: %.5f, at half the resolution %.5f, difference %.5f%n",
+                darker[0] / count, darker[1] / count, error / count);
+        assertTrue(Math.abs(darker[0] - darker[1]) / count < 0.005, "Not as dark at half the resolution");
+        assertTrue(error / count < 0.01, "Differs at half the resolution: " + error / count);
+    }
+
     @Test
     void depthOfField() throws Exception {
         compare("depth-of-field", app -> {
@@ -233,6 +296,97 @@ class TestFilterTechnique {
         assertTrue(full.get(x, y, 2) < 0.1f, "The fog is not red: " + full.get(x, y, 2));
         assertTrue(off.get(x, y, 2) > 0.3f, "The filter is still on: " + off.get(x, y, 2));
         assertTrue(difference(full, again) < 1e-4, "Differs after turning it on again: " + difference(full, again));
+    }
+
+    @Test
+    void canStartTurnedOff() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        FogFilter fog = new FogFilter(ColorRGBA.Red, 50f, 1f);
+        fog.setEnabled(false);
+        addSteps(steps, app -> {
+            graph.setTechnique(RenderSlots.VOLUMETRICS, new FilterTechnique(fog));
+            app.getViewPort().setPipeline(graph);
+        });
+        addSteps(steps, app -> fog.setEnabled(true));
+        List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, this::setUp, steps);
+        assertTrue(frames.get(FRAMES - 1).get(WIDTH / 2, HEIGHT / 4, 1) > 0.1f);
+        assertTrue(frames.get(2 * FRAMES - 1).get(WIDTH / 2, HEIGHT / 4, 1) < 0.01f, "The fog is still off");
+    }
+
+    /** The mirror image of the water must not enter the graph again. */
+    @Test
+    void waterInTheDefaultPipeline() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        addSteps(steps, app -> {
+            graph.setTechnique(RenderSlots.WATER, new FilterTechnique(water(app)));
+            app.getViewPort().setPipeline(graph);
+        });
+        addSteps(steps, app -> {
+            app.getViewPort().setPipeline(null);
+            app.getGuiViewPort().setPipeline(new ForwardPipeline());
+            app.getRenderManager().setPipeline(graph);
+        });
+        List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, this::setUp, steps);
+        double error = difference(frames.get(FRAMES - 1), frames.get(2 * FRAMES - 1));
+        assertTrue(error < 1e-4, "Differs as the default pipeline: " + error);
+    }
+
+    @Test
+    void movesToAnotherViewPort() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        addSteps(steps, app -> {
+            graph.setTechnique(RenderSlots.VOLUMETRICS, new FilterTechnique(new FogFilter(ColorRGBA.Red, 50f, 1f)));
+            app.getViewPort().setPipeline(graph);
+        });
+        addSteps(steps, app -> {
+            ViewPort old = app.getViewPort();
+            app.getRenderManager().removeMainView(old);
+            ViewPort other = app.getRenderManager().createMainView("Other", app.getCamera());
+            other.setClearFlags(true, true, true);
+            other.attachScene(app.getRootNode());
+            other.setOutputFrameBuffer(old.getOutputFrameBuffer());
+            other.setPipeline(graph);
+        });
+        List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, this::setUp, steps);
+        for (int step = 1; step <= 2; step++) {
+            HdrRenderer.Frame frame = frames.get(step * FRAMES - 1);
+            assertTrue(frame.get(WIDTH / 2, HEIGHT / 4, 1) < 0.01f, "No fog in view port " + step);
+            assertTrue(frame.get(WIDTH / 2, HEIGHT / 4, 0) > 0.9f, "No fog in view port " + step);
+        }
+    }
+
+    /** A filter can cover the objects of one transparent bucket, and not those of the other. */
+    @Test
+    void betweenTheTransparentBuckets() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        addSteps(steps, app -> {
+            for (int i = 0; i < 2; i++) {
+                add(app, ColorRGBA.Black, new Box(0.5f, 0.5f, 0.01f), i * 2f - 1f, 1f, 4f);
+                Geometry pane = (Geometry) app.getRootNode().getChild(app.getRootNode().getQuantity() - 1);
+                Material material = new Material(app.getAssetManager(), "Common/MatDefs/Misc/Unshaded.j3md");
+                material.setColor("Color", new ColorRGBA(0f, 1f, 0f, 0.5f));
+                material.getAdditionalRenderState().setBlendMode(RenderState.BlendMode.Alpha);
+                pane.setMaterial(material);
+                pane.setQueueBucket(i == 0 ? Bucket.Transparent : Bucket.Translucent);
+            }
+            graph.addTechnique(RenderSlots.CLOUDS, new ForwardTransparency(Bucket.Transparent));
+            graph.setTechnique(RenderSlots.WATER, new FilterTechnique(new FogFilter(ColorRGBA.Red, 50f, 0.01f)));
+            graph.setTechnique(RenderSlots.TRANSPARENCY, new ForwardTransparency(Bucket.Translucent));
+            app.getViewPort().setPipeline(graph);
+        });
+        HdrRenderer.Frame frame = HdrRenderer.render(WIDTH, HEIGHT, this::setUp, steps).get(FRAMES - 1);
+        frame.save("filter-between-buckets", 1f);
+        int y = HEIGHT / 2;
+        int translucent = 0;
+        for (int x = 0; x < WIDTH; x++) {
+            float green = frame.get(x, y, 1);
+            if (x < WIDTH / 2) {
+                assertTrue(green < 0.01f, "The filter does not cover the transparent bucket: " + green);
+            } else if (Math.abs(green - 0.5f) < 0.01f) {
+                translucent++;
+            }
+        }
+        assertTrue(translucent > 20, "The filter covers the translucent bucket: " + translucent);
     }
 
     /** One graph for two halves of the screen. Each needs its own mirror image of the scene. */
