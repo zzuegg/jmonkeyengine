@@ -45,7 +45,8 @@ import com.jme3.math.Vector3f;
 import com.jme3.scene.Node;
 import com.jme3.scene.control.LightControl;
 import java.util.HashMap;
-import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 /**
  * Extension loader for KHR_lights_punctual extension which allows
@@ -59,7 +60,7 @@ public class LightsPunctualExtensionLoader implements ExtensionLoader {
     private static final boolean COMPUTE_LIGHT_RANGE = true;
     private static final float GLTF_LIGHT_COMPAT_SCALE = 0.0009f;
 
-    private final HashSet<NodeNeedingLight> pendingNodes = new HashSet<>();
+    private final Set<NodeNeedingLight> pendingNodes = new LinkedHashSet<>();
     private final HashMap<Integer, Light> lightDefinitions = new HashMap<>();
 
     @Override
