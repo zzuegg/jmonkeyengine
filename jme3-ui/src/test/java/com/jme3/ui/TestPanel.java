@@ -95,6 +95,9 @@ public class TestPanel {
         gui.updateLogicalState(0.02f);
         gui.updateGeometricState();
         input.update(0.02f);
+        if (root.getContext().getNarrator() != null) {
+            root.getContext().getNarrator().update(input, 0.02f);
+        }
     }
 
     /** Runs some frames. */

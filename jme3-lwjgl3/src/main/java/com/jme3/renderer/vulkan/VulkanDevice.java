@@ -72,6 +72,7 @@ import org.lwjgl.vulkan.VkPhysicalDeviceDepthClipControlFeaturesEXT;
 import org.lwjgl.vulkan.VkPhysicalDeviceFeatures;
 import org.lwjgl.vulkan.VkPhysicalDeviceFeatures2;
 import org.lwjgl.vulkan.VkPhysicalDeviceMaintenance5FeaturesKHR;
+import org.lwjgl.vulkan.VkPhysicalDeviceMeshShaderFeaturesEXT;
 import org.lwjgl.vulkan.VkPhysicalDeviceLimits;
 import org.lwjgl.vulkan.VkPhysicalDeviceProperties;
 import org.lwjgl.vulkan.VkPhysicalDeviceProperties2;
@@ -88,6 +89,7 @@ import org.lwjgl.vulkan.VkQueueFamilyProperties;
 
 import static org.lwjgl.system.MemoryStack.stackPush;
 import static org.lwjgl.util.vma.Vma.*;
+import static org.lwjgl.vulkan.EXTMeshShader.VK_EXT_MESH_SHADER_EXTENSION_NAME;
 import static org.lwjgl.vulkan.EXTDebugUtils.*;
 import static org.lwjgl.vulkan.EXTDepthClipControl.VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME;
 import static org.lwjgl.vulkan.EXTVertexAttributeDivisor.VK_EXT_VERTEX_ATTRIBUTE_DIVISOR_EXTENSION_NAME;
@@ -144,6 +146,7 @@ final class VulkanDevice {
     /** Whether shaders can trace rays with ray queries. */
     final boolean rayQuery;
     final boolean rayTracingPipeline;
+    final boolean meshShader;
     /** The size of the handle of a group of shaders in a ray tracing pipeline, in bytes. */
     final int shaderGroupHandleSize;
     final int shaderGroupHandleAlignment;
@@ -348,6 +351,11 @@ final class VulkanDevice {
             if (rayExtensions && deviceExtensions.contains(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME)) {
                 has.pNext(hasRayPipeline);
             }
+            VkPhysicalDeviceMeshShaderFeaturesEXT hasMeshShader
+                    = VkPhysicalDeviceMeshShaderFeaturesEXT.calloc(stack).sType$Default();
+            if (deviceExtensions.contains(VK_EXT_MESH_SHADER_EXTENSION_NAME)) {
+                has.pNext(hasMeshShader);
+            }
             vkGetPhysicalDeviceFeatures2(physicalDevice, has);
 
             VkPhysicalDeviceFeatures f = has.features();
@@ -365,6 +373,8 @@ final class VulkanDevice {
             rayQuery = hasRayQuery.rayQuery() && hasStructures.accelerationStructure()
                     && has12.bufferDeviceAddress();
             rayTracingPipeline = rayQuery && hasRayPipeline.rayTracingPipeline();
+            // Their depth can't be converted.
+            meshShader = hasMeshShader.meshShader() && hasMeshShader.taskShader() && depthClipControl;
             bindlessTextures = has12.runtimeDescriptorArray() && has12.descriptorBindingPartiallyBound()
                     && has12.descriptorBindingVariableDescriptorCount()
                     && has12.descriptorBindingSampledImageUpdateAfterBind()
@@ -465,6 +475,11 @@ final class VulkanDevice {
                 use.pNext(VkPhysicalDeviceAccelerationStructureFeaturesKHR.calloc(stack).sType$Default()
                         .accelerationStructure(true));
                 use.pNext(VkPhysicalDeviceRayQueryFeaturesKHR.calloc(stack).sType$Default().rayQuery(true));
+            }
+            if (meshShader) {
+                enabled.add(VK_EXT_MESH_SHADER_EXTENSION_NAME);
+                use.pNext(VkPhysicalDeviceMeshShaderFeaturesEXT.calloc(stack).sType$Default()
+                        .meshShader(true).taskShader(true));
             }
             if (rayTracingPipeline) {
                 enabled.add(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME);

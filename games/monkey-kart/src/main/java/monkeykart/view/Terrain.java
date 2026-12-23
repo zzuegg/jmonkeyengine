@@ -104,7 +104,7 @@ final class Terrain {
                     if (gap[i]) {
                         gapDistance = Math.min(gapDistance,
                                 Math.abs(direction[i].x * ex + direction[i].z * ez)
-                                + Math.max(0f, Math.abs(side) - 60f));
+                                + Math.max(0f, Math.abs(side) - theme.gapReach));
                     }
                     if (away < 3f) {
                         lowest = Math.min(lowest, height);

@@ -32,6 +32,8 @@ public final class TrackDefinition {
     public List<Range> gaps = new ArrayList<>();
     /** Pieces of road that change with the beat. */
     public List<Tiles> tiles = new ArrayList<>();
+    /** Round pieces of road that turn. The road has to be straight and level there. */
+    public List<Turntable> turntables = new ArrayList<>();
     public List<Creatures> creatures = new ArrayList<>();
     public List<Scenery> scenery = new ArrayList<>();
     public List<Row> rows = new ArrayList<>();
@@ -150,9 +152,26 @@ public final class TrackDefinition {
         public int shift;
     }
 
+    /** Its direction changes with every lap of the leader. */
+    public static final class Turntable {
+        /** The place of its middle on the main road. */
+        public float at;
+        /** Metres that move the middle along the road. */
+        public float offset;
+        public float radius = 20f;
+        /** The radius of what stands in its middle, or 0. */
+        public float hub;
+        /** Metres a second at the edge on the first lap. Positive is to the left for whoever arrives. */
+        public float speed = 9f;
+        /** How many teeth a gear has, or 0 for a carousel. Below gears there is no ground. */
+        public int teeth;
+        /** Turns the picture, so that the teeth of two gears fit between each other. */
+        public float phase;
+    }
+
     /** Animals or plants that get in the way. */
     public static final class Creatures {
-        /** crab, snapvine, toucan or totem. */
+        /** crab, snapvine, toucan, totem or pendulum. */
         public String kind;
         public int sideRoad;
         public float at;
@@ -161,7 +180,7 @@ public final class TrackDefinition {
         public float spacing = 14f;
         /** Where snapvines grow, from -1 at the left edge to 1 at the right edge. More is beside the road. */
         public float side = 1.2f;
-        /** How far crabs and totems move to each side, as a share of the road. For a toucan, how many metres it follows karts. */
+        /** How far crabs, totems and pendulums move to each side, as a share of the road. For a toucan, how many metres it follows karts. */
         public float range = 0.9f;
         /** The lap of the leader from which on they are there. */
         public int fromLap = 1;
@@ -198,6 +217,8 @@ public final class TrackDefinition {
         /** 1 for the right side of the road, -1 for the left side, 0 for both. */
         public int side;
         public float scale = 1f;
+        /** The height at which strings of bulbs hang between two of them, or 0. */
+        public float lights;
     }
 
     /** One large model. */
@@ -234,6 +255,8 @@ public final class TrackDefinition {
         /** How many layers of mist hide the land, the highest one at mistHeight. */
         public int mistLayers;
         public float mistHeight;
+        /** How far the low land at a gap reaches to both sides of the road. */
+        public float gapReach = 60f;
         public long terrainSeed = 1;
     }
 }
