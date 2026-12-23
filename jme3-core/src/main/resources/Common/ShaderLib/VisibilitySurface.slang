@@ -127,15 +127,15 @@ public struct VisiblePoint {
  * @param pixel SV_Position.xy
  */
 public VisiblePoint loadVisiblePoint(float2 pixel) {
-    uint triangle = m_VisibilityTexture.Load(int3(int2(pixel), 0));
+    DrawnTriangle triangle = DrawnTriangle(m_VisibilityTexture.Load(int3(int2(pixel), 0)), m_VisibilityTriangles);
     int width, height;
     m_VisibilityTexture.GetDimensions(width, height);
     float2 pixelSize = 2.0 / float2(width, height);
 
-    uint first = m_VisibilityTriangles[triangle * 3];
-    VisibleMeshlet visible = m_VisibilityMeshlets[first >> VERTEX_BITS];
+    VisibleMeshlet visible = m_VisibilityMeshlets[triangle.visible];
     Instance instance = m_VisibilityInstances[visible.instance];
     Meshlet meshlet = Meshlet(visible.meshlet);
+    uint3 corners = triangle.corners(meshlet, m_VisibilityTriangles);
 
     // A normal is the cross product of two directions on the surface.
     float3 cofactors[3];
@@ -154,8 +154,7 @@ public VisiblePoint loadVisiblePoint(float2 pixel) {
     float bitangentSide = 1;
     [ForceUnroll]
     for (int i = 0; i < 3; i++) {
-        uint index = i == 0 ? first : m_VisibilityTriangles[triangle * 3 + i];
-        uint vertex = meshlet.vertex(index & ((1u << VERTEX_BITS) - 1));
+        uint vertex = meshlet.vertex(corners[i]);
         float3 position = loadFloat3(instance.positions + vertex * 3);
         VertexPose pose = VertexPose(instance, instance.pose, vertex);
         VertexPose previousPose = VertexPose(instance, instance.previousPose, vertex);

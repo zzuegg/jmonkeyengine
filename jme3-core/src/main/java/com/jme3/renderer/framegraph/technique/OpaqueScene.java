@@ -42,7 +42,6 @@ import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameKeys;
 import com.jme3.renderer.framegraph.FramePass;
 import com.jme3.renderer.framegraph.FrameTexture;
-import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.TextureDesc;
 import com.jme3.renderer.queue.GeometryList;
 import com.jme3.scene.Geometry;
@@ -147,14 +146,9 @@ public final class OpaqueScene {
         builder.addPass("Opaque scene").write(color).write(depth)
                 .fullscreen(material)
                 .texture("Texture", builder.get(FrameKeys.SCENE_COLOR))
-                .texture("Depth", builder.get(FrameKeys.SCENE_DEPTH))
-                .prepare(this::prepare);
+                .texture("Depth", builder.get(FrameKeys.SCENE_DEPTH));
         builder.publish(FrameKeys.OPAQUE_COLOR, color);
         builder.publish(FrameKeys.OPAQUE_DEPTH, depth);
-    }
-
-    private void prepare(PassContext context) {
-        material.setMatrix4("ClipToView", context.getCamera().getProjectionMatrix().invert());
     }
 
     /**

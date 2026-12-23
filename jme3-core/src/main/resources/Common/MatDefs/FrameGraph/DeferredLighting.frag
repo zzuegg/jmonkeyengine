@@ -5,6 +5,7 @@
 #import "Common/ShaderLib/GBuffer.glsllib"
 #define CLUSTERED_LIGHTS
 #import "Common/ShaderLib/ClusteredLights.glsllib"
+#import "Common/ShaderLib/AreaLights.glsllib"
 #import "Common/ShaderLib/DepthSurface.glsllib"
 #ifdef LAMP_SHADOWS
     #import "Common/ShaderLib/LampShadows.glsllib"
@@ -99,6 +100,14 @@ vec3 computePhong(GBufferSurface surface, vec3 position, vec3 fromCamera, vec3 v
     #endif
     float shininess = GBuffer_getShininess(surface);
     for (int i = 0; i < lights.count; i++) {
+        #ifdef AREA_LIGHTS
+            AreaLight area;
+            if (AreaLights_read(ClusteredLights_getIndex(lights, i), area)) {
+                color += AreaLights_shade(area, position, surface.normal, viewDirection, surface.baseColor,
+                        surface.emission, 0.0, surface.roughness);
+                continue;
+            }
+        #endif
         vec4 light0;
         vec4 light1;
         vec4 light2;
@@ -120,7 +129,7 @@ vec3 computePhong(GBufferSurface surface, vec3 position, vec3 fromCamera, vec3 v
 void main() {
     float depth = texture2D(m_Depth, texCoord).r;
     vec4 material = texture2D(m_GBufferMaterial, texCoord);
-    if (depth == 1.0 || material.w == 0.0) {
+    if (DepthSurface_isBackground(depth) || material.w == 0.0) {
         // Nothing was drawn here.
         discard;
     }
@@ -128,11 +137,10 @@ void main() {
             texture2D(m_Normals, texCoord).rg, material, texture2D(m_GBufferEmissive, texCoord).rgb);
 
     // Relative to the camera, to stay precise far from the origin of the world.
-    vec4 view = m_ClipToView * vec4(vec3(texCoord, depth) * 2.0 - 1.0, 1.0);
-    view.xyz /= view.w;
-    vec3 fromCamera = m_ViewToWorld * view.xyz;
+    vec3 view = DepthSurface_getViewPosition(texCoord, depth);
+    vec3 fromCamera = m_ViewToWorld * view;
     // All lines of sight are parallel with a parallel projection.
-    vec3 toCamera = m_ClipToView[2][3] == 0.0 ? m_ViewToWorld * vec3(0.0, 0.0, 1.0) : -fromCamera;
+    vec3 toCamera = g_ProjectionMatrix[2][3] == 0.0 ? m_ViewToWorld * vec3(0.0, 0.0, 1.0) : -fromCamera;
 
     #ifdef SHADOW_MASK
         shadowMask = texture2D(m_ShadowMask, texCoord);
@@ -140,10 +148,10 @@ void main() {
     #ifdef LAMP_SHADOWS
         ivec2 pixel = ivec2(gl_FragCoord.xy);
         vec3 right = DepthSurface_getViewPosition(texCoord + vec2(1.0, 0.0) / vec2(textureSize(m_Depth, 0)), depth);
-        meshNormal = DepthSurface_getNormal(pixel, depth, view.xyz, length(right - view.xyz), m_ViewToWorld,
+        meshNormal = DepthSurface_getNormal(pixel, depth, view, length(right - view), m_ViewToWorld,
                 data.normal, positionError);
     #endif
-    ClusterRange lights = ClusteredLights_find(view.xyz);
+    ClusterRange lights = ClusteredLights_find(view);
     wPosition = g_CameraPosition + fromCamera;
     if (data.shadingModel == GBUFFER_MODEL_PHONG) {
         vec4 phong = vec4(computePhong(data, wPosition, fromCamera, normalize(toCamera), lights), 1.0);
@@ -178,6 +186,14 @@ void main() {
         vec4 light0;
         vec4 light1;
         vec4 light2;
+        #ifdef AREA_LIGHTS
+            AreaLight area;
+            if (AreaLights_read(ClusteredLights_getIndex(lights, i), area)) {
+                surface.directLightContribution += AreaLights_shade(area, wPosition, surface.normal, surface.viewDir,
+                        surface.diffuseColor, surface.fZero, surface.roughness);
+                continue;
+            }
+        #endif
         readLight(ClusteredLights_getIndex(lights, i), surface.normal, light0, light1, light2);
         PBRLightingUtils_computeDirectLightContribution(light0, light1, light2, surface);
     }

@@ -19,7 +19,7 @@ import org.jmonkeyengine.games.shared.monkey.Villagers;
  * The villagers on the steps around the stage. The maestro has bored them for years, so half of them sleep. Every right
  * note wins some of them over, and they cheer on the beat.
  */
-final class Audience {
+public final class Audience {
 
     private static final Villagers.Dress[] DRESSES = Villagers.Dress.values();
 
@@ -48,7 +48,7 @@ final class Audience {
         }
     }
 
-    Audience(Session session) {
+    public Audience(Session session) {
         Villagers villagers = new Villagers(session.getAssets());
         Random random = new Random(4);
         for (Level.Marker seat : session.getLevel().getMarkers()) {
@@ -71,7 +71,7 @@ final class Audience {
     }
 
     /** @param share how many of them are on Jaime's side, from 0 to 1 */
-    void show(float share) {
+    public void show(float share) {
         int now = (int) FastMath.ceil(guests.size() * share);
         if (now == fans) {
             return;

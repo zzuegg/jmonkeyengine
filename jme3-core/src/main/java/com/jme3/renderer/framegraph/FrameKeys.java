@@ -46,7 +46,9 @@ public final class FrameKeys {
      */
     public static final FrameKey<FrameTexture> SCENE_COLOR = FrameKey.texture("SceneColor");
     /**
-     * The depth buffer of the scene.
+     * The depth buffer of the scene. Read it with Common/ShaderLib/Depth.glsllib, because
+     * it can be {@link FrameGraph#setReversedDepth(boolean) reversed}. A technique that
+     * publishes another depth texture has to fill it in the same way.
      */
     public static final FrameKey<FrameTexture> SCENE_DEPTH = FrameKey.texture("SceneDepth");
     /**

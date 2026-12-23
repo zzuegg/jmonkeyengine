@@ -19,6 +19,15 @@ BSD-3-Clause.
 | `Materials/Frost/*`, `MatDefs/Frost/*` | written by hand |
 | `Sounds/FrostcapSprings.ogg`, `Sounds/snow.ogg` | `frostcap-springs/music.py` |
 | `Sounds/Ember*`, `Sounds/geyser.ogg`, `Sounds/sizzle.ogg` | `ember-caldera/music.py` |
+| `Levels/LanternHarbor/*`, `Models/Harbor/*` | `lantern-harbor/lantern_harbor.py` and `lantern-harbor/harbor_props.py` |
+| `Materials/Harbor/*` | written by hand |
+| `Sounds/LanternHarbor.ogg` | `lantern-harbor/harbor_music.py` |
+| `Levels/MoonStage/*`, `Textures/Maestro/*`, `Models/Maestro/*` | `maestro-howl/moon_stage.py` |
+| `Sounds/MaestroHowl.ogg` | `maestro-howl/music.py` and `maestro-howl/notes.py` |
+| `Levels/BigPinch/*` | `big-pinch/big_pinch.py` |
+| `Levels/AirshipCircus/*`, `Models/Circus/*` | `airship-circus/airship.py` and `airship-circus/circus_props.py` |
+| `Textures/Circus/*`, `Materials/Circus/*` | `airship-circus/textures.py`, `airship-circus/materials.py` |
+| `Sounds/AirshipCircus.ogg`, `Sounds/BaronsGalop.ogg` | `airship-circus/music.py` |
 | `Levels/CanopyCity/*`, `Models/Canopy/*`, `Textures/Canopy/*` | `canopy-city/canopy_city.py`, `canopy_models.py` and `canopy_textures.py` |
 | `Levels/CanopyTest/*` | `canopy-city/grey_test.py` |
 | `Materials/Canopy/*`, `MatDefs/Canopy/*` | written by hand |
@@ -36,6 +45,8 @@ To rebuild the island (15 seconds): `cd assets-src/mango-cove && pip install -r 
 python mango_cove.py ../../src/main/resources`. The plants, rocks and ground textures come from `games/shared`, too.
 
 The carnival is rebuilt the same way: `cd assets-src/clockwork-carnival && python carnival.py ../../src/main/resources`.
+So is the harbor: `cd assets-src/lantern-harbor && python lantern_harbor.py ../../src/main/resources`.
+So is the airship: `cd assets-src/airship-circus && python airship.py ../../src/main/resources`.
 So is Canopy City: `cd assets-src/canopy-city && python canopy_city.py ../../src/main/resources`.
 
 The temple, from this directory: `python assets-src/sunken-temple/sunken_temple.py src/main/resources` (5 seconds). Its models,

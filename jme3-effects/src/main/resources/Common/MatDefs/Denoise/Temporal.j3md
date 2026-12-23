@@ -10,7 +10,6 @@ MaterialDef Denoise Temporal {
         Texture2D PreviousRecent
         Texture2D Depth
         Texture2D Velocity
-        Matrix4 InverseViewProjection
         Vector3 PreviousLocation
         Vector3 PreviousForward
         Boolean HistoryValid
@@ -21,6 +20,13 @@ MaterialDef Denoise Temporal {
     Technique {
         VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
         FragmentShader GLSL330 GLSL300 : Common/MatDefs/Denoise/Temporal.frag
+
+        WorldParameters {
+            ProjectionMatrix
+            ViewMatrix
+            CameraPosition
+            DepthToDistance
+        }
 
         Defines {
             BOUND_DRAW_BUFFER : BoundDrawBuffer

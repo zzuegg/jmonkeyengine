@@ -172,7 +172,6 @@ public final class Denoiser {
         if (!valid) {
             previous.set(camera, original, context.getFrame());
         }
-        temporal.setMatrix4("InverseViewProjection", camera.getViewProjectionMatrix().invert());
         temporal.setVector3("PreviousLocation", previous.location.clone());
         temporal.setVector3("PreviousForward", previous.direction.clone());
         temporal.setBoolean("HistoryValid", valid);

@@ -1,10 +1,11 @@
 #define CUSTOM_FRAGMENT_OUTPUTS
 #import "Common/ShaderLib/GLSLCompat.glsllib"
+#import "Common/ShaderLib/Depth.glsllib"
 
 uniform sampler2D m_Texture;
 uniform sampler2D m_Depth;
-uniform mat4 m_ClipToView;
 uniform float m_MaxDistance;
+uniform mat4 g_ProjectionMatrix;
 
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outDistance;
@@ -20,10 +21,11 @@ void main() {
     vec4 color = texelFetch(m_Texture, pixel, 0);
     outColor = any(isnan(color)) ? vec4(0.0, 0.0, 0.0, 1.0) : clamp(color, 0.0, 60000.0);
 
-    float depth = texelFetch(m_Depth, pixel, 0).r;
     vec2 screenCoord = (vec2(pixel) + 0.5) / vec2(size);
-    vec4 view = m_ClipToView * vec4(vec3(screenCoord, depth) * 2.0 - 1.0, 1.0);
-    // Rounding can make w zero or less if the far plane is very far away.
-    float distance = view.w > 0.0 ? -view.z / view.w : m_MaxDistance;
+    float distance = -Depth_toViewPosition(texelFetch(m_Depth, pixel, 0).r, screenCoord, g_ProjectionMatrix).z;
+    // Rounding can make this negative or infinite if the far plane is very far away.
+    if (!(distance > 0.0)) {
+        distance = m_MaxDistance;
+    }
     outDistance = vec4(min(distance, m_MaxDistance), 0.0, 0.0, 1.0);
 }

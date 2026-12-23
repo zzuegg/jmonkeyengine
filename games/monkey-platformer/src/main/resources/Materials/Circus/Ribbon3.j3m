@@ -1,0 +1,7 @@
+Material Ribbon3 : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.06 0.55 0.2 1.0
+        Roughness : 0.4
+        Metallic : 0.0
+    }
+}

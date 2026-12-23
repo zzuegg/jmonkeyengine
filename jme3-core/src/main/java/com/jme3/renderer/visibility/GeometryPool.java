@@ -31,6 +31,7 @@
  */
 package com.jme3.renderer.visibility;
 
+import com.jme3.bounding.BoundingSphere;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Mesh;
@@ -62,6 +63,8 @@ final class GeometryPool {
 
     static final int POSITION_SIZE = 3;
     static final int ATTRIBUTE_SIZE = 5;
+    /** The number of meshlets that one work group tests. */
+    static final int BATCH_MESHLETS = 64;
     private static final int MESHLET_SIZE = MeshletData.MESHLET_STRIDE / 4;
     /** For each vertex, four bones and four weights, with 16 bits each. */
     private static final int SKIN_SIZE = 4;
@@ -87,22 +90,60 @@ final class GeometryPool {
         int skin;
         int meshlets;
         int meshletCount;
-        /** The number of triangles in all levels of detail together. */
-        int triangleCount;
+        /** A sphere around the ones that decide about the detail of all meshlets. */
+        final Vector3f center = new Vector3f();
+        float radius;
+        /** For each batch of meshlets, the largest error of a parent. */
+        float[] batchErrors;
+        /** The different errors of the parents of all meshlets, in rising order. */
+        private float[] parentErrors;
+        /** The number of meshlets and triangles whose parent has at least that error. */
+        private int[] meshletCounts;
+        private int[] triangleCounts;
         private MeshletData source;
         private int version;
         private boolean brightColors;
         private int changes;
         private long lastChange;
+
+        /**
+         * Returns the index for the two methods below.
+         *
+         * @param error the largest error that is certainly good enough for all of the mesh
+         */
+        int findDetail(float error) {
+            // Meshlets are left out if their parents are good enough.
+            int low = 0;
+            int high = parentErrors.length - 1;
+            while (low < high) {
+                int middle = (low + high) / 2;
+                if (parentErrors[middle] > error) {
+                    high = middle;
+                } else {
+                    low = middle + 1;
+                }
+            }
+            return low;
+        }
+
+        /** Returns how many meshlets can be drawn at most. */
+        int getMeshletCount(int detail) {
+            return meshletCounts[detail];
+        }
+
+        /** Returns how many triangles can be drawn at most. */
+        int getTriangleCount(int detail) {
+            return triangleCounts[detail];
+        }
     }
 
-    /** Compares meshes by identity, and lets them be collected. */
-    private static final class Key extends WeakReference<Mesh> {
+    /** Compares meshes and other sources by identity, and lets them be collected. */
+    private static final class Key extends WeakReference<Object> {
         private final int hash;
 
-        Key(Mesh mesh, ReferenceQueue<Mesh> queue) {
-            super(mesh, queue);
-            hash = System.identityHashCode(mesh);
+        Key(Object source, ReferenceQueue<Object> queue) {
+            super(source, queue);
+            hash = System.identityHashCode(source);
         }
 
         @Override
@@ -118,7 +159,7 @@ final class GeometryPool {
 
     private final BufferObject buffer = new BufferObject();
     private final Map<Key, Entry> entries = new HashMap<>();
-    private final ReferenceQueue<Mesh> unused = new ReferenceQueue<>();
+    private final ReferenceQueue<Object> unused = new ReferenceQueue<>();
     /** The size of each free range by its start. */
     private final TreeMap<Integer, Integer> free = new TreeMap<>();
     private long frame;
@@ -175,6 +216,44 @@ final class GeometryPool {
         return entry;
     }
 
+    /**
+     * Returns where the contents of a buffer are stored, after storing them if they are new.
+     *
+     * @return the place, or null if there is no space left
+     */
+    Entry get(BufferObject source) {
+        Entry entry = entries.get(new Key(source, null));
+        if (entry == null) {
+            entry = new Entry();
+            entries.put(new Key(source, unused), entry);
+        } else if (entry.version != source.getUpdateCount()) {
+            release(entry);
+        }
+        if (entry.size == 0) {
+            ByteBuffer data = source.getData().duplicate();
+            data.rewind();
+            int size = data.remaining() / 4;
+            int start = allocate(size);
+            if (start < 0) {
+                return null;
+            }
+            entry.version = source.getUpdateCount();
+            entry.start = start;
+            entry.size = size;
+            ByteBuffer out = buffer.getData();
+            out.position(start * 4);
+            out.put(data);
+            out.rewind();
+            markDirty(entry);
+        }
+        return entry;
+    }
+
+    private void markDirty(Entry entry) {
+        dirtyStart = Math.min(dirtyStart, entry.start);
+        dirtyEnd = Math.max(dirtyEnd, entry.start + entry.size);
+    }
+
     /** Returns the buffer with everything stored so far. */
     BufferObject getBuffer() {
         if (dirtyEnd > dirtyStart) {
@@ -227,7 +306,6 @@ final class GeometryPool {
         ByteBuffer triangles = data.getTriangles();
         int vertexCount = mesh.getVertexCount();
         entry.meshletCount = data.getNumMeshlets();
-        entry.triangleCount = triangles.remaining() / 4;
         int[] skin = hasSkin(mesh) ? readSkin(mesh, vertexCount) : null;
         int[] boneStarts = new int[entry.meshletCount];
         int[] bones = skin == null ? new int[0] : findBones(data, skin, boneStarts);
@@ -285,9 +363,54 @@ final class GeometryPool {
             }
         }
         out.rewind();
-        dirtyStart = Math.min(dirtyStart, entry.start);
-        dirtyEnd = Math.max(dirtyEnd, entry.start + entry.size);
+        findDetails(entry, data.getMeshlets());
+        markDirty(entry);
         return true;
+    }
+
+    /** Finds out how much of a mesh is needed for a certain error. */
+    private static void findDetails(Entry entry, ByteBuffer meshlets) {
+        int count = entry.meshletCount;
+        TreeMap<Float, int[]> sizes = new TreeMap<>();
+        entry.batchErrors = new float[(count + BATCH_MESHLETS - 1) / BATCH_MESHLETS];
+        BoundingSphere bound = new BoundingSphere();
+        for (int i = 0; i < count; i++) {
+            int meshlet = i * MeshletData.MESHLET_STRIDE;
+            float error = meshlets.getFloat(meshlet + MeshletData.OFFSET_PARENT_LOD_ERROR);
+            int[] size = sizes.computeIfAbsent(error, key -> new int[2]);
+            size[0]++;
+            size[1] += meshlets.getInt(meshlet + MeshletData.OFFSET_COUNTS) >>> 16;
+            int batch = i / BATCH_MESHLETS;
+            entry.batchErrors[batch] = Math.max(entry.batchErrors[batch], error);
+            BoundingSphere sphere = readSphere(meshlets, meshlet + MeshletData.OFFSET_PARENT_LOD_SPHERE);
+            if (i == 0) {
+                bound = sphere;
+            } else {
+                bound.mergeLocal(sphere);
+            }
+        }
+        entry.center.set(bound.getCenter());
+        entry.radius = bound.getRadius();
+
+        entry.parentErrors = new float[sizes.size()];
+        entry.meshletCounts = new int[sizes.size()];
+        entry.triangleCounts = new int[sizes.size()];
+        int index = sizes.size();
+        int meshletCount = 0;
+        int triangleCount = 0;
+        for (Map.Entry<Float, int[]> size : sizes.descendingMap().entrySet()) {
+            meshletCount += size.getValue()[0];
+            triangleCount += size.getValue()[1];
+            index--;
+            entry.parentErrors[index] = size.getKey();
+            entry.meshletCounts[index] = meshletCount;
+            entry.triangleCounts[index] = triangleCount;
+        }
+    }
+
+    private static BoundingSphere readSphere(ByteBuffer meshlets, int offset) {
+        return new BoundingSphere(meshlets.getFloat(offset + 12), new Vector3f(meshlets.getFloat(offset),
+                meshlets.getFloat(offset + 4), meshlets.getFloat(offset + 8)));
     }
 
     /** Tests whether a mesh has the vertex buffers for hardware skinning. */

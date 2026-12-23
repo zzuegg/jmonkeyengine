@@ -1,0 +1,9 @@
+Material Satin : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 1 1 1 1.0
+        Roughness : 0.5
+        Metallic : 0.0
+        ColorMap : Repeat Textures/Circus/Satin.png
+        UseVertexColor : false
+    }
+}

@@ -1,8 +1,9 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
+#import "Common/ShaderLib/Depth.glsllib"
 
 uniform sampler2D m_Depth;
 // The projection of the depth buffer, which can contain jitter.
-uniform mat4 m_ClipToView;
+uniform mat4 g_ProjectionMatrix;
 // Without jitter, and without the movement of the camera.
 uniform mat4 m_ViewToClip;
 uniform mat4 m_ViewToPreviousClip;
@@ -13,11 +14,10 @@ varying vec2 texCoord;
 
 void main() {
     float depth = texture2D(m_Depth, texCoord).r;
-    vec4 view = m_ClipToView * vec4(vec3(texCoord, depth) * 2.0 - 1.0, 1.0);
-    view /= view.w;
+    vec4 view = vec4(Depth_toViewPosition(depth, texCoord, g_ProjectionMatrix), 1.0);
     vec4 now = m_ViewToClip * view;
     vec4 before = m_ViewToPreviousClip * view;
-    if (depth < 1.0) {
+    if (!Depth_isBackground(depth)) {
         before += m_PreviousClipOffset;
     } // The sky is infinitely far away.
     // What was behind the camera comes from outside of the previous picture.

@@ -1,3 +1,4 @@
+import Common.ShaderLib.Depth;
 import Common.ShaderLib.Visibility;
 
 // Writes the number of the material of each pixel as depth, so that the depth
@@ -17,9 +18,9 @@ float4 vertexMain(uint index : SV_VulkanVertexID) : SV_Position {
 [shader("fragment")]
 float fragmentMain(float4 position : SV_Position) : SV_Depth {
     int3 pixel = int3(int2(position.xy), 0);
-    if (m_Depth.Load(pixel).r == 1) {
+    if (isDepthBackground(m_Depth.Load(pixel).r)) {
         return 1;
     }
-    uint index = m_TriangleIndices[m_Visibility.Load(pixel) * 3];
-    return m_Instances[m_VisibleMeshlets[index >> VERTEX_BITS].instance].material / 65536.0;
+    uint visible = DrawnTriangle(m_Visibility.Load(pixel), m_TriangleIndices).visible;
+    return m_Instances[m_VisibleMeshlets[visible].instance].material / 65536.0;
 }

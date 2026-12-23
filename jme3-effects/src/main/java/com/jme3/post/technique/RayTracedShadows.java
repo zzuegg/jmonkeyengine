@@ -289,7 +289,6 @@ public class RayTracedShadows extends RayTracedTechnique {
         trace.setParam("LightCones", cones);
         trace.setParam("LightShapes", shapes);
 
-        apply.setMatrix4("InverseViewProjection", context.getCamera().getViewProjectionMatrix().invert());
         apply.setInt("LightCount", count);
         apply.setParam("LightPositions", positions);
         apply.setFloat("Intensity", intensity);

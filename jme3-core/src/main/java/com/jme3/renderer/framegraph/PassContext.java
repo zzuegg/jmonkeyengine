@@ -195,9 +195,12 @@ public final class PassContext {
         renderManager.setForcedMaterial(null);
         renderManager.setForcedRenderState(null);
         renderManager.setForcedTechnique(null);
+        boolean reversedDepth = renderManager.isReversedDepth();
+        renderManager.setReversedDepth(false);
         try {
             renderManager.renderGeometry(fullscreen, lights);
         } finally {
+            renderManager.setReversedDepth(reversedDepth);
             renderManager.setRenderFilter(filter);
             renderManager.setForcedMaterial(forcedMaterial);
             renderManager.setForcedRenderState(forcedState);

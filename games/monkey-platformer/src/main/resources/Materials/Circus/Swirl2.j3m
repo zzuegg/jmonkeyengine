@@ -1,0 +1,6 @@
+Material Swirl2 : Common/MatDefs/Misc/Unshaded.j3md {
+    MaterialParameters {
+        ColorMap : Textures/Circus/Swirl.png
+        Color : 2.02 1.07 0.20 1.0
+    }
+}

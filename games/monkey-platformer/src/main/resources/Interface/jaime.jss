@@ -63,6 +63,16 @@ root {
 .logo .rest { font-size: 47px; color: #fff5dc; margin: 6px 0 0 8px; text-outline-width: 6px; text-outline-color: #4a2008;
     text-shadow: 0 5px 0 rgba(58, 24, 6, 0.85); }
 
+/* the end of the game */
+.page.story { align-items: center; justify-content: end; padding: 0 0 84px 0; }
+.story .told { font-size: 34px; color: #fff5dc; width: 1080px; text-align: center; text-outline-width: 4px; text-outline-color: rgba(38, 17, 5, 0.9); }
+.story .finale { position: absolute; inset: 0; align-items: center; justify-content: center; gap: 12px; padding: 0 0 90px 0; }
+.story .end { font: "Interface/Fonts/JaimeTitle/JaimeTitle-Regular.ttf"; font-size: 150px; color: #ffb52e; text-outline-width: 9px;
+    text-outline-color: #4a2008; text-shadow: 0 9px 0 rgba(58, 24, 6, 0.85); }
+.story .result, .story .thanks { font-size: 36px; color: #fff5dc; text-outline-width: 4px; text-outline-color: rgba(38, 17, 5, 0.9); }
+.story .engine { font-size: 24px; color: #ffd98f; text-outline-width: 3px; text-outline-color: rgba(38, 17, 5, 0.9); }
+.story .on { position: absolute; right: 34px; bottom: 26px; }
+
 .panel {
     padding: 28px 34px 30px 34px;
     gap: 14px;
