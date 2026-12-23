@@ -545,7 +545,7 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
         } else {
             MatParam val = getParam(name);
             if (val == null) {
-                paramValues.put(name, new MatParam(type, name, value));
+                paramValues.put(name, new MatParam(type, def.getMaterialParam(name), value));
             } else {
                 val.setValue(value);
             }
@@ -612,7 +612,7 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
         ColorSpace colorSpace = value.getImage() != null ? value.getImage().getColorSpace() : null;
 
         if (param == null) {
-            param = new MatParamTexture(type, name, value, colorSpace);
+            param = new MatParamTexture(type, def.getMaterialParam(name), value, colorSpace);
             paramValues.put(name, param);
         } else {
             param.setTextureValue(value);

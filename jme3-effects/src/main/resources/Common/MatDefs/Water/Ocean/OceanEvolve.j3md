@@ -1,0 +1,28 @@
+MaterialDef Ocean Wave Evolution {
+
+    MaterialParameters {
+        // Per cascade, side by side: h0(k) and conj(h0(-k))
+        Texture2D Amplitudes -LINEAR
+        // Per cascade, side by side: oscillations per period
+        Texture2D Cycles -LINEAR
+        Int Size
+        Vector4 CascadeLengths
+        // Fraction of the period that has passed
+        Float Turns
+        Float Choppiness
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Post/Post.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Water/Ocean/OceanEvolve.frag
+
+        WorldParameters {
+        }
+
+        RenderState {
+            DepthTest Off
+            DepthWrite Off
+            FaceCull Off
+        }
+    }
+}

@@ -41,12 +41,14 @@ import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.scene.*;
 import com.jme3.scene.control.Control;
+import com.jme3.scene.control.ParallelControl;
 import com.jme3.util.clone.Cloner;
 import com.jme3.util.clone.JmeCloneable;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
 
+@ParallelUpdateSafe
 public class InstancedNode extends GeometryGroupNode {
 
     static int getGeometryStartIndex2(Geometry geom) {
@@ -121,7 +123,7 @@ public class InstancedNode extends GeometryGroupNode {
         }
     }
 
-    private static class InstancedNodeControl implements Control, JmeCloneable {
+    private static class InstancedNodeControl implements ParallelControl, JmeCloneable {
 
         private InstancedNode node;
 
@@ -154,6 +156,11 @@ public class InstancedNode extends GeometryGroupNode {
 
         @Override
         public void setSpatial(Spatial spatial) {
+        }
+
+        @Override
+        public boolean canUpdateInParallel() {
+            return true;
         }
 
         @Override

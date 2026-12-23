@@ -37,12 +37,15 @@ import java.util.List;
 
 import com.jme3.anim.AnimClip;
 import com.jme3.anim.AnimTrack;
+import com.jme3.anim.Joint;
 import com.jme3.anim.MorphTrack;
 import com.jme3.anim.TransformTrack;
 import com.jme3.anim.tween.action.BlendableAction;
 import com.jme3.anim.util.HasLocalTransform;
 import com.jme3.math.Transform;
 import com.jme3.scene.Geometry;
+import com.jme3.scene.Node;
+import com.jme3.scene.Spatial;
 import com.jme3.util.clone.Cloner;
 
 public class ClipAction extends BlendableAction {
@@ -69,6 +72,38 @@ public class ClipAction extends BlendableAction {
                 interpolateMorphTrack(t, (MorphTrack) track);
             }
         }
+    }
+
+    @Override
+    public boolean canInterpolateInParallel(Spatial model) {
+        if (getClass() != ClipAction.class) {
+            return false;
+        }
+        for (AnimTrack track : clip.getTracks()) {
+            // Interpolators have internal state, and clones of a track share them.
+            // The default one is specific to each thread.
+            if (track instanceof TransformTrack) {
+                TransformTrack transformTrack = (TransformTrack) track;
+                if (transformTrack.getFrameInterpolator() != null
+                        || !isPartOf(model, transformTrack.getTarget())) {
+                    return false;
+                }
+            } else if (track instanceof MorphTrack) {
+                MorphTrack morphTrack = (MorphTrack) track;
+                if (morphTrack.getFrameInterpolator() != null || !isPartOf(model, morphTrack.getTarget())) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static boolean isPartOf(Spatial model, HasLocalTransform target) {
+        if (target instanceof Joint || target == model) {
+            return true;
+        }
+        return target instanceof Spatial && model instanceof Node
+                && ((Spatial) target).hasAncestor((Node) model);
     }
 
     private void interpolateTransformTrack(double t, TransformTrack track) {
