@@ -36,21 +36,16 @@ import com.jme3.asset.TextureKey;
 import com.jme3.material.Material;
 import com.jme3.raytracing.RayTracingWorld;
 import com.jme3.renderer.Camera;
-import com.jme3.renderer.Caps;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
-import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameKey;
 import com.jme3.renderer.framegraph.FrameKeys;
 import com.jme3.renderer.framegraph.FrameTexture;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.RenderTechnique;
-import com.jme3.shader.slang.SlangPrograms;
 import com.jme3.texture.Texture;
 import com.jme3.texture.image.ColorSpace;
-import java.util.Map;
-import java.util.WeakHashMap;
 
 /**
  * The base of techniques that trace rays. All of them in a graph use the same
@@ -67,17 +62,16 @@ public abstract class RayTracedTechnique extends RenderTechnique {
     /** The objects that rays can hit in the current frame. */
     public static final FrameKey<RayTracingWorld> WORLD = FrameKey.of("RayTracingWorld", RayTracingWorld.class);
 
-    private final Map<ViewPort, RayTracingWorld> worlds = new WeakHashMap<>();
-    private AssetManager assetManager;
+    private final RayTracingWorlds worlds = new RayTracingWorlds();
 
     @Override
     public boolean isSupported(Renderer renderer) {
-        return renderer.getCaps().contains(Caps.RayQuery) && SlangPrograms.canCompile(renderer.getCaps());
+        return RayTracingWorlds.isSupported(renderer);
     }
 
     @Override
     protected void initialize(AssetManager assetManager, RenderManager renderManager) {
-        this.assetManager = assetManager;
+        worlds.initialize(assetManager);
     }
 
     /**
@@ -88,16 +82,7 @@ public abstract class RayTracedTechnique extends RenderTechnique {
      * @return the world (not null)
      */
     protected final RayTracingWorld getWorld(FrameGraphBuilder builder) {
-        RayTracingWorld world = builder.find(WORLD);
-        if (world == null) {
-            RayTracingWorld created
-                    = worlds.computeIfAbsent(builder.getViewPort(), key -> new RayTracingWorld(assetManager));
-            builder.addPass("Ray tracing world").keep().execute(context ->
-                    created.update(context.getRenderManager(), context.getViewPort()));
-            builder.publish(WORLD, created);
-            world = created;
-        }
-        return world;
+        return worlds.get(builder);
     }
 
     /**
@@ -140,9 +125,6 @@ public abstract class RayTracedTechnique extends RenderTechnique {
 
     @Override
     protected void cleanup(RenderManager renderManager) {
-        for (RayTracingWorld world : worlds.values()) {
-            world.dispose();
-        }
-        worlds.clear();
+        worlds.cleanup();
     }
 }
