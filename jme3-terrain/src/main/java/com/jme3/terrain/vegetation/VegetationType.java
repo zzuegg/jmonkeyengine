@@ -45,6 +45,8 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.UnaryOperator;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * One kind of plant or rock: what it looks like at each distance, and the rules for where it
@@ -77,6 +79,8 @@ public class VegetationType implements Savable, Cloneable {
         /** It is tilted with the ground, like a rock. */
         Tilt
     }
+
+    private static final Logger logger = Logger.getLogger(VegetationType.class.getName());
 
     private String name;
     private List<Spatial> models = new ArrayList<>();
@@ -190,7 +194,13 @@ public class VegetationType implements Savable, Cloneable {
         return models.get(index);
     }
 
-    int getMeshLod(int index) {
+    /**
+     * Returns the level of detail of the meshes of a model.
+     *
+     * @param index the level, 0 for the one that is used near the camera
+     * @return the level of the meshes, 0 being the finest
+     */
+    public int getMeshLod(int index) {
         return meshLods.get(index);
     }
 
@@ -205,7 +215,8 @@ public class VegetationType implements Savable, Cloneable {
     }
 
     /**
-     * Removes all models, so that others can be added.
+     * Removes all models, so that others can be added. This has no effect on a {@link Vegetation}
+     * until {@link Vegetation#refresh()} is called.
      */
     public void clearModels() {
         models.clear();
@@ -483,6 +494,24 @@ public class VegetationType implements Savable, Cloneable {
     }
 
     /**
+     * Returns the least slope on which plants grow.
+     *
+     * @return the slope in radians
+     */
+    public float getMinSlope() {
+        return minSlope;
+    }
+
+    /**
+     * Returns how much the slope changes while the plants become fewer.
+     *
+     * @return the difference in radians
+     */
+    public float getSlopeFade() {
+        return slopeFade;
+    }
+
+    /**
      * Returns the greatest slope on which plants grow.
      *
      * @return the slope in radians
@@ -548,7 +577,8 @@ public class VegetationType implements Savable, Cloneable {
     }
 
     /**
-     * Removes all masks.
+     * Removes all masks. This has no effect on a {@link Vegetation} until
+     * {@link Vegetation#refresh()} is called.
      */
     public void clearMasks() {
         masks.clear();
@@ -716,6 +746,11 @@ public class VegetationType implements Savable, Cloneable {
         int[] lods = capsule.readIntArray("meshLods", null);
         float[] ranges = capsule.readFloatArray("distances", null);
         for (int i = 0; i < savedModels.length; i++) {
+            if (savedModels[i] == null) {
+                // For instance a link to a model whose file is missing.
+                logger.log(Level.WARNING, "A model of the plants {0} could not be loaded.", name);
+                continue;
+            }
             models.add((Spatial) savedModels[i]);
             meshLods.add(lods[i]);
             distances.add(ranges[i]);
