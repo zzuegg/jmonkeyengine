@@ -338,7 +338,7 @@ public class TestGpuParticleSimulation {
     @Test
     public void sortsFromFarToNear() throws Exception {
         run(world -> {
-            for (int count : new int[]{2, 100, 4097, 100000}) {
+            for (int count : new int[]{2, 3, 7, 100, 777, 4097, 70001, 100000}) {
                 GpuParticleEmitter emitter = world.emitter(count + 7);
                 emitter.setShape(new EmitterBoxShape(new Vector3f(-5f, -5f, -5f), new Vector3f(5f, 5f, 5f)));
                 emitter.setSorting(GpuParticleEmitter.Sorting.Always);
@@ -679,6 +679,23 @@ public class TestGpuParticleSimulation {
                     world.frame(0f);
                 }
                 world.root.detachChild(emitter);
+            }
+        });
+    }
+
+    @Test
+    public void changesTrailsWhileTheyAreDrawn() throws Exception {
+        run(world -> {
+            GpuParticleEmitter emitter = world.emitter(100);
+            emitter.setInitialVelocity(new Vector3f(1f, 0f, 0f));
+            emitter.setSizeOverLife(ParticleCurve.constant(0.3f));
+            emitter.emitParticles(1);
+            for (int segments : new int[]{32, 3, 2, 0, 16}) {
+                emitter.setTrail(segments == 0 ? 0f : 0.5f, segments);
+                for (int i = 0; i < 60; i++) {
+                    world.frame(1f / 60f);
+                }
+                assertTrue(world.litPixels() > 10, segments + " segments");
             }
         });
     }

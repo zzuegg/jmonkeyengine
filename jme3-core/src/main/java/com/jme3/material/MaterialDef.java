@@ -32,6 +32,11 @@
 package com.jme3.material;
 
 import com.jme3.asset.AssetManager;
+import com.jme3.asset.ReloadableAsset;
+import com.jme3.renderer.RenderManager;
+import com.jme3.renderer.Renderer;
+import com.jme3.shader.DefineList;
+import com.jme3.shader.Shader;
 import com.jme3.shader.VarType;
 import com.jme3.texture.image.ColorSpace;
 
@@ -45,7 +50,7 @@ import com.jme3.texture.Texture;
  * 
  * @author Kirill Vainer
  */
-public class MaterialDef{
+public class MaterialDef implements ReloadableAsset {
 
     private static final Logger logger = Logger.getLogger(MaterialDef.class.getName());
 
@@ -55,6 +60,11 @@ public class MaterialDef{
 
     private Map<String, List<TechniqueDef>> techniques;
     private Map<String, MatParam> matParams;
+
+    /**
+     * The parameters of all previous versions of the file, if it was reloaded
+     */
+    private final List<Map<String, MatParam>> previousParams = new ArrayList<>();
 
     /**
      * Serialization only. Do not use.
@@ -192,6 +202,93 @@ public class MaterialDef{
      */
     public Collection<String> getTechniqueDefsNames(){
         return techniques.keySet();
+    }
+
+    /**
+     * Returns a number that changes whenever this definition takes over a new
+     * version of its file.
+     */
+    int getVersion() {
+        return previousParams.size();
+    }
+
+    /**
+     * @return the default value that a parameter had in an earlier version, or
+     * null if it had none
+     */
+    Object getPreviousDefault(int version, String name) {
+        MatParam param = previousParams.get(version).get(name);
+        return param == null ? null : param.getValue();
+    }
+
+    /**
+     * Takes over a new version of the file. All materials that use this
+     * definition adapt to it the next time they are rendered.
+     */
+    @Override
+    public void reloadFrom(Object previous, Object reloaded, RenderManager renderManager) {
+        MaterialDef newDef = (MaterialDef) reloaded;
+        for (String technique : techniques.keySet()) {
+            if (!newDef.techniques.containsKey(technique)) {
+                throw new IllegalArgumentException("Technique " + technique + " is missing in " + assetName);
+            }
+        }
+        if (renderManager != null) {
+            // Finds errors in the shaders before they are used
+            List<MatParam> changedDefaults = new ArrayList<>();
+            for (MatParam param : newDef.matParams.values()) {
+                MatParam oldParam = matParams.get(param.getName());
+                if (!Objects.equals(param.getValue(), oldParam == null ? null : oldParam.getValue())) {
+                    changedDefaults.add(param);
+                }
+            }
+            for (Map.Entry<String, List<TechniqueDef>> entry : techniques.entrySet()) {
+                for (TechniqueDef newTechnique : newDef.techniques.get(entry.getKey())) {
+                    Map<DefineList, Shader> shaders = new HashMap<>();
+                    for (TechniqueDef technique : entry.getValue()) {
+                        // The defines depend on the light mode
+                        if (technique.getLightMode() == newTechnique.getLightMode()) {
+                            shaders.putAll(newTechnique.compileShaders(technique, changedDefaults,
+                                    assetManager, renderManager.getRenderer()));
+                        }
+                    }
+                    newTechnique.setShaders(shaders);
+                }
+            }
+        }
+
+        name = newDef.name;
+        techniques = newDef.techniques;
+        previousParams.add(matParams);
+        matParams = newDef.matParams;
+    }
+
+    /**
+     * Compiles all shaders again which are made from the given files, but does
+     * not use them yet. This is called by the asset manager if
+     * {@link AssetManager#setHotReload(boolean) hot reload} is on.
+     *
+     * @param assetNames the names of the shader files (not null)
+     * @param renderManager the render manager (not null)
+     * @return replaces the shaders by the new ones when it is run, or null if this
+     * definition doesn't use the files
+     * @throws RuntimeException if any of the new shaders doesn't work
+     */
+    public Runnable reloadShaders(Set<String> assetNames, RenderManager renderManager) {
+        Renderer renderer = renderManager.getRenderer();
+        Map<TechniqueDef, Map<DefineList, Shader>> newShaders = new IdentityHashMap<>();
+        for (List<TechniqueDef> list : techniques.values()) {
+            for (TechniqueDef technique : list) {
+                if (technique.usesShaderFile(assetNames)) {
+                    newShaders.put(technique, technique.compileShaders(technique,
+                            Collections.emptyList(), assetManager, renderer));
+                }
+            }
+        }
+        if (newShaders.isEmpty()) {
+            return null;
+        }
+        return () -> newShaders.forEach(TechniqueDef::setShaders);
     }
 
 }
