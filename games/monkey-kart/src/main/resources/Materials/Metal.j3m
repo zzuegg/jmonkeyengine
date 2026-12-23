@@ -1,0 +1,8 @@
+Material Metal : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 0.62 0.62 0.65 1.0
+        Metallic : 1
+        Roughness : .3
+        UseVertexColor : true
+    }
+}

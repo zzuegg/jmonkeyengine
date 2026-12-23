@@ -1,0 +1,133 @@
+MaterialDef Ground {
+
+    // Four ground layers, blended by the vertex colour: r, g, b and a are the weights of layer 0 to 3.
+    // The detail maps hold the normal's x and y, the roughness and the height.
+    MaterialParameters {
+        Color BaseColor : 1.0 1.0 1.0 1.0
+        Texture2D Color0
+        Texture2D Detail0 -LINEAR
+        Texture2D Color1
+        Texture2D Detail1 -LINEAR
+        Texture2D Color2
+        Texture2D Detail2 -LINEAR
+        Texture2D Color3
+        Texture2D Detail3 -LINEAR
+        // Repeats per metre of each layer.
+        Vector4 Repeat : 0.2 0.2 0.2 0.2
+        Float Metallic : 0.0
+        Float Roughness : 1.0
+        Boolean UseVertexColor : true
+        Boolean UseSpecularAA : true
+
+        Boolean UseFog
+        Color FogColor
+        Vector2 LinearFog
+        Float ExpFog
+        Float ExpSqFog
+
+        // Set by the shadow renderer.
+        Int BoundDrawBuffer
+        Int FilterMode
+        Boolean HardwareShadows
+        Texture2D ShadowMap0
+        Texture2D ShadowMap1
+        Texture2D ShadowMap2
+        Texture2D ShadowMap3
+        Texture2D ShadowMap4
+        Texture2D ShadowMap5
+        Float ShadowIntensity
+        Vector4 Splits
+        Vector2 FadeInfo
+        Matrix4 LightViewProjectionMatrix0
+        Matrix4 LightViewProjectionMatrix1
+        Matrix4 LightViewProjectionMatrix2
+        Matrix4 LightViewProjectionMatrix3
+        Matrix4 LightViewProjectionMatrix4
+        Matrix4 LightViewProjectionMatrix5
+        Vector3 LightPos
+        Vector3 LightDir
+        Float PCFEdge
+        Float ShadowMapSize
+        Boolean BackfaceShadows : false
+    }
+
+    Technique {
+        LightMode SinglePassAndImageBased
+
+        VertexShader GLSL300 GLSL150:   Common/MatDefs/Light/PBRLighting.vert
+        FragmentShader GLSL300 GLSL150: MatDefs/Ground.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            CameraPosition
+            WorldMatrix
+            WorldNormalMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER: BoundDrawBuffer
+            VERTEX_COLOR : UseVertexColor
+            SPECULAR_AA : UseSpecularAA
+            USE_FOG : UseFog
+            FOG_LINEAR : LinearFog
+            FOG_EXP : ExpFog
+            FOG_EXPSQ : ExpSqFog
+        }
+    }
+
+    Technique PreShadow {
+        VertexShader GLSL300 GLSL150:   Common/MatDefs/Shadow/PreShadow.vert
+        FragmentShader GLSL300 GLSL150: Common/MatDefs/Shadow/PreShadow.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldViewMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER: BoundDrawBuffer
+        }
+
+        ForcedRenderState {
+            FaceCull Off
+            DepthTest On
+            DepthWrite On
+            PolyOffset 5 3
+            ColorWrite Off
+        }
+    }
+
+    Technique PostShadow {
+        VertexShader GLSL310 GLSL300 GLSL150:   Common/MatDefs/Shadow/PostShadow.vert
+        FragmentShader GLSL310 GLSL300 GLSL150: Common/MatDefs/Shadow/PostShadow.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER: BoundDrawBuffer
+            HARDWARE_SHADOWS : HardwareShadows
+            FILTER_MODE : FilterMode
+            PCFEDGE : PCFEdge
+            SHADOWMAP_SIZE : ShadowMapSize
+            FADE : FadeInfo
+            PSSM : Splits
+            POINTLIGHT : LightViewProjectionMatrix5
+            BACKFACE_SHADOWS : BackfaceShadows
+        }
+
+        ForcedRenderState {
+            Blend Modulate
+            DepthWrite Off
+            PolyOffset -0.1 0
+        }
+    }
+}

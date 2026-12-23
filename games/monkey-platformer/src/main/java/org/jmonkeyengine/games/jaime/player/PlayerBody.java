@@ -1,0 +1,790 @@
+package org.jmonkeyengine.games.jaime.player;
+
+import com.jme3.math.FastMath;
+import com.jme3.math.Vector3f;
+import java.util.List;
+import org.jmonkeyengine.games.jaime.input.InputFrame;
+import org.jmonkeyengine.games.jaime.player.PlayerListener.Event;
+import org.jmonkeyengine.games.jaime.world.CollisionMesh;
+import org.jmonkeyengine.games.jaime.world.CollisionWorld;
+import org.jmonkeyengine.games.jaime.world.Vine;
+
+/**
+ * How Jaime moves: a state machine over simple kinematics, stepped at a fixed rate. It knows nothing about
+ * graphics, so it runs the same in the game and in tests.
+ */
+public final class PlayerBody {
+
+    public static final float RUN_SPEED = 8;
+    public static final int MAX_HEALTH = 4;
+
+    private static final float GRAVITY = 32;
+    private static final float MAX_FALL = 28;
+    private static final float ACCELERATION = 30;
+    private static final float FRICTION = 26;
+    private static final float AIR_ACCELERATION = 17;
+    private static final float TURN = 13;                       // radians per second at a walk
+    private static final float COYOTE = .10f;
+    private static final float BUFFER = .13f;
+    private static final float CHAIN = .22f;                    // time after landing to continue a jump combination
+    private static final float RADIUS = .28f;
+    private static final float HEAD = .88f;                     // height of the upper collision sphere
+    private static final float STEP = .22f;                     // free space below the lower sphere on the ground
+    private static final float FLOOR = FastMath.cos(50 * FastMath.DEG_TO_RAD);
+    private static final float SWIM_DEPTH = .72f;
+
+    private static final CollisionWorld.ContactFilter WALLS = n -> n.y < FLOOR && n.y > -.35f;
+    private static final CollisionWorld.ContactFilter CEILINGS = n -> n.y <= -.35f;
+    private static final CollisionWorld.ContactFilter FLOORS = n -> n.y >= FLOOR;
+
+    private final CollisionWorld world;
+    private final List<Vine> vines;
+    private final PlayerListener listener;
+    private float seaLevel = Float.NEGATIVE_INFINITY;
+
+    private final Vector3f position = new Vector3f();
+    private final Vector3f velocity = new Vector3f();
+    private final Vector3f groundNormal = new Vector3f(0, 1, 0);
+    private final Vector3f wallNormal = new Vector3f();
+    private float facing;
+    private float celebrationYaw;
+    private Move move = Move.FALL;
+    private float moveTime;
+    private boolean grounded;
+    private CollisionMesh ground;
+    private float gravity = GRAVITY;
+
+    private float airTime;
+    private float landedTime = 9;
+    private float jumpBuffer;
+    private int chain;
+    private boolean cutJump;
+    private boolean airSpinUsed;
+    private float wallTime = 9;
+    private float controlLock;
+    private Vine vine;
+    private float vineDown;
+    private float vineCooldown;
+    private int health = MAX_HEALTH;
+    private float safeTime;
+
+    // the wanted direction in the world for this step
+    private float wishX;
+    private float wishZ;
+    private float wish;
+
+    private final CollisionWorld.Hit hit = new CollisionWorld.Hit();
+    private final Vector3f tmp = new Vector3f();
+    private final Vector3f center = new Vector3f();
+
+    public PlayerBody(CollisionWorld world, List<Vine> vines, PlayerListener listener) {
+        this.world = world;
+        this.vines = vines;
+        this.listener = listener;
+    }
+
+    /** Advances the simulation. The stick is relative to a camera that looks along the given yaw. */
+    public void step(InputFrame in, float cameraYaw, float dt) {
+        moveTime += dt;
+        landedTime += dt;
+        wallTime += dt;
+        jumpBuffer = in.jump ? BUFFER : jumpBuffer - dt;
+        safeTime = Math.max(0, safeTime - dt);
+        vineCooldown -= dt;
+        controlLock -= dt;
+        float sin = FastMath.sin(cameraYaw);
+        float cos = FastMath.cos(cameraYaw);
+        // yaw 0 looks along +Z, where the player's right is -X
+        wishX = in.moveY * sin - in.moveX * cos;
+        wishZ = in.moveY * cos + in.moveX * sin;
+        wish = Math.min(1, FastMath.sqrt(wishX * wishX + wishZ * wishZ));
+        if (controlLock > 0) {
+            wishX = wishZ = wish = 0;
+        }
+
+        if (grounded && ground != null) {
+            Vector3f v = ground.getVelocity();
+            position.addLocal(v.x * dt, v.y * dt, v.z * dt);
+        }
+        if (move == Move.CELEBRATE) {
+            turnTo(celebrationYaw, 9, dt);
+        }
+        if (move == Move.SLEEP || move == Move.CELEBRATE) {
+            velocity.x = velocity.z = 0;
+            fall(dt);
+        } else if (move == Move.CLIMB) {
+            climb(in, dt);
+            return;
+        } else if (move == Move.SWIM) {
+            swim(in, dt);
+        } else if (grounded) {
+            walk(in, dt);
+        } else {
+            fly(in, dt);
+        }
+        if (move != Move.CLIMB) {
+            advance(dt);
+            if (move.isAirborne() || move == Move.WALL_SLIDE) {
+                tryVine();
+            }
+        }
+        if (move != Move.SWIM && position.y < seaLevel - SWIM_DEPTH && move != Move.SLEEP) {
+            listener.onPlayer(Event.SPLASH, Math.min(1, -velocity.y / 14));
+            leaveGround();
+            velocity.y *= .35f;
+            set(Move.SWIM);
+        }
+    }
+
+    // --- on the ground ---------------------------------------------------------------------------------
+
+    private void walk(InputFrame in, float dt) {
+        float speed = horizontalSpeed();
+        switch (move) {
+            case POUND_LAND -> {
+                brake(80, dt);
+                if (jumpBuffer > 0 && moveTime > .05f) {
+                    jump(Move.TRIPLE_JUMP, 15.2f, speed);
+                } else if (moveTime > .38f) {
+                    set(Move.GROUND);
+                }
+                return;
+            }
+            case SPIN -> {
+                steer(RUN_SPEED * .75f, dt);
+                if (moveTime > .42f) {
+                    set(Move.GROUND);
+                }
+            }
+            case SLIDE -> {
+                brake(11, dt);
+                if (jumpBuffer > 0) {
+                    jump(Move.JUMP, 9.5f, Math.max(speed, 6));
+                } else if (speed < 2.5f && moveTime > .25f) {
+                    set(Move.GROUND);
+                }
+                return;
+            }
+            case SKID -> {
+                brake(32, dt);
+                if (jumpBuffer > 0) {
+                    faceWish();
+                    jump(Move.BACKFLIP, 16.4f, 3.5f);
+                    return;
+                }
+                if (speed < 1 || wish < .2f || wishDot() > .2f) {
+                    if (wish > .2f) {
+                        faceWish();
+                    }
+                    set(Move.GROUND);
+                }
+                return;
+            }
+            default -> {
+                if (in.crouchHeld) {
+                    if (move != Move.CROUCH) {
+                        set(Move.CROUCH);
+                    }
+                    if (jumpBuffer > 0) {
+                        if (speed > 4) {
+                            jump(Move.LONG_JUMP, 9.0f, Math.max(speed * 1.35f, 11.4f));
+                        } else {
+                            jump(Move.BACKFLIP, 16.4f, -2.6f);
+                        }
+                        return;
+                    }
+                    brake(12, dt);
+                    turnToWish(TURN * .5f, dt);
+                    return;
+                }
+                if (move != Move.GROUND) {
+                    set(Move.GROUND);
+                }
+                if (speed > 5 && wish > .4f && wishDot() < -.45f) {
+                    set(Move.SKID);
+                    listener.onPlayer(Event.SKID, 1);
+                    return;
+                }
+                steer(RUN_SPEED, dt);
+            }
+        }
+        if (jumpBuffer > 0) {
+            boolean chained = landedTime < CHAIN;
+            if (chained && chain == 1) {
+                chain = 2;
+                jump(Move.DOUBLE_JUMP, 13.5f, speed);
+            } else if (chained && chain == 2 && speed > RUN_SPEED * .7f) {
+                chain = 0;
+                jump(Move.TRIPLE_JUMP, 16.85f, speed);
+            } else {
+                chain = 1;
+                jump(Move.JUMP, 11.9f + speed * .06f, speed);
+            }
+        } else if (in.attack) {
+            if (speed > RUN_SPEED * .8f) {
+                dive(speed);
+            } else if (move != Move.SPIN) {
+                set(Move.SPIN);
+                listener.onPlayer(Event.SPIN, 1);
+            }
+        }
+    }
+
+    /** Runs towards the stick: the body turns, and the speed follows the way it faces. */
+    private void steer(float top, float dt) {
+        float speed = horizontalSpeed();
+        if (wish < .08f) {
+            brake(FRICTION, dt);
+            return;
+        }
+        turnToWish(TURN * (1.35f - .55f * Math.min(1, speed / RUN_SPEED)), dt);
+        float target = top * wish;
+        // walking against a steep slope is slower
+        float uphill = -(groundNormal.x * FastMath.sin(facing) + groundNormal.z * FastMath.cos(facing));
+        target *= 1 - .35f * FastMath.clamp(uphill * 1.3f, -.25f, 1);
+        speed = speed < target ? Math.min(target, speed + ACCELERATION * dt) : Math.max(target, speed - FRICTION * .6f * dt);
+        velocity.x = FastMath.sin(facing) * speed;
+        velocity.z = FastMath.cos(facing) * speed;
+    }
+
+    private void brake(float amount, float dt) {
+        float speed = horizontalSpeed();
+        float k = speed <= amount * dt ? 0 : 1 - amount * dt / speed;
+        velocity.x *= k;
+        velocity.z *= k;
+    }
+
+    // --- in the air ------------------------------------------------------------------------------------
+
+    private void fly(InputFrame in, float dt) {
+        airTime += dt;
+        if (jumpBuffer > 0 && airTime < COYOTE && velocity.y <= 0 && move == Move.FALL) {
+            chain = 1;
+            jump(Move.JUMP, 11.9f, horizontalSpeed());
+        } else if (jumpBuffer > 0 && wallTime < COYOTE && canWallJump()) {
+            facing = FastMath.atan2(wallNormal.x, wallNormal.z);
+            jump(Move.WALL_JUMP, 13.4f, 7.2f);
+            controlLock = .16f;
+            return;
+        }
+        switch (move) {
+            case POUND_START -> {
+                velocity.set(0, moveTime < .12f ? 2.2f : 0, 0);
+                if (moveTime > .36f) {
+                    set(Move.POUND_FALL);
+                    velocity.y = -MAX_FALL;
+                }
+                return;
+            }
+            case POUND_FALL -> {
+                velocity.set(0, -MAX_FALL, 0);
+                return;
+            }
+            case HURT -> {
+                if (moveTime > .5f) {
+                    set(Move.FALL);
+                }
+            }
+            case AIR_SPIN -> {
+                if (moveTime > .42f) {
+                    set(Move.FALL);
+                }
+            }
+            default -> {
+            }
+        }
+        if (move != Move.HURT) {
+            if (in.crouch && airTime > .06f && move != Move.DIVE) {
+                set(Move.POUND_START);
+                listener.onPlayer(Event.POUND, 1);
+                return;
+            }
+            if (in.attack && move != Move.DIVE) {
+                float forward = velocity.x * FastMath.sin(facing) + velocity.z * FastMath.cos(facing);
+                if (forward > 5) {
+                    dive(forward);
+                } else if (!airSpinUsed) {
+                    airSpinUsed = true;
+                    set(Move.AIR_SPIN);
+                    velocity.y = Math.max(velocity.y, 4.5f);
+                    listener.onPlayer(Event.SPIN, 1);
+                }
+            }
+            steerInAir(dt);
+        }
+        fall(dt);
+        if (!in.jumpHeld && velocity.y > 5 && !cutJump && (move == Move.JUMP || move == Move.DOUBLE_JUMP)) {
+            cutJump = true;                                   // short press, short jump
+            velocity.y *= .5f;
+        }
+        if (move == Move.WALL_SLIDE) {
+            velocity.y = Math.max(velocity.y, -3.2f);
+            if (wallTime > .06f || wish > .3f && wishX * wallNormal.x + wishZ * wallNormal.z > .3f) {
+                set(Move.FALL);
+            }
+        }
+    }
+
+    private void steerInAir(float dt) {
+        boolean committed = move == Move.LONG_JUMP || move == Move.DIVE || move == Move.BACKFLIP;
+        float a = AIR_ACCELERATION * (committed ? .4f : 1) * dt;
+        float before = horizontalSpeed();
+        velocity.x += wishX * a;
+        velocity.z += wishZ * a;
+        float limit = Math.max(before, RUN_SPEED);            // steering never makes him faster than he was
+        if (before > RUN_SPEED && !committed) {
+            limit = Math.max(RUN_SPEED, before - 6 * dt);
+        }
+        float speed = horizontalSpeed();
+        if (speed > limit) {
+            velocity.x *= limit / speed;
+            velocity.z *= limit / speed;
+        }
+        if (wish < .1f && !committed) {
+            brake(4, dt);
+        }
+        if (!committed && move != Move.WALL_SLIDE && move != Move.WALL_JUMP) {
+            turnToWish(5, dt);
+        }
+    }
+
+    private void fall(float dt) {
+        float g = move == Move.LONG_JUMP ? 22 : gravity;
+        velocity.y = Math.max(velocity.y - g * dt, -MAX_FALL);
+    }
+
+    private boolean canWallJump() {
+        return move != Move.POUND_START && move != Move.POUND_FALL && move != Move.HURT && move != Move.DIVE;
+    }
+
+    private void jump(Move kind, float up, float forward) {
+        CollisionMesh from = ground;
+        leaveGround();
+        set(kind);
+        jumpBuffer = 0;
+        cutJump = false;
+        velocity.y = up;
+        velocity.x = FastMath.sin(facing) * forward;
+        velocity.z = FastMath.cos(facing) * forward;
+        if (from != null) {
+            velocity.x += from.getVelocity().x;
+            velocity.y += Math.max(0, from.getVelocity().y);
+            velocity.z += from.getVelocity().z;
+        }
+        airTime = COYOTE;
+        listener.onPlayer(kind == Move.WALL_JUMP ? Event.WALL_JUMP : up > 13 ? Event.BIG_JUMP : Event.JUMP, up / 12);
+    }
+
+    private void dive(float speed) {
+        leaveGround();
+        set(Move.DIVE);
+        velocity.y = 6.4f;
+        float forward = FastMath.clamp(speed + 3, 10, 13);
+        velocity.x = FastMath.sin(facing) * forward;
+        velocity.z = FastMath.cos(facing) * forward;
+        listener.onPlayer(Event.DIVE, 1);
+    }
+
+    private void leaveGround() {
+        grounded = false;
+        ground = null;
+        airTime = 0;
+        groundNormal.set(0, 1, 0);
+    }
+
+    // --- vines and water -------------------------------------------------------------------------------
+
+    private void tryVine() {
+        if (vineCooldown > 0 || move == Move.HURT || move == Move.POUND_FALL) {
+            return;
+        }
+        for (Vine v : vines) {
+            float down = v.top.y - position.y - 1.0f;
+            if (down < .4f || down > v.length + .1f) {
+                continue;
+            }
+            v.point(down, tmp);
+            float dx = tmp.x - position.x;
+            float dz = tmp.z - position.z;
+            if (dx * dx + dz * dz < .55f * .55f) {
+                vine = v;
+                vineDown = down;
+                v.push(velocity.x * .55f, velocity.z * .55f, down);
+                velocity.set(0, 0, 0);
+                chain = 0;
+                airSpinUsed = false;
+                set(Move.CLIMB);
+                listener.onPlayer(Event.GRAB_VINE, 1);
+                return;
+            }
+        }
+    }
+
+    private void climb(InputFrame in, float dt) {
+        float up = in.moveY;
+        velocity.y = Math.abs(up) < .2f ? 0 : up * (up > 0 ? 3.4f : 5.5f);
+        vineDown = FastMath.clamp(vineDown - velocity.y * dt, .5f, vine.length);
+        if (Math.abs(in.moveX) > .3f) {
+            // sideways input swings the vine
+            vine.push((wishX - 0) * 5.5f * dt, wishZ * 5.5f * dt, 1.5f);
+            facing += -in.moveX * 1.6f * dt;
+        }
+        vine.point(vineDown, tmp);
+        // he hangs just in front of the vine
+        position.set(tmp.x - FastMath.sin(facing) * .17f, tmp.y - 1.0f, tmp.z - FastMath.cos(facing) * .17f);
+        if (jumpBuffer > 0) {
+            if (wish > .3f) {
+                faceWish();
+            }
+            vine.velocity(vineDown, tmp);
+            float swingX = tmp.x;
+            float swingZ = tmp.z;
+            jump(Move.JUMP, 12.4f, wish > .3f ? 7 : 1.5f);
+            velocity.x += swingX;
+            velocity.z += swingZ;
+            chain = 1;
+            letGo();
+        } else if (in.crouch) {
+            leaveGround();
+            velocity.set(0, 0, 0);
+            letGo();
+            set(Move.FALL);
+        }
+    }
+
+    private void letGo() {
+        vine = null;
+        vineCooldown = .45f;
+    }
+
+    private void swim(InputFrame in, float dt) {
+        float target = seaLevel - SWIM_DEPTH;
+        velocity.y += ((target - position.y) * 38 - velocity.y * 7) * dt;
+        velocity.y = Math.max(velocity.y, -7);
+        turnToWish(5, dt);
+        float speed = horizontalSpeed();
+        speed += FastMath.clamp(4.6f * wish - speed, -9 * dt, 12 * dt);
+        velocity.x = FastMath.sin(facing) * speed;
+        velocity.z = FastMath.cos(facing) * speed;
+        if (jumpBuffer > 0 && position.y > target - .35f) {
+            chain = 0;
+            jump(Move.JUMP, 12.2f, Math.max(speed, wish * 5));
+        }
+    }
+
+    // --- collision -------------------------------------------------------------------------------------
+
+    private void advance(float dt) {
+        float vx = velocity.x;
+        float vz = velocity.z;
+        int steps = Math.max(1, (int) Math.ceil(velocity.length() * dt / .13f));
+        float h = dt / steps;
+        for (int i = 0; i < steps; i++) {
+            position.addLocal(velocity.x * h, grounded ? 0 : velocity.y * h, velocity.z * h);
+            pushOut();
+            findGround(h);
+        }
+        if (grounded && velocity.x * velocity.x + velocity.z * velocity.z < .25f * (vx * vx + vz * vz) && move == Move.SLIDE) {
+            set(Move.GROUND);
+        }
+    }
+
+    private void pushOut() {
+        float low = grounded ? RADIUS + STEP : RADIUS;
+        for (int i = 0; i < 4; i++) {
+            boolean moved = pushFromWall(low) | pushFromWall(HEAD);
+            if (world.sphere(center.set(position).addLocal(0, HEAD, 0), RADIUS, CEILINGS, hit)) {
+                if (grounded) {
+                    // a sloped ceiling pushes back instead of into the floor
+                    float len = FastMath.sqrt(hit.normal.x * hit.normal.x + hit.normal.z * hit.normal.z);
+                    if (len > .2f) {
+                        position.addLocal(hit.normal.x / len * hit.distance, 0, hit.normal.z / len * hit.distance);
+                        moved = true;
+                    }
+                } else {
+                    position.addLocal(tmp.set(hit.normal).multLocal(hit.distance));
+                    if (vineCooldown < .1f) {                  // jumping off a vine slides around the branch it hangs from
+                        velocity.y = Math.min(velocity.y, 0);
+                    }
+                    moved = true;
+                }
+            }
+            if (!moved) {
+                return;
+            }
+        }
+    }
+
+    private boolean pushFromWall(float height) {
+        if (!world.sphere(center.set(position).addLocal(0, height, 0), RADIUS, WALLS, hit) || hit.distance < 1e-4f) {
+            return false;
+        }
+        Vector3f n = hit.normal;
+        float len = FastMath.sqrt(n.x * n.x + n.z * n.z);
+        float nx = n.x / len;
+        float nz = n.z / len;
+        // walls only push sideways, so that nobody is lifted by a steep slope while running into it
+        float push = Math.min(hit.distance / Math.max(len, .5f), RADIUS);
+        position.addLocal(nx * push, 0, nz * push);
+        float into = velocity.x * nx + velocity.z * nz;
+        if (into < 0) {
+            velocity.x -= nx * into;
+            velocity.z -= nz * into;
+            if (!grounded && Math.abs(n.y) < .25f) {
+                wallNormal.set(nx, 0, nz);
+                if (canWallJump()) {
+                    wallTime = 0;
+                    boolean pressing = wish > .3f && (wishX * nx + wishZ * nz) < -.3f * wish;
+                    if (pressing && velocity.y < 0 && move != Move.WALL_SLIDE && move != Move.SWIM && height < HEAD) {
+                        set(Move.WALL_SLIDE);
+                    }
+                }
+                if (move == Move.WALL_SLIDE) {
+                    facing = FastMath.atan2(nx, nz);
+                } else if (move == Move.LONG_JUMP || move == Move.DIVE) {
+                    velocity.x = nx * 2.5f;                    // bonk
+                    velocity.z = nz * 2.5f;
+                    set(Move.FALL);
+                }
+            }
+        }
+        return true;
+    }
+
+    private void findGround(float dt) {
+        if (move == Move.SWIM && position.y < seaLevel - SWIM_DEPTH + .1f && velocity.y < .5f) {
+            // in the water the bottom only stops him from sinking further
+            if (world.ray(center.set(position).addLocal(0, .6f, 0), Vector3f.UNIT_Y.negate(), .6f, hit)) {
+                position.y += .6f - hit.distance;
+                if (seaLevel - position.y < SWIM_DEPTH - .1f && hit.normal.y > FLOOR) {
+                    land();
+                }
+            }
+            return;
+        }
+        if (!grounded && velocity.y > .01f) {
+            return;
+        }
+        float above = .5f;
+        float below = grounded ? .36f : .02f + Math.max(0, -velocity.y) * dt;
+        if (world.ray(center.set(position).addLocal(0, above, 0), DOWN, above + below, hit) && hit.normal.y >= FLOOR) {
+            position.y += above - hit.distance;
+            groundNormal.set(hit.normal);
+            ground = hit.mesh;
+            if (!grounded) {
+                land();
+            }
+            return;
+        }
+        // nothing right below, but he may stand on an edge
+        if (world.sphere(center.set(position).addLocal(0, RADIUS, 0), RADIUS + .02f, FLOORS, hit)) {
+            position.y += Math.max(0, hit.distance - .02f) / hit.normal.y;
+            groundNormal.set(0, 1, 0);
+            ground = hit.mesh;
+            if (!grounded) {
+                land();
+            }
+        } else if (grounded) {
+            leaveGround();
+            velocity.y = 0;
+            if (move != Move.SPIN && move != Move.SLEEP && move != Move.CELEBRATE) {
+                set(Move.FALL);
+            } else if (move == Move.SPIN) {
+                set(Move.AIR_SPIN);
+            }
+        }
+    }
+
+    private static final Vector3f DOWN = new Vector3f(0, -1, 0);
+
+    private void land() {
+        float impact = -velocity.y;
+        grounded = true;
+        velocity.y = 0;
+        landedTime = 0;
+        airSpinUsed = false;
+        switch (move) {
+            case SLEEP, CELEBRATE -> {
+            }
+            case POUND_FALL -> {
+                set(Move.POUND_LAND);
+                listener.onPlayer(Event.POUND_HIT, 1);
+            }
+            case DIVE -> {
+                set(Move.SLIDE);
+                listener.onPlayer(Event.LAND, 1);
+            }
+            default -> {
+                if (move != Move.JUMP && move != Move.DOUBLE_JUMP) {
+                    chain = 0;
+                }
+                set(Move.GROUND);
+                listener.onPlayer(impact > 20 ? Event.HARD_LAND : Event.LAND, Math.min(1, impact / 20));
+            }
+        }
+    }
+
+    // --- things that happen to him ---------------------------------------------------------------------
+
+    /** Bounces off something he jumped on. Holding jump bounces higher. */
+    public void bounce(boolean high) {
+        if (move == Move.SLEEP || move == Move.CELEBRATE) {
+            return;
+        }
+        leaveGround();
+        set(Move.JUMP);
+        chain = 1;
+        cutJump = true;
+        airTime = COYOTE;
+        velocity.y = high ? 14 : 9.5f;
+        listener.onPlayer(Event.JUMP, 1);
+    }
+
+    /** Takes one part of his health and throws him back, unless he was hit a moment ago. */
+    public boolean hurt(Vector3f from) {
+        if (safeTime > 0 || move == Move.SLEEP || move == Move.CELEBRATE) {
+            return false;
+        }
+        health--;
+        safeTime = 1.8f;
+        float dx = position.x - from.x;
+        float dz = position.z - from.z;
+        float len = Math.max(.01f, FastMath.sqrt(dx * dx + dz * dz));
+        if (move == Move.CLIMB) {
+            letGo();
+        }
+        leaveGround();
+        velocity.set(dx / len * 6, 7.5f, dz / len * 6);
+        facing = FastMath.atan2(-dx, -dz);
+        if (health <= 0) {
+            set(Move.SLEEP);
+            listener.onPlayer(Event.SLEEP, 1);
+        } else {
+            set(Move.HURT);
+            listener.onPlayer(Event.HURT, 1);
+        }
+        return true;
+    }
+
+    public void heal(int parts) {
+        health = Math.min(MAX_HEALTH, health + parts);
+    }
+
+    /** Holds up a lantern. @param yaw where to look, usually at the camera */
+    public void celebrate(float yaw) {
+        celebrationYaw = yaw;
+        velocity.set(0, Math.min(0, velocity.y), 0);
+        if (move == Move.CLIMB) {
+            letGo();
+        }
+        set(Move.CELEBRATE);
+    }
+
+    public void release() {
+        set(grounded ? Move.GROUND : Move.FALL);
+    }
+
+    /** Puts him somewhere, at rest. */
+    public void place(Vector3f where, float yaw) {
+        position.set(where);
+        velocity.set(0, 0, 0);
+        facing = yaw;
+        vine = null;
+        leaveGround();
+        airTime = 1;
+        chain = 0;
+        set(Move.FALL);
+    }
+
+    public void restore() {
+        health = MAX_HEALTH;
+        safeTime = 1;
+    }
+
+    // --- helpers and access ----------------------------------------------------------------------------
+
+    private void set(Move next) {
+        move = next;
+        moveTime = 0;
+    }
+
+    private float wishDot() {
+        return wish < .01f ? 0 : (wishX * FastMath.sin(facing) + wishZ * FastMath.cos(facing)) / wish;
+    }
+
+    private void faceWish() {
+        if (wish > .1f) {
+            facing = FastMath.atan2(wishX, wishZ);
+        }
+    }
+
+    private void turnToWish(float rate, float dt) {
+        if (wish < .08f) {
+            return;
+        }
+        turnTo(FastMath.atan2(wishX, wishZ), rate, dt);
+    }
+
+    private void turnTo(float yaw, float rate, float dt) {
+        float diff = FastMath.normalize(yaw - facing, -FastMath.PI, FastMath.PI);
+        facing = FastMath.normalize(facing + FastMath.clamp(diff, -rate * dt, rate * dt), -FastMath.PI, FastMath.PI);
+    }
+
+    public float horizontalSpeed() {
+        return FastMath.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
+    }
+
+    /** True while his body itself is a weapon. */
+    public boolean isAttacking() {
+        return switch (move) {
+            case SPIN, AIR_SPIN, DIVE, SLIDE, POUND_FALL -> true;
+            case POUND_LAND -> moveTime < .1f;
+            default -> false;
+        };
+    }
+
+    public void setSeaLevel(float seaLevel) {
+        this.seaLevel = seaLevel;
+    }
+
+    public Vector3f getPosition() {
+        return position;
+    }
+
+    public Vector3f getVelocity() {
+        return velocity;
+    }
+
+    public Vector3f getGroundNormal() {
+        return groundNormal;
+    }
+
+    /** The direction he looks in; 0 is +Z. */
+    public float getFacing() {
+        return facing;
+    }
+
+    public Move getMove() {
+        return move;
+    }
+
+    public float getMoveTime() {
+        return moveTime;
+    }
+
+    public boolean isGrounded() {
+        return grounded;
+    }
+
+    public int getHealth() {
+        return health;
+    }
+
+    public boolean isSafe() {
+        return safeTime > 0;
+    }
+
+    public Vine getVine() {
+        return vine;
+    }
+}

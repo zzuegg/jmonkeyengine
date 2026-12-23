@@ -1,0 +1,7 @@
+Material LanternGlass : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.9 0.6 0.2 1.0
+        Roughness : 0.2
+        Emissive : 1.0 0.62 0.16 3.0
+    }
+}

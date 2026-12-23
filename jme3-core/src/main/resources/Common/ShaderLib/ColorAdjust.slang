@@ -19,6 +19,14 @@ public float3 hsvToRgb(float3 color) {
 }
 
 /**
+ * Adds to the hue, saturation and brightness of a color.
+ */
+public float3 offsetHsv(float3 color, float3 offset) {
+    float3 hsv = rgbToHsv(color) + offset;
+    return hsvToRgb(float3(frac(hsv.x), saturate(hsv.yz)));
+}
+
+/**
  * Moves a color towards gray.
  *
  * @param amount 0 keeps the color, 1 makes it gray

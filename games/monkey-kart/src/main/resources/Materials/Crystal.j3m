@@ -1,0 +1,10 @@
+Material Crystal : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 0.08 0.70 0.78 1.0
+        Metallic : 0.0
+        Roughness : 0.08
+        Emissive : 0.05 0.75 0.85 1.0
+        EmissivePower : 1.0
+        EmissiveIntensity : 1.3
+    }
+}
