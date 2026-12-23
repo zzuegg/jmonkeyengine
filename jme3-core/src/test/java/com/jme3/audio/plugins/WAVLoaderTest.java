@@ -34,6 +34,7 @@ package com.jme3.audio.plugins;
 import com.jme3.asset.AssetInfo;
 import com.jme3.asset.AssetKey;
 import com.jme3.asset.AssetManager;
+import com.jme3.audio.AudioBuffer;
 import com.jme3.audio.AudioData;
 import com.jme3.audio.AudioKey;
 import com.jme3.audio.AudioStream;
@@ -45,11 +46,14 @@ import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Arrays;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 /**
  * Tests {@link WAVLoader} with files made in memory.
@@ -88,6 +92,40 @@ public class WAVLoaderTest {
         Arrays.fill(file, sizePosition, sizePosition + 4, (byte) 0);
 
         assertArrayEquals(sound, readAll((AudioStream) load(file, true)));
+    }
+
+    @Test
+    public void chunksOfOddSizeArePadded() throws IOException {
+        byte[] sound = samples(100);
+        byte[] file = riff(chunk("LIST", new byte[7]), format(1, 16), chunk("data", sound));
+
+        AudioStream stream = (AudioStream) load(file, true);
+        assertArrayEquals(sound, readAll(stream));
+        stream.setTime(0);
+        assertArrayEquals(sound, readAll(stream));
+
+        ByteBuffer data = ((AudioBuffer) load(file, false)).getData();
+        byte[] loaded = new byte[data.remaining()];
+        data.get(loaded);
+        assertArrayEquals(sound, loaded);
+    }
+
+    @Test
+    public void paddingCanBeMissing() throws IOException {
+        byte[] sound = samples(100);
+        byte[] list = chunk("LIST", new byte[7]);
+        byte[] file = riff(Arrays.copyOf(list, list.length - 1), format(1, 16), chunk("data", sound));
+
+        AudioStream stream = (AudioStream) load(file, true);
+        assertArrayEquals(sound, readAll(stream));
+        stream.setTime(0);
+        assertArrayEquals(sound, readAll(stream));
+    }
+
+    @Test
+    public void fileWithoutSoundDataIsRejected() {
+        assertTimeoutPreemptively(Duration.ofSeconds(5),
+                () -> assertNull(load(riff(format(1, 16), chunk("LIST", new byte[10])), true)));
     }
 
     private AudioData load(byte[] file, boolean stream) throws IOException {

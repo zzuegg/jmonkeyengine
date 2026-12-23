@@ -111,6 +111,20 @@ public class WAVLoader implements AssetLoader {
             this.remaining = dataSize;
         }
 
+        /**
+         * Skips the byte after a chunk of odd size, which is missing in some files.
+         *
+         * @return true if it was there
+         */
+        public boolean skipPadding() throws IOException {
+            in.mark(1);
+            int padding = in.read();
+            if (padding > 0) {
+                in.reset();
+            }
+            return padding == 0;
+        }
+
         @Override
         public int read() throws IOException {
             if (remaining <= 0) {
@@ -311,13 +325,25 @@ public class WAVLoader implements AssetLoader {
                     return audioData;
                 default:
                     // Skip unknown chunks
-                    int skippedBytes = in.skipBytes(chunkSize);
-                    if (skippedBytes <= 0) {
+                    int skippedBytes = 0;
+                    while (skippedBytes < chunkSize) {
+                        int skipped = in.skipBytes(chunkSize - skippedBytes);
+                        if (skipped <= 0) {
+                            break;
+                        }
+                        skippedBytes += skipped;
+                    }
+
+                    if (skippedBytes <= 0 && chunkSize != 0) {
                         logger.log(Level.WARNING, "Reached end of stream prematurely while skipping unknown chunk of size {0}. Asset: {1}",
                                 new Object[]{chunkSize, info.getKey().getName()});
                         return null;
                     }
                     inOffset += skippedBytes;
+                    // Chunks start at even positions, whatever their size.
+                    if ((chunkSize & 1) != 0 && in.skipPadding()) {
+                        inOffset++;
+                    }
                     break;
             }
         }
