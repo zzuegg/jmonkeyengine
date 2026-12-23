@@ -24,6 +24,7 @@ public final class Shell extends Entity {
     private enum State { REST, HELD, SLIDE }
 
     public static final float HEIGHT = .42f;
+    private static final float HELD_HEIGHT = 1.18f;
     private static final float RADIUS = .40f;
     private static final float BOWL_SPEED = 13;
     private static final float RIDE_SPEED = 11;
@@ -128,7 +129,7 @@ public final class Shell extends Entity {
         PlayerBody player = session.getPlayer();
         if (state == State.HELD) {
             Vector3f p = player.getPosition();
-            position.set(p.x, p.y + 1.22f, p.z);
+            position.set(p.x, p.y + HELD_HEIGHT, p.z);
             turn = player.getFacing();
             return;
         }
@@ -187,7 +188,8 @@ public final class Shell extends Entity {
         }
     }
 
-    private boolean isRidden(PlayerBody player) {
+    /** True while he stands on it. */
+    public boolean isRidden(PlayerBody player) {
         return player.isGrounded() && player.getGround() == collision;
     }
 
@@ -264,7 +266,7 @@ public final class Shell extends Entity {
     public void show(Session session, float alpha, float tpf) {
         if (state == State.HELD) {
             // stays with the picture of him, not with the simulation
-            node.setLocalTranslation(session.getView().getNode().getLocalTranslation().add(0, 1.22f, 0));
+            node.setLocalTranslation(session.getView().getNode().getLocalTranslation().add(0, HELD_HEIGHT, 0));
         } else {
             node.setLocalTranslation(new Vector3f().interpolateLocal(previous, position, alpha));
         }

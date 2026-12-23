@@ -173,6 +173,8 @@ public final class Session implements PlayerListener {
         for (Level.MovingPlatform p : level.getPlatforms()) {
             p.show(alpha);
         }
+        view.setCarrying(held != null);
+        view.setRiding(isRiding());
         view.update(player, previous, previousFacing, alpha, tpf);
         for (Entity e : entities) {
             e.show(this, alpha, tpf);
@@ -403,6 +405,15 @@ public final class Session implements PlayerListener {
         return rules;
     }
 
+    private boolean isRiding() {
+        for (Entity e : entities) {
+            if (e instanceof Shell s && s.isSliding() && s.isRidden(player)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public Quests getQuests() {
         return quests;
     }
@@ -410,11 +421,6 @@ public final class Session implements PlayerListener {
     /** The shell he carries, or null. */
     public Shell getHeldShell() {
         return held;
-    }
-
-    /** The direction in which the player looks. */
-    public float getCameraYaw() {
-        return cameraYaw;
     }
 
     /** What the player wants in the current step. */
