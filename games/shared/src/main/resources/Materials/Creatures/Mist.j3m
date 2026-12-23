@@ -1,0 +1,4 @@
+Material Creature Mist : MatDefs/Creatures/Mist.j3md {
+    MaterialParameters {
+    }
+}

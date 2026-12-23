@@ -9,6 +9,7 @@ import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.world.Level;
 import org.jmonkeyengine.games.jaime.worlds.caldera.CalderaRules;
 import org.jmonkeyengine.games.jaime.worlds.harbor.HarborRules;
+import org.jmonkeyengine.games.jaime.worlds.canopy.CanopyRules;
 import org.jmonkeyengine.games.jaime.worlds.mangocove.MangoCoveRules;
 import org.jmonkeyengine.games.jaime.worlds.clockwork.CarnivalRules;
 import org.jmonkeyengine.games.jaime.worlds.pinch.PinchRules;
@@ -27,6 +28,7 @@ public class WorldRules {
     /** Finds the rules of a level by its name. */
     public static WorldRules of(String level) {
         return switch (level) {
+            case "CanopyCity", "CanopyTest" -> new CanopyRules();
             case "ClockworkCarnival", "ClockworkTest" -> new CarnivalRules();
             case "EmberCaldera" -> new CalderaRules(false);
             case "ember-test" -> new CalderaRules(true);

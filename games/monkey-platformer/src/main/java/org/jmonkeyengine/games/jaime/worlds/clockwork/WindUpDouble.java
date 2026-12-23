@@ -1,15 +1,12 @@
 package org.jmonkeyengine.games.jaime.worlds.clockwork;
 
-import com.jme3.anim.AnimComposer;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
-import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
-import com.jme3.scene.Spatial;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.Sounds;
 import org.jmonkeyengine.games.jaime.entity.Entity;
@@ -28,7 +25,8 @@ final class WindUpDouble extends Entity implements Actor {
 
     private final Tape tape;
     private final CollisionMesh top = new CollisionMesh(disc(HEAD));
-    private final Pose pose;
+    private final Figure figure;
+    private final ColorRGBA color;
     private final Node key = new Node("Key");
     private int step = -1;
     private int rounds;
@@ -37,39 +35,32 @@ final class WindUpDouble extends Entity implements Actor {
     /** @param color of its cloth, so that several doubles can be told apart */
     WindUpDouble(Session session, Tape tape, ColorRGBA color) {
         this.tape = tape;
-        Node lean = new Node("Lean");
-        Spatial model = session.getAssets().loadModel("Models/Monkey/Monkey.gltf");
-        model.setShadowMode(ShadowMode.CastAndReceive);
-        model.depthFirstTraversal(s -> {
-            AnimComposer composer = s.getControl(AnimComposer.class);
-            if (composer != null) {
-                s.removeControl(composer);
-            }
+        this.color = color;
+        figure = new Figure(session);
+        figure.getModel().depthFirstTraversal(s -> {
             if (s instanceof Geometry g) {
                 g.setMaterial(clockwork(g.getMaterial(), color));
             }
         });
-        lean.attachChild(model);
-        node.attachChild(lean);
-        pose = new Pose(node);
+        node.attachChild(figure.getNode());
         key.attachChild(new LevelLoader(session.getAssets()).loadModel("Models/Carnival/Key.gltf"));
         key.setLocalTranslation(0, .50f, -.14f);
         key.setLocalScale(.8f);
-        lean.attachChild(key);
+        figure.getLean().attachChild(key);
         session.getLevel().getWorld().add(top);
     }
 
-    static Material clockwork(Material like, ColorRGBA cloth) {
+    private static Material clockwork(Material like, ColorRGBA cloth) {
         Material m = like.clone();
         String name = String.valueOf(like.getName());
         switch (name) {
-            case "Fur" -> metal(m, new ColorRGBA(.80f, .42f, .13f, 1), .38f);
-            case "Skin" -> metal(m, new ColorRGBA(.95f, .72f, .42f, 1), .30f);
+            case "Fur" -> {
+                paint(m, new ColorRGBA(1, .60f, .20f, 1), .35f, .32f);
+                m.setColor("Emissive", new ColorRGBA(.10f, .045f, .008f, 1));
+            }
+            case "Skin" -> paint(m, new ColorRGBA(.90f, .80f, .64f, 1), 0, .25f);
             case "Shorts", "Scarf" -> {
-                m.clearParam("BaseColorMap");
-                m.setColor("BaseColor", cloth);
-                m.setFloat("Metallic", .2f);
-                m.setFloat("Roughness", .3f);
+                paint(m, cloth, .2f, .3f);
             }
             default -> {
             }
@@ -77,10 +68,10 @@ final class WindUpDouble extends Entity implements Actor {
         return m;
     }
 
-    private static void metal(Material m, ColorRGBA color, float roughness) {
+    private static void paint(Material m, ColorRGBA color, float metallic, float roughness) {
         m.clearParam("BaseColorMap");
         m.setColor("BaseColor", color);
-        m.setFloat("Metallic", .65f);
+        m.setFloat("Metallic", metallic);
         m.setFloat("Roughness", roughness);
     }
 
@@ -152,15 +143,21 @@ final class WindUpDouble extends Entity implements Actor {
         node.setLocalTranslation(new Vector3f().interpolateLocal(a.position(), b.position(), alpha));
         float yaw = a.facing() + FastMath.normalize(b.facing() - a.facing(), -FastMath.PI, FastMath.PI) * alpha;
         node.setLocalRotation(new Quaternion().fromAngleAxis(yaw, Vector3f.UNIT_Y));
-        float[] held = tape.pose(Math.max(step, 0));
-        if (held != null) {
-            pose.write(held);
-        }
+        figure.hold(tape.pose(Math.max(step, 0)));
         // it springs up when it starts, and folds up at the end of its spring
         float time = step * Session.STEP;
         size = Math.min(1, Math.min((time + .05f) * 5, (Tape.SECONDS - time) * 5));
         node.setLocalScale(Math.max(size, .02f) * b.size());
         key.getChild(0).setLocalRotation(new Quaternion().fromAngleAxis(-time * 2.6f, Vector3f.UNIT_Z));
+    }
+
+    /** How far it is on its tape, in seconds. */
+    float getTime() {
+        return Math.max(step, 0) * Session.STEP;
+    }
+
+    ColorRGBA getColor() {
+        return color;
     }
 
     /** How often it has already done the same. */
