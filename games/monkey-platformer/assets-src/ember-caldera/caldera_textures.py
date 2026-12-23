@@ -53,19 +53,52 @@ def sulphur(rng):
 
 
 def basalt(rng):
-    """Dark blue-grey rock with long vertical joints, pores and rusty stains."""
-    warp = [(noise(rng, 2, 10, 1.4) - 0.5) * 0.05 for _ in range(2)]
-    d1, d2, i = cells(rng, 90, warp, (1, 3.2))
-    joint = smoothstep(0.01, 0.13, d2 - d1)
-    rough = noise(rng, 6, 180, 0.9)
-    p, _, j = cells(rng, 4200)
-    pores = smoothstep(0.24, 0.08, p) * (rng.random(4200)[j] > 0.62)
-    level = blur(rng.random(90)[i], 2)
-    h = joint * (0.55 + 0.25 * level) + 0.28 * rough - 0.22 * pores
-    c = ramp(0.4 * level + 0.6 * rough, "23262f", "3a3f4a", "5b606a")
-    c = mix(rgb("14151b"), c, 0.3 + 0.7 * joint)
-    c = mix(c, rgb("6a4030"), smoothstep(0.62, 0.92, noise(rng, 2, 16)) * 0.45)
-    return c, h, 0.82 - 0.22 * level + 0.1 * pores, 5.5
+    """A cliff of upright columns: rounded faces, thin shadows between them, and level cracks that differ per column."""
+    x, y = grid()
+    count = 9
+    width = rng.uniform(0.7, 1.3, count)
+    edges = np.concatenate([[0], np.cumsum(width) / width.sum()])
+    u = (x + (noise(rng, 1, 5, 1.6, (0.3, 1.0)) - 0.5) * 0.035) % 1
+    i = np.clip(np.searchsorted(edges, u.ravel(), side="right") - 1, 0, count - 1).reshape(u.shape)
+    t = (u - edges[i]) / (edges[i + 1] - edges[i])
+    # Three flat faces per column catch the light differently
+    face = np.minimum((t * 3).astype(int), 2)
+    bulge = np.choose(face, [t * 3, np.ones_like(t), (1 - t) * 3])
+    seam = smoothstep(0.0, 0.07, np.minimum(t, 1 - t))
+    level = np.zeros_like(x)
+    crack = np.ones_like(x)
+    wobble = (noise(rng, 3, 30, 1.0) - 0.5) * 0.02
+    for k in range(count):
+        cuts = np.sort(rng.random(rng.integers(3, 6)))
+        d = np.abs((y + wobble)[..., None] - cuts)
+        d = np.minimum(d, 1 - d).min(-1)
+        block = np.searchsorted(cuts, y.ravel()).reshape(y.shape) % len(cuts)
+        level = np.where(i == k, rng.random(len(cuts))[block], level)
+        crack = np.where(i == k, smoothstep(0.0, 0.009, d), crack)
+    rough = noise(rng, 6, 200, 0.9)
+    broad = noise(rng, 1, 7, 1.4)
+    h = (0.55 * bulge + 0.12 * level + 0.22 * rough + 0.11) * seam * (0.55 + 0.45 * crack)
+    c = ramp(0.30 * level + 0.40 * rough + 0.30 * broad, "24262f", "3b3f4b", "5d626d")
+    c = c * (0.86 + 0.07 * face)[..., None]
+    c = mix(rgb("101118"), c, seam * (0.4 + 0.6 * crack))
+    c = mix(c, rgb("6d4534"), smoothstep(0.66, 0.95, noise(rng, 2, 14)) * 0.4)
+    return c, h, 0.84 - 0.18 * level, 5.0
+
+
+def basalt_top(rng):
+    """The worn end of a column: pores, fine cracks and a little ash."""
+    rough = noise(rng, 5, 200, 0.9)
+    broad = noise(rng, 1, 8, 1.5)
+    p, _, j = cells(rng, 3600)
+    pores = smoothstep(0.26, 0.08, p) * (rng.random(3600)[j] > 0.6)
+    warp = [(noise(rng, 2, 18, 1.2) - 0.5) * 0.12 for _ in range(2)]
+    d1, d2, _ = cells(rng, 40, warp)
+    crack = smoothstep(0.0, 0.035, d2 - d1)
+    h = 0.5 * rough + 0.3 * broad + 0.2 * crack - 0.22 * pores
+    c = ramp(0.55 * rough + 0.45 * broad, "343742", "4f535f", "787b85")
+    c = mix(rgb("1d1e27"), c, 0.35 + 0.65 * crack)
+    c = mix(c, rgb("1d1e27"), pores * 0.6)
+    return c, h, 0.80 - 0.12 * broad, 3.6
 
 
 def lava_noise(out):
@@ -83,7 +116,7 @@ def lava_noise(out):
 def main():
     out = Path(sys.argv[1]) / "Textures" / "Caldera"
     out.mkdir(parents=True, exist_ok=True)
-    mine = {"Ash": ash, "Cinder": cinder, "Sulphur": sulphur, "Basalt": basalt}
+    mine = {"Ash": ash, "Cinder": cinder, "Sulphur": sulphur, "Basalt": basalt, "BasaltTop": basalt_top}
     SURFACES.update(mine)
     for name in mine:
         print("wrote", build((name, out)))

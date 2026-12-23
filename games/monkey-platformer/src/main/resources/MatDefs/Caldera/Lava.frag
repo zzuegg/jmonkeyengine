@@ -10,10 +10,11 @@ uniform float g_Time;
 varying vec3 wPosition;
 
 // The color of hot rock, from dull red to nearly white.
+// Kept below the brightness at which tone mapping bleaches colors.
 vec3 glow(float heat){
-    vec3 c = mix(vec3(0.16, 0.006, 0.0), vec3(1.9, 0.20, 0.012), smoothstep(0.0, 0.5, heat));
-    c = mix(c, vec3(3.6, 1.05, 0.10), smoothstep(0.42, 0.78, heat));
-    return mix(c, vec3(5.2, 3.1, 0.75), smoothstep(0.78, 1.05, heat));
+    vec3 c = mix(vec3(0.10, 0.004, 0.0), vec3(0.62, 0.045, 0.004), smoothstep(0.05, 0.42, heat));
+    c = mix(c, vec3(1.15, 0.24, 0.012), smoothstep(0.38, 0.66, heat));
+    return mix(c, vec3(1.7, 0.80, 0.12), smoothstep(0.66, 0.95, heat));
 }
 
 void main(){
@@ -21,7 +22,7 @@ void main(){
         vec2 p = vec2(wPosition.x + wPosition.z, wPosition.y * 0.30 + g_Time * 0.9);
         float slow = texture2D(m_Noise, p * vec2(0.09, 0.05)).g;
         float fast = texture2D(m_Noise, p * vec2(0.23, 0.11) + vec2(0.0, g_Time * 0.12)).g;
-        float heat = 0.38 + 0.75 * slow * fast + 0.30 * (fast - 0.5);
+        float heat = 0.26 + 0.85 * slow * fast + 0.30 * (fast - 0.5);
         gl_FragColor = vec4(glow(heat) * m_Heat, 0.9);
     #else
     vec2 p = wPosition.xz;
@@ -34,8 +35,10 @@ void main(){
     // Plates that swim on it while it is hot, and close up to a crust
     vec4 plate = texture2D(m_Noise, p * 0.062 + bend * 0.5);
 
-    float hot = 0.30 + 0.42 * a.g + 0.34 * b.g * broad.b + 0.18 * (b.a - 0.5);
-    float open = mix(0.92, 0.035, smoothstep(0.0, 1.0, m_Crust));       // width of the cracks
+    float hot = 0.10 + 0.55 * a.g * broad.g + 0.45 * b.g * broad.b + 0.16 * (b.a - 0.5);
+    // Bright seams where the churning lava tears open
+    hot += 0.42 * smoothstep(0.34, 0.05, a.r) * smoothstep(0.25, 0.7, broad.b);
+    float open = mix(0.80, 0.035, smoothstep(0.0, 1.0, m_Crust));       // width of the cracks
     float width = max(0.06, fwidth(plate.r) * 1.5);
     float solid = smoothstep(open - width, open + width, plate.r + 0.10 * (b.a - 0.5));
     float rim = smoothstep(open + 0.30, open, plate.r) * solid;          // plates are still hot at their edges

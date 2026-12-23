@@ -18,6 +18,7 @@ final class Looks {
 
     private final Set<Material> veins = new HashSet<>();
     private final Set<Material> crystals = new HashSet<>();
+    private final Set<Material> nearLava = new HashSet<>();
 
     /** Collects the materials that belong to the scenery. Moving things take care of their own. */
     Looks(Session session) {
@@ -27,6 +28,8 @@ final class Looks {
                     veins.add(g.getMaterial());
                 } else if (CRYSTAL.equals(g.getMaterial().getName())) {
                     crystals.add(g.getMaterial());
+                } else if (g.getMaterial().getParam("GlowBelow") != null) {
+                    nearLava.add(g.getMaterial());
                 }
             }
         });
@@ -35,10 +38,13 @@ final class Looks {
     void show(Heart heart) {
         float swell = heart.getSwell();
         for (Material m : veins) {
-            m.setFloat("Heat", .25f + 2.6f * swell);
+            m.setFloat("Heat", .2f + 1.3f * swell);
+        }
+        for (Material m : nearLava) {
+            m.setColor("GlowBelow", new ColorRGBA(5, 1.35f, .28f, 1).multLocal(.45f + 1.5f * swell));
         }
         for (Material m : crystals) {
-            m.setColor("Emissive", new ColorRGBA(.55f, .16f, 1, .12f + 1.1f * swell));
+            m.setColor("Emissive", new ColorRGBA(.55f, .16f, 1, .10f + .8f * swell));
         }
     }
 

@@ -18,7 +18,9 @@ final class Vent extends Entity implements Beating {
     private final float height;
     private final float speed;
     private final Pattern pattern;
+    private final Jet air;
     private boolean blows;
+    private float shown;
 
     Vent(Session session, Level.Marker marker) {
         at = marker.position().clone();
@@ -26,6 +28,10 @@ final class Vent extends Entity implements Beating {
         height = marker.number("y", 20);
         speed = marker.number("speed", 13);
         pattern = new Pattern(marker.text("pattern", "1110"));
+        air = new Jet(session.getAssets(), radius * .75f, radius, 5 / height, new ColorRGBA(.55f, .16f, .04f, 1),
+                new ColorRGBA(1, .30f, .04f, 1)).glowing();
+        node.attachChild(air.getNode());
+        node.setLocalTranslation(at);
     }
 
     @Override
@@ -48,5 +54,11 @@ final class Vent extends Entity implements Beating {
             Vector3f p = at.add(r * (float) Math.sin(a), session.random() * height * .8f, r * (float) Math.cos(a));
             session.getEffects().sparks(p, 1, 6, new ColorRGBA(1, .55f, .15f, 1));
         }
+    }
+
+    @Override
+    public void show(Session session, float alpha, float tpf) {
+        shown += ((blows ? 1 : 0) - shown) * (1 - (float) Math.exp(-7 * tpf));
+        air.show(height, 1, .22f * shown);
     }
 }

@@ -18,7 +18,7 @@ from artlib import Gltf, Part, box, grid_faces, join, smooth_normals, tube, unit
 from volume import Volume, chunks, polyline_distance, smoothstep, waves  # noqa: E402
 
 START = time.time()
-GROUND, BASALT, CRYSTAL, VEIN = "Caldera/Ground", "Caldera/Basalt", "Caldera/Crystal", "Caldera/Vein"
+GROUND, BASALT, ORGAN, CRYSTAL, VEIN = "Caldera/Ground", "Caldera/Basalt", "Caldera/Organ", "Caldera/Crystal", "Caldera/Vein"
 WOOD, BRASS = "Nature/Planks", "Cove/Brass"
 LAKE = 1.0                                                     # the height of all lava that is not a tide
 
@@ -159,11 +159,11 @@ def paint(v, pos, normal):
     cinder = np.maximum(on_path, smoothstep(0.1, 0.6, _edge(x / 9, z / 9) + 0.3 * n1) * (slope | (r < 26)) * 0.9)
     trail = smoothstep(2.6, 1.2, np.abs(x - 2.0 * _roll(z / 14, 0 * z)) + 0.5 * n1) * slope * (y < 4)
     cinder = np.maximum(cinder, trail)
-    near_lava = smoothstep(2.0, 1.2, y)  # scorched down to the bare rock
-    sulphur, cinder = np.clip(sulphur, 0, 1), np.clip(cinder, 0, 1)
+    near_lava = smoothstep(2.0, 1.2, y)  # scorched
+    sulphur, cinder = np.clip(sulphur, 0, 1), np.clip(np.maximum(cinder, near_lava), 0, 1)
     ash = np.clip(ash, 0, 1) * (1 - np.maximum(sulphur, cinder))
     sulphur = sulphur * (1 - cinder)
-    keep = flat * (1 - near_lava)
+    keep = flat
     return np.stack([ash * keep, sulphur * keep, cinder * keep, ao], 1)
 
 
@@ -188,7 +188,7 @@ def hexagons(inside, top, bottom, radius, rng, gap=0.03):
         a = np.cross(np.subtract(points[1], points[0]), np.subtract(points[2], points[0]))
         tri.extend(fan if a @ n > 0 else [t[::-1] for t in fan])
         normal.append(np.tile(n, (len(points), 1)))
-        color.append(np.column_stack([shade, np.zeros(len(points)), np.full(len(points), tint), np.ones(len(points))]))
+        color.append(np.column_stack([shade, np.full(len(points), float(n[2] > 0.5)), np.full(len(points), tint), np.ones(len(points))]))
 
     def lies(p, y):
         return [p[0], -p[1], y]
@@ -252,13 +252,13 @@ class Level:
             parts = [(m, p.moved(-place(*at))) for m, p in parts]
         self.g.node(name, self.g.mesh(name, parts), pos=None if at is None else place(*at), extras=extras or None)
 
-    def piston(self, x0, x1, z0, z1, top, thick, way, pattern, rng, radius=0.62):
+    def piston(self, x0, x1, z0, z1, top, thick, way, pattern, rng, radius=0.62, stone_material=BASALT):
         """Columns that move. (x0, x1, z0, z1) is where they stand at rest, top the height at rest."""
         at = ((x0 + x1) / 2, top, (z0 + z1) / 2)
         stone = hexagons(within(x0, x1, z0, z1), lambda x, z: top, top - thick, radius, rng) if thick > 1 else \
             slab(x0, x1, top - thick, top, z0, z1)
         glow = [slab(x0 - 0.02, x1 + 0.02, top - 0.17, top - 0.09, z0 - 0.02, z1 + 0.02, 0)]
-        self.meshes("piston", [(BASALT, stone), (VEIN, join(glow))], at, kind="piston", collide=False,
+        self.meshes("piston", [(stone_material, stone), (VEIN, join(glow))], at, kind="piston", collide=False,
                     x=way[0], y=way[1], z=way[2], pattern=pattern)
 
     def mangoes(self, points, lift=0.9, below=1e9):
@@ -355,25 +355,25 @@ def organ_hall(level, rng):
     """The base is 2 high, the ledges 6.8 and 10.4: one beat's push for a calm heart, one for a racing one."""
     low = hexagons(within(56, 62.2, -9.2, 0), lambda x, z: 6.8, 1.0, 0.8, rng)
     high = hexagons(lambda x, z: (61.6 < x < 80 or 55.9 < x < 80 and z > 0) and abs(z) < 11, lambda x, z: 10.4, 1.0, 0.8, rng)
-    level.meshes("ledges", [(BASALT, low), (BASALT, high)])
+    level.meshes("ledges", [(ORGAN, low), (ORGAN, high)])
 
     def pipes(x, z):
         if np.hypot(x - 76.4, z - 0.6) < 2.4:                  # room for a perch
             return 14.5 + 0.8 * np.sin(x * 5 + z * 3)
         return 15 + 7 * np.cos(z * 0.42) ** 2 + 1.2 * np.sin(x * 5 + z * 3) + (x - 78) * 0.8
-    level.meshes("pipes", [(BASALT, hexagons(within(76.4, 81, -12.5, 12.5), pipes, 9.5, 0.62, rng))])
+    level.meshes("pipes", [(ORGAN, hexagons(within(76.4, 81, -12.5, 12.5), pipes, 9.5, 0.62, rng))])
     for side in (-1, 1):
         rows = hexagons(lambda x, z: 46 < x < 76 and 10.3 < z * side < 13, lambda x, z: 12.5 + 2.2 * np.sin(x * 1.1) + 1.5 * np.sin(x * 2.9)
                         + 2 * (abs(z) - 11), 1.0, 0.62, rng)
-        level.meshes("pipes", [(BASALT, rows)])
-    level.piston(52.6, 55.4, -6.2, -3.2, 2.15, 5, (0.0, 2.0, 0.0), "01", rng)
-    level.piston(52.6, 55.4, 3.2, 6.2, 2.15, 5, (0.0, 2.0, 0.0), "01", rng)
+        level.meshes("pipes", [(ORGAN, rows)])
+    level.piston(52.6, 55.4, -6.2, -3.2, 2.15, 5, (0.0, 2.0, 0.0), "01", rng, stone_material=ORGAN)
+    level.piston(52.6, 55.4, 3.2, 6.2, 2.15, 5, (0.0, 2.0, 0.0), "01", rng, stone_material=ORGAN)
     # A song of steps to the top of the pipes, for a chime
     for i in range(3):
         x, z = 66.6 + 3.5 * i, 8.2 - 2.4 * i
-        level.piston(x - 1.35, x + 1.35, z - 1.35, z + 1.35, 10.55 + 1.7 * i, 6, (0.0, 1.6, 0.0), ("0110", "0011", "1001")[i], rng)
+        level.piston(x - 1.35, x + 1.35, z - 1.35, z + 1.35, 10.55 + 1.7 * i, 6, (0.0, 1.6, 0.0), ("0110", "0011", "1001")[i], rng, stone_material=ORGAN)
     level.marker("chime", 77.6, 19.2, 0.6, note=3)
-    level.meshes("perch", [(BASALT, hexagons(disc(77.4, 0.6, 1.2), lambda x, z: 17.9, 9.5, 0.62, rng))])
+    level.meshes("perch", [(ORGAN, hexagons(disc(77.4, 0.6, 1.2), lambda x, z: 17.9, 9.5, 0.62, rng))])
     level.marker("lantern", 66, 11.6, -5, id="organ", name="Off the Beat")
     level.marker("checkpoint", 47, level.ground(47, 6), 6)
     for x, z in ((57.5, -7.5), (60, -7.5), (60, -5), (57.5, -5)):
@@ -384,7 +384,7 @@ def organ_hall(level, rng):
     for x, z in ((70, 5), (70, -7), (73, -1)):
         level.marker("imp", x, 10.4, z, radius=3.5)
     for x, y, z in ((52, 9, 0), (64, 16, 4), (72, 15, -5)):
-        level.marker("light", x, y, z, radius=15.0, r=5.0, g=8.0, b=15.0)
+        level.marker("light", x, y, z, radius=26.0, r=22.0, g=42.0, b=62.0)
 
 
 def crystal_cave(level, rng):
@@ -403,8 +403,8 @@ def crystal_cave(level, rng):
     level.marker("lantern", -14, 10.8, -65, id="melody", name="Song of the Geysers", group="melody")
     level.marker("checkpoint", 30, level.ground(30, -53, 8), -53)
     level.marker("checkpoint", -13, 9.6, -55)
-    for x, y, z, r, g, b in ((30, 9, -62, 9, 4, 16), (14, 11, -66, 2, 11, 13), (4, 13, -54, 12, 3, 13), (-9, 15, -66, 2, 11, 13)):
-        level.marker("light", x, y, z, radius=15.0, r=float(r), g=float(g), b=float(b))
+    for x, y, z, r, g, b in ((30, 9, -62, 48, 18, 80), (14, 11, -66, 8, 56, 64), (4, 13, -54, 64, 14, 62), (-9, 15, -66, 8, 56, 64)):
+        level.marker("light", x, y, z, radius=24.0, r=float(r), g=float(g), b=float(b))
     for i in range(5):
         level.marker("mango", 33, level.ground(33, -66 + 2.4 * i, 8) + 0.9, -66 + 2.4 * i)
     for i in range(4):
@@ -419,7 +419,7 @@ def crystals(level, rng):
     v = level.v
     found = 0
     parts = {}
-    while found < 64:
+    while found < 52:
         x, z, y = rng.uniform(-19, 37), rng.uniform(-70.5, -49.5), rng.uniform(2.5, 22)
         p = place(x, y, z)[None]
         if v.sample(p)[0] < 0.4:
@@ -436,8 +436,8 @@ def crystals(level, rng):
         clear = np.hypot(px - 23, 0) > 3.5 and not (abs(pz + 60) < 4.5 and py < 14) and not (pz > -53 and 20 < px < 35)
         if not clear or py < 1.6 or py < 3 and px > 18 and abs(pz + 60) < 8.5:
             continue
-        size = rng.uniform(0.7, 1.9)
-        cluster = [crystal(p[0] - n * 0.25, unit(n + rng.normal(0, 0.38, 3)), size * rng.uniform(0.5, 1), rng) for _ in range(rng.integers(3, 7))]
+        size = rng.uniform(1.2, 3.0)
+        cluster = [crystal(p[0] - n * 0.35 + (lambda t: t - n * (t @ n))(rng.normal(0, 0.22, 3) * size), unit(n + rng.normal(0, 0.42, 3)), size * rng.uniform(0.5, 1), rng) for _ in range(rng.integers(3, 7))]
         parts.setdefault(int((px + 20) // 15), []).extend(cluster)
         found += 1
     for k, some in parts.items():
@@ -446,7 +446,7 @@ def crystals(level, rng):
 
 def crystal(foot, way, length, rng):
     """A six-sided crystal with a slanted tip. The green color is 1 at the tip, which glows."""
-    r = length * rng.uniform(0.11, 0.17)
+    r = length * rng.uniform(0.12, 0.19)
     z = unit(way)
     x = unit(np.cross(z, [0.31, 0.77, 0.55]))
     y = np.cross(z, x)
@@ -488,8 +488,8 @@ def golem_hall(level, rng):
     level.marker("lantern", x, level.ground(x, z, 8) + 1.1, z, id="fire", name="Stripes through the Fire")
     for i in range(5):
         level.marker("mango", -60.7, 4.4, 17 + 4 * i)
-    level.marker("light", -61, 11, 0, radius=16.0, r=14.0, g=9.0, b=2.5)
-    level.marker("light", -59.5, 5, 40, radius=9.0, r=12.0, g=5.0, b=1.5)
+    level.marker("light", -61, 11, 0, radius=28.0, r=62.0, g=46.0, b=10.0)
+    level.marker("light", -59.5, 5, 40, radius=14.0, r=40.0, g=16.0, b=4.0)
 
 
 def mine(level, rng):

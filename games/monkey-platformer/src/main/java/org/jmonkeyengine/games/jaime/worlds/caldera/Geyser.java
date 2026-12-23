@@ -1,12 +1,7 @@
 package org.jmonkeyengine.games.jaime.worlds.caldera;
 
-import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
-import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
-import com.jme3.renderer.queue.RenderQueue.ShadowMode;
-import com.jme3.scene.Geometry;
-import com.jme3.scene.shape.Cylinder;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.Sounds;
 import org.jmonkeyengine.games.jaime.entity.Entity;
@@ -29,11 +24,13 @@ final class Geyser extends Entity implements Beating {
     private final String group;
     private final int order;
     private final float up;
-    private final Geometry column;
+    private final Jet column;
+    private final Glow ring;
     private int beat;
     private boolean bursting;
     private boolean thrown;
     private float shown;
+    private float near;
 
     Geyser(Session session, Level.Marker marker) {
         at = marker.position().clone();
@@ -42,14 +39,11 @@ final class Geyser extends Entity implements Beating {
         beat = (int) marker.number("beat", order);
         up = marker.number("up", 16);
         session.getQuests().add(group, false);
-        column = new Geometry("Column", new Cylinder(2, 16, .7f, HEIGHT));
-        column.rotate(FastMath.HALF_PI, 0, 0);
-        column.setLocalTranslation(0, HEIGHT / 2, 0);
-        Material m = new Material(session.getAssets(), "Common/MatDefs/Misc/Unshaded.j3md");
-        m.setColor("Color", new ColorRGBA(.9f, .95f, 1, 1));
-        column.setMaterial(m);
-        column.setShadowMode(ShadowMode.Off);
-        node.attachChild(column);
+        column = new Jet(session.getAssets(), .75f, 1.25f, 1.7f, new ColorRGBA(.80f, .95f, 1, 1), new ColorRGBA(.25f, .85f, .95f, 1));
+        ring = new Glow(session.getAssets(), 1.15f);
+        ring.geometry().move(0, .06f, 0);
+        node.attachChild(column.getNode());
+        node.attachChild(ring.geometry());
         node.setLocalTranslation(at);
     }
 
@@ -86,10 +80,12 @@ final class Geyser extends Entity implements Beating {
             thrown = false;
             if (session.getPlayer().getPosition().distanceSquared(at) < 1600) {
                 session.getSounds().pitch(Sounds.Id.CHIME, at, getPitch());
-                session.getSounds().play(Sounds.Id.SPLASH, at, .4f, .03f);
+                session.getSounds().play(Sounds.Id.GEYSER, at, .6f, .03f);
             }
         }
         bursting = now;
+        // The ring charges during the beat before the burst
+        near = now ? 1 : (heart.getBeat() + 1) % Heart.BAR + 1 == beat ? heart.getPhase() : 0;
     }
 
     @Override
@@ -113,7 +109,10 @@ final class Geyser extends Entity implements Beating {
     @Override
     public void show(Session session, float alpha, float tpf) {
         shown += ((bursting ? 1 : 0) - shown) * (1 - (float) Math.exp((bursting ? -30 : -9) * tpf));
-        column.setLocalScale(.4f + .6f * shown, .4f + .6f * shown, Math.max(.02f, shown));
-        column.setLocalTranslation(0, HEIGHT / 2 * shown, 0);
+        column.show((HEIGHT + 1.5f) * shown, .5f + .5f * shown, 1.5f * shown);
+        ring.show(isInTune() ? Glow.RIGHT : Glow.EMBER, .15f + 1.1f * near * near);
+        if (bursting && session.random() < tpf * 40 && session.getPlayer().getPosition().distanceSquared(at) < 1600) {
+            session.getEffects().dust(at.add(0, HEIGHT * shown, 0), 1, 1.5f, new ColorRGBA(.86f, .95f, 1, .45f));
+        }
     }
 }

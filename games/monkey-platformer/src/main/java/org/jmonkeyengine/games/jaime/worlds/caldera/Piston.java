@@ -65,7 +65,7 @@ final class Piston extends Entity implements Beating {
         // it shivers before it moves
         tremble = pattern.changesAfter(heart.getBeat()) ? Math.max(0, heart.getPhase() * 2 - 1) : 0;
         boolean soon = pattern.at(heart.getBeat() + 1) > to;
-        heat = soon ? .3f + 2.4f * heart.getPhase() * heart.getPhase() : to > from ? 2.7f * (1 - heart.getPhase()) + .3f : .25f;
+        heat = soon ? .2f + 1.3f * heart.getPhase() * heart.getPhase() : to > from ? 1.5f * (1 - heart.getPhase()) + .2f : .15f;
         if (heart.isBeat() && rises && to > from && session.getPlayer().getPosition().distanceSquared(now) < 900) {
             session.getSounds().play(Sounds.Id.POUND_HIT, now, .25f, .03f);
             session.getEffects().dust(now, 3, 1, new ColorRGBA(.5f, .42f, .38f, .5f));

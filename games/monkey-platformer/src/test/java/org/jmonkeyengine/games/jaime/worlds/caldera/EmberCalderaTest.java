@@ -49,7 +49,7 @@ class EmberCalderaTest {
                     at 64.6 10.6 8.2; wait .2; beat 4.9; go 66.4 8.2; beat 2.1; jump 70 6; beat 3.55; hop 73.4 3.4; go 73.4 3.6;
                     beat 4.1; jump 77.4 .6; go 77.5 .6
                     """,
-            4, "at -71 2.2 -3; wait .3; flip -71 -7.5; go -71 -7.5",
+            4, "at -71 2.2 -5; wait .3; go -71 -3; flip -71 -7.5; go -71 -7.5",
             5, "at -7 3 -20.8; wait .3; beat 2.95; jump -9 -27; jump -11 -32; go -11 -32");
 
     private final HeadlessRun run = new HeadlessRun("EmberCaldera");

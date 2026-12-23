@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.stream.Stream;
 import org.jmonkeyengine.games.jaime.Script;
 import org.jmonkeyengine.games.jaime.Session;
+import org.jmonkeyengine.games.jaime.Sounds;
 import org.jmonkeyengine.games.jaime.entity.Entity;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.player.Move;
@@ -176,6 +177,7 @@ public final class CalderaRules extends WorldRules {
         float up = Math.min(GRAVITY / 2 * seconds + Math.max(0, safePlace.y - surface) / seconds, 26);
         float speed = distance < .1f ? 0 : 1 / seconds + 1.2f / distance;  // the air slows him down a little
         player.getVelocity().set(dx * speed, up, dz * speed);
+        session.getSounds().play(Sounds.Id.SIZZLE, p, .8f, .08f);
         session.getEffects().dust(p, 14, 2, new ColorRGBA(.25f, .22f, .2f, .8f));
         session.getEffects().sparks(p, 16, 5, new ColorRGBA(1, .5f, .1f, 1));
     }
