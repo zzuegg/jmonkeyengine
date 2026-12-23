@@ -1,0 +1,71 @@
+MaterialDef Ocean Shading {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Int NumSamples
+        Int NumSamplesDepth
+        Texture2D Texture
+        Texture2D DepthTexture
+
+        // Results of the surface pass
+        Texture2D Surface -LINEAR
+        Texture2D SurfaceDistance -LINEAR
+        TextureCubeMap SkyMap
+        Texture2D ReflectionMap
+        Texture2D ReflectionDepth
+        Texture2D FoamMap -LINEAR
+        TextureArray Displacement -LINEAR
+        TextureArray Derivatives -LINEAR
+
+        Int CascadeCount
+        Vector4 CascadeScales
+        Vector4 CascadeOffsetsX
+        Vector4 CascadeOffsetsZ
+        Vector3 GridOrigin
+
+        // The view ray through a texture coordinate is
+        // RayCorner + u * RayAcross + v * RayUp, 1 unit deep
+        Vector3 EyePosition
+        Vector3 RayCorner
+        Vector3 RayAcross
+        Vector3 RayUp
+        Vector2 NearFar
+        Matrix4 SceneViewProjection
+        Matrix4 ReflectionViewProjection
+        // Turns the depth of the mirrored scene into a position in it
+        Matrix4 ReflectionInverse
+
+        // -1: the eye is above the water, 1: below, 0: near the surface
+        Int Submersion
+        // Direction to the sun
+        Vector3 SunDirection
+        Color SunColor
+        // Per unit of length
+        Vector3 Absorption
+        Vector3 Scattering
+        Float WaveHeight
+        Float RefractionStrength
+        Float ShoreFoamDepth
+        Float FoamScale
+        Float HazeDistance
+        Float SkyMapSize
+        Float CausticsStrength
+        // Grid points along each side of a cascade
+        Float Resolution
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL310 GLSL300 : Common/MatDefs/Post/Post.vert
+        FragmentShader GLSL330 GLSL310 GLSL300 : Common/MatDefs/Water/Ocean/Ocean.frag
+
+        WorldParameters {
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            RESOLVE_MS : NumSamples
+            RESOLVE_DEPTH_MS : NumSamplesDepth
+            REFLECT_OBJECTS : ReflectionMap
+        }
+    }
+}

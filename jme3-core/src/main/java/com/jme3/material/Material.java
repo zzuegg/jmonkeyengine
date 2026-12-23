@@ -34,6 +34,7 @@ package com.jme3.material;
 import com.jme3.asset.AssetKey;
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.CloneableSmartAsset;
+import com.jme3.asset.ReloadableAsset;
 import com.jme3.export.InputCapsule;
 import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
@@ -67,8 +68,12 @@ import java.io.IOException;
 import java.util.Collection;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -83,7 +88,7 @@ import java.util.logging.Logger;
  *
  * @author Kirill Vainer
  */
-public class Material implements CloneableSmartAsset, Cloneable, Savable {
+public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable, Savable {
 
     // Version #2: Fixed issue with RenderState.apply*** flags not getting exported
     public static final int SAVABLE_VERSION = 2;
@@ -92,6 +97,10 @@ public class Material implements CloneableSmartAsset, Cloneable, Savable {
     private AssetKey<?> key;
     private String name;
     private MaterialDef def;
+    /**
+     * The version of the definition that this material is adapted to
+     */
+    private int defVersion;
     private ListMap<String, MatParam> paramValues = new ListMap<>();
     private Technique technique;
     private HashMap<String, Technique> techniques = new HashMap<>();
@@ -125,6 +134,7 @@ public class Material implements CloneableSmartAsset, Cloneable, Savable {
             throw new IllegalArgumentException("Material definition cannot be null");
         }
         this.def = def;
+        this.defVersion = def.getVersion();
 
         // Load default values from definition (if any)
         for (MatParam param : def.getMaterialParams()) {
@@ -805,6 +815,9 @@ public class Material implements CloneableSmartAsset, Cloneable, Savable {
      * the system capabilities.
      */
     public void selectTechnique(String name, final RenderManager renderManager) {
+        if (defVersion != def.getVersion()) {
+            adaptToDefinition();
+        }
         // check if already created
         Technique tech = techniques.get(name);
         // When choosing technique, we choose one that
@@ -851,6 +864,115 @@ public class Material implements CloneableSmartAsset, Cloneable, Savable {
 
         // shader was changed
         sortingId = -1;
+    }
+
+    /**
+     * Selects the current technique again after the definition was replaced.
+     */
+    private void reselectTechnique(RenderManager renderManager) {
+        String techniqueName = technique == null ? TechniqueDef.DEFAULT_TECHNIQUE_NAME : technique.getDef().getName();
+        adaptToDefinition();
+        selectTechnique(techniqueName, renderManager);
+    }
+
+    /**
+     * Takes over the changes in the definition since this material was last
+     * adapted to it. Values that differ from the old default are kept.
+     */
+    private void adaptToDefinition() {
+        Set<String> paramNames = new HashSet<>(paramValues.keySet());
+        for (MatParam paramDef : def.getMaterialParams()) {
+            paramNames.add(paramDef.getName());
+        }
+        for (String paramName : paramNames) {
+            MatParam param = paramValues.get(paramName);
+            MatParam paramDef = def.getMaterialParam(paramName);
+            if (param != null && paramDef != null && param.getVarType() != paramDef.getVarType()) {
+                paramValues.remove(paramName);
+                param = null;
+            }
+            Object value = param == null ? null : param.getValue();
+            if (Objects.equals(value, def.getPreviousDefault(defVersion, paramName))) {
+                if (paramDef != null && paramDef.getValue() != null) {
+                    setParam(paramName, paramDef.getVarType(), paramDef.getValue());
+                } else {
+                    paramValues.remove(paramName);
+                }
+            }
+        }
+        defVersion = def.getVersion();
+        forgetTechniques();
+    }
+
+    private void forgetTechniques() {
+        technique = null;
+        techniques.clear();
+        sortingId = -1;
+    }
+
+    /**
+     * Takes over the changes in a material file. Must not be called directly, see
+     * {@link AssetManager#setHotReload(boolean)}.
+     */
+    @Override
+    public void reloadFrom(Object previous, Object reloaded, RenderManager renderManager) {
+        Material oldMaterial = (Material) previous;
+        Material newMaterial = (Material) reloaded;
+        // Otherwise a changed default would look like a change by the application.
+        if (oldMaterial.defVersion != oldMaterial.def.getVersion()) {
+            oldMaterial.adaptToDefinition();
+        }
+        String techniqueName = technique == null ? null : technique.getDef().getName();
+        if (defVersion != def.getVersion()) {
+            adaptToDefinition();
+        }
+
+        ListMap<String, MatParam> newValues = new ListMap<>();
+        Set<String> paramNames = new LinkedHashSet<>(paramValues.keySet());
+        paramNames.addAll(newMaterial.paramValues.keySet());
+        for (String paramName : paramNames) {
+            MatParam param = paramValues.get(paramName);
+            if (Objects.equals(param, oldMaterial.paramValues.get(paramName))) {
+                // not changed by the application
+                param = newMaterial.paramValues.get(paramName);
+                param = param == null ? null : param.clone();
+            }
+            if (param != null) {
+                newValues.put(paramName, param);
+            }
+        }
+        MaterialDef newDef = def == oldMaterial.def ? newMaterial.def : def;
+        if (renderManager != null) {
+            // Finds errors in the shaders before they are used
+            Renderer renderer = renderManager.getRenderer();
+            String usedTechnique = techniqueName == null ? TechniqueDef.DEFAULT_TECHNIQUE_NAME : techniqueName;
+            List<TechniqueDef> techniqueDefs = newDef.getTechniqueDefs(usedTechnique);
+            if (techniqueDefs != null) {
+                for (TechniqueDef techniqueDef : techniqueDefs) {
+                    techniqueDef.prepareShaders(newValues.values(), newDef.getAssetManager(), renderer);
+                }
+            }
+        }
+
+        paramValues = newValues;
+        def = newDef;
+        defVersion = def.getVersion();
+        if (Objects.equals(additionalState, oldMaterial.additionalState)) {
+            additionalState = newMaterial.additionalState == null ? null : newMaterial.additionalState.clone();
+        }
+        if (transparent == oldMaterial.transparent) {
+            transparent = newMaterial.transparent;
+        }
+        if (receivesShadows == oldMaterial.receivesShadows) {
+            receivesShadows = newMaterial.receivesShadows;
+        }
+        if (Objects.equals(name, oldMaterial.name)) {
+            name = newMaterial.name;
+        }
+        forgetTechniques();
+        if (techniqueName != null && renderManager != null && def.getTechniqueDefs(techniqueName) != null) {
+            selectTechnique(techniqueName, renderManager);
+        }
     }
 
     private void applyOverrides(Renderer renderer, Shader shader, SafeArrayList<MatParamOverride> overrides, BindUnits bindUnits) {
@@ -1039,6 +1161,9 @@ public class Material implements CloneableSmartAsset, Cloneable, Savable {
      * @param geometry to determine the applicable parameter overrides, if any
      */
     public void preload(RenderManager renderManager, Geometry geometry) {
+        if (defVersion != def.getVersion()) {
+            reselectTechnique(renderManager);
+        }
         if (technique == null) {
             selectTechnique(TechniqueDef.DEFAULT_TECHNIQUE_NAME, renderManager);
         }
@@ -1141,6 +1266,9 @@ public class Material implements CloneableSmartAsset, Cloneable, Savable {
      * @param renderManager The render manager requesting the rendering
      */
     public void render(Geometry geometry, LightList lights, RenderManager renderManager) {
+        if (defVersion != def.getVersion()) {
+            reselectTechnique(renderManager);
+        }
         if (technique == null) {
             selectTechnique(TechniqueDef.DEFAULT_TECHNIQUE_NAME, renderManager);
         }
@@ -1263,6 +1391,7 @@ public class Material implements CloneableSmartAsset, Cloneable, Savable {
         }
 
         def = im.getAssetManager().loadAsset(new AssetKey<MaterialDef>(defName));
+        defVersion = def.getVersion();
         paramValues = new ListMap<String, MatParam>();
 
         // load the textures and update nextTexUnit

@@ -1,0 +1,8 @@
+Material Rock : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 0.42 0.39 0.34 1.0
+        Metallic : 0
+        Roughness : .9
+        UseVertexColor : true
+    }
+}
