@@ -47,8 +47,5 @@ def ring():
     save("ring", np.ones(3), np.exp(-((r - .80) / .07) ** 2) + .25 * np.clip(r / .8, 0, 1) ** 3 * (r < .8))
 
 
-def shadow():
-
-
-for f in (puff, spark, flame, ring, shadow):
+for f in (puff, spark, flame, ring):
     f()

@@ -25,7 +25,6 @@ class CompressModelsTest {
 
     /** Squares along one side of the model. */
     private static final int SIZE = 20;
-    private static final int VERTICES = SIZE * SIZE * 4;
     private static final int TRIANGLES = SIZE * SIZE * 2;
 
     @TempDir
@@ -33,7 +32,7 @@ class CompressModelsTest {
 
     @Test
     void keepsTheShape() throws IOException {
-        writeHill();
+        writeHill(SIZE, 1);
         long plain = Files.size(folder.resolve("Hill.bin"));
         CompressModels.main(new String[] {folder.toString()});
         long small = Files.size(folder.resolve("Hill.bin"));
@@ -48,6 +47,19 @@ class CompressModelsTest {
         CompressModels.main(new String[] {"--expand", folder.toString()});
         assertTrue(!Files.readString(folder.resolve("Hill.gltf")).contains("meshopt"));
         check(load());
+    }
+
+    /** Data that sorting makes so short that compressing it alone would not be worth it. */
+    @Test
+    void keepsSmallModels() throws IOException {
+        writeHill(1, 6);
+        CompressModels.main(new String[] {folder.toString()});
+        Geometry square = load();
+        assertEquals(4, square.getVertexCount());
+        BoundingBox box = (BoundingBox) square.getMesh().getBound();
+        assertEquals(.125f, box.getXExtent(), .001f);
+        assertEquals(.125f, box.getZExtent(), .001f);
+        assertEquals(.125f, box.getCenter().x, .001f);
     }
 
     private static float height(float x, float z) {
@@ -86,20 +98,23 @@ class CompressModelsTest {
         return found.get(0);
     }
 
-    /** A hill of single squares, so that every corner is there up to four times. */
-    private void writeHill() throws IOException {
-        ByteBuffer data = ByteBuffer.allocate(VERTICES * 24 + TRIANGLES * 6).order(ByteOrder.LITTLE_ENDIAN);
-        for (int i = 0; i < SIZE * SIZE; i++) {
+    /** A hill of single squares, so that every corner is there up to four times, and all of it several times. */
+    private void writeHill(int size, int copies) throws IOException {
+        int squares = size * size * copies;
+        int vertices = squares * 4;
+        int triangles = squares * 2;
+        ByteBuffer data = ByteBuffer.allocate(vertices * 24 + triangles * 6).order(ByteOrder.LITTLE_ENDIAN);
+        for (int i = 0; i < squares; i++) {
             for (int corner = 0; corner < 4; corner++) {
-                float x = (i % SIZE + corner % 2) * .25f;
-                float z = (i / SIZE + corner / 2) * .25f;
+                float x = (i % size + corner % 2) * .25f;
+                float z = (i / size % size + corner / 2) * .25f;
                 data.putFloat(x).putFloat(height(x, z)).putFloat(z);
             }
         }
-        for (int i = 0; i < VERTICES; i++) {
+        for (int i = 0; i < vertices; i++) {
             data.putFloat(0).putFloat(1).putFloat(0);          // without normals the loader would split the corners again
         }
-        for (int i = 0; i < SIZE * SIZE; i++) {
+        for (int i = 0; i < squares; i++) {
             for (int corner : new int[] {0, 2, 1, 1, 2, 3}) {
                 data.putShort((short) (i * 4 + corner));
             }
@@ -114,7 +129,7 @@ class CompressModelsTest {
                 "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":%d},{"buffer":0,"byteOffset":%d,"byteLength":%d},
                 {"buffer":0,"byteOffset":%d,"byteLength":%d}],
                 "buffers":[{"uri":"Hill.bin","byteLength":%d}]}
-                """.formatted(VERTICES, TRIANGLES * 3, VERTICES, VERTICES * 12, VERTICES * 24, TRIANGLES * 6,
-                VERTICES * 12, VERTICES * 12, data.capacity()));
+                """.formatted(vertices, triangles * 3, vertices, vertices * 12, vertices * 24, triangles * 6,
+                vertices * 12, vertices * 12, data.capacity()));
     }
 }

@@ -13,6 +13,7 @@ import java.nio.ByteOrder;
 import java.nio.IntBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -104,8 +105,13 @@ public final class CompressModels {
             Path binary = file.resolveSibling(buffers.get(0).getAsJsonObject().get("uri").getAsString());
             byte[] data = Files.readAllBytes(binary);
             byte[] result = expand ? expand(doc, data) : compress(doc, data, blended::contains);
-            Files.write(binary, result);
-            Files.writeString(file, GSON.toJson(doc) + "\n");
+            // both are complete before one of them is replaced, because they only fit together
+            Path newBinary = binary.resolveSibling(binary.getFileName() + ".new");
+            Path newFile = file.resolveSibling(file.getFileName() + ".new");
+            Files.write(newBinary, result);
+            Files.writeString(newFile, GSON.toJson(doc) + "\n");
+            Files.move(newBinary, binary, StandardCopyOption.REPLACE_EXISTING);
+            Files.move(newFile, file, StandardCopyOption.REPLACE_EXISTING);
             before += data.length;
             after += result.length;
         } catch (IOException e) {
@@ -136,16 +142,15 @@ public final class CompressModels {
         String[] uses = findUses(doc, accessors.size());
         int positions = findPositionExponent(doc, accessors);
         Block[] blocks = new Block[views.size()];
+        for (int i = 0; i < blocks.length; i++) {
+            blocks[i] = new Block(views.get(i).getAsJsonObject(), data);
+        }
         for (int i = 0; i < accessors.size(); i++) {
             JsonObject accessor = accessors.get(i).getAsJsonObject();
-            int view = accessor.get("bufferView").getAsInt();
-            if (blocks[view] == null) {
-                blocks[view] = new Block(views.get(view).getAsJsonObject(), data);
-            }
-            blocks[view].use(accessor, uses[i], positions);
+            blocks[accessor.get("bufferView").getAsInt()].use(accessor, uses[i], positions);
         }
         for (Block block : blocks) {
-            block.round();
+            block.prepare();
         }
         if (doc.has("meshes")) {
             sort(doc, blocks, blended);
@@ -269,7 +274,7 @@ public final class CompressModels {
             Block indices = blockOf(accessors, blocks, primitive.get("indices").getAsInt());
             List<Block> attributes = new ArrayList<>();
             primitive.getAsJsonObject("attributes").entrySet().forEach(a -> attributes.add(blockOf(accessors, blocks, a.getValue().getAsInt())));
-            if (indices.isTriangles() && indices.isPackable() && attributes.stream().allMatch(Block::isPackable)) {
+            if (indices.isTriangles() && indices.packable && attributes.stream().allMatch(b -> b.packable)) {
                 sort(indices, attributes);
             }
         }
@@ -353,6 +358,8 @@ public final class CompressModels {
         private String use;
         private int exponent = EXACT;
         private byte[] data;
+        /** Decided once, because sorting can make the data shorter after its numbers have changed their form. */
+        private boolean packable;
 
         Block(JsonObject view, byte[] file) {
             int offset = view.has("byteOffset") ? view.get("byteOffset").getAsInt() : 0;
@@ -383,7 +390,7 @@ public final class CompressModels {
         }
 
         /** Few numbers would only get longer, and data for several things is left alone. */
-        boolean isPackable() {
+        private boolean isPackable() {
             return accessors.size() == 1 && !interleaved && !accessors.get(0).has("byteOffset") && data.length >= 64
                     && data.length % count() == 0 && (isTriangles() || stride() % 4 == 0 && stride() <= 256);
         }
@@ -428,21 +435,27 @@ public final class CompressModels {
             accessors.get(0).addProperty("count", count);
         }
 
-        /** Turns floats into what the filter EXPONENTIAL reads: 8 bits for the exponent and 24 for a whole number. */
-        void round() {
-            if (!isPackable()) {
+        /** Decides what happens to the data, and turns floats into what the filter EXPONENTIAL reads: 8 bits for the exponent and 24 for a whole number. */
+        void prepare() {
+            packable = isPackable();
+            if (!packable || exponent == EXACT) {
                 exponent = EXACT;
-            }
-            if (exponent == EXACT) {
                 return;
             }
-            float scale = (float) Math.scalb(1.0, -exponent);
             ByteBuffer buffer = little();
+            float largest = 0;
+            for (int i = 0; i < data.length; i += 4) {
+                largest = Math.max(largest, Math.abs(buffer.getFloat(i)));
+            }
+            if (!Float.isFinite(largest)) {
+                throw new IllegalArgumentException("not a number in the data for " + use);
+            }
+            while (largest * Math.scalb(1f, -exponent) >= (1 << 23) - 1) {
+                exponent++;                                    // far away, less precision has to do
+            }
+            float scale = Math.scalb(1f, -exponent);
             for (int i = 0; i < data.length; i += 4) {
                 float value = buffer.getFloat(i) * scale;
-                if (!(Math.abs(value) < 1 << 23)) {
-                    throw new IllegalArgumentException("Number out of range: " + buffer.getFloat(i));
-                }
                 buffer.putInt(i, exponent << 24 | Math.round(value) & 0xffffff);
             }
             if ("WEIGHTS_0".equals(use)) {
@@ -468,7 +481,7 @@ public final class CompressModels {
 
         /** Returns the description of the packed data, or null if this data stays as it is. */
         JsonObject pack(Output out) {
-            if (!isPackable()) {
+            if (!packable) {
                 return null;
             }
             int count = count();
@@ -554,7 +567,11 @@ public final class CompressModels {
             if (error != 0) {
                 throw new IllegalStateException("meshoptimizer error " + error);
             }
-            if (packed.has("filter")) {
+            String filter = packed.has("filter") ? packed.get("filter").getAsString() : "NONE";
+            if (!filter.equals("NONE") && !filter.equals("EXPONENTIAL")) {
+                throw new IllegalArgumentException("made by another program, with the filter " + filter);
+            }
+            if (filter.equals("EXPONENTIAL")) {
                 for (int i = 0; i < raw.length; i += 4) {
                     int value = target.getInt(i);
                     target.putFloat(i, Math.scalb((float) (value << 8 >> 8), value >> 24));
