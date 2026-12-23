@@ -424,7 +424,7 @@ public class SyncClientService extends AbstractClientService
      * something. Afterwards all its ticks are later than before, for good.
      */
     private void noticeStandstill(double lastNews, double usualDelay) {
-        double interval = protocol.getTicksPerUpdate() / rate;
+        double interval = (double) protocol.getTicksPerUpdate() / rate;
         double late = newestTickTime * rate - newestTick;
         if (standstill > 0) {
             // It may have been only the network, or the server catches up

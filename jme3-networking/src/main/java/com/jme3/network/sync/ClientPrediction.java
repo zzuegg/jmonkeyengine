@@ -239,7 +239,7 @@ public final class ClientPrediction {
                 : time * rate + delays.get() + 1;
         // Without news, the server may stand still. The further this goes on, the
         // longer the player's input takes to have an effect afterwards.
-        double longest = Math.max(LONGEST_SILENCE, 4 * protocol.getTicksPerUpdate() / rate);
+        double longest = Math.max(LONGEST_SILENCE, 4.0 * protocol.getTicksPerUpdate() / rate);
         boolean waits = silence > longest;
         if (waits) {
             target -= (silence - longest) * rate;
