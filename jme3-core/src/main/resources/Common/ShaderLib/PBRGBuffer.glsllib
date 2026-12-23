@@ -1,0 +1,42 @@
+#ifndef __PBR_GBUFFER_LIB__
+#define __PBR_GBUFFER_LIB__
+
+// Puts a PBRSurface into the G-buffer. Import it after GBuffer.glsllib and PBRLightingUtils.glsllib.
+
+#ifdef EXCLUDED_DECAL_LAYERS
+    uniform int m_ExcludedDecalLayers;
+#endif
+
+/**
+ * Converts a surface with a base color and a metallic value. Call it after
+ * PBRLightingUtils_calculatePreLightingValues.
+ */
+GBufferSurface PBRGBuffer_fromSurface(PBRSurface surface) {
+    GBufferSurface result = GBuffer_newSurface(surface.normal);
+    result.baseColor = surface.albedo;
+    result.metallic = surface.metallic;
+    result.occlusion = surface.ao.r;
+    result.emission = surface.emission + surface.bakedLightContribution;
+
+    float alpha = surface.roughness * surface.roughness;
+    #ifdef SPECULAR_AA
+        #ifdef SPECULAR_AA_SCREEN_SPACE_VARIANCE
+            float sigma = m_SpecularAASigma;
+        #else
+            float sigma = 1.0;
+        #endif
+        #ifdef SPECULAR_AA_THRESHOLD
+            float kappa = m_SpecularAAKappa;
+        #else
+            float kappa = 0.18;
+        #endif
+        alpha = Specular_Anti_Aliasing(surface.normal, surface.normal, alpha, sigma, kappa);
+    #endif
+    result.roughness = sqrt(clamp(alpha, 0.0, 1.0));
+    #ifdef EXCLUDED_DECAL_LAYERS
+        result.excludedDecalLayers = float(m_ExcludedDecalLayers);
+    #endif
+    return result;
+}
+
+#endif
