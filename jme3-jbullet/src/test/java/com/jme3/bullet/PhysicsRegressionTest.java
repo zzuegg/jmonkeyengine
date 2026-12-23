@@ -33,10 +33,15 @@ package com.jme3.bullet;
 
 import com.jme3.asset.DesktopAssetManager;
 import com.jme3.bullet.collision.shapes.BoxCollisionShape;
+import com.jme3.bullet.joints.PhysicsJoint;
 import com.jme3.bullet.joints.Point2PointJoint;
+import com.jme3.bullet.joints.SliderJoint;
 import com.jme3.bullet.objects.PhysicsRigidBody;
 import com.jme3.export.Savable;
 import com.jme3.export.binary.BinaryExporter;
+import com.jme3.math.FastMath;
+import com.jme3.math.Matrix3f;
+import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -97,6 +102,40 @@ public class PhysicsRegressionTest {
         Assertions.assertEquals(0.7f, copy.getDamping(), 0f);
         Assertions.assertEquals(0.2f, copy.getTau(), 0f);
         Assertions.assertEquals(5f, copy.getImpulseClamp(), 0f);
+    }
+
+    /**
+     * A saved SliderJoint could not be loaded, because its frame orientations
+     * were not saved.
+     */
+    @Test
+    public void testSliderJointOrientation() {
+        Matrix3f rotation = new Quaternion().fromAngles(0f, -FastMath.HALF_PI, 0f).toRotationMatrix();
+        SliderJoint joint = new SliderJoint(box(0f), box(1f), new Vector3f(), new Vector3f(),
+                rotation, rotation, true);
+        joint.setLowerLinLimit(-5f);
+        joint.setUpperLinLimit(5f);
+
+        assertSlidesAlongZ(copy(joint));
+    }
+
+    private static void assertSlidesAlongZ(PhysicsJoint joint) {
+        PhysicsSpace space = new PhysicsSpace();
+        space.setGravity(Vector3f.ZERO);
+        PhysicsRigidBody slider = joint.getBodyB();
+        joint.getBodyA().setCollideWithGroups(0);
+        slider.setCollideWithGroups(0);
+        space.add(joint.getBodyA());
+        space.add(slider);
+        space.add(joint);
+        slider.setLinearVelocity(new Vector3f(1f, 0f, 1f));
+        for (int i = 0; i < 60; ++i) {
+            space.update(STEP);
+        }
+        Vector3f location = slider.getPhysicsLocation();
+        Assertions.assertEquals(0f, location.x, 0.05f);
+        Assertions.assertTrue(location.z > 0.5f, "Should slide along Z, but is at " + location);
+        space.destroy();
     }
 
     /**
