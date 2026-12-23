@@ -31,10 +31,14 @@ final class BeeSwarm extends Entity {
     private static final float TOUCH = .95f;
     private static final float LEFT = 1.7f;                    // farther away, they have left a flower
 
+    private static final float LOST = 16;                      // this far from home, or this deep, they turn back alone
+    private static final float DEEP = 3;
+
     private final CanopyRules rules;
     private final String group;
     private final Vector3f at;
     private final Vector3f before;
+    private final Vector3f home;
     private final Spatial[] bees = new Spatial[COUNT];
     private final Vector3f[] places = new Vector3f[COUNT];
     private Material fur;
@@ -51,6 +55,7 @@ final class BeeSwarm extends Entity {
         this.rules = rules;
         at = m.position().clone();
         before = at.clone();
+        home = at.clone();
         group = m.text("group", "garden");
         session.getQuests().add(group, false);
         Node pattern = new LevelLoader(session.getAssets()).loadModel("Models/Canopy/Bee.gltf");
@@ -85,6 +90,9 @@ final class BeeSwarm extends Entity {
         following = follows;
         if (follows && distance > .01f) {
             at.addLocal(way.multLocal(Math.min(SPEED * dt, distance) / distance));
+        }
+        if (!follows && (at.y < home.y - DEEP || at.distanceSquared(home) > LOST * LOST)) {
+            at.set(home);                                      // nobody would find them there; the bees themselves need a moment
         }
         hum -= dt;
         if (following && hum < 0) {
