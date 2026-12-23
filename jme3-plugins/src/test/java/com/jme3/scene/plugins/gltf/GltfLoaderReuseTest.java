@@ -103,6 +103,16 @@ public class GltfLoaderReuseTest {
     }
 
     @Test
+    public void lightsKeepTheOrderOfTheirNodes() throws IOException {
+        String[] names = new String[20];
+        for (int i = 0; i < names.length; i++) {
+            names[i] = "light" + i;
+        }
+        writeLights("many.gltf", names);
+        Assertions.assertEquals(List.of(names), loadLights("many.gltf"));
+    }
+
+    @Test
     public void lenientKeyDoesNotAffectTheNextFile() {
         String file = "gltf/TriangleUnsupportedExtensionRequired.gltf";
         GltfModelKey lenient = new GltfModelKey(file);
