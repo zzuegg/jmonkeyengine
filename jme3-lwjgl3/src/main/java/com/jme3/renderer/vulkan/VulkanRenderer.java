@@ -472,6 +472,12 @@ public final class VulkanRenderer implements Renderer {
     }
 
     @Override
+    public int getTextureSamples(Image.Format format, int samples) {
+        VulkanFormat gpuFormat = VulkanFormat.of(device, format, false);
+        return gpuFormat == null ? 1 : supportedSamples(samples, gpuFormat);
+    }
+
+    @Override
     public Statistics getStatistics() {
         return statistics;
     }

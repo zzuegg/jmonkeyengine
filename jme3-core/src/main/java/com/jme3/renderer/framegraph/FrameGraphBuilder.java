@@ -175,6 +175,10 @@ public final class FrameGraphBuilder {
         }
     }
 
+    boolean hasSamples() {
+        return multisampledColor != null;
+    }
+
     private static FrameTexture createResolved(FrameTexture samples) {
         return new FrameTexture(samples.name, samples.desc.withSamples(1), FrameTexture.Kind.TRANSIENT, null);
     }
@@ -243,6 +247,8 @@ public final class FrameGraphBuilder {
      */
     public FramePass addScenePass(String name) {
         if (multisampledColor != null && multisampledDepth != null) {
+            // What was made from its samples before is outdated then.
+            published.put(FrameKeys.SCENE_DEPTH, multisampledDepth);
             return addPass(name).modify(multisampledColor).modify(multisampledDepth);
         }
         FrameTexture color = get(FrameKeys.SCENE_COLOR);

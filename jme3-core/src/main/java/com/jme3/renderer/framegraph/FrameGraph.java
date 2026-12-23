@@ -47,7 +47,6 @@ import com.jme3.profile.SpStep;
 import com.jme3.profile.VpStep;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.Caps;
-import com.jme3.renderer.Limits;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
 import com.jme3.renderer.ViewPort;
@@ -391,6 +390,7 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
      */
     public void setColorFormat(Format format) {
         colorFormat = Objects.requireNonNull(format, "format");
+        choicesChanged = true;
         invalidate();
     }
 
@@ -408,6 +408,7 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
             throw new IllegalArgumentException(format + " is not a depth format");
         }
         depthFormat = format;
+        choicesChanged = true;
         invalidate();
     }
 
@@ -484,7 +485,8 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
      * {@link com.jme3.renderer.framegraph.technique.ForwardPlusLighting}. Deferred lighting
      * ignores it, and so do graphics cards without
      * {@link com.jme3.renderer.Caps#TextureMultisample}, for example on phones. If the graphics
-     * card can't do as many, it takes as many as it can.
+     * card can't do as many, it takes as many as it can. A stencil in the depth buffer is
+     * empty again after a technique has read the depth or the image of the scene.
      * <p>
      * This is for the textures of the graph. The samples in the
      * {@link com.jme3.system.AppSettings} are for the window, and only have an effect if the
@@ -518,15 +520,14 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
             logger.log(Level.WARNING, "The hardware does not support textures with several samples per pixel.");
             return 1;
         }
-        int result = samples;
-        for (Limits limit : new Limits[]{Limits.FrameBufferSamples, Limits.ColorTextureSamples,
-            Limits.DepthTextureSamples}) {
-            Integer most = renderer.getLimits().get(limit);
-            while (most != null && result > Math.max(1, most)) {
-                result /= 2;
+        for (int count = samples; count > 1; count /= 2) {
+            // Both have to be the same.
+            int colorSamples = renderer.getTextureSamples(colorFormat, count);
+            if (colorSamples == renderer.getTextureSamples(getUsedDepthFormat(), count)) {
+                return colorSamples;
             }
         }
-        return result;
+        return 1;
     }
 
     /** Makes a pass write one value for each pixel of a texture with several samples. */
@@ -549,7 +550,13 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
             state.setDepthFunc(RenderState.TestFunction.Always);
         }
         Material material = resolveDepthMaterial;
-        pass.write(result).read(source).execute(context -> {
+        if (result.desc.getFormat() == Format.Depth24Stencil8) {
+            // Shaders can't copy the stencil. At least it is not random.
+            pass.clearDepth(result);
+        } else {
+            pass.write(result);
+        }
+        pass.read(source).execute(context -> {
             material.setTexture("DepthSamples", context.getTexture(source));
             material.setInt("Samples", source.desc.getSamples());
             context.drawFullscreen(material);
@@ -622,13 +629,26 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
                 }
             }
         }
+        Slot sky = usedSamples > 1 ? findSlot(RenderSlots.SKY) : null;
+        boolean skyDone = false;
         for (Slot s : slots) {
             buildExtraSteps(builder, s.slot, true, steps, stepOwners);
             for (RenderTechnique t : s.active) {
-                if (t.running) {
+                if (t.running && !(skyDone && s == sky && t instanceof BucketSky)) {
                     builder.begin(s.slot, t);
                     build(builder, t::build);
                 }
+            }
+            if (!skyDone && sky != null && builder.hasSamples()) {
+                // Steps that follow can read the image. At edges it would then contain the
+                // background instead of the sky.
+                for (RenderTechnique t : sky.active) {
+                    if (t.running && t instanceof BucketSky) {
+                        builder.begin(sky.slot, t);
+                        build(builder, t::build);
+                    }
+                }
+                skyDone = true;
             }
             buildExtraSteps(builder, s.slot, false, steps, stepOwners);
         }

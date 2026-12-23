@@ -42,6 +42,7 @@ import com.jme3.material.RenderState.BlendMode;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
+import com.jme3.post.technique.GroundTruthAmbientOcclusion;
 import com.jme3.post.technique.TemporalAntiAliasing;
 import com.jme3.post.technique.ToneMapping;
 import com.jme3.renderer.Caps;
@@ -192,6 +193,27 @@ class TestMultisampling {
     @Test
     void edgesInFrontOfABrightSkyAreSmooth() throws Exception {
         compare("bright", 20f, 0.55, app -> graph.setTechnique(RenderSlots.TONE_MAPPING, new ToneMapping()));
+    }
+
+    /** Reads the image before the slot of the sky. The glass that follows has no samples. */
+    @Test
+    void edgesAreSmoothWithAmbientOcclusion() throws Exception {
+        compare("occlusion", 1f, 0.65, app -> graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION,
+                new GroundTruthAmbientOcclusion()));
+    }
+
+    /** One infinite sample must not turn a pixel black or spread to others. */
+    @Test
+    void infiniteColorsStayBright() throws Exception {
+        HdrRenderer.Frame frame = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            setUp(app, 1e9f);
+            graph.setTechnique(RenderSlots.TONE_MAPPING, new ToneMapping());
+            graph.setSamples(4);
+        }, List.of(app -> { })).get(0);
+        for (float value : frame.rgba) {
+            assertTrue(Float.isFinite(value), "not a number");
+        }
+        assertTrue(frame.rgba[0] > 0.8f, "sky: " + frame.rgba[0]);
     }
 
     /** The motion of objects is found with the resolved depth. */

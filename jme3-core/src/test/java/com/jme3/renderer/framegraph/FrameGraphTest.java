@@ -350,16 +350,43 @@ class FrameGraphTest {
             pass.read(depth).execute(context -> { });
         }));
         render();
-        assertEquals(Arrays.asList("Opaque", "Resolve SceneDepth", "Measure", "Sky", "Transparent",
+        assertEquals(Arrays.asList("Opaque", "Sky", "Resolve SceneDepth", "Measure", "Transparent",
                 "Resolve SceneColor"), passNames());
 
         // Transparent objects have to be drawn over the result of this one.
         graph.setTechnique(RenderSlots.ATMOSPHERE, effect("Fog"));
         samples.clear();
         render();
-        assertEquals(Arrays.asList("Opaque", "Resolve SceneDepth", "Measure", "Sky", "Resolve SceneColor", "Fog",
+        assertEquals(Arrays.asList("Opaque", "Sky", "Resolve SceneColor", "Resolve SceneDepth", "Measure", "Fog",
                 "Transparent", "Present"), passNames());
         assertEquals(Arrays.asList(1), samples);
+    }
+
+    @Test
+    void depthIsResolvedAgainAfterMoreObjects() {
+        graph.setSamples(4);
+        List<FrameTexture> depths = new ArrayList<>();
+        for (RenderSlot slot : Arrays.asList(RenderSlots.SUBSURFACE_SCATTERING, RenderSlots.EFFECTS)) {
+            graph.setTechnique(slot, new TestTechnique(b -> {
+                FrameTexture depth = b.get(FrameKeys.SCENE_DEPTH);
+                depths.add(depth);
+                b.addPass("Measure").read(depth).keep().execute(context -> { });
+            }));
+        }
+        render();
+        assertEquals(Arrays.asList("Opaque", "Sky", "Resolve SceneDepth", "Measure", "Transparent",
+                "Resolve SceneColor", "Resolve SceneDepth", "Measure"), passNames());
+        assertNotSame(depths.get(0), depths.get(1));
+    }
+
+    @Test
+    void skyIsPartOfTheFirstImageThatIsRead() {
+        graph.setSamples(4);
+        graph.setTechnique(RenderSlots.SUBSURFACE_SCATTERING, effect("Early"));
+        render();
+        assertEquals(Arrays.asList("Opaque", "Sky", "Resolve SceneColor", "Early", "Transparent", "Present"),
+                passNames().stream().filter(name -> !name.equals("Resolve SceneDepth"))
+                        .collect(java.util.stream.Collectors.toList()));
     }
 
     @Test
