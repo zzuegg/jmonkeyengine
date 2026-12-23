@@ -285,7 +285,7 @@ def plank(rng):
     wood = [beam((-1.3, y, -0.07), (1.3, y, -0.07), 0.46, 0.14, rng, 0.02) for y in (-0.245, 0.245)]
     dark = [beam((x, -0.46, -0.24), (x, 0.46, -0.24), 0.17, 0.2, rng, 0.02) for x in (-0.95, 0.95)]
     ropes = [tube([[x, -0.3, 0.012], [x, 0.3, 0.012]], 0.03, 5) for x in (-0.95, 0.95)]
-    return finish([(WOOD, wood), (DARK, dark), (ROPE, ropes)])
+    return finish([(WOOD, wood + dark), (ROPE, ropes)])  # there are so many that every material counts
 
 
 def stand(rng):

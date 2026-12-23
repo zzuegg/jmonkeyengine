@@ -20,8 +20,10 @@ import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import javax.imageio.ImageIO;
 import org.jmonkeyengine.games.jaime.save.Options;
+import org.jmonkeyengine.games.jaime.save.Progress;
 import org.jmonkeyengine.games.jaime.ui.GameUi;
 import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
 
@@ -65,6 +67,15 @@ public final class FlyThrough extends SimpleApplication {
         new Sight("tickets", new float[] {9, 4, 12}, new float[] {21, 2, 28}),
         new Sight("tower", new float[] {10, 17, 14}, new float[] {0, 15, 0}),
         new Sight("dial", new float[] {-1, 52, 14}, new float[] {0, 0, 0}),
+    };
+    private static final Sight[] HARBOR = {
+        new Sight("square", new float[] {0, 3.2f, 13}, new float[] {0, 2, -4}),
+        new Sight("town", new float[] {-6, 9, 20}, new float[] {4, 2, -30}),
+        new Sight("band", new float[] {24, 2.6f, -31}, new float[] {30, 1.2f, -37.5f}),
+        new Sight("quarter", new float[] {-20, 2.4f, 2}, new float[] {-38, 3, -6}),
+        new Sight("lighthouse", new float[] {-24, 5, -40}, new float[] {0, 5, -62}),
+        new Sight("fog", new float[] {-46, 2.4f, -9}, new float[] {-50, 1, -24}),
+        new Sight("berth", new float[] {37, 3, 18}, new float[] {42, 1, 34}),
     };
     private static final int WARM_UP = 4;
     private static final int FROZEN = 2;
@@ -133,7 +144,7 @@ public final class FlyThrough extends SimpleApplication {
         File out = new File(args.length > 2 ? args[2] : "build/fly-through");
         out.mkdirs();
         List<String> names = Arrays.asList(args).subList(Math.min(args.length, 4), args.length);
-        List<Sight> sights = Arrays.stream(LEVEL.equals("MangoCove") ? COVE : CARNIVAL).filter(s -> names.isEmpty() || names.contains(s.name)).toList();
+        List<Sight> sights = Arrays.stream(sightsOf(LEVEL)).filter(s -> names.isEmpty() || names.contains(s.name)).toList();
         FlyThrough app = new FlyThrough(out, Quality.valueOf(args.length > 3 ? args[3] : "HIGH"), sights);
         AppSettings settings = new AppSettings(true);
         settings.setResolution(args.length > 1 ? Integer.parseInt(args[0]) : 640, args.length > 1 ? Integer.parseInt(args[1]) : 360);
@@ -146,6 +157,27 @@ public final class FlyThrough extends SimpleApplication {
         app.start(JmeContext.Type.OffscreenSurface, true);
     }
 
+    private static Sight[] sightsOf(String level) {
+        return switch (level) {
+            case "MangoCove" -> COVE;
+            case "LanternHarbor" -> HARBOR;
+            default -> CARNIVAL;
+        };
+    }
+
+    /** The harbor is shown with lanterns in most places and the lighthouse on, because light is what moves there. */
+    private static Progress progress() {
+        Progress progress = Progress.withAllAbilities();
+        Map<String, String> notes = progress.getWorld("LanternHarbor").getNotes();
+        String[] stands = {"west", "north west", "north east", "berth"};
+        for (int i = 0; i < stands.length; i++) {
+            notes.put("lantern" + i, stands[i]);
+            progress.getWorld("MangoCove").getLanterns().add("lantern" + i);
+        }
+        notes.put("lighthouse", "on");
+        return progress;
+    }
+
     @Override
     public void simpleInitApp() {
         setDisplayFps(false);
@@ -155,7 +187,7 @@ public final class FlyThrough extends SimpleApplication {
             rootNode.attachChild(IslandScenery.load(assetManager, LEVEL, quality, cam));
             stateManager.attach(IslandScenery.daylight(0, quality));
         } else {
-            GameState game = GameState.script(LEVEL, in -> in.clear());
+            GameState game = GameState.script(LEVEL, in -> in.clear(), progress());
             Options options = new Options();
             options.quality = quality;
             game.setOptions(options);

@@ -64,7 +64,12 @@ public final class GameState extends BaseAppState {
 
     /** A level that a script plays. */
     public static GameState script(String levelName, Consumer<InputFrame> script) {
-        return new GameState(levelName, script, new Controls(), false, Progress.withAllAbilities());
+        return script(levelName, script, Progress.withAllAbilities());
+    }
+
+    /** A level that a script plays, after the player has reached something. */
+    public static GameState script(String levelName, Consumer<InputFrame> script, Progress progress) {
+        return new GameState(levelName, script, new Controls(), false, progress);
     }
 
     /** Jaime stands on the right of the picture and waits for the game to begin. */

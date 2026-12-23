@@ -359,9 +359,12 @@ def rest(t):
     bed = Part(pos.reshape(-1, 3), grid_faces(len(a), len(r)))
     if bed.normal[:, 2].mean() < 0:
         bed = Part(bed.pos, bed.tri[:, ::-1])
-    # In pieces, because only so many lights may reach one object
-    for (i, j), piece in chunks(bed.with_color(r=0.0, g=1.0, b=0.0, a=1.0), 45.0):
-        t.meshes(f"seabed {i} {j}", [("Nature/Ground", piece)], collide=False, shadow=False)
+    # In pieces below the town, because only so many lights may reach one object
+    bed = bed.with_color(r=0.0, g=1.0, b=0.0, a=1.0)
+    outside = np.linalg.norm(bed.pos[bed.tri].mean(1)[:, :2], axis=1) > 95
+    for name, tri, size in (("seabed", bed.tri[~outside], 45.0), ("open sea", bed.tri[outside], 500.0)):
+        for (i, j), piece in chunks(Part(bed.pos, tri, bed.uv, bed.normal, bed.color), size):
+            t.meshes(f"{name} {i} {j}", [("Nature/Ground", piece)], collide=False, shadow=False)
 
 
 def main():
