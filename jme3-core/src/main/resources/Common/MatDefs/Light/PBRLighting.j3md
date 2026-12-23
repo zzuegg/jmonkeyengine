@@ -285,11 +285,11 @@ MaterialDef PBR Lighting {
         Defines {
             BOUND_DRAW_BUFFER: BoundDrawBuffer
             DISCARD_ALPHA : AlphaDiscardThreshold
-            BASECOLORMAP : BaseColorMap
             NUM_BONES : NumberOfBones
             INSTANCING : UseInstancing
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
+            BASECOLORMAP : BaseColorMap
         }
 
         ForcedRenderState {
@@ -343,7 +343,6 @@ MaterialDef PBR Lighting {
             FILTER_MODE : FilterMode
             PCFEDGE : PCFEdge
             DISCARD_ALPHA : AlphaDiscardThreshold
-            BASECOLORMAP : BaseColorMap
             SHADOWMAP_SIZE : ShadowMapSize
             FADE : FadeInfo
             PSSM : Splits
@@ -353,6 +352,7 @@ MaterialDef PBR Lighting {
             BACKFACE_SHADOWS: BackfaceShadows
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
+            BASECOLORMAP : BaseColorMap
         }
 
         ForcedRenderState {
@@ -404,11 +404,11 @@ MaterialDef PBR Lighting {
         Defines {
             BOUND_DRAW_BUFFER: BoundDrawBuffer
             DISCARD_ALPHA : AlphaDiscardThreshold
-            BASECOLORMAP : BaseColorMap
             NUM_BONES : NumberOfBones
             INSTANCING : UseInstancing
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
+            BASECOLORMAP : BaseColorMap
         }
     }
 

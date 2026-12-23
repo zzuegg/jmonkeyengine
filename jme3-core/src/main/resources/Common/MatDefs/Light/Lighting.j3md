@@ -244,11 +244,11 @@ MaterialDef Phong Lighting {
         Defines {
             BOUND_DRAW_BUFFER: BoundDrawBuffer
             DISCARD_ALPHA : AlphaDiscardThreshold
-            DIFFUSEMAP : DiffuseMap
             NUM_BONES : NumberOfBones
             INSTANCING : UseInstancing
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
+            DIFFUSEMAP : DiffuseMap
         }
 
         ForcedRenderState {
@@ -302,7 +302,6 @@ MaterialDef Phong Lighting {
             FILTER_MODE : FilterMode
             PCFEDGE : PCFEdge
             DISCARD_ALPHA : AlphaDiscardThreshold
-            DIFFUSEMAP : DiffuseMap
             SHADOWMAP_SIZE : ShadowMapSize
             FADE : FadeInfo
             PSSM : Splits
@@ -312,6 +311,7 @@ MaterialDef Phong Lighting {
             BACKFACE_SHADOWS: BackfaceShadows
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
+            DIFFUSEMAP : DiffuseMap
         }
 
         ForcedRenderState {
@@ -365,11 +365,11 @@ MaterialDef Phong Lighting {
         Defines {
             BOUND_DRAW_BUFFER: BoundDrawBuffer
             DISCARD_ALPHA : AlphaDiscardThreshold
-            DIFFUSEMAP : DiffuseMap
             NUM_BONES : NumberOfBones
             INSTANCING : UseInstancing
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
+            DIFFUSEMAP : DiffuseMap
         }
     }
 
