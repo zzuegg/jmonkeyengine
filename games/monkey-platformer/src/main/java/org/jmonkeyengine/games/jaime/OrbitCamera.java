@@ -26,6 +26,7 @@ public final class OrbitCamera {
     private float tiny = 1;                       // the same, but only for sizes at which the world grows around him
     private float handled = 9;                    // seconds since the player last turned it
     private final Vector3f focus = new Vector3f();
+    private final Vector3f lift = new Vector3f(0, 1, 0);
     private boolean placed;
     private boolean follows = true;
     private final Vector3f sight = new Vector3f();
@@ -113,6 +114,9 @@ public final class OrbitCamera {
         float excess = dy > slack ? dy - slack : dy < drop ? dy - drop : settled ? dy : 0;
         focus.y += excess * (1 - (float) Math.exp((dy < drop || !settled ? -9 : -5) * tpf));
 
+        // in water on a wall or a ceiling, above him is away from it
+        Vector3f out = body.getWaterOut();
+        lift.interpolateLocal(out == null || body.getWater().isRushing() ? Vector3f.UNIT_Y : out, 1 - (float) Math.exp(-4 * tpf));
         float speed = body.toOwnSpeed(body.horizontalSpeed());
         if (follows && flying && handled > .8f) {
             float diff = FastMath.normalize(body.getFacing() - yaw, -FastMath.PI, FastMath.PI);
@@ -120,18 +124,22 @@ public final class OrbitCamera {
             pitch += (.22f - body.getFlyPitch() * .55f - pitch) * (1 - (float) Math.exp(-2.5f * tpf));
         } else if (body.getWater() != null && body.getWater().isRushing()) {
             // the world turns enough by itself
-        } else if (body.getWater() != null && Math.abs(body.getWater().getOut().y) < .5f) {
+        } else if (body.isInStream()) {
+            float diff = FastMath.normalize(FastMath.atan2(body.getVelocity().x, body.getVelocity().z) - yaw, -FastMath.PI, FastMath.PI);
+            yaw += diff * (1 - (float) Math.exp(-4 * tpf));
+            pitch += (.16f * lift.y - pitch) * (1 - (float) Math.exp(-3 * tpf));
+        } else if (out != null && Math.abs(out.y) < .5f) {
             // the stick means up and sideways on a wall, so he has to see it from the front
-            Vector3f out = body.getWater().getOut();
             float diff = FastMath.normalize(FastMath.atan2(-out.x, -out.z) - yaw, -FastMath.PI, FastMath.PI);
-            yaw += diff * (1 - (float) Math.exp(-(handled > 1.2f ? 5 : 0) * tpf));
-            pitch += (.05f - pitch) * (1 - (float) Math.exp(-(handled > 1.2f ? 2.5f : 0) * tpf));
+            float ease = handled > 1.2f ? tpf : 0;
+            yaw += diff * (1 - (float) Math.exp(-5 * ease));
+            pitch += (.05f - pitch) * (1 - (float) Math.exp(-2.5f * ease));
         } else if (follows && handled > 1.2f && speed > 1.5f && body.getMove() != Move.CLIMB && body.getMove() != Move.HURT) {
             float heading = FastMath.atan2(body.getVelocity().x, body.getVelocity().z);
             float diff = FastMath.normalize(heading - yaw, -FastMath.PI, FastMath.PI);
             // strongest when he runs sideways; running towards the camera does not turn it around
             yaw += FastMath.sin(diff) * (Math.abs(diff) > 2.4f ? .15f : 1) * 1.15f * Math.min(1, speed / 6) * tpf;
-            boolean below = body.getWater() != null && body.getWater().getOut().y < 0;
+            boolean below = out != null && out.y < 0;
             pitch += ((below ? -.32f : .30f) - pitch) * (1 - (float) Math.exp((below ? -4f : -.6f) * tpf));
         }
 
@@ -141,7 +149,8 @@ public final class OrbitCamera {
         float pitch = shownPitch();
         float cp = FastMath.cos(pitch);
         back.set(-FastMath.sin(yaw) * cp, FastMath.sin(pitch), -FastMath.cos(yaw) * cp);
-        from.set(focus).addLocal(0, HEIGHT * small, 0);
+        from.set(focus).addLocal(lift.x * HEIGHT * small, lift.y * HEIGHT * small, lift.z * HEIGHT * small);
+
         // Looks back along three columns and takes the middle result: a wall blocks at least two of them, while a post
         // blocks only one and is not worth coming closer for.
         float left = reach(world, 1, 0, cp, distance);

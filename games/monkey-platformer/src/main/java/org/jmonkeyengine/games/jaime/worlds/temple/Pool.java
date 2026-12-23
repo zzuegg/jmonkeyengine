@@ -13,8 +13,9 @@ import org.jmonkeyengine.games.jaime.world.Water;
  * The water of one hall. It lies against one face of the hall, and a gong turns it to another one. What is in the water
  * goes along with it.
  *
- * <p>Marker "pool" in the middle of the hall: "name", the size of the hall "x", "y", "z", the "depth" of the water, the
+ * <p>Marker "pool" in the middle of the hall: "pool", its name, the size of the hall "x", "y", "z", the "depth" of the water, the
  * "side" where it starts, and a current for a side, such as "flow_up" = "1.2 0 0".
+ * "tint" is the light in the water, and "sky" is 1 if the hall has no roof.
  */
 final class Pool extends Entity implements Water {
 
@@ -39,7 +40,7 @@ final class Pool extends Entity implements Water {
     private final Vector3f tmp = new Vector3f();
 
     Pool(Session session, Level.Marker m) {
-        name = m.text("name", "pool");
+        name = m.text("pool", "pool");
         Vector3f half = new Vector3f(m.number("x", 10), m.number("y", 6), m.number("z", 10)).multLocal(.5f);
         min = m.position().subtract(half);
         max = m.position().add(half);
@@ -50,8 +51,9 @@ final class Pool extends Entity implements Water {
             String[] flow = m.text("flow_" + s.name().toLowerCase(java.util.Locale.ROOT), "0 0 0").split(" ");
             flows[s.ordinal()] = new Vector3f(Float.parseFloat(flow[0]), Float.parseFloat(flow[1]), Float.parseFloat(flow[2]));
         }
-        view = new PoolView(session, this);
-        node.attachChild(view.getNode());
+        String[] tint = m.text("tint", "0.05 0.42 0.44").split(" ");
+        view = new PoolView(session, this, new Vector3f(Float.parseFloat(tint[0]), Float.parseFloat(tint[1]),
+                Float.parseFloat(tint[2])), m.number("sky", 0));
         session.getLevel().getWaters().add(this);
     }
 
@@ -103,12 +105,12 @@ final class Pool extends Entity implements Water {
     }
 
     /** Sends the water to another face, after a warning. Returns false while it is busy. */
-    boolean turn(Session session, Side to) {
+    boolean turn(Session session, Side to, float delay) {
         if (time < TURN || next != null || to == side) {
             return false;
         }
         next = to;
-        warning = WARNING;
+        warning = Math.max(WARNING, delay);
         session.getSounds().pitch(Sounds.Id.SPLASH, session.getPlayer().getPosition(), .4f);
         return true;
     }
@@ -159,7 +161,7 @@ final class Pool extends Entity implements Water {
     }
 
     @Override
-    public Vector3f getOut() {
+    public Vector3f getOut(Vector3f p) {
         return side.out;
     }
 

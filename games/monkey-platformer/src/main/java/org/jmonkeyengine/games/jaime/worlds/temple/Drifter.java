@@ -50,7 +50,7 @@ abstract class Drifter extends Entity {
             if (wish != null) {
                 want.addLocal(wish);
             }
-            Vector3f out = pool.getOut();
+            Vector3f out = pool.getOut(position);
             float rise = Math.max(-2, Math.min(3, (pool.getDepth(position) - draft) * 3));
             want.addLocal(out.x * rise, out.y * rise, out.z * rise);
             velocity.interpolateLocal(want, Math.min(1, 3 * dt));

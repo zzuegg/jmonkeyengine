@@ -11,6 +11,7 @@ import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
+import com.jme3.post.Filter;
 import com.jme3.post.FilterPostProcessor;
 import com.jme3.post.filters.FXAAFilter;
 import com.jme3.post.filters.KHRToneMapFilter;
@@ -27,7 +28,9 @@ import com.jme3.scene.instancing.InstancedGeometry;
 import com.jme3.scene.shape.Box;
 import com.jme3.texture.Image;
 import com.jme3.water.WaterFilter;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.BiFunction;
 
@@ -109,6 +112,7 @@ public class DaylightState extends BaseAppState {
     private DirectionalLight sun;
     private Geometry sky;
     private EnvironmentProbeControl probe;
+    private final List<Filter> extraFilters = new ArrayList<>();
     private FilterPostProcessor post;
     private SunShadowFilter shadows;
     private SSAOFilter occlusion;
@@ -221,6 +225,25 @@ public class DaylightState extends BaseAppState {
     }
 
     /**
+     * Adds an effect of one world. It gets the picture with light and shadows, before haze, bloom and tone mapping, and
+     * has to be added before this state is attached.
+     *
+     * @param filter for example another kind of water
+     */
+    public void addFilter(Filter filter) {
+        extraFilters.add(filter);
+    }
+
+    /**
+     * Returns how much work goes into the picture.
+     *
+     * @return the quality given to the constructor
+     */
+    public Quality getQuality() {
+        return quality;
+    }
+
+    /**
      * Returns the post processor, to add more filters.
      *
      * @return the processor, or null before initialization
@@ -291,6 +314,7 @@ public class DaylightState extends BaseAppState {
             sea = createSea();
             post.addFilter(sea);
         }
+        extraFilters.forEach(post::addFilter);
         // Dust, spray and mist come after the sea, which would paint over them.
         post.addFilter(new TranslucentBucketFilter());
         SoftBloomFilter bloom = new SoftBloomFilter();

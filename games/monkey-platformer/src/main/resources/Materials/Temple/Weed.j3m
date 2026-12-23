@@ -1,0 +1,7 @@
+Material Weed : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.03 0.22 0.12 1.0
+        SecondColor : 0.30 0.85 0.45 1.0
+        Roughness : 0.5
+    }
+}

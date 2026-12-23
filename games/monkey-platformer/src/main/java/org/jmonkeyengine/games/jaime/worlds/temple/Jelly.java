@@ -1,14 +1,11 @@
 package org.jmonkeyengine.games.jaime.worlds.temple;
 
-import com.jme3.material.Material;
-import com.jme3.material.RenderState.BlendMode;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
-import com.jme3.renderer.queue.RenderQueue.Bucket;
-import com.jme3.scene.Geometry;
-import com.jme3.scene.shape.Dome;
+import com.jme3.scene.Node;
+import com.jme3.scene.Spatial;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.Sounds;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
@@ -20,12 +17,12 @@ import org.jmonkeyengine.games.jaime.world.Level;
  */
 final class Jelly extends Drifter {
 
-    private static final float SIZE = .55f;
     private static final float SPEED = 1.1f;
     private static final float SIGHT = 7;
 
     private final Vector3f home;
-    private final Geometry bell;
+    private final Spatial bell;
+    private final Spatial[] arms = new Spatial[8];
     private float time;
     private float squash;
 
@@ -33,13 +30,12 @@ final class Jelly extends Drifter {
         super(m.position(), .4f, .8f, false);
         home = m.position().clone();
         time = home.x + home.z;
-        bell = new Geometry("Jelly", new Dome(Vector3f.ZERO, 12, 20, SIZE));
-        Material pink = new Material(session.getAssets(), "Common/MatDefs/Misc/Unshaded.j3md");
-        pink.setColor("Color", new ColorRGBA(1, .35f, .7f, .8f));
-        pink.getAdditionalRenderState().setBlendMode(BlendMode.Alpha);
-        bell.setMaterial(pink);
-        bell.setQueueBucket(Bucket.Transparent);
-        node.attachChild(bell);
+        Node model = Looks.model(session, "Jelly");
+        bell = model.getChild("Bell");
+        for (int i = 0; i < arms.length; i++) {
+            arms[i] = model.getChild("Arm" + i);
+        }
+        node.attachChild(model);
         node.setLocalTranslation(position);
     }
 
@@ -78,13 +74,17 @@ final class Jelly extends Drifter {
     @Override
     public void show(Session session, float alpha, float tpf) {
         node.setLocalTranslation(shown(alpha));
-        Vector3f up = pool == null ? Vector3f.UNIT_Y : pool.getOut();
-        Quaternion wanted = new Quaternion().fromAngleAxis(FastMath.acos(FastMath.clamp(up.y, -1, 1)),
-                Math.abs(up.y) > .9f ? Vector3f.UNIT_X : Vector3f.UNIT_Y.cross(up).normalizeLocal());
+        Vector3f up = pool == null ? Vector3f.UNIT_Y : pool.getOut(position);
+        Quaternion wanted = Looks.upright(up);
         node.getLocalRotation().slerp(wanted, Math.min(1, 6 * tpf));
         node.setLocalRotation(node.getLocalRotation());
         float pulse = pool == null ? -.35f - squash : .15f * FastMath.sin(time * 3);
         bell.setLocalTranslation(0, pool == null ? -.35f : 0, 0);
         bell.setLocalScale(1 - pulse * .5f, 1 + pulse, 1 - pulse * .5f);
+        for (int i = 0; i < arms.length; i++) {
+            float beat = pool == null ? 1.35f : .22f + .28f * FastMath.sin(time * 3 - .9f);
+            float a = i * FastMath.TWO_PI / arms.length;
+            arms[i].setLocalRotation(new Quaternion().fromAngles(-FastMath.sin(a) * beat, 0, FastMath.cos(a) * beat));
+        }
     }
 }

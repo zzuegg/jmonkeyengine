@@ -1,0 +1,10 @@
+Material Stone : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        ColorMap : Repeat Textures/Nature/RuinStone_Color.png
+        SurfaceMap : Repeat Textures/Nature/RuinStone_Surface.png
+        Triplanar : true
+        Tiling : .3
+        TopColor : Repeat Textures/Nature/Grass_Color.png
+        TopSurface : Repeat Textures/Nature/Grass_Surface.png
+    }
+}

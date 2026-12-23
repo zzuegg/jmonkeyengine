@@ -1,13 +1,11 @@
 package org.jmonkeyengine.games.jaime.worlds.temple;
 
-import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
-import com.jme3.renderer.queue.RenderQueue.ShadowMode;
-import com.jme3.scene.Geometry;
-import com.jme3.scene.shape.Sphere;
+import com.jme3.scene.Node;
+import com.jme3.scene.Spatial;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.Sounds;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
@@ -18,7 +16,8 @@ import org.jmonkeyengine.games.jaime.world.Level;
  * burst hurts, but the column stands for a while and carries whoever steps in to its top. Without water the fish lies
  * on its side and can be sent away with the tail.
  *
- * <p>Marker "archerfish": "radius" of its sight and the "height" of its columns.
+ * <p>Marker "archerfish": "radius" of its sight, the "height" of its columns, and "everywhere" = 1 if it also
+ * aims at places that it cannot see.
  */
 final class Archerfish extends Drifter {
 
@@ -30,9 +29,12 @@ final class Archerfish extends Drifter {
     private final Vector3f home;
     private final float sight;
     private final float height;
+    private final boolean shy;
     private final Vector3f mark = new Vector3f();
     private float aim = -REST;
     private float facing;
+    private float shownFacing;
+    private final Spatial tail;
     private float time;
 
     Archerfish(Session session, Level.Marker m) {
@@ -40,15 +42,10 @@ final class Archerfish extends Drifter {
         home = m.position().clone();
         sight = m.number("radius", 13);
         height = m.number("height", 7);
-        Geometry body = new Geometry("Archerfish", new Sphere(12, 16, .5f));
-        body.setLocalScale(.45f, .75f, 1.2f);
-        Material m2 = new Material(session.getAssets(), "Common/MatDefs/Light/PBRLighting.j3md");
-        m2.setColor("BaseColor", new ColorRGBA(.95f, .8f, .1f, 1));
-        m2.setFloat("Metallic", 0);
-        m2.setFloat("Roughness", .4f);
-        body.setMaterial(m2);
-        body.setShadowMode(ShadowMode.CastAndReceive);
-        node.attachChild(body);
+        shy = m.number("everywhere", 0) == 0;
+        Node model = Looks.model(session, "Archerfish");
+        tail = model.getChild("Tail");
+        node.attachChild(model);
         node.setLocalTranslation(position);
     }
 
@@ -73,7 +70,7 @@ final class Archerfish extends Drifter {
             return;
         }
         facing = FastMath.atan2(p.x - position.x, p.z - position.z);
-        boolean seen = session.isPlaying() && p.distance(position) < sight && sees(session, p.add(0, .8f, 0));
+        boolean seen = session.isPlaying() && p.distance(position) < sight && (!shy || sees(session, p.add(0, .8f, 0)));
         if (aim < 0) {
             aim = Math.min(0, aim + dt);
             if (aim == 0 && (!seen || !player.isGrounded())) {
@@ -112,7 +109,9 @@ final class Archerfish extends Drifter {
     @Override
     public void show(Session session, float alpha, float tpf) {
         node.setLocalTranslation(shown(alpha));
+        tail.setLocalRotation(new Quaternion().fromAngles(0, .45f * FastMath.sin(time * (pool == null ? 18 : 6)), 0));
         float roll = pool == null ? FastMath.HALF_PI + .25f * FastMath.sin(time * 14) : 0;
-        node.setLocalRotation(new Quaternion().fromAngles(0, facing, 0).multLocal(new Quaternion().fromAngles(0, 0, roll)));
+        shownFacing += FastMath.normalize(facing - shownFacing, -FastMath.PI, FastMath.PI) * Math.min(1, 6 * tpf);
+        node.setLocalRotation(new Quaternion().fromAngles(0, shownFacing, 0).multLocal(new Quaternion().fromAngles(0, 0, roll)));
     }
 }

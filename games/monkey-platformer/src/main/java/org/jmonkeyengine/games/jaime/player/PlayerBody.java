@@ -40,6 +40,8 @@ public final class PlayerBody {
     public static final float MIDDLE = .55f;
     private static final float FLOAT_DEPTH = .42f;
     private static final float FLOAT_SPEED = 5;
+    /** Water that moves faster than this carries him along, and he can only steer. */
+    public static final float STREAM = 7;
     private static final float GENTLE_GLOW = .4f;
     private static final float DRUM_COST = .25f;
     private static final float HOOK_COST = .06f;
@@ -1193,7 +1195,7 @@ public final class PlayerBody {
         airSpinUsed = false;
         velocity.multLocal(.45f);
         set(Move.FLOAT);
-        Vector3f out = water.getOut();
+        Vector3f out = water.getOut(middle());
         heading.set(FastMath.sin(facing), 0, FastMath.cos(facing));
         straighten(heading, out);
         listener.onPlayer(Event.SPLASH, Math.min(1, speed / 14));
@@ -1222,22 +1224,31 @@ public final class PlayerBody {
             water = next;
         }
         middle();
-        Vector3f out = water.getOut();
+        Vector3f out = water.getOut(center);
         water.getFlow(center, flow);
         if (water.isRushing()) {
             velocity.set(flow);
             straighten(heading, out);
             return;
         }
-        boolean wall = Math.abs(out.y) < .5f;
-        if (wall) {
+        boolean stream = flow.lengthSquared() > STREAM * STREAM;
+        boolean wall = Math.abs(out.y) < .5f && !stream;
+        if (stream) {
+            // it takes him along, so left and right are across it, whatever way is up
+            tmp.set(flow).normalizeLocal();
+            tmp.cross(out, along).multLocal(in.moveX * 1.3f);
+            along.addLocal(tmp.multLocal(in.moveY * .5f));
+        } else if (wall) {
             // up is up, and right is right for somebody who looks at the wall
             along.set(out.z * in.moveX, in.moveY, -out.x * in.moveX);
         } else {
             along.set(wishX, 0, wishZ);
         }
         float effort = controlLock > 0 ? 0 : Math.min(1, along.length());
-        if (effort > .1f) {
+        if (stream) {
+            heading.interpolateLocal(tmp.set(flow).addLocal(along.x * 4, along.y * 4, along.z * 4).normalizeLocal(), Math.min(1, 9 * dt));
+            straighten(heading, out);
+        } else if (effort > .1f) {
             heading.interpolateLocal(tmp.set(along).normalizeLocal(), Math.min(1, 9 * dt));
             straighten(heading, out);
         }
@@ -1309,6 +1320,16 @@ public final class PlayerBody {
     /** The hanging water he is in, or null. */
     public Water getWater() {
         return move == Move.FLOAT ? water : null;
+    }
+
+    /** The direction out of the hanging water he is in, or null. */
+    public Vector3f getWaterOut() {
+        return move == Move.FLOAT ? water.getOut(middle()) : null;
+    }
+
+    /** True in water that carries him along. */
+    public boolean isInStream() {
+        return move == Move.FLOAT && !water.isRushing() && flow.lengthSquared() > STREAM * STREAM;
     }
 
     /** Where his nose points while he floats. */
