@@ -1015,6 +1015,8 @@ public abstract class LwjglWindow extends LwjglContext implements Runnable {
         glRenderer.setMainFrameBufferOverride(blitFramebuffer);
         try {
             listener.update();
+            // The application may have left another frame buffer bound.
+            renderer.setFrameBuffer(null);
             FrameBuffer currentMainFramebuffer = renderer.getCurrentFrameBuffer();
             if (currentMainFramebuffer != blitFramebuffer) {
                 restoreMainFramebuffer = currentMainFramebuffer;
