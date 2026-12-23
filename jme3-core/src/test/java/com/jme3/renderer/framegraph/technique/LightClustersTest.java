@@ -38,17 +38,22 @@ import com.jme3.light.AmbientLight;
 import com.jme3.light.AreaLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
+import com.jme3.light.LightProbe;
+import com.jme3.light.OrientedBoxProbeArea;
 import com.jme3.light.PointLight;
 import com.jme3.light.SpotLight;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Matrix4f;
+import com.jme3.math.Quaternion;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.framegraph.FrameTexture;
 import com.jme3.renderer.framegraph.LampShadowMaps;
+import com.jme3.renderer.framegraph.ReflectionProbes;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -254,6 +259,86 @@ class LightClustersTest {
                 assertEquals(i, found[i]);
             }
         }
+    }
+
+    @Test
+    void findsEveryProbeThatReachesAPoint() {
+        LightClusters clusters = new LightClusters();
+        float margin = 0.3f;
+        int reached = 0;
+        int listed = 0;
+        for (int view = 0; view < 30; view++) {
+            Camera camera = randomCamera(view);
+            if (view % 5 == 4) {
+                Matrix4f rotation = new Matrix4f();
+                rotation.fromAngleAxis(1f, Vector3f.UNIT_Z);
+                camera.setProjectionMatrix(rotation.mult(camera.getProjectionMatrix()));
+            }
+            List<LightProbe> probes = new ArrayList<>();
+            List<float[]> records = new ArrayList<>();
+            for (int i = 0; i < 30; i++) {
+                LightProbe probe = new LightProbe();
+                probe.setPosition(new Vector3f(between(-25f, 25f), between(-25f, 25f), between(-25f, 25f)));
+                if (i % 3 == 0) {
+                    probe.getArea().setRadius(between(1f, 8f));
+                } else {
+                    probe.setAreaType(LightProbe.AreaType.OrientedBox);
+                    OrientedBoxProbeArea box = (OrientedBoxProbeArea) probe.getArea();
+                    box.setExtent(new Vector3f(between(0.5f, 9f), between(0.5f, 3f), between(0.5f, 9f)));
+                    box.setRotation(new Quaternion().fromAngleAxis(between(0f, 6f), direction()));
+                }
+                probes.add(probe);
+                float[] record = new float[ReflectionProbes.RECORD_LENGTH];
+                record[0] = i;
+                records.add(record);
+            }
+            ReflectionProbes reflections = new ReflectionProbes(Mockito.mock(FrameTexture.class), probes, records);
+            reflections.setBlendDistance(margin);
+            clusters.update(camera, List.of(new PointLight(camera.getDirection().mult(5f), ColorRGBA.White, 3f)),
+                    null, null, reflections);
+            assertEquals(29f, clusters.probeInfo.y);
+            for (int i = 0; i < 30; i++) {
+                assertEquals(i, clusters.getLightData()[(int) clusters.probeInfo.x * 12 + i * ReflectionProbes.RECORD_LENGTH]);
+            }
+            for (int i = 0; i < 2000; i++) {
+                float x = random.nextFloat();
+                float y = random.nextFloat();
+                Vector3f point = camera.getWorldCoordinates(new Vector2f(x * 640, y * 360),
+                        (float) Math.pow(random.nextFloat(), 0.2));
+                float distance = -camera.getViewMatrix().mult(point).z;
+                if (distance > 60f) {
+                    continue;
+                }
+                int[] found = clusters.getProbes((int) Math.min(x * LightClusters.COLUMNS, LightClusters.COLUMNS - 1),
+                        (int) Math.min(y * LightClusters.ROWS, LightClusters.ROWS - 1), clusters.getSlice(distance));
+                listed += view % 5 == 4 ? 0 : found.length;
+                for (int j = 1; j < found.length; j++) {
+                    assertTrue(found[j] > found[j - 1], "not in order");
+                }
+                for (int j = 0; j < 29; j++) {
+                    int index = j;
+                    if (getDistance(probes.get(j), point) < margin) {
+                        reached += view % 5 == 4 ? 0 : 1;
+                        assertTrue(Arrays.stream(found).anyMatch(k -> k == index), "view " + view + ": probe " + j
+                                + " does not reach " + point + " at a distance of " + distance);
+                    }
+                }
+            }
+        }
+        assertTrue(reached > 1000, "only " + reached + " points are in areas");
+        assertTrue(listed < reached * 2.5, listed + " probes are listed for " + reached);
+    }
+
+    private static float getDistance(LightProbe probe, Vector3f point) {
+        Vector3f local = point.subtract(probe.getPosition());
+        if (!(probe.getArea() instanceof OrientedBoxProbeArea)) {
+            return local.length() - probe.getArea().getRadius();
+        }
+        OrientedBoxProbeArea box = (OrientedBoxProbeArea) probe.getArea();
+        box.getRotation().inverse().multLocal(local);
+        return new Vector3f(Math.max(0f, Math.abs(local.x) - box.getExtent().x),
+                Math.max(0f, Math.abs(local.y) - box.getExtent().y),
+                Math.max(0f, Math.abs(local.z) - box.getExtent().z)).length();
     }
 
     /** Shadows and area lights have records behind the lights, which the lights point to. */

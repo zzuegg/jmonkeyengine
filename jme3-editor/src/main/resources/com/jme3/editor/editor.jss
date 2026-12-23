@@ -35,3 +35,15 @@
     border-color: #ffffff;
     color: #14161c;
 }
+.play-note {
+    position: absolute;
+    left: 50%;
+    top: 10px;
+    translate-x: -50%;
+    padding: 6px 14px;
+    font-size: 13px;
+    color: #10131a;
+    background: #6fd08c;
+    border-radius: 6px;
+    pointer-events: none;
+}

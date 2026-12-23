@@ -51,6 +51,7 @@ import com.jme3.renderer.framegraph.IlluminationGrid;
 import com.jme3.renderer.framegraph.LampShadowMaps;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.PassExecutor;
+import com.jme3.renderer.framegraph.ReflectionProbes;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.framegraph.SubsurfaceProfiles;
@@ -215,7 +216,11 @@ public class DeferredLighting extends RenderTechnique {
         if (lampShadows != null) {
             lampShadows.bind(pass);
         }
-        pass.lights(context -> prepareLights(context, objects, shadowLights, lampShadows));
+        ReflectionProbes probes = builder.find(FrameKeys.LOCAL_REFLECTIONS);
+        if (probes != null) {
+            probes.bind(pass);
+        }
+        pass.lights(context -> prepareLights(context, objects, shadowLights, lampShadows, probes));
 
         PassExecutor draw = context -> forwardLights.render(context, lampShadows,
                 c -> c.renderQueue(Bucket.Opaque, objects.negate()));
@@ -239,10 +244,10 @@ public class DeferredLighting extends RenderTechnique {
     }
 
     private LightList prepareLights(PassContext context, GBufferObjects objects, Light[] shadowLights,
-            LampShadowMaps lampShadows) {
+            LampShadowMaps lampShadows, ReflectionProbes localProbes) {
         List<Light> lights = objects.getLights();
         Camera camera = context.getCamera();
-        clusters.update(camera, lights, shadowLights, lampShadows);
+        clusters.update(camera, lights, shadowLights, lampShadows, localProbes);
         clusters.apply(material);
         if (clusters.hasAreaLights()) {
             material.setTexture(ClusteredLights.AREA_TABLE_PARAM, areaLightTable);
@@ -258,7 +263,8 @@ public class DeferredLighting extends RenderTechnique {
             }
         }
         List<LightProbe> probes = objects.getLightProbes();
-        for (int i = 0; i < probes.size(); i++) {
+        // Probes in clusters are found by the shader itself.
+        for (int i = 0; localProbes == null && i < probes.size(); i++) {
             indirectLights.add(probes.get(i));
         }
         if (material.getTextureParam("BentNormals") != null

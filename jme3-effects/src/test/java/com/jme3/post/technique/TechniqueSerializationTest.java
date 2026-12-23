@@ -47,6 +47,7 @@ import com.jme3.math.Vector3f;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.SubsurfaceProfile;
+import com.jme3.renderer.framegraph.technique.LocalReflections;
 import com.jme3.texture.Image;
 import com.jme3.texture.Texture3D;
 import com.jme3.texture.image.ColorSpace;
@@ -126,6 +127,12 @@ class TechniqueSerializationTest {
         scattering.setScale(10f);
         scattering.setSamples(20);
 
+        LocalReflections localReflections = new LocalReflections();
+        localReflections.setBlendDistance(0.1f);
+        localReflections.setResolution(128);
+        localReflections.setMaxProbes(20);
+        localReflections.setCopiesPerFrame(5);
+
         DepthOfField depthOfField = new DepthOfField();
         depthOfField.setFocusDistance(3f);
         depthOfField.setFocusPoint(0.2f, 0.7f);
@@ -159,6 +166,7 @@ class TechniqueSerializationTest {
         graph.setTechnique(RenderSlots.FINISHING, lookup);
         graph.setTechnique(RenderSlots.DEPTH_OF_FIELD, depthOfField);
         graph.setTechnique(RenderSlots.SUBSURFACE_SCATTERING, scattering);
+        graph.setTechnique(RenderSlots.LOCAL_REFLECTIONS, localReflections);
         graph.setTechnique(RenderSlots.MOTION_BLUR, motionBlur);
         graph.setTechnique(RenderSlots.VOLUMETRICS, fog);
         graph.setTechnique(RenderSlots.SHADOWS, shadows);
@@ -217,6 +225,11 @@ class TechniqueSerializationTest {
         assertEquals(GroundTruthAmbientOcclusion.Quality.HIGH, loadedOcclusion.getQuality());
         assertTrue(loadedOcclusion.isBentNormals());
         assertFalse(loadedOcclusion.isTemporal());
+        LocalReflections rooms = loaded.getTechnique(LocalReflections.class);
+        assertEquals(0.1f, rooms.getBlendDistance());
+        assertEquals(128, rooms.getResolution());
+        assertEquals(20, rooms.getMaxProbes());
+        assertEquals(5, rooms.getCopiesPerFrame());
         SubsurfaceScattering loadedScattering = loaded.getTechnique(SubsurfaceScattering.class);
         assertEquals(new Vector3f(1f, 2f, 3f), loadedScattering.getProfile(5).getDistance());
         assertEquals(4f, loadedScattering.getProfile(5).getMaxThickness());

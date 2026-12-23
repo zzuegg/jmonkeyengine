@@ -34,6 +34,8 @@ package com.jme3.renderer.framegraph.technique;
 import com.jme3.light.AreaLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
+import com.jme3.light.LightProbe;
+import com.jme3.light.OrientedBoxProbeArea;
 import com.jme3.light.PointLight;
 import com.jme3.light.SpotLight;
 import com.jme3.material.Material;
@@ -45,6 +47,7 @@ import com.jme3.math.Vector3f;
 import com.jme3.math.Vector4f;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.framegraph.LampShadowMaps;
+import com.jme3.renderer.framegraph.ReflectionProbes;
 import com.jme3.texture.Image.Format;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -98,6 +101,8 @@ final class LightClusters {
     final Matrix4f viewToCluster = new Matrix4f();
     /** The scale and offset of slices, the number of global lights, and 1 for linear slices. */
     final Vector4f info = new Vector4f();
+    /** For LocalReflections.glsllib, which describes it. */
+    final Vector4f probeInfo = new Vector4f();
     private final Vector2f depthScale = new Vector2f();
     private boolean linear;
     /** The columns do not depend on x alone, for example because the picture is rotated. */
@@ -115,6 +120,13 @@ final class LightClusters {
     private float coneSin;
     private float coneCos;
 
+    private final int[] probeCounts = new int[COLUMNS * ROWS * SLICES];
+    /** The light probe whose clusters are searched, or null. */
+    private LightProbe probe;
+    private float probeMargin;
+    private final Matrix4f viewToProbe = new Matrix4f();
+    private final Vector3f clusterCenter = new Vector3f();
+
     /**
      * Assigns lights to clusters and fills the textures.
      *
@@ -124,6 +136,16 @@ final class LightClusters {
      * @param lampShadows the shadow maps of point and spot lights, or null
      */
     void update(Camera camera, List<Light> lights, Light[] shadowLights, LampShadowMaps lampShadows) {
+        update(camera, lights, shadowLights, lampShadows, null);
+    }
+
+    /**
+     * Assigns lights and light probes to clusters and fills the textures.
+     *
+     * @param probes the light probes, or null
+     */
+    void update(Camera camera, List<Light> lights, Light[] shadowLights, LampShadowMaps lampShadows,
+            ReflectionProbes probes) {
         camera.getViewMatrix().invert(viewToWorld);
         updateSlices(camera);
         Matrix4f p = camera.getProjectionMatrix();
@@ -138,7 +160,7 @@ final class LightClusters {
         for (int i = 0; i < lights.size(); i++) {
             Light light = lights.get(i);
             if (getRange(light) > 0f) {
-                int size = visitClusters(camera, getBounds(camera, light), false);
+                int size = visitClusters(camera, getBounds(camera, light), 0, null);
                 if (size > MAX_CLUSTERS_PER_LIGHT || size > MAX_PAIRS - pairsNeeded) {
                     addLight(light, shadowLights);
                 } else if (size > 0) {
@@ -154,7 +176,7 @@ final class LightClusters {
         for (int i = 0; i < local.size(); i++) {
             Light light = local.get(i);
             float radius = getBounds(camera, light);
-            visitClusters(camera, radius, true);
+            visitClusters(camera, radius, lightCount, counts);
             addLight(light, shadowLights);
         }
 
@@ -172,9 +194,18 @@ final class LightClusters {
         int shadowCount = lampShadows == null ? 0 : addShadows(lampShadows);
         int areaCount = addAreas(lightCount + shadowCount);
         hasAreas = areaCount > 0;
-        lightTexture.upload((lightCount + shadowCount + areaCount) * 12);
+        int records = lightCount + shadowCount + areaCount;
+        int indices = GRID_SIZE + pairCount;
+        if (probes == null) {
+            probeInfo.set(0f, -1f, 0f, 0f);
+        } else {
+            probeInfo.set(records, probes.getProbes().size() - 1, probes.getBlendDistance(), indices);
+            indices = addProbes(camera, probes, records, indices);
+            records += probes.getProbes().size() * ReflectionProbes.RECORD_LENGTH / 12;
+        }
+        lightTexture.upload(records * 12);
         written.clear();
-        indexTexture.upload(GRID_SIZE + pairCount);
+        indexTexture.upload(indices);
 
         float x = 0.5f * COLUMNS;
         float y = 0.5f * ROWS;
@@ -195,6 +226,7 @@ final class LightClusters {
         material.setMatrix4("ClusterMatrix", viewToCluster);
         material.setVector4("ClusterInfo", info);
         material.setParam("ViewToWorld", viewToWorld.toRotationMatrix());
+        material.setVector4("LocalReflectionInfo", probeInfo);
     }
 
     void dispose() {
@@ -230,6 +262,19 @@ final class LightClusters {
         int[] result = new int[counts[cluster]];
         for (int i = 0; i < result.length; i++) {
             result[i] = (int) indexTexture.data[(int) indexTexture.data[cluster * 2] + i];
+        }
+        return result;
+    }
+
+    /**
+     * Returns the light probes of a cluster, as positions in their list. The last probe is
+     * in no cluster, because it is used everywhere.
+     */
+    int[] getProbes(int column, int row, int slice) {
+        int cluster = column + COLUMNS * (row + ROWS * slice);
+        int[] result = new int[probeCounts[cluster]];
+        for (int i = 0; i < result.length; i++) {
+            result[i] = (int) indexTexture.data[(int) indexTexture.data[(int) probeInfo.w + cluster * 2] + i];
         }
         return result;
     }
@@ -316,10 +361,11 @@ final class LightClusters {
     /**
      * Finds the clusters that a sphere around the center touches.
      *
-     * @param add true to add the next light to them
+     * @param index the light or light probe to add to them
+     * @param counts the number of entries of each cluster, or null to add nothing
      * @return the number of clusters
      */
-    private int visitClusters(Camera camera, float radius, boolean add) {
+    private int visitClusters(Camera camera, float radius, int index, int[] counts) {
         camera.getViewMatrix().mult(center, viewCenter);
         float distance = -viewCenter.z;
         if (distance + radius < camera.getFrustumNear() || distance - radius > camera.getFrustumFar()) {
@@ -371,17 +417,94 @@ final class LightClusters {
                 float y = getGap(rowBounds, row + ROWS * slice, viewCenter.y);
                 for (int column = firstColumn; column <= lastColumn; column++) {
                     float x = getGap(columnBounds, column + COLUMNS * slice, viewCenter.x);
-                    if (x * x + y * y > range || cone != null && !coneTouches(column, row, slice)) {
+                    if (x * x + y * y > range || cone != null && !coneTouches(column, row, slice)
+                            || probe != null && !probeTouches(column, row, slice)) {
                         continue;
                     }
                     visited++;
-                    if (add) {
-                        addPair(column + COLUMNS * (row + ROWS * slice), lightCount);
+                    if (counts != null) {
+                        addPair(column + COLUMNS * (row + ROWS * slice), index, counts);
                     }
                 }
             }
         }
         return visited;
+    }
+
+    /**
+     * Writes the light probes behind the lights, and the lists of those that reach each
+     * cluster behind the other lists.
+     *
+     * @param firstRecord where to write the probes, in the unit of a light
+     * @param firstIndex where to write the lists
+     * @return the end of the lists
+     */
+    private int addProbes(Camera camera, ReflectionProbes probes, int firstRecord, int firstIndex) {
+        int length = ReflectionProbes.RECORD_LENGTH;
+        List<LightProbe> list = probes.getProbes();
+        lightTexture.reserve(firstRecord * 12 + list.size() * length);
+        pairCount = 0;
+        Arrays.fill(probeCounts, 0);
+        cone = null;
+        for (int i = 0; i < list.size(); i++) {
+            System.arraycopy(probes.getRecords().get(i), 0, lightTexture.data, firstRecord * 12 + i * length, length);
+            if (i < list.size() - 1) {
+                // The last one is used everywhere.
+                addProbeToClusters(camera, list.get(i), i, probes.getBlendDistance());
+            }
+        }
+        int start = firstIndex + GRID_SIZE;
+        indexTexture.reserve(start + pairCount);
+        for (int i = 0; i < probeCounts.length; i++) {
+            starts[i] = start;
+            indexTexture.data[firstIndex + i * 2] = start;
+            indexTexture.data[firstIndex + i * 2 + 1] = probeCounts[i];
+            start += probeCounts[i];
+        }
+        for (int i = 0; i < pairCount; i++) {
+            indexTexture.data[starts[pairs[i * 2]]++] = pairs[i * 2 + 1];
+        }
+        return start;
+    }
+
+    private void addProbeToClusters(Camera camera, LightProbe probe, int index, float margin) {
+        center.set(probe.getPosition());
+        float radius = LocalReflections.getReach(probe) + margin;
+        if (probe.getArea() instanceof OrientedBoxProbeArea) {
+            OrientedBoxProbeArea box = (OrientedBoxProbeArea) probe.getArea();
+            viewToProbe.loadIdentity();
+            viewToProbe.setRotationQuaternion(box.getRotation());
+            viewToProbe.setTranslation(probe.getPosition());
+            viewToProbe.invertLocal();
+            viewToProbe.multLocal(viewToWorld);
+            this.probe = probe;
+            probeMargin = margin;
+        }
+        if (rotated) {
+            for (int i = 0; i < probeCounts.length; i++) {
+                addPair(i, index, probeCounts);
+            }
+        } else {
+            visitClusters(camera, radius, index, probeCounts);
+        }
+        this.probe = null;
+    }
+
+    /** Tests the box of a light probe against a sphere around a cluster. */
+    private boolean probeTouches(int column, int row, int slice) {
+        int i = (column + COLUMNS * slice) * 2;
+        int j = (row + ROWS * slice) * 2;
+        float halfX = (columnBounds[i + 1] - columnBounds[i]) * 0.5f;
+        float halfY = (rowBounds[j + 1] - rowBounds[j]) * 0.5f;
+        float halfZ = (sliceBounds[slice * 2 + 1] - sliceBounds[slice * 2]) * 0.5f;
+        clusterCenter.set(columnBounds[i] + halfX, rowBounds[j] + halfY, -sliceBounds[slice * 2] - halfZ);
+        viewToProbe.mult(clusterCenter, clusterCenter);
+        Vector3f extent = ((OrientedBoxProbeArea) probe.getArea()).getExtent();
+        float x = Math.max(0f, FastMath.abs(clusterCenter.x) - extent.x);
+        float y = Math.max(0f, FastMath.abs(clusterCenter.y) - extent.y);
+        float z = Math.max(0f, FastMath.abs(clusterCenter.z) - extent.z);
+        float reach = FastMath.sqrt(halfX * halfX + halfY * halfY + halfZ * halfZ) * 1.001f + probeMargin;
+        return x * x + y * y + z * z <= reach * reach;
     }
 
     /** Finds the box around each cluster, relative to the camera. */
@@ -450,7 +573,7 @@ final class LightClusters {
         return (int) FastMath.clamp(cell, 0f, cells - 1f);
     }
 
-    private void addPair(int cluster, int light) {
+    private void addPair(int cluster, int light, int[] counts) {
         if (pairCount * 2 == pairs.length) {
             pairs = Arrays.copyOf(pairs, pairs.length * 2);
         }

@@ -76,6 +76,8 @@ public class SyncClientService extends AbstractClientService
     /** The bits for the fraction of a tick when telling what is visible. */
     static final int VIEW_BITS = 4;
 
+    /** So long without news, in seconds, means more than a late packet. */
+    private static final double SILENCE = 0.2;
     private static final Logger log = Logger.getLogger(SyncClientService.class.getName());
     private static final int QUEUE = 1024;
     private static final double MIN_SEND_INTERVAL = 0.014;
@@ -128,6 +130,12 @@ public class SyncClientService extends AbstractClientService
     private double lastSend = Double.NEGATIVE_INFINITY;
     private double viewTick;
     private boolean viewing;
+    /** For how many ticks the server seems to have stood still lately. */
+    private double standstill;
+    private double standstillEnd;
+    private double delayBefore;
+    /** How many delays were added in this frame, or since the standstill was noticed. */
+    private int newDelays;
     private double maxExtrapolation = 0.1;
     private ClientPrediction prediction;
     private final BitWriter out = new BitWriter();
@@ -209,6 +217,7 @@ public class SyncClientService extends AbstractClientService
         newestSequence = 0;
         confirm = false;
         delays.clear();
+        standstill = 0;
         viewing = false;
     }
 
@@ -380,12 +389,21 @@ public class SyncClientService extends AbstractClientService
             List<Received> packets = new ArrayList<>();
             received.drainTo(packets);
             packets.sort((a, b) -> Integer.compare(a.sequence, b.sequence));
+            boolean running = newestSequence != 0;
+            double lastNews = newestTickTime;
+            double usualDelay = running ? delays.get() : 0;
+            if (standstill == 0) {
+                newDelays = 0;
+            }
             for (Received packet : packets) {
                 try {
                     read(new BitReader(packet.data), packet.time);
                 } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
                     log.log(Level.WARNING, "Ignored a broken update", e);
                 }
+            }
+            if (running && newestTickTime > lastNews) {
+                noticeStandstill(lastNews, usualDelay);
             }
         }
         if (newestSequence != 0) {
@@ -396,9 +414,43 @@ public class SyncClientService extends AbstractClientService
             return;
         }
         if (prediction != null) {
-            prediction.update(time, seconds, newestTick + (time - newestTickTime) * rate);
+            prediction.update(time, seconds, newestTick + (time - newestTickTime) * rate, time - newestTickTime);
         }
         send(time);
+    }
+
+    /**
+     * The game of the server can stand still, for example while it loads
+     * something. Afterwards all its ticks are later than before, for good.
+     */
+    private void noticeStandstill(double lastNews, double usualDelay) {
+        double interval = (double) protocol.getTicksPerUpdate() / rate;
+        double late = newestTickTime * rate - newestTick;
+        if (standstill > 0) {
+            // It may have been only the network, or the server catches up
+            double real = Math.max(0, late - delayBefore);
+            if (real < standstill) {
+                changeDelays(real - standstill);
+                standstill = real;
+            }
+            if (newestTickTime > standstillEnd) {
+                standstill = 0;
+            }
+        } else if (newestTickTime - lastNews > Math.max(SILENCE, 3 * interval)
+                && late - usualDelay > SILENCE / 2 * rate) {
+            // If only packets got lost, the ticks went on
+            standstill = late - usualDelay;
+            standstillEnd = newestTickTime + Math.max(1, 3 * interval);
+            delayBefore = usualDelay;
+            changeDelays(standstill);
+        }
+    }
+
+    private void changeDelays(double difference) {
+        delays.shift(difference, newDelays);
+        if (prediction != null) {
+            prediction.serverStoodStill(difference, difference == standstill);
+        }
     }
 
     private void read(BitReader in, double time) {
@@ -472,6 +524,7 @@ public class SyncClientService extends AbstractClientService
             newestTick = tick;
             newestTickTime = time;
             delays.add(time * rate - tick);
+            newDelays++;
         }
         if (predicted != null) {
             if (hasInput) {
@@ -521,12 +574,14 @@ public class SyncClientService extends AbstractClientService
         // lost, there has to be time for the one after it.
         double reserve = protocol.getTicksPerUpdate() * (1 + Math.min(1, loss * 20));
         double target = time * rate - delays.get() - reserve;
+        // where it would be now at normal speed
+        viewTick += seconds * rate;
         double error = target - viewTick;
         if (!viewing || Math.abs(error) > rate) {
             viewing = true;
             viewTick = target;
         } else {
-            viewTick += seconds * rate * (1 + Math.max(-0.5, Math.min(0.5, 2 * error / rate)));
+            viewTick += seconds * rate * Math.max(-0.5, Math.min(0.5, 2 * error / rate));
         }
         // If the server or the network stands still, so does the picture. It
         // then goes on from there, instead of jumping to where it would be.
