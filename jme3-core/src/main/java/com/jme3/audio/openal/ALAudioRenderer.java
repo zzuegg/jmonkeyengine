@@ -110,6 +110,7 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     // State and capabilities
     private boolean audioDisabled = false;
     private boolean supportEfx = false;
+    private final List<Filter> changedFilters = new ArrayList<>();
     private boolean supportPauseDevice = false;
     private boolean supportDisconnect = false;
     private boolean devicePaused = false;
@@ -676,6 +677,46 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     }
 
     // --- Source Parameter Helper Methods ---
+
+    /**
+     * Applies the filters that were changed since they were attached.
+     */
+    private void applyChangedFilters() {
+        if (!supportEfx) {
+            return;
+        }
+
+        changedFilters.clear();
+        for (AudioSource src : channelSources) {
+            if (src != null) {
+                addIfChanged(src.getDryFilter());
+                addIfChanged(src.getReverbFilter());
+            }
+        }
+        if (changedFilters.isEmpty()) {
+            return;
+        }
+
+        // Several sources can have the same filter, and OpenAL copies it to each of them.
+        for (int i = 0; i < channels.length; i++) {
+            AudioSource src = channelSources[i];
+            if (src == null) {
+                continue;
+            }
+            if (changedFilters.contains(src.getDryFilter())) {
+                applySourceDryFilter(channels[i], src);
+            }
+            if (src.isPositional() && src.isReverbEnabled() && changedFilters.contains(src.getReverbFilter())) {
+                applySourceReverbFilter(channels[i], src);
+            }
+        }
+    }
+
+    private void addIfChanged(Filter filter) {
+        if (filter != null && filter.isUpdateNeeded() && !changedFilters.contains(filter)) {
+            changedFilters.add(filter);
+        }
+    }
 
     private void applySourceDryFilter(int sourceId, AudioSource src) {
         if (supportEfx) {
@@ -1357,6 +1398,8 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
         if (audioDisabled) {
             return;
         }
+
+        applyChangedFilters();
 
         for (int i = 0; i < channels.length; i++) {
             AudioSource src = channelSources[i];
