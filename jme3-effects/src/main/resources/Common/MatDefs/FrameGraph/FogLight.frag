@@ -6,6 +6,9 @@
 #ifdef SUN_SHADOWS
     #import "Common/ShaderLib/SunShadows.glsllib"
 #endif
+#ifdef LAMP_SHADOWS
+    #import "Common/ShaderLib/LampShadows.glsllib"
+#endif
 
 // Finds the density of the fog in each cell, and the light that it scatters to the camera.
 // Every frame looks at another place in the cells. FogBlend.frag averages them.
@@ -29,8 +32,8 @@ uniform vec3 m_Ambient[4];
     uniform sampler2D m_Volumes;
 #endif
 
-#ifndef SUN_SAMPLES
-    #define SUN_SAMPLES 4
+#ifndef SHADOW_SAMPLES
+    #define SHADOW_SAMPLES 4
 #endif
 // For cells that were not visible in the last frame
 const int NEW_SAMPLES = 8;
@@ -96,7 +99,7 @@ vec4 getFog(vec3 fromCamera, int slice) {
     return fog;
 }
 
-vec3 getLight(vec3 position, vec3 fromCamera, vec3 ray, vec3 sunPositions[SUN_SAMPLES]) {
+vec3 getLight(vec3 position, vec3 fromCamera, vec3 ray, vec3 shadowPlaces[SHADOW_SAMPLES]) {
     // The mean light, plus more from the side that the fog scatters more light from.
     vec3 sum = max(m_Ambient[0] + m_Anisotropy
             * (m_Ambient[1] * ray.x + m_Ambient[2] * ray.y + m_Ambient[3] * ray.z), vec3(0.0));
@@ -107,7 +110,8 @@ vec3 getLight(vec3 position, vec3 fromCamera, vec3 ray, vec3 sunPositions[SUN_SA
         vec4 light0;
         vec4 light1;
         vec4 light2;
-        ClusteredLights_read(ClusteredLights_getIndex(lights, i), light0, light1, light2);
+        int shadowMap;
+        ClusteredLights_read(ClusteredLights_getIndex(lights, i), light0, light1, light2, shadowMap);
         vec4 direction;
         vec3 vector;
         lightComputeDir(inWorld, light0.w, light1, direction, vector);
@@ -121,10 +125,19 @@ vec3 getLight(vec3 position, vec3 fromCamera, vec3 ray, vec3 sunPositions[SUN_SA
         #ifdef SUN_SHADOWS
             if (light0.w < 0.5 && SunShadows_isSun(light1.xyz)) {
                 float lit = 0.0;
-                for (int k = 0; k < SUN_SAMPLES; k++) {
-                    lit += SunShadows_getLightInAir(sunPositions[k]);
+                for (int k = 0; k < SHADOW_SAMPLES; k++) {
+                    lit += SunShadows_getLightInAir(shadowPlaces[k]);
                 }
-                amount *= lit / float(SUN_SAMPLES);
+                amount *= lit / float(SHADOW_SAMPLES);
+            }
+        #endif
+        #ifdef LAMP_SHADOWS
+            if (shadowMap > 0) {
+                float lit = 0.0;
+                for (int k = 0; k < SHADOW_SAMPLES; k++) {
+                    lit += LampShadows_getLightInAir(shadowMap, g_CameraPosition - light1.xyz + shadowPlaces[k]);
+                }
+                amount *= lit / float(SHADOW_SAMPLES);
             }
         #endif
         // A white surface reflects 1 / pi of the light that hits it, and has the color of the
@@ -142,15 +155,15 @@ vec4 sampleCell(ivec3 cell, vec3 offset) {
         return vec4(0.0);
     }
     vec3 ray = normalize(m_ViewToWorld * FogCells_getRay((vec2(cell.xy) + offset.xy) / m_FogGridData[0].xy));
-    vec3 sunPositions[SUN_SAMPLES];
-    #ifdef SUN_SHADOWS
-        for (int i = 0; i < SUN_SAMPLES; i++) {
+    vec3 shadowPlaces[SHADOW_SAMPLES];
+    #if defined(SUN_SHADOWS) || defined(LAMP_SHADOWS)
+        for (int i = 0; i < SHADOW_SAMPLES; i++) {
             // More places, because shadows have the finest details.
             vec3 place = fract(offset + float(i) * vec3(0.8191725134, 0.6710436067, 0.5497004779));
-            sunPositions[i] = m_ViewToWorld * getPlace(cell, place);
+            shadowPlaces[i] = m_ViewToWorld * getPlace(cell, place);
         }
     #endif
-    vec4 result = vec4(fog.rgb * getLight(position, fromCamera, ray, sunPositions), fog.a);
+    vec4 result = vec4(fog.rgb * getLight(position, fromCamera, ray, shadowPlaces), fog.a);
     // One broken value, from a light with a wrong color for example, would spread and stay.
     return any(isnan(result)) || any(isinf(result)) ? vec4(0.0) : result;
 }
@@ -166,7 +179,7 @@ void main() {
         vec3 position = FogCells_getPosition(vec3(cell) + 0.5);
         vec3 previous;
         if (FogCells_getPrevious(position, previous)) {
-            count = FogCells_isChanging(position) ? CHANGING_SAMPLES : 1;
+            count = FogCells_getChange(position) > 0 ? CHANGING_SAMPLES : 1;
         }
     #endif
     vec4 result = vec4(0.0);
