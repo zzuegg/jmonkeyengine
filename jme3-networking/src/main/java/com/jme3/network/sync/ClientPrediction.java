@@ -95,7 +95,7 @@ public final class ClientPrediction {
         this.values = new SyncValues(object.schema);
         this.shown = new SyncValues(object.schema);
         this.smoothing = new Smoothing(object.schema);
-        values.set(object.getValues());
+        values.copy(object.getValues());
         confirmedTick = object.latestTick();
         object.getLatestValues(confirmed);
     }
@@ -196,9 +196,9 @@ public final class ClientPrediction {
             return;
         }
         corrections++;
-        shown.set(values);
+        shown.copy(values);
         simulation.load(confirmed);
-        predicted.set(confirmed);
+        predicted.copy(confirmed);
         for (int t = serverTick + 1; t <= tick; t++) {
             step(t, true);
         }
@@ -260,22 +260,23 @@ public final class ClientPrediction {
         tick = confirmedTick;
         firstTick = tick;
         simulation.load(confirmed);
-        states[slot(tick)].set(confirmed);
+        states[slot(tick)].copy(confirmed);
         smoothing.stop();
     }
 
     private void step(int t, boolean replay) {
         int slot = slot(t);
         simulation.step(inputs[slot], t, replay);
+        // what the simulation doesn't know stays as the server set it
+        states[slot].copy(states[slot(t - 1)]);
         simulation.save(states[slot]);
-        states[slot].cut = confirmed.cut;
     }
 
     private void interpolate() {
         if (tick > firstTick) {
             values.interpolate(states[slot(tick - 1)], states[slot(tick)], now - Math.floor(now));
         } else {
-            values.set(states[slot(tick)]);
+            values.copy(states[slot(tick)]);
         }
     }
 

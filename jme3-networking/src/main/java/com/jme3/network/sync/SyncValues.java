@@ -74,6 +74,11 @@ public final class SyncValues {
             throw new IllegalArgumentException("Values of " + other.schema + " don't fit " + schema);
         }
         System.arraycopy(other.slots, 0, slots, 0, slots.length);
+    }
+
+    /** Copies everything, also how often the object was moved at once. */
+    void copy(SyncValues other) {
+        set(other);
         cut = other.cut;
     }
 
@@ -85,7 +90,6 @@ public final class SyncValues {
         for (SyncField<?> field : schema.fields) {
             field.defaults(slots);
         }
-        cut = 0;
     }
 
     void cut() {
@@ -112,7 +116,7 @@ public final class SyncValues {
      */
     void interpolate(SyncValues a, SyncValues b, double t) {
         if (a.cut != b.cut || t <= 0) {
-            set(t < 1 ? a : b);
+            copy(t < 1 ? a : b);
             return;
         }
         for (SyncField<?> field : schema.fields) {

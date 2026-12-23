@@ -193,6 +193,19 @@ public class SyncValuesTest {
     }
 
     @Test
+    public void testManipulatedRotationIsStillARotation() {
+        int[] q = new int[schema.quantizedSlots()];
+        for (int i = 0; i < 100; i++) {
+            for (int j = 0; j < q.length; j++) {
+                q[j] = random.nextInt();
+            }
+            SyncValues values = new SyncValues(schema);
+            values.dequantize(q);
+            assertEquals(1, rotation.get(values, null).norm(), 1e-5f);
+        }
+    }
+
+    @Test
     public void testUnusableValuesAreRefused() {
         SyncValues values = new SyncValues(schema);
         assertThrows(IllegalArgumentException.class,

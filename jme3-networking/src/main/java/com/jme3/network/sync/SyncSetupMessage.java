@@ -35,8 +35,8 @@ import com.jme3.network.AbstractMessage;
 import com.jme3.network.serializing.Serializable;
 
 /**
- * Sent by the server when a client connects, to find out whether both use the
- * same {@link SyncProtocol}.
+ * Sent by the server when a client connects, and back by the client once it is
+ * ready, to find out whether both use the same {@link SyncProtocol}.
  */
 @Serializable
 public class SyncSetupMessage extends AbstractMessage {

@@ -137,6 +137,13 @@ public final class RotationField extends SyncField<RotationField> {
             }
         }
         v[offset + largest] = Math.sqrt(Math.max(0, rest));
+        if (rest < 0) {
+            // by rounding, or because a cheating client sent nonsense
+            double length = Math.sqrt(1 - rest);
+            for (int i = offset; i < offset + 4; i++) {
+                v[i] /= length;
+            }
+        }
     }
 
     @Override

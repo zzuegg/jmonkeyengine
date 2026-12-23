@@ -41,6 +41,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -72,6 +73,8 @@ public class SyncHostedService extends AbstractHostedConnectionService {
 
     private final SyncProtocol protocol;
     private final Map<HostedConnection, ClientView> clients = new ConcurrentHashMap<>();
+    /** Those that haven't answered yet. */
+    private final Set<HostedConnection> connecting = ConcurrentHashMap.newKeySet();
     private final Map<Integer, HostedObject> objects = new LinkedHashMap<>();
     private final Collection<HostedObject> view = Collections.unmodifiableCollection(objects.values());
     private final Receiver receiver = new Receiver();
@@ -98,12 +101,14 @@ public class SyncHostedService extends AbstractHostedConnectionService {
 
     @Override
     protected void onInitialize(HostedServiceManager serviceManager) {
-        serviceManager.getServer().addMessageListener(receiver, SyncDataMessage.class);
+        serviceManager.getServer().addMessageListener(receiver, SyncSetupMessage.class,
+                SyncDataMessage.class);
     }
 
     @Override
     public void terminate(HostedServiceManager serviceManager) {
-        serviceManager.getServer().removeMessageListener(receiver, SyncDataMessage.class);
+        serviceManager.getServer().removeMessageListener(receiver, SyncSetupMessage.class,
+                SyncDataMessage.class);
     }
 
     /**
@@ -114,8 +119,15 @@ public class SyncHostedService extends AbstractHostedConnectionService {
      */
     @Override
     public void startHostingOnConnection(HostedConnection client) {
+        connecting.add(client);
         client.send(new SyncSetupMessage(protocol.fingerprint()));
-        addClient(client, data -> client.send(new SyncDataMessage(data)));
+    }
+
+    private void clientReady(HostedConnection client, long fingerprint) {
+        // a client with another protocol finds that out by itself
+        if (fingerprint == protocol.fingerprint() && connecting.remove(client)) {
+            addClient(client, data -> client.send(new SyncDataMessage(data)));
+        }
     }
 
     /**
@@ -125,6 +137,7 @@ public class SyncHostedService extends AbstractHostedConnectionService {
      */
     @Override
     public void stopHostingOnConnection(HostedConnection client) {
+        connecting.remove(client);
         clients.remove(client);
     }
 
@@ -229,7 +242,8 @@ public class SyncHostedService extends AbstractHostedConnectionService {
     }
 
     /**
-     * Returns what a player did in a step.
+     * Returns what a player did in a step. A cheating player can send any
+     * number, so check that they are in the usable range.
      *
      * @param client the player's connection
      * @param tick the number of the step
@@ -316,6 +330,8 @@ public class SyncHostedService extends AbstractHostedConnectionService {
         public void messageReceived(HostedConnection source, Message message) {
             if (message instanceof SyncDataMessage) {
                 receive(source, ((SyncDataMessage) message).getData());
+            } else if (message instanceof SyncSetupMessage) {
+                clientReady(source, ((SyncSetupMessage) message).getFingerprint());
             }
         }
     }

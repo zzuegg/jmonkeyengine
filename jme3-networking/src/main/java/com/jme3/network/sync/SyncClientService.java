@@ -105,6 +105,7 @@ public class SyncClientService extends AbstractClientService
     private final ArrayBlockingQueue<Received> received = new ArrayBlockingQueue<>(QUEUE);
     private volatile Boolean compatible;
     private ClientView.Sender sender;
+    private boolean answered;
 
     private final Map<Integer, RemoteObject> known = new HashMap<>();
     private final List<RemoteObject> all = new ArrayList<>();
@@ -172,6 +173,21 @@ public class SyncClientService extends AbstractClientService
             setup(((SyncSetupMessage) message).getFingerprint());
         } else if (message instanceof SyncDataMessage) {
             receive(((SyncDataMessage) message).getData(), System.nanoTime() * 1e-9);
+        }
+    }
+
+    /**
+     * Tells the server that it can start. Before, this side may not know the
+     * classes of the messages yet, as unreliable ones can overtake others.
+     */
+    private void answer() {
+        Client client = getClient();
+        if (client != null && client.isConnected()) {
+            try {
+                client.send(new SyncSetupMessage(protocol.fingerprint()));
+            } catch (ConnectorException | IllegalStateException e) {
+                log.log(Level.FINE, "Can't send", e);
+            }
         }
     }
 
@@ -334,6 +350,10 @@ public class SyncClientService extends AbstractClientService
             throw new IllegalStateException("The server uses a different SyncProtocol. "
                     + "Both sides need the same schemas in the same order.");
         }
+        if (compatible != null && !answered) {
+            answered = true;
+            answer();
+        }
         double seconds = Double.isNaN(lastTime) ? 0 : Math.max(0, time - lastTime);
         lastTime = time;
         if (compatible != null) {
@@ -364,7 +384,7 @@ public class SyncClientService extends AbstractClientService
             return;
         }
         int tick = in.bits(32);
-        int age = in.bits(6);
+        int age = in.bits(ClientView.BASE_BITS);
         int base = age == 0 ? 0 : sequence - age;
         boolean hasInput = in.bit();
         int newestInput = 0;
@@ -421,7 +441,7 @@ public class SyncClientService extends AbstractClientService
         loss -= loss / 64;
         newestSequence = sequence;
         confirm = true;
-        if (tick > newestTick) {
+        if (delays.isEmpty() || tick > newestTick) {
             newestTick = tick;
             newestTickTime = time;
             delays.add(time * rate - tick);
@@ -504,19 +524,29 @@ public class SyncClientService extends AbstractClientService
         if (prediction != null && !prediction.getObject().owned) {
             prediction = null;
         }
+        visible.removeAll(gone);
+        if (prediction != null && gone.contains(prediction.getObject())) {
+            prediction = null;
+        }
+        // the same id can come back at once as a new object
+        for (RemoteObject object : gone) {
+            if (!added.contains(object)) {
+                fireRemoved(object);
+            }
+        }
         for (RemoteObject object : added) {
             for (SyncListener listener : listeners) {
                 listener.objectAdded(object);
             }
+            if (gone.contains(object)) {
+                fireRemoved(object);
+            }
         }
-        for (RemoteObject object : gone) {
-            visible.remove(object);
-            if (prediction != null && prediction.getObject() == object) {
-                prediction = null;
-            }
-            for (SyncListener listener : listeners) {
-                listener.objectRemoved(object);
-            }
+    }
+
+    private void fireRemoved(RemoteObject object) {
+        for (SyncListener listener : listeners) {
+            listener.objectRemoved(object);
         }
     }
 

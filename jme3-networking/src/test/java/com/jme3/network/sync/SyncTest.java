@@ -309,6 +309,104 @@ public class SyncTest {
         assertTrue(worst[1] > -0.05, "back by " + worst[1]);
     }
 
+    @Test
+    public void testStoppingAfterALostUpdateDoesNotOvershoot() {
+        HostedObject object = game.server.create(THING);
+        int[] stop = {0};
+        game.step = tick -> moveTo(object, Math.min(tick, stop[0]) * 0.1f);
+        VirtualGame.Player player = game.join(144);
+        for (int i = 0; i < 50; i++) {
+            stop[0] = game.tick + 100 + i;
+            // the first one after the stop doesn't arrive
+            game.run(100 / 120.0);
+            player.down.cut = true;
+            game.run(i / 1200.0);
+            player.down.cut = false;
+            game.run(1);
+            assertEquals(stop[0] * 0.1f, x(player.sync.getObjects().get(0).getValues()), 0.01f);
+        }
+    }
+
+    @Test
+    public void testManyPacketsAndALongWay() {
+        VirtualGame fast = new VirtualGame(new SyncProtocol(60, 1).add(THING));
+        fast.server.setLimits(200, 16);
+        List<HostedObject> objects = new ArrayList<>();
+        for (int i = 0; i < 1000; i++) {
+            objects.add(fast.server.create(THING));
+            moveTo(objects.get(i), i);
+        }
+        VirtualGame.Player player = fast.join(60);
+        player.link(0.15, 0.01, 0.01);
+        fast.run(5);
+        assertEquals(1000, player.sync.getObjects().size());
+        player.down.maxPacket = 0;
+        fast.run(1);
+        assertTrue(player.down.maxPacket <= 12, "still sends " + player.down.maxPacket);
+
+        // removing many doesn't stop the others
+        fast.step = tick -> moveTo(objects.get(999), tick);
+        for (int i = 0; i < 900; i++) {
+            objects.get(i).remove();
+        }
+        for (int i = 0; i < 20; i++) {
+            fast.run(0.05);
+            int latest = player.sync.getObject(1000).latestTick();
+            assertTrue(i < 8 || fast.tick - latest < 20, "behind by " + (fast.tick - latest));
+        }
+        fast.run(1);
+        assertEquals(100, player.sync.getObjects().size());
+    }
+
+    @Test
+    public void testCopyingValuesKeepsATeleport() {
+        SyncValues values = new SyncValues(THING);
+        HostedObject object = game.server.create(THING);
+        object.teleported();
+        object.getValues().set(values);
+        object.getValues().reset();
+        assertEquals(1, object.getValues().cut);
+    }
+
+    @Test
+    public void testTicksFromZero() {
+        game.tick = -3;
+        HostedObject object = game.server.create(THING);
+        VirtualGame.Player player = game.join(60);
+        player.frame = () -> assertTrue(Math.abs(player.sync.getViewTick() - game.tick) < 30,
+                game.tick + ": " + player.sync.getViewTick());
+        game.run(1);
+        assertNotNull(player.sync.getObject(object.getId()));
+    }
+
+    @Test
+    public void testObjectComesBackDuringASlowFrame() {
+        HostedObject object = game.server.create(THING);
+        VirtualGame.Player player = game.join(60);
+        Map<Integer, RemoteObject> byId = new HashMap<>();
+        player.sync.addListener(new SyncListener() {
+            @Override
+            public void objectAdded(RemoteObject added) {
+                assertNull(byId.put(added.getId(), added));
+            }
+
+            @Override
+            public void objectRemoved(RemoteObject removed) {
+                assertSame(removed, byId.remove(removed.getId()));
+            }
+        });
+        for (int i = 0; i < 20; i++) {
+            game.run(0.5);
+            game.server.setFilter((o, client) -> 0);
+            game.run(0.05 + 0.005 * i);
+            game.server.setFilter(null);
+            player.nextFrame += 0.6;
+            game.run(1);
+            assertSame(player.sync.getObject(object.getId()), byId.get(object.getId()));
+        }
+        assertTrue(player.added.size() > 5, "came back " + player.added.size());
+    }
+
     // ---- prediction
 
     /** Accelerates, brakes by friction, and can be pushed. */
@@ -458,6 +556,21 @@ public class SyncTest {
         float x = driver.body.position.x;
         int ahead = player.sync.getPrediction().getTick() - game.tick;
         assertEquals(serverBody.position.x + serverBody.velocity.x * ahead / 120f, x, 0.15f);
+    }
+
+    @Test
+    public void testServerChangesAFieldThatIsNotSimulated() {
+        VirtualGame.Player player = game.join(60);
+        player.link(0.05, 0, 0);
+        Driver driver = new Driver();
+        HostedObject kart = drive(player, driver);
+        game.run(3);
+        int before = player.sync.getPrediction().getCorrections();
+        SCORE.set(kart.getValues(), 5);
+        game.run(1);
+        player.frame = () -> assertEquals(5, SCORE.get(player.sync.getPrediction().getValues()));
+        game.run(1);
+        assertEquals(before + 1, player.sync.getPrediction().getCorrections());
     }
 
     @Test

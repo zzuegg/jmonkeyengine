@@ -59,7 +59,8 @@ public interface PredictedSimulation {
     /**
      * Writes down the state of the object.
      *
-     * @param state receives the state
+     * @param state receives the state. Fields that aren't written keep what the
+     * server sent last, which suits those that only the server changes.
      */
     void save(SyncValues state);
 

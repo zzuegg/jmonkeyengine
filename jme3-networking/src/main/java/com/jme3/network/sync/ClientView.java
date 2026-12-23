@@ -32,6 +32,7 @@
 package com.jme3.network.sync;
 
 import com.jme3.network.HostedConnection;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -53,10 +54,13 @@ import java.util.concurrent.ArrayBlockingQueue;
  */
 final class ClientView {
 
-    /** How many packets are remembered. A confirmation covers as many. */
-    static final int PACKETS = 64;
-    /** The oldest packet that can be the base of another one. */
-    static final int MAX_BASE_AGE = 60;
+    /** How many packets are remembered. */
+    private static final int PACKETS = 512;
+    static final int BASE_BITS = 9;
+    /** How many updates ago the base of a packet can be. */
+    static final int MAX_BASE_UPDATES = 60;
+    /** How many packets before the newest one a confirmation covers. */
+    private static final int CONFIRMED = 64;
     static final int INPUTS = 256;
     static final int NO_INPUT = Integer.MIN_VALUE;
 
@@ -66,6 +70,7 @@ final class ClientView {
         final boolean owner;
         /** The version the client surely has, or 0. */
         int confirmed;
+        int confirmedTick;
         /** Whether it also knows that the object stayed that way. */
         boolean settled;
         /** Whether the client may have it. */
@@ -84,10 +89,11 @@ final class ClientView {
     private static final class Packet {
         int sequence;
         int tick;
+        int update;
         int count;
-        Entry[] entries = new Entry[16];
+        Entry[] entries = new Entry[4];
         /** The version of each object, or 0 for a removal. */
-        int[] versions = new int[16];
+        int[] versions = new int[4];
 
         void add(Entry entry, int version) {
             if (count == entries.length) {
@@ -126,8 +132,14 @@ final class ClientView {
     private final Map<HostedObject, Entry> entries = new HashMap<>();
     private final List<Entry> waiting = new ArrayList<>();
     private final Packet[] packets = new Packet[PACKETS];
+    private int removalsLeft;
     private int sequence;
     private int confirmedSequence;
+    /** The number of the current update, and of the one with that packet. */
+    private int update;
+    private int confirmedUpdate;
+    /** Objects to remove from the client, those that waited longest first. */
+    private final ArrayDeque<Entry> removing = new ArrayDeque<>();
     private final BitWriter out = new BitWriter();
 
     private final int[][] inputs = new int[INPUTS][];
@@ -262,12 +274,14 @@ final class ClientView {
         if (newest > sequence || newest <= confirmedSequence) {
             return;
         }
-        for (int s = Math.max(confirmedSequence + 1, newest - PACKETS); s <= newest; s++) {
+        for (int s = Math.max(confirmedSequence + 1, newest - PACKETS + 1); s <= newest; s++) {
             Packet packet = packets[s % PACKETS];
             if (packet.sequence != s) {
                 continue;
             }
-            if (s == newest || (mask >>> (newest - 1 - s) & 1) != 0) {
+            if (newest - s > CONFIRMED) {
+                forget(packet);
+            } else if (s == newest || (mask >>> (newest - 1 - s) & 1) != 0) {
                 for (int i = 0; i < packet.count; i++) {
                     confirm(packet.entries[i], packet.versions[i], packet.tick);
                 }
@@ -275,15 +289,20 @@ final class ClientView {
             packet.clear();
         }
         confirmedSequence = newest;
+        confirmedUpdate = packets[newest % PACKETS].update;
     }
 
     private void confirm(Entry entry, int version, int tick) {
         if (version == 0) {
             // it may have been added again as a new entry since then
             entries.remove(entry.object, entry);
-        } else {
+            removing.remove(entry);
+        } else if (entry.confirmed != version) {
             entry.confirmed = version;
-            entry.settled = tick > entry.object.firstTick(version);
+            entry.confirmedTick = tick;
+            entry.settled = false;
+        } else if (tick > entry.confirmedTick) {
+            entry.settled = true;
         }
     }
 
@@ -307,13 +326,15 @@ final class ClientView {
      */
     void send(int tick, Collection<HostedObject> objects, SyncFilter filter, int packetSize, int limit) {
         processReceived();
+        update++;
         select(objects, filter);
+        removalsLeft = removing.size();
         int next = 0;
         int packets = 0;
         do {
             next = sendPacket(tick, next, packetSize);
             packets++;
-        } while (next < waiting.size() && packets < limit);
+        } while ((next < waiting.size() || removalsLeft > 0) && packets < limit);
         waiting.clear();
     }
 
@@ -333,6 +354,7 @@ final class ClientView {
                 // For the client this may be an object it still has. The full
                 // state it gets now is then simply the next one.
                 boolean sent = entry != null && entry.sent;
+                removing.remove(entry);
                 entry = new Entry(object, owner);
                 entry.sent = sent;
                 entries.put(object, entry);
@@ -360,8 +382,12 @@ final class ClientView {
     }
 
     private void remove(Entry entry) {
+        if (entry.removing) {
+            return;
+        }
         if (entry.sent) {
             entry.removing = true;
+            removing.add(entry);
         } else {
             entries.remove(entry.object);
         }
@@ -373,12 +399,14 @@ final class ClientView {
         forget(packet);
         packet.sequence = sequence;
         packet.tick = tick;
-        int base = sequence - confirmedSequence <= MAX_BASE_AGE ? confirmedSequence : 0;
+        packet.update = update;
+        int base = update - confirmedUpdate <= MAX_BASE_UPDATES
+                && sequence - confirmedSequence < PACKETS ? confirmedSequence : 0;
 
         out.clear();
         out.bits(sequence, 32);
         out.bits(tick, 32);
-        out.bits(base == 0 ? 0 : sequence - base, 6);
+        out.bits(base == 0 ? 0 : sequence - base, BASE_BITS);
         boolean hasInput = newestInput != NO_INPUT;
         out.bit(hasInput);
         if (hasInput) {
@@ -392,15 +420,14 @@ final class ClientView {
         }
 
         int limit = packetSize * 8 - 2;
-        for (Entry entry : entries.values()) {
-            if (entry.removing) {
-                if (out.position() + 40 > limit) {
-                    break;
-                }
-                out.bit(true);
-                out.var(entry.object.getId());
-                packet.add(entry, 0);
-            }
+        // half of the packet at most, so that the others keep moving
+        while (removalsLeft > 0 && out.position() < limit / 2) {
+            Entry entry = removing.poll();
+            removing.add(entry);
+            removalsLeft--;
+            out.bit(true);
+            out.var(entry.object.getId());
+            packet.add(entry, 0);
         }
         out.bit(false);
 

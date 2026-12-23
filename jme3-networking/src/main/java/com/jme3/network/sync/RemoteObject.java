@@ -37,6 +37,8 @@ package com.jme3.network.sync;
  */
 public final class RemoteObject {
 
+    /** One more than the updates between a packet and its base. */
+    private static final int STATES = ClientView.MAX_BASE_UPDATES + 1;
     private static final int SAMPLES = 64;
     private static final double SMOOTHING_HALF_LIFE = 0.08;
 
@@ -46,8 +48,8 @@ public final class RemoteObject {
     private Object game;
 
     // what was received by packet, as the base of later packets
-    private final int[][] states = new int[ClientView.PACKETS][];
-    private final int[] sequences = new int[ClientView.PACKETS];
+    private final int[][] states = new int[STATES][];
+    private final int[] sequences = new int[STATES];
     private int received;
 
     // what was received by time, oldest first
@@ -132,7 +134,7 @@ public final class RemoteObject {
         if (store == null) {
             store = new SyncValues(schema);
         }
-        store.set(sample(sampleCount - 1));
+        store.copy(sample(sampleCount - 1));
         return store;
     }
 
@@ -225,7 +227,7 @@ public final class RemoteObject {
         if (surprised) {
             // the movement was continued or stopped by guess, and would be here
             if (waitingAfter == sampleTick(0)) {
-                expected.set(sample(0));
+                expected.copy(sample(0));
             } else {
                 sampleAt(tick, maxExtrapolation, expected);
             }
@@ -251,7 +253,7 @@ public final class RemoteObject {
     /** Reads the oldest two samples at the given time. */
     private void sampleAt(double tick, double maxExtrapolation, SyncValues store) {
         if (sampleCount == 1) {
-            store.set(sample(0));
+            store.copy(sample(0));
         } else {
             int from = sampleTick(0);
             int to = sampleTick(1);
