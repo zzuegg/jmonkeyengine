@@ -19,6 +19,7 @@ the asset manager, so choose the folder that is the root of your assets, for exa
 - `Ctrl+C`, `Ctrl+X` and `Ctrl+V` copy, cut and paste, also into another scene, at the same place in the world.
 - Hold `Ctrl` while you drag a handle to move in steps. `End` puts what is selected on what is below it.
 - Nodes without anything in them, which games use to mark places, are shown as small squares. Click one to select it.
+  "View / Names of empty nodes" shows which is which.
 - "User data" holds the values that games read, such as what a marker is for. Extras of glTF files are kept there.
 - Select a model and open the panel "Animation" to play its clips, also those of old models with a skeleton.
 - `F5` plays the scene: all controls, animations and particles run as in a game. What moves is a copy, so nothing of it
@@ -29,6 +30,19 @@ the asset manager, so choose the folder that is the root of your assets, for exa
   wheel comes closer.
 - Scenes without lights are shown with a studio light that is not saved. "View / Modern lighting" switches shadows,
   ambient occlusion and bloom off.
+
+## Materials
+
+- A material that came with a scene belongs to it and is saved in it. "Make a material file" writes it into a j3m file
+  that other objects and scenes can use too.
+- A material from a j3m file is always loaded from that file, so it can't be changed in the scene alone. "Edit the file"
+  changes it for all objects that use it, here at once and in other scenes when they are loaded. The file is written
+  with the next save of the scene, or with "Save the file". "Edit a copy" gives the object its own material instead.
+- Only the values that you changed are replaced in the file. Comments, order and everything else stay. The version
+  before is kept as `.MyMaterial.j3m.backup`. If the file could not be read back exactly, or another program
+  has changed it in the meantime, it is left as it is. The scene is saved all the same, and you can discard the changes.
+- Shapes have white vertex colors, so that materials which multiply with them, as those of the sample games do, are not
+  black. Textures stretch on scaled shapes, unless the material projects them, for example with "Triplanar".
 
 ## Lighting
 
@@ -75,8 +89,7 @@ that back before it saves.
 - The version before is kept beside the scene, as `.MyScene.j3o.backup`.
 - If a part of a scene can't be read, such as a missing texture, the editor tells you, and only saves under another
   name. Such a scene keeps the names of missing textures, and is complete again when the files are back.
-- A material from a j3m file is always loaded from that file, so it can't be changed in the scene. "Edit a copy" gives
-  the object its own material.
+- Changes to material files are checked and backed up in the same way.
 - Linked models (`AssetLinkNode`), terrains and instanced nodes can be moved, but their insides can't be changed.
 - Changes that are not saved are kept every two minutes, and when the editor has to stop because of an error, in
   `.MyScene.j3o.autosave`. The editor offers them when you open the scene again. A backup that
@@ -84,6 +97,7 @@ that back before it saves.
 
 ## Limits
 
+- Changes to material files are not in the automatic backups, only those of the scene.
 - Levels that a game builds from its own files, or fills with models while it loads them, look as empty as their file.
 - It has not been tried on a real graphics card, Windows or macOS.
 
@@ -95,5 +109,6 @@ keyboard, and saves pictures of every screen:
     ./gradlew :jme3-editor:editorPictures -Ppictures="build/pictures 1600 960"
 
 Add `saves` to check that drawing a scene does not change what is saved, `first` to start without a folder, or `motion`
-for frames with a moving camera, `work` for links, the clipboard and backups, `play` for animations, or `light` for lighting. `tour path/to/assets Scenes/MyScene.j3o`
+for frames with a moving camera, `work` for links, the clipboard and backups, `play` for animations, `light` for lighting, or `material` for material files.
+`tour path/to/assets Scenes/MyScene.j3o`
 opens a scene of your own, saves it as `Scenes/Tour.j3o` and prints how long that takes. Use a copy of the folder.

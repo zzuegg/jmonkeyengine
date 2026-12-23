@@ -67,9 +67,11 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -112,7 +114,7 @@ public final class EditorPictures {
      * Runs all steps.
      *
      * @param args the folder for the pictures, the width, the height, and what to do:
-     *     screens, saves, first, work, play, light or motion. Or tour, a folder with assets and a scene, for a look at your own
+     *     screens, saves, first, work, play, light, material or motion. Or tour, a folder with assets and a scene, for a look at your own
      */
     public static void main(String[] args) throws IOException, InterruptedException {
         Path pictures = Path.of(args[0]);
@@ -161,6 +163,9 @@ public final class EditorPictures {
                 break;
             case "light":
                 planLight();
+                break;
+            case "material":
+                planMaterial();
                 break;
             case "motion":
                 planMotion();
@@ -342,7 +347,9 @@ public final class EditorPictures {
         step(() -> input().text("kind"));
         step(() -> clickText("Text", 0));
         step(() -> expect("".equals(selected().getUserData("kind")), "The value was not added"));
+        menu("View", "Names of empty nodes");
         picture("w2-marker-with-value");
+        menu("View", "Names of empty nodes");
         step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL));
         step(() -> expect(selected().getUserData("kind") == null, "The value is still there"));
         step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL | KeyEvent.SHIFT));
@@ -495,6 +502,57 @@ public final class EditorPictures {
         step(() -> key(KeyInput.KEY_F5, 0));
         step(() -> clickText("Remove these settings", 0));
         picture("l10-removed");
+    }
+
+    /** Makes a material file, and changes one that two objects use. */
+    private void planMaterial() {
+        menu("Add", "Shape", "Sphere");
+        step(() -> selected().setLocalTranslation(-1, 1, 0));
+        step(() -> ((Geometry) selected()).getMaterial().setColor("BaseColor", ColorRGBA.Orange));
+        step(() -> clickText("Make a material file", 0));
+        picture("j1-name");
+        step(() -> key(KeyInput.KEY_ESCAPE, 0));
+        step(() -> editor.getWindow().writeMaterial(List.of((Geometry) selected()), "Materials/Orange.j3m",
+                assets.get(0).resolve("Materials/Orange.j3m")));
+        menu("Add", "Shape", "Box");
+        step(() -> selected().setLocalTranslation(1, 0.5f, 0));
+        step(() -> editor.getWindow().paint((Geometry) part("Box"), "Materials/Orange.j3m"));
+        picture("j2-two-objects-one-file");
+        step(() -> clickText("Edit the file", 0));
+        step(() -> { });
+        step(() -> {
+            Material shared = ((Geometry) part("Box")).getMaterial();
+            expect(shared == ((Geometry) part("Sphere")).getMaterial(), "The objects do not share the file");
+            shared.setFloat("Metallic", 1);
+            shared.setFloat("Roughness", 0.2f);
+        });
+        picture("j3-edited");
+        step(() -> clickText("Save the file", 0));
+        step(() -> expect(editor.getAssetManager().loadMaterial("Materials/Orange.j3m")
+                .<Float>getParamValue("Roughness") == 0.2f, "The file was not saved"));
+        step(() -> write("Scenes/Orange.j3o"));
+        step(() -> editor.getWindow().open("Scenes/Orange.j3o"));
+        picture("j4-opened");
+        step(() -> expectSavedUnchanged("Scenes/Orange.j3o"));
+        // Another program changes the file while it is edited.
+        step(() -> editor.getWindow().getDocument().getSelection().set(part("Box")));
+        step(() -> { });
+        step(() -> clickText("Edit the file", 0));
+        step(() -> { });
+        step(() -> ((Geometry) part("Box")).getMaterial().setFloat("Roughness", 0.7f));
+        step(() -> {
+            try {
+                Files.writeString(assets.get(0).resolve("Materials/Orange.j3m"), "// mine\n", StandardOpenOption.APPEND);
+            } catch (IOException ex) {
+                throw new UncheckedIOException(ex);
+            }
+        });
+        step(() -> write("Scenes/Orange.j3o"));
+        picture("j5-changed-by-another-program");
+        step(() -> clickText("Discard my changes to it", 0));
+        step(() -> { });
+        step(() -> expect(((Geometry) part("Box")).getMaterial().<Float>getParamValue("Roughness") == 0.2f,
+                "The change is still there"));
     }
 
     private void clickSwitch(String name) {
