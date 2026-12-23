@@ -50,6 +50,8 @@ public final class OrbitCamera {
     private float sightShare;                     // 0 is his own view, 1 is turned towards the sight
     private float sightYaw;
     private float sightPitch;
+    private float sightHeading;                   // towards the sight
+    private float evaded;                         // eases to the next one
     private float evade;                          // how far it turns away from the sight, past something that is in the way
     private final CollisionWorld.Hit hit = new CollisionWorld.Hit();
     private final Vector3f back = new Vector3f();
@@ -328,10 +330,11 @@ public final class OrbitCamera {
             // and never so low that the ground comes into the lens of a camera that is close to someone small
             float wantedPitch = FastMath.clamp(.30f - up * .6f, small < .9f ? -.04f : -.15f, .7f);
             float k = sightShare == 0 ? 1 : 1 - (float) Math.exp(-3 * tpf);
-            wantedYaw += findEvade(world, wantedYaw, wantedPitch, small);
             // right below or above the place there is no direction to it, and the picture would spin
-            float clear = sightShare == 0 ? 1 : FastMath.clamp((away - BESIDE) / BESIDE, 0, 1);
-            sightYaw += FastMath.normalize(wantedYaw - sightYaw, -FastMath.PI, FastMath.PI) * k * clear;
+            float clear = sightShare == 0 ? 1 : FastMath.clamp(away / (BESIDE * small) - 1, 0, 1);
+            sightHeading += FastMath.normalize(wantedYaw - sightHeading, -FastMath.PI, FastMath.PI) * k * clear;
+            evaded += (findEvade(world, sightHeading, wantedPitch, small) - evaded) * k;
+            sightYaw = FastMath.normalize(sightHeading + evaded, -FastMath.PI, FastMath.PI);
             sightPitch += (wantedPitch - sightPitch) * k;
         }
         sightShare = FastMath.clamp(sightShare + (wanted ? tpf : -tpf) / 1.1f, 0, 1);

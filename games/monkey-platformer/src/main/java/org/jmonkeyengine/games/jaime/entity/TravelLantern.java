@@ -121,7 +121,8 @@ public final class TravelLantern extends Entity {
             return;
         }
         if (distance < NEAR && Math.abs(p.y - place.y) < 1 && session.isPlaying() && session.getPlayer().isGrounded()) {
-            if (filled == 1) {
+            // from beside the basket, putting down what he carries comes first
+            if (filled == 1 && (distance < INSIDE || !session.getRules().isCarrying())) {
                 session.offer("Fly to " + world.getTitle(), () -> {
                     if (distance > INSIDE) {
                         session.getPlayer().place(place.add(0, .15f, 0), session.getPlayer().getFacing());

@@ -459,7 +459,8 @@ public final class Session implements PlayerListener {
         for (World world : World.available(assets)) {
             int missing = getNeeded(world) - count;
             if (missing == 0) {
-                hint(world.getTitle() + " is open! Its great lantern waits in the harbor, or pause and choose \"Other worlds\".");
+                hint(world.getTitle() + " is open! " + (world == World.BIG_PINCH ? "The boat" : "Its great lantern")
+                        + " waits in the harbor, or pause and choose \"Other worlds\".");
                 return;
             } else if (missing > 0) {
                 hint(missing + (missing == 1 ? " more lantern opens " : " more lanterns open ") + world.getTitle() + ".");

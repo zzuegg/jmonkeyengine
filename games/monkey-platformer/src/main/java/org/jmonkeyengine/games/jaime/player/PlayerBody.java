@@ -127,6 +127,7 @@ public final class PlayerBody {
     private List<Vector3f> scraps = List.of();
     private boolean fixed;
     private final Vector3f wind = new Vector3f();
+    private float hookRest;                                    // seconds until he can catch the hook again that he let go of
     private final Vector3f carrier = new Vector3f();            // the velocity of what carries him through the air
     private boolean carried;
     private float carryRest;                                    // just got out, so he is not caught at once again
@@ -276,6 +277,7 @@ public final class PlayerBody {
             fly(in, dt);
         }
         carried = false;
+        hookRest = grounded ? 0 : hookRest - dt;
         applyWind(dt);
         if (move != Move.CLIMB) {
             advance(dt);
@@ -955,7 +957,7 @@ public final class PlayerBody {
         for (Hook h : hooks) {
             Vector3f d = h.position.subtract(from);
             float distance = d.length();
-            if (distance > h.reach || d.y < .8f || h == hook && !grounded && moveTime < 1) {     // on to the next one
+            if (distance > h.reach || d.y < .8f || h == hook && hookRest > 0) {     // on to the next one
                 continue;
             }
             float ahead = d.x * FastMath.sin(facing) + d.z * FastMath.cos(facing);
@@ -977,6 +979,7 @@ public final class PlayerBody {
         if (jumpBuffer > 0 && moveTime > .12f || in.crouch || in.ability && moveTime > .35f) {
             boolean leap = jumpBuffer > 0;
             jumpBuffer = 0;
+            hookRest = 1;
             cutJump = true;
             airTime = COYOTE;
             set(leap ? Move.JUMP : Move.FALL);
