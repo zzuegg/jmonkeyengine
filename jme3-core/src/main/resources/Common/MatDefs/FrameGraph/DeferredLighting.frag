@@ -9,6 +9,7 @@
 #import "Common/ShaderLib/DepthSurface.glsllib"
 #ifdef LAMP_SHADOWS
     #import "Common/ShaderLib/LampShadows.glsllib"
+    #import "Common/ShaderLib/AreaShadows.glsllib"
     // The normal of the mesh, and how far the position can be wrong.
     vec3 meshNormal;
     float positionError;
@@ -131,6 +132,32 @@ void readLight(int index, vec3 normal, out vec4 light0, out vec4 light1, out vec
     #endif
 }
 
+#ifdef AREA_LIGHTS
+    /** Returns how much of a light with a size reaches wPosition, for diffuse light and reflections. */
+    vec2 getAreaShadow(AreaLight area, vec3 normal, vec3 viewDirection, float roughness) {
+        #ifdef LAMP_SHADOWS
+            return AreaShadows_getLight(area, wPosition, meshNormal, normal, viewDirection, roughness, positionError);
+        #else
+            return vec2(1.0);
+        #endif
+    }
+
+    /**
+     * Returns how much of a light with a size gets to the other side of a thin object. Only
+     * shadows on that side stop it.
+     *
+     * @param way how thick the object is
+     */
+    float getAreaShadowBehind(AreaLight area, vec3 normal, float way) {
+        #ifdef LAMP_SHADOWS
+            return AreaShadows_getLight(area, wPosition - normal * way, -meshNormal, -normal, -normal, 1.0,
+                    positionError).x;
+        #else
+            return 1.0;
+        #endif
+    }
+#endif
+
 /** The light model of the Lighting material, see SPLighting.frag. */
 vec3 computePhong(GBufferSurface surface, vec3 position, vec3 fromCamera, vec3 viewDirection, ClusterRange lights) {
     vec3 color = vec3(0.0);
@@ -152,7 +179,8 @@ vec3 computePhong(GBufferSurface surface, vec3 position, vec3 fromCamera, vec3 v
             AreaLight area;
             if (AreaLights_read(ClusteredLights_getIndex(lights, i), area)) {
                 color += AreaLights_shade(area, position, surface.normal, viewDirection, surface.baseColor,
-                        surface.emission, 0.0, surface.roughness);
+                        surface.emission, 0.0, surface.roughness,
+                        getAreaShadow(area, surface.normal, viewDirection, surface.roughness));
                 continue;
             }
         #endif
@@ -286,23 +314,24 @@ void main() {
         #ifdef AREA_LIGHTS
             AreaLight area;
             if (AreaLights_read(ClusteredLights_getIndex(lights, i), area)) {
+                vec2 lit = getAreaShadow(area, surface.normal, surface.viewDir, surface.roughness);
                 vec3 areaLight = AreaLights_shade(area, wPosition, surface.normal, surface.viewDir,
-                        surface.diffuseColor, surface.fZero, surface.roughness);
+                        surface.diffuseColor, surface.fZero, 1.0, surface.roughness, lit);
                 surface.directLightContribution += areaLight;
                 if (isLeaf) {
                     // As much as from a small light right behind the leaf.
-                    leafLight += 0.8 * AreaLights_shade(area, wPosition, -surface.normal, surface.viewDir,
+                    leafLight += 0.8 * getAreaShadowBehind(area, surface.normal, 0.0) * AreaLights_shade(area, wPosition, -surface.normal, surface.viewDir,
                             vec3(1.0), vec3(0.0), 0.0, surface.roughness);
                 }
                 #ifdef SUBSURFACE
                     if (scatters) {
                         // The diffuse light is what a white surface adds to the reflections.
                         subsurfaceLight += (1.0 - transmittance) * (AreaLights_shade(area, wPosition,
-                                surface.normal, surface.viewDir, vec3(1.0), surface.fZero, surface.roughness)
-                                - areaLight);
+                                surface.normal, surface.viewDir, vec3(1.0), surface.fZero, 1.0,
+                                surface.roughness, lit) - areaLight);
                         if (data.translucency > 0.0) {
-                            subsurfaceLight += transmittance * AreaLights_shade(area, wPosition,
-                                    -surface.normal, surface.viewDir, vec3(1.0), vec3(0.0), 0.0, surface.roughness);
+                            subsurfaceLight += transmittance * getAreaShadowBehind(area, surface.normal, wayThrough)
+                                    * AreaLights_shade(area, wPosition, -surface.normal, surface.viewDir, vec3(1.0), vec3(0.0), 0.0, surface.roughness);
                         }
                     }
                 #endif

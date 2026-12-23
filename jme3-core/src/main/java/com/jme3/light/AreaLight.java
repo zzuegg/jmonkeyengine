@@ -67,8 +67,8 @@ import java.util.Objects;
  * Area lights need a {@link com.jme3.renderer.framegraph.FrameGraph} with
  * {@link com.jme3.renderer.framegraph.technique.ForwardPlusLighting} or
  * {@link com.jme3.renderer.framegraph.technique.DeferredLighting}, and light objects with the
- * materials PBRLighting and Lighting. Everything else ignores them. They have no shadows. Like all
- * lights in clusters, they belong to a node that contains all visible objects, for example
+ * materials PBRLighting and Lighting. Everything else ignores them. They have soft shadows with
+ * {@link com.jme3.renderer.framegraph.technique.LampShadows}. Like all lights in clusters, they belong to a node that contains all visible objects, for example
  * the root node.
  */
 public final class AreaLight extends Light {

@@ -37,6 +37,7 @@ struct AreaLight {
     vec3 halfWidth;
     float twoSided;
     vec3 halfHeight;
+    int shadowMap; // for AreaShadows.glsllib, or 0
 };
 
 /**
@@ -58,11 +59,13 @@ bool AreaLights_read(int index, out AreaLight light) {
     light.invRange = data1.w;
     light.halfWidth = data2.xyz;
     light.halfHeight = vec3(0.0);
+    light.shadowMap = 0;
     if (data0.w - more * 100.0 != 5.0) {
         return false;
     }
     ClusteredLights_readRaw(int(more) - 1, data0, data1, data2);
     light.halfHeight = data0.xyz;
+    light.shadowMap = int(data0.w);
     return true;
 }
 
@@ -94,10 +97,12 @@ float AreaLights_integrate(vec3 center, vec3 right, vec3 up, vec2 corner, int co
     float sum = 0.0;
     vec3 leaving = vec3(0.0);
     vec3 entering = vec3(0.0);
-    vec3 last = center + right * corner.x + up * corner.y;
+    vec3 first = center + right * corner.x + up * corner.y;
+    vec3 last = first;
     for (int i = 0; i < corners; i++) {
         corner = vec2(corner.x * turn.x - corner.y * turn.y, corner.x * turn.y + corner.y * turn.x);
-        vec3 next = center + right * corner.x + up * corner.y;
+        // Exactly the first one again at the end, or a corner on the horizon could be above it only once.
+        vec3 next = i == corners - 1 ? first : center + right * corner.x + up * corner.y;
         if (last.z > 0.0 || next.z > 0.0) {
             vec3 a = last;
             vec3 b = next;
@@ -162,6 +167,42 @@ float AreaLights_flatten(inout AreaLight light, vec3 position) {
     return fade * fade;
 }
 
+/** Returns how large a triangle looks from the origin, as a part of the whole sphere. */
+float AreaLights_getSphereShare(vec3 a, vec3 b, vec3 c) {
+    float volume = abs(dot(a, cross(b, c)));
+    vec3 lengths = vec3(length(a), length(b), length(c));
+    float share = lengths.x * lengths.y * lengths.z + dot(a, b) * lengths.z + dot(a, c) * lengths.y
+            + dot(b, c) * lengths.x;
+    return atan(volume, share) / 6.28318531;
+}
+
+/**
+ * Returns how large the light looks from a point, as a part of the whole sphere and with its
+ * falloff. That is how much light a point in fog gets.
+ *
+ * @param directions receives the directions to four places of the light, with a length of 1
+ */
+float AreaLights_getLightInAir(AreaLight light, vec3 position, out vec3 directions[4]) {
+    float fade = AreaLights_flatten(light, position);
+    vec3 half0 = 0.5 * (light.halfWidth + light.halfHeight);
+    vec3 half1 = 0.5 * (light.halfWidth - light.halfHeight);
+    directions[0] = normalize(light.center + half0);
+    directions[1] = normalize(light.center - half0);
+    directions[2] = normalize(light.center + half1);
+    directions[3] = normalize(light.center - half1);
+    if (fade <= 0.0) {
+        return 0.0;
+    }
+    // A rectangle that is as large as the ellipse
+    float size = light.shape > 0.5 && light.shape < 2.5 ? 0.88622693 : 1.0;
+    vec3 right = light.halfWidth * size;
+    vec3 up = light.halfHeight * size;
+    vec3 a = light.center - right - up;
+    vec3 b = light.center + right + up;
+    return fade * (AreaLights_getSphereShare(a, light.center + right - up, b)
+            + AreaLights_getSphereShare(a, light.center - right + up, b));
+}
+
 /** Calculates how much light the shape gives in a space with the normal as z axis. */
 float AreaLights_integrate(AreaLight light, mat3 toSpace, int corners) {
     vec3 center = toSpace * light.center;
@@ -185,9 +226,10 @@ float AreaLights_integrate(AreaLight light, mat3 toSpace, int corners) {
  * @param specular the color of reflections from the front
  * @param grazing the color of reflections at low angles, usually 1
  * @param roughness perceptual
+ * @param lit the part of the light that is not in shadow, for diffuse light and for reflections
  */
 vec3 AreaLights_shade(AreaLight light, vec3 position, vec3 normal, vec3 view, vec3 diffuse, vec3 specular,
-        float grazing, float roughness) {
+        float grazing, float roughness, vec2 lit) {
     float fade = AreaLights_flatten(light, position);
     if (fade <= 0.0) {
         return vec3(0.0);
@@ -207,8 +249,13 @@ vec3 AreaLights_shade(AreaLight light, vec3 position, vec3 normal, vec3 view, ve
     mat3 toLobe = mat3(lobe.x, 0.0, lobe.z, 0.0, 1.0, 0.0, lobe.y, 0.0, lobe.w) * toSurface;
 
     vec3 reflected = specular * share.x + grazing * share.y;
-    return light.color * fade * (diffuse * (1.0 - reflected) * AreaLights_integrate(light, toSurface, 8)
-            + reflected * AreaLights_integrate(light, toLobe, 16));
+    return light.color * fade * (diffuse * (1.0 - reflected) * (lit.x * AreaLights_integrate(light, toSurface, 8))
+            + reflected * (lit.y * AreaLights_integrate(light, toLobe, 16)));
+}
+
+vec3 AreaLights_shade(AreaLight light, vec3 position, vec3 normal, vec3 view, vec3 diffuse, vec3 specular,
+        float grazing, float roughness) {
+    return AreaLights_shade(light, position, normal, view, diffuse, specular, grazing, roughness, vec2(1.0));
 }
 
 vec3 AreaLights_shade(AreaLight light, vec3 position, vec3 normal, vec3 view, vec3 diffuse, vec3 specular,

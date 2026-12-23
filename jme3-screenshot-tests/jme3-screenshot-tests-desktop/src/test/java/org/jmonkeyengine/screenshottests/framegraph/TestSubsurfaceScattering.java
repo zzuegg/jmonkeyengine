@@ -335,13 +335,14 @@ class TestSubsurfaceScattering {
      */
     @Test
     void lightShinesThroughThinWall() throws Exception {
-        float[][] middle = new float[7][];
-        for (int variant = 0; variant < 7; variant++) {
+        float[][] middle = new float[10][];
+        for (int variant = 0; variant < 10; variant++) {
             float translucency = variant == 0 ? 0f : 0.9f;
-            // The last three are lit by a lamp instead of the sun.
+            // Then three are lit by a lamp instead of the sun, and three by a light with a size.
             boolean lamp = variant >= 4;
-            boolean shadows = variant == 2 || variant == 3 || variant >= 5;
-            boolean blocked = variant == 3 || variant == 6;
+            boolean area = variant >= 7;
+            boolean shadows = variant == 2 || variant == 3 || variant >= 5 && variant != 7;
+            boolean blocked = variant == 3 || variant == 6 || variant == 9;
             Frame frame = render(160, 120, app -> {
                 app.getCamera().setLocation(new Vector3f(0f, 0f, 4f));
                 app.getCamera().lookAt(Vector3f.ZERO, Vector3f.UNIT_Y);
@@ -352,7 +353,8 @@ class TestSubsurfaceScattering {
                 }
                 app.getRootNode().setShadowMode(ShadowMode.CastAndReceive);
                 DirectionalLight sun = new DirectionalLight(new Vector3f(0f, 0f, 1f), ColorRGBA.White.mult(4f));
-                app.getRootNode().addLight(lamp
+                app.getRootNode().addLight(area ? new AreaLight(AreaLight.Shape.Sphere, 0.5f, 0.5f,
+                        new Vector3f(0f, 0f, -3f), ColorRGBA.White.mult(144f)) : lamp
                         ? new PointLight(new Vector3f(0f, 0f, -6f), ColorRGBA.White.mult(144f), 100f) : sun);
                 FrameGraph graph = setPipeline(app, new SubsurfaceScattering());
                 if (shadows && lamp) {
@@ -372,6 +374,7 @@ class TestSubsurfaceScattering {
                 - 0.25 * Math.exp(-5) - 0.75 * Math.exp(-5 / 3.0));
         assertEquals(red, middle[1][0], 0.03, "Red light through a thin wall");
         assertTrue(middle[4][0] > 0.25f, "No light of a lamp through a thin wall");
+        assertTrue(middle[7][0] > 0.25f, "No light of an area light through a thin wall");
         assertTrue(middle[1][0] > middle[1][1] && middle[1][1] > 1.5f * middle[1][2], "Not red");
         for (int c = 0; c < 3; c++) {
             assertEquals(middle[1][c], middle[2][c], 0.02f, "The wall shadows itself");
@@ -379,6 +382,8 @@ class TestSubsurfaceScattering {
             assertEquals(0f, middle[3][c], 0.07f, "No shadow on the other side");
             assertEquals(middle[4][c], middle[5][c], 0.02f, "The wall shadows itself from a lamp");
             assertEquals(0f, middle[6][c], 0.07f, "No shadow of a lamp on the other side");
+            assertEquals(middle[7][c], middle[8][c], 0.02f, "The wall shadows itself from an area light");
+            assertEquals(0f, middle[9][c], 0.07f, "No shadow of an area light on the other side");
         }
     }
 
@@ -529,6 +534,8 @@ class TestSubsurfaceScattering {
                 } else if (kind == LightKind.AREA) {
                     app.getRootNode().addLight(new AreaLight(AreaLight.Shape.Sphere, 1f, 1f,
                             new Vector3f(2f, 1f, 4f), ColorRGBA.White.mult(10f)));
+                    graph.setTechnique(RenderSlots.SHADOWS, new LampShadows());
+                    app.getRootNode().setShadowMode(ShadowMode.CastAndReceive);
                 } else if (kind == LightKind.BOUNCED) {
                     graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, new ProbeGlobalIllumination());
                 }

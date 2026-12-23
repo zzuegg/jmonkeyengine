@@ -35,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.app.SimpleApplication;
 import com.jme3.light.AmbientLight;
+import com.jme3.light.AreaLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
 import com.jme3.light.LightProbe;
@@ -66,6 +67,8 @@ import com.jme3.texture.TextureCubeMap;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
 import org.jmonkeyengine.screenshottests.framegraph.HdrRenderer.Frame;
@@ -141,6 +144,8 @@ class TestVolumetricLight {
 
     // --------------------------------------------------------- exact integration
 
+    private final Map<AreaLight, List<double[]>> areaParts = new ConcurrentHashMap<>();
+
     /** Returns the distance to the closest box, or infinity. */
     private float hit(Vector3f from, Vector3f direction) {
         float closest = Float.POSITIVE_INFINITY;
@@ -195,6 +200,21 @@ class TestVolumetricLight {
                 continue;
             }
             Vector3f to;
+            if (light instanceof AreaLight) {
+                for (double[] part : areaParts.computeIfAbsent((AreaLight) light, l -> TestAreaLights.split(l, l.getShape() == AreaLight.Shape.Rectangle ? 4 : 3))) {
+                    to = new Vector3f((float) part[0], (float) part[1], (float) part[2]).subtractLocal(p);
+                    float distance = to.length();
+                    to.divideLocal(distance);
+                    double facing = -(to.x * part[3] + to.y * part[4] + to.z * part[5]);
+                    if (facing > 0 && !(hit(p, to) < distance)) {
+                        // Not more than half of all directions
+                        sum += amount * facing * part[6] / (distance * distance + part[6] / (2 * Math.PI))
+                                / (4 * Math.PI) * (1 - g * g)
+                                / Math.pow(1 + g * g - 2 * g * to.dot(ray), 1.5);
+                    }
+                }
+                continue;
+            }
             if (light instanceof DirectionalLight) {
                 to = ((DirectionalLight) light).getDirection().negate();
                 amount *= hit(p, to) < Float.POSITIVE_INFINITY ? 0f : 1f;
@@ -235,7 +255,8 @@ class TestVolumetricLight {
             from.scaleAdd(start, ray, from);
         }
         end = Math.min(end, hit(from, ray));
-        int steps = 600;
+        // Each light with a size is many lights here.
+        int steps = lights.stream().noneMatch(AreaLight.class::isInstance) ? 600 : 300;
         double sum = 0;
         double through = 1;
         float[] scattered = new float[1];
@@ -434,6 +455,39 @@ class TestVolumetricLight {
             createHall(app);
             addLamps(app);
         }, 0.05, 0.2);
+    }
+
+    /** A lit panel behind the pillars, and a tube above them. */
+    private void addAreaLights(SimpleApplication app) {
+        useLampShadows(app);
+        AreaLight panel = new AreaLight(AreaLight.Shape.Rectangle, 3f, 1.5f, new Vector3f(-1f, 2.5f, -11f),
+                new ColorRGBA(12f, 12f, 12f, 1f));
+        panel.setDirection(new Vector3f(0.2f, 0f, 1f), Vector3f.UNIT_Y);
+        add(app, panel);
+        add(app, new AreaLight(AreaLight.Shape.Tube, 4f, 0.3f, new Vector3f(3f, 5f, -6f),
+                new ColorRGBA(8f, 8f, 8f, 1f)));
+    }
+
+    @Test
+    void areaLightsCastShadowsIntoFog() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        repeat(steps, 40);
+        run("area-shadows", steps, app -> {
+            createHall(app);
+            addAreaLights(app);
+            // Close to the lights, the few points of the exact result can be seen. Without shadows it
+            // is 0.54 and 1.7.
+        }, 0.26, 0.85);
+    }
+
+    @Test
+    void beamsOfAreaLightsDoNotFlicker() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        repeat(steps, 48);
+        checkFlicker("area shadows", steps, app -> {
+            removeLights(app);
+            addAreaLights(app);
+        }, 0.008);
     }
 
     @Test
@@ -896,6 +950,7 @@ class TestVolumetricLight {
         StringBuilder problems = new StringBuilder();
         int[] next = new int[1];
         SimpleApplication[] application = new SimpleApplication[1];
+        Frame[] last = new Frame[1];
         HdrRenderer.render(WIDTH, HEIGHT, app -> {
             application[0] = app;
             start(app, 0f);
@@ -903,9 +958,10 @@ class TestVolumetricLight {
             setup.accept(app);
         }, steps, frame -> {
             if (++next[0] == steps.size()) {
-                compare(problems, name, frame, application[0].getCamera(), rms, worst);
+                last[0] = frame;
             }
         });
+        compare(problems, name, last[0], application[0].getCamera(), rms, worst);
         finish(problems);
     }
 

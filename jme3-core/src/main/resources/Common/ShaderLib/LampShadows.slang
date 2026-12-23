@@ -9,14 +9,14 @@ module LampShadows;
 import Common.ShaderLib.Lights;
 
 #if defined(LAMP_SHADOWS) && defined(CLUSTERED_LIGHTS)
-Sampler2D m_LampShadowMap;
+public Sampler2D m_LampShadowMap;
 
 // These must match LampShadowMap.java and ShadowTiles.java.
-static const int LAMP_SHADOW_UNITS = 64;
+public static const int LAMP_SHADOW_UNITS = 64;
 static const int LAMP_SHADOW_TILE_BORDER = 11;
-static const float LAMP_SHADOW_DEPTH = 65535.0 / 65536.0;
+public static const float LAMP_SHADOW_DEPTH = 65535.0 / 65536.0;
 // Each row is an axis of the cube.
-static const float3x3 LAMP_SHADOW_CUBE = float3x3(21.0 / 31.0, -6.0 / 31.0, 22.0 / 31.0,
+public static const float3x3 LAMP_SHADOW_CUBE = float3x3(21.0 / 31.0, -6.0 / 31.0, 22.0 / 31.0,
         14.0 / 31.0, 27.0 / 31.0, -6.0 / 31.0, -18.0 / 31.0, 14.0 / 31.0, 21.0 / 31.0);
 static const float3 LAMP_SHADOW_CONE_SIDE = float3(0.381966, 0.618034, 1.0);
 
@@ -49,7 +49,12 @@ struct Place {
  * Gather: (0, 1), (1, 1), (1, 0), (0, 0).
  */
 float4 fetch(Receiver receiver, int2 texel) {
-    int2 first = clamp(texel, int2(0, 0), int2(receiver.size - 2, receiver.size - 2)) + receiver.tile;
+    return gatherLampShadow(clamp(texel, int2(0, 0), int2(receiver.size - 2, receiver.size - 2))
+            + receiver.tile) * receiver.depthScale;
+}
+
+/** Reads near distance / distance of 2x2 texels, for AreaShadows.slang. The order is that of Gather. */
+public float4 gatherLampShadow(int2 first) {
 #ifdef JME_GLSL300
     float4 depths = float4(m_LampShadowMap.Load(int3(first + int2(0, 1), 0)).r,
             m_LampShadowMap.Load(int3(first + int2(1, 1), 0)).r,
@@ -60,7 +65,7 @@ float4 fetch(Receiver receiver, int2 texel) {
     m_LampShadowMap.GetDimensions(size.x, size.y);
     float4 depths = m_LampShadowMap.Gather((float2(first) + 1.0) / size);
 #endif
-    return (1.0 - depths * LAMP_SHADOW_DEPTH) * receiver.depthScale;
+    return 1.0 - depths * LAMP_SHADOW_DEPTH;
 }
 
 /**

@@ -13,6 +13,9 @@
     #import "Common/ShaderLib/AreaLights.glsllib"
     #ifdef LAMP_SHADOWS
         #import "Common/ShaderLib/LampShadows.glsllib"
+        #ifdef AREA_LIGHTS
+            #import "Common/ShaderLib/AreaShadows.glsllib"
+        #endif
     #endif
 #endif
 
@@ -265,17 +268,26 @@ void main(){
                 AreaLight area;
                 if (i >= g_LightCount
                         && AreaLights_read(ClusteredLights_getIndex(clusterLights, i - g_LightCount), area)) {
-                    AreaLights_toView(area, g_ViewMatrix);
                     #ifdef NORMALMAP
                         vec3 areaNormal = normalize(tbnMat * normal);
                     #else
                         vec3 areaNormal = normal;
                     #endif
+                    // The width of the highlight is the same as with physical light models.
+                    float areaRoughness = pow(2.0 / (max(m_Shininess, 0.0) + 2.0), 0.25);
+                    vec2 areaLit = vec2(1.0);
+                    #ifdef LAMP_SHADOWS
+                        // The maps are in the world.
+                        mat3 toView = mat3(g_ViewMatrix);
+                        areaLit = AreaShadows_getLight(area, (vPos - g_ViewMatrix[3].xyz) * toView,
+                                normalize(vNormal) * toView, areaNormal * toView, normalize(toCamera) * toView,
+                                areaRoughness, 0.0);
+                    #endif
+                    AreaLights_toView(area, g_ViewMatrix);
                     gl_FragColor.rgb += AreaLights_shade(area, vPos, areaNormal, normalize(toCamera),
                             DiffuseSum.rgb * diffuseColor.rgb,
                             m_Shininess > 1.0 ? SpecularSum * specularColor.rgb : vec3(0.0), 0.0,
-                            // The width of the highlight is the same as with physical light models.
-                            pow(2.0 / (max(m_Shininess, 0.0) + 2.0), 0.25));
+                            areaRoughness, areaLit);
                     continue;
                 }
             #endif

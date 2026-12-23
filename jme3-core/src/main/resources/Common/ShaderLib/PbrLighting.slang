@@ -21,6 +21,7 @@ module PbrLighting;
 import Common.ShaderLib.PBR;
 import Common.ShaderLib.Lights;
 import Common.ShaderLib.AreaLights;
+import Common.ShaderLib.AreaShadows;
 import Common.ShaderLib.GlobalIllumination;
 import Common.ShaderLib.LightProbes;
 import Common.ShaderLib.LampShadows;
@@ -402,8 +403,10 @@ struct Shading {
 #if defined(AREA_LIGHTS) && defined(CLUSTERED_LIGHTS)
     /**
      * Computes the reflection of a light with a size and a color of 1.
+     *
+     * @param area the same light
      */
-    Layers shadeArea(AreaView light) {
+    Layers shadeArea(AreaView light, AreaLight area) {
         float3 normal = surface.normal;
         float3 view = surface.viewDirection;
 #ifdef ANISOTROPY
@@ -412,6 +415,7 @@ struct Shading {
 #else
         float roughness = sqrt(alpha);
 #endif
+        float2 lit = getAreaShadow(area, surface.position, surface.geometryNormal, normal, view, roughness, 0.0);
         float2 share;
         float reflection = light.getReflection(normal, view, roughness, share);
 #ifdef RETROREFLECTION
@@ -422,22 +426,24 @@ struct Shading {
         float3 reflected = specularColor * share.x + grazingColor * share.y;
 
         Layers result;
-        result.diffuse = diffuseColor * (1.0 - reflected) * light.getDiffuse(normal);
-        result.specular = reflected * reflection;
+        result.diffuse = diffuseColor * (1.0 - reflected) * (lit.x * light.getDiffuse(normal));
+        result.specular = reflected * (lit.y * reflection);
 #ifdef DIFFUSE_TRANSMISSION
-        result.diffuse = lerp(result.diffuse, surface.getDiffuseColor(
-                surface.diffuseTransmissionColor) * light.getDiffuse(-normal), surface.diffuseTransmission);
+        float litBehind = getAreaShadow(area, surface.position, -surface.geometryNormal, -normal, -normal, 1.0,
+                0.0).x;
+        result.diffuse = lerp(result.diffuse, surface.getDiffuseColor(surface.diffuseTransmissionColor)
+                * (litBehind * light.getDiffuse(-normal)), surface.diffuseTransmission);
 #endif
 #ifdef SHEEN
         result.belowSheen = getBelowSheen(sheenAlbedoOfView);
         float2 sheenShare;
-        result.sheen = surface.sheenColor * sheenAlbedoOfView
+        result.sheen = surface.sheenColor * (lit.x * sheenAlbedoOfView)
                 * light.getReflection(normal, view, surface.sheenRoughness, sheenShare);
 #endif
 #ifdef CLEARCOAT
         float2 clearcoatShare;
         float clearcoat = light.getReflection(surface.clearcoatNormal, view, sqrt(clearcoatAlpha), clearcoatShare);
-        result.clearcoat = surface.clearcoat * clearcoat * (CLEARCOAT_F0 * clearcoatShare.x + clearcoatShare.y);
+        result.clearcoat = surface.clearcoat * (lit.y * clearcoat) * (CLEARCOAT_F0 * clearcoatShare.x + clearcoatShare.y);
 #endif
         return result;
     }
@@ -566,7 +572,7 @@ public float3 shade(PbrSurface surface, out LightFromBehind behind) {
         if (readAreaLight(lights, i, area)) {
             AreaView view = AreaView(area, surface.position);
             if (any(view.color > 0.0)) {
-                result += shading.shadeArea(view).combine(shading.belowClearcoat) * view.color;
+                result += shading.shadeArea(view, area).combine(shading.belowClearcoat) * view.color;
             }
             continue;
         }

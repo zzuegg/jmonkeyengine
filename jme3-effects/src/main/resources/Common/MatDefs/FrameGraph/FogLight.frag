@@ -1,6 +1,9 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
 #define CLUSTERED_LIGHTS
 #import "Common/ShaderLib/ClusteredLights.glsllib"
+#ifdef AREA_LIGHTS
+    #import "Common/ShaderLib/AreaLights.glsllib"
+#endif
 #import "Common/ShaderLib/Depth.glsllib"
 #import "Common/ShaderLib/Lighting.glsllib"
 #import "Common/MatDefs/FrameGraph/FogCells.glsllib"
@@ -9,6 +12,7 @@
 #endif
 #ifdef LAMP_SHADOWS
     #import "Common/ShaderLib/LampShadows.glsllib"
+    #import "Common/ShaderLib/AreaShadows.glsllib"
 #endif
 
 // Finds the density of the fog in each cell, and the light that it scatters to the camera.
@@ -100,7 +104,7 @@ vec4 getFog(vec3 fromCamera, int slice) {
     return fog;
 }
 
-vec3 getLight(vec3 position, vec3 fromCamera, vec3 ray, vec3 shadowPlaces[SHADOW_SAMPLES]) {
+vec3 getLight(vec3 position, vec3 fromCamera, vec3 ray, vec3 shadowPlaces[SHADOW_SAMPLES], vec3 random) {
     // The mean light, plus more from the side that the fog scatters more light from.
     vec3 sum = max(m_Ambient[0] + m_Anisotropy
             * (m_Ambient[1] * ray.x + m_Ambient[2] * ray.y + m_Ambient[3] * ray.z), vec3(0.0));
@@ -112,6 +116,33 @@ vec3 getLight(vec3 position, vec3 fromCamera, vec3 ray, vec3 shadowPlaces[SHADOW
         vec4 light1;
         vec4 light2;
         int shadowMap;
+        #ifdef AREA_LIGHTS
+        AreaLight area;
+        if (AreaLights_read(ClusteredLights_getIndex(lights, i), area)) {
+            // Close to the light, how large it looks changes a lot within a cell, not only the shadows.
+            float amount = 0.0;
+            for (int k = 0; k < SHADOW_SAMPLES; k++) {
+                vec3 place = g_CameraPosition + shadowPlaces[k];
+                vec3 toLight[4];
+                float share = AreaLights_getLightInAir(area, place, toLight);
+                if (share <= 0.0) {
+                    continue;
+                }
+                share *= 0.25 * (getPhase(dot(toLight[0], ray)) + getPhase(dot(toLight[1], ray))
+                        + getPhase(dot(toLight[2], ray)) + getPhase(dot(toLight[3], ray)));
+                #ifdef LAMP_SHADOWS
+                    // Another part of the light for each place
+                    vec3 point = fract(random + float(k) * vec3(0.0, 0.6180339887, 0.4142135624));
+                    point.x = (point.x + float(k)) / float(SHADOW_SAMPLES);
+                    share *= AreaShadows_getLightInAir(area, place, point);
+                #endif
+                amount += share;
+            }
+            // The color of the light is that of its surface.
+            sum += area.color * (amount / float(SHADOW_SAMPLES));
+            continue;
+        }
+        #endif
         ClusteredLights_read(ClusteredLights_getIndex(lights, i), light0, light1, light2, shadowMap);
         vec4 direction;
         vec3 vector;
@@ -157,14 +188,19 @@ vec4 sampleCell(ivec3 cell, vec3 offset) {
     }
     vec3 ray = normalize(m_ViewToWorld * FogCells_getRay((vec2(cell.xy) + offset.xy) / m_FogGridData[0].xy));
     vec3 shadowPlaces[SHADOW_SAMPLES];
-    #if defined(SUN_SHADOWS) || defined(LAMP_SHADOWS)
+    #if defined(SUN_SHADOWS) || defined(LAMP_SHADOWS) || defined(AREA_LIGHTS)
         for (int i = 0; i < SHADOW_SAMPLES; i++) {
-            // More places, because shadows have the finest details.
+            // More places, because shadows and lights with a size have the finest details.
             vec3 place = fract(offset + float(i) * vec3(0.8191725134, 0.6710436067, 0.5497004779));
             shadowPlaces[i] = m_ViewToWorld * getPlace(cell, place);
         }
     #endif
-    vec4 result = vec4(fog.rgb * getLight(position, fromCamera, ray, shadowPlaces), fog.a);
+    // Other points of lights with a size than in the cells around. Together they show how much the
+    // light varies, and that is how much FogBlend.frag lets a cell differ from them.
+    vec3 random = fract(offset.zxy * 7.0 + float(cell.x) * vec3(0.8191725134, 0.6710436067, 0.5497004779)
+            + float(cell.y) * vec3(0.2360679775, 0.4142135624, 0.7320508076)
+            + float(cell.z) * vec3(0.6457513111, 0.3166247904, 0.6055512755));
+    vec4 result = vec4(fog.rgb * getLight(position, fromCamera, ray, shadowPlaces, random), fog.a);
     // One broken value, from a light with a wrong color for example, would spread and stay.
     return any(isnan(result)) || any(isinf(result)) ? vec4(0.0) : result;
 }
