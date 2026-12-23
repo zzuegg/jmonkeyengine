@@ -34,8 +34,11 @@ package com.jme3.ui.editor;
 import com.jme3.bounding.BoundingBox;
 import com.jme3.bounding.BoundingSphere;
 import com.jme3.bounding.BoundingVolume;
+import com.jme3.collision.CollisionResult;
+import com.jme3.collision.CollisionResults;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
+import com.jme3.math.Plane;
 import com.jme3.math.Ray;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
@@ -45,12 +48,13 @@ import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.queue.RenderQueue;
+import com.jme3.scene.Geometry;
 import com.jme3.scene.Spatial;
-import com.jme3.texture.FrameBuffer;
 import com.jme3.texture.FrameBuffer.FrameBufferTarget;
+import com.jme3.texture.FrameBuffer;
 import com.jme3.texture.Image.Format;
-import com.jme3.texture.Texture;
 import com.jme3.texture.Texture2D;
+import com.jme3.texture.Texture;
 import com.jme3.texture.image.ColorSpace;
 import com.jme3.ui.Painter;
 import com.jme3.ui.UiElement;
@@ -258,6 +262,67 @@ public class SceneView extends UiElement implements UiRoot.Updating {
         Vector2f p = event.getPoint(this);
         return p == null || getWidth() <= 0 || getHeight() <= 0 ? null
                 : rayAt(camera, p.x / getWidth(), p.y / getHeight());
+    }
+
+    /**
+     * Finds what is below the pointer.
+     *
+     * @param event an event of this element or one in it
+     * @return the closest geometry, or null if there is none
+     */
+    public Geometry pick(PointerEvent event) {
+        CollisionResult hit = hit(event);
+        return hit == null ? null : hit.getGeometry();
+    }
+
+    /**
+     * Finds where something that is dropped into the view should be.
+     *
+     * @param event an event of this element or one in it
+     * @return the closest point of the scene below the pointer, else a point on
+     *     the ground around the center, or null if there is neither
+     */
+    public Vector3f pickPoint(PointerEvent event) {
+        CollisionResult hit = hit(event);
+        if (hit != null) {
+            return hit.getContactPoint().clone();
+        }
+        Ray ray = getRay(event);
+        Vector3f point = new Vector3f();
+        return ray != null && ray.intersectsWherePlane(new Plane(Vector3f.UNIT_Y, 0), point) ? point : null;
+    }
+
+    private CollisionResult hit(PointerEvent event) {
+        Ray ray = getRay(event);
+        CollisionResults hits = new CollisionResults();
+        if (ray != null) {
+            scene.collideWith(ray, hits);
+        }
+        for (CollisionResult hit : hits) {
+            if (hit.getGeometry().getCullHint() != CullHint.Always
+                    && hit.getGeometry().getQueueBucket() != RenderQueue.Bucket.Sky) {
+                return hit;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Returns the scene.
+     *
+     * @return the root of the scene that is shown
+     */
+    public Spatial getScene() {
+        return scene;
+    }
+
+    /** Converts a point in the world to a point of an element with the picture of a camera. */
+    static Vector2f project(Camera camera, Vector3f world, float width, float height) {
+        Vector3f p = camera.getScreenCoordinates(world);
+        float w = camera.getWidth() * (camera.getViewPortRight() - camera.getViewPortLeft());
+        float h = camera.getHeight() * (camera.getViewPortTop() - camera.getViewPortBottom());
+        return new Vector2f((p.x - camera.getViewPortLeft() * camera.getWidth()) / w * width,
+                (camera.getViewPortTop() * camera.getHeight() - p.y) / h * height);
     }
 
     /** The ray at a point of the picture, from 0 to 1, with y down. */
