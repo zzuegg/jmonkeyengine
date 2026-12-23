@@ -1,0 +1,82 @@
+#ifndef __FOG_CELLS_LIB__
+#define __FOG_CELLS_LIB__
+#import "Common/ShaderLib/FogGrid.glsllib"
+
+// Shared by the passes of VolumetricLight that work on the cells of the grid.
+
+// Turns positions in the view into view space positions at a distance of 1.
+uniform vec4 m_ViewScaleOffset;
+#ifdef HISTORY
+    uniform mat4 m_ViewToPreviousView;
+    uniform vec4 m_PreviousViewScaleOffset;
+    // The second value of FogGridData of the last frame
+    uniform vec4 m_PreviousMapping;
+    #ifdef CHANGES
+        // Where the light has changed since the last frame: centers in view space, and radii
+        uniform vec4 m_Changes[CHANGES];
+    #endif
+#endif
+
+/** Returns the cell of the current pixel. */
+ivec3 FogCells_getCell() {
+    ivec2 size = ivec2(m_FogGridData[0].xy);
+    ivec2 pixel = ivec2(gl_FragCoord.xy);
+    ivec2 tile = pixel / size;
+    return ivec3(pixel - tile * size, tile.x + tile.y * int(m_FogGridData[0].w));
+}
+
+/** Returns the texel of a cell. */
+ivec2 FogCells_getTexel(ivec3 cell) {
+    int tiles = int(m_FogGridData[0].w);
+    return cell.xy + ivec2(cell.z % tiles, cell.z / tiles) * ivec2(m_FogGridData[0].xy);
+}
+
+/** Returns the way from the camera to a position at a distance of 1, or its direction in a parallel projection. */
+vec3 FogCells_getRay(vec2 uv) {
+    #ifdef ORTHOGRAPHIC
+        return vec3(0.0, 0.0, -1.0);
+    #else
+        return vec3(uv * m_ViewScaleOffset.xy + m_ViewScaleOffset.zw, -1.0);
+    #endif
+}
+
+/** Returns the position in view space of a position in the grid, in cells. */
+vec3 FogCells_getPosition(vec3 position) {
+    position /= m_FogGridData[0].xyz;
+    float distance = FogGrid_getDistance(position.z, m_FogGridData[1]);
+    vec2 xy = position.xy * m_ViewScaleOffset.xy + m_ViewScaleOffset.zw;
+    #ifndef ORTHOGRAPHIC
+        xy *= distance;
+    #endif
+    return vec3(xy, -distance);
+}
+
+#ifdef HISTORY
+    /** Finds where a position in view space was in the grid of the last frame, in cells. Returns false if it was outside. */
+    bool FogCells_getPrevious(vec3 position, out vec3 previous) {
+        position = (m_ViewToPreviousView * vec4(position, 1.0)).xyz;
+        #ifndef ORTHOGRAPHIC
+            position.xy /= max(-position.z, 1e-6);
+        #endif
+        previous = vec3((position.xy - m_PreviousViewScaleOffset.zw) / m_PreviousViewScaleOffset.xy,
+                FogGrid_getSlice(-position.z, m_PreviousMapping));
+        bool inside = all(greaterThanEqual(previous, vec3(0.0))) && all(lessThanEqual(previous, vec3(1.0)));
+        previous *= m_FogGridData[0].xyz;
+        return inside;
+    }
+
+    /** Tests whether a lamp near a position in view space has moved or changed since the last frame. */
+    bool FogCells_isChanging(vec3 position) {
+        #ifdef CHANGES
+            for (int i = 0; i < CHANGES; i++) {
+                vec3 toCenter = position - m_Changes[i].xyz;
+                if (dot(toCenter, toCenter) < m_Changes[i].w * m_Changes[i].w) {
+                    return true;
+                }
+            }
+        #endif
+        return false;
+    }
+#endif
+
+#endif
