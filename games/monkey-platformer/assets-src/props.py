@@ -274,6 +274,55 @@ def gadgets():
     m.save()
 
 
+def travellantern():
+    """A paper lantern as large as a house, with a basket for one monkey. The game inflates and lights the envelope."""
+    m = Model("TravelLantern")
+    m.node("Basket")
+    straw = lambda p, n: (.78 + .22 * np.sign(np.sin(p[:, 1] * 52) * np.sin(np.arctan2(p[:, 0], p[:, 2]) * 26)) * (np.abs(n[:, 1]) < .6))[:, None] * linear("#c98f4e")
+
+    def basket(p):
+        r = np.hypot(p[:, 0], p[:, 2])
+        wall = np.maximum(np.abs(r - .95 - .10 * p[:, 1]) - .045, np.abs(p[:, 1] - .42) - .42)
+        door = np.maximum(np.abs(p[:, 0]) - .42, -p[:, 2])
+        floor = np.maximum(r - .95, np.abs(p[:, 1] - .06) - .05)
+        return np.minimum(np.maximum(wall, -door), floor) * .9
+    m.part("Basket", basket, (-1.2, -.05, -1.2), (1.2, .95, 1.2), .035, 3600, material("#ffffff", .85), straw)
+    wood, gold = material("#7a2f1c", .45), material("#f0bb4a", .28, 1)
+    rim = cut(torus((0, .86, 0), 1.035, .06), lambda p: np.maximum(np.abs(p[:, 0]) - .42, -p[:, 2]))
+    m.part("Basket", rim, (-1.2, .75, -1.2), (1.2, .97, 1.2), .025, 1400, wood)
+    corners = [(np.sin(a) * 1.03, np.cos(a) * 1.03) for a in np.radians((38, 142, 218, 322))]
+    posts = [cylinder((x, .0, z), (x, 1.0, z), .05) for x, z in corners]
+    m.part("Basket", union(*posts), (-1.2, -.05, -1.2), (1.2, 1.1, 1.2), .03, 700, wood)
+    m.part("Basket", union(*[sphere((x, 1.03, z), .075) for x, z in corners]), (-1.2, .9, -1.2), (1.2, 1.15, 1.2), .03, 500, gold)
+    m.node("Ropes")
+    ropes = [cylinder((x, 1.0, z), (x * .78, 2.75, z * .78), .018) for x, z in corners]
+    m.part("Ropes", union(*ropes), (-1.2, .95, -1.2), (1.2, 2.8, 1.2), .018, 900, material("#e8d9b0", .9))
+    m.node("Envelope", (0, 2.7, 0))
+    paper_h, big = 1.75, 1.62
+
+    def round_(y):
+        return big * np.sqrt(np.clip(1 - ((y - paper_h) / 1.95) ** 2 * .80, 0, 1))
+
+    def paper(p):
+        r = np.hypot(p[:, 0], p[:, 2])
+        return np.maximum(r - round_(p[:, 1]) * (1 + .022 * np.abs(np.cos((p[:, 1] - paper_h) * 7.6))), np.abs(p[:, 1] - paper_h) - 1.62) * .75
+    light, deep = linear("#fff0d0"), linear("#e8b070")
+
+    def tint(p, n):
+        t = smoothstep(.2, 1.6, np.abs(p[:, 1] - paper_h))[:, None]
+        # a ring of painted leaves around the middle
+        leaf_ = (np.abs(p[:, 1] - paper_h - .10 * np.sin(np.arctan2(p[:, 0], p[:, 2]) * 12)) < .17 * np.abs(np.cos(np.arctan2(p[:, 0], p[:, 2]) * 6)))[:, None]
+        return np.where(leaf_, linear("#8a3a1a"), light * (1 - t) + deep * t)
+    m.part("Envelope", paper, (-1.8, -.05, -1.8), (1.8, 3.55, 1.8), .055, 9000, material("#ffffff", .75, glow=("#ff9a40", .5)), tint, field=lambda p: np.full(len(p), 1.))
+    for h in (-1.24, -.83, -.41, 0, .41, .83, 1.24):
+        size = round_(np.array(paper_h + h)) * 1.022
+        m.part("Envelope", torus((0, paper_h + h, 0), size, .026), (-1.8, paper_h + h - .08, -1.8), (1.8, paper_h + h + .08, 1.8), .028, 1100, wood)
+    for h in (.10, 3.40):
+        m.part("Envelope", lambda p, h=h: np.maximum(np.hypot(p[:, 0], p[:, 2]) - .84, np.abs(p[:, 1] - h) - .09) - .03, (-1, h - .2, -1), (1, h + .2, 1), .04, 900, wood)
+        m.part("Envelope", torus((0, h, 0), .87, .035), (-1, h - .1, -1), (1, h + .1, 1), .02, 1000, gold)
+    m.save()
+
+
 def metalcrate():
     """1.4 m of riveted steel for the magnet."""
     m = Model("MetalCrate")
@@ -433,45 +482,128 @@ def gourdtint(p, n):
 
 
 def snapvine():
-    """The snapvine: leaves at its root, one piece of stem along +Z that the game repeats, and a head with two jaws."""
+    """The snapvine, a pitcher plant that bites: a rosette of blades at its root, one piece of twisted vine along +Z that the
+    game repeats as its neck, and a head whose lower jaw is a jug of glowing nectar and whose upper jaw is the lid."""
     m = Model("Snapvine", "Snapvine")
     m.node("Snapvine")
-    green, dark = material("#4b9a35", .5), material("#356b28", .6)
-    for i in range(7):
-        t = i * np.pi * 2 / 7
-        far = (np.cos(t) * .85, .10 + .06 * (i % 2), np.sin(t) * .85)
-        m.part("Snapvine", leaf((np.cos(t) * .08, .05, np.sin(t) * .08), far, .19, .012, .14), tuple(min(0, c) - .26 for c in far), tuple(max(0, c) + .26 for c in far),
-               .016, 260, green if i % 2 else dark)
-    m.part("Snapvine", ellipsoid((0, .05, 0), (.24, .16, .24)), (-.3, -.05, -.3), (.3, .28, .3), .02, 300, dark)
-    m.node("Stem", (0, 0, 0), "Snapvine")
-    m.part("Stem", union(cylinder((0, 0, 0), (0, 0, 1), .065), cone((0, .05, .5), (0, .13, .56), .022, .004)), (-.1, -.1, -.03), (.1, .16, 1.03), .02, 260, green)
-    m.node("Head", (0, 1.3, .5), "Snapvine")
-    m.part("Head", ellipsoid((0, 0, -.02), (.16, .16, .16)), (-.2, -.2, -.2), (.2, .2, .2), .015, 300, green)
-    for i in range(6):
-        t = i * np.pi / 3
-        far = (np.cos(t) * .36, np.sin(t) * .36, -.10)
-        m.part("Head", leaf((np.cos(t) * .10, np.sin(t) * .10, -.06), far, .10, .012, .02), tuple(min(0, c) - .16 for c in far), tuple(max(0, c) + .16 for c in far), .014, 160, material("#ffb52e", .5))
-    red = material("#ffffff", .35)
-    for name, s in (("Upper", 1), ("Lower", -1)):
-        m.node(name, (0, 0, .02), "Head")
-        dome = ellipsoid((0, 0, .26), (.27, .25, .33))
-        half = lambda p, s=s: np.maximum(np.maximum(dome(p), -(ellipsoid((0, 0, .27), (.22, .20, .28))(p))), .004 - s * p[:, 1])
+    plain = material("#ffffff", .42)
+    teal, deep, violet, plum, lime = (linear(c) for c in ("#1f9c92", "#0f4a50", "#6a35a8", "#2c1440", "#b9e36a"))
+    blend = lambda a, b, t: a + (b - a) * np.clip(t, 0, 1)[:, None]
+    for i in range(9):
+        t = i * np.pi * 2 / 9 + .2
+        r = .88 if i % 2 else .66
+        far = (np.cos(t) * r, .09 + .13 * (i % 2 == 0), np.sin(t) * r)
+        m.part("Snapvine", leaf((np.cos(t) * .07, .05, np.sin(t) * .07), far, .105, .014, .17), tuple(min(0, c) - .26 for c in far), tuple(max(0, c) + .26 for c in far),
+               .014, 260, plain, lambda p, n, r=r: blend(blend(np.tile(deep, (len(p), 1)), teal, np.hypot(p[:, 0], p[:, 2]) / r * 1.2 - .1), violet, np.hypot(p[:, 0], p[:, 2]) / r * 3 - 2.3))
+    m.part("Snapvine", smooth(.03, ellipsoid((0, .04, 0), (.20, .13, .20)), *[ellipsoid((np.cos(t) * .13, .05, np.sin(t) * .13), (.07, .10, .07)) for t in np.arange(5) * 2 * np.pi / 5]),
+           (-.3, -.05, -.3), (.3, .28, .3), .016, 500, plain, lambda p, n: np.tile(plum * 1.6, (len(p), 1)))
 
-        def tint(p, n, s=s):
-            spots = np.sin(p[:, 0] * 26 + 1) * np.sin(p[:, 2] * 24) > .62
-            skin = np.where(spots[:, None], linear("#ffe9a8"), linear("#d9302c") if s > 0 else linear("#b8264a"))
-            inside = ellipsoid((0, 0, .26), (.25, .23, .31))(p) < 0
-            return np.where(inside[:, None], linear("#ff8fa0"), skin)
-        m.part(name, half, (-.32, min(0, s * .3) - .03, -.12), (.32, max(0, s * .3) + .03, .64), .014, 1500, red, tint)
-        teeth = []
-        for i in range(9):
-            a = np.radians(-80 + i * 20)
-            x, z = np.sin(a) * .245, .26 + np.cos(a) * .305
-            teeth.append(cone((x, s * .02, z), (x * .96, -s * .075, .26 + (z - .26) * .97), .026, .004))
-        m.part(name, union(*teeth), (-.32, -.12, .0), (.32, .12, .64), .011, 700, material("#fff8e6", .25))
-        if s > 0:
-            m.part(name, both(ellipsoid((.12, .20, .30), (.055, .06, .055))), (-.2, .1, .2), (.2, .3, .4), .011, 300, material("#fff8e6", .2))
-            m.part(name, both(ellipsoid((.128, .215, .342), (.026, .034, .02))), (-.2, .15, .3), (.2, .28, .4), .008, 200, material("#15100c", .1))
+    # The neck: two vines wound around each other. The game draws a metre of it as about 0.3 metres, once around.
+    m.node("Stem", (0, 0, 0), "Snapvine")
+    squeeze = .30
+
+    def strand(phase, r):
+        def f(p):
+            a = 2 * np.pi * p[:, 2] + phase
+            return (np.hypot(p[:, 0] - .036 * np.cos(a), p[:, 1] - .036 * np.sin(a)) - r) * .55
+        return f
+    one, two = strand(0, .046), strand(np.pi, .036)
+    thorn = lambda a, z: cone((np.cos(a) * .066, np.sin(a) * .066, z), (np.cos(a) * .135, np.sin(a) * .135, z + .10), .026, .007)
+    ends = lambda p: np.maximum(-p[:, 2], p[:, 2] - 1) * squeeze
+    neck = lambda p: np.maximum(union(one, two)(p), ends(p))
+    m.part("Stem", neck, (-.12, -.12, -.03), (.12, .12, 1.03), .013, 900, plain, lambda p, n: np.where((one(p) < two(p))[:, None], teal * .75, violet * .85), field=union(one, two))
+    m.part("Stem", union(thorn(2 * np.pi * .22, .22), thorn(2 * np.pi * .72, .72)), (-.16, -.16, .0), (.16, .16, 1.0), .010, 120, plain, lambda p, n: blend(np.tile(plum, (len(p), 1)), lime, np.hypot(p[:, 0], p[:, 1]) * 14 - 1.0))
+
+    # behind the jaws: a knuckle, and three tendrils that curl up
+    m.node("Head", (0, 1.3, .5), "Snapvine")
+    m.part("Head", smooth(.03, ellipsoid((0, -.02, -.03), (.115, .125, .13)), ellipsoid((0, .01, -.13), (.07, .07, .08))), (-.2, -.2, -.25), (.2, .2, .2), .013, 420, plain, lambda p, n: blend(np.tile(teal * .7, (len(p), 1)), violet, p[:, 1] * 6 + .4))
+    for side, size in ((-1, 1.0), (1, .8), (.1, 1.25)):
+        a = np.linspace(0, 1, 22)
+        turn_ = 3.6 * np.pi * a ** 1.1
+        r = .085 * size * (1 - .82 * a)
+        up = .06 + .20 * size * smoothstep(0, .35, a) + r * np.sin(turn_) - .02
+        back = -.10 - .10 * size * smoothstep(0, .4, a) - r * np.cos(turn_) + .05
+        curl = [(side * (.05 + .13 * min(1, 2 * q)), u, b) for q, u, b in zip(a, up, back)]
+        m.part("Head", path(curl, list(np.linspace(.021, .011, 22))), (-.32, -.05, -.42), (.32, .42, .10), .0085, 420, plain, lambda p, n: blend(np.tile(teal, (len(p), 1)), lime, p[:, 1] * 4 - .5))
+
+    def rim(a, grow=1.0):
+        """The mouth from above: a drop with its point in front. a = 0 is the front."""
+        x = np.sin(a) * (.190 + .030 * np.cos(a)) * grow
+        z = .265 + np.cos(a) * (.265 + .045 * np.maximum(np.cos(a), 0) ** 6) * grow
+        return x, z
+
+    def mouth(p, grow=1.0):
+        """Below 1 inside the outline of the mouth."""
+        a = np.arctan2(p[:, 0] / .20, (p[:, 2] - .265) / .27)
+        x, z = rim(a, grow)
+        return np.hypot(p[:, 0], p[:, 2] - .265) / np.maximum(np.hypot(x, z - .265), 1e-6)
+
+    # lower jaw: the jug, narrow at the mouth, with a belly and a tip that bends forward
+    m.node("Lower", (0, 0, .02), "Head")
+
+    def jug(wall):
+        def f(p):
+            d = np.clip(-p[:, 1] / .27, 0, 1)
+            wide = (.86 + .30 * np.sin(np.pi * np.clip(d * 1.05, 0, 1)) - .86 * smoothstep(.45, 1.02, d)) * (1 - wall)
+            q = p - V(0, 0, .035) * (d ** 2)[:, None]
+            ribs = 1 + .022 * np.cos(np.arctan2(q[:, 0], q[:, 2] - .265) * 14)
+            return np.maximum((mouth(q) - wide * ribs) * .16, np.maximum(p[:, 1], -.275 - p[:, 1]))
+        return f
+    solid, hollow = jug(0), jug(.13)
+    cup = lambda p: np.maximum(solid(p), -np.maximum(hollow(p + V(0, .001, 0)), -(p[:, 1] + .115)))
+
+    def skin(p, n):
+        d = np.clip(-p[:, 1] / .27, 0, 1)
+        veins = np.cos(np.arctan2(p[:, 0], p[:, 2] - .265) * 14 + 5 * np.sin(p[:, 1] * 16)) > .55
+        c = blend(np.tile(violet, (len(p), 1)), teal, d * 1.7 - .65)
+        c = np.where(veins[:, None], c * .45, c)
+        return np.where((hollow(p) < .006)[:, None] & ((p[:, 1] < -.004) & (p[:, 1] > -.12))[:, None], linear("#7d2a63"), c)
+    m.part("Lower", cup, (-.30, -.31, -.08), (.30, .03, .66), .0095, 2600, plain, skin)
+    a = np.linspace(-np.pi, np.pi, 73)
+    lip = [(x, .006 + .012 * np.cos(q), z) for q, (x, z) in zip(a, (rim(q, .93) for q in a))]
+    ridge = path(lip, [.022] * len(lip))
+    m.part("Lower", lambda p: ridge(p) + .0035 * np.cos(np.arctan2(p[:, 0], p[:, 2] - .265) * 40), (-.30, -.06, -.08), (.30, .07, .66), .0085, 1500, plain,
+           lambda p, n: blend(np.tile(teal * 1.1, (len(p), 1)), lime, .5 + .7 * np.cos(np.arctan2(p[:, 0], p[:, 2] - .265) * 40)))
+    nectar = lambda p: np.maximum((mouth(p) - .84) * .16, np.abs(p[:, 1] + .070 + .006 * np.sin(p[:, 0] * 40) * np.sin(p[:, 2] * 34)) - .012)
+    m.part("Lower", nectar, (-.28, -.12, -.06), (.28, -.03, .60), .012, 500, material("#ffb02e", .2, glow=("#ff9a1e", 1.6)))
+
+    # upper jaw: the lid, an arched leaf with a keel, pointed in front
+    m.node("Upper", (0, 0, .02), "Head")
+
+    def arch(p):
+        u = np.clip((p[:, 2] + .03) / .62, 0, 1)
+        top = .035 + .125 * np.sin(np.pi * u ** .8) - .02 * u
+        frill = .012 * np.sin(np.arctan2(p[:, 0], p[:, 2] - .265) * 11) * smoothstep(.7, 1.05, mouth(p))
+        return top * (1 - .62 * np.clip(mouth(p), 0, 1.3) ** 2) + .026 * np.exp(-(p[:, 0] / .022) ** 2) + frill
+    lid = lambda p: np.maximum((mouth(p) - 1.12) * .16, (np.abs(p[:, 1] - arch(p)) - .017) * .75)
+
+    def leafy(p, n):
+        a = np.arctan2(np.abs(p[:, 0]), p[:, 2] + .10)
+        veins = np.cos(p[:, 2] * 62 - np.abs(p[:, 0]) * 70) > .72
+        c = blend(np.tile(teal, (len(p), 1)), violet, mouth(p) * 2.6 - 1.7)
+        c = np.where((veins | (np.abs(p[:, 0]) < .014))[:, None], c * .50 + .10 * violet, c)
+        return np.where((p[:, 1] < arch(p) - .008)[:, None], linear("#8a2f78") * (1 - .3 * veins[:, None]), c)
+    m.part("Upper", lid, (-.31, -.06, -.10), (.31, .25, .70), .0095, 2400, plain, leafy)
+    # thorns of uneven length, bent like claws; they grow from the edge of the lid and from the rim of the jug
+    dark = lambda y: lambda p, n: blend(np.tile(plum, (len(p), 1)), lime, np.abs(p[:, 1] - y) * 13 - .35)
+
+    def claws(angles, sizes, y, way, grow):
+        out = []
+        for q, k in zip(angles, sizes):
+            for s in ((1, -1) if q else (1,)):
+                x, z = rim(np.radians(q) * s, grow)
+                x2, z2 = rim(np.radians(q) * s, grow + .10)
+                x3, z3 = rim(np.radians(q) * s, grow - .02)
+                out.append(path([(x, y, z), (x2, y + way * .050 * k, z2), (x3, y + way * .110 * k, z3)], [.019 * (.6 + .4 * k), .012, .0028]))
+        return union(*out)
+    m.part("Upper", claws((0, 34, 62, 100), (1.15, .75, 1.0, .6), .045, -1, 1.06), (-.33, -.12, -.05), (.33, .10, .68), .0085, 1000, material("#ffffff", .3), dark(.045))
+    m.part("Lower", claws((17, 48, 80), (.55, .45, .5), .010, 1, .97), (-.33, -.03, -.05), (.33, .13, .68), .0085, 800, material("#ffffff", .3), dark(.010))
+    # narrow eyes that glow like the nectar, below two leaves that frown
+    eye = V(.098, .135, .335)
+    tilt = rot(x=28, y=24, z=26)
+    m.part("Upper", both(ellipsoid(eye, (.047, .022, .030), tilt)), (-.2, .05, .2), (.2, .24, .45), .007, 420, material("#ffc23d", .2, glow=("#ffa51e", 1.1)))
+    m.part("Upper", both(ellipsoid(eye + tilt @ V(0, .001, .017), (.0085, .019, .017), tilt)), (-.2, .05, .2), (.2, .24, .45), .0045, 260, material("#160a1e", .1))
+    m.part("Upper", both(leaf(tuple(eye + V(-.070, .000, .030)), tuple(eye + V(.080, .070, -.045)), .034, .010, .012)), (-.3, .05, .15), (.3, .30, .48), .007, 420, plain, lambda p, n: np.tile(violet * .8, (len(p), 1)))
     m.save()
 
 
@@ -509,6 +641,6 @@ def vine():
     m.save()
 
 
-ALL = dict(mango=mango, lantern=lantern, crab=crab, torch=torch, vine=vine, glowflower=glowflower, skyring=skyring, totem=totem, hookring=hookring, shell=shell, toucan=toucan, snapvine=snapvine, gadgets=gadgets, metalcrate=metalcrate, windchime=windchime)
+ALL = dict(travellantern=travellantern, mango=mango, lantern=lantern, crab=crab, torch=torch, vine=vine, glowflower=glowflower, skyring=skyring, totem=totem, hookring=hookring, shell=shell, toucan=toucan, snapvine=snapvine, gadgets=gadgets, metalcrate=metalcrate, windchime=windchime)
 for name in sys.argv[1:] or ALL:
     ALL[name]()

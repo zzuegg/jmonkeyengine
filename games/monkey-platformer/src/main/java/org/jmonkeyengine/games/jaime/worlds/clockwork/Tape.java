@@ -45,6 +45,11 @@ final class Tape {
         return moments[step];
     }
 
+    /** Which step was so many steps ago, or the oldest one if less was recorded. */
+    int ago(int steps) {
+        return (next + LENGTH - 1 - Math.min(steps, count - 1)) % LENGTH;
+    }
+
     float[] pose(int step) {
         return poses[step];
     }

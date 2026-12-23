@@ -1,0 +1,18 @@
+MaterialDef Opaque Scene {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Texture
+        Texture2D Depth
+        Matrix4 ClipToView
+        Float MaxDistance
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/OpaqueScene.frag
+
+        Defines {
+        }
+    }
+}

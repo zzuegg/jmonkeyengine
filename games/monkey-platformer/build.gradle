@@ -52,6 +52,7 @@ application {
 
 test {
     useJUnitPlatform()
+    maxParallelForks = Math.max(1, (int) (Runtime.runtime.availableProcessors() / 2))
 }
 
 // Plays a scripted run without a player and saves pictures, for reviewing how the game looks and moves.

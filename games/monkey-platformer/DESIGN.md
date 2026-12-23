@@ -138,3 +138,11 @@ Friendly: the seven mask owners above, the villagers of the harbor and the snow 
 - The level is `Levels/<Name>/<Name>.gltf`, made by a script. Nodes with the extra `kind` are markers.
 - The rules of a world are in its own package, `org.jmonkeyengine.games.jaime.worlds.<name>`. Its `WorldRules` class adds
   the entities for its own kinds of markers, so that worlds never edit each other's files.
+- Every world has an entry in `worlds/World.java`. It shows up in the game as soon as its level file exists.
+- Markers that work everywhere, with their extras: `lantern` (id, name, group), `mango`, `checkpoint`, `friend` (who, says with
+  lines separated by `|`, teaches, group: sleeps until the group is done), `travel` (world: the level that the lantern balloon flies
+  to), `glowflower`, `ring`, `totem`, `chime`, `hook`, `scrap`, `metal`, `shell`, `vine`, `platform`, and the enemies `crab`, `bandit`,
+  `toucan`, `snapvine`. The group `mangoes` is done at 100 mangoes.
+- Water that hangs: a world adds its `Water` to `Level.getWaters()`. Jaime floats in it (`Move.FLOAT`) along its surface, whatever
+  way that faces: crouch dives, jump leaps out. The sea is not part of it.
+- `Session.offer` shows what the interact button would do, for things that he can use.

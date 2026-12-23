@@ -13,6 +13,7 @@ import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.player.Ability;
 import org.jmonkeyengine.games.jaime.player.Move;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
+import org.jmonkeyengine.games.jaime.world.CollisionMesh;
 import org.jmonkeyengine.games.jaime.world.Level;
 import org.jmonkeyengine.games.jaime.world.Playground;
 import org.junit.jupiter.api.BeforeEach;
@@ -383,6 +384,98 @@ class PlayerBodyTest {
         assertEquals(Move.COPTER, body.getMove(), "still up after 2.5 seconds");
         in.jumpHeld = false;
         assertTrue(runUntil(200, body::isGrounded), state());
+        in.ability = true;
+        step();
+        assertEquals(1, body.getSize());
+    }
+
+    private void makeTiny() {
+        body.learn(Ability.ACORN_COPTER);
+        body.setSmallSize(.2f);
+        in.ability = true;
+        step();
+        in.clear();
+        assertEquals(.2f, body.getSize(), state());
+    }
+
+    @Test
+    void theWorldGrowsAroundHimWhenHeIsTiny() {
+        at(-20, 0, 0, 0);
+        makeTiny();
+        press();
+        assertTrue(runUntil(60, () -> !body.isGrounded()), state());
+        in.jumpHeld = true;
+        runUntil(20, () -> body.getVelocity().y <= 0);
+        assertEquals(2.2f * .2f, highest, .06f, "a fifth of his usual jump");
+        in.clear();
+        runUntil(120, body::isGrounded);
+        float x = body.getPosition().x;
+        stick(-1, 0);
+        run(60);
+        float way = Math.abs(body.getPosition().x - x);
+        assertTrue(way > 1.6f && way < 2.4f, "ran " + way);
+        assertEquals(PlayerBody.RUN_SPEED, body.toOwnSpeed(body.horizontalSpeed()), .1f, state());
+        in.clear();
+        in.ability = true;
+        step();
+        assertEquals(1, body.getSize());
+        assertTrue(body.horizontalSpeed() > 6, "keeps running: " + state());
+    }
+
+    @Test
+    void tinyJaimeNeverGoesThroughThinThings() {
+        // a floor and a wall of a single layer of triangles, hit at every angle and as fast as possible
+        CollisionMesh sheet = new CollisionMesh(new float[] {
+            -5, 20, -5, -5, 20, 5, 5, 20, 5, -5, 20, -5, 5, 20, 5, 5, 20, -5,
+            -5, 20, 2, 5, 25, 2, 5, 20, 2, -5, 20, 2, -5, 25, 2, 5, 25, 2});
+        level.getWorld().add(sheet);
+        for (int i = 0; i < 24; i++) {
+            at(-2, 20, 1, 0);
+            makeTiny();
+            float a = i * FastMath.TWO_PI / 24;
+            body.throwAt(new Vector3f(FastMath.sin(a) * 9, i % 3 * 3, Math.abs(FastMath.cos(a)) * 9));
+            for (int k = 0; k < 90; k++) {
+                stick(0, 1);
+                in.crouch = k == 40;
+                step();
+                if (Math.abs(body.getPosition().x) > 4.9f) {
+                    break;                                     // past the end of both
+                }
+                assertTrue(body.getPosition().z < 2 && body.getPosition().y > 19.99f, "throw " + i + ": " + state());
+            }
+            in.clear();
+        }
+    }
+
+    @Test
+    void growingNeedsRoomAndNeverGoesThroughWalls() {
+        CollisionMesh room = new CollisionMesh(new float[] {
+            -5, 20, -5, -5, 20, 5, 5, 20, 5, -5, 20, -5, 5, 20, 5, 5, 20, -5,
+            -5, 20, 2, 5, 25, 2, 5, 20, 2, -5, 20, 2, -5, 25, 2, 5, 25, 2,
+            0, 20.9f, -5, 5, 20.9f, 5, 0, 20.9f, 5, 0, 20.9f, -5, 5, 20.9f, -5, 5, 20.9f, 5});
+        level.getWorld().add(room);
+        at(-2, 20, 1, 0);
+        makeTiny();
+        stick(0, 1);
+        run(60);
+        in.clear();
+        assertTrue(body.getPosition().z > 1.9f, "right at the wall: " + state());
+        in.ability = true;
+        step();
+        assertEquals(1, body.getSize(), "steps away from the wall to have room");
+        assertTrue(body.getPosition().z < 1.8f, state());
+        at(2, 20, 0, 0);
+        makeTiny();
+        in.ability = true;
+        step();
+        assertEquals(.2f, body.getSize(), "too low");
+    }
+
+    @Test
+    void someWorldsKeepHimBig() {
+        at(-20, 0, 0, 0);
+        body.learn(Ability.ACORN_COPTER);
+        body.setSmallSize(1);
         in.ability = true;
         step();
         assertEquals(1, body.getSize());

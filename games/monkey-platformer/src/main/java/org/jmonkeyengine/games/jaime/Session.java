@@ -15,6 +15,7 @@ import org.jmonkeyengine.games.jaime.entity.Bandit;
 import org.jmonkeyengine.games.jaime.entity.Checkpoint;
 import org.jmonkeyengine.games.jaime.entity.Crab;
 import org.jmonkeyengine.games.jaime.entity.Entity;
+import org.jmonkeyengine.games.jaime.entity.Friend;
 import org.jmonkeyengine.games.jaime.entity.GlowFlower;
 import org.jmonkeyengine.games.jaime.entity.HookView;
 import org.jmonkeyengine.games.jaime.entity.Lantern;
@@ -26,6 +27,7 @@ import org.jmonkeyengine.games.jaime.entity.SkyRing;
 import org.jmonkeyengine.games.jaime.entity.Snapvine;
 import org.jmonkeyengine.games.jaime.entity.Totem;
 import org.jmonkeyengine.games.jaime.entity.Toucan;
+import org.jmonkeyengine.games.jaime.entity.TravelLantern;
 import org.jmonkeyengine.games.jaime.entity.VineView;
 import org.jmonkeyengine.games.jaime.entity.WindChime;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
@@ -39,6 +41,7 @@ import org.jmonkeyengine.games.jaime.world.CollisionWorld;
 import org.jmonkeyengine.games.jaime.world.Hook;
 import org.jmonkeyengine.games.jaime.world.Level;
 import org.jmonkeyengine.games.jaime.world.Vine;
+import org.jmonkeyengine.games.jaime.worlds.World;
 import org.jmonkeyengine.games.jaime.worlds.WorldRules;
 
 /**
@@ -62,6 +65,11 @@ public final class Session implements PlayerListener {
         void lantern(String title);
 
         void hint(String text);
+
+        /** A friend has taught him something. */
+        default void ability(Ability ability) {
+            // not everyone wants to know
+        }
     }
 
     private final AssetManager assets;
@@ -86,6 +94,7 @@ public final class Session implements PlayerListener {
     private float previousFacing;
     private float accumulator;
     private float time;
+    private final Progress game;
     private final Progress.World progress;
     private int mangoes;
     private int lanternsInLevel;
@@ -95,20 +104,30 @@ public final class Session implements PlayerListener {
     private Checkpoint checkpoint;
     private Lantern found;
     private Shell held;
+    private Friend partner;
+    private int line;
+    private String offerText;
+    private Runnable offer;
+    private World travel;
+    private boolean idle;
     private float cameraYaw;
     private float pause;
     private boolean cameraReset = true;
     private Vector3f sight;
 
-    /** Visits a level for the first time, without remembering anything. */
+    /** Visits a level for the first time with all abilities, and does not remember anything. */
     public Session(AssetManager assets, Level level, WorldRules rules, Camera camera, Sounds sounds, Messages messages) {
-        this(assets, level, rules, camera, sounds, messages, new Progress().getWorld(""));
+        this(assets, level, rules, camera, sounds, messages, Progress.withAllAbilities(), "");
     }
 
-    /** @param progress what was found here before; new lanterns are added to it */
+    /**
+     * @param game what the player has reached; new lanterns and abilities are added to it
+     * @param levelName the name of the level in the saved game
+     */
     public Session(AssetManager assets, Level level, WorldRules rules, Camera camera, Sounds sounds, Messages messages,
-            Progress.World progress) {
-        this.progress = progress;
+            Progress game, String levelName) {
+        this.game = game;
+        progress = game.getWorld(levelName);
         this.assets = assets;
         this.level = level;
         this.rules = rules;
@@ -122,11 +141,10 @@ public final class Session implements PlayerListener {
         player = new PlayerBody(level.getWorld(), level.getVines(), this);
         player.setSeaLevel(level.getSeaLevel());
         player.setHooks(level.getHooks());
+        player.setWaters(level.getWaters());
         List<Vector3f> scraps = new ArrayList<>();
         player.setScraps(scraps);
-        for (Ability ability : Ability.values()) {
-            player.learn(ability);                             // until the friends in the worlds teach them
-        }
+        game.getAbilities().forEach(player::learn);
         player.place(level.getSpawn(), level.getSpawnYaw());
         previous.set(player.getPosition());
         view = new PlayerView(assets, camera);
@@ -148,6 +166,8 @@ public final class Session implements PlayerListener {
                     add(new Lantern(this, m.text("id", "lantern" + number++), m.text("name", "A lost lantern"),
                         m.text("group", null), m.position()));
                 }
+                case "friend" -> add(new Friend(this, m));
+                case "travel" -> add(new TravelLantern(this, m));
                 case "glowflower" -> add(new GlowFlower(this, m.position()));
                 case "bandit" -> add(new Bandit(this, m.position(), m.yaw(), m.number("radius", 14)));
                 case "ring" -> add(new SkyRing(this, m));
@@ -194,7 +214,7 @@ public final class Session implements PlayerListener {
         for (Level.MovingPlatform p : level.getPlatforms()) {
             p.show(alpha);
         }
-        view.setCarrying(held != null);
+        view.setCarrying(held != null || rules.isCarrying());
         view.setRiding(isRiding());
         view.update(player, previous, previousFacing, alpha, tpf);
         for (Entity e : entities) {
@@ -206,6 +226,7 @@ public final class Session implements PlayerListener {
     }
 
     private void step(float yaw) {
+        sight = null;
         cameraYaw = yaw;
         time += STEP;
         mangoChainTime -= STEP;
@@ -219,6 +240,7 @@ public final class Session implements PlayerListener {
         if (player.getMove() == Move.RUSH && random(STEP * 30)) {
             effects.sparks(player.getPosition().add(0, .3f, 0), 1, 1, FIREFLIES);
         }
+        act();
         level.step(STEP);
         held = Shell.handle(this, held, input);
         rules.step(this, STEP);
@@ -237,6 +259,126 @@ public final class Session implements PlayerListener {
         } else if (player.getPosition().y < level.getKillHeight()) {
             wakeUp(false);
         }
+    }
+
+    /** Presses that belong to a talk, or to something that he can use here. */
+    private void act() {
+        if (partner != null) {
+            boolean next = input.interact || input.jump || input.attack;
+            input.clear();
+            if (next) {
+                line++;
+                if (line < partner.getLines().length) {
+                    sounds.play(Sounds.Id.MENU, player.getPosition());
+                } else {
+                    Friend friend = partner;
+                    partner = null;
+                    friend.bye(this);
+                }
+            }
+        } else if (offer != null && input.interact && held == null) {
+            input.interact = false;
+            offer.run();
+        }
+        if (idle) {
+            input.clear();
+        }
+        offer = null;
+        offerText = null;
+    }
+
+    /** While true, he does nothing that the player wants. */
+    public void setIdle(boolean idle) {
+        this.idle = idle;
+    }
+
+    /**
+     * Offers something for the interact button. Has to be repeated in every step in which it is possible.
+     *
+     * @param what a few words for the screen, such as "Talk to Gogo"
+     * @param action what happens on the button, or null to show the words only
+     */
+    public void offer(String what, Runnable action) {
+        boolean better = action != null || offer == null;      // words alone never hide something to do
+        if (partner == null && held == null && better) {
+            offerText = what;
+            offer = action;
+        }
+    }
+
+    /** What the interact button would do, or null. */
+    public String getOffer() {
+        return partner == null ? offerText : null;
+    }
+
+    /** False if the offer is only information. */
+    public boolean canTakeOffer() {
+        return offer != null;
+    }
+
+    public void talk(Friend friend) {
+        partner = friend;
+        line = 0;
+        offerText = null;
+        sounds.play(Sounds.Id.MENU, player.getPosition());
+    }
+
+    public boolean isTalkingTo(Friend friend) {
+        return partner == friend;
+    }
+
+    /** Everything the player has reached in all worlds. */
+    public Progress getGame() {
+        return game;
+    }
+
+    /** What the player has reached in this world. */
+    public Progress.World getProgress() {
+        return progress;
+    }
+
+    /** The friend he talks to, or null. */
+    public Friend getPartner() {
+        return partner;
+    }
+
+    /** Shows some words to the player. */
+    public void hint(String text) {
+        messages.hint(text);
+    }
+
+    /** What the friend says now. */
+    public String getLine() {
+        return partner.getLines()[line].trim();
+    }
+
+    /** Jaime gets a new mask, and puts it on. */
+    public void teach(Ability ability) {
+        player.learn(ability);
+        player.wear(ability);
+        game.getAbilities().add(ability);
+        sounds.play(Sounds.Id.LANTERN, player.getPosition(), 1, 0);
+        effects.sparks(player.getPosition().add(0, 1.2f, 0), 40, 5, FIREFLIES);
+        messages.ability(ability);
+    }
+
+    /** True if he has found enough lanterns for a world. */
+    public boolean isOpen(World world) {
+        return game.getLanternCount() >= world.getLanterns();
+    }
+
+    public boolean wasVisited(World world) {
+        return game.getWorld(world.getLevel()).getLanternsInWorld() > 0;
+    }
+
+    /** Leaves for another world. */
+    public void travel(World world) {
+        travel = world;
+    }
+
+    /** The world he left for, or null. */
+    public World getTravel() {
+        return travel;
     }
 
     private void changeMask(int by) {
@@ -258,7 +400,8 @@ public final class Session implements PlayerListener {
 
     /** Takes him back to the last torch he lit, for a player who is stuck. */
     public void returnToCheckpoint() {
-        if (isPlaying()) {
+        if (isPlaying() && !idle) {
+            partner = null;
             wakeUp(true);
         }
     }
@@ -267,7 +410,9 @@ public final class Session implements PlayerListener {
         if (rested) {
             player.restore();
         }
-        if (checkpoint != null) {
+        if (rules.getWakePlace() != null) {
+            player.place(rules.getWakePlace(), player.getFacing());
+        } else if (checkpoint != null) {
             player.place(checkpoint.getWakePlace(), checkpoint.getYaw());
         } else {
             player.place(level.getSpawn(), level.getSpawnYaw());
@@ -329,7 +474,10 @@ public final class Session implements PlayerListener {
     @Override
     public void onPlayer(Event event, float strength) {
         Vector3f at = player.getPosition();
-        Vector3f foot = at.add(0, .1f, 0);
+        float scale = player.isTiny() ? player.getSize() : 1;
+        Vector3f foot = at.add(0, .1f * scale, 0);
+        // when he is tiny, everything is seen from close by
+        effects.setScale(event == Event.SHRINK || event == Event.GROW ? 1 : Math.min(1, scale * 1.6f));
         switch (event) {
             case JUMP -> sounds.play(Sounds.Id.JUMP, at);
             case BIG_JUMP -> {
@@ -338,7 +486,7 @@ public final class Session implements PlayerListener {
             }
             case WALL_JUMP -> {
                 sounds.play(Sounds.Id.JUMP, at, 1, .1f);
-                effects.dust(at.add(0, .5f, 0), 6, 1, DUST);
+                effects.dust(at.add(0, .5f * scale, 0), 6, 1, DUST);
             }
             case LAND -> {
                 sounds.play(Sounds.Id.LAND, at, .4f + .6f * strength, .08f);
@@ -362,29 +510,34 @@ public final class Session implements PlayerListener {
             }
             case SPLASH -> {
                 sounds.play(Sounds.Id.SPLASH, at, .5f + .5f * strength, .06f);
-                Vector3f surface = new Vector3f(at.x, level.getSeaLevel() + .05f, at.z);
+                Vector3f surface = player.getWater() != null ? at.add(0, .5f, 0) : new Vector3f(at.x, level.getSeaLevel() + .05f, at.z);
                 effects.dust(surface, 8 + (int) (14 * strength), 2.6f, FOAM);
                 effects.ring(surface, 1.8f, FOAM);
             }
             case GRAB_VINE -> sounds.play(Sounds.Id.VINE, at);
             case HURT -> {
                 sounds.play(Sounds.Id.HURT, at);
-                effects.sparks(at.add(0, .7f, 0), 10, 3, new ColorRGBA(1, .5f, .3f, 1));
+                effects.sparks(at.add(0, .7f * scale, 0), 10, 3, new ColorRGBA(1, .5f, .3f, 1));
             }
             case WINGS_OPEN -> {
                 sounds.play(Sounds.Id.CHECKPOINT, at, .6f, .05f);
-                effects.sparks(at.add(0, .7f, 0), 16, 3, FIREFLIES);
+                effects.sparks(at.add(0, .7f * scale, 0), 16, 3, FIREFLIES);
             }
             case FLAP -> {
                 view.flap();
                 sounds.play(Sounds.Id.SPIN, at, .8f, .1f);
-                effects.sparks(at.add(0, .6f, 0), 6, 1.5f, FIREFLIES);
+                effects.sparks(at.add(0, .6f * scale, 0), 6, 1.5f, FIREFLIES);
             }
-            case WINGS_CLOSE -> effects.sparks(at.add(0, .7f, 0), 12, 3, FIREFLIES);
+            case WINGS_CLOSE -> effects.sparks(at.add(0, .7f * scale, 0), 12, 3, FIREFLIES);
             case HOOK -> sounds.play(Sounds.Id.VINE, at, 1, .1f);
             case SHRINK, GROW -> {
                 sounds.pitch(Sounds.Id.JUMP, at, event == Event.SHRINK ? 1.7f : .75f);
-                effects.sparks(at.add(0, .5f, 0), 14, 3, FIREFLIES);
+                effects.sparks(at.add(0, .5f * scale, 0), 14, 3, FIREFLIES);
+            }
+            case CANT_SHRINK, CANT_GROW -> {
+                sounds.pitch(Sounds.Id.BONK, at, event == Event.CANT_GROW ? .8f : 1.4f);
+                effects.ring(at.add(0, .3f * player.getSize(), 0), 1.1f, new ColorRGBA(1, .35f, .25f, .9f));
+                view.wobble();
             }
             case INFLATE -> sounds.pitch(Sounds.Id.JUMP, at, .55f);
             case JET -> {
@@ -431,21 +584,14 @@ public final class Session implements PlayerListener {
         return r;
     }
 
-    /** Asks the camera to show a place next to Jaime. Has to be repeated in every step. */
+    /** Asks the camera to show a place next to Jaime. Has to be repeated in every step in which it matters. */
     public void keepInView(Vector3f place) {
         sight = place;
     }
 
-    /** The place that was asked for since the last call, or null. */
-    public Vector3f takeSight() {
-        Vector3f s = sight;
-        sight = null;
-        return s;
-    }
-
-    /** Tells the player something, in one short sentence. */
-    public void hint(String text) {
-        messages.hint(text);
+    /** The place that should be in the picture, or null. */
+    public Vector3f getSight() {
+        return sight;
     }
 
     /** The camera that shows the level, for things that look different from afar. */

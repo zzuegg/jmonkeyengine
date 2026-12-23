@@ -8,9 +8,13 @@ import org.jmonkeyengine.games.jaime.entity.Entity;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.world.Level;
 import org.jmonkeyengine.games.jaime.worlds.caldera.CalderaRules;
-import org.jmonkeyengine.games.jaime.worlds.clockwork.CarnivalRules;
 import org.jmonkeyengine.games.jaime.worlds.dunes.DunesRules;
+import org.jmonkeyengine.games.jaime.worlds.harbor.HarborRules;
+import org.jmonkeyengine.games.jaime.worlds.canopy.CanopyRules;
 import org.jmonkeyengine.games.jaime.worlds.mangocove.MangoCoveRules;
+import org.jmonkeyengine.games.jaime.worlds.clockwork.CarnivalRules;
+import org.jmonkeyengine.games.jaime.worlds.pinch.PinchRules;
+import org.jmonkeyengine.games.jaime.worlds.temple.TempleRules;
 import org.jmonkeyengine.games.shared.world.DaylightState;
 
 /**
@@ -25,9 +29,16 @@ public class WorldRules {
     /** Finds the rules of a level by its name. */
     public static WorldRules of(String level) {
         return switch (level) {
+            case "CanopyCity", "CanopyTest" -> new CanopyRules();
             case "ClockworkCarnival", "ClockworkTest" -> new CarnivalRules();
             case "EmberCaldera" -> new CalderaRules(false);
             case "ember-test" -> new CalderaRules(true);
+            case "LanternHarbor" -> new HarborRules(false);
+            case "harbor-test" -> new HarborRules(true);
+            case "BigPinch" -> new PinchRules(false);
+            case "pinch-test" -> new PinchRules(true);
+            case "SunkenTemple" -> new TempleRules(false);
+            case "temple-test" -> new TempleRules(true);
             case "MangoCove" -> new MangoCoveRules();
             case "ShiftingDunes" -> new DunesRules(false);
             case "dunes" -> new DunesRules(true);
@@ -59,6 +70,21 @@ public class WorldRules {
         // nothing special
     }
 
+    /** True if a level that is built in code wants the light, the sky and the filters of the real worlds. */
+    public boolean wantsDaylight() {
+        return false;
+    }
+
+    /** Where Jaime wakes up, or null for the last torch that he lit. */
+    public Vector3f getWakePlace() {
+        return null;
+    }
+
+    /** True while Jaime holds something of this world above his head. */
+    public boolean isCarrying() {
+        return false;
+    }
+
     /**
      * One simulation step of a word in a script that {@link org.jmonkeyengine.games.jaime.Script} does not know.
      *
@@ -66,6 +92,11 @@ public class WorldRules {
      */
     public boolean follow(Session session, String[] words, InputFrame in) {
         throw new IllegalArgumentException(String.join(" ", words));
+    }
+
+    /** How many seconds a word in a script may take before the script gives it up. */
+    public float patience(String word) {
+        return 12;
     }
 
     /**

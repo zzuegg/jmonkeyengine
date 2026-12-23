@@ -32,6 +32,7 @@ class Part:
     shade: float = .25                  # the darkest that occlusion may get
     fur: Optional[Callable] = None      # points -> length of the fur in metres
     box: tuple = ((-.8, -.05, -.8), (.8, 2.0, .8))
+    uv: Optional[Callable] = None       # points -> texture coordinates, instead of the material's own
 
 
 def spline(pts, n=5):
@@ -667,6 +668,14 @@ class Monkey:
 
     def clips(self):
         """Clips of the character's own; they replace the shared ones of the same name."""
+        return {}
+
+    def finish(self, name, times, rotations):
+        """Last changes to a sampled clip: may turn joints further, and returns joint -> offsets [time, xyz] for joints that come loose."""
+        return {}
+
+    def swell(self, name, times):
+        """Joint -> size at every time, for joints that grow; the same joints in every clip."""
         return {}
 
     def own_posture(self):
