@@ -58,6 +58,7 @@ Try it with a larger level:
 
 ```bash
 ./gradlew :jme3-examples:runExamples -Pexample=jme3test.navigation.TestNavMesh
+./gradlew :jme3-examples:runExamples -Pexample=jme3test.navigation.TestNavCrowd
 ```
 
 ## What counts
@@ -160,6 +161,37 @@ navigation.invalidate(crater);   // after the terrain was edited there
 
 To start with a navigation mesh that you saved, name what it was built from: `new NavigationState(navMesh, level)`.
 Then only changes are built. Add volumes and sources again, because it doesn't know them.
+
+## Characters that walk by themselves
+
+Add a `NavAgent` to a character and send it somewhere. Many agents avoid each other, keep to the right when they meet,
+and wait for each other at ladders:
+
+<!-- given: NavigationState navigation, Node character, Vector3f goal -->
+```java
+NavAgent agent = new NavAgent(navigation);
+agent.setMaxSpeed(3f);
+agent.setLinkMotion("ladder", NavLinkMotion.CLIMB); // or JUMP, STRAIGHT, or your own
+character.addControl(agent);
+
+agent.moveTo(goal);          // at any time, also every frame to follow something
+agent.addListener(new NavAgentListener() {
+    @Override
+    public void arrived(NavAgent who, boolean atGoal) {
+        System.out.println(atGoal ? "Here I am" : "There is no way");
+    }
+});
+```
+
+* The origin of the character should be at its feet, and it should look along its positive Z axis. If it doesn't, put it
+  into a node.
+* Choose animations with `getVelocity()` and `getLink()`. `TestNavCrowd` in the examples shows how.
+* The heights of the navigation mesh are not exact. To put the feet exactly on the ground, override
+  `NavAgent.moveSpatial`.
+* Physics can move the character instead: call `setMovingSpatial(false)` and give `getVelocity()` to it.
+* If a crowd gets stuck, for example when two groups meet in a narrow door, agents squeeze past each other after some
+  seconds, and in the end they walk through each other. Give important characters a higher `setWeight`.
+* With a `MultiThreadingAppState`, the crowd uses all processor cores. The result is the same.
 
 ## More questions to ask
 
