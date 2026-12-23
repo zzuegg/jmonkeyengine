@@ -129,7 +129,6 @@ class TestDenoiser {
             }
             double mean = sum / count;
             double deviation = Math.sqrt(squares / count - mean * mean);
-            System.out.println("SHADOWS rt denoiser " + mean + " " + deviation);
             assertEquals(half == 0 ? left : right, mean, 0.03);
             assertTrue(deviation < maxNoise, "Noise: " + deviation);
         }

@@ -169,7 +169,6 @@ class TestRayTracedAmbientOcclusion {
         String values = "still " + flicker + ", ball moving " + ballError + ", camera moving " + cameraError
                 + ", at the wall " + getAverage(still, corner, 0) / lit
                 + " instead of " + getExpected(NEAR_WALL);
-        System.out.println("SHADOWS rt " + name + " " + values);
         assertTrue(lit > 0.1, "Too dark: " + lit);
         assertEquals(getExpected(NEAR_WALL), getAverage(still, corner, 0) / lit, 0.05, values);
         assertTrue(flicker < 0.008, "Noise in a still picture: " + values);
