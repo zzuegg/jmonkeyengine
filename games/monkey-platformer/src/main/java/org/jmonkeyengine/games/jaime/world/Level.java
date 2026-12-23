@@ -37,6 +37,7 @@ public final class Level {
     private final CollisionWorld world = new CollisionWorld();
     private final List<Marker> markers = new ArrayList<>();
     private final List<Vine> vines = new ArrayList<>();
+    private final List<Hook> hooks = new ArrayList<>();
     private final List<MovingPlatform> platforms = new ArrayList<>();
     private float seaLevel = Float.NEGATIVE_INFINITY;
     private float killHeight = -40;
@@ -56,6 +57,7 @@ public final class Level {
             markers.add(m);
             switch (m.kind()) {
                 case "vine" -> vines.add(new Vine(m.position(), m.number("length", 5)));
+                case "hook" -> hooks.add(new Hook(m.position(), m.number("radius", 9)));
                 case "platform" -> moving.add(s);
                 case "sea" -> seaLevel = m.number("height", m.position().y);
                 case "killzone" -> killHeight = m.number("height", m.position().y);
@@ -96,6 +98,11 @@ public final class Level {
 
     public List<Marker> getMarkers() {
         return markers;
+    }
+
+    /** Everything the Tail Hook can hold. World rules may add to it. */
+    public List<Hook> getHooks() {
+        return hooks;
     }
 
     public List<Vine> getVines() {

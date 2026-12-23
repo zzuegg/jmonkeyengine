@@ -31,9 +31,13 @@
  */
 package com.jme3.scene.plugins.gltf;
 
+import com.jme3.anim.AnimComposer;
+import com.jme3.anim.tween.action.BlendableAction;
 import com.jme3.asset.AssetKey;
 import com.jme3.asset.AssetManager;
 import com.jme3.export.binary.BinaryExporter;
+import com.jme3.light.Light;
+import com.jme3.light.PointLight;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
@@ -301,6 +305,105 @@ public class GltfExtensionsTest {
                 accessor(0, 3, "VEC3"), floats(TRIANGLE));
         Assertions.assertEquals(Spatial.CullHint.Always, scene.getChild("hidden").getCullHint());
         Assertions.assertNotEquals(Spatial.CullHint.Always, scene.getChild("shown").getCullHint());
+    }
+
+    /**
+     * Two meshes share the animated material. The color keeps its alpha, and unknown properties are skipped.
+     */
+    @Test
+    public void animatesMaterials() {
+        Spatial scene = load("\"nodes\":[{\"children\":[1,2]},{\"mesh\":0},{\"mesh\":1}],\"materials\":[{},{"
+                + "\"pbrMetallicRoughness\":{\"baseColorFactor\":[1,1,1,0.5]}}],"
+                + "\"meshes\":[{\"primitives\":[{\"material\":1,\"attributes\":{\"POSITION\":0}},{\"material\":0,"
+                + "\"attributes\":{\"POSITION\":0}}]},{\"primitives\":[{\"material\":1,\"attributes\":"
+                + "{\"POSITION\":0,\"NORMAL\":1}}]}]," + animation(
+                        pointer(4, "/materials/1/emissiveFactor"),
+                        pointer(3, "/materials/1/pbrMetallicRoughness/roughnessFactor"),
+                        pointer(3, "/materials/1/unknownFactor"),
+                        pointer(4, "/nodes/1/translation")),
+                KEYFRAMES, floats(TRIANGLE, KEYFRAME_VALUES));
+        play(scene, 0.5f);
+        List<Geometry> geometries = getGeometries(scene);
+        Assertions.assertEquals(3, geometries.size());
+        for (Geometry geometry : geometries) {
+            boolean animated = geometry.getName() == null || !geometry.getName().endsWith("_1");
+            Material material = geometry.getMaterial();
+            Assertions.assertEquals(animated ? 2f : 1f, material.<Float>getParamValue("Roughness"));
+            Assertions.assertEquals(animated ? new ColorRGBA(2f, 3f, 4f, 1f) : ColorRGBA.Black,
+                    material.getParamValue("Emissive"));
+        }
+        Assertions.assertEquals(new Vector3f(2f, 3f, 4f), geometries.get(0).getWorldTranslation());
+    }
+
+    /**
+     * Lights of the engine have no intensity, so it is combined with the color.
+     */
+    @Test
+    public void animatesLights() {
+        String start = "\"nodes\":[{\"children\":[1]},{\"extensions\":{\"KHR_lights_punctual\":{\"light\":0}}}],"
+                + "\"extensions\":{\"KHR_lights_punctual\":{\"lights\":[{\"type\":\"point\",\"color\":[0,0.5,1],"
+                + "\"intensity\":0}]}},";
+        String light = "/extensions/KHR_lights_punctual/lights/0/";
+        PointLight first = loadLight(start + animation(pointer(3, light + "intensity")));
+        assertColor(0f, 0.5f * 2f, 2f, first);
+        Assertions.assertTrue(first.getRadius() > 1f);
+
+        PointLight second = loadLight(start + animation(pointer(3, light + "intensity"), pointer(4, light + "color"),
+                pointer(3, light + "range")));
+        assertColor(2f * 2f, 3f * 2f, 4f * 2f, second);
+        Assertions.assertEquals(2f, second.getRadius(), 1e-5f);
+
+        PointLight hidden = loadLight(start + animation(pointer(5, "/nodes/1/extensions/KHR_node_visibility/visible")));
+        Assertions.assertFalse(hidden.isEnabled());
+    }
+
+    private PointLight loadLight(String content) {
+        Spatial scene = load(content, KEYFRAMES, floats(TRIANGLE, KEYFRAME_VALUES));
+        play(scene, 0.5f);
+        List<Light> lights = new ArrayList<>();
+        scene.depthFirstTraversal(spatial -> spatial.getLocalLightList().forEach(lights::add));
+        Assertions.assertEquals(1, lights.size());
+        return (PointLight) lights.get(0);
+    }
+
+    private static void assertColor(float red, float green, float blue, Light light) {
+        float scale = LightsPunctualExtensionLoader.toCompatIntensity(1f);
+        Assertions.assertEquals(red * scale, light.getColor().r, 1e-6f);
+        Assertions.assertEquals(green * scale, light.getColor().g, 1e-6f);
+        Assertions.assertEquals(blue * scale, light.getColor().b, 1e-6f);
+    }
+
+    /** 2 keyframe times, 2 numbers, 2 vectors, and 2 zeros */
+    private static final float[] KEYFRAME_VALUES = {0, 1, 1, 3, 1, 2, 3, 3, 4, 5, 0, 0};
+
+    private static final String KEYFRAMES = accessor(0, 3, "VEC3") + "," + accessor(36, 3, "VEC3") + ","
+            + accessor(96, 2, "SCALAR") + "," + accessor(104, 2, "SCALAR") + "," + accessor(112, 2, "VEC3") + ","
+            + accessor(136, 2, "SCALAR");
+
+    private static String animation(String... channels) {
+        return "\"extensionsUsed\":[\"KHR_animation_pointer\"],\"animations\":[{\"name\":\"move\",\"samplers\":["
+                + "{},{},{},{\"input\":2,\"output\":3},{\"input\":2,\"output\":4},{\"input\":2,\"output\":5}],"
+                + "\"channels\":[" + String.join(",", channels) + "]}]";
+    }
+
+    private static String pointer(int sampler, String pointer) {
+        return "{\"sampler\":" + sampler + ",\"target\":{\"path\":\"pointer\",\"extensions\":"
+                + "{\"KHR_animation_pointer\":{\"pointer\":\"" + pointer + "\"}}}}";
+    }
+
+    private static void play(Spatial scene, float time) {
+        int[] composers = {0};
+        scene.depthFirstTraversal(spatial -> {
+            AnimComposer composer = spatial.getControl(AnimComposer.class);
+            if (composer != null) {
+                ((BlendableAction) composer.setCurrentAction("move")).setTransitionLength(0);
+                composers[0]++;
+            }
+        });
+        Assertions.assertEquals(1, composers[0]);
+        scene.updateLogicalState(time);
+        scene.updateLogicalState(0f);
+        scene.updateGeometricState();
     }
 
     private Spatial loadMaterials(String material) {
