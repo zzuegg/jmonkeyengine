@@ -6,10 +6,18 @@
     #import "Common/ShaderLib/Lighting.glsllib"
 #endif
 
+// The clusters are found for each pixel.
+#if defined(CLUSTERED_LIGHTS) && !defined(VERTEX_LIGHTING)
+    #define USE_CLUSTERS
+    #import "Common/ShaderLib/ClusteredLights.glsllib"
+#endif
+
+#if defined(USE_FOG) || defined(USE_CLUSTERS)
+    uniform bool g_IsFirstLightPass;
+#endif
 // fog - jayfella
 #ifdef USE_FOG
     #import "Common/ShaderLib/MaterialFog.glsllib"
-    uniform bool g_IsFirstLightPass;
 #endif 
 
 #ifdef HSV_OFFSET
@@ -84,6 +92,12 @@ uniform float m_Shininess;
 
 #ifndef NORMAL_TYPE
   #define NORMAL_TYPE -1.0
+#endif
+
+#if defined(SUN_SHADOWS) && !defined(VERTEX_LIGHTING)
+    #import "Common/ShaderLib/SunShadows.glsllib"
+    varying vec3 sunShadowPosition;
+    varying vec3 sunShadowNormal;
 #endif
 
 void main(){
@@ -204,6 +218,25 @@ void main(){
              vec4 refColor = Optics_GetEnvColor(m_EnvMap, refVec.xyz);
         #endif
 
+        #ifdef USE_CLUSTERS
+        ClusterRange clusterLights = ClusteredLights_find(vPos);
+        int lightCount = g_LightCount + (g_IsFirstLightPass ? clusterLights.count : 0);
+        for (int i = 0; i < lightCount; i++) {
+            vec4 lightColor;
+            vec4 lightData1;
+            vec4 lightData2;
+            if (i < g_LightCount) {
+                lightColor = g_LightData[i * 3];
+                lightData1 = g_LightData[i * 3 + 1];
+                lightData2 = g_LightData[i * 3 + 2];
+            } else {
+                ClusteredLights_read(ClusteredLights_getIndex(clusterLights, i - g_LightCount),
+                        lightColor, lightData1, lightData2);
+                // These are in the world, but the others are relative to the camera.
+                lightData1.xyz = (g_ViewMatrix * vec4(lightData1.xyz, 1.0)).xyz;
+                lightData2.xyz = (g_ViewMatrix * vec4(lightData2.xyz, 0.0)).xyz;
+            }
+        #else
         for( int i = 0;i < NB_LIGHTS; i+=3){
             #if (defined(GL_ES) && __VERSION__ >= 300) || (!defined(GL_ES) && __VERSION__ >= 150)
             if(i >= g_LightCount * 3){
@@ -212,6 +245,8 @@ void main(){
             #endif
             vec4 lightColor = g_LightData[i];
             vec4 lightData1 = g_LightData[i+1];                
+            vec4 lightData2 = g_LightData[i+2];
+        #endif
             vec4 lightDir;
             vec3 lightVec;            
             lightComputeDir(vPos, lightColor.w, lightData1, lightDir,lightVec);
@@ -221,7 +256,7 @@ void main(){
                 // allow use of control flow
             if(lightColor.w > 1.0){
             #endif
-                spotFallOff =  computeSpotFalloff(g_LightData[i+2], lightVec);
+                spotFallOff =  computeSpotFalloff(lightData2, lightVec);
             #if __VERSION__ >= 110
             }
             #endif
@@ -235,6 +270,11 @@ void main(){
             #endif
 
             vec2 light = computeLighting(normal, viewDir, lightDir.xyz, lightDir.w * spotFallOff , m_Shininess);
+            #ifdef SUN_SHADOWS
+                // The lights are in the space of the view.
+                light *= SunShadows_getLight(lightColor.w, lightData1.xyz * mat3(g_ViewMatrix),
+                        sunShadowPosition, sunShadowNormal);
+            #endif
 
             // Workaround, since it is not possible to modify varying variables
             vec4 SpecularSum2 = vec4(SpecularSum, 1.0);

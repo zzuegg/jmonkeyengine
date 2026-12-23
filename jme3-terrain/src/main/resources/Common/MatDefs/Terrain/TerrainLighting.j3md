@@ -141,6 +141,10 @@ MaterialDef Terrain Lighting {
         Float PCFEdge
         Float ShadowMapSize
         Boolean BackfaceShadows : false
+
+        // Shadows of the sun, set by the frame graph
+        Texture2D SunShadowMap -LINEAR
+        Vector4Array SunShadowData
     }
 
     Technique {
@@ -200,6 +204,7 @@ MaterialDef Terrain Lighting {
 
             USE_ALPHA : useDiffuseAlpha
             USE_SPECULARMAP_AS_SHININESS : useSpecularMapAsShininess
+            SUN_SHADOWS : SunShadowMap
         }
     }
 
@@ -214,6 +219,7 @@ MaterialDef Terrain Lighting {
             WorldViewProjectionMatrix
             NormalMatrix
             WorldViewMatrix
+            WorldMatrix
             ViewMatrix
         }
 
@@ -267,6 +273,8 @@ MaterialDef Terrain Lighting {
             
             USE_ALPHA : useDiffuseAlpha
             USE_SPECULARMAP_AS_SHININESS : useSpecularMapAsShininess
+
+            SUN_SHADOWS : SunShadowMap
         }
     }
 
@@ -328,6 +336,7 @@ MaterialDef Terrain Lighting {
 
             USE_ALPHA : useDiffuseAlpha
             USE_SPECULARMAP_AS_SHININESS : useSpecularMapAsShininess
+            SUN_SHADOWS : SunShadowMap
         }
     }
 
@@ -342,6 +351,7 @@ MaterialDef Terrain Lighting {
             WorldViewProjectionMatrix
             NormalMatrix
             WorldViewMatrix
+            WorldMatrix
             ViewMatrix
         }
 
@@ -395,6 +405,8 @@ MaterialDef Terrain Lighting {
             
             USE_ALPHA : useDiffuseAlpha
             USE_SPECULARMAP_AS_SHININESS : useSpecularMapAsShininess
+
+            SUN_SHADOWS : SunShadowMap
         }
     }
 

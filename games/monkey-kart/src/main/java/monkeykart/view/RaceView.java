@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import monkeykart.race.Creature;
 import monkeykart.race.Gadget;
 import monkeykart.race.ItemBox;
 import monkeykart.race.ItemType;
@@ -38,6 +39,7 @@ public final class RaceView {
     private final Map<ParticleEmitter, Float> bursts = new HashMap<>();
     private final Map<Mango, Spatial> mangoes = new HashMap<>();
     private final Map<Gadget, Spatial> gadgets = new HashMap<>();
+    private final List<CreatureView> creatures = new ArrayList<>();
     private final Spatial gadgetModel;
     private float time;
 
@@ -63,6 +65,11 @@ public final class RaceView {
             Spatial copy = fruit.clone(false);
             mangoes.put(mango, copy);
             node.attachChild(copy);
+        }
+        for (Creature creature : race.creatures()) {
+            CreatureView view = CreatureView.create(assets, creature);
+            creatures.add(view);
+            node.attachChild(view.node);
         }
         gadgetModel = models.load("Models/Items/QuickFix.glb");
         gadgetModel.setShadowMode(ShadowMode.CastAndReceive);
@@ -107,6 +114,16 @@ public final class RaceView {
             case ROBBED:
                 burst(event.position, 0.8f, new ColorRGBA(0.55f, 0.12f, 0.9f, 1f));
                 break;
+            case CREATURE_KNOCKED:
+                burst(event.position, 0.6f, new ColorRGBA(1f, 0.85f, 0.35f, 1f));
+                break;
+            case BITTEN:
+                burst(event.position, 0.6f, new ColorRGBA(0.5f, 1f, 0.2f, 1f));
+                break;
+            case GOURD_BURST:
+                burst(event.position, 0.4f, new ColorRGBA(1f, 0.5f, 0.08f, 1f));
+                burst(event.position, 1f, new ColorRGBA(1f, 0.75f, 0.2f, 1f));
+                break;
             case WALL_HIT:
             case KART_HIT:
                 burst(event.position, 0.4f, new ColorRGBA(1f, 0.8f, 0.4f, 1f));
@@ -145,6 +162,9 @@ public final class RaceView {
             model.setLocalRotation(new Quaternion().fromAngles(0.28f, phase, 0.18f));
         }
         updateMangoes();
+        for (CreatureView creature : creatures) {
+            creature.update(race, tpf, time, ahead);
+        }
         updateGadgets(tpf);
         updateProjectiles(tpf, ahead);
         for (Iterator<Map.Entry<ParticleEmitter, Float>> i = bursts.entrySet().iterator(); i.hasNext();) {

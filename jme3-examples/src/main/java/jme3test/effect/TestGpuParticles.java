@@ -166,6 +166,7 @@ public class TestGpuParticles extends SimpleApplication {
                 new ColorRGBA(0.7f, 0.7f, 0.72f, 0.2f), new ColorRGBA(0.7f, 0.7f, 0.7f, 0f)));
         emitter.setAdditive(0f);
         emitter.setLit(true);
+        emitter.setPbrLighting(false); // the scene uses Lighting.j3md
         return emitter;
     }
 
