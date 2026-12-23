@@ -35,6 +35,10 @@ void main() {
     vec4 derivatives = vec4(0.0);
     float variance = m_RippleVariance;
     float foam = 0.0;
+    // Patches of foam not much larger than a pixel would look like dots, so
+    // blur them from far away.
+    vec2 footprint = max(abs(dFdx(restPosition)), abs(dFdy(restPosition)));
+    float blur = 2.0 * smoothstep(0.5, 4.0, max(footprint.x, footprint.y));
     for (int i = 0; i < m_CascadeCount; i++) {
         vec3 uv = vec3(restPosition * m_CascadeScales[i]
                 + vec2(m_CascadeOffsetsX[i], m_CascadeOffsetsZ[i]), float(i));
@@ -43,7 +47,7 @@ void main() {
         derivatives += d;
         // Waves that are filtered out turn into roughness.
         variance += max(m.y - d.x * d.x, 0.0) + max(m.z - d.y * d.y, 0.0);
-        foam += m.x;
+        foam += texture(m_Moments, uv, blur).x;
     }
     vec2 slope = derivatives.xy / max(vec2(1.0) + derivatives.zw, vec2(0.3));
     // Waves about the size of a pixel would make the glitter flicker.
