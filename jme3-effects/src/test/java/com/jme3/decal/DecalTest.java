@@ -1,0 +1,387 @@
+/*
+ * Copyright (c) 2009-2026 jMonkeyEngine
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are
+ * met:
+ *
+ * * Redistributions of source code must retain the above copyright
+ *   notice, this list of conditions and the following disclaimer.
+ *
+ * * Redistributions in binary form must reproduce the above copyright
+ *   notice, this list of conditions and the following disclaimer in the
+ *   documentation and/or other materials provided with the distribution.
+ *
+ * * Neither the name of 'jMonkeyEngine' nor the names of its contributors
+ *   may be used to endorse or promote products derived from this software
+ *   without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+ * TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+ * LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+ * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+package com.jme3.decal;
+
+import com.jme3.asset.AssetInfo;
+import com.jme3.asset.AssetKey;
+import com.jme3.asset.AssetLocator;
+import com.jme3.asset.AssetManager;
+import com.jme3.asset.DesktopAssetManager;
+import com.jme3.bounding.BoundingBox;
+import com.jme3.export.binary.BinaryExporter;
+import com.jme3.light.AmbientLight;
+import com.jme3.light.DirectionalLight;
+import com.jme3.light.LightList;
+import com.jme3.material.Material;
+import com.jme3.material.plugins.J3MLoader;
+import com.jme3.math.ColorRGBA;
+import com.jme3.math.FastMath;
+import com.jme3.math.Vector3f;
+import com.jme3.math.Vector4f;
+import com.jme3.renderer.Camera;
+import com.jme3.renderer.RenderManager;
+import com.jme3.renderer.ViewPort;
+import com.jme3.renderer.queue.RenderQueue.Bucket;
+import com.jme3.scene.Geometry;
+import com.jme3.scene.Node;
+import com.jme3.scene.shape.Box;
+import com.jme3.system.NullRenderer;
+import java.io.InputStream;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class DecalTest {
+
+    /** Works without a desktop. */
+    public static class ResourceLocator implements AssetLocator {
+        @Override
+        public void setRootPath(String rootPath) {
+        }
+
+        @Override
+        @SuppressWarnings("rawtypes")
+        public AssetInfo locate(AssetManager manager, AssetKey key) {
+            InputStream stream = DecalTest.class.getResourceAsStream("/" + key.getName());
+            return stream == null ? null : new AssetInfo(manager, key) {
+                @Override
+                public InputStream openStream() {
+                    return stream;
+                }
+            };
+        }
+    }
+
+    private final AssetManager assetManager = new DesktopAssetManager();
+    private final Node root = new Node("Root");
+    private Material material;
+    private Camera camera;
+    private RenderManager renderManager;
+    private ViewPort viewPort;
+
+    @BeforeEach
+    void setUp() {
+        assetManager.registerLocator("/", ResourceLocator.class);
+        assetManager.registerLoader(J3MLoader.class, "j3m", "j3md");
+        material = new Material(assetManager, Decal.MATERIAL);
+        camera = new Camera(640, 480);
+        camera.setFrustumPerspective(45f, 640f / 480f, 0.1f, 1000f);
+        camera.setLocation(new Vector3f(0f, 0f, 10f));
+        camera.lookAt(Vector3f.ZERO, Vector3f.UNIT_Y);
+        renderManager = new RenderManager(new NullRenderer());
+        viewPort = renderManager.createMainView("View", camera);
+        viewPort.attachScene(root);
+    }
+
+    private Decal attach(Decal decal, float x, float y, float z) {
+        decal.setLocalTranslation(x, y, z);
+        root.attachChild(decal);
+        return decal;
+    }
+
+    private Decal decal(Material material) {
+        return new Decal("Decal", material, 1f, 1f, 1f);
+    }
+
+    private DecalQueue collect() {
+        DecalQueue queue = DecalQueue.open(viewPort);
+        queue.begin();
+        root.updateGeometricState();
+        viewPort.getQueue().clear();
+        renderManager.renderScene(root, viewPort);
+        queue.finish(viewPort.getQueue());
+        return queue;
+    }
+
+    private static void assertClose(Vector3f expected, Vector3f actual) {
+        assertTrue(expected.distance(actual) < 1e-5f, "expected " + expected + " but was " + actual);
+    }
+
+    @Test
+    void isSavedWithTheScene() {
+        Decal decal = new Decal("Sign", material, 1f, 2f, 3f);
+        material.setFloat("Roughness", 0.3f);
+        decal.setColor(new ColorRGBA(0.1f, 0.2f, 0.3f, 0.4f));
+        decal.setAtlasTile(4, 2, 1);
+        decal.setAngleFade(0.1f, 0.2f);
+        decal.setMaxDistance(50f);
+        decal.setSortOrder(-3);
+        decal.setLayer(2);
+        decal.setLifetime(10f, 2f);
+        decal.setFadeInTime(1f);
+        decal.setAge(5f);
+        attach(decal, 1f, 2f, 3f);
+        attach(decal(material), 0f, 0f, 0f);
+
+        Node loaded = BinaryExporter.saveAndLoad(assetManager, root);
+
+        Decal copy = (Decal) loaded.getChild(0);
+        assertEquals("Sign", copy.getName());
+        assertClose(new Vector3f(1f, 2f, 3f), copy.getSize());
+        assertClose(new Vector3f(1f, 2f, 3f), copy.getLocalTranslation());
+        assertEquals(decal.getColor(), copy.getColor());
+        assertEquals(new Vector4f(0.25f, 0.5f, 0.25f, 0.5f), copy.getAtlasRect());
+        assertEquals(0.1f, copy.getFadeStartAngle());
+        assertEquals(0.2f, copy.getFadeEndAngle());
+        assertEquals(50f, copy.getMaxDistance());
+        assertEquals(-3, copy.getSortOrder());
+        assertEquals(2, copy.getLayer());
+        assertEquals(10f, copy.getLifetime());
+        assertEquals(2f, copy.getFadeOutTime());
+        assertEquals(1f, copy.getFadeInTime());
+        assertEquals(5f, copy.getAge());
+        assertEquals(0.3f, copy.getMaterial().<Float>getParamValue("Roughness").floatValue());
+        // Otherwise they could not be drawn together.
+        assertSame(copy.getMaterial(), ((Decal) loaded.getChild(1)).getMaterial());
+        assertEquals(copy.materialId, ((Decal) loaded.getChild(1)).materialId);
+    }
+
+    @Test
+    void clonesAreIndependent() {
+        Decal decal = attach(decal(material), 0f, 0f, 0f);
+        Decal shared = (Decal) decal.clone(false);
+        Decal full = (Decal) decal.clone(true);
+        shared.setSize(5f, 5f, 5f);
+        shared.getColor().set(ColorRGBA.Red);
+        assertClose(new Vector3f(1f, 1f, 1f), decal.getSize());
+        assertEquals(ColorRGBA.White, decal.getColor());
+        assertSame(material, shared.getMaterial());
+        assertNotSame(material, full.getMaterial());
+        assertTrue(shared.sequence > decal.sequence);
+        assertTrue(full.materialId != decal.materialId);
+    }
+
+    @Test
+    void placeOnFacesTheSurface() {
+        Decal decal = decal(material);
+        Vector3f[] normals = {Vector3f.UNIT_X, Vector3f.UNIT_Y, Vector3f.UNIT_Z, new Vector3f(0f, -1f, 0f),
+            new Vector3f(1f, 2f, 3f)};
+        for (Vector3f normal : normals) {
+            decal.placeOn(new Vector3f(4f, 5f, 6f), normal, 0.7f);
+            assertClose(normal.normalize(), decal.getLocalRotation().mult(Vector3f.UNIT_Z));
+            assertClose(new Vector3f(4f, 5f, 6f), decal.getLocalTranslation());
+        }
+        decal.placeOn(Vector3f.ZERO, Vector3f.UNIT_X, 0f);
+        assertClose(Vector3f.UNIT_Y, decal.getLocalRotation().mult(Vector3f.UNIT_Y));
+        decal.placeOn(Vector3f.ZERO, Vector3f.UNIT_Y, 0f);
+        assertClose(new Vector3f(0f, 0f, -1f), decal.getLocalRotation().mult(Vector3f.UNIT_Y));
+        // Counterclockwise when looking at the wall
+        decal.placeOn(Vector3f.ZERO, Vector3f.UNIT_Z, FastMath.HALF_PI);
+        assertClose(Vector3f.UNIT_Y, decal.getLocalRotation().mult(Vector3f.UNIT_X));
+    }
+
+    @Test
+    void boundFollowsSizeAndTransform() {
+        Decal decal = new Decal("Decal", material, 2f, 4f, 6f);
+        decal.setLocalScale(2f);
+        attach(decal, 10f, 0f, 0f);
+        root.updateGeometricState();
+        BoundingBox bound = (BoundingBox) decal.getWorldBound();
+        assertClose(new Vector3f(10f, 0f, 0f), bound.getCenter());
+        assertClose(new Vector3f(2f, 4f, 6f), bound.getExtent(null));
+        decal.setSize(1f, 1f, 1f);
+        root.updateGeometricState();
+        assertClose(new Vector3f(1f, 1f, 1f), ((BoundingBox) root.getWorldBound()).getExtent(null));
+    }
+
+    @Test
+    void fadesAndDisappears() {
+        Decal decal = decal(material);
+        decal.setFadeInTime(2f);
+        decal.setLifetime(10f, 4f);
+        attach(decal, 0f, 0f, 0f);
+        assertEquals(0f, decal.getAgeOpacity());
+        root.updateLogicalState(1f);
+        assertEquals(0.5f, decal.getAgeOpacity());
+        root.updateLogicalState(3f);
+        assertEquals(1f, decal.getAgeOpacity());
+        root.updateLogicalState(5f);
+        assertEquals(0.25f, decal.getAgeOpacity());
+        root.updateLogicalState(1f);
+        assertNull(decal.getParent());
+
+        Decal forever = attach(decal(material), 0f, 0f, 0f);
+        root.updateLogicalState(1000f);
+        assertSame(root, forever.getParent());
+        assertEquals(1f, forever.getAgeOpacity());
+    }
+
+    @Test
+    void otherMaterials() {
+        Material other = new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md");
+        assertThrows(IllegalArgumentException.class, () -> decal(other));
+        // A decal on a model whose material is changed
+        Decal decal = attach(decal(material), 0f, 0f, 0f);
+        root.setMaterial(other);
+        assertSame(material, decal.getMaterial());
+    }
+
+    @Test
+    void onlyVisibleDecalsAreCollectedInOrder() {
+        Material second = new Material(assetManager, Decal.MATERIAL);
+        Decal a = decal(material);
+        Decal b = decal(second);
+        Decal c = decal(material);
+        Decal below = decal(second);
+        below.setSortOrder(-1);
+        attach(c, 0f, 0f, 0f);
+        attach(b, 0f, 0f, 0f);
+        attach(a, 0f, 0f, 0f);
+        attach(below, 0f, 0f, 0f);
+        attach(decal(material), 1000f, 0f, 0f);
+        List<Decal> decals = collect().getDecals();
+        assertEquals(4, decals.size());
+        assertSame(below, decals.get(0));
+        assertTrue(decals.indexOf(a) < decals.indexOf(c));
+        // Those with the same material are next to each other.
+        assertEquals(1, Math.abs(decals.indexOf(a) - decals.indexOf(c)));
+    }
+
+    @Test
+    void closedQueueCollectsNothing() {
+        DecalQueue queue = DecalQueue.open(viewPort);
+        queue.close(viewPort);
+        attach(decal(material), 0f, 0f, 0f);
+        root.updateGeometricState();
+        renderManager.renderScene(root, viewPort);
+        assertEquals(0, queue.getDecals().size());
+        assertNull(DecalQueue.find(viewPort));
+    }
+
+    @Test
+    void disabledEffectCollectsNothing() {
+        attach(decal(material), 0f, 0f, 0f);
+        DecalQueue queue = collect();
+        // The next frames are drawn without the effect.
+        renderManager.renderScene(root, viewPort);
+        renderManager.renderScene(root, viewPort);
+        assertEquals(1, queue.getDecals().size());
+    }
+
+    @Test
+    void thousandsNeedOneDrawCallPerMaterial() {
+        Material second = new Material(assetManager, Decal.MATERIAL);
+        for (int i = 0; i < 5000; i++) {
+            attach(decal(i % 2 == 0 ? material : second), i % 7 - 3f, i % 5 - 2f, 0f);
+        }
+        Decal far = decal(material);
+        far.setMaxDistance(9f);
+        attach(far, 0f, 0f, 0f);
+        Decal tiny = new Decal("Tiny", material, 0.001f, 0.001f, 1f);
+        attach(tiny, 0f, 0f, -100f);
+        Decal invisible = decal(material);
+        invisible.getColor().a = 0f;
+        attach(invisible, 0f, 0f, 0f);
+
+        DecalQueue queue = collect();
+        assertEquals(5003, queue.getDecals().size());
+        DecalRenderer renderer = new DecalRenderer(assetManager);
+        renderer.fillBatches(queue.getDecals(), camera, 480);
+        assertEquals(2, renderer.getBatchCount());
+        assertEquals(5000, renderer.getDrawnCount());
+    }
+
+    @Test
+    void lightsAreCollectedOnce() {
+        AmbientLight ambient = new AmbientLight();
+        DirectionalLight sun = new DirectionalLight();
+        DirectionalLight off = new DirectionalLight();
+        off.setEnabled(false);
+        root.addLight(ambient);
+        root.addLight(off);
+        Node inner = new Node("Inner");
+        inner.addLight(sun);
+        root.attachChild(inner);
+        attach(decal(material), 0f, 0f, 0f);
+        inner.attachChild(decal(material));
+        inner.attachChild(decal(material));
+        LightList lights = new LightList(root);
+        collect().getLights(lights);
+        assertEquals(2, lights.size());
+    }
+
+    @Test
+    void layersAreInheritedAndSaved() {
+        Node model = new Node("Model");
+        Geometry part = geometry();
+        Geometry special = geometry();
+        Geometry other = geometry();
+        model.attachChild(part);
+        model.attachChild(special);
+        root.attachChild(model);
+        root.attachChild(other);
+        DecalLayers.receive(root, 0, 1, 2);
+        DecalLayers.receiveNone(model);
+        DecalLayers.receive(special, 0);
+        // The last call counts.
+        DecalLayers.receive(special, 0, 3);
+        root.updateGeometricState();
+        assertEquals(0b1000, DecalLayers.getExcluded(other));
+        assertEquals(0b1111, DecalLayers.getExcluded(part));
+        assertEquals(0b0110, DecalLayers.getExcluded(special));
+
+        Node loaded = BinaryExporter.saveAndLoad(assetManager, root);
+        loaded.updateGeometricState();
+        assertEquals(0b1111, DecalLayers.getExcluded((Geometry) ((Node) loaded.getChild(0)).getChild(0)));
+
+        attach(decal(material), 0f, 0f, 0f);
+        assertEquals(3, collect().getExcluded().size());
+        DecalLayers.reset(root);
+        assertEquals(2, collect().getExcluded().size());
+        assertThrows(IllegalArgumentException.class, () -> DecalLayers.receive(root, 4));
+    }
+
+    private Geometry geometry() {
+        Geometry geometry = new Geometry("Box", new Box(1f, 1f, 1f));
+        geometry.setMaterial(new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md"));
+        geometry.setQueueBucket(Bucket.Opaque);
+        return geometry;
+    }
+
+    @Test
+    void renderingDoesNotChangeTheMaterial() {
+        attach(decal(material), 0f, 0f, 0f);
+        DecalQueue queue = collect();
+        DecalRenderer renderer = new DecalRenderer(assetManager);
+        int before = material.getParams().size();
+        renderer.fillBatches(queue.getDecals(), camera, 480);
+        assertEquals(before, material.getParams().size());
+        assertNull(material.getParam("DepthTexture"));
+    }
+}
