@@ -1154,6 +1154,7 @@ public class KinematicRagdollControl extends AbstractPhysicsControl implements P
      * @param bone which bone has the target (not null, modified)
      */
     public void removeIKTarget(Bone bone) {
+        ikTargets.remove(bone.getName());
         int depth = ikChainDepth.remove(bone.getName());
         int i = 0;
         while (i < depth+2 && bone.getParent() != null) {
@@ -1187,17 +1188,18 @@ public class KinematicRagdollControl extends AbstractPhysicsControl implements P
         if (ikTargets.isEmpty()) {
             setKinematicMode();
         } else {
-            Iterator iterator = ikTargets.keySet().iterator();
-
             TempVars vars = TempVars.get();
 
-            while (iterator.hasNext()) {
-                Bone bone = (Bone) iterator.next();
+            for (String boneName : ikTargets.keySet()) {
+                Bone bone = boneLinks.get(boneName).bone;
                 while (bone.getParent() != null) {
 
                     Quaternion tmpRot1 = vars.quat1;
                     Vector3f position = vars.vect1;
-                    matchPhysicObjectToBone(boneLinks.get(bone.getName()), position, tmpRot1);
+                    PhysicsBoneLink link = boneLinks.get(bone.getName());
+                    if (link != null) {
+                        matchPhysicObjectToBone(link, position, tmpRot1);
+                    }
                     bone.setUserControl(true);
                     bone = bone.getParent();
                 }
