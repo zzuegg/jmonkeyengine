@@ -6,7 +6,7 @@ Coordinates are Blender's (X east, Y north, Z up, metres). The writer turns them
 Gameplay nodes carry glTF extras. "kind" is one of spawn, mango, lantern (id, name), crab (radius), platform (x, y, z,
 period), vine (length), checkpoint, sea (height), killzone (height), light (radius, r, g, b), splash (radius), glowflower,
 ring (group, order, radius), totem (group, order, height), chime (note), bandit (radius), toucan, snapvine,
-hook, shell, bell (group) and tower (group, shells). A lantern with a group appears when that group is done.
+hook, shell, bell (group), tower (group, shells), bowler and magpie. A lantern with a group appears when that group is done.
 """
 import sys
 import time
@@ -411,6 +411,13 @@ def enemies(level):
     for x, y, radius in ((9.5, -33.5, 10.0), (16.5, -31.0, 10.0), (4, 47, 10.0)):
         level.marker("bandit", "bandit", (x, y, g(x, y)), radius=radius)
         level.keep_clear(x, y, 1.5)
+    level.marker("bowler", "bowler crab", (-36.5, -11.5, g(-36.5, -11.5)), turn=np.pi * 0.75)
+    for x, y in ((-34.5, -12.8), (-37.5, -9.0)):  # what it bowls
+        level.marker("shell", "shell", (x, y, g(x, y) + 0.02))
+    level.keep_clear(-36.5, -11.5, 6.0)
+    for x, y, turn in ((28.0, -40.6, -np.pi / 2), (11.0, -42.0, np.pi / 2)):  # near the shell tower
+        level.marker("magpie", "magpie crab", (x, y, g(x, y)), turn=turn)
+        level.keep_clear(x, y, 1.5)
     for x, y in ((-7, -24), (-18, 27)):
         level.marker("toucan", "toucan", (x, y, g(x, y) + 5))
     for x, y in ((19.0, -23.2), (31.6, -4.5), (-19.4, -11.0), (26.8, 22.6)):  # beside the trails
@@ -569,7 +576,10 @@ def gameplay(level, rng):
     # Castaway rock
     x, y, z, _ = STACK[3]
     level.prop("Nature/PalmMedium", (x + 1.2, y - 0.8, g(x + 1.2, y - 0.8) - 0.15), 1.0, 0.8)
-    level.marker("lantern", "lantern castaway", (x - 0.5, y + 0.4, g(x - 0.5, y + 0.4) + 0.95), id="castaway", name="Castaway Rock")
+    ring(level, (x - 0.5, y + 0.4), 1.1, 6)
+    level.marker("lantern", "lantern mangoes", (-7.4, -40.2, g(-7.4, -40.2) + 0.95), id="mangoes", name="A Hundred Mangoes",
+                 group="mangoes")
+    level.keep_clear(-7.4, -40.2, 1.5)
     for x, y, z, _ in STACK[:3]:
         level.marker("mango", "mango", (x, y, g(x, y) + 0.9))
 
