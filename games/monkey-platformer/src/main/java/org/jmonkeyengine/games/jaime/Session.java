@@ -4,6 +4,7 @@ import com.jme3.asset.AssetManager;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
+import com.jme3.renderer.Camera;
 import com.jme3.scene.Node;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -72,7 +73,7 @@ public final class Session implements PlayerListener {
     private float pause;
     private boolean cameraReset = true;
 
-    public Session(AssetManager assets, Level level, WorldRules rules, Sounds sounds, Messages messages) {
+    public Session(AssetManager assets, Level level, WorldRules rules, Camera camera, Sounds sounds, Messages messages) {
         this.assets = assets;
         this.level = level;
         this.rules = rules;
@@ -86,7 +87,7 @@ public final class Session implements PlayerListener {
         player.setSeaLevel(level.getSeaLevel());
         player.place(level.getSpawn(), level.getSpawnYaw());
         previous.set(player.getPosition());
-        view = new PlayerView(assets);
+        view = new PlayerView(assets, camera);
         view.setOnStep(this::footstep);
         scene.attachChild(view.getNode());
         for (Vine vine : level.getVines()) {

@@ -57,7 +57,7 @@ public final class GameState extends BaseAppState {
         }
         sounds = new Sounds(assets, app.getAudioRenderer() == null);
         hud = new Hud(assets);
-        session = new Session(assets, level, WorldRules.of(levelName), sounds, hud);
+        session = new Session(assets, level, WorldRules.of(levelName), app.getCamera(), sounds, hud);
         app.getCamera().setFrustumPerspective(58, (float) app.getCamera().getWidth() / app.getCamera().getHeight(), .1f, 1200);
         controls = new Controls();
     }
