@@ -106,6 +106,20 @@ final class UdpServerTransport implements ServerCore.Listener {
         return sideChannel;
     }
 
+    synchronized boolean pause() {
+        return loop != null && core.pause();
+    }
+
+    synchronized void resume() {
+        if (core != null) {
+            core.resume();
+        }
+    }
+
+    synchronized boolean isPaused() {
+        return core != null && core.isPaused();
+    }
+
     byte[] getPublicKey() {
         return settings.getIdentity().getPublicKey();
     }
