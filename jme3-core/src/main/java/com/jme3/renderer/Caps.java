@@ -568,7 +568,15 @@ public enum Caps {
      * Supports {@link Format#ASTC_4x4} and the other low dynamic range ASTC
      * compressed formats.
      */
-    TextureCompressionASTC
+    TextureCompressionASTC,
+
+    /**
+     * Can use textures whose larger mipmap levels are missing, and replace the
+     * levels of a texture while it is in use.
+     *
+     * @see com.jme3.texture.Image#getFirstLevel()
+     */
+    TextureLevelStreaming
     ;
 
     /**

@@ -661,6 +661,10 @@ public final class GLRenderer implements Renderer {
 
         // == end texture format extensions ==
 
+        if (caps.contains(Caps.OpenGL20) || caps.contains(Caps.OpenGLES30)) {
+            caps.add(Caps.TextureLevelStreaming);
+        }
+
         if (hasExtension("GL_ARB_vertex_array_object")
                 || caps.contains(Caps.OpenGL30)
                 || caps.contains(Caps.OpenGLES30)
@@ -3067,6 +3071,14 @@ public final class GLRenderer implements Renderer {
             curState.anisoFilter = desiredAnisoFilter;
         }
 
+        float minLod = image.getMinLod() == 0f ? 0f : Math.max(0f, image.getMinLod() - curState.firstLevel);
+        if (curState.minLod != minLod && caps.contains(Caps.TextureLevelStreaming)) {
+            bindTextureAndUnit(target, image, unit);
+            // Relative to GL_TEXTURE_BASE_LEVEL
+            gl.glTexParameterf(target, GL2.GL_TEXTURE_MIN_LOD, minLod);
+            curState.minLod = minLod;
+        }
+
         switch (tex.getType()) {
             case ThreeDimensional:
             case CubeMap: // cubemaps use 3D coords
@@ -3321,6 +3333,7 @@ public final class GLRenderer implements Renderer {
             if (maxLevel >= 0) {
                 gl.glTexParameteri(target, GL2.GL_TEXTURE_MAX_LEVEL, maxLevel);
             }
+            setFirstTextureLevel(img, target);
         } else {
             // Check if graphics card doesn't support multisample textures
             if (!caps.contains(Caps.TextureMultisample)) {
@@ -3412,6 +3425,65 @@ public final class GLRenderer implements Renderer {
         }
 
         img.clearUpdateNeeded();
+    }
+
+    /**
+     * Lets the GPU ignore the levels of the bound texture that are not in memory.
+     */
+    private void setFirstTextureLevel(Image image, int target) {
+        LastTextureState state = image.getLastTextureState();
+        if (state.firstLevel == image.getFirstLevel()) {
+            return;
+        }
+        if (!caps.contains(Caps.TextureLevelStreaming)) {
+            throw new RendererException("The larger mipmap levels of " + image + " are missing. "
+                    + "Load them first, because the video hardware doesn't support incomplete textures.");
+        }
+        gl.glTexParameteri(target, GL2.GL_TEXTURE_BASE_LEVEL, image.getFirstLevel());
+        state.firstLevel = image.getFirstLevel();
+    }
+
+    /**
+     * Uploads mipmap levels that were added to an image since its last use, or deletes
+     * those that were removed.
+     */
+    private void updateTextureLevels(Image image, Texture.Type type, int unit) {
+        int target = convertTextureType(type, 1, -1);
+        bindTextureAndUnit(target, image, unit);
+        int previous = image.getLastTextureState().firstLevel;
+        int first = image.getFirstLevel();
+        int faces = target == GL.GL_TEXTURE_CUBE_MAP ? 6 : 1;
+        int faceTarget = target == GL.GL_TEXTURE_CUBE_MAP ? GL.GL_TEXTURE_CUBE_MAP_POSITIVE_X : target;
+        if (first < previous) {
+            // The levels are not used before all of them are complete.
+            if (target == GLExt.GL_TEXTURE_2D_ARRAY_EXT) {
+                texUtil.uploadTexture(image, target, -1, linearizeSrgbImages, previous);
+                if (!TextureUtil.isArrayUploadedWithStorage(image)) {
+                    for (int i = 0; i < image.getData().size(); i++) {
+                        texUtil.uploadTexture(image, target, i, linearizeSrgbImages, previous);
+                    }
+                }
+            } else {
+                for (int i = 0; i < faces; i++) {
+                    texUtil.uploadTexture(image, faceTarget + i, i, linearizeSrgbImages, previous);
+                }
+            }
+            setFirstTextureLevel(image, target);
+        } else {
+            setFirstTextureLevel(image, target);
+            for (int level = previous; level < first; level++) {
+                // An empty level frees the memory.
+                if (target == GLExt.GL_TEXTURE_2D_ARRAY_EXT) {
+                    gl2.glTexImage3D(target, level, GL.GL_RGBA, 0, 0, 0, 0, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE,
+                            (ByteBuffer) null);
+                } else {
+                    for (int i = 0; i < faces; i++) {
+                        gl.glTexImage2D(faceTarget + i, level, GL.GL_RGBA, 0, 0, 0, GL.GL_RGBA,
+                                GL.GL_UNSIGNED_BYTE, null);
+                    }
+                }
+            }
+        }
     }
 
     private boolean isMipmapGenerationSupported(Image.Format format, ColorSpace colorSpace) {
@@ -3510,6 +3582,8 @@ public final class GLRenderer implements Renderer {
             }
 
             updateTexImageData(image, tex.getType(), unit, scaleToPot);
+        } else if (image.getFirstLevel() != image.getLastTextureState().firstLevel) {
+            updateTextureLevels(image, tex.getType(), unit);
         }
 
         int texId = image.getId();
