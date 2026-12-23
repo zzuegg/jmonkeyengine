@@ -16,11 +16,12 @@ public final class InputFrame {
     /** True for as long as the button is down. */
     public boolean jumpHeld;
     public boolean crouchHeld;
+    public boolean abilityHeld;
 
     public InputFrame clear() {
         moveX = moveY = 0;
         nextMask = 0;
-        jump = attack = crouch = interact = ability = jumpHeld = crouchHeld = false;
+        jump = attack = crouch = interact = ability = jumpHeld = crouchHeld = abilityHeld = false;
         return this;
     }
 }

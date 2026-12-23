@@ -44,6 +44,13 @@ public final class PlayerView {
     private final Spatial[] wing = new Spatial[2];
     private float wingsOpen;
     private final Spatial rope;
+    private final Spatial balloon;
+    private final Spatial cap;
+    private final Spatial rotor;
+    private float rotorSpeed;
+    private float rotorAngle;
+    private float air;
+    private float size = 1;
     private float flap;
     private float flapTime;
     private String playing = "";
@@ -96,6 +103,15 @@ public final class PlayerView {
         lean.attachChild(wings);
         rope = Playground.rope(assets, 1);
         node.attachChild(rope);
+        balloon = assets.loadModel("Models/NoseBalloon/NoseBalloon.gltf");
+        balloon.setShadowMode(ShadowMode.CastAndReceive);
+        balloon.setLocalTranslation(0, .90f, .22f);
+        lean.attachChild(balloon);
+        cap = assets.loadModel("Models/AcornCap/AcornCap.gltf");
+        cap.setShadowMode(ShadowMode.CastAndReceive);
+        cap.setLocalTranslation(0, 1.10f, -.01f);
+        rotor = ((Node) cap).getChild("Rotor");
+        lean.attachChild(cap);
         node.attachChild(lean);
     }
 
@@ -182,7 +198,15 @@ public final class PlayerView {
             pitchTarget = FastMath.atan2(up.x * FastMath.sin(yaw) + up.z * FastMath.cos(yaw), up.y);
             rollTarget = -FastMath.atan2(up.x * FastMath.cos(yaw) - up.z * FastMath.sin(yaw), up.y);
         }
+        Vector3f wall = body.getRushWall();
+        if (wall != null) {
+            rollTarget = .75f * Math.signum(wall.x * FastMath.cos(yaw) - wall.z * FastMath.sin(yaw)) * -1;
+        } else if (body.getMove() == Move.RUSH) {
+            rollTarget = tpf > 0 ? FastMath.clamp(-turn / tpf * .12f, -.45f, .45f) : 0;
+            pitchTarget = .18f;
+        }
         showRope(hook);
+        showProps(body, tpf);
         showWings(body.getMove() == Move.WINGS, tpf);
         float k = 1 - (float) Math.exp(-10 * tpf);
         roll += (rollTarget - roll) * k;
@@ -193,6 +217,20 @@ public final class PlayerView {
         blink += tpf;
         boolean visible = !body.isSafe() || body.getMove() == Move.HURT || blink % .16f < .10f;
         model.setCullHint(visible ? Spatial.CullHint.Inherit : Spatial.CullHint.Always);
+    }
+
+    private void showProps(PlayerBody body, float tpf) {
+        size += (body.getSize() - size) * (1 - (float) Math.exp(-14 * tpf));
+        lean.setLocalScale(size);
+        cap.setCullHint(size < .95f ? Spatial.CullHint.Inherit : Spatial.CullHint.Always);
+        rotorSpeed += ((body.getMove() == Move.COPTER ? 34 : 3) - rotorSpeed) * Math.min(1, 9 * tpf);
+        rotorAngle = (rotorAngle + rotorSpeed * tpf) % FastMath.TWO_PI;
+        rotor.setLocalRotation(new Quaternion().fromAngleAxis(rotorAngle, Vector3f.UNIT_Y));
+        boolean full = body.getMove() == Move.BALLOON;
+        air += ((full ? 1 : 0) - air) * (1 - (float) Math.exp((full ? -5 : -16) * tpf));
+        balloon.setCullHint(air > .03f ? Spatial.CullHint.Inherit : Spatial.CullHint.Always);
+        flapTime += full ? tpf : 0;
+        balloon.setLocalScale(Math.max(.01f, air * (1 + .04f * FastMath.sin(flapTime * 7))));
     }
 
     private void showRope(Hook hook) {
@@ -245,6 +283,14 @@ public final class PlayerView {
                 play("Swim", .2f);
                 setSpeed(.45f + speed / 4.6f * .75f);
             }
+            case RUSH -> {
+                animation.setParameter("run", 1);
+                run.setSpeed(2.6f * runLength);
+                walk.setSpeed(2.6f * walkLength);
+                play(MOVE, .08f);
+            }
+            case COPTER -> play("Fall", .15f);
+            case BALLOON -> play("Swing", .2f);
             case HOOKED -> play("Swing", .12f);
             case FALL -> play("Fall", .22f);
             case CROUCH -> play("Crouch", .10f);
@@ -256,6 +302,8 @@ public final class PlayerView {
                         case SKID -> "Skid";
                         case SLIDE, DIVE, WINGS -> "Dive";
                         case DRUM -> "Victory";
+                        case FIX -> "PunchR";
+                        case JET -> "Backflip";
                         case POUND_LAND -> "PoundLand";
                         case SPIN, AIR_SPIN -> "Spin";
                         case DOUBLE_JUMP -> "DoubleJump";

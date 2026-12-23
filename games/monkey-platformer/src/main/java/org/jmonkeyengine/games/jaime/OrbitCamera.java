@@ -21,6 +21,7 @@ public final class OrbitCamera {
     private float distance = 5f;
     private float shownDistance = 5f;
     private float far;                            // extra distance while flying
+    private float small = 1;                      // comes closer when he is small
     private float handled = 9;                    // seconds since the player last turned it
     private final Vector3f focus = new Vector3f();
     private boolean placed;
@@ -52,7 +53,8 @@ public final class OrbitCamera {
         handled += tpf;
         boolean flying = body.getMove() == Move.WINGS;
         far += ((flying ? 1.3f + body.getVelocity().length() * .06f : 0) - far) * (1 - (float) Math.exp(-2 * tpf));
-        float distance = this.distance + far;
+        small += ((body.getSize() < 1 ? .52f : 1) - small) * (1 - (float) Math.exp(-4 * tpf));
+        float distance = (this.distance + far) * small;
         if (!placed) {
             focus.set(target);
             shownDistance = distance;
@@ -83,7 +85,7 @@ public final class OrbitCamera {
 
         float cp = FastMath.cos(pitch);
         back.set(-FastMath.sin(yaw) * cp, FastMath.sin(pitch), -FastMath.cos(yaw) * cp);
-        from.set(focus).addLocal(0, HEIGHT, 0);
+        from.set(focus).addLocal(0, HEIGHT * small, 0);
         // Looks back along three columns and takes the middle result: a wall blocks at least two of them, while a post
         // blocks only one and is not worth coming closer for.
         float left = reach(world, 1, 0, cp, distance);

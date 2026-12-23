@@ -136,6 +136,25 @@ public final class Film extends SimpleApplication {
                     in.ability = presses++ % 4 == 1;
                     yield false;
                 }
+                case "wear" -> {                                     // wear ABILITY
+                    body.wear(Ability.valueOf(w[1]));
+                    yield true;
+                }
+                case "press" -> {                                    // press: uses the ability once
+                    in.ability = presses == 0;
+                    yield presses++ > 45;
+                }
+                case "hold" -> {                                     // hold x z seconds: uses the ability while moving
+                    in.ability = presses++ == 0;
+                    in.abilityHeld = true;
+                    yield go(in, body, f(w, 1), f(w, 2), 1) || wait >= f(w, 3);
+                }
+                case "hover" -> {                                    // hover x z: jumps and keeps the button down
+                    in.jump = presses++ == 0;
+                    in.jumpHeld = true;
+                    go(in, body, f(w, 1), f(w, 2), 1);
+                    yield presses > 5 && body.isGrounded();
+                }
                 case "pound" -> {
                     in.jump = presses == 0;
                     in.jumpHeld = true;

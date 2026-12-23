@@ -19,6 +19,8 @@ import org.jmonkeyengine.games.jaime.entity.GlowFlower;
 import org.jmonkeyengine.games.jaime.entity.HookView;
 import org.jmonkeyengine.games.jaime.entity.Lantern;
 import org.jmonkeyengine.games.jaime.entity.Mango;
+import org.jmonkeyengine.games.jaime.entity.MetalCrate;
+import org.jmonkeyengine.games.jaime.entity.Scrap;
 import org.jmonkeyengine.games.jaime.entity.SkyRing;
 import org.jmonkeyengine.games.jaime.entity.Totem;
 import org.jmonkeyengine.games.jaime.entity.VineView;
@@ -100,9 +102,11 @@ public final class Session implements PlayerListener {
         player = new PlayerBody(level.getWorld(), level.getVines(), this);
         player.setSeaLevel(level.getSeaLevel());
         player.setHooks(level.getHooks());
-        player.learn(Ability.LANTERN_WINGS);
-        player.learn(Ability.CHEST_DRUM);
-        player.learn(Ability.TAIL_HOOK);
+        List<Vector3f> scraps = new ArrayList<>();
+        player.setScraps(scraps);
+        for (Ability ability : Ability.values()) {
+            player.learn(ability);                             // until the friends in the worlds teach them
+        }
         player.place(level.getSpawn(), level.getSpawnYaw());
         previous.set(player.getPosition());
         view = new PlayerView(assets, camera);
@@ -125,6 +129,11 @@ public final class Session implements PlayerListener {
                 case "ring" -> add(new SkyRing(this, m));
                 case "totem" -> add(new Totem(this, m));
                 case "chime" -> add(new WindChime(this, m));
+                case "scrap" -> {
+                    scraps.add(m.position());
+                    add(new Scrap(this, m));
+                }
+                case "metal" -> add(new MetalCrate(this, m));
                 case "crab" -> add(new Crab(this, m.position(), m.number("radius", 3)));
                 case "checkpoint" -> add(new Checkpoint(this, m.position(), m.yaw()));
                 default -> {
@@ -174,6 +183,9 @@ public final class Session implements PlayerListener {
         previousFacing = player.getFacing();
         if (input.nextMask != 0 && player.getAbility() != null) {
             changeMask(input.nextMask);
+        }
+        if (player.getMove() == Move.RUSH && random(STEP * 30)) {
+            effects.sparks(player.getPosition().add(0, .3f, 0), 1, 1, FIREFLIES);
         }
         level.step(STEP);
         rules.step(this, STEP);
@@ -323,6 +335,30 @@ public final class Session implements PlayerListener {
             }
             case WINGS_CLOSE -> effects.sparks(at.add(0, .7f, 0), 12, 3, FIREFLIES);
             case HOOK -> sounds.play(Sounds.Id.VINE, at, 1, .1f);
+            case SHRINK, GROW -> {
+                sounds.pitch(Sounds.Id.JUMP, at, event == Event.SHRINK ? 1.7f : .75f);
+                effects.sparks(at.add(0, .5f, 0), 14, 3, FIREFLIES);
+            }
+            case INFLATE -> sounds.pitch(Sounds.Id.JUMP, at, .55f);
+            case JET -> {
+                sounds.pitch(Sounds.Id.SPIN, at, .6f);
+                effects.dust(at.add(FastMath.sin(player.getFacing()) * .5f, .9f, FastMath.cos(player.getFacing()) * .5f), 14, 2, FOAM);
+            }
+            case RUSH -> {
+                sounds.play(Sounds.Id.SPIN, at, 1, .05f);
+                effects.dust(foot, 10, 1.2f, DUST);
+            }
+            case FIX -> {
+                Scrap nearest = null;
+                for (Entity e : entities) {
+                    if (e instanceof Scrap s && (nearest == null || s.getPosition().distance(at) < nearest.getPosition().distance(at))) {
+                        nearest = s;
+                    }
+                }
+                if (nearest != null) {
+                    nearest.fix(this);
+                }
+            }
             case DRUM_HIT -> sounds.play(Sounds.Id.BONK, at, .6f, .02f);
             case DRUM -> {
                 sounds.play(Sounds.Id.POUND_HIT, at, 1.2f, .02f);
@@ -368,6 +404,11 @@ public final class Session implements PlayerListener {
 
     public float random() {
         return random.nextFloat();
+    }
+
+    /** True with the given chance. */
+    public boolean random(float chance) {
+        return random.nextFloat() < chance;
     }
 
     public float getTime() {
