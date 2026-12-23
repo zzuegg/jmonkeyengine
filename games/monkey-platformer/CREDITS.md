@@ -16,6 +16,9 @@ BSD-3-Clause.
 | `Levels/EmberCaldera/*`, `Models/Caldera/*`, `Textures/Caldera/*` | `ember-caldera/ember_caldera.py`, `caldera_models.py` and `caldera_textures.py` |
 | `Materials/Caldera/*` | written by hand |
 | `Sounds/Ember*`, `Sounds/geyser.ogg`, `Sounds/sizzle.ogg` | `ember-caldera/music.py` |
+| `Levels/LanternHarbor/*`, `Models/Harbor/*` | `lantern-harbor/lantern_harbor.py` and `lantern-harbor/harbor_props.py` |
+| `Materials/Harbor/*` | written by hand |
+| `Sounds/LanternHarbor.ogg` | `lantern-harbor/harbor_music.py` |
 | `Interface/*.png` | `interface.py` |
 | `Interface/jaime.jss` | written by hand |
 | all other `Sounds/*`, music included | `sounds.py` |
@@ -26,3 +29,4 @@ To rebuild the island (15 seconds): `cd assets-src/mango-cove && pip install -r 
 python mango_cove.py ../../src/main/resources`. The plants, rocks and ground textures come from `games/shared`, too.
 
 The carnival is rebuilt the same way: `cd assets-src/clockwork-carnival && python carnival.py ../../src/main/resources`.
+So is the harbor: `cd assets-src/lantern-harbor && python lantern_harbor.py ../../src/main/resources`.

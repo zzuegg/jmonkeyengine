@@ -183,6 +183,7 @@ public class FogBankFilter extends Filter {
         material.setVector4("MapArea", new Vector4f(cornerX, cornerZ, 1 / width, 1 / width));
         Texture2D noise = texture(NOISE, clouds());
         noise.setWrap(Texture.WrapMode.Repeat);
+        noise.setMinFilter(Texture.MinFilter.Trilinear);
         material.setTexture("Noise", noise);
         material.setInt("Steps", steps);
         material.setFloat("Distance", distance);
