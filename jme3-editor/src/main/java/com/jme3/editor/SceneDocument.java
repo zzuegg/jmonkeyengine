@@ -83,7 +83,7 @@ final class SceneDocument {
     /** All handles since the scene was opened, because undoing can bring back a light, and then moves its handle. */
     private final Map<Light, LightHandle> allHandles = new IdentityHashMap<>();
     private final List<Light> lights = new ArrayList<>();
-    private final List<TerrainQuad> terrains = new ArrayList<>();
+    private final List<TerrainGround> terrains = new ArrayList<>();
     private final Map<Spatial, Transform> undrawn = new IdentityHashMap<>();
     private final List<Runnable> listeners = new ArrayList<>();
     private Spatial root;
@@ -191,7 +191,7 @@ final class SceneDocument {
     }
 
     /** Returns the terrains that can be changed, so not those in linked models. */
-    List<TerrainQuad> getTerrains() {
+    List<TerrainGround> getTerrains() {
         return terrains;
     }
 
@@ -223,7 +223,10 @@ final class SceneDocument {
             terrains.clear();
             root.depthFirstTraversal(part -> {
                 if (part instanceof TerrainQuad && !isInsideSealed(part)) {
-                    terrains.add((TerrainQuad) part);
+                    TerrainGround ground = TerrainGround.of((TerrainQuad) part);
+                    if (ground != null) {
+                        terrains.add(ground);
+                    }
                 }
             });
             // What was undone or deleted can't stay selected.
@@ -351,7 +354,7 @@ final class SceneDocument {
         if (shown != null) {
             return;
         }
-        terrains.forEach(TerrainShaper::updateNormals);
+        terrains.forEach(ground -> TerrainShaper.updateNormals(ground.getTerrain()));
         root.depthFirstTraversal(s -> {
             for (int i = 0; i < s.getNumControls(); i++) {
                 Control control = s.getControl(i);

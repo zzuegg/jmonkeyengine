@@ -1037,11 +1037,16 @@ final class EditorWindow {
     }
 
     /** Keeps the changes every few minutes, but not while the user is moving something. */
+    /** Makes the backup in the next frame, for tests. */
+    void autosaveSoon() {
+        autosaved = System.nanoTime() - 2 * AUTOSAVE_NANOS;
+    }
+
     private void autosave() {
         if (!document.isModified()) {
             // Everything was undone or saved.
             deleteAutosave();
-        } else if (!folders.isEmpty() && !gizmo.isActive() && System.nanoTime() - autosaved > AUTOSAVE_NANOS) {
+        } else if (!folders.isEmpty() && !gizmo.isActive() && !brush.isActive() && System.nanoTime() - autosaved > AUTOSAVE_NANOS) {
             autosaveNow();
         }
     }
@@ -1104,6 +1109,7 @@ final class EditorWindow {
      * @param next what to do after it was saved
      */
     void save(Runnable next) {
+        brush.finish();
         String name = document.getName();
         if (name == null || !SceneFiles.isScene(name) || !document.getLosses().isEmpty()) {
             saveAs(next);
@@ -1143,6 +1149,7 @@ final class EditorWindow {
     }
 
     void write(String name, Path target, Runnable next) {
+        brush.finish();
         if (SceneFiles.hasLink(document.getRoot(), name)) {
             // Loading it would never end.
             messages.show(MessageKind.WARNING, "Not saved",
@@ -1189,6 +1196,7 @@ final class EditorWindow {
 
     /** Keeps the changes when the editor has to stop. They are offered when the scene is opened again. */
     void rescue() {
+        brush.finish();
         if (!folders.isEmpty() && document.isModified()) {
             autosaveNow();
         }
@@ -1284,8 +1292,9 @@ final class EditorWindow {
         properties.update();
         lighting.update();
         materialFiles.update(document.getStage(), player.isRunning());
-        document.updateGeometry();
+        // Writing a terrain changes it for a moment, so its boxes have to be made again before it is drawn.
         autosave();
+        document.updateGeometry();
         if (studioNote.isShown() != look.isStudioShown()) {
             studioNote.setShown(look.isStudioShown());
         }

@@ -33,7 +33,6 @@ package com.jme3.editor;
 
 import com.jme3.material.Material;
 import com.jme3.math.FastMath;
-import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.terrain.geomipmap.NormalRecalcControl;
 import com.jme3.terrain.geomipmap.TerrainLodControl;
@@ -77,71 +76,73 @@ final class TerrainShaper {
         }
     }
 
-    /** The heights of a rectangle of points. */
+    /** The heights of all squares that a stroke has changed, because a long one can go across the whole terrain. */
     static final class Heights {
-        private final int left;
-        private final int top;
-        private final int width;
-        private final float[] values;
+        private static final int TILE = 32;
 
-        private Heights(int left, int top, int width, float[] values) {
-            this.left = left;
-            this.top = top;
-            this.width = width;
-            this.values = values;
+        private final TerrainGround ground;
+        private final List<int[]> places = new ArrayList<>();
+        private final List<float[]> values = new ArrayList<>();
+
+        private Heights(TerrainGround ground, float[] all, boolean[] touched) {
+            this.ground = ground;
+            int size = ground.getSize();
+            int tiles = tilesOf(size);
+            for (int i = 0; i < touched.length; i++) {
+                if (touched[i]) {
+                    int left = i % tiles * TILE;
+                    int top = i / tiles * TILE;
+                    int[] place = {left, top, Math.min(TILE, size - left)};
+                    places.add(place);
+                    values.add(cut(all, size, left, top, left + place[2] - 1, Math.min(size, top + TILE) - 1));
+                }
+            }
         }
 
-        private static Heights cut(float[] all, int size, int left, int top, int right, int bottom) {
-            int width = right - left + 1;
-            float[] values = new float[width * (bottom - top + 1)];
-            for (int z = top; z <= bottom; z++) {
-                System.arraycopy(all, z * size + left, values, (z - top) * width, width);
-            }
-            return new Heights(left, top, width, values);
+        private static int tilesOf(int size) {
+            return (size + TILE - 1) / TILE;
         }
 
-        void apply(TerrainQuad terrain) {
-            if (values.length == 0) {
-                return;
+        void apply() {
+            for (int i = 0; i < places.size(); i++) {
+                int[] place = places.get(i);
+                ground.set(place[0], place[1], place[2], values.get(i));
             }
-            int half = terrain.getTotalSize() / 2;
-            Vector3f scale = terrain.getWorldScale();
-            List<Vector2f> places = new ArrayList<>(values.length);
-            List<Float> heights = new ArrayList<>(values.length);
-            for (int i = 0; i < values.length; i++) {
-                // The terrain divides by its scale again.
-                places.add(new Vector2f((left + i % width - half) * scale.x, (top + i / width - half) * scale.z));
-                heights.add(values[i]);
-            }
-            terrain.setHeight(places, heights);
-            terrain.updateModelBound();
         }
+    }
+
+    private static float[] cut(float[] all, int size, int left, int top, int right, int bottom) {
+        int width = right - left + 1;
+        float[] values = new float[width * (bottom - top + 1)];
+        for (int z = top; z <= bottom; z++) {
+            System.arraycopy(all, z * size + left, values, (z - top) * width, width);
+        }
+        return values;
     }
 
     /** One stroke of a brush, from pressing the button until it is released. */
     static final class Stroke {
-        private final TerrainQuad terrain;
+        private final TerrainGround ground;
         private final int size;
         private final float[] before;
         private final float[] now;
         /** Where the stroke began, for making everything as high as there. */
         private final float level;
-        private int left = Integer.MAX_VALUE;
-        private int top = Integer.MAX_VALUE;
-        private int right = -1;
-        private int bottom = -1;
+        private final boolean[] touched;
+        private boolean empty = true;
 
         /**
          * Begins a stroke.
          *
          * @param point on the terrain, in the world
          */
-        Stroke(TerrainQuad terrain, Vector3f point) {
-            this.terrain = terrain;
-            size = terrain.getTotalSize();
-            before = terrain.getHeightMap();
+        Stroke(TerrainGround ground, Vector3f point) {
+            this.ground = ground;
+            size = ground.getSize();
+            before = ground.getAll();
             now = before.clone();
-            level = terrain.worldToLocal(point, null).y;
+            level = ground.toGrid(point).y;
+            touched = new boolean[Heights.tilesOf(size) * Heights.tilesOf(size)];
         }
 
         /**
@@ -153,10 +154,10 @@ final class TerrainShaper {
          * @param seconds how long the brush is there
          */
         void apply(Tool tool, Vector3f point, float radius, float strength, float seconds) {
-            Vector3f middle = terrain.worldToLocal(point, null);
-            Vector3f scale = terrain.getWorldScale();
-            float x = middle.x + size / 2;
-            float z = middle.z + size / 2;
+            Vector3f middle = ground.toGrid(point);
+            Vector3f scale = ground.getScale();
+            float x = middle.x;
+            float z = middle.z;
             float wide = radius / Math.abs(scale.x);
             float deep = radius / Math.abs(scale.z);
             int x0 = Math.max(0, (int) Math.ceil(x - wide));
@@ -183,11 +184,13 @@ final class TerrainShaper {
                     }
                 }
             }
-            left = Math.min(left, x0);
-            top = Math.min(top, z0);
-            right = Math.max(right, x1);
-            bottom = Math.max(bottom, z1);
-            Heights.cut(now, size, x0, z0, x1, z1).apply(terrain);
+            empty = false;
+            for (int tz = z0 / Heights.TILE; tz <= z1 / Heights.TILE; tz++) {
+                for (int tx = x0 / Heights.TILE; tx <= x1 / Heights.TILE; tx++) {
+                    touched[tz * Heights.tilesOf(size) + tx] = true;
+                }
+            }
+            ground.set(x0, z0, x1 - x0 + 1, cut(now, size, x0, z0, x1, z1));
         }
 
         /** Full in the middle and nothing at the edge, without a visible border. */
@@ -201,28 +204,32 @@ final class TerrainShaper {
             int count = 0;
             for (int iz = Math.max(0, z - 1); iz <= Math.min(size - 1, z + 1); iz++) {
                 for (int ix = Math.max(0, x - 1); ix <= Math.min(size - 1, x + 1); ix++) {
-                    sum += from[iz * size + ix];
-                    count++;
+                    // Old files can have holes in the numbers, which must not grow.
+                    float height = from[iz * size + ix];
+                    if (Float.isFinite(height)) {
+                        sum += height;
+                        count++;
+                    }
                 }
             }
-            return sum / count;
+            return count == 0 ? Float.NaN : sum / count;
         }
 
         boolean isEmpty() {
-            return right < 0;
+            return empty;
         }
 
-        TerrainQuad getTerrain() {
-            return terrain;
+        TerrainGround getGround() {
+            return ground;
         }
 
         /** Returns what was there before the stroke. */
         Heights getBefore() {
-            return Heights.cut(before, size, left, top, right, bottom);
+            return new Heights(ground, before, touched);
         }
 
         Heights getAfter() {
-            return Heights.cut(now, size, left, top, right, bottom);
+            return new Heights(ground, now, touched);
         }
     }
 

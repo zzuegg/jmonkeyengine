@@ -639,6 +639,8 @@ public final class EditorPictures {
         step(this::release);
         picture("t4-flat-place");
         step(() -> key(KeyInput.KEY_ESCAPE, 0));
+        // Writing the backup must not disturb the picture.
+        step(() -> editor.getWindow().autosaveSoon());
         step(() -> write("Scenes/Hills.j3o"));
         step(() -> editor.getWindow().open("Scenes/Hills.j3o"));
         step(() -> {
@@ -666,7 +668,7 @@ public final class EditorPictures {
     }
 
     private TerrainQuad terrain() {
-        return editor.getWindow().getDocument().getTerrains().get(0);
+        return editor.getWindow().getDocument().getTerrains().get(0).getTerrain();
     }
 
     private float height(float x, float z) {

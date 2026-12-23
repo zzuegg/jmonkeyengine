@@ -51,7 +51,8 @@ the asset manager, so choose the folder that is the root of your assets, for exa
   and lowering, `Ctrl` and the wheel change the radius. "Flatten" makes everything as high as where you began.
 - Each stroke is one step of undo. `Esc` puts the brush away, so that a click selects again.
 - The terrain is a `TerrainQuad` with a control that draws fewer triangles far away. All brushes also work on older ones.
-  A game that gives it a collision shape has to do that after loading the scene.
+  A game that gives it a collision shape has to do that after loading the scene, and also `generateEntropy` if it uses
+  `PerspectiveLodCalculator`.
 
 ## Decals
 

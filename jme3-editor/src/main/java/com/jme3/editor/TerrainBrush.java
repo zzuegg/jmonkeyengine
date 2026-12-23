@@ -31,15 +31,13 @@
  */
 package com.jme3.editor;
 
-import com.jme3.collision.CollisionResult;
-import com.jme3.collision.CollisionResults;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Ray;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
-import com.jme3.terrain.geomipmap.TerrainQuad;
+import com.jme3.scene.Spatial.CullHint;
 import com.jme3.ui.Painter;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.editor.SceneView;
@@ -69,7 +67,7 @@ final class TerrainBrush extends UiElement {
     private boolean pressed;
     private boolean turned;
     private TerrainShaper.Stroke stroke;
-    private TerrainQuad ground;
+    private TerrainGround ground;
     private Vector3f point;
 
     TerrainBrush(SceneView view, SceneDocument document) {
@@ -145,16 +143,20 @@ final class TerrainBrush extends UiElement {
         this.strength = (float) Math.max(0, Math.min(1, strength));
     }
 
+    /** Tells whether the ground is changing now. */
+    boolean isActive() {
+        return stroke != null;
+    }
+
     /** Ends the stroke, which is then one step that can be undone. */
     void finish() {
         pressed = false;
         TerrainShaper.Stroke done = stroke;
         stroke = null;
         if (done != null && !done.isEmpty()) {
-            TerrainQuad terrain = done.getTerrain();
             TerrainShaper.Heights before = done.getBefore();
             TerrainShaper.Heights after = done.getAfter();
-            document.getHistory().run("shape the terrain", () -> after.apply(terrain), () -> before.apply(terrain));
+            document.getHistory().run("shape the terrain", after::apply, before::apply);
         }
     }
 
@@ -193,17 +195,16 @@ final class TerrainBrush extends UiElement {
         Vector3f near = camera.getWorldCoordinates(screen, 0);
         Ray ray = new Ray(near, camera.getWorldCoordinates(screen, 1).subtractLocal(near).normalizeLocal());
         float nearest = Float.POSITIVE_INFINITY;
-        for (TerrainQuad terrain : document.getTerrains()) {
-            if (stroke != null && stroke.getTerrain() != terrain) {
+        for (TerrainGround next : document.getTerrains()) {
+            if (stroke != null ? stroke.getGround() != next
+                    : next.getTerrain().getCullHint() == CullHint.Always || !next.isUsable()) {
                 continue;
             }
-            CollisionResults hits = new CollisionResults();
-            terrain.collideWith(ray, hits);
-            CollisionResult hit = hits.getClosestCollision();
-            if (hit != null && hit.getDistance() < nearest) {
-                nearest = hit.getDistance();
-                ground = terrain;
-                point = hit.getContactPoint();
+            float distance = next.hit(ray);
+            if (distance < nearest) {
+                nearest = distance;
+                ground = next;
+                point = ray.getOrigin().add(ray.getDirection().mult(distance));
             }
         }
     }
@@ -243,16 +244,8 @@ final class TerrainBrush extends UiElement {
 
     /** Returns the place on the ground beside the middle of the brush, or null outside of the terrain. */
     private Vector3f onGround(float right, float back) {
-        Vector3f scale = ground.getWorldScale();
-        Vector3f local = ground.worldToLocal(point, null).addLocal(right / Math.abs(scale.x), 0, back / Math.abs(scale.z));
-        // It takes away the place of the terrain, but not its turn.
-        Vector3f origin = ground.getWorldTranslation();
-        float height = ground.getHeight(new Vector2f(local.x * scale.x + origin.x, local.z * scale.z + origin.z));
-        if (Float.isNaN(height)) {
-            return null;
-        }
-        // The method answers in units of the world.
-        local.y = height / scale.y;
-        return ground.localToWorld(local, null);
+        Vector3f scale = ground.getScale();
+        Vector3f middle = ground.toGrid(point);
+        return ground.toWorld(middle.x + right / scale.x, middle.z + back / scale.z);
     }
 }
