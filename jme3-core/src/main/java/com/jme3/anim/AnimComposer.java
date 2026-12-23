@@ -62,6 +62,10 @@ public class AnimComposer extends AbstractControl implements ParallelControl {
 
     private Map<String, Action> actions = new HashMap<>();
     private float globalSpeed = 1f;
+    /**
+     * False while something else applies the clips. Neither cloned nor saved.
+     */
+    private transient boolean clipsApplied = true;
     private Map<String, AnimLayer> layers = new LinkedHashMap<>(4);
 
     /**
@@ -427,7 +431,7 @@ public class AnimComposer extends AbstractControl implements ParallelControl {
     @Override
     protected void controlUpdate(float tpf) {
         for (AnimLayer layer : layers.values()) {
-            layer.update(tpf, globalSpeed);
+            layer.update(tpf, globalSpeed, clipsApplied);
         }
     }
 
@@ -440,6 +444,29 @@ public class AnimComposer extends AbstractControl implements ParallelControl {
     @Override
     protected void controlRender(RenderManager rm, ViewPort vp) {
 
+    }
+
+    /**
+     * Selects whether running clips change the joints. A
+     * {@link com.jme3.anim.crowd.CrowdNode} switches this off for characters
+     * that it draws from baked clips. The times of the actions still advance,
+     * and clips still change everything else, for example morph targets. Actions
+     * other than {@link ClipAction} run as usual. The setting is neither cloned
+     * nor saved.
+     *
+     * @param clipsApplied true to apply the clips to the joints, false to leave
+     * the joints alone (default=true)
+     */
+    public void setClipsApplied(boolean clipsApplied) {
+        this.clipsApplied = clipsApplied;
+    }
+
+    /**
+     * @return true if running clips change the joints
+     * @see #setClipsApplied(boolean)
+     */
+    public boolean isClipsApplied() {
+        return clipsApplied;
     }
 
     /**
@@ -536,6 +563,7 @@ public class AnimComposer extends AbstractControl implements ParallelControl {
     @Override
     public void cloneFields(Cloner cloner, Object original) {
         super.cloneFields(cloner, original);
+        clipsApplied = true;
         Map<String, AnimClip> clips = new HashMap<>();
         for (String key : animClipMap.keySet()) {
             clips.put(key, cloner.clone(animClipMap.get(key)));

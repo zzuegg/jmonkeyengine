@@ -94,6 +94,9 @@ final class Geyser extends Entity implements Beating {
         Vector3f p = player.getPosition();
         float dx = p.x - at.x;
         float dz = p.z - at.z;
+        if (bursting && session.random() < .6f && p.distanceSquared(at) < 1600) {
+            session.getEffects().dust(at.add(0, HEIGHT, 0), 1, 1.5f, new ColorRGBA(.86f, .95f, 1, .45f));
+        }
         if (!bursting || thrown || !session.isPlaying() || dx * dx + dz * dz > 1.3f * 1.3f || p.y < at.y - .4f || p.y > at.y + HEIGHT
                 || player.getMove() == Move.WINGS) {
             return;
@@ -111,8 +114,5 @@ final class Geyser extends Entity implements Beating {
         shown += ((bursting ? 1 : 0) - shown) * (1 - (float) Math.exp((bursting ? -30 : -9) * tpf));
         column.show((HEIGHT + 1.5f) * shown, .5f + .5f * shown, 1.5f * shown);
         ring.show(isInTune() ? Glow.RIGHT : Glow.EMBER, .15f + 1.1f * near * near);
-        if (bursting && session.random() < tpf * 40 && session.getPlayer().getPosition().distanceSquared(at) < 1600) {
-            session.getEffects().dust(at.add(0, HEIGHT * shown, 0), 1, 1.5f, new ColorRGBA(.86f, .95f, 1, .45f));
-        }
     }
 }

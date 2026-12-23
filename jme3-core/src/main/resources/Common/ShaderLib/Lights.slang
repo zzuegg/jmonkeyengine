@@ -18,6 +18,12 @@ uniform float4 g_LightData[NB_LIGHTS];
 uniform int g_LightCount;
 #endif
 
+/**
+ * False in passes that add more lights to an object. What does not depend on
+ * lights, such as emission or the color of fog, belongs to the first pass.
+ */
+public uniform bool g_IsFirstLightPass;
+
 public enum LightType {
     Directional = 0,
     Point = 1,

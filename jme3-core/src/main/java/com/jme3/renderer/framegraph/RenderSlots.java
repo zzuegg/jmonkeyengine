@@ -103,6 +103,10 @@ public final class RenderSlots {
      */
     public static final RenderSlot ANTI_ALIASING = new RenderSlot("AntiAliasing");
     /**
+     * Measures how bright the scene is, and publishes {@link FrameKeys#EXPOSURE}.
+     */
+    public static final RenderSlot EXPOSURE = new RenderSlot("Exposure");
+    /**
      * Glow around bright areas.
      */
     public static final RenderSlot BLOOM = new RenderSlot("Bloom");
@@ -117,8 +121,8 @@ public final class RenderSlots {
 
     static final List<RenderSlot> STANDARD = Collections.unmodifiableList(Arrays.asList(
             GEOMETRY, DECALS, SHADOWS, AMBIENT_OCCLUSION, LIGHTING, SKY, REFLECTIONS, ATMOSPHERE,
-            CLOUDS, WATER, TRANSPARENCY, PARTICLES, VOLUMETRICS, EFFECTS, ANTI_ALIASING, BLOOM,
-            TONE_MAPPING, FINISHING));
+            CLOUDS, WATER, TRANSPARENCY, PARTICLES, VOLUMETRICS, EFFECTS, ANTI_ALIASING, EXPOSURE,
+            BLOOM, TONE_MAPPING, FINISHING));
 
     private RenderSlots() {
     }

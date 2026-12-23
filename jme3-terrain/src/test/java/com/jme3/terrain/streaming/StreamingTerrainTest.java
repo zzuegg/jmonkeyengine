@@ -51,6 +51,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
+import java.util.concurrent.RejectedExecutionException;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -232,6 +233,21 @@ public class StreamingTerrainTest extends BaseAWTTest {
     /**
      * With too few tiles, the ones near the camera must replace those farther away.
      */
+    @Test
+    public void testExecutorThatIsFull() {
+        StreamingTerrain terrain
+                = createTerrain(new NoiseTileSource(TILE_SIZE, 5, 1, 400f, 50f));
+        int[] numTasks = {0};
+        terrain.setExecutor(task -> {
+            if (++numTasks[0] % 3 != 0) {
+                throw new RejectedExecutionException();
+            }
+            task.run();
+        });
+        updateUntilLoaded(terrain);
+        Assertions.assertFalse(getPatches(terrain).isEmpty());
+    }
+
     @Test
     public void testFewTiles() throws ReflectiveOperationException {
         StreamingTerrain terrain

@@ -3,6 +3,9 @@
 
 uniform sampler2D m_Texture;
 uniform float m_Exposure;
+#ifdef SCENE_EXPOSURE
+    uniform sampler2D m_SceneExposure;
+#endif
 varying vec2 texCoord;
 
 // The MIT License applies to the parts that are marked with it below:
@@ -86,7 +89,11 @@ varying vec2 texCoord;
 
 void main() {
     vec4 color = texture2D(m_Texture, texCoord);
-    vec3 mapped = toneMap(cleanColor(cleanColor(color.rgb) * m_Exposure));
+    float exposure = m_Exposure;
+    #ifdef SCENE_EXPOSURE
+        exposure *= texelFetch(m_SceneExposure, ivec2(0), 0).r;
+    #endif
+    vec3 mapped = toneMap(cleanColor(cleanColor(color.rgb) * exposure));
     #ifdef DITHER
         // Moves each pixel by up to half a step of an 8 bit display, which turns the
         // edges of smooth gradients into a fine pattern that is not visible. Adapted from

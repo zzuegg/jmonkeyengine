@@ -36,13 +36,20 @@ import com.jme3.anim.AnimTrack;
 import com.jme3.anim.Armature;
 import com.jme3.anim.Joint;
 import com.jme3.anim.MorphTrack;
+import com.jme3.anim.PropertyTrack;
 import com.jme3.anim.TransformTrack;
 import com.jme3.anim.interpolator.KeyframeInterpolation;
+import com.jme3.anim.property.LightProperty;
+import com.jme3.anim.property.MaterialProperty;
+import com.jme3.anim.property.VisibilityProperty;
+import com.jme3.light.PointLight;
+import com.jme3.material.Material;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Geometry;
+import com.jme3.system.JmeSystem;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -382,5 +389,30 @@ public class ClipToolsTest {
         assertArrayEquals(new float[]{0f, 2f, 5f}, morph.getTimes());
         assertArrayEquals(new float[]{0f, 1f, 0.5f, 0f, 0.5f, 0f}, morph.getWeights());
         assertEquals(0, new KeyframeReducer().reduce(clip), Arrays.toString(track.getTimes()));
+    }
+
+    @Test
+    public void testReduceProperties() {
+        PropertyTrack color = new PropertyTrack(new LightProperty(new PointLight(), LightProperty.Type.Color),
+                new float[]{0f, 1f, 2f, 3f},
+                new float[]{0f, 0f, 0f, 50.1f, 0f, 10f, 100f, 0f, 20f, 100f, 40f, 20f});
+        PropertyTrack constant = new PropertyTrack(new LightProperty(new PointLight(), LightProperty.Type.Range),
+                new float[]{0f, 1f, 2f}, new float[]{7f, 7f, 7f});
+        PropertyTrack visible = new PropertyTrack(new VisibilityProperty(new Geometry()),
+                new float[]{0f, 1f, 2f}, new float[]{1f, 1f, 1f});
+        // A small change of alpha next to very bright colors.
+        Material material = new Material(JmeSystem.newAssetManager(
+                ClipToolsTest.class.getResource("/com/jme3/asset/Desktop.cfg")), "Common/MatDefs/Misc/Unshaded.j3md");
+        PropertyTrack alpha = new PropertyTrack(new MaterialProperty("Color", 4, material),
+                new float[]{0f, 1f, 2f}, new float[]{0f, 0f, 0f, 1f, 50f, 50f, 50f, 0.95f, 100f, 100f, 100f, 1f});
+        AnimClip clip = new AnimClip("clip");
+        clip.setTracks(new AnimTrack[]{color, constant, visible, alpha});
+
+        assertEquals(1 + 1 + 1, new KeyframeReducer().reduce(clip));
+        assertArrayEquals(new float[]{0f, 2f, 3f}, color.getTimes());
+        assertArrayEquals(new float[]{0f, 0f, 0f, 100f, 0f, 20f, 100f, 40f, 20f}, color.getValues());
+        assertArrayEquals(new float[]{0f, 2f}, constant.getTimes());
+        assertEquals(2, visible.getTimes().length);
+        assertEquals(3, alpha.getTimes().length);
     }
 }

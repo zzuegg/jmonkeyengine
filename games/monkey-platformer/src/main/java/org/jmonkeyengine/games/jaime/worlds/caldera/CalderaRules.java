@@ -56,9 +56,9 @@ public final class CalderaRules extends WorldRules {
     /** A low evening sun behind smoke. */
     @Override
     public void light(DaylightState daylight) {
-        daylight.getSunDirection().set(-.62f, -.50f, -.60f).normalizeLocal();
-        daylight.getSunColor().set(5.2f, 3.1f, 1.9f, 1);
-        daylight.setSky("Materials/Caldera/Sky.j3m");
+        daylight.setSun(new Vector3f(-.62f, -.50f, -.60f), new ColorRGBA(5.2f, 3.1f, 1.9f, 1));
+        daylight.setSkyColors(new ColorRGBA(.10f, .09f, .27f, 1), new ColorRGBA(.88f, .40f, .24f, 1), new ColorRGBA(.20f, .12f, .18f, 1));
+        daylight.setClouds(new ColorRGBA(1.15f, .62f, .46f, 1), new ColorRGBA(.20f, .13f, .25f, 1), .50f);
     }
 
     /** The rules play their own, see {@link #playMusic}. */

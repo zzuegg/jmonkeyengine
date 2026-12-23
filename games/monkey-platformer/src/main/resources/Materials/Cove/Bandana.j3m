@@ -1,0 +1,6 @@
+Material Bandana : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.55 0.03 0.04 1.0
+        Roughness : 0.85
+    }
+}
