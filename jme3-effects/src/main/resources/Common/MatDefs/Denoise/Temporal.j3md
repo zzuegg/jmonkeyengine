@@ -1,11 +1,11 @@
-MaterialDef Ray Traced Shadows Temporal {
+MaterialDef Denoise Temporal {
 
     MaterialParameters {
         Int BoundDrawBuffer
-        Texture2D Visibility
+        Texture2D Signal
         Texture2D Surface
         Texture2D PreviousSurface
-        Texture2D PreviousVisibility
+        Texture2D PreviousSignal
         Texture2D PreviousLength
         Texture2D Depth
         Texture2D Velocity
@@ -18,8 +18,8 @@ MaterialDef Ray Traced Shadows Temporal {
     }
 
     Technique {
-        VertexShader   Slang : Common/ShaderLib/Fullscreen.slang
-        FragmentShader Slang : Common/MatDefs/RayTracing/ShadowTemporal.slang
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Denoise/Temporal.frag
 
         Defines {
             BOUND_DRAW_BUFFER : BoundDrawBuffer

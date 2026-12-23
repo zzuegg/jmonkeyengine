@@ -46,7 +46,6 @@ import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import com.jme3.math.Vector4f;
 import com.jme3.raytracing.RayTracingWorld;
-import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameHistory;
@@ -56,7 +55,6 @@ import com.jme3.renderer.framegraph.FrameTexture;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.TextureDesc;
-import com.jme3.shader.VarType;
 import com.jme3.texture.Image.Format;
 import java.io.IOException;
 import java.util.Arrays;
@@ -79,7 +77,6 @@ public class RayTracedShadows extends RayTracedTechnique {
     /** The most lights that one instance can handle. */
     public static final int MAX_LIGHTS = 4;
 
-    private static final int FILTER_PASSES = 4;
     /** How many frames are averaged at most. */
     private static final int MAX_FRAMES = 24;
 
@@ -90,9 +87,8 @@ public class RayTracedShadows extends RayTracedTechnique {
 
     private boolean usesGBuffer;
     private FrameHistory surface;
+    private final Denoiser denoiser = new Denoiser("Shadow", MAX_FRAMES);
     private Material trace;
-    private Material temporal;
-    private Material filter;
     private Material apply;
     private Material merge;
     private final Vector4f[] positions = createVectors();
@@ -201,11 +197,8 @@ public class RayTracedShadows extends RayTracedTechnique {
     @Override
     protected void initialize(AssetManager assetManager, RenderManager renderManager) {
         super.initialize(assetManager, renderManager);
-        trace = new Material(assetManager, "Common/MatDefs/RayTracing/ShadowTrace.j3md");
-        trace.setTexture("BlueNoise", loadBlueNoise(assetManager));
-        temporal = new Material(assetManager, "Common/MatDefs/RayTracing/ShadowTemporal.j3md");
-        temporal.setFloat("MaxLength", MAX_FRAMES - 1);
-        filter = new Material(assetManager, "Common/MatDefs/RayTracing/ShadowFilter.j3md");
+        trace = createTraceMaterial(assetManager, "Common/MatDefs/RayTracing/ShadowTrace.j3md");
+        denoiser.initialize(assetManager);
         apply = new Material(assetManager, "Common/MatDefs/RayTracing/ShadowApply.j3md");
         merge = new Material(assetManager, "Common/MatDefs/RayTracing/ShadowMerge.j3md");
     }
@@ -222,9 +215,9 @@ public class RayTracedShadows extends RayTracedTechnique {
 
     @Override
     protected void build(FrameGraphBuilder builder) {
-        FrameTexture normals = builder.find(FrameKeys.NORMALS);
+        FrameTexture normals = findNormals(builder);
         // Without a G-buffer, the depth only exists after lighting.
-        usesGBuffer = normals != null && builder.find(FrameKeys.SCENE_DEPTH) != null;
+        usesGBuffer = normals != null;
         if (usesGBuffer) {
             publishMask(builder, addPasses(builder, normals));
         }
@@ -238,48 +231,16 @@ public class RayTracedShadows extends RayTracedTechnique {
      */
     private FrameTexture addPasses(FrameGraphBuilder builder, FrameTexture normals) {
         RayTracingWorld world = getWorld(builder);
-        FrameTexture depth = builder.get(FrameKeys.SCENE_DEPTH);
-        surface = builder.createHistory("Shadow surface", TextureDesc.screen(Format.RGBA16F));
-        FrameHistory average = builder.createHistory("Shadow average", TextureDesc.screen(Format.RGBA16F));
-        FrameHistory length = builder.createHistory("Shadow length", TextureDesc.screen(Format.R16F));
-        CameraHistory camera = new CameraHistory();
-        builder.addPass("Shadow settings").keep().execute(context -> {
-            camera.update(context);
-            updateMaterials(context, world, camera, context.isHistoryValid(average)
-                    && context.isHistoryValid(surface));
-        });
+        surface = denoiser.createSurface(builder);
+        builder.addPass("Shadow lights").keep().execute(context -> updateMaterials(context, world));
 
         FrameTexture noisy = builder.createTexture("Shadow rays", TextureDesc.screen(Format.RGBA8));
         FramePass pass = builder.addPass("Shadow rays").write(noisy).write(surface.current()).fullscreen(trace)
-                .texture("Depth", depth);
+                .texture("Depth", builder.get(FrameKeys.SCENE_DEPTH));
         if (normals != null) {
             pass.texture("Normals", normals);
         }
-
-        pass = builder.addPass("Shadow average").write(average.current()).write(length.current())
-                .fullscreen(temporal)
-                .texture("Visibility", noisy)
-                .texture("Surface", surface.current())
-                .texture("PreviousSurface", surface.previous())
-                .texture("PreviousVisibility", average.previous())
-                .texture("PreviousLength", length.previous())
-                .texture("Depth", depth);
-        FrameTexture velocity = builder.find(FrameKeys.VELOCITY);
-        if (velocity != null) {
-            pass.texture("Velocity", velocity);
-        }
-
-        FrameTexture result = average.current();
-        for (int i = 0; i < FILTER_PASSES; i++) {
-            FrameTexture smoother = builder.createTexture("Shadow filter " + i, TextureDesc.screen(Format.RGBA8));
-            builder.addPass("Shadow filter " + i).write(smoother).fullscreen(filter)
-                    .texture("Visibility", result)
-                    .texture("Length", length.current())
-                    .texture("Surface", surface.current())
-                    .param("Step", 1 << i);
-            result = smoother;
-        }
-        return result;
+        return denoiser.build(builder, noisy, surface);
     }
 
     /** Publishes the shadows, together with those that another technique has already published. */
@@ -318,33 +279,18 @@ public class RayTracedShadows extends RayTracedTechnique {
         builder.publish(FrameKeys.SCENE_COLOR, shaded);
     }
 
-    private void updateMaterials(PassContext context, RayTracingWorld world, CameraHistory view,
-            boolean historyValid) {
+    private void updateMaterials(PassContext context, RayTracingWorld world) {
         int count = lights.length;
         for (int i = 0; i < count; i++) {
             describe(lights[i], i);
         }
-        trace.setParam("Scene", VarType.AccelerationStructure, world.getScene());
-        trace.setMatrix4("InverseViewProjection", view.inverseViewProjection);
-        trace.setVector3("CameraLocation", view.location);
-        trace.setVector3("CameraForward", view.forward);
-        trace.setInt("Frame", (int) (context.getFrame() & 1023));
+        updateTraceMaterial(trace, context, world);
         trace.setInt("LightCount", count);
         trace.setParam("LightPositions", positions);
         trace.setParam("LightCones", cones);
         trace.setParam("LightShapes", shapes);
 
-        temporal.setMatrix4("InverseViewProjection", view.inverseViewProjection);
-        temporal.setMatrix4("PreviousViewProjection", view.previousViewProjection);
-        temporal.setVector3("PreviousLocation", view.previousLocation);
-        temporal.setVector3("PreviousForward", view.previousForward);
-        temporal.setBoolean("HistoryValid", historyValid);
-
-        Camera camera = context.getCamera();
-        float height = (camera.getFrustumTop() - camera.getFrustumBottom()) / camera.getFrustumNear();
-        filter.setFloat("PixelSize", height / camera.getHeight());
-
-        apply.setMatrix4("InverseViewProjection", view.inverseViewProjection);
+        apply.setMatrix4("InverseViewProjection", context.getCamera().getViewProjectionMatrix().invert());
         apply.setInt("LightCount", count);
         apply.setParam("LightPositions", positions);
         apply.setFloat("Intensity", intensity);

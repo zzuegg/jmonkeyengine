@@ -36,11 +36,13 @@ import com.jme3.anim.AnimComposer;
 import com.jme3.anim.Armature;
 import com.jme3.anim.SkinningControl;
 import com.jme3.anim.tween.action.ClipAction;
+import com.jme3.anim.property.AnimatedProperty;
 import com.jme3.anim.util.HasLocalTransform;
 import com.jme3.export.InputCapsule;
 import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
+import com.jme3.export.Savable;
 import com.jme3.math.Transform;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
@@ -104,6 +106,11 @@ public class AnimationGraphControl extends AbstractControl implements ParallelCo
      */
     private Map<HasLocalTransform, Transform> restSpatials = new IdentityHashMap<>();
     private Map<Geometry, float[]> restWeights = new IdentityHashMap<>();
+    /**
+     * the properties that clips have changed, such as colors, and their values
+     * from before
+     */
+    private List<PropertySlot> propertySlots = new ArrayList<>();
 
     /**
      * null until the graph is bound to the model
@@ -321,6 +328,16 @@ public class AnimationGraphControl extends AbstractControl implements ParallelCo
             clipActions.add(new ClipAction(clip));
         }
         PoseLayout layout = new PoseLayout(armature, clips.values(), restSpatials, restWeights);
+        for (PropertySlot old : propertySlots) {
+            PropertySlot slot = PropertySlot.find(layout.getPropertySlots(), old.getProperty());
+            if (slot == null) {
+                old.restore();
+            } else {
+                slot.continueFrom(old);
+            }
+        }
+        propertySlots = layout.getPropertySlots();
+        layout.updateRestProperties();
 
         AnimationContext.RootMotionSettings settings = null;
         if (rootMotionJoint != null) {
@@ -394,6 +411,7 @@ public class AnimationGraphControl extends AbstractControl implements ParallelCo
         context.setPlacement(spatial, armatureSpatial, moving);
         context.setFrameTime(tpf);
         root.update(context, tpf * speed, 1f);
+        context.getLayout().updateRestProperties();
         root.evaluate(context, pose);
         context.getLayout().apply(pose);
         pose.getRootMotion(rootMotion);
@@ -462,6 +480,13 @@ public class AnimationGraphControl extends AbstractControl implements ParallelCo
         for (Map.Entry<Geometry, float[]> entry : originalWeights.entrySet()) {
             restWeights.put(cloner.clone(entry.getKey()), entry.getValue().clone());
         }
+        List<PropertySlot> originalSlots = propertySlots;
+        propertySlots = new ArrayList<>();
+        for (PropertySlot slot : originalSlots) {
+            if (slot.isActive()) {
+                propertySlots.add(PropertySlot.createActive(cloner.clone(slot.getProperty()), slot.getRest()));
+            }
+        }
     }
 
     @Override
@@ -473,6 +498,17 @@ public class AnimationGraphControl extends AbstractControl implements ParallelCo
         oc.write(verticalRootMotion, "verticalRootMotion", false);
         oc.write(applyingRootMotion, "applyingRootMotion", true);
         oc.write(speed, "speed", 1f);
+        // The model gets saved with the animated values.
+        List<AnimatedProperty> properties = new ArrayList<>();
+        List<float[]> values = new ArrayList<>();
+        for (PropertySlot slot : propertySlots) {
+            if (slot.isActive()) {
+                properties.add(slot.getProperty());
+                values.add(slot.getRest());
+            }
+        }
+        oc.write(properties.toArray(new AnimatedProperty[0]), "restProperties", null);
+        oc.write(values.toArray(new float[0][]), "restPropertyValues", null);
     }
 
     @Override
@@ -484,5 +520,10 @@ public class AnimationGraphControl extends AbstractControl implements ParallelCo
         verticalRootMotion = ic.readBoolean("verticalRootMotion", false);
         applyingRootMotion = ic.readBoolean("applyingRootMotion", true);
         speed = ic.readFloat("speed", 1f);
+        Savable[] properties = ic.readSavableArray("restProperties", new Savable[0]);
+        float[][] values = ic.readFloatArray2D("restPropertyValues", null);
+        for (int i = 0; i < properties.length; ++i) {
+            propertySlots.add(PropertySlot.createActive((AnimatedProperty) properties[i], values[i]));
+        }
     }
 }

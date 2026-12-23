@@ -77,6 +77,9 @@ public class InstancedGeometry extends Geometry {
     // that is used by renderer.
     private VertexBuffer[] allInstanceData;
 
+    // The geometries in the instance data, in the same order.
+    private Geometry[] visibleGeometries = new Geometry[1];
+
     private int firstUnusedIndex = 0;
     private int numVisibleInstances = 0;
     private Camera cam;
@@ -251,6 +254,17 @@ public class InstancedGeometry extends Geometry {
     }
 
     /**
+     * Returns the geometry behind an instance that is drawn.
+     *
+     * @param index the index of the instance, as the shader sees it in
+     *     <code>gl_InstanceID</code> (&ge;0, &lt;{@link #getNumVisibleInstances()})
+     * @return the geometry
+     */
+    public Geometry getVisibleInstance(int index) {
+        return visibleGeometries[index];
+    }
+
+    /**
      * @return The number of instances are in this {@link InstancedGeometry}
      */
     public int getNumInstances() {
@@ -294,6 +308,9 @@ public class InstancedGeometry extends Geometry {
         fb.position(0);
 
         int numCulledGeometries = 0;
+        if (visibleGeometries.length < firstUnusedIndex) {
+            visibleGeometries = new Geometry[geometries.length];
+        }
         TempVars vars = TempVars.get();
         {
             float[] temp = vars.matrixWrite;
@@ -323,6 +340,7 @@ public class InstancedGeometry extends Geometry {
                     }
                 }
 
+                visibleGeometries[i - numCulledGeometries] = geom;
                 Matrix4f worldMatrix = geom.getWorldMatrix();
                 updateInstance(worldMatrix, temp, 0, vars.tempMat3, vars.quat1);
                 fb.put(temp);
@@ -333,6 +351,8 @@ public class InstancedGeometry extends Geometry {
         fb.flip();
 
         numVisibleInstances = firstUnusedIndex - numCulledGeometries;
+        // Removed objects must not stay in memory.
+        Arrays.fill(visibleGeometries, numVisibleInstances, visibleGeometries.length, null);
         if (fb.limit() / INSTANCE_SIZE != numVisibleInstances) {
             throw new AssertionError();
         }
@@ -481,6 +501,7 @@ public class InstancedGeometry extends Geometry {
         this.transformInstanceData = cloner.clone(transformInstanceData);
         this.allInstanceData = cloner.clone(allInstanceData);
         this.geometries = cloner.clone(geometries);
+        this.visibleGeometries = cloner.clone(visibleGeometries);
     }
 
     @Override

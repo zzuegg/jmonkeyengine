@@ -34,7 +34,9 @@ package com.jme3.anim.graph;
 import com.jme3.anim.AnimClip;
 import com.jme3.anim.AnimTrack;
 import com.jme3.anim.MorphTrack;
+import com.jme3.anim.PropertyTrack;
 import com.jme3.anim.TransformTrack;
+import com.jme3.anim.property.AnimatedProperty;
 import com.jme3.export.InputCapsule;
 import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
@@ -55,10 +57,18 @@ public class ClipNode extends PoseNode {
 
     private transient AnimClip clip;
     /**
-     * for each track, the index of its target or of its first morph weight
+     * for each track, the index of its target or its first morph weight. Not
+     * used for properties.
      */
     private transient int[] trackTargets;
-    private transient float[][] morphScratch;
+    /**
+     * for each track of a property, the indices of everything that it changes
+     */
+    private transient int[][] trackProperties;
+    /**
+     * for each track except those with transforms, storage for its values
+     */
+    private transient float[][] scratch;
     private transient RootMotionExtractor rootMotion;
     private transient double time;
     private transient double previousTime;
@@ -149,7 +159,8 @@ public class ClipNode extends PoseNode {
         clip = context.getClip(clipName);
         AnimTrack<?>[] tracks = clip.getTracks();
         trackTargets = new int[tracks.length];
-        morphScratch = new float[tracks.length][];
+        trackProperties = new int[tracks.length][];
+        scratch = new float[tracks.length][];
         PoseLayout layout = context.getLayout();
         TransformTrack rootTrack = null;
         for (int i = 0; i < tracks.length; ++i) {
@@ -162,7 +173,15 @@ public class ClipNode extends PoseNode {
             } else if (tracks[i] instanceof MorphTrack) {
                 MorphTrack track = (MorphTrack) tracks[i];
                 trackTargets[i] = layout.indexOfMorphWeights(track.getTarget());
-                morphScratch[i] = new float[track.getNbMorphTargets()];
+                scratch[i] = new float[track.getNbMorphTargets()];
+            } else if (tracks[i] instanceof PropertyTrack) {
+                PropertyTrack track = (PropertyTrack) tracks[i];
+                AnimatedProperty[] properties = track.getTarget().split();
+                trackProperties[i] = new int[properties.length];
+                for (int k = 0; k < properties.length; ++k) {
+                    trackProperties[i][k] = layout.indexOfProperty(properties[k]);
+                }
+                scratch[i] = new float[track.getTarget().getComponentCount()];
             } else {
                 trackTargets[i] = -1; // unknown kind of track
             }
@@ -285,8 +304,15 @@ public class ClipNode extends PoseNode {
                 store.getTransform(target, transform);
                 ((TransformTrack) tracks[i]).getDataAtTime(sampleTime, transform);
                 store.setTransform(target, transform);
+            } else if (tracks[i] instanceof PropertyTrack) {
+                ((PropertyTrack) tracks[i]).getDataAtTime(sampleTime, scratch[i]);
+                for (int property : trackProperties[i]) {
+                    if (property >= 0) {
+                        store.setPropertyValue(property, scratch[i]);
+                    }
+                }
             } else {
-                float[] weights = morphScratch[i];
+                float[] weights = scratch[i];
                 ((MorphTrack) tracks[i]).getDataAtTime(sampleTime, weights);
                 System.arraycopy(weights, 0, store.morphWeights, target, weights.length);
             }
