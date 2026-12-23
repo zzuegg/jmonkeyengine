@@ -32,6 +32,7 @@
 package com.jme3.scene;
 
 import com.jme3.asset.AssetNotFoundException;
+import com.jme3.asset.MaterialKey;
 import com.jme3.bounding.BoundingVolume;
 import com.jme3.collision.Collidable;
 import com.jme3.collision.CollisionResults;
@@ -755,15 +756,17 @@ public class Geometry extends Spatial {
                 material = im.getAssetManager().loadMaterial(matName);
             } catch (AssetNotFoundException ex) {
                 // Cannot find J3M file.
-                if (logger.isLoggable(Level.FINE)) {
-                    logger.log(Level.FINE, "Cannot locate {0} for geometry {1}",
-                            new Object[]{matName, key});
-                }
+                logger.log(Level.WARNING, "Cannot locate {0} for geometry {1}, using the saved copy",
+                        new Object[]{matName, name});
             }
         }
         // If material is NULL, try to load it from the geometry
         if (material == null) {
             material = (Material) ic.readSavable("material", null);
+            if (material != null && material.getKey() == null && matName != null) {
+                // Keep the link to the file, or the next save would lose it.
+                material.setKey(new MaterialKey(matName));
+            }
         }
         ignoreTransform = ic.readBoolean("ignoreTransform", false);
 

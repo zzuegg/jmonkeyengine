@@ -726,6 +726,117 @@ public class SyncTest {
         assertTrue(result.corrections < 5, "corrections " + result.corrections);
     }
 
+    /** The clock of the shown moment must not depend on how long frames are. */
+    @Test
+    public void testSlowUnevenFrames() {
+        HostedObject other = game.server.create(THING);
+        java.util.function.IntToDoubleFunction path = tick -> 0.2 * tick + 3 * Math.sin(tick / 60.0);
+        game.step = tick -> moveTo(other, (float) path.applyAsDouble(tick));
+        game.serverFrames = () -> (0.5 + game.random.nextDouble()) / 30;
+        for (int i = 0; i < 2; i++) {
+            VirtualGame.Player player = game.join(60);
+            player.link(0.12 * i, 0.05 * i, 0.1 * i);
+            player.frameTimes = () -> game.random.nextInt(100) == 0 ? 0.4 + 0.4 * game.random.nextDouble()
+                    : (0.5 + game.random.nextDouble()) / 25;
+            game.run(4);
+            int[] frames = new int[3];
+            player.frame = () -> {
+                RemoteObject remote = player.sync.getObject(other.getId());
+                double view = player.sync.getViewTick();
+                int low = (int) Math.floor(view);
+                double right = path.applyAsDouble(low)
+                        + (path.applyAsDouble(low + 1) - path.applyAsDouble(low)) * (view - low);
+                frames[0]++;
+                if (Math.abs(x(remote.getValues()) - right) > 0.1) {
+                    frames[1]++;
+                }
+                if (view > remote.latestTick()) {
+                    frames[2]++;
+                }
+            };
+            game.run(60);
+            assertTrue(frames[1] < frames[0] * 0.01, frames[1] + " of " + frames[0] + " wrong");
+            assertTrue(frames[2] < frames[0] * 0.04, frames[2] + " of " + frames[0] + " guessed");
+        }
+    }
+
+    /** A host that loads something stands still for seconds, and doesn't catch up. */
+    @Test
+    public void testHostStandsStill() {
+        VirtualGame.Player player = game.join(60);
+        player.link(0.03, 0.01, 0.01);
+        Driver driver = new Driver();
+        drive(player, driver);
+        java.util.function.IntConsumer inner = game.step;
+        game.step = tick -> {
+            inner.accept(tick);
+            driver.throttle = (float) Math.sin(tick * 0.05);
+        };
+        double[] stall = {0};
+        game.serverFrames = () -> {
+            double frame = 1 / 60.0 + stall[0];
+            stall[0] = 0;
+            return frame;
+        };
+        game.run(5);
+        double usual = player.sync.getPrediction().getTick() - game.tick;
+        for (double length : new double[]{0.3, 0.6, 1.2, 1.9, 2.5, 5, 0.5}) {
+            int[] most = {0};
+            player.frame = () -> most[0] = Math.max(most[0], player.sync.getPrediction().getTick() - game.tick);
+            int corrections = player.sync.getPrediction().getCorrections();
+            stall[0] = length;
+            game.run(length + 3);
+            // what the player did meanwhile still counts
+            assertTrue(player.sync.getPrediction().getCorrections() - corrections <= 1, "after " + length + " s");
+            assertTrue(most[0] < usual + 130, length + " s: " + most[0] + " ticks ahead");
+            inputs = 0;
+            realInputs = 0;
+            int before = player.sync.getPrediction().getCorrections();
+            game.run(2);
+            double ahead = player.sync.getPrediction().getTick() - game.tick;
+            assertEquals(usual, ahead, 8, "after " + length + " s");
+            assertTrue(realInputs > inputs * 0.99, "after " + length + " s: " + realInputs + " of " + inputs);
+            assertTrue(player.sync.getPrediction().getCorrections() - before <= 1);
+        }
+    }
+
+    /** Packets that are only held up for a while look like a standstill at first. */
+    @Test
+    public void testNetworkStandsStill() {
+        for (boolean slow : new boolean[]{false, true}) {
+            VirtualGame game = new VirtualGame(new SyncProtocol(120, slow ? 90 : 4).add(THING).setInput(INPUT));
+            HostedObject other = game.server.create(THING);
+            VirtualGame.Player player = game.join(60);
+            HostedObject own = game.server.create(THING);
+            own.setOwner(player.connection);
+            Driver driver = new Driver();
+            game.step = tick -> moveTo(other, tick);
+            player.link(0.03, 0, 0);
+            game.run(2);
+            RemoteObject kart = player.sync.getObject(own.getId());
+            player.sync.predict(kart, driver);
+            game.run(slow ? 12 : 4);
+            double usualView = game.tick - player.sync.getViewTick();
+            double usualLead = player.sync.getPrediction().getTick() - game.tick;
+            for (double length : slow ? new double[]{0} : new double[]{0.25, 0.5, 0.9}) {
+                // everything arrives at the end, spread over some frames
+                double end = game.time + length;
+                player.frame = () -> {
+                    double left = end - game.time;
+                    player.down.delay = Math.max(0.03, 0.03 + left + 0.05 * game.random.nextDouble());
+                };
+                game.run(length + 0.6);
+                for (int i = 0; i < 300; i++) {
+                    game.run(1 / 60.0);
+                    double lead = player.sync.getPrediction().getTick() - game.tick;
+                    assertEquals(usualLead, lead, 5, length + " s, frame " + i);
+                }
+                // it was careful for some seconds, but not longer
+                assertEquals(usualView, game.tick - player.sync.getViewTick(), 6, "after " + length + " s");
+            }
+        }
+    }
+
     @Test
     public void testDroppedFramesOnTheClient() {
         Experience result = play(0, 0.5, 0.06, 0.03, 0.05, false);

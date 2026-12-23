@@ -20,3 +20,30 @@
     border-radius: 6px;
     pointer-events: none;
 }
+.empty-marker {
+    size: 12px;
+    min-width: 0;
+    padding: 0;
+    border-radius: 3px;
+    background: rgba(20, 22, 28, 0.6);
+    border-color: rgba(130, 200, 255, 0.9);
+    translate-y: 6px;
+    pointer-events: all;
+}
+.chosen .light-marker, .chosen .empty-marker {
+    background: #ffb03a;
+    border-color: #ffffff;
+    color: #14161c;
+}
+.play-note {
+    position: absolute;
+    left: 50%;
+    top: 10px;
+    translate-x: -50%;
+    padding: 6px 14px;
+    font-size: 13px;
+    color: #10131a;
+    background: #6fd08c;
+    border-radius: 6px;
+    pointer-events: none;
+}

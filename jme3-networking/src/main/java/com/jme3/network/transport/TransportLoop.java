@@ -80,6 +80,7 @@ final class TransportLoop extends Thread implements TransportConnection.Link {
     private final Queue<Runnable> tasks = new ConcurrentLinkedQueue<>();
     private final AtomicBoolean awake = new AtomicBoolean();
     private volatile boolean shutDown;
+    private volatile UdpSideChannel.Receiver otherReceiver;
 
     private final NetworkConditions.Simulator outgoing;
     private final NetworkConditions.Simulator incoming;
@@ -121,6 +122,21 @@ final class TransportLoop extends Thread implements TransportConnection.Link {
     void execute(Runnable task) {
         tasks.add(task);
         wakeUp();
+    }
+
+    /** Sets who gets packets that don't belong to the transport. */
+    void setOtherReceiver(UdpSideChannel.Receiver receiver) {
+        otherReceiver = receiver;
+    }
+
+    /** Sends a packet that doesn't belong to the transport. */
+    void sendOther(byte[] data, InetSocketAddress target) {
+        int kind = data.length == 0 ? 0x10 : data[0] & 0xf0;
+        if (kind == 0x10 || kind == 0x20 || target.isUnresolved()) {
+            throw new IllegalArgumentException("This packet can't be sent to " + target);
+        }
+        byte[] copy = data.clone();
+        execute(() -> send(copy, copy.length, target));
     }
 
     /** Makes the loop look for new work. */
@@ -209,6 +225,14 @@ final class TransportLoop extends Thread implements TransportConnection.Link {
     private void dispatch(byte[] data, InetSocketAddress source) {
         if (data.length > 0) {
             try {
+                int kind = data[0] & 0xf0;
+                if (kind != 0x10 && kind != 0x20) {
+                    UdpSideChannel.Receiver receiver = otherReceiver;
+                    if (receiver != null) {
+                        receiver.receive(data, source);
+                    }
+                    return;
+                }
                 handler.receive(data, data.length, source, this, now());
             } catch (RuntimeException e) {
                 // One bad packet must not end the connections of the others

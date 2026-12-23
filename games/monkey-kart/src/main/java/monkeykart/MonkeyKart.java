@@ -21,10 +21,13 @@ import monkeykart.app.Menus;
 import monkeykart.app.RaceSetup;
 import monkeykart.app.Records;
 import monkeykart.track.TrackLoader;
+import org.jmonkeyengine.games.shared.desktop.GameStart;
+import org.jmonkeyengine.games.shared.desktop.SpeedReport;
 
 /** Canopy Kart: monkeys race karts through the jungle. */
 public class MonkeyKart extends SimpleApplication implements ActionListener {
 
+    private static final String TITLE = "Canopy Kart";
     private static final String PAUSE = "Game.Pause";
     /** More than that of the user interface, which is 100. */
     private static final int START_PRIORITY = 200;
@@ -47,12 +50,17 @@ public class MonkeyKart extends SimpleApplication implements ActionListener {
 
     public static void main(String[] args) {
         Path folder = recordsFolder();
+        GameStart.run(TITLE, folder, () -> play(folder));
+    }
+
+    private static void play(Path folder) {
         MonkeyKart game = new MonkeyKart(null, folder);
         AppSettings settings = settings();
         fillScreen(settings, new Records(folder).isOn("full"));
         settings.setResizable(true);
         settings.setVSync(true);
         settings.setUseJoysticks(true);
+        GameStart.chooseRenderer(settings);
         game.setSettings(settings);
         game.start();
     }
@@ -69,7 +77,7 @@ public class MonkeyKart extends SimpleApplication implements ActionListener {
 
     public static AppSettings settings() {
         AppSettings settings = new AppSettings(true);
-        settings.setTitle("Canopy Kart");
+        settings.setTitle(TITLE);
         settings.setResolution(WIDTH, HEIGHT);
         settings.setGammaCorrection(true);
         return settings;
@@ -102,7 +110,7 @@ public class MonkeyKart extends SimpleApplication implements ActionListener {
         }
         UiState ui = new UiState();
         menus = new Menus(ui, new Records(folder), tracks(), first);
-        stateManager.attachAll(ui, menus);
+        stateManager.attachAll(ui, menus, new SpeedReport(TITLE, Path.of(System.getProperty("user.home")), this::describePicture));
         inputManager.addMapping(PAUSE, new KeyTrigger(KeyInput.KEY_P), new KeyTrigger(KeyInput.KEY_ESCAPE));
         inputManager.addListener(this, PAUSE);
         // Before the menus, which take all buttons of a gamepad while they are open.
@@ -139,6 +147,11 @@ public class MonkeyKart extends SimpleApplication implements ActionListener {
                 }
             }
         }, START_PRIORITY);
+    }
+
+    private String describePicture() {
+        return menus.race() == null ? "menu"
+                : menus.race().trackName() + ", picture quality " + menus.race().quality();
     }
 
     protected final Menus menus() {

@@ -70,10 +70,44 @@ final class UdpServerTransport implements ServerCore.Listener {
     private ServerCore core;
     private volatile TransportLoop loop;
     private ExecutorService verifier;
+    private volatile UdpSideChannel.Receiver otherReceiver;
+    private final UdpSideChannel sideChannel = new UdpSideChannel() {
+        @Override
+        public int getPort() {
+            TransportLoop current = loop;
+            return current == null ? 0 : current.getPort();
+        }
+
+        @Override
+        public void send(byte[] data, InetSocketAddress target) {
+            TransportLoop current = loop;
+            if (current != null) {
+                current.sendOther(data, target);
+            }
+        }
+
+        @Override
+        public void setReceiver(Receiver receiver) {
+            synchronized (UdpServerTransport.this) {
+                otherReceiver = receiver;
+                if (loop != null) {
+                    loop.setOtherReceiver(receiver);
+                }
+            }
+        }
+    };
 
     UdpServerTransport(InetSocketAddress address, TransportSettings settings) {
         this.address = address;
         this.settings = settings;
+    }
+
+    UdpSideChannel getSideChannel() {
+        return sideChannel;
+    }
+
+    byte[] getPublicKey() {
+        return settings.getIdentity().getPublicKey();
     }
 
     /** Adds a channel. All of them must exist before the server starts. */
@@ -94,6 +128,7 @@ final class UdpServerTransport implements ServerCore.Listener {
         } catch (IOException e) {
             throw new KernelException("Error hosting: " + address, e);
         }
+        newLoop.setOtherReceiver(otherReceiver);
         loop = newLoop;
         newLoop.start();
     }

@@ -89,16 +89,6 @@ Barycentrics findBarycentrics(float4 clip[3], float2 position, float2 pixelSize)
     return result;
 }
 
-float3 unpackDirection(uint packed) {
-    int2 bits = int2(int(packed << 16) >> 16, int(packed) >> 16);
-    float2 p = max(float2(bits) / 32767, -1);
-    float3 n = float3(p, 1 - abs(p.x) - abs(p.y));
-    if (n.z < 0) {
-        n.xy = (1 - abs(n.yx)) * float2(n.x >= 0 ? 1 : -1, n.y >= 0 ? 1 : -1);
-    }
-    return normalize(n);
-}
-
 float4 unpackColor(uint packed) {
     return float4(packed & 0xff, packed >> 8 & 0xff, packed >> 16 & 0xff, packed >> 24) / 255;
 }
@@ -106,7 +96,7 @@ float4 unpackColor(uint packed) {
 /** The visible point, with directions in world space whose length is not 1. */
 public struct VisiblePoint {
     public float3 position;
-    /** Where the point was in the previous frame. */
+    /** Where the point was in the previous frame. For plants, where it is now. */
     public float3 previousPosition;
     public float3 normal;
     public float3 normalDx;
@@ -119,6 +109,8 @@ public struct VisiblePoint {
     public float4 color;
     /** False on the back of the mesh. */
     public bool isFrontFace;
+    /** The random number of a plant, from 0 to 1, see Vegetation.glsllib. */
+    public float plantRank;
 };
 
 /**
@@ -133,7 +125,7 @@ public VisiblePoint loadVisiblePoint(float2 pixel) {
     float2 pixelSize = 2.0 / float2(width, height);
 
     VisibleMeshlet visible = m_VisibilityMeshlets[triangle.visible];
-    Instance instance = m_VisibilityInstances[visible.instance];
+    Instance instance = loadInstance(m_VisibilityInstances, visible);
     Meshlet meshlet = Meshlet(visible.meshlet);
     uint3 corners = triangle.corners(meshlet, m_VisibilityTriangles);
 
@@ -143,6 +135,11 @@ public VisiblePoint loadVisiblePoint(float2 pixel) {
     cofactors[1] = cross(instance.world[2].xyz, instance.world[0].xyz);
     cofactors[2] = cross(instance.world[0].xyz, instance.world[1].xyz);
     float side = dot(instance.world[0].xyz, cofactors[0]) < 0 ? -1 : 1;
+    bool isPlant = (instance.flags & PLANTS) != 0;
+    Optional<PlantState> plant = none;
+    if (isPlant) {
+        plant = PlantState(instance);
+    }
 
     float4 clip[3];
     float3 positions[3];
@@ -174,6 +171,17 @@ public VisiblePoint loadVisiblePoint(float2 pixel) {
         texCoords[i] = float3(asfloat(m_VisibilityGeometry[attributes + 2]),
                 asfloat(m_VisibilityGeometry[attributes + 3]), 0);
         colors[i] = unpackColor(m_VisibilityGeometry[attributes + 4]);
+        if (isPlant) {
+            PlantVertex placed = plant.value.place(instance, vertex);
+            positions[i] = placed.position;
+            previousPositions[i] = placed.position;
+            normals[i] = placed.normal;
+            tangents[i] = normalize(transformVector(instance.world, tangent));
+            clip[i] = mul(g_ViewProjectionMatrix, float4(placed.position, 1));
+            if (instance.skin != 0) {
+                colors[i].rgb = loadFloat3(instance.skin + vertex * BLADE_SIZE + 2);
+            }
+        }
     }
 
     Barycentrics at = findBarycentrics(clip, pixel * pixelSize - 1, pixelSize);
@@ -189,6 +197,7 @@ public VisiblePoint loadVisiblePoint(float2 pixel) {
     point.texCoordDy = at.mixDy(texCoords).xy;
     // A negative scale swaps the front and back of triangles.
     point.isFrontFace = at.isFront == (side > 0);
+    point.plantRank = isPlant ? plant.value.rank : 0;
     point.color = colors[0] * at.value.x + colors[1] * at.value.y + colors[2] * at.value.z;
     return point;
 }

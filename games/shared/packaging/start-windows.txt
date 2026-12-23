@@ -1,0 +1,2 @@
+Unpack the whole archive first, then open "@TITLE@.exe".
+Windows may warn about an unknown publisher, because the game is not signed: choose "More info", then "Run anyway".
