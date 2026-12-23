@@ -148,7 +148,8 @@ public class MaterialVariantControl extends AbstractControl {
 
         // An instanced geometry reads the bucket when the material changes.
         BlendMode blendMode = material.getAdditionalRenderState().getBlendMode();
-        if (blendMode == BlendMode.Alpha || blendMode == BlendMode.AlphaAdditive) {
+        if (blendMode == BlendMode.Alpha || blendMode == BlendMode.AlphaAdditive
+                || blendMode == BlendMode.PremultAlpha) {
             geometry.setQueueBucket(Bucket.Transparent);
         } else if (geometry.getLocalQueueBucket() == Bucket.Transparent) {
             geometry.setQueueBucket(Bucket.Inherit);

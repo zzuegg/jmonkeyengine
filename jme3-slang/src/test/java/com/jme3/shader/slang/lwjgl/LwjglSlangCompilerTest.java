@@ -31,9 +31,13 @@
  */
 package com.jme3.shader.slang.lwjgl;
 
+import com.jme3.asset.AssetEventListener;
+import com.jme3.asset.AssetKey;
 import com.jme3.asset.AssetLoadException;
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.DesktopAssetManager;
+import com.jme3.asset.plugins.ClasspathLocator;
+import com.jme3.asset.plugins.FileLocator;
 import com.jme3.math.ColorRGBA;
 import com.jme3.shader.Shader;
 import com.jme3.shader.Shader.ShaderSource;
@@ -43,13 +47,27 @@ import com.jme3.shader.UniformBlock;
 import com.jme3.shader.UniformBlockLayout;
 import com.jme3.shader.UniformBlockLayout.Member;
 import com.jme3.shader.VarType;
+import com.jme3.shader.slang.SlangBundle;
+import com.jme3.shader.slang.SlangCache;
 import com.jme3.shader.slang.SlangCompiler;
 import com.jme3.shader.slang.SlangKey;
 import com.jme3.shader.slang.SlangProgram;
+import com.jme3.shader.slang.SlangProgramMissingException;
+import com.jme3.shader.slang.SlangPrograms;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.Arrays;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -58,7 +76,15 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 public class LwjglSlangCompilerTest {
 
+    @TempDir
+    File folder;
+
     private final AssetManager assetManager = new DesktopAssetManager(true);
+
+    @BeforeEach
+    public void disableCache() {
+        SlangCache.setFolder(null);
+    }
 
     private SlangProgram load(String vertex, String fragment, String defines, String language) {
         Map<ShaderType, String> stages = new EnumMap<>(ShaderType.class);
@@ -287,5 +313,149 @@ public class LwjglSlangCompilerTest {
     public void testMissingImport() {
         assertThrows(AssetLoadException.class, () -> load("Shaders/MissingImport.slang",
                 "Shaders/MissingImport.slang", "", "SpirV"));
+    }
+
+    @Test
+    public void testCacheIsUsedWhileTheFilesAreTheSame() throws IOException {
+        File assets = new File(folder, "assets/Shaders");
+        assertTrue(assets.mkdirs());
+        for (String name : new String[]{"Test.slang", "Scale.slang"}) {
+            try (InputStream in = getClass().getResourceAsStream("/Shaders/" + name)) {
+                Files.copy(in, new File(assets, name).toPath());
+            }
+        }
+        SlangCache.setFolder(new File(folder, "cache"));
+        load(createAssetManager());
+        File[] files = new File(folder, "cache").listFiles();
+        assertEquals(1, files.length);
+
+        // Also when nothing is compiled, whoever watches the assets learns about imports.
+        files[0].setLastModified(5000000000L);
+        Set<String> loaded = new HashSet<>();
+        AssetManager second = createAssetManager();
+        second.addAssetEventListener(new AssetEventListener() {
+            @Override
+            public void assetLoaded(AssetKey key) {
+                loaded.add(key.getName());
+            }
+
+            @Override
+            public void assetRequested(AssetKey key) {
+            }
+
+            @Override
+            public void assetDependencyNotFound(AssetKey parentKey, AssetKey dependentAssetKey) {
+            }
+        });
+        SlangProgram program = load(second);
+        assertFalse(source(program, ShaderType.Vertex).getSource().contains("12345"));
+        assertTrue(loaded.contains("Shaders/Scale.slang"), loaded.toString());
+
+        File imported = new File(assets, "Scale.slang");
+        String text = new String(Files.readAllBytes(imported.toPath()), StandardCharsets.UTF_8);
+        assertTrue(text.contains("return "), text);
+        Files.write(imported.toPath(),
+                text.replace("return ", "return 12345.0 * ").getBytes(StandardCharsets.UTF_8));
+        program = load(createAssetManager());
+        assertTrue(source(program, ShaderType.Vertex).getSource().contains("12345"));
+    }
+
+    private AssetManager createAssetManager() {
+        AssetManager result = new DesktopAssetManager(true);
+        result.unregisterLocator("/", ClasspathLocator.class);
+        result.registerLocator(new File(folder, "assets").getPath(), FileLocator.class);
+        return result;
+    }
+
+    private static SlangProgram load(AssetManager assetManager) {
+        Map<ShaderType, String> stages = new EnumMap<>(ShaderType.class);
+        stages.put(ShaderType.Vertex, "Shaders/Test.slang");
+        stages.put(ShaderType.Fragment, "Shaders/Test.slang#fragmentMain");
+        return assetManager.loadAsset(new SlangKey(stages, "", "GLSL330"));
+    }
+
+    @Test
+    public void testPrecompiledProgramWithoutSource() throws IOException {
+        SlangPrecompiler precompiler = new SlangPrecompiler(assetManager);
+        precompiler.compile("Fragment:Shaders/Test.slang#fragmentMain Vertex:Shaders/Test.slang",
+                Arrays.asList("GLSL330"));
+        precompiler.write(new File(folder, "assets"));
+
+        Map<ShaderType, String> stages = new EnumMap<>(ShaderType.class);
+        stages.put(ShaderType.Vertex, "Shaders/Test.slang");
+        stages.put(ShaderType.Fragment, "Shaders/Test.slang#fragmentMain");
+        AssetManager withoutSource = createAssetManager();
+        SlangProgram program = SlangPrograms.load(withoutSource, new SlangKey(stages, "", "GLSL330"));
+        assertEquals(2, program.getSources().size());
+        assertThrows(SlangProgramMissingException.class, () -> SlangPrograms.load(withoutSource,
+                new SlangKey(stages, "#define USE_DATA 1\n", "GLSL330")));
+    }
+
+    @Test
+    public void testPrecompiledProgramWithoutImport() throws IOException {
+        SlangPrecompiler precompiler = new SlangPrecompiler(assetManager);
+        precompiler.compile("Fragment:Shaders/Test.slang#fragmentMain Vertex:Shaders/Test.slang",
+                Arrays.asList("GLSL330"));
+        precompiler.write(new File(folder, "assets"));
+        File file = new File(folder, "assets/Shaders/Test.slang");
+        try (InputStream in = getClass().getResourceAsStream("/Shaders/Test.slang")) {
+            Files.copy(in, file.toPath());
+        }
+        assertEquals(2, load(createAssetManager()).getSources().size());
+
+        // The developer edits the shader, and the import is really needed.
+        String text = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+        Files.write(file.toPath(), (text + "\n// changed\n").getBytes(StandardCharsets.UTF_8));
+        assertThrows(AssetLoadException.class, () -> load(createAssetManager()));
+    }
+
+    @Test
+    public void testVersionCoversTheTranslation() {
+        String version = SlangCompiler.getInstance().getVersion();
+        assertTrue(version.matches("[0-9.]+-[0-9a-f]{16}-lwjgl-.+"), version);
+        assertTrue(version.endsWith(org.lwjgl.Version.getVersion()), version);
+    }
+
+    @Test
+    public void testCompilerThatCannotStart() {
+        int[] starts = new int[1];
+        LwjglSlangCompiler compiler = new LwjglSlangCompiler() {
+            @Override
+            SlangLibrary createLibrary() {
+                starts[0]++;
+                throw new UnsatisfiedLinkError("test");
+            }
+        };
+        assertTrue(compiler.isSupported());
+        assertFalse(compiler.start());
+        Map<ShaderType, String> stages = new EnumMap<>(ShaderType.class);
+        stages.put(ShaderType.Vertex, "Shaders/Test.slang");
+        for (int i = 0; i < 2; i++) {
+            assertThrows(SlangProgramMissingException.class,
+                    () -> compiler.compile(assetManager, new SlangKey(stages, "", "SpirV")));
+            assertFalse(compiler.isSupported());
+        }
+        assertEquals(1, starts[0]);
+    }
+
+    @Test
+    public void testPrecompiler() throws IOException {
+        File variants = new File(folder, "variants.txt");
+        Files.write(variants.toPath(), Arrays.asList("# comment",
+                "Fragment:Shaders/Test.slang#fragmentMain Vertex:Shaders/Test.slang",
+                "Fragment:Shaders/Test.slang#fragmentMain Vertex:Shaders/Test.slang\tUSE_DATA 1"));
+        File output = new File(folder, "output");
+        SlangPrecompiler.main(new String[]{"--variants=" + variants, "--output=" + output,
+            "--target=GLSL430", "--target=SpirV"});
+        try (InputStream in = Files.newInputStream(new File(output, "Shaders/Test.slangc").toPath())) {
+            SlangBundle bundle = SlangBundle.read(in);
+            Map<ShaderType, String> stages = new EnumMap<>(ShaderType.class);
+            stages.put(ShaderType.Vertex, "Shaders/Test.slang");
+            stages.put(ShaderType.Fragment, "Shaders/Test.slang#fragmentMain");
+            assertNull(bundle.get(new SlangKey(stages, "", "GLSL300")));
+            assertNotNull(bundle.get(new SlangKey(stages, "", "SpirV")));
+            assertTrue(source(bundle.get(new SlangKey(stages, "#define USE_DATA 1\n", "GLSL430")),
+                    ShaderType.Fragment).getSource().contains("buffer m_Data"));
+        }
     }
 }

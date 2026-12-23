@@ -34,6 +34,7 @@ package com.jme3.renderer.vulkan;
 import com.jme3.material.RenderState;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Matrix4f;
+import com.jme3.math.Vector4f;
 import com.jme3.raytracing.RayTracingMesh;
 import com.jme3.raytracing.RayTracingScene;
 import com.jme3.renderer.Caps;
@@ -715,6 +716,33 @@ public class VulkanRendererTest {
         }
     }
 
+    @Test
+    public void changedTexturesOfTablesDontAffectEarlierDraws() {
+        Assumptions.assumeTrue(renderer.getCaps().contains(Caps.BindlessTexture));
+        Shader shader = shader(ShaderType.Vertex, VERTEX, ShaderType.Fragment,
+                "#extension GL_EXT_nonuniform_qualifier : require\nuniform sampler2D m_Textures[];\n"
+                + "uniform int m_Number;\nout vec4 color;\n"
+                + "void main() { color = texelFetch(m_Textures[m_Number], ivec2(1), 0); }");
+        Image image = new Image(Format.RGBA8, 4, 4, BufferUtils.createByteBuffer(64), ColorSpace.Linear);
+        TextureTable table = new TextureTable();
+        table.add(new Texture2D(image));
+        shader.getUniform("m_Textures").setValue(VarType.TextureTable, table);
+        FrameBuffer first = frameBuffer(Format.RGBA8, 1);
+        for (int frame = 0; frame < 6; frame++) {
+            fill(image, 10 + frame * 20);
+            image.setUpdateNeeded();
+            drawToMain(shader, triangle());
+            renderer.copyFrameBuffer(null, first, true, false);
+            fill(image, 20 + frame * 20);
+            image.setUpdateNeeded();
+            drawToMain(shader, triangle());
+            assertPixel(10 + frame * 20, 0, 0, first);
+            assertPixel(20 + frame * 20, 0, 0, null);
+            renderer.postFrame();
+        }
+        table.dispose();
+    }
+
     private static void fill(Image image, int red) {
         ByteBuffer data = image.getData(0);
         for (int i = 0; i < data.capacity(); i += 4) {
@@ -933,6 +961,76 @@ public class VulkanRendererTest {
     }
 
     @Test
+    public void raysRunTheShadersOfWhatTheyHit() {
+        Assumptions.assumeTrue(renderer.getCaps().contains(Caps.RayTracingPipeline));
+        String extension = "#extension GL_EXT_ray_tracing : require\n";
+        String payload = extension + "layout(location = 0) rayPayloadInEXT float value;\n";
+        Shader shader = new Shader();
+        shader.addSource(ShaderType.RayGeneration, "rays", extension
+                + "layout(location = 0) rayPayloadEXT float value;\nuniform accelerationStructureEXT m_Scene;\n"
+                + "uniform int m_Miss;\nlayout(std430, binding = 0) buffer Results { float results[]; };\n"
+                + "void main() { value = 0.0;"
+                + " traceRayEXT(m_Scene, gl_RayFlagsNoneEXT, 255, 0, 0, m_Miss,"
+                + " vec3(gl_LaunchIDEXT.x * 5.0 + 0.1, 0.2, 3.0), 0.0, vec3(0.0, 0.0, -1.0), 10.0, 0);"
+                + " results[gl_LaunchIDEXT.y * gl_LaunchSizeEXT.x + gl_LaunchIDEXT.x] = value; }",
+                "", "GLSL460");
+        String offset = "uniform float m_Offset;\n";
+        shader.addSource(ShaderType.Miss, "far", payload + offset + "void main() { value = m_Offset + 10.0; }",
+                "", "GLSL460");
+        shader.addSource(ShaderType.Miss, "farther", payload + "void main() { value += 20.0; }", "", "GLSL460");
+        shader.addSource(ShaderType.ClosestHit, "first", payload + offset
+                + "void main() { value += m_Offset + 1.0 + gl_InstanceCustomIndexEXT; }", "", "GLSL460");
+        shader.addSource(ShaderType.ClosestHit, "second", payload + "void main() { value += 2.0; }", "", "GLSL460");
+        // Only the second group has holes, everywhere.
+        Shader.ShaderSource holes = new Shader.ShaderSource(ShaderType.AnyHit);
+        holes.setSource(payload + "void main() { value += 100.0; ignoreIntersectionEXT; }");
+        holes.setLanguage("GLSL460");
+        holes.setDefines("");
+        shader.addSource(holes, 1);
+
+        RayTracingScene scene = new RayTracingScene();
+        RayTracingMesh mesh = new RayTracingMesh(quad(Mesh.Mode.Triangles));
+        RayTracingScene.Instance[] instances = new RayTracingScene.Instance[3];
+        for (int i = 0; i < 3; i++) {
+            instances[i] = scene.add(mesh);
+            instances[i].setTransform(new Matrix4f(1, 0, 0, i * 5, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1));
+        }
+        instances[0].setCustomId(3);
+        instances[1].setHitGroup(1);
+        instances[2].setHitGroup(1);
+        instances[2].setOpaque(false);
+
+        BufferObject results = new BufferObject();
+        results.initializeEmpty(8 * 4);
+        shader.getUniform("m_Scene").setValue(VarType.AccelerationStructure, scene);
+        shader.getUniform("m_Offset").setValue(VarType.Float, 0.5f);
+        shader.getUniform("m_Miss").setValue(VarType.Int, 0);
+        assertTraced(shader, results, 4.5f, 2f, 10.5f, 10.5f);
+        shader.getUniform("m_Miss").setValue(VarType.Int, 1);
+        assertTraced(shader, results, 4.5f, 2f, 120f, 20f);
+        instances[0].setHitGroup(1);
+        assertTraced(shader, results, 2f, 2f, 120f, 20f);
+        renderer.postFrame();
+        shader.dispose();
+        scene.dispose();
+        renderer.postFrame();
+    }
+
+    /** Traces four rays twice, and compares all results with the expected ones, using another shader. */
+    private static void assertTraced(Shader rays, BufferObject results, float... expected) {
+        renderer.setShaderStorageBufferObject(0, results);
+        renderer.traceRays(rays, 4, 2, 1);
+        Shader check = shader(ShaderType.Vertex, VERTEX, ShaderType.Fragment, "uniform vec4 m_Expected;\n"
+                + "layout(std430, binding = 0) readonly buffer Results { vec4 results[2]; };\nout vec4 color;\n"
+                + "void main() { color = vec4(lessThan(abs(results[0] - m_Expected) + abs(results[1] - m_Expected),"
+                + " vec4(0.01))); color.r *= color.a; color.a = 1.0; }");
+        check.getUniform("m_Expected").setValue(VarType.Vector4,
+                new Vector4f(expected[0], expected[1], expected[2], expected[3]));
+        drawToMain(check, triangle());
+        assertPixel(0xff, 0xff, 0xff, null);
+    }
+
+    @Test
     public void texturesAreReadByNumber() {
         Assumptions.assumeTrue(renderer.getCaps().contains(Caps.BindlessTexture));
         Shader shader = shader(ShaderType.Vertex, VERTEX, ShaderType.Fragment,
@@ -988,35 +1086,6 @@ public class VulkanRendererTest {
         assertTexture(shader, table, 2, 2);
         table.dispose();
         renderer.postFrame();
-    }
-
-    @Test
-    public void earlierDrawsKeepTheTexturesOfATable() {
-        Assumptions.assumeTrue(renderer.getCaps().contains(Caps.BindlessTexture));
-        Shader shader = shader(ShaderType.Vertex, VERTEX, ShaderType.Fragment,
-                "#extension GL_EXT_nonuniform_qualifier : require\n"
-                + "uniform sampler2D m_Textures[];\nuniform int m_Number;\nout vec4 color;\n"
-                + "void main() { color = textureLod(m_Textures[nonuniformEXT(m_Number)], vec2(0.5), 0.0); }");
-        shader.getUniform("m_Number").setValue(VarType.Int, 0);
-        TextureTable table = new TextureTable();
-        Texture2D texture = gray(10);
-        table.add(texture);
-        shader.getUniform("m_Textures").setValue(VarType.TextureTable, table);
-        drawToMain(shader, triangle());
-        assertPixel(10, 10, 10, null); // the image exists and the GPU has finished with it
-
-        FrameBuffer first = frameBuffer(Format.RGBA8, 1);
-        FrameBuffer second = frameBuffer(Format.RGBA8, 1);
-        for (FrameBuffer target : new FrameBuffer[]{first, second}) {
-            renderer.setFrameBuffer(target);
-            renderer.setViewPort(0, 0, SIZE, SIZE);
-            renderer.setShader(shader);
-            renderer.renderMesh(triangle(), 0, 1, null);
-            texture.getImage().setData(gray(20).getImage().getData(0));
-        }
-        assertPixel(10, 10, 10, first);
-        assertPixel(20, 20, 20, second);
-        table.dispose();
     }
 
     private static Texture2D gray(int value) {

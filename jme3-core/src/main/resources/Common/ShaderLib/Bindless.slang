@@ -17,6 +17,15 @@ public float4 sampleTexture(uint number, float2 texCoord, float level) {
     return m_Textures[NonUniformResourceIndex(number)].SampleLevel(texCoord, level);
 }
 
+/**
+ * Reads a texture in a fragment shader, which chooses the mipmap level.
+ *
+ * @param number what TextureTable.add() returned
+ */
+public float4 sampleTexture(uint number, float2 texCoord) {
+    return m_Textures[NonUniformResourceIndex(number)].Sample(texCoord);
+}
+
 /** Returns the size of the first level of a texture in pixels. */
 public float2 getTextureSize(uint number) {
     uint width;

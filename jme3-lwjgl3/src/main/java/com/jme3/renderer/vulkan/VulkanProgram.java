@@ -69,6 +69,7 @@ import static org.lwjgl.system.MemoryStack.stackPush;
 import static org.lwjgl.util.spvc.Spv.*;
 import static org.lwjgl.util.spvc.Spvc.*;
 import static org.lwjgl.vulkan.KHRAccelerationStructure.VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+import static org.lwjgl.vulkan.KHRRayTracingPipeline.*;
 import static org.lwjgl.vulkan.VK13.*;
 
 /**
@@ -87,6 +88,8 @@ final class VulkanProgram {
     /** One shader stage before and after linking. */
     static final class Stage {
         final ShaderType type;
+        /** For ray tracing, the number of the hit group, miss shader or callable shader. */
+        final int group;
         final int flag;
         final String entryPoint;
         final ByteBuffer code;
@@ -94,7 +97,8 @@ final class VulkanProgram {
         final boolean precompiled;
         long module;
 
-        Stage(ShaderType type, String entryPoint, ByteBuffer code, boolean precompiled) {
+        Stage(ShaderType type, int group, String entryPoint, ByteBuffer code, boolean precompiled) {
+            this.group = group;
             this.precompiled = precompiled;
             this.type = type;
             this.flag = stageFlag(type);
@@ -132,13 +136,16 @@ final class VulkanProgram {
     static final class UniformBlock {
         final int binding;
         final int size;
-        final int stages;
+        /** The type name in shaders. */
+        final String name;
+        int stages;
         final long data;
         /** Where the renderer put the values last, in {@link VulkanProgram#uniformChunk}. */
         long uploadedOffset;
         boolean dirty = true;
 
-        UniformBlock(int binding, int size, int stages) {
+        UniformBlock(String name, int binding, int size, int stages) {
+            this.name = name;
             this.binding = binding;
             this.size = size;
             this.stages = stages;
@@ -269,6 +276,7 @@ final class VulkanProgram {
     final List<Resource> resources = new ArrayList<>();
     final List<Input> inputs = new ArrayList<>();
     final boolean compute;
+    final boolean rayTracing;
     boolean writesStorage;
     /** True if a buffer object is bound, which another shader may write. */
     boolean usesBuffers;
@@ -298,6 +306,7 @@ final class VulkanProgram {
         this.device = device;
         this.stages = stageList.toArray(new Stage[0]);
         this.compute = stages.length == 1 && stages[0].flag == VK_SHADER_STAGE_COMPUTE_BIT;
+        this.rayTracing = Arrays.stream(stages).anyMatch(stage -> stage.type == ShaderType.RayGeneration);
         try {
             link();
             createLayouts();
@@ -331,6 +340,16 @@ final class VulkanProgram {
                 return VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT;
             case Compute:
                 return VK_SHADER_STAGE_COMPUTE_BIT;
+            case RayGeneration:
+                return VK_SHADER_STAGE_RAYGEN_BIT_KHR;
+            case AnyHit:
+                return VK_SHADER_STAGE_ANY_HIT_BIT_KHR;
+            case ClosestHit:
+                return VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR;
+            case Miss:
+                return VK_SHADER_STAGE_MISS_BIT_KHR;
+            case Callable:
+                return VK_SHADER_STAGE_CALLABLE_BIT_KHR;
             default:
                 throw new RendererException("Unsupported shader stage: " + type);
         }
@@ -382,6 +401,9 @@ final class VulkanProgram {
                     Reflection reflection = new Reflection(context, stage);
                     reflection.readUniforms();
                     reflection.readResources();
+                    if (rayTracing) {
+                        continue; // what rays carry has fixed locations
+                    }
                     if (stage.flag == VK_SHADER_STAGE_VERTEX_BIT) {
                         reflection.readInputs();
                     }
@@ -516,8 +538,13 @@ final class VulkanProgram {
                     if (isPlainBlock(block.base_type_id(), type)) {
                         PointerBuffer size = stack.mallocPointer(1);
                         checkSpvc(spvc_compiler_get_declared_struct_size(compiler, type, size), context);
-                        UniformBlock target = new UniformBlock(uniformBlocks.size(), (int) size.get(0), stage.flag);
-                        uniformBlocks.add(target);
+                        String name = spvc_compiler_get_name(compiler, block.base_type_id());
+                        UniformBlock target = findUniformBlock(name, (int) size.get(0));
+                        if (target == null) {
+                            target = new UniformBlock(name, uniformBlocks.size(), (int) size.get(0), stage.flag);
+                            uniformBlocks.add(target);
+                        }
+                        target.stages |= stage.flag;
                         bind(block.id(), UNIFORM_SET, target.binding);
                         readMembers(target, block.base_type_id(), type, "", null, 0);
                     } else {
@@ -525,6 +552,21 @@ final class VulkanProgram {
                     }
                 }
             }
+        }
+
+        /**
+         * Finds a block that another stage uses too. Ray tracing shaders can have more stages
+         * than there may be uniform buffers. Slang gives a block the same layout in all stages.
+         */
+        private UniformBlock findUniformBlock(String name, int size) {
+            if (rayTracing && stage.precompiled) {
+                for (UniformBlock block : uniformBlocks) {
+                    if (block.name.equals(name) && block.size == size) {
+                        return block;
+                    }
+                }
+            }
+            return null;
         }
 
         /** Distinguishes blocks filled by the engine from uniform buffers provided by the user. */
@@ -590,8 +632,13 @@ final class VulkanProgram {
                                 context);
                         matrixStride = value.get(0);
                     }
-                    slots.computeIfAbsent(name, n -> new ArrayList<>(2)).add(new Slot(block, offset, baseType,
-                            spvc_type_get_vector_size(type), columns, length, arrayStride, matrixStride));
+                    List<Slot> places = slots.computeIfAbsent(name, n -> new ArrayList<>(2));
+                    // Stages can share a block.
+                    int place = offset;
+                    if (places.stream().noneMatch(slot -> slot.block == block && slot.offset == place)) {
+                        places.add(new Slot(block, offset, baseType, spvc_type_get_vector_size(type), columns,
+                                length, arrayStride, matrixStride));
+                    }
                 }
             }
         }

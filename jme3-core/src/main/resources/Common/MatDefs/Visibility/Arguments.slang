@@ -11,13 +11,20 @@ void setGroups(uint address, uint groups) {
     m_Arguments[address + 2] = rows.z;
 }
 
+/** Lets the draw of the second round start where the one of the first round ends. */
+void placeSecondDraw(uint draw) {
+    m_Arguments[draw + DRAW_SIZE + DRAW_FIRST_INDEX] =
+            m_Arguments[draw + DRAW_FIRST_INDEX] + m_Arguments[draw + DRAW_INDEX_COUNT];
+}
+
 [shader("compute")]
 [numthreads(1, 1, 1)]
 void main() {
     uint visible = m_Arguments[COUNT_VISIBLE];
 #ifdef RETEST
     setGroups(ARGS_TRIANGLES + 3, visible - m_Arguments[COUNT_FIRST_ROUND]);
-    m_Arguments[ARGS_DRAW + DRAW_SIZE + DRAW_FIRST_INDEX] = m_Arguments[ARGS_DRAW + DRAW_INDEX_COUNT];
+    placeSecondDraw(ARGS_DRAW);
+    placeSecondDraw(ARGS_DRAW_MASKED);
 #else
     setGroups(ARGS_TRIANGLES, visible);
     setGroups(ARGS_RETEST, (m_Arguments[COUNT_HIDDEN] + 63) / 64);

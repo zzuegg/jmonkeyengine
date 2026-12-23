@@ -48,11 +48,17 @@ import com.jme3.renderer.Renderer;
 import com.jme3.scene.Geometry;
 import com.jme3.shader.Shader;
 import com.jme3.shader.Uniform;
+import com.jme3.shader.UniformName;
 import com.jme3.shader.VarType;
 import com.jme3.util.TempVars;
 
 public final class MultiPassLightingLogic extends DefaultTechniqueDefLogic {
 
+    private static final UniformName LIGHT_DIRECTION = UniformName.of("g_LightDirection");
+    private static final UniformName LIGHT_COLOR = UniformName.of("g_LightColor");
+    private static final UniformName LIGHT_POSITION = UniformName.of("g_LightPosition");
+    private static final UniformName AMBIENT_LIGHT_COLOR = UniformName.of("g_AmbientLightColor");
+    private static final UniformName IS_FIRST_LIGHT_PASS = UniformName.of("g_IsFirstLightPass");
     private final RenderState additiveState = new RenderState();
     private static final Quaternion NULL_DIR_LIGHT = new Quaternion(0, -1, 0, -1);
     
@@ -66,12 +72,12 @@ public final class MultiPassLightingLogic extends DefaultTechniqueDefLogic {
     @Override
     public void render(RenderManager renderManager, Shader shader, Geometry geometry, LightList lights, BindUnits lastBindUnits) {
         Renderer r = renderManager.getRenderer();
-        Uniform lightDir = shader.getUniform("g_LightDirection");
-        Uniform lightColor = shader.getUniform("g_LightColor");
-        Uniform lightPos = shader.getUniform("g_LightPosition");
-        Uniform ambientColor = shader.getUniform("g_AmbientLightColor");
+        Uniform lightDir = shader.getUniform(LIGHT_DIRECTION);
+        Uniform lightColor = shader.getUniform(LIGHT_COLOR);
+        Uniform lightPos = shader.getUniform(LIGHT_POSITION);
+        Uniform ambientColor = shader.getUniform(AMBIENT_LIGHT_COLOR);
         // Fog belongs to the first pass only.
-        Uniform isFirstPass = shader.getUniform("g_IsFirstLightPass");
+        Uniform isFirstPass = shader.getUniform(IS_FIRST_LIGHT_PASS);
         isFirstPass.setValue(VarType.Boolean, true);
         boolean isFirstLight = true;
         boolean isSecondLight = false;

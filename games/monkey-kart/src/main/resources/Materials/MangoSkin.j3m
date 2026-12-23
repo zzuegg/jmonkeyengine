@@ -1,0 +1,11 @@
+Material MangoSkin : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 0.95 0.45 0.04 1.0
+        Metallic : 0
+        Roughness : .32
+        UseVertexColor : true
+        Emissive : 0.95 0.45 0.04 1.0
+        EmissivePower : 1.0
+        EmissiveIntensity : 0.22
+    }
+}

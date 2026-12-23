@@ -11,6 +11,8 @@ MaterialDef Deferred Lighting {
         // Optional
         Texture2D AmbientOcclusion
         Texture2D ShadowMask
+        // Also writes the light that is reflected from light probes
+        Boolean AmbientSpecular
 
         // Written by LightClusters
         Texture2D LightTexture -LINEAR
@@ -39,6 +41,7 @@ MaterialDef Deferred Lighting {
             BOUND_DRAW_BUFFER : BoundDrawBuffer
             AMBIENT_OCCLUSION : AmbientOcclusion
             SHADOW_MASK : ShadowMask
+            AMBIENT_SPECULAR : AmbientSpecular
             LINEAR_CLUSTERS : LinearClusters
         }
     }

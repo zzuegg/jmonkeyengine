@@ -46,6 +46,7 @@ import com.jme3.renderer.framegraph.FrameKeys;
 import com.jme3.renderer.framegraph.FrameTexture;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.RenderTechnique;
+import com.jme3.shader.slang.SlangPrograms;
 import com.jme3.texture.Texture;
 import com.jme3.texture.image.ColorSpace;
 import java.util.Map;
@@ -71,7 +72,7 @@ public abstract class RayTracedTechnique extends RenderTechnique {
 
     @Override
     public boolean isSupported(Renderer renderer) {
-        return renderer.getCaps().contains(Caps.RayQuery) && renderer.getCaps().contains(Caps.Slang);
+        return renderer.getCaps().contains(Caps.RayQuery) && SlangPrograms.canCompile(renderer.getCaps());
     }
 
     @Override
@@ -92,7 +93,7 @@ public abstract class RayTracedTechnique extends RenderTechnique {
             RayTracingWorld created
                     = worlds.computeIfAbsent(builder.getViewPort(), key -> new RayTracingWorld(assetManager));
             builder.addPass("Ray tracing world").keep().execute(context ->
-                    created.update(context.getRenderer(), context.getViewPort().getScenes()));
+                    created.update(context.getRenderManager(), context.getViewPort()));
             builder.publish(WORLD, created);
             world = created;
         }
