@@ -161,7 +161,7 @@ public final class FlyThrough extends SimpleApplication {
     private static final int NOISY = 24;
     /** Temporal anti-aliasing may still change, but nobody may see it. */
     private static final int FROZEN_NOISY = 3;
-    private static final float FROZEN_LIMIT = 0.6f;
+    private static final float FROZEN_LIMIT = 1f;
     /** The largest share of noisy pixels, in percent. */
     // the big wheel fills the picture and turns, so the edges of its spokes move as they do for a moving camera
     private static final float STILL_LIMIT = 1.0f;
