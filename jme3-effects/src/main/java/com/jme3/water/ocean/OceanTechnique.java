@@ -44,8 +44,10 @@ import com.jme3.renderer.Renderer;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameKeys;
+import com.jme3.renderer.framegraph.FramePass;
 import com.jme3.renderer.framegraph.FrameTexture;
 import com.jme3.renderer.framegraph.RenderTechnique;
+import com.jme3.renderer.framegraph.SunLightMap;
 import com.jme3.renderer.framegraph.TextureDesc;
 import java.io.IOException;
 import java.util.Map;
@@ -159,13 +161,17 @@ public class OceanTechnique extends RenderTechnique {
                         context.getWidth(), context.getHeight()));
 
         FrameTexture color = builder.createTexture("OceanColor", TextureDesc.screen(builder.getColorFormat()));
-        builder.addPass("Ocean shading")
+        FramePass shading = builder.addPass("Ocean shading")
                 .write(color)
                 .fullscreen(oceanRenderer.getShadingMaterial())
                 .texture("Texture", sceneColor)
                 .texture("DepthTexture", sceneDepth)
                 .texture("Surface", surface)
                 .texture("SurfaceDistance", distance);
+        SunLightMap sunLightMap = builder.find(FrameKeys.SUN_LIGHT_MAP);
+        if (sunLightMap != null) {
+            sunLightMap.bind(shading);
+        }
         builder.publish(FrameKeys.SCENE_COLOR, color);
 
         // The graph skips this if nothing uses the depth.

@@ -38,7 +38,7 @@ import com.jme3.asset.AssetManager;
 import com.jme3.atmosphere.AerialPerspectiveTechnique;
 import com.jme3.atmosphere.AirShadowTechnique;
 import com.jme3.atmosphere.AtmosphereState;
-import com.jme3.atmosphere.CloudParameters;
+import com.jme3.atmosphere.CloudShadowTechnique;
 import com.jme3.atmosphere.CloudsTechnique;
 import com.jme3.effect.gpu.GpuParticleEmitter;
 import com.jme3.effect.gpu.GpuParticlesTechnique;
@@ -169,13 +169,13 @@ public class ScenarioOpenWorld {
                 shadows.setLambda(0.8f);
                 shadows.setEdgeFilteringMode(EdgeFilteringMode.PCFPOISSON);
 
-                CloudParameters clouds = new CloudParameters();
-                clouds.setCoverage(view.coverage);
+                CloudsTechnique clouds = new CloudsTechnique(sky.getAtmosphere());
+                clouds.getParameters().setCoverage(view.coverage);
                 FrameGraph graph = new FrameGraph(assetManager);
+                graph.setTechnique(RenderSlots.SHADOWS, new CloudShadowTechnique(clouds));
                 graph.setTechnique(RenderSlots.REFLECTIONS, new ProcessorTechnique(shadows));
                 graph.setTechnique(RenderSlots.ATMOSPHERE, new AerialPerspectiveTechnique(sky.getAtmosphere()));
-                graph.addTechnique(view == View.HIGH ? RenderSlots.VOLUMETRICS : RenderSlots.CLOUDS,
-                        new CloudsTechnique(sky.getAtmosphere(), clouds));
+                graph.addTechnique(view == View.HIGH ? RenderSlots.VOLUMETRICS : RenderSlots.CLOUDS, clouds);
                 graph.setTechnique(RenderSlots.WATER, new OceanTechnique(ocean));
                 AirShadowTechnique airShadow = new AirShadowTechnique(sky.getAtmosphere());
                 airShadow.setSeaLevel(0f);

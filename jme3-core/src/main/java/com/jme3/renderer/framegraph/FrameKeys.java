@@ -126,6 +126,11 @@ public final class FrameKeys {
      * The lights of the channels of {@link #SHADOW_MASK}, in order.
      */
     public static final FrameKey<Light[]> SHADOW_LIGHTS = FrameKey.of("ShadowLights", Light[].class);
+    /**
+     * How much of the light of the sun gets through the clouds, for everything that the
+     * sun shines on.
+     */
+    public static final FrameKey<SunLightMap> SUN_LIGHT_MAP = FrameKey.of("SunLightMap", SunLightMap.class);
 
     private FrameKeys() {
     }
