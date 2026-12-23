@@ -955,7 +955,7 @@ public final class PlayerBody {
         for (Hook h : hooks) {
             Vector3f d = h.position.subtract(from);
             float distance = d.length();
-            if (distance > h.reach || d.y < .8f || h == hook && moveTime < .5f) {
+            if (distance > h.reach || d.y < .8f || h == hook && !grounded && moveTime < 1) {     // on to the next one
                 continue;
             }
             float ahead = d.x * FastMath.sin(facing) + d.z * FastMath.cos(facing);
@@ -973,7 +973,8 @@ public final class PlayerBody {
 
     /** Swings on the rope; the stick adds speed, and jumping lets go with some extra height. */
     private void swing(InputFrame in, float dt) {
-        if (jumpBuffer > 0 && moveTime > .12f || in.crouch || in.ability) {
+        // who presses the button again and again to catch a hook must not let go of it at once
+        if (jumpBuffer > 0 && moveTime > .12f || in.crouch || in.ability && moveTime > .35f) {
             boolean leap = jumpBuffer > 0;
             jumpBuffer = 0;
             cutJump = true;
