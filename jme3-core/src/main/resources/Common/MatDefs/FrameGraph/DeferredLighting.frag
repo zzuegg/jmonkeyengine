@@ -31,11 +31,12 @@ vec3 wNormal;
     #import "Common/ShaderLib/Subsurface.glsllib"
     // Without the color of the surface, which the light gets when it leaves it.
     vec3 subsurfaceLight = vec3(0.0);
+    // The part of the light that leaves on the other side. The rest leaves on the lit side.
     vec3 transmittance = vec3(0.0);
     // The way of the light through the object, or 0 if none gets through.
     float wayThrough = 0.0;
     #define PBRLightingUtils_onDirectLight(light, surface, diffuse) \
-            subsurfaceLight += light.fallOff * (diffuse + transmittance * light.color.rgb \
+            subsurfaceLight += light.fallOff * (diffuse * (1.0 - transmittance) + transmittance * light.color.rgb \
             * (Subsurface_getLightFromBehind(dot(surface.normal, light.dir)) / PI))
 #endif
 #define ENABLE_PBRLightingUtils_computeDirectLightContribution 1
@@ -222,7 +223,8 @@ void main() {
             if (data.translucency > 0.0) {
                 int profile = int(data.subsurfaceProfile + 0.5);
                 float thickness = Subsurface_getThickness(profile, data.translucency);
-                transmittance = Subsurface_getTransmittance(profile, data.subsurface, thickness,
+                // Light in a very thin object leaves half on each side.
+                transmittance = 0.5 * Subsurface_getTransmittance(profile, data.subsurface, thickness,
                         Subsurface_getThickness(profile, 0.0));
                 #ifdef LAMP_SHADOWS
                     wayThrough = thickness * 1.5 + length(right - view.xyz);
@@ -246,7 +248,7 @@ void main() {
         if (scatters) {
             vec3 specular = surface.envLightContribution;
             surface.diffuseColor = vec3(1.0);
-            subsurfaceLight += getProbeLight(surface) - specular;
+            subsurfaceLight += (1.0 - transmittance) * (getProbeLight(surface) - specular);
             if (data.translucency > 0.0) {
                 bentNormal = -bentNormal;
                 subsurfaceLight += transmittance * (getProbeLight(surface) - specular);

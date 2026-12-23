@@ -47,6 +47,7 @@ import com.jme3.renderer.Renderer;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameKeys;
 import com.jme3.renderer.framegraph.FrameTexture;
+import com.jme3.renderer.framegraph.GBufferObjects;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
@@ -89,7 +90,8 @@ import java.util.EnumSet;
  * {@link com.jme3.renderer.framegraph.technique.CascadedSunShadows} and
  * {@link com.jme3.renderer.framegraph.technique.LampShadows}. Other shadows also contain the one
  * that the object casts on its own back, so nothing shines through where they are used.</li>
- * <li>It takes some time even if no object uses it, so leave it out where it isn't needed.</li>
+ * <li>Bright and dark objects that both scatter light can have a faint seam where one covers the
+ * other in a close view. More samples make it weaker.</li>
  * <li>Light maps are not spread.</li>
  * <li>Where objects with different profiles touch, light gets from one to the other.</li>
  * </ul>
@@ -222,22 +224,27 @@ public class SubsurfaceScattering extends RenderTechnique {
         FrameTexture material = builder.get(FrameKeys.GBUFFER_MATERIAL);
         TextureDesc desc = TextureDesc.screen(Format.RGBA16F).withMipMaps(true);
 
-        FrameTexture visible = builder.createTexture("Visible subsurface light", desc);
-        builder.addPass("Collect subsurface light").write(visible).fullscreen(collect)
+        // These textures keep their contents because the passes are left out in frames without
+        // objects that need them.
+        GBufferObjects objects = builder.get(FrameKeys.GBUFFER_OBJECTS);
+        FrameTexture visible = builder.createPersistentTexture("Visible subsurface light", desc);
+        builder.addPass("Collect subsurface light").write(visible).onlyIf(objects::isScatteringLight)
+                .fullscreen(collect)
                 .texture("Light", light)
                 .texture("Depth", depth)
                 .prepare(this::updateCollect);
 
         FrameTexture[] parts = new FrameTexture[3];
         for (int i = 0; i < parts.length; i++) {
-            parts[i] = builder.createTexture("Spread light " + (i + 1), desc);
+            parts[i] = builder.createPersistentTexture("Spread light " + (i + 1), desc);
         }
         scaledProfiles.bind(builder.addPass("Spread light along x")
-                .write(parts[0]).write(parts[1]).write(parts[2]).fullscreen(spreadX))
+                .write(parts[0]).write(parts[1]).write(parts[2]).onlyIf(objects::isScatteringLight)
+                .fullscreen(spreadX))
                 .texture("Light", visible)
                 .texture("Depth", depth)
                 .texture("GBufferMaterial", material)
-                .prepare(context -> updateSpread(spreadX, context));
+                .prepare(context -> updateSpread(spreadX, samples, context));
 
         FrameTexture result = builder.createTexture("SceneColor", TextureDesc.screen(builder.getColorFormat()));
         scaledProfiles.bind(builder.addPass("Spread light along y").write(result).fullscreen(spreadY))
@@ -248,7 +255,8 @@ public class SubsurfaceScattering extends RenderTechnique {
                 .texture("GBufferColor", builder.get(FrameKeys.GBUFFER_COLOR))
                 .texture("Depth", depth)
                 .texture("GBufferMaterial", material)
-                .prepare(context -> updateSpread(spreadY, context));
+                .prepare(context -> updateSpread(spreadY,
+                        objects.isScatteringLight() ? samples : 0, context));
         builder.publish(FrameKeys.SCENE_COLOR, result);
     }
 
@@ -258,7 +266,7 @@ public class SubsurfaceScattering extends RenderTechnique {
         collect.setFloat("DistanceShift", PreviousCamera.getDistanceShift(camera));
     }
 
-    private void updateSpread(Material material, PassContext context) {
+    private void updateSpread(Material material, int samples, PassContext context) {
         Camera camera = context.getCamera();
         Matrix4f projection = camera.getProjectionMatrix();
         float x = 2f / (Math.abs(projection.m00) * context.getWidth());

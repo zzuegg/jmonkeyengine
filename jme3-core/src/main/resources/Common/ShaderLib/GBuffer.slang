@@ -114,9 +114,11 @@ public GBufferOutput packGBuffer(GBufferSurface surface, float2 pixel) {
     output.normal = float4(packNormal(surface.normal), 0, 0);
     output.material = float4(surface.metallic, surface.roughness, sqrt(saturate(surface.reflectance)),
             (surface.shadingModel + surface.excludedDecalLayers * 16) / 255);
+    // Light does not get into metal. There is no room for both, so it fades out early.
+    float subsurface = surface.subsurface * saturate(1 - 2 * surface.metallic);
     // Weaker scattering would be stored as 0.
-    if (surface.subsurface * 255 >= 0.5) {
-        output.material = float4(surface.translucency, surface.roughness, surface.subsurface,
+    if (subsurface * 255 >= 0.5) {
+        output.material = float4(surface.translucency, surface.roughness, subsurface,
                 (GBUFFER_MODEL_SUBSURFACE + clamp(surface.subsurfaceProfile, 0, 7)
                 + surface.excludedDecalLayers * 16) / 255);
     }

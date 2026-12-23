@@ -73,11 +73,26 @@ Lights readLights(vec2 position, vec2 size, float width) {
     return lights;
 }
 
+/** Reads a single pixel. A filter could mix in a trace of what is next to it. */
+Lights readLights(ivec2 pixel) {
+    Lights lights;
+    #ifdef SECOND_PASS
+        lights.a = texelFetch(m_Light1, pixel, 0);
+        lights.b = texelFetch(m_Light2, pixel, 0);
+        lights.c = texelFetch(m_Light3, pixel, 0);
+    #else
+        lights.a = texelFetch(m_Light, pixel, 0);
+        lights.b = lights.a;
+        lights.c = lights.a;
+    #endif
+    return lights;
+}
+
 /** Returns false if there is nothing to spread. */
 bool spread(ivec2 pixel, out Lights result) {
     vec2 size = vec2(textureSize(m_Depth, 0));
     vec2 center = vec2(pixel) + 0.5;
-    result = readLights(center, size, 1.0);
+    result = readLights(pixel);
     if (result.a.a == 0.0) {
         return false;
     }
@@ -142,7 +157,8 @@ bool spread(ivec2 pixel, out Lights result) {
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     Lights lights;
-    bool found = spread(pixel, lights);
+    // Without samples, no visible object scatters light, and the textures have old contents.
+    bool found = m_Samples > 0 && spread(pixel, lights);
     #ifdef SECOND_PASS
         vec4 color = texelFetch(m_SceneColor, pixel, 0);
         if (found) {

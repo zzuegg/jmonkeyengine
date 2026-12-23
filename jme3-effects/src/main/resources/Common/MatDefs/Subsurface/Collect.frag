@@ -18,9 +18,9 @@ void main() {
     float depth = texelFetch(m_Depth, pixel, 0).r;
     float distance = (m_DepthToDistance.x * depth + m_DepthToDistance.y)
             / (m_DepthToDistance.z * depth + m_DepthToDistance.w);
-    // Broken values must not spread.
-    if (abs(light.a + m_DistanceShift - distance) < 0.01 * abs(distance)
-            && all(lessThan(light.rgb, vec3(65000.0)))) {
-        gl_FragColor = vec4(light.rgb, 1.0);
+    // Half floats are exact to 0.0005. Broken values must not spread.
+    if (abs(light.a + m_DistanceShift - distance) < 0.002 * abs(distance)
+            && !any(isnan(light.rgb))) {
+        gl_FragColor = vec4(min(light.rgb, 65000.0), 1.0);
     }
 }

@@ -95,9 +95,11 @@ vec4 GBuffer_packColor(GBufferSurface surface) {
 }
 
 vec4 GBuffer_packMaterial(GBufferSurface surface) {
+    // Light does not get into metal. There is no room for both, so it fades out early.
+    float subsurface = surface.subsurface * clamp(1.0 - 2.0 * surface.metallic, 0.0, 1.0);
     // Weaker scattering would be stored as 0.
-    if (surface.subsurface * 255.0 >= 0.5) {
-        return vec4(surface.translucency, surface.roughness, surface.subsurface,
+    if (subsurface * 255.0 >= 0.5) {
+        return vec4(surface.translucency, surface.roughness, subsurface,
                 (GBUFFER_MODEL_SUBSURFACE + clamp(surface.subsurfaceProfile, 0.0, 7.0)
                 + surface.excludedDecalLayers * 16.0) / 255.0);
     }

@@ -46,6 +46,7 @@ import com.jme3.math.Quaternion;
 import com.jme3.math.Ray;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
+import com.jme3.post.technique.ScreenSpaceReflections;
 import com.jme3.post.technique.SubsurfaceScattering;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.Caps;
@@ -359,10 +360,10 @@ class TestSubsurfaceScattering {
         }
         assertEquals(0f, middle[0][0], 0.001f, "Light through a thick wall");
         // The thickness is 0.05, half the distance of red light.
-        double red = 4 / Math.PI * (0.25 * Math.exp(-0.5) + 0.75 * Math.exp(-0.5 / 3)
+        double red = 2 / Math.PI * (0.25 * Math.exp(-0.5) + 0.75 * Math.exp(-0.5 / 3)
                 - 0.25 * Math.exp(-5) - 0.75 * Math.exp(-5 / 3.0));
         assertEquals(red, middle[1][0], 0.03, "Red light through a thin wall");
-        assertTrue(middle[4][0] > 0.5f, "No light of a lamp through a thin wall");
+        assertTrue(middle[4][0] > 0.25f, "No light of a lamp through a thin wall");
         assertTrue(middle[1][0] > middle[1][1] && middle[1][1] > 1.5f * middle[1][2], "Not red");
         for (int c = 0; c < 3; c++) {
             assertEquals(middle[1][c], middle[2][c], 0.02f, "The wall shadows itself");
@@ -403,6 +404,8 @@ class TestSubsurfaceScattering {
                 Material forward = new Material(app.getAssetManager(), "Common/MatDefs/Misc/Unshaded.j3md");
                 forward.setColor("Color", ColorRGBA.Gray);
                 add(app, new Quad(0.3f, 0.3f), forward).setLocalTranslation(0.3f, -0.5f, 1f);
+                // So close that only an exact comparison keeps the light of the wall off it.
+                add(app, new Quad(0.3f, 0.3f), forward).setLocalTranslation(-0.1f, -0.5f, 0.02f);
                 SpotLight spot = new SpotLight();
                 spot.setPosition(new Vector3f(0.5f, 0f, 5f));
                 spot.setDirection(new Vector3f(0f, 0f, -1f));
@@ -420,7 +423,8 @@ class TestSubsurfaceScattering {
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
                 double difference = Math.abs(frames[1].get(x, y, 0) - frames[0].get(x, y, 0));
-                boolean covered = x >= 120 && x <= 134 && (y >= 63 && y <= 78 || y >= 20 && y <= 36);
+                boolean covered = x >= 120 && x <= 134 && (y >= 63 && y <= 78 || y >= 20 && y <= 36)
+                        || x >= 98 && x <= 106 && y >= 32 && y <= 40;
                 if (covered) {
                     others = Math.max(others, difference);
                 } else {
@@ -433,6 +437,83 @@ class TestSubsurfaceScattering {
                 + getDifference(frames[1], frames[2]));
         assertTrue(wall > 0.1, "Nothing happens on the wall");
         assertTrue(others < 0.002, "Light gets on other objects: " + others);
+    }
+
+    /**
+     * Metal does not scatter light, also where its map is not completely white. Reflections in
+     * screen space change skin as much as other surfaces.
+     */
+    @Test
+    void metalAndReflectionsStay() throws Exception {
+        for (boolean slang : new boolean[]{true, false}) {
+            Frame[] metal = new Frame[2];
+            for (int variant = 0; variant < 2; variant++) {
+                boolean scatters = variant == 1;
+                metal[variant] = render(160, 120, app -> {
+                    if (!slang) {
+                        app.getRenderer().getCaps().remove(Caps.Slang);
+                    }
+                    Material material = getMaterial(setUpHead(app, scatters));
+                    material.setFloat("Metallic", 0.95f);
+                    setPipeline(app, new SubsurfaceScattering());
+                });
+            }
+            assertTrue(getDifference(metal[0], metal[1]) < 1e-6, "Metal changed, Slang " + slang);
+        }
+        double[] changes = new double[2];
+        for (int scatters = 0; scatters < 2; scatters++) {
+            Frame[] frames = new Frame[2];
+            for (int variant = 0; variant < 2; variant++) {
+                boolean skin = scatters == 1;
+                boolean reflects = variant == 1;
+                frames[variant] = render(160, 120, app -> {
+                    getMaterial(setUpHead(app, skin)).setFloat("Roughness", 0.3f);
+                    FrameGraph graph = setPipeline(app, new SubsurfaceScattering());
+                    if (reflects) {
+                        graph.setTechnique(RenderSlots.REFLECTIONS, new ScreenSpaceReflections());
+                    }
+                });
+                frames[variant].save("subsurface-reflections-" + scatters + "-" + variant, 1f);
+            }
+            changes[scatters] = getDifference(frames[0], frames[1]);
+        }
+        // The head reflects parts of itself, with and without scattering.
+        System.out.println("measure subsurface reflections " + changes[0] + " and " + changes[1]);
+        assertEquals(changes[0], changes[1], 0.1 * changes[0], "Reflections change more on skin");
+    }
+
+    /** The passes are skipped as long as nothing scatters light, and then must start again. */
+    @Test
+    void startsWhenAnObjectNeedsIt() throws Exception {
+        Spatial[] head = new Spatial[1];
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (int i = 0; i < 9; i++) {
+            int step = i;
+            steps.add(app -> {
+                Material material = getMaterial(head[0]);
+                if (step == 3) {
+                    material.setFloat("Subsurface", 1f);
+                } else if (step == 6) {
+                    material.clearParam("Subsurface");
+                }
+            });
+        }
+        List<Frame> frames = HdrRenderer.render(160, 120, app -> {
+            head[0] = setUpHead(app, false);
+            setPipeline(app, new SubsurfaceScattering());
+        }, steps);
+        Frame without = render(160, 120, app -> {
+            setUpHead(app, false);
+            setPipeline(app, null);
+        });
+        Frame with = render(160, 120, app -> {
+            setUpHead(app, true);
+            setPipeline(app, new SubsurfaceScattering());
+        });
+        assertTrue(getDifference(without, with) > 0.002, "Nothing to compare");
+        assertTrue(getDifference(frames.get(2), without) < 1e-6, "Not the same without scattering");
+        assertTrue(getDifference(frames.get(3), with) < 1e-6, "Did not start");
+        assertTrue(getDifference(frames.get(8), without) < 1e-6, "Did not stop");
     }
 
     /** Without the technique, or without deferred lighting, the parameters change nothing. */
@@ -452,6 +533,11 @@ class TestSubsurfaceScattering {
         }
         assertTrue(getDifference(frames[0], frames[1]) < 0.002, "Deferred lighting changed");
         assertTrue(getDifference(frames[2], frames[3]) < 1e-6, "Forward lighting changed");
+    }
+
+    private static Material getMaterial(Spatial spatial) {
+        return spatial instanceof Geometry ? ((Geometry) spatial).getMaterial()
+                : getMaterial(((Node) spatial).getChild(0));
     }
 
     private static Spatial setUpHead(SimpleApplication app, boolean scatters) {
