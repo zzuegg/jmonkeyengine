@@ -1,0 +1,174 @@
+/*
+ * Copyright (c) 2026 jMonkeyEngine
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are
+ * met:
+ *
+ * * Redistributions of source code must retain the above copyright
+ *   notice, this list of conditions and the following disclaimer.
+ *
+ * * Redistributions in binary form must reproduce the above copyright
+ *   notice, this list of conditions and the following disclaimer in the
+ *   documentation and/or other materials provided with the distribution.
+ *
+ * * Neither the name of 'jMonkeyEngine' nor the names of its contributors
+ *   may be used to endorse or promote products derived from this software
+ *   without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+ * TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+ * LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+ * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+package com.jme3.renderer.framegraph.technique;
+
+import com.jme3.asset.AssetManager;
+import com.jme3.light.AmbientLight;
+import com.jme3.light.Light;
+import com.jme3.light.LightList;
+import com.jme3.light.LightProbe;
+import com.jme3.material.Material;
+import com.jme3.renderer.Camera;
+import com.jme3.renderer.RenderManager;
+import com.jme3.renderer.Renderer;
+import com.jme3.renderer.ViewPort;
+import com.jme3.renderer.framegraph.FrameGraphBuilder;
+import com.jme3.renderer.framegraph.FrameKeys;
+import com.jme3.renderer.framegraph.FramePass;
+import com.jme3.renderer.framegraph.FrameTexture;
+import com.jme3.renderer.framegraph.GBufferObjects;
+import com.jme3.renderer.framegraph.PassContext;
+import com.jme3.renderer.framegraph.RenderTechnique;
+import com.jme3.renderer.framegraph.TextureDesc;
+import com.jme3.renderer.queue.RenderQueue.Bucket;
+import com.jme3.scene.Geometry;
+import java.util.List;
+
+/**
+ * Lights the scene after all surfaces are known, so that each pixel is lit once and
+ * only by the lights that reach it. This makes many lights affordable. A replacement
+ * for {@link ForwardLighting} in
+ * {@link com.jme3.renderer.framegraph.RenderSlots#LIGHTING}:
+ * <pre>
+ * graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting(), new ForwardLighting());
+ * </pre>
+ * It uses the G-buffer of the technique in the geometry slot, such as
+ * {@link GBufferGeometry}, and renders one itself if there is none. Ambient occlusion
+ * and shadow masks need the G-buffer earlier, so they need such a technique.
+ * <p>
+ * Objects that do not fit into the G-buffer look and work as before, because they are
+ * drawn with their own materials afterwards. {@link GBufferObjects} describes which
+ * these are. {@link FrameKeys#SHADOW_MASK} does not affect them.
+ * <p>
+ * Give point and spot lights a radius. Lights without one are computed for all pixels.
+ * <p>
+ * What is different from forward lighting:
+ * <ul>
+ * <li>Specular anti-aliasing also smooths the reflections of light probes.</li>
+ * <li>Base colors above 1 are cut off.</li>
+ * <li>The light filter of the render manager only applies to objects outside the
+ * G-buffer.</li>
+ * <li>The scene is rendered to textures of the graph, without the samples, depth and
+ * stencil of the output.</li>
+ * </ul>
+ */
+public class DeferredLighting extends RenderTechnique {
+
+    /** Used if no other technique fills a G-buffer. */
+    private final GBufferObjects ownObjects = new GBufferObjects();
+    private boolean usesOwnObjects;
+    private LightClusters clusters;
+    private Material material;
+    private final LightList indirectLights = new LightList(new Geometry("Deferred lighting"));
+    private RenderManager renderManager;
+
+    @Override
+    public boolean isSupported(Renderer renderer) {
+        return GBufferGeometry.isGBufferSupported(renderer);
+    }
+
+    @Override
+    protected void initialize(AssetManager assetManager, RenderManager renderManager) {
+        this.renderManager = renderManager;
+        material = new Material(assetManager, "Common/MatDefs/FrameGraph/DeferredLighting.j3md");
+        clusters = new LightClusters();
+    }
+
+    @Override
+    protected void postQueue(ViewPort viewPort) {
+        if (usesOwnObjects) {
+            ownObjects.update(viewPort, renderManager);
+        }
+    }
+
+    @Override
+    protected void build(FrameGraphBuilder builder) {
+        usesOwnObjects = builder.find(FrameKeys.GBUFFER_OBJECTS) == null;
+        if (usesOwnObjects) {
+            GBufferGeometry.addPass(builder, ownObjects);
+        }
+        GBufferObjects objects = builder.get(FrameKeys.GBUFFER_OBJECTS);
+        FrameTexture depth = builder.get(FrameKeys.SCENE_DEPTH);
+        FrameTexture color = builder.createTexture("SceneColor",
+                TextureDesc.screen(builder.getColorFormat()));
+
+        FramePass pass = builder.addPass("Deferred lighting")
+                .write(color, builder.getClearColor())
+                .fullscreen(material)
+                .texture("GBufferColor", builder.get(FrameKeys.GBUFFER_COLOR))
+                .texture("Normals", builder.get(FrameKeys.NORMALS))
+                .texture("GBufferMaterial", builder.get(FrameKeys.GBUFFER_MATERIAL))
+                .texture("GBufferEmissive", builder.get(FrameKeys.GBUFFER_EMISSIVE))
+                .texture("Depth", depth);
+        FrameTexture occlusion = builder.find(FrameKeys.AMBIENT_OCCLUSION);
+        if (occlusion != null) {
+            pass.texture("AmbientOcclusion", occlusion);
+        }
+        FrameTexture shadowMask = builder.find(FrameKeys.SHADOW_MASK);
+        Light[] shadowLights = shadowMask == null ? null : builder.get(FrameKeys.SHADOW_LIGHTS);
+        if (shadowMask != null) {
+            pass.texture("ShadowMask", shadowMask);
+        }
+        pass.lights(context -> prepareLights(context, objects, shadowLights));
+
+        builder.addPass("Forward objects").modify(color).modify(depth)
+                .execute(context -> context.renderQueue(Bucket.Opaque, objects.negate()));
+        builder.publish(FrameKeys.SCENE_COLOR, color);
+    }
+
+    private LightList prepareLights(PassContext context, GBufferObjects objects, Light[] shadowLights) {
+        List<Light> lights = objects.getLights();
+        Camera camera = context.getCamera();
+        clusters.update(camera, lights, shadowLights);
+        clusters.apply(material);
+
+        // Ambient light and probes use the same code as in forward lighting.
+        indirectLights.clear();
+        for (int i = 0; i < lights.size(); i++) {
+            if (lights.get(i) instanceof AmbientLight) {
+                indirectLights.add(lights.get(i));
+            }
+        }
+        List<LightProbe> probes = objects.getLightProbes();
+        for (int i = 0; i < probes.size(); i++) {
+            indirectLights.add(probes.get(i));
+        }
+        return indirectLights;
+    }
+
+    @Override
+    protected void cleanup(RenderManager renderManager) {
+        clusters.dispose();
+        clusters = null;
+        material = null;
+    }
+}
