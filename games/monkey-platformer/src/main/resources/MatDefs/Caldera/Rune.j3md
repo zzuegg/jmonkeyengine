@@ -15,7 +15,7 @@ MaterialDef Rune {
         }
 
         RenderState {
-            Blend AlphaAdditive
+            Blend Alpha
             DepthWrite Off
             FaceCull Off
         }

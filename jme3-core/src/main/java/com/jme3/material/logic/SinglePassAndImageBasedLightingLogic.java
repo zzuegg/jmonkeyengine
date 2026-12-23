@@ -46,6 +46,19 @@ import java.util.*;
 
 public final class SinglePassAndImageBasedLightingLogic extends DefaultTechniqueDefLogic {
 
+    private static final UniformName LIGHT_DATA = UniformName.of("g_LightData");
+    private static final UniformName LIGHT_COUNT = UniformName.of("g_LightCount");
+    private static final UniformName IS_FIRST_LIGHT_PASS = UniformName.of("g_IsFirstLightPass");
+    private static final UniformName AMBIENT_LIGHT_COLOR = UniformName.of("g_AmbientLightColor");
+    private static final UniformName LIGHT_PROBE_DATA = UniformName.of("g_LightProbeData");
+    private static final UniformName LIGHT_PROBE_DATA2 = UniformName.of("g_LightProbeData2");
+    private static final UniformName LIGHT_PROBE_DATA3 = UniformName.of("g_LightProbeData3");
+    private static final UniformName SH_COEFFS = UniformName.of("g_ShCoeffs");
+    private static final UniformName PREF_ENV_MAP = UniformName.of("g_PrefEnvMap");
+    private static final UniformName SH_COEFFS2 = UniformName.of("g_ShCoeffs2");
+    private static final UniformName PREF_ENV_MAP2 = UniformName.of("g_PrefEnvMap2");
+    private static final UniformName SH_COEFFS3 = UniformName.of("g_ShCoeffs3");
+    private static final UniformName PREF_ENV_MAP3 = UniformName.of("g_PrefEnvMap3");
     private static final String DEFINE_SINGLE_PASS_LIGHTING = "SINGLE_PASS_LIGHTING";
     private static final String DEFINE_NB_LIGHTS = "NB_LIGHTS";
     private static final String DEFINE_NB_PROBES = "NB_PROBES";
@@ -114,24 +127,24 @@ public final class SinglePassAndImageBasedLightingLogic extends DefaultTechnique
             return 0;
         }
 
-        Uniform lightData = shader.getUniform("g_LightData");
+        Uniform lightData = shader.getUniform(LIGHT_DATA);
         lightData.setVector4Length(numLights * 3);//8 lights * max 3
-        Uniform lightCount = shader.getUniform("g_LightCount");
+        Uniform lightCount = shader.getUniform(LIGHT_COUNT);
         // Emission, indirect lighting and fog belong to the first pass only.
-        shader.getUniform("g_IsFirstLightPass").setValue(VarType.Boolean, startIndex == 0);
-        Uniform ambientColor = shader.getUniform("g_AmbientLightColor");
+        shader.getUniform(IS_FIRST_LIGHT_PASS).setValue(VarType.Boolean, startIndex == 0);
+        Uniform ambientColor = shader.getUniform(AMBIENT_LIGHT_COLOR);
 
         // Matrix4f
-        Uniform lightProbeData = shader.getUniform("g_LightProbeData");
-        Uniform lightProbeData2 = shader.getUniform("g_LightProbeData2");
-        Uniform lightProbeData3 = shader.getUniform("g_LightProbeData3");
+        Uniform lightProbeData = shader.getUniform(LIGHT_PROBE_DATA);
+        Uniform lightProbeData2 = shader.getUniform(LIGHT_PROBE_DATA2);
+        Uniform lightProbeData3 = shader.getUniform(LIGHT_PROBE_DATA3);
 
-        Uniform shCoeffs = shader.getUniform("g_ShCoeffs");
-        Uniform lightProbePemMap = shader.getUniform("g_PrefEnvMap");
-        Uniform shCoeffs2 = shader.getUniform("g_ShCoeffs2");
-        Uniform lightProbePemMap2 = shader.getUniform("g_PrefEnvMap2");
-        Uniform shCoeffs3 = shader.getUniform("g_ShCoeffs3");
-        Uniform lightProbePemMap3 = shader.getUniform("g_PrefEnvMap3");
+        Uniform shCoeffs = shader.getUniform(SH_COEFFS);
+        Uniform lightProbePemMap = shader.getUniform(PREF_ENV_MAP);
+        Uniform shCoeffs2 = shader.getUniform(SH_COEFFS2);
+        Uniform lightProbePemMap2 = shader.getUniform(PREF_ENV_MAP2);
+        Uniform shCoeffs3 = shader.getUniform(SH_COEFFS3);
+        Uniform lightProbePemMap3 = shader.getUniform(PREF_ENV_MAP3);
 
         lightProbes.clear();
         if (startIndex != 0) {

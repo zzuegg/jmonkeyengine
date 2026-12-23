@@ -8,6 +8,7 @@ import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.shape.CenterQuad;
+import org.jmonkeyengine.games.jaime.Effects;
 
 /** Light in the floor, as a six-sided ring. */
 final class Glow {
@@ -22,6 +23,7 @@ final class Glow {
         geometry.rotate(-FastMath.HALF_PI, 0, 0);
         Material m = new Material(assets, "MatDefs/Caldera/Rune.j3md");
         m.setColor("Color", EMBER.clone());
+        Effects.addLight(m);
         geometry.setMaterial(m);
         geometry.setQueueBucket(RenderQueue.Bucket.Transparent);
         geometry.setShadowMode(ShadowMode.Off);

@@ -15,8 +15,8 @@ from pathlib import Path
 import numpy as np
 
 import carnival_props as kit
-from carnival_props import BRASS, BULB, ENAMEL, NIGHT, RED, STEEL, STRIPES, TEAL, WOOD, ROPE, ball, bar, both_sides, turned
-from artlib import Gltf, Part, bake_ao, box, grid_faces, join, rot_axis, rot_z, tube
+from carnival_props import BOARDS, BRASS, BULB, ENAMEL, NIGHT, RED, STEEL, STRIPES, TEAL, WOOD, ROPE, ball, bar, both_sides, turned
+from artlib import TANGENT_MATERIALS, Gltf, Part, bake_ao, box, grid_faces, join, rot_axis, rot_z, tube
 
 RIM = 46.0
 GLASS = "Carnival/Glass"
@@ -54,6 +54,9 @@ def block(size, at, bevel=0.04):
     return box((size[0], size[2], size[1]), z_up((at[0], at[1] + size[1] / 2, at[2])), bevel=bevel)
 
 
+TANGENT_MATERIALS.add(BOARDS)
+
+
 class Level:
     def __init__(self):
         self.g = Gltf()
@@ -62,11 +65,11 @@ class Level:
     def solid(self, name, groups, collide=True, ao=None, shadow=True):
         """Joins the parts by material and writes them as one node."""
         by = {}
-        for m, p in groups:
+        for m, p in kit.halos(groups):
             by.setdefault(m, []).append(p)
         out = [(m, join(p)) for m, p in by.items()]
         if ao:
-            bake_ao([p for m, p in out if m != BULB], ao, 16, None, floor=0.3)
+            bake_ao([p for m, p in out if m not in (BULB, kit.HALO)], ao, 16, None, floor=0.3)
         extras = {}
         if not collide:
             extras["collide"] = False
@@ -88,7 +91,7 @@ class Level:
         mesh = None
         if parts:
             by = {}
-            for m, p in parts:
+            for m, p in kit.halos(parts):
                 by.setdefault(m, []).append(p)
             mesh = self.g.mesh(kind, [(m, join(p)) for m, p in by.items()])
             extras["collide"] = False
@@ -152,7 +155,7 @@ def string_of_bulbs(a, b, sag, bulbs, lines, step=0.8):
     p[:, 2] -= sag * 4 * t * (1 - t)
     lines.append(tube(p, 0.018, 5, cap=False))
     for q in p[1:-1]:
-        bulbs.append(ball(0.07, q - [0, 0, 0.09], 1))
+        bulbs.append(ball(0.10, q - [0, 0, 0.12], 1))
 
 
 NUMERALS = {12: "XII", 1: "I", 2: "II", 3: "III", 4: "IIII", 5: "V", 6: "VI", 7: "VII", 8: "VIII", 9: "IX", 10: "X", 11: "XI"}
@@ -208,19 +211,19 @@ def watch(v):
     for r in (24.6, 26.6, 17.6):
         groups.append((NIGHT, turned([(r + 0.06, 0.0), (r + 0.06, 0.018), (r - 0.06, 0.018), (r - 0.06, 0)], 96)))
     v.sectors("dial", groups, 12, collide=False)
-    # the promenade: rings of radial planks
+    # the promenade: rings of radial planks. The gaps are in the texture, where mipmaps keep them calm from afar
     planks = []
     for r0, r1 in ((27.5, 33.6), (33.6, 39.8), (39.8, 45.2)):
         n = int(2 * np.pi * (r0 + r1) / 2 / 0.46)
         for k in range(n):
-            b0, b1 = k * 2 * np.pi / n, (k + 0.95) * 2 * np.pi / n
-            z = rng.uniform(-0.012, 0.012)
+            b0, b1 = k * 2 * np.pi / n, (k + 1) * 2 * np.pi / n
+            z = rng.uniform(-0.004, 0.004)
             q = [(np.cos(b) * r, np.sin(b) * r, z) for r, b in ((r0 + 0.01, b0), (r1, b0), (r1, b1), (r0 + 0.01, b1))]
             u0 = rng.integers(4) * 0.25
             v0 = rng.random()
-            uv = [(u0 + 0.02, v0), (u0 + 0.02, v0 + (r1 - r0) * 0.3), (u0 + 0.23, v0 + (r1 - r0) * 0.3), (u0 + 0.23, v0)]
+            uv = [(u0, v0), (u0, v0 + (r1 - r0) * 0.3), (u0 + 0.25, v0 + (r1 - r0) * 0.3), (u0 + 0.25, v0)]
             planks.append(Part(q, [(0, 1, 2), (0, 2, 3)], uv).with_color(b=rng.random()))
-    v.sectors("promenade", [(WOOD, join(planks))], 16)
+    v.sectors("promenade", [(BOARDS, join(planks))], 16)
     base = turned([(26.9, -0.06), (45.3, -0.06)], 96)
     base.tri, base.normal = base.tri[:, ::-1], -base.normal
     v.sectors("under the planks", [(NIGHT, base)], 16)
@@ -606,8 +609,8 @@ def fairground(v):
     for k in range(52):
         z = 1.4 + k * 0.46
         planks.append(box((3.4, 0.43, 0.12), z_up((0, 0.0, z)), 0.015, 1, 0.62, (v.rng.integers(4) * 0.25, v.rng.random()), 0).with_color(b=v.rng.random()))
-    s.put([(WOOD, join(planks))])
-    s.put([(WOOD, turned([(3.6, -0.3), (3.7, 0), (0, 0.06)], 24))], (0, 0, 25.4))
+    s.put([(BOARDS, join(planks))])
+    s.put([(BOARDS, turned([(3.6, -0.3), (3.7, 0), (0, 0.06)], 24))], (0, 0, 25.4))
     v.marker("spawn", clock(6, 71) + [0, 0.15, 0], np.pi)
     for k in range(5):
         for x in (-1.75, 1.75):

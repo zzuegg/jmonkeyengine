@@ -1,7 +1,7 @@
 # Jaime and the Lost Lanterns
 
 A 3D platformer made with jMonkeyEngine. [DESIGN.md](DESIGN.md) describes the whole game; today there are Mango Cove,
-Ember Caldera, and a test level, the playground, with all the moves.
+Ember Caldera, Clockwork Carnival, Sunken Temple, and a test level, the playground, with all the moves.
 
     cd games
     ../gradlew :monkey-platformer:run                      # play

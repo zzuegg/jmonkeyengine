@@ -1,0 +1,333 @@
+/*
+ * Copyright (c) 2026 jMonkeyEngine
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ *
+ * * Redistributions of source code must retain the above copyright
+ *   notice, this list of conditions and the following disclaimer.
+ *
+ * * Redistributions in binary form must reproduce the above copyright
+ *   notice, this list of conditions and the following disclaimer in the
+ *   documentation and/or other materials provided with the distribution.
+ *
+ * * Neither the name of 'jMonkeyEngine' nor the names of its contributors
+ *   may be used to endorse or promote products derived from this software
+ *   without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+ * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+ * OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+ * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+ * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+ * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+ * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+ * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+package org.jmonkeyengine.screenshottests.framegraph;
+
+import com.jme3.app.SimpleApplication;
+import com.jme3.asset.AssetManager;
+import com.jme3.light.AmbientLight;
+import com.jme3.light.DirectionalLight;
+import com.jme3.material.Material;
+import com.jme3.material.RenderState;
+import com.jme3.math.ColorRGBA;
+import com.jme3.math.FastMath;
+import com.jme3.math.Quaternion;
+import com.jme3.math.Vector2f;
+import com.jme3.math.Vector3f;
+import com.jme3.meshopt.ModelOptimizer;
+import com.jme3.renderer.framegraph.FrameGraph;
+import com.jme3.renderer.framegraph.RenderSlots;
+import com.jme3.renderer.framegraph.RenderTechnique;
+import com.jme3.renderer.framegraph.technique.DeferredLighting;
+import com.jme3.renderer.framegraph.technique.GBufferGeometry;
+import com.jme3.renderer.visibility.VisibilityBuffer;
+import com.jme3.renderer.visibility.VisibilityCounters;
+import com.jme3.scene.Geometry;
+import com.jme3.scene.Mesh;
+import com.jme3.scene.Node;
+import com.jme3.scene.VertexBuffer;
+import com.jme3.scene.shape.Box;
+import com.jme3.scene.shape.Quad;
+import com.jme3.scene.shape.Torus;
+import com.jme3.texture.Image;
+import com.jme3.texture.Texture;
+import com.jme3.texture.Texture2D;
+import com.jme3.texture.image.ColorSpace;
+import com.jme3.util.BufferUtils;
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Random;
+import java.util.function.Consumer;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * The visibility buffer must fill the G-buffer like drawing the objects one by one
+ * does. Both are rendered here and compared with each other, so there are no
+ * reference images.
+ */
+@Tag("integration")
+class TestVisibilityBuffer {
+
+    private static final int WIDTH = 640;
+    private static final int HEIGHT = 360;
+    private static final int FRAMES = 24;
+    private static final String CHANGING = "Changing";
+
+    private static void requireSupport(SimpleApplication app, RenderTechnique technique) {
+        Assumptions.assumeTrue(technique.isSupported(app.getRenderer()), "needs compute shaders and Slang");
+    }
+
+    @Test
+    void looksLikeRasterizedGBuffer() throws Exception {
+        TestDeferredLighting scene = new TestDeferredLighting();
+        List<Consumer<SimpleApplication>> steps = List.of(
+                app -> {
+                    TestDeferredLighting.smoothHighlights(app.getRootNode(), false);
+                    scene.graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
+                    scene.graph.setTechnique(RenderSlots.GEOMETRY, new GBufferGeometry());
+                },
+                app -> {
+                    VisibilityBuffer technique = new VisibilityBuffer();
+                    requireSupport(app, technique);
+                    scene.graph.setTechnique(RenderSlots.GEOMETRY, technique);
+                },
+                app -> { });
+        List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, scene::setUp, steps);
+        StringBuilder problems = new StringBuilder();
+        for (int i = 0; i < frames.size(); i++) {
+            frames.get(i).save("visibility-materials-" + i, 0.6f);
+        }
+        TestDeferredLighting.compare("visibility-first", frames.get(0), frames.get(1), 0.005, problems);
+        TestDeferredLighting.compare("visibility-second", frames.get(0), frames.get(2), 0.005, problems);
+        assertTrue(problems.length() == 0, problems.toString());
+    }
+
+    /** Creates a town with houses that hide most of the rings behind them. */
+    private static void setUpTown(SimpleApplication app, RenderTechnique technique, List<Node> spinning,
+            boolean optimize) {
+        AssetManager assets = app.getAssetManager();
+        Node root = app.getRootNode();
+        root.addLight(new DirectionalLight(new Vector3f(-1f, -2f, -1.5f).normalizeLocal(), ColorRGBA.White));
+        root.addLight(new AmbientLight(ColorRGBA.White.mult(0.5f)));
+        Random random = new Random(3);
+        Mesh ring = new Torus(48, 80, 0.15f, 0.5f);
+        Mesh house = new Box(1f, 2f, 1f);
+        TestDeferredLighting.place(root, TestDeferredLighting.pbr(assets,
+                new Geometry("Ground", new Box(60f, 0.1f, 60f)), ColorRGBA.Gray, 0f, 0.8f), 0f, -2.1f, 0f);
+        if (optimize) {
+            assertTrue(new ModelOptimizer().optimize(ring));
+        }
+        Mesh interleaved = new Box(0.5f, 1f, 0.5f);
+        interleaved.setInterleaved();
+        TestDeferredLighting.place(root, TestDeferredLighting.pbr(assets,
+                new Geometry("Interleaved", interleaved), ColorRGBA.Red, 0f, 0.5f), 2.5f, 3f, 0f);
+        TestDeferredLighting.place(root, TestDeferredLighting.pbr(assets,
+                new Geometry(CHANGING, new Box(0.5f, 1f, 0.5f)), ColorRGBA.Blue, 0f, 0.5f), -2.5f, 3f, 0f);
+        Mesh bright = new Box(0.5f, 1f, 0.5f);
+        float[] colors = new float[bright.getVertexCount() * 4];
+        Arrays.fill(colors, 3f);
+        bright.setBuffer(VertexBuffer.Type.Color, 4, colors);
+        Geometry brightBox = TestDeferredLighting.pbr(assets, new Geometry("Bright", bright),
+                new ColorRGBA(0.1f, 0.3f, 0.2f, 1f), 0f, 0.5f);
+        brightBox.getMaterial().setBoolean("UseVertexColor", true);
+        TestDeferredLighting.place(root, brightBox, 0f, 3f, 2.5f);
+        for (int x = -8; x <= 8; x++) {
+            for (int z = -8; z <= 8; z++) {
+                ColorRGBA color = new ColorRGBA(random.nextFloat(), random.nextFloat(), random.nextFloat(), 1f);
+                TestDeferredLighting.place(root, TestDeferredLighting.pbr(assets,
+                        new Geometry("House", house), color, 0f, 0.7f), x * 5f, 0f, z * 5f);
+                Node pivot = new Node("Pivot");
+                TestDeferredLighting.place(root, pivot, x * 5f + 2.5f, 0f, z * 5f + 2.5f);
+                TestDeferredLighting.place(pivot, TestDeferredLighting.pbr(assets,
+                        new Geometry("Ring", ring), color, 0.2f, 0.4f), 0.8f, random.nextFloat(), 0f);
+                // Some are mirrored.
+                pivot.setLocalScale(x % 3 == 0 ? -1f : 1f, 1f + random.nextFloat(), 1f);
+                spinning.add(pivot);
+            }
+        }
+        FrameGraph graph = new FrameGraph(assets);
+        app.getViewPort().setPipeline(graph);
+        requireSupport(app, technique);
+        graph.setTechnique(RenderSlots.GEOMETRY, technique);
+        graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
+    }
+
+    /** Plants bushes whose leaves are holes in a texture. */
+    private static void plantBushes(AssetManager assets, Node root) {
+        int size = 64;
+        ByteBuffer pixels = BufferUtils.createByteBuffer(size * size * 4);
+        for (int y = 0; y < size; y++) {
+            for (int x = 0; x < size; x++) {
+                float distance = FastMath.sqrt(FastMath.sqr(x % 32 - 15.5f) + FastMath.sqr(y % 32 - 15.5f));
+                pixels.put((byte) (60 + x)).put((byte) (140 + y)).put((byte) 40)
+                        .put((byte) FastMath.clamp(128f + (12f - distance) * 40f, 0f, 255f));
+            }
+        }
+        pixels.flip();
+        Texture2D leaves = new Texture2D(new Image(Image.Format.RGBA8, size, size, pixels, ColorSpace.sRGB));
+        leaves.setMinFilter(Texture.MinFilter.Trilinear);
+        leaves.setWrap(Texture.WrapMode.Repeat);
+        Mesh quad = new Quad(3f, 3f);
+        quad.scaleTextureCoordinates(new Vector2f(2f, 2f));
+        float[] colors = {1f, 1f, 1f, 0.6f, 1f, 1f, 1f, 0.6f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f};
+        Mesh fading = quad.clone();
+        fading.setBuffer(VertexBuffer.Type.Color, 4, colors);
+        for (int i = 0; i < 40; i++) {
+            Geometry bush = TestDeferredLighting.pbr(assets, new Geometry("Bush", i % 4 == 0 ? fading : quad),
+                    new ColorRGBA(1f, 1f, 1f, i % 3 == 0 ? 0.8f : 1f), 0f, 0.8f);
+            Material material = bush.getMaterial();
+            material.setTexture("BaseColorMap", leaves);
+            material.setFloat("AlphaDiscardThreshold", 0.5f);
+            material.setBoolean("UseVertexColor", i % 4 == 0);
+            material.getAdditionalRenderState().setFaceCullMode(RenderState.FaceCullMode.Off);
+            bush.setLocalRotation(new Quaternion().fromAngleAxis(i * 1.3f, Vector3f.UNIT_Y));
+            TestDeferredLighting.place(root, bush, i % 8 * 5f - 17.5f, -2f, i / 8 * 5f - 7.5f);
+        }
+    }
+
+    @Test
+    void leavesHaveHoles() throws Exception {
+        List<List<HdrRenderer.Frame>> results = new ArrayList<>();
+        VisibilityBuffer buffer = new VisibilityBuffer();
+        VisibilityCounters counters = new VisibilityCounters(buffer);
+        for (RenderTechnique technique : List.of(new GBufferGeometry(), buffer)) {
+            List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+            for (int i = 0; i < 7; i++) {
+                float angle = i < 4 ? 0.02f * i : 2f + 0.02f * i;
+                boolean count = technique == buffer && i == 6;
+                steps.add(app -> {
+                    app.getCamera().setLocation(new Vector3f(FastMath.sin(angle) * 22f, 12f,
+                            FastMath.cos(angle) * 14f));
+                    app.getCamera().lookAt(Vector3f.ZERO, Vector3f.UNIT_Y);
+                    if (count) {
+                        ((FrameGraph) app.getViewPort().getPipeline()).setTechnique(RenderSlots.FINISHING, counters);
+                    }
+                });
+            }
+            results.add(HdrRenderer.render(WIDTH, HEIGHT, app -> {
+                setUpTown(app, technique, new ArrayList<>(), false);
+                plantBushes(app.getAssetManager(), app.getRootNode());
+            }, steps));
+        }
+        StringBuilder problems = new StringBuilder();
+        for (int i = 0; i < 6; i++) {
+            if (i % 5 == 0) {
+                results.get(0).get(i).save("visibility-leaves-" + i + "-expected", 1f);
+                results.get(1).get(i).save("visibility-leaves-" + i, 1f);
+            }
+            TestDeferredLighting.compare("visibility-leaves-" + i, results.get(0).get(i), results.get(1).get(i),
+                    0.002, problems);
+        }
+        assertTrue(problems.length() == 0, problems.toString());
+        counters.read(x -> results.get(1).get(6).get(x, 0, 0));
+        System.out.println("visibility counters with leaves: " + counters);
+        if (counters.supportsHoles) {
+            assertTrue(counters.trianglesWithHoles > 40, "leaves are drawn as usual: " + counters);
+        }
+    }
+
+    private static List<HdrRenderer.Frame> renderTown(RenderTechnique technique, boolean optimize)
+            throws Exception {
+        List<Node> spinning = new ArrayList<>();
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (int i = 0; i < FRAMES; i++) {
+            float time = i / (float) FRAMES;
+            boolean jump = i >= FRAMES / 2;
+            boolean last = i == FRAMES - 1;
+            steps.add(app -> {
+                float angle = (jump ? 3f : 0f) + time * 1.5f;
+                app.getCamera().setLocation(new Vector3f(FastMath.sin(angle) * 14f, 0.5f + time * 3f,
+                        FastMath.cos(angle) * 14f));
+                app.getCamera().lookAt(new Vector3f(0f, 0f, 0f), Vector3f.UNIT_Y);
+                if (last) {
+                    // Only the top and bottom of the box are left.
+                    Mesh mesh = ((Geometry) app.getRootNode().getChild(CHANGING)).getMesh();
+                    VertexBuffer index = new VertexBuffer(VertexBuffer.Type.Index);
+                    index.setupData(VertexBuffer.Usage.Static, 3, VertexBuffer.Format.UnsignedShort,
+                            BufferUtils.createShortBuffer((short) 16, (short) 17, (short) 18, (short) 16,
+                                    (short) 18, (short) 19, (short) 20, (short) 21, (short) 22, (short) 20,
+                                    (short) 22, (short) 23));
+                    mesh.clearBuffer(VertexBuffer.Type.Index);
+                    mesh.setBuffer(index);
+                    mesh.updateCounts();
+                }
+                for (Node pivot : spinning) {
+                    pivot.setLocalRotation(new Quaternion().fromAngleAxis(time * 9f, Vector3f.UNIT_Y));
+                }
+            });
+        }
+        return HdrRenderer.render(WIDTH, HEIGHT, app -> setUpTown(app, technique, spinning, optimize), steps);
+    }
+
+    @Test
+    void nothingIsMissingInMotion() throws Exception {
+        List<HdrRenderer.Frame> expected = renderTown(new GBufferGeometry(), false);
+        List<HdrRenderer.Frame> actual = renderTown(new VisibilityBuffer(), false);
+        StringBuilder problems = new StringBuilder();
+        for (int i = 0; i < FRAMES; i++) {
+            if (i % 8 == 1 || i == FRAMES - 1) {
+                expected.get(i).save("visibility-town-" + i + "-expected", 1f);
+                actual.get(i).save("visibility-town-" + i, 1f);
+            }
+            TestDeferredLighting.compare("visibility-town-" + i, expected.get(i), actual.get(i), 0.002, problems);
+        }
+        assertTrue(problems.length() == 0, problems.toString());
+    }
+
+    /** Counts what is drawn in a street of the town, with a fixed camera. */
+    private static VisibilityCounters countTown(VisibilityBuffer technique, boolean optimize) throws Exception {
+        VisibilityCounters counters = new VisibilityCounters(technique);
+        Consumer<SimpleApplication> look = app -> {
+            app.getCamera().setLocation(new Vector3f(0f, 0.5f, 14f));
+            app.getCamera().lookAt(Vector3f.ZERO, Vector3f.UNIT_Y);
+        };
+        List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            setUpTown(app, technique, new ArrayList<>(), optimize);
+            ((FrameGraph) app.getViewPort().getPipeline()).setTechnique(RenderSlots.FINISHING, counters);
+        }, List.of(look, look, look));
+        counters.read(x -> frames.get(2).get(x, 0, 0));
+        System.out.println("visibility counters: " + counters);
+        return counters;
+    }
+
+    @Test
+    void drawsOnlyWhatIsNeeded() throws Exception {
+        VisibilityBuffer everything = new VisibilityBuffer();
+        everything.setOcclusionCulling(false);
+        VisibilityCounters all = countTown(everything, false);
+        VisibilityCounters visible = countTown(new VisibilityBuffer(), false);
+        VisibilityCounters reduced = countTown(new VisibilityBuffer(), true);
+        assertTrue(all.triangles > 100000, "test scene too small: " + all);
+        assertTrue(visible.triangles < all.triangles / 3, "hidden objects are drawn: " + visible);
+        assertTrue(visible.revealedMeshlets == 0, "a still picture reveals something: " + visible);
+        assertTrue(reduced.triangles < visible.triangles * 2 / 3, "the detail is not reduced: " + reduced);
+    }
+
+    @Test
+    void reducedDetailIsNotVisible() throws Exception {
+        List<HdrRenderer.Frame> expected = renderTown(new GBufferGeometry(), false);
+        List<HdrRenderer.Frame> actual = renderTown(new VisibilityBuffer(), true);
+        StringBuilder problems = new StringBuilder();
+        for (int i = 0; i < FRAMES; i++) {
+            if (i % 8 == 1) {
+                actual.get(i).save("visibility-detail-" + i, 1f);
+            }
+            TestDeferredLighting.compare("visibility-detail-" + i, expected.get(i), actual.get(i), 0.02, problems);
+        }
+        assertTrue(problems.length() == 0, problems.toString());
+    }
+}

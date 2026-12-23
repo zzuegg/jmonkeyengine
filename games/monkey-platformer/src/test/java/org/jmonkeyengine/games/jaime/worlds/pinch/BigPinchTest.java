@@ -1,11 +1,14 @@
 package org.jmonkeyengine.games.jaime.worlds.pinch;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.math.Vector3f;
 import org.jmonkeyengine.games.jaime.HeadlessRun;
 import org.jmonkeyengine.games.jaime.player.Ability;
+import org.jmonkeyengine.games.jaime.save.Progress;
 import org.junit.jupiter.api.Test;
 
 class BigPinchTest {
@@ -24,6 +27,18 @@ class BigPinchTest {
         assertTrue(run.getSession().getQuests().isComplete(BigPinch.GROUP));
         run.play("wait 1; go 0 -11; wait 1", 20);
         assertEquals(1, run.getSession().getLanterns().size());
+    }
+
+    /** From the pier to the lantern, with the mask that Pip gives him here. */
+    @Test
+    void newPlayersCanWinOnTheRealBeach() {
+        HeadlessRun beach = new HeadlessRun("BigPinch", new Progress());
+        assertTrue(beach.play("go -1.5 38; go -.6 25; go -2.2 23.4; use; wait .5", 30), "the way to Pip");
+        for (int round = 1; round <= BigPinch.ROUNDS; round++) {
+            assertTrue(beach.play("fight " + round, 120), "round " + round + ", Jaime at " + beach.getSession().getPlayer().getPosition());
+        }
+        assertTrue(beach.play("wait 1; go 0 10; wait 1", 30));
+        assertEquals(1, beach.getSession().getLanterns().size());
     }
 
     @Test
@@ -60,5 +75,15 @@ class BigPinchTest {
         run.getSession().getPlayer().wear(Ability.CHEST_DRUM);
         run.play("go 0 0; hit; hit; hit; hit", 10);
         assertEquals(3, pinch.getRound());
+    }
+
+    @Test
+    void heWaitsAgainWhenJaimeLeaves() {
+        run.play("at 0 .1 -10; wait 2", 5);
+        assertNotEquals(BigPinch.Act.WAIT, pinch.getAct());
+        run.getSession().returnToCheckpoint();
+        run.play("wait .2", 1);
+        assertEquals(BigPinch.Act.WAIT, pinch.getAct());
+        assertNull(run.getSession().getSight());
     }
 }

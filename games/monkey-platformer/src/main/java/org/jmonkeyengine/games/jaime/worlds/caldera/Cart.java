@@ -132,7 +132,13 @@ final class Cart extends Entity implements Beating {
                     state = State.WAITING;
                 }
             }
-            case ROLLING -> roll(session, heart, player, in);
+            case ROLLING -> {
+                if (d.lengthSquared() > 4) {
+                    state = State.EMPTY;                       // somebody took him away, for example back to the last torch
+                } else {
+                    roll(session, heart, player, in);
+                }
+            }
             case EMPTY -> {
                 // the old one is gone; a new one waits at the start
                 roll(0);
@@ -196,8 +202,7 @@ final class Cart extends Entity implements Beating {
     /** He belongs to the cart now: nothing that he presses reaches him. */
     private void seat(PlayerBody player, InputFrame in) {
         in.clear();
-        player.place(now, yaw);
-        player.getVelocity().set(0, 0, 0);
+        player.carry(now, yaw);
     }
 
     private void end(Session session, PlayerBody player) {

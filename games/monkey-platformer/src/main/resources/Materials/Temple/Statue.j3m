@@ -1,0 +1,11 @@
+Material Statue : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        ColorMap : Repeat Textures/Temple/Limestone_Color.png
+        SurfaceMap : Repeat Textures/Temple/Limestone_Surface.png
+        Triplanar : true
+        Tiling : 0.14
+        TopColor : Repeat Textures/Nature/Grass_Color.png
+        TopSurface : Repeat Textures/Nature/Grass_Surface.png
+        TopTiling : 0.35
+    }
+}

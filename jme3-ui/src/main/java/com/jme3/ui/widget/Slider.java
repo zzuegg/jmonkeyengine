@@ -88,7 +88,10 @@ public class Slider extends ValueElement<Float> {
         on(EventType.POINTER_DOWN, this::point);
         on(EventType.POINTER_MOVE, this::point);
         on(EventType.POINTER_UP, e -> letGo());
-        on(EventType.POINTER_CANCEL, e -> letGo());
+        on(EventType.POINTER_CANCEL, e -> {
+            letGo();
+            revert();
+        });
         // Keeps a panel around it from being dragged along.
         on(EventType.DRAG, UiEvent::consume);
         on(EventType.KEY_DOWN, this::key);
@@ -117,6 +120,7 @@ public class Slider extends ValueElement<Float> {
         float half = (vertical ? thumb.getHeight() : thumb.getWidth()) * 0.5f;
         if (!dragging) {
             dragging = true;
+            finishEdit();
             setState("dragging", true);
             float middle = half + (vertical ? thumb.getY() : thumb.getX());
             grab = (vertical ? p.y : p.x) - middle;

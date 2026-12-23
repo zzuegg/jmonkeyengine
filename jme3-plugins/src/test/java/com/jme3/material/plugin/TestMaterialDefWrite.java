@@ -118,6 +118,9 @@ public class TestMaterialDefWrite {
 
         //defines
         assertEquals(def1.getDefineNames().length, def2.getDefineNames().length);
+        for (int i = 0; i < def1.getDefineNames().length; i++) {
+            assertEquals(def1.isShaderParamSetDefine(i), def2.isShaderParamSetDefine(i));
+        }
 
         //renderState
         assertEquals(def1.getRenderState(), def2.getRenderState());

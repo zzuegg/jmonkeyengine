@@ -8,7 +8,7 @@ MaterialDef Point Sprite {
         
         //only used for soft particles
         Texture2D DepthTexture
-        Float Softness
+        Float Softness : 1.0
         Int NumSamplesDepth
 
         // Texture of the glowing parts of the material

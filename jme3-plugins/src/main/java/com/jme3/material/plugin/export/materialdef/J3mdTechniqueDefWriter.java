@@ -128,7 +128,7 @@ public class J3mdTechniqueDefWriter {
                 out.write("            ");
                 out.write(defineName);
                 out.write(": ");
-                out.write(matParamName);
+                out.write(techniqueDef.isShaderParamSetDefine(i) ? "isSet(" + matParamName + ")" : matParamName);
                 out.write("\n");
             }
         }

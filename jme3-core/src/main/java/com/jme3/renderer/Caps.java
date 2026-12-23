@@ -566,6 +566,19 @@ public enum Caps {
     RayTracingPipeline,
 
     /**
+     * Supports {@link com.jme3.raytracing.RayTracingScene} as a material
+     * parameter, and ray queries in all shader stages. Few computers have it, so
+     * a technique that needs it must have an alternative.
+     */
+    RayQuery,
+
+    /**
+     * Supports {@link com.jme3.texture.TextureTable} as a material parameter, for shaders
+     * that read any of many textures by number.
+     */
+    BindlessTexture,
+
+    /**
      * Converts sRGB textures to linear colors when a shader reads them, so
      * lighting is computed with linear colors.
      */

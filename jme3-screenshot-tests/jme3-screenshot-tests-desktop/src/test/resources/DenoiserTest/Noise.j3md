@@ -1,0 +1,16 @@
+MaterialDef Noise {
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Float Seed
+        Boolean Swapped
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : DenoiserTest/Noise.frag
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+        }
+    }
+}

@@ -106,7 +106,7 @@ public final class GameState extends BaseAppState {
         sounds = new Sounds(assets, app.getAudioRenderer() == null);
         hud = new Hud(controls::isGamepad);
         session = new Session(assets, level, rules, app.getCamera(), sounds, hud, progress, levelName);
-        if (plain) {
+        if (plain && !rules.wantsDaylight()) {
             shadows = PlainScenery.add(assets, scene, app.getViewPort());
         } else {
             light();
@@ -188,6 +188,7 @@ public final class GameState extends BaseAppState {
         if (session.getSight() != null) {
             camera.keepInView(session.getSight());
         }
+        camera.setExtraDistance(session.getRules().getCameraDistance());
         Vector3f shown = session.getView().getNode().getLocalTranslation();
         camera.update(cam, session.getLevel().getWorld(), session.getPlayer(), shown, tpf);
         hud.update(session, tpf);

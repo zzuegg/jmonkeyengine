@@ -4,10 +4,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.jme3.math.Vector3f;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.jmonkeyengine.games.jaime.HeadlessRun;
+import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.entity.WindChime;
 import org.jmonkeyengine.games.jaime.world.Level;
 import org.junit.jupiter.api.Test;
@@ -104,6 +106,49 @@ class EmberCalderaTest {
         };
         run.play("at -60 2.2 6; wait .3; wear " + other + "; " + way + "; go -59.5 41", 40);
         assertFalse(run.getSession().getLanterns().contains("fire"));
+    }
+
+    @Test
+    void theBarsOpenOnceImpsStandOnAllPlates() {
+        run.play("at 9.8 2.2 70; go 9.8 66; wait .5", 8);
+        assertEquals(0, run.getSession().getQuests().getDone(WindChime.GROUP), "reached through the bars");
+        run.play("go 0 65; herd", 60);
+        assertTrue(run.getSession().getQuests().isComplete("dance"));
+        run.play("wait 3", 4);
+        assertTrue(run.play("go 9.8 66", 8), "the bars are still shut");
+    }
+
+    @Test
+    void theCartCarriesHimWithoutNewFalls() {
+        board();
+        for (int i = 0; i < 1000; i++) {
+            float before = run.getSession().getPlayer().getMoveTime();
+            run.play("song 99", Session.STEP);
+            assertTrue(run.getSession().getPlayer().getMoveTime() > before, "lands again in step " + i);
+        }
+    }
+
+    @Test
+    void theCartLetsGoOfWhoeverReturnsToTheCheckpoint() {
+        board();
+        run.getSession().returnToCheckpoint();
+        Vector3f back = run.getSession().getPlayer().getPosition().clone();
+        run.play("wait 1", 2);
+        assertTrue(run.getSession().getPlayer().getPosition().distance(back) < 1, () -> "at " + run.getSession().getPlayer().getPosition());
+    }
+
+    @Test
+    void theCartIsNoSafePlace() {
+        board();
+        run.play("song 16", 20);
+        Vector3f safe = ((CalderaRules) run.getSession().getRules()).getSafePlace();
+        assertTrue(safe.distance(new Vector3f(-30, 13.6f, -30)) < 5, () -> "safe at " + safe);
+        assertTrue(run.getSession().getPlayer().getPosition().distance(safe) > 10);
+    }
+
+    /** Gets into the mine cart and rolls for a while. */
+    private void board() {
+        assertTrue(run.play("at -32 13.8 -32; wait .2; go -29.4 -29.4; hop -27.6 -27.6; song 4", 20));
     }
 
     @Test

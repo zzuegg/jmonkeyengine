@@ -1,0 +1,7 @@
+Material Rope : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 0.80 0.62 0.32 1.0
+        Metallic : 0
+        Roughness : .9
+    }
+}

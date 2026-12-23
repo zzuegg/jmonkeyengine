@@ -8,9 +8,12 @@ import org.jmonkeyengine.games.jaime.entity.Entity;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.world.Level;
 import org.jmonkeyengine.games.jaime.worlds.caldera.CalderaRules;
+import org.jmonkeyengine.games.jaime.worlds.harbor.HarborRules;
 import org.jmonkeyengine.games.jaime.worlds.canopy.CanopyRules;
 import org.jmonkeyengine.games.jaime.worlds.mangocove.MangoCoveRules;
 import org.jmonkeyengine.games.jaime.worlds.clockwork.CarnivalRules;
+import org.jmonkeyengine.games.jaime.worlds.monastery.MonasteryRules;
+import org.jmonkeyengine.games.jaime.worlds.frostcap.FrostRules;
 import org.jmonkeyengine.games.jaime.worlds.pinch.PinchRules;
 import org.jmonkeyengine.games.jaime.worlds.temple.TempleRules;
 import org.jmonkeyengine.games.shared.world.DaylightState;
@@ -31,10 +34,16 @@ public class WorldRules {
             case "ClockworkCarnival", "ClockworkTest" -> new CarnivalRules();
             case "EmberCaldera" -> new CalderaRules(false);
             case "ember-test" -> new CalderaRules(true);
+            case "LanternHarbor" -> new HarborRules(false);
+            case "harbor-test" -> new HarborRules(true);
             case "BigPinch" -> new PinchRules(false);
             case "pinch-test" -> new PinchRules(true);
             case "SunkenTemple" -> new TempleRules(false);
             case "temple-test" -> new TempleRules(true);
+            case "CloudMonastery" -> new MonasteryRules(false);
+            case "monastery-test" -> new MonasteryRules(true);
+            case "FrostcapSprings" -> new FrostRules(false);
+            case "frost-test" -> new FrostRules(true);
             case "MangoCove" -> new MangoCoveRules();
             default -> NONE;
         };
@@ -62,6 +71,21 @@ public class WorldRules {
      */
     public void light(DaylightState daylight) {
         // nothing special
+    }
+
+    /** True if a level that is built in code wants the light, the sky and the filters of the real worlds. */
+    public boolean wantsDaylight() {
+        return false;
+    }
+
+    /** Where Jaime wakes up, or null for the last torch that he lit. */
+    public Vector3f getWakePlace() {
+        return null;
+    }
+
+    /** True while Jaime holds something of this world above his head. */
+    public boolean isCarrying() {
+        return false;
     }
 
     /**
@@ -100,6 +124,11 @@ public class WorldRules {
     /** The Chest Drum was played. */
     public void drummed(Session session, Vector3f from, float radius) {
         // nothing special
+    }
+
+    /** How much further away than usual the camera should be, in metres, because something big is in front of him. */
+    public float getCameraDistance() {
+        return 0;
     }
 
     /** Called once per picture. */
