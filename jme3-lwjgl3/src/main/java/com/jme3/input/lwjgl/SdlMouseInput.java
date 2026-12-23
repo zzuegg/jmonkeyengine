@@ -454,7 +454,8 @@ public class SdlMouseInput implements MouseInput, SdlEventListener {
         } else {
             currentCursor = null;
             currentCursorDelays = null;
-            SDL_SetCursor(MemoryUtil.NULL);
+            // NULL would only redraw the current cursor.
+            SDL_SetCursor(SDL_GetDefaultCursor());
         }
     }
 
