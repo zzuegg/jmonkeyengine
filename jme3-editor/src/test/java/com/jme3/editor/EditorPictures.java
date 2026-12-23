@@ -345,7 +345,9 @@ public final class EditorPictures {
         step(() -> input().text("kind"));
         step(() -> clickText("Text", 0));
         step(() -> expect("".equals(selected().getUserData("kind")), "The value was not added"));
+        menu("View", "Names of empty nodes");
         picture("w2-marker-with-value");
+        menu("View", "Names of empty nodes");
         step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL));
         step(() -> expect(selected().getUserData("kind") == null, "The value is still there"));
         step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL | KeyEvent.SHIFT));
