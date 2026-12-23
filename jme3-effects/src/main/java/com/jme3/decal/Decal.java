@@ -509,7 +509,7 @@ public class Decal extends Node {
     public void read(JmeImporter im) throws IOException {
         super.read(im);
         InputCapsule ic = im.getCapsule(this);
-        CreationOrder.Copy copy = CreationOrder.copyOf(im);
+        CreationOrder.Copy copy = CreationOrder.copyOf(im.getLoadId());
         material = (Material) ic.readSavable("material", null);
         String materialName = ic.readString("materialName", null);
         if (materialName != null) {

@@ -55,6 +55,7 @@ public class XMLImporter implements JmeImporter {
     private AssetManager assetManager;
     private DOMInputCapsule domIn;
     int formatVersion = 0;
+    private Object loadId = this;
     
     public XMLImporter() {
     }
@@ -64,6 +65,11 @@ public class XMLImporter implements JmeImporter {
         return formatVersion;
     }
     
+    @Override
+    public Object getLoadId() {
+        return loadId;
+    }
+
     @Override
     public AssetManager getAssetManager(){
         return assetManager;
@@ -98,6 +104,7 @@ public class XMLImporter implements JmeImporter {
     }
 
     public Savable load(InputStream f) throws IOException {
+        loadId = new Object();
         try {
             domIn = new DOMInputCapsule(SecureXmlFactory.parseDocument(f), this);
             return domIn.readSavable(null, null);

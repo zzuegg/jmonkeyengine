@@ -267,6 +267,13 @@ class DecalTest {
         List<String> expected = List.of("B", "Between", "A");
         assertEquals(expected, drawOrder(scene));
         assertEquals(expected, drawOrder(BinaryExporter.saveAndLoad(assetManager, scene)));
+
+        // Nobody has asked for the order of the first one before the next one is loaded.
+        Node direct = new Node("Direct");
+        direct.attachChild((Node) importer.load(newerFile));
+        direct.attachChild(new Decal("Between", new Material(assetManager, Decal.MATERIAL), 1f, 1f, 1f));
+        direct.attachChild((Node) importer.load(olderFile));
+        assertEquals(expected, drawOrder(direct));
     }
 
     /** What is read first is not always the oldest of its file. */

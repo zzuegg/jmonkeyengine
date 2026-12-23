@@ -54,7 +54,7 @@ final class CreationOrder {
     private static final long STEP = 1L << 23;
     private static final AtomicLong NEXT = new AtomicLong();
     private static final Map<Material, Place> MATERIALS = new WeakHashMap<>();
-    /** By the cloner or importer that makes the copy. */
+    /** By the cloner that makes the copy, or by what stands for the file that is loaded. */
     private static final Map<Object, Copy> COPIES = new WeakHashMap<>();
 
     /** What was loaded in place of a saved material. */
@@ -95,8 +95,8 @@ final class CreationOrder {
     /**
      * Several decals that are copied or loaded together. All of them are newer than what existed
      * before, and keep their order among each other. Nobody can see them before the copy is
-     * complete, so the first question for a number tells that it is. If the same cloner or
-     * importer makes something else after that, it is a new copy.
+     * complete, so the first question for a number tells that it is. If the same cloner makes
+     * something else after that, it is a new copy.
      */
     static final class Copy {
         /** In the order in which they were made. Null if there are none without a number. */
@@ -143,7 +143,11 @@ final class CreationOrder {
         return new Place(nextNumber());
     }
 
-    /** Returns the copy that a cloner or importer makes. */
+    /**
+     * Returns the copy that belongs to a source.
+     *
+     * @param source the cloner, or {@link com.jme3.export.JmeImporter#getLoadId()}
+     */
     static Copy copyOf(Object source) {
         synchronized (COPIES) {
             return COPIES.computeIfAbsent(source, key -> new Copy());

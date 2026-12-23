@@ -45,4 +45,16 @@ public interface JmeImporter extends AssetLoader {
      * @return Global version number for the file
      */
     public int getFormatVersion();
+
+    /**
+     * Returns an object that is the same for everything that is read from one
+     * file, and a different one for the next file, even if the importer is
+     * used again. Use it only to tell files apart.
+     *
+     * @return an object that stands for the file that is being read, by
+     *     default the importer (not null)
+     */
+    public default Object getLoadId() {
+        return this;
+    }
 }

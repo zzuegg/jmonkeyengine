@@ -73,6 +73,7 @@ public final class BinaryImporter implements JmeImporter {
     private byte[] dataArray;
     private int aliasWidth;
     private int formatVersion;
+    private Object loadId = this;
 
     private static final boolean fastRead = ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN;
     
@@ -84,6 +85,11 @@ public final class BinaryImporter implements JmeImporter {
         return formatVersion;
     }
     
+    @Override
+    public Object getLoadId() {
+        return loadId;
+    }
+
     public static boolean canUseFastBuffers(){
         return fastRead;
     }
@@ -156,6 +162,7 @@ public final class BinaryImporter implements JmeImporter {
     }
 
     public Savable load(InputStream is, ReadListener listener, ByteArrayOutputStream baos) throws IOException {
+        loadId = new Object();
         contentTable.clear();
         BufferedInputStream bis = new BufferedInputStream(is);
         
