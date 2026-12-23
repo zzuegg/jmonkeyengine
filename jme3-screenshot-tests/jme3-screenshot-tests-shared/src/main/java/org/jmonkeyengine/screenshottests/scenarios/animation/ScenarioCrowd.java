@@ -41,12 +41,15 @@ import com.jme3.app.state.BaseAppState;
 import com.jme3.asset.AssetManager;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
+import com.jme3.material.MatParamTexture;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
+import com.jme3.renderer.Caps;
 import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
+import com.jme3.scene.SceneGraphVisitorAdapter;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.shape.Box;
 import com.jme3.shadow.DirectionalLightShadowRenderer;
@@ -64,6 +67,19 @@ import org.jmonkeyengine.screenshottests.testframework.ScreenshotTest;
 public class ScenarioCrowd {
 
     /**
+     * Unshaded characters with the GLSL shaders and with the Slang shaders, one
+     * by one and as a crowd.
+     */
+    public static ScreenshotTest testUnshadedCrowd() {
+        return new ScreenshotTest(
+                new Scenario("GLSL", new CrowdState(CrowdNode.PaletteAccess.Auto, false)),
+                new Scenario("SlangOneByOne", new CrowdState(null, true)),
+                new Scenario("Slang", new CrowdState(CrowdNode.PaletteAccess.Auto, true)),
+                new Scenario("SlangWithTexture", new CrowdState(CrowdNode.PaletteAccess.Texture, true))
+        ).setFramesToTakeScreenshotsOn(1, 2, 3, 40);
+    }
+
+    /**
      * Three models with different materials, sizes, animations and animation
      * times, some with a weapon in their hand, casting shadows on each other.
      */
@@ -78,19 +94,39 @@ public class ScenarioCrowd {
     private static class CrowdState extends BaseAppState {
 
         private final CrowdNode.PaletteAccess access;
+        private final Boolean useSlang;
 
         /**
          * @param access how the crowd passes the pose to the shaders, or null
          * to draw the characters one by one
          */
         CrowdState(CrowdNode.PaletteAccess access) {
+            this(access, null);
+        }
+
+        /**
+         * @param access how the crowd passes the pose to the shaders, or null
+         * to draw the characters one by one
+         * @param useSlang whether to use Slang shaders, with unshaded materials
+         * for the characters, or null to keep the materials of the models
+         */
+        CrowdState(CrowdNode.PaletteAccess access, Boolean useSlang) {
             this.access = access;
+            this.useSlang = useSlang;
         }
 
         @Override
         protected void initialize(Application app) {
             Node rootNode = ((SimpleApplication) app).getRootNode();
             AssetManager assetManager = app.getAssetManager();
+
+            if (useSlang != null) {
+                if (!useSlang) {
+                    app.getRenderer().getCaps().remove(Caps.Slang);
+                } else if (!app.getRenderer().getCaps().contains(Caps.Slang)) {
+                    throw new IllegalStateException("This renderer cannot use Slang.");
+                }
+            }
 
             app.getCamera().setLocation(new Vector3f(0f, 9f, 18f));
             app.getCamera().lookAt(new Vector3f(0f, 1f, 0f), Vector3f.UNIT_Y);
@@ -143,6 +179,11 @@ public class ScenarioCrowd {
             rootNode.attachChild(crowd);
 
             Node[] models = {jaime, sinbad, oto};
+            if (useSlang != null) {
+                for (Node model : models) {
+                    makeUnshaded(assetManager, model);
+                }
+            }
             for (int i = 0; i < 24; i++) {
                 Node model = models[i % models.length];
                 // The two ways to clone have to look the same too.
@@ -160,6 +201,22 @@ public class ScenarioCrowd {
                     throw new IllegalStateException(character + " is not instanced");
                 }
             }
+        }
+
+        private static void makeUnshaded(AssetManager assetManager, Node model) {
+            model.depthFirstTraversal(new SceneGraphVisitorAdapter() {
+                @Override
+                public void visit(Geometry geometry) {
+                    Material unshaded = new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md");
+                    MatParamTexture map = geometry.getMaterial().getTextureParam("DiffuseMap");
+                    if (map != null) {
+                        unshaded.setTexture("ColorMap", map.getTextureValue());
+                    } else {
+                        unshaded.setColor("Color", ColorRGBA.Orange);
+                    }
+                    geometry.setMaterial(unshaded);
+                }
+            });
         }
 
         @Override

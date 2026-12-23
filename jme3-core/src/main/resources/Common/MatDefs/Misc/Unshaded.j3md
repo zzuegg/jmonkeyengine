@@ -79,6 +79,8 @@ MaterialDef Unshaded {
         Defines {
             BOUND_DRAW_BUFFER: BoundDrawBuffer
             INSTANCING : UseInstancing
+            JOINT_PALETTE : JointPalette
+            JOINT_PALETTE_MAP : JointPaletteMap
             SEPARATE_TEXCOORD : SeparateTexCoord
             HAS_COLORMAP : ColorMap
             HAS_LIGHTMAP : LightMap
