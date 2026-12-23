@@ -1,0 +1,18 @@
+// The share of a pixel's light that does not come from the sun, carried in the alpha channel to the shadow filter.
+#ifndef __AMBIENT_SHARE_GLSLLIB__
+#define __AMBIENT_SHARE_GLSLLIB__
+
+// What a material that knows nothing about this, and writes an alpha of 1, is taken to have.
+const float AMBIENT_SHARE_UNKNOWN = 0.36;
+
+float AmbientShare_encode(vec3 ambient, vec3 sun){
+    const vec3 weights = vec3(0.3, 0.5, 0.2);
+    float a = dot(ambient, weights);
+    return 0.9 * a / max(a + dot(sun, weights), 0.00001);
+}
+
+float AmbientShare_decode(float alpha){
+    return alpha > 0.95 ? AMBIENT_SHARE_UNKNOWN : clamp(alpha / 0.9, 0.0, 1.0);
+}
+
+#endif

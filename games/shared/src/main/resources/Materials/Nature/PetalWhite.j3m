@@ -1,0 +1,10 @@
+Material PetalWhite : MatDefs/Nature/Foliage.j3md {
+    MaterialParameters {
+        BaseColor : 0.90 0.66 0.10 1.0
+        TipColor : 0.88 0.88 0.84 1.0
+        Transmission : 1.0 0.8 0.7 1.0
+        Veins : 0.2
+        TintVariation : 0.08
+        Wind : 0.18 1.0 0.09
+    }
+}

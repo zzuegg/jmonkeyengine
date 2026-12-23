@@ -2,6 +2,17 @@
 
 | Files | Source | License |
 | --- | --- | --- |
-| `Models/Monkey/*` (model, textures, animations) | Made for these games by `assets-src/monkey/build.py`. jMonkeyEngine's mascot Jaime was a visual reference; no geometry, texture or animation was copied. | BSD-3-Clause, as the engine |
+| `Models/Monkey/**` (nine characters, textures, animations) | Made for these games by `assets-src/monkey/build.py`. jMonkeyEngine's mascot Jaime was a visual reference for Jaime; no geometry, texture or animation was copied. The other eight are original designs. | BSD-3-Clause, as the engine |
+| `MatDefs/Monkey/*`, `Materials/Monkey/*` (fur) | Written for these games | BSD-3-Clause, as the engine |
+| `Models/Nature/*`, `Textures/Nature/*` (palms, trees, bushes, flowers, rocks, ground, bark, stone, wood, clouds) | Made for these games by `assets-src/nature`. Everything is computed; no photo, scan or downloaded model was used. | BSD-3-Clause, as the engine |
+| `Materials/Nature/*`, `MatDefs/Nature/*`, `ShaderLib/*` | Written for these games. | BSD-3-Clause, as the engine |
 
-To rebuild the monkey: `pip install -r assets-src/monkey/requirements.txt && python assets-src/monkey/build.py` (about 20 seconds).
+To rebuild the cast: `pip install -r assets-src/monkey/requirements.txt && python assets-src/monkey/build.py` (about a minute;
+add names, such as `Kiki Dash`, to build only those). `../gradlew :shared:review -PreviewArgs="out.png Kiki:Run:.3:30:3"` shows
+the result, see `CastReview` for the options.
+
+To rebuild the nature models and textures, with Python 3.13 (about a minute):
+
+    cd assets-src/nature && pip install -r requirements.txt
+    python textures.py ../../src/main/resources/Textures/Nature
+    python nature_models.py ../../src/main/resources

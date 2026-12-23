@@ -1,0 +1,22 @@
+package org.jmonkeyengine.games.jaime.input;
+
+/** What the player wants during one simulation step. A script can fill it in as well as a gamepad. */
+public final class InputFrame {
+    /** Stick position as seen by the player: x to the right, y up (away from the camera). Length at most 1. */
+    public float moveX;
+    public float moveY;
+    /** True in the first step of a press. */
+    public boolean jump;
+    public boolean attack;
+    public boolean crouch;
+    public boolean interact;
+    /** True for as long as the button is down. */
+    public boolean jumpHeld;
+    public boolean crouchHeld;
+
+    public InputFrame clear() {
+        moveX = moveY = 0;
+        jump = attack = crouch = interact = jumpHeld = crouchHeld = false;
+        return this;
+    }
+}

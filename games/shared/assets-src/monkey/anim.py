@@ -1,5 +1,7 @@
 """Turns flat pose parameters into joint transforms: forward kinematics plus leg placement.
 
+Distances in a pose are in Jaime's proportions; each character's Rig scales them, so one clip fits the whole cast.
+
 A pose is a dict of floats; anything missing is 0 (or its DEFAULT). Angles are degrees.
   hx hy hz / hp hw hr     hips offset / pitch (forward), yaw (left), roll
   sp sw sr, np nw nr      the same for the spine (shared by spine and chest) and the neck+head
@@ -9,10 +11,11 @@ A pose is a dict of floats; anything missing is 0 (or its DEFAULT). Angles are d
   lSx lSy lSz lSp lSw lSk leg: ankle offset from rest, foot pitch (toes down), foot yaw, knee turned out
   air                     0: feet are placed in the world, 1: feet move with the hips
   tp tw tc                tail lift, sideways bend, curl
+  drive                   1: seated in a kart, hands and seat are where Jaime's would be
   jaw lid low brow ba ear face: mouth open deg, upper/lower lid closed 0..1, brow height 0..1, brow angle, ear deg
 """
 import numpy as np
-from rig import JOINTS, NAMES, INDEX, PARENT, POS
+from rig import NAMES, INDEX, PARENT, JAIME, Rig
 
 DEFAULT = dict(aLo=13, aRo=13, aLe=22, aRe=22, fL=.35, fR=.35, lLw=8, lRw=8, lLk=8, lRk=8, brow=.3)
 
@@ -61,15 +64,70 @@ def frame(down, forward):
     return np.stack([x, y, np.cross(x, y)], 1)
 
 
-_arm = POS["foreArm_L"] - POS["upperArm_L"]
+# the arm has the same direction at rest in every rig
+_arm = JAIME["foreArm_L"] - JAIME["upperArm_L"]
 _arm = _arm / np.linalg.norm(_arm)
 _REST_OUT = np.degrees(np.arctan2(_arm[0], -_arm[1]))
 _FLEX = np.cross(_arm, (0, 0, 1.0))
 _FLEX = _FLEX / np.linalg.norm(_FLEX)
+_REFERENCE = Rig()
 
 
-def solve(pose):
-    """Returns (rotations [joint, xyzw], hips translation, root translation)."""
+def world(q, hips, rig):
+    """World rotation and position of every joint."""
+    r, x = {}, {}
+    for n in NAMES:
+        a = PARENT[n]
+        if a is None:
+            r[n], x[n] = q[n], rig.pos[n]
+            continue
+        x[n] = hips if n == "hips" else x[a] + turn(r[a], rig.pos[n] - rig.pos[a])
+        r[n] = mul(r[a], q[n])
+    return r, x
+
+
+def nlerp(a, b, t):
+    c = a * (1 - t) + b * t * (1 if a @ b >= 0 else -1)
+    return c / np.linalg.norm(c)
+
+
+def drive(pose, q, hips, rig, scale):
+    """Puts the hands where Jaime holds the wheel, whatever the length of the arms."""
+    jq, jh = _solve(pose, _REFERENCE)
+    jr, jx = world(jq, jh, _REFERENCE)
+    r, x = world(q, hips, rig)
+    fr = np.array([0, 0, 1.0])
+    for s in "LR":
+        u, f, h = "upperArm_" + s, "foreArm_" + s, "hand_" + s
+        a, b = rig.pos[f] - rig.pos[u], rig.pos[h] - rig.pos[f]
+        la, lb = np.linalg.norm(a), np.linalg.norm(b)
+        d = jx[h] / scale - x[u]
+        n = np.clip(np.linalg.norm(d), abs(la - lb) + .02, (la + lb) * .995)
+        d /= np.linalg.norm(d)
+        pole = (jx[f] - jx[u]) / np.linalg.norm(jx[f] - jx[u]) + (0, -.25, 0)
+        pole = pole - d * (pole @ d)
+        pole /= np.linalg.norm(pole)
+        ca = np.clip((la * la + n * n - lb * lb) / (2 * la * n), -1, 1)
+        up = d * ca + pole * np.sqrt(1 - ca * ca)
+        lo = d * n - up * la
+        ru = from_matrix(frame(up, -pole) @ frame(a, fr).T)
+        rf = from_matrix(frame(lo, -pole) @ frame(b, fr).T)
+        # a raised hand is a gesture and not on the wheel: there the character's own arm decides
+        up = np.clip((jx[h][1] - jx[u][1] - .06) / .12, 0, 1)
+        for n, new in ((u, mul(conj(r["shoulder_" + s]), ru)), (f, mul(conj(ru), rf)), (h, mul(conj(rf), jr[h]))):
+            q[n] = nlerp(new, q[n], up)
+
+
+def solve(pose, rig, kart_scale=1.0):
+    """Returns (rotations [joint, xyzw], hips translation)."""
+    q, hips = _solve(pose, rig, kart_scale)
+    if pose.get("drive") and rig is not _REFERENCE:
+        drive(pose, q, hips, rig, kart_scale)
+    return np.stack([q[n] / np.linalg.norm(q[n]) for n in NAMES]), hips
+
+
+def _solve(pose, rig, kart_scale=1.0):
+    POS = rig.pos
     g = lambda k: pose.get(k, DEFAULT.get(k, 0.0))
     q = {n: np.array([0, 0, 0, 1.0]) for n in NAMES}
     q["hips"] = euler(g("hp"), g("hw"), g("hr"))
@@ -77,7 +135,11 @@ def solve(pose):
     q["spine"] = q["chest"] = half
     q["neck"] = euler(g("np") * .4, g("nw") * .4, g("nr") * .4)
     q["head"] = euler(g("np") * .6, g("nw") * .6, g("nr") * .6)
-    hips = POS["hips"] + (g("hx"), g("hy"), g("hz"))
+    move = np.array((g("hx"), g("hy"), g("hz"))) * rig.leg
+    hips = POS["hips"] + move
+    if pose.get("drive"):               # the seat of the kart is a fixed height
+        hips[1] = (JAIME["hips"][1] + g("hy") - .068) / kart_scale + .068 * rig.seat
+        hips[2] = (JAIME["hips"][2] + g("hz") + rig.seat_forward) / kart_scale
 
     for s, m in (("L", 1), ("R", -1)):
         flip = lambda r: r if m > 0 else r * (1, -1, -1, 1)
@@ -96,17 +158,21 @@ def solve(pose):
 
         # legs: put the ankle on its target, knee pointing forward
         hipj = hips + turn(q["hips"], POS["thigh_" + s] - POS["hips"])
-        off = np.array([g("l%sx" % s) * m, g("l%sy" % s), g("l%sz" % s)])
+        off = np.array([g("l%sx" % s) * m, g("l%sy" % s), g("l%sz" % s)]) * rig.leg
         rest = POS["foot_" + s]
         ground = rest + off
         air = hips + turn(q["hips"], rest + off - POS["hips"])
         k = g("air")
         target = ground * (1 - k) + air * k
+        if pose.get("drive"):           # the pedals are where Jaime's feet are
+            jh = JAIME["hips"] + move / rig.leg
+            jf = JAIME["foot_L"] * (m, 1, 1) + off / rig.leg
+            target = (jh + turn(q["hips"], jf - JAIME["hips"]) - (0, JAIME["foot_L"][1], 0)) / kart_scale + (0, rest[1], 0)
         body = q["hips"] if k > .5 else quat((0, 1, 0), g("hw") * .5)
         d = target - hipj
         a = np.linalg.norm(POS["shin_" + s] - POS["thigh_" + s])
         b = np.linalg.norm(rest - POS["shin_" + s])
-        n = np.clip(np.linalg.norm(d), .07, (a + b) * .9985)
+        n = np.clip(np.linalg.norm(d), .07 * rig.leg, (a + b) * .9985)
         d = d / np.linalg.norm(d)
         knee = turn(mul(body, quat((0, 1, 0), g("l%sk" % s) * m)), np.array([0, 0, 1.0]))
         if abs(d @ knee) > .98:
@@ -139,7 +205,7 @@ def solve(pose):
         phase = g("tph") * 2 * np.pi - i * .55
         q["tail%d" % i] = euler((g("tp") if i < 3 else 0) - g("tc") + g("twp") * np.sin(phase),
                                 g("tw") + g("twa") * np.sin(phase), 0)
-    return np.stack([q[n] / np.linalg.norm(q[n]) for n in NAMES]), hips
+    return q, hips
 
 
 def ease(t):
@@ -160,12 +226,30 @@ def keys(*frames, base=None):
     return frames[-1][0], at
 
 
-def track(clip, fps=30):
+def adjusted(pose, change):
+    """Adds a character's posture to a pose. A tuple scales first: (factor, offset)."""
+    if not change:
+        return pose
+    out = dict(pose)
+    for k, v in change.items():
+        if k == "raised":                                  # room for a big head or hat between raised arms
+            for a in "LR":
+                out["a%so" % a] = out.get("a%so" % a, 13) + v * float(np.clip((pose.get("a%ss" % a, 0) - 90) / 40, 0, 1))
+            continue
+        if k in ("aLo", "aRo") and pose.get("a" + k[1] + "s", 0) > 120:
+            continue                                       # otherwise raised arms stay as they are
+        f, o = v if isinstance(v, tuple) else (1, v)
+        out[k] = out.get(k, DEFAULT.get(k, 0)) * f + o
+    return out
+
+
+def track(clip, rig, posture=None, kart_scale=1.0, size=1.0, fps=30):
+    """Samples a clip: times, rotations [time, joint, xyzw], hips translations."""
     length, at = clip
     n = max(2, int(round(length * fps)) + 1)
     times = np.linspace(0, length, n)
-    rot, hip = zip(*[solve(at(t)) for t in times])
-    rot, hip = np.array(rot), np.array(hip)
+    rot, hip = zip(*[solve(adjusted(at(t), posture), rig, kart_scale) for t in times])
+    rot, hip = np.array(rot), np.array(hip) * size
     for i in range(1, n):                              # shortest path between neighbouring samples
         s = np.sign((rot[i] * rot[i - 1]).sum(1, keepdims=True))
         rot[i] *= np.where(s == 0, 1, s)
