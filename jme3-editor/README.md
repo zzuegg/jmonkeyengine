@@ -37,7 +37,6 @@ saves.
 - A material from a j3m file is always loaded from that file, so it can't be changed in the scene. "Edit a copy" gives
   the object its own material.
 - Linked models (`AssetLinkNode`), terrains and instanced nodes can be moved, but their insides can't be changed.
-
 - If the editor has to stop because of an error, it saves the changes as `Rescued 1.j3o` in the asset folder.
 
 ## Limits
