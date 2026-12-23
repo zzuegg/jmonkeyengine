@@ -445,20 +445,35 @@ struct Shading {
  * pass.
  */
 public float3 shade(PbrSurface surface) {
-    float3 transmittance;
-    return shade(surface, transmittance);
+    LightFromBehind behind;
+    float3 result = shade(surface, behind);
+    return result + behind.light;
+}
+
+/**
+ * What a surface lets through to the camera, in the first light pass. It is 0
+ * in the other ones, and if the surface is opaque.
+ */
+public struct LightFromBehind {
+    /** The part of the light from behind that passes. */
+    public float3 transmittance;
+    /** The light that passes, 0 if it is not known. */
+    public float3 light;
+    /** Whether the opaque scene could be read. If not, blending has to add the light. */
+    public bool isKnown;
 }
 
 /**
  * Computes the light from a surface to the camera, for the lights of this
  * pass.
  *
- * @param transmittance receives the part of the light from behind that has to
- *     be added. It is 0 if the surface is opaque, or if the opaque scene can
- *     be read, because then the result contains that light.
+ * @param behind receives the light from behind, which the result doesn't
+ *     contain
  */
-public float3 shade(PbrSurface surface, out float3 transmittance) {
-    transmittance = 0.0;
+public float3 shade(PbrSurface surface, out LightFromBehind behind) {
+    behind.transmittance = 0.0;
+    behind.light = 0.0;
+    behind.isKnown = false;
     Shading shading = Shading(surface);
     float3 result = 0.0;
     float strongestLocalLight = 0.0;
@@ -478,7 +493,8 @@ public float3 shade(PbrSurface surface, out float3 transmittance) {
         return result;
     }
 
-    float3 environment = shading.shadeEnvironment().combine(shading.belowClearcoat);
+    Layers environmentLayers = shading.shadeEnvironment();
+    float3 environment = environmentLayers.combine(shading.belowClearcoat);
 #ifdef SUN_EXPOSURE
 #ifdef BRIGHTEN_INDOOR_SHADOWS
     float darkest = 0.0833;
@@ -487,14 +503,20 @@ public float3 shade(PbrSurface surface, out float3 transmittance) {
 #endif
     environment *= max(max(surface.sunExposure, strongestLocalLight), darkest);
 #endif
+    float3 baked = shading.diffuseColor * surface.bakedLight;
+#ifdef DIFFUSE_TRANSMISSION
+    baked *= 1.0 - surface.diffuseTransmission;
+#endif
+#ifdef SHEEN
+    baked *= environmentLayers.belowSheen;
+#endif
 #ifdef TRANSMISSION
-    transmittance = shading.getTransmittance();
-    if (isOpaqueSceneAvailable()) {
-        result += transmittance * getRefractedLight(surface.position, surface.viewDirection,
-                surface.normal, surface.roughness, surface.volume);
-        transmittance = 0.0;
+    behind.transmittance = shading.getTransmittance();
+    behind.isKnown = isOpaqueSceneAvailable();
+    if (behind.isKnown) {
+        behind.light = behind.transmittance * getRefractedLight(surface.position,
+                surface.viewDirection, surface.normal, surface.roughness, surface.volume);
     }
 #endif
-    return result + environment + (shading.diffuseColor * surface.bakedLight + surface.emission)
-            * shading.belowClearcoat;
+    return result + environment + (baked + surface.emission) * shading.belowClearcoat;
 }

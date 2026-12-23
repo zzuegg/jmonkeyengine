@@ -660,7 +660,11 @@ public class TechniqueDef implements Savable, Cloneable {
                 int id = defineNames.indexOf(previous.defineNames.get(oldId));
                 if (id >= 0 && oldDefines.isSet(oldId)
                         && defineTypes.get(id) == previous.defineTypes.get(oldId)) {
-                    defines.set(id, presenceDefines.get(id) ? 1 : oldDefines.getInt(oldId));
+                    if (presenceDefines.get(id)) {
+                        defines.set(id, true);
+                    } else if (!previous.presenceDefines.get(oldId)) {
+                        defines.set(id, oldDefines.getInt(oldId));
+                    }
                 }
             }
             addShader(shaders, defines, assetManager, renderer);

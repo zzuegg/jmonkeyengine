@@ -94,11 +94,7 @@ float3 debugColor(PbrSurface surface, float alpha, float3 color) {
 }
 
 [shader("fragment")]
-float4 fragmentMain(Varyings input
-#if defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
-        , bool isFrontFace : SV_IsFrontFace
-#endif
-        ) : SV_Target {
+float4 fragmentMain(Varyings input) : SV_Target {
     SurfaceInput point;
     point.position = input.position;
     point.normal = input.normal;
@@ -115,7 +111,11 @@ float4 fragmentMain(Varyings input
     point.scale = input.scale;
 #endif
 #if defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
-    point.isFrontFace = isFrontFace;
+    // The order of the vertices does not tell, as it turns around if an object
+    // is mirrored.
+    float3 faceNormal = cross(ddx(input.position), ddy(input.position));
+    float cameraSide = dot(faceNormal, g_CameraPosition - input.position);
+    point.isFrontFace = cameraSide * dot(faceNormal, input.normal) >= 0.0;
 #endif
 
     PbrSurface surface;
@@ -123,14 +123,14 @@ float4 fragmentMain(Varyings input
     if (!evaluateSurface(point, surface, alpha)) {
         discard;
     }
-    float3 transmittance;
-    float4 color = float4(shade(surface, transmittance), alpha);
+    LightFromBehind behind;
+    float4 color = float4(shade(surface, behind), alpha);
 #ifdef TRANSMISSION
     // Glass uses the blend mode PremultAlpha, so that its reflections stay
     // bright where it is clear. Blending can't color what is behind. The blend
     // mode of the other passes multiplies with alpha.
     if (g_IsFirstLightPass) {
-        color = float4(color.rgb * alpha, alpha * (1.0 - dot(transmittance, 1.0 / 3.0)));
+        color = float4(color.rgb * alpha, alpha * (1.0 - dot(behind.transmittance, 1.0 / 3.0)));
     }
 #endif
 #ifdef USE_FOG
@@ -150,6 +150,11 @@ float4 fragmentMain(Varyings input
 #ifdef FOG_EXPSQ
     color = fogExponentialSquared(color, fogColor, m_ExpSqFog, fogDistance);
 #endif
+#endif
+#ifdef TRANSMISSION
+    if (behind.isKnown) {
+        color = float4(color.rgb + behind.light * alpha, alpha);
+    }
 #endif
 #ifdef DEBUG_VALUES_MODE
     color = float4(debugColor(surface, alpha, color.rgb),
