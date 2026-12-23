@@ -305,7 +305,7 @@ public class LwjglSlangCompilerTest {
     @Test
     public void testSeveralEntryPointsNeedAName() {
         AssetLoadException ex = assertThrows(AssetLoadException.class,
-                () -> load("Shaders/Test.slang", "Shaders/Test.slang", "", "SpirV"));
+                () -> load("Shaders/Test.slang", "Shaders/UnusualNames.slang", "", "SpirV"));
         assertTrue(ex.getMessage().contains("#functionName"), ex.getMessage());
     }
 
