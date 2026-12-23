@@ -36,6 +36,14 @@ final class Effects {
         return emitter;
     }
 
+    /** @return the brightest color of the same hue. Particles keep bytes, so more than 1 would start again at 0. */
+    static ColorRGBA brightest(ColorRGBA color) {
+        float most = Math.max(color.r, Math.max(color.g, color.b));
+        ColorRGBA bright = color.mult(1f / Math.max(most, 0.01f));
+        bright.a = color.a;
+        return bright;
+    }
+
     ParticleEmitter dust() {
         ParticleEmitter e = emitter("Smoke", 48, false);
         e.setShape(new EmitterBoxShape(new Vector3f(-0.6f, 0f, -0.2f), new Vector3f(0.6f, 0.1f, 0.2f)));
@@ -67,8 +75,8 @@ final class Effects {
         e.setShape(new EmitterBoxShape(new Vector3f(-0.3f, -0.04f, -0.04f), new Vector3f(0.3f, 0.04f, 0.04f)));
         e.setStartSize(0.17f);
         e.setEndSize(0.03f);
-        e.setStartColor(new ColorRGBA(3f, 1.5f, 0.35f, 0.9f));
-        e.setEndColor(new ColorRGBA(1.2f, 0.12f, 0.02f, 0f));
+        e.setStartColor(new ColorRGBA(1f, 0.6f, 0.16f, 0.9f));
+        e.setEndColor(new ColorRGBA(1f, 0.12f, 0.02f, 0f));
         e.setLowLife(0.12f);
         e.setHighLife(0.30f);
         e.setGravity(0f, 0f, 0f);
@@ -81,8 +89,8 @@ final class Effects {
         e.setShape(new EmitterSphereShape(Vector3f.ZERO, 0.4f));
         e.setStartSize(0.24f);
         e.setEndSize(0.10f);
-        e.setStartColor(new ColorRGBA(1.4f, 1.05f, 0.2f, 1f));
-        e.setEndColor(new ColorRGBA(1.2f, 0.7f, 0.1f, 0f));
+        e.setStartColor(new ColorRGBA(1f, 0.8f, 0.16f, 1f));
+        e.setEndColor(new ColorRGBA(1f, 0.6f, 0.08f, 0f));
         e.setLowLife(0.6f);
         e.setHighLife(1.1f);
         e.setGravity(0f, 5f, 0f);
@@ -98,7 +106,7 @@ final class Effects {
         e.setShape(new EmitterSphereShape(Vector3f.ZERO, 0.3f));
         e.setStartSize(0.26f);
         e.setEndSize(0.03f);
-        e.setStartColor(color.mult(2.2f));
+        e.setStartColor(brightest(color));
         e.setEndColor(new ColorRGBA(color.r, color.g, color.b, 0f));
         e.setLowLife(0.25f);
         e.setHighLife(0.6f);

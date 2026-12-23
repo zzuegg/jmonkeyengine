@@ -131,7 +131,7 @@ class RaceTest {
             kart.placeAt(track, track.mainDistance(distance) - 10f, 0f);
             float apart = kart.position.distance(other.position);
             farthest = Math.max(farthest, apart);
-            if (ability == Ability.TAIL_HOOK || apart > 45f) {
+            if (ability == Ability.TAIL_HOOK || apart > 36f) {
                 assertNull(race.targetOf(kart), apart + " m apart");
             }
         }

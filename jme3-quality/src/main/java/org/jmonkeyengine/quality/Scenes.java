@@ -79,6 +79,7 @@ public final class Scenes {
     static {
         SCENES.put("pbr", Pbr::new);
         SCENES.put("layers", Layers::new);
+        SCENES.put("objects", Objects::new);
         SCENES.put("shadows", Shadows::new);
         SCENES.put("post", Post::new);
         SCENES.put("detail", Detail::new);
@@ -178,6 +179,33 @@ public final class Scenes {
         @Override
         public void update(SceneContext context, float time) {
             orbit(context, new Vector3f(0, 2.4f, 0), 13, 2, time);
+        }
+    }
+
+    /** Many simple objects with a material each. Measures what the engine and the driver do per object. */
+    private static final class Objects implements QualityScene {
+
+        private static final int ROWS = 20;
+
+        @Override
+        public void init(SceneContext context) {
+            addSun(context);
+            Box box = new Box(0.3f, 0.3f, 0.3f);
+            for (int i = 0; i < ROWS * ROWS; i++) {
+                Material material = new Material(context.getAssetManager(), "Common/MatDefs/Light/PBRLighting.j3md");
+                material.setColor("BaseColor", new ColorRGBA(i % 7 / 6f, i % 5 / 4f, i % 3 / 2f, 1));
+                material.setFloat("Metallic", 0);
+                material.setFloat("Roughness", 0.2f + i % 4 * 0.2f);
+                Geometry geometry = new Geometry("Box " + i, box);
+                geometry.setMaterial(material);
+                geometry.setLocalTranslation(i % ROWS - ROWS / 2f, 0, i / ROWS - ROWS / 2f);
+                context.getRootNode().attachChild(geometry);
+            }
+        }
+
+        @Override
+        public void update(SceneContext context, float time) {
+            orbit(context, Vector3f.ZERO, 14, 14, time);
         }
     }
 

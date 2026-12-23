@@ -33,6 +33,7 @@ package com.jme3.renderer.visibility;
 
 import com.jme3.asset.AssetManager;
 import com.jme3.material.Material;
+import com.jme3.renderer.Caps;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameKeys;
@@ -51,6 +52,10 @@ public class VisibilityCounters extends RenderTechnique {
     private final VisibilityBuffer source;
     private Material material;
     public long triangles;
+    /** How many of them are of materials with holes. */
+    public long trianglesWithHoles;
+    /** Whether the renderer can draw such materials with the visibility buffer. */
+    public boolean supportsHoles;
     public long meshlets;
     /** The meshlets that seemed hidden first, but are not. */
     public long revealedMeshlets;
@@ -63,6 +68,7 @@ public class VisibilityCounters extends RenderTechnique {
     @Override
     protected void initialize(AssetManager assetManager, RenderManager renderManager) {
         material = new Material(assetManager, "VisibilityTest/Counters.j3md");
+        supportsHoles = renderManager.getRenderer().getCaps().contains(Caps.BindlessTexture);
     }
 
     @Override
@@ -81,7 +87,8 @@ public class VisibilityCounters extends RenderTechnique {
      * @param pixels returns the red value of a pixel in the lowest row
      */
     public void read(IntToDoubleFunction pixels) {
-        triangles = Math.round(pixels.applyAsDouble(9) + pixels.applyAsDouble(14)) / 3;
+        trianglesWithHoles = Math.round(pixels.applyAsDouble(22) + pixels.applyAsDouble(27)) / 3;
+        triangles = Math.round(pixels.applyAsDouble(9) + pixels.applyAsDouble(14)) / 3 + trianglesWithHoles;
         meshlets = Math.round(pixels.applyAsDouble(19));
         revealedMeshlets = meshlets - Math.round(pixels.applyAsDouble(20));
         hiddenMeshlets = Math.round(pixels.applyAsDouble(21));
@@ -89,7 +96,7 @@ public class VisibilityCounters extends RenderTechnique {
 
     @Override
     public String toString() {
-        return triangles + " triangles in " + meshlets + " meshlets, of which " + revealedMeshlets
+        return triangles + " triangles (" + trianglesWithHoles + " with holes) in " + meshlets + " meshlets, of which " + revealedMeshlets
                 + " were revealed among " + hiddenMeshlets + " that seemed hidden";
     }
 }

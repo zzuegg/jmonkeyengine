@@ -74,6 +74,11 @@ class TechniqueSerializationTest {
         tracedOcclusion.setRadius(2f);
         tracedOcclusion.setIntensity(1.5f);
 
+        RayTracedReflections reflections = new RayTracedReflections();
+        reflections.setIntensity(0.8f);
+        reflections.setMaxRoughness(0.4f);
+        reflections.setMaxDistance(50f);
+
         TemporalAntiAliasing antiAliasing = new TemporalAntiAliasing();
         antiAliasing.setFrames(8);
 
@@ -94,6 +99,7 @@ class TechniqueSerializationTest {
         FrameGraph graph = new FrameGraph(assetManager);
         graph.setTechnique(RenderSlots.SHADOWS, shadows);
         graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, tracedOcclusion, occlusion);
+        graph.setTechnique(RenderSlots.REFLECTIONS, reflections);
         graph.setTechnique(RenderSlots.EXPOSURE, autoExposure);
         graph.setTechnique(RenderSlots.ANTI_ALIASING, antiAliasing);
         graph.setTechnique(RenderSlots.BLOOM, fft, mip);
@@ -118,6 +124,10 @@ class TechniqueSerializationTest {
         RayTracedAmbientOcclusion loadedTracedOcclusion = loaded.getTechnique(RayTracedAmbientOcclusion.class);
         assertEquals(2f, loadedTracedOcclusion.getRadius());
         assertEquals(1.5f, loadedTracedOcclusion.getIntensity());
+        RayTracedReflections loadedReflections = loaded.getTechnique(RayTracedReflections.class);
+        assertEquals(0.8f, loadedReflections.getIntensity());
+        assertEquals(0.4f, loadedReflections.getMaxRoughness());
+        assertEquals(50f, loadedReflections.getMaxDistance());
         ToneMapping loadedToneMapping = loaded.getTechnique(ToneMapping.class);
         assertEquals(ToneMapping.Curve.NEUTRAL, loadedToneMapping.getCurve());
         assertEquals(-1f, loadedToneMapping.getExposure());

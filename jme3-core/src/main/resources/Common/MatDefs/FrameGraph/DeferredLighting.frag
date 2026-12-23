@@ -1,3 +1,6 @@
+#ifdef AMBIENT_SPECULAR
+    #define CUSTOM_FRAGMENT_OUTPUTS
+#endif
 #import "Common/ShaderLib/GLSLCompat.glsllib"
 #import "Common/ShaderLib/GBuffer.glsllib"
 #define CLUSTERED_LIGHTS
@@ -43,6 +46,12 @@ uniform mat3 m_ViewToWorld;
 uniform vec3 g_CameraPosition;
 
 in vec2 texCoord;
+
+#ifdef AMBIENT_SPECULAR
+    layout(location = 0) out vec4 outColor;
+    /** With the distance from the camera plane in alpha. */
+    layout(location = 1) out vec4 outAmbientSpecular;
+#endif
 
 void addLight(int index, inout PBRSurface surface) {
     vec4 light0;
@@ -109,6 +118,7 @@ void main() {
     #endif
     PBRLightingUtils_computeProbesContribution(surface);
     #ifdef GLOBAL_ILLUMINATION
+        float probeShare = 1.0;
         #if NB_PROBES >= 1
             // Where less light arrives than at the light probe, there is less to reflect too.
             vec3 probeLight = sphericalHarmonics(surface.normal, g_ShCoeffs);
@@ -117,9 +127,22 @@ void main() {
             #endif
             const vec3 LUMINANCE = vec3(0.2126, 0.7152, 0.0722);
             float share = dot(bounced.rgb, LUMINANCE) / max(dot(probeLight, LUMINANCE), 1e-4);
-            surface.envLightContribution *= mix(1.0, clamp(share, 0.0, 1.0), bounced.a);
+            probeShare = mix(1.0, clamp(share, 0.0, 1.0), bounced.a);
         #endif
-        surface.envLightContribution += bouncedLight;
+        surface.envLightContribution = surface.envLightContribution * probeShare + bouncedLight;
     #endif
-    gl_FragColor = vec4(surface.directLightContribution + surface.envLightContribution + data.emission, 1.0);
+    vec4 color = vec4(surface.directLightContribution + surface.envLightContribution + data.emission, 1.0);
+    #ifdef AMBIENT_SPECULAR
+        outColor = color;
+        // The same again without diffuse light.
+        surface.diffuseColor = vec3(0.0);
+        surface.envLightContribution = vec3(0.0);
+        PBRLightingUtils_computeProbesContribution(surface);
+        #ifdef GLOBAL_ILLUMINATION
+            surface.envLightContribution *= probeShare;
+        #endif
+        outAmbientSpecular = vec4(surface.envLightContribution, -view.z);
+    #else
+        gl_FragColor = color;
+    #endif
 }

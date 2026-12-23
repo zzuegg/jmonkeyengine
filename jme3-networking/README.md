@@ -33,6 +33,69 @@ client.send(0, position);  // the extra channel: old positions never replace new
 float ping = UdpNetwork.getStats(client).getRoundTripTime();
 ```
 
+## Keeping objects in sync
+
+The package `com.jme3.network.sync` sends the state of moving objects to all clients. It works with `Network` and
+`UdpNetwork`. `jme3test.network.TestObjectSync` in jme3-examples is a small game to try it on a simulated bad network.
+
+Both sides describe what is sent, and how precisely:
+
+```java
+static final SyncSchema KART = new SyncSchema("kart");
+static final VectorField POSITION = KART.vector("position", 0.005f);
+static final AngleField HEADING = KART.angle("heading", 12);
+static final VectorField VELOCITY = KART.vector("velocity", 0.005f).ownerOnly();
+
+static final SyncSchema INPUT = new SyncSchema("input");
+static final NumberField STEER = INPUT.number("steer", 1 / 127f);
+
+// 120 simulation steps per second, an update after every 4
+static SyncProtocol protocol() {
+    return new SyncProtocol(120, 4).add(KART).setInput(INPUT);
+}
+```
+
+The server simulates and writes the results into the objects:
+
+```java
+SyncHostedService sync = new SyncHostedService(protocol());
+server.getServices().addService(sync);     // before server.start()
+
+HostedObject kart = sync.create(KART);
+kart.setOwner(connection);                 // the player who controls it
+
+// In each step. The number of the step grows by 1.
+sync.getInput(connection, tick, input);
+simulate(input);
+POSITION.set(kart.getValues(), position);
+sync.update(tick);
+```
+
+Clients show the objects:
+
+```java
+SyncClientService sync = new SyncClientService(protocol());
+client.getServices().addService(sync);     // before client.start()
+sync.addListener(listener);                // told when objects appear and disappear
+
+// In each frame
+sync.update();
+for (RemoteObject kart : sync.getObjects()) {
+    spatial.setLocalTranslation(POSITION.get(kart.getValues(), position));
+}
+```
+
+- **Traffic:** only changed fields are sent, as the difference to what the client has. Objects at rest cost nothing.
+  `setLimits` caps an update, and `setFilter` decides which client gets what, and what is most urgent.
+- **Smoothness:** clients show objects a little in the past, so that there is a later state to move to. The delay
+  follows the network by itself. Call `teleported()` when an object must not glide to its new place.
+- **Own object without delay:** `sync.predict(object, simulation)` sends the player's input, simulates the object on
+  the client at once, and repeats the last steps when the server disagrees. Show the values of the returned
+  `ClientPrediction` for this object. The simulation must do the same as on the server, and its state must be complete.
+- **Fair shots:** players see others in the past. `getViewTick(connection, tick)` tells the server which moment a player
+  saw, and `getValuesAt(moment, null)` where an object was then.
+- **Single events**, such as a finished lap, are better sent as normal reliable messages.
+
 ## Security
 
 Encryption alone doesn't tell a client whom it talks to. Give a public server an identity:

@@ -610,6 +610,26 @@ public interface Renderer {
     }
 
     /**
+     * Runs the ray generation stage of a shader once for each element of a grid.
+     * Its rays run the other ray tracing stages. Resources work as for
+     * {@link #dispatchCompute(Shader, int, int, int)}.
+     * <p>
+     * Hit shaders may trace rays themselves, but not from the hit shaders of
+     * those rays. Some hardware doesn't even allow the first, so it is best to
+     * trace all rays in the ray generation stage.
+     * <p>
+     * Requires {@link Caps#RayTracingPipeline}.
+     *
+     * @param shader the shader, which must have a ray generation stage (not null)
+     * @param width the size of the grid along X
+     * @param height the size of the grid along Y
+     * @param depth the size of the grid along Z
+     */
+    public default void traceRays(Shader shader, int width, int height, int depth) {
+        throw new RendererException("Ray tracing pipelines are not supported by this renderer");
+    }
+
+    /**
      * Builds everything in a scene that changed, so that rays can hit it. This
      * also happens when a shader uses a scene that needs an update, so calling
      * it is only useful to choose the time.

@@ -249,6 +249,7 @@ public class MaterialDef implements ReloadableAsset {
                         // The defines depend on the light mode
                         if (technique.getLightMode() == newTechnique.getLightMode()) {
                             shaders.putAll(newTechnique.compileShaders(technique, changedDefaults,
+                                    newDef.techniques.get(entry.getKey()),
                                     assetManager, renderManager.getRenderer()));
                         }
                     }
@@ -281,7 +282,7 @@ public class MaterialDef implements ReloadableAsset {
             for (TechniqueDef technique : list) {
                 if (technique.usesShaderFile(assetNames)) {
                     newShaders.put(technique, technique.compileShaders(technique,
-                            Collections.emptyList(), assetManager, renderer));
+                            Collections.emptyList(), list, assetManager, renderer));
                 }
             }
         }

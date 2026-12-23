@@ -115,6 +115,17 @@ public final class FrameKeys {
     public static final FrameKey<GBufferObjects> GBUFFER_OBJECTS =
             FrameKey.of("GBufferObjects", GBufferObjects.class);
     /**
+     * The part of {@link #SCENE_COLOR} that surfaces reflect from light probes, for
+     * techniques that replace it with better reflections. {@link Format#RGBA16F},
+     * with the distance from the camera plane in alpha. All channels are 0 where
+     * the lighting did not use the G-buffer. If the distance differs from
+     * {@link #SCENE_DEPTH}, another object covers the pixel.
+     * <p>
+     * Lighting techniques publish it only if a technique
+     * {@link RenderTechnique.Requirements#needs(FrameKey) needs} it.
+     */
+    public static final FrameKey<FrameTexture> AMBIENT_SPECULAR = FrameKey.texture("AmbientSpecular");
+    /**
      * How much of the light of up to four lights reaches the surfaces, one light per
      * channel. 1 means fully lit. {@link #SHADOW_LIGHTS} names the lights.
      */
