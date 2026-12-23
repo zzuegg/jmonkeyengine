@@ -35,6 +35,11 @@ varying vec3 lPosition;
 attribute vec4 inTangent;
 varying vec4 wTangent;
 
+#ifdef TWO_SIDED
+    // Negative if the scale mirrors the object, which swaps the front and back of its triangles.
+    varying float vMirrored;
+#endif
+
 #ifdef USE_FOG
     varying float fogDistance;
     uniform vec3 g_CameraPosition;
@@ -80,6 +85,13 @@ void main(){
     wNormal  = TransformWorldNormal(modelSpaceNorm);
     
     wTangent = vec4(TransformWorldNormal(modelSpaceTan),inTangent.w);
+
+    #ifdef TWO_SIDED
+        vec3 worldAxisX = TransformWorld(vec4(1.0, 0.0, 0.0, 0.0)).xyz;
+        vec3 worldAxisY = TransformWorld(vec4(0.0, 1.0, 0.0, 0.0)).xyz;
+        vec3 worldAxisZ = TransformWorld(vec4(0.0, 0.0, 1.0, 0.0)).xyz;
+        vMirrored = dot(cross(worldAxisX, worldAxisY), worldAxisZ) < 0.0 ? -1.0 : 1.0;
+    #endif
 
     Color = m_BaseColor;
     

@@ -374,6 +374,7 @@ public class GltfLoaderTest {
         assertMaterialParam(pbrMaterial, "AlphaDiscardThreshold", 0.5f);
         Assertions.assertEquals(RenderState.BlendMode.Off, pbrMaterial.getAdditionalRenderState().getBlendMode());
         Assertions.assertEquals(RenderState.FaceCullMode.Off, pbrMaterial.getAdditionalRenderState().getFaceCullMode());
+        assertMaterialParam(pbrMaterial, "TwoSidedLighting", true);
 
         assertMaterialParam(pbrMaterial, "UseVertexColor", true);
     }
@@ -410,6 +411,7 @@ public class GltfLoaderTest {
         assertMaterialParam(pbrMaterial, "AlphaDiscardThreshold", null);
         Assertions.assertEquals(RenderState.BlendMode.Alpha, pbrMaterial.getAdditionalRenderState().getBlendMode());
         Assertions.assertEquals(RenderState.FaceCullMode.Back, pbrMaterial.getAdditionalRenderState().getFaceCullMode());
+        assertMaterialParam(pbrMaterial, "TwoSidedLighting", false);
 
         assertMaterialParam(pbrMaterial, "UseVertexColor", false);
     }
@@ -493,6 +495,7 @@ public class GltfLoaderTest {
         assertMaterialParam(pbrMaterial, "AlphaDiscardThreshold", 0.5f);
         Assertions.assertEquals(RenderState.BlendMode.Off, pbrMaterial.getAdditionalRenderState().getBlendMode());
         Assertions.assertEquals(RenderState.FaceCullMode.Off, pbrMaterial.getAdditionalRenderState().getFaceCullMode());
+        assertMaterialParam(pbrMaterial, "TwoSidedLighting", true);
 
         assertMaterialParam(pbrMaterial, "UseVertexColor", true);
     }
@@ -533,6 +536,7 @@ public class GltfLoaderTest {
         assertMaterialParam(pbrMaterial, "AlphaDiscardThreshold", null);
         Assertions.assertEquals(RenderState.BlendMode.Alpha, pbrMaterial.getAdditionalRenderState().getBlendMode());
         Assertions.assertEquals(RenderState.FaceCullMode.Back, pbrMaterial.getAdditionalRenderState().getFaceCullMode());
+        assertMaterialParam(pbrMaterial, "TwoSidedLighting", false);
 
         assertMaterialParam(pbrMaterial, "UseVertexColor", false);
     }

@@ -91,8 +91,11 @@ public abstract class PBRMaterialAdapter extends MaterialAdapter {
         } else if (param.getName().equals("doubleSided")) {
             boolean doubleSided = (boolean) param.getValue();
             if (doubleSided) {
-                //Note that this is not completely right as normals on the back side will be in the wrong direction.
                 getMaterial().getAdditionalRenderState().setFaceCullMode(RenderState.FaceCullMode.Off);
+                // Other material definitions may not have it.
+                if (getMaterial().getMaterialDef().getMaterialParam("TwoSidedLighting") != null) {
+                    getMaterial().setBoolean("TwoSidedLighting", true);
+                }
             }
             // FaceCulling is a RenderState not a Material Parameter, so return null
             return null;
