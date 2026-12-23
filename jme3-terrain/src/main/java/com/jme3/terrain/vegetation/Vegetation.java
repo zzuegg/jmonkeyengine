@@ -129,6 +129,8 @@ public class Vegetation extends Node {
     private Vector4f cameraParam;
     private Vector4f windParam;
     private Vector4f gustParam;
+    private Vector4f previousWindParam;
+    private Vector4f previousGustParam;
 
     /**
      * For serialization only. Do not use.
@@ -176,9 +178,13 @@ public class Vegetation extends Node {
         cameraParam = new Vector4f();
         windParam = new Vector4f();
         gustParam = new Vector4f();
+        previousWindParam = new Vector4f();
+        previousGustParam = new Vector4f();
         setOverride("VegetationCamera", cameraParam);
         setOverride("VegetationWind", windParam);
         setOverride("VegetationGust", gustParam);
+        setOverride("VegetationPreviousWind", previousWindParam);
+        setOverride("VegetationPreviousGust", previousGustParam);
     }
 
     /**
@@ -530,6 +536,8 @@ public class Vegetation extends Node {
     }
 
     private void updateWind(float tpf) {
+        previousWindParam.set(windParam);
+        previousGustParam.set(gustParam);
         windTime = (windTime + tpf) % WIND_PERIOD;
         gustX += tpf * gustSpeed * windDirection.x;
         gustZ += tpf * gustSpeed * windDirection.y;

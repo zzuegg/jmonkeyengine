@@ -716,7 +716,7 @@ public class VegetationTest extends BaseAWTTest {
             }
             Collections.sort(names);
             Assertions.assertEquals(Arrays.asList("Roughness", "VegetationCamera", "VegetationGust",
-                    "VegetationWind"), names);
+                    "VegetationPreviousGust", "VegetationPreviousWind", "VegetationWind"), names);
         }
     }
 

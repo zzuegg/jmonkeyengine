@@ -272,6 +272,5 @@ them. With deferred lighting, objects that it draws with their own shaders get n
 * Ray traced techniques don't know the shape of a `StreamingTerrain`, and don't see plants.
 * The classes for physics have no shape for `StreamingTerrain` yet.
 * The sky has no moon and no stars.
-* Thin grass can shimmer without anti-aliasing. `TemporalAntiAliasing` can blur plants a little while the wind moves
-  them.
+* Thin grass can shimmer without anti-aliasing. `TemporalAntiAliasing` helps, also while the wind moves the plants.
 * There are no measurements on real graphics cards. Clouds, dense grass and the ocean are the parts to watch.
