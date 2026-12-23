@@ -33,6 +33,7 @@ package com.jme3.post.technique;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.DesktopAssetManager;
@@ -70,7 +71,15 @@ class TechniqueSerializationTest {
         autoExposure.setIgnoredParts(0.3f, 0.4f);
         autoExposure.setCenterWeight(0.6f);
 
+        GroundTruthAmbientOcclusion occlusion = new GroundTruthAmbientOcclusion();
+        occlusion.setRadius(2.5f);
+        occlusion.setIntensity(1.5f);
+        occlusion.setQuality(GroundTruthAmbientOcclusion.Quality.HIGH);
+        occlusion.setBentNormals(true);
+        occlusion.setTemporal(false);
+
         FrameGraph graph = new FrameGraph(assetManager);
+        graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, occlusion);
         graph.setTechnique(RenderSlots.EXPOSURE, autoExposure);
         graph.setTechnique(RenderSlots.ANTI_ALIASING, antiAliasing);
         graph.setTechnique(RenderSlots.BLOOM, fft, mip);
@@ -100,6 +109,12 @@ class TechniqueSerializationTest {
         assertEquals(0.3f, loadedExposure.getDarkestPart());
         assertEquals(0.4f, loadedExposure.getBrightestPart());
         assertEquals(0.6f, loadedExposure.getCenterWeight());
+        GroundTruthAmbientOcclusion loadedOcclusion = loaded.getTechnique(GroundTruthAmbientOcclusion.class);
+        assertEquals(2.5f, loadedOcclusion.getRadius());
+        assertEquals(1.5f, loadedOcclusion.getIntensity());
+        assertEquals(GroundTruthAmbientOcclusion.Quality.HIGH, loadedOcclusion.getQuality());
+        assertTrue(loadedOcclusion.isBentNormals());
+        assertFalse(loadedOcclusion.isTemporal());
         assertEquals(8, loaded.getTechnique(TemporalAntiAliasing.class).getFrames());
     }
 }
