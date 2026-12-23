@@ -124,6 +124,7 @@ include 'jme3-ios'
 // Example projects
 include 'jme3-examples'
 include 'jme3-awt-dialogs'
+include 'jme3-editor'
 
 if (isAndroidExamplesTaskRequested()) {
     def androidSdk = findAndroidSdk()

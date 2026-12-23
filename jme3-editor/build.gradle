@@ -1,0 +1,52 @@
+// A scene editor. Games don't need this module.
+plugins {
+    id 'application'
+}
+
+application {
+    mainClass = 'com.jme3.editor.SceneEditor'
+    applicationDefaultJvmArgs = ['--enable-native-access=ALL-UNNAMED']
+}
+
+// Only started as a program, so it does not have to stay on the engine's Java 11.
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
+}
+
+dependencies {
+    implementation project(':jme3-core')
+    implementation project(':jme3-effects')
+    implementation project(':jme3-terrain')
+    implementation project(':jme3-ui')
+    runtimeOnly project(':jme3-desktop')
+    runtimeOnly project(':jme3-jogg')
+    runtimeOnly project(':jme3-lwjgl3')
+    runtimeOnly project(':jme3-plugins')
+    runtimeOnly project(':jme3-plugins-json')
+    runtimeOnly project(':jme3-plugins-json-gson')
+    // Materials with refraction need the Slang compiler.
+    runtimeOnly project(':jme3-slang')
+    runtimeOnly project(path: ':jme3-slang', configuration: 'slangNatives')
+
+    testImplementation project(':jme3-desktop')
+    testImplementation libs.jme3.testdata
+    testImplementation project(':jme3-plugins')
+}
+
+// It is an application, so games have nothing to depend on.
+tasks.withType(AbstractPublishToMaven).configureEach {
+    enabled = false
+}
+
+tasks.named('run') {
+    workingDir = rootDir
+}
+
+// Uses the editor like a person, and saves a picture of each screen.
+// Example: ./gradlew :jme3-editor:editorPictures -Ppictures="build/pictures 1600 960"
+tasks.register('editorPictures', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.jme3.editor.EditorPictures'
+    jvmArgs = ['--enable-native-access=ALL-UNNAMED']
+    args = (project.findProperty('pictures') ?: 'build/pictures 1600 960').tokenize()
+}

@@ -14,6 +14,9 @@ MaterialDef Cloud Sea {
         Vector2 Fade : 90.0 620.0
         Float Speed : 1.0
         Boolean UseVertexColor : true
+        // Set by the frame graph
+        Texture2D SunShadowMap -LINEAR
+        Vector4Array SunShadowData
     }
 
     Technique {
@@ -25,6 +28,10 @@ MaterialDef Cloud Sea {
             ViewProjectionMatrix
             CameraPosition
             Time
+        }
+
+        Defines {
+            SUN_SHADOWS : SunShadowMap
         }
     }
 }

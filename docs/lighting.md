@@ -161,8 +161,9 @@ graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, new ProbeGlobalIllumination(
 
 Light reflected by walls and floors, light of glowing objects and light of the sky, without anything to prepare. Lights
 and objects can move, and no ray tracing is needed. Lamps and area lights do not shine through walls here, also without
-`LampShadows`. Only objects that `DeferredLighting` lights itself receive it. Walls
-should be at least a fifth as thick as the distance between probes (`setSpacing`), or light comes through.
+`LampShadows`. All lighting techniques show bounced light, also on transparent objects. Objects that are not in the
+G-buffer need `PBRLighting`, `Lighting`, or a material that reads it (see `GlobalIllumination.slang` or `.glsllib`).
+Walls should be at least a fifth as thick as the distance between probes (`setSpacing`), or light comes through.
 
 ### Skin, wax and leaves
 

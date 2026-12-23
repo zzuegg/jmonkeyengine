@@ -83,6 +83,8 @@ float getSunLight() {
             return SunShadows_getLight(otherSide, toSun, error);
         }
     #endif
+    // This also holds for surfaces that look away from the sun, which leaves need: they are thin,
+    // so the sun behind them shines through.
     float light = SunShadows_getLightPastObjects(fromCamera, normal, error);
     if (light > 0.0 && m_ContactShadowLength > 0.0 && m_SunShadowData[3].x > 0.0) {
         light = min(light, SunShadows_fade(getContactLight(view, normal * toWorld, pixelSize, error), distance));

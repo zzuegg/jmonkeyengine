@@ -41,6 +41,8 @@ public final class RemoteObject {
     private static final int STATES = ClientView.MAX_BASE_UPDATES + 1;
     private static final int SAMPLES = 64;
     private static final double SMOOTHING_HALF_LIFE = 0.08;
+    /** After longer frames, everything jumps anyway. In seconds. */
+    private static final double LONG_FRAME = 0.1;
 
     private final int id;
     final SyncSchema schema;
@@ -223,7 +225,7 @@ public final class RemoteObject {
     void show(double tick, double seconds, double maxExtrapolation) {
         int cut = values.cut;
         int last = sampleTick(sampleCount - 1);
-        boolean surprised = waitingAfter >= 0 && waitingAfter != last;
+        boolean surprised = waitingAfter >= 0 && waitingAfter != last && seconds < LONG_FRAME;
         if (surprised) {
             // the movement was continued or stopped by guess, and would be here
             if (waitingAfter == sampleTick(0)) {

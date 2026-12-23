@@ -752,6 +752,11 @@ class TestAmbientOcclusion {
             occlusion.setAmbientShareInAlpha(false);
         });
         repeat(steps, 15);
+        steps.add(app -> {
+            occlusion.setAmbientShareInAlpha(true);
+            occlusion.setUnknownAmbientShare(0.5f);
+        });
+        repeat(steps, 15);
         steps.add(app -> app.getRootNode().detachAllChildren());
         List<Frame> last = new ArrayList<>();
         int[] next = new int[1];
@@ -767,8 +772,8 @@ class TestAmbientOcclusion {
                 last.add(frame);
             }
         });
-        double[] darkening = new double[4];
-        for (int i = 0; i < 4; i++) {
+        double[] darkening = new double[5];
+        for (int i = 0; i < 5; i++) {
             Frame frame = last.get(i);
             for (int y = 0; y < HEIGHT / 2; y++) {
                 for (int x = 0; x < WIDTH; x++) {
@@ -779,12 +784,13 @@ class TestAmbientOcclusion {
             darkening[i] /= WIDTH * HEIGHT / 2;
             save(frame, "ao-share-" + i);
         }
-        System.out.printf("ambient share 1: %.5f darker, 0.5: %.5f, 0: %.5f, turned off: %.5f%n", darkening[0],
-                darkening[1], darkening[2], darkening[3]);
+        System.out.printf("ambient share 1: %.5f darker, 0.5: %.5f, 0: %.5f, turned off: %.5f, unknown: %.5f%n",
+                darkening[0], darkening[1], darkening[2], darkening[3], darkening[4]);
         assertTrue(darkening[0] > 0.005, "No occlusion: " + darkening[0]);
         assertTrue(Math.abs(darkening[1] / darkening[0] - 0.5) < 0.03, "Half: " + darkening[1]);
         assertTrue(Math.abs(darkening[2]) < 1e-4, "Direct light is darker by " + darkening[2]);
         assertTrue(Math.abs(darkening[3] - darkening[0]) < 0.0005, "Turned off: " + darkening[3]);
+        assertTrue(Math.abs(darkening[4] / darkening[0] - 0.5) < 0.03, "Unknown: " + darkening[4]);
     }
 
     /** Lights in further passes are not lost, and the ambient light still gets darker. */

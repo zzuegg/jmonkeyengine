@@ -41,6 +41,7 @@ import com.jme3.renderer.Limits;
 import com.jme3.renderer.RenderManager;
 import com.jme3.scene.Geometry;
 import com.jme3.util.SafeArrayList;
+import java.util.Arrays;
 
 /**
  * Counts the textures of objects. Hardware may allow no more than 16 in a fragment shader,
@@ -53,6 +54,12 @@ public final class TextureUnits {
     private static final int GUARANTEED = 16;
     /** The most light probes that shaders blend. */
     private static final int MAX_PROBES = 3;
+
+    /**
+     * Textures of ClusteredLights, which decides last whether they fit. Their overrides can still
+     * be as they were for the object that was drawn before.
+     */
+    private static final String[] LIGHT_PARAMS = {"ClusterLights", "ClusterIndices", "AreaLightTable"};
 
     private TextureUnits() {
     }
@@ -79,6 +86,25 @@ public final class TextureUnits {
             return true;
         }
         return count(material, own, forced, names) + countProbes(geometry.getWorldLightList()) <= free;
+    }
+
+    /**
+     * Like {@link #fit(Geometry, RenderManager, String...)}, but leaves a place for the textures
+     * of clustered lights if the running pass has them. For everything that is decided before the
+     * lights of an object are known. Without a place for them, the result would depend on the
+     * object that was drawn before.
+     */
+    static boolean fitWithLights(Geometry geometry, RenderManager renderManager, String... names) {
+        SafeArrayList<MatParamOverride> forced = renderManager.getForcedMatParams();
+        MaterialDef definition = geometry.getMaterial().getMaterialDef();
+        String[] all = names;
+        for (String name : LIGHT_PARAMS) {
+            if (isForced(forced, name) && definition.getMaterialParam(name) != null) {
+                all = Arrays.copyOf(all, all.length + 1);
+                all[all.length - 1] = name;
+            }
+        }
+        return fit(geometry, renderManager, all);
     }
 
     /**
@@ -142,6 +168,16 @@ public final class TextureUnits {
         for (int i = start; i < overrides.size(); i++) {
             MatParamOverride override = overrides.get(i);
             if (override.isEnabled() && override.getName().equals(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Tests whether the running pass can set a parameter, also if not for the last object. */
+    private static boolean isForced(SafeArrayList<MatParamOverride> forced, String name) {
+        for (int i = 0; i < forced.size(); i++) {
+            if (forced.get(i).getName().equals(name)) {
                 return true;
             }
         }

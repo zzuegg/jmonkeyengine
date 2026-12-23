@@ -8,6 +8,8 @@ MaterialDef Solid Shadow {
         Color Dusk : 1.20 0.34 1.05 1.0
         Color Afterglow : 1.0 0.50 0.42 1.0
         Texture2D CloudNoise -LINEAR
+        // Set by the frame graph, see ShaderLib/AmbientShare.glsllib
+        Texture2D SunShadowMap -LINEAR
     }
 
     Technique {
@@ -17,6 +19,10 @@ MaterialDef Solid Shadow {
         WorldParameters {
             WorldViewProjectionMatrix
             Time
+        }
+
+        Defines {
+            SUN_SHADOWS : SunShadowMap
         }
 
         RenderState {

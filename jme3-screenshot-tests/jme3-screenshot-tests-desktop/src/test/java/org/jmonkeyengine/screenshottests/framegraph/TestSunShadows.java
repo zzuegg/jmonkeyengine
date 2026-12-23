@@ -366,7 +366,7 @@ class TestSunShadows {
         }
     }
 
-    /** Compares all pixels with where the shadow of a long plate must be, in all cascades. */
+    /** Compares all pixels with where the shadow of a long plate must be, in all cascades, also with sharp edges. */
     @Test
     void shadowsAreAtTheRightPlace() throws Exception {
         Vector3f direction = new Vector3f(1f, -1.5f, 0.3f).normalizeLocal();
@@ -378,14 +378,18 @@ class TestSunShadows {
             // Above the view.
             add(app, new Box(1.5f, 0.001f, 100f), ColorRGBA.White, 0f, height, -100f);
             look(2f, 2f, 5f, 2f, -4f, -20f);
-        }, List.of(app -> { }, app -> look(12f, 2.4f, -30f, 2f, 0f, -50f)));
+        }, List.of(app -> { }, app -> look(12f, 2.4f, -30f, 2f, 0f, -50f), app -> {
+            shadows.setMaxSoftness(0f);
+            look(2f, 2f, 5f, 2f, -4f, -20f);
+        }, app -> look(12f, 2.4f, -30f, 2f, 0f, -50f)));
         Vector3f shift = direction.mult(height / -direction.y);
         Vector3f[][] views = {{new Vector3f(2f, 2f, 5f), new Vector3f(2f, -4f, -20f)},
             {new Vector3f(12f, 2.4f, -30f), new Vector3f(2f, 0f, -50f)}};
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < frames.size(); i++) {
             HdrRenderer.Frame frame = frames.get(i);
             frame.save("sun-shadows-plate-" + i, 1f);
-            look(views[i][0].x, views[i][0].y, views[i][0].z, views[i][1].x, views[i][1].y, views[i][1].z);
+            Vector3f[] view = views[i % 2];
+            look(view[0].x, view[0].y, view[0].z, view[1].x, view[1].y, view[1].z);
             camera.update();
             float max = 0f;
             for (int k = 1; k < frame.rgba.length; k += 4) {

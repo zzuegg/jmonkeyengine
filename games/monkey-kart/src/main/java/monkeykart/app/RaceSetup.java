@@ -52,6 +52,15 @@ public final class RaceSetup {
         return difficulty + 0.3f * (0.5f - strongestFirst.indexOf(driver) / (float) strongestFirst.size());
     }
 
+    /** @return whether beginners should get help on the track */
+    boolean isEasy() {
+        return mode != Mode.TIME_TRIAL && difficulty < 0.4f;
+    }
+
+    boolean isMedium() {
+        return mode != Mode.TIME_TRIAL && !isEasy() && difficulty < 0.8f;
+    }
+
     /** One player alone, against the clock. */
     public static RaceSetup timeTrial(String track, Driver player) {
         return new RaceSetup(Mode.TIME_TRIAL, track, List.of(player), 1, 0f, 1L);

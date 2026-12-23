@@ -9,7 +9,10 @@ import com.jme3.scene.Spatial;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.Sounds;
 
-/** Fills the glow and throws Jaime into the air, where he can fly with the Lantern Wings. */
+/**
+ * Fills the glow and throws Jaime into the air, where he can fly with the Lantern Wings. He has to jump in it, so that
+ * nobody who only walks past is thrown into the sea.
+ */
 public final class GlowFlower extends Entity {
 
     private static final ColorRGBA GLOW = new ColorRGBA(1, .75f, .25f, 1);
@@ -39,7 +42,11 @@ public final class GlowFlower extends Entity {
         float dx = p.x - at.x;
         float dz = p.z - at.z;
         float dy = p.y - at.y;
-        if (rest <= 0 && session.isPlaying() && dx * dx + dz * dz < .8f && dy > -.3f && dy < 1.1f) {
+        boolean here = rest <= 0 && session.isPlaying() && dx * dx + dz * dz < .8f && dy > -.3f && dy < 1.1f;
+        if (here && session.getPlayer().isGrounded()) {
+            squash = Math.max(squash, .3f);
+            session.offer("Jump, and the glow flower throws you up", null);
+        } else if (here) {
             rest = 1;
             squash = 1;
             session.getPlayer().launch(17);

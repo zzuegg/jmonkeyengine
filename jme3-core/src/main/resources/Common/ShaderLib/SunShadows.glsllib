@@ -155,6 +155,10 @@ float SunShadows_sampleCascade(int cascade, SunShadows_Receiver receiver, float 
     float largest = max(min(receiver.depth / depthScale * tangent, m_SunShadowData[8].x), smallest);
 
     int nearCascade = SunShadows_coarsen(cascade, smallest, 4.0);
+    if (m_SunShadowData[8].x == 0.0) {
+        // All edges are equally sharp, so there is no need to look for what throws the shadow.
+        return SunShadows_filter(nearCascade, receiver, smallest);
+    }
     vec3 near = SunShadows_findBlockers(nearCascade, receiver, smallest, 4);
     vec3 far = SunShadows_findBlockers(SunShadows_coarsen(nearCascade, largest, 8.0), receiver,
             largest, 12);

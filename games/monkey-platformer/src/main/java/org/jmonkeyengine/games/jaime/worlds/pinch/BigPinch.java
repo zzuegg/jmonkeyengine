@@ -73,6 +73,8 @@ public final class BigPinch extends Entity {
     private final List<Level.Marker> rocks = new ArrayList<>();
     private final List<Volley> volleys = new ArrayList<>();
     private final CollisionMesh dome = new CollisionMesh(dome(WIDE, HIGH, 0));
+    /** Keeps the camera from looking under him, or into him, while he stands on his legs. */
+    private final CollisionMesh skirt = new CollisionMesh(dome(WIDE + .2f, HIGH + BELLY, 0));
     private final PinchView view;
 
     private final Vector3f position;
@@ -112,6 +114,8 @@ public final class BigPinch extends Entity {
         session.getQuests().add(GROUP, false);
         dome.moveTo(position, Quaternion.IDENTITY, 0);
         session.getLevel().getWorld().add(dome);
+        skirt.setSolid(false);
+        session.getLevel().getWorld().add(skirt);
         view = new PinchView(session.getAssets(), session.getCamera(), node);
         node.setLocalTranslation(home);
     }
@@ -171,7 +175,8 @@ public final class BigPinch extends Entity {
         }
         volleys.removeIf(v -> !v.step(session, position, 3));
         if (act != Act.WAIT && act != Act.BEATEN) {
-            session.keepInView(position);
+            // someone tiny looks up at him, also from below
+            session.keepInView(player.getSize() < 1 && !isBare() ? position.add(0, HIGH, 0) : position);
             unhurt += dt;
             if (unhurt > HINT_TIME) {
                 unhurt = 0;
@@ -691,6 +696,9 @@ public final class BigPinch extends Entity {
         // in the last round it is the empty shell
         float height = isBare() ? -RAISED : high ? BELLY : 0;
         dome.moveTo(shell.add(0, height, 0), Quaternion.IDENTITY, dt);
+        dome.setHidingView(!high);
+        skirt.setEnabled(high || act == Act.HOP);
+        skirt.moveTo(new Vector3f(position.x, home.y, position.z), Quaternion.IDENTITY, dt);
     }
 
     // --- walking ---------------------------------------------------------------------------------------

@@ -3,7 +3,7 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
 #import "Common/ShaderLib/GBuffer.glsllib"
 
-// Writes plants without light through their leaves into the G-buffer. Lights are applied later.
+// Writes plants into the G-buffer. Lights are applied later.
 #ifndef NB_PROBES
     #define NB_PROBES 0
 #endif
@@ -25,12 +25,22 @@ uniform mat4 g_ViewMatrix;
 #import "Common/ShaderLib/ViewDirection.glsllib"
 #import "Common/MatDefs/Vegetation/VegetationSurface.glsllib"
 
+#ifdef TRANSLUCENCY
+    uniform vec4 m_Translucency;
+#endif
+
 void main() {
     float translucency;
     PBRSurface surface = Vegetation_readSurface(translucency);
     GBufferSurface result = PBRGBuffer_fromSurface(surface);
     #ifdef VEGETATION_COVERED
         GBuffer_setDiffuseAndSpecular(result, surface.diffuseColor, surface.fZero * VEGETATION_REFLECTANCE);
+    #endif
+    #ifdef TRANSLUCENCY
+        // Leaves that glow are drawn forward, but probes for bounced light see them here.
+        if (result.emission == vec3(0.0)) {
+            GBuffer_setLeaf(result, m_Translucency.rgb * translucency);
+        }
     #endif
     GBuffer_write(result);
 }

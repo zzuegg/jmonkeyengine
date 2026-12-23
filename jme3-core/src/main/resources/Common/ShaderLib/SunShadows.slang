@@ -139,6 +139,10 @@ float sampleCascade(int cascade, Receiver receiver, float pixelSize) {
     float largest = max(min(receiver.depth / depthScale * tangent, m_SunShadowData[8].x), smallest);
 
     int nearCascade = coarsen(cascade, smallest, 4.0);
+    if (m_SunShadowData[8].x == 0.0) {
+        // All edges are equally sharp, so there is no need to look for what throws the shadow.
+        return filterLight(nearCascade, receiver, smallest);
+    }
     float3 close = findBlockers(nearCascade, receiver, smallest, 4);
     float3 wide = findBlockers(coarsen(nearCascade, largest, 8.0), receiver,
             largest, 12);

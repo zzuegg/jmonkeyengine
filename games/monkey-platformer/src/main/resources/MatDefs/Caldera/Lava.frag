@@ -1,4 +1,5 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
+#import "ShaderLib/AmbientShare.glsllib"
 
 uniform sampler2D m_Noise;
 uniform float m_Crust;
@@ -23,7 +24,7 @@ void main(){
         float slow = texture2D(m_Noise, p * vec2(0.09, 0.05)).g;
         float fast = texture2D(m_Noise, p * vec2(0.23, 0.11) + vec2(0.0, g_Time * 0.12)).g;
         float heat = 0.26 + 0.85 * slow * fast + 0.30 * (fast - 0.5);
-        gl_FragColor = vec4(glow(heat) * m_Heat, 0.9);
+        gl_FragColor = vec4(glow(heat) * m_Heat, AMBIENT_SHARE_GLOW);
     #else
     vec2 p = wPosition.xz;
     vec2 drift = vec2(g_Time * 0.021, g_Time * 0.013);
@@ -56,6 +57,6 @@ void main(){
 
     vec3 color = mix(glow(hot) * m_Heat, crust, solid);
     // What is left of the heat in the cracks of a full crust
-    gl_FragColor = vec4(color, 0.9);
+    gl_FragColor = vec4(color, AMBIENT_SHARE_GLOW);
     #endif
 }
