@@ -94,6 +94,11 @@ MaterialDef Vegetation {
         Float PCFEdge
         Float ShadowMapSize
         Boolean BackfaceShadows : false
+        // set by CascadedSunShadows, see SunShadows.glsllib and SunLightMap.glsllib
+        Texture2D SunShadowMap -LINEAR
+        Vector4Array SunShadowData
+        Texture2D SunLightMap -LINEAR
+        Vector4Array SunLightMapData
 
         // ---- fog ----
         Boolean UseFog
@@ -147,6 +152,8 @@ MaterialDef Vegetation {
             FOG_LINEAR : LinearFog
             FOG_EXP : ExpFog
             FOG_EXPSQ : ExpSqFog
+            SUN_SHADOWS : SunShadowMap
+            SUN_LIGHT_MAP : SunLightMap
         }
     }
 

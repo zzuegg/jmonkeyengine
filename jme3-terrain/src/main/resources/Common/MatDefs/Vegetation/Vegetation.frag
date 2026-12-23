@@ -90,7 +90,12 @@ void main() {
                     lightData0.w, lightData1.w, lightData2.w, lightData2.xyz);
             PBRLightingUtils_computeLightInWorldSpace(
                     surface.position, surface.normal, surface.viewDir, light);
-            transmitted += getTransmittedLight(surface, light);
+            vec3 through = getTransmittedLight(surface, light);
+            #ifdef SUN_SHADOWS
+                through *= SunShadows_getLight(lightData0.w, lightData1.xyz, surface.position,
+                        surface.geometryNormal);
+            #endif
+            transmitted += through;
         #endif
     }
     PBRLightingUtils_computeProbesContribution(surface);
