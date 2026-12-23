@@ -36,6 +36,7 @@ import com.jme3.bullet.PhysicsTickListener;
 import com.jme3.bullet.collision.shapes.BoxCollisionShape;
 import com.jme3.bullet.collision.shapes.CapsuleCollisionShape;
 import com.jme3.bullet.collision.shapes.CollisionShape;
+import com.jme3.bullet.collision.shapes.CompoundCollisionShape;
 import com.jme3.bullet.collision.shapes.HullCollisionShape;
 import com.jme3.bullet.joints.HingeJoint;
 import com.jme3.bullet.joints.PhysicsJoint;
@@ -224,5 +225,28 @@ public class JoltWorldTest {
             assertEquals(3f * space.getGravity(new Vector3f()).length() * STEP, joint.getAppliedImpulse(), 0.05f);
             space.destroy();
         }
+    }
+
+    @Test
+    public void testScaledChildShape() {
+        PhysicsSpace space = createSpace();
+        PhysicsRigidBody floor = new PhysicsRigidBody(new BoxCollisionShape(new Vector3f(9f, 1f, 9f)), 0f);
+        floor.setPhysicsLocation(new Vector3f(0f, -1f, 0f));
+        space.add(floor);
+        BoxCollisionShape child = new BoxCollisionShape(new Vector3f(0.5f, 0.5f, 0.5f));
+        CompoundCollisionShape shape = new CompoundCollisionShape();
+        shape.addChildShape(child, new Vector3f());
+        PhysicsRigidBody body = new PhysicsRigidBody(shape, 1f);
+        body.setPhysicsLocation(new Vector3f(0f, 5f, 0f));
+        space.add(body);
+        for (int i = 2; i < 4; ++i) { // the second change must count as well
+            child.setScale(new Vector3f(i, i, i));
+            body.setPhysicsLocation(new Vector3f(0f, 5f, 0f));
+            for (int k = 0; k < 180; ++k) {
+                space.update(STEP, 1);
+            }
+            assertEquals(0.5f * i, body.getPhysicsLocation().y, 0.05f);
+        }
+        space.destroy();
     }
 }

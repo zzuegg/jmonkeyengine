@@ -141,6 +141,11 @@ public class SkinningControl extends AbstractControl implements ParallelControl,
     private transient boolean externalSkinning = false;
 
     /**
+     * False while the joints don't move. Neither cloned nor saved.
+     */
+    private transient boolean armatureUpdated = true;
+
+    /**
      * Serialization only. Do not use.
      */
     protected SkinningControl() {
@@ -272,6 +277,25 @@ public class SkinningControl extends AbstractControl implements ParallelControl,
     }
 
     /**
+     * Selects whether this control updates its armature in each frame. A
+     * {@link com.jme3.anim.crowd.CrowdNode} switches this off for characters
+     * that it draws from baked clips. The setting is neither cloned nor saved.
+     *
+     * @param armatureUpdated true to update the armature (default=true)
+     */
+    public void setArmatureUpdated(boolean armatureUpdated) {
+        this.armatureUpdated = armatureUpdated;
+    }
+
+    /**
+     * @return true if this control updates its armature
+     * @see #setArmatureUpdated(boolean)
+     */
+    public boolean isArmatureUpdated() {
+        return armatureUpdated;
+    }
+
+    /**
      * Recursively finds and adds animated geometries to the targets list.
      *
      * @param sp The spatial to search within.
@@ -382,7 +406,9 @@ public class SkinningControl extends AbstractControl implements ParallelControl,
     @Override
     protected void controlUpdate(float tpf) {
         meshUpdateRequired = true; // Mark for mesh update on next render pass
-        armature.update();
+        if (armatureUpdated) {
+            armature.update();
+        }
     }
 
     /**
@@ -445,6 +471,7 @@ public class SkinningControl extends AbstractControl implements ParallelControl,
 
         this.armature = cloner.clone(armature);
         this.externalSkinning = false;
+        this.armatureUpdated = true;
 
         // If the targets were cloned then this will clone them.  If the targets
         // were shared then this will share them.

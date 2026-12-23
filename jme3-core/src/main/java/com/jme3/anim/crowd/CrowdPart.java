@@ -70,7 +70,15 @@ final class CrowdPart {
     }
 
     void updateModelBound() {
-        group.getJointBounds().computeBound(member.getSkinningMatrices(), modelBound);
+        if (!member.isBaked()) {
+            group.getJointBounds().computeBound(member.getSkinningMatrices(), modelBound);
+            return;
+        }
+        ClipFollower follower = member.getFollower();
+        group.getClipBound(member.getSkeleton(), follower.getClip()).clone(modelBound);
+        if (follower.getPreviousClip() != null) {
+            modelBound.mergeLocal(group.getClipBound(member.getSkeleton(), follower.getPreviousClip()));
+        }
     }
 
     BoundingVolume updateWorldBound() {

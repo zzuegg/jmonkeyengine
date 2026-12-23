@@ -47,6 +47,10 @@ public final class PoseMask {
      */
     final float[] transformWeights;
     final float[] morphWeights;
+    /**
+     * a weight for each property, not for each of its components
+     */
+    final float[] propertyWeights;
 
     /**
      * Creates a mask that affects nothing.
@@ -57,11 +61,12 @@ public final class PoseMask {
         this.layout = layout;
         this.transformWeights = new float[layout.getTargetCount() + 1];
         this.morphWeights = new float[layout.getMorphWeightCount()];
+        this.propertyWeights = new float[layout.getPropertyCount()];
     }
 
     /**
-     * Creates a mask from a simple yes-or-no mask. The root motion and morph
-     * targets are not affected.
+     * Creates a mask from a simple yes-or-no mask. The root motion, morph
+     * targets and properties are not affected.
      *
      * @param layout what the pose consists of (not null, alias created)
      * @param mask which targets to affect (not null)
@@ -134,5 +139,25 @@ public final class PoseMask {
      */
     public void setMorphWeights(float weight) {
         Arrays.fill(morphWeights, weight);
+    }
+
+    /**
+     * Changes how much all animated properties are affected, such as those of
+     * materials and lights.
+     *
+     * @param weight the desired weight, from 0 to 1
+     */
+    public void setPropertyWeights(float weight) {
+        Arrays.fill(propertyWeights, weight);
+    }
+
+    /**
+     * Changes how much one animated property is affected.
+     *
+     * @param property the index of the property in the layout
+     * @param weight the desired weight, from 0 to 1
+     */
+    public void setPropertyWeight(int property, float weight) {
+        propertyWeights[property] = weight;
     }
 }

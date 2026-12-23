@@ -43,7 +43,7 @@ final class Explorer {
             lantern = marker.kind().equals("lantern");
         }
 
-        /** The same rules as in the entities Mango and Lantern. */
+        /** The same rules as in the entities, only a little stricter for flowers and chimes. */
         boolean touches(Vector3f body) {
             float dx = body.x - marker.position().x;
             float dy = body.y + .6f - marker.position().y;
@@ -103,7 +103,7 @@ final class Explorer {
         body = new PlayerBody(level.getWorld(), level.getVines(), (event, strength) -> { });
         body.setSeaLevel(level.getSeaLevel());
         for (Level.Marker m : level.getMarkers()) {
-            if (m.kind().equals("mango") || m.kind().equals("lantern")) {
+            if (List.of("mango", "lantern", "chime", "glowflower").contains(m.kind())) {
                 goals.add(new Goal(m));
             }
         }

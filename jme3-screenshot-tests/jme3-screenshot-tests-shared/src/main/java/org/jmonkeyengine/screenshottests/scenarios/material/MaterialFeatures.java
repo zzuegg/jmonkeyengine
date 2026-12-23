@@ -53,6 +53,7 @@ import com.jme3.scene.shape.Sphere;
 import com.jme3.shader.VarType;
 import com.jme3.util.BufferUtils;
 import com.jme3.util.TangentBinormalGenerator;
+import java.nio.FloatBuffer;
 import java.util.function.Function;
 import org.jmonkeyengine.screenshottests.testframework.Scenario;
 import org.jmonkeyengine.screenshottests.testframework.ScreenshotTest;
@@ -137,6 +138,20 @@ abstract class MaterialFeatures extends BaseAppState {
         geometry.rotate(0.4f, 0.5f, 0);
         place(geometry);
         root.attachChild(geometry);
+        return material;
+    }
+
+    /**
+     * Adds a box with a tiny mesh that is scaled up, as large objects are.
+     */
+    protected Material addScaled() {
+        Material material = add();
+        FloatBuffer positions = getLast().getMesh().getFloatBuffer(VertexBuffer.Type.Position);
+        for (int i = 0; i < positions.limit(); i++) {
+            positions.put(i, positions.get(i) / 20000);
+        }
+        getLast().getMesh().updateBound();
+        getLast().setLocalScale(20000);
         return material;
     }
 
@@ -249,21 +264,32 @@ abstract class MaterialFeatures extends BaseAppState {
      * Adds spheres that are drawn as instances of one mesh.
      */
     protected Material addInstanced() {
+        return addInstanced(createSphere());
+    }
+
+    /**
+     * Adds instances of a mesh, which should have a size of about 0.6.
+     */
+    protected Material addInstanced(Mesh mesh) {
         Material material = new Material(assetManager, definition);
-        InstancedNode node = createInstances(material);
+        InstancedNode node = createInstances(mesh, material);
         place(node);
         root.attachChild(node);
         return material;
     }
 
-    /**
-     * Creates spheres that are drawn as instances of one mesh.
-     */
-    static InstancedNode createInstances(Material material) {
-        material.setBoolean("UseInstancing", true);
-        InstancedNode node = new InstancedNode("Instanced");
+    static Mesh createSphere() {
         Mesh mesh = new Sphere(12, 12, 0.3f);
         TangentBinormalGenerator.generate(mesh);
+        return mesh;
+    }
+
+    /**
+     * Creates a node that draws 4 instances of a mesh.
+     */
+    static InstancedNode createInstances(Mesh mesh, Material material) {
+        material.setBoolean("UseInstancing", true);
+        InstancedNode node = new InstancedNode("Instanced");
         for (int i = 0; i < 4; i++) {
             Geometry geometry = new Geometry("Instance " + i, mesh);
             geometry.setMaterial(material);

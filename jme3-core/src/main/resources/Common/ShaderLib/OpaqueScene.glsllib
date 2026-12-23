@@ -1,0 +1,83 @@
+#ifndef __OPAQUE_SCENE_UTIL__
+#define __OPAQUE_SCENE_UTIL__
+
+// Lets transparent materials see the opaque scene behind them, for refraction, soft edges
+// and fog in liquids. The material definition needs these parameters, and a define for the
+// first one:
+//
+//     Boolean UseOpaqueColorMap
+//     Texture2D OpaqueColorMap
+//     Texture2D OpaqueDepthMap
+//     Vector3 OpaqueSceneInfo
+//
+// Materials set UseOpaqueColorMap to true. A frame graph sets the others while it draws
+// the transparent bucket. Without a frame graph, OpaqueScene_isAvailable() is false.
+
+uniform sampler2D m_OpaqueColorMap;
+uniform sampler2D m_OpaqueDepthMap;
+// The part of the textures that the screen fills, and the number of mip maps to use.
+uniform vec3 m_OpaqueSceneInfo;
+
+bool OpaqueScene_isAvailable() {
+    return m_OpaqueSceneInfo.z > 0.0;
+}
+
+// The distance from the camera along the view direction, in world units.
+float OpaqueScene_distance(vec2 screenCoord) {
+    return textureLod(m_OpaqueDepthMap, screenCoord * m_OpaqueSceneInfo.xy, 0.0).r;
+}
+
+vec3 OpaqueScene_level(vec2 texCoord, float level) {
+    // A cubic B-spline with four samples. Bilinear samples of small levels show squares.
+    vec2 size = vec2(textureSize(m_OpaqueColorMap, int(level)));
+    vec2 position = texCoord * size - 0.5;
+    vec2 cell = floor(position);
+    vec2 f = position - cell;
+    vec2 f2 = f * f;
+    vec2 f3 = f2 * f;
+    vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
+    vec2 w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
+    vec2 w3 = f3 / 6.0;
+    vec2 low = w0 + w1;
+    vec2 high = 1.0 - low;
+    vec2 lowCoord = (cell - 0.5 + w1 / low) / size;
+    vec2 highCoord = (cell + 1.5 + w3 / high) / size;
+    return low.y * (low.x * textureLod(m_OpaqueColorMap, lowCoord, level).rgb
+                + high.x * textureLod(m_OpaqueColorMap, vec2(highCoord.x, lowCoord.y), level).rgb)
+            + high.y * (low.x * textureLod(m_OpaqueColorMap, vec2(lowCoord.x, highCoord.y), level).rgb
+                + high.x * textureLod(m_OpaqueColorMap, highCoord, level).rgb);
+}
+
+// The color of the scene. The level is 0 for a sharp picture, and each further one doubles
+// the width of the blur.
+vec3 OpaqueScene_color(vec2 screenCoord, float level) {
+    level = clamp(level, 0.0, m_OpaqueSceneInfo.z - 1.0);
+    float smaller = floor(level);
+    vec2 texCoord = screenCoord * m_OpaqueSceneInfo.xy;
+    vec3 color = smaller < 1.0 ? textureLod(m_OpaqueColorMap, texCoord, 0.0).rgb
+            : OpaqueScene_level(texCoord, smaller);
+    if (level > smaller) {
+        color = mix(color, OpaqueScene_level(texCoord, smaller + 1.0), level - smaller);
+    }
+    return color;
+}
+
+// The blur of a rough surface that is a given distance in front of what it shows.
+// The roughness is the perceptual one, as in PBR materials.
+float OpaqueScene_blurLevel(float roughness, float indexOfRefraction) {
+    // Nothing is refracted at 1.0, so rough surfaces of such a material are clear.
+    float spread = roughness * clamp(indexOfRefraction * 2.0 - 2.0, 0.0, 1.0);
+    return spread * (m_OpaqueSceneInfo.z - 1.0);
+}
+
+// The color at a refracted place. If something in front of the surface is there, this
+// takes the unrefracted place instead, because the surface can't show it.
+vec3 OpaqueScene_refractedColor(vec2 screenCoord, vec2 refractedCoord, float surfaceDistance, float level) {
+    refractedCoord = clamp(refractedCoord, 0.0, 1.0);
+    if (OpaqueScene_distance(refractedCoord) < surfaceDistance) {
+        refractedCoord = screenCoord;
+    }
+    return OpaqueScene_color(refractedCoord, level);
+}
+
+#endif

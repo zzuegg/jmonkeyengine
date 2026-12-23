@@ -68,7 +68,7 @@ class CastTest {
         assertEquals(9, Cast.load(assets).size());
         Set<String> shared = clips(jaime);
         shared.removeIf(c -> c.contains("Ability_"));
-        assertEquals(38, shared.size());
+        assertEquals(40, shared.size());
         for (Cast.Member m : Cast.load(assets).values()) {
             Spatial model = m.loadModel(assets);
             assertEquals(joints(jaime), joints(model), m.getName());

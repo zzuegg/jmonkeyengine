@@ -31,12 +31,14 @@
  */
 package com.jme3.audio.lwjgl;
 
+import com.jme3.audio.HeadphoneMode;
 import com.jme3.audio.openal.ALC;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import org.lwjgl.openal.AL;
 import org.lwjgl.openal.ALC10;
 import org.lwjgl.openal.ALCCapabilities;
+import org.lwjgl.openal.SOFTHRTF;
 import org.lwjgl.openal.SOFTLoopback;
 
 /**
@@ -58,6 +60,7 @@ class LoopbackALC implements ALC {
     /** How long it takes to open the device, in milliseconds. */
     volatile long openTime;
     volatile boolean paused;
+    private boolean headphones;
 
     @Override
     public void createALC() {
@@ -75,16 +78,32 @@ class LoopbackALC implements ALC {
         }
         device = SOFTLoopback.alcLoopbackOpenDeviceSOFT((ByteBuffer) null);
         ALCCapabilities caps = org.lwjgl.openal.ALC.createCapabilities(device);
-        context = ALC10.alcCreateContext(device, new int[]{
-            SOFTLoopback.ALC_FORMAT_CHANNELS_SOFT, SOFTLoopback.ALC_STEREO_SOFT,
-            SOFTLoopback.ALC_FORMAT_TYPE_SOFT, SOFTLoopback.ALC_FLOAT_SOFT,
-            ALC10.ALC_FREQUENCY, SAMPLE_RATE,
-            0});
+        context = ALC10.alcCreateContext(device, getAttributes());
         ALC10.alcMakeContextCurrent(context);
         AL.createCapabilities(caps);
         connected = true;
         paused = false;
         numCreated++;
+    }
+
+    private int[] getAttributes() {
+        return new int[]{
+            SOFTLoopback.ALC_FORMAT_CHANNELS_SOFT, SOFTLoopback.ALC_STEREO_SOFT,
+            SOFTLoopback.ALC_FORMAT_TYPE_SOFT, SOFTLoopback.ALC_FLOAT_SOFT,
+            ALC10.ALC_FREQUENCY, SAMPLE_RATE,
+            SOFTHRTF.ALC_HRTF_SOFT, headphones ? ALC10.ALC_TRUE : ALC10.ALC_FALSE,
+            0};
+    }
+
+    @Override
+    public synchronized void setHeadphoneMode(HeadphoneMode mode) {
+        headphones = mode == HeadphoneMode.On;
+        SOFTHRTF.alcResetDeviceSOFT(device, getAttributes());
+    }
+
+    @Override
+    public synchronized boolean isRenderingForHeadphones() {
+        return ALC10.alcGetInteger(device, SOFTHRTF.ALC_HRTF_SOFT) == ALC10.ALC_TRUE;
     }
 
     /**
