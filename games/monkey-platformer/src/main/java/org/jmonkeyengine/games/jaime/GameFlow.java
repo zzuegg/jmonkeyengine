@@ -314,7 +314,6 @@ public final class GameFlow extends BaseAppState {
 
         @Override
         public void onNavigation(NavigationEvent evt) {
-            running &= controls.isRunning();
             boolean moves = switch (evt.getAction()) {
                 case UP, DOWN, LEFT, RIGHT -> true;
                 default -> false;
@@ -349,6 +348,7 @@ public final class GameFlow extends BaseAppState {
     @Override
     public void update(float tpf) {
         menus.update();
+        running &= controls.isRunning();
         if (state != null && state.getStory() != null) {
             menus.tell(state.getStory());
             if (state.getStory().isOver() && state.getStory().getResult() == null && next == null && progress != null) {

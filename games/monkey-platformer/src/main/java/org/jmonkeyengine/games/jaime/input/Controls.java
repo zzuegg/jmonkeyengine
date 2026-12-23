@@ -1,14 +1,17 @@
 package org.jmonkeyengine.games.jaime.input;
 
 import com.jme3.input.InputManager;
+import com.jme3.input.Joystick;
 import com.jme3.input.JoystickAxis;
 import com.jme3.input.JoystickButton;
+import com.jme3.input.JoystickConnectionListener;
 import com.jme3.input.KeyInput;
 import com.jme3.input.RawInputListenerAdapter;
 import com.jme3.input.event.JoyAxisEvent;
 import com.jme3.input.event.JoyButtonEvent;
 import com.jme3.input.event.KeyInputEvent;
 import com.jme3.input.event.MouseMotionEvent;
+import java.util.Arrays;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.jmonkeyengine.games.shared.controls.Bindings;
@@ -40,7 +43,7 @@ public final class Controls {
     private boolean invertY;
 
     /** Hears what belongs to the camera, and what pauses the game. */
-    private final class Camera extends RawInputListenerAdapter {
+    private final class Camera extends RawInputListenerAdapter implements JoystickConnectionListener {
         /** Left stick and right stick, x and y. */
         private final float[] sticks = new float[4];
 
@@ -75,6 +78,16 @@ public final class Controls {
             pause |= JoystickButton.BUTTON_XBOX_START.equals(evt.getButton().getLogicalId()) && evt.isPressed();
         }
 
+        @Override
+        public void onConnected(Joystick joystick) {
+            // tells about itself when something moves
+        }
+
+        @Override
+        public void onDisconnected(Joystick joystick) {
+            Arrays.fill(sticks, 0);                            // it does not tell that they are free
+        }
+
         /** What a stick does for the camera: nothing in a direction that does something else. */
         private float look(int axis) {
             float value = sticks[axis + (isLookingLeft() ? 0 : 2)];
@@ -94,6 +107,7 @@ public final class Controls {
         input.addRawInputListener(player, priority);
         input.addRawInputListener(camera, priority);
         input.addJoystickConnectionListener(player);
+        input.addJoystickConnectionListener(camera);
         if (input.getJoysticks() != null) {
             player.expect(input.getJoysticks());
         }
@@ -103,6 +117,7 @@ public final class Controls {
         input.removeRawInputListener(player);
         input.removeRawInputListener(camera);
         input.removeJoystickConnectionListener(player);
+        input.removeJoystickConnectionListener(camera);
     }
 
     /** For the page that changes keys and buttons. */

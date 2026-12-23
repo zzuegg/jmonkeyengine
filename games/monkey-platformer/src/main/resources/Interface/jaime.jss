@@ -37,13 +37,13 @@ root {
     box-shadow: 0 4px 0 rgba(45, 20, 5, 0.9); }
 #hud .prompt { position: absolute; left: 0; right: 0; bottom: 40px; flex-direction: row; align-items: center; justify-content: center; gap: 12px; white-space: nowrap;
     font: "Interface/Fonts/Fredoka/Fredoka-SemiBold.ttf"; font-size: 27px; }
-#hud .talk { position: absolute; left: 50%; bottom: 34px; width: 760px; translate-x: -380; padding: 30px 34px 24px 34px; min-height: 130sp;
+#hud .talk { position: absolute; left: 50%; bottom: 34px; width: 760px; translate-x: -380; flex-direction: row; gap: 14px; padding: 30px 34px 24px 34px; min-height: 130sp;
     border-radius: 30px; border: 4px var(--line); background: linear-gradient(180deg, rgba(255, 246, 224, 0.97), rgba(250, 226, 178, 0.97));
     box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45); color: #3a1c05; text-outline-width: 0; }
 #hud .talk .name { position: absolute; left: 30px; top: -26px; padding: 5px 20px 7px 20px; border-radius: 18px; background: #8a4818; border: 3px var(--line);
     color: #fff5dc; font: "Interface/Fonts/JaimeTitle/JaimeTitle-Regular.ttf"; font-size: 26px; }
-#hud .talk .words { font-size: 28px; line-height: 1.15; margin: 0 50px 0 0; }
-#hud .talk .key { position: absolute; right: 22px; bottom: 20px; }
+#hud .talk .words { font-size: 28px; line-height: 1.15; flex: 1; }
+#hud .talk .key { align-self: end; margin: 0 -12px -2px 0; white-space: nowrap; }
 
 /* ----------------------------------------------------------- between worlds */
 

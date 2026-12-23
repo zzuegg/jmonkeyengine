@@ -163,6 +163,15 @@ class ControlsTest {
     }
 
     @Test
+    void anUnpluggedGamepadLetsGo() {
+        stick(RIGHT_X, 1);
+        stick(LEFT_X, 1);
+        manager.fireJoystickDisconnectedEvent(pad);
+        assertEquals(0, controls.takeLookX(.1f), 1e-6f);
+        assertEquals(0, read().moveX);
+    }
+
+    @Test
     void sticksCanBeSwapped() {
         Bindings<Action> bindings = controls.getBindings();
         bindings.set(Action.UP, true, 0, Press.axis(RIGHT_Y, false));
