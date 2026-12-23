@@ -1,0 +1,97 @@
+MaterialDef Solid {
+
+    // Rocks, wood, stone and small props. Vertex color: r baked ambient occlusion,
+    // g blend towards SecondColor or the top layer (moss), b random tint.
+    MaterialParameters {
+        Color BaseColor : 1.0 1.0 1.0 1.0
+        // Used where the green vertex color is 1, when there is no top layer
+        Color SecondColor
+        Float Roughness : 1.0
+        Float Metallic : 0.0
+        Color Emissive
+        // Packed surface, see ShaderLib/Nature.glsllib
+        Texture2D ColorMap
+        Texture2D SurfaceMap -LINEAR
+        // Project the texture along the world axes instead of using texture coordinates
+        Boolean Triplanar
+        Float Tiling : 1.0
+        // A layer that grows on upward faces
+        Texture2D TopColor
+        Texture2D TopSurface -LINEAR
+        Float TopTiling : 0.4
+        // The top layer only grows above this world height, so rocks in the sea stay bare
+        Float TopAbove : -10000.0
+        // How much the random tint changes the brightness
+        Float TintVariation : 0.12
+        // Fraction of sunlight, for props in caves
+        Float SunVisibility : 1.0
+        Boolean UseInstancing
+        Boolean UseVertexColor : true
+    }
+
+    Technique {
+        LightMode SinglePassAndImageBased
+
+        VertexShader GLSL300 GLSL150 : MatDefs/Nature/Solid.vert
+        FragmentShader GLSL300 GLSL150 : MatDefs/Nature/Solid.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            CameraPosition
+            WorldMatrix
+            WorldNormalMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+        }
+
+        Defines {
+            INSTANCING : UseInstancing
+            TEXTURED : ColorMap
+            TRIPLANAR : Triplanar
+            TOP_LAYER : TopColor
+            SECOND_COLOR : SecondColor
+            EMISSIVE_COLOR : Emissive
+        }
+    }
+
+    Technique PreShadow {
+        VertexShader GLSL300 GLSL150 : Common/MatDefs/Shadow/PreShadow.vert
+        FragmentShader GLSL300 GLSL150 : Common/MatDefs/Shadow/PreShadow.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldViewMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+        }
+
+        Defines {
+            INSTANCING : UseInstancing
+        }
+
+        ForcedRenderState {
+            FaceCull Off
+            DepthTest On
+            DepthWrite On
+            PolyOffset 5 3
+            ColorWrite Off
+        }
+    }
+
+    Technique PreNormalPass {
+        VertexShader GLSL300 GLSL150 : Common/MatDefs/SSAO/normal.vert
+        FragmentShader GLSL300 GLSL150 : Common/MatDefs/SSAO/normal.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldViewMatrix
+            NormalMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+        }
+
+        Defines {
+            INSTANCING : UseInstancing
+        }
+    }
+}

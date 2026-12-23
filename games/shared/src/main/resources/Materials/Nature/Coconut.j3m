@@ -1,0 +1,6 @@
+Material Coconut : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.13 0.065 0.028 1.0
+        Roughness : 0.7
+    }
+}

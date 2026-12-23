@@ -1,0 +1,10 @@
+Material TaroLeaf : MatDefs/Nature/Foliage.j3md {
+    MaterialParameters {
+        BaseColor : 0.022 0.105 0.016 1.0
+        TipColor : 0.065 0.20 0.028 1.0
+        Transmission : 1.0 1.2 0.35 1.0
+        Roughness : 0.35
+        Veins : 0.45
+        Wind : 0.20 1.0 0.10
+    }
+}

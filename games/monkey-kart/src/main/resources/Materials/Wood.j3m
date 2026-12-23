@@ -1,0 +1,11 @@
+Material Wood : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 1.0 1.0 1.0 1.0
+        Metallic : 0
+        Roughness : .75
+        UseVertexColor : true
+        BaseColorMap : Repeat Textures/Props/Wood.jpg
+        NormalMap : Repeat Textures/Props/WoodNormal.jpg
+        NormalType : 1.0
+    }
+}

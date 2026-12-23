@@ -1,0 +1,11 @@
+Material LeafLight : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 0.21 0.38 0.05 1.0
+        Metallic : 0
+        Roughness : .55
+        UseVertexColor : true
+    }
+    AdditionalRenderState {
+        FaceCull Off
+    }
+}
