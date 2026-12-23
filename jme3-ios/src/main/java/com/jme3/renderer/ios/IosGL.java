@@ -37,6 +37,7 @@ import com.jme3.renderer.opengl.GL2;
 import com.jme3.renderer.opengl.GLES_30;
 import com.jme3.renderer.opengl.GLExt;
 import com.jme3.renderer.opengl.GLFbo;
+import com.jme3.util.BufferUtils;
 import java.nio.Buffer;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
@@ -604,6 +605,19 @@ public class IosGL implements GL, GL2, GLES_30, GLExt, GLFbo {
         GLES.glStencilOpSeparate(face, sfail, dpfail, dppass);
     }
 
+    /**
+     * Images can have their data on the heap, but the native functions need a direct buffer.
+     */
+    private static ByteBuffer toDirect(ByteBuffer data) {
+        if (data.isDirect()) {
+            return data;
+        }
+        ByteBuffer copy = BufferUtils.createByteBuffer(data.remaining());
+        copy.put(data.duplicate());
+        ((Buffer) copy).flip();
+        return copy;
+    }
+
     @Override
     public void glTexImage2D(int target, int level, int internalFormat, int width, int height, int border,
             int format, int type, ByteBuffer data) {
@@ -612,14 +626,11 @@ public class IosGL implements GL, GL2, GLES_30, GLExt, GLFbo {
             return;
         }
         checkLimit(data);
-        int count = data.remaining();
-        if (tempByteArray.length < count) {
-            tempByteArray = new byte[count];
+        ByteBuffer direct = toDirect(data);
+        GLES.glTexImage2D(target, level, internalFormat, width, height, 0, format, type, direct, direct.position());
+        if (direct != data) {
+            BufferUtils.destroyDirectBuffer(direct);
         }
-        int pos = data.position();
-        data.get(tempByteArray, 0, count);
-        data.position(pos);
-        GLES.glTexImage2D(target, level, internalFormat, width, height, 0, format, type, tempByteArray);
     }
 
     @Override
@@ -636,14 +647,11 @@ public class IosGL implements GL, GL2, GLES_30, GLExt, GLFbo {
     public void glTexSubImage2D(int target, int level, int xoffset, int yoffset,
             int width, int height, int format, int type, ByteBuffer data) {
         checkLimit(data);
-        int count = data.remaining();
-        if (tempByteArray.length < count) {
-            tempByteArray = new byte[count];
+        ByteBuffer direct = toDirect(data);
+        GLES.glTexSubImage2D(target, level, xoffset, yoffset, width, height, format, type, direct, direct.position());
+        if (direct != data) {
+            BufferUtils.destroyDirectBuffer(direct);
         }
-        int pos = data.position();
-        data.get(tempByteArray, 0, count);
-        data.position(pos);
-        GLES.glTexSubImage2D(target, level, xoffset, yoffset, width, height, format, type, tempByteArray);
     }
 
     @Override
