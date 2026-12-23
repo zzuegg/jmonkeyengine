@@ -362,14 +362,15 @@
             vec4 afflictionAlbedo;    
             
             float newAfflictionScale = float(m_AfflictionSplatScale);
-            vec2 newScaledCoords;
+            #ifdef TRI_PLANAR_MAPPING
+                newAfflictionScale = newAfflictionScale / 256.0;
+            #endif
+            vec2 newScaledCoords = mod(wPosition.xz / float(m_AfflictionSplatScale), 0.985);
             
             #ifdef AFFLICTIONALBEDOMAP
                 #ifdef TRI_PLANAR_MAPPING
-                    newAfflictionScale = newAfflictionScale / 256;
                     afflictionAlbedo = getTriPlanarBlend(lPosition, m_SplatAlbedoMap , newAfflictionScale);
                 #else
-                    newScaledCoords = mod(wPosition.xz / float(m_AfflictionSplatScale), 0.985);
                     afflictionAlbedo = texture2D(m_SplatAlbedoMap , newScaledCoords);
                 #endif
 
@@ -403,12 +404,7 @@
             float afflictionEmissiveIntensity = m_AfflictionEmissiveValue;
 
             #ifdef AFFLICTIONROUGHNESSMETALLICMAP    
-                vec4 metallicRoughnessAoEiVec;
-                #ifdef TRI_PLANAR_MAPPING
-                    metallicRoughnessAoEiVec = texture2D(m_SplatRoughnessMetallicMap, newScaledCoords);
-                #else
-                    metallicRoughnessAoEiVec = getTriPlanarBlend(lPosition, m_SplatRoughnessMetallicMap, newAfflictionScale);
-                #endif
+                vec4 metallicRoughnessAoEiVec = getTriPlanarBlend(lPosition, m_SplatRoughnessMetallicMap, newAfflictionScale);
 
                 afflictionRoughness *= metallicRoughnessAoEiVec.g;
                 afflictionMetallic *= metallicRoughnessAoEiVec.b;
@@ -418,12 +414,7 @@
             #endif
 
             #ifdef AFFLICTIONEMISSIVEMAP
-                vec4 emissiveMapColor;
-                #ifdef TRI_PLANAR_MAPPING
-                    emissiveMapColor = texture2D(m_SplatEmissiveMap, newScaledCoords);
-                #else
-                    emissiveMapColor = getTriPlanarBlend(lPosition, m_SplatEmissiveMap, newAfflictionScale);
-                #endif
+                vec4 emissiveMapColor = getTriPlanarBlend(lPosition, m_SplatEmissiveMap, newAfflictionScale);
                 afflictionEmissive *= emissiveMapColor;
             #endif
 
