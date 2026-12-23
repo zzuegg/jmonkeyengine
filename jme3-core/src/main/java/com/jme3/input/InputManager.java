@@ -41,6 +41,7 @@ import com.jme3.util.IntMap;
 import com.jme3.util.SafeArrayList;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -1080,8 +1081,36 @@ public class InputManager implements RawInputListener {
      * @param joystick the joystick that has been disconnected.
      */
     public void fireJoystickDisconnectedEvent(Joystick joystick) {
+        releaseJoystick(joystick.getJoyId());
         for (JoystickConnectionListener listener : joystickConnectionListeners.getArray()) {
             listener.onDisconnected(joystick);
         }
+    }
+
+    /**
+     * Releases everything held on a joystick, which can't report it anymore.
+     */
+    private void releaseJoystick(int joyId) {
+        for (int hash : heldHashes(pressedButtons, joyId)) {
+            releaseButton(hash, currentTime);
+        }
+        for (int hash : heldHashes(axisValues, joyId)) {
+            releaseAxis(hash);
+        }
+    }
+
+    private static List<Integer> heldHashes(IntMap<?> held, int joyId) {
+        List<Integer> hashes = new ArrayList<>();
+        for (IntMap.Entry<?> entry : held) {
+            if (isJoystickHash(entry.getKey(), joyId)) {
+                hashes.add(entry.getKey());
+            }
+        }
+        return hashes;
+    }
+
+    /** See the hash functions of {@link JoyAxisTrigger} and {@link JoyButtonTrigger}. */
+    private static boolean isJoystickHash(int hash, int joyId) {
+        return (hash & 1024) != 0 && hash >> 11 == joyId;
     }
 }
