@@ -31,75 +31,18 @@
  */
 package org.jmonkeyengine.screenshottests.material;
 
-import com.jme3.app.Application;
-import com.jme3.app.SimpleApplication;
-import com.jme3.app.state.BaseAppState;
-import com.jme3.material.Material;
-import com.jme3.math.ColorRGBA;
-import com.jme3.shader.bufferobject.BufferObject;
-import com.jme3.ui.Picture;
-import com.jme3.util.BufferUtils;
-
-import java.nio.ByteBuffer;
-
-import org.jmonkeyengine.screenshottests.testframework.TestResolution;
+import org.jmonkeyengine.screenshottests.scenarios.material.ScenarioStorageBuffers;
 import org.jmonkeyengine.screenshottests.testframework.desktop.DesktopRunner;
 import org.jmonkeyengine.screenshottests.testframework.desktop.ScreenshotTestDesktopBase;
 import org.junit.jupiter.api.Test;
 
 /**
- * Two pictures use the same material with different storage buffers. The shader
- * declares the bindings in the opposite order of the parameters, which matters in
- * OpenGL ES. The left picture is red above blue, the right one green above yellow.
+ * Screenshot test for materials with storage buffers.
  */
 public class TestStorageBuffers extends ScreenshotTestDesktopBase {
 
-    private static final int SIZE = 128;
-
     @Test
     public void testStorageBuffers() {
-        screenshotTest(new BaseAppState() {
-            @Override
-            protected void initialize(Application app) {
-                attach(app, 0, ColorRGBA.Red, ColorRGBA.Blue);
-                attach(app, 1, ColorRGBA.Green, ColorRGBA.Yellow);
-            }
-
-            private void attach(Application app, int index, ColorRGBA upper, ColorRGBA lower) {
-                Material material = new Material(app.getAssetManager(), "TestMatDefs/StorageBuffers.j3md");
-                material.setShaderStorageBufferObject("Upper", createBuffer(upper));
-                material.setShaderStorageBufferObject("Lower", createBuffer(lower));
-                Picture picture = new Picture("picture " + index);
-                picture.setMaterial(material);
-                picture.setPosition(index * SIZE, 0f);
-                picture.setWidth(SIZE);
-                picture.setHeight(SIZE);
-                ((SimpleApplication) app).getGuiNode().attachChild(picture);
-            }
-
-            private BufferObject createBuffer(ColorRGBA color) {
-                ByteBuffer data = BufferUtils.createByteBuffer(16);
-                data.putFloat(color.r).putFloat(color.g).putFloat(color.b).putFloat(color.a);
-                data.flip();
-                BufferObject buffer = new BufferObject();
-                buffer.setData(data);
-                return buffer;
-            }
-
-            @Override
-            protected void cleanup(Application app) {
-            }
-
-            @Override
-            protected void onEnable() {
-            }
-
-            @Override
-            protected void onDisable() {
-            }
-        })
-        .setTestResolution(new TestResolution(SIZE * 2, SIZE))
-        .setFramesToTakeScreenshotsOn(1, 4)
-        .run(new DesktopRunner());
+        ScenarioStorageBuffers.testStorageBuffers().run(new DesktopRunner());
     }
 }

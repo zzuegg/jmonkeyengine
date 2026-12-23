@@ -858,7 +858,7 @@ public final class GLRenderer implements Renderer {
 
         if (hasExtension("GL_ARB_uniform_buffer_object") || caps.contains(Caps.OpenGL31)
                 || caps.contains(Caps.WebGL)
-                || (caps.contains(Caps.OpenGLES30) && JmeSystem.getPlatform().getOs() != Platform.Os.iOS)) {
+                || caps.contains(Caps.OpenGLES30)) {
             caps.add(Caps.UniformBufferObject);
             uniformBindingPointCount = Math.max(uniformBindingPointCount,
                     getInteger(GL3.GL_MAX_UNIFORM_BUFFER_BINDINGS));

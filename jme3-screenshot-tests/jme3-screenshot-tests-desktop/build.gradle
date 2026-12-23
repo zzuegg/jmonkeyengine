@@ -9,12 +9,17 @@ repositories {
 sourceSets {
     // Stands in for Android's OpenGL ES bindings, see screenshotTestAndroidGl.
     androidGl
+    // The same for iOS, see screenshotTestIosGl.
+    iosGl
 }
 
 dependencies {
     androidGlImplementation project(':jme3-android')
     androidGlImplementation libs.lwjgl3.base
     androidGlImplementation libs.lwjgl3.opengles
+    iosGlImplementation project(':jme3-ios')
+    iosGlImplementation libs.lwjgl3.base
+    iosGlImplementation libs.lwjgl3.opengles
 
     implementation project(':jme3-desktop')
     implementation project(':jme3-core')
@@ -148,6 +153,15 @@ tasks.register("screenshotTestAndroidGl", Test) {
             !it.toPath().startsWith(compiler.projectDir.toPath())
         }
     }
+}
+
+// The same for the class that calls OpenGL ES on iOS (IosGL).
+tasks.register("screenshotTestIosGl", Test) {
+    configureScreenshotTest(it, "ANGLE_GLES3")
+    classpath = files(sourceSets.iosGl.output, classpath,
+            project(':jme3-ios').sourceSets.main.output.classesDirs)
+    // needs OpenGL ES 3.1
+    filter.excludeTestsMatching '*TestStorageBuffers*'
 }
 
 // Runs the same screenshot tests with the Vulkan renderer.
