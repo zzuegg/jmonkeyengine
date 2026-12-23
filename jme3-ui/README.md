@@ -100,7 +100,7 @@ Interaction.of(door)
 | Show and reorder the scene graph | `TreeView` with a `SceneMover` |
 | Change properties of one or several objects | `PropertyPanel` |
 | Choose assets | `AssetLibrary`, `AssetBrowser`, `AssetField` |
-| Edit many things of the same kind | `Table`, whose columns can be moved, hidden, pinned and edited |
+| Edit many things of the same kind | `Table`, whose columns can be moved, hidden, pinned and edited, and whose rows can be grouped (`Table.groupBy`) |
 | Connect things | `NodeGraph` |
 | Show numbers | `Chart`, `PieChart`, `HeatMap` |
 | Find out why a frame is slow | `PerformancePanel`, `ProfilePanel` |

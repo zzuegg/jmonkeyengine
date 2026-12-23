@@ -97,6 +97,7 @@ public class UiElement extends Node implements Styleable {
 
     private UiRoot root;
     private boolean styleDirty = true;
+    private boolean skipsTransitions;
     private boolean deepStyleDirty = true;
     private boolean childStyleDirty = true;
     private boolean layoutDirty = true;
@@ -594,9 +595,24 @@ public class UiElement extends Node implements Styleable {
         }
     }
 
+    /**
+     * Makes the style changes that are waiting in this element and everything in
+     * it happen at once, without transitions. Call it after an element that
+     * exists already has been given something else to show, as the rows of a long
+     * list are, so that it does not look as if that had just changed.
+     */
+    public void skipTransitions() {
+        skipsTransitions |= styleDirty;
+        List<UiElement> list = getElements();
+        for (int i = 0; i < list.size(); i++) {
+            list.get(i).skipTransitions();
+        }
+    }
+
     /** Finds the styles of the elements in this subtree that need it. */
     void updateStyles(boolean force) {
         boolean deep = force || deepStyleDirty;
+        boolean skip = skipsTransitions;
         if (force || styleDirty) {
             ComputedStyle before = style;
             UiElement p = getParentElement();
@@ -604,7 +620,7 @@ public class UiElement extends Node implements Styleable {
             boolean fresh = before == ComputedStyle.INITIAL;
             Display shown = before.get(Styles.DISPLAY);
             Position position = before.get(Styles.POSITION);
-            StyleProperty.Effect effect = next.startFrom(fresh ? null : before);
+            StyleProperty.Effect effect = next.startFrom(fresh ? null : before, !skip);
             deep |= root.getContext().passesOnMore(next, before);
             style = next;
             if (next.isAnimating()) {
@@ -619,10 +635,12 @@ public class UiElement extends Node implements Styleable {
         }
         styleDirty = false;
         deepStyleDirty = false;
+        skipsTransitions = false;
         if (deep || childStyleDirty) {
             childStyleDirty = false;
             List<UiElement> list = getElements();
             for (int i = 0; i < list.size(); i++) {
+                list.get(i).skipsTransitions |= deep && skip;
                 list.get(i).updateStyles(deep);
             }
         }
