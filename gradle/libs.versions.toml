@@ -5,6 +5,7 @@
 checkstyle = "13.3.0"
 jacoco = "0.8.12"
 jmh = "1.37"
+jolt-jni = "8.0.0"
 lwjgl3 = "3.4.3"
 angle = "2026-05-09"
 libjglios = "0.11"
@@ -46,6 +47,12 @@ jme3-testdata = { module = "org.jmonkeyengine:jme3-testdata", version.ref = "jme
 jbullet = "com.github.stephengold:jbullet:1.0.3"
 jinput = "net.java.jinput:jinput:2.0.9"
 jna = "net.java.dev.jna:jna:5.19.1"
+jolt-jni = { module = "com.github.stephengold:jolt-jni-Linux64", version.ref = "jolt-jni" }
+jolt-jni-linux-arm64 = { module = "com.github.stephengold:jolt-jni-Linux_ARM64", version.ref = "jolt-jni" }
+jolt-jni-windows-x8664 = { module = "com.github.stephengold:jolt-jni-Windows64", version.ref = "jolt-jni" }
+jolt-jni-windows-arm64 = { module = "com.github.stephengold:jolt-jni-Windows_ARM64", version.ref = "jolt-jni" }
+jolt-jni-macos-x8664 = { module = "com.github.stephengold:jolt-jni-MacOSX64", version.ref = "jolt-jni" }
+jolt-jni-macos-arm64 = { module = "com.github.stephengold:jolt-jni-MacOSX_ARM64", version.ref = "jolt-jni" }
 jnaerator-runtime = "com.nativelibs4java:jnaerator-runtime:0.12"
 jmh-core = { module = "org.openjdk.jmh:jmh-core", version.ref = "jmh" }
 jmh-generator-annprocess = { module = "org.openjdk.jmh:jmh-generator-annprocess", version.ref = "jmh" }
