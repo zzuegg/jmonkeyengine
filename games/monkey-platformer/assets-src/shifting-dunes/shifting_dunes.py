@@ -198,6 +198,8 @@ class Level:
         h = self.ground(x, s) if h is None else h
         if kind in ("mango", "lantern", "chime", "hook") and self.v.sample([at(x, s, h)])[0] < 0.25:
             raise ValueError(f"{name or kind} is inside the ground at {x}, {s}, {h}")
+        if kind == "lantern":
+            extras["name"] = name                              # the title that the game shows
         return self.g.node(name or kind, pos=at(x, s, h), rot=turn, extras={"kind": kind, **extras})
 
     def prop(self, asset, x, s, /, h=None, turn=0.0, scale=1.0, **extras):
@@ -337,7 +339,7 @@ def market(level, rng):
     level.marker("lantern", x, s, top + 0.95, id="kites", name="From Kite to Kite")
     level.mangoes((30, 11.8), (46, 11.8), 5, 5.0)
 
-    for x, s, turn in ((19.0, 18.5, 1.9), (29.0, -1.8, 0.0), (36.0, -2.0, 0.1), (53.0, -7.0, -1.2), (56.0, -19.0, -0.9), (18.5, -20.5, 0.8)):
+    for x, s, turn in ((19.0, 18.5, 1.9), (29.0, -1.8, 0.0), (36.0, -2.0, 0.1), (53.0, -7.0, -1.2), (56.0, -19.0, -0.9)):
         level.prop("Dunes/Stall", x, s, None, turn)
         level.keep_clear(x, s, 2.6)
     for x, s in ((22.6, -21.5), (43.0, -2.4), (57.5, -9.6), (17.4, 14.3)):
@@ -408,6 +410,7 @@ def palace(level, rng):
     level.caster("Capstone", x, s - 5, floor + 12.2)
     level.marker("hourglass", x + 4, s - 3, floor, seconds=8.0, **{"from": 0.17, "to": 0.66}, lookX=-4.0, lookY=5.0, lookZ=3.0)
     level.keep_clear(x, s - 4, 6)
+    level.keep_clear(x + 11, s - 3, 5)                         # the camera looks along the wall from here
     level.marker("checkpoint", 31, 50)
     level.marker("lantern", x, 65, level.ground(x, 65) + 0.95, id="wall", name="Carried by the Sunset")
     level.mangoes((26, 40), (33, 52), 6)
@@ -540,11 +543,16 @@ def far_dunes(level):
     if Part(pos.reshape(-1, 3), grid_faces(n, n)).normal[:, 2].mean() < 0:
         raise ValueError("The desert is upside down")
     normal = smooth_normals(pos.reshape(-1, 3), grid_faces(n, n)).reshape(pos.shape)
-    step = 28
+    step = 20
     for i in range(0, n - 1, step):                            # in tiles, so that few lights reach each of them
         for j in range(0, n - 1, step):
             tile = np.s_[i:i + step + 1, j:j + step + 1]
-            part = Part(pos[tile].reshape(-1, 3), grid_faces(step + 1, step + 1), None, normal[tile].reshape(-1, 3))
+            p, faces = pos[tile].reshape(-1, 3), grid_faces(step + 1, step + 1)
+            faces = faces[p[faces][:, :, 2].max(1) > -8.5]     # nothing is seen of what lies below the level
+            if not len(faces):
+                continue
+            used, faces = np.unique(faces, return_inverse=True)
+            part = Part(p[used], faces.reshape(-1, 3), None, normal[tile].reshape(-1, 3)[used])
             level.meshes(f"far dunes {i} {j}", [("Dunes/Ground", part.with_color(r=0.0, g=1.0, b=0.0, a=1.0))], collide=False, shadow=False)
 
 

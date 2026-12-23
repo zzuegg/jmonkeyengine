@@ -54,6 +54,7 @@ public final class DunesTour extends SimpleApplication {
         new Sight("eyes", .72f, at(5, 3, 53), at(8, 1, 44), null),
         new Sight("hall", .7f, at(0, 3, 62.8f), at(0, 1.5f, 74), at(0, .5f, 64)),
         new Sight("wall", .45f, at(30, 5, 42), at(37, 5, 60), at(33, .5f, 50)),
+        new Sight("slab", .62f, at(39, 11.5f, 55), at(35, 8.5f, 60), null),
         new Sight("regatta", .5f, at(30, 12, 74), at(20, 0, 115), at(38, .5f, 81)),
         new Sight("canyon", .2f, "lamp", at(-61, 4, -14.5f), at(-67, 1.5f, 6), at(-64, .5f, -11)),
         new Sight("lampcat", .6f, "lamp", at(-62, 3, 11), at(-67, 1, -6), at(-69, .5f, 10)),
