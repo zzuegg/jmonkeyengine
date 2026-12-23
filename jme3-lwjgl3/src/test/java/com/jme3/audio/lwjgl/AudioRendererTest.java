@@ -201,6 +201,38 @@ public class AudioRendererTest {
     }
 
     @Test
+    public void streamThatCannotBeRewoundStopsInsteadOfLooping() throws Exception {
+        AudioNode node = node(stream(level(0.5f, 0.3f), false));
+        node.setLooping(true);
+        node.play();
+        for (int i = 0; i < 5; i++) {
+            alc.render(0.1f);
+            waitForDecoder();
+            renderer.update(0.1f);
+        }
+
+        // The decoder has to survive for the other sounds.
+        assertEquals(AudioSource.Status.Stopped, node.getStatus());
+        node(buffer(level(0.5f, 0.2f))).play();
+        assertEquals(0.5f, loudest(alc.render(0.1f)), TOLERANCE);
+    }
+
+    @Test
+    public void streamThatCannotBeRewoundPlaysOnlyOnce() throws Exception {
+        AudioNode node = node(stream(level(0.5f, 2f), false));
+        node.play();
+        alc.render(0.1f);
+        node.stop();
+
+        assertThrows(IllegalStateException.class, node::play);
+
+        assertEquals(-1, node.getChannel());
+        waitForDecoder();
+        renderer.update(0.1f);
+        assertEquals(AudioSource.Status.Stopped, node.getStatus());
+    }
+
+    @Test
     public void reverbDecayLimitIsApplied() {
         Environment environment = new Environment();
         environment.setDecayHfLimit(false);

@@ -888,18 +888,10 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
             boolean looping) {
         int position = stream.getUnqueuedBufferBytes();
         int size = fillBuffer(stream, bufferId);
-        if (size == 0 && !stream.isEOF()) {
-            throw new AssertionError();
-        }
-
-        if (size == 0 && looping) {
+        if (size == 0 && looping && stream.isSeekable()) {
             stream.setTime(0);
             position = 0;
             size = fillBuffer(stream, bufferId);
-            if (size == 0) {
-                throw new IllegalStateException("Looping streaming source "
-                        + "was rewound but could not be filled");
-            }
         }
 
         if (size == 0) {
@@ -949,7 +941,7 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
 
         // Reset the stream. Typically, happens if it finished playing on its own and got reclaimed.
         // Note that AudioNode.stop() already resets the stream since it might not be at the EOF when stopped.
-        if (stream.isEOF()) {
+        if (stream.isEOF() && stream.isSeekable()) {
             stream.setTime(0);
         }
 
@@ -960,8 +952,9 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
         }
 
         if (!success) {
-            // should never happen
-            throw new IllegalStateException("No valid data could be read from stream");
+            throw new IllegalStateException("No data could be read from the stream."
+                    + (stream.isSeekable() ? "" : " It can only be played once, unless it is"
+                    + " loaded with the streamCache option set to true."));
         }
     }
 
@@ -1149,8 +1142,8 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
                     if (src.getAudioData() instanceof AudioStream) {
                         AudioStream stream = (AudioStream) src.getAudioData();
 
-                        if (stream.isEOF() && !src.isLooping()) {
-                            // Stream reached EOF and is not looping.
+                        if (stream.isEOF() && !(src.isLooping() && stream.isSeekable())) {
+                            // Stream reached EOF and can't continue.
                             if (logger.isLoggable(Level.FINE)) {
                                 logger.log(Level.FINE, "Stream source on channel {0} finished.", i);
                             }
