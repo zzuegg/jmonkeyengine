@@ -127,6 +127,7 @@ public class DefaultTechniqueDefLogic implements TechniqueDefLogic {
                 ambientLightColor.addLocal(l.getColor());
                 if (removeLights) {
                     lightList.remove(l);
+                    j--;
                 }
             }
         }

@@ -4,9 +4,21 @@
 
 uniform sampler2D m_Texture;
 uniform sampler2D m_Occlusion;
+#ifdef AMBIENT_SHARE_IN_ALPHA
+    uniform highp sampler2D m_Depth;
+#endif
 varying vec2 texCoord;
 
 void main() {
     vec4 color = texture2D(m_Texture, texCoord);
-    gl_FragColor = vec4(color.rgb * texture2D(m_Occlusion, texCoord).r, color.a);
+    float light = texture2D(m_Occlusion, texCoord).r;
+    #ifdef AMBIENT_SHARE_IN_ALPHA
+        // The background keeps its alpha, which can let another view port through.
+        float depth = texture2D(m_Depth, texCoord).r;
+        if (depth > 0.0 && depth < 1.0) {
+            light = mix(1.0, light, clamp(color.a, 0.0, 1.0));
+            color.a = 1.0;
+        }
+    #endif
+    gl_FragColor = vec4(color.rgb * light, color.a);
 }

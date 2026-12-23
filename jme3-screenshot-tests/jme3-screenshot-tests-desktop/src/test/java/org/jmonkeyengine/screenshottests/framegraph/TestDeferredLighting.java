@@ -175,7 +175,7 @@ class TestDeferredLighting {
         acceptance.update(app.getViewPort(), app.getRenderManager());
         assertEquals(app.getRenderer().getCaps().contains(Caps.Slang), acceptance.accepts(moved));
 
-        // Objects that a G-buffer cannot hold.
+        // An object with the older light model, and objects that a G-buffer cannot hold.
         Geometry phong = ball();
         Material lighting = new Material(assets, "Common/MatDefs/Light/Lighting.j3md");
         lighting.setBoolean("UseMaterialColors", true);
@@ -375,7 +375,7 @@ class TestDeferredLighting {
     }
 
     /** Publishes constant values for ambient occlusion and the shadow of a light. */
-    private static class Constants extends RenderTechnique {
+    static class Constants extends RenderTechnique {
         private static final ColorRGBA OCCLUSION = new ColorRGBA(0f, 0f, 0f, 0f);
         private static final ColorRGBA SHADOW = new ColorRGBA(1f, 0f, 1f, 1f);
         private final Light shadowed;

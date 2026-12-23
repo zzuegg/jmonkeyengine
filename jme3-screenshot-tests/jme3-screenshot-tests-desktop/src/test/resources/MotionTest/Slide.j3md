@@ -1,0 +1,64 @@
+MaterialDef Slide {
+
+    // Moves everything by a distance that grows with the time.
+    MaterialParameters {
+        Vector3 Speed
+        Texture2D MotionDepth
+        Texture2D PreviousMatrices -LINEAR
+        Vector4Array MotionData
+
+        Boolean UseInstancing
+        Int NumberOfBones
+        Matrix4Array BoneMatrices
+        ShaderStorageBufferObject JointPalette
+        Texture2D JointPaletteMap
+        ShaderStorageBufferObject BakedJoints
+        Texture2D BakedJointsMap
+    }
+
+    Technique {
+        VertexShader GLSL330 GLSL300 : MotionTest/Slide.vert
+        FragmentShader GLSL330 GLSL300 : MotionTest/Slide.frag
+
+        WorldParameters {
+            WorldMatrix
+            ViewProjectionMatrix
+            Time
+        }
+
+        Defines {
+            INSTANCING : UseInstancing
+            NUM_BONES : NumberOfBones
+            JOINT_PALETTE : JointPalette
+            JOINT_PALETTE_MAP : JointPaletteMap
+            BAKED_JOINTS : BakedJoints
+            BAKED_JOINTS_MAP : BakedJointsMap
+        }
+    }
+
+    Technique MotionVectors {
+        VertexShader GLSL330 GLSL300 : MotionTest/Slide.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/MaterialMotion.frag
+
+        WorldParameters {
+            WorldMatrix
+            ViewProjectionMatrix
+            Time
+        }
+
+        Defines {
+            INSTANCING : UseInstancing
+            NUM_BONES : NumberOfBones
+            JOINT_PALETTE : JointPalette
+            JOINT_PALETTE_MAP : JointPaletteMap
+            BAKED_JOINTS : BakedJoints
+            BAKED_JOINTS_MAP : BakedJointsMap
+            MOTION_VECTORS : MotionDepth
+        }
+
+        ForcedRenderState {
+            DepthTest Off
+            DepthWrite Off
+        }
+    }
+}

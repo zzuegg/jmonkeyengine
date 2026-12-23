@@ -1,0 +1,34 @@
+MaterialDef Fog Blend {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Texture
+        Vector4Array FogGridData
+        Vector4 ViewScaleOffset
+        Boolean Orthographic
+        // The history is only read if it is valid.
+        Texture2D History
+        // Earlier frames, optional
+        Boolean UseHistory
+        Matrix4 ViewToPreviousView
+        Vector4 PreviousViewScaleOffset
+        Vector4 PreviousMapping
+        Vector4Array Changes
+        Int ChangeCount
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/FogBlend.frag
+
+        WorldParameters {
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            ORTHOGRAPHIC : Orthographic
+            HISTORY : UseHistory
+            CHANGES : ChangeCount
+        }
+    }
+}
