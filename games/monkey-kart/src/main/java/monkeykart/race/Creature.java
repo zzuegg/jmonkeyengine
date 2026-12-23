@@ -34,6 +34,8 @@ public abstract class Creature {
                 return new Totem(definition, number, track);
             case "pendulum":
                 return new Pendulum(definition, number, track);
+            case "snowball":
+                return new Snowball(definition, number, track);
             default:
                 throw new IllegalArgumentException("Unknown creature " + definition.kind);
         }
@@ -47,6 +49,11 @@ public abstract class Creature {
     /** @return where on the road not to be for a kart that arrives in some seconds */
     float dangerSide(Race race, float seconds) {
         return danger.side;
+    }
+
+    /** @return how close something that flies has to come to hit it */
+    float reach() {
+        return 1.73f;
     }
 
     abstract void step(Race race, float dt);

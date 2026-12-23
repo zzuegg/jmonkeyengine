@@ -18,6 +18,7 @@ import monkeykart.race.Creature;
 import monkeykart.race.Pendulum;
 import monkeykart.race.Race;
 import monkeykart.race.Snapvine;
+import monkeykart.race.Snowball;
 import monkeykart.race.Totem;
 import monkeykart.race.Toucan;
 import monkeykart.track.Track;
@@ -53,6 +54,9 @@ abstract class CreatureView {
         }
         if (creature instanceof Pendulum) {
             return new PendulumView(assets, (Pendulum) creature, track);
+        }
+        if (creature instanceof Snowball) {
+            return new SnowballView(assets, (Snowball) creature, track);
         }
         if (creature instanceof Totem) {
             return new TotemView(assets, (Totem) creature);
@@ -243,6 +247,36 @@ abstract class CreatureView {
         void update(Race race, float tpf, float time, float ahead, float timeAhead) {
             // To the right of the road is -X here.
             model.setLocalRotation(turn.fromAngles(0f, 0f, -pendulum.angle(race, timeAhead)));
+        }
+    }
+
+    private static final class SnowballView extends CreatureView {
+        private final Snowball ball;
+        private final Quaternion rolled = new Quaternion();
+        private final Vector3f axis = new Vector3f();
+        private float before;
+
+        SnowballView(AssetManager assets, Snowball ball, Track track) {
+            super(new Models(assets).load("Models/Scenery/Snowball.glb"));
+            this.ball = ball;
+            before = ball.rolled;
+            TrackView.fogAll(node, track.definition().theme);
+        }
+
+        @Override
+        void update(Race race, float tpf, float time, float ahead, float timeAhead) {
+            node.setCullHint(ball.isOut(race) && ball.broken < 0f ? CullHint.Inherit : CullHint.Always);
+            Vector3f place = ball.position(ahead, new Vector3f());
+            place.y += ball.radius * 0.93f;
+            node.setLocalTranslation(place);
+            node.setLocalScale(ball.radius);
+            Vector3f way = ball.velocity();
+            if (ball.rolled > before && way.x * way.x + way.z * way.z > 0.01f) {
+                axis.set(way.z, 0f, -way.x).normalizeLocal();
+                rolled.set(turn.fromAngleNormalAxis((ball.rolled - before) / ball.radius, axis).mult(rolled)).normalizeLocal();
+                model.setLocalRotation(rolled);
+            }
+            before = ball.rolled;
         }
     }
 

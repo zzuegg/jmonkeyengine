@@ -43,7 +43,9 @@ public final class RaceEvent {
         /** The last kart may choose how the race changes. */
         CARDS_DEALT,
         /** The value is the number of the card. */
-        CARD_PLAYED
+        CARD_PLAYED,
+        /** A kart sends a small snowball ahead. */
+        SNOWBALL_PUSHED
     }
 
     public final Type type;

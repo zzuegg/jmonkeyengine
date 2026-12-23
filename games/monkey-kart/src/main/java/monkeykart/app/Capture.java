@@ -25,7 +25,8 @@ import monkeykart.view.Driver;
  * same amount for every frame, however long it takes to draw, so films are repeatable.
  *
  * <p>Options, as name=value: track, out (directory), size (1280x720), start (seconds into the
- * race), frames, every (how many frames pass from one picture to the next), fps, view (chase, side, front, back, wide, above), seed,
+ * race), frames, every (how many frames pass from one picture to the next), fps, view (chase, side, front, back, wide, above, or creature
+ * with creature=number), seed,
  * mode (race, heist, meddler or trial), players (how many share the screen), card (the name of one that is played), mango=1 (the player gets it), records (directory), driver, ability=1 (uses it at the start), item (its name, and after
  * a colon the place of the kart that uses it), after (seconds from then to the first picture), at (road:fraction:side, where the kart is put), and page (title, driver,
  * track, cup, options, controls, pause, results, standings, podium) for the menus. The level goes from 0 to 1.
@@ -186,6 +187,12 @@ public final class Capture {
                         break;
                     case "wide":
                         look(kart.add(forward.mult(-9f)).addLocal(right.mult(6f)).addLocal(0f, 5f, 0f), kart);
+                        break;
+                    case "creature":
+                        // From behind the one with the number of the option.
+                        Vector3f place = menus().race().race().creatures()
+                                .get(Integer.parseInt(options.getOrDefault("creature", "0"))).position;
+                        look(place.add(forward.mult(-11f)).addLocal(right.mult(5f)).addLocal(0f, 3.5f, 0f), place.add(0f, 1f, 0f));
                         break;
                     case "above":
                         look(kart.add(-60f, 95f, -90f), kart);

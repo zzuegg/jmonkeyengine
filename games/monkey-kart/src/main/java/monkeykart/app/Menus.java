@@ -43,6 +43,8 @@ public final class Menus extends BaseAppState {
     private static final float SAFE_TIME = 0.6f;
     static final float LARGE_TEXT = 1.25f;
     private static final String CUP = "Mango Cup";
+    /** The first tracks belong to it. */
+    private static final int CUP_TRACKS = 4;
     private static final String[] LEVELS = {"Easy", "Medium", "Hard"};
     private static final float[] SKILLS = {0.25f, 0.6f, 0.95f};
 
@@ -918,7 +920,7 @@ public final class Menus extends BaseAppState {
     private void chooseLevel() {
         backdrop.showDriver(driver);
         UiElement list = new UiElement().css("gap: 4px");
-        for (int i = 0; i < tracks.size(); i++) {
+        for (int i = 0; i < CUP_TRACKS; i++) {
             list.add(new UiElement().addClass("line").add(label(i + 1 + ".", "rank"),
                     label(load(tracks.get(i)).definition().name, "name")));
         }
@@ -944,7 +946,7 @@ public final class Menus extends BaseAppState {
 
     private void startCup() {
         cupLevel = level;
-        cup = new Cup(CUP, tracks, drivers(), SKILLS[level], System.nanoTime());
+        cup = new Cup(CUP, tracks.subList(0, CUP_TRACKS), drivers(), SKILLS[level], System.nanoTime());
         start(cup.nextRace(System.nanoTime()));
     }
 
@@ -1372,8 +1374,8 @@ public final class Menus extends BaseAppState {
 
     /** @return a cup after four races, for pictures */
     private Cup captureCup() {
-        Cup made = new Cup(CUP, tracks, List.of(driver), 0.6f, 5L);
-        for (int i = 0; i < tracks.size(); i++) {
+        Cup made = new Cup(CUP, tracks.subList(0, CUP_TRACKS), List.of(driver), 0.6f, 5L);
+        for (int i = 0; i < CUP_TRACKS; i++) {
             List<Driver> order = made.standings();
             Collections.rotate(order.subList(0, 4), i);
             made.finishRace(order);
