@@ -284,6 +284,18 @@ public class SdlMouseInputTest {
         assertEquals(Arrays.asList(30, 30, 30, 30), received);
     }
 
+    @Test
+    public void shouldReturnToTheDefaultCursor() {
+        LwjglWindow context = mockRenderableContext(800, 600);
+        try (MockedStatic<SDLMouse> sdlMouse = mockStatic(SDLMouse.class)) {
+            sdlMouse.when(SDLMouse::SDL_GetDefaultCursor).thenReturn(9L);
+
+            new SdlMouseInput(context).setNativeCursor(null);
+
+            sdlMouse.verify(() -> SDLMouse.SDL_SetCursor(9L));
+        }
+    }
+
     private static void sendWheel(SdlMouseInput mouseInput, MemoryStack stack, float x, float y, int wholeY) {
         SDL_Event event = SDL_Event.calloc(stack);
         event.type(SDL_EVENT_MOUSE_WHEEL);
