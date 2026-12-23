@@ -210,12 +210,13 @@ public class PBRMaterialExtensionLoader implements ExtensionLoader {
         data.addGltfExtension(extensionName);
         JsonObject json = extension.getAsJsonObject();
         for (Property property : properties) {
-            data.setGltfParam(property.getDataName(extensionName), readValue(loader, json, property));
+            data.setGltfParam(property.getDataName(extensionName), readValue(loader, json, property, data));
         }
         return data;
     }
 
-    private static Object readValue(GltfLoader loader, JsonObject json, Property property) throws IOException {
+    private Object readValue(GltfLoader loader, JsonObject json, Property property, GltfMaterialData data)
+            throws IOException {
         String name = property.gltfName;
         Object value;
         switch (property.kind) {
@@ -243,11 +244,12 @@ public class PBRMaterialExtensionLoader implements ExtensionLoader {
                 JsonObject texture = json.getAsJsonObject(name);
                 boolean isNormalMap = property.kind == Kind.NormalTexture;
                 ColorSpace colorSpace = property.kind == Kind.ColorTexture ? ColorSpace.sRGB : ColorSpace.Linear;
+                String dataName = property.getDataName(extensionName);
                 return texture == null ? null : (GltfMaterialData.LazyValue) () -> {
                     if (isNormalMap) {
                         loader.requireTangents();
                     }
-                    return loader.readTexture(texture, colorSpace);
+                    return loader.readTexture(texture, colorSpace, data, dataName);
                 };
         }
         return value != null ? value : property.defaultValue;
@@ -271,6 +273,21 @@ public class PBRMaterialExtensionLoader implements ExtensionLoader {
     }
 
     /**
+     * Finds the material parameter of a texture.
+     *
+     * @param name the name of the texture in the extension, such as "clearcoatNormalTexture"
+     * @return the name of the parameter, or null if the texture is unknown
+     */
+    static String getTextureParam(String extensionName, String name) {
+        for (Property property : EXTENSIONS.getOrDefault(extensionName, Collections.emptyList())) {
+            if (property.kind.type == VarType.Texture2D && property.gltfName.equals(name)) {
+                return property.materialParam;
+            }
+        }
+        return null;
+    }
+
+    /**
      * Sets the material parameters for the extensions of a glTF material. Skips parameters that the material
      * definition doesn't declare.
      */
@@ -286,6 +303,7 @@ public class PBRMaterialExtensionLoader implements ExtensionLoader {
                 }
                 Object value = data.getGltfParam(property.getDataName(extension.getKey()));
                 if (value != null) {
+                    TextureTransform.use(data, property.getDataName(extension.getKey()), property.materialParam);
                     material.setParam(property.materialParam, value);
                 }
             }
@@ -307,12 +325,15 @@ public class PBRMaterialExtensionLoader implements ExtensionLoader {
      */
     static void setUpGlass(Material material) {
         RenderState state = material.getAdditionalRenderState();
-        if (state.getBlendMode() == BlendMode.Off && material.getParam("AlphaDiscardThreshold") == null
-                && material.getParamValue("BaseColor") instanceof ColorRGBA) {
+        if (state.getBlendMode() == BlendMode.Off && material.getParam("AlphaDiscardThreshold") == null) {
             // Opaque materials ignore alpha, but glass is blended.
-            ColorRGBA color = material.<ColorRGBA>getParamValue("BaseColor").clone();
-            color.a = 1f;
-            material.setColor("BaseColor", color);
+            if (material.getMaterialDef().getMaterialParam("IgnoreAlpha") != null) {
+                material.setBoolean("IgnoreAlpha", true);
+            } else if (material.getParamValue("BaseColor") instanceof ColorRGBA) {
+                ColorRGBA color = material.<ColorRGBA>getParamValue("BaseColor").clone();
+                color.a = 1f;
+                material.setColor("BaseColor", color);
+            }
         }
         if (material.getParam(TRANSMISSION) == null) {
             material.setFloat(TRANSMISSION, 0f);

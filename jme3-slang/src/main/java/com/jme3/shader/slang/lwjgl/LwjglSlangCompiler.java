@@ -49,6 +49,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.logging.Level;
@@ -279,6 +280,10 @@ public class LwjglSlangCompiler implements SlangCompiler {
             target.putInt(16, GENERATE_SPIRV_DIRECTLY);
 
             List<String[]> macros = parseDefines(key.getDefines());
+            if (key.getTargetLanguage().equals(ShaderSource.SPIRV_LANGUAGE)) {
+                // Only the Vulkan renderer reads SPIR-V. GLSL shaders get the same define there.
+                macros.add(new String[]{"JME_VULKAN", "1"});
+            }
             PointerBuffer macroArray = stack.mallocPointer(Math.max(macros.size() * 2, 1));
             for (String[] macro : macros) {
                 macroArray.put(stack.UTF8(macro[0])).put(stack.UTF8(macro[1]));
@@ -335,21 +340,33 @@ public class LwjglSlangCompiler implements SlangCompiler {
             }
 
             long found = MemoryUtil.NULL;
+            boolean isAmbiguous = false;
             for (int i = 0; i < SlangLibrary.getEntryPointCount(module); i++) {
                 check(SlangLibrary.getEntryPoint(module, i, address(out)));
                 long entryPoint = own(out.get(0));
                 if (getType(entryPoint) == type) {
-                    if (found != MemoryUtil.NULL) {
-                        throw new AssetLoadException(stagePath + " has several " + type
-                                + " entry points. Name one of them, as in \"" + stagePath
-                                + "#functionName\".");
-                    }
+                    isAmbiguous |= found != MemoryUtil.NULL;
                     found = entryPoint;
                 }
             }
             if (found == MemoryUtil.NULL) {
                 throw new AssetLoadException("There is no " + type + " entry point in "
                         + stagePath + ". Mark one with [shader(...)].");
+            }
+            if (isAmbiguous) {
+                String usualName = type.name().toLowerCase(Locale.ROOT) + "Main";
+                int result = SlangLibrary.findEntryPoint(module,
+                        MemoryUtil.memAddress(stack.UTF8(usualName)), address(out));
+                if (result < 0) {
+                    throw new AssetLoadException(stagePath + " has several " + type
+                            + " entry points, and none is named " + usualName
+                            + ". Name one of them, as in \"" + stagePath + "#functionName\".");
+                }
+                found = own(out.get(0));
+                if (getType(found) != type) {
+                    throw new AssetLoadException("The entry point " + usualName + " in " + stagePath
+                            + " is no " + type + " shader.");
+                }
             }
             return found;
         }

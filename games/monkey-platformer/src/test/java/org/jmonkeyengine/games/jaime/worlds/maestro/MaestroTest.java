@@ -103,6 +103,21 @@ class MaestroTest {
         assertEquals(Maestro.Act.WAIT, maestro.getAct());
     }
 
+    /** Some start the pound on the beat, and others want to hit the floor on it. */
+    @Test
+    void poundsCountWhenTheyLandOnTheBeat() {
+        run.play("go 0 6", 10);
+        assertTrue(run.play("duel 1", 90));
+        until(Maestro.Act.CALL, "duel 2", 20);
+        Note pound = maestro.getNotes().get(1);
+        assertEquals(Note.Kind.POUND, pound.kind);
+        for (int i = 0; i < 60 * 12 && pound.result == Note.Result.OPEN; i++) {
+            int left = pound.due - maestro.getMetronome().getStep();
+            run.play(left == 45 ? "pound" : "go " + pound.place.x + " " + pound.place.z, left == 45 ? .75f : STEP);
+        }
+        assertEquals(Note.Result.RIGHT, pound.result);
+    }
+
     /** No phrase asks for more than Jaime can do: he needs time to land, and to drum. */
     @Test
     void everyPhraseCanBeDanced() {

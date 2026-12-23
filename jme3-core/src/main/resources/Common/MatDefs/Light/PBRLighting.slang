@@ -4,7 +4,9 @@ import Common.ShaderLib.Lights;
 import Common.ShaderLib.PbrLighting;
 import Common.ShaderLib.TextureCoord;
 import Common.ShaderLib.Fog;
+import Common.ShaderLib.GBuffer;
 import Common.MatDefs.Light.PbrMaterial;
+import Common.MatDefs.Light.PbrGBuffer;
 
 uniform float4 m_BaseColor;
 uniform float4 m_FogColor;
@@ -12,13 +14,14 @@ uniform float2 m_LinearFog;
 uniform float m_ExpFog;
 uniform float m_ExpSqFog;
 uniform int m_DebugValuesMode;
+uniform int m_ExcludedDecalLayers;
 
 struct VertexInput {
     float3 inPosition;
     float3 inNormal;
     float4 inTangent;
     float2 inTexCoord;
-#ifdef SEPARATE_TEXCOORD
+#if defined(SEPARATE_TEXCOORD) || defined(TEXTURE_TRANSFORMS)
     float2 inTexCoord2;
 #endif
 #if defined(VERTEX_COLOR) || defined(USE_VERTEX_COLORS_AS_SUN_INTENSITY)
@@ -31,7 +34,7 @@ struct Varyings {
     float3 normal;
     float4 tangent;
     float2 texCoord;
-#ifdef SEPARATE_TEXCOORD
+#if defined(SEPARATE_TEXCOORD) || defined(TEXTURE_TRANSFORMS)
     float2 texCoord2;
 #endif
     float4 color;
@@ -65,7 +68,7 @@ VertexOutput vertexMain(VertexInput input, VertexTransform transform) {
     output.varyings.normal = transform.normalToWorld(normal);
     output.varyings.tangent = float4(transform.normalToWorld(tangent), input.inTangent.w);
     output.varyings.texCoord = input.inTexCoord;
-#ifdef SEPARATE_TEXCOORD
+#if defined(SEPARATE_TEXCOORD) || defined(TEXTURE_TRANSFORMS)
     output.varyings.texCoord2 = input.inTexCoord2;
 #endif
     output.varyings.color = m_BaseColor;
@@ -103,18 +106,13 @@ float3 debugColor(PbrSurface surface, float alpha, float3 color) {
     }
 }
 
-[shader("fragment")]
-float4 fragmentMain(Varyings input
-#if defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
-        , bool isFrontFace : SV_IsFrontFace
-#endif
-        ) : SV_Target {
+SurfaceInput getSurfaceInput(Varyings input) {
     SurfaceInput point;
     point.position = input.position;
     point.normal = input.normal;
     point.tangent = input.tangent;
     point.texCoord = TextureCoord(input.texCoord);
-#ifdef SEPARATE_TEXCOORD
+#if defined(SEPARATE_TEXCOORD) || defined(TEXTURE_TRANSFORMS)
     point.texCoord2 = TextureCoord(input.texCoord2);
 #endif
     point.color = input.color;
@@ -124,6 +122,16 @@ float4 fragmentMain(Varyings input
 #ifdef TRANSMISSION
     point.scale = input.scale;
 #endif
+    return point;
+}
+
+[shader("fragment")]
+float4 fragmentMain(Varyings input
+#if defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
+        , bool isFrontFace : SV_IsFrontFace
+#endif
+        ) : SV_Target {
+    SurfaceInput point = getSurfaceInput(input);
 #if defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
     point.isFrontFace = isFrontFace != (input.isMirrored != 0);
 #endif
@@ -171,4 +179,19 @@ float4 fragmentMain(Varyings input
             m_DebugValuesMode >= 0 ? 1.0 : color.a);
 #endif
     return color;
+}
+
+// Fills the G-buffer for deferred lighting.
+[shader("fragment")]
+GBufferOutput gBufferMain(Varyings input, float4 pixel : SV_Position) {
+    PbrSurface surface;
+    float alpha;
+    if (!evaluateSurface(getSurfaceInput(input), surface, alpha)) {
+        discard;
+    }
+    GBufferSurface result = toGBuffer(surface);
+#ifdef EXCLUDED_DECAL_LAYERS
+    result.excludedDecalLayers = m_ExcludedDecalLayers;
+#endif
+    return packGBuffer(result, pixel.xy);
 }

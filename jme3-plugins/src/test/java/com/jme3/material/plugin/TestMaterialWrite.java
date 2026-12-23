@@ -40,6 +40,8 @@ import com.jme3.material.RenderState;
 import com.jme3.material.plugin.export.material.J3MExporter;
 import com.jme3.material.plugins.J3MLoader;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.Matrix3f;
+import com.jme3.shader.VarType;
 import com.jme3.system.JmeSystem;
 import com.jme3.texture.Texture;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,6 +53,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class TestMaterialWrite {
@@ -90,16 +93,25 @@ public class TestMaterialWrite {
         mat.getAdditionalRenderState().setPolyOffset(-1, 1);
         mat.getAdditionalRenderState().setBlendMode(RenderState.BlendMode.Alpha);
 
+        Material mat2 = writeAndRead(mat);
+        assertTrue(mat2.isReceivesShadows());
+        assertTrue(mat2.isTransparent());
+        assertTrue(mat.contentEquals(mat2));
+    }
+
+    @Test
+    public void testWriteMatrix() throws Exception {
+        Material mat = new Material(assetManager, "Common/MatDefs/Light/PBRLighting.j3md");
+        mat.setParam("BaseColorMapTransform", VarType.Matrix3, new Matrix3f(1, 2, 3, 4, 5.5f, 6, 7, 8, 9));
+        Object expected = mat.getParamValue("BaseColorMapTransform");
+        assertEquals(expected, writeAndRead(mat).getParamValue("BaseColorMapTransform"));
+    }
+
+    private Material writeAndRead(Material mat) throws IOException {
         final ByteArrayOutputStream baos = new ByteArrayOutputStream();
 
         J3MExporter exporter = new J3MExporter();
-        try {
-            exporter.save(mat, baos);
-        } catch (IOException e) {
-            e.printStackTrace();
-        }
-
-        System.err.println(baos);
+        exporter.save(mat, baos);
 
         J3MLoader loader = new J3MLoader();
         AssetInfo info = new AssetInfo(assetManager, new AssetKey("test")) {
@@ -108,11 +120,7 @@ public class TestMaterialWrite {
                 return new ByteArrayInputStream(baos.toByteArray());
             }
         };
-        Material mat2 = (Material) loader.load(info);
-        assertTrue(mat2.isReceivesShadows());
-        assertTrue(mat2.isTransparent());
-
-        assertTrue(mat.contentEquals(mat2));
+        return (Material) loader.load(info);
     }
 
 }

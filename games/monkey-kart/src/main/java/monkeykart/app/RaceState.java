@@ -235,6 +235,9 @@ public final class RaceState extends BaseAppState {
             case SPIN_OUT:
                 chase.shake(1f);
                 break;
+            case DRUM_HIT:
+                chase.shake(0.25f);
+                break;
             case WALL_HIT:
                 chase.shake(Math.min(1f, event.value / 14f));
                 break;

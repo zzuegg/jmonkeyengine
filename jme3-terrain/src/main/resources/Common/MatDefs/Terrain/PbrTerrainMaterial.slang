@@ -7,10 +7,10 @@ module PbrTerrainMaterial;
 
 import Common.ShaderLib.World;
 import Common.ShaderLib.PbrLighting;
-import Common.ShaderLib.HideTiling;
 import Common.ShaderLib.TextureCoord;
 import Common.ShaderLib.TriPlanar;
 import Common.MatDefs.Terrain.Affliction;
+import Common.MatDefs.Terrain.TerrainLayers;
 
 #ifndef NORMAL_TYPE
 #define NORMAL_TYPE -1.0
@@ -19,11 +19,6 @@ import Common.MatDefs.Terrain.Affliction;
 uniform float m_AlphaDiscardThreshold;
 uniform float m_StaticSunExposure;
 Sampler2D m_SunLightExposureMap;
-
-// Each channel holds the strength of a layer.
-Sampler2D m_AlphaMap;
-Sampler2D m_AlphaMap_1;
-Sampler2D m_AlphaMap_2;
 
 #ifdef USE_TEXTURE_ARRAYS
 Sampler2DArray m_AlbedoTextureArray;
@@ -92,53 +87,6 @@ public struct SurfaceInput {
 #endif
 }
 
-/**
- * Where a layer reads its textures.
- */
-struct LayerCoord {
-    TextureCoord fromAbove;
-    TriPlanarCoord fromSides;
-    bool isTriPlanar;
-    float visibility;
-
-    float4 sample(Sampler2D map) {
-        if (isTriPlanar) {
-            return fromSides.sample(map, visibility);
-        }
-        return sampleGround(map, fromAbove, visibility);
-    }
-
-    float4 sample(Sampler2DArray maps, int index) {
-        if (isTriPlanar) {
-            return fromSides.sample(maps, index, visibility);
-        }
-        return sampleGround(maps, index, fromAbove, visibility);
-    }
-}
-
-struct LayerWeights {
-    float4 weights[3];
-
-    __init(TextureCoord texCoord) {
-        weights[0] = float4(1, 0, 0, 0);
-        weights[1] = 0;
-        weights[2] = 0;
-#ifdef ALPHAMAP
-        weights[0] = saturate(texCoord.sample(m_AlphaMap));
-#endif
-#ifdef ALPHAMAP_1
-        weights[1] = saturate(texCoord.sample(m_AlphaMap_1));
-#endif
-#ifdef ALPHAMAP_2
-        weights[2] = saturate(texCoord.sample(m_AlphaMap_2));
-#endif
-    }
-
-    float get(constexpr int layer) {
-        return weights[layer / 4][layer % 4];
-    }
-}
-
 float getSunExposure(SurfaceInput input) {
     float exposure = 1;
 #ifdef EXPOSUREMAP
@@ -161,7 +109,7 @@ float getSunExposure(SurfaceInput input) {
  * @return false if the material leaves out this point
  */
 public bool evaluateSurface(SurfaceInput input, out PbrSurface surface, out float alpha) {
-    surface = PbrSurface(input.position, input.normal, g_CameraPosition);
+    surface = PbrSurface(input.position, input.normal, getDirectionToCamera(input.position));
 #ifdef EXPLICIT_GRADIENTS
     surface.normalDx = input.normalDx;
     surface.normalDy = input.normalDy;
@@ -187,11 +135,8 @@ public bool evaluateSurface(SurfaceInput input, out PbrSurface surface, out floa
 #ifdef USE_FIRST_LAYER_AS_TRANSPARENCY
         isVisible = isVisible && ($i != 0 || weight <= 0.01);
 #endif
-        LayerCoord coord;
-        coord.fromAbove = input.texCoord.scale(m_AlbedoMap_$i_scale);
-        coord.fromSides = fromSides.scale(m_AlbedoMap_$i_scale);
-        coord.isTriPlanar = IS_TRI_PLANAR_$i;
-        coord.visibility = weight;
+        LayerCoord coord = LayerCoord(input.texCoord, fromSides, IS_TRI_PLANAR_$i,
+                m_AlbedoMap_$i_scale, weight);
 
         float3 albedo = coord.sample(ALBEDO_MAP_$i).rgb;
         float3 normal = surface.geometryNormal;

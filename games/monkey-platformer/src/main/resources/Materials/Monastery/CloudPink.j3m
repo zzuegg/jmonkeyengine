@@ -1,0 +1,10 @@
+Material CloudPink : MatDefs/Monastery/Cloud.j3md {
+    MaterialParameters {
+        BaseColor : .95 .58 .66 1.0
+        Lining : 1.0 .80 .62 1.0
+        Softness : 0.30
+    }
+    AdditionalRenderState {
+        Blend Alpha
+    }
+}

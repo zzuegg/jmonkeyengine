@@ -5,6 +5,7 @@ import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Node;
+import com.jme3.scene.Spatial;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.Sounds;
 import org.jmonkeyengine.games.jaime.entity.Entity;
@@ -31,6 +32,8 @@ final class Goat extends Entity {
     private final float radius;
     private final Walker walker;
     private final Node model;
+    private final Spatial head;
+    private final Spatial[] legs = new Spatial[4];
     private final Wind.Flow flow = new Wind.Flow();
     private final Vector3f middle = new Vector3f();
     private final Vector3f drop = new Vector3f();
@@ -50,6 +53,10 @@ final class Goat extends Entity {
         wander = walker.facing;
         model = Looks.model(session, "Goat");
         node.attachChild(model);
+        head = model.getChild("Head");
+        for (int i = 0; i < legs.length; i++) {
+            legs[i] = model.getChild("Leg" + i);
+        }
         node.setLocalTranslation(home);
     }
 
@@ -87,7 +94,7 @@ final class Goat extends Entity {
                 }
                 boolean sees = distance < radius && Math.abs(dy) < 1.8f && player.isGrounded() && session.isPlaying();
                 if (sees && rest <= 0 && fromHome < radius * 1.5f) {
-                    session.getSounds().pitch(Sounds.Id.SKID, at, .8f);
+                    session.getSounds().play(Sounds.Id.BLEAT, at);
                     set(Mood.PAW);
                 }
             }
@@ -147,7 +154,7 @@ final class Goat extends Entity {
             }
         }
         if (mood != Mood.BLOWN && mood != Mood.DIZZY && rules.getWind().find(middle.set(at).addLocal(0, .7f, 0), REACH, .2f, flow)) {
-            session.getSounds().pitch(Sounds.Id.JUMP, at, .6f);
+            session.getSounds().pitch(Sounds.Id.BLEAT, at, 1.35f);
             session.getEffects().dust(at, 8, 1.5f, DUST);
             set(Mood.BLOWN);
         }
@@ -204,5 +211,18 @@ final class Goat extends Entity {
         float hop = mood == Mood.CHARGE || mood == Mood.BLOWN ? .16f * Math.abs(FastMath.sin(stride * .8f)) : 0;
         model.setLocalRotation(new Quaternion().fromAngles(pitch, 0, mood == Mood.DIZZY ? .1f * FastMath.cos(moodTime * 8) : 0));
         model.setLocalTranslation(0, hop, 0);
+        boolean runs = mood == Mood.CHARGE || mood == Mood.BLOWN;
+        float reach = runs ? .85f : mood == Mood.GRAZE ? .32f : .05f;
+        for (int i = 0; i < legs.length; i++) {
+            // a gallop moves the front and the hind legs in pairs, a walk crosses them
+            float phase = runs ? i / 2 * 2.2f + i % 2 * .5f : (i == 0 || i == 3 ? 0 : FastMath.PI);
+            legs[i].setLocalRotation(q.fromAngles(reach * FastMath.sin(stride * (runs ? 1.6f : 5) + phase), 0, 0));
+        }
+        float nod = switch (mood) {
+            case PAW, CHARGE, BLOWN -> .55f;
+            case DIZZY -> .25f * FastMath.sin(moodTime * 8);
+            default -> .22f + .22f * FastMath.sin(moodTime * .9f);
+        };
+        head.setLocalRotation(q.fromAngles(nod, 0, 0));
     }
 }

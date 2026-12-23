@@ -2,9 +2,11 @@
  * Draws the parts of an object that glow, for the bloom filter.
  *
  * Defines: HAS_GLOWMAP and HAS_GLOWCOLOR, or for materials that emit light
- * HAS_EMISSIVEMAP and HAS_EMISSIVECOLOR.
+ * HAS_EMISSIVEMAP and HAS_EMISSIVECOLOR. The emissive map can have
+ * TEXTURE_TRANSFORMS.
  */
 import Common.ShaderLib.VertexTransform;
+import Common.ShaderLib.TextureCoord;
 
 #ifdef HAS_EMISSIVEMAP
 #define HAS_GLOWMAP
@@ -22,11 +24,19 @@ import Common.ShaderLib.VertexTransform;
 uniform float4 GLOW_COLOR;
 uniform float m_PointSize;
 Sampler2D GLOW_MAP;
+#if defined(HAS_EMISSIVEMAP) && defined(TEXTURE_TRANSFORMS)
+#define HAS_TRANSFORM
+uniform float3x3 m_EmissiveMapTransform;
+uniform int m_EmissiveMapTexCoord;
+#endif
 
 struct VertexInput {
     float3 inPosition;
 #ifdef HAS_GLOWMAP
     float2 inTexCoord;
+#endif
+#ifdef HAS_TRANSFORM
+    float2 inTexCoord2;
 #endif
 };
 
@@ -54,7 +64,11 @@ VertexOutput vertexMain(VertexInput input, VertexTransform transform) {
     output.pointSize = m_PointSize;
 #endif
 #ifdef HAS_GLOWMAP
-    output.varyings.texCoord = input.inTexCoord;
+    output.varyings.texCoord = transform.getTexCoord(position, input.inTexCoord);
+#endif
+#ifdef HAS_TRANSFORM
+    output.varyings.texCoord = transformTexCoord(
+            m_EmissiveMapTexCoord != 0 ? input.inTexCoord2 : input.inTexCoord, m_EmissiveMapTransform);
 #endif
     return output;
 }

@@ -282,6 +282,9 @@ public final class Maestro extends Entity {
             if (late > WINDOW) {
                 note.result = Note.Result.WRONG;
             } else if (played == note.kind && late >= (act == Act.CALL ? -WINDOW : -EARLY) && flat(note.place, player.getPosition()) < REACH) {
+                if (late < -WINDOW && note.kind == Note.Kind.POUND) {
+                    return;                                     // it may still land on the beat
+                }
                 note.result = late >= -WINDOW ? Note.Result.RIGHT : Note.Result.WRONG;
             } else {
                 return;                                         // the later notes have time
@@ -361,7 +364,7 @@ public final class Maestro extends Entity {
 
     private void fly(Session session, PlayerBody player, float dt, boolean over) {
         int at = metronome.getStep() - since;
-        look(to, 8, dt);
+        look(at < LANDS ? to : player.getPosition(), 8, dt);
         travel();
         if (at == LEAVES) {
             session.getSounds().pitch(Sounds.Id.BIG_JUMP, position, .6f);

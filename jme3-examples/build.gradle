@@ -402,6 +402,8 @@ dependencies {
     implementation project(':jme3-plugins-json-gson')
     implementation project(':jme3-terrain')
     implementation project(':jme3-ui')
+    runtimeOnly project(':jme3-slang')
+    runtimeOnly project(path: ':jme3-slang', configuration: 'slangNatives')
     implementation project(':jme3-awt-dialogs')
     implementation libs.jme3.testdata
     runtimeOnly libs.nifty.examples // for the "all/intro.xml" example GUI

@@ -95,6 +95,32 @@ public final class FlyThrough extends SimpleApplication {
         new Sight("crown", new float[] {-9, 28, -10}, new float[] {2, 24, 2}),
         new Sight("moss", new float[] {-3.6f, .35f, -31.6f}, new float[] {-3, .25f, -28}),
     };
+    private static final Sight[] MONASTERY = {
+        new Sight("islands", new float[] {30, 46, 112}, new float[] {0, 4, 0}),
+        new Sight("arrival", new float[] {1.5f, 3, 102}, new float[] {0, 7, 40}),
+        new Sight("courtyard", new float[] {-7, 11, 19}, new float[] {2, 12, -14}),
+        new Sight("goat", new float[] {-4, 9.6f, 6}, new float[] {0, 9, 0}),
+        new Sight("hall", new float[] {4, 11, -14}, new float[] {-2, 10, -20}),
+        new Sight("pagoda", new float[] {12, 12, 2}, new float[] {27, 22, -21}),
+        new Sight("bamboo", new float[] {-4, 11, -58}, new float[] {-11, 11, -74}),
+        new Sight("ferry", new float[] {63, 6, 60}, new float[] {56, 2, 30}),
+        new Sight("sleeper", new float[] {52, 8, -4}, new float[] {58, -10, -30}),
+        new Sight("storm", new float[] {-36, 12, 6}, new float[] {-62, 10, 2}),
+        new Sight("cloud", new float[] {-36, 5, 62}, new float[] {-70, 8, 62}),
+        new Sight("bridge", new float[] {3, 4, 52}, new float[] {40, 2, 58}),
+        new Sight("sea", new float[] {-30, 6, 80}, new float[] {-90, -14, 130}),
+    };
+    private static final Sight[] STAGE = {
+        new Sight("landing", new float[] {0, 5, 47}, new float[] {0, 4, 0}),
+        new Sight("stage", new float[] {0, 7.5f, 12}, new float[] {0, 5, -10}),
+        new Sight("audience", new float[] {4, 5, 0}, new float[] {-20, 4, -8}),
+        new Sight("organ", new float[] {-5, 5, 0}, new float[] {12, 7, -17}),
+    };
+    private static final Sight[] BEACH = {
+        new Sight("pier", new float[] {-1.5f, 4.5f, 54}, new float[] {-1, 2, 20}),
+        new Sight("arena", new float[] {2, 6, 14}, new float[] {0, 2, -10}),
+        new Sight("castle", new float[] {-6, 5, -14}, new float[] {0, 5, -29}),
+    };
     private static final int WARM_UP = 4;
     private static final int FROZEN = 2;
     private static final int STILL = 5;
@@ -166,6 +192,9 @@ public final class FlyThrough extends SimpleApplication {
             case "MangoCove" -> COVE;
             case "FrostcapSprings" -> FROSTCAP;
             case "CanopyCity" -> CITY;
+            case "CloudMonastery" -> MONASTERY;
+            case "MoonStage" -> STAGE;
+            case "BigPinch" -> BEACH;
             default -> CARNIVAL;
         };
         List<Sight> sights = Arrays.stream(all).filter(s -> names.isEmpty() || names.contains(s.name)).toList();

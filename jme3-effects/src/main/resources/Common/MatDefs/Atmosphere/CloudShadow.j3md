@@ -1,0 +1,28 @@
+MaterialDef Cloud Shadow {
+    MaterialParameters {
+        // Shape of the layer. See Clouds.glsllib.
+        Texture3D ShapeNoise -LINEAR
+        Texture3D DetailNoise -LINEAR
+        Texture2D WeatherMap -LINEAR
+        Vector2 CloudLayer
+        Vector4 CloudShape
+        Vector3 CloudOrigin
+        Vector3 CloudFrequency
+
+        // Points to the sun, and has a length of 1 along the vertical axis
+        Vector3 SunSlope
+        // Width of the map in kilometers
+        Float MapWidth
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Post/Post.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Atmosphere/CloudShadow.frag
+
+        RenderState {
+            DepthTest Off
+            DepthWrite Off
+            FaceCull Off
+        }
+    }
+}
