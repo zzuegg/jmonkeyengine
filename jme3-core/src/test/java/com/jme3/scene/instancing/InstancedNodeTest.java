@@ -122,4 +122,55 @@ public class InstancedNodeTest {
         instances.updateInstances(camera);
         assertEquals(3, instances.getNumVisibleInstances());
     }
+
+    /**
+     * Test that a copy has instances of its own.
+     */
+    @Test
+    public void testCloneKeepsInstances() {
+        Material material = new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md");
+        material.setBoolean("UseInstancing", true);
+        Mesh mesh = new Box(1f, 1f, 1f);
+        InstancedNode original = new InstancedNode("test_instanced_node");
+        for (int i = 0; i < 3; i++) {
+            Geometry geometry = new Geometry("box" + i, mesh);
+            geometry.setMaterial(material);
+            geometry.setLocalTranslation(3f * i, 0f, 0f);
+            original.attachChild(geometry);
+        }
+        original.instance();
+
+        for (boolean cloneMaterials : new boolean[]{false, true}) {
+            InstancedNode clone = original.clone(cloneMaterials);
+            assertEquals(1, clone.getNumControls());
+            assertEquals(4, clone.getQuantity(), "3 geometries and 1 InstancedGeometry");
+            assertEquals(3, countInstances(clone));
+            for (Spatial child : clone.getChildren()) {
+                assertEquals(!cloneMaterials, ((Geometry) child).getMaterial() == material);
+            }
+
+            clone.detachChildNamed("box1");
+            assertEquals(2, countInstances(clone));
+            assertEquals(3, countInstances(original));
+            clone.detachChildNamed("box0");
+            clone.detachChildNamed("box2");
+            assertEquals(0, countInstances(clone));
+        }
+    }
+
+    private static int countInstances(InstancedNode node) {
+        node.updateGeometricState();
+        Camera camera = new Camera(100, 100);
+        camera.setFrustumPerspective(45f, 1f, 1f, 100f);
+        camera.setLocation(new Vector3f(3f, 0f, -20f));
+        camera.update();
+        int count = 0;
+        for (Spatial child : node.getChildren()) {
+            if (child instanceof InstancedGeometry) {
+                ((InstancedGeometry) child).updateInstances(camera);
+                count += ((InstancedGeometry) child).getNumVisibleInstances();
+            }
+        }
+        return count;
+    }
 }
