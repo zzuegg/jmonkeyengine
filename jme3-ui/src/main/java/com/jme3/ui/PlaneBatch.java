@@ -424,6 +424,7 @@ final class PlaneBatch {
             nothing.rect(minX, minY, 1e-3f, 1e-3f, Paint.color(ColorRGBA.BlackNoAlpha));
             append(nothing.getList(), Affine.IDENTITY, 1, null);
         }
+        int last = -1;
         for (int i = 0; i < parts.size(); i++) {
             Part p = parts.get(i);
             if (i >= partCount) {
@@ -436,9 +437,15 @@ final class PlaneBatch {
                 Material material = new Material(assets, "Common/MatDefs/Ui/Ui.j3md");
                 p.geometry = new UiGeometry(plane.getName() + " batch " + i, plane, new Mesh(), material);
             }
-            if (p.geometry.getParent() == null) {
-                // First, so that spatials in the panel are drawn over it.
-                plane.attachChildAt(p.geometry, i);
+            // First, so that spatials in the panel are drawn over it. Later parts go over earlier ones,
+            // wherever the application has moved those among the children.
+            int index = p.geometry.getParent() == null ? -1 : plane.getChildIndex(p.geometry);
+            if (index <= last) {
+                p.geometry.removeFromParent();
+                last = i == 0 ? 0 : plane.getChildIndex(parts.get(i - 1).geometry) + 1;
+                plane.attachChildAt(p.geometry, last);
+            } else {
+                last = index;
             }
             fillMaterial(p, linearOutput);
             fillMesh(p);
