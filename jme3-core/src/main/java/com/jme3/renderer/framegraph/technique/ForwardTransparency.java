@@ -32,6 +32,10 @@
 package com.jme3.renderer.framegraph.technique;
 
 import com.jme3.asset.AssetManager;
+import com.jme3.export.InputCapsule;
+import com.jme3.export.JmeExporter;
+import com.jme3.export.JmeImporter;
+import com.jme3.export.OutputCapsule;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FogGrid;
@@ -45,7 +49,11 @@ import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.framegraph.SunShadows;
 import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
+import java.io.IOException;
+import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.WeakHashMap;
 
 /**
@@ -58,6 +66,14 @@ import java.util.WeakHashMap;
  * material is visible, the scene goes through a texture. So without other effects in the
  * graph, multisampling of the output has no effect then; use
  * {@link RenderSlots#ANTI_ALIASING} instead.
+ * <p>
+ * To draw something between the two buckets, such as water that covers one of them, use two
+ * of these techniques:
+ * <pre>
+ * graph.addTechnique(RenderSlots.CLOUDS, new ForwardTransparency(Bucket.Transparent));
+ * graph.setTechnique(RenderSlots.WATER, water);
+ * graph.setTechnique(RenderSlots.TRANSPARENCY, new ForwardTransparency(Bucket.Translucent));
+ * </pre>
  */
 public class ForwardTransparency extends RenderTechnique {
 
@@ -70,7 +86,33 @@ public class ForwardTransparency extends RenderTechnique {
     private final OpaqueScene opaqueScene = new OpaqueScene();
     /** For how many frames each view port still needs the copy. */
     private final Map<ViewPort, Integer> views = new WeakHashMap<>();
+    private final Set<Bucket> buckets = EnumSet.noneOf(Bucket.class);
     private boolean opaqueSceneSupported;
+
+    /** Creates a technique that renders both buckets. */
+    public ForwardTransparency() {
+        this(Bucket.Transparent, Bucket.Translucent);
+    }
+
+    /**
+     * Creates a technique that renders some buckets. Another one has to render the rest.
+     *
+     * @param buckets Transparent, Translucent or both
+     */
+    public ForwardTransparency(Bucket... buckets) {
+        for (Bucket bucket : buckets) {
+            if (bucket != Bucket.Transparent && bucket != Bucket.Translucent) {
+                throw new IllegalArgumentException("not a bucket for transparent objects: " + bucket);
+            }
+        }
+        this.buckets.addAll(Arrays.asList(buckets));
+    }
+
+    private boolean isDrawn(Bucket bucket, ViewPort viewPort) {
+        // With scene processors, the graph renders the translucent bucket after them.
+        return buckets.contains(bucket)
+                && (bucket == Bucket.Transparent || viewPort.getProcessors().isEmpty());
+    }
 
     @Override
     protected void initialize(AssetManager assetManager, RenderManager renderManager) {
@@ -88,8 +130,9 @@ public class ForwardTransparency extends RenderTechnique {
         RenderQueue queue = viewPort.getQueue();
         int before = views.getOrDefault(viewPort, 0);
         int now = Math.max(0, before - 1);
-        if (OpaqueScene.isNeeded(queue.getList(Bucket.Transparent))
-                || viewPort.getProcessors().isEmpty() && OpaqueScene.isNeeded(queue.getList(Bucket.Translucent))) {
+        if (isDrawn(Bucket.Transparent, viewPort) && OpaqueScene.isNeeded(queue.getList(Bucket.Transparent))
+                || isDrawn(Bucket.Translucent, viewPort)
+                && OpaqueScene.isNeeded(queue.getList(Bucket.Translucent))) {
             now = KEEP_FRAMES;
         }
         views.put(viewPort, now);
@@ -105,8 +148,8 @@ public class ForwardTransparency extends RenderTechnique {
             opaqueScene.build(builder);
         }
         ClusteredLights lights = builder.find(FrameKeys.CLUSTERED_LIGHTS);
-        PassExecutor draw = lights == null ? ForwardTransparency::draw
-                : context -> lights.render(context, ForwardTransparency::draw);
+        PassExecutor draw = lights == null ? this::draw
+                : context -> lights.render(context, this::draw);
         FogGrid fog = builder.find(FrameKeys.FOG_GRID);
         FramePass pass = builder.addPass("Transparent")
                 .modify(builder.get(FrameKeys.SCENE_COLOR))
@@ -124,12 +167,34 @@ public class ForwardTransparency extends RenderTechnique {
         }
     }
 
-    private static void draw(PassContext context) {
-        context.renderQueue(Bucket.Transparent);
-        // With scene processors, the graph renders this bucket after them.
-        if (context.getRenderManager().isHandleTranslucentBucket()
-                && context.getViewPort().getProcessors().isEmpty()) {
+    private void draw(PassContext context) {
+        if (isDrawn(Bucket.Transparent, context.getViewPort())) {
+            context.renderQueue(Bucket.Transparent);
+        }
+        if (isDrawn(Bucket.Translucent, context.getViewPort())
+                && context.getRenderManager().isHandleTranslucentBucket()) {
             context.renderQueue(Bucket.Translucent);
+        }
+    }
+
+    @Override
+    public void write(JmeExporter ex) throws IOException {
+        super.write(ex);
+        OutputCapsule capsule = ex.getCapsule(this);
+        capsule.write(buckets.contains(Bucket.Transparent), "transparent", true);
+        capsule.write(buckets.contains(Bucket.Translucent), "translucent", true);
+    }
+
+    @Override
+    public void read(JmeImporter im) throws IOException {
+        super.read(im);
+        InputCapsule capsule = im.getCapsule(this);
+        buckets.clear();
+        if (capsule.readBoolean("transparent", true)) {
+            buckets.add(Bucket.Transparent);
+        }
+        if (capsule.readBoolean("translucent", true)) {
+            buckets.add(Bucket.Translucent);
         }
     }
 }

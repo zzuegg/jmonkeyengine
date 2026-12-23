@@ -40,6 +40,7 @@ import com.jme3.asset.AssetManager;
 import com.jme3.asset.TextureKey;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
+import com.jme3.light.LightProbe;
 import com.jme3.light.PointLight;
 import com.jme3.light.SpotLight;
 import com.jme3.material.Material;
@@ -239,10 +240,18 @@ public class TestDeferredPhongLighting {
         instanced.instance();
         root.attachChild(instanced);
 
-        // A material of the other kind.
+        // A material of the other kind. The light probe reaches only this object, but as it does
+        // not matter for the others, all are still lit together.
         Geometry floor = TestDeferredLighting.pbr(assets, new Geometry("Floor", new Box(5f, 0.1f, 2f)),
                 ColorRGBA.Gray, 0f, 0.5f);
         TestDeferredLighting.place(root, floor, 0f, -3f, 0f);
+        TestDeferredLighting.smoothHighlights(floor, false);
+        deferred.add(floor);
+        Node probeScene = (Node) assets.loadModel("Scenes/defaultProbe.j3o");
+        LightProbe probe = (LightProbe) probeScene.getLocalLightList().get(0);
+        probe.setPosition(new Vector3f(4f, -4f, 0f));
+        probe.getArea().setRadius(1.2f);
+        root.addLight(probe);
 
         graph = new FrameGraph(assets);
         app.getViewPort().setPipeline(graph);

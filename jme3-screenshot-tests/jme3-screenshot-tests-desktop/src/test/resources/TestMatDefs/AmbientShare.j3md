@@ -1,0 +1,18 @@
+MaterialDef Ambient Share {
+
+    // The simplest lit material that writes its share of ambient light into the alpha.
+    MaterialParameters {
+        Color Color
+    }
+
+    Technique {
+        LightMode SinglePass
+
+        VertexShader GLSL330 GLSL300 : TestMatDefs/AmbientShare.vert
+        FragmentShader GLSL330 GLSL300 : TestMatDefs/AmbientShare.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+        }
+    }
+}
