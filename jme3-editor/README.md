@@ -44,6 +44,15 @@ the asset manager, so choose the folder that is the root of your assets, for exa
 - Shapes have white vertex colors, so that materials which multiply with them, as those of the sample games do, are not
   black. Textures stretch on scaled shapes, unless the material projects them, for example with "Triplanar".
 
+## Terrain
+
+- "Add / Terrain..." opens the panel "Terrain". Choose how many squares it has and how large they are, flat or with hills.
+- Then choose a brush: raise, lower, smooth or flatten. Hold the left button on the ground. `Shift` changes between raising
+  and lowering, `Ctrl` and the wheel change the radius. "Flatten" makes everything as high as where you began.
+- Each stroke is one step of undo. `Esc` puts the brush away, so that a click selects again.
+- The terrain is a `TerrainQuad` with a control that draws fewer triangles far away. All brushes also work on older ones.
+  A game that gives it a collision shape has to do that after loading the scene.
+
 ## Decals
 
 - Drag a picture from the assets onto a surface to put it there as a decal, such as a sign, a crack or dirt. A j3m file
@@ -102,7 +111,7 @@ that back before it saves.
 - If a part of a scene can't be read, such as a missing texture, the editor tells you, and only saves under another
   name. Such a scene keeps the names of missing textures, and is complete again when the files are back.
 - Changes to material files are checked and backed up in the same way.
-- Linked models (`AssetLinkNode`), terrains and instanced nodes can be moved, but their insides can't be changed.
+- Linked models (`AssetLinkNode`) and instanced nodes can be moved, but their insides can't be changed.
 - Changes that are not saved are kept every two minutes, and when the editor has to stop because of an error, in
   `.MyScene.j3o.autosave`. The editor offers them when you open the scene again. A backup that
   you have not decided about is never replaced: it becomes a scene such as `MyScene backup 1.j3o`.
@@ -122,6 +131,6 @@ keyboard, and saves pictures of every screen:
 
 Add `saves` to check that drawing a scene does not change what is saved, `first` to start without a folder, or `motion`
 for frames with a moving camera, `work` for links, the clipboard and backups, `play` for animations, `light` for
-lighting, `material` for material files, or `decal` for decals.
+lighting, `material` for material files, `decal` for decals, or `terrain` for terrain.
 `tour path/to/assets Scenes/MyScene.j3o`
 opens a scene of your own, saves it as `Scenes/Tour.j3o` and prints how long that takes. Use a copy of the folder.

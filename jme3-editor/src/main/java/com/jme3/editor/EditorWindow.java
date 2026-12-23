@@ -62,6 +62,7 @@ import com.jme3.scene.Spatial;
 import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Cylinder;
 import com.jme3.scene.shape.Sphere;
+import com.jme3.terrain.geomipmap.TerrainQuad;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.UiInput;
 import com.jme3.ui.UiRoot;
@@ -167,8 +168,12 @@ final class EditorWindow {
     private final MaterialFiles materialFiles;
     private final LightingPanel lighting;
     private final ProbeBaker baker;
+    private final TerrainBrush brush;
+    private final TerrainPanel terrain;
+    private final Tab terrainTab;
     private final SceneSelector selector;
     private final Label playNote = new Label("This is a copy that moves. F5 goes back to the scene.");
+    private final Label brushNote = new Label("");
     private final List<UiAction> needPlaying = new ArrayList<>();
     /** The file that is open, or null if it was never saved. */
     private Path file;
@@ -209,6 +214,15 @@ final class EditorWindow {
         markers = new WorldMarkers(view.getCamera());
         animation = new AnimationPanel(player, this::finishTyping, this::stopPlaying, this::fail);
         selector = new SceneSelector(view, document.getSelection());
+        brush = new TerrainBrush(view, document);
+        terrain = new TerrainPanel(document, brush, (cells, cell, ground) -> {
+            stopPlaying();
+            check(commands.addTerrain(cells, cell, ground));
+            // The camera can be inside of a hill.
+            document.updateGeometry();
+            focus();
+        });
+        terrainTab = new Tab("Terrain", terrain.getPanel().scrolling());
         fillView();
 
         tree = new TreeView<>(document::childrenOf, item -> item.getName() == null ? "(no name)" : item.getName());
@@ -225,6 +239,7 @@ final class EditorWindow {
         dock.dock("Hierarchy", tree, Side.LEFT, 0.17f);
         Tab details = dock.dock("Properties", properties.getPanel().scrolling(), Side.RIGHT, 0.24f);
         dock.dock(new Tab("Lighting", lighting.getPanel().scrolling()), details.getPane(), Side.CENTER, 1);
+        dock.dock(terrainTab, details.getPane(), Side.CENTER, 1);
         details.getPane().choose(details);
         screen.css("background: var(--background)");
         MenuBar menus = new MenuBar();
@@ -244,6 +259,7 @@ final class EditorWindow {
         modes.addClass("segmented").css("position: absolute; left: 10px; top: 10px");
         studioNote.addClass("studio-note");
         playNote.addClass("play-note").setShown(false);
+        brushNote.addClass("play-note").setShown(false);
         view.on(EventType.DRAG_OVER, e -> {
             if (canDrop(e.getDragData())) {
                 e.consume();
@@ -251,12 +267,14 @@ final class EditorWindow {
         });
         view.on(EventType.DROP, this::drop);
         view.add(selector.setResolver(document::selectable), markers, gizmo,
-                new ViewGizmo(view), modes, studioNote, playNote);
+                brush, new ViewGizmo(view), modes, studioNote, playNote, brushNote);
     }
 
     private static String iconOf(Spatial item) {
         if (item instanceof LightHandle) {
             return "light";
+        } else if (item instanceof TerrainQuad) {
+            return "cube";
         } else if (SceneDocument.isSealed(item)) {
             return "link";
         }
@@ -293,9 +311,10 @@ final class EditorWindow {
         UiAction group = forSelection(action(ui, "Group", null, "ctrl+g", () -> check(commands.group())));
         UiAction parent = forSelection(action(ui, "Select parent", null, "p", this::selectParent));
         UiAction focus = freeAction(ui, "Show selection", "search", "f", this::focus);
-        UiAction move = action(ui, "Move", null, "w", () -> modes.setValue(Mode.MOVE));
-        UiAction rotate = action(ui, "Rotate", null, "e", () -> modes.setValue(Mode.ROTATE));
-        UiAction scale = action(ui, "Scale", null, "r", () -> modes.setValue(Mode.SCALE));
+        UiAction move = action(ui, "Move", null, "w", () -> chooseMode(Mode.MOVE));
+        UiAction rotate = action(ui, "Rotate", null, "e", () -> chooseMode(Mode.ROTATE));
+        freeAction(ui, "Put the brush away", null, "escape", () -> brush.setTool(TerrainShaper.Tool.OFF));
+        UiAction scale = action(ui, "Scale", null, "r", () -> chooseMode(Mode.SCALE));
 
         menus.addMenu("File", new Menu().add(create).add(open).addSeparator().add(save).add(saveAs).addSeparator()
                 .add("Asset folder...", () -> unlessModified(() -> chooseFolder(this::startScene)))
@@ -313,6 +332,7 @@ final class EditorWindow {
                         .add("Cylinder", () -> addShape("Cylinder", new Cylinder(2, 48, 0.5f, 1, true)))
                         .add("Floor", () -> addShape("Floor", new Box(5, 0.05f, 5))))
                 .add("Decal", this::addDecal)
+                .add("Terrain...", () -> terrainTab.getPane().choose(terrainTab))
                 .addMenu("Light", new Menu()
                         .add("Sun", () -> commands.addLight(sun()))
                         .add("Point", () -> commands.addLight(new PointLight(above(), ColorRGBA.White.mult(3), 10)))
@@ -346,6 +366,7 @@ final class EditorWindow {
     private UiAction action(UiState ui, String text, String icon, String keys, Runnable command) {
         return freeAction(ui, text, icon, keys, () -> {
             stopPlaying();
+            brush.finish();
             command.run();
         });
     }
@@ -357,6 +378,11 @@ final class EditorWindow {
         }
         ui.getInput().addAction(action);
         return action;
+    }
+
+    private void chooseMode(Mode mode) {
+        brush.setTool(TerrainShaper.Tool.OFF);
+        modes.setValue(mode);
     }
 
     private UiAction forSelection(UiAction action) {
@@ -1193,6 +1219,7 @@ final class EditorWindow {
     /** What is being typed now belongs to the scene too. */
     private void finishTyping() {
         input.setFocus(null, false);
+        brush.finish();
         prepareToWrite();
     }
 
@@ -1215,7 +1242,7 @@ final class EditorWindow {
         }
         playNote.setShown(playing);
         needPlaying.forEach(action -> action.setEnabled(playing));
-        for (UiElement tool : List.of(markers, gizmo, modes)) {
+        for (UiElement tool : List.of(markers, modes)) {
             tool.setShown(!playing);
         }
         if (playing) {
@@ -1227,6 +1254,7 @@ final class EditorWindow {
         tree.setEnabled(!playing);
         properties.getPanel().setEnabled(!playing);
         lighting.getPanel().setEnabled(!playing);
+        terrain.getPanel().setEnabled(!playing);
     }
 
     private void play(float tpf) {
@@ -1252,6 +1280,7 @@ final class EditorWindow {
         if (gizmo.getMode() != mode && !gizmo.isActive()) {
             gizmo.setMode(mode);
         }
+        updateBrush(tpf);
         properties.update();
         lighting.update();
         materialFiles.update(document.getStage(), player.isRunning());
@@ -1266,6 +1295,19 @@ final class EditorWindow {
             title = now;
             app.getContext().setTitle(now);
         }
+    }
+
+    /** While there is a brush, a click changes the ground and selects nothing. */
+    private void updateBrush(float tpf) {
+        terrain.update();
+        boolean painting = brush.getTool() != TerrainShaper.Tool.OFF && !player.isRunning();
+        brush.setShown(painting);
+        gizmo.setShown(!painting && !player.isRunning());
+        brushNote.setShown(painting);
+        if (painting) {
+            brushNote.setText("Brush: " + brush.getTool() + ". Esc puts it away.");
+        }
+        brush.update(tpf);
     }
 
     SceneDocument getDocument() {
