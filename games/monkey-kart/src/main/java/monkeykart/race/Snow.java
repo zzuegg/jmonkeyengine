@@ -14,7 +14,7 @@ public final class Snow {
 
     /** Metres of the road that one column of the map covers. */
     public static final float COLUMN = 0.32f;
-    public static final int COLUMNS = 64;
+    public static final int COLUMNS = 96;
     /** From here on the ground is slippery. */
     public static final float ICE = 0.86f;
     /** Metres along the road that one row covers, about. */
@@ -35,6 +35,9 @@ public final class Snow {
     private static final float LEAST_GRIP = 0.5f;
     /** How many rows a kart remembers, which are more than it drives in two seconds. */
     private static final int OWN = 128;
+    /** Metres from the ends of a side road of ice. The ground shader has the same numbers. */
+    private static final float ICE_BEGINS = 9f;
+    private static final float ICE_IS_BARE = 30f;
     /** Whoever is this much further on has not driven there. */
     private static final float JUMP = 12f;
 
@@ -81,6 +84,14 @@ public final class Snow {
         return pressed[row * COLUMNS + column];
     }
 
+    /** @return how much ice a side road shows, which begins and ends in the snow of the main road like in the ground shader */
+    private float iceOf(int road, float distance) {
+        float along = distance - track.at(road, 0f);
+        float end = Math.min(along, track.sideRoadLength(road - 1) - along);
+        float t = FastMath.clamp((end - ICE_BEGINS) / (ICE_IS_BARE - ICE_BEGINS), 0f, 1f);
+        return t * t * (3f - 2f * t);
+    }
+
     private boolean isIce(int road) {
         return track.definition().sideRoads.get(road - 1).ground.equals("ice");
     }
@@ -92,7 +103,7 @@ public final class Snow {
     public float below(float distance, float side) {
         int road = track.roadAt(distance);
         if (road != 0) {
-            return isIce(road) ? 1f : 0f;
+            return isIce(road) ? iceOf(road, distance) : 0f;
         }
         int r = rowAt(distance);
         int from = columnAt(side - TRACE);

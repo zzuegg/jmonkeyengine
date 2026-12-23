@@ -1502,7 +1502,7 @@ public final class Race {
         }
         for (Creature creature : creatures) {
             if (creature.isOut(this) && creature.dangerReach > 0f && !(creature instanceof Toucan)
-                    && creature.position.distanceSquared(p.position) < creature.reach() * creature.reach()) {
+                    && creature.position.distance(p.position) < creature.reach()) {
                 creature.knock(this, p.velocity.mult(0.4f));
                 p.gone = true;
             }

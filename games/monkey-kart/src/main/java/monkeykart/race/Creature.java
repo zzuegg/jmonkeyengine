@@ -53,7 +53,7 @@ public abstract class Creature {
 
     /** @return how close something that flies has to come to hit it */
     float reach() {
-        return 1.73f;
+        return FastMath.sqrt(3f);
     }
 
     abstract void step(Race race, float dt);

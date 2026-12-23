@@ -16,6 +16,10 @@ public final class Snowball extends Creature {
     public static final float LARGEST = 3.3f;
     /** Karts push balls up to this radius, larger ones throw karts over. */
     public static final float PUSHED = 1.15f;
+    /** Whoever has pushed a ball can go on with it up to this radius. Then it falls apart without harm. */
+    private static final float PUSHED_ON = 2f;
+    /** Seconds for which a ball remembers who has pushed it. */
+    private static final float PUSHER_TIME = 3f;
     /** How much the radius grows for each metre in fresh snow. */
     private static final float GROWTH = 0.021f;
     private static final float START_REACH = 34f;
@@ -35,6 +39,10 @@ public final class Snowball extends Creature {
     private boolean isRolling;
     /** How long it lies where it has stopped. */
     private float rest;
+    /** Where it was when another computer told about it before. */
+    private float followed;
+    private Kart pusher;
+    private float pusherTime;
     private final Track track;
     private final float startDistance;
     private final float startSide;
@@ -59,6 +67,7 @@ public final class Snowball extends Creature {
         speed = 0f;
         drift = 0f;
         rest = 0f;
+        pusher = null;
         isRolling = false;
         locate();
     }
@@ -122,6 +131,7 @@ public final class Snowball extends Creature {
                 return;
             }
         }
+        pusherTime -= dt;
         locate();
         for (Kart kart : race.karts()) {
             meet(race, kart);
@@ -175,19 +185,24 @@ public final class Snowball extends Creature {
         if (kart.chargeTime > 0f || kart.uses(Ability.NOSE_BALLOON)) {
             kart.light(race, 0.12f);
             crumble(race);
-        } else if (radius <= PUSHED) {
+        } else if (radius <= PUSHED || kart == pusher && pusherTime > 0f && radius <= PUSHED_ON) {
             // It rolls on ahead of the kart, a little to the side on which it was met.
             float push = Math.max(9f, kart.speed() * 1.22f);
             if (speed < push - 1f) {
                 speed = push;
-                drift = FastMath.clamp((place.side - kart.place.side) * 2.2f, -3f, 3f);
+                float off = place.side - kart.place.side;
+                drift = Math.signum(off == 0f ? 1f : off) * FastMath.clamp(Math.abs(off) * 2.2f, 0.8f, 3f);
+                pusher = kart;
+                pusherTime = PUSHER_TIME;
                 isRolling = true;
                 rest = 0f;
                 kart.light(race, 0.06f);
                 race.emit(RaceEvent.Type.SNOWBALL_PUSHED, kart, null, position, 1f);
             }
         } else {
-            kart.hit(race);
+            if (kart != pusher || pusherTime <= 0f) {
+                kart.hit(race);
+            }
             // Whoever comes next finds the way free.
             crumble(race);
         }
@@ -227,11 +242,29 @@ public final class Snowball extends Creature {
 
     @Override
     public void load(CreatureState state) {
+        boolean isNew = broken >= 0f && state.b < 0f;
         super.load(state);
         velocity.set(state.velocity);
         radius = state.a;
         broken = state.b < 0f ? -1f : state.b;
         rolled = state.c;
+        if (isNew) {
+            // Back at the start, too far away to be looked for.
+            place.distance = startDistance;
+        }
         track.locate(position, place.distance, place);
+        if (isNew) {
+            followed = place.distance;
+        }
+    }
+
+    /** The race runs on another computer, which only tells where the ball is, and not what it does to the snow. */
+    @Override
+    void follow(Race race) {
+        float way = Math.abs(track.ahead(followed, place.distance));
+        if (race.snow() != null && broken < 0f && way > 0f && way < 10f) {
+            race.snow().roll(place, followed, radius);
+        }
+        followed = place.distance;
     }
 }

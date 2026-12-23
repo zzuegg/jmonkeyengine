@@ -103,6 +103,7 @@ void main() {
         vec2 dent = vec2(0.0);
         vec3 dentSlope = vec3(0.0);
         #ifdef ICY
+            // The same numbers as in the class Snow.
             float along = texCoord.y - m_Icy.x;
             float pressed = smoothstep(9.0, 30.0, min(along, m_Icy.y - along));
         #else

@@ -135,9 +135,61 @@ class SnowTest {
         assertEquals(0f, kart.spinTime, "a small ball does no harm");
         assertTrue(race.events().stream().anyMatch(e -> e.type == RaceEvent.Type.SNOWBALL_PUSHED));
         ball.radius = 2.5f;
-        meet(kart, ball);
-        assertTrue(kart.spinTime > 0f);
+        race.moveTo(kart, 10f, 0f);
+        meet(race.addKart(KartStats.BALANCED, Ability.CHEST_DRUM), ball);
+        assertTrue(race.karts().get(1).spinTime > 0f);
         assertTrue(ball.broken >= 0f, "it breaks, so the next one has a free way");
+    }
+
+    @Test
+    void whoeverPushesABallIsNotThrownOverByIt() {
+        Snowball ball = ball();
+        Kart kart = race.addKart(KartStats.BALANCED, Ability.CHEST_DRUM);
+        run(race, 4f);
+        meet(kart, ball);
+        ball.radius = 1.6f;
+        meet(kart, ball);
+        assertTrue(ball.broken < 0f, "goes on rolling");
+        ball.radius = 2.5f;
+        meet(kart, ball);
+        assertTrue(ball.broken >= 0f);
+        assertEquals(0f, kart.spinTime);
+    }
+
+    /** A guest of an online race only hears where a ball is. */
+    @Test
+    void aBallClearsTheSnowOfGuestsToo() {
+        Snowball ball = ball();
+        Race guest = new Race(track, 1);
+        Snowball shown = (Snowball) guest.creatures().get(race.creatures().indexOf(ball));
+        Kart kart = race.addKart(KartStats.BALANCED, Ability.CHEST_DRUM);
+        run(race, 4f);
+        meet(kart, ball);
+        race.moveTo(kart, 10f, 0f);
+        CreatureState state = new CreatureState();
+        for (int life = 0; life < 2; life++) {
+            for (int i = 0; i < 120; i++) {
+                race.step();
+                ball.save(state);
+                shown.load(state);
+                shown.follow(guest);
+            }
+            TrackPlace now = new TrackPlace(ball.position);
+            assertTrue(guest.snow().below(now.distance, now.side) > 0.2f, "life " + life);
+            if (life == 0) {
+                // It breaks and comes again at its start.
+                ball.knock(race, Vector3f.ZERO);
+                for (int i = 0; i < 8f / Race.STEP; i++) {
+                    race.step();
+                    ball.save(state);
+                    shown.load(state);
+                    shown.follow(guest);
+                }
+                assertTrue(shown.broken < 0f);
+                meet(kart, ball);
+                race.moveTo(kart, 10f, 0f);
+            }
+        }
     }
 
     private void meet(Kart kart, Snowball ball) {
@@ -170,13 +222,13 @@ class SnowTest {
         int ruts = 0;
         int ice = 0;
         for (int r = 0; r < race.snow().rows(); r++) {
-            for (int c = 8; c < Snow.COLUMNS - 8; c++) {
+            for (int c = 24; c < Snow.COLUMNS - 24; c++) {
                 float pressed = race.snow().at(r, c);
                 ruts += pressed > 0.15f && pressed < Snow.ICE ? 1 : 0;
                 ice += pressed >= Snow.ICE ? 1 : 0;
             }
         }
-        float all = race.snow().rows() * (Snow.COLUMNS - 16);
+        float all = race.snow().rows() * (Snow.COLUMNS - 48);
         assertTrue(ruts > 0.2f * all && ruts < 0.6f * all, "ruts " + ruts / all);
         assertTrue(ice < 0.15f * all, "ice " + ice / all);
         assertTrue(largest > 2f);
