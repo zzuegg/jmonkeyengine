@@ -84,7 +84,7 @@ System.out.println(graph.describe(viewPort));                         // after t
 | Slot | Techniques |
 |---|---|
 | `GEOMETRY` | `GBufferGeometry`, or `VisibilityBuffer` for scenes with very many objects and triangles. That one needs the [Slang compiler](slang-materials.md#turn-it-on), so name `GBufferGeometry` as the alternative. With Vulkan, `setMeshShaders(true)` draws with mesh shaders if the graphics card has them. The picture is the same, so measure which one is faster. The slot can stay empty for `DeferredLighting`, which then fills it by itself |
-| `SHADOWS` | `CascadedSunShadows` for one light such as the sun, up to 200 units away (`setDistance`), `LampShadows` for point and spot lights, `RayTracedShadows` for up to four lights, `RayTracedLampShadows` for all lamps |
+| `SHADOWS` | `CascadedSunShadows` for one light such as the sun, up to 200 units away (`setDistance`), `LampShadows` for point, spot and area lights, `RayTracedShadows` for up to four lights, `RayTracedLampShadows` for all lamps |
 | `GLOBAL_ILLUMINATION` | `ProbeGlobalIllumination`: light that surfaces reflect onto each other |
 | `LOCAL_REFLECTIONS` | `LocalReflections`: rooms reflect themselves, with one light probe for each |
 | `AMBIENT_OCCLUSION` | `GroundTruthAmbientOcclusion`, `RayTracedAmbientOcclusion` |
@@ -162,8 +162,12 @@ window.setColor(ColorRGBA.White.mult(4f)); // the brightness of the area
 rootNode.addLight(window);
 ```
 
-The light itself is invisible. Add a mesh with the material `Unshaded` and the same color if players can see it. Area
-lights only have shadows with [ray tracing](#ray-tracing). `jme3test.light.TestAreaLights` shows all shapes.
+The light itself is invisible. Add a mesh with the material `Unshaded` and the same color if players can see it. `jme3test.light.TestAreaLights`
+shows all shapes.
+
+`LampShadows` also give them soft shadows, which follow the shape of the light: sharp where an object touches the ground,
+and softer further away from it. One light takes about nine times as long as the shadow of a point light, so choose the
+important ones with `setLightFilter` if there are many. [Ray tracing](#ray-tracing) can do more of them.
 
 ### Reflections
 
@@ -250,7 +254,7 @@ rootNode.attachChild(mist);
 ```
 
 With `CascadedSunShadows` in the graph, the sun throws beams through windows and trees. `LampShadows` do the same for
-lamps, and `CloudShadowTechnique` for gaps between clouds. The fog ends 100 units from the
+lamps and area lights, and `CloudShadowTechnique` for gaps between clouds. The fog ends 100 units from the
 camera, which `setDistance` changes. If there is an [ocean](worlds.md#ocean), call `fog.setSeaLevel(0f)`.
 
 ### Depth of field and motion blur
@@ -451,7 +455,7 @@ part in fewer techniques:
   the last one.
 * Rays don't know the shape of a `StreamingTerrain`, and don't see `Vegetation`. Use `CascadedSunShadows` and
   `ScreenSpaceReflections` in such worlds.
-* Area lights have no shadows, and only light objects with the materials `PBRLighting` and `Lighting`.
+* Area lights only light objects with the materials `PBRLighting` and `Lighting`.
 * Multisampling has no effect once the graph has techniques that need the scene as a texture, such as bloom. Use
   `TemporalAntiAliasing`.
 * Transparent objects show no reflections of these techniques, and get a little softer with temporal

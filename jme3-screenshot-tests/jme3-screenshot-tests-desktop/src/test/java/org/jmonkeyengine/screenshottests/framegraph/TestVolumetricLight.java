@@ -35,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.app.SimpleApplication;
 import com.jme3.light.AmbientLight;
+import com.jme3.light.AreaLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
 import com.jme3.light.LightProbe;
@@ -66,6 +67,8 @@ import com.jme3.texture.TextureCubeMap;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
 import org.jmonkeyengine.screenshottests.framegraph.HdrRenderer.Frame;
@@ -141,6 +144,18 @@ class TestVolumetricLight {
 
     // --------------------------------------------------------- exact integration
 
+    private final Map<AreaLight, List<double[]>> areaParts = new ConcurrentHashMap<>();
+    private double pixelLimit = Double.POSITIVE_INFINITY;
+    private double worstPixelLimit = Double.POSITIVE_INFINITY;
+    private final Map<AreaLight, List<double[]>> nearAreaParts = new ConcurrentHashMap<>();
+
+    /** Returns points of a light, with more of them where they look large. */
+    private List<double[]> getParts(AreaLight light, Vector3f from) {
+        boolean isNear = from.distance(light.getPosition()) < 1.2f * Math.max(light.getWidth(), light.getHeight());
+        return (isNear ? nearAreaParts : areaParts).computeIfAbsent(light, l -> TestAreaLights.split(l,
+                isNear ? 14 : l.getShape() == AreaLight.Shape.Rectangle ? 4 : 3));
+    }
+
     /** Returns the distance to the closest box, or infinity. */
     private float hit(Vector3f from, Vector3f direction) {
         float closest = Float.POSITIVE_INFINITY;
@@ -195,6 +210,21 @@ class TestVolumetricLight {
                 continue;
             }
             Vector3f to;
+            if (light instanceof AreaLight) {
+                for (double[] part : getParts((AreaLight) light, p)) {
+                    to = new Vector3f((float) part[0], (float) part[1], (float) part[2]).subtractLocal(p);
+                    float distance = to.length();
+                    to.divideLocal(distance);
+                    double facing = -(to.x * part[3] + to.y * part[4] + to.z * part[5]);
+                    if (facing > 0 && !(hit(p, to) < distance)) {
+                        // Not more than half of all directions
+                        sum += amount * facing * part[6] / (distance * distance + part[6] / (2 * Math.PI))
+                                / (4 * Math.PI) * (1 - g * g)
+                                / Math.pow(1 + g * g - 2 * g * to.dot(ray), 1.5);
+                    }
+                }
+                continue;
+            }
             if (light instanceof DirectionalLight) {
                 to = ((DirectionalLight) light).getDirection().negate();
                 amount *= hit(p, to) < Float.POSITIVE_INFINITY ? 0f : 1f;
@@ -235,7 +265,8 @@ class TestVolumetricLight {
             from.scaleAdd(start, ray, from);
         }
         end = Math.min(end, hit(from, ray));
-        int steps = 600;
+        // Each light with a size is many lights here.
+        int steps = lights.stream().noneMatch(AreaLight.class::isInstance) ? 600 : 300;
         double sum = 0;
         double through = 1;
         float[] scattered = new float[1];
@@ -286,17 +317,36 @@ class TestVolumetricLight {
             mean / values.size()};
     }
 
+    /**
+     * Compares each pixel in relation to its own brightness, so that the fog close to a bright light
+     * does not decide everything. Returns the mean and the 99th percentile.
+     */
+    private static double[] relativeDifference(Frame frame, Frame exact) {
+        List<Double> values = new ArrayList<>();
+        for (int y = 0; y < exact.height; y++) {
+            for (int x = 0; x < exact.width; x++) {
+                values.add(Math.abs(frame.get(x * GAP, y * GAP, 0) / Math.max((double) exact.get(x, y, 0), 1e-6) - 1));
+            }
+        }
+        values.sort(null);
+        return new double[]{values.stream().mapToDouble(Double::doubleValue).average().getAsDouble(),
+            values.get((int) (values.size() * 0.99))};
+    }
+
     /** Compares the last frame with the exact result. The limits are relative to the mean brightness. */
     private void compare(StringBuilder problems, String name, Frame frame, Camera camera, double rms, double worst) {
         Frame exact = integrate(camera);
         double[] d = difference(frame, exact);
-        String result = String.format("fog %s: error %.4f of mean, 99%% below %.4f, mean %.4f%n", name,
-                d[0] / d[2], d[1] / d[2], d[2]);
+        double[] relative = relativeDifference(frame, exact);
+        String result = String.format("fog %s: error %.4f of mean, 99%% below %.4f, mean %.4f,"
+                + " each pixel %.4f, 99%% below %.4f%n", name, d[0] / d[2], d[1] / d[2], d[2],
+                relative[0], relative[1]);
         System.out.print(result);
         float scale = (float) (0.35 / d[2]);
         frame.saveUnchecked("fog-" + name, scale);
         exact.saveUnchecked("fog-" + name + "-exact", scale);
-        if (!(d[0] / d[2] < rms && d[1] / d[2] < worst)) {
+        if (!(d[0] / d[2] < rms && d[1] / d[2] < worst
+                && relative[0] < pixelLimit && relative[1] < worstPixelLimit)) {
             problems.append(result);
         }
     }
@@ -434,6 +484,41 @@ class TestVolumetricLight {
             createHall(app);
             addLamps(app);
         }, 0.05, 0.2);
+    }
+
+    /** A lit panel behind the pillars, and a tube above them. */
+    private void addAreaLights(SimpleApplication app) {
+        useLampShadows(app);
+        AreaLight panel = new AreaLight(AreaLight.Shape.Rectangle, 3f, 1.5f, new Vector3f(-1f, 2.5f, -11f),
+                new ColorRGBA(12f, 12f, 12f, 1f));
+        panel.setDirection(new Vector3f(0.2f, 0f, 1f), Vector3f.UNIT_Y);
+        add(app, panel);
+        add(app, new AreaLight(AreaLight.Shape.Tube, 4f, 0.3f, new Vector3f(3f, 5f, -6f),
+                new ColorRGBA(8f, 8f, 8f, 1f)));
+    }
+
+    @Test
+    void areaLightsCastShadowsIntoFog() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        repeat(steps, 40);
+        // Without shadows, it is about 0.4 for the mean.
+        pixelLimit = 0.055;
+        worstPixelLimit = 0.2;
+        run("area-shadows", steps, app -> {
+            createHall(app);
+            addAreaLights(app);
+            // These limits are large because the cells are coarse for the bright fog close to a light.
+        }, 0.26, 1);
+    }
+
+    @Test
+    void beamsOfAreaLightsDoNotFlicker() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        repeat(steps, 48);
+        checkFlicker("area shadows", steps, app -> {
+            removeLights(app);
+            addAreaLights(app);
+        }, 0.008);
     }
 
     @Test
@@ -896,6 +981,7 @@ class TestVolumetricLight {
         StringBuilder problems = new StringBuilder();
         int[] next = new int[1];
         SimpleApplication[] application = new SimpleApplication[1];
+        Frame[] last = new Frame[1];
         HdrRenderer.render(WIDTH, HEIGHT, app -> {
             application[0] = app;
             start(app, 0f);
@@ -903,9 +989,10 @@ class TestVolumetricLight {
             setup.accept(app);
         }, steps, frame -> {
             if (++next[0] == steps.size()) {
-                compare(problems, name, frame, application[0].getCamera(), rms, worst);
+                last[0] = frame;
             }
         });
+        compare(problems, name, last[0], application[0].getCamera(), rms, worst);
         finish(problems);
     }
 
