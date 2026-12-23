@@ -251,6 +251,9 @@ final class HitSurfaces {
      * tells the mipmap level.
      */
     private static float findDensity(FloatBuffer positions, IndexBuffer indices, int indexCount, float[] texCoords) {
+        if (positions == null) {
+            return 0f; // interleaved with other data
+        }
         Vector3f a = new Vector3f();
         Vector3f b = new Vector3f();
         Vector3f c = new Vector3f();
