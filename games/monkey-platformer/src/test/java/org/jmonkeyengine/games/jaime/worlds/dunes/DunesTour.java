@@ -63,10 +63,28 @@ public final class DunesTour extends SimpleApplication {
     private static final float STEP = 1 / 60f;
     private static final int NOISY = 24;
 
+    /** Counts the time of the game, however long a picture takes to draw. */
     private static final class Clock extends NanoTimer {
+        private float time;
+
+        @Override
+        public void update() {
+            time += STEP;
+        }
+
         @Override
         public float getTimePerFrame() {
             return STEP;
+        }
+
+        @Override
+        public float getTimeInSeconds() {
+            return time;
+        }
+
+        @Override
+        public long getTime() {
+            return (long) (time * getResolution());
         }
     }
 

@@ -43,6 +43,7 @@ import org.jmonkeyengine.games.shared.world.DaylightState;
  * <li>gate: "group", "height"
  * <li>cat: with a "group", it has to be led to a cushion that is "x", "y", "z" away from it
  * <li>scarab: walks "x", "z" and back
+ * <li>night: a place without daylight, "width" by "depth" by "height" above the marker; its shadows are black
  * <li>captive: Kiki in her cage, which opens with its "group"
  * <li>sandsea: moving dunes, "width" by "depth"; glider: starts a race there against the sun, "seconds", "group"; buoy: a
  * gate of the race, "order"
@@ -55,12 +56,16 @@ public final class DunesRules extends WorldRules {
     private static final float SAFE_AFTER = .25f;
     /** How dark ordinary shadows are, of 1. They are paler than elsewhere, so that the solid ones stand out. */
     private static final float PALE = .62f;
+    private static final float BLACK = .97f;
+    private static final String DAY_MUSIC = "Sounds/DunesDay.ogg";
+    private static final String DUSK_MUSIC = "Sounds/DunesDusk.ogg";
+    private static final float LEAST_TUNE = 4;                 // seconds before the music may change again
     private static final ColorRGBA NOON = new ColorRGBA(4.9f, 4.3f, 3.4f, 1);
     private static final ColorRGBA AFTERNOON = new ColorRGBA(4.8f, 3.5f, 2.1f, 1);
     private static final ColorRGBA EVENING = new ColorRGBA(4.3f, 1.9f, .80f, 1);
     private static final ColorRGBA[] ZENITH = {new ColorRGBA(.05f, .20f, .56f, 1), new ColorRGBA(.07f, .17f, .48f, 1), new ColorRGBA(.07f, .06f, .26f, 1)};
     private static final ColorRGBA[] HORIZON = {new ColorRGBA(.72f, .66f, .58f, 1), new ColorRGBA(.86f, .60f, .40f, 1), new ColorRGBA(.95f, .36f, .22f, 1)};
-    private static final ColorRGBA LAMPLIGHT = new ColorRGBA(26, 14.5f, 5.5f, 1);
+    private static final ColorRGBA LAMPLIGHT = new ColorRGBA(18, 10, 3.8f, 1);
 
     private final boolean test;
     private final Map<String, Course> courses = new HashMap<>();
@@ -80,7 +85,13 @@ public final class DunesRules extends WorldRules {
     private DaylightState daylight;
     private SandSea sea;
     private Vector3f seaCenter;
+    private final List<Level.Marker> nights = new ArrayList<>();
+    private float night;                                       // 1 while he is in a place without daylight
+    private float low;                                         // the sun: 0 at noon, 1 at dusk
+    private boolean duskMusic;
+    private float tuneTime;
     private Regatta regatta;
+    private Vector3f racedTo;                                  // the gate that a script is on its way to
     private final Vector3f safe = new Vector3f();
     private float safeYaw;
     private float standing;
@@ -109,14 +120,41 @@ public final class DunesRules extends WorldRules {
         shine(getCourse(SUN).getLight().get());
     }
 
+    /** The rules play their own, see {@link #playMusic}. */
+    @Override
+    public String music() {
+        return null;
+    }
+
+    /** By day and at dusk the same tune is played by other instruments, so it changes in the middle of a bar. */
+    private void playMusic(Session session, float tpf) {
+        tuneTime += tpf;
+        boolean dusk = duskMusic ? low > .5f : low > .6f;
+        if (dusk != duskMusic && tuneTime > LEAST_TUNE) {
+            duskMusic = dusk;
+            tuneTime = 0;
+            session.getSounds().music(dusk ? DUSK_MUSIC : DAY_MUSIC, session.getSounds().getMusicTime());
+        }
+    }
+
+    private boolean isNight(Vector3f p) {
+        for (Level.Marker m : nights) {
+            Vector3f d = p.subtract(m.position());
+            if (Math.abs(d.x) < m.number("width", 10) / 2 && Math.abs(d.z) < m.number("depth", 10) / 2 && d.y > -4 && d.y < m.number("height", 10)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Sun and sky go from a white noon to a red dusk, and the lakes of light go with them. */
     private void shine(Vector3f direction) {
-        float low = FastMath.clamp((.87f + direction.y) / .6f, 0, 1);      // 0 at noon, 1 at dusk
+        low = FastMath.clamp((.87f + direction.y) / .6f, 0, 1);
         ColorRGBA light = mix(NOON, AFTERNOON, EVENING, low);
         daylight.setSun(direction, light);
         daylight.setSkyColors(mix(ZENITH[0], ZENITH[1], ZENITH[2], low), mix(HORIZON[0], HORIZON[1], HORIZON[2], low), new ColorRGBA(.62f, .40f, .22f, 1));
         if (daylight.getShadows() != null) {
-            daylight.getShadows().getRenderer().setShadowIntensity(PALE);
+            daylight.getShadows().getRenderer().setShadowIntensity(FastMath.interpolateLinear(night, PALE, BLACK));
         }
         ColorRGBA tint = mix(new ColorRGBA(1, 1, 1, 1), new ColorRGBA(1, .90f, .80f, 1), new ColorRGBA(1, .70f, .52f, 1), low);
         if (props != null) {
@@ -228,6 +266,8 @@ public final class DunesRules extends WorldRules {
                 session.getScene().attachChild(view.getNode());
             } else if (m.kind().equals("lamp")) {
                 addLamp(session, m);
+            } else if (m.kind().equals("night")) {
+                nights.add(m);
             }
         }
         for (var light : session.getScene().getLocalLightList()) {
@@ -239,6 +279,8 @@ public final class DunesRules extends WorldRules {
         shownNow.set(getCourse(SUN).getLight().get());
         safe.set(session.getPlayer().getPosition());
         refresh(session, Session.STEP);
+        session.getSounds().music(DUSK_MUSIC, 0);              // loads it now and not in the middle of a game
+        session.getSounds().music(DAY_MUSIC, 0);
     }
 
     private void addLamp(Session session, Level.Marker m) {
@@ -386,6 +428,8 @@ public final class DunesRules extends WorldRules {
     @Override
     public void show(Session session, float alpha, float tpf) {
         views.forEach(ShadowView::update);
+        night = FastMath.clamp(night + (isNight(session.getPlayer().getPosition()) ? tpf : -tpf) * 1.2f, 0, 1);
+        playMusic(session, tpf);
         kites.forEach(k -> k.show(alpha));
         Vector3f direction = new Vector3f().interpolateLocal(shownBefore, shownNow, alpha).normalizeLocal();
         if (daylight != null) {
@@ -405,18 +449,21 @@ public final class DunesRules extends WorldRules {
 
     /**
      * Script words: "turn 0.6" holds the nearest dial and turns it there; "await 0.6" waits for the light to get there;
-     * "place x y z" puts him somewhere; "race" sails the glider through all gates.
+     * "place x y z" puts him somewhere; "race" sails the glider through the next gate.
      */
     @Override
     public boolean follow(Session session, String[] words, InputFrame in) {
         float to = words.length > 1 ? Float.parseFloat(words[1]) : 0;
         switch (words[0]) {
-            case "race" -> {                                   // the whole race, from the shore to the last gate
-                if (regatta.isDone(session)) {
+            case "race" -> {                                   // sails on to the next gate
+                Vector3f gate = regatta.getNextGate();
+                if (regatta.isDone(session) || racedTo != null && racedTo != gate) {
+                    racedTo = null;
                     return true;
                 }
+                racedTo = gate;
                 if (regatta.isRidden()) {
-                    Vector3f way = regatta.getNextGate().subtract(regatta.getPosition());
+                    Vector3f way = gate.subtract(regatta.getPosition());
                     in.moveX = FastMath.clamp(-3 * FastMath.normalize(FastMath.atan2(way.x, way.z) - regatta.getYaw(), -FastMath.PI, FastMath.PI), -1, 1);
                 }
                 return false;

@@ -68,6 +68,7 @@ def height(x, s):
     walk = np.min([box2(x, s, (-17, 17, -57, -8), 6), box2(x, s, (-4, 4, -12, 3)), np.hypot(x, s) - HUB - 0.5, box2(x, s, (13.5, 61, -25, 25), 5),
                    box2(x, s, (-25, 52, 25, 60), 5), box2(x, s, (-58, -38, 2, 27), 5)], 0)
     walk = walk + n * smoothstep(-1.5, 0.5, walk) * 0.8
+    walk = np.minimum(walk, np.minimum(box2(x, s, (22.5, 49.5, 48, 60.9), 0.5), box2(x, s, (-11, 11, 48, 60.2), 0.5)))
     # The market and the court are not neighbours: a ridge keeps them apart.
     ridge = box2(x, s, (17, 70, 25, 33), 2) + 0.6 * n
     walk = np.maximum(walk, -ridge)
@@ -77,10 +78,10 @@ def height(x, s):
     h = np.where((h > 0) & (h < 3) & (s > 6) & (x < 17), h + 0.0, h)
 
     # Terrace above the pale wall, and the way down to the sand sea
-    top = box2(x, s, (23, 49, 60.5, 77), 1.0)
-    way = np.interp(s, [76, 84, 86.3, 87.6], [9.0, 0.45, 0.35, -1.4])
-    h = np.where(top < 1.5, h + (9.0 - h) * smoothstep(1.4, 0.2, top), h)
-    out = smoothstep(2.0, 0.5, np.abs(x - 36) - 11) * (s > 75)
+    top = box2(x, s, (23, 49, 60.9, 77), 0.4)
+    way = np.interp(s, [69.5, 84, 86.3, 87.6], [9.0, 0.45, 0.35, -1.4])
+    h = np.where(top < 0.5, h + (9.0 - h) * smoothstep(0.5, 0.0, top), h)
+    out = smoothstep(2.0, 0.5, np.abs(x - 36) - 11) * (s > 69.5)
     h = h + (way - h) * out
     h = np.minimum(h, np.interp(s, [80, 88.5], [15.0, -1.2]) + 0.6 * n * (s < 86))
 
@@ -101,7 +102,7 @@ def height(x, s):
 
 
 # Rocks in the light: the lantern that the great shadow points to between east and south, a chime, and the kite pillar.
-ISLETS = [(13.4, 14.8, 1.9, 1.3), (-15.5, 27.0, 1.5, 0.9), (52.0, 12.0, 2.4, 5.4)]
+ISLETS = [(13.4, 14.8, 1.9, 1.3), (-15.5, 27.0, 1.5, 0.9), (52.0, 12.0, 2.9, 3.2)]
 
 
 def room(x, s, z, area, low, high, r=1.4):
@@ -155,7 +156,7 @@ def sculpt():
     cave = np.minimum(cave, hall)
     rough = (0.32 * big + 0.16 * small) * smoothstep(FLOOR + 0.3, FLOOR + 2.5, z) * smoothstep(0.5, 3.0, np.abs(s - 60) + 0 * x)
     d = np.maximum(d, -(cave + rough))
-    for px, ps, r, top in ((0, 73.4, 2.1, 1.0), (-3.4, 67.8, 1.15, 0.7), (2.6, 69.0, 1.05, 0.9)):  # what still stands in the hall
+    for px, ps, r, top in ((0, 73.4, 2.1, 1.0), (-2.4, 67.3, 1.5, 0.7), (2.8, 68.8, 1.3, 0.9)):  # what still stands in the hall
         d = np.minimum(d, np.maximum(np.hypot(x - px, s - ps) - r, z - top))
     v.d = gaussian_filter(d.astype(np.float32), 0.55)
     return v
@@ -218,9 +219,9 @@ class Level:
         i = self.marker("screen", (x0 + x1) / 2, (s0 + s1) / 2, h, name="screen " + name, width=x1 - x0, height=s1 - s0, **({"light": light} if light else {}))
         self.g.nodes[i]["rotation"] = FLAT
 
-    def dial(self, x, s, look, /, **extras):
+    def dial(self, x, s, look, /, below=1e9, **extras):
         """look is the place that the camera shows while it is turned."""
-        h = self.ground(x, s)
+        h = self.ground(x, s, below)
         self.marker("dial", x, s, h, lookX=float(look[0] - x), lookY=1.0, lookZ=float(look[1] - s), **extras)
         self.keep_clear(x, s, 2.6)
 
@@ -287,6 +288,8 @@ def arrival(level):
     level.mangoes((0, -50), (0, -45), 4)
     level.marker("checkpoint", 5, -17)
     level.marker("lantern", 9, -51, level.ground(9, -51) + 0.95, id="mangoes", name="A Hundred Desert Mangoes", group="mangoes")
+    level.marker("lantern", -10, -14, level.ground(-10, -14) + 0.95, id="chimes", name="Five Voices in the Wind", group="chimes")
+    level.keep_clear(-10, -14, 2)
     level.keep_clear(9, -51, 2)
     level.keep_clear(0, -53, 4)
     level.keep_clear(0, -15, 6)
@@ -328,8 +331,8 @@ def market(level, rng):
     level.marker("checkpoint", 19, -5)
 
     level.lake("kite light", KITE_LIGHT)
-    for i, (x, s) in enumerate(((29.5, 11.5), (38.0, 12.0), (46.0, 12.0))):
-        level.prop("Dunes/Kite", x, s, 10.6, 0.0, kind="caster", moves=True, collide=False, circle=1.6, period=7.0 + i, phase=i * 0.3, hook=9.0)
+    for i, (x, s) in enumerate(((28.6, 11.5), (37.0, 12.0), (45.0, 12.0))):
+        level.prop("Dunes/Kite", x, s, 10.6, 0.0, kind="caster", moves=True, collide=False, circle=1.6, period=7.0 + i, phase=i * 0.3, hook=9.5)
     x, s, _, top = ISLETS[2]
     level.marker("lantern", x, s, top + 0.95, id="kites", name="From Kite to Kite")
     level.mangoes((30, 11.8), (46, 11.8), 5, 5.0)
@@ -378,14 +381,17 @@ def palace(level, rng):
     level.prop("Dunes/Facade", 0, 59.0, floor, np.pi)
     level.prop("Dunes/EyeDoor", 0, 60.6, floor, np.pi, kind="gate", moves=True, collide=False, group="eyes", height=4.3)
     level.marker("checkpoint", -6, 35)
-    level.lake("sunken hall", (-11.0, 11.0, 64.8, 77.6))
+    # A lamp without casters: neither the sun nor any shadow of the court gets in here.
+    level.marker("lamp", 0, 71, 6.8, name="lamp hall", id="hall")
+    level.marker("night", 0, 70, FLOOR, name="night hall", width=23.0, depth=17.0, height=9.0)
+    level.lake("sunken hall", (-11.0, 11.0, 64.8, 77.6), light="hall")
     level.marker("lantern", 0, 73.4, 1.95, id="eyes", name="While the Eyes Sleep", group=None)
     for x, s in ((-7.5, 64.2), (7.5, 64.2), (-8.4, 69.5), (8.4, 69.5), (-6.5, 76.4), (6.5, 76.4)):
         level.prop("Dunes/Pillar", x, s, -0.9 if s > 65 else 0.4, 0.3)
-    for x, s in ((0, 70.0), (-7.6, 72.5), (7.6, 72.5)):
+    for x, s in ((-7.6, 73.5), (7.6, 73.5)):
         level.marker("light", x, s, 2.2, radius=13.0, r=11.0, g=6.6, b=2.8)
     level.mangoes((0, 61.5), (0, 64.2), 3, FLOOR)
-    for x, s, _, top in ((-3.4, 67.8, 0, 0.7), (2.6, 69.0, 0, 0.9)):
+    for x, s, _, top in ((-2.4, 67.3, 0, 0.7), (2.8, 68.8, 0, 0.9)):
         level.marker("mango", x, s, top + 0.9)
 
     for x, s, name in ((-15, 40, "Pillar"), (-20, 46, "PillarBroken"), (-15.5, 53, "Pillar"), (-9.5, 33.5, "PillarBroken"), (9.0, 33.5, "Pillar"), (16.5, 53.5, "PillarBroken")):
@@ -405,7 +411,7 @@ def palace(level, rng):
     level.marker("checkpoint", 31, 50)
     level.marker("lantern", x, 65, level.ground(x, 65) + 0.95, id="wall", name="Carried by the Sunset")
     level.mangoes((26, 40), (33, 52), 6)
-    level.ring(40, 69, 2.0, 6)
+    level.ring(42, 65.5, 2.0, 6)
     level.marker("chime", 47.0, 63.5, level.ground(47, 63.5) + 1.1, note=5)
 
 
@@ -416,7 +422,7 @@ def regatta(level):
     """The race against the sun over dunes that move."""
     x0, x1, s0, s1 = SEA
     level.marker("sandsea", (x0 + x1) / 2, (s0 + s1) / 2, 0.0, width=x1 - x0, depth=s1 - s0)
-    level.marker("glider", 36, 88.2, 0.0, turn=0.0, group="regatta", seconds=48.0)
+    level.marker("glider", 36, 87.6, 0.0, turn=0.0, group="regatta", seconds=48.0)
     level.marker("checkpoint", 41.5, 82.5)
     level.marker("lantern", 31, 83.6, level.ground(31, 83.6) + 0.95, id="regatta", name="Faster than the Sun", group="regatta")
     points = np.array([(36, 88), *GATES], float)
@@ -441,7 +447,7 @@ def canyon(level):
     level.lake("lamp light", (x - 10.5, x + 10.5, -8.4, 8.4), light="lamp")
     level.marker("lamp", x, -12.5, 5.5, name="lamp one", id="lamp", y=-2.2)
     level.caster("Figure", x, -9.4, h, light="lamp")
-    level.dial(x - 4, -12, (x, 2), light="lamp")
+    level.dial(x - 4, -12, (x, 2), below=9, light="lamp")
     level.marker("cat", x, 0.0, 0.0, group="cat", z=-5.5)
     level.prop("Dunes/CatDoor", x, 18.3, h, np.pi, kind="gate", moves=True, collide=False, group="cat", height=3.9)
     level.marker("captive", x + 6.5, 12.6, h, turn=np.pi, group="cat")
@@ -453,9 +459,11 @@ def canyon(level):
     level.marker("lamp", x, 24.5, 6.2, name="lamp two", id="stage", y=-5.0)
     for name, dx in (("DancerA", 2.05), ("DancerB", 0.75), ("DancerC", -0.70), ("DancerD", -2.25)):
         level.caster(name, x + dx, 29.5, h, light="stage")
-    level.dial(x + 6, 24, (x, 37), light="stage")
+    level.dial(x + 6, 24, (x, 37), below=9, light="stage")
     level.marker("lantern", x, 39.8, level.ground(x, 39.8, 12) + 0.95, id="theatre", name="The Shadow Theatre")
     level.mangoes((x - 3.5, 23.5), (x + 3.5, 23.5), 5, h)
+    level.marker("night", x, -0.5, h, name="night lamps", width=21.0, depth=34.0, height=11.0)
+    level.marker("night", x, 31.0, h, name="night theatre", width=21.0, depth=23.0, height=13.0)
     # small stars under the roof, so that the night has depth
     rng = np.random.default_rng(5)
     stars = []
@@ -528,10 +536,16 @@ def far_dunes(level):
     h = h * smoothstep(-2, 45, sea) - 0.35 * smoothstep(6, -4, sea) - 6 * smoothstep(-3, -12, sea)
     inside = np.maximum(np.maximum(-84 - x, x - 68), np.maximum(-64 - s, s - 84))
     h = np.where(inside < 0, -9, h)
-    part = Part(np.stack([x, -s, h], -1).reshape(-1, 3), grid_faces(n, n))
-    if part.normal[:, 2].mean() < 0:
-        part = Part(part.pos, part.tri[:, ::-1])
-    level.meshes("far dunes", [("Dunes/Ground", part.with_color(r=0.0, g=1.0, b=0.0, a=1.0))], collide=False, shadow=False)
+    pos = np.stack([x, -s, h], -1)
+    if Part(pos.reshape(-1, 3), grid_faces(n, n)).normal[:, 2].mean() < 0:
+        raise ValueError("The desert is upside down")
+    normal = smooth_normals(pos.reshape(-1, 3), grid_faces(n, n)).reshape(pos.shape)
+    step = 20
+    for i in range(0, n - 1, step):                            # in tiles, so that few lights reach each of them
+        for j in range(0, n - 1, step):
+            tile = np.s_[i:i + step + 1, j:j + step + 1]
+            part = Part(pos[tile].reshape(-1, 3), grid_faces(step + 1, step + 1), None, normal[tile].reshape(-1, 3))
+            level.meshes(f"far dunes {i} {j}", [("Dunes/Ground", part.with_color(r=0.0, g=1.0, b=0.0, a=1.0))], collide=False, shadow=False)
 
 
 def main():
