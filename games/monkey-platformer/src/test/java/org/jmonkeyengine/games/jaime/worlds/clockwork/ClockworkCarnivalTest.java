@@ -114,6 +114,15 @@ class ClockworkCarnivalTest {
         assertEquals(1, hall.getMirrors().stream().filter(m -> m.getLate() == 90).count());
     }
 
+    /** There is time to look around and to talk to Nana Orang. */
+    @Test
+    void inspectorLeavesTheFinderAlone() {
+        session.getPlayer().place(Attraction.TICKETS.start(level), 0);
+        run.play(Attraction.TICKETS.plan(level) + "wait 6;wait 6", 200);
+        Vector3f lantern = Attraction.TICKETS.place(level, 0, 0, 9.4f);
+        assertTrue(session.getPlayer().getPosition().distance(lantern) < 2, () -> "thrown to " + session.getPlayer().getPosition());
+    }
+
     @Test
     void nanaCanBeFreed() {
         Progress beginner = new Progress();
