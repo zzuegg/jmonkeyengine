@@ -36,19 +36,27 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.app.SimpleApplication;
 import com.jme3.environment.FastLightProbeFactory;
+import com.jme3.light.AreaLight;
 import com.jme3.light.LightProbe;
 import com.jme3.light.OrientedBoxProbeArea;
+import com.jme3.light.PointLight;
 import com.jme3.material.Material;
 import com.jme3.material.RenderState;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
+import com.jme3.post.technique.GroundTruthAmbientOcclusion;
+import com.jme3.post.technique.ScreenSpaceReflections;
+import com.jme3.post.technique.SubsurfaceScattering;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
 import com.jme3.renderer.framegraph.technique.GBufferGeometry;
+import com.jme3.renderer.framegraph.technique.LampShadows;
 import com.jme3.renderer.framegraph.technique.LocalReflections;
+import com.jme3.renderer.framegraph.technique.ProbeGlobalIllumination;
+import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
@@ -74,7 +82,7 @@ class TestLocalReflections {
 
     private static final int WIDTH = 480;
     private static final int HEIGHT = 270;
-    private static final Vector3f EXTENT = new Vector3f(3f, 1.5f, 3f);
+    private static final Vector3f EXTENT = new Vector3f(2.95f, 1.5f, 3f);
     private static final ColorRGBA[] WARM = {new ColorRGBA(0.9f, 0.1f, 0.05f, 1f), new ColorRGBA(0.8f, 0.4f, 0.05f, 1f)};
     private static final ColorRGBA[] COLD = {new ColorRGBA(0.05f, 0.1f, 0.9f, 1f), new ColorRGBA(0.05f, 0.6f, 0.7f, 1f)};
 
@@ -139,8 +147,9 @@ class TestLocalReflections {
         addRoom(app, -3f, WARM);
         addRoom(app, 3f, COLD);
         walls.updateGeometricState();
-        warm = bake(app, -3f);
-        cold = bake(app, 3f);
+        // The areas end at the walls, which are 0.2 thick.
+        warm = bake(app, -3.05f);
+        cold = bake(app, 3.05f);
         app.getRootNode().attachChild(walls);
         app.getRootNode().attachChild(things);
         if (floors) {
@@ -330,6 +339,12 @@ class TestLocalReflections {
                     app.getRootNode().removeLight(cold);
                     add(app, things, new Sphere(64, 64, 0.6f), ColorRGBA.White, null, 1f, roughness)
                             .setLocalTranslation(-3f, 1.5f, 0f);
+                    // Without the technique, these would change the group that is lit by deferred lighting.
+                    for (int j = walls.getQuantity() - 1; j >= 0; j--) {
+                        if (walls.getChild(j).getLocalTranslation().x > 0f) {
+                            walls.detachChildAt(j);
+                        }
+                    }
                     setPipeline(app, local);
                 }, steps));
                 pictures.get(variant).get(13).save("local-ball-" + i + variant, 1f);
@@ -339,8 +354,8 @@ class TestLocalReflections {
             }
         }
         System.out.println("difference turning ball smooth " + errors[0] + ", rough " + errors[1]);
-        assertTrue(errors[0] < 0.01, "Seams on the smooth ball: " + errors[0]);
-        assertTrue(errors[1] < 0.004, "Seams on the rough ball: " + errors[1]);
+        assertTrue(errors[0] < 0.004, "Seams on the smooth ball: " + errors[0]);
+        assertTrue(errors[1] < 0.003, "Seams on the rough ball: " + errors[1]);
     }
 
     /** A still picture must not change, and a probe that is made again must be used. */
@@ -350,10 +365,10 @@ class TestLocalReflections {
         steps.add(app -> {
             for (int i = 0; i < walls.getQuantity(); i++) {
                 if (walls.getChild(i).getLocalTranslation().x < 0f) {
-                    ((Geometry) walls.getChild(i)).getMaterial().setColor("Emissive", ColorRGBA.Green);
+                    ((Geometry) walls.getChild(i)).getMaterial().setColor("Emissive", ColorRGBA.Magenta);
                 }
             }
-            LightProbe probe = bake(app, -3f);
+            LightProbe probe = bake(app, -3.05f);
             warm.setPrefilteredMap(probe.getPrefilteredEnvMap());
             warm.setShCoeffs(probe.getShCoeffs());
             walls.setCullHint(Node.CullHint.Always);
@@ -371,7 +386,50 @@ class TestLocalReflections {
             sums[c] = frames.get(9).measure(c)[0];
         }
         System.out.println("difference new probe " + sums[0] + " " + sums[1] + " " + sums[2]);
-        assertTrue(sums[1] > 1000 && sums[1] > 3 * sums[0], "The new light probe is not used");
+        assertTrue(sums[0] > 1000 && sums[0] > 3 * sums[1], "The new light probe is not used");
+    }
+
+    /** All techniques of deferred lighting together must fit into the 16 textures of most hardware. */
+    @Test
+    void worksWithAllOtherTechniques() throws Exception {
+        List<Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            setUp(app, true);
+            PointLight lamp = new PointLight(new Vector3f(-3f, 2.5f, 1f), ColorRGBA.White, 6f);
+            app.getRootNode().addLight(lamp);
+            AreaLight panel = new AreaLight(AreaLight.Shape.Rectangle, 1f, 1f);
+            panel.setPosition(new Vector3f(3f, 2.9f, 0f));
+            panel.setDirection(new Vector3f(0f, -1f, 0f), Vector3f.UNIT_X);
+            app.getRootNode().addLight(panel);
+            Geometry wax = add(app, things, new Sphere(32, 32, 0.4f), ColorRGBA.White, null, 0f, 0.5f);
+            wax.setLocalTranslation(-2f, 0.42f, -1f);
+            wax.getMaterial().setFloat("Subsurface", 1f);
+            app.getRootNode().setShadowMode(RenderQueue.ShadowMode.CastAndReceive);
+            look(app, new Vector3f(-5.8f, 2.2f, 0.4f), new Vector3f(0f, 0.6f, 0f));
+            setPipeline(app, true);
+            FrameGraph graph = (FrameGraph) app.getViewPort().getPipeline();
+            graph.setTechnique(RenderSlots.SHADOWS, new LampShadows());
+            GroundTruthAmbientOcclusion occlusion = new GroundTruthAmbientOcclusion();
+            occlusion.setBentNormals(true);
+            graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, occlusion);
+            graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, new ProbeGlobalIllumination());
+            graph.setTechnique(RenderSlots.SUBSURFACE_SCATTERING, new SubsurfaceScattering());
+            graph.setTechnique(RenderSlots.REFLECTIONS, new ScreenSpaceReflections());
+        }, wait(60));
+        Frame frame = frames.get(59);
+        frame.save("local-all", 0.7f);
+        double flicker = getDifference(frames.get(55), frame);
+        // The floor in front reflects the ceiling and the warm walls, not the green sky.
+        double red = 0;
+        double green = 0;
+        for (int y = 5; y < 90; y++) {
+            for (int x = 40; x < WIDTH - 40; x++) {
+                red += frame.get(x, y, 0);
+                green += frame.get(x, y, 1);
+            }
+        }
+        System.out.println("difference with all techniques, red " + red / green + ", in 4 frames " + flicker);
+        assertTrue(red > 1.2 * green, "The rooms are not in the floor: " + red / green);
+        assertTrue(flicker < 0.002, "Flickers: " + flicker);
     }
 
     /** More probes than fit at first: the texture grows, and nothing gets lost. */

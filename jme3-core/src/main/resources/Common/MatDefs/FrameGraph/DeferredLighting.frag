@@ -174,14 +174,14 @@ vec3 computePhong(GBufferSurface surface, vec3 position, vec3 fromCamera, vec3 v
 
 #ifdef LOCAL_REFLECTIONS
     /** Finds the light of the rooms, once for everything that needs it. */
-    void findLocalLight(PBRSurface surface) {
+    void findLocalLight(PBRSurface surface, float roughness) {
         #ifdef PROBE_DIFFUSE_NORMAL
             vec3 diffuseNormal = PROBE_DIFFUSE_NORMAL;
         #else
             vec3 diffuseNormal = surface.normal;
         #endif
         localLight = LocalReflections_getLight(viewPosition, surface.position, surface.normal, diffuseNormal,
-                surface.viewDir, surface.roughness);
+                surface.viewDir, roughness);
     }
 #endif
 
@@ -333,7 +333,8 @@ void main() {
     }
 
     #ifdef LOCAL_REFLECTIONS
-        findLocalLight(surface);
+        // Mirrors are smoother than what the lights can use.
+        findLocalLight(surface, data.roughness);
     #endif
     #ifdef GLOBAL_ILLUMINATION
         vec4 bounced = GlobalIllumination_sampleRelative(fromCamera, surface.normal, surface.viewDir);
@@ -370,13 +371,13 @@ void main() {
             if (data.translucency > 0.0) {
                 bentNormal = -bentNormal;
                 #ifdef LOCAL_REFLECTIONS
-                    findLocalLight(surface);
+                    findLocalLight(surface, data.roughness);
                 #endif
                 subsurfaceLight += transmittance
                         * getIndirectLight(surface, specular, fromCamera, -surface.normal);
                 bentNormal = -bentNormal;
                 #ifdef LOCAL_REFLECTIONS
-                    findLocalLight(surface);
+                    findLocalLight(surface, data.roughness);
                 #endif
             }
             outSubsurfaceLight = vec4(max(subsurfaceLight, 0.0), -view.z);

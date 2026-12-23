@@ -81,8 +81,12 @@ import java.util.Map;
  * <p>
  * Without this technique, an object is lit by the three closest probes at most, and all of
  * it by the same. With it there can be many probes, and each pixel uses those whose area it
- * is in. In overlapping areas, the smallest one counts. The probe with the largest area also
- * lights what is in no area at all.
+ * is in. If one area lies in another one, the inner one counts. Neighbors that touch are
+ * mixed where they meet. The probe with the largest area also lights what is in no area at
+ * all.
+ * <p>
+ * An area should end at the inner sides of the walls. If the areas of two rooms touch in the
+ * middle of a thin wall, a little light of the next room shows on the floor at its foot.
  * <p>
  * Objects that deferred lighting draws with their own materials, and transparent ones, use
  * the closest probes as before.

@@ -265,6 +265,19 @@ final class LightClusters {
     }
 
     /**
+     * Returns the light probes of a cluster, as positions in their list. The last probe is
+     * in no cluster, because it is used everywhere.
+     */
+    int[] getProbes(int column, int row, int slice) {
+        int cluster = column + COLUMNS * (row + ROWS * slice);
+        int[] result = new int[probeCounts[cluster]];
+        for (int i = 0; i < result.length; i++) {
+            result[i] = (int) indexTexture.data[(int) indexTexture.data[(int) probeInfo.w + cluster * 2] + i];
+        }
+        return result;
+    }
+
+    /**
      * Returns the slice of a distance from the camera, the same way as the shader.
      */
     int getSlice(float distance) {
