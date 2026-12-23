@@ -5,6 +5,10 @@
 attribute vec3 inPosition;
 attribute vec3 inNormal;
 attribute vec2 inTexCoord;
+#ifdef USE_VERTEX_COLORS_AS_SUN_EXPOSURE
+    attribute vec4 inColor;
+    varying vec4 vertColors;
+#endif
 
 varying vec2 texCoord;
 varying vec3 wPosition;
@@ -30,6 +34,9 @@ void main(){
     gl_Position = TransformWorldViewProjection(modelSpacePos);
 
     texCoord = meshTexCoord;
+    #ifdef USE_VERTEX_COLORS_AS_SUN_EXPOSURE
+        vertColors = inColor;
+    #endif
 
     wPosition = (g_WorldMatrix * vec4(position, 1.0)).xyz;    
     

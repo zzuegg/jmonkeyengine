@@ -7,11 +7,14 @@
  * the material has no texture or no threshold.
  *
  * Defines: DISCARD_ALPHA if there is a threshold, and the texture that holds
- * the alpha values: HAS_COLORMAP, DIFFUSEMAP or BASECOLORMAP.
+ * the alpha values: HAS_COLORMAP, DIFFUSEMAP or BASECOLORMAP. The last one can
+ * have TEXTURE_TRANSFORMS. IGNORE_ALPHA leaves out nothing.
  */
 module Cutout;
 
-#ifdef DISCARD_ALPHA
+import Common.ShaderLib.TextureCoord;
+
+#if defined(DISCARD_ALPHA) && !defined(IGNORE_ALPHA)
 #if defined(HAS_COLORMAP)
 #define ALPHA_TEXTURE m_ColorMap
 #elif defined(DIFFUSEMAP)
@@ -21,9 +24,16 @@ module Cutout;
 #endif
 #endif
 
-#ifdef ALPHA_TEXTURE
+#if defined(DISCARD_ALPHA) && !defined(IGNORE_ALPHA)
 uniform float m_AlphaDiscardThreshold;
+#endif
+#ifdef ALPHA_TEXTURE
 Sampler2D ALPHA_TEXTURE;
+#if defined(BASECOLORMAP) && defined(TEXTURE_TRANSFORMS)
+#define HAS_TRANSFORM
+uniform float3x3 m_BaseColorMapTransform;
+uniform int m_BaseColorMapTexCoord;
+#endif
 #endif
 
 public struct Cutout {
@@ -37,6 +47,23 @@ public struct Cutout {
     public void discardBelow() {
 #ifdef ALPHA_TEXTURE
         if (ALPHA_TEXTURE.Sample(texCoord).a < m_AlphaDiscardThreshold) {
+            discard;
+        }
+#endif
+    }
+
+    /**
+     * Discards the fragment if its alpha is below the threshold, also if there
+     * is no texture.
+     *
+     * @param opacity the alpha of the colors that the texture is multiplied with
+     */
+    public void discardBelow(float opacity) {
+#if defined(DISCARD_ALPHA) && !defined(IGNORE_ALPHA)
+#ifdef ALPHA_TEXTURE
+        opacity *= ALPHA_TEXTURE.Sample(texCoord).a;
+#endif
+        if (opacity < m_AlphaDiscardThreshold) {
             discard;
         }
 #endif
@@ -60,11 +87,18 @@ public struct CutoutVertex {
 #ifdef ALPHA_TEXTURE
     float2 inTexCoord;
 #endif
+#ifdef HAS_TRANSFORM
+    float2 inTexCoord2;
+#endif
 
     public Cutout interpolate() {
         Cutout cutout;
 #ifdef ALPHA_TEXTURE
         cutout.texCoord = inTexCoord;
+#endif
+#ifdef HAS_TRANSFORM
+        cutout.texCoord = transformTexCoord(m_BaseColorMapTexCoord != 0 ? inTexCoord2 : inTexCoord,
+                m_BaseColorMapTransform);
 #endif
         return cutout;
     }

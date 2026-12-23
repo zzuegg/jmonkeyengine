@@ -1,0 +1,31 @@
+MaterialDef Occlusion Denoise {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Texture
+        Texture2D Distance
+        Int Step
+        Matrix4 ClipToView
+        // Only for a parallel projection
+        Float DepthRange
+        Float DepthError
+        Vector4 ViewScaleOffset
+        Vector2 TexelOffset
+        Float Radius
+        Float PixelSize
+        Boolean Orthographic
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/OcclusionDenoise.frag
+
+        WorldParameters {
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            ORTHOGRAPHIC : Orthographic
+        }
+    }
+}

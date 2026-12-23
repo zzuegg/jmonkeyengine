@@ -5,12 +5,18 @@
  * A technique for this has the name "VisibilityGBuffer". It draws the
  * squares of the screen that show the material, and the depth test selects its
  * pixels in them.
- * The material definition needs the parameters VisibilityGeometry,
+ * The material definition needs the parameters VisibilityGeometry, VisibilityPoses,
  * VisibilityInstances, VisibilityMeshlets, VisibilityTriangles, VisibilityTiles
  * (all ShaderStorageBufferObject), VisibilityTexture (Texture2D) and
  * VisibilityMaterial (Int). The technique defines EXPLICIT_GRADIENTS by
  * VisibilityTexture. It names defines RASTER_ONLY_... for parameters that it
  * doesn't support, and objects that use one are drawn as usual.
+ *
+ * Holes are already cut out where the technique runs. They are where the alpha
+ * of the parameters BaseColor and BaseColorMap, and of the vertices with
+ * UseVertexColor, is less than AlphaDiscardThreshold. If a material calculates
+ * its opacity in another way, it needs the define RASTER_ONLY_ALPHA for
+ * AlphaDiscardThreshold.
  */
 module VisibilitySurface;
 
@@ -144,15 +150,17 @@ public VisiblePoint loadVisiblePoint(float2 pixel) {
     for (int i = 0; i < 3; i++) {
         uint index = i == 0 ? first : m_VisibilityTriangles[triangle * 3 + i];
         uint vertex = meshlet.vertex(index & ((1u << VERTEX_BITS) - 1));
-        float3 position = loadPosition(instance, vertex);
-        positions[i] = transformPoint(instance.world, position);
-        previousPositions[i] = transformPoint(instance.previousWorld, position);
+        float3 position = loadFloat3(instance.positions + vertex * 3);
+        VertexPose pose = VertexPose(instance, instance.pose, vertex);
+        VertexPose previousPose = VertexPose(instance, instance.previousPose, vertex);
+        positions[i] = transformPoint(instance.world, pose.movePoint(position));
+        previousPositions[i] = transformPoint(instance.previousWorld, previousPose.movePoint(position));
         clip[i] = mul(g_ViewProjectionMatrix, float4(positions[i], 1));
 
         uint attributes = instance.attributes + vertex * 5;
-        float3 normal = unpackDirection(m_VisibilityGeometry[attributes]);
+        float3 normal = pose.moveVector(unpackDirection(m_VisibilityGeometry[attributes]));
         uint packedTangent = m_VisibilityGeometry[attributes + 1];
-        float3 tangent = unpackDirection(packedTangent & ~1u);
+        float3 tangent = pose.moveVector(unpackDirection(packedTangent & ~1u));
         normals[i] = normalize(side * float3(dot(cofactors[0], normal), dot(cofactors[1], normal),
                 dot(cofactors[2], normal)));
         tangents[i] = normalize(side * float3(dot(cofactors[0], tangent), dot(cofactors[1], tangent),

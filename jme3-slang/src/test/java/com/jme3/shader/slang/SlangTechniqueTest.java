@@ -57,7 +57,9 @@ public class SlangTechniqueTest {
         "Common/MatDefs/Light/PBRLighting.j3md",
         "Common/MatDefs/Misc/Unshaded.j3md",
         "Common/MatDefs/Shadow/PreShadow.j3md",
-        "Common/MatDefs/Shadow/PostShadow.j3md"
+        "Common/MatDefs/Shadow/PostShadow.j3md",
+        "Common/MatDefs/Terrain/AdvancedPBRTerrain.j3md",
+        "Common/MatDefs/Terrain/PBRTerrain.j3md"
     })
     public void testDefinesOfAllLanguages(String name) {
         AssetManager assetManager = new DesktopAssetManager(true);

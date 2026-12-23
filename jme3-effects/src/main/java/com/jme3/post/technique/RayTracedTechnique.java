@@ -46,6 +46,7 @@ import com.jme3.renderer.framegraph.FrameKeys;
 import com.jme3.renderer.framegraph.FrameTexture;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.RenderTechnique;
+import com.jme3.shader.slang.SlangPrograms;
 import com.jme3.texture.Texture;
 import com.jme3.texture.image.ColorSpace;
 import java.util.Map;
@@ -71,7 +72,7 @@ public abstract class RayTracedTechnique extends RenderTechnique {
 
     @Override
     public boolean isSupported(Renderer renderer) {
-        return renderer.getCaps().contains(Caps.RayQuery) && renderer.getCaps().contains(Caps.Slang);
+        return renderer.getCaps().contains(Caps.RayQuery) && SlangPrograms.canCompile(renderer.getCaps());
     }
 
     @Override
@@ -116,7 +117,7 @@ public abstract class RayTracedTechnique extends RenderTechnique {
         Camera camera = context.getCamera();
         world.apply(material);
         material.setMatrix4("InverseViewProjection", camera.getViewProjectionMatrix().invert());
-        material.setVector3("CameraLocation", camera.getLocation());
+        material.setVector3("CameraLocation", PreviousCamera.getEye(camera));
         material.setVector3("CameraForward", camera.getDirection());
         material.setInt("Frame", (int) (context.getFrame() & 1023));
     }

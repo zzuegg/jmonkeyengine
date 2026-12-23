@@ -30,6 +30,8 @@ uniform float m_PixelsPerUnit;
 uniform float m_MaxPixelError;
 
 static const uint MESHLET_SIZE = 24;
+/** In the list of bones, for vertices that none of them moves. */
+static const uint NO_BONE = 0xffff;
 
 bool isInFrustum(float3 center, float radius) {
     for (int i = 0; i < 6; i++) {
@@ -60,9 +62,63 @@ bool hasRightDetail(Instance instance, Meshlet meshlet, float scale) {
             || projectError(instance, scale, meshlet.parentLodSphere(), parentError) > m_MaxPixelError;
 }
 
+/** Returns the largest factor by which the matrix of a bone scales any direction, or a bit more. */
+float largestBoneScale(float4 rows[3]) {
+    // Several bones after each other can skew, unlike the transform of an object.
+    float3 x = float3(rows[0].x, rows[1].x, rows[2].x);
+    float3 y = float3(rows[0].y, rows[1].y, rows[2].y);
+    float3 z = float3(rows[0].z, rows[1].z, rows[2].z);
+    float xy = abs(dot(x, y));
+    float yz = abs(dot(y, z));
+    float zx = abs(dot(z, x));
+    return sqrt(max(dot(x, x) + xy + zx, max(dot(y, y) + xy + yz, dot(z, z) + yz + zx)));
+}
+
+/** Returns a sphere around two others. */
+float4 mergeSpheres(float4 a, float4 b) {
+    float distance = length(b.xyz - a.xyz);
+    if (distance + b.w <= a.w) {
+        return a;
+    }
+    if (distance + a.w <= b.w) {
+        return b;
+    }
+    float radius = 0.5 * (distance + a.w + b.w);
+    return float4(a.xyz + (b.xyz - a.xyz) * ((radius - a.w) / distance), radius);
+}
+
+/**
+ * Returns a sphere in world space around all vertices of a meshlet.
+ *
+ * @param rows the transform of the object, now or in the previous frame
+ * @param pose the pose at the same time
+ */
+float4 getWorldSphere(Instance instance, float4 rows[3], uint pose, Meshlet meshlet) {
+    float4 sphere = meshlet.boundingSphere();
+    if ((instance.flags & SKINNED) != 0) {
+        // A vertex is between the places where its bones alone would move it to.
+        float4 bindSphere = sphere;
+        uint list = meshlet.bones();
+        uint count = m_VisibilityGeometry[list];
+        for (uint i = 0; i < count; i++) {
+            uint bone = m_VisibilityGeometry[list + 1 + i];
+            float4 moved = bindSphere;
+            if (bone != NO_BONE) {
+                float4 boneRows[3];
+                boneRows[0] = m_VisibilityPoses[pose + bone * 3];
+                boneRows[1] = m_VisibilityPoses[pose + bone * 3 + 1];
+                boneRows[2] = m_VisibilityPoses[pose + bone * 3 + 2];
+                moved = float4(transformPoint(boneRows, bindSphere.xyz), bindSphere.w * largestBoneScale(boneRows));
+            }
+            sphere = i == 0 ? moved : mergeSpheres(sphere, moved);
+        }
+    }
+    return float4(transformPoint(rows, sphere.xyz), sphere.w * largestScale(rows));
+}
+
 /** Tests whether all triangles face away from the camera. */
 bool facesAway(Instance instance, Meshlet meshlet) {
-    if ((instance.flags & CULL_BACK_FACES) == 0 || m_PixelsPerUnit < 0) {
+    if ((instance.flags & CULL_BACK_FACES) == 0 || (instance.flags & SKINNED) != 0 || m_PixelsPerUnit < 0) {
         return false;
     }
     float4 cone = meshlet.cone();
@@ -133,8 +189,8 @@ void main(uint3 group : SV_GroupID, uint thread : SV_GroupIndex) {
     }
     candidate = m_HiddenMeshlets[hidden];
     Instance instance = m_Instances[candidate.instance];
-    float4 sphere = Meshlet(candidate.meshlet).boundingSphere();
-    if (!isHidden(transformPoint(instance.world, sphere.xyz), sphere.w * largestScale(instance.world))) {
+    float4 sphere = getWorldSphere(instance, instance.world, instance.pose, Meshlet(candidate.meshlet));
+    if (!isHidden(sphere.xyz, sphere.w)) {
         addVisible(candidate);
     }
 #else
@@ -153,12 +209,12 @@ void main(uint3 group : SV_GroupID, uint thread : SV_GroupIndex) {
     if (!hasRightDetail(instance, meshlet, scale) || facesAway(instance, meshlet)) {
         return;
     }
-    float4 sphere = meshlet.boundingSphere();
-    if (!isInFrustum(transformPoint(instance.world, sphere.xyz), sphere.w * scale)) {
+    float4 sphere = getWorldSphere(instance, instance.world, instance.pose, meshlet);
+    if (!isInFrustum(sphere.xyz, sphere.w)) {
         return;
     }
-    if (isHidden(transformPoint(instance.previousWorld, sphere.xyz),
-            sphere.w * largestScale(instance.previousWorld))) {
+    float4 previousSphere = getWorldSphere(instance, instance.previousWorld, instance.previousPose, meshlet);
+    if (isHidden(previousSphere.xyz, previousSphere.w)) {
         uint slot;
         InterlockedAdd(m_Arguments[COUNT_HIDDEN], 1, slot);
         m_HiddenMeshlets[slot] = candidate;

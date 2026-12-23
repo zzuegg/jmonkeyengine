@@ -47,6 +47,7 @@ import com.jme3.math.Quaternion;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.math.Vector4f;
+import com.jme3.shader.UniformName;
 import com.jme3.shader.VarType;
 import com.jme3.texture.Texture;
 import com.jme3.texture.Texture.WrapMode;
@@ -64,6 +65,7 @@ public class MatParam implements Savable, Cloneable {
     protected String prefixedName;
     protected Object value;
     protected boolean typeCheck = true;
+    private UniformName uniformName;
 
     /**
      * Create a new material parameter. For internal use only.
@@ -142,10 +144,23 @@ public class MatParam implements Savable, Cloneable {
     }
 
     /**
+     * Returns the prefixed name in the form that is fast to look up.
+     *
+     * @return the pre-existing instance (not null)
+     */
+    UniformName getUniformName() {
+        if (uniformName == null) {
+            uniformName = UniformName.of(prefixedName);
+        }
+        return uniformName;
+    }
+
+    /**
      * Used internally
      * @param name
      */
     void setName(String name) {
+        this.uniformName = null;
         this.name = name;
         this.prefixedName = "m_" + name;
     }
@@ -292,6 +307,13 @@ When arrays can be inserted in J3M files
                 } else {
                     throw new UnsupportedOperationException("Unexpected Vector4 type: " + value);
                 }
+            case Matrix3:
+                Matrix3f matrix = (Matrix3f) value;
+                StringBuilder entries = new StringBuilder();
+                for (int i = 0; i < 9; i++) {
+                    entries.append(i == 0 ? "" : " ").append(matrix.get(i / 3, i % 3));
+                }
+                return entries.toString();
             case Texture2D:
             case Texture3D:
             case TextureArray:

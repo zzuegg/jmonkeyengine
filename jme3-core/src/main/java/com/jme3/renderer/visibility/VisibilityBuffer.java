@@ -61,7 +61,9 @@ import com.jme3.renderer.queue.GeometryList;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Geometry;
 import com.jme3.shader.VarType;
+import com.jme3.shader.slang.SlangPrograms;
 import com.jme3.texture.Image.Format;
+import com.jme3.util.SafeArrayList;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -93,9 +95,12 @@ import java.util.function.Predicate;
  * {@link Geometry#setLodLevel(int)} has no effect.
  * <p>
  * This is for materials whose definition has a technique named
- * {@value #TECHNIQUE}, such as PBRLighting. Objects that are animated, or use
- * something else that this doesn't support, are drawn into the same G-buffer
- * as GBufferGeometry does it.
+ * {@value #TECHNIQUE}, such as PBRLighting. Objects can be animated by
+ * {@link com.jme3.anim.SkinningControl} with hardware skinning. Those with
+ * morph targets, or that use something else that this doesn't support, are
+ * drawn into the same G-buffer as GBufferGeometry does it. Materials with
+ * holes, such as leaves, are among them if the renderer doesn't have
+ * {@link Caps#BindlessTexture}.
  */
 public class VisibilityBuffer extends RenderTechnique {
 
@@ -123,6 +128,8 @@ public class VisibilityBuffer extends RenderTechnique {
     private final RenderState materialState = new RenderState();
     private final MatParamOverride geometryParam
             = new MatParamOverride(VarType.ShaderStorageBufferObject, "VisibilityGeometry", null);
+    private final MatParamOverride posesParam
+            = new MatParamOverride(VarType.ShaderStorageBufferObject, "VisibilityPoses", null);
     private final MatParamOverride instancesParam
             = new MatParamOverride(VarType.ShaderStorageBufferObject, "VisibilityInstances", null);
     private final MatParamOverride meshletsParam
@@ -193,9 +200,10 @@ public class VisibilityBuffer extends RenderTechnique {
     @Override
     public boolean isSupported(Renderer renderer) {
         EnumSet<Caps> caps = renderer.getCaps();
-        return caps.contains(Caps.Slang) && caps.contains(Caps.ComputeShader)
+        return caps.contains(Caps.ComputeShader)
                 && caps.contains(Caps.ShaderStorageBufferObject) && caps.contains(Caps.GeometryShader)
-                && caps.contains(Caps.HalfFloatColorBufferRG) && caps.contains(Caps.PackedFloatColorBuffer);
+                && caps.contains(Caps.HalfFloatColorBufferRG) && caps.contains(Caps.PackedFloatColorBuffer)
+                && SlangPrograms.canCompile(caps);
     }
 
     @Override
@@ -236,13 +244,17 @@ public class VisibilityBuffer extends RenderTechnique {
     }
 
     private boolean isSupported(Geometry geometry) {
-        if (!geometry.getWorldMatParamOverrides().isEmpty() || !VisibilityScene.isSupported(geometry)) {
+        if (hasUnknownOverrides(geometry) || !VisibilityScene.isSupported(geometry)) {
             return false;
         }
         Material material = geometry.getMaterial();
         List<String> params = rasterParams.computeIfAbsent(material.getMaterialDef(),
                 VisibilityBuffer::findRasterParams);
         if (params.contains(TECHNIQUE)) {
+            return false;
+        }
+        if (VisibilityScene.isMasked(material)
+                && !VisibilityScene.isMaskSupported(material, renderManager.getRenderer())) {
             return false;
         }
         for (String name : params) {
@@ -252,6 +264,19 @@ public class VisibilityBuffer extends RenderTechnique {
             }
         }
         return true;
+    }
+
+    /** Tests for parameters that differ from those of the material, other than the pose of a model. */
+    private static boolean hasUnknownOverrides(Geometry geometry) {
+        SafeArrayList<MatParamOverride> overrides = geometry.getWorldMatParamOverrides();
+        for (int i = 0; i < overrides.size(); i++) {
+            MatParamOverride override = overrides.get(i);
+            if (override.isEnabled() && !override.getName().equals(VisibilityScene.BONE_MATRICES)
+                    && !override.getName().equals(VisibilityScene.BONE_COUNT)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Returns the parameters that exclude an object, or the name of the technique if it is missing. */
@@ -361,6 +386,7 @@ public class VisibilityBuffer extends RenderTechnique {
             return;
         }
         geometryParam.setValue(scene.getGeometryBuffer());
+        posesParam.setValue(scene.getPoses());
         instancesParam.setValue(scene.getInstances());
         meshletsParam.setValue(scene.getVisibleMeshlets());
         trianglesParam.setValue(scene.getTriangleIndices());
@@ -368,7 +394,7 @@ public class VisibilityBuffer extends RenderTechnique {
         textureParam.setValue(context.getTexture(visibility));
 
         RenderManager renderManager = context.getRenderManager();
-        MatParamOverride[] params = {geometryParam, instancesParam, meshletsParam, trianglesParam,
+        MatParamOverride[] params = {geometryParam, posesParam, instancesParam, meshletsParam, trianglesParam,
             tilesParam, textureParam, materialParam};
         RenderState state = renderManager.getForcedRenderState();
         renderManager.setForcedRenderState(materialState);

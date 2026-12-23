@@ -58,6 +58,27 @@ final class PreviousCamera {
         return jitter.subtract(currentJitter);
     }
 
+    /**
+     * Returns the point that distances are measured from. Parallel cameras can also see what is
+     * behind their location, so for those it is as far in front of the near plane as the picture
+     * is high.
+     */
+    static Vector3f getEye(Camera camera) {
+        return camera.getLocation().add(camera.getDirection().multLocal(-getDistanceShift(camera)));
+    }
+
+    /** Returns how far the eye is behind the location of the camera. */
+    static float getDistanceShift(Camera camera) {
+        return camera.isParallelProjection()
+                ? camera.getFrustumTop() - camera.getFrustumBottom() - camera.getFrustumNear() : 0f;
+    }
+
+    /** Returns the size of a pixel for each unit of the distance from the eye. */
+    static float getPixelSize(Camera camera) {
+        return camera.isParallelProjection() ? 1f / camera.getHeight()
+                : (camera.getFrustumTop() - camera.getFrustumBottom()) / camera.getFrustumNear() / camera.getHeight();
+    }
+
     private void findJitter(Camera camera, Camera original) {
         Matrix4f shifted = camera.getProjectionMatrix();
         Matrix4f p = original.getProjectionMatrix();
@@ -71,7 +92,7 @@ final class PreviousCamera {
         findJitter(camera, original);
         jitter.set(currentJitter);
         viewProjection.set(camera.getViewProjectionMatrix());
-        location.set(camera.getLocation());
+        location.set(getEye(camera));
         camera.getDirection(direction);
         frame = currentFrame;
     }

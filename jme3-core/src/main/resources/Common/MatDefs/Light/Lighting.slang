@@ -178,6 +178,7 @@ float3 lightSurface(Varyings input, PhongSurface surface) {
     }
     float2 amount = getLightAmount(input.position, surface.normal,
             normalize(input.lightDirection.xyz)) * input.lightDirection.w * spotFalloff;
+    amount *= getSunLight(surface, g_LightColor.w, getPassLight().position.xyz);
 #endif
 #ifdef COLORRAMP
     color *= rampLight(amount.x);

@@ -40,6 +40,7 @@ import com.jme3.material.TechniqueDef.LightMode;
 import com.jme3.material.TechniqueDef.ShadowMode;
 import com.jme3.material.logic.*;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.Matrix3f;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.shader.*;
@@ -331,6 +332,15 @@ public class J3MLoader implements AssetLoader {
                             Float.parseFloat(split[1]),
                             Float.parseFloat(split[2]),
                             Float.parseFloat(split[3]));
+                case Matrix3:
+                    if (split.length != 9) {
+                        throw new IOException("Matrix3 value parameter must have 9 entries, row by row: " + value);
+                    }
+                    Matrix3f matrix = new Matrix3f();
+                    for (int i = 0; i < split.length; i++) {
+                        matrix.set(i / 3, i % 3, Float.parseFloat(split[i]));
+                    }
+                    return matrix;
                 case Int:
                     if (split.length != 1){
                         throw new IOException("Int value parameter must have 1 entry: " + value);
@@ -562,14 +572,18 @@ public class J3MLoader implements AssetLoader {
         }
     }
 
+    private static boolean isShaderStage(String word) {
+        for (Shader.ShaderType type : Shader.ShaderType.values()) {
+            if (word.equals(type.name() + "Shader")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void readTechniqueStatement(Statement statement) throws IOException{
         String[] split = statement.getLine().split("[ \\{]");
-        if (split[0].equals("VertexShader") ||
-                split[0].equals("FragmentShader") ||
-                split[0].equals("GeometryShader") ||
-                split[0].equals("TessellationControlShader") ||
-                split[0].equals("TessellationEvaluationShader") ||
-                split[0].equals("ComputeShader")) {
+        if (isShaderStage(split[0])) {
             readShaderStatement(statement.getLine());
         }else if (split[0].equals("LightMode")){
             readLightMode(statement.getLine());
@@ -690,7 +704,8 @@ public class J3MLoader implements AssetLoader {
             technique.setShaderFile(technique.hashCode() + "", technique.hashCode() + "", "GLSL100", "GLSL100");
             techniqueDefs.add(technique);
         }else if (shaderNames.containsKey(Shader.ShaderType.Vertex) && shaderNames.containsKey(Shader.ShaderType.Fragment)
-                || shaderNames.containsKey(Shader.ShaderType.Compute)) {
+                || shaderNames.containsKey(Shader.ShaderType.Compute)
+                || shaderNames.containsKey(Shader.ShaderType.RayGeneration)) {
             if (shaderLanguages.size() > 1) {
                 for (int i = 1; i < shaderLanguages.size(); i++) {
                     cloner.clearIndex();
@@ -873,7 +888,8 @@ public class J3MLoader implements AssetLoader {
     protected void initNodesLoader() {
         if (!isUseNodes) {
             isUseNodes = shaderNames.get(Shader.ShaderType.Vertex) == null && shaderNames.get(Shader.ShaderType.Fragment) == null
-                    && shaderNames.get(Shader.ShaderType.Compute) == null;
+                    && shaderNames.get(Shader.ShaderType.Compute) == null
+                    && shaderNames.get(Shader.ShaderType.RayGeneration) == null;
             if (isUseNodes) {
                 if (nodesLoaderDelegate == null) {
                     nodesLoaderDelegate = new ShaderNodeLoaderDelegate();

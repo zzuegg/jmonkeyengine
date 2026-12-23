@@ -36,6 +36,7 @@ import com.jme3.asset.AssetManager;
 import com.jme3.material.MatParam;
 import com.jme3.material.MatParamOverride;
 import com.jme3.material.Material;
+import com.jme3.material.RenderState;
 import com.jme3.math.Matrix4f;
 import com.jme3.renderer.Caps;
 import com.jme3.renderer.RenderManager;
@@ -317,12 +318,28 @@ public class RayTracingWorld {
             return 0;
         }
         // Leaves are often in the transparent bucket for smooth edges, but still mostly opaque.
-        if (hasHoles(geometry) ? !bindless : bucket == Bucket.Transparent) {
+        if (hasHoles(geometry) ? !bindless : bucket == Bucket.Transparent
+                && !isPartlyClear(geometry.getMaterial()) && !isOpaque(geometry.getMaterial())) {
             return 0;
         }
         ShadowMode shadows = geometry.getShadowMode();
         return shadows == ShadowMode.Cast || shadows == ShadowMode.CastAndReceive
                 ? CASTS_SHADOW | VISIBLE : VISIBLE;
+    }
+
+    /** Returns true for materials that ask to be drawn without looking at their alpha. */
+    private static boolean isOpaque(Material material) {
+        MatParam ignoreAlpha = material == null ? null : material.getParam("IgnoreAlpha");
+        return ignoreAlpha != null && Boolean.TRUE.equals(ignoreAlpha.getValue())
+                && material.getAdditionalRenderState().getBlendMode() == RenderState.BlendMode.Off;
+    }
+
+    /**
+     * Returns true for materials whose texture tells which parts are glass, such as a car with its
+     * windows. They are in the transparent bucket for the glass, but mostly opaque.
+     */
+    private static boolean isPartlyClear(Material material) {
+        return material.getParam("Transmission") != null && material.getTextureParam("TransmissionMap") != null;
     }
 
     private static boolean hasHoles(Geometry geometry) {
