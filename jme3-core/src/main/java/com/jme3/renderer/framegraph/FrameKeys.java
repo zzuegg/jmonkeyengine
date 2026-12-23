@@ -75,6 +75,12 @@ public final class FrameKeys {
      */
     public static final FrameKey<FrameTexture> OPAQUE_DEPTH = FrameKey.texture("OpaqueDepth");
     /**
+     * What the tone mapping multiplies the scene with. A single pixel, with the factor in
+     * the red channel and its base 2 logarithm in the green one. {@link #SCENE_COLOR} does
+     * not contain it.
+     */
+    public static final FrameKey<FrameTexture> EXPOSURE = FrameKey.texture("Exposure");
+    /**
      * Ambient occlusion in the red channel. 1 means not occluded.
      */
     public static final FrameKey<FrameTexture> AMBIENT_OCCLUSION = FrameKey.texture("AmbientOcclusion");
