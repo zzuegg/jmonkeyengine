@@ -200,6 +200,18 @@ public class OceanWavesTest {
     }
 
     @Test
+    public void ripplesFillUpToTheMeasuredRoughness() {
+        OceanWaves waves = createSmall();
+        double simulated = 0.0;
+        for (OceanCascade cascade : waves.getCascades()) {
+            simulated += cascade.slopeVariance;
+        }
+        Assertions.assertEquals(0.049, simulated + waves.getRippleVariance(), 0.001);
+        waves.getSpectrum().setAmplitude(0f);
+        Assertions.assertTrue(waves.getRippleVariance() < 0.001f, "Calm water must be a mirror.");
+    }
+
+    @Test
     public void testSaveAndLoad() {
         OceanWaves waves = createSmall();
         waves.getSpectrum().setWindSpeed(14f);

@@ -98,6 +98,10 @@ public class OceanFilter extends Filter {
 
     /**
      * Instantiates an ocean with the specified waves.
+     * <p>
+     * Several filters can show the same waves, for example in a split screen.
+     * Each advances their time, so call {@link #setSpeed(float) setSpeed(0)} on
+     * all but one.
      *
      * @param waves the waves to draw (not null, alias created)
      */
@@ -403,9 +407,7 @@ public class OceanFilter extends Filter {
         ocean.getWaveTextures().setFoamAmount(foamAmount);
         ocean.getWaveTextures().setFoamLifetime(foamLifetime);
         ocean.setFoamTextureLength(foamTextureLength);
-        if (foamTexture != null) {
-            ocean.setFoamTexture(foamTexture);
-        }
+        ocean.setFoamTexture(foamTexture);
         ocean.setSun(sun);
         ocean.setReflectObjects(reflectObjects);
         Material shading = ocean.getShadingMaterial();

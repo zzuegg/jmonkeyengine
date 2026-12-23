@@ -16,6 +16,7 @@ uniform vec4 m_CascadeOffsetsX;
 uniform vec4 m_CascadeOffsetsZ;
 uniform vec3 m_EyePosition;
 uniform float m_FoamScale;
+uniform vec4 m_FoamOffsets;
 uniform float m_RippleVariance;
 
 in vec2 restPosition;
@@ -26,6 +27,9 @@ in vec3 worldPosition;
 layout(location = 0) out vec4 outSurface;
 // Distance from the eye
 layout(location = 1) out vec4 outDistance;
+
+// Must match OceanRenderer
+const float FOAM_DETAIL = 3.17;
 
 void main() {
     vec4 derivatives = vec4(0.0);
@@ -52,8 +56,8 @@ void main() {
     foam = clamp(foam, 0.0, 1.0);
     vec2 foamCoord = restPosition * m_FoamScale;
     vec2 texels = fwidth(foamCoord) * vec2(textureSize(m_FoamMap, 0));
-    float pattern = texture(m_FoamMap, foamCoord).r * 0.7
-            + texture(m_FoamMap, foamCoord.yx * 3.17 + 0.31).r * 0.3;
+    float pattern = texture(m_FoamMap, foamCoord + m_FoamOffsets.xy).r * 0.7
+            + texture(m_FoamMap, foamCoord.yx * FOAM_DETAIL + m_FoamOffsets.zw).r * 0.3;
     float lace = smoothstep(0.75 - 0.6 * foam, 1.0 - 0.45 * foam, pattern) * (0.6 + 0.4 * pattern);
     float average = foam * (0.25 + 0.5 * foam);
     float unseen = smoothstep(2.0, 6.0, log2(max(max(texels.x, texels.y), 1.0)));

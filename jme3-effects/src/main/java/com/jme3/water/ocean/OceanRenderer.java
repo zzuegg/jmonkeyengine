@@ -56,6 +56,7 @@ import com.jme3.texture.Image.Format;
 import com.jme3.texture.Texture;
 import com.jme3.texture.Texture2D;
 import com.jme3.texture.TextureCubeMap;
+import com.jme3.util.NativeObject;
 import com.jme3.water.ReflectionProcessor;
 import com.jme3.water.WaterUtils;
 import java.util.function.Predicate;
@@ -75,9 +76,17 @@ public class OceanRenderer {
 
     private static final int SKY_SIZE = 128;
     private static final int TILE_QUADS = 32;
+    /**
+     * The mirrored scene is rendered from at least this far above the sea level.
+     */
+    private static final float MIN_REFLECTION_HEIGHT = 0.2f;
     private static final float SMALLEST_TILE = 8f;
     private static final float MIN_EXTENT = 20_000f;
     private static final int FRAMES_BETWEEN_SUN_SEARCHES = 60;
+    /**
+     * Scale of the finer layer of foam. Must match OceanSurface.frag.
+     */
+    private static final double FOAM_DETAIL = 3.17;
     /**
      * Looking directions and up vectors of the faces of a cube map
      */
@@ -97,6 +106,12 @@ public class OceanRenderer {
     private final Material surfaceMaterial;
     private final Material shadingMaterial;
     private final Camera surfaceCamera;
+    /**
+     * The camera of the scene, without a custom projection matrix
+     */
+    private final Camera viewCamera = new Camera(1, 1);
+    private final Texture defaultFoam;
+    private float foamTextureLength = 7f;
 
     private FrameBuffer surfaceBuffer;
     private Texture2D surfaceTexture;
@@ -144,10 +159,11 @@ public class OceanRenderer {
         shadingMaterial.setFloat("SkyMapSize", SKY_SIZE);
         surfaceCamera = new Camera(1, 1);
 
-        Texture foam = assetManager.loadTexture("Common/MatDefs/Water/Textures/foam2.jpg");
-        foam.setWrap(Texture.WrapMode.Repeat);
-        foam.setMinFilter(Texture.MinFilter.Trilinear);
-        setFoamTexture(foam);
+        defaultFoam = assetManager.loadTexture("Common/MatDefs/Water/Textures/foam2.jpg");
+        defaultFoam.setWrap(Texture.WrapMode.Repeat);
+        defaultFoam.setMinFilter(Texture.MinFilter.Trilinear);
+        setFoamTexture(null);
+        setFoamTextureLength(foamTextureLength);
 
         skyMap = new TextureCubeMap(SKY_SIZE, SKY_SIZE, Format.RGBA16F);
         skyMap.setMinFilter(Texture.MinFilter.Trilinear);
@@ -181,11 +197,13 @@ public class OceanRenderer {
     /**
      * Sets the look of the foam.
      *
-     * @param foam a repeating pattern, bright where foam is dense (not null, alias created)
+     * @param foam a repeating pattern, bright where foam is dense (alias created),
+     * or null for the default
      */
     public final void setFoamTexture(Texture foam) {
-        surfaceMaterial.setTexture("FoamMap", foam);
-        shadingMaterial.setTexture("FoamMap", foam);
+        Texture texture = foam == null ? defaultFoam : foam;
+        surfaceMaterial.setTexture("FoamMap", texture);
+        shadingMaterial.setTexture("FoamMap", texture);
     }
 
     /**
@@ -193,7 +211,8 @@ public class OceanRenderer {
      *
      * @param length the length after which the pattern repeats (in world units, &gt;0)
      */
-    public void setFoamTextureLength(float length) {
+    public final void setFoamTextureLength(float length) {
+        foamTextureLength = length;
         surfaceMaterial.setFloat("FoamScale", 1f / length);
         shadingMaterial.setFloat("FoamScale", 1f / length);
     }
@@ -300,7 +319,9 @@ public class OceanRenderer {
             updateSun(viewPort);
             updateSky(viewPort, tpf);
             float seaLevel = textures.getWaves().getSeaLevel();
-            if (reflectObjects && viewPort.getCamera().getLocation().y > seaLevel) {
+            // In the trough of a wave, the eye can be above the water but below sea level.
+            float submerged = seaLevel - viewPort.getCamera().getLocation().y;
+            if (reflectObjects && submerged < getWaveReach()) {
                 renderReflection(viewPort, seaLevel, tpf);
             } else {
                 shadingMaterial.clearParam("ReflectionMap");
@@ -314,15 +335,17 @@ public class OceanRenderer {
     private void updateSun(ViewPort viewPort) {
         DirectionalLight light = sun;
         if (light == null) {
-            if (foundSun == null && framesToSunSearch-- <= 0) {
+            boolean usable = foundSun != null && foundSun.isEnabled();
+            if (framesToSunSearch-- <= 0 || (!usable && foundSun != null)) {
                 framesToSunSearch = FRAMES_BETWEEN_SUN_SEARCHES;
+                foundSun = null;
                 for (Spatial scene : viewPort.getScenes()) {
                     foundSun = foundSun == null ? findSun(scene) : foundSun;
                 }
             }
             light = foundSun;
         }
-        if (light == null) {
+        if (light == null || !light.isEnabled()) {
             shadingMaterial.setVector3("SunDirection", Vector3f.UNIT_Y);
             shadingMaterial.setColor("SunColor", ColorRGBA.BlackNoAlpha);
         } else {
@@ -333,7 +356,7 @@ public class OceanRenderer {
 
     private static DirectionalLight findSun(Spatial spatial) {
         for (Light light : spatial.getLocalLightList()) {
-            if (light instanceof DirectionalLight) {
+            if (light instanceof DirectionalLight && light.isEnabled()) {
                 return (DirectionalLight) light;
             }
         }
@@ -350,6 +373,10 @@ public class OceanRenderer {
 
     private void updateSky(ViewPort viewPort, float tpf) {
         skyAge += tpf;
+        if (skyMap.getImage().getId() == NativeObject.INVALID_ID) {
+            // The sky was lost with the graphics context.
+            skyComplete = false;
+        }
         if (skyComplete && skyAge < skyUpdateInterval) {
             return;
         }
@@ -378,13 +405,25 @@ public class OceanRenderer {
 
     private void renderReflection(ViewPort viewPort, float seaLevel, float tpf) {
         if (reflectionBuffer == null) {
-            createReflection(viewPort);
+            createReflection();
         }
         Plane plane = new Plane(Vector3f.UNIT_Y, seaLevel);
         reflectionProcessor.setReflectionClipPlane(plane);
         reflectionView.setBackgroundColor(viewPort.getBackgroundColor());
-        Camera camera = viewPort.getCamera();
-        WaterUtils.updateReflectionCam(reflectionCamera, plane, camera);
+        reflectionView.clearScenes();
+        if (reflectionScene != null) {
+            reflectionView.attachScene(reflectionScene);
+        } else {
+            for (Spatial scene : viewPort.getScenes()) {
+                reflectionView.attachScene(scene);
+            }
+        }
+        copyCamera(viewPort.getCamera());
+        Vector3f eye = viewCamera.getLocation();
+        if (eye.y < seaLevel + MIN_REFLECTION_HEIGHT) {
+            viewCamera.setLocation(new Vector3f(eye.x, seaLevel + MIN_REFLECTION_HEIGHT, eye.z));
+        }
+        WaterUtils.updateReflectionCam(reflectionCamera, plane, viewCamera);
 
         boolean translucent = renderManager.isHandleTranslucentBucket();
         renderManager.setHandleTranslucentBucket(true);
@@ -399,7 +438,7 @@ public class OceanRenderer {
         shadingMaterial.setTexture("ReflectionDepth", reflectionDepth);
     }
 
-    private void createReflection(ViewPort viewPort) {
+    private void createReflection() {
         int w = Math.max(1, (int) (width * reflectionScale));
         int h = Math.max(1, (int) (height * reflectionScale));
         reflectionTexture = new Texture2D(w, h, Format.RGBA16F);
@@ -417,13 +456,6 @@ public class OceanRenderer {
         reflectionView = new ViewPort("ocean reflection", reflectionCamera);
         reflectionView.setClearFlags(true, true, true);
         reflectionView.setOutputFrameBuffer(reflectionBuffer);
-        if (reflectionScene != null) {
-            reflectionView.attachScene(reflectionScene);
-        } else {
-            for (Spatial scene : viewPort.getScenes()) {
-                reflectionView.attachScene(scene);
-            }
-        }
         reflectionProcessor = new ReflectionProcessor(reflectionCamera, reflectionBuffer, null);
         reflectionView.addProcessor(reflectionProcessor);
     }
@@ -442,15 +474,14 @@ public class OceanRenderer {
         float seaLevel = waves.getSeaLevel();
         float eyeHeight = eye.y - seaLevel;
         float waveHeight = waves.getSignificantWaveHeight();
-        // One wave in many thousands is twice the significant height.
-        float reach = 2f * waveHeight * Math.max(1f, waves.getSpectrum().getChoppiness());
+        float reach = getWaveReach();
 
         // From high up, the horizon is farther away.
         float extent = Math.max(MIN_EXTENT, 1000f * Math.abs(eyeHeight));
-        surfaceCamera.copyFrom(camera);
+        copyCamera(camera);
+        surfaceCamera.copyFrom(viewCamera);
         surfaceCamera.resize(width, height, false);
         surfaceCamera.setViewPort(0f, 1f, 0f, 1f);
-        surfaceCamera.setProjectionMatrix(null);
         surfaceCamera.setFrustumFar(1.5f * extent);
 
         double originX = Math.floor(eye.x);
@@ -483,7 +514,14 @@ public class OceanRenderer {
         surfaceMaterial.setFloat("RippleVariance", waves.getRippleVariance());
         surfaceMaterial.setMatrix4("SurfaceViewProjection", surfaceCamera.getViewProjectionMatrix().clone());
 
-        updateShading(camera, eyeHeight, waveHeight, reach);
+        double foamScale = 1.0 / foamTextureLength;
+        surfaceMaterial.setVector4("FoamOffsets", new Vector4f(
+                (float) fraction(originX * foamScale), (float) fraction(originZ * foamScale),
+                (float) fraction(originZ * foamScale * FOAM_DETAIL),
+                (float) fraction(originX * foamScale * FOAM_DETAIL)));
+
+        shadingMaterial.setMatrix4("SceneViewProjection", camera.getViewProjectionMatrix().clone());
+        updateShading(viewCamera, eyeHeight, waveHeight, reach);
 
         Renderer renderer = renderManager.getRenderer();
         renderManager.setCamera(surfaceCamera, false);
@@ -509,7 +547,6 @@ public class OceanRenderer {
         shadingMaterial.setVector3("RayAcross", across);
         shadingMaterial.setVector3("RayUp", upward);
         shadingMaterial.setVector2("NearFar", new Vector2f(near, camera.getFrustumFar()));
-        shadingMaterial.setMatrix4("SceneViewProjection", camera.getViewProjectionMatrix().clone());
         shadingMaterial.setFloat("WaveHeight", waveHeight);
         shadingMaterial.setFloat("Resolution", textures.getWaves().getResolution());
 
@@ -523,6 +560,34 @@ public class OceanRenderer {
             submersion = 1;
         }
         shadingMaterial.setInt("Submersion", submersion);
+    }
+
+    /**
+     * Returns the largest distance that waves move the surface.
+     */
+    private float getWaveReach() {
+        OceanWaves waves = textures.getWaves();
+        // One wave in many thousands is twice the significant height.
+        return 2f * waves.getSignificantWaveHeight() * Math.max(1f, waves.getSpectrum().getChoppiness());
+    }
+
+    /**
+     * Copies a camera to viewCamera. If it has a custom projection matrix, for
+     * example with an offset, this finds the frustum that has the same effect.
+     */
+    private void copyCamera(Camera camera) {
+        Matrix4f projection = camera.getProjectionMatrix().clone();
+        viewCamera.copyFrom(camera);
+        viewCamera.setProjectionMatrix(null);
+        float near = projection.m23 / (projection.m22 - 1f);
+        float far = projection.m23 / (projection.m22 + 1f);
+        if (!(far > near)) {
+            // The far plane is so far away that rounding hides it.
+            far = camera.getFrustumFar();
+        }
+        viewCamera.setFrustum(near, far,
+                near * (projection.m02 - 1f) / projection.m00, near * (projection.m02 + 1f) / projection.m00,
+                near * (projection.m12 + 1f) / projection.m11, near * (projection.m12 - 1f) / projection.m11);
     }
 
     private static double fraction(double x) {

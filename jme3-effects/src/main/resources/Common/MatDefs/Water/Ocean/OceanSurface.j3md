@@ -21,6 +21,8 @@ MaterialDef Ocean Surface Pass {
         Float DetailRange
         Matrix4 SurfaceViewProjection
         Float FoamScale
+        // Texture coordinates of the grid origin in both layers of the foam
+        Vector4 FoamOffsets
         // Variance of the slope of ripples that are too short for the cascades
         Float RippleVariance
     }

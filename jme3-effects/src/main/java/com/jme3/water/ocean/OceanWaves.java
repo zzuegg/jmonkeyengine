@@ -272,8 +272,9 @@ public class OceanWaves implements Savable {
         for (OceanCascade cascade : getCascades()) {
             simulated += cascade.slopeVariance;
         }
-        double measured = 0.003 + 0.00512 * spectrum.getWindSpeed();
-        return (float) Math.max(measured - simulated, 0.001);
+        double scale = spectrum.getAmplitude() * (double) spectrum.getAmplitude();
+        double measured = (0.003 + 0.00512 * spectrum.getWindSpeed()) * scale;
+        return (float) Math.max(measured - simulated, 0.0003);
     }
 
     /**

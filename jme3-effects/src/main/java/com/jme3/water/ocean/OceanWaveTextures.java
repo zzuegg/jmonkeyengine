@@ -49,6 +49,7 @@ import com.jme3.texture.TextureArray;
 import com.jme3.texture.image.ColorSpace;
 import com.jme3.ui.Picture;
 import com.jme3.util.BufferUtils;
+import com.jme3.util.NativeObject;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
@@ -233,6 +234,10 @@ public class OceanWaveTextures {
             calculateFoamThresholds();
         }
 
+        if (displacement.getImage().getId() == NativeObject.INVALID_ID) {
+            // The foam doesn't exist yet, or was lost with the graphics context.
+            lastTime = Double.NaN;
+        }
         double time = waves.getTime();
         float elapsed = (float) (time - lastTime);
         if (!(elapsed >= 0f)) {

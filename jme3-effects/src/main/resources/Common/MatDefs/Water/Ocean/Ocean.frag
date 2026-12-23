@@ -281,8 +281,10 @@ vec3 seaFromAbove(vec3 sceneColor, vec3 direction, float hit, vec4 surface) {
     // Foam from breaking waves and along the shore
     float foam = surface.w;
     float waterDepth = position.y - (m_EyePosition + direction * min(behind, 1e5)).y;
-    if (m_ShoreFoamDepth > 0.0 && waterDepth < m_ShoreFoamDepth) {
-        float shore = 1.0 - max(waterDepth, 0.0) / m_ShoreFoamDepth;
+    if (waterDepth > 0.0 && waterDepth < m_ShoreFoamDepth) {
+        // Something far behind a crest is no shore.
+        float close = clamp(2.0 - (behind - hit) / (10.0 * m_ShoreFoamDepth), 0.0, 1.0);
+        float shore = (1.0 - waterDepth / m_ShoreFoamDepth) * close;
         float pattern = texture2D(m_FoamMap, position.xz * m_FoamScale).r;
         foam = max(foam, shore * smoothstep(0.6 - 0.6 * shore, 1.1 - 0.6 * shore, pattern));
     }
