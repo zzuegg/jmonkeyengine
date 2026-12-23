@@ -104,7 +104,7 @@ public final class GameState extends BaseAppState {
         sounds = new Sounds(assets, app.getAudioRenderer() == null);
         hud = new Hud();
         session = new Session(assets, level, rules, app.getCamera(), sounds, hud, progress);
-        if (plain) {
+        if (plain && !rules.wantsDaylight()) {
             PlainScenery.add(assets, scene, app.getViewPort());
         } else {
             light();

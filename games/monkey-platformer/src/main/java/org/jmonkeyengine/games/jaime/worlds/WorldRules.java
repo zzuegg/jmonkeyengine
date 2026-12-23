@@ -8,6 +8,7 @@ import org.jmonkeyengine.games.jaime.entity.Entity;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.world.Level;
 import org.jmonkeyengine.games.jaime.worlds.caldera.CalderaRules;
+import org.jmonkeyengine.games.jaime.worlds.harbor.HarborRules;
 import org.jmonkeyengine.games.jaime.worlds.mangocove.MangoCoveRules;
 import org.jmonkeyengine.games.jaime.worlds.clockwork.CarnivalRules;
 import org.jmonkeyengine.games.shared.world.DaylightState;
@@ -27,6 +28,8 @@ public class WorldRules {
             case "ClockworkCarnival", "ClockworkTest" -> new CarnivalRules();
             case "EmberCaldera" -> new CalderaRules(false);
             case "ember-test" -> new CalderaRules(true);
+            case "LanternHarbor" -> new HarborRules(false);
+            case "harbor-test" -> new HarborRules(true);
             case "MangoCove" -> new MangoCoveRules();
             default -> NONE;
         };
@@ -54,6 +57,16 @@ public class WorldRules {
      */
     public void light(DaylightState daylight) {
         // nothing special
+    }
+
+    /** True if a level that is built in code wants the light, the sky and the filters of the real worlds. */
+    public boolean wantsDaylight() {
+        return false;
+    }
+
+    /** True while Jaime holds something of this world above his head. */
+    public boolean isCarrying() {
+        return false;
     }
 
     /**

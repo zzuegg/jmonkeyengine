@@ -11,6 +11,7 @@ import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
+import com.jme3.post.Filter;
 import com.jme3.post.FilterPostProcessor;
 import com.jme3.post.filters.FXAAFilter;
 import com.jme3.post.filters.KHRToneMapFilter;
@@ -113,6 +114,7 @@ public class DaylightState extends BaseAppState {
     private SunShadowFilter shadows;
     private SSAOFilter occlusion;
     private WaterFilter sea;
+    private Filter air;
     private KHRToneMapFilter toneMap;
     private int framesUntilSun = 2;
     private int previousBatchSize = 1;
@@ -221,6 +223,25 @@ public class DaylightState extends BaseAppState {
     }
 
     /**
+     * Adds a filter for the air, such as {@link FogBankFilter}. It covers land and sea, but not dust, mist and sparks.
+     * Has to be called before the state is attached.
+     *
+     * @param air the filter, or null for clear air
+     */
+    public void setAir(Filter air) {
+        this.air = air;
+    }
+
+    /**
+     * Returns the quality.
+     *
+     * @return how much work goes into the picture
+     */
+    public Quality getQuality() {
+        return quality;
+    }
+
+    /**
      * Returns the post processor, to add more filters.
      *
      * @return the processor, or null before initialization
@@ -290,6 +311,9 @@ public class DaylightState extends BaseAppState {
         if (seaEnabled) {
             sea = createSea();
             post.addFilter(sea);
+        }
+        if (air != null) {
+            post.addFilter(air);
         }
         // Dust, spray and mist come after the sea, which would paint over them.
         post.addFilter(new TranslucentBucketFilter());
