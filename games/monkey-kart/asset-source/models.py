@@ -1,0 +1,816 @@
+"""Builds the game's models with Blender's Python module and exports them as .glb files.
+
+Usage: python models.py <output directory> [model name ...]
+Needs: pip install bpy==5.3.1 numpy
+
+Every model is made here from scratch, so they carry the game's own license. Units are metres,
+models face -Y in Blender, which is +Z in the engine. Materials only carry a name and a plain
+colour: the game replaces them by Materials/<name>.j3m where that file exists.
+"""
+import math
+import os
+import random
+import sys
+
+import bpy
+from mathutils import Matrix, Vector
+
+COLOURS = {
+    # name: (red, green, blue, metallic, roughness, emission)
+    "Paint": (0.75, 0.05, 0.03, 0.25, 0.28, 0),
+    "PaintTrim": (0.95, 0.62, 0.04, 0.1, 0.35, 0),
+    "Plastic": (0.025, 0.026, 0.03, 0.0, 0.5, 0),
+    "Seat": (0.10, 0.045, 0.02, 0.0, 0.6, 0),
+    "Metal": (0.62, 0.62, 0.65, 1.0, 0.3, 0),
+    "DarkMetal": (0.16, 0.16, 0.18, 1.0, 0.45, 0),
+    "Gold": (0.95, 0.62, 0.18, 1.0, 0.25, 0),
+    "Rubber": (0.022, 0.022, 0.024, 0.0, 0.85, 0),
+    "Headlight": (1.0, 0.93, 0.7, 0.0, 0.2, 2.5),
+    "Fur": (0.23, 0.105, 0.04, 0.0, 0.85, 0),
+    "Skin": (0.80, 0.50, 0.30, 0.0, 0.6, 0),
+    "Eye": (0.9, 0.9, 0.88, 0.0, 0.15, 0),
+    "Pupil": (0.012, 0.009, 0.007, 0.0, 0.1, 0),
+    "Cloth": (0.1, 0.25, 0.7, 0.0, 0.8, 0),
+    "Bark": (0.36, 0.25, 0.15, 0.0, 0.9, 0),
+    "PalmLeaf": (0.10, 0.27, 0.035, 0.0, 0.5, 0),
+    "Leaf": (0.07, 0.22, 0.03, 0.0, 0.55, 0),
+    "LeafLight": (0.20, 0.38, 0.05, 0.0, 0.55, 0),
+    "Flower": (0.85, 0.08, 0.22, 0.0, 0.6, 0),
+    "Rock": (0.33, 0.30, 0.26, 0.0, 0.9, 0),
+    "Coconut": (0.21, 0.11, 0.045, 0.0, 0.85, 0),
+    "Banana": (0.95, 0.70, 0.05, 0.0, 0.45, 0),
+    "BananaInside": (0.95, 0.88, 0.62, 0.0, 0.6, 0),
+    "BananaTip": (0.10, 0.06, 0.02, 0.0, 0.8, 0),
+    "Wood": (0.45, 0.27, 0.12, 0.0, 0.75, 0),
+    "Bamboo": (0.62, 0.50, 0.20, 0.0, 0.45, 0),
+    "Banner": (0.9, 0.35, 0.05, 0.0, 0.7, 0),
+    "Checker": (0.9, 0.9, 0.9, 0.0, 0.6, 0),
+    "Crystal": (0.10, 0.75, 0.80, 0.0, 0.1, 1.2),
+    "FeatherRed": (0.80, 0.04, 0.03, 0.0, 0.6, 0),
+    "FeatherBlue": (0.03, 0.20, 0.75, 0.0, 0.6, 0),
+    "FeatherYellow": (0.95, 0.65, 0.04, 0.0, 0.6, 0),
+    "Beak": (0.05, 0.045, 0.04, 0.0, 0.35, 0),
+}
+
+
+def material(name):
+    found = bpy.data.materials.get(name)
+    if found:
+        return found
+    r, g, b, metallic, roughness, emission = COLOURS[name]
+    made = bpy.data.materials.new(name)
+    made.use_nodes = True
+    shader = next(n for n in made.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    shader.inputs["Base Color"].default_value = (r, g, b, 1)
+    shader.inputs["Metallic"].default_value = metallic
+    shader.inputs["Roughness"].default_value = roughness
+    if emission:
+        shader.inputs["Emission Color"].default_value = (r, g, b, 1)
+        shader.inputs["Emission Strength"].default_value = emission
+    return made
+
+
+def reset():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.context.scene.render.engine = "CYCLES"
+    bpy.context.scene.cycles.samples = 48
+    world = bpy.data.worlds.new("World")
+    bpy.context.scene.world = world
+
+
+def mesh_object(name, vertices, faces, mat, uvs=None, smooth=True):
+    """uvs, if given, holds one pair per vertex."""
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata([tuple(v) for v in vertices], [], faces)
+    mesh.validate()
+    layer = mesh.uv_layers.new(name="UVMap")
+    for loop in mesh.loops:
+        v = mesh.vertices[loop.vertex_index]
+        if uvs:
+            layer.data[loop.index].uv = uvs[loop.vertex_index]
+        else:
+            layer.data[loop.index].uv = (v.co.x + v.co.y * 0.37, v.co.z + v.co.y * 0.61)
+    mesh.materials.append(material(mat))
+    for polygon in mesh.polygons:
+        polygon.use_smooth = smooth
+    result = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(result)
+    return result
+
+
+def apply(obj, kind, **settings):
+    modifier = obj.modifiers.new(kind, kind)
+    for key, value in settings.items():
+        setattr(modifier, key, value)
+    bpy.context.view_layer.objects.active = obj
+    bpy.ops.object.modifier_apply(modifier=modifier.name)
+    return obj
+
+
+def bevel(obj, width, segments=3):
+    apply(obj, "BEVEL", width=width, segments=segments, limit_method="ANGLE", angle_limit=0.6)
+    apply(obj, "WEIGHTED_NORMAL", keep_sharp=True)
+    return obj
+
+
+def place(obj, at=(0, 0, 0), turn=(0, 0, 0), scale=(1, 1, 1)):
+    obj.data.transform(
+        Matrix.Translation(at)
+        @ Matrix.Rotation(math.radians(turn[2]), 4, "Z")
+        @ Matrix.Rotation(math.radians(turn[1]), 4, "Y")
+        @ Matrix.Rotation(math.radians(turn[0]), 4, "X")
+        @ Matrix.Diagonal((*scale, 1)))
+    if scale[0] * scale[1] * scale[2] < 0:
+        obj.data.flip_normals()
+    return obj
+
+
+def box(size, mat, at=(0, 0, 0), turn=(0, 0, 0), round_edges=0.02):
+    x, y, z = (s / 2 for s in size)
+    v = [(-x, -y, -z), (x, -y, -z), (x, y, -z), (-x, y, -z),
+         (-x, -y, z), (x, -y, z), (x, y, z), (-x, y, z)]
+    f = [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
+    made = mesh_object("box", v, f, mat)
+    if round_edges:
+        bevel(made, round_edges)
+    return place(made, at, turn)
+
+
+def ball(radius, mat, at=(0, 0, 0), turn=(0, 0, 0), scale=(1, 1, 1), segments=24, rings=14):
+    v, uv, f = [], [], []
+    for r in range(rings + 1):
+        a = math.pi * r / rings
+        for s in range(segments + 1):
+            b = 2 * math.pi * s / segments
+            v.append((radius * math.sin(a) * math.cos(b), radius * math.sin(a) * math.sin(b),
+                      radius * math.cos(a)))
+            uv.append((s / segments * 2, r / rings))
+    w = segments + 1
+    for r in range(rings):
+        for s in range(segments):
+            quad = (r * w + s, (r + 1) * w + s, (r + 1) * w + s + 1, r * w + s + 1)
+            if r == 0:
+                f.append(quad[:3])
+            elif r == rings - 1:
+                f.append((quad[0], quad[1], quad[3]))
+            else:
+                f.append(quad)
+    return place(mesh_object("ball", v, f, mat, uv), at, turn, scale)
+
+
+def tube(points, radii, mat, segments=12, caps=True, uv_length=1.0):
+    """A round tube along points, with one radius for each or one for all."""
+    points = [Vector(p) for p in points]
+    if not isinstance(radii, (list, tuple)):
+        radii = [radii] * len(points)
+    v, uv, f = [], [], []
+    side = None
+    along = 0
+    for i, p in enumerate(points):
+        ahead = points[min(i + 1, len(points) - 1)] - points[max(i - 1, 0)]
+        ahead.normalize()
+        if side is None:
+            side = ahead.orthogonal().normalized()
+        side = (side - ahead * side.dot(ahead)).normalized()
+        other = ahead.cross(side)
+        if i:
+            along += (p - points[i - 1]).length
+        for s in range(segments + 1):
+            a = 2 * math.pi * s / segments
+            v.append(p + (side * math.cos(a) + other * math.sin(a)) * radii[i])
+            uv.append((s / segments, along * uv_length))
+    w = segments + 1
+    for i in range(len(points) - 1):
+        for s in range(segments):
+            f.append((i * w + s, i * w + s + 1, (i + 1) * w + s + 1, (i + 1) * w + s))
+    if caps:
+        for i, flip in ((0, True), (len(points) - 1, False)):
+            start = len(v)
+            v += [v[i * w + s] for s in range(segments)]
+            uv += [(math.cos(2 * math.pi * s / segments) * .5 + .5,
+                    math.sin(2 * math.pi * s / segments) * .5 + .5) for s in range(segments)]
+            loop = list(range(start, start + segments))
+            f.append(tuple(reversed(loop)) if flip else tuple(loop))
+    return mesh_object("tube", v, f, mat, uv)
+
+
+def curve(points, steps=8):
+    """Smooths a list of points with a Catmull-Rom curve."""
+    p = [Vector(q) for q in points]
+    p = [p[0] * 2 - p[1]] + p + [p[-1] * 2 - p[-2]]
+    result = []
+    for i in range(1, len(p) - 2):
+        for s in range(steps):
+            t = s / steps
+            result.append(0.5 * ((2 * p[i]) + (p[i + 1] - p[i - 1]) * t
+                                 + (2 * p[i - 1] - 5 * p[i] + 4 * p[i + 1] - p[i + 2]) * t * t
+                                 + (3 * p[i] - p[i - 1] - 3 * p[i + 1] + p[i + 2]) * t ** 3))
+    result.append(p[-2])
+    return result
+
+
+def loft(sections, mat, segments=28):
+    """A smooth hull through (y, centre x, centre z, half width, half height, squareness)."""
+    fine = []
+    for i in range(len(sections) - 1):
+        a, b = sections[i], sections[i + 1]
+        before = sections[max(i - 1, 0)]
+        after = sections[min(i + 2, len(sections) - 1)]
+        for s in range(4):
+            t = s / 4
+            fine.append([0.5 * (2 * q1 + (q2 - q0) * t + (2 * q0 - 5 * q1 + 4 * q2 - q3) * t * t
+                                + (3 * q1 - q0 - 3 * q2 + q3) * t ** 3)
+                         for q0, q1, q2, q3 in zip(before, a, b, after)])
+    fine.append(list(sections[-1]))
+    v, uv, f = [], [], []
+    for y, cx, cz, hw, hh, square in fine:
+        power = 2 / max(square, 1.0)
+        for s in range(segments + 1):
+            a = 2 * math.pi * s / segments
+            c, d = math.cos(a), math.sin(a)
+            v.append((cx + hw * math.copysign(abs(c) ** power, c), y,
+                      cz + hh * math.copysign(abs(d) ** power, d)))
+            uv.append((s / segments, y))
+    w = segments + 1
+    for i in range(len(fine) - 1):
+        for s in range(segments):
+            f.append((i * w + s, i * w + s + 1, (i + 1) * w + s + 1, (i + 1) * w + s))
+    f.append(tuple(range(segments)))
+    f.append(tuple(reversed(range((len(fine) - 1) * w, (len(fine) - 1) * w + segments))))
+    made = mesh_object("loft", v, f, mat, uv)
+    made.data.flip_normals()
+    return made
+
+
+def lathe(profile, mat, segments=32):
+    """Turns a list of (radius, x) around the X axis."""
+    v, uv, f = [], [], []
+    for i, (radius, x) in enumerate(profile):
+        for s in range(segments + 1):
+            a = 2 * math.pi * s / segments
+            v.append((x, radius * math.cos(a), radius * math.sin(a)))
+            uv.append((s / segments * 4, i / len(profile)))
+    w = segments + 1
+    for i in range(len(profile) - 1):
+        for s in range(segments):
+            f.append((i * w + s, i * w + s + 1, (i + 1) * w + s + 1, (i + 1) * w + s))
+    return mesh_object("lathe", v, f, mat, uv)
+
+
+def join(name, parts, at=(0, 0, 0)):
+    """Joins parts into one object whose origin is moved to the given place."""
+    bpy.ops.object.select_all(action="DESELECT")
+    for part in parts:
+        part.select_set(True)
+    bpy.context.view_layer.objects.active = parts[0]
+    if len(parts) > 1:
+        bpy.ops.object.join()
+    made = bpy.context.view_layer.objects.active
+    made.name = name
+    made.data.name = name
+    made.data.transform(Matrix.Translation(-Vector(at)))
+    made.location = at
+    return made
+
+
+def bake_occlusion(objects, distance=0.6, floor=0.25):
+    """Stores how much light reaches each vertex as its colour."""
+    scene = bpy.context.scene
+    scene.world.light_settings.distance = distance
+    for obj in objects:
+        colours = obj.data.color_attributes.new("Color", "FLOAT_COLOR", "POINT")
+        obj.data.color_attributes.active_color = colours
+        obj.data.attributes.active_color = colours
+        bpy.ops.object.select_all(action="DESELECT")
+        obj.select_set(True)
+        bpy.context.view_layer.objects.active = obj
+        bpy.ops.object.bake(type="AO", target="VERTEX_COLORS")
+        for item in colours.data:
+            light = floor + (1 - floor) * min(1.0, item.color[0] * 1.15)
+            item.color = (light, light, light, 1)
+
+
+def export(directory, name):
+    path = os.path.join(directory, name + ".glb")
+    bpy.ops.export_scene.gltf(
+        filepath=path, export_format="GLB", export_yup=True, export_apply=True,
+        export_tangents=False, export_vertex_color="ACTIVE", export_all_vertex_colors=False,
+        export_active_vertex_color_when_no_material=True, export_animations=False)
+    triangles = sum(len(p.vertices) - 2 for o in bpy.data.objects if o.type == "MESH"
+                    for p in o.data.polygons)
+    print(f"{name}: {triangles} triangles, {os.path.getsize(path) // 1024} KB")
+
+
+# --- Karts --------------------------------------------------------------------------------------
+
+def wheel(name, at, radius, width, side):
+    h = width / 2
+    tyre = [(radius * .62, -h * .8), (radius * .80, -h), (radius * .93, -h * .93),
+            (radius * .99, -h * .68), (radius, -h * .30), (radius * .955, -h * .27),
+            (radius * .955, -h * .20), (radius, -h * .17), (radius, h * .17),
+            (radius * .955, h * .20), (radius * .955, h * .27), (radius, h * .30),
+            (radius * .99, h * .68), (radius * .93, h * .93), (radius * .80, h),
+            (radius * .62, h * .8)]
+    parts = [lathe(tyre, "Rubber", 40)]
+    s = side
+    rim = [(radius * .64, h * .82 * s), (radius * .60, h * .92 * s), (radius * .55, h * .80 * s),
+           (radius * .50, h * .35 * s)]
+    dish = [(radius * .52, h * .35 * s), (radius * .25, h * .45 * s), (radius * .22, h * .75 * s),
+            (radius * .10, h * .85 * s), (0.0005, h * .86 * s)]
+    parts.append(lathe(rim, "PaintTrim", 32))
+    parts.append(lathe(dish, "Metal", 32))
+    if s < 0:
+        for part in parts[1:]:
+            part.data.flip_normals()
+    parts.append(lathe([(0.0005, -h * .7 * s), (radius * .63, -h * .7 * s)], "Plastic", 24))
+    if s < 0:
+        parts[-1].data.flip_normals()
+    for i in range(5):
+        a = 2 * math.pi * i / 5
+        spoke = box((width * .16, radius * .16, radius * .36), "PaintTrim",
+                    (h * .55 * s, 0, radius * .40), round_edges=.008)
+        place(spoke, turn=(math.degrees(a), 0, 0))
+        parts.append(spoke)
+    for part in parts:
+        place(part, at)
+    return join(name, parts, at)
+
+
+def kart():
+    body = []
+    # The nose and the floor pan.
+    body.append(loft([(-1.12, 0, .25, .05, .03, 2), (-1.08, 0, .26, .26, .08, 2.6),
+                      (-.92, 0, .29, .36, .13, 3), (-.66, 0, .34, .36, .18, 3),
+                      (-.42, 0, .36, .35, .19, 3.2), (-.22, 0, .33, .36, .14, 4),
+                      (-.15, 0, .31, .36, .11, 4)], "Paint"))
+    body.append(box((.74, 1.55, .07), "Plastic", (0, .12, .17), round_edges=.02))
+    # A stripe over the nose, and a badge shaped like a banana.
+    body.append(loft([(-1.095, 0, .275, .06, .072, 2.4), (-.92, 0, .30, .10, .127, 3),
+                      (-.66, 0, .352, .11, .178, 3), (-.42, 0, .373, .11, .187, 3),
+                      (-.24, 0, .345, .11, .14, 3)], "PaintTrim"))
+    # Side pods.
+    for s in (-1, 1):
+        body.append(loft([(-.46, .50 * s, .24, .03, .03, 2), (-.42, .50 * s, .25, .11, .08, 2.6),
+                          (-.2, .51 * s, .27, .145, .115, 3), (.1, .51 * s, .285, .15, .125, 3),
+                          (.36, .50 * s, .28, .13, .11, 3), (.44, .49 * s, .27, .04, .04, 2)],
+                         "Paint"))
+        body.append(loft([(-.36, .55 * s, .275, .06, .02, 2.5), (-.2, .572 * s, .30, .10, .028, 3),
+                          (.1, .575 * s, .315, .105, .030, 3), (.34, .555 * s, .30, .07, .02, 2.5)],
+                         "PaintTrim"))
+        # Axles and steering rods.
+        body.append(tube([(.2 * s, -.72, .24), (.60 * s, -.72, .24)], .028, "DarkMetal", 10))
+        body.append(tube([(.2 * s, .66, .28), (.58 * s, .66, .28)], .035, "DarkMetal", 10))
+        # Headlights.
+        body.append(ball(.062, "Headlight", (.235 * s, -1.0, .345), scale=(1, .8, 1),
+                         segments=18, rings=10))
+        body.append(tube([(.235 * s, -.86, .345), (.235 * s, -.99, .345)], [.05, .072], "Metal", 18))
+        # Mudguards above the front wheels.
+        arc = [(.60 * s, -.72 + .315 * math.sin(a), .24 + .315 * math.cos(a))
+               for a in [math.radians(d) for d in range(-70, 56, 9)]]
+        guard_v, guard_f = [], []
+        for i, (gx, gy, gz) in enumerate(arc):
+            half = .115 * math.sin(math.pi * (i + 1.2) / (len(arc) + 1.4)) ** .4
+            guard_v += [(gx - half, gy, gz - .012), (gx, gy, gz + .018), (gx + half, gy, gz - .012)]
+            if i:
+                k = i * 3
+                guard_f += [(k - 3, k, k + 1, k - 2), (k - 2, k + 1, k + 2, k - 1)]
+        guard = mesh_object("guard", guard_v, guard_f, "Paint")
+        apply(guard, "SOLIDIFY", thickness=.022, offset=0)
+        apply(guard, "SUBSURF", levels=1)
+        body.append(guard)
+        body.append(tube([(.40 * s, -.72, .26), (.47 * s, -.72, .48), (.56 * s, -.72, .55)], .014,
+                         "DarkMetal", 8))
+        # Rear lights and exhausts that point up and back.
+        pipe = curve([(.16 * s, .55, .34), (.24 * s, .80, .32), (.29 * s, .95, .42),
+                      (.30 * s, 1.03, .62)])
+        body.append(tube(pipe, [.036 + .012 * (i / len(pipe)) ** 3 for i in range(len(pipe))],
+                         "Metal", 16, caps=False))
+        body.append(tube([pipe[-1] - Vector((0, .02, .06)), pipe[-1] - Vector((0, .003, .004))],
+                         [.03, .042], "Plastic", 16))
+    # Seat: a shell with a padded back.
+    body.append(loft([(-.02, 0, .28, .20, .07, 3), (.12, 0, .29, .245, .075, 3.5),
+                      (.32, 0, .30, .25, .085, 3.5), (.42, 0, .32, .23, .08, 3)], "Seat"))
+    back = loft([(0, 0, 0, .19, .05, 3), (.12, 0, 0, .25, .065, 3.5), (.34, 0, 0, .24, .06, 3.5),
+                 (.46, 0, 0, .17, .045, 3)], "Seat")
+    body.append(place(back, (0, .40, .32), (76, 0, 0)))
+    shell = loft([(0, 0, 0, .23, .05, 3), (.13, 0, 0, .285, .062, 3.5), (.36, 0, 0, .275, .06, 3.5),
+                  (.50, 0, 0, .20, .04, 3)], "Paint")
+    body.append(place(shell, (0, .455, .30), (76, 0, 0)))
+    # Engine: a block with cooling fins, a carburettor and a cap.
+    body.append(box((.34, .28, .20), "DarkMetal", (0, .74, .36), round_edges=.025))
+    for i in range(6):
+        body.append(box((.40, .30, .014), "Metal", (0, .74, .475 + i * .03), round_edges=.004))
+    body.append(box((.30, .22, .20), "DarkMetal", (0, .74, .55), round_edges=.02))
+    body.append(tube([(0, .74, .64), (0, .74, .70)], [.10, .075], "Gold", 24))
+    body.append(tube([(0, .74, .70), (0, .74, .72)], [.05, .03], "Metal", 16))
+    # Rear wing with a slight curve, on two struts.
+    wing_v, wing_f = [], []
+    for i in range(13):
+        x = (i / 12 - .5) * 1.24
+        lift = .06 * (x / .62) ** 2
+        for y, z in ((.86, .80), (.98, .845), (1.10, .915)):
+            wing_v.append((x, y, z + lift))
+        if i:
+            k = i * 3
+            wing_f += [(k - 3, k, k + 1, k - 2), (k - 2, k + 1, k + 2, k - 1)]
+    wing = mesh_object("wing", wing_v, wing_f, "Paint")
+    apply(wing, "SOLIDIFY", thickness=.03, offset=0)
+    apply(wing, "BEVEL", width=.01, segments=2, limit_method="ANGLE")
+    apply(wing, "WEIGHTED_NORMAL")
+    body.append(wing)
+    for s in (-1, 1):
+        body.append(box((.025, .30, .20), "PaintTrim", (.625 * s, .98, .90), (12, 0, 0), .01))
+        body.append(tube([(.17 * s, .82, .34), (.22 * s, .97, .845)], .02, "DarkMetal", 10))
+    # Front bumper.
+    body.append(tube(curve([(-.40, -.92, .22), (-.34, -1.12, .22), (0, -1.19, .22),
+                            (.34, -1.12, .22), (.40, -.92, .22)]), .034, "Metal", 14))
+    body.append(tube(curve([(-.36, .86, .24), (-.30, 1.02, .24), (0, 1.06, .24),
+                            (.30, 1.02, .24), (.36, .86, .24)]), .030, "Metal", 14))
+    # Steering column.
+    body.append(tube([(0, -.45, .42), (0, -.20, .585)], .02, "DarkMetal", 10))
+    for part in body:
+        apply(part, "TRIANGULATE")
+    main = join("Body", body)
+
+    ring = [(.135 * math.cos(2 * math.pi * i / 32), .135 * math.sin(2 * math.pi * i / 32), 0)
+            for i in range(33)]
+    steering = [tube(ring, .017, "Plastic", 12, caps=False),
+                ball(.035, "Gold", scale=(1, 1, .5), segments=16, rings=8)]
+    for a in (90, 210, 330):
+        end = (.13 * math.cos(math.radians(a)), .13 * math.sin(math.radians(a)), 0)
+        steering.append(tube([(0, 0, 0), end], .011, "Metal", 8))
+    hand_wheel = join("SteeringWheel", steering)
+    hand_wheel.location = (0, -.20, .585)
+    hand_wheel.rotation_euler = (math.radians(56), 0, 0)
+
+    wheels = [wheel("WheelFL", (.62, -.72, .24), .24, .22, 1),
+              wheel("WheelFR", (-.62, -.72, .24), .24, .22, -1),
+              wheel("WheelBL", (.60, .66, .28), .28, .30, 1),
+              wheel("WheelBR", (-.60, .66, .28), .28, .30, -1)]
+    # Where the driver sits.
+    seat = bpy.data.objects.new("DriverSeat", None)
+    seat.location = (0, .18, .36)
+    bpy.context.collection.objects.link(seat)
+    bpy.context.view_layer.update()
+    bake_occlusion([main, hand_wheel] + wheels, .35)
+
+
+def driver():
+    """A stand-in until the shared animated monkey is ready. Its origin is where it sits."""
+    parts = [ball(.19, "Fur", (0, 0, .20), scale=(1, .85, 1.25)),
+             ball(.195, "Cloth", (0, -.004, .235), scale=(1.03, .90, 1.05)),
+             ball(.20, "Fur", (0, -.03, .60), scale=(1.05, .95, .95), segments=32, rings=20),
+             ball(.135, "Skin", (0, -.135, .545), scale=(1.15, .85, .80)),
+             ball(.085, "Skin", (-.062, -.155, .655), scale=(1, .72, 1.15)),
+             ball(.085, "Skin", (.062, -.155, .655), scale=(1, .72, 1.15)),
+             ball(.024, "Pupil", (0, -.252, .592), scale=(1.5, .7, .8), segments=12, rings=8)]
+    for s in (-1, 1):
+        parts += [ball(.085, "Fur", (.225 * s, .0, .615), scale=(.6, .4, 1)),
+                  ball(.062, "Skin", (.232 * s, -.018, .615), scale=(.6, .4, 1)),
+                  ball(.048, "Eye", (.062 * s, -.196, .662), scale=(.85, .55, 1.1)),
+                  ball(.024, "Pupil", (.056 * s, -.220, .660), scale=(.9, .5, 1.1),
+                       segments=12, rings=8),
+                  tube(curve([(.16 * s, 0, .33), (.26 * s, -.12, .24), (.13 * s, -.34, .27)]),
+                       [.052] * 8 + [.044] * 9, "Fur", 14),
+                  ball(.055, "Skin", (.125 * s, -.355, .275)),
+                  tube(curve([(.10 * s, -.02, .05), (.20 * s, -.28, .13), (.16 * s, -.52, .0)]),
+                       .062, "Fur", 14),
+                  ball(.075, "Skin", (.16 * s, -.57, .0), scale=(.9, 1.5, .8))]
+    parts.append(tube(curve([(-.045, -.232, .518), (0, -.252, .497), (.045, -.232, .518)]), .006,
+                      "Pupil", 6))
+    for i in range(3):
+        parts.append(ball(.05, "Fur", ((i - 1) * .045, -.03, .79 + (i == 1) * .02),
+                          scale=(.6, .8, 1.3), segments=12, rings=8))
+    parts.append(tube(curve([(0, .12, .06), (.10, .26, .12), (.16, .30, .34), (.06, .32, .50),
+                             (-.02, .30, .42)]), [.032] * 33, "Fur", 10))
+    monkey = join("Driver", parts)
+    bake_occlusion([monkey], .25, .35)
+
+
+# --- Scenery ------------------------------------------------------------------------------------
+
+def blade(base, direction, up, length, width, mat, droop=.25, steps=3, fold=.25):
+    """A narrow leaf with a fold along its middle."""
+    d = Vector(direction).normalized()
+    u = Vector(up).normalized()
+    side = d.cross(u).normalized()
+    u = side.cross(d)
+    v, uv, f = [], [], []
+    for i in range(steps + 1):
+        t = i / steps
+        middle = Vector(base) + d * length * t - Vector((0, 0, 1)) * droop * length * t * t
+        w = width * (math.sin(math.pi * min(1, .12 + t * .88)) ** .8 if t < 1 else 0.02)
+        v += [middle - side * w + u * w * fold, middle, middle + side * w + u * w * fold]
+        uv += [(0, t), (.5, t), (1, t)]
+        if i:
+            k = i * 3
+            f += [(k - 3, k - 2, k + 1, k), (k - 2, k - 1, k + 2, k + 1)]
+    return v, uv, f
+
+
+def leaves(blades, mat, centre=None):
+    v, uv, f = [], [], []
+    for bv, buv, bf in blades:
+        k = len(v)
+        v += bv
+        uv += buv
+        f += [tuple(i + k for i in face) for face in bf]
+    made = mesh_object("leaves", v, f, mat, uv)
+    if centre is not None:
+        # Normals that point away from the crown shade the leaves as one soft volume.
+        centre = Vector(centre)
+        normals = []
+        for vertex in made.data.vertices:
+            out = (vertex.co - centre).normalized()
+            own = vertex.normal if vertex.normal.dot(out) > 0 else -vertex.normal
+            normals.append((out * .65 + own * .5 + Vector((0, 0, .25))).normalized())
+        made.data.normals_split_custom_set_from_vertices(normals)
+    return made
+
+
+def palm():
+    rng = random.Random(4)
+    path = curve([(0, 0, -.4), (.12, 0, 1.2), (.50, .05, 3.2), (1.05, .10, 5.2), (1.5, .12, 6.9)], 7)
+    radii = []
+    for i in range(len(path)):
+        t = i / (len(path) - 1)
+        radii.append(.24 * (1 - t) ** 3 + .155 - .045 * t + (.018 if i % 2 else 0))
+    top = path[-1]
+    trunk = tube(path, radii, "Bark", 14, uv_length=.5)
+    blades = []
+    stems = []
+    count = 13
+    for i in range(count):
+        a = 2 * math.pi * i / count + rng.uniform(-.15, .15)
+        rise = [.95, .55, .15][i % 3] + rng.uniform(-.1, .1)
+        out = Vector((math.cos(a), math.sin(a), 0))
+        length = rng.uniform(2.7, 3.3)
+        stem = []
+        steps = 20
+        for k in range(steps + 1):
+            t = k / steps
+            stem.append(top + out * length * (t - .12 * t * t)
+                        + Vector((0, 0, 1)) * (rise * length * .55 * t - (1.05 + .3 * rise) * length
+                                               * .55 * t * t))
+        stems.append(tube(stem[::2], [.035 * (1 - k / 11) + .006 for k in range(len(stem[::2]))],
+                          "LeafLight", 6))
+        for k in range(3, steps + 1):
+            t = k / steps
+            ahead = (stem[k] - stem[k - 1]).normalized()
+            side = ahead.cross(Vector((0, 0, 1))).normalized()
+            size = .95 * math.sin(math.pi * (.16 + .80 * t)) ** .7 + .12
+            for s in (-1, 1):
+                d = side * s * (1.0 - .45 * t) + ahead * (.45 + .6 * t) + Vector((0, 0, .12))
+                blades.append(blade(stem[k], d, (0, 0, 1), size * rng.uniform(.9, 1.1), .05,
+                                    "PalmLeaf", droop=.42, steps=3, fold=.2))
+    crown = leaves(blades, "PalmLeaf", top - Vector((0, 0, 1.2)))
+    nuts = [ball(.13, "Coconut", top + Vector((.2 * math.cos(a), .2 * math.sin(a), -.16)),
+                 segments=12, rings=8) for a in (0.3, 1.7, 3.1, 4.6)]
+    bake_occlusion([join("Palm", [trunk, crown] + stems + nuts)], 1.5, .35)
+
+
+def bush():
+    rng = random.Random(8)
+    blades, light = [], []
+    for i in range(46):
+        a = rng.uniform(0, 2 * math.pi)
+        lean = rng.uniform(.15, 1.25)
+        d = Vector((math.cos(a) * math.sin(lean), math.sin(a) * math.sin(lean), math.cos(lean)))
+        base = Vector((math.cos(a), math.sin(a), 0)) * rng.uniform(0, .16)
+        target = light if i % 4 == 0 else blades
+        target.append(blade(base, d, (0, 0, 1) if lean > .3 else (1, 0, 0),
+                            rng.uniform(.8, 1.35), rng.uniform(.11, .17), "Leaf", droop=.38, steps=5))
+    parts = [leaves(blades, "Leaf", (0, 0, -.2)), leaves(light, "LeafLight", (0, 0, -.2))]
+    for i in range(5):
+        a = 2 * math.pi * i / 5 + .4
+        at = Vector((math.cos(a) * .5, math.sin(a) * .5, .85 + .1 * (i % 2)))
+        petals = [blade(at, (math.cos(b), math.sin(b), .7), (0, 0, 1), .16, .05, "Flower", .5, 3)
+                  for b in [2 * math.pi * k / 5 for k in range(5)]]
+        parts.append(leaves(petals, "Flower"))
+        parts.append(ball(.028, "FeatherYellow", at + Vector((0, 0, .03)), segments=8, rings=6))
+        parts.append(tube(curve([(at.x * .1, at.y * .1, 0), at * .6 + Vector((0, 0, .1)), at], 4),
+                          .011, "LeafLight", 5))
+    bake_occlusion([join("Bush", parts)], .8, .30)
+
+
+def rock():
+    from mathutils import noise
+    made = ball(1, "Rock", segments=40, rings=26)
+    cuts = random.Random(5)
+    planes = []
+    for _ in range(16):
+        n = Vector((cuts.gauss(0, 1), cuts.gauss(0, 1), cuts.gauss(0, .8))).normalized()
+        planes.append((n, cuts.uniform(.62, .86)))
+    for vertex in made.data.vertices:
+        p = vertex.co.copy()
+        for n, d in planes:
+            over = p.dot(n) - d
+            if over > 0:
+                p -= n * over * .92
+        p *= 1 + .09 * noise.noise(p * 2.1) + .035 * noise.noise(p * 7)
+        vertex.co = Vector((p.x * 1.15, p.y * .95, p.z * .85 + .30))
+    made.data.update()
+    bake_occlusion([join("Rock", [made])], .8, .4)
+
+
+def tree():
+    """A tall jungle tree with a wide crown and buttress roots."""
+    rng = random.Random(12)
+    trunk = tube(curve([(0, 0, -.5), (.05, 0, 2.5), (-.15, .1, 6), (.1, 0, 9.5)], 6),
+                 [.62, .55, .48, .43, .40, .38, .36, .35, .34, .33, .33, .32, .32, .31, .31, .30, .29,
+                  .28, .26], "Bark", 14, uv_length=.4)
+    parts = [trunk]
+    for i in range(6):
+        a = 2 * math.pi * i / 6 + rng.uniform(-.2, .2)
+        out = Vector((math.cos(a), math.sin(a), 0))
+        parts.append(tube(curve([out * .25 + Vector((0, 0, 1.7)), out * .6 + Vector((0, 0, .6)),
+                                 out * 1.4 + Vector((0, 0, -.25))], 4),
+                          [.10, .13, .15, .16, .16, .15, .14, .12, .08], "Bark", 8, uv_length=.4))
+    blades, light = [], []
+    for i in range(9):
+        a = 2 * math.pi * i / 8
+        reach = 2.9 if i < 8 else 0
+        end = Vector((math.cos(a) * reach, math.sin(a) * reach, 10.4 + (i % 3) * .7 + (i == 8) * 1.4))
+        parts.append(tube(curve([(0, 0, 8.2 + (i % 3) * .4), end * .5 + Vector((0, 0, 4.4)), end], 4),
+                          [.17, .15, .13, .12, .11, .10, .09, .07, .05], "Bark", 7, uv_length=.4))
+        for k in range(120):
+            d = Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(.2, .8))).normalized()
+            at = end + Vector((d.x * 1.75, d.y * 1.75, d.z * 1.05)) * rng.uniform(.72, 1.0)
+            target = light if k % 5 == 0 else blades
+            tangent = d.cross(Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1))))
+            target.append(blade(at, tangent + d * .4, d, rng.uniform(.5, .8), rng.uniform(.14, .2),
+                                "Leaf", droop=.3, steps=2))
+    parts.append(leaves(blades, "Leaf", (0, 0, 9.3)))
+    parts.append(leaves(light, "LeafLight", (0, 0, 9.3)))
+    bake_occlusion([join("Tree", parts)], 2.0, .30)
+
+
+def arch():
+    """The gate over the start line: 22 m wide, with a banner."""
+    parts = []
+    for s in (-1, 1):
+        for dx, dy in ((0, 0), (.42, .30), (-.05, .55)):
+            parts.append(tube([(11.3 * s + dx * s, dy, -.6), (11.0 * s + dx * s, dy, 3.6),
+                               (10.8 * s + dx * s, dy, 7.2)], [.19, .17, .15], "Bamboo", 14, uv_length=.5))
+        for z in (1.2, 3.4, 5.6):
+            parts.append(tube([(11.45 * s - .55 * s, .25, z), (11.45 * s + .50 * s, .25, z + .1)], .34,
+                              "Wood", 12))
+    for z, y in ((6.7, .1), (5.0, .1)):
+        parts.append(tube(curve([(-11.6, y, z), (0, y, z + .55), (11.6, y, z)], 12), .13, "Bamboo", 12,
+                          uv_length=.5))
+    v, uv, f = [], [], []
+    steps = 40
+    for i in range(steps + 1):
+        t = i / steps
+        x = -9.8 + 19.6 * t
+        rise = .55 * (1 - (x / 11.6) ** 2)
+        ripple = .06 * math.sin(t * 34)
+        for z in (5.1, 6.6):
+            v.append((x, .02 + ripple, z + rise))
+            uv.append((t, (z - 5.1) / 1.5))
+        if i:
+            k = i * 2
+            f.append((k - 2, k, k + 1, k - 1))
+    banner = mesh_object("banner", v, f, "Banner", uv)
+    apply(banner, "SOLIDIFY", thickness=.03, offset=0)
+    parts.append(banner)
+    main = join("Arch", parts)
+    bake_occlusion([main], 1.0, .4)
+
+
+# --- Items --------------------------------------------------------------------------------------
+
+def peel():
+    parts = []
+    for i in range(4):
+        a = 2 * math.pi * i / 4 + .3
+        c, s = math.cos(a), math.sin(a)
+        path = curve([(0, 0, .40), (.10 * c, .10 * s, .35), (.24 * c, .24 * s, .12),
+                      (.44 * c, .44 * s, .03), (.62 * c, .62 * s, .10)], 5)
+        v, uv, f = [], [], []
+        for k, p in enumerate(path):
+            t = k / (len(path) - 1)
+            w = .115 * math.sin(math.pi * min(1, .10 + .84 * t)) ** .6
+            side = Vector((-s, c, 0))
+            ahead = (path[min(k + 1, len(path) - 1)] - path[max(k - 1, 0)]).normalized()
+            up = side.cross(ahead) * -1
+            for m in (-1, -.5, 0, .5, 1):
+                v.append(p + side * w * m - up * w * .35 * m * m)
+                uv.append((m * .5 + .5, t))
+            if k:
+                for m in range(4):
+                    q = (k - 1) * 5 + m
+                    f.append((q, q + 5, q + 6, q + 1))
+        strip = mesh_object("strip", v, f, "Banana", uv)
+        strip.data.materials.append(material("BananaInside"))
+        apply(strip, "SOLIDIFY", thickness=.022, offset=0, material_offset=1, material_offset_rim=1)
+        parts.append(strip)
+    parts.append(tube([(0, 0, .36), (.01, 0, .46), (.045, 0, .56)], [.058, .04, .032], "Banana", 10))
+    parts.append(tube([(.045, 0, .555), (.055, 0, .585)], [.033, .028], "BananaTip", 10))
+    bake_occlusion([join("BananaPeel", parts)], .3, .4)
+
+
+def coconut():
+    parts = [ball(.36, "Coconut", segments=28, rings=18, scale=(1, 1, 1.06))]
+    for i in range(3):
+        a = 2 * math.pi * i / 3
+        parts.append(ball(.055, "Pupil", (.12 * math.cos(a), -.335, .12 * math.sin(a)),
+                          scale=(1, .4, 1), segments=12, rings=8))
+    # Fibres around the husk.
+    for i in range(9):
+        a = math.pi * i / 9
+        ring = [(.363 * math.cos(b) * math.cos(a), .363 * math.cos(b) * math.sin(a),
+                 .385 * math.sin(b)) for b in [2 * math.pi * k / 28 for k in range(29)]]
+        parts.append(tube(ring, .008, "Bark", 5, caps=False))
+    bake_occlusion([join("Coconut", parts)], .3, .5)
+
+
+def parrot():
+    body = [ball(.17, "FeatherRed", (0, 0, 0), (-18, 0, 0), (1, 1.55, 1)),
+            ball(.13, "FeatherRed", (0, -.27, .13)),
+            ball(.055, "Eye", (.075, -.32, .16), scale=(.7, 1, 1), segments=14, rings=10),
+            ball(.055, "Eye", (-.075, -.32, .16), scale=(.7, 1, 1), segments=14, rings=10),
+            ball(.024, "Pupil", (.112, -.335, .165), segments=10, rings=8),
+            ball(.024, "Pupil", (-.112, -.335, .165), segments=10, rings=8),
+            tube(curve([(0, -.36, .16), (0, -.47, .15), (0, -.52, .06)], 5),
+                 [.06, .056, .052, .048, .044, .040, .034, .026, .018, .012, .004], "Beak", 12)]
+    for i in range(5):
+        x = (i - 2) * .05
+        body.append(leaves([blade((x * .5, .22, -.05), (x, .5, -.05 - abs(x)), (0, 0, 1),
+                                  .55 - abs(x), .045, "", 0, 4)],
+                           ("FeatherBlue", "FeatherRed", "FeatherYellow")[abs(i - 2)]))
+    main = join("Body", body)
+    wings = []
+    for s in (-1, 1):
+        rows = []
+        for mat, reach, start, count in (("FeatherRed", .30, .0, 5), ("FeatherYellow", .44, .03, 7),
+                                         ("FeatherBlue", .60, .05, 8)):
+            row = []
+            for k in range(count):
+                t = k / (count - 1)
+                base = ((.10 + .20 * t) * s, -.10 + .05 * t + start, .05 - start * .3)
+                d = (s * (.25 + 1.0 * t), 1.0 - .85 * t, 0)
+                row.append(blade(base, d, (0, 0, 1), reach * (.75 + .5 * t), .055, "", .08, 4))
+            rows.append(leaves(row, mat))
+        wings.append(join("WingL" if s > 0 else "WingR", rows, (.10 * s, -.05, .05)))
+    bake_occlusion([main], .3, .5)
+
+
+def item_box():
+    """A bamboo cage around a glowing crystal."""
+    h = .52
+    frame = []
+    for a in (-h, h):
+        for b in (-h, h):
+            frame.append(tube([(-h - .09, a, b), (h + .09, a, b)], .055, "Bamboo", 10, uv_length=2))
+            frame.append(tube([(a, -h - .09, b), (a, h + .09, b)], .055, "Bamboo", 10, uv_length=2))
+            frame.append(tube([(a, b, -h - .09), (a, b, h + .09)], .055, "Bamboo", 10, uv_length=2))
+    for a in (-h, h):
+        for b in (-h, h):
+            for c in (-h, h):
+                frame.append(ball(.085, "Wood", (a, b, c), segments=10, rings=8))
+    join("Frame", frame)
+    v = [(0, 0, .40), (0, 0, -.40)] + [(.25 * math.cos(math.radians(60 * i)),
+                                       .25 * math.sin(math.radians(60 * i)), z)
+                                      for z in (.12, -.12) for i in range(6)]
+    f = []
+    for i in range(6):
+        j = (i + 1) % 6
+        f += [(0, 2 + i, 2 + j), (1, 8 + j, 8 + i), (2 + i, 8 + i, 8 + j, 2 + j)]
+    mesh_object("Crystal", v, f, "Crystal", smooth=False)
+
+
+def shield():
+    """A ring of broad leaves that circles a kart."""
+    parts = []
+    for i in range(6):
+        a = 2 * math.pi * i / 6
+        c, s = math.cos(a), math.sin(a)
+        made = leaves([blade((1.35 * c, 1.35 * s, .1), (-.35 * s, .35 * c, 1), (c, s, 0), 1.25, .36, "",
+                             -.05, 7, -.25)], "LeafLight" if i % 2 else "Leaf")
+        parts.append(made)
+    join("LeafShield", parts)
+
+
+MODELS = {
+    "Karts/Kart": kart,
+    "Drivers/StandIn": driver,
+    "Scenery/Palm": palm,
+    "Scenery/Bush": bush,
+    "Scenery/Rock": rock,
+    "Scenery/Tree": tree,
+    "Scenery/Arch": arch,
+    "Items/BananaPeel": peel,
+    "Items/Coconut": coconut,
+    "Items/Parrot": parrot,
+    "Items/ItemBox": item_box,
+    "Items/LeafShield": shield,
+}
+
+if __name__ == "__main__":
+    out = os.path.abspath(sys.argv[1])
+    for model in sys.argv[2:] or MODELS:
+        reset()
+        os.makedirs(os.path.join(out, os.path.dirname(model)), exist_ok=True)
+        MODELS[model]()
+        export(out, model)

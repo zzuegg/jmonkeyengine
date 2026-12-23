@@ -1,0 +1,59 @@
+plugins {
+    id 'application'
+}
+
+group = 'org.jmonkeyengine.games'
+version = '0.1.0'
+
+// Replaced by the engine sources unless -PjmeVersion is given, see settings.gradle.
+def jmeVersion = providers.gradleProperty('jmeVersion').getOrElse('3.10.0-stable')
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation "org.jmonkeyengine:jme3-core:$jmeVersion"
+    implementation "org.jmonkeyengine:jme3-effects:$jmeVersion"
+    implementation "org.jmonkeyengine:jme3-plugins:$jmeVersion"
+    implementation 'com.google.code.gson:gson:2.15.0'
+    runtimeOnly "org.jmonkeyengine:jme3-plugins-json-gson:$jmeVersion"
+    runtimeOnly "org.jmonkeyengine:jme3-desktop:$jmeVersion"
+    runtimeOnly "org.jmonkeyengine:jme3-jogg:$jmeVersion"
+    runtimeOnly "org.jmonkeyengine:jme3-lwjgl3:$jmeVersion"
+
+    testImplementation platform('org.junit:junit-bom:6.1.3')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testRuntimeOnly "org.jmonkeyengine:jme3-desktop:$jmeVersion"
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 17
+    options.compilerArgs << '-Xlint:all,-serial,-processing,-classfile'
+}
+
+application {
+    mainClass = 'monkeykart.MonkeyKart'
+    applicationDefaultJvmArgs = ['--enable-native-access=ALL-UNNAMED']
+}
+
+test {
+    testLogging.showStandardStreams = true
+    useJUnitPlatform()
+}
+
+// Films the game without a player, for reviewing how it looks. See Capture for the options.
+tasks.register('capture', JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'monkeykart.app.Capture'
+    jvmArgs = ['--enable-native-access=ALL-UNNAMED']
+    args = (project.findProperty('captureArgs') ?: '').tokenize()
+}

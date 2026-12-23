@@ -1,0 +1,223 @@
+package monkeykart.race;
+
+import com.jme3.math.FastMath;
+import com.jme3.math.Vector3f;
+import java.util.Random;
+import monkeykart.track.Track;
+import monkeykart.track.TrackDefinition;
+
+/** Drives a kart with the same controls as a player. */
+public final class ComputerDriver {
+
+    private final Race race;
+    private final Kart kart;
+    private final float skill;
+    private final Random random;
+    private final Vector3f target = new Vector3f();
+    /** Where on the road this driver likes to be, so that the field spreads out. */
+    private final float preference;
+    private float wander;
+    private float wanderTarget;
+    private float decision;
+    private float itemDelay = 1f;
+    private float stuck;
+    private float reversing;
+
+    ComputerDriver(Race race, Kart kart, float skill, long seed) {
+        this.race = race;
+        this.kart = kart;
+        this.skill = FastMath.clamp(skill, 0f, 1f);
+        this.random = new Random(seed);
+        this.preference = random.nextFloat() * 0.8f - 0.4f;
+    }
+
+    public Kart kart() {
+        return kart;
+    }
+
+    public float skill() {
+        return skill;
+    }
+
+    void update(float dt) {
+        KartInput input = kart.input;
+        Track track = race.track();
+        input.useItem = false;
+        input.lookBack = false;
+        input.brake = 0f;
+        input.throttle = race.isRunning() ? 1f : 0f;
+        if (!race.isRunning() || !kart.controllable()) {
+            input.steer = 0f;
+            input.drift = false;
+            return;
+        }
+
+        decision -= dt;
+        if (decision <= 0f) {
+            decision = 1f + random.nextFloat() * 2f;
+            wanderTarget = (random.nextFloat() - 0.5f) * (0.7f - 0.4f * skill);
+        }
+        wander += (wanderTarget - wander) * dt;
+
+        float speed = kart.speed();
+        float distance = kart.place.distance;
+        float look = 5f + Math.max(0f, speed) * 0.42f;
+        float ahead = distance + look;
+        float bend = averageCurvature(track, ahead, 14f);
+        float half = track.halfWidth(ahead);
+
+        float side = FastMath.clamp(bend * 28f, -0.62f, 0.62f) * (0.5f + 0.5f * skill)
+                + (preference + wander) * 0.55f;
+        side = FastMath.clamp(side, -0.75f, 0.75f) * half;
+        side = avoid(track, side, half);
+        side = aimForRamp(track, side);
+
+        track.point(ahead, side, target);
+        float wanted = FastMath.atan2(target.x - kart.position.x, target.z - kart.position.z);
+        float heading = kart.yaw;
+        if (kart.driftDirection != 0) {
+            // While drifting the kart moves outwards from where it points.
+            heading = FastMath.atan2(kart.velocity.x, kart.velocity.z);
+        }
+        float error = FastMath.normalize(heading - wanted, -FastMath.PI, FastMath.PI);
+        input.steer = FastMath.clamp(error * 3.2f, -1f, 1f);
+
+        drift(track, input, distance, speed, error);
+        brakeForBends(track, input, distance, speed);
+        unstick(input, dt, speed);
+        useItem(track, input, dt);
+    }
+
+    private static float averageCurvature(Track track, float distance, float span) {
+        float sum = 0f;
+        for (int i = -2; i <= 2; i++) {
+            sum += track.curvature(distance + i * span / 4f);
+        }
+        return sum / 5f;
+    }
+
+    private void drift(Track track, KartInput input, float distance, float speed, float error) {
+        float near = averageCurvature(track, distance + speed * 0.35f, 10f);
+        float far = averageCurvature(track, distance + speed * 1.1f, 10f);
+        if (kart.driftDirection == 0) {
+            boolean bendAhead = Math.abs(near) > 0.021f && near * far > 0f && Math.abs(far) > 0.014f;
+            boolean pointingRight = Math.abs(error) < 0.5f && input.steer * near > 0.25f * Math.abs(near);
+            input.drift = skill > 0.25f && bendAhead && pointingRight && speed > Kart.TOP_SPEED * 0.7f;
+        } else {
+            boolean bendOver = near * kart.driftDirection < 0.009f;
+            boolean tooFarIn = error * kart.driftDirection < -0.35f;
+            input.drift = !bendOver && !tooFarIn;
+        }
+    }
+
+    private void brakeForBends(Track track, KartInput input, float distance, float speed) {
+        float sharpest = 0f;
+        for (float d = 4f; d < speed * 0.9f; d += 4f) {
+            sharpest = Math.max(sharpest, Math.abs(track.curvature(distance + d)));
+        }
+        // The turn rate at speed is about 1.3 radians per second, more when drifting.
+        float limit = 1.45f / Math.max(sharpest, 0.001f);
+        if (speed > limit * 1.15f && speed > 10f) {
+            input.throttle = 0f;
+            input.brake = speed > limit * 1.4f ? 0.7f : 0f;
+        }
+    }
+
+    /** Steers around peels, and around slower karts. */
+    private float avoid(Track track, float side, float half) {
+        float result = side;
+        for (Projectile p : race.projectiles()) {
+            float gap = track.ahead(kart.place.distance, p.place.distance);
+            if (p.resting && gap > 0f && gap < 10f + 16f * skill
+                    && Math.abs(p.place.side - result) < 1.9f) {
+                result = p.place.side + (p.place.side > 0f ? -2.6f : 2.6f);
+            }
+        }
+        for (Kart other : race.karts()) {
+            float gap = track.ahead(kart.place.distance, other.place.distance);
+            if (other != kart && gap > 0.5f && gap < 7f
+                    && other.speed() < kart.speed() + 0.5f
+                    && Math.abs(other.place.side - kart.place.side) < 1.7f) {
+                float away = kart.place.side >= other.place.side ? 1f : -1f;
+                result = other.place.side + away * 2.3f;
+            }
+        }
+        return FastMath.clamp(result, -half * 0.85f, half * 0.85f);
+    }
+
+    /** A gap can only be crossed from its ramp. */
+    private float aimForRamp(Track track, float side) {
+        for (TrackDefinition.Ramp ramp : track.definition().ramps) {
+            float start = ramp.at * track.length();
+            float gap = track.ahead(kart.place.distance, start);
+            if (gap > -ramp.length && gap < 45f && track.isGap(start + ramp.length + 3f)) {
+                float centre = ramp.side * track.halfWidth(start);
+                float room = Math.max(0f, ramp.width / 2f - 1.2f);
+                return FastMath.clamp(side, centre - room, centre + room);
+            }
+        }
+        return side;
+    }
+
+    private void unstick(KartInput input, float dt, float speed) {
+        if (reversing > 0f) {
+            reversing -= dt;
+            input.throttle = 0f;
+            input.brake = 1f;
+            input.steer = -input.steer;
+            input.drift = false;
+            return;
+        }
+        stuck = Math.abs(speed) < 2f ? stuck + dt : 0f;
+        if (stuck > 1.2f) {
+            stuck = 0f;
+            reversing = 0.9f;
+        }
+    }
+
+    private void useItem(Track track, KartInput input, float dt) {
+        if (kart.item == null || kart.itemRoll > 0f) {
+            itemDelay = 0.6f + random.nextFloat() * 3f * (1.3f - skill);
+            return;
+        }
+        itemDelay -= dt;
+        if (itemDelay > 0f) {
+            return;
+        }
+        float ahead = Float.MAX_VALUE;
+        float behind = Float.MAX_VALUE;
+        float aheadSide = 0f;
+        for (Kart other : race.karts()) {
+            if (other == kart || other.finished) {
+                continue;
+            }
+            float gap = track.ahead(kart.place.distance, other.place.distance);
+            if (gap > 0f && gap < ahead) {
+                ahead = gap;
+                aheadSide = other.place.side - kart.place.side;
+            } else if (gap <= 0f && -gap < behind) {
+                behind = -gap;
+            }
+        }
+        boolean straight = Math.abs(averageCurvature(track, kart.place.distance + 15f, 24f)) < 0.008f;
+        switch (kart.item) {
+            case CHILI:
+            case RHINO_CHARGE:
+                input.useItem = straight || itemDelay < -5f;
+                break;
+            case COCONUT:
+                input.useItem = straight && ahead < 32f && Math.abs(aheadSide) < 2.5f
+                        || itemDelay < -14f;
+                break;
+            case BANANA_PEEL:
+                input.useItem = behind < 14f || itemDelay < -9f;
+                break;
+            case PARROT:
+                input.useItem = kart.rank > 1 || itemDelay < -9f;
+                break;
+            default:
+                input.useItem = true;
+                break;
+        }
+    }
+}
