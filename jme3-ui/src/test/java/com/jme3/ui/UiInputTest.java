@@ -45,6 +45,7 @@ import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
+import com.jme3.scene.Spatial;
 import com.jme3.scene.shape.Box;
 import com.jme3.ui.event.EventType;
 import com.jme3.ui.event.Interaction;
@@ -289,5 +290,14 @@ public class UiInputTest {
         update();
         clickAt(200, 150);
         assertEquals(List.of("hover true", "cube 1", "hover false"), log);
+    }
+
+    @Test
+    public void testHiddenPanelsLetThePointerThrough() {
+        box("a");
+        update();
+        assertTrue(input.pointerMoved(50, 290));
+        gui.setCullHint(Spatial.CullHint.Always);
+        assertFalse(input.pointerMoved(50, 290));
     }
 }

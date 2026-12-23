@@ -397,10 +397,11 @@ public class UiInput {
             }
             Geometry geometry = result.getGeometry();
             Spatial found;
+            if (geometry.getCullHint() == Spatial.CullHint.Always) {
+                continue;
+            }
             if (geometry instanceof PlaneBatch.UiGeometry) {
                 found = ((PlaneBatch.UiGeometry) geometry).pickElement(ray);
-            } else if (geometry.getCullHint() == Spatial.CullHint.Always) {
-                continue;
             } else {
                 found = interactive(geometry);
                 if (found == null) {

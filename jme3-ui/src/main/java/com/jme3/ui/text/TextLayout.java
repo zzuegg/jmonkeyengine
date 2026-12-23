@@ -128,7 +128,7 @@ public final class TextLayout {
 
     /** Adds the text between two line feeds. */
     private void addParagraph(int start, int end, float maxWidth, boolean wrap) {
-        ShapedText whole = font.shape(text, start, end);
+        ShapedText whole = font.shape(text, start, end, spacing == 0);
         if (!wrap && !ellipsis || maxWidth == Float.POSITIVE_INFINITY) {
             addLine(whole, start, end, end, 0);
             return;
@@ -161,7 +161,7 @@ public final class TextLayout {
                 while (visibleEnd > from && isSpace(text.charAt(visibleEnd - 1))) {
                     visibleEnd--;
                 }
-                addLine(font.shape(text, from, to), from, to, visibleEnd, to == end ? maxWidth : 0);
+                addLine(font.shape(text, from, to, spacing == 0), from, to, visibleEnd, to == end ? maxWidth : 0);
                 from = to;
             }
         }
@@ -218,7 +218,7 @@ public final class TextLayout {
             }
         }
         String shown = text.substring(start, kept) + ELLIPSIS;
-        addLine(font.shape(shown, 0, shown.length()), start, kept, kept, 0);
+        addLine(font.shape(shown, 0, shown.length(), spacing == 0), start, kept, kept, 0);
         int line = lineCount - 1;
         lineWidth[line] = Math.min(maxWidth, lineWidth[line]);
         Arrays.fill(caretX, kept, end + 1, caretX[kept]);
