@@ -3460,10 +3460,11 @@ public final class GLRenderer implements Renderer {
         if (unit < 0 || unit >= RenderContext.maxTextureUnits) {
             throw new TextureUnitException();
         }
-        WeakReference<Image> ref = context.boundTextures[unit];
-        boolean bindRequired = tex.clearUpdateNeeded() || ref == null || ref.get() != tex.getImage().getWeakRef().get();
         setTexture(unit, tex.getTexture());
-        if (gl4 != null && bindRequired) {
+        tex.clearUpdateNeeded();
+        if (gl4 != null) {
+            // Images are bound separately from textures, so the texture that is bound to the unit says
+            // nothing about its image.
             tex.bindImage(gl4, texUtil, unit);
         }
     }
