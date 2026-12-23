@@ -33,12 +33,20 @@ package com.jme3.editor;
 
 import com.jme3.app.SimpleApplication;
 import com.jme3.input.KeyInput;
+import com.jme3.light.LightProbe;
+import com.jme3.material.Material;
+import com.jme3.math.ColorRGBA;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
+import com.jme3.post.technique.ColorGrading;
+import com.jme3.post.technique.ScreenSpaceReflections;
+import com.jme3.post.technique.VolumetricLight;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
+import com.jme3.renderer.framegraph.FrameGraph;
+import com.jme3.renderer.framegraph.technique.CascadedSunShadows;
 import com.jme3.scene.AssetLinkNode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
@@ -103,7 +111,7 @@ public final class EditorPictures {
      * Runs all steps.
      *
      * @param args the folder for the pictures, the width, the height, and what to do:
-     *     screens, saves, first, work, play or motion. Or tour, a folder with assets and a scene, for a look at your own
+     *     screens, saves, first, work, play, light or motion. Or tour, a folder with assets and a scene, for a look at your own
      */
     public static void main(String[] args) throws IOException, InterruptedException {
         Path pictures = Path.of(args[0]);
@@ -149,6 +157,9 @@ public final class EditorPictures {
                 break;
             case "play":
                 planPlay();
+                break;
+            case "light":
+                planLight();
                 break;
             case "motion":
                 planMotion();
@@ -416,6 +427,68 @@ public final class EditorPictures {
         step(() -> clickText("OK", 0));
         step(() -> click(editor.getWindow().getView()));
         step(() -> expect(selected() == part("Floor"), "The floor can't be selected after playing"));
+    }
+
+    /** Light probes, and techniques that are saved with the scene. */
+    private void planLight() {
+        // The light of a red floor must come from below.
+        menu("Add", "Shape", "Floor");
+        step(() -> {
+            Material red = new Material(editor.getAssetManager(), "Common/MatDefs/Misc/Unshaded.j3md");
+            red.setColor("Color", ColorRGBA.Red);
+            ((Geometry) part("Floor")).setMaterial(red);
+        });
+        menu("Add", "Shape", "Sphere");
+        step(() -> selected().setLocalTranslation(1.5f, 2, 1));
+        menu("Add", "Light", "Light probe");
+        picture("l0-light-from-below");
+        step(() -> editor.getWindow().newScene());
+        menu("Add", "Shape", "Floor");
+        menu("Add", "Light", "Sun");
+        step(() -> editor.getWindow().insert("Models/Ferrari/Car.j3o", new Vector3f(0, 0, 0)));
+        picture("l1-without-probe");
+        menu("Add", "Light", "Light probe");
+        step(() -> expect(((LightHandle) selected()).getLight() instanceof LightProbe, "There is no probe"));
+        picture("l2-with-probe");
+        step(() -> clickText("Look at the scene again", 0));
+        step(() -> clickText("Lighting", 0));
+        picture("l3-no-settings");
+        step(() -> clickText("Save settings with the scene", 0));
+        picture("l4-settings");
+        for (String effect : new String[]{"Color grading", "Automatic exposure", "Fog and beams", "Reflections"}) {
+            step(() -> clickSwitch(effect));
+        }
+        picture("l5-more-effects");
+        step(() -> {
+            FrameGraph graph = SceneDocument.lightingOf(editor.getWindow().getDocument().getRoot());
+            graph.getTechnique(ColorGrading.class).setSaturation(0.2f);
+            graph.getTechnique(VolumetricLight.class).setDensity(0.03f);
+        });
+        picture("l6-foggy");
+        step(() -> clickSwitch("Reflections"));
+        step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL));
+        step(() -> write("Scenes/Light.j3o"));
+        picture("l7-saved");
+        step(() -> editor.getWindow().newScene());
+        step(() -> editor.getWindow().open("Scenes/Light.j3o"));
+        picture("l8-opened");
+        step(() -> {
+            FrameGraph graph = SceneDocument.lightingOf(editor.getWindow().getDocument().getRoot());
+            expect(graph.getTechnique(ColorGrading.class).getSaturation() == 0.2f, "The saturation is lost");
+            expect(graph.getTechnique(ScreenSpaceReflections.class) != null, "Undo did not bring reflections back");
+            expect(graph.getTechnique(CascadedSunShadows.class).getLight()
+                    == editor.getWindow().getDocument().getSun(), "The shadows belong to another sun");
+        });
+        step(() -> expectSavedUnchanged("Scenes/Light.j3o"));
+        step(() -> key(KeyInput.KEY_F5, 0));
+        picture("l9-playing");
+        step(() -> key(KeyInput.KEY_F5, 0));
+        step(() -> clickText("Remove these settings", 0));
+        picture("l10-removed");
+    }
+
+    private void clickSwitch(String name) {
+        click((UiElement) find(name, 0).getParent().getChildren().get(1));
     }
 
     /** Turns something, as a game could do. */
