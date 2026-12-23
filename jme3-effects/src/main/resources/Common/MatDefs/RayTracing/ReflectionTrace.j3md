@@ -28,6 +28,11 @@ MaterialDef Ray Traced Reflections {
         Vector4Array Lights
         Int LightCount
         Vector3 AmbientLight
+        // Set by ReflectionProbeData, see LocalReflections.slang
+        Texture2D ClusterLights -LINEAR
+        Vector4 LocalReflectionInfo
+        Texture2D LocalReflectionMap
+        Boolean AllLocalProbes
     }
 
     Technique {
@@ -48,6 +53,9 @@ MaterialDef Ray Traced Reflections {
             HAS_NORMALS : Normals
             HAS_HIT_SURFACES : HitObjects
             HAS_SKY : Sky
+            CLUSTERED_LIGHTS : ClusterLights
+            LOCAL_REFLECTIONS : LocalReflectionMap
+            ALL_LOCAL_PROBES : AllLocalProbes
         }
     }
 }
