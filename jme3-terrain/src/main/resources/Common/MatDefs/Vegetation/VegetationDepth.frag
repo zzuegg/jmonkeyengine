@@ -6,6 +6,10 @@
     varying vec2 texCoord;
 #endif
 
+#ifdef EXCLUDED_DECAL_LAYERS
+    uniform int m_ExcludedDecalLayers;
+#endif
+
 void main() {
     Vegetation_applyFade();
     #ifdef IMPOSTOR
@@ -24,5 +28,11 @@ void main() {
             discard;
         }
     #endif
-    gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+    #if defined(EXCLUDED_DECAL_LAYERS)
+        gl_FragColor = vec4(float(m_ExcludedDecalLayers) / 255.0);
+    #elif defined(DECAL_MASK)
+        gl_FragColor = vec4(0.0);
+    #else
+        gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+    #endif
 }

@@ -1,0 +1,34 @@
+#define CUSTOM_FRAGMENT_OUTPUTS
+#define GBUFFER_OUTPUTS
+#import "Common/ShaderLib/GLSLCompat.glsllib"
+#import "Common/ShaderLib/GBuffer.glsllib"
+
+// Writes plants without light through their leaves into the G-buffer. Lights are applied later.
+#ifndef NB_PROBES
+    #define NB_PROBES 0
+#endif
+#define ENABLE_PBRLightingUtils_getWorldPosition 1
+#define ENABLE_PBRLightingUtils_getWorldNormal 1
+#define ENABLE_PBRLightingUtils_getWorldTangent 1
+#define ENABLE_PBRLightingUtils_getTexCoord 1
+#define ENABLE_PBRLightingUtils_readPBRSurface 1
+#define ENABLE_PBRLightingUtils_computeDirectLight 1
+#import "Common/ShaderLib/module/pbrlighting/PBRLightingUtils.glsllib"
+#import "Common/MatDefs/Vegetation/VegetationCoverage.glsllib"
+#import "Common/ShaderLib/PBRGBuffer.glsllib"
+
+uniform vec3 g_CameraPosition;
+uniform mat4 g_ViewMatrix;
+#ifndef IMPOSTOR
+    uniform mat4 g_ViewProjectionMatrix;
+#endif
+#import "Common/ShaderLib/ViewDirection.glsllib"
+#import "Common/MatDefs/Vegetation/VegetationSurface.glsllib"
+
+void main() {
+    float translucency;
+    PBRSurface surface = Vegetation_readSurface(translucency);
+    GBufferSurface result = PBRGBuffer_fromSurface(surface);
+    result.reflectance *= VEGETATION_REFLECTANCE;
+    GBuffer_write(result);
+}
