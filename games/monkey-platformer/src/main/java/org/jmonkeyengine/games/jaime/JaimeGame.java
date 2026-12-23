@@ -16,7 +16,7 @@ public final class JaimeGame extends SimpleApplication {
     }
 
     public static void main(String[] args) {
-        JaimeGame game = new JaimeGame(args.length > 0 ? args[0] : "playground");
+        JaimeGame game = new JaimeGame(args.length > 0 ? args[0] : "MangoCove");
         AppSettings settings = new AppSettings(true);
         settings.setTitle("Jaime and the Lost Lanterns");
         settings.setResolution(1280, 720);
