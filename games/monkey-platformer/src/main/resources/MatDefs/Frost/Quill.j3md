@@ -7,6 +7,10 @@ MaterialDef Quill {
         Boolean UseVertexColor : true
         // Set by the frame graph, see ShaderLib/AmbientShare.glsllib
         Texture2D SunShadowMap -LINEAR
+        // Always on. Tells the shader that the technique GBuffer uses it
+        Boolean SceneSurface : true
+        // Not read by the shader. Tells bounced light that this glows, so that small ones are not left out
+        Color Emissive : 1.0 1.0 1.0 1.0
     }
 
     Technique {
@@ -19,6 +23,22 @@ MaterialDef Quill {
 
         Defines {
             SUN_SHADOWS : SunShadowMap
+        }
+    }
+
+    // What bounced light sees, see ShaderLib/SceneSurface.glsllib
+    Technique GBuffer {
+        VertexShader GLSL330 GLSL300 : MatDefs/Frost/Quill.vert
+        FragmentShader GLSL330 GLSL300 : MatDefs/Frost/Quill.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldMatrix
+            CameraPosition
+        }
+
+        Defines {
+            SCENE_SURFACE : SceneSurface
         }
     }
 

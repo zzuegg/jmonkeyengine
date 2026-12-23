@@ -1,7 +1,7 @@
 Material Tunnel : MatDefs/Nature/Solid.j3md {
     MaterialParameters {
-        ColorMap : Repeat Textures/Temple/Tile_Color.png
-        SurfaceMap : Repeat Textures/Temple/Tile_Surface.png
+        ColorMap : Repeat Textures/Temple/Tile_Color.ktx2
+        SurfaceMap : Repeat Textures/Temple/Tile_Surface.ktx2
         Roughness : 0.9
     }
 }

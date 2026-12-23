@@ -15,7 +15,7 @@ class CanopyCityTest {
 
     static final String SHELF = "at 23.6 3 -17.5; go 23.6 -15.32; push 29 -15.32; go 26 -18; go 31.2 -17.3; shrink; near 28.7 -16.8; leap 28.6 -15.75; "
             + "leap 28.6 -15.05; leap 28.4 -14.45; near 28 -14.45; near 28 -13.4; near 28.9 -12.4; wait 1";
-    static final String ANTS = "at 3 0 -9; shrink; near -.7 -8.2; board; carried -.42 -4.1; over; carried -.42 .9; carried 3 1.42; near 3.6 1.1; wait 1";
+    static final String ANTS = "at 3 0 -9; shrink; near -.7 -8.2; wait .3; board; carried -.42 -4.1; over; carried -.42 .9; carried 3 1.42; near 3.6 1.1; wait 1";
     static final String KNIGHT = "at -27 1 -10; go -27 -11.4; shrink; near -27 -13; knight -27 -21 3; near -27 -21.5; wait 1";
     static final String LID = "at -25.2 2 13; shrink; tiny -26.8 13; tiny -30 14; bait; near -29.2 14.4; wait 1.5; tiny -30 14; wait 1";
     static final String BUMP = "at -25.2 2 13; shrink; tiny -26.8 13; tiny -28.6 15.6; bait; grow; wait 1.5";

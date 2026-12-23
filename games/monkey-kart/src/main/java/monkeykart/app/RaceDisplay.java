@@ -35,6 +35,7 @@ import monkeykart.race.RaceEvent;
 import monkeykart.track.Track;
 import monkeykart.track.TrackDefinition;
 import monkeykart.view.Driver;
+import org.jmonkeyengine.games.shared.controls.PlayerControls;
 
 /** Place, laps, time, item and map on top of the race. Laid out on a page 720 units high. */
 final class RaceDisplay {
@@ -75,6 +76,7 @@ final class RaceDisplay {
     private final Node lantern = new Node("Lantern");
     private final Picture lanternFull;
     private final BitmapText abilityName;
+    private final PlayerControls<KartAction> controls;
     /** What the race waits for, or null. */
     private String waiting;
     /** The times of the laps so far, in a time trial. */
@@ -106,7 +108,9 @@ final class RaceDisplay {
     private float clock;
 
     /** @param drivers the driver of each kart, by the kart's index */
-    RaceDisplay(AssetManager assets, Race race, Kart player, List<Driver> drivers, RaceSetup.Mode mode) {
+    RaceDisplay(AssetManager assets, Race race, Kart player, List<Driver> drivers, RaceSetup.Mode mode,
+            PlayerControls<KartAction> controls) {
+        this.controls = controls;
         this.assets = assets;
         this.race = race;
         this.player = player;
@@ -145,7 +149,7 @@ final class RaceDisplay {
         node.attachChild(lantern);
         abilityName = text(font, 26f, GOLD);
         abilityName.setText(player.ability.label);
-        heist = race.heist() == null ? null : new HeistDisplay(assets, race, player, drivers);
+        heist = race.heist() == null ? null : new HeistDisplay(assets, race, player, drivers, controls);
         carried = heist == null ? null : heist.picture(100f);
         buildMap();
         parcel.attachChild(picture("Interface/Items/" + ItemType.TICKING_PARCEL.name() + ".png", 96f, 96f));
@@ -539,6 +543,8 @@ final class RaceDisplay {
         lantern.setLocalScale(grow);
         lantern.setLocalTranslation(lanternLeft - LANTERN_WIDTH * (grow - 1f) / 2f,
                 PAGE_HEIGHT - 142f - LANTERN_HEIGHT * (grow - 1f) / 2f, 0f);
+        String button = ready ? controls.nameOf(KartAction.ABILITY, "") : "";
+        abilityName.setText(button.isEmpty() ? player.ability.label : button + ": " + player.ability.label);
         abilityName.setCullHint(ready || active ? CullHint.Never : CullHint.Always);
         abilityName.setLocalTranslation(lanternLeft + 2f + LANTERN_WIDTH, PAGE_HEIGHT - 66f, 0f);
     }

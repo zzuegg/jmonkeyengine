@@ -27,6 +27,11 @@ MaterialDef Snowfield {
         Vector4 ClusterInfo
         Texture2D SunShadowMap -LINEAR
         Vector4Array SunShadowData
+        Texture2D IlluminationMap
+        Texture2D IlluminationDistance
+        Vector4Array IlluminationData
+        // Always on. Tells the shader that the technique GBuffer uses it
+        Boolean SceneSurface : true
     }
 
     Technique {
@@ -48,6 +53,27 @@ MaterialDef Snowfield {
             TRACKS : Tracks
             CLUSTERED_LIGHTS : ClusterLights
             SUN_SHADOWS : SunShadowMap
+            GLOBAL_ILLUMINATION : IlluminationMap
+        }
+    }
+
+    // What bounced light sees, see ShaderLib/SceneSurface.glsllib
+    Technique GBuffer {
+        VertexShader GLSL330 GLSL300 : MatDefs/Nature/Ground.vert
+        FragmentShader GLSL330 GLSL300 : MatDefs/Frost/Snowfield.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            CameraPosition
+            WorldMatrix
+            WorldNormalMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+        }
+
+        Defines {
+            SCENE_SURFACE : SceneSurface
+            TRACKS : Tracks
         }
     }
 

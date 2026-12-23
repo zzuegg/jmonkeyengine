@@ -36,7 +36,9 @@ import com.jme3.bounding.BoundingSphere;
 import com.jme3.bounding.BoundingVolume;
 import com.jme3.light.Light;
 import com.jme3.light.LightList;
+import com.jme3.material.MatParam;
 import com.jme3.material.Material;
+import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Matrix4f;
 import com.jme3.math.Vector3f;
@@ -54,6 +56,7 @@ import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 
 /**
  * All objects that can reflect light, also those outside of the view, and what has changed
@@ -70,6 +73,9 @@ final class ProbeScene {
     /** How many instances are compared in a frame. More take turns. */
     private static final int INSTANCES_PER_FRAME = 4000;
 
+    /** How bright a small object has to be to count as a lamp. */
+    private static final float FAINTEST_GLOW = 0.5f;
+
     /** An opaque object. */
     static final class Item {
         final Geometry geometry;
@@ -80,6 +86,11 @@ final class ProbeScene {
         final Vector3f center = new Vector3f();
         final Vector3f extent = new Vector3f();
         float radius;
+        /** The radius of the largest instance, or of the whole object if it is not instanced. */
+        float partRadius;
+        private float nextPartRadius;
+        /** Whether it is too small to reflect light, or left out by the filter. */
+        boolean small;
         long seen = -1;
         /** Whether the controls that deform the mesh have run in this frame. */
         boolean deformed;
@@ -123,8 +134,10 @@ final class ProbeScene {
         }
     }
 
-    /** Sorted for few changes of the shader. */
+    /** Those that reflect light, sorted for few changes of the shader. */
     final List<Item> items = new ArrayList<>();
+    /** All of them, also those that are too small to reflect light, in the order of the scene graph. */
+    final List<Item> objects = new ArrayList<>();
     final List<Geometry> sky = new ArrayList<>();
     final List<Change> changes = new ArrayList<>();
     /**
@@ -133,12 +146,14 @@ final class ProbeScene {
      * camera sees.
      */
     final List<Light> lights = new ArrayList<>();
+    /** The radius below which objects do not reflect light, unless they glow. */
+    float smallestObject;
+    /** Tells which objects may reflect light, or null for all of them. */
+    Predicate<Geometry> filter;
     /** Changes whenever an object does. */
     long state;
 
     private final Map<Geometry, Item> known = new IdentityHashMap<>();
-    /** The objects in the order of the scene graph. */
-    private final List<Item> found = new ArrayList<>();
     private int foundCount;
     private boolean sortNeeded;
     private final Vector3f oldCenter = new Vector3f();
@@ -172,8 +187,8 @@ final class ProbeScene {
             collect(scene);
         }
         updateInstances();
-        if (foundCount < found.size()) {
-            found.subList(foundCount, found.size()).clear();
+        if (foundCount < objects.size()) {
+            objects.subList(foundCount, objects.size()).clear();
             sortNeeded = true;
         }
         for (int i = 0; i < litNodes.size(); i++) {
@@ -186,7 +201,7 @@ final class ProbeScene {
             while (iterator.hasNext()) {
                 Item item = iterator.next();
                 if (item.seen != frame) {
-                    changes.add(new Change(item.reported, item.reportedRadius));
+                    addChange(item, item.reported, item.reportedRadius);
                     iterator.remove();
                 }
             }
@@ -194,7 +209,11 @@ final class ProbeScene {
         if (sortNeeded) {
             sortNeeded = false;
             items.clear();
-            items.addAll(found);
+            for (Item item : objects) {
+                if (!item.small) {
+                    items.add(item);
+                }
+            }
             items.sort(Comparator.comparingInt(item -> item.geometry.getMaterial().getSortId()));
         }
     }
@@ -225,7 +244,7 @@ final class ProbeScene {
      */
     void clear() {
         items.clear();
-        found.clear();
+        objects.clear();
         foundCount = 0;
         sky.clear();
         lights.clear();
@@ -284,12 +303,29 @@ final class ProbeScene {
         }
         boolean isInstanced = geometry instanceof InstancedGeometry
                 && ((InstancedGeometry) geometry).getNumInstances() > 0;
+        if (!isInstanced) {
+            item.partRadius = item.radius;
+        }
         if (isInstanced && isNew) {
             updateInstances(item, Integer.MAX_VALUE, true);
         } else if (isInstanced) {
             instanced.add(item);
         }
-        if (isOther) {
+        if (item.instances != null && item.instances.isEmpty()) {
+            // Such as those of a crowd, which are not known one by one.
+            item.partRadius = item.radius;
+        }
+        boolean isSmall = item.partRadius < smallestObject && !isGlowing(item.material)
+                || filter != null && !filter.test(geometry);
+        boolean isSwitched = !isNew && isSmall != item.small;
+        sortNeeded |= isSwitched;
+        // One that has just become small has to be reported once more.
+        item.small = isSmall && !isSwitched;
+        if (isSwitched) {
+            // The shadows of the sun have to be drawn again too.
+            item.state = nextState++;
+        }
+        if (isOther || isSwitched) {
             report(item, isNew);
         } else if (isInstanced && !hasSkin) {
             // Its instances report where exactly something has changed.
@@ -308,16 +344,17 @@ final class ProbeScene {
             report(item, false);
         } else if (hasSkin) {
             // The pose changes less than a movement does.
-            changes.add(new Change(item.center, item.radius * 0.5f));
+            addChange(item, item.center, item.radius * 0.5f);
         }
+        item.small = isSmall;
         item.seen = frame;
         item.deformed = false;
         state += scramble(item.state);
-        if (foundCount == found.size()) {
-            found.add(item);
+        if (foundCount == objects.size()) {
+            objects.add(item);
             sortNeeded = true;
-        } else if (found.get(foundCount) != item) {
-            found.set(foundCount, item);
+        } else if (objects.get(foundCount) != item) {
+            objects.set(foundCount, item);
             sortNeeded = true;
         }
         foundCount++;
@@ -366,13 +403,15 @@ final class ProbeScene {
             while (iterator.hasNext()) {
                 Instance instance = iterator.next();
                 if (instance.pass != item.instancePass) {
-                    changes.add(new Change(instance.reported, instance.reportedRadius));
+                    addChange(item, instance.reported, instance.reportedRadius);
                     iterator.remove();
                     isChanged = true;
                 }
             }
             item.nextInstance = 0;
             item.instancePass++;
+            item.partRadius = item.instances.isEmpty() ? item.radius : item.nextPartRadius;
+            item.nextPartRadius = 0f;
         }
         if (isChanged && !isNew) {
             state -= scramble(item.state);
@@ -397,6 +436,9 @@ final class ProbeScene {
             instance.center.set(bound == null ? item.center : bound.getCenter());
             instance.radius = getRadius(bound);
         }
+        item.nextPartRadius = Math.max(item.nextPartRadius, instance.radius);
+        // At once if it grows, but smaller only after all of them were visited.
+        item.partRadius = Math.max(item.partRadius, instance.radius);
         if (isNew) {
             instance.reported.set(instance.center);
             instance.reportedRadius = instance.radius;
@@ -409,9 +451,9 @@ final class ProbeScene {
         boolean hasStopped = !isChanged && instance.moving;
         if (hasStopped || isChanged && (isLarge || frame - instance.reportFrame >= SMALL_INTERVAL)) {
             if (!isAdded) {
-                changes.add(new Change(instance.reported, instance.reportedRadius));
+                addChange(item, instance.reported, instance.reportedRadius);
             }
-            changes.add(new Change(instance.center, instance.radius));
+            addChange(item, instance.center, instance.radius);
             instance.reported.set(instance.center);
             instance.reportedRadius = instance.radius;
             instance.reportFrame = frame;
@@ -420,7 +462,7 @@ final class ProbeScene {
         return isChanged;
     }
 
-    private static float getRadius(BoundingVolume bound) {
+    static float getRadius(BoundingVolume bound) {
         if (bound instanceof BoundingBox) {
             BoundingBox box = (BoundingBox) bound;
             return FastMath.sqrt(box.getXExtent() * box.getXExtent() + box.getYExtent() * box.getYExtent()
@@ -429,11 +471,44 @@ final class ProbeScene {
         return bound instanceof BoundingSphere ? ((BoundingSphere) bound).getRadius() : Float.POSITIVE_INFINITY;
     }
 
+    /**
+     * Whether an object gives enough light of its own to light up others. Simple materials with a
+     * color are unlit.
+     */
+    private static boolean isGlowing(Material material) {
+        if (material.getMaterialDef().getMaterialParam("Color") != null) {
+            return true;
+        }
+        ColorRGBA color = getValue(material, "Emissive", null);
+        if (color == null) {
+            if (material.getParam("EmissiveMap") == null) {
+                return false;
+            }
+            color = ColorRGBA.White;
+        }
+        // Like the material PBRLighting. Others may not have the last two.
+        float strength = FastMath.pow(color.a, getValue(material, "EmissivePower", 1f))
+                * getValue(material, "EmissiveIntensity", 1f);
+        return Math.max(color.r, Math.max(color.g, color.b)) * strength >= FAINTEST_GLOW;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> T getValue(Material material, String name, T other) {
+        MatParam param = material.getParam(name);
+        return param == null || param.getValue() == null ? other : (T) param.getValue();
+    }
+
+    private void addChange(Item item, Vector3f center, float radius) {
+        if (!item.small) {
+            changes.add(new Change(center, radius));
+        }
+    }
+
     private void report(Item item, boolean isNew) {
         if (!isNew && (item.reportedRadius > item.radius || !item.center.equals(item.reported))) {
-            changes.add(new Change(item.reported, item.reportedRadius));
+            addChange(item, item.reported, item.reportedRadius);
         }
-        changes.add(new Change(item.center, item.radius));
+        addChange(item, item.center, item.radius);
         item.reported.set(item.center);
         item.reportedRadius = item.radius;
         item.reportFrame = frame;
