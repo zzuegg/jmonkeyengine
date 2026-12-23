@@ -217,7 +217,7 @@ public class TrackData {
             KeyFrame nextKeyFrame = keyFrames.get(transformIndices.next);
             if (transformIndices.last == -1) {
                 //no previous transforms let's use the new one.
-                translations[index] = nextKeyFrame.translation;
+                getArray(type)[index] = getTransform(type, nextKeyFrame);
             } else {
                 //interpolation between the previous transform and the next one.
                 KeyFrame lastKeyFrame = keyFrames.get(transformIndices.last);
