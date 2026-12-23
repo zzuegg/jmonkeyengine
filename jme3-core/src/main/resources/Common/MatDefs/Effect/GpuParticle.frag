@@ -10,6 +10,9 @@ layout(location = 0) out vec4 outColor;
 in vec4 vColor;
 in vec3 vCorner;
 in float vViewZ;
+#if defined(TRAIL) && !defined(TEXTURE)
+in float vTip;
+#endif
 
 #ifdef TEXTURE
 uniform sampler2D m_Texture;
@@ -33,16 +36,25 @@ uniform float m_Softness;
 #endif
 
 #ifdef LIT
-flat in vec3 vLight;
-flat in vec3 vLightX;
-flat in vec3 vLightY;
-flat in vec3 vLightZ;
-flat in vec3 vRight;
-flat in vec3 vUp;
+PARTICLE_LIGHT in vec3 vLight;
+PARTICLE_LIGHT in vec3 vLightX;
+PARTICLE_LIGHT in vec3 vLightY;
+PARTICLE_LIGHT in vec3 vLightZ;
+PARTICLE_LIGHT in vec3 vRight;
+PARTICLE_LIGHT in vec3 vUp;
 #endif
 
 void main() {
+#ifdef TRAIL
+    // x across the trail, y along it
+    float r2 = vCorner.x * vCorner.x;
+  #ifndef TEXTURE
+    float tip = max(vTip, 0.0);
+    r2 += tip * tip;
+  #endif
+#else
     float r2 = dot(vCorner.xy, vCorner.xy);
+#endif
 #ifdef TEXTURE
   #ifdef FLIPBOOK
     vec4 color = texture(m_Texture, vTexCoord.xy);
@@ -50,7 +62,11 @@ void main() {
     color = mix(color, texture(m_Texture, vTexCoord.zw), vFrameBlend);
     #endif
   #else
+    #ifdef TRAIL
+    vec4 color = texture(m_Texture, vCorner.yx * 0.5 + 0.5);
+    #else
     vec4 color = texture(m_Texture, vCorner.xy * 0.5 + 0.5);
+    #endif
   #endif
   #ifdef ALPHA_FROM_BRIGHTNESS
     // the same picture for additive particles, but black no longer covers
@@ -73,8 +89,11 @@ void main() {
     }
 
 #ifdef LIT
-    // the flat quad is lit like a ball
-    vec3 normal = vRight * vCorner.x + vUp * vCorner.y;
+    // the flat quad is lit like a ball, and a trail like a tube
+    vec3 normal = vRight * vCorner.x;
+  #ifndef TRAIL
+    normal += vUp * vCorner.y;
+  #endif
     float bulge = sqrt(max(1.0 - r2, 0.0));
     normal = normalize(normal + cross(vRight, vUp) * (bulge + 1e-3));
     color.rgb *= max(vLight + vLightX * normal.x + vLightY * normal.y + vLightZ * normal.z, vec3(0.0));

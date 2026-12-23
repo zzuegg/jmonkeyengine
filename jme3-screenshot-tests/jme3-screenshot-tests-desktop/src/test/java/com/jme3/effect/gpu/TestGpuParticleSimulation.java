@@ -46,6 +46,8 @@ import com.jme3.post.filters.TranslucentBucketFilter;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
+import com.jme3.renderer.framegraph.FrameGraph;
+import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.shape.Box;
@@ -155,6 +157,36 @@ public class TestGpuParticleSimulation {
             data.asFloatBuffer().get(values);
             reader.dispose();
             return values;
+        }
+
+        /**
+         * Returns the first and the last column with light in it, as positions
+         * between the edges of the view (0 to 1), or null.
+         */
+        float[] litColumns() {
+            ByteBuffer data = BufferUtils.createByteBuffer(SIZE * SIZE * 4);
+            manager.getRenderer().readFrameBufferWithFormat(target, data, Image.Format.RGBA8);
+            manager.getRenderer().setFrameBuffer(null);
+            int first = SIZE;
+            int last = -1;
+            for (int i = 0; i < SIZE * SIZE; i++) {
+                if ((data.get(i * 4) & 255) > 8) {
+                    first = Math.min(first, i % SIZE);
+                    last = Math.max(last, i % SIZE);
+                }
+            }
+            return last < 0 ? null : new float[]{first / (float) SIZE, (last + 1) / (float) SIZE};
+        }
+
+        int[] readPixels() {
+            ByteBuffer data = BufferUtils.createByteBuffer(SIZE * SIZE * 4);
+            manager.getRenderer().readFrameBufferWithFormat(target, data, Image.Format.RGBA8);
+            manager.getRenderer().setFrameBuffer(null);
+            int[] red = new int[SIZE * SIZE];
+            for (int i = 0; i < red.length; i++) {
+                red[i] = data.get(i * 4) & 255;
+            }
+            return red;
         }
 
         int litPixels() {
@@ -431,6 +463,87 @@ public class TestGpuParticleSimulation {
     }
 
     @Test
+    public void looksTheSameInAFrameGraph() throws Exception {
+        run(world -> {
+            Geometry floor = new Geometry("floor", new Box(5f, 0.5f, 5f));
+            floor.setLocalTranslation(0f, -1.5f, 0f); // top at -1
+            Geometry wall = new Geometry("wall", new Box(1f, 1.5f, 0.1f));
+            wall.setLocalTranslation(1.5f, 0f, 2.5f);
+            Material material = new Material(world.assets, "Common/MatDefs/Misc/Unshaded.j3md");
+            material.setColor("Color", new ColorRGBA(0.1f, 0.1f, 0.1f, 1f));
+            floor.setMaterial(material);
+            wall.setMaterial(material);
+            world.root.attachChild(floor);
+            world.root.attachChild(wall);
+            world.camera.setLocation(new Vector3f(0f, 1f, 8f));
+            world.camera.lookAt(new Vector3f(0f, 0f, 0f), Vector3f.UNIT_Y);
+
+            for (float softness : new float[]{0.5f, 0f}) {
+                int[][] images = new int[3][];
+                int[] resting = new int[2];
+                for (int mode = 0; mode < 3; mode++) {
+                    world.viewPort.clearProcessors();
+                    world.viewPort.setPipeline(null);
+                    FrameGraph graph = new FrameGraph(world.assets);
+                    if (mode == 0) {
+                        FilterPostProcessor processor = new FilterPostProcessor(world.assets);
+                        processor.setFrameBufferFormat(Image.Format.RGBA16F);
+                        processor.addFilter(new TranslucentBucketFilter(true));
+                        world.viewPort.addProcessor(processor);
+                    } else {
+                        graph.setTechnique(RenderSlots.PARTICLES, new GpuParticlesTechnique());
+                        world.viewPort.setPipeline(graph);
+                    }
+                    GpuParticleEmitter emitter = world.emitter(300);
+                    if (mode < 2) {
+                        FastMath.rand.setSeed(1);
+                        emitter.setShape(new EmitterBoxShape(new Vector3f(-2f, 0f, -2f),
+                                new Vector3f(2f, 1f, 2f)));
+                        emitter.setGravity(new Vector3f(0f, 9.81f, 0f));
+                        emitter.setCollisionEnabled(true);
+                        emitter.setCollisionResponse(0.05f, 0.4f, 0.5f, 0f);
+                        emitter.setSizeOverLife(ParticleCurve.constant(0.2f));
+                        emitter.setSoftness(softness);
+                        emitter.setAdditive(0f);
+                        emitter.setColorOverLife(ParticleGradient.of(ColorRGBA.White));
+                        emitter.emitParticles(300);
+                    }
+                    for (int i = 0; i < 180; i++) {
+                        world.frame(1f / 60f);
+                    }
+                    images[mode] = world.readPixels();
+                    if (mode < 2) {
+                        // those behind the wall do not see the floor and fall through it
+                        for (float[] p : world.read(emitter)) {
+                            if (Math.abs(p[1] + 0.95f) < 0.02f) {
+                                resting[mode]++;
+                            }
+                        }
+                    }
+                    world.root.detachChild(emitter);
+                }
+                assertTrue(resting[0] > 150, resting[0] + " particles rest on the floor");
+                assertEquals(resting[0], resting[1], 2, "particles on the floor");
+                int particles = 0;
+                double difference = 0;
+                int largest = 0;
+                for (int i = 0; i < SIZE * SIZE; i++) {
+                    if (images[1][i] - images[2][i] > 8) {
+                        particles++;
+                    }
+                    int d = Math.abs(images[0][i] - images[1][i]);
+                    difference += d;
+                    largest = Math.max(largest, d);
+                }
+                String message = "softness " + softness + ", mean " + difference / (SIZE * SIZE)
+                        + ", largest " + largest;
+                assertTrue(particles > 200, particles + " pixels with particles, " + message);
+                assertTrue(difference / (SIZE * SIZE) < 0.5, message);
+            }
+        });
+    }
+
+    @Test
     public void leavesTheRestOfTheSceneAlone() throws Exception {
         run(world -> {
             Geometry box = new Geometry("box", new Box(2f, 2f, 2f));
@@ -524,6 +637,53 @@ public class TestGpuParticleSimulation {
     }
 
     @Test
+    public void drawsTrailsOfTheRightLength() throws Exception {
+        run(world -> {
+            // the view is 10 units wide at the particles
+            world.camera.setParallelProjection(true);
+            world.camera.setFrustum(0.1f, 100f, -5f, 5f, 5f, -5f);
+            world.camera.setLocation(new Vector3f(0f, 0f, 10f));
+            world.camera.lookAt(Vector3f.ZERO, Vector3f.UNIT_Y);
+            for (int framesPerSecond : new int[]{12, 60, 240}) {
+                String message = framesPerSecond + " fps";
+                GpuParticleEmitter emitter = world.emitter(5);
+                emitter.setLocalTranslation(-4f, 0f, 0f);
+                emitter.setLifetime(2f, 2f);
+                emitter.setInitialVelocity(new Vector3f(4f, 0f, 0f));
+                emitter.setSizeOverLife(ParticleCurve.constant(0.3f));
+                emitter.setColorOverLife(ParticleGradient.of(ColorRGBA.White));
+                emitter.setTrail(0.5f, 8);
+                emitter.setTrailEnd(1f, 1f);
+                emitter.emitParticles(1);
+                world.frame(0f);
+                // twice, so that the second particle uses other slots and old points
+                for (int round = 0; round < 2; round++) {
+                    for (int i = 1; i < framesPerSecond * 2; i++) {
+                        world.frame(1f / framesPerSecond);
+                        float time = i / (float) framesPerSecond;
+                        float length = Math.min(0.5f, Math.min(time, 2f - time));
+                        float[] lit = world.litColumns();
+                        if (length < 0.05f) {
+                            continue;
+                        }
+                        assertNotNull(lit, message + ", time " + time);
+                        float head = -4f + 4f * time;
+                        // the round tip is in front of the particle, and has a faint edge
+                        assertEquals(Math.min(1f, (head + 0.27f) / 10f + 0.5f), lit[1], 0.02f,
+                                message + ", head at time " + time);
+                        assertEquals(Math.min(1f, (head - 4f * length) / 10f + 0.5f), lit[0], 0.02f,
+                                message + ", end at time " + time);
+                    }
+                    emitter.killAllParticles();
+                    emitter.emitParticles(1);
+                    world.frame(0f);
+                }
+                world.root.detachChild(emitter);
+            }
+        });
+    }
+
+    @Test
     public void survivesCopyAndSave() throws Exception {
         run(world -> {
             GpuParticleEmitter emitter = world.emitter(500);
@@ -533,8 +693,10 @@ public class TestGpuParticleSimulation {
             emitter.addForce(ParticleForce.vortex(new Vector3f(1f, 0f, 0f), Vector3f.UNIT_Y, 3f, 4f));
             emitter.setFlipbook(2, 2, 1f, 0f);
             emitter.setAdditive(0.5f);
+            emitter.setTrail(0.4f, 6);
             emitter.emitParticles(500);
             world.frame(0.1f);
+            world.frame(0.2f); // trails need time to grow
             assertTrue(world.litPixels() > 100);
 
             GpuParticleEmitter copy = (GpuParticleEmitter) emitter.clone();
@@ -543,6 +705,8 @@ public class TestGpuParticleSimulation {
             world.root.detachAllChildren();
             for (GpuParticleEmitter other : new GpuParticleEmitter[]{copy, loaded}) {
                 assertEquals(2f, other.getNormalVelocity());
+                assertEquals(0.4f, other.getTrailSeconds());
+                assertEquals(6, other.getTrailSegments());
                 assertEquals(500, other.getMaxNumParticles());
                 assertEquals(0.5f, other.getAdditiveOverLife().sample(0.3f));
                 world.root.attachChild(other);
@@ -550,6 +714,7 @@ public class TestGpuParticleSimulation {
                 assertEquals(0, world.litPixels(), "starts without particles");
                 other.emitParticles(500);
                 world.frame(0.1f);
+                world.frame(0.2f); // trails need time to grow
                 assertTrue(world.litPixels() > 100);
                 world.root.detachChild(other);
             }

@@ -47,6 +47,9 @@ MaterialDef GPU Particle Simulation {
         // life lost per hit, as a part of the lifetime
         Float CollisionLifeLoss
 
+        // where a trail pass writes to
+        Vector2 TileOffset
+
         Texture2D Order -LINEAR
         Int First
         Int Count
@@ -66,6 +69,21 @@ MaterialDef GPU Particle Simulation {
             TURBULENCE : Turbulence
             COLLISION : DepthTexture
             DEPTH_SAMPLES : NumSamplesDepth
+        }
+        RenderState {
+            Blend Off
+            DepthTest Off
+            DepthWrite Off
+            FaceCull Off
+        }
+    }
+
+    Technique RecordTrail {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Effect/GpuParticlePass.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Effect/GpuParticleTrail.frag
+        WorldParameters {
+        }
+        Defines {
         }
         RenderState {
             Blend Off

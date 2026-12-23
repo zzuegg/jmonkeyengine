@@ -35,7 +35,8 @@ package com.jme3.effect.gpu;
  * Something in a viewport that draws particles after the opaque scene, when
  * the depth of the scene is known. An enabled filter of a
  * {@link com.jme3.post.FilterPostProcessor} that implements this interface is
- * found by every {@link GpuParticleEmitter} that is drawn in the viewport.
+ * found by every {@link GpuParticleEmitter} that is drawn in the viewport. In a
+ * frame graph, the {@link GpuParticlesTechnique} does this work.
  */
 public interface ParticleDepthProvider {
 
