@@ -1,6 +1,7 @@
 package org.jmonkeyengine.games.jaime.worlds.clockwork;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.bounding.BoundingBox;
@@ -15,7 +16,10 @@ import java.util.Set;
 import java.util.TreeSet;
 import org.jmonkeyengine.games.jaime.HeadlessRun;
 import org.jmonkeyengine.games.jaime.Session;
+import org.jmonkeyengine.games.jaime.entity.Friend;
 import org.jmonkeyengine.games.jaime.player.Ability;
+import org.jmonkeyengine.games.jaime.player.PlayerBody;
+import org.jmonkeyengine.games.jaime.save.Progress;
 import org.jmonkeyengine.games.jaime.world.Level;
 import org.jmonkeyengine.games.shared.world.DaylightState;
 import org.junit.jupiter.api.BeforeEach;
@@ -112,11 +116,19 @@ class ClockworkCarnivalTest {
 
     @Test
     void nanaCanBeFreed() {
-        Level.Marker nana = level.getMarkers().stream().filter(m -> m.kind().equals("nana")).findFirst().orElseThrow();
-        Vector3f p = Attraction.TICKETS.place(level, 0, 0, 10.6f);
-        session.getPlayer().place(p, 0);
-        run.play("hit; wait 1", 5);
-        assertEquals(Ability.QUICK_FIX, session.getPlayer().getAbility(), () -> "cage at " + nana.position() + ", he is at " + p);
+        Progress beginner = new Progress();
+        HeadlessRun visit = new HeadlessRun("ClockworkCarnival", beginner);
+        PlayerBody jaime = visit.getSession().getPlayer();
+        jaime.place(Attraction.TICKETS.place(level, 0, 0, 10.6f), 0);
+        visit.play("use; wait .5", 5);
+        assertFalse(beginner.getAbilities().contains(Ability.QUICK_FIX), "talked through the bars");
+        visit.play("hit; wait 1; use; wait .5; use; use; use; use; wait 1", 10);
+        assertEquals(Ability.QUICK_FIX, jaime.getAbility(), () -> "he is at " + jaime.getPosition());
+        assertTrue(beginner.getAbilities().contains(Ability.QUICK_FIX));
+        // whoever comes back finds her outside
+        HeadlessRun again = new HeadlessRun("ClockworkCarnival", beginner);
+        again.play("wait .1", 1);
+        assertTrue(again.getSession().getEntities().stream().anyMatch(e -> e instanceof Friend));
     }
 
     /** Doubles only stay in step with what is back in its place after the length of a tape. */

@@ -85,7 +85,7 @@ public final class CarnivalRules extends WorldRules {
             }
             case "spinner" -> new Turning(m, Vector3f.UNIT_Z);
             case "clockhand" -> dial = new Dial(session, m);
-            case "nana" -> new Nana(session, m);
+            case "nana" -> Nana.isFree(session, m) ? Nana.free(session, m) : new Nana(session, m);
             default -> null;
         };
     }

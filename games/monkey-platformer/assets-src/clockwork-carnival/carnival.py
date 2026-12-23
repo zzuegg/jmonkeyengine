@@ -472,7 +472,9 @@ def tickets(v):
         s.put([(RED, tube(z_up([(k * x, 0.95, 3.4), (k * x, 0.65, 2.2), (k * x, 0.95, 1.0)]), 0.04, 8))])
     s.put([(RED, block((1.6, 0.03, 6.2), (0, 0, 2.6), 0.01))])
     s.lantern("tickets", "Tickets, Please", (0, 1.0, 9.4))
-    s.marker("nana", (1.9, 0, 10.8), -2.6, parts=cage(0.85, 2.2))
+    s.marker("nana", (1.9, 0, 10.8), -2.6, parts=cage(0.85, 2.2), who="NanaOrang", teaches="QUICK_FIX",
+             says="Out at last! Locked in by a tin man, me, who screwed him together!|He only knows who walks twice the same way. You knew that, clever boy."
+                  "|Here, my mask. Whatever lies in pieces, you can put together again.|And wind your key now and then. Yesterday's Jaime likes to help.")
     s.light((0, 3.6, 9), 8, 8, 4.5, 2)
     s.prop("Carnival/Booth", (-7.6, 0, 9.0), -0.2 + np.pi)
     s.prop("Carnival/Booth", (7.4, 0, 8.4), 0.3 + np.pi)
@@ -625,6 +627,7 @@ def fairground(v):
     s.light((0, 5.0, -1.0), 10, 9, 5, 2)
     s.finish(0.8)
     v.marker("checkpoint", clock(6.25, 38), np.pi + 0.3)
+    v.marker("travel", clock(5.7, 38), 0.0, world="MangoCove")
     # the first acrobat stands where nothing depends on it
     v.marker("acrobat", clock(5.6, 14), 0.0, radius=8.0, signal="none")
     # the hand sweeps the face once in 12 seconds
