@@ -13,6 +13,11 @@ tasks.withType(JavaCompile).configureEach {
     options.release = 17
 }
 
+// Nobody but the developers of the engine needs it, so it is not part of a release.
+tasks.withType(AbstractPublishToMaven).configureEach {
+    enabled = false
+}
+
 def engineModules = ['jme3-core', 'jme3-desktop', 'jme3-effects', 'jme3-lwjgl3', 'jme3-plugins', 'jme3-terrain']
 // The modules whose public API games compile against, on top of those the scenes use.
 def apiModules = engineModules + ['jme3-awt-dialogs', 'jme3-jbullet', 'jme3-jogg', 'jme3-networking',
