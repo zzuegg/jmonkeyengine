@@ -791,7 +791,7 @@ message-icon { font-size: 26px; flex-shrink: 0; color: var(--accent-hover);
     &.warning { color: var(--warning); }
     &.error { color: var(--bad); }
 }
-message-box { width: 420sp;
+message-box { width: 420sp; max-width: 100%;
     & window-content { padding: 18px 18px 14px 18px; gap: 18px; }
 }
 message-row { flex-direction: row; gap: 14px; }
@@ -838,7 +838,7 @@ status-bar {
     background: var(--surface);
     & progress { width: 120px; height: 6px; }
 }
-notifications { right: 16px; bottom: 16px; width: 330sp; gap: 8px; z-index: 800; }
+notifications { right: 16px; bottom: 16px; width: 330sp; max-width: 90%; gap: 8px; z-index: 800; }
 notification {
     flex-direction: row;
     gap: 10px;

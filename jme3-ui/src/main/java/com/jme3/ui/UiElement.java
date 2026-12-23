@@ -700,12 +700,26 @@ public class UiElement extends Node implements Styleable {
      * has appeared without having the focus.
      *
      * @param text the text
+     * @param now true if the user has just done this, to speak it instead of what
+     *     is spoken now
      */
-    protected final void announce(String text) {
+    protected final void announce(String text, boolean now) {
         Narrator narrator = root == null ? null : root.getContext().getNarrator();
-        if (narrator != null) {
+        if (narrator != null && now) {
+            narrator.sayNow(text);
+        } else if (narrator != null) {
             narrator.say(text);
         }
+    }
+
+    /**
+     * Returns which part of a longer text {@link #getSpokenValue} is, such as the
+     * number of the line. Another part is told as a whole.
+     *
+     * @return the number
+     */
+    protected int getSpokenLine() {
+        return 0;
     }
 
     /**

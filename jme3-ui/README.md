@@ -88,7 +88,7 @@ at any time:
 The narrator finds the names of most widgets by itself: from their text, the label before them or their tooltip. Give a
 name to everything else, also to objects of the game: `Interaction.of(chest).setSpokenName("Chest").setSpokenRole("container")`.
 Own widgets override `getSpokenValue`. `Narrator.say` tells what happens elsewhere, and `setTranslator` changes the
-English words such as "button". Implement `Speech` to use another voice, or a program that reads the screen.
+English words such as "button". Call `SystemSpeech.close` at the end of the game. Implement `Speech` to use another voice, or a program that reads the screen.
 
 ## Games
 

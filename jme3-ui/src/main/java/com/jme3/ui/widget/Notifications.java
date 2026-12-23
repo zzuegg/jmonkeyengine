@@ -175,7 +175,7 @@ public class Notifications extends UiElement implements UiRoot.Updating {
      */
     public Notice show(MessageKind kind, String title, String text) {
         Notice notice = new Notice(kind, title, text);
-        announce(title == null ? text : title + ", " + text);
+        announce(title == null ? text : title + ", " + text, false);
         notice.timeLeft = 4 + text.length() * 0.05f;
         notices.add(notice);
         add(notice);

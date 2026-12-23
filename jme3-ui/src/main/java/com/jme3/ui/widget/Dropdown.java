@@ -168,7 +168,7 @@ public class Dropdown<T> extends ValueElement<T> {
         if (option != null) {
             option.setState("lit", true);
             if (isSearchable()) {
-                announce(Narrator.textIn(option));
+                announce(Narrator.textIn(option), true);
             }
         }
     }

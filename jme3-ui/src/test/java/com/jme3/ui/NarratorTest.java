@@ -172,7 +172,7 @@ public class NarratorTest {
         range.css("width: 200px");
         show(new UiElement().addClass("row").add(new Label("Size"), range));
         assertEquals("Size, smallest, slider, 2", focus(panel.find("thumb", 0)));
-        assertEquals("Size, largest, slider, 8", focus(panel.find("thumb", 1)));
+        assertEquals("largest, slider, 8", focus(panel.find("thumb", 1)));
     }
 
     @Test

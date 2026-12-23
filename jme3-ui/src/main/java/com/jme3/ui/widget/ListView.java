@@ -74,6 +74,8 @@ public class ListView<T> extends ScrollPane {
     private float givenHeight = 26;
 
     private float givenWidth;
+    /** How much larger the rows have become since they were placed. */
+    private float grown = 1;
     private float rowHeight = 26;
     /** The smallest width of an item if several of them share a row, else 0. */
     private float tileWidth;
@@ -332,7 +334,10 @@ public class ListView<T> extends ScrollPane {
     @Override
     protected void onStyleChanged() {
         super.onStyleChanged();
+        float before = rowHeight;
         if (scaleRows()) {
+            // The same items stay in view.
+            grown *= rowHeight / before;
             refresh();
         }
     }
@@ -520,6 +525,17 @@ public class ListView<T> extends ScrollPane {
 
     /** Gives each visible item a row. */
     private void placeRows() {
+        if (grown != 1) {
+            float top = getScrollTop() * grown;
+            int chosen = lead.find();
+            float from = chosen < 0 ? -1 : topOf(chosen);
+            boolean inView = from >= top - 1 && from + rowHeight <= top + getViewHeight() * grown + 1;
+            grown = 1;
+            jumpTo(getScroll(false), top);
+            if (inView) {
+                jumpToRow(chosen, getScroll(false));
+            }
+        }
         int firstRow = Math.max(0, (int) Math.floor(getScroll(true) / rowHeight));
         int endRow = (int) Math.floor((getScroll(true) + getViewHeight()) / rowHeight) + 1;
         placeHeadings(firstRow, endRow);

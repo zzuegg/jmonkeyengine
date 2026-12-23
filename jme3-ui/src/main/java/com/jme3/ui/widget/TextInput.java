@@ -48,6 +48,8 @@ import java.util.function.Predicate;
  */
 public abstract class TextInput extends ValueElement<String> {
 
+    /** The problem that a narrator has told. */
+    private String told;
     private final TextEditor editor;
     private String hint = "";
     private final Label placeholder = new Label("");
@@ -139,14 +141,18 @@ public abstract class TextInput extends ValueElement<String> {
         setState("invalid", message != null);
         if (message == null || message.isEmpty() || getRoot() == null) {
             problem.close();
+            told = null;
             return;
         }
         problem.detachAllChildren();
         problem.add(new Label(message));
         if (!problem.isOpen()) {
             problem.open(this, Popup.Side.BELOW);
-            announce(message);
         }
+        if (!message.equals(told)) {
+            announce(message, false);
+        }
+        told = message;
     }
 
     @Override

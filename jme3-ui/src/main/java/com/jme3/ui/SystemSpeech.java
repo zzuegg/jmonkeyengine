@@ -40,6 +40,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.LinkedBlockingDeque;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -61,18 +62,36 @@ public class SystemSpeech implements Speech, AutoCloseable {
                 + " $s.SpeakAsyncCancelAll() }; if ($l.Length -gt 1) {"
                 + " [void]$s.SpeakAsync($l.Substring(1)) } }";
 
-    private static final String END = "";
+    /** A command line can't be longer than about 128 KB, and nobody wants to listen for longer. */
+    private static final int MOST_LETTERS = 2000;
+    private static final int MOST_FAILURES = 3;
 
-    private final LinkedBlockingDeque<String> waiting = new LinkedBlockingDeque<>();
+    /** A text to speak, or none to stop. */
+    private static final class Line {
+        /** A minus sign to interrupt or a plus sign to go on, and then the text. */
+        private final String text;
+        private final int turn;
+
+        Line(String text, int turn) {
+            this.text = text;
+            this.turn = turn;
+        }
+    }
+
+    private final LinkedBlockingDeque<Line> waiting = new LinkedBlockingDeque<>();
     private final boolean windows;
     private final boolean mac;
-    private final Thread thread;
+    /** Counts the interruptions, so that a text that is just starting can be stopped too. */
+    private final AtomicInteger turn = new AtomicInteger();
+    private Thread thread;
     private volatile boolean closed;
-
     /** The program that reads texts on Windows, or speaks the current one on macOS. */
     private volatile Process process;
+    private int failures;
 
-    /** Creates a voice. Its program starts with the first text. */
+    /**
+     * Creates a voice. Its program starts with the first text.
+     */
     public SystemSpeech() {
         this(System.getProperty("os.name", ""));
     }
@@ -81,46 +100,59 @@ public class SystemSpeech implements Speech, AutoCloseable {
         String name = system.toLowerCase(Locale.ROOT);
         windows = name.startsWith("windows");
         mac = name.startsWith("mac");
-        // Starting a program can take longer than a frame.
-        thread = new Thread(this::run, "Speech");
-        thread.setDaemon(true);
-        thread.start();
     }
 
     @Override
-    public void speak(String text, boolean interrupt) {
+    public synchronized void speak(String text, boolean interrupt) {
         // One line each, because that is how they are sent.
-        String line = text.replaceAll("\\s+", " ").trim();
+        String line = shorten(text.replaceAll("[\\s\\p{Cntrl}]+", " ").trim());
         if (closed || line.isEmpty()) {
             return;
         }
         if (interrupt) {
-            waiting.clear();
-            interruptMac();
+            interrupt();
         }
-        waiting.add((interrupt ? "-" : "+") + line);
-    }
-
-    @Override
-    public void stop() {
-        if (!closed) {
-            waiting.clear();
-            interruptMac();
-            waiting.add("-");
+        waiting.add(new Line((interrupt ? "-" : "+") + line, turn.get()));
+        if (thread == null) {
+            // Starting a program can take longer than a frame.
+            thread = new Thread(this::run, "Speech");
+            thread.setDaemon(true);
+            thread.start();
         }
     }
 
-    /** Stops speaking and ends the program. */
+    private static String shorten(String text) {
+        if (text.length() <= MOST_LETTERS) {
+            return text;
+        }
+        int end = text.lastIndexOf(' ', MOST_LETTERS);
+        return text.substring(0, end > MOST_LETTERS / 2 ? end : text.offsetByCodePoints(0,
+                text.codePointCount(0, MOST_LETTERS) - 1));
+    }
+
     @Override
-    public void close() {
+    public synchronized void stop() {
+        if (!closed && thread != null) {
+            interrupt();
+            waiting.add(new Line("-", turn.get()));
+        }
+    }
+
+    /**
+     * Stops speaking and ends the program.
+     */
+    @Override
+    public synchronized void close() {
         if (!closed) {
             stop();
             closed = true;
-            waiting.add(END);
+            waiting.add(new Line("", turn.get()));
         }
     }
 
-    private void interruptMac() {
+    private void interrupt() {
+        turn.incrementAndGet();
+        waiting.clear();
         Process now = process;
         if (mac && now != null) {
             now.destroy();
@@ -129,18 +161,21 @@ public class SystemSpeech implements Speech, AutoCloseable {
 
     private void run() {
         try {
-            for (String line = waiting.take(); !line.equals(END); line = waiting.take()) {
-                send(line);
+            for (Line line = waiting.take(); !line.text.isEmpty(); line = waiting.take()) {
+                try {
+                    send(line);
+                    failures = 0;
+                } catch (IOException ex) {
+                    LOGGER.log(Level.WARNING, "Could not speak: {0}", ex.getMessage());
+                    if (++failures == MOST_FAILURES) {
+                        // There is no such program.
+                        closed = true;
+                        break;
+                    }
+                }
             }
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
-        } catch (IOException ex) {
-            LOGGER.log(
-                    Level.WARNING,
-                    "This system has no program to speak with: {0}",
-                    ex.getMessage());
-            closed = true;
-            waiting.clear();
         } finally {
             Process last = process;
             if (last != null) {
@@ -149,19 +184,23 @@ public class SystemSpeech implements Speech, AutoCloseable {
         }
     }
 
-    private void send(String line) throws IOException, InterruptedException {
+    private void send(Line line) throws IOException, InterruptedException {
+        String text = line.text;
         if (windows) {
             if (process == null || !process.isAlive()) {
-                process = start(command(line), true);
+                process = start(command(text), true);
             }
-            process.getOutputStream().write((line + "\n").getBytes(StandardCharsets.UTF_8));
+            process.getOutputStream().write((text + "\n").getBytes(StandardCharsets.UTF_8));
             process.getOutputStream().flush();
         } else if (mac) {
-            if (line.length() > 1) {
-                Process say = start(command(line), true);
+            if (text.length() > 1) {
+                Process say = start(command(text), true);
                 process = say;
+                if (line.turn != turn.get()) {
+                    say.destroy();
+                }
                 try (OutputStream out = say.getOutputStream()) {
-                    out.write(line.substring(1).getBytes(StandardCharsets.UTF_8));
+                    out.write(text.substring(1).getBytes(StandardCharsets.UTF_8));
                 } catch (IOException ex) {
                     // It was interrupted before it had read everything.
                     LOGGER.log(Level.FINE, "Speaking was interrupted", ex);
@@ -169,11 +208,11 @@ public class SystemSpeech implements Speech, AutoCloseable {
                 say.waitFor();
             }
         } else {
-            if (line.startsWith("-")) {
+            if (text.startsWith("-")) {
                 start(List.of("spd-say", "--cancel"), false).waitFor();
             }
-            if (line.length() > 1) {
-                start(command(line), false).waitFor();
+            if (text.length() > 1) {
+                start(command(text), false).waitFor();
             }
         }
     }

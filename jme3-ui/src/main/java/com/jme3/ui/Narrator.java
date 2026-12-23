@@ -38,6 +38,8 @@ import com.jme3.ui.event.Interaction;
 import com.jme3.ui.widget.Label;
 import com.jme3.ui.widget.RichText;
 import com.jme3.ui.widget.Span;
+import com.jme3.ui.widget.ValueElement;
+import com.jme3.ui.widget.Window;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -71,6 +73,7 @@ public class Narrator {
 
     /** How long to wait until a list has scrolled to its item. */
     private static final float PATIENCE = 0.5f;
+    private static final int MOST_MESSAGES = 5;
 
     private static final Map<String, String> ROLES = new HashMap<>();
 
@@ -175,12 +178,19 @@ public class Narrator {
 
     private float waited;
     private String value = "";
+    private int line;
     private String state = "";
     private String changed;
     private float unchanged;
     private Spatial hovered;
     private boolean hoverTold = true;
     private float hoverTime;
+    private float pointerX;
+    private float pointerY;
+    private float sinceMoved = PAUSE * 2;
+    /** Texts of others that the voice has probably not finished, and how long it needs. */
+    private final List<String> messages = new ArrayList<>();
+    private float messageTime;
 
     /**
      * Creates a narrator.
@@ -209,6 +219,7 @@ public class Narrator {
         focus = null;
         hovered = null;
         around = List.of();
+        messages.clear();
     }
 
     /**
@@ -255,13 +266,47 @@ public class Narrator {
     }
 
     /**
-     * Speaks a text after what is spoken now, for example a message that has appeared.
+     * Speaks a text after what is spoken now, for example a message that has appeared. If the user
+     * goes on before it can be heard, it is told again behind what they do.
      *
      * @param text the text
      */
     public void say(String text) {
-        if (enabled && !text.isEmpty()) {
+        if (enabled && !text.isBlank() && !messages.contains(text)) {
+            if (messages.size() == MOST_MESSAGES) {
+                messages.remove(0);
+            }
+            messages.add(text);
+            messageTime = Math.max(messageTime, 0) + timeFor(text);
             speech.speak(text, false);
+        }
+    }
+
+    /**
+     * Speaks a text at once, instead of what is spoken now.
+     *
+     * @param text the text
+     */
+    public void sayNow(String text) {
+        if (enabled) {
+            interrupt(text);
+        }
+    }
+
+    /** Guesses how long a voice needs. */
+    private static float timeFor(String text) {
+        return 0.8f + text.length() * 0.075f;
+    }
+
+    private void interrupt(String text) {
+        if (text.isBlank()) {
+            return;
+        }
+        speech.speak(text, true);
+        messageTime = messages.isEmpty() ? 0 : timeFor(text);
+        for (String message : messages) {
+            messageTime += timeFor(message);
+            speech.speak(message, false);
         }
     }
 
@@ -275,6 +320,11 @@ public class Narrator {
             pending = focus != null;
             waited = 0;
             changed = null;
+            hoverTold = true;
+        }
+        messageTime -= tpf;
+        if (messageTime <= 0) {
+            messages.clear();
         }
         if (pending) {
             waited += tpf;
@@ -282,18 +332,22 @@ public class Narrator {
         } else if (focus != null) {
             tellChanges(tpf);
         }
+        sinceMoved = input.getPointerX() == pointerX && input.getPointerY() == pointerY ? sinceMoved + tpf : 0;
+        pointerX = input.getPointerX();
+        pointerY = input.getPointerY();
         Spatial below = followsPointer ? findUseful(input) : null;
         if (below != hovered) {
             hovered = below;
             hoverTime = 0;
-            hoverTold = below == null;
+            // What moves below a pointer that rests is not what the user looks for.
+            hoverTold = below == null || sinceMoved > PAUSE;
         }
         hoverTime += tpf;
         if (!hoverTold && hoverTime >= PAUSE) {
             hoverTold = true;
             // A click tells it with the focus.
             if (hovered != focus) {
-                speak(withHint(hovered), true);
+                interrupt(withHint(hovered));
             }
         }
     }
@@ -344,12 +398,6 @@ public class Narrator {
         return null;
     }
 
-    private void speak(String text, boolean interrupt) {
-        if (!text.isEmpty()) {
-            speech.speak(text, interrupt);
-        }
-    }
-
     private void tellFocus() {
         String now = valueOf(focus);
         if (now == null) {
@@ -360,6 +408,7 @@ public class Narrator {
         }
         pending = false;
         value = now;
+        line = lineOf(focus);
         state = stateOf(focus);
         List<Spatial> path = new ArrayList<>();
         for (Spatial p = focus; p != null; p = p.getParent()) {
@@ -373,22 +422,23 @@ public class Narrator {
         }
         around = path;
         parts.add(withHint(focus));
-        speak(join(parts), true);
+        interrupt(join(parts));
     }
 
     private void tellChanges(float tpf) {
         String now = valueOf(focus);
         String nowState = stateOf(focus);
-        if (now == null || now.equals(value) && nowState.equals(state)) {
+        int nowLine = lineOf(focus);
+        if (now == null || nowLine == line && now.equals(value) && nowState.equals(state)) {
             changed = null;
             return;
         }
         String letter =
-                focus instanceof UiElement && ((UiElement) focus).isSpokenByLetter()
+                nowLine == line && focus instanceof UiElement && ((UiElement) focus).isSpokenByLetter()
                         ? difference(value, now)
                         : null;
         if (letter == null) {
-            String next = now + '\n' + nowState;
+            String next = nowLine + "\n" + now + '\n' + nowState;
             unchanged = next.equals(changed) ? unchanged + tpf : 0;
             changed = next;
             if (unchanged < PAUSE) {
@@ -399,39 +449,52 @@ public class Narrator {
         parts.add(
                 letter != null
                         ? letter
-                        : now.equals(value) ? "" : now.isEmpty() ? translate("empty") : now);
+                        : now.equals(value) && nowLine == line ? "" : now.isEmpty() ? translate("empty") : now);
         parts.add(nowState.equals(state) ? "" : nowState);
         value = now;
+        line = nowLine;
         state = nowState;
         changed = null;
-        speak(join(parts), true);
+        interrupt(join(parts));
     }
 
-    /** Returns the letter that was typed or deleted, or null if more has changed. */
+    /** Returns the text that was typed or deleted, or null if nothing of the old one is left. */
     private String difference(String before, String after) {
-        String longer = before.length() > after.length() ? before : after;
-        String shorter = longer == before ? after : before;
+        int shorter = Math.min(before.length(), after.length());
         int start = 0;
-        while (start < shorter.length() && shorter.charAt(start) == longer.charAt(start)) {
+        while (start < shorter && before.charAt(start) == after.charAt(start)) {
             start++;
         }
-        int length = longer.length() - shorter.length();
-        // Two chars can be one letter, and its second half can be all that differs.
-        if (start > 0
-                && start < longer.length()
-                && Character.isLowSurrogate(longer.charAt(start))) {
+        int end = 0;
+        while (end < shorter - start
+                && before.charAt(before.length() - 1 - end) == after.charAt(after.length() - 1 - end)) {
+            end++;
+        }
+        // Two chars can be one letter, and only one of them can differ.
+        if (start > 0 && Character.isHighSurrogate(before.charAt(start - 1))) {
             start--;
         }
-        if (length == 0
-                || start + length > longer.length()
-                || longer.codePointCount(start, start + length) != 1
-                || !longer.substring(start + length).equals(shorter.substring(start))) {
+        if (end > 0 && Character.isLowSurrogate(before.charAt(before.length() - end))) {
+            end--;
+        }
+        String typed = after.substring(start, after.length() - end);
+        String deleted = before.substring(start, before.length() - end);
+        String text = typed.isEmpty() ? deleted : typed;
+        if (before.equals(after) || start == 0 && end == 0 && text.codePointCount(0, text.length()) != 1
+                && !before.isEmpty()) {
             return null;
         }
-        String letter = longer.substring(start, start + length);
-        return letter.equals(" ")
-                ? translate("space")
-                : letter.equals("\n") ? translate("new line") : letter;
+        return textOfLetter(text);
+    }
+
+    /**
+     * Returns what to speak for a letter, because spaces can't be heard.
+     *
+     * @param letter one letter or a longer text
+     * @return the text
+     */
+    public String textOfLetter(String letter) {
+        return letter.equals(" ") ? translate("space") : letter.equals("\n") ? translate("new line") : letter;
     }
 
     // --------------------------------------------------------- description
@@ -461,15 +524,13 @@ public class Narrator {
                 : join(List.of(describe(s, name), name.equalsIgnoreCase(hint) ? "" : hint));
     }
 
-    /** Returns the name that something was given, or the title of a window. */
+    /** Returns the name that something was given, the label of a value, or the title of a window. */
     private String ownNameOf(Spatial s) {
         Interaction interaction = Interaction.peek(s);
         if (interaction != null && !interaction.getSpokenName().isEmpty()) {
             return interaction.getSpokenName();
         }
-        return s instanceof UiElement && ((UiElement) s).isStyleType("window")
-                ? ((UiElement) s).findSpokenName(this)
-                : "";
+        return s instanceof ValueElement || s instanceof Window ? ((UiElement) s).findSpokenName(this) : "";
     }
 
     private String nameOf(Spatial s) {
@@ -503,6 +564,10 @@ public class Narrator {
         return translate(role);
     }
 
+    private static int lineOf(Spatial s) {
+        return s instanceof UiElement ? ((UiElement) s).getSpokenLine() : 0;
+    }
+
     private String valueOf(Spatial s) {
         if (!(s instanceof UiElement)) {
             return "";
@@ -517,7 +582,7 @@ public class Narrator {
         if (s instanceof UiElement) {
             UiElement e = (UiElement) s;
             if (e.isStyleType("switch")) {
-                parts.add(translate(e.hasState("checked") ? "on" : "off"));
+                parts.add(e.hasState("mixed") ? "" : translate(e.hasState("checked") ? "on" : "off"));
             } else if (e.isStyleType("checkbox")) {
                 parts.add(
                         e.hasState("mixed")

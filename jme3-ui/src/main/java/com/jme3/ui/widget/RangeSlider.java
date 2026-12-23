@@ -36,7 +36,6 @@ import com.jme3.math.Vector2f;
 import com.jme3.ui.Narrator;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.event.EventType;
-import com.jme3.ui.event.Interaction;
 import com.jme3.ui.event.KeyEvent;
 import com.jme3.ui.event.PointerEvent;
 import com.jme3.ui.event.UiEvent;
@@ -62,14 +61,8 @@ public class RangeSlider extends ValueElement<Vector2f> {
 
         @Override
         protected String findSpokenName(Narrator narrator) {
-            Interaction whole = RangeSlider.this.getInteraction();
-            // A name that was set is told with what is around the thumb.
-            String name =
-                    whole.getSpokenName().isEmpty()
-                            ? RangeSlider.this.findSpokenName(narrator)
-                            : "";
-            String end = narrator.translate(index == 0 ? "smallest" : "largest");
-            return name.isEmpty() ? end : name + ", " + end;
+            // The name of the slider is told with what is around the thumb.
+            return narrator.translate(index == 0 ? "smallest" : "largest");
         }
 
         @Override

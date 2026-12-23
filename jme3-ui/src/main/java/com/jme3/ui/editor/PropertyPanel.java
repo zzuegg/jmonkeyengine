@@ -237,10 +237,12 @@ public class PropertyPanel extends UiElement {
         if (pass > 0) {
             return this;
         }
-        if (editor.getInteraction().getSpokenName().isEmpty()) {
-            editor.getInteraction().setSpokenName(name);
-        }
         UiElement row = new UiElement("property").add(new Label(name).addClass("name"), editor.addClass("editor"));
+        // A value is named by itself. What is in other elements comes after the name, for example that of a button.
+        UiElement named = editor instanceof ValueElement ? editor : row;
+        if (named.getInteraction().getSpokenName().isEmpty()) {
+            named.getInteraction().setSpokenName(name);
+        }
         if (shared != null) {
             properties.forEach(property -> property.row = row);
         }

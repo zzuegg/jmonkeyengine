@@ -43,10 +43,10 @@ button {
     &:focus-visible { box-shadow: var(--focus); }
     &:disabled { opacity: 1; color: var(--off); border-color: var(--off); background: transparent; }
     &.primary { border-color: var(--accent); }
-    &.danger { color: #000000; &:hover { background: #ffb0a8; } }
+    &.danger { color: #000000; &:hover, &:pressed { background: #ffd0cb; } }
     &.quiet:hover, &.quiet:pressed { background: var(--pointed); }
     &.quiet:checked { background: var(--accent); }
-    &.primary:disabled, &.danger:disabled { color: var(--off); border-color: var(--off); background: transparent; }
+    &.primary:disabled, &.danger:disabled, &.quiet:disabled, &:checked:disabled, &.quiet:checked:disabled { color: var(--off); border-color: var(--off); background: transparent; }
 }
 checkbox:disabled, switch:disabled, radio:disabled { opacity: 1; color: var(--off); }
 checkbox mark, radio mark { border-color: var(--line); }
@@ -89,6 +89,7 @@ rich-text .code { background: #333333; }
 link { text-decoration: underline; color: var(--accent);
     &:focus-visible { background: var(--accent); color: var(--on-accent); }
 }
+calendar-day:disabled, calendar-cell:disabled { opacity: 1; color: var(--off); text-decoration: line-through; }
 calendar-title:hover, calendar-arrow:hover { background: var(--pointed); }
 
 /* ---------------------------------------------------------- menus and lists */
@@ -96,8 +97,8 @@ calendar-title:hover, calendar-arrow:hover { background: var(--pointed); }
 scroll-bar { & thumb { background: #b0b0b0; } &:hover thumb, &:dragging thumb { background: var(--accent); } }
 popup, drag-label, tooltip, chart-tip, window, notification, graph-node { background: #000000; border-color: var(--line); }
 menu separator { background: var(--line); }
-menu-item:disabled { color: var(--off); }
-menu-item:focus .shortcut { color: var(--on-accent); }
+menu-item:disabled, option:disabled { color: var(--off); }
+menu-item:focus .shortcut, menu-item:open .shortcut { color: var(--on-accent); }
 menu-bar menu-title:hover, menu-bar menu-title:open { background: var(--chosen); }
 menu-bar menu-title:focus-visible { box-shadow: var(--focus); }
 list-view:focus-visible { border-color: var(--accent); box-shadow: var(--focus-inside); }

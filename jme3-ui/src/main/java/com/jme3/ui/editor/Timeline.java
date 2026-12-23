@@ -235,7 +235,6 @@ public class Timeline extends UiElement implements UiRoot.Updating {
     private Object pressed;
     private long seen;
 
-    /** Draws everything beside the names. */
     /** Returns the height of a track, which grows with the texts. */
     private float row() {
         return ROW * getTextScale();
@@ -246,6 +245,7 @@ public class Timeline extends UiElement implements UiRoot.Updating {
         return RULER * getTextScale();
     }
 
+    /** Draws everything beside the names. */
     private final class Area extends UiElement {
         Area() {
             super("track-area");

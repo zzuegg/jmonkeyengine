@@ -189,7 +189,7 @@ public class TimeField extends PartField<LocalTime> {
     @Override
     String describe(LocalTime value, Locale language) {
         return DateTimeFormatter.ofLocalizedTime(
-                        value.getSecond() == 0 ? FormatStyle.SHORT : FormatStyle.MEDIUM)
+                        seconds ? FormatStyle.MEDIUM : FormatStyle.SHORT)
                 .withLocale(language)
                 .format(value);
     }

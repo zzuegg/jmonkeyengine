@@ -201,7 +201,6 @@ public class CodeEditor extends ValueElement<String> {
     private float cell;
     private Place caret = new Place(0, 0);
     private Place anchor = caret;
-    private int spokenLine;
     private float wantedX = Float.NaN;
     private float blink;
     private String composed = "";
@@ -497,10 +496,12 @@ public class CodeEditor extends ValueElement<String> {
 
     @Override
     protected boolean isSpokenByLetter() {
-        // Another line is told as a whole.
-        boolean same = caret.line == spokenLine;
-        spokenLine = caret.line;
-        return same;
+        return true;
+    }
+
+    @Override
+    protected int getSpokenLine() {
+        return caret.line;
     }
 
     private Place first() {
@@ -922,10 +923,14 @@ public class CodeEditor extends ValueElement<String> {
             case KeyInput.KEY_LEFT:
             case KeyInput.KEY_RIGHT:
                 boolean right = e.getKeyCode() == KeyInput.KEY_RIGHT;
+                int line = caret.line;
                 if (caret.equals(anchor) || shift) {
                     moveTo(document.move(caret, right, word), shift);
                 } else {
                     moveTo(right ? last() : first(), false);
+                }
+                if (caret.line == line) {
+                    TextEditor.tellLetter(this, document.getLine(line), caret.column);
                 }
                 return true;
             case KeyInput.KEY_UP:

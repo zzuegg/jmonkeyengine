@@ -452,7 +452,7 @@ public class Table<T> extends UiElement {
     private void resize(Column<T> column, float start, PointerEvent e) {
         Vector2f p = e.getPoint(column.title);
         if (p != null) {
-            column.width = Math.max(MIN_WIDTH, p.x);
+            column.width = Math.max(MIN_WIDTH * widthScale, p.x);
             arrangeAgain();
         }
     }
