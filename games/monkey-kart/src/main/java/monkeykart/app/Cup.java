@@ -21,6 +21,8 @@ public final class Cup {
     /** From 0 to 1. */
     public final float difficulty;
     private final Driver player;
+    /** The best first. Rivals stay as good as they are for the whole cup. */
+    private final List<Driver> rivals;
     private final Map<Driver, Integer> points = new EnumMap<>(Driver.class);
     /** The order at the end of the last race. */
     private List<Driver> lastOrder;
@@ -32,6 +34,7 @@ public final class Cup {
         this.player = player;
         this.difficulty = difficulty;
         List<Driver> field = RaceSetup.forPlayer(tracks.get(0), player, difficulty, seed).drivers;
+        rivals = List.copyOf(field.subList(1, field.size()));
         for (Driver driver : field) {
             points.put(driver, 0);
         }
@@ -56,7 +59,8 @@ public final class Cup {
         List<Driver> drivers = standings();
         drivers.remove(player);
         drivers.add(0, player);
-        return new RaceSetup(RaceSetup.Mode.CUP, tracks.get(racesDone), drivers, 1, difficulty, seed);
+        return new RaceSetup(RaceSetup.Mode.CUP, tracks.get(racesDone), drivers, 1, difficulty, seed,
+                rivals);
     }
 
     /** Gives everyone their points. @param order the drivers, the winner first */

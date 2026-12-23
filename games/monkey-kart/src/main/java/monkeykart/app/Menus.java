@@ -29,7 +29,7 @@ public final class Menus extends BaseAppState {
     private static final float PAGE_HEIGHT = 720f;
     /** A button that was held to drive must not press one in the results. */
     private static final float SAFE_TIME = 0.6f;
-    private static final float LARGE_TEXT = 1.25f;
+    static final float LARGE_TEXT = 1.25f;
     private static final String CUP = "Mango Cup";
     private static final String[] LEVELS = {"Easy", "Medium", "Hard"};
     private static final float[] SKILLS = {0.25f, 0.6f, 0.95f};
@@ -128,6 +128,8 @@ public final class Menus extends BaseAppState {
 
     @Override
     protected void cleanup(Application app) {
+        // Also when the window was closed while a page with settings was open.
+        records.save();
         close();
         if (music != null) {
             music.stop();
@@ -317,7 +319,12 @@ public final class Menus extends BaseAppState {
                 button("Options", () -> showOptions(this::showTitle)),
                 button("Quit", () -> getApplication().stop()));
         UiElement logo = new UiElement().add(label("Canopy", "logo"), label("Kart", "logo", "second"));
-        open(page("title-page").add(logo, choices), null, go);
+        UiElement page = page("title-page").add(logo, choices);
+        if (records.isOn("large")) {
+            // The name of the game needs no help, but the choices need its place.
+            page.addClass("large");
+        }
+        open(page, null, go);
     }
 
     private void showOptions(Runnable back) {

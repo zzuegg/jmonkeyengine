@@ -55,6 +55,7 @@ button {
 .logo { font-size: 128px; line-height: 0.86; color: var(--accent); letter-spacing: 0;
     text-outline-width: 5; text-outline-color: #4a1d05; text-shadow: 0 9px 0 rgba(48, 18, 3, 0.85); }
 .logo.second { color: #ff7a2e; margin: 0 0 0 74px; }
+.large .logo { font-size: 96px; }
 .choices { gap: 14px; width: 330sp; }
 .choices button { font-size: 30px; justify-content: start; }
 

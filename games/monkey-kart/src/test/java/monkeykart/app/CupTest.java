@@ -63,6 +63,22 @@ class CupTest {
     }
 
     @Test
+    void rivalsStayAsGoodAsTheyAre() {
+        Cup cup = cup();
+        RaceSetup first = cup.nextRace(1L);
+        List<Driver> order = cup.standings();
+        Collections.reverse(order);
+        cup.finishRace(order);
+        RaceSetup second = cup.nextRace(2L);
+        HashSet<Float> skills = new HashSet<>();
+        for (Driver rival : first.drivers.subList(1, RaceSetup.FIELD)) {
+            assertEquals(first.skill(rival), second.skill(rival));
+            skills.add(first.skill(rival));
+        }
+        assertEquals(RaceSetup.FIELD - 1, skills.size());
+    }
+
+    @Test
     void theLastRaceDecidesBetweenEqualPoints() {
         Cup cup = cup();
         List<Driver> order = new ArrayList<>(cup.standings());
