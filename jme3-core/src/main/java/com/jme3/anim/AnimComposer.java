@@ -41,6 +41,7 @@ import com.jme3.export.OutputCapsule;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
 import com.jme3.scene.control.AbstractControl;
+import com.jme3.scene.control.ParallelControl;
 import com.jme3.util.clone.Cloner;
 import java.io.IOException;
 import java.util.*;
@@ -51,7 +52,7 @@ import java.util.*;
  *
  * @author Nehon
  */
-public class AnimComposer extends AbstractControl {
+public class AnimComposer extends AbstractControl implements ParallelControl {
 
     /**
      * The name of the default layer.
@@ -393,6 +394,29 @@ public class AnimComposer extends AbstractControl {
      */
     public Set<String> getAnimClipsNames() {
         return Collections.unmodifiableSet(animClipMap.keySet());
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>This is the case as long as all current actions play or blend animation
+     * clips that animate this spatial or its descendants. Other actions can
+     * contain arbitrary tweens, for example to call methods of the application.
+     *
+     * <p>Joints are assumed to belong to an armature whose
+     * {@link SkinningControl} is attached to this spatial or below.
+     */
+    @Override
+    public boolean canUpdateInParallel() {
+        if (getClass() != AnimComposer.class) {
+            return false;
+        }
+        for (AnimLayer layer : layers.values()) {
+            if (!layer.canUpdateInParallel(spatial)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

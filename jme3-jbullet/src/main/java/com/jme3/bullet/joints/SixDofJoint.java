@@ -60,6 +60,8 @@ import java.util.LinkedList;
  */
 public class SixDofJoint extends PhysicsJoint {
 
+    private Matrix3f rotA = new Matrix3f();
+    private Matrix3f rotB = new Matrix3f();
     private boolean useLinearReferenceFrameA = true;
     private LinkedList<RotationalLimitMotor> rotationalMotors = new LinkedList<>();
     private TranslationalLimitMotor translationalMotor;
@@ -85,6 +87,8 @@ public class SixDofJoint extends PhysicsJoint {
     public SixDofJoint(PhysicsRigidBody nodeA, PhysicsRigidBody nodeB, Vector3f pivotA, Vector3f pivotB, Matrix3f rotA, Matrix3f rotB, boolean useLinearReferenceFrameA) {
         super(nodeA, nodeB, pivotA, pivotB);
         this.useLinearReferenceFrameA = useLinearReferenceFrameA;
+        this.rotA.set(rotA);
+        this.rotB.set(rotB);
 
         Transform transA = new Transform(Converter.convert(rotA));
         Converter.convert(pivotA, transA.origin);
@@ -172,10 +176,14 @@ public class SixDofJoint extends PhysicsJoint {
         super.read(im);
         InputCapsule capsule = im.getCapsule(this);
 
-        Transform transA = new Transform(Converter.convert(new Matrix3f()));
+        rotA = (Matrix3f) capsule.readSavable("rotA", new Matrix3f());
+        rotB = (Matrix3f) capsule.readSavable("rotB", new Matrix3f());
+        useLinearReferenceFrameA = capsule.readBoolean("useLinearReferenceFrameA", true);
+
+        Transform transA = new Transform(Converter.convert(rotA));
         Converter.convert(pivotA, transA.origin);
 
-        Transform transB = new Transform(Converter.convert(new Matrix3f()));
+        Transform transB = new Transform(Converter.convert(rotB));
         Converter.convert(pivotB, transB.origin);
         constraint = new Generic6DofConstraint(nodeA.getObjectId(), nodeB.getObjectId(), transA, transB, useLinearReferenceFrameA);
         gatherMotors();
@@ -210,6 +218,9 @@ public class SixDofJoint extends PhysicsJoint {
     public void write(JmeExporter ex) throws IOException {
         super.write(ex);
         OutputCapsule capsule = ex.getCapsule(this);
+        capsule.write(rotA, "rotA", new Matrix3f());
+        capsule.write(rotB, "rotB", new Matrix3f());
+        capsule.write(useLinearReferenceFrameA, "useLinearReferenceFrameA", true);
         capsule.write(angularUpperLimit, "angularUpperLimit", new Vector3f(Vector3f.POSITIVE_INFINITY));
         capsule.write(angularLowerLimit, "angularLowerLimit", new Vector3f(Vector3f.NEGATIVE_INFINITY));
         capsule.write(linearUpperLimit, "linearUpperLimit", new Vector3f(Vector3f.POSITIVE_INFINITY));

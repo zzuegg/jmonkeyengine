@@ -536,12 +536,198 @@ public class Image extends NativeObject implements Savable /*, Cloneable*/ {
          * 10-bit red, green, and blue with 2-bit alpha.
          */
         RGB10A2(32),
+
+        /**
+         * 8-bit normalized red. Unlike {@link #Luminance8}, green and blue are
+         * sampled as zero.
+         *
+         * Requires OpenGL 3.0 or OpenGL ES 3.0.
+         */
+        R8(8),
+
+        /**
+         * 8-bit normalized red and green. Blue is sampled as zero.
+         *
+         * Requires OpenGL 3.0 or OpenGL ES 3.0.
+         */
+        RG8(16),
+
+        /**
+         * 16-bit normalized red.
+         *
+         * Requires OpenGL 3.0. Not available in OpenGL ES.
+         */
+        R16(16),
+
+        /**
+         * 16-bit normalized red and green.
+         *
+         * Requires OpenGL 3.0. Not available in OpenGL ES.
+         */
+        RG16(32),
+
+        /**
+         * 16-bit normalized red, green and blue.
+         *
+         * Requires OpenGL 3.0. Not available in OpenGL ES.
+         */
+        RGB16(48),
+
+        /**
+         * 16-bit normalized red, green, blue and alpha.
+         *
+         * Requires OpenGL 3.0. Not available in OpenGL ES.
+         */
+        RGBA16(64),
+
+        /**
+         * EAC compression, unsigned normalized red.
+         *
+         * Requires {@link Caps#TextureCompressionETC2}.
+         */
+        EAC_R11(4, false, true, false),
+
+        /**
+         * EAC compression, signed normalized red.
+         *
+         * Requires {@link Caps#TextureCompressionETC2}.
+         */
+        SIGNED_EAC_R11(4, false, true, false),
+
+        /**
+         * EAC compression, unsigned normalized red and green.
+         *
+         * Requires {@link Caps#TextureCompressionETC2}.
+         */
+        EAC_RG11(8, false, true, false),
+
+        /**
+         * EAC compression, signed normalized red and green.
+         *
+         * Requires {@link Caps#TextureCompressionETC2}.
+         */
+        SIGNED_EAC_RG11(8, false, true, false),
+
+        /**
+         * ASTC low dynamic range compression, RGBA, 4x4 pixel blocks
+         * (8.00 bits per pixel).
+         *
+         * Requires {@link Caps#TextureCompressionASTC}.
+         */
+        ASTC_4x4(4, 4),
+
+        /**
+         * ASTC low dynamic range compression, RGBA, 5x4 pixel blocks
+         * (6.40 bits per pixel).
+         *
+         * Requires {@link Caps#TextureCompressionASTC}.
+         */
+        ASTC_5x4(5, 4),
+
+        /**
+         * ASTC low dynamic range compression, RGBA, 5x5 pixel blocks
+         * (5.12 bits per pixel).
+         *
+         * Requires {@link Caps#TextureCompressionASTC}.
+         */
+        ASTC_5x5(5, 5),
+
+        /**
+         * ASTC low dynamic range compression, RGBA, 6x5 pixel blocks
+         * (4.27 bits per pixel).
+         *
+         * Requires {@link Caps#TextureCompressionASTC}.
+         */
+        ASTC_6x5(6, 5),
+
+        /**
+         * ASTC low dynamic range compression, RGBA, 6x6 pixel blocks
+         * (3.56 bits per pixel).
+         *
+         * Requires {@link Caps#TextureCompressionASTC}.
+         */
+        ASTC_6x6(6, 6),
+
+        /**
+         * ASTC low dynamic range compression, RGBA, 8x5 pixel blocks
+         * (3.20 bits per pixel).
+         *
+         * Requires {@link Caps#TextureCompressionASTC}.
+         */
+        ASTC_8x5(8, 5),
+
+        /**
+         * ASTC low dynamic range compression, RGBA, 8x6 pixel blocks
+         * (2.67 bits per pixel).
+         *
+         * Requires {@link Caps#TextureCompressionASTC}.
+         */
+        ASTC_8x6(8, 6),
+
+        /**
+         * ASTC low dynamic range compression, RGBA, 8x8 pixel blocks
+         * (2.00 bits per pixel).
+         *
+         * Requires {@link Caps#TextureCompressionASTC}.
+         */
+        ASTC_8x8(8, 8),
+
+        /**
+         * ASTC low dynamic range compression, RGBA, 10x5 pixel blocks
+         * (2.56 bits per pixel).
+         *
+         * Requires {@link Caps#TextureCompressionASTC}.
+         */
+        ASTC_10x5(10, 5),
+
+        /**
+         * ASTC low dynamic range compression, RGBA, 10x6 pixel blocks
+         * (2.13 bits per pixel).
+         *
+         * Requires {@link Caps#TextureCompressionASTC}.
+         */
+        ASTC_10x6(10, 6),
+
+        /**
+         * ASTC low dynamic range compression, RGBA, 10x8 pixel blocks
+         * (1.60 bits per pixel).
+         *
+         * Requires {@link Caps#TextureCompressionASTC}.
+         */
+        ASTC_10x8(10, 8),
+
+        /**
+         * ASTC low dynamic range compression, RGBA, 10x10 pixel blocks
+         * (1.28 bits per pixel).
+         *
+         * Requires {@link Caps#TextureCompressionASTC}.
+         */
+        ASTC_10x10(10, 10),
+
+        /**
+         * ASTC low dynamic range compression, RGBA, 12x10 pixel blocks
+         * (1.07 bits per pixel).
+         *
+         * Requires {@link Caps#TextureCompressionASTC}.
+         */
+        ASTC_12x10(12, 10),
+
+        /**
+         * ASTC low dynamic range compression, RGBA, 12x12 pixel blocks
+         * (0.89 bits per pixel).
+         *
+         * Requires {@link Caps#TextureCompressionASTC}.
+         */
+        ASTC_12x12(12, 12),
         ;
 
         private int bpp;
         private boolean isDepth;
         private boolean isCompressed;
         private boolean isFloatingPoint;
+        private int blockWidth = 1;
+        private int blockHeight = 1;
+        private int blockSize;
 
         private Format(int bpp){
             this.bpp = bpp;
@@ -556,13 +742,71 @@ public class Image extends NativeObject implements Savable /*, Cloneable*/ {
             this(bpp, isFP);
             this.isDepth = isDepth;
             this.isCompressed = isCompressed;
+            if (isCompressed) {
+                blockWidth = 4;
+                blockHeight = 4;
+                blockSize = bpp * 2;
+            }
         }
 
         /**
+         * Constructor for the ASTC formats, whose blocks always use 128 bits.
+         */
+        private Format(int blockWidth, int blockHeight) {
+            this((128 + blockWidth * blockHeight - 1) / (blockWidth * blockHeight), false, true, false);
+            this.blockWidth = blockWidth;
+            this.blockHeight = blockHeight;
+            this.blockSize = 16;
+        }
+
+        /**
+         * Returns the number of bits used by one pixel. Some ASTC formats use a
+         * fraction of a bit, in which case the value is rounded up. Use
+         * {@link #getDataSize(int, int)} to compute the size of an image.
+         *
          * @return bits per pixel.
          */
         public int getBitsPerPixel(){
             return bpp;
+        }
+
+        /**
+         * @return the width in pixels of a compressed block, or 1 if this format
+         * is uncompressed.
+         */
+        public int getBlockWidth() {
+            return blockWidth;
+        }
+
+        /**
+         * @return the height in pixels of a compressed block, or 1 if this format
+         * is uncompressed.
+         */
+        public int getBlockHeight() {
+            return blockHeight;
+        }
+
+        /**
+         * @return the size in bytes of a compressed block, or of a pixel if this
+         * format is uncompressed.
+         */
+        public int getBlockSize() {
+            return isCompressed ? blockSize : bpp / 8;
+        }
+
+        /**
+         * Computes the size in bytes of a tightly packed two-dimensional image.
+         * Compressed images are padded to whole blocks.
+         *
+         * @param width the width in pixels
+         * @param height the height in pixels
+         * @return the size in bytes
+         * @throws ArithmeticException if the size does not fit in an int
+         */
+        public int getDataSize(int width, int height) {
+            long columns = ((long) width + blockWidth - 1) / blockWidth;
+            long rows = ((long) height + blockHeight - 1) / blockHeight;
+            return Math.toIntExact(Math.multiplyExact(columns * rows, (long) getBlockSize()));
         }
 
         /**

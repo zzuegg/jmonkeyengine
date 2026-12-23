@@ -33,6 +33,7 @@ package com.jme3.renderer.opengl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 import com.jme3.texture.FrameBuffer;
 import org.junit.jupiter.api.Test;
@@ -104,6 +105,18 @@ public class GlRendererDefaultFrameBufferTest extends FrameBufferTestSupport {
         renderer.copyFrameBuffer(null, null, true, false);
         assertEquals(override.getId(), driver.blitReadFramebuffer);
         assertEquals(override.getId(), driver.blitDrawFramebuffer);
+    }
+
+    @Test
+    void currentFramebufferIsTheBoundOneDespiteMainOverride() {
+        FrameBuffer override = framebuffer(texture());
+        FrameBuffer offscreen = framebuffer(texture());
+        renderer.setMainFrameBufferOverride(override);
+        assertSame(override, renderer.getCurrentFrameBuffer());
+        renderer.setFrameBuffer(offscreen);
+        assertSame(offscreen, renderer.getCurrentFrameBuffer());
+        renderer.setFrameBuffer(null);
+        assertSame(override, renderer.getCurrentFrameBuffer());
     }
 
     @Test
