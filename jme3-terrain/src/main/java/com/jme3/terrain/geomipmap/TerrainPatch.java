@@ -965,7 +965,7 @@ public class TerrainPatch extends Geometry {
         //clone.lodCalculator = lodCalculator.clone();
         //clone.lodCalculator.setTerrainPatch(clone);
         //clone.setLodCalculator(lodCalculatorFactory.clone());
-        clone.geomap = new LODGeomap(size, geomap.getHeightArray());
+        clone.geomap = new LODGeomap(size, geomap.getHeightArray().clone());
         clone.setLocalTranslation(getLocalTranslation().clone());
         Mesh m = clone.geomap.createMesh(clone.stepScale, Vector2f.UNIT_XY, clone.offset, clone.offsetAmount, clone.totalSize, false);
         clone.setMesh(m);
@@ -990,7 +990,7 @@ public class TerrainPatch extends Geometry {
 
         // Don't feel like making geomap cloneable tonight,
         // so I'll copy the old logic.
-        this.geomap = new LODGeomap(size, geomap.getHeightArray());
+        this.geomap = new LODGeomap(size, geomap.getHeightArray().clone());
         Mesh m = geomap.createMesh(stepScale, Vector2f.UNIT_XY, offset, offsetAmount, totalSize, false);
         this.setMesh(m);
 
