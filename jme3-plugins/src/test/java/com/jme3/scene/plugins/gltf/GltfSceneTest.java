@@ -1,0 +1,110 @@
+/*
+ * Copyright (c) 2009-2026 jMonkeyEngine
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are
+ * met:
+ *
+ * * Redistributions of source code must retain the above copyright
+ *   notice, this list of conditions and the following disclaimer.
+ *
+ * * Redistributions in binary form must reproduce the above copyright
+ *   notice, this list of conditions and the following disclaimer in the
+ *   documentation and/or other materials provided with the distribution.
+ *
+ * * Neither the name of 'jMonkeyEngine' nor the names of its contributors
+ *   may be used to endorse or promote products derived from this software
+ *   without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+ * TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+ * LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+ * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+package com.jme3.scene.plugins.gltf;
+
+import com.jme3.asset.AssetManager;
+import com.jme3.light.Light;
+import com.jme3.math.ColorRGBA;
+import com.jme3.scene.Node;
+import com.jme3.scene.Spatial;
+import com.jme3.system.JmeSystem;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Tests how the glTF loader reads scenes and nodes, using small models that are defined in the tests.
+ */
+public class GltfSceneTest {
+
+    private AssetManager assetManager;
+
+    @BeforeEach
+    public void init() {
+        assetManager = JmeSystem.newAssetManager(GltfSceneTest.class.getResource("/com/jme3/asset/Desktop.cfg"));
+    }
+
+    /**
+     * The asset manager reuses a loader for several files. Each file must get its own lights.
+     */
+    @Test
+    public void readsLightsOfEachFile() {
+        assertLightColor(ColorRGBA.Red, load(lightScene("1,0,0")));
+        assertLightColor(ColorRGBA.Green, load(lightScene("0,1,0")));
+    }
+
+    /**
+     * Only the default scene is visible, also if the file contains scenes without nodes.
+     */
+    @Test
+    public void showsDefaultSceneAfterEmptyScene() {
+        Spatial scenes = load("\"scene\":1,\"scenes\":[{\"name\":\"empty\"},{\"name\":\"a\",\"nodes\":[0]},"
+                + "{\"name\":\"b\",\"nodes\":[1]}],\"nodes\":[{},{}]");
+        Assertions.assertEquals(Spatial.CullHint.Inherit, ((Node) scenes).getChild("a").getLocalCullHint());
+        Assertions.assertEquals(Spatial.CullHint.Always, ((Node) scenes).getChild("b").getLocalCullHint());
+    }
+
+    /**
+     * A file may contain only scenes without nodes.
+     */
+    @Test
+    public void loadsEmptyScene() {
+        Spatial scene = load("\"scene\":0,\"scenes\":[{\"name\":\"empty\"}]");
+        Assertions.assertEquals(0, scene.getVertexCount());
+    }
+
+    private static String lightScene(String color) {
+        return "\"scene\":0,\"scenes\":[{\"nodes\":[0]}],"
+                + "\"nodes\":[{\"extensions\":{\"KHR_lights_punctual\":{\"light\":0}}}],"
+                + "\"extensions\":{\"KHR_lights_punctual\":{\"lights\":[{\"type\":\"point\",\"color\":[" + color
+                + "]}]}}";
+    }
+
+    private static void assertLightColor(ColorRGBA expected, Spatial scene) {
+        List<Light> lights = new ArrayList<>();
+        scene.depthFirstTraversal(spatial -> spatial.getLocalLightList().forEach(lights::add));
+        Assertions.assertEquals(1, lights.size());
+        ColorRGBA color = lights.get(0).getColor();
+        float max = Math.max(color.r, Math.max(color.g, color.b));
+        Assertions.assertEquals(expected, new ColorRGBA(color.r / max, color.g / max, color.b / max, 1));
+    }
+
+    private Spatial load(String content) {
+        String json = "{\"asset\":{\"version\":\"2.0\"}," + content + "}";
+        return (Spatial) assetManager.loadAssetFromStream(new GltfModelKey("test.gltf"),
+                new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8)));
+    }
+}

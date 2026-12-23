@@ -283,7 +283,10 @@ public class GltfLoader implements AssetLoader {
             throw new AssetLoadException("Gltf files with no scene is not yet supported");
         }
 
-        for (JsonElement scene : scenes) {
+        int defaultSceneIndex = defaultScene != null ? defaultScene.getAsInt() : 0;
+        Spatial activeScene = null;
+        for (int i = 0; i < scenes.size(); i++) {
+            JsonElement scene = scenes.get(i);
             Node sceneNode = new Node();
             // Specs say that only the default scene should be rendered.
             // If there are several scenes, they are attached to the rootScene, but they are culled.
@@ -297,17 +300,18 @@ public class GltfLoader implements AssetLoader {
             JsonArray sceneNodes = scene.getAsJsonObject().getAsJsonArray("nodes");
             sceneNode = customContentManager.readExtensionAndExtras("scene", scene, sceneNode);
             rootNode.attachChild(sceneNode);
+            if (activeScene == null || i == defaultSceneIndex) {
+                activeScene = sceneNode;
+            }
             for (JsonElement node : sceneNodes) {
                 readChild(sceneNode, node);
             }
         }
 
         // Setting the default scene cul hint to inherit.
-        int activeChild = 0;
-        if (defaultScene != null) {
-            activeChild = defaultScene.getAsInt();
+        if (activeScene != null) {
+            activeScene.setCullHint(Spatial.CullHint.Inherit);
         }
-        rootNode.getChild(activeChild).setCullHint(Spatial.CullHint.Inherit);
     }
 
     public Object readNode(int nodeIndex) throws IOException {
@@ -1479,7 +1483,7 @@ public class GltfLoader implements AssetLoader {
             }
         }
 
-        for (int i = 0; i < nodes.size(); i++) {
+        for (int i = 0; nodes != null && i < nodes.size(); i++) {
             JointWrapper bw = fetchFromCache("nodes", i, JointWrapper.class);
             if (bw == null || bw.attachedSpatials.isEmpty()) {
                 continue;
