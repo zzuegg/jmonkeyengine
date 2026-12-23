@@ -35,6 +35,7 @@ import com.jme3.anim.AnimComposer;
 import com.jme3.anim.MorphControl;
 import com.jme3.anim.SkinningControl;
 import com.jme3.animation.SkeletonControl;
+import com.jme3.decal.Decal;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
 import com.jme3.math.Transform;
@@ -47,6 +48,7 @@ import com.jme3.scene.Spatial;
 import com.jme3.scene.control.Control;
 import com.jme3.scene.instancing.InstancedNode;
 import com.jme3.terrain.Terrain;
+import com.jme3.terrain.geomipmap.TerrainQuad;
 import com.jme3.ui.editor.History;
 import com.jme3.ui.editor.Selection;
 import java.nio.file.attribute.FileTime;
@@ -81,6 +83,7 @@ final class SceneDocument {
     /** All handles since the scene was opened, because undoing can bring back a light, and then moves its handle. */
     private final Map<Light, LightHandle> allHandles = new IdentityHashMap<>();
     private final List<Light> lights = new ArrayList<>();
+    private final List<TerrainGround> terrains = new ArrayList<>();
     private final Map<Spatial, Transform> undrawn = new IdentityHashMap<>();
     private final List<Runnable> listeners = new ArrayList<>();
     private Spatial root;
@@ -187,6 +190,11 @@ final class SceneDocument {
         listeners.add(listener);
     }
 
+    /** Returns the terrains that can be changed, so not those in linked models. */
+    List<TerrainGround> getTerrains() {
+        return terrains;
+    }
+
     LightHandle getHandle(Light light) {
         return handles.get(light);
     }
@@ -212,6 +220,15 @@ final class SceneDocument {
             shape = now;
             poseSkins(root);
             findHandles();
+            terrains.clear();
+            root.depthFirstTraversal(part -> {
+                if (part instanceof TerrainQuad && !isInsideSealed(part)) {
+                    TerrainGround ground = TerrainGround.of((TerrainQuad) part);
+                    if (ground != null) {
+                        terrains.add(ground);
+                    }
+                }
+            });
             // What was undone or deleted can't stay selected.
             List<Spatial> left = new ArrayList<>(selection.getItems());
             left.removeIf(item -> !contains(item));
@@ -337,6 +354,7 @@ final class SceneDocument {
         if (shown != null) {
             return;
         }
+        terrains.forEach(ground -> TerrainShaper.updateNormals(ground.getTerrain()));
         root.depthFirstTraversal(s -> {
             for (int i = 0; i < s.getNumControls(); i++) {
                 Control control = s.getControl(i);
@@ -456,11 +474,11 @@ final class SceneDocument {
         return found;
     }
 
-    /** Returns the nodes with nothing in them. Games use such nodes to mark places. */
+    /** Returns what can't be seen or clicked: nodes with nothing in them, which games use to mark places, and decals. */
     List<Spatial> getEmptyNodes() {
         List<Spatial> result = new ArrayList<>();
         root.depthFirstTraversal(s -> {
-            if (s != root && s instanceof Node && ((Node) s).getQuantity() == 0 && outermostSealed(s) == null) {
+            if (s != root && s instanceof Node && (((Node) s).getQuantity() == 0 || s instanceof Decal) && outermostSealed(s) == null) {
                 result.add(s);
             }
         });
@@ -489,8 +507,11 @@ final class SceneDocument {
         int[] result = new int[2];
         root.depthFirstTraversal(s -> {
             if (s instanceof Geometry && ((Geometry) s).getMesh() != null) {
-                result[0]++;
+                // To the user, a terrain is one object.
+                result[0] += s.getParent() instanceof Terrain ? 0 : 1;
                 result[1] += ((Geometry) s).getMesh().getTriangleCount();
+            } else if (s instanceof Terrain && !(s.getParent() instanceof Terrain)) {
+                result[0]++;
             }
         });
         return result;

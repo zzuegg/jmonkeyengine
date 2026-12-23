@@ -34,6 +34,8 @@ public final class ComputerDriver {
     private float reversing;
     /** The kart that should get the parcel, or null. */
     private Kart prey;
+    /** Seconds until the driver thinks of throwing the mango. */
+    private float throwDelay;
 
     ComputerDriver(Race race, Kart kart, float skill, long seed) {
         this.race = race;
@@ -92,6 +94,7 @@ public final class ComputerDriver {
         side = FastMath.clamp(side, -room, room);
         side = aimForTurntable(track, side, look);
         side = playWithParcel(track, side, half);
+        side = playHeist(track, side, half, dt);
         side = avoid(track, side, half);
         side = staySafeOnTurntable(track, side, look);
         side = aimForRamp(track, side);
@@ -333,6 +336,49 @@ public final class ComputerDriver {
         return FastMath.clamp(prey.place.side, -room, room);
     }
 
+    /** Goes for the golden mango, protects a partner who has it, or waits for whoever brings it. */
+    private float playHeist(Track track, float side, float half, float dt) {
+        Heist heist = race.heist();
+        if (heist == null || heist.winner() >= 0) {
+            return side;
+        }
+        float room = half * 0.85f;
+        float gap = heist.gapFrom(kart);
+        Kart carrier = heist.carrier();
+        if (carrier == kart) {
+            throwDelay -= dt;
+            boolean isChased = false;
+            for (Kart other : race.karts()) {
+                float behind = track.ahead(other.place.distance, kart.place.distance);
+                isChased |= !Heist.isTogether(kart, other) && behind > -1f && behind < 6f
+                        && Math.abs(other.place.side - kart.place.side) < 5f;
+            }
+            if (isChased && throwDelay <= 0f && heist.partnerOf(kart) != null) {
+                kart.input.useItem = true;
+            }
+            return side;
+        }
+        throwDelay = 0.6f + random.nextFloat() * 3f * (1.3f - skill);
+        boolean isOnRoad = sameRoad(track, heist.place.distance);
+        if (carrier == null) {
+            if (gap > 0f && gap < 50f && isOnRoad && !heist.isFlying()) {
+                return FastMath.clamp(heist.place.side, -room, room);
+            }
+        } else if (!Heist.isTogether(kart, carrier)) {
+            if (Math.abs(gap) < 28f && isOnRoad) {
+                // Into the way of the carrier, or into its back.
+                prey = carrier;
+                side = FastMath.clamp(carrier.place.side, -room, room);
+            }
+        }
+        // Nobody wins far in front of the mango.
+        float early = carrier != null && Heist.isTogether(kart, carrier) ? 14f : 2f;
+        if (gap < -early && canWait(track)) {
+            kart.input.throttle = 0f;
+        }
+        return side;
+    }
+
     /** @return whether nothing lies ahead that needs speed */
     private boolean canWait(Track track) {
         float distance = kart.place.distance;
@@ -567,7 +613,7 @@ public final class ComputerDriver {
         float behind = Float.MAX_VALUE;
         float aheadSide = 0f;
         for (Kart other : race.karts()) {
-            if (other == kart || other.finished) {
+            if (other == kart || other.finished || race.isTogether(kart, other)) {
                 continue;
             }
             float gap = track.ahead(kart.place.distance, other.place.distance);

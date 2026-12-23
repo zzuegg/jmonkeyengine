@@ -1,0 +1,31 @@
+MaterialDef Flame {
+
+    // Fires that always face the camera, any number of them in one mesh. The position of a vertex is a point
+    // on the axis of its fire. The texture coordinates tell where the vertex is: across from -1 to 1, and up from 0 to 1.
+    // The normal holds half of the width in metres and a number that is different for each fire.
+    MaterialParameters {
+        // The light of the hottest part and of the tips. Values above 1 glow.
+        Vector3 Core
+        Vector3 Tip
+        // How much higher the fires burn now, from 0 to 1.
+        Float Flare : 0.0
+    }
+
+    Technique {
+        VertexShader GLSL300 GLSL150:   MatDefs/Flame.vert
+        FragmentShader GLSL300 GLSL150: MatDefs/Flame.frag
+
+        WorldParameters {
+            WorldMatrix
+            ViewProjectionMatrix
+            CameraPosition
+            Time
+        }
+
+        RenderState {
+            Blend PremultAlpha
+            DepthWrite Off
+            FaceCull Off
+        }
+    }
+}

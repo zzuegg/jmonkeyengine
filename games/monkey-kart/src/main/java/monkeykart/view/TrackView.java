@@ -3,6 +3,7 @@ package monkeykart.view;
 import com.jme3.asset.AssetManager;
 import com.jme3.bounding.BoundingBox;
 import com.jme3.light.DirectionalLight;
+import com.jme3.light.PointLight;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
@@ -29,6 +30,8 @@ import monkeykart.track.TrackPosition;
 
 /** Everything of a track that can be seen: road, land, water, sky, plants and the sun. */
 public final class TrackView {
+    /** Half of the width of a fire with its glow, for each metre of its height. */
+    private static final float FLAME_WIDTH = 0.8f;
     /** Shadows have faded out at this distance. */
     private static final float SHADOW_DISTANCE = 150f;
     /** The wheels of a kart reach a little further than the circle that it collides with. */
@@ -58,6 +61,9 @@ public final class TrackView {
     /** Null on tracks without water. */
     private Geometry water;
     /** How far the water has fallen. */
+    private final List<Lamp> lamps = new ArrayList<>();
+    /** Null if nothing burns. */
+    private Material fire;
     private float tide;
 
     public TrackView(AssetManager assets, Track track) {
@@ -711,9 +717,14 @@ public final class TrackView {
         Models models = new Models(assets);
         Vector3f position = new Vector3f();
         Vector3f direction = new Vector3f();
+        MeshData flames = new MeshData();
         for (TrackDefinition.Row row : definition.rows) {
             Spatial model = models.load(row.model);
             fogAll(model);
+            boolean isBurning = row.lamp != null && row.lamp.flame > 0f;
+            if (isBurning) {
+                ((Node) model).getChild("Flames").removeFromParent();
+            }
             Map<Long, InstancedNode> cells = new HashMap<>();
             LightStrings strings = new LightStrings();
             int count = (int) ((row.to - row.from) * track.length() / row.spacing) + 1;
@@ -730,6 +741,13 @@ public final class TrackView {
                     }
                     if (row.lights > 0f) {
                         strings.reach(side, position.add(0f, row.lights, 0f));
+                    }
+                    if (row.lamp != null) {
+                        lamps.add(new Lamp(row.lamp, position));
+                        node.addLight(lamps.get(lamps.size() - 1).light);
+                        if (isBurning) {
+                            addFlame(flames, row.lamp, position);
+                        }
                     }
                     track.direction(distance, direction);
                     long cell = (long) Math.floor(position.x / SCENERY_CELL) * 100000L
@@ -748,6 +766,54 @@ public final class TrackView {
                 add(node, "Strings", strings.ropes.build(true), material("DarkMetal"), ShadowMode.Off);
                 add(node, "Bulbs", strings.bulbs.build(true), material("Bulb"), ShadowMode.Off);
             }
+        }
+        if (!flames.isEmpty()) {
+            fire = Blending.load(assets, "Materials/Flame.j3m");
+            add(node, "Flames", flames.build(false), fire, ShadowMode.Off).setQueueBucket(Bucket.Transparent);
+        }
+    }
+
+    /** The shader turns the four corners to the camera. */
+    private static void addFlame(MeshData flames, TrackDefinition.Lamp lamp, Vector3f foot) {
+        Vector3f low = foot.add(0f, lamp.flameFoot, 0f);
+        Vector3f high = low.add(0f, lamp.flame, 0f);
+        Vector3f shape = new Vector3f(lamp.flame * FLAME_WIDTH, Math.floorMod(Math.round(foot.x * 37f + foot.z * 73f), 100) / 100f, 0f);
+        flames.quad(flames.vertex(low, shape, -1f, 0f), flames.vertex(low, shape, 1f, 0f),
+                flames.vertex(high, shape, 1f, 1f), flames.vertex(high, shape, -1f, 1f));
+    }
+
+    /** Switches the light of everything but the sun and the sky. */
+    public void setLampsLit(boolean isLit) {
+        for (Lamp lamp : lamps) {
+            lamp.light.setEnabled(isLit);
+        }
+    }
+
+    /** Lets fires flare up with the music. */
+    public void setBeat(float beat) {
+        // They burn calmly until the music begins.
+        float flare = beat > 0f ? FastMath.exp(-3.5f * (beat - FastMath.floor(beat))) : 0.15f;
+        if (fire != null) {
+            fire.setFloat("Flare", flare);
+        }
+        for (Lamp lamp : lamps) {
+            if (lamp.definition.beat > 0f) {
+                lamp.light.setColor(lamp.color.mult(1f + lamp.definition.beat * flare));
+            }
+        }
+    }
+
+    private static final class Lamp {
+        final TrackDefinition.Lamp definition;
+        final ColorRGBA color;
+        final PointLight light = new PointLight();
+
+        Lamp(TrackDefinition.Lamp definition, Vector3f foot) {
+            this.definition = definition;
+            color = color(definition.color).mult(definition.brightness);
+            light.setColor(color);
+            light.setRadius(definition.radius);
+            light.setPosition(foot.add(0f, definition.height, 0f));
         }
     }
 

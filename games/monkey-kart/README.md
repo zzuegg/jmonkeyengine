@@ -32,7 +32,12 @@ Menus work with the mouse, with the arrow keys, Enter and Escape, and with a con
 
 - Mango Cup: four races with points against the same seven rivals, with standings and a podium.
 - Race: eight karts, three laps, three levels of difficulty.
+- Mango Heist: two teams of four and one golden mango. Whoever brings it over the line gets a point, three win.
+  Rivals steal it by touching the carrier, and the item button throws it to a partner.
 - Time trial: alone, without item boxes, against the ghost of the best drive on this computer.
+- Play online: joins whoever is waiting, or waits up to a minute and then races the computer. Races start and follow
+  each other by themselves.
+- Play with friends: one player hosts, others join from a list or with a code.
 
 On the easy level carousels and gears turn slowly, gears have fences, and whoever falls is carried across the pit.
 On the other levels that happens after the second fall at the same place.

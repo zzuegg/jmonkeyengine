@@ -12,7 +12,7 @@ the asset manager, so choose the folder that is the root of your assets, for exa
 ## Use
 
 - Drag models from the asset browser into the view, or double-click one to open it. Drop a j3m file on an object to
-  give it that material.
+  give it that material, and a picture to put it there as a decal.
 - `W` moves, `E` turns and `R` scales what is selected. `F` shows it, `P` selects its parent.
 - Models are added as links: the scene keeps the name of the file, and shows it as it is when the scene is loaded.
   "Make own copy" in the properties lets you change the parts, and "Add / Insert models as links" switches it off.
@@ -43,6 +43,28 @@ the asset manager, so choose the folder that is the root of your assets, for exa
   has changed it in the meantime, it is left as it is. The scene is saved all the same, and you can discard the changes.
 - Shapes have white vertex colors, so that materials which multiply with them, as those of the sample games do, are not
   black. Textures stretch on scaled shapes, unless the material projects them, for example with "Triplanar".
+
+## Terrain
+
+- "Add / Terrain..." opens the panel "Terrain". Choose how many squares it has and how large they are, flat or with hills.
+- Then choose a brush: raise, lower, smooth or flatten. Hold the left button on the ground. `Shift` changes between raising
+  and lowering, `Ctrl` and the wheel change the radius. "Flatten" makes everything as high as where you began.
+- Each stroke is one step of undo. `Esc` puts the brush away, so that a click selects again.
+- The terrain is a `TerrainQuad` with a control that draws fewer triangles far away. All brushes also work on older ones.
+  A game that gives it a collision shape has to do that after loading the scene, and also `generateEntropy` if it uses
+  `PerspectiveLodCalculator`.
+
+## Decals
+
+- Drag a picture from the assets onto a surface to put it there as a decal, such as a sign, a crack or dirt. A j3m file
+  that is made for decals works in the same way. "Add / Decal" puts one without a picture in the middle of the view.
+- Decals are shown as small circles. "Size" is width, height and how deep it reaches. If the file holds several pictures
+  in columns and rows, choose one with "Picture". Where decals overlap, the one with the higher "Order" is on top.
+- Also set "Order" where a decal overlaps one of a linked model. The engine loads the model again each time, so nothing else
+  says which one is on top.
+- `End` puts a decal flat on what it looks at, after you have moved or turned it.
+- A game only shows decals with `DecalTechnique` in its frame graph, or with a `DecalFilter`. Lighting settings that are
+  saved with the scene have it. Older ones get it with "Decals" in the panel "Lighting".
 
 ## Lighting
 
@@ -90,7 +112,7 @@ that back before it saves.
 - If a part of a scene can't be read, such as a missing texture, the editor tells you, and only saves under another
   name. Such a scene keeps the names of missing textures, and is complete again when the files are back.
 - Changes to material files are checked and backed up in the same way.
-- Linked models (`AssetLinkNode`), terrains and instanced nodes can be moved, but their insides can't be changed.
+- Linked models (`AssetLinkNode`) and instanced nodes can be moved, but their insides can't be changed.
 - Changes that are not saved are kept every two minutes, and when the editor has to stop because of an error, in
   `.MyScene.j3o.autosave`. The editor offers them when you open the scene again. A backup that
   you have not decided about is never replaced: it becomes a scene such as `MyScene backup 1.j3o`.
@@ -109,6 +131,7 @@ keyboard, and saves pictures of every screen:
     ./gradlew :jme3-editor:editorPictures -Ppictures="build/pictures 1600 960"
 
 Add `saves` to check that drawing a scene does not change what is saved, `first` to start without a folder, or `motion`
-for frames with a moving camera, `work` for links, the clipboard and backups, `play` for animations, `light` for lighting, or `material` for material files.
+for frames with a moving camera, `work` for links, the clipboard and backups, `play` for animations, `light` for
+lighting, `material` for material files, `decal` for decals, or `terrain` for terrain.
 `tour path/to/assets Scenes/MyScene.j3o`
 opens a scene of your own, saves it as `Scenes/Tour.j3o` and prints how long that takes. Use a copy of the folder.

@@ -31,24 +31,14 @@
  */
 package com.jme3.network.discovery;
 
-import com.jme3.network.Client;
 import com.jme3.network.Server;
-import com.jme3.network.serializing.Serializer;
 import com.jme3.network.transport.TransportSettings;
 import com.jme3.network.transport.UdpNetwork;
-import java.io.IOException;
-import java.net.DatagramPacket;
-import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.ServerSocket;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
-import java.util.function.BooleanSupplier;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -63,127 +53,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Hosts and joins real games on this computer, with relays that also go wrong.
  */
 @Timeout(60)
-public class GameDirectoryTest {
-
-    private static final String GAME = "Test Kart";
-
-    private final List<AutoCloseable> open = new ArrayList<>();
-    private TestRelay relay;
-    private int stunPort;
-    /** So many questions about the own address get lost. */
-    private volatile int lostQuestions;
-    private int localPort;
-
-    @BeforeEach
-    public void setUp() throws Exception {
-        Serializer.initialize();
-        relay = add(new TestRelay());
-        stunPort = startStun(0);
-        try (DatagramSocket socket = new DatagramSocket()) {
-            localPort = socket.getLocalPort();
-        }
-    }
-
-    @AfterEach
-    public void tearDown() throws Exception {
-        Collections.reverse(open);
-        for (AutoCloseable closeable : open) {
-            closeable.close();
-        }
-        Serializer.initialize();
-    }
-
-    private <T extends AutoCloseable> T add(T closeable) {
-        open.add(closeable);
-        return closeable;
-    }
-
-    /** @param shift how wrong the ports in the answers are, like behind a strict router */
-    private int startStun(int shift) throws IOException {
-        DatagramSocket socket = add(new DatagramSocket(0, InetAddress.getLoopbackAddress()));
-        Thread thread = new Thread(() -> {
-            DatagramPacket packet = new DatagramPacket(new byte[1500], 1500);
-            while (!socket.isClosed()) {
-                try {
-                    packet.setLength(1500);
-                    socket.receive(packet);
-                    if (lostQuestions-- > 0) {
-                        continue;
-                    }
-                    byte[] answer = new byte[32];
-                    System.arraycopy(packet.getData(), 0, answer, 0, 20);
-                    int port = packet.getPort() + shift ^ 0x2112;
-                    byte[] rest = {0, 0x20, 0, 8, 0, 1, (byte) (port >> 8), (byte) port,
-                        127 ^ 0x21, 0x12, (byte) 0xA4, 1 ^ 0x42};
-                    System.arraycopy(rest, 0, answer, 20, 12);
-                    answer[0] = 1;
-                    answer[1] = 1;
-                    answer[3] = 12;
-                    socket.send(new DatagramPacket(answer, 32, packet.getSocketAddress()));
-                } catch (IOException e) {
-                    // closed
-                }
-            }
-        }, "Test STUN");
-        thread.setDaemon(true);
-        thread.start();
-        return socket.getLocalPort();
-    }
-
-    /** For players who only meet on the internet. */
-    private DirectorySettings internet() {
-        TransportSettings client = new TransportSettings();
-        client.setTimeout(3000);
-        return new DirectorySettings(GAME, 7).addRelay(relay.getAddress())
-                .addStunServer("127.0.0.1:" + stunPort).setLocalPort(0).setPortMapping(false)
-                .setClientSettings(client);
-    }
-
-    /** For players who only meet in the local network. */
-    private DirectorySettings nearby() {
-        return new DirectorySettings(GAME, 7).setLocalPort(localPort);
-    }
-
-    private GameDirectory directory(DirectorySettings settings) {
-        return add(new GameDirectory(settings));
-    }
-
-    private Server server() throws IOException {
-        Serializer.initialize();
-        TransportSettings settings = new TransportSettings();
-        settings.setTimeout(3000);
-        Server server = UdpNetwork.createServer(GAME, 7, 0, settings);
-        server.start();
-        open.add(() -> {
-            if (server.isRunning()) {
-                server.close();
-            }
-        });
-        return server;
-    }
-
-    private static void waitFor(BooleanSupplier condition) throws InterruptedException {
-        for (int i = 0; i < 4000 && !condition.getAsBoolean(); i++) {
-            Thread.sleep(5);
-        }
-        assertTrue(condition.getAsBoolean());
-    }
-
-    private static GameListing waitForGame(GameDirectory directory) throws InterruptedException {
-        waitFor(() -> directory.getGames().size() == 1);
-        return directory.getGames().get(0);
-    }
-
-    private void play(Client client, Server server) throws InterruptedException {
-        client.start();
-        open.add(() -> {
-            if (client.isStarted()) {
-                client.close();
-            }
-        });
-        waitFor(client::isConnected);
-        waitFor(() -> server.getConnections().size() == 1);
-    }
+public class GameDirectoryTest extends DiscoveryTest {
 
     private static JoinException.Reason failure(JoinAttempt attempt) {
         JoinException e = assertThrows(JoinException.class, attempt::getClient);
@@ -266,7 +136,7 @@ public class GameDirectoryTest {
         assertEquals(JoinException.Reason.NOT_FOUND, failure(player.join(wrong)));
 
         // someone who knows the host from its events, but not the code
-        GameListing guessed = new GameListing(hosted.getId(), hosted.getInfo(), Collections.emptyList(), null);
+        GameListing guessed = new GameListing(hosted.getId(), hosted.getInfo(), Collections.emptyList(), null, null, 0);
         assertEquals(JoinException.Reason.NO_ANSWER, failure(player.join(guessed)));
     }
 

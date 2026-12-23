@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'org.jmonkeyengine.games'
-version = '0.3.0'
+version = '0.4.0'
 
 // Replaced by the engine sources unless -PjmeVersion is given, see settings.gradle.
 def jmeVersion = providers.gradleProperty('jmeVersion').getOrElse('3.10.0-stable')
@@ -60,6 +60,7 @@ test {
     useJUnitPlatform()
     // Races online on all tracks, in real time: -Ponline=all
     systemProperty 'online.tracks', project.findProperty('online') ?: 'one'
+    systemProperty 'heist.games', project.findProperty('heist') ?: 1
 }
 
 // Films the game without a player, for reviewing how it looks. See Capture for the options.

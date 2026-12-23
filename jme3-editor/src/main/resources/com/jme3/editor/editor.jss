@@ -30,7 +30,17 @@
     translate-y: 6px;
     pointer-events: all;
 }
-.empty-marker.named {
+.decal-marker {
+    size: 12px;
+    min-width: 0;
+    padding: 0;
+    border-radius: 50%;
+    background: rgba(20, 22, 28, 0.6);
+    border-color: rgba(120, 230, 160, 0.9);
+    translate-y: 6px;
+    pointer-events: all;
+}
+.empty-marker.named, .decal-marker.named {
     width: auto;
     height: auto;
     padding: 1px 5px;
@@ -38,7 +48,7 @@
     color: #dfefff;
     translate-y: 9px;
 }
-.chosen .light-marker, .chosen .empty-marker {
+.chosen .light-marker, .chosen .empty-marker, .chosen .decal-marker {
     background: #ffb03a;
     border-color: #ffffff;
     color: #14161c;
@@ -54,4 +64,7 @@
     background: #6fd08c;
     border-radius: 6px;
     pointer-events: none;
+}
+terrain-brush {
+    color: #ffffff;
 }

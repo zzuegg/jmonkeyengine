@@ -33,6 +33,9 @@ package com.jme3.editor;
 
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.ModelKey;
+import com.jme3.asset.TextureKey;
+import com.jme3.collision.CollisionResult;
+import com.jme3.decal.Decal;
 import com.jme3.editor.SceneFiles.Loaded;
 import com.jme3.editor.SceneFiles.SceneFileException;
 import com.jme3.light.AmbientLight;
@@ -45,8 +48,10 @@ import com.jme3.light.SpotLight;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
+import com.jme3.math.Ray;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
+import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.AssetLinkNode;
@@ -57,6 +62,7 @@ import com.jme3.scene.Spatial;
 import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Cylinder;
 import com.jme3.scene.shape.Sphere;
+import com.jme3.terrain.geomipmap.TerrainQuad;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.UiInput;
 import com.jme3.ui.UiRoot;
@@ -162,8 +168,12 @@ final class EditorWindow {
     private final MaterialFiles materialFiles;
     private final LightingPanel lighting;
     private final ProbeBaker baker;
+    private final TerrainBrush brush;
+    private final TerrainPanel terrain;
+    private final Tab terrainTab;
     private final SceneSelector selector;
     private final Label playNote = new Label("This is a copy that moves. F5 goes back to the scene.");
+    private final Label brushNote = new Label("");
     private final List<UiAction> needPlaying = new ArrayList<>();
     /** The file that is open, or null if it was never saved. */
     private Path file;
@@ -204,6 +214,15 @@ final class EditorWindow {
         markers = new WorldMarkers(view.getCamera());
         animation = new AnimationPanel(player, this::finishTyping, this::stopPlaying, this::fail);
         selector = new SceneSelector(view, document.getSelection());
+        brush = new TerrainBrush(view, document);
+        terrain = new TerrainPanel(document, brush, (cells, cell, ground) -> {
+            stopPlaying();
+            check(commands.addTerrain(cells, cell, ground));
+            // The camera can be inside of a hill.
+            document.updateGeometry();
+            focus();
+        });
+        terrainTab = new Tab("Terrain", terrain.getPanel().scrolling());
         fillView();
 
         tree = new TreeView<>(document::childrenOf, item -> item.getName() == null ? "(no name)" : item.getName());
@@ -220,6 +239,7 @@ final class EditorWindow {
         dock.dock("Hierarchy", tree, Side.LEFT, 0.17f);
         Tab details = dock.dock("Properties", properties.getPanel().scrolling(), Side.RIGHT, 0.24f);
         dock.dock(new Tab("Lighting", lighting.getPanel().scrolling()), details.getPane(), Side.CENTER, 1);
+        dock.dock(terrainTab, details.getPane(), Side.CENTER, 1);
         details.getPane().choose(details);
         screen.css("background: var(--background)");
         MenuBar menus = new MenuBar();
@@ -239,6 +259,7 @@ final class EditorWindow {
         modes.addClass("segmented").css("position: absolute; left: 10px; top: 10px");
         studioNote.addClass("studio-note");
         playNote.addClass("play-note").setShown(false);
+        brushNote.addClass("play-note").setShown(false);
         view.on(EventType.DRAG_OVER, e -> {
             if (canDrop(e.getDragData())) {
                 e.consume();
@@ -246,16 +267,18 @@ final class EditorWindow {
         });
         view.on(EventType.DROP, this::drop);
         view.add(selector.setResolver(document::selectable), markers, gizmo,
-                new ViewGizmo(view), modes, studioNote, playNote);
+                brush, new ViewGizmo(view), modes, studioNote, playNote, brushNote);
     }
 
     private static String iconOf(Spatial item) {
         if (item instanceof LightHandle) {
             return "light";
+        } else if (item instanceof TerrainQuad) {
+            return "cube";
         } else if (SceneDocument.isSealed(item)) {
             return "link";
         }
-        return item instanceof Node ? "folder" : "cube";
+        return item instanceof Decal ? "image" : item instanceof Node ? "folder" : "cube";
     }
 
     // -------------------------------------------------------------- actions
@@ -288,9 +311,10 @@ final class EditorWindow {
         UiAction group = forSelection(action(ui, "Group", null, "ctrl+g", () -> check(commands.group())));
         UiAction parent = forSelection(action(ui, "Select parent", null, "p", this::selectParent));
         UiAction focus = freeAction(ui, "Show selection", "search", "f", this::focus);
-        UiAction move = action(ui, "Move", null, "w", () -> modes.setValue(Mode.MOVE));
-        UiAction rotate = action(ui, "Rotate", null, "e", () -> modes.setValue(Mode.ROTATE));
-        UiAction scale = action(ui, "Scale", null, "r", () -> modes.setValue(Mode.SCALE));
+        UiAction move = action(ui, "Move", null, "w", () -> chooseMode(Mode.MOVE));
+        UiAction rotate = action(ui, "Rotate", null, "e", () -> chooseMode(Mode.ROTATE));
+        freeAction(ui, "Put the brush away", null, "escape", () -> brush.setTool(TerrainShaper.Tool.OFF));
+        UiAction scale = action(ui, "Scale", null, "r", () -> chooseMode(Mode.SCALE));
 
         menus.addMenu("File", new Menu().add(create).add(open).addSeparator().add(save).add(saveAs).addSeparator()
                 .add("Asset folder...", () -> unlessModified(() -> chooseFolder(this::startScene)))
@@ -307,6 +331,8 @@ final class EditorWindow {
                         .add("Sphere", () -> addShape("Sphere", new Sphere(32, 48, 0.5f)))
                         .add("Cylinder", () -> addShape("Cylinder", new Cylinder(2, 48, 0.5f, 1, true)))
                         .add("Floor", () -> addShape("Floor", new Box(5, 0.05f, 5))))
+                .add("Decal", this::addDecal)
+                .add("Terrain...", () -> terrainTab.getPane().choose(terrainTab))
                 .addMenu("Light", new Menu()
                         .add("Sun", () -> commands.addLight(sun()))
                         .add("Point", () -> commands.addLight(new PointLight(above(), ColorRGBA.White.mult(3), 10)))
@@ -340,6 +366,7 @@ final class EditorWindow {
     private UiAction action(UiState ui, String text, String icon, String keys, Runnable command) {
         return freeAction(ui, text, icon, keys, () -> {
             stopPlaying();
+            brush.finish();
             command.run();
         });
     }
@@ -351,6 +378,11 @@ final class EditorWindow {
         }
         ui.getInput().addAction(action);
         return action;
+    }
+
+    private void chooseMode(Mode mode) {
+        brush.setTool(TerrainShaper.Tool.OFF);
+        modes.setValue(mode);
     }
 
     private UiAction forSelection(UiAction action) {
@@ -430,7 +462,7 @@ final class EditorWindow {
     }
 
     /** Asks for a name, writes the material of some objects there, and lets them use the file. */
-    private void createMaterialFile(List<Geometry> targets) {
+    private void createMaterialFile(List<Spatial> targets) {
         stopPlaying();
         if (folders.isEmpty()) {
             chooseFolder(() -> createMaterialFile(targets));
@@ -450,7 +482,7 @@ final class EditorWindow {
                 }).openModal(screen);
     }
 
-    void writeMaterial(List<Geometry> targets, String name, Path target) {
+    void writeMaterial(List<? extends Spatial> targets, String name, Path target) {
         try {
             finishTyping();
             if (isUsed(name)) {
@@ -458,10 +490,10 @@ final class EditorWindow {
                         + ". Edit that file, or choose another name.");
                 return;
             }
-            Material before = targets.get(0).getMaterial();
+            Material before = Materials.of(targets.get(0));
             Material after = materialFiles.create(name, target, before);
-            document.getHistory().run("make a material file", () -> targets.forEach(g -> g.setMaterial(after)),
-                    () -> targets.forEach(g -> g.setMaterial(before)));
+            document.getHistory().run("make a material file", () -> targets.forEach(item -> Materials.set(item, after)),
+                    () -> targets.forEach(item -> Materials.set(item, before)));
             refreshAssets();
             messages.show(MessageKind.SUCCESS, "Saved", name);
         } catch (IOException | RuntimeException ex) {
@@ -472,7 +504,7 @@ final class EditorWindow {
     private boolean isUsed(String material) {
         boolean[] used = new boolean[1];
         document.getRoot().depthFirstTraversal(part -> {
-            Material of = part instanceof Geometry ? ((Geometry) part).getMaterial() : null;
+            Material of = Materials.of(part);
             used[0] |= of != null && material.equals(of.getAssetName());
         });
         return used[0];
@@ -540,7 +572,7 @@ final class EditorWindow {
 
     private static boolean canDrop(Object data) {
         return data instanceof Asset && (((Asset) data).getKind() == Asset.Kind.MODEL
-                || ((Asset) data).getKind() == Asset.Kind.MATERIAL);
+                || ((Asset) data).getKind() == Asset.Kind.MATERIAL || ((Asset) data).getKind() == Asset.Kind.IMAGE);
     }
 
     private void drop(PointerEvent e) {
@@ -555,11 +587,70 @@ final class EditorWindow {
         if (asset.getKind() == Asset.Kind.MODEL) {
             Vector3f point = view.pickPoint(e);
             insert(asset.getName(), point == null ? place() : point);
+        } else if (asset.getKind() == Asset.Kind.IMAGE) {
+            Material material = pictureMaterial(asset.getName());
+            if (material != null) {
+                addDecal(asset.getName(), material, view.getRay(e));
+            }
         } else {
+            Material material = loadMaterial(asset.getName());
             Geometry hit = view.pick(e);
-            if (hit != null && document.selectable(hit) == hit) {
+            if (material != null && Materials.isForDecals(material)) {
+                addDecal(asset.getName(), material, view.getRay(e));
+            } else if (material != null && hit != null && document.selectable(hit) == hit) {
                 paint(hit, asset.getName());
             }
+        }
+    }
+
+    private Material loadMaterial(String name) {
+        try {
+            return assetManager.loadMaterial(name);
+        } catch (RuntimeException ex) {
+            fail("The material can't be used", ex);
+            return null;
+        }
+    }
+
+    /** Makes a material for decals that shows a picture. */
+    private Material pictureMaterial(String name) {
+        try {
+            TextureKey key = new TextureKey(name);
+            key.setGenerateMips(true);
+            Material material = new Material(assetManager, Decal.MATERIAL);
+            material.setTexture("ColorMap", assetManager.loadTexture(key));
+            return material;
+        } catch (RuntimeException ex) {
+            fail("The picture can't be used", ex);
+            return null;
+        }
+    }
+
+    /** Adds a decal without a picture on what is in the middle of the view. */
+    private void addDecal() {
+        stopPlaying();
+        Camera camera = view.getCamera();
+        addDecal("Decal", new Material(assetManager, Decal.MATERIAL),
+                new Ray(camera.getLocation().clone(), camera.getDirection()));
+    }
+
+    /**
+     * Adds a decal to the first surface that a ray hits.
+     *
+     * @param name of its file
+     */
+    void addDecal(String name, Material material, Ray ray) {
+        document.updateGeometry();
+        CollisionResult hit = ray == null ? null : commands.surfaceOn(ray, List.of());
+        if (hit == null) {
+            messages.show(MessageKind.INFO, "Not added", "Decals need a surface. Aim at one.");
+            return;
+        }
+        check(commands.addDecal(name.substring(name.lastIndexOf('/') + 1).replaceFirst("\\.[^.]*$", ""), material,
+                hit.getContactPoint(), hit.getContactNormal()));
+        if (!look.showsDecals()) {
+            messages.show(MessageKind.WARNING, "Decals are off",
+                    "The lighting settings of this scene don't show them. Switch \"Decals\" on in the panel Lighting.");
         }
     }
 
@@ -679,7 +770,7 @@ final class EditorWindow {
                 if (item instanceof LightHandle) {
                     button.add(new Icon("light")).addClass("light-marker");
                 } else {
-                    button.addClass("empty-marker");
+                    button.addClass(item instanceof Decal ? "decal-marker" : "empty-marker");
                     Tooltip.attach(button, () -> new Label(String.valueOf(item.getName())));
                 }
                 button.onClick(e -> document.getSelection().click(List.of(item), e.getModifiers()));
@@ -946,11 +1037,16 @@ final class EditorWindow {
     }
 
     /** Keeps the changes every few minutes, but not while the user is moving something. */
+    /** Makes the backup in the next frame, for tests. */
+    void autosaveSoon() {
+        autosaved = System.nanoTime() - 2 * AUTOSAVE_NANOS;
+    }
+
     private void autosave() {
         if (!document.isModified()) {
             // Everything was undone or saved.
             deleteAutosave();
-        } else if (!folders.isEmpty() && !gizmo.isActive() && System.nanoTime() - autosaved > AUTOSAVE_NANOS) {
+        } else if (!folders.isEmpty() && !gizmo.isActive() && !brush.isActive() && System.nanoTime() - autosaved > AUTOSAVE_NANOS) {
             autosaveNow();
         }
     }
@@ -1013,6 +1109,7 @@ final class EditorWindow {
      * @param next what to do after it was saved
      */
     void save(Runnable next) {
+        brush.finish();
         String name = document.getName();
         if (name == null || !SceneFiles.isScene(name) || !document.getLosses().isEmpty()) {
             saveAs(next);
@@ -1052,6 +1149,7 @@ final class EditorWindow {
     }
 
     void write(String name, Path target, Runnable next) {
+        brush.finish();
         if (SceneFiles.hasLink(document.getRoot(), name)) {
             // Loading it would never end.
             messages.show(MessageKind.WARNING, "Not saved",
@@ -1098,6 +1196,7 @@ final class EditorWindow {
 
     /** Keeps the changes when the editor has to stop. They are offered when the scene is opened again. */
     void rescue() {
+        brush.finish();
         if (!folders.isEmpty() && document.isModified()) {
             autosaveNow();
         }
@@ -1128,6 +1227,7 @@ final class EditorWindow {
     /** What is being typed now belongs to the scene too. */
     private void finishTyping() {
         input.setFocus(null, false);
+        brush.finish();
         prepareToWrite();
     }
 
@@ -1150,7 +1250,7 @@ final class EditorWindow {
         }
         playNote.setShown(playing);
         needPlaying.forEach(action -> action.setEnabled(playing));
-        for (UiElement tool : List.of(markers, gizmo, modes)) {
+        for (UiElement tool : List.of(markers, modes)) {
             tool.setShown(!playing);
         }
         if (playing) {
@@ -1162,6 +1262,7 @@ final class EditorWindow {
         tree.setEnabled(!playing);
         properties.getPanel().setEnabled(!playing);
         lighting.getPanel().setEnabled(!playing);
+        terrain.getPanel().setEnabled(!playing);
     }
 
     private void play(float tpf) {
@@ -1187,11 +1288,13 @@ final class EditorWindow {
         if (gizmo.getMode() != mode && !gizmo.isActive()) {
             gizmo.setMode(mode);
         }
+        updateBrush(tpf);
         properties.update();
         lighting.update();
         materialFiles.update(document.getStage(), player.isRunning());
-        document.updateGeometry();
+        // Writing a terrain changes it for a moment, so its boxes have to be made again before it is drawn.
         autosave();
+        document.updateGeometry();
         if (studioNote.isShown() != look.isStudioShown()) {
             studioNote.setShown(look.isStudioShown());
         }
@@ -1201,6 +1304,19 @@ final class EditorWindow {
             title = now;
             app.getContext().setTitle(now);
         }
+    }
+
+    /** While there is a brush, a click changes the ground and selects nothing. */
+    private void updateBrush(float tpf) {
+        terrain.update();
+        boolean painting = brush.getTool() != TerrainShaper.Tool.OFF && !player.isRunning();
+        brush.setShown(painting);
+        gizmo.setShown(!painting && !player.isRunning());
+        brushNote.setShown(painting);
+        if (painting) {
+            brushNote.setText("Brush: " + brush.getTool() + ". Esc puts it away.");
+        }
+        brush.update(tpf);
     }
 
     SceneDocument getDocument() {
