@@ -13,13 +13,13 @@ import org.jmonkeyengine.games.jaime.world.CollisionWorld;
  */
 public final class OrbitCamera {
 
-    private static final float HEIGHT = 1.05f;
+    private static final float HEIGHT = .95f;
     private static final float CLEARANCE = .25f;
 
     private float yaw;
     private float pitch = .30f;
-    private float distance = 6.2f;
-    private float shownDistance = 6.2f;
+    private float distance = 5f;
+    private float shownDistance = 5f;
     private float handled = 9;                    // seconds since the player last turned it
     private final Vector3f focus = new Vector3f();
     private boolean placed;
@@ -60,9 +60,9 @@ public final class OrbitCamera {
         focus.z += (target.z - focus.z) * k;
         float dy = target.y - focus.y;
         boolean settled = body.isGrounded() || body.getMove() == Move.CLIMB || body.getMove() == Move.SWIM;
-        float slack = settled ? 0 : 2.4f;
+        float slack = settled ? 0 : 1.1f;
         float excess = dy > slack ? dy - slack : dy < -.4f ? dy + .4f : settled ? dy : 0;
-        focus.y += excess * (1 - (float) Math.exp((dy < -.4f ? -9 : -5) * tpf));
+        focus.y += excess * (1 - (float) Math.exp((dy < -.4f || !settled ? -9 : -5) * tpf));
 
         float speed = body.horizontalSpeed();
         if (handled > 1.2f && speed > 1.5f && body.getMove() != Move.CLIMB && body.getMove() != Move.HURT) {

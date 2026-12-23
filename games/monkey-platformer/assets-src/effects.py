@@ -17,6 +17,11 @@ def save(name, rgb, alpha):
     Image.fromarray((np.clip(im, 0, 1) * 255 + .5).astype("uint8")).save(os.path.join(OUT, name + ".png"))
 
 
+def noise(size):
+    n = ndimage.gaussian_filter(rng.standard_normal((N, N)), size)
+    return n / n.std()
+
+
 def puff():
     blobs = np.full((N, N), 9.)
     for i in range(9):
@@ -24,7 +29,8 @@ def puff():
         c = (0, 0, .52) if i == 8 else (np.cos(t) * .42, np.sin(t) * .42, .34 + .10 * rng.random())
         blobs = np.minimum(blobs, np.hypot(x - c[0], y - c[1]) - c[2])
     shade = .82 + .18 * np.clip(.5 - (y + .3 * x) * .7, 0, 1)
-    save("puff", np.repeat(shade[..., None], 3, 2), np.clip(-blobs / .16, 0, 1) ** 1.2)
+    save("puff", np.repeat(shade[..., None], 3, 2), 
+         ndimage.gaussian_filter(np.clip(-blobs / .30, 0, 1), 3) * (.72 + .28 * np.clip(noise(9) * .5 + .5, 0, 1)))
 
 
 def spark():
@@ -33,9 +39,7 @@ def spark():
 
 
 def flame():
-    n = ndimage.gaussian_filter(rng.standard_normal((N, N)), 7)
-    n /= n.std()
-    d = np.hypot(x * (1.25 + .75 * -y), y * .95 + .05) + n * .045
+    d = np.hypot(x * (1.25 + .75 * -y), y * .95 + .05) + noise(7) * .045
     save("flame", np.ones(3), np.clip((.78 - d) / .5, 0, 1) ** 1.3)
 
 

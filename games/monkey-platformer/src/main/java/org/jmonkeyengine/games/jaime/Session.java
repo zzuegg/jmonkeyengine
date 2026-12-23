@@ -66,6 +66,7 @@ public final class Session implements PlayerListener {
     private float mangoChainTime;
     private Checkpoint checkpoint;
     private Lantern found;
+    private float cameraYaw;
     private float pause;
     private boolean cameraReset = true;
 
@@ -125,7 +126,8 @@ public final class Session implements PlayerListener {
         effects.update(tpf);
     }
 
-    private void step(float cameraYaw) {
+    private void step(float yaw) {
+        cameraYaw = yaw;
         time += STEP;
         mangoChainTime -= STEP;
         entities.addAll(arriving);
@@ -194,7 +196,7 @@ public final class Session implements PlayerListener {
         found = lantern;
         lanterns.add(lantern.getId());
         pause = 3.2f;
-        player.celebrate();
+        player.celebrate(cameraYaw + FastMath.PI);
         sounds.play(Sounds.Id.LANTERN, player.getPosition(), 1, 0);
         effects.sparks(player.getPosition().add(0, 1.6f, 0), 40, 5, new ColorRGBA(1, .7f, .3f, 1));
         messages.lantern(lantern.getTitle());

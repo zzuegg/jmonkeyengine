@@ -116,8 +116,8 @@ public final class Hud implements Session.Messages {
     public void message(String big, String small, float seconds) {
         title.text(big);
         subtitle.text(small);
-        title.node.setLocalTranslation((width - title.width()) / 2, height * .84f, 0);
-        subtitle.node.setLocalTranslation((width - subtitle.width()) / 2, height * .75f, 0);
+        title.node.setLocalTranslation((width - title.width()) / 2, height * .27f, 0);
+        subtitle.node.setLocalTranslation((width - subtitle.width()) / 2, height * .18f, 0);
         messageTime = 0;
         messageLength = seconds;
     }

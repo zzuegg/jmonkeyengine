@@ -37,8 +37,8 @@ public final class Effects {
     public Effects(AssetManager assets) {
         this.assets = assets;
         dust = emitter("Effects/puff.png", BlendMode.Alpha, 120);
-        dust.setStartSize(.16f);
-        dust.setEndSize(.42f);
+        dust.setStartSize(.09f);
+        dust.setEndSize(.30f);
         dust.setLowLife(.30f);
         dust.setHighLife(.60f);
         dust.setGravity(0, -.6f, 0);
@@ -60,6 +60,7 @@ public final class Effects {
         m.getAdditionalRenderState().setDepthWrite(false);
         e.setMaterial(m);
         e.setParticlesPerSec(0);
+        e.setRotateSpeed(1.2f);
         e.setInWorldSpace(true);
         e.setRandomAngle(true);
         e.setQueueBucket(RenderQueue.Bucket.Transparent);
@@ -68,7 +69,8 @@ public final class Effects {
     }
 
     public void dust(Vector3f at, int count, float speed, ColorRGBA color) {
-        burst(dust, at, count, speed, .12f, color, new ColorRGBA(color.r, color.g, color.b, 0));
+        // the pictures face the camera, so they need some room above the ground
+        burst(dust, at.add(0, .16f, 0), count, speed, .10f, color, new ColorRGBA(color.r, color.g, color.b, 0));
     }
 
     public void sparks(Vector3f at, int count, float speed, ColorRGBA color) {

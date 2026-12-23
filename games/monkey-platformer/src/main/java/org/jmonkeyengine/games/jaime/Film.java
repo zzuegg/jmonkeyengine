@@ -14,8 +14,17 @@ import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.util.ArrayDeque;
+import java.util.Queue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.function.Consumer;
+import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageWriteParam;
+import javax.imageio.ImageWriter;
+import javax.imageio.stream.ImageOutputStream;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.player.Move;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
@@ -142,6 +151,12 @@ public final class Film extends SimpleApplication {
     private ByteBuffer pixels;
     private FrameBuffer drawn;
     private FrameBuffer resolved;
+    private final ExecutorService writers = Executors.newFixedThreadPool(3, job -> {
+        Thread t = new Thread(job, "Film writer");
+        t.setDaemon(true);
+        return t;
+    });
+    private final Queue<Future<?>> written = new ArrayDeque<>();
     private long spent;
     private long started;
 
@@ -215,7 +230,7 @@ public final class Film extends SimpleApplication {
         }
         if (frame >= 0) {
             long t = System.nanoTime();
-            save(new File(out, String.format("%05d.png", frame)));
+            save(new File(out, String.format("%05d.jpg", frame)));
             spent += System.nanoTime() - t;
         }
         if (++frame >= seconds * fps) {
@@ -223,6 +238,8 @@ public final class Film extends SimpleApplication {
             Vector3f p = state.getSession().getPlayer().getPosition();
             System.out.printf("%d frames, %.0f ms each on this computer; mangoes %d, lanterns %s, at %s%n", frame, ms,
                     state.getSession().getMangoes(), state.getSession().getLanterns(), p);
+            written.forEach(Film::await);
+            writers.shutdown();
             stop();
         }
     }
@@ -235,24 +252,52 @@ public final class Film extends SimpleApplication {
         return fb;
     }
 
+    /** Copies the picture; compressing it happens in the background. */
     private void save(File file) {
         renderer.copyFrameBuffer(drawn, resolved, true, false);
         renderer.readFrameBufferWithFormat(resolved, pixels, Image.Format.RGBA8);
         int w = cam.getWidth();
         int h = cam.getHeight();
+        byte[] copy = new byte[w * h * 4];
+        pixels.rewind();
+        pixels.get(copy);
+        pixels.clear();
+        written.add(writers.submit(() -> {
+            compress(copy, w, h, file);
+            return null;
+        }));
+        if (written.size() > 16) {
+            await(written.remove());
+        }
+    }
+
+    private static void await(Future<?> job) {
+        try {
+            job.get();
+        } catch (Exception e) {
+            throw new IllegalStateException("Can't save the film", e);
+        }
+    }
+
+    private static void compress(byte[] rgba, int w, int h, File file) throws IOException {
         BufferedImage image = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
         int[] row = new int[w];
         for (int y = 0; y < h; y++) {
             for (int x = 0; x < w; x++) {
                 int i = ((h - 1 - y) * w + x) * 4;
-                row[x] = (pixels.get(i) & 255) << 16 | (pixels.get(i + 1) & 255) << 8 | pixels.get(i + 2) & 255;
+                row[x] = (rgba[i] & 255) << 16 | (rgba[i + 1] & 255) << 8 | rgba[i + 2] & 255;
             }
             image.setRGB(0, y, w, 1, row, 0, w);
         }
-        try {
-            ImageIO.write(image, "png", file);
-        } catch (IOException e) {
-            throw new java.io.UncheckedIOException(e);
+        ImageWriter writer = ImageIO.getImageWritersByFormatName("jpg").next();
+        ImageWriteParam quality = writer.getDefaultWriteParam();
+        quality.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+        quality.setCompressionQuality(.95f);
+        try (ImageOutputStream to = ImageIO.createImageOutputStream(file)) {
+            writer.setOutput(to);
+            writer.write(null, new IIOImage(image, null, null), quality);
+        } finally {
+            writer.dispose();
         }
     }
 }

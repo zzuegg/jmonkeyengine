@@ -145,8 +145,11 @@ def lantern():
     def tint(p, n):
         t = smoothstep(.0, .33, np.abs(p[:, 1]))[:, None]
         return warm * (1 - t) + deep * t
-    m.part("Lantern", paper, (-.45, -.42, -.45), (.45, .42, .45), .014, 3600, material("#ffffff", .75, glow=("#ff9a3c", 2.4)), tint, field=lambda p: np.full(len(p), 1.))
+    m.part("Lantern", paper, (-.45, -.42, -.45), (.45, .42, .45), .014, 3600, material("#ffffff", .75, glow=("#ff7a1e", .85)), tint, field=lambda p: np.full(len(p), 1.))
     wood = material("#7a2f1c", .45)
+    for h in (-.24, -.12, 0, .12, .24):
+        size = .366 * np.sqrt(1 - (h / .40) ** 2 * .80)
+        m.part("Lantern", torus((0, h, 0), size, .010), (-.42, h - .03, -.42), (.42, h + .03, .42), .009, 700, wood)
     gold = material("#f0bb4a", .28, 1)
     for s in (1, -1):
         ring = lambda p, s=s: np.maximum(np.hypot(p[:, 0], p[:, 2]) - .200, np.abs(p[:, 1] - s * .355) - .030) - .012

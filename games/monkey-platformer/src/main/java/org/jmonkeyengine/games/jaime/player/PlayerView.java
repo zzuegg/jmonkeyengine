@@ -1,5 +1,12 @@
 package org.jmonkeyengine.games.jaime.player;
 
+import com.jme3.anim.AnimClip;
+import com.jme3.anim.AnimComposer;
+import com.jme3.anim.graph.AnimationEventListener;
+import com.jme3.anim.graph.AnimationGraphControl;
+import com.jme3.anim.graph.BlendSpace1D;
+import com.jme3.anim.graph.ClipNode;
+import com.jme3.anim.graph.StateMachineNode;
 import com.jme3.asset.AssetManager;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
@@ -7,6 +14,7 @@ import com.jme3.math.Vector3f;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
+import java.util.List;
 
 /** Shows Jaime: picks the animation for what the body does, and adds leaning and a soft step up. */
 public final class PlayerView {
@@ -15,10 +23,21 @@ public final class PlayerView {
     private static final float WALK_STRIDE = .26f / .60f;
     private static final float RUN_STRIDE = .45f / .36f;
 
+    private static final List<String> LOOPING = List.of("Idle", "Climb", "ClimbIdle", "Swim", "Fall", "Crouch", "WallSlide",
+            "PoundFall");
+    private static final String MOVE = "Move";
+
     private final Node node = new Node("Jaime");
     private final Node lean = new Node("Lean");
     private final Spatial model;
-    private final ClipPlayer clips;
+    private final StateMachineNode states = new StateMachineNode();
+    private final AnimationGraphControl animation = new AnimationGraphControl(states);
+    private final ClipNode walk = new ClipNode("Walk");
+    private final ClipNode run = new ClipNode("Run");
+    private final float walkLength;
+    private final float runLength;
+    private String playing = "";
+    private boolean finished;
     private final Vector3f shown = new Vector3f();
     private float smoothY;
     private float yaw;
@@ -27,16 +46,75 @@ public final class PlayerView {
     private Move last;
     private float idleTime;
     private float blink;
-    private float lastPhase;
     private Runnable onStep = () -> { };
 
     public PlayerView(AssetManager assets) {
         model = assets.loadModel("Models/Monkey/Monkey.gltf");
         model.setShadowMode(ShadowMode.CastAndReceive);
-        clips = new ClipPlayer(model);
-        model.addControl(clips);
+        AnimComposer composer = composer(model);
+        composer.setEnabled(false);
+        for (AnimClip clip : composer.getAnimClips()) {
+            String name = clip.getName();
+            if (!name.equals("Walk") && !name.equals("Run") && !name.startsWith("Kart")) {
+                states.addState(name, name, LOOPING.contains(name));
+            }
+        }
+        states.addState(MOVE, new BlendSpace1D("run").add(0, walk).add(1, run));
+        walkLength = steps(composer.getAnimClip("Walk"));
+        runLength = steps(composer.getAnimClip("Run"));
+        animation.addListener(new AnimationEventListener() {
+            @Override
+            public void onAnimationEvent(AnimationGraphControl control, AnimClip clip, String event, float weight) {
+                if (event.equals("step") && weight > .5f) {
+                    onStep.run();
+                }
+            }
+
+            @Override
+            public void onClipFinished(AnimationGraphControl control, AnimClip clip) {
+                finished |= clip.getName().equals(playing);
+            }
+        });
+        model.addControl(animation);
         lean.attachChild(model);
         node.attachChild(lean);
+    }
+
+    private static AnimComposer composer(Spatial model) {
+        AnimComposer[] found = new AnimComposer[1];
+        model.depthFirstTraversal(s -> {
+            if (s.getControl(AnimComposer.class) != null) {
+                found[0] = s.getControl(AnimComposer.class);
+            }
+        });
+        return found[0];
+    }
+
+    /** Marks where the feet touch the ground, and returns the length of the clip. */
+    private static float steps(AnimClip clip) {
+        // the clips are shared by all copies of the model
+        if (clip.getEventCount() == 0) {
+            clip.addEvent(0, "step");
+            clip.addEvent((float) clip.getLength() / 2, "step");
+        }
+        return (float) clip.getLength();
+    }
+
+    /** Starts a clip unless it is the one that is playing. */
+    private void play(String name, float fade) {
+        if (!playing.equals(name)) {
+            restart(name, fade);
+        }
+    }
+
+    private void restart(String name, float fade) {
+        states.enter(name, playing.isEmpty() ? 0 : fade);
+        playing = name;
+        finished = false;
+    }
+
+    private void setSpeed(float speed) {
+        ((ClipNode) states.getState(playing)).setSpeed(speed);
     }
 
     /** @param previous where the body was before its last step; the view is between the two */
@@ -94,23 +172,23 @@ public final class PlayerView {
             case CLIMB -> {
                 float v = body.getVelocity().y;
                 if (Math.abs(v) < .1f) {
-                    clips.play("ClimbIdle", true, .15f);
+                    play("ClimbIdle", .15f);
                 } else {
-                    clips.play("Climb", true, .12f);
-                    clips.setSpeed(v / 3.4f * 1.25f);
+                    play("Climb", .12f);
+                    setSpeed(v / 3.4f * 1.25f);
                 }
             }
             case SWIM -> {
-                clips.play("Swim", true, .2f);
-                clips.setSpeed(.45f + speed / 4.6f * .75f);
+                play("Swim", .2f);
+                setSpeed(.45f + speed / 4.6f * .75f);
             }
-            case FALL -> clips.play("Fall", true, .22f);
-            case CROUCH -> clips.play("Crouch", true, .10f);
-            case WALL_SLIDE -> clips.play("WallSlide", true, .06f);
-            case POUND_FALL -> clips.play("PoundFall", true, .04f);
+            case FALL -> play("Fall", .22f);
+            case CROUCH -> play("Crouch", .10f);
+            case WALL_SLIDE -> play("WallSlide", .06f);
+            case POUND_FALL -> play("PoundFall", .04f);
             default -> {
                 if (started) {
-                    clips.restart(switch (move) {
+                    restart(switch (move) {
                         case SKID -> "Skid";
                         case SLIDE, DIVE -> "Dive";
                         case POUND_LAND -> "PoundLand";
@@ -124,7 +202,7 @@ public final class PlayerView {
                         case SLEEP -> "Defeat";
                         case CELEBRATE -> "Victory";
                         default -> "Jump";
-                    }, false, move == Move.SLEEP ? .2f : .07f);
+                    }, move == Move.SLEEP ? .2f : .07f);
                 }
             }
         }
@@ -140,26 +218,24 @@ public final class PlayerView {
             float stride = FastMath.interpolateLinear(mix, WALK_STRIDE, RUN_STRIDE);
             // at top speed real strides get longer, so the legs do not have to spin
             float rate = FastMath.clamp(speed / (stride * (1 + .55f * mix)) / 2, .6f, 2.35f);
-            clips.cycle("Walk", "Run", mix, rate * (mix < .5f ? 1 : 1), .12f);
-            float phase = clips.getPhase();
-            if ((int) (phase * 2) != (int) (lastPhase * 2)) {
-                onStep.run();
-            }
-            lastPhase = phase;
+            animation.setParameter("run", mix);
+            walk.setSpeed(rate * walkLength);
+            run.setSpeed(rate * runLength);
+            play(MOVE, .12f);
             return;
         }
-        if (body.getMoveTime() < .24f && idleTime == 0 && !clips.isFinished()) {
-            clips.play("Land", false, .05f);
+        if (body.getMoveTime() < .24f && idleTime == 0 && !(playing.equals("Land") && finished)) {
+            play("Land", .05f);
             return;
         }
         idleTime += tpf;
         if (idleTime > 9) {
-            clips.play("IdleScratch", false, .25f);
-            if (clips.isFinished()) {
+            play("IdleScratch", .25f);
+            if (finished) {
                 idleTime = .01f;
             }
         } else {
-            clips.play("Idle", true, .18f);
+            play("Idle", .18f);
         }
     }
 

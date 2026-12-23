@@ -47,6 +47,7 @@ public final class PlayerBody {
     private final Vector3f groundNormal = new Vector3f(0, 1, 0);
     private final Vector3f wallNormal = new Vector3f();
     private float facing;
+    private float celebrationYaw;
     private Move move = Move.FALL;
     private float moveTime;
     private boolean grounded;
@@ -104,6 +105,9 @@ public final class PlayerBody {
         if (grounded && ground != null) {
             Vector3f v = ground.getVelocity();
             position.addLocal(v.x * dt, v.y * dt, v.z * dt);
+        }
+        if (move == Move.CELEBRATE) {
+            turnTo(celebrationYaw, 9, dt);
         }
         if (move == Move.SLEEP || move == Move.CELEBRATE) {
             velocity.x = velocity.z = 0;
@@ -663,7 +667,9 @@ public final class PlayerBody {
         health = Math.min(MAX_HEALTH, health + parts);
     }
 
-    public void celebrate() {
+    /** Holds up a lantern. @param yaw where to look, usually at the camera */
+    public void celebrate(float yaw) {
+        celebrationYaw = yaw;
         velocity.set(0, Math.min(0, velocity.y), 0);
         if (move == Move.CLIMB) {
             letGo();
@@ -713,7 +719,11 @@ public final class PlayerBody {
         if (wish < .08f) {
             return;
         }
-        float diff = FastMath.normalize(FastMath.atan2(wishX, wishZ) - facing, -FastMath.PI, FastMath.PI);
+        turnTo(FastMath.atan2(wishX, wishZ), rate, dt);
+    }
+
+    private void turnTo(float yaw, float rate, float dt) {
+        float diff = FastMath.normalize(yaw - facing, -FastMath.PI, FastMath.PI);
         facing = FastMath.normalize(facing + FastMath.clamp(diff, -rate * dt, rate * dt), -FastMath.PI, FastMath.PI);
     }
 
