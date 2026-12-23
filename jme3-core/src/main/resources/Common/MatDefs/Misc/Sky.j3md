@@ -7,6 +7,22 @@ MaterialDef Sky Plane {
         Vector3 NormalScale
     }
     Technique {
+        VertexShader   Slang : Common/MatDefs/Misc/Sky.slang
+        FragmentShader Slang : Common/MatDefs/Misc/Sky.slang
+
+        Defines {
+            BOUND_DRAW_BUFFER: BoundDrawBuffer
+            SPHERE_MAP : SphereMap
+            EQUIRECT_MAP : EquirectMap
+        }
+
+        RenderState {
+            DepthWrite Off
+            DepthFunc Equal
+        }
+    }
+
+    Technique {
         VertexShader    GLSL300 GLSL150 GLSL100 :   Common/MatDefs/Misc/Sky.vert
         FragmentShader  GLSL300 GLSL150 GLSL100 :   Common/MatDefs/Misc/Sky.frag
 

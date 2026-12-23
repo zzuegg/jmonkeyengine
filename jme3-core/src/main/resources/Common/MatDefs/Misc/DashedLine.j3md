@@ -3,6 +3,11 @@ MaterialDef DashedLine {
     }
 
     Technique {
+        VertexShader   Slang : Common/MatDefs/Misc/DashedLine.slang
+        FragmentShader Slang : Common/MatDefs/Misc/DashedLine.slang
+    }
+
+    Technique {
         WorldParameters {
             WorldViewProjectionMatrix
             Resolution
