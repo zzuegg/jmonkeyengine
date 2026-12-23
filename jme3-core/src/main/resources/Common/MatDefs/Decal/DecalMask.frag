@@ -4,6 +4,10 @@
 
 varying vec2 texCoord;
 
+#ifdef EXCLUDED_DECAL_LAYERS
+    uniform int m_ExcludedDecalLayers;
+#endif
+
 #if defined(DISCARD_ALPHA) && (defined(COLOR_MAP) || defined(DIFFUSEMAP) || defined(BASECOLORMAP))
     uniform float m_AlphaDiscardThreshold;
     #if defined(COLOR_MAP)
@@ -25,7 +29,7 @@ void main() {
         }
     #endif
     #ifdef EXCLUDED_DECAL_LAYERS
-        gl_FragColor = vec4(float(EXCLUDED_DECAL_LAYERS) / 255.0);
+        gl_FragColor = vec4(float(m_ExcludedDecalLayers) / 255.0);
     #else
         gl_FragColor = vec4(0.0);
     #endif
