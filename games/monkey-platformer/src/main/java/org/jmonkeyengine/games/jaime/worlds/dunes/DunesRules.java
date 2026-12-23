@@ -445,7 +445,7 @@ public final class DunesRules extends WorldRules {
             lampModels.get(id).setLocalTranslation(at);
         });
         Vector3f eye = session.getCamera().getLocation();
-        farThings.update(session, eye);
+        farThings.update(session);
         if (sea != null && sea.depth(eye.x, eye.z) > -SEA_SEEN_FROM) {
             sea.show((1 - alpha) * Session.STEP);
         }

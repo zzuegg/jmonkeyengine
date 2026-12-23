@@ -45,7 +45,7 @@ final class ShadeEye extends Entity {
         Node model = rules.getProps().load(wantsLight ? "SunEye" : "NightEye");
         lid = (Node) model.getChild("Lid");
         node.attachChild(model);
-        halo = rules.getProps().halo(1.25f, 3.2f, wantsLight ? AWAKE : ASLEEP);
+        halo = rules.getProps().halo(1.6f, 4, wantsLight ? AWAKE : ASLEEP);
         halo.setCullHint(Spatial.CullHint.Always);
         node.attachChild(halo);
         node.setLocalTranslation(at);

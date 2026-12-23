@@ -54,6 +54,7 @@ public final class DunesTour extends SimpleApplication {
         new Sight("eyes", .72f, at(5, 3, 53), at(8, 1, 44), null),
         new Sight("hall", .7f, at(0, 3, 62.8f), at(0, 1.5f, 74), at(0, .5f, 64)),
         new Sight("wall", .45f, at(30, 5, 42), at(37, 5, 60), at(33, .5f, 50)),
+        new Sight("content", .72f, at(.5f, 4.5f, 36), at(8, .5f, 48), at(5, .5f, 42)),
         new Sight("slab", .62f, at(39, 11.5f, 55), at(35, 8.5f, 60), null),
         new Sight("regatta", .5f, at(30, 12, 74), at(20, 0, 115), at(38, .5f, 81)),
         new Sight("canyon", .2f, "lamp", at(-61, 4, -14.5f), at(-67, 1.5f, 6), at(-64, .5f, -11)),
@@ -62,6 +63,7 @@ public final class DunesTour extends SimpleApplication {
     };
     private static final int WARM_UP = 6;
     private static final int CREEP = 7;
+    private static final int SETTLE = 60;
     private static final float STEP = 1 / 60f;
     private static final int NOISY = 24;
 
@@ -168,6 +170,9 @@ public final class DunesTour extends SimpleApplication {
             rules.getCourse(s.light).move(s.day);
             if (s.jaime != null) {
                 state.getSession().getPlayer().place(new Vector3f(s.jaime[0], s.jaime[1], s.jaime[2]), 0);
+            }
+            for (int i = 0; i < SETTLE; i++) {                 // until eyes and cats have noticed the light
+                state.getSession().update(STEP, in -> { }, 0);
             }
         }
         if (moved > 0) {
