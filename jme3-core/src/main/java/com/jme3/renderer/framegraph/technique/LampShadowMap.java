@@ -157,6 +157,10 @@ final class LampShadowMap {
     int waiting;
     /** When to look for more space again, after there was none. */
     long retryFrame;
+    /** For how many frames the light has not moved. */
+    int stillFrames;
+    /** For how many frames it has had tiles. */
+    int tiledFrames;
     /** The last frame in which the view showed the light. */
     long visibleFrame;
 
@@ -170,6 +174,10 @@ final class LampShadowMap {
         for (int i = 0; i < FACES; i++) {
             casters[i] = new GeometryList(new OpaqueComparator());
         }
+    }
+
+    static Vector3f getCubeAxis(int axis) {
+        return CUBE[axis];
     }
 
     boolean isAllocated() {
@@ -324,15 +332,33 @@ final class LampShadowMap {
         if (camera.getWidth() != mapSize) {
             camera.resize(mapSize, mapSize, false);
         }
-        setAxes(rendered, face);
         int size = getSize(mapSize);
-        float half = rendered.near * rendered.getTangent() * size / getInnerSize(size);
-        float length = (float) (1 << level) / TileAllocator.UNITS;
-        float left = (float) (tiles[face] % TileAllocator.UNITS) / TileAllocator.UNITS;
-        float bottom = (float) (tiles[face] / TileAllocator.UNITS) / TileAllocator.UNITS;
+        float half = (float) size / getInnerSize(size);
+        setCamera(camera, face, tiles[face], level, -half, half, -half, half);
+    }
+
+    /**
+     * Lets a camera look through a tile.
+     */
+    void setCamera(Camera camera, ShadowTiles.Tile tile, ShadowTiles tiles, int mapSize) {
+        if (camera.getWidth() != mapSize) {
+            camera.resize(mapSize, mapSize, false);
+        }
+        setCamera(camera, tile.face, tile.position, tiles.unitLevel, tiles.getStart(tile.x, tile.level),
+                tiles.getEnd(tile.x, tile.level), tiles.getStart(tile.y, tile.level), tiles.getEnd(tile.y, tile.level));
+    }
+
+    /** The sides are from -1 to 1 across the face without its border. */
+    private void setCamera(Camera camera, int face, int position, int unitLevel, float x0, float x1, float y0,
+            float y1) {
+        setAxes(rendered, face);
+        float length = (float) (1 << unitLevel) / TileAllocator.UNITS;
+        float left = (float) (position % TileAllocator.UNITS) / TileAllocator.UNITS;
+        float bottom = (float) (position / TileAllocator.UNITS) / TileAllocator.UNITS;
         camera.setViewPort(left, left + length, bottom, bottom + length);
         camera.setParallelProjection(false);
-        camera.setFrustum(rendered.near, rendered.near * DEPTH_RATIO, -half, half, half, -half);
+        float scale = rendered.near * rendered.getTangent();
+        camera.setFrustum(rendered.near, rendered.near * DEPTH_RATIO, x0 * scale, x1 * scale, y1 * scale, y0 * scale);
         camera.setLocation(rendered.position);
         right.negateLocal();
         camera.setAxes(right, up, direction);

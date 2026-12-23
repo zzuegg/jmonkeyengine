@@ -43,10 +43,14 @@ import com.jme3.light.Light;
 import com.jme3.light.LightList;
 import com.jme3.light.PointLight;
 import com.jme3.light.SpotLight;
+import com.jme3.material.Material;
 import com.jme3.math.FastMath;
+import com.jme3.math.Matrix4f;
+import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.Caps;
+import com.jme3.renderer.PixelReader;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
 import com.jme3.renderer.ViewPort;
@@ -57,14 +61,20 @@ import com.jme3.renderer.framegraph.LampShadowMaps;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.framegraph.TextureDesc;
+import com.jme3.renderer.queue.GeometryList;
+import com.jme3.renderer.queue.OpaqueComparator;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
+import com.jme3.shader.VarType;
 import com.jme3.texture.Image.Format;
 import com.jme3.texture.Texture;
+import com.jme3.util.BufferUtils;
 import com.jme3.util.SafeArrayList;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -110,8 +120,23 @@ public class LampShadows extends RenderTechnique {
     private static final int KEPT_FRAMES = 600;
     /** How much of the texture the visible lamps may take. The rest is for changes. */
     private static final double FILL = 0.7;
+    /** The same if there are tiles too. */
+    private static final double TILED_FILL = 0.25;
     /** The filter needs some texels between the borders of a face. */
     private static final int SMALLEST_FACE = 32;
+    /** The largest faces of lamps with tiles. The tiles are finer. */
+    private static final int TILED_FACE = 256;
+    /** After how many frames without a change of the light its tiles are rendered. */
+    private static final int TILE_DELAY = 5;
+    /** After how many frames its faces get smaller. The tiles have to be there before. */
+    private static final int SHRINK_DELAY = 45;
+    /** Within how many frames shadows get sharper, so that nobody sees it. */
+    private static final int BLEND_FRAMES = 30;
+    /** The size of the picture of visible points. Its places change in every frame. */
+    private static final int POINT_COLUMNS = 96;
+    private static final int POINT_ROWS = 54;
+    /** Neighboring points are looked at together. */
+    private static final int POINT_BLOCK = 6;
     /** After how many frames a map looks for more space again. */
     private static final int RETRY_FRAMES = 60;
     /** A map gets smaller when it has less than this part of its resolution to show. */
@@ -136,6 +161,16 @@ public class LampShadows extends RenderTechnique {
         /** The number of rows that are rendered. */
         int height = 1;
         int plannedFaces;
+
+        /** Finer parts of the maps where the screen shows something, or null. */
+        ShadowTiles tiles;
+        final Map<Light, float[]> tileRecords = new IdentityHashMap<>();
+        int plannedTiles;
+        PixelReader reader;
+        /** Where the camera was for each read. */
+        final ArrayDeque<Vector3f> readLocations = new ArrayDeque<>();
+        /** Whether visible points have arrived yet. */
+        boolean hasPoints;
     }
 
     private int mapSize = 4096;
@@ -145,13 +180,24 @@ public class LampShadows extends RenderTechnique {
     private float lampRadius = 0.05f;
     private float nearDistance = 0.1f;
     private Predicate<Light> filter;
+    private boolean tiled = true;
 
+    private final ByteBuffer points = BufferUtils.createByteBuffer(POINT_COLUMNS * POINT_ROWS * 16);
+    // Some visible points next to each other, and their bounds.
+    private final Vector3f[] block = new Vector3f[POINT_BLOCK * POINT_BLOCK];
+    private final Vector3f blockMin = new Vector3f();
+    private final Vector3f blockMax = new Vector3f();
+    private int blockCount;
+    private final GeometryList tileCasters = new GeometryList(new OpaqueComparator());
+    private Material pointMaterial;
     private final Map<ViewPort, View> views = new WeakHashMap<>();
     private final Camera faceCamera = new Camera(1, 1);
     private final BoundingSphere sphere = new BoundingSphere();
     private ShadowCasterRenderer casterRenderer;
     private RenderManager renderManager;
     private int renderedFaces;
+    private int renderedTiles;
+    private int tileCount;
 
     // The faces of the light whose casters are searched, as 4 planes through the light for
     // each, with a length of 1 and pointing inwards.
@@ -169,6 +215,9 @@ public class LampShadows extends RenderTechnique {
     public LampShadows() {
         for (int i = 0; i < planes.length; i++) {
             planes[i] = new Vector3f();
+        }
+        for (int i = 0; i < block.length; i++) {
+            block[i] = new Vector3f();
         }
     }
 
@@ -281,6 +330,42 @@ public class LampShadows extends RenderTechnique {
         this.nearDistance = nearDistance;
     }
 
+    public boolean isTiled() {
+        return tiled;
+    }
+
+    /**
+     * Renders finer maps for the parts that the screen shows. Shadows are much sharper close to
+     * the camera then, above all those of large lamps. Lamps that move use only the coarse
+     * maps. It needs a renderer with a {@link com.jme3.renderer.PixelReader}, and is ignored
+     * otherwise.
+     *
+     * @param tiled true for finer parts (default=true)
+     */
+    public void setTiled(boolean tiled) {
+        this.tiled = tiled;
+        invalidate();
+    }
+
+    /**
+     * Returns how many finer parts were drawn, for finding out what costs time.
+     *
+     * @return the number of parts of 128x128 texels that were rendered in the last frame, for
+     *     the view port that was drawn last
+     */
+    public int getRenderedTiles() {
+        return renderedTiles;
+    }
+
+    /**
+     * Returns how many finer parts are kept.
+     *
+     * @return the number of parts for the view port that was drawn last
+     */
+    public int getTileCount() {
+        return tileCount;
+    }
+
     public Predicate<Light> getLightFilter() {
         return filter;
     }
@@ -323,6 +408,7 @@ public class LampShadows extends RenderTechnique {
     protected void initialize(AssetManager assetManager, RenderManager renderManager) {
         this.renderManager = renderManager;
         casterRenderer = new ShadowCasterRenderer(assetManager);
+        pointMaterial = new Material(assetManager, "Common/MatDefs/FrameGraph/VisiblePoints.j3md");
     }
 
     @Override
@@ -330,7 +416,7 @@ public class LampShadows extends RenderTechnique {
         view = views.computeIfAbsent(viewPort, key -> new View());
         this.viewPort = viewPort;
         view.frame++;
-        if (view.plannedFaces > 0) {
+        if (view.plannedFaces > 0 || view.plannedTiles > 0) {
             // The last pass did not run.
             view.texture = null;
         }
@@ -343,7 +429,11 @@ public class LampShadows extends RenderTechnique {
                 m.forget();
             }
         }
+        if (view.texture == null) {
+            view.tiles = null;
+        }
         findLamps();
+        updateTiles();
         chooseSizes();
         view.history.beginFrame();
         view.states.clear();
@@ -356,9 +446,12 @@ public class LampShadows extends RenderTechnique {
         }
         map = null;
         view.history.endFrame();
-        view.states.clear();
         plan();
+        planTiles();
+        view.states.clear();
         renderedFaces = view.plannedFaces;
+        renderedTiles = view.plannedTiles;
+        tileCount = view.tiles == null ? 0 : view.tiles.getPlaced().size();
         view.records.clear();
         for (LampShadowMap m : view.visible) {
             if (m.isAllocated()) {
@@ -366,6 +459,7 @@ public class LampShadows extends RenderTechnique {
                 view.records.put(m.light, m.record);
             }
         }
+        updateTileRecords();
         view = null;
         this.viewPort = null;
     }
@@ -385,7 +479,7 @@ public class LampShadows extends RenderTechnique {
             if (view.frame - m.visibleFrame < KEPT_FRAMES) {
                 return false;
             }
-            m.release(view.allocator);
+            release(m);
             return true;
         });
         view.visible.sort(Comparator.comparingDouble(m -> -m.importance));
@@ -447,7 +541,8 @@ public class LampShadows extends RenderTechnique {
 
     /** Lowers the resolutions until all maps fit into the texture. */
     private void chooseSizes() {
-        double available = (double) mapSize * mapSize * FILL;
+        double available = (double) mapSize * mapSize
+                * (view.tiles != null && view.tiles.getKnownCount() > 0 ? TILED_FILL : FILL);
         double wanted = 1.0;
         while (getArea(wanted) > available && wanted > 0.01) {
             wanted *= 0.85;
@@ -467,7 +562,7 @@ public class LampShadows extends RenderTechnique {
     private float getWantedSize(LampShadowMap m, double scale) {
         int smallest = mapSize / TileAllocator.UNITS * 2;
         return FastMath.clamp((float) (m.wantedSize * scale), smallest * 0.25f,
-                LampShadowMap.getInnerSize(Math.min(maxFaceSize, mapSize / 4)));
+                LampShadowMap.getInnerSize(Math.min(isTiled(m) ? Math.min(maxFaceSize, TILED_FACE) : maxFaceSize, mapSize / 4)));
     }
 
     private double getArea(double scale) {
@@ -686,6 +781,236 @@ public class LampShadows extends RenderTechnique {
         }
     }
 
+    private void release(LampShadowMap m) {
+        m.release(view.allocator);
+        removeTiles(m);
+    }
+
+    private void removeTiles(LampShadowMap m) {
+        if (view.tiles != null) {
+            view.tiles.remove(m);
+        }
+    }
+
+    /** Tests whether the tiles of a light are there, so that its faces can be small. */
+    private boolean isTiled(LampShadowMap m) {
+        return view.tiles != null && view.hasPoints && m.stillFrames > SHRINK_DELAY;
+    }
+
+    /** Finds out which tiles are needed. */
+    private void updateTiles() {
+        if (view.reader == null) {
+            return;
+        }
+        if (!tiled) {
+            view.maps.values().forEach(this::removeTiles);
+            view.tiles = null;
+            view.hasPoints = false;
+            return;
+        }
+        if (view.tiles == null) {
+            view.tiles = new ShadowTiles(view.allocator, mapSize);
+        }
+        List<LampShadowMap> still = new ArrayList<>();
+        int area = 0;
+        for (LampShadowMap m : view.visible) {
+            area += m.getArea();
+            if (!m.isAllocated() || m.hasMoved() || m.hasOtherFaces()) {
+                // Not worth it for lamps that move all the time.
+                m.stillFrames = 0;
+                view.tiles.remove(m);
+            } else if (++m.stillFrames > TILE_DELAY) {
+                still.add(m);
+            }
+        }
+        while (view.readLocations.size() > view.reader.getPendingReads()) {
+            view.readLocations.removeFirst();
+        }
+        while (view.reader.poll(points)) {
+            view.hasPoints = true;
+            requireTiles(still, view.readLocations.removeFirst());
+        }
+        int units = TileAllocator.UNITS * TileAllocator.UNITS;
+        view.tiles.update(view.frame, (int) (units * 0.92f - area) >> 2 * view.tiles.unitLevel);
+    }
+
+    /**
+     * Requests the tiles that the visible points need.
+     *
+     * @param location where the camera was
+     */
+    private void requireTiles(List<LampShadowMap> lamps, Vector3f location) {
+        Vector3f now = viewPort.getCamera().getLocation();
+        float resolution = getResolution();
+        for (int row = 0; row < POINT_ROWS; row += POINT_BLOCK) {
+            for (int column = 0; column < POINT_COLUMNS; column += POINT_BLOCK) {
+                if (!readBlock(row, column, location)) {
+                    continue;
+                }
+                for (int i = 0; i < lamps.size(); i++) {
+                    LampShadowMap m = lamps.get(i);
+                    Vector3f position = m.placement.position;
+                    float range = m.placement.range * m.placement.range;
+                    if (getDistanceSquared(position, blockMin, blockMax) > range) {
+                        continue;
+                    }
+                    int size = Math.min(getFaceSize(m.getLevel()), TILED_FACE);
+                    for (int j = 0; j < blockCount; j++) {
+                        Vector3f point = block[j];
+                        if (point.distanceSquared(position) <= range) {
+                            float wanted = resolution < 0f ? -resolution
+                                    : resolution / Math.max(now.distance(point), 1e-3f);
+                            view.tiles.require(m, size, point.x - position.x, point.y - position.y,
+                                    point.z - position.z, wanted, view.frame);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Returns false if nothing is visible there. */
+    private boolean readBlock(int row, int column, Vector3f location) {
+        blockCount = 0;
+        blockMin.set(Vector3f.POSITIVE_INFINITY);
+        blockMax.set(Vector3f.NEGATIVE_INFINITY);
+        for (int i = 0; i < POINT_BLOCK * POINT_BLOCK; i++) {
+            int index = ((row + i / POINT_BLOCK) * POINT_COLUMNS + column + i % POINT_BLOCK) * 16;
+            if (points.getFloat(index + 12) > 0.5f) {
+                Vector3f point = block[blockCount++];
+                point.set(points.getFloat(index), points.getFloat(index + 4), points.getFloat(index + 8))
+                        .addLocal(location);
+                blockMin.minLocal(point);
+                blockMax.maxLocal(point);
+            }
+        }
+        return blockCount > 0;
+    }
+
+    private static float getDistanceSquared(Vector3f point, Vector3f min, Vector3f max) {
+        float x = Math.max(0f, Math.max(min.x - point.x, point.x - max.x));
+        float y = Math.max(0f, Math.max(min.y - point.y, point.y - max.y));
+        float z = Math.max(0f, Math.max(min.z - point.z, point.z - max.z));
+        return x * x + y * y + z * z;
+    }
+
+    /**
+     * Returns how many texels one unit should have at a distance of 1 from the camera, or
+     * negative at all distances. Too little space for the tiles lowers it.
+     */
+    private float getResolution() {
+        Camera camera = viewPort.getCamera();
+        float pixel = (camera.getFrustumTop() - camera.getFrustumBottom()) / view.height;
+        return camera.isParallelProjection() ? -detail / pixel : detail * camera.getFrustumNear() / pixel;
+    }
+
+    /** Decides which tiles to render in this frame. */
+    private void planTiles() {
+        view.plannedTiles = 0;
+        if (view.tiles == null) {
+            return;
+        }
+        ShadowTiles tiles = view.tiles;
+        for (ShadowTiles.Tile tile : tiles.getPlaced()) {
+            if (tile.map.visibleFrame != view.frame) {
+                continue;
+            }
+            updateState(tile);
+            if (tile.state == tile.renderedState) {
+                tile.valid = true;
+            } else if (view.plannedTiles < facesPerFrame * 8) {
+                plan(tile);
+            } else {
+                // A coarser one can be newer.
+                tile.valid = false;
+            }
+        }
+        for (ShadowTiles.Tile tile : tiles.placeMissing(view.frame, facesPerFrame * 2)) {
+            updateState(tile);
+            plan(tile);
+        }
+    }
+
+    private void plan(ShadowTiles.Tile tile) {
+        tile.renderedState = tile.state;
+        tile.valid = true;
+        tile.planned = true;
+        view.plannedTiles++;
+    }
+
+    /** Finds out whether something in a tile has changed. */
+    private void updateState(ShadowTiles.Tile tile) {
+        long faceState = tile.map.states[tile.face];
+        if (tile.faceState == faceState && faceState != 0) {
+            return;
+        }
+        tile.faceState = faceState;
+        tile.state = 1;
+        GeometryList casters = tile.map.casters[tile.face];
+        setPlanes(tile);
+        for (int i = 0; i < casters.size(); i++) {
+            Geometry geometry = casters.get(i);
+            if (isInTile(geometry)) {
+                tile.state += getState(geometry);
+            }
+        }
+    }
+
+    /** Uses the first planes for a tile. */
+    private void setPlanes(ShadowTiles.Tile tile) {
+        map = tile.map;
+        map.setAxes(tile.face);
+        float tangent = map.placement.getTangent();
+        for (int i = 0; i < 4; i++) {
+            int place = i < 2 ? tile.x : tile.y;
+            float side = tangent * (i % 2 == 0 ? view.tiles.getStart(place, tile.level)
+                    : view.tiles.getEnd(place, tile.level));
+            float sign = i % 2 == 0 ? 1f : -1f;
+            planes[i].set(map.direction).multLocal(-side).addLocal(i < 2 ? map.right : map.up).multLocal(sign)
+                    .normalizeLocal();
+        }
+    }
+
+    private boolean isInTile(Geometry geometry) {
+        BoundingVolume bound = geometry.getWorldBound();
+        return bound == null || !measure(bound) || isInFace(0);
+    }
+
+    /** Describes the tiles for shaders. */
+    private void updateTileRecords() {
+        if (view.tiles == null) {
+            view.tileRecords.clear();
+            return;
+        }
+        Camera camera = viewPort.getCamera();
+        view.tileRecords.keySet().retainAll(view.records.keySet());
+        for (LampShadowMap m : view.visible) {
+            int level = m.isAllocated() ? view.tiles.getFirstLevel(getFaceSize(m.getLevel())) : 0;
+            float[] roots = m.isAllocated() ? view.tiles.getRoots(m, level) : null;
+            if (roots == null) {
+                view.tileRecords.remove(m.light);
+                m.tiledFrames = 0;
+                continue;
+            }
+            float[] record = new float[12 + (roots.length + 11) / 12 * 12];
+            record[0] = camera.getLocation().x - m.placement.position.x;
+            record[1] = camera.getLocation().y - m.placement.position.y;
+            record[2] = camera.getLocation().z - m.placement.position.z;
+            record[3] = getResolution() * view.tiles.detail;
+            // The next two are set where the record is copied to.
+            record[6] = level;
+            record[7] = view.tiles.size;
+            record[8] = view.tiles.columns;
+            float progress = Math.min(1f, (float) m.tiledFrames++ / BLEND_FRAMES);
+            record[9] = progress * progress;
+            System.arraycopy(roots, 0, record, 12, roots.length);
+            view.tileRecords.put(m.light, record);
+            // Tells that there is more to read.
+            m.record[3] = -m.record[3];
+        }
+        view.tiles.updateTable();
+    }
+
     private static boolean isAnyOutdated(LampShadowMap m) {
         for (int i = 0; i < LampShadowMap.FACES; i++) {
             if (m.isOutdated(i)) {
@@ -710,7 +1035,9 @@ public class LampShadows extends RenderTechnique {
                 }
             }
             if (oldest != null) {
-                oldest.release(view.allocator);
+                release(oldest);
+            } else if (view.tiles != null && view.tiles.releaseSquare(level, view.frame)) {
+                continue;
             } else if (level > getSmallestLevel() && needed) {
                 level--;
             } else {
@@ -738,9 +1065,43 @@ public class LampShadows extends RenderTechnique {
         FrameTexture texture = builder.createPersistentTexture("Lamp shadow maps",
                 TextureDesc.fixed(format, mapSize, mapSize));
         builder.addPass("Lamp shadow maps").write(texture)
-                .onlyIf(() -> v.plannedFaces > 0)
+                .onlyIf(() -> v.plannedFaces > 0 || v.plannedTiles > 0)
                 .execute(context -> render(context, v));
-        builder.publish(FrameKeys.LAMP_SHADOWS, new LampShadowMaps(texture, v.records, v.changed));
+        LampShadowMaps maps = new LampShadowMaps(texture, v.records, v.changed);
+        if (tiled && renderManager.getRenderer().getCaps().contains(Caps.FloatColorBufferRGBA)) {
+            maps.setTiles(v.tileRecords, () -> v.tiles == null ? null : v.tiles.table, b -> observe(b, v));
+        }
+        builder.publish(FrameKeys.LAMP_SHADOWS, maps);
+    }
+
+    /** Adds passes that find some visible points, and read them without waiting. */
+    private void observe(FrameGraphBuilder builder, View v) {
+        if (v.reader == null) {
+            v.reader = renderManager.getRenderer().createPixelReader();
+            if (v.reader == null) {
+                return;
+            }
+        }
+        FrameTexture visible = builder.createTexture("Visible points",
+                TextureDesc.fixed(Format.RGBA32F, POINT_COLUMNS, POINT_ROWS));
+        builder.addPass("Visible points").write(visible).fullscreen(pointMaterial)
+                .texture("Depth", builder.get(FrameKeys.SCENE_DEPTH))
+                .prepare(context -> {
+                    Camera camera = context.getCamera();
+                    Matrix4f clipToWorld = camera.getProjectionMatrix().invert();
+                    pointMaterial.setMatrix4("ClipToView", clipToWorld);
+                    pointMaterial.setParam("ViewToWorld", VarType.Matrix3,
+                            camera.getViewMatrix().toRotationMatrix().transposeLocal());
+                    // Other places in each frame, so that nothing is missed for long.
+                    int index = (int) (context.getFrame() % 64);
+                    pointMaterial.setVector2("Offset", new Vector2f((index * 0.7548777f) % 1f,
+                            (index * 0.5698403f) % 1f));
+                });
+        builder.addPass("Read visible points").modify(visible).keep().execute(context -> {
+            if (v.reader.start(context.getFrameBuffer(), Format.RGBA32F)) {
+                v.readLocations.addLast(context.getCamera().getLocation().clone());
+            }
+        });
     }
 
     private void render(PassContext context, View v) {
@@ -752,6 +1113,10 @@ public class LampShadows extends RenderTechnique {
             for (LampShadowMap m : v.maps.values()) {
                 if (!m.isAllocated()) {
                     continue;
+                }
+                if (isNew && v.tiles != null) {
+                    v.tiles.remove(m);
+                    v.tileRecords.remove(m.light);
                 }
                 if (isNew && m.visibleFrame != v.frame) {
                     m.release(v.allocator);
@@ -769,10 +1134,35 @@ public class LampShadows extends RenderTechnique {
                     }
                 }
             }
+            if (v.tiles != null) {
+                view = v;
+                for (ShadowTiles.Tile tile : v.tiles.getPlaced()) {
+                    if (tile.planned) {
+                        renderTile(tile);
+                        tile.planned = false;
+                    }
+                }
+            }
         } finally {
+            view = null;
+            map = null;
             casterRenderer.end();
             v.plannedFaces = 0;
+            v.plannedTiles = 0;
         }
+    }
+
+    private void renderTile(ShadowTiles.Tile tile) {
+        GeometryList casters = tile.map.casters[tile.face];
+        setPlanes(tile);
+        tileCasters.clear();
+        for (int i = 0; i < casters.size(); i++) {
+            if (isInTile(casters.get(i))) {
+                tileCasters.add(casters.get(i));
+            }
+        }
+        tile.map.setCamera(faceCamera, tile, view.tiles, mapSize);
+        casterRenderer.render(faceCamera, tileCasters, null);
     }
 
     @Override
@@ -784,6 +1174,11 @@ public class LampShadows extends RenderTechnique {
 
     @Override
     protected void cleanup(RenderManager renderManager) {
+        for (View v : views.values()) {
+            if (v.reader != null) {
+                v.reader.dispose();
+            }
+        }
         views.clear();
         casterRenderer = null;
     }
@@ -798,6 +1193,7 @@ public class LampShadows extends RenderTechnique {
         oc.write(detail, "detail", 1f);
         oc.write(lampRadius, "lampRadius", 0.05f);
         oc.write(nearDistance, "nearDistance", 0.1f);
+        oc.write(tiled, "tiled", true);
     }
 
     @Override
@@ -810,5 +1206,6 @@ public class LampShadows extends RenderTechnique {
         detail = ic.readFloat("detail", 1f);
         lampRadius = ic.readFloat("lampRadius", 0.05f);
         nearDistance = ic.readFloat("nearDistance", 0.1f);
+        tiled = ic.readBoolean("tiled", true);
     }
 }
