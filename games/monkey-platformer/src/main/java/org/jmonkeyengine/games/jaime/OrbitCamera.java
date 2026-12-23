@@ -19,6 +19,7 @@ public final class OrbitCamera {
     private static final float CROWDED = 2.6f;    // closer than this, he would hide everything else
     private static final float ROOM = 1.3f;       // without this much room behind him, it goes around him to a free side
     private static final float NEAREST = .35f;
+    private static final float BESIDE = 1.8f;     // closer than this to a sight, it does not turn towards it
     private static final float TALK_ROOM = 1.6f;
     private static final float OVER = .8f;        // how much steeper it looks down when a wall is right behind it
 
@@ -49,6 +50,9 @@ public final class OrbitCamera {
     private float sightShare;                     // 0 is his own view, 1 is turned towards the sight
     private float sightYaw;
     private float sightPitch;
+    private float sightHeading;                   // towards the sight
+    private float evaded;                         // eases to the next one
+    private float evade;                          // how far it turns away from the sight, past something that is in the way
     private final CollisionWorld.Hit hit = new CollisionWorld.Hit();
     private final Vector3f back = new Vector3f();
     private final Vector3f from = new Vector3f();
@@ -188,7 +192,7 @@ public final class OrbitCamera {
             pitch += ((below ? -.32f : .30f) - pitch) * (1 - (float) Math.exp((below ? -4f : -.6f) * tpf));
         }
 
-        turnToSight(tpf);
+        turnToSight(world, small, tpf);
         distance *= 1 + .5f * sightShare;
         float yaw = getYaw();
         float pitch = shownPitch();
@@ -313,21 +317,41 @@ public final class OrbitCamera {
         return shownDistance < .7f * tiny && talkShare < .3f;
     }
 
-    private void turnToSight(float tpf) {
+    private void turnToSight(CollisionWorld world, float small, float tpf) {
         boolean wanted = sightWanted && follows && handled > .8f;
         sightWanted = false;
         if (wanted) {
             float x = sight.x - focus.x;
             float z = sight.z - focus.z;
+            float away = FastMath.sqrt(x * x + z * z);
             float wantedYaw = FastMath.atan2(x, z);
-            float up = FastMath.atan2(sight.y - focus.y, FastMath.sqrt(x * x + z * z));
+            float up = FastMath.atan2(sight.y - focus.y, away);
             // Jaime stays in the lower half of the picture, so it looks a little below the place
-            float wantedPitch = FastMath.clamp(.30f - up * .6f, -.15f, .7f);
+            // and never so low that the ground comes into the lens of a camera that is close to someone small
+            float wantedPitch = FastMath.clamp(.30f - up * .6f, small < .9f ? -.04f : -.15f, .7f);
             float k = sightShare == 0 ? 1 : 1 - (float) Math.exp(-3 * tpf);
-            sightYaw += FastMath.normalize(wantedYaw - sightYaw, -FastMath.PI, FastMath.PI) * k;
+            // right below or above the place there is no direction to it, and the picture would spin
+            float clear = sightShare == 0 ? 1 : FastMath.clamp(away / (BESIDE * small) - 1, 0, 1);
+            sightHeading += FastMath.normalize(wantedYaw - sightHeading, -FastMath.PI, FastMath.PI) * k * clear;
+            evaded += (findEvade(world, sightHeading, wantedPitch, small) - evaded) * k;
+            sightYaw = FastMath.normalize(sightHeading + evaded, -FastMath.PI, FastMath.PI);
             sightPitch += (wantedPitch - sightPitch) * k;
         }
         sightShare = FastMath.clamp(sightShare + (wanted ? tpf : -tpf) / 1.1f, 0, 1);
+    }
+
+    /** Returns the smallest turn that brings the camera out of a rock behind him. It keeps the last one while it helps. */
+    private float findEvade(CollisionWorld world, float yaw, float pitch, float small) {
+        from.set(focus).addLocal(lift.x * HEIGHT * small, lift.y * HEIGHT * small, lift.z * HEIGHT * small);
+        if (isFree(world, yaw, pitch, small)) {
+            evade = 0;
+        } else if (evade == 0 || !isFree(world, yaw + evade, pitch, small)) {
+            evade = 0;
+            for (float turn = .3f; turn < 1.6f && evade == 0; turn += .3f) {
+                evade = isFree(world, yaw + turn, pitch, small) ? turn : isFree(world, yaw - turn, pitch, small) ? -turn : 0;
+            }
+        }
+        return evade;
     }
 
     private float smoothShare() {

@@ -300,7 +300,8 @@ public class CascadedSunShadows extends RenderTechnique {
 
     /**
      * Limits how soft the edges of shadows get far from the object that casts them. Lower
-     * values keep the shadows of high objects sharper.
+     * values keep the shadows of high objects sharper. With 0 all edges are as sharp as the
+     * shadow maps and the pixels allow, which takes much less time.
      *
      * @param maxSoftness the distance from the middle of a soft edge to its end, in world
      *     units (at least 0, default=1)

@@ -155,9 +155,7 @@ public final class DunesRules extends WorldRules {
         ColorRGBA light = mix(NOON, AFTERNOON, EVENING, low);
         daylight.setSun(direction, light);
         daylight.setSkyColors(mix(ZENITH[0], ZENITH[1], ZENITH[2], low), mix(HORIZON[0], HORIZON[1], HORIZON[2], low), new ColorRGBA(.62f, .40f, .22f, 1));
-        if (daylight.getShadows() != null) {
-            daylight.getShadows().getRenderer().setShadowIntensity(FastMath.interpolateLinear(night, PALE, BLACK));
-        }
+        daylight.setShadowStrength(FastMath.interpolateLinear(night, PALE, BLACK));
         ColorRGBA tint = mix(new ColorRGBA(1, 1, 1, 1), new ColorRGBA(1, .90f, .80f, 1), new ColorRGBA(1, .70f, .52f, 1), low);
         if (props != null) {
             props.material("Light").setColor("Tint", tint);

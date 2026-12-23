@@ -341,7 +341,7 @@ def lighthouse(t):
 
 def rest(t):
     """What belongs to no quarter: chimes, the hundred mangoes, rocks and the bottom of the sea."""
-    t.marker("lantern", "lantern mangoes", (-10.2, 2.8, 0.95), id="mangoes", name="A Hundred Mangoes", group="mangoes")
+    t.marker("lantern", "lantern mangoes", (-10.2, 2.8, 0.95), id="mangoes", name="Mangoes for the Whole Town", group="mangoes")
     t.marker("lantern", "lantern chimes", (-10.2, -2.8, 0.95), id="chimes", name="The Song of the Harbor", group="chimes")
     for note, p in enumerate(((-46.6, -11.0, 1.2), (24.2, 47.0, 1.3), (42.6, -38.8, 1.3), (-38.8, 47.0, 1.3), (LIGHTHOUSE[0], LIGHTHOUSE[1] + 6.4, ROCK_TOP + 1.2)), 1):
         t.marker("chime", f"chime {note}", p, note=note)

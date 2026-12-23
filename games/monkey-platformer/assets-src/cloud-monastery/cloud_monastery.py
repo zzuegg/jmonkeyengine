@@ -341,7 +341,7 @@ def bells(level):
     level.marker("spawn", *s(0, 0.02, -5), turn=np.pi)
     level.marker("glowflower", *s(0, 0, 5))
     level.lantern("bells", "Four Bells, One Breath", s(4, 1.4, 0), "bells")
-    level.lantern("mangoes", "A Hundred Mangoes", s(-5.5, 1.1, 5.5), "mangoes")
+    level.lantern("mangoes", "A Hundred Patient Mangoes", s(-5.5, 1.1, 5.5), "mangoes")
     level.marker("hint", *s(0, 0, 1), radius=6.0, says="The air here remembers how you fly.|Four bells, and one breath of wind for all of them.")
     level.marker("travel", *s(-5, 0, -4), world="LanternHarbor")
     level.prop("Monastery/WindGate", *s(0, -0.05, 9.0), turn=0, clear=2.5)
@@ -478,7 +478,7 @@ def courtyard(level):
     # the terrace behind the hall
     level.marker("glowflower", 4.5, 8, -40)
     level.marker("checkpoint", -4.5, 8, -40)
-    level.lantern("chimes", "Music in the Air", (0, 9.1, -39), "chimes")
+    level.lantern("chimes", "What the Wind Hums", (0, 9.1, -39), "chimes")
     level.prop("Monastery/WindGate", *(0, 7.95, -46.4), clear=2)
     level.prop("Monastery/WindGate", 0, 7.95, 19.4, clear=2)
     level.prop("Monastery/WindGate", *CROSSING[:1], 1.95, 56.2, clear=2)

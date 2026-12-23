@@ -280,6 +280,7 @@ def hours(casters, x, s, h, share):
 def arrival(level):
     """The first bridge: a statue, a dial and a strip of light."""
     level.marker("spawn", 0, -53, turn=0.0)
+    level.marker("travel", -5, -51, 0.53, turn=1.57, world="LanternHarbor")
     level.marker("killzone", 0, 0, -30)
     level.lake("arrival light", ARRIVAL_LIGHT)
     level.caster("Obelisk", 6.5, -40.6, FLOOR)
