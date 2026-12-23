@@ -22,8 +22,10 @@ import org.jmonkeyengine.games.jaime.entity.Toucan;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.player.Ability;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
+import org.jmonkeyengine.games.jaime.save.Progress;
 import org.jmonkeyengine.games.jaime.world.Level;
 import org.jmonkeyengine.games.jaime.world.Playground;
+import org.jmonkeyengine.games.jaime.worlds.World;
 import org.jmonkeyengine.games.jaime.worlds.WorldRules;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -34,21 +36,23 @@ class SessionTest {
     private static final AssetManager ASSETS =
             new DesktopAssetManager(DesktopAssetManager.class.getResource("/com/jme3/asset/Desktop.cfg"));
 
+    private static final Session.Messages NOBODY = new Session.Messages() {
+        @Override
+        public void lantern(String title) {
+        }
+
+        @Override
+        public void hint(String text) {
+        }
+    };
+
     private Session session;
     private PlayerBody body;
 
     @BeforeEach
     void setUp() {
         session = new Session(ASSETS, new Level(Playground.build(ASSETS)), WorldRules.of("playground"), new Camera(640, 360),
-                new Sounds(ASSETS, true), new Session.Messages() {
-                    @Override
-                    public void lantern(String title) {
-                    }
-
-                    @Override
-                    public void hint(String text) {
-                    }
-                });
+                new Sounds(ASSETS, true), NOBODY);
         body = session.getPlayer();
         run(5);
     }
@@ -175,5 +179,70 @@ class SessionTest {
         place(30, 2.4f, -30, 0);
         run(30);
         assertTrue(body.isGrounded() && body.getPosition().y > 2, "stands on the crate: " + body.getPosition());
+    }
+
+    /** Presses the interact button once and lets go of it. */
+    private void use() {
+        step(in -> in.interact = true);
+        run(2);
+    }
+
+    @Test
+    void aFriendTalksAndTeaches() {
+        Progress progress = new Progress();
+        session = new Session(ASSETS, new Level(Playground.build(ASSETS)), WorldRules.NONE, new Camera(640, 360),
+                new Sounds(ASSETS, true), NOBODY, progress, "playground");
+        body = session.getPlayer();
+        run(5);
+        assertFalse(body.getAbilities().contains(Ability.CHEST_DRUM));
+        place(-10, 0, 18, 0);
+        assertEquals("Talk to Gogo", session.getOffer());
+        use();
+        assertEquals("Gogo", session.getPartner().getName());
+        assertTrue(session.getLine().startsWith("Oo!"));
+        Vector3f before = body.getPosition().clone();
+        for (int i = 0; i < 20; i++) {
+            step(in -> in.moveY = -1);                         // he listens
+        }
+        assertTrue(before.distance(body.getPosition()) < .05f);
+        step(in -> in.jump = true);                            // jumping goes on, too, and he stays on the ground
+        run(3);
+        assertTrue(body.isGrounded());
+        use();
+        assertNotNull(session.getPartner());
+        use();
+        assertNull(session.getPartner());
+        assertEquals(Ability.CHEST_DRUM, body.getAbility());
+        assertTrue(progress.getAbilities().contains(Ability.CHEST_DRUM));
+    }
+
+    @Test
+    void anOpenTravelLanternFliesAndAClosedOneTells() {
+        place(3, 0, 28.5f, 0);
+        assertEquals("Cloud Monastery needs 60 lanterns", session.getOffer());
+        assertFalse(session.canTakeOffer());
+        place(-4, .2f, 32, 0);
+        run(160);
+        assertEquals("Fly to Mango Cove", session.getOffer());
+        use();
+        run(60);
+        assertTrue(body.getPosition().y > .3f);
+        assertNull(session.getTravel());
+        run(180);
+        assertEquals(World.MANGO_COVE, session.getTravel());
+    }
+
+    @Test
+    void aHundredMangoesCompleteTheirGroupOnce() {
+        for (int i = 0; i < 99; i++) {
+            session.addMango(body.getPosition());
+        }
+        assertFalse(session.getQuests().isComplete("mangoes"));
+        session.stealMangoes(5);
+        for (int i = 0; i < 12; i++) {
+            session.addMango(body.getPosition());
+        }
+        assertTrue(session.getQuests().isComplete("mangoes"));
+        assertEquals(1, session.getQuests().getDone("mangoes"));
     }
 }

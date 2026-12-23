@@ -72,7 +72,7 @@ public final class GameFlow extends BaseAppState {
         cover.add(coverTitle.addClass("big"), coverMotto.addClass("small"));
         ui.getScreen().add(cover);
         if (testLevel != null) {
-            progress = new Progress();
+            progress = Progress.withAllAbilities();
             enter(testLevel, "", "");
         } else {
             title();
@@ -119,7 +119,7 @@ public final class GameFlow extends BaseAppState {
         String name = behind == null || !worlds.contains(behind) ? World.MANGO_COVE.getLevel() : behind.getLevel();
         change("", "", 0, () -> {
             titleShown = true;
-            replace(GameState.portrait(name, new Progress().getWorld(name)), name);
+            replace(GameState.portrait(name), name);
             menus.title();
         });
     }
@@ -129,7 +129,7 @@ public final class GameFlow extends BaseAppState {
         slot = chosen;
         progress = storage.loadProgress(chosen);
         if (progress == null) {
-            progress = new Progress();
+            progress = Progress.withAllAbilities();            // until the friends in the worlds teach them
         }
         savedLanterns = progress.getLanternCount();
         if (progress.getLastWorld() == null || worlds.size() == 1) {
@@ -152,7 +152,7 @@ public final class GameFlow extends BaseAppState {
     private void enter(String name, String title, String motto) {
         change(title, motto, title.isEmpty() ? 0 : NAME_TIME, () -> {
             titleShown = false;
-            replace(GameState.play(name, controls, progress.getWorld(name)), name);
+            replace(GameState.play(name, controls, progress), name);
         });
     }
 
@@ -263,6 +263,11 @@ public final class GameFlow extends BaseAppState {
             controls.flush();
         } else if (progress != null) {
             progress.addSeconds(tpf);
+            World to = state.getSession() == null ? null : state.getSession().getTravel();
+            if (to != null) {
+                visit(to);
+                return;
+            }
             if (progress.getLanternCount() != savedLanterns) {
                 save();
             }

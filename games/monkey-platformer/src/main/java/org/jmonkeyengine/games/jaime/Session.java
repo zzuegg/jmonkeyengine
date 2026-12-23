@@ -15,6 +15,7 @@ import org.jmonkeyengine.games.jaime.entity.Bandit;
 import org.jmonkeyengine.games.jaime.entity.Checkpoint;
 import org.jmonkeyengine.games.jaime.entity.Crab;
 import org.jmonkeyengine.games.jaime.entity.Entity;
+import org.jmonkeyengine.games.jaime.entity.Friend;
 import org.jmonkeyengine.games.jaime.entity.GlowFlower;
 import org.jmonkeyengine.games.jaime.entity.HookView;
 import org.jmonkeyengine.games.jaime.entity.Lantern;
@@ -26,6 +27,7 @@ import org.jmonkeyengine.games.jaime.entity.SkyRing;
 import org.jmonkeyengine.games.jaime.entity.Snapvine;
 import org.jmonkeyengine.games.jaime.entity.Totem;
 import org.jmonkeyengine.games.jaime.entity.Toucan;
+import org.jmonkeyengine.games.jaime.entity.TravelLantern;
 import org.jmonkeyengine.games.jaime.entity.VineView;
 import org.jmonkeyengine.games.jaime.entity.WindChime;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
@@ -39,6 +41,7 @@ import org.jmonkeyengine.games.jaime.world.CollisionWorld;
 import org.jmonkeyengine.games.jaime.world.Hook;
 import org.jmonkeyengine.games.jaime.world.Level;
 import org.jmonkeyengine.games.jaime.world.Vine;
+import org.jmonkeyengine.games.jaime.worlds.World;
 import org.jmonkeyengine.games.jaime.worlds.WorldRules;
 
 /**
@@ -62,6 +65,11 @@ public final class Session implements PlayerListener {
         void lantern(String title);
 
         void hint(String text);
+
+        /** A friend has taught him something. */
+        default void ability(Ability ability) {
+            // not everyone wants to know
+        }
     }
 
     private final AssetManager assets;
@@ -86,6 +94,7 @@ public final class Session implements PlayerListener {
     private float previousFacing;
     private float accumulator;
     private float time;
+    private final Progress game;
     private final Progress.World progress;
     private int mangoes;
     private int lanternsInLevel;
@@ -95,19 +104,29 @@ public final class Session implements PlayerListener {
     private Checkpoint checkpoint;
     private Lantern found;
     private Shell held;
+    private Friend partner;
+    private int line;
+    private String offerText;
+    private Runnable offer;
+    private World travel;
+    private boolean idle;
     private float cameraYaw;
     private float pause;
     private boolean cameraReset = true;
 
-    /** Visits a level for the first time, without remembering anything. */
+    /** Visits a level for the first time with all abilities, and does not remember anything. */
     public Session(AssetManager assets, Level level, WorldRules rules, Camera camera, Sounds sounds, Messages messages) {
-        this(assets, level, rules, camera, sounds, messages, new Progress().getWorld(""));
+        this(assets, level, rules, camera, sounds, messages, Progress.withAllAbilities(), "");
     }
 
-    /** @param progress what was found here before; new lanterns are added to it */
+    /**
+     * @param game what the player has reached; new lanterns and abilities are added to it
+     * @param levelName the name of the level in the saved game
+     */
     public Session(AssetManager assets, Level level, WorldRules rules, Camera camera, Sounds sounds, Messages messages,
-            Progress.World progress) {
-        this.progress = progress;
+            Progress game, String levelName) {
+        this.game = game;
+        progress = game.getWorld(levelName);
         this.assets = assets;
         this.level = level;
         this.rules = rules;
@@ -123,9 +142,7 @@ public final class Session implements PlayerListener {
         player.setHooks(level.getHooks());
         List<Vector3f> scraps = new ArrayList<>();
         player.setScraps(scraps);
-        for (Ability ability : Ability.values()) {
-            player.learn(ability);                             // until the friends in the worlds teach them
-        }
+        game.getAbilities().forEach(player::learn);
         player.place(level.getSpawn(), level.getSpawnYaw());
         previous.set(player.getPosition());
         view = new PlayerView(assets, camera);
@@ -147,6 +164,8 @@ public final class Session implements PlayerListener {
                     add(new Lantern(this, m.text("id", "lantern" + number++), m.text("name", "A lost lantern"),
                         m.text("group", null), m.position()));
                 }
+                case "friend" -> add(new Friend(this, m));
+                case "travel" -> add(new TravelLantern(this, m));
                 case "glowflower" -> add(new GlowFlower(this, m.position()));
                 case "bandit" -> add(new Bandit(this, m.position(), m.yaw(), m.number("radius", 14)));
                 case "ring" -> add(new SkyRing(this, m));
@@ -218,6 +237,7 @@ public final class Session implements PlayerListener {
         if (player.getMove() == Move.RUSH && random(STEP * 30)) {
             effects.sparks(player.getPosition().add(0, .3f, 0), 1, 1, FIREFLIES);
         }
+        act();
         level.step(STEP);
         held = Shell.handle(this, held, input);
         rules.step(this, STEP);
@@ -236,6 +256,110 @@ public final class Session implements PlayerListener {
         } else if (player.getPosition().y < level.getKillHeight()) {
             wakeUp(false);
         }
+    }
+
+    /** Presses that belong to a talk, or to something that he can use here. */
+    private void act() {
+        if (partner != null) {
+            boolean next = input.interact || input.jump || input.attack;
+            input.clear();
+            if (next) {
+                line++;
+                if (line < partner.getLines().length) {
+                    sounds.play(Sounds.Id.MENU, player.getPosition());
+                } else {
+                    Friend friend = partner;
+                    partner = null;
+                    friend.bye(this);
+                }
+            }
+        } else if (offer != null && input.interact && held == null) {
+            input.interact = false;
+            offer.run();
+        }
+        if (idle) {
+            input.clear();
+        }
+        offer = null;
+        offerText = null;
+    }
+
+    /** While true, he does nothing that the player wants. */
+    public void setIdle(boolean idle) {
+        this.idle = idle;
+    }
+
+    /**
+     * Offers something for the interact button. Has to be repeated in every step in which it is possible.
+     *
+     * @param what a few words for the screen, such as "Talk to Gogo"
+     * @param action what happens on the button, or null to show the words only
+     */
+    public void offer(String what, Runnable action) {
+        if (partner == null && held == null) {
+            offerText = what;
+            offer = action;
+        }
+    }
+
+    /** What the interact button would do, or null. */
+    public String getOffer() {
+        return partner == null ? offerText : null;
+    }
+
+    /** False if the offer is only information. */
+    public boolean canTakeOffer() {
+        return offer != null;
+    }
+
+    public void talk(Friend friend) {
+        partner = friend;
+        line = 0;
+        offerText = null;
+        sounds.play(Sounds.Id.MENU, player.getPosition());
+    }
+
+    public boolean isTalkingTo(Friend friend) {
+        return partner == friend;
+    }
+
+    /** The friend he talks to, or null. */
+    public Friend getPartner() {
+        return partner;
+    }
+
+    /** What the friend says now. */
+    public String getLine() {
+        return partner.getLines()[line].trim();
+    }
+
+    /** Jaime gets a new mask, and puts it on. */
+    public void teach(Ability ability) {
+        player.learn(ability);
+        player.wear(ability);
+        game.getAbilities().add(ability);
+        sounds.play(Sounds.Id.LANTERN, player.getPosition(), 1, 0);
+        effects.sparks(player.getPosition().add(0, 1.2f, 0), 40, 5, FIREFLIES);
+        messages.ability(ability);
+    }
+
+    /** True if he has found enough lanterns for a world. */
+    public boolean isOpen(World world) {
+        return game.getLanternCount() >= world.getLanterns();
+    }
+
+    public boolean wasVisited(World world) {
+        return game.getWorld(world.getLevel()).getLanternsInWorld() > 0;
+    }
+
+    /** Leaves for another world. */
+    public void travel(World world) {
+        travel = world;
+    }
+
+    /** The world he left for, or null. */
+    public World getTravel() {
+        return travel;
     }
 
     private void changeMask(int by) {

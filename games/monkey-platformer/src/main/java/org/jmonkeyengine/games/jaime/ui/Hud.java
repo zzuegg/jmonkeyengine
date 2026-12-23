@@ -5,6 +5,7 @@ import com.jme3.math.FastMath;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.style.Styles;
 import com.jme3.ui.widget.Label;
+import java.util.function.BooleanSupplier;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.player.Ability;
 import org.jmonkeyengine.games.jaime.player.Move;
@@ -27,6 +28,14 @@ public final class Hud implements Session.Messages {
     private final UiElement message = new UiElement().addClass("message");
     private final Label title = new Label("");
     private final Label subtitle = new Label("");
+    private final UiElement prompt = new UiElement().addClass("prompt");
+    private final Label promptKey = new Label("");
+    private final Label promptText = new Label("");
+    private final UiElement talk = new UiElement().addClass("talk");
+    private final Label talkName = new Label("");
+    private final Label talkText = new Label("");
+    private final Label talkKey = new Label("");
+    private final BooleanSupplier gamepad;
     private float messageTime = 99;
     private float messageLength;
     private float shownGlow = 1;
@@ -39,7 +48,9 @@ public final class Hud implements Session.Messages {
     private float mangoPop;
     private float healthPop;
 
-    public Hud() {
+    /** @param gamepad tells whether the player holds a gamepad, for the names of buttons */
+    public Hud(BooleanSupplier gamepad) {
+        this.gamepad = gamepad;
         UiElement face = new UiElement().addClass("face").add(health);
         for (int i = 0; i < FIREFLIES; i++) {
             float angle = (-.1f - i * .2f) * FastMath.HALF_PI;
@@ -58,7 +69,11 @@ public final class Hud implements Session.Messages {
         message.add(title, subtitle);
         message.set(Styles.OPACITY, 0f);
         mask.set(Styles.OPACITY, 0f);
-        root.add(face, mask, counters, message);
+        prompt.add(promptKey.addClass("key"), promptText);
+        prompt.setShown(false);
+        talk.add(talkName.addClass("name"), talkText.addClass("words"), talkKey.addClass("key"));
+        talk.setShown(false);
+        root.add(face, mask, counters, message, prompt, talk);
     }
 
     @Override
@@ -69,6 +84,20 @@ public final class Hud implements Session.Messages {
     @Override
     public void hint(String text) {
         message("", text, 4);
+    }
+
+    @Override
+    public void ability(Ability ability) {
+        String button = gamepad.getAsBoolean() ? "Y" : "F";
+        message(nameOf(ability), switch (ability) {
+            case LANTERN_WINGS -> "Jump three times in a row, then hold " + button + " to fly";
+            case CHEST_DRUM -> "Press " + button + " to drum. It wakes, breaks and shakes things";
+            case ACORN_COPTER -> "Press " + button + " to become tiny, and hold it in the air to hover";
+            case NOSE_BALLOON -> "Hold " + button + " to float up. Let go to shoot away";
+            case STRIPE_RUSH -> "Hold " + button + " to rush, even along walls and over water";
+            case QUICK_FIX -> "Press " + button + " at a heap of scrap to build something";
+            case TAIL_HOOK -> "Press " + button + " in the air near a ring to swing";
+        }, 7);
     }
 
     public void message(String big, String small, float seconds) {
@@ -90,6 +119,7 @@ public final class Hud implements Session.Messages {
 
     public void update(Session session, float tpf) {
         messageTime += tpf;
+        speak(session);
         float fade = Math.min(FastMath.clamp(messageTime / .25f, 0, 1), FastMath.clamp((messageLength - messageTime) / .4f, 0, 1));
         show(message, fade);
 
@@ -131,6 +161,24 @@ public final class Hud implements Session.Messages {
         }
         maskTime -= tpf;
         show(mask, FastMath.clamp(maskTime * 3, 0, 1));
+    }
+
+    private void speak(Session session) {
+        boolean pad = gamepad.getAsBoolean();
+        boolean talking = session.getPartner() != null;
+        talk.setShown(talking);
+        if (talking) {
+            talkName.setText(session.getPartner().getName());
+            talkText.setText(session.getLine());
+            talkKey.setText(pad ? "B" : "E");
+        }
+        String offer = session.getOffer();
+        prompt.setShown(offer != null);
+        if (offer != null) {
+            promptKey.setText(pad ? "B" : "E");
+            promptKey.setShown(session.canTakeOffer());
+            promptText.setText(offer);
+        }
     }
 
     private static float settle(UiElement element, float pop, float size, float by) {

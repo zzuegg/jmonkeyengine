@@ -28,7 +28,7 @@ public final class GameState extends BaseAppState {
     private final String levelName;
     private final Consumer<InputFrame> player;
     private final boolean portrait;
-    private final Progress.World progress;
+    private final Progress progress;
     private final OrbitCamera camera = new OrbitCamera();
     private SimpleApplication app;
     private Controls controls;
@@ -42,7 +42,7 @@ public final class GameState extends BaseAppState {
     private boolean paused;
     private float portraitTime;
 
-    private GameState(String levelName, Consumer<InputFrame> player, Controls controls, boolean portrait, Progress.World progress) {
+    private GameState(String levelName, Consumer<InputFrame> player, Controls controls, boolean portrait, Progress progress) {
         this.levelName = levelName;
         this.player = player;
         this.controls = controls;
@@ -54,20 +54,20 @@ public final class GameState extends BaseAppState {
      * A level for a person to play.
      *
      * @param levelName the name of a level, or "playground"
-     * @param progress what was found there; new lanterns are added to it
+     * @param progress what the player has reached; new lanterns are added to it
      */
-    public static GameState play(String levelName, Controls controls, Progress.World progress) {
+    public static GameState play(String levelName, Controls controls, Progress progress) {
         return new GameState(levelName, controls::read, controls, false, progress);
     }
 
     /** A level that a script plays. */
     public static GameState script(String levelName, Consumer<InputFrame> script) {
-        return new GameState(levelName, script, new Controls(), false, new Progress().getWorld(levelName));
+        return new GameState(levelName, script, new Controls(), false, Progress.withAllAbilities());
     }
 
     /** Jaime stands on the right of the picture and waits for the game to begin. */
-    public static GameState portrait(String levelName, Progress.World progress) {
-        return new GameState(levelName, InputFrame::clear, new Controls(), true, progress);
+    public static GameState portrait(String levelName) {
+        return new GameState(levelName, InputFrame::clear, new Controls(), true, new Progress());
     }
 
     /** Takes over what the player likes. The state keeps the object; call it again after a change. */
@@ -102,8 +102,8 @@ public final class GameState extends BaseAppState {
         }
         Level level = new Level(scene);
         sounds = new Sounds(assets, app.getAudioRenderer() == null);
-        hud = new Hud();
-        session = new Session(assets, level, rules, app.getCamera(), sounds, hud, progress);
+        hud = new Hud(controls::isGamepad);
+        session = new Session(assets, level, rules, app.getCamera(), sounds, hud, progress, levelName);
         if (plain) {
             PlainScenery.add(assets, scene, app.getViewPort());
         } else {
