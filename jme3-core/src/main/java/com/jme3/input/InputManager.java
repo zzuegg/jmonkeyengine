@@ -38,11 +38,9 @@ import com.jme3.input.event.*;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector2f;
 import com.jme3.util.IntMap;
-import com.jme3.util.IntMap.Entry;
 import com.jme3.util.SafeArrayList;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -100,19 +98,26 @@ public class InputManager implements RawInputListener {
     private float globalAxisDeadZone = 0.05f;
     private final Vector2f cursorPos = new Vector2f();
     private Joystick[] joysticks;
-    private final IntMap<ArrayList<Mapping>> bindings = new IntMap<>();
+    private final IntMap<SafeArrayList<Mapping>> bindings = new IntMap<>();
     private final HashMap<String, Mapping> mappings = new HashMap<>();
     private final IntMap<Long> pressedButtons = new IntMap<>();
     private final IntMap<Float> axisValues = new IntMap<>();
     private final SafeArrayList<RawInputListener> rawListeners = new SafeArrayList<>(RawInputListener.class);
     private final ArrayList<InputEvent> inputQueue = new ArrayList<>();
-    private final List<JoystickConnectionListener> joystickConnectionListeners = new ArrayList<>();
+    private final SafeArrayList<JoystickConnectionListener> joystickConnectionListeners
+            = new SafeArrayList<>(JoystickConnectionListener.class);
+    private int[] hashScratch = new int[16];
+
+    // What to dispatch to the listeners of a trigger.
+    private static final int ACTION = 1;
+    private static final int ANALOG = 2;
+    private static final int TOUCH = 4;
 
     private static class Mapping {
 
         private final String name;
         private final ArrayList<Integer> triggers = new ArrayList<>();
-        private final ArrayList<InputListener> listeners = new ArrayList<>();
+        private final SafeArrayList<InputListener> listeners = new SafeArrayList<>(InputListener.class);
 
         public Mapping(String name) {
             this.name = name;
@@ -157,31 +162,69 @@ public class InputManager implements RawInputListener {
         return keys.getKeyName(key);
     }
 
-    private void invokeActions(int hash, boolean pressed) {
-        ArrayList<Mapping> maps = bindings.get(hash);
-        if (maps == null) {
+    /**
+     * Calls the listeners bound to a trigger, latest binding first.
+     * <p>
+     * Listeners may add and remove mappings, triggers and listeners from
+     * within their callback. Whatever was removed is not called anymore, and
+     * whatever was added is called from the next event on.
+     *
+     * @param hash the trigger
+     * @param kinds the callbacks to invoke, a combination of ACTION, ANALOG and TOUCH
+     * @param pressed the argument for action listeners
+     * @param value the argument for analog listeners
+     * @param touch the argument for touch listeners
+     */
+    private void dispatch(int hash, int kinds, boolean pressed, float value, TouchEvent touch) {
+        SafeArrayList<Mapping> bound = bindings.get(hash);
+        if (bound == null) {
             return;
         }
 
-        int size = maps.size();
-        for (int i = size - 1; i >= 0; i--) {
-            Mapping mapping = maps.get(i);
-            ArrayList<InputListener> listeners = mapping.listeners;
-            int listenerSize = listeners.size();
-            for (int j = listenerSize - 1; j >= 0; j--) {
-                InputListener listener = listeners.get(j);
-                if (listener instanceof ActionListener) {
+        Mapping[] maps = bound.getArray();
+        for (int i = maps.length - 1; i >= 0; i--) {
+            Mapping mapping = maps[i];
+            if (isRemoved(bound, maps, mapping)) {
+                continue;
+            }
+
+            InputListener[] listeners = mapping.listeners.getArray();
+            for (int j = listeners.length - 1; j >= 0; j--) {
+                InputListener listener = listeners[j];
+                if (isRemoved(mapping.listeners, listeners, listener)) {
+                    continue;
+                }
+
+                if ((kinds & ACTION) != 0 && listener instanceof ActionListener) {
                     ((ActionListener) listener).onAction(mapping.name, pressed, frameTPF);
+                }
+                if ((kinds & ANALOG) != 0 && listener instanceof AnalogListener) {
+                    ((AnalogListener) listener).onAnalog(mapping.name, value, frameTPF);
+                }
+                if ((kinds & TOUCH) != 0 && listener instanceof TouchListener) {
+                    ((TouchListener) listener).onTouch(mapping.name, touch, frameTPF);
                 }
             }
         }
     }
 
-    private float computeAnalogValue(long timeDelta) {
-        if (safeMode || frameDelta == 0) {
-            return 1f;
-        } else {
-            return FastMath.clamp(timeDelta / (float) frameDelta, 0, 1);
+    /**
+     * Tells if an element of a snapshot was removed from its list since. The
+     * list only has to be searched if it changed at all.
+     */
+    private static <T> boolean isRemoved(SafeArrayList<T> list, T[] snapshot, T element) {
+        return list.getArray() != snapshot && !list.contains(element);
+    }
+
+    private void invokeActions(int hash, boolean pressed) {
+        dispatch(hash, ACTION, pressed, 0f, null);
+    }
+
+    private void invokeHeldAnalog(int hash, long timeDelta) {
+        if (timeDelta > 0) {
+            float portion = safeMode || frameDelta == 0 ? 1f
+                    : FastMath.clamp(timeDelta / (float) frameDelta, 0, 1);
+            dispatch(hash, ANALOG, false, portion * frameTPF, null);
         }
     }
 
@@ -193,99 +236,55 @@ public class InputManager implements RawInputListener {
         if (pressed) {
             pressedButtons.put(hash, time);
         } else {
-            Long pressTimeObj = pressedButtons.remove(hash);
-            if (pressTimeObj == null) {
+            Long pressTime = pressedButtons.remove(hash);
+            if (pressTime == null) {
                 return; // under certain circumstances it can be null, ignore
             }                        // the event then.
 
-            long pressTime = pressTimeObj;
-            long lastUpdate = lastLastUpdateTime;
-            long releaseTime = time;
-            long timeDelta = releaseTime - Math.max(pressTime, lastUpdate);
-
-            if (timeDelta > 0) {
-                invokeAnalogs(hash, computeAnalogValue(timeDelta), false);
-            }
+            invokeHeldAnalog(hash, time - Math.max(pressTime, lastLastUpdateTime));
         }
     }
 
     private void invokeUpdateActions() {
-        for (Entry<Long> pressedButton : pressedButtons) {
-            int hash = pressedButton.getKey();
-
-            long pressTime = pressedButton.getValue();
-            long timeDelta = lastUpdateTime - Math.max(lastLastUpdateTime, pressTime);
-
-            if (timeDelta > 0) {
-                invokeAnalogs(hash, computeAnalogValue(timeDelta), false);
+        // Iterate over copies, because listeners may change the mappings.
+        int numButtons = copyHashes(pressedButtons);
+        for (int i = 0; i < numButtons; i++) {
+            int hash = hashScratch[i];
+            Long pressTime = pressedButtons.get(hash);
+            if (pressTime != null) {
+                invokeHeldAnalog(hash, lastUpdateTime - Math.max(lastLastUpdateTime, pressTime));
             }
         }
 
-        for (Entry<Float> axisValue : axisValues) {
-            int hash = axisValue.getKey();
-            float value = axisValue.getValue();
-            invokeAnalogs(hash, value * frameTPF, true);
-        }
-    }
-
-    private void invokeAnalogs(int hash, float value, boolean isAxis) {
-        ArrayList<Mapping> maps = bindings.get(hash);
-        if (maps == null) {
-            return;
-        }
-
-        if (!isAxis) {
-            value *= frameTPF;
-        }
-
-        int size = maps.size();
-        for (int i = size - 1; i >= 0; i--) {
-            Mapping mapping = maps.get(i);
-            ArrayList<InputListener> listeners = mapping.listeners;
-            int listenerSize = listeners.size();
-            for (int j = listenerSize - 1; j >= 0; j--) {
-                InputListener listener = listeners.get(j);
-                if (listener instanceof AnalogListener) {
-                    // NOTE: multiply by TPF for any button bindings
-                    ((AnalogListener) listener).onAnalog(mapping.name, value, frameTPF);
-                }
+        int numAxes = copyHashes(axisValues);
+        for (int i = 0; i < numAxes; i++) {
+            int hash = hashScratch[i];
+            Float value = axisValues.get(hash);
+            if (value != null) {
+                dispatch(hash, ANALOG, false, value * frameTPF, null);
             }
         }
     }
 
-    private void invokeAnalogsAndActions(int hash, float value, float effectiveDeadZone, boolean applyTpf) {
-        if (value < effectiveDeadZone) {
-            invokeAnalogs(hash, value, !applyTpf);
-            return;
+    private int copyHashes(IntMap<?> map) {
+        if (hashScratch.length < map.size()) {
+            hashScratch = new int[map.size() * 2];
         }
-
-        ArrayList<Mapping> maps = bindings.get(hash);
-        if (maps == null) {
-            return;
+        int count = 0;
+        for (IntMap.Entry<?> entry : map) {
+            hashScratch[count++] = entry.getKey();
         }
+        return count;
+    }
 
-        boolean valueChanged = !axisValues.containsKey(hash);
-        if (applyTpf) {
-            value *= frameTPF;
-        }
-
-        int size = maps.size();
-        for (int i = size - 1; i >= 0; i--) {
-            Mapping mapping = maps.get(i);
-            ArrayList<InputListener> listeners = mapping.listeners;
-            int listenerSize = listeners.size();
-            for (int j = listenerSize - 1; j >= 0; j--) {
-                InputListener listener = listeners.get(j);
-
-                if (listener instanceof ActionListener && valueChanged) {
-                    ((ActionListener) listener).onAction(mapping.name, true, frameTPF);
-                }
-
-                if (listener instanceof AnalogListener) {
-                    ((AnalogListener) listener).onAnalog(mapping.name, value, frameTPF);
-                }
-
-            }
+    /**
+     * Reports the motion of a relative axis, i.e. a mouse axis.
+     */
+    private void invokeRelativeAxis(int hash, float value) {
+        if (value < globalAxisDeadZone) {
+            dispatch(hash, ANALOG, false, value, null);
+        } else {
+            dispatch(hash, ACTION | ANALOG, true, value, null);
         }
     }
 
@@ -340,8 +339,7 @@ public class InputManager implements RawInputListener {
                 invokeActions(otherHash, false);
             }
 
-            invokeAnalogsAndActions(hash, -value, effectiveDeadZone, true);
-            axisValues.put(hash, -value);
+            pressAxis(hash, -value);
             axisValues.remove(otherHash);
         } else {
             int hash = JoyAxisTrigger.joyAxisHash(joyId, axis, false);
@@ -354,10 +352,14 @@ public class InputManager implements RawInputListener {
                 invokeActions(otherHash, false);
             }
 
-            invokeAnalogsAndActions(hash, value, effectiveDeadZone, true);
-            axisValues.put(hash, value);
+            pressAxis(hash, value);
             axisValues.remove(otherHash);
         }
+    }
+
+    private void pressAxis(int hash, float value) {
+        boolean valueChanged = axisValues.put(hash, value) == null;
+        dispatch(hash, valueChanged ? ACTION | ANALOG : ANALOG, true, value * frameTPF, null);
     }
 
     /**
@@ -401,15 +403,15 @@ public class InputManager implements RawInputListener {
 
         if (evt.getDX() != 0) {
             float val = Math.abs(evt.getDX()) / 1024f;
-            invokeAnalogsAndActions(MouseAxisTrigger.mouseAxisHash(MouseInput.AXIS_X, evt.getDX() < 0), val, globalAxisDeadZone, false);
+            invokeRelativeAxis(MouseAxisTrigger.mouseAxisHash(MouseInput.AXIS_X, evt.getDX() < 0), val);
         }
         if (evt.getDY() != 0) {
             float val = Math.abs(evt.getDY()) / 1024f;
-            invokeAnalogsAndActions(MouseAxisTrigger.mouseAxisHash(MouseInput.AXIS_Y, evt.getDY() < 0), val, globalAxisDeadZone, false);
+            invokeRelativeAxis(MouseAxisTrigger.mouseAxisHash(MouseInput.AXIS_Y, evt.getDY() < 0), val);
         }
         if (evt.getDeltaWheel() != 0) {
             float val = Math.abs(evt.getDeltaWheel()) / 100f;
-            invokeAnalogsAndActions(MouseAxisTrigger.mouseAxisHash(MouseInput.AXIS_WHEEL, evt.getDeltaWheel() < 0), val, globalAxisDeadZone, false);
+            invokeRelativeAxis(MouseAxisTrigger.mouseAxisHash(MouseInput.AXIS_WHEEL, evt.getDeltaWheel() < 0), val);
         }
     }
 
@@ -579,9 +581,9 @@ public class InputManager implements RawInputListener {
 
         for (Trigger trigger : triggers) {
             int hash = trigger.triggerHashCode();
-            ArrayList<Mapping> names = bindings.get(hash);
+            SafeArrayList<Mapping> names = bindings.get(hash);
             if (names == null) {
-                names = new ArrayList<Mapping>();
+                names = new SafeArrayList<>(Mapping.class);
                 bindings.put(hash, names);
             }
             if (!names.contains(mapping)) {
@@ -616,7 +618,7 @@ public class InputManager implements RawInputListener {
      * @return true if the trigger hash is registered to at least one mapping
      */
     public boolean hasTriggerMapping(int triggerHash) {
-        ArrayList<Mapping> maps = bindings.get(triggerHash);
+        SafeArrayList<Mapping> maps = bindings.get(triggerHash);
         return maps != null && !maps.isEmpty();
     }
 
@@ -642,7 +644,7 @@ public class InputManager implements RawInputListener {
         ArrayList<Integer> triggers = mapping.triggers;
         for (int i = triggers.size() - 1; i >= 0; i--) {
             int hash = triggers.get(i);
-            ArrayList<Mapping> maps = bindings.get(hash);
+            SafeArrayList<Mapping> maps = bindings.get(hash);
             if (maps != null) {
                 maps.remove(mapping);
                 if (maps.isEmpty()) {
@@ -674,7 +676,7 @@ public class InputManager implements RawInputListener {
         }
 
         int hash = trigger.triggerHashCode();
-        ArrayList<Mapping> maps = bindings.get(hash);
+        SafeArrayList<Mapping> maps = bindings.get(hash);
         if (maps != null) {
             maps.remove(mapping);
             if (maps.isEmpty()) {
@@ -693,6 +695,10 @@ public class InputManager implements RawInputListener {
      * InputListeners as well.
      */
     public void clearMappings() {
+        for (Mapping mapping : mappings.values()) {
+            // In case this is called by one of the listeners.
+            mapping.listeners.clear();
+        }
         mappings.clear();
         bindings.clear();
         reset();
@@ -964,23 +970,7 @@ public class InputManager implements RawInputListener {
      * @param evt The touch event to be dispatched to all onTouch listeners
      */
     public void onTouchEventQueued(TouchEvent evt) {
-        ArrayList<Mapping> maps = bindings.get(TouchTrigger.touchHash(evt.getKeyCode()));
-        if (maps == null) {
-            return;
-        }
-
-        int size = maps.size();
-        for (int i = size - 1; i >= 0; i--) {
-            Mapping mapping = maps.get(i);
-            ArrayList<InputListener> listeners = mapping.listeners;
-            int listenerSize = listeners.size();
-            for (int j = listenerSize - 1; j >= 0; j--) {
-                InputListener listener = listeners.get(j);
-                if (listener instanceof TouchListener) {
-                    ((TouchListener) listener).onTouch(mapping.name, evt, frameTPF);
-                }
-            }
-        }
+        dispatch(TouchTrigger.touchHash(evt.getKeyCode()), TOUCH, false, 0f, evt);
     }
 
     /**
@@ -1038,7 +1028,7 @@ public class InputManager implements RawInputListener {
      * @param joystick the joystick that has been connected.
      */
     public void fireJoystickConnectedEvent(Joystick joystick) {
-        for (JoystickConnectionListener listener : joystickConnectionListeners) {
+        for (JoystickConnectionListener listener : joystickConnectionListeners.getArray()) {
             listener.onConnected(joystick);
         }
     }
@@ -1049,9 +1039,8 @@ public class InputManager implements RawInputListener {
      * @param joystick the joystick that has been disconnected.
      */
     public void fireJoystickDisconnectedEvent(Joystick joystick) {
-        for (JoystickConnectionListener listener : joystickConnectionListeners) {
+        for (JoystickConnectionListener listener : joystickConnectionListeners.getArray()) {
             listener.onDisconnected(joystick);
         }
     }
-
 }

@@ -1,0 +1,306 @@
+/*
+ * Copyright (c) 2009-2026 jMonkeyEngine
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are
+ * met:
+ *
+ * * Redistributions of source code must retain the above copyright
+ *   notice, this list of conditions and the following disclaimer.
+ *
+ * * Redistributions in binary form must reproduce the above copyright
+ *   notice, this list of conditions and the following disclaimer in the
+ *   documentation and/or other materials provided with the distribution.
+ *
+ * * Neither the name of 'jMonkeyEngine' nor the names of its contributors
+ *   may be used to endorse or promote products derived from this software
+ *   without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+ * TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+ * LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+ * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+package com.jme3.input;
+
+import com.jme3.input.controls.ActionListener;
+import com.jme3.input.controls.AnalogListener;
+import com.jme3.input.controls.KeyTrigger;
+import com.jme3.input.dummy.DummyKeyInput;
+import com.jme3.input.dummy.DummyMouseInput;
+import com.jme3.input.event.InputEvent;
+import com.jme3.input.event.JoyAxisEvent;
+import com.jme3.input.event.JoyButtonEvent;
+import com.jme3.input.event.KeyInputEvent;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Queue;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Tests how {@link InputManager} turns raw events into actions and analogs.
+ */
+public class InputManagerTest {
+
+    private static final long MS = 1_000_000L;
+    private static final float TOLERANCE = 1e-5f;
+
+    private final ScriptedKeyInput keys = new ScriptedKeyInput();
+    private final ScriptedJoyInput joy = new ScriptedJoyInput();
+    private final List<String> actions = new ArrayList<>();
+    private InputManager inputManager;
+    private TestJoystick stick;
+    private float analogSum;
+    private final ActionListener recordAction =
+            (name, pressed, tpf) -> actions.add(name + (pressed ? "+" : "-"));
+    private final AnalogListener recordAnalog = (name, value, tpf) -> analogSum += value;
+
+    @BeforeEach
+    public void setUp() {
+        MouseInput mouse = new DummyMouseInput();
+        mouse.initialize();
+        keys.initialize();
+        inputManager = new InputManager(mouse, keys, joy, null);
+        stick = new TestJoystick(inputManager, joy, 0);
+        // Leave the clock at a non-zero time, as in a running application.
+        keys.now = 1000 * MS;
+        inputManager.update(0.01f);
+    }
+
+    @Test
+    public void listenersMayRemoveMappingsWhileBeingCalled() {
+        KeyTrigger w = new KeyTrigger(KeyInput.KEY_W);
+        String[] names = {"A", "B", "C", "D"};
+        for (String name : names) {
+            inputManager.addMapping(name, w);
+        }
+        inputManager.addListener(recordAction, names);
+        // Invoked first, because the latest listener runs first.
+        inputManager.addListener((ActionListener) (name, pressed, tpf) -> {
+            for (String other : names) {
+                if (inputManager.hasMapping(other)) {
+                    inputManager.deleteMapping(other);
+                }
+            }
+        }, "D");
+
+        keyAt(0, true);
+        frame(10);
+
+        assertEquals(Collections.emptyList(), actions, "deleted mappings must stay silent");
+    }
+
+    @Test
+    public void analogListenersMayRemoveMappingsWhileBeingCalled() {
+        // Triggers in different buckets, so that iteration spans several of them.
+        int[] codes = {KeyInput.KEY_1, KeyInput.KEY_W, KeyInput.KEY_F1, KeyInput.KEY_UP};
+        for (int code : codes) {
+            inputManager.addMapping("K" + code, new KeyTrigger(code));
+            inputManager.addListener((AnalogListener) (name, value, tpf) -> {
+                actions.add(name);
+                inputManager.clearMappings();
+            }, "K" + code);
+            keyAt(0, true, code);
+        }
+
+        frame(10);
+        frame(10);
+
+        assertEquals(1, actions.size(), actions.toString());
+    }
+
+    @Test
+    public void joystickListenersMayRemoveThemselves() {
+        List<String> calls = new ArrayList<>();
+        JoystickConnectionListener once = new JoystickConnectionListener() {
+            @Override
+            public void onConnected(Joystick joystick) {
+                calls.add("once");
+                inputManager.removeJoystickConnectionListener(this);
+            }
+
+            @Override
+            public void onDisconnected(Joystick joystick) {
+            }
+        };
+        inputManager.addJoystickConnectionListener(once);
+        inputManager.addJoystickConnectionListener(new JoystickConnectionListener() {
+            @Override
+            public void onConnected(Joystick joystick) {
+                calls.add("always");
+            }
+
+            @Override
+            public void onDisconnected(Joystick joystick) {
+            }
+        });
+
+        inputManager.fireJoystickConnectedEvent(stick);
+        inputManager.fireJoystickConnectedEvent(stick);
+
+        assertEquals(Arrays.asList("once", "always", "always"), calls);
+        assertTrue(inputManager.getJoysticks() != null);
+    }
+
+    /** Queues a key event the given time after the previous frame. */
+    private void keyAt(long offset, boolean pressed) {
+        keyAt(offset, pressed, KeyInput.KEY_W);
+    }
+
+    private void keyAt(long offset, boolean pressed, int code) {
+        KeyInputEvent evt = new KeyInputEvent(code, 'w', pressed, false);
+        evt.setTime(keys.now + offset);
+        keys.queue.add(evt);
+    }
+
+    private void frame(int ms) {
+        keys.now += ms * MS;
+        inputManager.update(ms / 1000f);
+    }
+
+    private static class ConsumeAll extends RawInputListenerAdapter {
+
+        @Override
+        public void onKeyEvent(KeyInputEvent evt) {
+            evt.setConsumed();
+        }
+
+        @Override
+        public void onJoyAxisEvent(JoyAxisEvent evt) {
+            evt.setConsumed();
+        }
+    }
+
+    private static class ScriptedKeyInput extends DummyKeyInput {
+
+        private final Queue<KeyInputEvent> queue = new ArrayDeque<>();
+        private RawInputListener listener;
+        private long now;
+
+        @Override
+        public void setInputListener(RawInputListener listener) {
+            this.listener = listener;
+        }
+
+        @Override
+        public void update() {
+            while (!queue.isEmpty()) {
+                listener.onKeyEvent(queue.remove());
+            }
+        }
+
+        @Override
+        public long getInputTimeNanos() {
+            return now;
+        }
+    }
+
+    private static class ScriptedJoyInput implements JoyInput {
+
+        private final Queue<InputEvent> queue = new ArrayDeque<>();
+        private RawInputListener listener;
+
+        @Override
+        public void setJoyRumble(int joyId, float amountHigh, float amountLow, float duration) {
+        }
+
+        @Override
+        public Joystick[] loadJoysticks(InputManager inputManager) {
+            return new Joystick[0];
+        }
+
+        @Override
+        public void initialize() {
+        }
+
+        @Override
+        public void update() {
+            while (!queue.isEmpty()) {
+                InputEvent evt = queue.remove();
+                if (evt instanceof JoyAxisEvent) {
+                    listener.onJoyAxisEvent((JoyAxisEvent) evt);
+                } else {
+                    listener.onJoyButtonEvent((JoyButtonEvent) evt);
+                }
+            }
+        }
+
+        @Override
+        public void destroy() {
+        }
+
+        @Override
+        public boolean isInitialized() {
+            return true;
+        }
+
+        @Override
+        public void setInputListener(RawInputListener listener) {
+            this.listener = listener;
+        }
+
+        @Override
+        public long getInputTimeNanos() {
+            return 0;
+        }
+    }
+
+    private static class TestJoystick extends AbstractJoystick {
+
+        private final JoystickAxis axis;
+        private final JoystickButton button;
+
+        TestJoystick(InputManager inputManager, JoyInput joyInput, int joyId) {
+            super(inputManager, joyInput, joyId, "Test " + joyId);
+            axis = new DefaultJoystickAxis(inputManager, this, 0, "X", "x", true, false, 0f);
+            button = new DefaultJoystickButton(inputManager, this, 0, "A", "a");
+            addAxis(axis);
+            addButton(button);
+        }
+
+        @Override
+        public JoystickAxis getXAxis() {
+            return axis;
+        }
+
+        @Override
+        public JoystickAxis getYAxis() {
+            return null;
+        }
+
+        @Override
+        public JoystickAxis getPovXAxis() {
+            return null;
+        }
+
+        @Override
+        public JoystickAxis getPovYAxis() {
+            return null;
+        }
+
+        @Override
+        public int getXAxisIndex() {
+            return 0;
+        }
+
+        @Override
+        public int getYAxisIndex() {
+            return 1;
+        }
+    }
+}
