@@ -71,6 +71,27 @@ public class ClipAction extends BlendableAction {
         }
     }
 
+    @Override
+    public boolean canInterpolateInParallel() {
+        if (getClass() != ClipAction.class) {
+            return false;
+        }
+        for (AnimTrack track : clip.getTracks()) {
+            // Interpolators have internal state, and clones of a track share them.
+            // The default one is specific to each thread.
+            if (track instanceof TransformTrack) {
+                if (((TransformTrack) track).getFrameInterpolator() != null) {
+                    return false;
+                }
+            } else if (track instanceof MorphTrack) {
+                if (((MorphTrack) track).getFrameInterpolator() != null) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     private void interpolateTransformTrack(double t, TransformTrack track) {
         HasLocalTransform target = track.getTarget();
         transform.set(target.getLocalTransform());

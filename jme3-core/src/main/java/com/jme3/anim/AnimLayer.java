@@ -248,6 +248,20 @@ public class AnimLayer implements JmeCloneable, Savable {
     }
 
     /**
+     * Tests whether {@link #update(float, float)} only modifies the targets of
+     * the current action.
+     */
+    boolean canUpdateInParallel() {
+        if (currentAction == null) {
+            return true;
+        }
+        boolean isMaskKnown = mask == null
+                || mask.getClass() == ArmatureMask.class
+                || mask.getClass() == SingleLayerInfluenceMask.class;
+        return isMaskKnown && currentAction.canInterpolateInParallel();
+    }
+
+    /**
      * Updates the animation time and the current Action during a
      * controlUpdate().
      *

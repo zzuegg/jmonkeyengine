@@ -46,7 +46,7 @@ import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import java.io.IOException;
 
-public class BillboardControl extends AbstractControl {
+public class BillboardControl extends AbstractControl implements ParallelControl {
 
     private Matrix3f orient;
     private Vector3f look;
@@ -93,6 +93,11 @@ public class BillboardControl extends AbstractControl {
     //    control.setSpatial(spatial);
     //    return control;
     //}
+
+    @Override
+    public boolean canUpdateInParallel() {
+        return getClass() == BillboardControl.class;
+    }
 
     @Override
     protected void controlUpdate(float tpf) {

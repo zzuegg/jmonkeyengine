@@ -164,6 +164,17 @@ public abstract class Action implements JmeCloneable, Tween {
     }
 
     /**
+     * Tests whether this action does nothing but animate its targets, so that it
+     * can run at the same time as actions of other models. Subclasses that
+     * return true should do so only for their own class.
+     *
+     * @return true if the action can run on any thread (default=false)
+     */
+    public boolean canInterpolateInParallel() {
+        return false;
+    }
+
+    /**
      * Creates a shallow clone for the JME cloner.
      *
      * @return a new action (not null)

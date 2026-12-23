@@ -117,6 +117,19 @@ public class BlendAction extends BlendableAction {
 
     }
 
+    @Override
+    public boolean canInterpolateInParallel() {
+        if (getClass() != BlendAction.class || blendSpace.getClass() != LinearBlendSpace.class) {
+            return false;
+        }
+        for (Action action : actions) {
+            if (!action.canInterpolateInParallel()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     protected Action[] getActions() {
         return actions;
     }

@@ -1,5 +1,6 @@
 package com.jme3.scene.threadwarden;
 
+import com.jme3.parallel.ParallelExecutor;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 
@@ -34,6 +35,13 @@ public class SceneGraphThreadWarden {
         //noinspection AssertWithSideEffects
         assert ASSERTS_ENABLED = true;
     }
+
+    private static final Object WHOLE_SCENE = new Object();
+
+    /**
+     * The part of the scene that each thread may currently modify in a parallel update: a spatial, WHOLE_SCENE, or null.
+     */
+    private static final ThreadLocal<Object> PERMIT = new ThreadLocal<>();
 
     public static final Map<Spatial, Thread> spatialsThatAreMainThreadReserved = Collections.synchronizedMap(new WeakHashMap<>());
 
@@ -109,7 +117,7 @@ public class SceneGraphThreadWarden {
             return true;
         }
         if(shouldNowBeRestricted){
-            setTreeRestricted(spatial, Thread.currentThread());
+            setTreeRestricted(spatial, ParallelExecutor.getOwnerThread());
         }else{
             setTreeNotRestricted(spatial);
         }
@@ -137,7 +145,16 @@ public class SceneGraphThreadWarden {
         }
         Thread restrictingThread = spatialsThatAreMainThreadReserved.get(spatial);
         if(restrictingThread!=null){
-            if(Thread.currentThread() != restrictingThread){
+            Object permit = PERMIT.get();
+            boolean permitted = permit != null && ParallelExecutor.getOwnerThread() == restrictingThread;
+            if(permitted && permit instanceof Spatial && permit != spatial && !(permit instanceof Node && spatial.hasAncestor((Node) permit))){
+                String message = "The spatial " + spatial + " was mutated during a parallel update of " + permit + ". Parallel updates must only modify the updated spatial and its descendants.";
+                IllegalThreadSceneGraphMutation ex = new IllegalThreadSceneGraphMutation(message);
+                logger.log(Level.WARNING, message, ex);
+
+                throw ex;
+            }
+            if(!permitted && Thread.currentThread() != restrictingThread){
                 // log as well as throw an exception because we are running in a thread, if we are in an executor service the exception
                 // might not make itself known until `get` is called on the future (and JME might crash before that happens).
                 String message = "The spatial " + spatial + " was mutated on a thread other than the main thread, was mutated on " + Thread.currentThread().getName();
@@ -148,6 +165,51 @@ public class SceneGraphThreadWarden {
             }
         }
         return true; // return true so can be a "side effect" of an assert
+    }
+
+    /**
+     * Declares that the current thread is going to work on a branch of the scene
+     * on behalf of the thread the scene is reserved for, and will not modify
+     * anything else in the scene. Only has an effect in work started by an
+     * {@link ParallelExecutor}. For use by the engine.
+     *
+     * @param branch the topmost spatial that may be modified (not null)
+     * @return the previous state, to be passed to {@link #restorePermit(java.lang.Object)}
+     */
+    public static Object permitBranch(Spatial branch){
+        return setPermit(branch);
+    }
+
+    /**
+     * Declares that the current thread is going to work on the whole scene, on
+     * behalf of the thread it is reserved for and while nothing else uses the
+     * scene. Only has an effect in work started by an {@link ParallelExecutor}.
+     * For use by the engine.
+     *
+     * @return the previous state, to be passed to {@link #restorePermit(java.lang.Object)}
+     */
+    public static Object permitAll(){
+        return setPermit(WHOLE_SCENE);
+    }
+
+    /**
+     * Ends the effect of {@link #permitBranch(com.jme3.scene.Spatial)} or {@link #permitAll()}.
+     *
+     * @param previousPermit the return value of the method whose effect to end
+     */
+    public static void restorePermit(Object previousPermit){
+        if(!checksDisabled()){
+            PERMIT.set(previousPermit);
+        }
+    }
+
+    private static Object setPermit(Object permit){
+        if(checksDisabled()){
+            return null;
+        }
+        Object previousPermit = PERMIT.get();
+        PERMIT.set(permit);
+        return previousPermit;
     }
 
     public static String getTurnOnAssertsPrompt(){

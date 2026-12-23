@@ -6,6 +6,7 @@ package com.jme3.scene;
  * 
  * @author Kirill Vainer
  */
+@ParallelUpdateSafe
 public abstract class GeometryGroupNode extends Node {
     
     public static int getGeometryStartIndex(Geometry geom) {

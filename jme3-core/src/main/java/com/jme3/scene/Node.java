@@ -40,6 +40,7 @@ import com.jme3.export.JmeImporter;
 import com.jme3.light.Light;
 import com.jme3.light.LightList;
 import com.jme3.material.Material;
+import com.jme3.parallel.ParallelExecutor;
 import com.jme3.scene.threadwarden.SceneGraphThreadWarden;
 import com.jme3.util.SafeArrayList;
 import com.jme3.util.clone.Cloner;
@@ -80,6 +81,16 @@ public class Node extends Spatial {
      * a whole list every time the scene graph changes.
      */
     private boolean updateListValid = false;
+    /**
+     * Updates this node's scene on several threads, or null for sequential
+     * updates.
+     */
+    transient ParallelSceneUpdate parallelUpdate = null;
+    /**
+     * The number of spatials in this branch, including this node, as of its last
+     * parallel update.
+     */
+    transient int branchSize = 0;
 
     /**
      * Instantiate a <code>Node</code> with no name, no parent, and no children.
@@ -196,6 +207,9 @@ public class Node extends Spatial {
             // avoid holding the dead array.
             updateList = null;
             updateListValid = false;
+            if (parallelUpdate != null) {
+                parallelUpdate.reset();
+            }
         }
         super.setParent(parent);
     }
@@ -219,10 +233,49 @@ public class Node extends Spatial {
      */
     void invalidateUpdateList() {
         assert SceneGraphThreadWarden.assertOnCorrectThread(this);
-        updateListValid = false;
-        if (parent != null) {
-            parent.invalidateUpdateList();
+        for (Node node = this; node != null; node = node.parent) {
+            node.updateListValid = false;
         }
+    }
+
+    /**
+     * Makes updates of this scene use several threads. This has an effect only
+     * on a root node, that is, a node that has no parent and whose
+     * {@link #updateLogicalState(float)} and {@link #updateGeometricState()} are
+     * called by the application.
+     *
+     * <p>World transforms, bounds, lights and material parameter overrides are
+     * then computed in parallel, with the same result as before. Controls that
+     * implement {@link com.jme3.scene.control.ParallelControl} are updated in
+     * parallel. All other controls, and all spatials whose class overrides an
+     * update method without being marked as {@link ParallelUpdateSafe}, are
+     * updated on the thread that calls the update methods.
+     *
+     * <p>The order of the controls of one spatial doesn't change, and a spatial
+     * is updated before its descendants. However, controls of unrelated
+     * spatials may be updated in a different order than without an executor.
+     *
+     * <p>Both update methods still return only after everything is updated.
+     * The executor is not cloned and not saved with the node.
+     *
+     * @param executor the executor to use (alias created), or null to update
+     * sequentially (default=null)
+     */
+    public void setUpdateExecutor(ParallelExecutor executor) {
+        assert SceneGraphThreadWarden.assertOnCorrectThread(this);
+        if (executor != getUpdateExecutor()) {
+            parallelUpdate = executor == null ? null : new ParallelSceneUpdate(executor);
+        }
+    }
+
+    /**
+     * Returns the executor used to update this scene.
+     *
+     * @return the pre-existing instance, or null if updates are sequential
+     * @see #setUpdateExecutor(com.jme3.parallel.ParallelExecutor)
+     */
+    public ParallelExecutor getUpdateExecutor() {
+        return parallelUpdate == null ? null : parallelUpdate.executor;
     }
 
     private SafeArrayList<Spatial> getUpdateList() {
@@ -253,7 +306,12 @@ public class Node extends Spatial {
             return;
         }
 
-        for (Spatial s : getUpdateList().getArray()) {
+        Spatial[] spatials = getUpdateList().getArray();
+        if (parallelUpdate != null) {
+            parallelUpdate.updateLogicalState(spatials, tpf);
+            return;
+        }
+        for (Spatial s : spatials) {
             s.updateLogicalState(tpf);
         }
     }
@@ -280,6 +338,19 @@ public class Node extends Spatial {
 
     @Override
     public void updateGeometricState() {
+        ParallelSceneUpdate parallel = parallelUpdate;
+        if (parallel != null && !ParallelSceneUpdate.canSplit(this)) {
+            parallel = null;
+        }
+        updateGeometricState(parallel);
+    }
+
+    /**
+     * Updates the geometric state of this branch.
+     *
+     * @param parallel updates the children, or null to do it sequentially
+     */
+    final void updateGeometricState(ParallelSceneUpdate parallel) {
         if (refreshFlags == 0) {
             // This branch has no geometric state that requires updates.
             return;
@@ -309,7 +380,9 @@ public class Node extends Spatial {
         }
 
         refreshFlags &= ~RF_CHILD_LIGHTLIST;
-        if (!children.isEmpty()) {
+        if (parallel != null) {
+            parallel.updateChildren(this, children.getArray(), updateGlobalLights);
+        } else if (!children.isEmpty()) {
             // the important part- make sure child geometric state is refreshed
             // first before updating own world bound. This saves
             // a round-trip later on.
@@ -775,6 +848,7 @@ public class Node extends Spatial {
         // Reset the fields of the clone that should be in a 'new' state.
         nodeClone.updateList = null;
         nodeClone.updateListValid = false; // safe because parent is nulled out in super.clone()
+        nodeClone.parallelUpdate = null;
         return nodeClone;
     }
 
@@ -785,6 +859,7 @@ public class Node extends Spatial {
         // Reset the fields of the clone that should be in a 'new' state.
         nodeClone.updateList = null;
         nodeClone.updateListValid = false; // safe because parent is nulled out in super.clone()
+        nodeClone.parallelUpdate = null;
 
         return nodeClone;
     }
@@ -808,6 +883,7 @@ public class Node extends Spatial {
         super.cloneFields(cloner, original);
 
         this.children = cloner.clone(children);
+        this.parallelUpdate = null;
 
         // Only the outer cloning thing knows whether this should be nulled
         // or not... after all, we might be cloning a root node in which case

@@ -57,7 +57,7 @@ import java.io.IOException;
  * and will update the spatial's LOD if the camera has moved by a specified
  * amount.
  */
-public class LodControl extends AbstractControl implements Cloneable, JmeCloneable {
+public class LodControl extends AbstractControl implements ParallelControl, Cloneable, JmeCloneable {
 
     private float trisPerPixel = 1f;
     private float distTolerance = 1f;
@@ -148,6 +148,11 @@ public class LodControl extends AbstractControl implements Cloneable, JmeCloneab
         clone.numTris = numTris != null ? numTris.clone() : null;
         return clone;
     }     
+
+    @Override
+    public boolean canUpdateInParallel() {
+        return getClass() == LodControl.class;
+    }
 
     @Override
     protected void controlUpdate(float tpf) {

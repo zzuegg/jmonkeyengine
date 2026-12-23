@@ -57,6 +57,7 @@ import com.jme3.util.clone.IdentityCloneFunction;
 import com.jme3.util.clone.JmeCloneable;
 import java.io.IOException;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Logger;
 
 /**
@@ -127,6 +128,12 @@ public abstract class Spatial implements Savable, Cloneable, Collidable,
             RF_CHILD_LIGHTLIST = 0x08, // some child need geometry update
             RF_MATPARAM_OVERRIDE = 0x10,
             RF_GLOBAL_LIGHTS = 0x20; // world affecting lights changed
+
+    /**
+     * Number of scene updates that currently modify branches of a scene from
+     * several threads.
+     */
+    private static final AtomicInteger concurrentUpdates = new AtomicInteger();
 
     protected CullHint cullHint = CullHint.Inherit;
     protected BatchHint batchHint = BatchHint.Inherit;
@@ -276,6 +283,32 @@ public abstract class Spatial implements Savable, Cloneable, Collidable,
     }
 
     /**
+     * From now on, expect changes to different branches of a scene from several
+     * threads. Must be followed by {@link #endConcurrentUpdate()}.
+     */
+    static void beginConcurrentUpdate() {
+        concurrentUpdates.incrementAndGet();
+    }
+
+    static void endConcurrentUpdate() {
+        concurrentUpdates.decrementAndGet();
+    }
+
+    /**
+     * Sets refresh flags of an ancestor of a changed spatial. While parallel
+     * updates are running, other threads may do the same to that ancestor.
+     */
+    private static void addAncestorFlags(Spatial ancestor, int flags) {
+        if (concurrentUpdates.get() == 0) {
+            ancestor.refreshFlags |= flags;
+        } else {
+            synchronized (ancestor) {
+                ancestor.refreshFlags |= flags;
+            }
+        }
+    }
+
+    /**
      * Indicate that the transform of this spatial has changed and that
      * a refresh is required.
      */
@@ -314,11 +347,11 @@ public abstract class Spatial implements Savable, Cloneable, Collidable,
                 // so must all ancestors.
                 return;
             }
-            p.refreshFlags |= RF_CHILD_LIGHTLIST;
+            int flags = RF_CHILD_LIGHTLIST;
             if (hasGlobalLights) {
-                p.refreshFlags |= RF_GLOBAL_LIGHTS;
-                p.refreshFlags |= RF_LIGHTLIST;
+                flags |= RF_GLOBAL_LIGHTS | RF_LIGHTLIST;
             }
+            addAncestorFlags(p, flags);
             p = p.parent;
         }
     }
@@ -332,7 +365,7 @@ public abstract class Spatial implements Savable, Cloneable, Collidable,
                 return;
             }
 
-            p.refreshFlags |= RF_MATPARAM_OVERRIDE;
+            addAncestorFlags(p, RF_MATPARAM_OVERRIDE);
             p = p.parent;
         }
     }
@@ -351,7 +384,7 @@ public abstract class Spatial implements Savable, Cloneable, Collidable,
                 return;
             }
 
-            p.refreshFlags |= RF_BOUND;
+            addAncestorFlags(p, RF_BOUND);
             p = p.parent;
         }
     }
@@ -631,6 +664,9 @@ public abstract class Spatial implements Savable, Cloneable, Collidable,
             worldOverrides.addAll(parent.worldOverrides);
             worldOverrides.addAll(localOverrides);
         }
+        // Reading a modified list changes its internal state. Do it now, so that
+        // other threads can read it, those that update the children in particular.
+        worldOverrides.getArray();
     }
 
     /**

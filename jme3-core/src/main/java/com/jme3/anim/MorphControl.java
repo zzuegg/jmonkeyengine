@@ -38,6 +38,7 @@ import com.jme3.material.Material;
 import com.jme3.renderer.*;
 import com.jme3.scene.*;
 import com.jme3.scene.control.AbstractControl;
+import com.jme3.scene.control.ParallelControl;
 import com.jme3.scene.mesh.MorphTarget;
 import com.jme3.shader.VarType;
 import com.jme3.util.BufferUtils;
@@ -59,7 +60,7 @@ import java.util.logging.Logger;
  *
  * @author Rémy Bouquet
  */
-public class MorphControl extends AbstractControl implements Savable {
+public class MorphControl extends AbstractControl implements ParallelControl, Savable {
 
     private static final Logger logger = Logger.getLogger(MorphControl.class.getName());
 
@@ -97,6 +98,11 @@ public class MorphControl extends AbstractControl implements Savable {
         if (spatial != null) {
             spatial.depthFirstTraversal(targetLocator);
         }
+    }
+
+    @Override
+    public boolean canUpdateInParallel() {
+        return getClass() == MorphControl.class;
     }
 
     @Override
