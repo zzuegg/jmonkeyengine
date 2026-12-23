@@ -11,6 +11,8 @@ MaterialDef Lagoon {
         Color DeepColor : 0.004 0.085 0.16 1.0
         Color FogColor : 0.6 0.75 0.9 1.0
         Float FogDensity : 0.002
+        // How much shallower the water has become since the depths were stored.
+        Float Drop : 0.0
     }
 
     Technique {

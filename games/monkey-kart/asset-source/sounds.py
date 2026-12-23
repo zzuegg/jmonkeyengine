@@ -1,6 +1,6 @@
 """Synthesizes the game's sounds and music. Everything is computed here, nothing is sampled.
 
-Usage: python sounds.py <resources directory> [effects|music]
+Usage: python sounds.py <resources directory> [effects|abilities|creatures|music]
 Needs: pip install numpy scipy, and ffmpeg with libvorbis
 """
 import os
@@ -192,9 +192,94 @@ def effects(out):
                                      (1.2, 1047, 1.6), (1.2, 784, 1.6)], 3.0)), .8)
     save(out, "MenuMove", fade(marimba(784, .16)), .4)
     save(out, "MenuSelect", fade(jingle([(0, 784, .3), (.07, 1175, .4)], .6)), .55)
+    abilities(out)
+    creatures(out)
+
+
+def creatures(out):
+    """Crabs, snapvines and toucans."""
+    def at(parts, seconds):
+        x = np.zeros(int(seconds * RATE))
+        for start, part in parts:
+            i = int(start * RATE)
+            part = part[:len(x) - i]
+            x[i:i + len(part)] += part
+        return x
+
+    clack = bell(1900, .12, ((1, 1, 1), (1.47, .7, 1.3), (2.09, .5, 1.6)), 38) + noise(.12, 900, 6000, 41) * np.exp(-70 * times(.12))
+    save(out, "Clack", fade(at([(0, clack), (.07, clack * .7), (.17, clack * .5)], .4)), .7)
+    t = times(.5)
+    creak = np.sign(np.sin(2 * np.pi * np.cumsum(38 + 60 * t) / RATE)) * noise(.5, 300, 2400, 42)
+    save(out, "VineAims", fade(creak * np.minimum(1, t * 6) * np.exp(-2 * t), .02, .1), .5)
+    snap = noise(.2, 200, 7000, 43) * np.exp(-55 * times(.2)) * 1.6 + np.sin(2 * np.pi * sweep(420, 90, .2)) * np.exp(-20 * times(.2))
+    t = times(.5)
+    gulp = np.sin(2 * np.pi * np.cumsum(140 + 170 * np.sin(np.pi * t / .5) ** 2) / RATE) * np.sin(np.pi * t / .5)
+    save(out, "VineBites", fade(soft(at([(0, snap), (.22, gulp * .7)], .75), 1.3)), .8)
+    call = []
+    for i in range(3):
+        t = times(.16)
+        f = np.cumsum(620 - 1300 * t + 40 * np.sin(2 * np.pi * 70 * t)) / RATE
+        voice = signal.sawtooth(2 * np.pi * f) * .5 + np.sin(4 * np.pi * f) * .5
+        call.append((i * .19, voice * np.sin(np.pi * t / .16) ** .7))
+    save(out, "Toucan", fade(soft(at(call, .6), 1.5)), .5)
+    t = times(.6)
+    splash = noise(.6, 150, 3500, 44) * np.exp(-11 * t) * 1.3 + np.sin(2 * np.pi * sweep(180, 55, .6)) * np.exp(-12 * t) * 1.2
+    seeds = at([(.12 + .05 * i, bell(700 + 90 * (i * 5 % 7), .06, ((1, 1, 1),), 60) * .3) for i in range(7)], .6)
+    save(out, "GourdBursts", fade(soft(splash + seeds, 1.4)), .85)
+
+
+def abilities(out):
+    """One sound for each driver's ability, and those of the lantern."""
+    def tone(f, seconds, decay=4):
+        t = times(seconds)
+        return (np.sin(2 * np.pi * f * t) + .35 * np.sin(4 * np.pi * f * t) * np.exp(-6 * t)) * np.exp(-decay * t)
+
+    def at(parts, seconds):
+        x = np.zeros(int(seconds * RATE))
+        for start, part in parts:
+            i = int(start * RATE)
+            part = part[:len(x) - i]
+            x[i:i + len(part)] += part
+        return x
+
+    save(out, "Mango", fade(at([(0, tone(880, .25, 14)), (.05, tone(1320, .25, 12))], .32)), .45)
+    save(out, "LanternFull", fade(at([(0, noise(.5, 1500, 9000, 31) * np.exp(-9 * times(.5)) * .5)]
+                                     + [(.06 * i, tone(f, 1, 4) * .5)
+                                        for i, f in enumerate((587, 740, 880, 1175))], 1.3)), .6)
+    t = times(.22)
+    save(out, "Refused", fade(at([(0, np.sin(2 * np.pi * 190 * t) * np.exp(-14 * t)),
+                                  (.11, np.sin(2 * np.pi * 150 * t) * np.exp(-14 * t))], .35)), .5)
+    t = times(.9)
+    flaps = np.maximum(0, np.sin(2 * np.pi * 6 * t)) ** 2
+    save(out, "Wings", fade(noise(.9, 200, 2600, 32) * flaps * np.exp(-1.2 * t) * 1.6
+                            + at([(.05 * i, tone(f, .8, 4) * .22) for i, f in enumerate((659, 880, 988, 1319))], .9)), .7)
+    t = times(.5)
+    beat = soft(np.sin(2 * np.pi * sweep(120, 46, .5)) * np.exp(-8 * t) * 2 + noise(.5, 60, 900, 33) * np.exp(-26 * t), 1.4)
+    save(out, "ChestDrum", fade(at([(0, beat * .7), (.16, beat * .8), (.34, beat * 1.3)], 1)), .95)
+    t = times(1.2)
+    save(out, "Copter", fade(noise(1.2, 150, 1800, 34) * (.5 + .5 * np.sin(2 * np.pi * np.cumsum(8 + 14 * np.minimum(1, t * 2)) / RATE))
+                             * np.exp(-.6 * t) + np.sin(2 * np.pi * sweep(180, 420, 1.2)) * .15 * np.exp(-2 * t)), .7)
+    t = times(.7)
+    boing = np.sin(2 * np.pi * np.cumsum(260 + 120 * np.sin(2 * np.pi * 17 * t) * np.exp(-4 * t) + 180 * t) / RATE)
+    save(out, "Spring", fade(soft(boing * np.exp(-5 * t) * 1.3, 1.2)), .6)
+    t = times(.6)
+    whirl = noise(.6, 700, 4200, 35) * np.maximum(0, np.sin(2 * np.pi * 9 * t)) * np.exp(-2 * t)
+    save(out, "Hook", fade(at([(0, whirl), (.38, bell(1650, .2, ((1, 1, 1), (2.3, .5, 1.5)), 18) * .6)], .7)), .6)
+    t = times(.9)
+    squeak = np.sin(2 * np.pi * np.cumsum(240 + 520 * (t / .9) ** 1.6 + 30 * np.sin(2 * np.pi * 23 * t)) / RATE)
+    save(out, "Balloon", fade(squeak * np.minimum(1, t * 9) * (1 - t / .9) ** .4 * .7
+                              + noise(.9, 900, 5000, 36) * .3 * (1 - t / .9)), .55)
+    t = times(1)
+    save(out, "Rush", fade(noise(1, 300, 6000, 37) * np.minimum(1, t * 7) * np.exp(-2.4 * t) * 1.2
+                           + soft(np.sin(2 * np.pi * sweep(150, 620, 1)) * 1.5, 2) * .25 * np.exp(-2 * t)), .8)
+    t = times(.6)
+    save(out, "HatTrick", fade(noise(.6, 400, 7000, 38) * np.exp(-11 * t)
+                               + at([(.03 * i, tone(f, .5, 7) * .4) for i, f in enumerate((1568, 1319, 1047, 1397, 1760))],
+                                    .6)), .65)
 
 
 # --- Instruments for the music ------------------------------------------------------------------
+
 
 def marimba(f, seconds):
     t = times(max(seconds, .35))
@@ -365,5 +450,9 @@ if __name__ == "__main__":
     only = sys.argv[2:]
     if not only or "effects" in only:
         effects(sys.argv[1])
+    if "abilities" in only:
+        abilities(sys.argv[1])
+    if "creatures" in only:
+        creatures(sys.argv[1])
     if not only or "music" in only:
         lagoon(sys.argv[1])

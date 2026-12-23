@@ -1,0 +1,54 @@
+package monkeykart.race;
+
+import com.jme3.math.FastMath;
+import com.jme3.math.Vector3f;
+import monkeykart.track.Track;
+import monkeykart.track.TrackDefinition;
+import monkeykart.track.TrackPosition;
+
+/** An animal or plant on the track that has plans of its own. */
+public abstract class Creature {
+
+    public final Vector3f position = new Vector3f();
+    /** The direction it faces. */
+    public float yaw;
+    /** Where karts should not be now or in a moment. */
+    final TrackPosition danger = new TrackPosition();
+    /** How far from there it is dangerous, or 0 when it is not. */
+    float dangerReach;
+    private final int fromLap;
+
+    Creature(TrackDefinition.Creatures definition) {
+        fromLap = definition.fromLap;
+    }
+
+    static Creature create(TrackDefinition.Creatures definition, int number, Track track) {
+        switch (definition.kind) {
+            case "crab":
+                return new Crab(definition, number, track);
+            case "snapvine":
+                return new Snapvine(definition, number, track);
+            case "toucan":
+                return new Toucan(definition, track);
+            default:
+                throw new IllegalArgumentException("Unknown creature " + definition.kind);
+        }
+    }
+
+    /** @return whether it has come out, which some only do when the tide has fallen */
+    public boolean isOut(Race race) {
+        return race.stage() >= fromLap;
+    }
+
+    abstract void step(Race race, float dt);
+
+    /** A shockwave, a coconut or a heavy kart hits it. */
+    abstract void knock(Race race, Vector3f push);
+
+    /** @return the distance on the ground */
+    static float distance(Kart kart, Vector3f point) {
+        float ex = kart.position.x - point.x;
+        float ez = kart.position.z - point.z;
+        return FastMath.sqrt(ex * ex + ez * ez);
+    }
+}

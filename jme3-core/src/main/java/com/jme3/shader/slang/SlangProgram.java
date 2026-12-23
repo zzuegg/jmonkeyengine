@@ -47,6 +47,8 @@ public class SlangProgram {
 
     private final List<ShaderSource> sources;
     private final List<UniformBlockLayout> uniformBlocks;
+    private final SlangSources files;
+    private final String compilerVersion;
 
     /**
      * Instantiates a program.
@@ -54,10 +56,29 @@ public class SlangProgram {
      * @param sources the compiled stages (not null)
      * @param uniformBlocks the blocks that hold plain material and world
      *     parameters (not null)
+     * @param files the files that the program was compiled from (not null)
+     * @param compilerVersion the version of the compiler (not null)
      */
-    public SlangProgram(List<ShaderSource> sources, List<UniformBlockLayout> uniformBlocks) {
+    public SlangProgram(List<ShaderSource> sources, List<UniformBlockLayout> uniformBlocks,
+            SlangSources files, String compilerVersion) {
         this.sources = new ArrayList<>(sources);
         this.uniformBlocks = new ArrayList<>(uniformBlocks);
+        this.files = files;
+        this.compilerVersion = compilerVersion;
+    }
+
+    /**
+     * Returns the files that this program was compiled from.
+     */
+    SlangSources getFiles() {
+        return files;
+    }
+
+    /**
+     * Returns the version of the compiler that made this program.
+     */
+    String getCompilerVersion() {
+        return compilerVersion;
     }
 
     /**
@@ -88,13 +109,17 @@ public class SlangProgram {
     public Shader createShader() {
         Shader shader = new Shader();
         for (ShaderSource source : sources) {
+            ShaderSource copy = new ShaderSource(source.getType());
+            copy.setName(source.getName());
             if (source.getByteCode() != null) {
-                shader.addByteCode(source.getType(), source.getName(), source.getByteCode(),
-                        source.getEntryPoint());
+                copy.setByteCode(source.getByteCode());
+                copy.setEntryPoint(source.getEntryPoint());
             } else {
-                shader.addSource(source.getType(), source.getName(), source.getSource(), "",
-                        source.getLanguage());
+                copy.setSource(source.getSource());
+                copy.setDefines("");
+                copy.setLanguage(source.getLanguage());
             }
+            shader.addSource(copy, source.getGroup());
         }
         shader.setUniformBlocks(uniformBlocks);
         for (UniformBlockLayout block : uniformBlocks) {

@@ -52,6 +52,8 @@ public interface GL4 extends GL3 {
      */
     public static final int GL_SHADER_STORAGE_BARRIER_BIT = 0x00002000;
     public static final int GL_TEXTURE_FETCH_BARRIER_BIT = 0x00000008;
+    public static final int GL_DRAW_INDIRECT_BUFFER = 0x8F3F;
+    public static final int GL_DISPATCH_INDIRECT_BUFFER = 0x90EE;
     public static final int GL_ALL_BARRIER_BITS = 0xFFFFFFFF;
 
     /**
@@ -150,6 +152,38 @@ public interface GL4 extends GL3 {
      * @param numGroupsZ the number of work groups to be launched in the Z dimension
      */
     public void glDispatchCompute(int numGroupsX, int numGroupsY, int numGroupsZ);
+
+    /**
+     * <p><a target="_blank" href="http://docs.gl/gl4/glDispatchComputeIndirect">Reference Page</a></p>
+     * <p>
+     * Launches compute work groups, with their number read from the buffer bound
+     * to {@link #GL_DISPATCH_INDIRECT_BUFFER}.
+     *
+     * @param offset the offset into the buffer, in bytes
+     */
+    public void glDispatchComputeIndirect(long offset);
+
+    /**
+     * <p><a target="_blank" href="http://docs.gl/gl4/glDrawArraysIndirect">Reference Page</a></p>
+     * <p>
+     * Draws with parameters read from the buffer bound to {@link #GL_DRAW_INDIRECT_BUFFER}.
+     *
+     * @param mode what kind of primitives to draw
+     * @param offset the offset into the buffer, in bytes
+     */
+    public void glDrawArraysIndirect(int mode, long offset);
+
+    /**
+     * <p><a target="_blank" href="http://docs.gl/gl4/glDrawElementsIndirect">Reference Page</a></p>
+     * <p>
+     * Draws indexed vertices with parameters read from the buffer bound to
+     * {@link #GL_DRAW_INDIRECT_BUFFER}.
+     *
+     * @param mode what kind of primitives to draw
+     * @param type the type of the indices
+     * @param offset the offset into the buffer, in bytes
+     */
+    public void glDrawElementsIndirect(int mode, int type, long offset);
 
     /**
      * <p><a target="_blank" href="http://docs.gl/gl4/glMemoryBarrier">Reference Page</a></p>

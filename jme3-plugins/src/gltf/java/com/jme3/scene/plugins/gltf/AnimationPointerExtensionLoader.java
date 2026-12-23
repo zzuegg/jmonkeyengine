@@ -46,6 +46,9 @@ import com.jme3.math.ColorRGBA;
 import com.jme3.plugins.json.JsonArray;
 import com.jme3.plugins.json.JsonElement;
 import com.jme3.plugins.json.JsonObject;
+import com.jme3.renderer.queue.RenderQueue.Bucket;
+import com.jme3.scene.Geometry;
+import com.jme3.scene.SceneGraphVisitorAdapter;
 import com.jme3.scene.Spatial;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -232,10 +235,33 @@ public class AnimationPointerExtensionLoader implements ExtensionLoader {
             if (!materials.isEmpty()) {
                 tracks.add(channel.createTrack(
                         new MaterialProperty(param, componentCount, materials.toArray(new Material[0]))));
-                nodes.addAll(findNodesWithMaterial(loader, materialIndex));
+                List<Integer> nodesWithMaterial = findNodesWithMaterial(loader, materialIndex);
+                nodes.addAll(nodesWithMaterial);
+                if (param.equals(PBRMaterialExtensionLoader.TRANSMISSION)) {
+                    setUpGlass(loader, materials, nodesWithMaterial);
+                }
             }
         }
         return supported;
+    }
+
+    /**
+     * Sets up glass that may start without transmission.
+     */
+    private static void setUpGlass(GltfLoader loader, List<Material> materials, List<Integer> nodes) {
+        materials.forEach(PBRMaterialExtensionLoader::setUpGlass);
+        for (int node : nodes) {
+            for (Spatial spatial : loader.getSpatials(node)) {
+                spatial.depthFirstTraversal(new SceneGraphVisitorAdapter() {
+                    @Override
+                    public void visit(Geometry geometry) {
+                        if (materials.contains(geometry.getMaterial())) {
+                            geometry.setQueueBucket(Bucket.Transparent);
+                        }
+                    }
+                });
+            }
+        }
     }
 
     private static void readLightTracks(JsonObject json, List<Light> lights, Map<String, Channel> channels,
