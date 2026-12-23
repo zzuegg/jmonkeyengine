@@ -252,7 +252,8 @@ class TestFrameGraphMatchesForwardPipeline {
             app.start();
             images = app.result.get(60, TimeUnit.SECONDS);
         } finally {
-            app.stop(true);
+            // Waiting for the context could block forever if a frame has failed.
+            app.stop(false);
         }
 
         File directory = new File("build/frame-graph");

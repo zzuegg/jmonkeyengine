@@ -1,0 +1,24 @@
+MaterialDef ToneMapping {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Texture
+        Int Curve
+        Float Exposure
+        Boolean Dither
+    }
+
+    Technique {
+        VertexShader   GLSL310 GLSL300 GLSL150 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL310 GLSL300 GLSL150 : Common/MatDefs/FrameGraph/ToneMapping.frag
+
+        WorldParameters {
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            CURVE : Curve
+            DITHER : Dither
+        }
+    }
+}
