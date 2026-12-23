@@ -44,6 +44,10 @@ public interface GL3 extends GL2 {
     public static final int GL_GEOMETRY_SHADER = 0x8DD9;
     public static final int GL_NUM_EXTENSIONS = 0x821D;
     public static final int GL_R8 = 0x8229;
+    public static final int GL_R16 = 0x822A;
+    public static final int GL_RG16 = 0x822C;
+    public static final int GL_RGB16 = 0x8054;
+    public static final int GL_RGBA16 = 0x805B;
     public static final int GL_R16F = 0x822D;
     public static final int GL_R32F = 0x822E;
     public static final int GL_RG16F = 0x822F;
