@@ -69,33 +69,43 @@ final class VulkanRayTracing {
     private static final int MAX_UPDATES = 64;
     private static final long SCRATCH_SIZE = 16 << 20;
 
-    /** What a mesh structure is built from. New contents come in new buffers, or are announced. */
+    /** What a mesh structure is built from. New contents come with a new content id, or are announced. */
     static final class Triangles {
         VulkanBuffer vertices;
+        private long verticesId;
         int vertexOffset;
         int vertexStride;
         int vertexCount;
         /** Null if every three vertices form a triangle. */
         VulkanBuffer indices;
+        private long indicesId;
         int indexType;
         int triangleCount;
 
         private boolean hasSameTopology(Triangles other) {
             return vertexCount == other.vertexCount && triangleCount == other.triangleCount
-                    && indices == other.indices && indexType == other.indexType;
+                    && indicesId == other.indicesId && indexType == other.indexType;
         }
 
         boolean isSame(Triangles other) {
-            return hasSameTopology(other) && vertices == other.vertices && vertexOffset == other.vertexOffset
+            return hasSameTopology(other) && verticesId == other.verticesId && vertexOffset == other.vertexOffset
                     && vertexStride == other.vertexStride;
         }
 
-        private void set(Triangles other) {
-            vertices = other.vertices;
+        void setBuffers(VulkanBuffer vertices, VulkanBuffer indices) {
+            this.vertices = vertices;
+            this.indices = indices;
+            verticesId = vertices.contentId;
+            indicesId = indices == null ? 0L : indices.contentId;
+        }
+
+        /** Copies what is needed to compare. The buffers may be reused for something else. */
+        private void remember(Triangles other) {
+            verticesId = other.verticesId;
             vertexOffset = other.vertexOffset;
             vertexStride = other.vertexStride;
             vertexCount = other.vertexCount;
-            indices = other.indices;
+            indicesId = other.indicesId;
             indexType = other.indexType;
             triangleCount = other.triangleCount;
         }
@@ -103,6 +113,8 @@ final class VulkanRayTracing {
 
     /** An acceleration structure and its memory. */
     static final class Structure {
+        /** A number that is never reused, unlike the handle. */
+        final long id;
         long handle;
         long address;
         VulkanBuffer buffer;
@@ -116,6 +128,10 @@ final class VulkanRayTracing {
         private RayTracingMesh[] meshes = {};
         private Structure[] meshStructures = {};
         private long[] meshVersions = {};
+
+        private Structure(long id) {
+            this.id = id;
+        }
     }
 
     private final VulkanDevice device;
@@ -132,7 +148,7 @@ final class VulkanRayTracing {
 
     /** Waits until earlier frames and commands have stopped using the structures that will be built. */
     void beginBuilds() {
-        VulkanCommands.memoryBarrier(commands.main(),
+        commands.memoryBarrier(commands.main(),
                 VulkanCommands.ALL_SHADERS | VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
                 VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
                 VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
@@ -143,7 +159,7 @@ final class VulkanRayTracing {
 
     /** Makes finished builds available to other builds, and their scratch memory to the next ones. */
     void finishBuilds() {
-        VulkanCommands.memoryBarrier(commands.main(),
+        commands.memoryBarrier(commands.main(),
                 VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
                 VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
                 VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
@@ -154,7 +170,7 @@ final class VulkanRayTracing {
 
     /** Lets shaders trace rays in the scenes that were built. */
     void endBuilds() {
-        VulkanCommands.memoryBarrier(commands.main(),
+        commands.memoryBarrier(commands.main(),
                 VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
                 VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
                 VulkanCommands.ALL_SHADERS, VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR);
@@ -194,7 +210,7 @@ final class VulkanRayTracing {
             result.version = ++builds;
             result.updates = update ? result.updates + 1 : 0;
             result.deforming = deforming;
-            result.triangles.set(source);
+            result.triangles.remember(source);
             return result;
         }
     }
@@ -285,7 +301,7 @@ final class VulkanRayTracing {
             flags |= VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
         }
         MemoryUtil.memPutInt(dst + 48, instance.getCustomId() | instance.getMask() << 24);
-        MemoryUtil.memPutInt(dst + 52, flags << 24);
+        MemoryUtil.memPutInt(dst + 52, instance.getHitGroup() | flags << 24);
         // Without a structure the instance is inactive. Flattened ones have no inverse, which isn't allowed.
         boolean active = mesh != null && isInvertible(m);
         MemoryUtil.memPutLong(dst + 56, active ? mesh.address : 0L);
@@ -335,7 +351,7 @@ final class VulkanRayTracing {
     }
 
     private Structure create(MemoryStack stack, int type, long size) {
-        Structure result = new Structure();
+        Structure result = new Structure(device.nextId());
         result.buffer = new VulkanBuffer(device, size, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR
                 | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, VulkanBuffer.Memory.Private);
         LongBuffer pStructure = stack.mallocLong(1);

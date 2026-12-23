@@ -34,14 +34,32 @@ package com.jme3.renderer.vulkan;
 import com.jme3.material.RenderState;
 import com.jme3.material.RenderState.BlendFunc;
 import com.jme3.renderer.RendererException;
+import com.jme3.shader.Shader.ShaderType;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.nio.LongBuffer;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
+import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.vulkan.VkCommandBuffer;
 import org.lwjgl.vulkan.VkComputePipelineCreateInfo;
 import org.lwjgl.vulkan.VkGraphicsPipelineCreateInfo;
 import org.lwjgl.vulkan.VkPipelineCacheCreateInfo;
@@ -59,11 +77,15 @@ import org.lwjgl.vulkan.VkPipelineVertexInputDivisorStateCreateInfoEXT;
 import org.lwjgl.vulkan.VkPipelineVertexInputStateCreateInfo;
 import org.lwjgl.vulkan.VkPipelineViewportDepthClipControlCreateInfoEXT;
 import org.lwjgl.vulkan.VkPipelineViewportStateCreateInfo;
+import org.lwjgl.vulkan.VkRayTracingPipelineCreateInfoKHR;
+import org.lwjgl.vulkan.VkRayTracingShaderGroupCreateInfoKHR;
+import org.lwjgl.vulkan.VkStridedDeviceAddressRegionKHR;
 import org.lwjgl.vulkan.VkVertexInputAttributeDescription;
 import org.lwjgl.vulkan.VkVertexInputBindingDescription;
 import org.lwjgl.vulkan.VkVertexInputBindingDivisorDescriptionEXT;
 
 import static org.lwjgl.system.MemoryStack.stackPush;
+import static org.lwjgl.vulkan.KHRRayTracingPipeline.*;
 import static org.lwjgl.vulkan.VK13.*;
 
 /**
@@ -79,6 +101,7 @@ final class VulkanPipelines {
         static final int MAX_INPUTS = 32;
         /** Integers for each vertex input: location, format, stride and instance step. */
         static final int INPUT_SIZE = 4;
+        private static final int FIXED_INTS = 14;
 
         VulkanProgram program;
         /** One of the VK_PRIMITIVE_TOPOLOGY_*_LIST values. */
@@ -243,6 +266,44 @@ final class VulkanPipelines {
                     && Arrays.equals(inputs, 0, inputCount * INPUT_SIZE, k.inputs, 0, inputCount * INPUT_SIZE);
         }
 
+        /** Returns everything except the program, for storing it. */
+        int[] toInts() {
+            int[] result = new int[FIXED_INTS + colorCount + inputCount * INPUT_SIZE];
+            int flags = (wireframe ? 1 : 0) | (colorWrite ? 2 : 0) | (alphaToCoverage ? 4 : 0) | (blend ? 8 : 0);
+            int[] fixed = {topologyClass, patchVertices, flags, srcColor, dstColor, srcAlpha, dstAlpha, colorOp,
+                alphaOp, samples, depthFormat, stencilFormat, colorCount, inputCount};
+            System.arraycopy(fixed, 0, result, 0, FIXED_INTS);
+            System.arraycopy(colorFormats, 0, result, FIXED_INTS, colorCount);
+            System.arraycopy(inputs, 0, result, FIXED_INTS + colorCount, inputCount * INPUT_SIZE);
+            return result;
+        }
+
+        /** Reverses {@link #toInts()}. */
+        static Key fromInts(int[] values, VulkanProgram program) {
+            Key key = new Key();
+            key.program = program;
+            key.topologyClass = values[0];
+            key.patchVertices = values[1];
+            key.wireframe = (values[2] & 1) != 0;
+            key.colorWrite = (values[2] & 2) != 0;
+            key.alphaToCoverage = (values[2] & 4) != 0;
+            key.blend = (values[2] & 8) != 0;
+            key.srcColor = values[3];
+            key.dstColor = values[4];
+            key.srcAlpha = values[5];
+            key.dstAlpha = values[6];
+            key.colorOp = values[7];
+            key.alphaOp = values[8];
+            key.samples = values[9];
+            key.depthFormat = values[10];
+            key.stencilFormat = values[11];
+            key.colorCount = values[12];
+            key.inputCount = values[13];
+            System.arraycopy(values, FIXED_INTS, key.colorFormats, 0, key.colorCount);
+            System.arraycopy(values, FIXED_INTS + key.colorCount, key.inputs, 0, key.inputCount * INPUT_SIZE);
+            return key;
+        }
+
         Key copy() {
             try {
                 Key copy = (Key) super.clone();
@@ -255,46 +316,398 @@ final class VulkanPipelines {
         }
     }
 
-    private final VulkanDevice device;
-    private final long cache;
-    private final Map<Key, Long> graphics = new HashMap<>();
-    private final Map<VulkanProgram, Long> compute = new HashMap<>();
+    /** The pipelines that a shader needed before, in this or in an earlier run. */
+    private static final class Known {
+        long lastUsedDay;
+        final List<int[]> keys = new ArrayList<>();
+    }
 
-    VulkanPipelines(VulkanDevice device) {
+    private static final Logger logger = Logger.getLogger(VulkanPipelines.class.getName());
+    private static final int FILE_VERSION = 1;
+    private static final long DAY_MILLIS = 24L * 60 * 60 * 1000;
+    private static final long KEPT_DAYS = 90;
+    /** How long no new pipeline must have been needed before they are stored. */
+    private static final long SAVE_DELAY_NANOS = 5_000_000_000L;
+
+    private final VulkanDevice device;
+    private final VulkanCache files;
+    private final long cache;
+    /** The tasks are finished, or run in the background, or wait for a thread. */
+    private final Map<Key, FutureTask<Long>> graphics = new HashMap<>();
+    private final Map<VulkanProgram, FutureTask<Long>> compute = new HashMap<>();
+    /** Not among those that are created early, but the pipeline cache keeps their shaders. */
+    private final Map<VulkanProgram, RayPipeline> rayTracing = new HashMap<>();
+    /** What is stored on disk, by {@link VulkanProgram#contentName()}. */
+    private final Map<String, Known> known = new HashMap<>();
+    private final Map<VulkanProgram, Known> knownByProgram = new HashMap<>();
+    private final ThreadPoolExecutor background;
+    private boolean unsaved;
+    private long lastChange;
+
+    VulkanPipelines(VulkanDevice device, VulkanCache files) {
         this.device = device;
+        this.files = files;
+        int threads = Math.max(1, Runtime.getRuntime().availableProcessors() / 2);
+        background = new ThreadPoolExecutor(threads, threads, 5, TimeUnit.SECONDS, new LinkedBlockingQueue<>(),
+                task -> {
+                    Thread thread = new Thread(task, "Vulkan pipelines");
+                    thread.setDaemon(true);
+                    return thread;
+                });
+        background.allowCoreThreadTimeOut(true);
+        ByteBuffer data = files.readBuffer(fileName("pipelines"));
         try (MemoryStack stack = stackPush()) {
             LongBuffer lp = stack.mallocLong(1);
-            VulkanDevice.check(vkCreatePipelineCache(device.device,
-                    VkPipelineCacheCreateInfo.calloc(stack).sType$Default(), null, lp),
-                    "create the pipeline cache");
+            VkPipelineCacheCreateInfo info = VkPipelineCacheCreateInfo.calloc(stack).sType$Default();
+            if (vkCreatePipelineCache(device.device, info.pInitialData(data), null, lp) != VK_SUCCESS) {
+                VulkanDevice.check(vkCreatePipelineCache(device.device, info.pInitialData(null), null, lp),
+                        "create the pipeline cache");
+            }
             cache = lp.get(0);
+        }
+        if (!files.read(fileName("used"), this::readKnown)) {
+            known.clear();
+        }
+    }
+
+    private String fileName(String kind) {
+        return kind + '-' + device.pipelineCacheId;
+    }
+
+    /**
+     * Starts creating the pipelines that the program needed in earlier runs, so
+     * that they are ready when they are drawn with.
+     */
+    void prepare(VulkanProgram program) {
+        if (!files.isEnabled() || program.rayTracing) {
+            return;
+        }
+        Known usual = known.computeIfAbsent(program.contentName(), name -> new Known());
+        long today = System.currentTimeMillis() / DAY_MILLIS;
+        if (!usual.keys.isEmpty() && today - usual.lastUsedDay > 7) {
+            unsaved = true;
+        }
+        usual.lastUsedDay = today;
+        knownByProgram.put(program, usual);
+        if (program.compute) {
+            FutureTask<Long> task = new FutureTask<>(() -> createCompute(program));
+            compute.put(program, task);
+            background.execute(task);
+            return;
+        }
+        for (int[] values : usual.keys) {
+            Key key = Key.fromInts(values, program);
+            if (key.inputCount == program.inputs.size() && !graphics.containsKey(key)) {
+                for (int i = 0; i < key.colorCount; i++) {
+                    isBlendable(key.colorFormats[i]); // other threads can only look up what is known already
+                }
+                FutureTask<Long> task = new FutureTask<>(() -> create(key));
+                graphics.put(key, task);
+                background.execute(task);
+            }
         }
     }
 
     long get(Key key) {
-        Long pipeline = graphics.get(key);
+        FutureTask<Long> task = graphics.get(key);
+        if (task == null) {
+            Key copy = key.copy();
+            task = new FutureTask<>(() -> create(copy));
+            graphics.put(copy, task);
+            Known usual = knownByProgram.get(key.program);
+            if (usual != null) {
+                usual.keys.add(copy.toInts());
+                unsaved = true;
+                lastChange = System.nanoTime();
+            }
+        }
+        return finish(task);
+    }
+
+    long getCompute(VulkanProgram program) {
+        return finish(compute.computeIfAbsent(program, p -> new FutureTask<>(() -> createCompute(p))));
+    }
+
+    /** Returns the pipeline, which this thread creates itself if no other has started to. */
+    private static long finish(FutureTask<Long> task) {
+        task.run();
+        boolean interrupted = false;
+        try {
+            while (true) {
+                try {
+                    return task.get();
+                } catch (InterruptedException exception) {
+                    interrupted = true;
+                } catch (ExecutionException exception) {
+                    throw exception.getCause() instanceof RendererException
+                            ? (RendererException) exception.getCause()
+                            : new RendererException("Can't create a pipeline: " + exception.getCause());
+                }
+            }
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    private long createCompute(VulkanProgram program) {
+        try (MemoryStack stack = stackPush()) {
+            VkComputePipelineCreateInfo.Buffer info = VkComputePipelineCreateInfo.calloc(1, stack)
+                    .sType$Default().layout(program.pipelineLayout);
+            fillStage(stack, info.stage(), program.stages[0]);
+            LongBuffer lp = stack.mallocLong(1);
+            VulkanDevice.check(vkCreateComputePipelines(device.device, cache, info, null, lp),
+                    "create a compute pipeline");
+            return lp.get(0);
+        }
+    }
+
+    // Files
+
+    /** Stores new pipelines in the background once the application has not needed any for a while. */
+    void saveIfNeeded() {
+        if (unsaved && System.nanoTime() - lastChange > SAVE_DELAY_NANOS) {
+            save(background);
+        }
+    }
+
+    private void save(Executor executor) {
+        unsaved = false;
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try {
+            writeKnown(new DataOutputStream(bytes));
+        } catch (IOException exception) {
+            throw new AssertionError(exception); // can't happen in memory
+        }
+        executor.execute(() -> {
+            files.write(fileName("used"), bytes::writeTo);
+            ByteBuffer data = cacheData();
+            if (data != null) {
+                files.writeBuffer(fileName("pipelines"), data);
+                MemoryUtil.memFree(data);
+            }
+        });
+    }
+
+    private ByteBuffer cacheData() {
+        try (MemoryStack stack = stackPush()) {
+            PointerBuffer size = stack.mallocPointer(1);
+            if (vkGetPipelineCacheData(device.device, cache, size, null) != VK_SUCCESS || size.get(0) == 0) {
+                return null;
+            }
+            ByteBuffer data = MemoryUtil.memAlloc((int) size.get(0));
+            int result = vkGetPipelineCacheData(device.device, cache, size, data);
+            if (result != VK_SUCCESS && result != VK_INCOMPLETE) {
+                logger.log(Level.FINE, "Cannot read the pipeline cache: {0}", result);
+                MemoryUtil.memFree(data);
+                return null;
+            }
+            // Even if another thread has added to the cache since, this much is valid.
+            return data.limit((int) size.get(0));
+        }
+    }
+
+    private void writeKnown(DataOutputStream out) throws IOException {
+        long oldest = System.currentTimeMillis() / DAY_MILLIS - KEPT_DAYS;
+        known.values().removeIf(usual -> usual.lastUsedDay < oldest);
+        out.writeInt(FILE_VERSION);
+        out.writeInt(known.size());
+        for (Map.Entry<String, Known> entry : known.entrySet()) {
+            out.writeUTF(entry.getKey());
+            out.writeLong(entry.getValue().lastUsedDay);
+            out.writeInt(entry.getValue().keys.size());
+            for (int[] values : entry.getValue().keys) {
+                out.writeInt(values.length);
+                for (int value : values) {
+                    out.writeInt(value);
+                }
+            }
+        }
+    }
+
+    private void readKnown(DataInputStream in) throws IOException {
+        if (in.readInt() != FILE_VERSION) {
+            return;
+        }
+        int programs = in.readInt();
+        for (int i = 0; i < programs; i++) {
+            Known usual = new Known();
+            known.put(in.readUTF(), usual);
+            usual.lastUsedDay = in.readLong();
+            int count = in.readInt();
+            for (int k = 0; k < count; k++) {
+                int[] values = new int[in.readInt()];
+                for (int v = 0; v < values.length; v++) {
+                    values[v] = in.readInt();
+                }
+                usual.keys.add(values);
+            }
+        }
+    }
+
+    // Creation
+
+    /** Where the GPU finds the shaders of a ray tracing pipeline. */
+    static final class RayPipeline {
+        final long handle;
+        private final VulkanBuffer table;
+        /** Where the table starts, which has to be aligned. */
+        private final long address;
+        /** The size of the first part of the table, which is only for the ray generation shader. */
+        private final int generationSize;
+        private final int stride;
+        private final int[] starts = new int[3];
+        private final int[] counts = new int[3];
+
+        private RayPipeline(long handle, VulkanBuffer table, long address, int generationSize, int stride) {
+            this.handle = handle;
+            this.table = table;
+            this.address = address;
+            this.generationSize = generationSize;
+            this.stride = stride;
+        }
+
+        void trace(VkCommandBuffer commands, int width, int height, int depth) {
+            try (MemoryStack stack = stackPush()) {
+                VkStridedDeviceAddressRegionKHR generation = VkStridedDeviceAddressRegionKHR.calloc(stack)
+                        .deviceAddress(address).stride(generationSize).size(generationSize);
+                VkStridedDeviceAddressRegionKHR[] regions = new VkStridedDeviceAddressRegionKHR[3];
+                for (int i = 0; i < regions.length; i++) {
+                    regions[i] = VkStridedDeviceAddressRegionKHR.calloc(stack)
+                            .deviceAddress(address + starts[i]).stride(stride)
+                            .size(counts[i] * (long) stride);
+                }
+                vkCmdTraceRaysKHR(commands, generation, regions[MISS], regions[HIT], regions[CALLABLE],
+                        width, height, depth);
+            }
+        }
+    }
+
+    // The parts of the table after the first one
+    private static final int MISS = 0;
+    private static final int HIT = 1;
+    private static final int CALLABLE = 2;
+
+    RayPipeline getRayTracing(VulkanProgram program) {
+        RayPipeline pipeline = rayTracing.get(program);
         if (pipeline == null) {
-            pipeline = create(key);
-            graphics.put(key.copy(), pipeline);
+            pipeline = createRayTracing(program);
+            rayTracing.put(program, pipeline);
         }
         return pipeline;
     }
 
-    long getCompute(VulkanProgram program) {
-        Long pipeline = compute.get(program);
-        if (pipeline == null) {
-            try (MemoryStack stack = stackPush()) {
-                VkComputePipelineCreateInfo.Buffer info = VkComputePipelineCreateInfo.calloc(1, stack)
-                        .sType$Default().layout(program.pipelineLayout);
-                fillStage(stack, info.stage(), program.stages[0]);
-                LongBuffer lp = stack.mallocLong(1);
-                VulkanDevice.check(vkCreateComputePipelines(device.device, cache, info, null, lp),
-                        "create a compute pipeline");
-                pipeline = lp.get(0);
-            }
-            compute.put(program, pipeline);
+    private static int part(ShaderType type) {
+        switch (type) {
+            case Miss:
+                return MISS;
+            case Callable:
+                return CALLABLE;
+            default:
+                return HIT;
         }
-        return pipeline;
+    }
+
+    private RayPipeline createRayTracing(VulkanProgram program) {
+        VulkanProgram.Stage[] stages = program.stages;
+        // Each part has at least one entry. Empty ones stay 0, which means that nothing runs.
+        int[] counts = {1, 1, 1};
+        int generation = -1;
+        for (int i = 0; i < stages.length; i++) {
+            if (stages[i].type != ShaderType.RayGeneration) {
+                int part = part(stages[i].type);
+                counts[part] = Math.max(counts[part], stages[i].group + 1);
+            } else if (generation >= 0) {
+                throw new RendererException("A shader can have only one ray generation stage");
+            } else {
+                generation = i;
+            }
+        }
+        // For each group of the pipeline, its part and its place there
+        List<int[]> places = new ArrayList<>();
+        try (MemoryStack stack = stackPush()) {
+            VkPipelineShaderStageCreateInfo.Buffer stageInfos
+                    = VkPipelineShaderStageCreateInfo.calloc(stages.length, stack);
+            VkRayTracingShaderGroupCreateInfoKHR.Buffer groups
+                    = VkRayTracingShaderGroupCreateInfoKHR.calloc(stages.length, stack);
+            VkRayTracingShaderGroupCreateInfoKHR[] hitGroups = new VkRayTracingShaderGroupCreateInfoKHR[counts[HIT]];
+            for (int i = 0; i < stages.length; i++) {
+                VulkanProgram.Stage stage = stages[i];
+                fillStage(stack, stageInfos.get(i), stage);
+                boolean general = i == generation || part(stage.type) != HIT;
+                VkRayTracingShaderGroupCreateInfoKHR group = general ? null : hitGroups[stage.group];
+                if (group == null) {
+                    group = groups.get(places.size()).sType$Default().generalShader(VK_SHADER_UNUSED_KHR)
+                            .closestHitShader(VK_SHADER_UNUSED_KHR).anyHitShader(VK_SHADER_UNUSED_KHR)
+                            .intersectionShader(VK_SHADER_UNUSED_KHR)
+                            .type(general ? VK_RAY_TRACING_SHADER_GROUP_TYPE_GENERAL_KHR
+                                    : VK_RAY_TRACING_SHADER_GROUP_TYPE_TRIANGLES_HIT_GROUP_KHR);
+                    places.add(new int[]{i == generation ? -1 : part(stage.type), stage.group});
+                }
+                if (general) {
+                    group.generalShader(i);
+                } else {
+                    hitGroups[stage.group] = group;
+                    if (stage.type == ShaderType.AnyHit) {
+                        group.anyHitShader(i);
+                    } else {
+                        group.closestHitShader(i);
+                    }
+                }
+            }
+            groups.limit(places.size());
+
+            VkRayTracingPipelineCreateInfoKHR.Buffer info = VkRayTracingPipelineCreateInfoKHR.calloc(1, stack)
+                    .sType$Default().layout(program.pipelineLayout).pStages(stageInfos).pGroups(groups)
+                    .maxPipelineRayRecursionDepth(device.maxRayRecursion);
+            LongBuffer lp = stack.mallocLong(1);
+            VulkanDevice.check(vkCreateRayTracingPipelinesKHR(device.device, 0L, cache, info, null, lp),
+                    "create a ray tracing pipeline");
+
+            int handleSize = device.shaderGroupHandleSize;
+            int stride = align(handleSize, device.shaderGroupHandleAlignment);
+            int generationSize = align(handleSize, device.shaderGroupBaseAlignment);
+            int[] starts = new int[counts.length];
+            int size = generationSize;
+            for (int i = 0; i < counts.length; i++) {
+                starts[i] = size;
+                size = align(size + counts[i] * stride, device.shaderGroupBaseAlignment);
+            }
+            ByteBuffer handles = MemoryUtil.memAlloc(places.size() * handleSize);
+            try {
+                VulkanDevice.check(vkGetRayTracingShaderGroupHandlesKHR(device.device, lp.get(0), 0, places.size(),
+                        handles), "read the shader groups of a pipeline");
+                // The memory of a buffer can have a smaller alignment than the table needs.
+                int space = size + device.shaderGroupBaseAlignment;
+                VulkanBuffer table = new VulkanBuffer(device, space, VK_BUFFER_USAGE_SHADER_BINDING_TABLE_BIT_KHR
+                        | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, VulkanBuffer.Memory.Upload);
+                MemoryUtil.memSet(table.address, 0, space);
+                int shift = (int) (-table.deviceAddress() & device.shaderGroupBaseAlignment - 1);
+                for (int i = 0; i < places.size(); i++) {
+                    int[] place = places.get(i);
+                    int offset = place[0] < 0 ? 0 : starts[place[0]] + place[1] * stride;
+                    MemoryUtil.memCopy(MemoryUtil.memAddress(handles) + i * (long) handleSize,
+                            table.address + shift + offset, handleSize);
+                }
+                RayPipeline result = new RayPipeline(lp.get(0), table, table.deviceAddress() + shift,
+                        generationSize, stride);
+                System.arraycopy(starts, 0, result.starts, 0, starts.length);
+                System.arraycopy(counts, 0, result.counts, 0, counts.length);
+                return result;
+            } finally {
+                MemoryUtil.memFree(handles);
+            }
+        }
+    }
+
+    private static int align(int value, int alignment) {
+        return value + alignment - 1 & -alignment;
+    }
+
+    private void destroy(RayPipeline pipeline) {
+        vkDestroyPipeline(device.device, pipeline.handle, null);
+        pipeline.table.destroy();
     }
 
     private static void fillStage(MemoryStack stack, VkPipelineShaderStageCreateInfo info,
@@ -303,10 +716,14 @@ final class VulkanPipelines {
         info.sType$Default().stage(stage.flag).module(stage.module).pName(entryPoint);
     }
 
+    private boolean isBlendable(int format) {
+        return device.supportsImage(format, VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT);
+    }
+
     private long create(Key key) {
         VulkanProgram program = key.program;
-        if (program.compute) {
-            throw new RendererException("A compute shader cannot draw meshes");
+        if (program.compute || program.rayTracing) {
+            throw new RendererException("A compute or ray tracing shader cannot draw meshes");
         }
         try (MemoryStack stack = stackPush()) {
             VkPipelineShaderStageCreateInfo.Buffer stages
@@ -348,10 +765,8 @@ final class VulkanPipelines {
             int mask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT
                     | VK_COLOR_COMPONENT_A_BIT;
             for (int i = 0; i < key.colorCount; i++) {
-                boolean blendable = device.supportsImage(key.colorFormats[i],
-                        VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT);
                 boolean written = key.colorWrite && (program.fragmentOutputs >> i & 1) != 0;
-                attachments.get(i).blendEnable(key.blend && blendable)
+                attachments.get(i).blendEnable(key.blend && isBlendable(key.colorFormats[i]))
                         .srcColorBlendFactor(key.srcColor).dstColorBlendFactor(key.dstColor)
                         .colorBlendOp(key.colorOp)
                         .srcAlphaBlendFactor(key.srcAlpha).dstAlphaBlendFactor(key.dstAlpha)
@@ -430,25 +845,53 @@ final class VulkanPipelines {
 
     /** Destroys the pipelines of a program that is not used any more. */
     void remove(VulkanProgram program) {
-        for (Iterator<Map.Entry<Key, Long>> it = graphics.entrySet().iterator(); it.hasNext();) {
-            Map.Entry<Key, Long> entry = it.next();
+        for (Iterator<Map.Entry<Key, FutureTask<Long>>> it = graphics.entrySet().iterator(); it.hasNext();) {
+            Map.Entry<Key, FutureTask<Long>> entry = it.next();
             if (entry.getKey().program == program) {
-                vkDestroyPipeline(device.device, entry.getValue(), null);
+                destroy(entry.getValue());
                 it.remove();
             }
         }
-        Long pipeline = compute.remove(program);
-        if (pipeline != null) {
-            vkDestroyPipeline(device.device, pipeline, null);
+        destroy(compute.remove(program));
+        knownByProgram.remove(program);
+        RayPipeline rayPipeline = rayTracing.remove(program);
+        if (rayPipeline != null) {
+            destroy(rayPipeline);
+        }
+    }
+
+    private void destroy(FutureTask<Long> task) {
+        if (task == null) {
+            return;
+        }
+        if (background.remove(task) && !task.isDone()) {
+            return; // nobody has started it, so there is nothing to destroy
+        }
+        try {
+            vkDestroyPipeline(device.device, finish(task), null);
+        } catch (RendererException exception) {
+            logger.log(Level.FINE, "A pipeline was never created", exception);
         }
     }
 
     void destroy() {
-        for (long pipeline : graphics.values()) {
-            vkDestroyPipeline(device.device, pipeline, null);
+        graphics.values().forEach(this::destroy);
+        compute.values().forEach(this::destroy);
+        rayTracing.values().forEach(this::destroy);
+        background.shutdown();
+        boolean interrupted = false;
+        while (!background.isTerminated()) {
+            try {
+                background.awaitTermination(1, TimeUnit.MINUTES);
+            } catch (InterruptedException exception) {
+                interrupted = true;
+            }
         }
-        for (long pipeline : compute.values()) {
-            vkDestroyPipeline(device.device, pipeline, null);
+        if (interrupted) {
+            Thread.currentThread().interrupt();
+        }
+        if (unsaved) {
+            save(Runnable::run);
         }
         vkDestroyPipelineCache(device.device, cache, null);
     }

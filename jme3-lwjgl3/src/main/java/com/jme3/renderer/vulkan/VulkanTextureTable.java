@@ -61,7 +61,7 @@ final class VulkanTextureTable {
     private int capacity;
     /** The places that have been written. */
     private int count;
-    /** For each place, the view, the sampler, and the number of the image with the layout. */
+    /** For each place, the view, the sampler, and the id of the image with the layout. */
     private long[] written = new long[0];
     private long[] wanted = new long[0];
 
@@ -84,7 +84,7 @@ final class VulkanTextureTable {
     void put(int place, VulkanImage image, long sampler) {
         wanted[place * 3] = image.sampledView();
         wanted[place * 3 + 1] = sampler;
-        wanted[place * 3 + 2] = (long) image.number << 32 | image.getUse().layout;
+        wanted[place * 3 + 2] = (long) image.id << 32 | image.getUse().layout;
     }
 
     /**

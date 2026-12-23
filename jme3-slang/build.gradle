@@ -81,6 +81,7 @@ def nativesJars = slangBuilds.collectEntries { platform, build ->
         description = "Packs the Slang compiler for $platform."
         group = 'build'
         archiveClassifier = "natives-$platform"
+        manifest.attributes 'Slang-Version': slangVersion
         from unpack
     }
     return [platform, jar]
@@ -89,6 +90,16 @@ def nativesJars = slangBuilds.collectEntries { platform, build ->
 def generateVersion = tasks.register('generateSlangVersion', WriteProperties) {
     destinationFile = layout.buildDirectory.file('generated/slang/com/jme3/shader/slang/lwjgl/slang.properties')
     property 'version', slangVersion
+    // Programs on disk are compiled again after any change of the code that translates them.
+    def sources = fileTree('src/main/java').matching { include '**/*.java' }
+    inputs.files(sources)
+    property 'translator', provider {
+        def digest = MessageDigest.getInstance('SHA-256')
+        sources.files.sort { it.name }.each { file ->
+            digest.update(file.getText('UTF-8').replace('\r\n', '\n').getBytes('UTF-8'))
+        }
+        return digest.digest().encodeHex().toString().substring(0, 16)
+    }
 }
 sourceSets.main.output.dir(layout.buildDirectory.dir('generated/slang'), builtBy: generateVersion)
 
@@ -104,6 +115,29 @@ dependencies {
     }
 
     testRuntimeOnly files(nativesJars[hostPlatform])
+}
+
+// ./gradlew :jme3-slang:precompileShaders -Pslang.variants=shaders.txt -Pslang.output=assets
+// See README.md, also for how a game does this in its own build.
+tasks.register('precompileShaders', JavaExec) {
+    group = 'build'
+    description = 'Compiles Slang shaders into the assets, for platforms without the compiler.'
+    mainClass = 'com.jme3.shader.slang.lwjgl.SlangPrecompiler'
+    classpath = sourceSets.main.runtimeClasspath + files(nativesJars[hostPlatform])
+    workingDir = rootDir
+    def options = [variants: findProperty('slang.variants'), output: findProperty('slang.output')]
+    def assets = findProperty('slang.assets')
+    def targets = findProperty('slang.targets')
+    doFirst {
+        options.each { name, value ->
+            if (!value) {
+                throw new GradleException("Set -Pslang.$name, see jme3-slang/README.md.")
+            }
+            args "--$name=$value"
+        }
+        assets?.split(',')?.each { args "--assets=$it" }
+        targets?.split(',')?.each { args "--target=$it" }
+    }
 }
 
 // Other modules of this build run with the compiler of the build machine.

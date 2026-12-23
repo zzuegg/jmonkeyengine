@@ -32,10 +32,11 @@
 package com.jme3.shader.plugins;
 
 import com.jme3.asset.AssetInfo;
-import com.jme3.asset.AssetLoadException;
 import com.jme3.asset.AssetLoader;
-import com.jme3.shader.slang.SlangCompiler;
+import com.jme3.shader.slang.SlangBundle;
 import com.jme3.shader.slang.SlangKey;
+import com.jme3.shader.slang.SlangPrograms;
+import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -43,20 +44,20 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * Loads Slang shaders. A {@link SlangKey} gives a compiled
- * {@link com.jme3.shader.slang.SlangProgram}, and any other key gives the text
- * of the file.
+ * {@link com.jme3.shader.slang.SlangProgram}. Any other key gives the text of a
+ * .slang file, or the {@link SlangBundle} in a .slangc file.
  */
 public class SlangLoader implements AssetLoader {
 
     @Override
     public Object load(AssetInfo assetInfo) throws IOException {
         if (assetInfo.getKey() instanceof SlangKey) {
-            SlangCompiler compiler = SlangCompiler.getInstance();
-            if (compiler == null) {
-                throw new AssetLoadException("There is no Slang compiler for this platform."
-                        + " Add the jme3-slang library to the application.");
+            return SlangPrograms.loadFromSources(assetInfo.getManager(), (SlangKey) assetInfo.getKey());
+        }
+        if (assetInfo.getKey().getExtension().equals(SlangBundle.EXTENSION)) {
+            try (InputStream in = new BufferedInputStream(assetInfo.openStream())) {
+                return SlangBundle.read(in);
             }
-            return compiler.compile(assetInfo.getManager(), (SlangKey) assetInfo.getKey());
         }
 
         try (InputStream in = assetInfo.openStream()) {

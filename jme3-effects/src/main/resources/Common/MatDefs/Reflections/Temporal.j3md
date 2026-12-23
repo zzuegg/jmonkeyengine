@@ -1,0 +1,30 @@
+MaterialDef Reflection Temporal {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Signal
+        Texture2D Surface
+        Texture2D PreviousSurface
+        Texture2D PreviousSignal
+        Texture2D PreviousLength
+        Texture2D Depth
+        Texture2D Velocity
+        Matrix4 InverseViewProjection
+        Matrix4 PreviousViewProjection
+        Matrix4 PreviousInverseViewProjection
+        Vector3 CameraLocation
+        Vector3 PreviousLocation
+        Vector3 PreviousForward
+        Boolean HistoryValid
+        Vector2 JitterChange
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Reflections/Temporal.frag
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+        }
+    }
+}
