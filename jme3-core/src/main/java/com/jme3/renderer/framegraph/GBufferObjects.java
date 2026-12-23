@@ -44,6 +44,7 @@ import com.jme3.material.MaterialDef;
 import com.jme3.material.RenderState;
 import com.jme3.material.TechniqueDef;
 import com.jme3.renderer.Camera;
+import com.jme3.renderer.Caps;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.queue.GeometryList;
@@ -54,6 +55,7 @@ import com.jme3.util.SafeArrayList;
 import com.jme3.util.TempVars;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -117,6 +119,8 @@ public class GBufferObjects implements Predicate<Geometry> {
     private final List<Light> lights = new ArrayList<>();
     private final List<LightProbe> probes = new ArrayList<>();
     private RenderManager renderManager;
+    /** What the renderer could do when forwardParams was filled. */
+    private EnumSet<Caps> caps = EnumSet.noneOf(Caps.class);
     private int size;
 
     /**
@@ -130,6 +134,11 @@ public class GBufferObjects implements Predicate<Geometry> {
      */
     public void update(ViewPort viewPort, RenderManager renderManager) {
         this.renderManager = renderManager;
+        if (!caps.equals(renderManager.getRenderer().getCaps())) {
+            // Slang can turn out to be missing while the application runs.
+            caps = EnumSet.copyOf(renderManager.getRenderer().getCaps());
+            forwardParams.clear();
+        }
         others.clear();
         lights.clear();
         probes.clear();
@@ -246,8 +255,7 @@ public class GBufferObjects implements Predicate<Geometry> {
      */
     protected boolean accepts(Geometry geometry) {
         Material material = geometry.getMaterial();
-        String[] params = forwardParams.computeIfAbsent(material.getMaterialDef(),
-                GBufferObjects::findForwardParams);
+        String[] params = forwardParams.computeIfAbsent(material.getMaterialDef(), this::findForwardParams);
         if (params == null) {
             return false;
         }
@@ -288,14 +296,21 @@ public class GBufferObjects implements Predicate<Geometry> {
     /**
      * Returns null if the material definition cannot fill a G-buffer.
      */
-    private static String[] findForwardParams(MaterialDef def) {
+    private String[] findForwardParams(MaterialDef def) {
         List<TechniqueDef> techniques = def.getTechniqueDefs(TECHNIQUE);
         if (techniques == null || techniques.isEmpty()) {
             return null;
         }
+        TechniqueDef technique = techniques.get(0);
+        for (TechniqueDef other : techniques) {
+            if (other.isSupported(def.getAssetManager(), caps)) {
+                technique = other;
+                break;
+            }
+        }
         List<String> names = new ArrayList<>();
         for (MatParam param : def.getMaterialParams()) {
-            String define = techniques.get(0).getShaderParamDefine(param.getName());
+            String define = technique.getShaderParamDefine(param.getName());
             if (define != null && define.startsWith(FORWARD_ONLY)) {
                 names.add(param.getName());
             }
