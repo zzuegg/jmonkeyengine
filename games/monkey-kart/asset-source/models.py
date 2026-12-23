@@ -49,6 +49,11 @@ COLOURS = {
     "FeatherRed": (0.80, 0.04, 0.03, 0.0, 0.6, 0),
     "FeatherBlue": (0.03, 0.20, 0.75, 0.0, 0.6, 0),
     "FeatherYellow": (0.95, 0.65, 0.04, 0.0, 0.6, 0),
+    "Ruin": (0.46, 0.43, 0.35, 0.0, 0.9, 0),
+    "SignPaint": (1.0, 0.62, 0.06, 0.0, 0.6, 0.8),
+    "MangoSkin": (0.95, 0.42, 0.05, 0.0, 0.4, 0),
+    "LanternPaper": (0.95, 0.60, 0.22, 0.0, 0.8, 0),
+    "Wave": (1.0, 0.8, 0.4, 0.0, 1.0, 0),
     "Beak": (0.05, 0.045, 0.04, 0.0, 0.35, 0),
 }
 
@@ -462,40 +467,6 @@ def kart():
     bake_occlusion([main, hand_wheel] + wheels, .35)
 
 
-def driver():
-    """A stand-in until the shared animated monkey is ready. Its origin is where it sits."""
-    parts = [ball(.19, "Fur", (0, 0, .20), scale=(1, .85, 1.25)),
-             ball(.195, "Cloth", (0, -.004, .235), scale=(1.03, .90, 1.05)),
-             ball(.20, "Fur", (0, -.03, .60), scale=(1.05, .95, .95), segments=32, rings=20),
-             ball(.135, "Skin", (0, -.135, .545), scale=(1.15, .85, .80)),
-             ball(.085, "Skin", (-.062, -.155, .655), scale=(1, .72, 1.15)),
-             ball(.085, "Skin", (.062, -.155, .655), scale=(1, .72, 1.15)),
-             ball(.024, "Pupil", (0, -.252, .592), scale=(1.5, .7, .8), segments=12, rings=8)]
-    for s in (-1, 1):
-        parts += [ball(.085, "Fur", (.225 * s, .0, .615), scale=(.6, .4, 1)),
-                  ball(.062, "Skin", (.232 * s, -.018, .615), scale=(.6, .4, 1)),
-                  ball(.048, "Eye", (.062 * s, -.196, .662), scale=(.85, .55, 1.1)),
-                  ball(.024, "Pupil", (.056 * s, -.220, .660), scale=(.9, .5, 1.1),
-                       segments=12, rings=8),
-                  tube(curve([(.16 * s, 0, .33), (.26 * s, -.12, .24), (.13 * s, -.34, .27)]),
-                       [.052] * 8 + [.044] * 9, "Fur", 14),
-                  ball(.055, "Skin", (.125 * s, -.355, .275)),
-                  tube(curve([(.10 * s, -.02, .05), (.20 * s, -.28, .13), (.16 * s, -.52, .0)]),
-                       .062, "Fur", 14),
-                  ball(.075, "Skin", (.16 * s, -.57, .0), scale=(.9, 1.5, .8))]
-    parts.append(tube(curve([(-.045, -.232, .518), (0, -.252, .497), (.045, -.232, .518)]), .006,
-                      "Pupil", 6))
-    for i in range(3):
-        parts.append(ball(.05, "Fur", ((i - 1) * .045, -.03, .79 + (i == 1) * .02),
-                          scale=(.6, .8, 1.3), segments=12, rings=8))
-    parts.append(tube(curve([(0, .12, .06), (.10, .26, .12), (.16, .30, .34), (.06, .32, .50),
-                             (-.02, .30, .42)]), [.032] * 33, "Fur", 10))
-    monkey = join("Driver", parts)
-    bake_occlusion([monkey], .25, .35)
-
-
-# --- Scenery ------------------------------------------------------------------------------------
-
 def blade(base, direction, up, length, width, mat, droop=.25, steps=3, fold=.25):
     """A narrow leaf with a fold along its middle."""
     d = Vector(direction).normalized()
@@ -838,6 +809,118 @@ def drum():
     bake_occlusion([join("Drum", parts)], .3, .5)
 
 
+def sign():
+    """A wooden arrow on two poles, once for each direction. The front faces the driver."""
+    parts = [tube([(x, .1, -.4), (x, .1, 2.6)], .07, "Bamboo", 10) for x in (-.8, .8)]
+    parts += [box((2.6, .08, .42), "Wood", (0, .03, 1.45 + .44 * k), (0, 0, 0), .02) for k in range(3)]
+    bake_occlusion([join("Board", parts)], .4, .5)
+    for name, s in (("ArrowLeft", 1), ("ArrowRight", -1)):
+        # Seen from the front, +X is on the right.
+        outline = [(-1.05, 0), (-.25, .56), (-.25, .24), (1.0, .24), (1.0, -.24), (-.25, -.24), (-.25, -.56)]
+        v = [(x * s, -.03, 1.89 + z) for x, z in outline]
+        faces = [(0, 6, 5, 2), (0, 2, 1), (5, 4, 3, 2)]
+        if s < 0:
+            faces = [tuple(reversed(f)) for f in faces]
+        arrow = mesh_object(name, v, [tuple(reversed(f)) for f in faces], "SignPaint", smooth=False)
+        apply(arrow, "SOLIDIFY", thickness=.03, offset=1)
+
+
+def column():
+    """A weathered column of the sunken ruin, with moss on its top."""
+    random.seed(12)
+    parts = [box((1.25, 1.25, .35), "Ruin", (0, 0, .17), round_edges=.05)]
+    z = .35
+    for k in range(5):
+        height = .62
+        drum = place(lathe([(0, z), (.44, z), (.47, z + .04), (.47, z + height - .04), (.44, z + height), (0, z + height)],
+                           "Ruin", 18), turn=(0, -90, 0))
+        drum.data.flip_normals()
+        parts.append(place(drum, (random.uniform(-.03, .03), random.uniform(-.03, .03), 0),
+                           (0, 0, random.uniform(0, 60))))
+        z += height
+    parts.append(box((1.15, 1.15, .28), "Ruin", (0, 0, z + .14), (0, 0, 8), .05))
+    parts.append(ball(.52, "LeafLight", (.08, .05, z + .27), scale=(1, .9, .18), segments=14, rings=8))
+    parts.append(ball(.2, "LeafLight", (-.42, -.3, z + .05), scale=(1, 1, .9), segments=10, rings=8))
+    bake_occlusion([join("Column", parts)], .5, .4)
+
+
+def mango():
+    """The fruit that fills the lantern."""
+    fruit = ball(.27, "MangoSkin", (0, 0, 0), (0, 32, 0), (.80, .72, 1.28), 24, 16)
+    for v in fruit.data.vertices:
+        # A slight hook at the tip, as real mangoes have.
+        v.co.x += .45 * max(0, -v.co.z) ** 1.5
+    parts = [fruit, tube(curve([(.08, 0, .27), (.09, 0, .33), (.12, 0, .37)], 4), .022, "Bark", 8),
+             leaves([blade((.10, 0, .33), (.9, .25, .30), (0, 0, 1), .30, .07, "", .35, 5),
+                     blade((.10, 0, .33), (-.7, .5, .35), (0, 0, 1), .22, .055, "", .35, 5)], "LeafLight")]
+    bake_occlusion([join("Mango", parts)], .3, .55)
+
+
+def quick_fix():
+    """Nana Orang's ramp: planks on a pair of bent springs, held by rope and good will."""
+    parts = []
+    for i in range(6):
+        t = i / 5
+        y = .95 - 1.9 * t
+        parts.append(box((2.5 - .12 * (i % 3), .34, .07), "Wood", (.05 * (-1) ** i, y, .10 + .52 * t ** 1.4),
+                         (-math.degrees(math.atan2(.52 * 1.4 * max(t, .05) ** .4, 1.9)), 0, 2.5 * (-1) ** i), .015))
+    for s in (-1, 1):
+        parts.append(tube(curve([(.85 * s, 1.15, .03), (.85 * s, .3, .12), (.85 * s, -.5, .36),
+                                 (.85 * s, -1.0, .56)], 6), .05, "Bamboo", 10))
+        spring = [(.85 * s + .13 * math.cos(k * .7), -.72 + .13 * math.sin(k * .7), .02 + .010 * k) for k in range(44)]
+        parts.append(tube(spring, .022, "Metal", 7))
+        for y, z in ((.62, .16), (-.55, .50)):
+            parts.append(ball(.05, "Gold", (.85 * s, y, z), segments=10, rings=8))
+    arrow = [(-.55, -.25), (0, -.75), (.55, -.25), (.55, .02), (0, -.48), (-.55, .02)]
+    height = lambda y: .155 + .52 * max(0, (.95 - y) / 1.9) ** 1.4
+    for shift in (0, .55):
+        v = [(x, y + shift, height(y + shift)) for x, y in arrow]
+        parts.append(mesh_object("arrow", v, [(0, 1, 4, 5), (1, 2, 3, 4)], "Banner", smooth=False))
+        apply(parts[-1], "SOLIDIFY", thickness=.02, offset=1)
+    bake_occlusion([join("QuickFix", parts)], .3, .4)
+
+
+def lantern():
+    """The paper lantern on the back of every kart. It hangs from its origin."""
+    profile = [(.075, -.10), (.13, -.13), (.175, -.20), (.185, -.27), (.165, -.35), (.115, -.41), (.07, -.44)]
+    fine = []
+    for (r1, x1), (r2, x2) in zip(profile, profile[1:]):
+        for k in range(4):
+            t = k / 4
+            fine.append((r1 + (r2 - r1) * t + .007 * math.sin(2 * math.pi * t), x1 + (x2 - x1) * t))
+    fine.append(profile[-1])
+    paper = place(lathe(fine, "LanternPaper", 28), turn=(0, -90, 0))
+    # The profile runs along X, which now points up.
+    paper.data.flip_normals()
+    parts = [place(lathe([(.02, -.075), (.09, -.085), (.09, -.105), (.075, -.11)], "Gold", 24), turn=(0, -90, 0)),
+             place(lathe([(.075, -.435), (.085, -.44), (.085, -.46), (.02, -.47)], "Gold", 24), turn=(0, -90, 0)),
+             tube(curve([(0, 0, 0), (0, 0, -.08)], 4), .008, "Bark", 6)]
+    for i in range(3):
+        a = 2 * math.pi * i / 3
+        parts.append(tube([(.02 * math.cos(a), .02 * math.sin(a), -.46), (.03 * math.cos(a), .03 * math.sin(a), -.60)],
+                          [.008, .013], "FeatherRed", 6))
+    for metal in parts[:2]:
+        metal.data.flip_normals()
+    bake_occlusion([join("Lantern", [paper])], .3, .9)
+    join("LanternFrame", parts)
+
+
+def ring():
+    """A flat wave with a soft edge, for shockwaves. One metre in radius."""
+    v, uv, f = [], [], []
+    n = 64
+    for i in range(n + 1):
+        a = 2 * math.pi * i / n
+        for k, (r, z) in enumerate(((.80, 0), (.90, .05), (1, .16), (1.03, .0))):
+            v.append((r * math.cos(a), r * math.sin(a), z))
+            uv.append((i / n * 8, k / 3))
+    for i in range(n):
+        for k in range(3):
+            q = i * 4 + k
+            f.append((q, q + 4, q + 5, q + 1))
+    mesh_object("Ring", v, f, "Wave", uv)
+
+
 def rhino():
     """A wooden rhino mask that sits on the nose of a charging kart."""
     parts = [loft([(-.30, 0, .10, .13, .12, 2.4), (-.18, 0, .13, .20, .17, 2.6), (.05, 0, .19, .22, .20, 2.4),
@@ -860,18 +943,23 @@ def rhino():
 
 MODELS = {
     "Karts/Kart": kart,
-    "Drivers/StandIn": driver,
     "Scenery/Palm": palm,
     "Scenery/Bush": bush,
     "Scenery/Rock": rock,
     "Scenery/Tree": tree,
     "Scenery/Arch": arch,
+    "Scenery/Column": column,
+    "Scenery/Sign": sign,
     "Items/BananaPeel": peel,
     "Items/Coconut": coconut,
     "Items/Parrot": parrot,
     "Items/Chili": chili,
     "Items/Drum": drum,
     "Items/Rhino": rhino,
+    "Items/Mango": mango,
+    "Items/QuickFix": quick_fix,
+    "Items/Lantern": lantern,
+    "Items/Ring": ring,
     "Items/ItemBox": item_box,
     "Items/LeafShield": shield,
 }

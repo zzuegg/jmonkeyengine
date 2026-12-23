@@ -748,4 +748,31 @@ public class UiBehaviorTest {
         clickAt(200, 150);
         assertEquals(List.of("loaded"), log);
     }
+
+    @Test
+    public void partsStayInOrder() {
+        // Each picture needs a part of its own.
+        UiElement back = new UiElement().css("size: 50px; background-image: \"Common/Textures/MissingTexture.png\"");
+        root.add(back);
+        update();
+        root.attachChildAt(new UiElement().css("size: 50px; background-image: "
+                + "\"Common/Textures/MissingMaterial.png\""), 0);
+        root.attachChildAt(new UiElement().css("size: 50px; background: #f00"), 0);
+        for (int i = 0; i < 9; i++) {
+            root.add(new UiElement().css("size: 50px; border-radius: 9px; overflow: hidden")
+                    .add(new UiElement().css("size: 60px; background: #0f0")));
+        }
+        update();
+        update();
+        List<String> names = new ArrayList<>();
+        for (Spatial child : root.getChildren()) {
+            if (child.getName() != null && child.getName().contains(" batch ")) {
+                names.add(child.getName().replaceAll(".* ", ""));
+            }
+        }
+        List<String> sorted = new ArrayList<>(names);
+        sorted.sort(null);
+        assertTrue(names.size() > 1, "" + names);
+        assertEquals(sorted, names);
+    }
 }

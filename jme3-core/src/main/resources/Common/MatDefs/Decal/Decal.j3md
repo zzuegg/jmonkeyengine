@@ -1,0 +1,65 @@
+MaterialDef Decal {
+
+    MaterialParameters {
+        // The picture, with its opacity in alpha
+        Texture2D ColorMap
+        Color Color : 1.0 1.0 1.0 1.0
+        // How much the picture changes the color of the surface. With 0, the picture only says
+        // where the normal and the roughness change.
+        Float ColorOpacity : 1.0
+
+        Texture2D NormalMap -LINEAR
+        // How strong the bumps are
+        Float NormalScale : 1.0
+        // -1 for DirectX normal maps, 1 for OpenGL normal maps
+        Float NormalType : -1.0
+        // How much of the bumps of the surface is still visible, from 0 for a metal sign to 1 for
+        // thin paint, which is the default. Needs a G-buffer, without one it is always 0.
+        Float SurfaceBumps
+
+        // Without any of these, the surface keeps its own roughness and metallic.
+        Float Roughness
+        Float Metallic
+        // Roughness in green and metallic in blue, multiplied with the values above
+        Texture2D MetallicRoughnessMap -LINEAR
+
+        // Set by the engine
+        Texture2D DepthTexture
+        Int NumSamplesDepth
+        Texture2D SurfaceNormals
+        Texture2D SurfaceMaterial
+        Texture2D ExclusionMask
+        Matrix4 WorldToClip
+        Matrix4 ClipToView
+        Matrix3 ViewToWorld
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Decal/Decal.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Decal/Decal.frag
+
+        WorldParameters {
+        }
+
+        Defines {
+            COLOR_MAP : ColorMap
+            NORMAL_MAP : NormalMap
+            SURFACE_BUMPS : SurfaceBumps
+            ROUGHNESS : Roughness
+            METALLIC : Metallic
+            MATERIAL_MAP : MetallicRoughnessMap
+            DEPTH_SAMPLES : NumSamplesDepth
+            SURFACE_NORMALS : SurfaceNormals
+            SURFACE_MATERIAL : SurfaceMaterial
+            EXCLUSION_MASK : ExclusionMask
+        }
+
+        RenderState {
+            // The back is visible even if the camera is inside of the box.
+            FaceCull Front
+            DepthTest Off
+            DepthWrite Off
+            Blend PremultAlpha
+        }
+    }
+}

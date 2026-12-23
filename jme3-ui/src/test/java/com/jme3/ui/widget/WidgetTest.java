@@ -38,13 +38,13 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.jme3.asset.DesktopAssetManager;
 import com.jme3.input.KeyInput;
 import com.jme3.ui.TestPanel;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.event.KeyEvent;
 import com.jme3.ui.event.UiAction;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
@@ -65,7 +65,7 @@ public class WidgetTest {
      */
     @BeforeEach
     public void setUp() {
-        panel = new TestPanel(new DesktopAssetManager(true), 600, 400);
+        panel = new TestPanel(TestPanel.ASSETS, 600, 400);
     }
 
     private <E extends UiElement> E show(E e) {
@@ -277,6 +277,105 @@ public class WidgetTest {
         assertEquals(List.of("banana", "fig", "pear"), table.getList().getItems());
         table.sortBy(1, true);
         assertEquals(List.of("banana", "pear", "fig"), table.getList().getItems());
+    }
+
+    private Table<String[]> inventory(String[]... rows) {
+        Table<String[]> table = new Table<>();
+        table.column("Name", 100, row -> row[0], (a, b) -> a[0].compareTo(b[0])).editable((row, text) -> row[0] = text)
+                .column("Kind", 100, row -> row[1], null)
+                .column("Price", 100, row -> row[2], null).editable((row, text) -> {
+                    if (text.matches("[0-9]+")) {
+                        row[2] = text;
+                    }
+                }).setRows(List.of(rows));
+        table.css("width: 260px; height: 200px");
+        return show(table);
+    }
+
+    private float titleX(int column) {
+        return panel.left(panel.find("table-title", column)) + 50;
+    }
+
+    @Test
+    public void testTableCellsCanBeChanged() {
+        String[] a = {"Axe", "Tool", "10"};
+        String[] b = {"Bow", "Weapon", "20"};
+        Table<String[]> table = inventory(a, b);
+        List<Object> opened = new ArrayList<>();
+        table.getList().onOpen(opened::add);
+        float x = panel.left(panel.find("table-cell", 0)) + 20;
+        float y = panel.top(table.getList()) + 8;
+        panel.clickAt(x, y, 0);
+        panel.getInput().pointerButton(0, true, x, 400 - y);
+        panel.getInput().pointerButton(0, false, x, 400 - y);
+        panel.update();
+        assertEquals(List.of(), opened);
+        assertNotNull(panel.find("text-field", 0));
+        panel.type("Hammer");
+        panel.key(KeyInput.KEY_TAB);
+        assertEquals("Hammer", a[0]);
+        panel.type("many");
+        panel.key(KeyInput.KEY_TAB);
+        assertEquals("10", a[2], "it was refused");
+        panel.type("Sword");
+        panel.key(KeyInput.KEY_ESCAPE);
+        assertEquals("Bow", b[0]);
+        assertEquals(Collections.singletonList(b), table.getList().getSelection());
+        panel.key(KeyInput.KEY_F2);
+        panel.type("Sword");
+        panel.key(KeyInput.KEY_RETURN);
+        assertEquals("Sword", b[0]);
+        panel.key(KeyInput.KEY_UP);
+        assertEquals(Collections.singletonList(a), table.getList().getSelection(), "the list has the focus again");
+        assertNull(panel.find("text-field", 0));
+    }
+
+    @Test
+    public void testTableColumnsMoveAndHide() {
+        Table<String[]> table = inventory(new String[]{"Axe", "Tool", "10"});
+        String first = table.saveColumns();
+        assertEquals("100 shown - Name\n100 shown - Kind\n100 shown - Price\n", first);
+        float y = panel.top(panel.find("table-title", 0)) + 8;
+        panel.dragFrom(titleX(0), y, 110, 0);
+        panel.update(2);
+        assertTrue(table.saveColumns().startsWith("100 shown - Kind\n100 shown - Name"), table.saveColumns());
+        assertTrue(titleX(1) < titleX(0));
+        assertEquals(panel.left(panel.find("table-title", 0)), panel.left(panel.find("table-cell", 0)), 0.5f);
+        table.setColumnShown(1, false);
+        table.sortBy(0, true);
+        panel.update(2);
+        String changed = table.saveColumns();
+        assertEquals("100 hidden - Kind\n100 shown down Name\n100 shown - Price\n", changed);
+        table.restoreColumns(first + "nonsense\n");
+        assertTrue(table.isColumnShown(1));
+        table.restoreColumns(changed);
+        assertEquals(changed, table.saveColumns());
+    }
+
+    @Test
+    public void testPinnedColumnStaysInPlace() {
+        Table<String[]> table = inventory(new String[]{"Axe", "Tool", "10"}).setPinned(1);
+        panel.update(2);
+        float name = panel.left(panel.find("table-cell", 0));
+        float kind = panel.left(panel.find("table-cell", 1));
+        table.getList().scrollTo(30, 0);
+        panel.update(60);
+        assertEquals(name, panel.left(panel.find("table-cell", 0)), 0.5f);
+        assertEquals(name, panel.left(panel.find("table-title", 0)), 0.5f);
+        assertEquals(kind - 30, panel.left(panel.find("table-cell", 1)), 0.5f);
+    }
+
+    @Test
+    public void testTableSearch() {
+        String[] a = {"Axe", "Tool", "10"};
+        String[] b = {"Bow", "Weapon", "20"};
+        Table<String[]> table = inventory(a, b);
+        table.search("WEA");
+        assertEquals(Collections.singletonList(b), table.getList().getItems());
+        table.search("");
+        assertEquals(List.of(a, b), table.getList().getItems());
+        table.setFilter(row -> row[2].equals("10"));
+        assertEquals(Collections.singletonList(a), table.getList().getItems());
     }
 
     @Test

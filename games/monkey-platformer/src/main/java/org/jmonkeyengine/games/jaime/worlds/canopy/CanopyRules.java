@@ -28,6 +28,7 @@ public final class CanopyRules extends WorldRules {
     private final List<MushroomRing> rings = new ArrayList<>();
     private final List<Soldier> soldiers = new ArrayList<>();
     private final List<DewDrop> dew = new ArrayList<>();
+    private final List<Honey> honeys = new ArrayList<>();
     private final List<Lid> lids = new ArrayList<>();
     private final List<Owl> owls = new ArrayList<>();
     private final CanopyWords words = new CanopyWords(this);
@@ -47,7 +48,7 @@ public final class CanopyRules extends WorldRules {
             case "ants" -> add(trails, new AntTrail(session, m));
             case "soldier" -> add(soldiers, new Soldier(session, m));
             case "dew" -> add(dew, new DewDrop(m));
-            case "honey" -> new Honey(m);
+            case "honey" -> add(honeys, new Honey(m));
             case "owl" -> add(owls, new Owl(session, this, m));
             default -> null;
         };
@@ -86,6 +87,9 @@ public final class CanopyRules extends WorldRules {
         }
         for (Mover mover : movers) {
             mover.run(session, dt);
+        }
+        for (Honey honey : honeys) {
+            honey.run(session, dt);
         }
         boolean tiny = player.isTiny();
         if (wasTiny && !tiny && session.isPlaying()) {

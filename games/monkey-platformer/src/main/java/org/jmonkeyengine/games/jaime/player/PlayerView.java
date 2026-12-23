@@ -227,6 +227,10 @@ public final class PlayerView {
             pitchTarget = -body.getFlyPitch();
             rollTarget = FastMath.clamp(-body.getFlyTurn() * .5f, -.9f, .9f);
         }
+        if (body.getMove() == Move.WIND) {
+            pitchTarget = -FastMath.atan2(body.getVelocity().y, body.horizontalSpeed() + 2) * .8f;
+            rollTarget = tpf > 0 ? FastMath.clamp(-turn / tpf * .16f, -.6f, .6f) : 0;
+        }
         Hook hook = body.getHook();
         if (hook != null) {
             // hangs along the rope
@@ -259,7 +263,7 @@ public final class PlayerView {
         Water water = body.getWater();
         floating += ((water == null ? 0 : 1) - floating) * (1 - (float) Math.exp(-(water == null ? 12 : 9) * tpf));
         if (water != null) {
-            Quaternion wanted = new Quaternion().lookAt(body.getHeading(), water.getOut());
+            Quaternion wanted = new Quaternion().lookAt(body.getHeading(), body.getWaterOut());
             wanted = node.getLocalRotation().inverse().multLocal(wanted);
             lying.slerp(wanted, 1 - (float) Math.exp(-9 * tpf));
         }
@@ -431,6 +435,7 @@ public final class PlayerView {
                 }
             }
             case WINGS -> fly(started);
+            case WIND -> play("Ride", .15f);
             case COPTER -> sequence(started, "Ability_AcornCopter_Start", "Ability_AcornCopter_Loop");
             case BALLOON -> sequence(started, "Ability_NoseBalloon_Start", "Ability_NoseBalloon_Loop");
             case HOOKED -> sequence(started, "Ability_TailHook_Throw", "Ability_TailHook_Swing");

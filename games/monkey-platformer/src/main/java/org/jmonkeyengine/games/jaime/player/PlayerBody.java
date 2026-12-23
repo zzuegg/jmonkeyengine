@@ -40,6 +40,8 @@ public final class PlayerBody {
     public static final float MIDDLE = .55f;
     private static final float FLOAT_DEPTH = .42f;
     private static final float FLOAT_SPEED = 5;
+    /** Water that moves faster than this carries him along, and he can only steer. */
+    public static final float STREAM = 7;
     private static final float GENTLE_GLOW = .4f;
     private static final float DRUM_COST = .25f;
     private static final float HOOK_COST = .06f;
@@ -123,6 +125,9 @@ public final class PlayerBody {
     private List<Vector3f> scraps = List.of();
     private boolean fixed;
     private final Vector3f wind = new Vector3f();
+    private final Vector3f carrier = new Vector3f();            // the velocity of what carries him through the air
+    private boolean carried;
+    private float carryRest;                                    // just got out, so he is not caught at once again
     private List<Water> waters = List.of();
     private Water water;
     private final Vector3f heading = new Vector3f(0, 0, 1);     // where his nose points while he floats
@@ -203,6 +208,7 @@ public final class PlayerBody {
         safeTime = Math.max(0, safeTime - dt);
         vineCooldown -= dt;
         dryTime -= dt;
+        carryRest -= dt;
         controlLock -= dt;
         if (rushing && (!in.abilityHeld || glow <= 0)) {
             stopRushing();
@@ -248,6 +254,8 @@ public final class PlayerBody {
             rush(in, dt);
         } else if (move == Move.BALLOON) {
             balloon(in, dt);
+        } else if (carried && move != Move.HURT) {
+            ride(in, dt);
         } else if (in.ability && useAbility()) {
             if (!grounded) {
                 fall(dt);
@@ -259,8 +267,13 @@ public final class PlayerBody {
         } else if (move == Move.HOOKED) {
             swing(in, dt);
         } else {
+            if (move == Move.WIND) {
+                airTime = COYOTE;
+                set(Move.FALL);                                // the end of the stream
+            }
             fly(in, dt);
         }
+        carried = false;
         applyWind(dt);
         if (move != Move.CLIMB) {
             advance(dt);
@@ -517,7 +530,7 @@ public final class PlayerBody {
         }
         switch (ability) {
             case LANTERN_WINGS -> {
-                if (move != Move.TRIPLE_JUMP && move != Move.BACKFLIP || glow < .1f) {
+                if (move != Move.TRIPLE_JUMP && move != Move.BACKFLIP && move != Move.WIND || glow < .1f) {
                     return false;
                 }
                 openWings();
@@ -804,6 +817,57 @@ public final class PlayerBody {
         }
     }
 
+    /**
+     * Carries him through the air with a velocity, as a stream does. Call it in every step in which he is in it. He
+     * leaps out with a jump and drops out when he crouches; after the last call he flies on.
+     */
+    public void carry(Vector3f velocity) {
+        if (canBeCarried()) {
+            carrier.set(velocity);
+            carried = true;
+        }
+    }
+
+    /** True if something that carries him through the air could catch him now. */
+    public boolean canBeCarried() {
+        return move == Move.WIND || !grounded && carryRest <= 0 && switch (move) {
+            case JUMP, DOUBLE_JUMP, TRIPLE_JUMP, BACKFLIP, LONG_JUMP, WALL_JUMP, DIVE, FALL, AIR_SPIN, COPTER, JET, WALL_SLIDE -> true;
+            default -> false;
+        };
+    }
+
+    private void ride(InputFrame in, float dt) {
+        if (move != Move.WIND) {
+            chain = 0;
+            airSpinUsed = false;
+            launched = false;
+            rushing = false;
+            set(Move.WIND);
+        }
+        if (in.ability && (ability == Ability.LANTERN_WINGS || ability == Ability.ACORN_COPTER) && useAbility()) {
+            carryRest = .8f;
+            return;
+        }
+        float own = tempo / unit;
+        if (jumpBuffer > 0 || in.crouch) {
+            boolean leap = jumpBuffer > 0;
+            jumpBuffer = 0;
+            carryRest = .45f;
+            airTime = COYOTE;
+            cutJump = true;
+            set(leap ? Move.JUMP : Move.FALL);
+            if (leap) {
+                velocity.y = Math.max(velocity.y, 0) + 10;
+                listener.onPlayer(Event.JUMP, 1);
+            }
+            return;
+        }
+        velocity.interpolateLocal(tmp.set(carrier).multLocal(own), Math.min(1, 12 * dt));
+        if (horizontalSpeed() > 1) {
+            turnTo(FastMath.atan2(velocity.x, velocity.z), 10, dt);
+        }
+    }
+
     private void applyWind(float dt) {
         float speed = wind.length();
         if (speed > .1f && move != Move.CLIMB && move != Move.FLOAT && move != Move.SLEEP && move != Move.CELEBRATE && move != Move.HOOKED) {
@@ -814,6 +878,8 @@ public final class PlayerBody {
             float push = Math.max(0, speed - velocity.dot(wind)) * 6 * dt;
             if (move == Move.WINGS) {
                 flyLift += wind.y * push;
+                // from behind it makes him faster
+                flySpeed += Math.max(0, wind.x * FastMath.sin(facing) + wind.z * FastMath.cos(facing)) * push;
             } else if (!grounded) {
                 velocity.addLocal(wind.multLocal(push));
             } else if (wind.y > .5f && speed > 6) {
@@ -963,6 +1029,7 @@ public final class PlayerBody {
         glow -= GLIDE_COST * dt;
         if (glow <= 0 || in.crouch || in.ability) {
             glow = Math.max(glow, 0);
+            carryRest = in.crouch ? .7f : 0;                   // crouching means down, not into a stream
             set(Move.FALL);
             listener.onPlayer(Event.WINGS_CLOSE, 1);
             return;
@@ -1193,7 +1260,7 @@ public final class PlayerBody {
         airSpinUsed = false;
         velocity.multLocal(.45f);
         set(Move.FLOAT);
-        Vector3f out = water.getOut();
+        Vector3f out = water.getOut(middle());
         heading.set(FastMath.sin(facing), 0, FastMath.cos(facing));
         straighten(heading, out);
         listener.onPlayer(Event.SPLASH, Math.min(1, speed / 14));
@@ -1222,26 +1289,35 @@ public final class PlayerBody {
             water = next;
         }
         middle();
-        Vector3f out = water.getOut();
+        Vector3f out = water.getOut(center);
         water.getFlow(center, flow);
         if (water.isRushing()) {
             velocity.set(flow);
             straighten(heading, out);
             return;
         }
-        boolean wall = Math.abs(out.y) < .5f;
-        if (wall) {
+        boolean stream = flow.lengthSquared() > STREAM * STREAM;
+        boolean wall = Math.abs(out.y) < .5f && !stream;
+        if (stream) {
+            // it takes him along, so left and right are across it, whatever way is up
+            tmp.set(flow).normalizeLocal();
+            tmp.cross(out, along).multLocal(in.moveX * 1.3f);
+            along.addLocal(tmp.multLocal(in.moveY * .5f));
+        } else if (wall) {
             // up is up, and right is right for somebody who looks at the wall
             along.set(out.z * in.moveX, in.moveY, -out.x * in.moveX);
         } else {
             along.set(wishX, 0, wishZ);
         }
         float effort = controlLock > 0 ? 0 : Math.min(1, along.length());
-        if (effort > .1f) {
+        if (stream) {
+            heading.interpolateLocal(tmp.set(flow).addLocal(along.x * 4, along.y * 4, along.z * 4).normalizeLocal(), Math.min(1, 9 * dt));
+            straighten(heading, out);
+        } else if (effort > .1f) {
             heading.interpolateLocal(tmp.set(along).normalizeLocal(), Math.min(1, 9 * dt));
             straighten(heading, out);
         }
-        if (jumpBuffer > 0 && moveTime > .15f && water.getDepth(center) < FLOAT_DEPTH + .5f) {
+        if (!stream && jumpBuffer > 0 && moveTime > .15f && water.getDepth(center) < FLOAT_DEPTH + .5f) {
             leapOut(out, wall, effort);
             return;
         }
@@ -1309,6 +1385,16 @@ public final class PlayerBody {
     /** The hanging water he is in, or null. */
     public Water getWater() {
         return move == Move.FLOAT ? water : null;
+    }
+
+    /** The direction out of the hanging water he is in, or null. */
+    public Vector3f getWaterOut() {
+        return move == Move.FLOAT ? water.getOut(middle()) : null;
+    }
+
+    /** True in water that carries him along. */
+    public boolean isInStream() {
+        return move == Move.FLOAT && !water.isRushing() && flow.lengthSquared() > STREAM * STREAM;
     }
 
     /** Where his nose points while he floats. */
@@ -1588,8 +1674,17 @@ public final class PlayerBody {
         chain = 0;
         launched = false;
         rushing = false;
+        carried = false;
+        carryRest = 0;
         setSize(1);
         set(Move.FALL);
+    }
+
+    /** Keeps him in a seat that moves. Other than {@link #place}, this is no new fall, so he does not land again. */
+    public void carry(Vector3f where, float yaw) {
+        position.set(where);
+        velocity.set(0, 0, 0);
+        facing = yaw;
     }
 
     public void restore() {

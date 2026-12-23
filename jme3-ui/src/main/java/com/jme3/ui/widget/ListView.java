@@ -69,6 +69,9 @@ public class ListView<T> extends ScrollPane {
     private final Set<T> selected = new HashSet<>();
     private List<? extends T> items = List.of();
     private float rowHeight = 26;
+    /** The smallest width of an item if several of them share a row, else 0. */
+    private float tileWidth;
+    private int columns = 1;
     private boolean multiple;
     /** Where the arrow keys start, and where a range with the shift key does. */
     private final Mark lead = new Mark();
@@ -115,8 +118,9 @@ public class ListView<T> extends ScrollPane {
 
         @Override
         protected void measureInside(float availableWidth, float availableHeight, Vector2f store) {
+            list.countColumns(availableWidth);
             store.set(availableWidth < Float.POSITIVE_INFINITY ? availableWidth : list.getContentLength(),
-                    list.items.size() * list.rowHeight);
+                    list.getContentHeightOfRows());
         }
 
         @Override
@@ -188,8 +192,42 @@ public class ListView<T> extends ScrollPane {
             // It keeps its item, so that a drag or text in it goes on.
             row.stale = true;
         }
-        setContentHeight(items.size() * rowHeight);
+        setContentHeight(getContentHeightOfRows());
         getContent().requestLayout();
+    }
+
+    private float getContentHeightOfRows() {
+        return (items.size() + columns - 1) / columns * rowHeight;
+    }
+
+    /** Returns the top edge of an item. */
+    private float topOf(int index) {
+        return index / columns * rowHeight;
+    }
+
+    private void countColumns(float width) {
+        int count = tileWidth <= 0 || width >= Float.MAX_VALUE ? 1 : Math.max(1, (int) (width / tileWidth));
+        if (count != columns) {
+            columns = count;
+            setContentHeight(getContentHeightOfRows());
+        }
+    }
+
+    /**
+     * Places the items beside each other, such as pictures in a gallery. As many
+     * of them as fit are in each row.
+     *
+     * @param width the smallest width of an item, or 0 for one item in each row
+     * @param height the height of an item
+     * @return this list
+     */
+    public ListView<T> setTiles(float width, float height) {
+        tileWidth = width;
+        rowHeight = height;
+        addClass("tiles");
+        countColumns(getViewWidth());
+        refresh();
+        return this;
     }
 
     private int indexOf(Object item, int hint) {
@@ -317,7 +355,7 @@ public class ListView<T> extends ScrollPane {
         }
         int index = item.equals(lead.item) ? lead.find() : items.indexOf(item);
         if (index >= 0) {
-            reveal(getScroll(false), index * rowHeight, 0, rowHeight);
+            reveal(getScroll(false), topOf(index), 0, rowHeight);
         }
     }
 
@@ -339,8 +377,8 @@ public class ListView<T> extends ScrollPane {
         if (revealed != null && getViewHeight() > 0) {
             int index = items.indexOf(revealed);
             revealed = null;
-            if (index * rowHeight + rowHeight > getViewHeight()) {
-                jumpTo(getScroll(false), index * rowHeight + rowHeight - getViewHeight());
+            if (topOf(index) + rowHeight > getViewHeight()) {
+                jumpTo(getScroll(false), topOf(index) + rowHeight - getViewHeight());
             }
         }
         placeRows();
@@ -348,8 +386,9 @@ public class ListView<T> extends ScrollPane {
 
     /** Gives each visible item a row. */
     private void placeRows() {
-        int first = Math.max(0, (int) Math.floor(getScroll(true) / rowHeight));
-        int last = Math.min(items.size() - 1, (int) Math.floor((getScroll(true) + getViewHeight()) / rowHeight));
+        int first = Math.max(0, (int) Math.floor(getScroll(true) / rowHeight)) * columns;
+        int last = Math.min(items.size(),
+                ((int) Math.floor((getScroll(true) + getViewHeight()) / rowHeight) + 1) * columns) - 1;
         int needed = Math.max(0, last - first + 1);
         while (rows.size() < needed) {
             Row row = makeRow();
@@ -397,11 +436,11 @@ public class ListView<T> extends ScrollPane {
                 row.element.setShown(false);
             }
         }
-        float width = getContent().getContentWidth();
+        float width = getContent().getContentWidth() / columns;
         for (int i = 0; i < needed; i++) {
             UiElement e = byIndex[i].element;
-            e.arrange(getContent().getContentLeft(), getContent().getContentTop() + (first + i) * rowHeight, width,
-                    rowHeight);
+            e.arrange(getContent().getContentLeft() + (first + i) % columns * width,
+                    getContent().getContentTop() + topOf(first + i), width, rowHeight);
         }
     }
 
@@ -506,19 +545,26 @@ public class ListView<T> extends ScrollPane {
     /** Selects an item as if the user had clicked it, and scrolls there. */
     void goTo(int index, int modifiers) {
         choose(index, modifiers);
-        reveal(getScroll(false), index * rowHeight, 0, rowHeight);
+        reveal(getScroll(false), topOf(index), 0, rowHeight);
     }
 
     private void key(KeyEvent e) {
         // If the item is gone, its neighbors are still a good place to go on.
         int to = lead.find() >= 0 ? lead.index : Math.min(lead.index, items.size() - 1);
-        int page = Math.max(1, (int) (getViewHeight() / rowHeight) - 1);
+        int page = Math.max(1, (int) (getViewHeight() / rowHeight) - 1) * columns;
         switch (e.getKeyCode()) {
             case KeyInput.KEY_UP:
-                to--;
+                to -= to >= columns ? columns : 0;
                 break;
             case KeyInput.KEY_DOWN:
-                to++;
+                to += lead.index < 0 ? 1 : columns;
+                break;
+            case KeyInput.KEY_LEFT:
+            case KeyInput.KEY_RIGHT:
+                if (columns == 1) {
+                    return;
+                }
+                to += e.getKeyCode() == KeyInput.KEY_LEFT ? -1 : 1;
                 break;
             case KeyInput.KEY_PGUP:
                 to -= page;

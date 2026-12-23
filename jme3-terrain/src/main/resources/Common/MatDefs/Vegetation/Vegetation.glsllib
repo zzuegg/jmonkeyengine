@@ -1,0 +1,93 @@
+// The vertex shader part of plants: instancing, levels of detail and wind.
+//
+// Each instance is a mat4 whose first three rows are the world matrix. The last row holds:
+//  [0].w the rank, from 0 to 1: plants with a high rank disappear first in the distance. It also
+//        serves as a random number.
+//  [1].w and [2].w the X and Z components of the normal of the ground
+//  [3].w the scale
+
+uniform vec4 m_VegetationCamera;
+uniform vec4 m_VegetationLod;
+uniform vec2 m_VegetationThinning;
+
+#define Vegetation_rank inInstanceData[0].w
+#define Vegetation_scale inInstanceData[3].w
+#define Vegetation_origin inInstanceData[3].xyz
+
+// How far the level of detail has faded in and out. Constant for each plant.
+varying vec2 vegetationFade;
+
+/**
+ * Returns the size of a plant, which is 0 if it has disappeared. The lower the density, the fewer
+ * plants are left.
+ */
+float Vegetation_computeFade(out float density) {
+    float distance = distance(m_VegetationCamera.xyz, Vegetation_origin);
+    vegetationFade = clamp((vec2(distance) - m_VegetationLod.xz) * m_VegetationLod.yw, 0.0, 1.0);
+
+    float far = clamp((distance - m_VegetationThinning.x) * m_VegetationThinning.y, 0.0, 1.0);
+    density = (1.0 - far) * (1.0 - far);
+    float size = clamp((1.1 * density - Vegetation_rank) * 10.0, 0.0, 1.0);
+    return vegetationFade.x <= 0.0 || vegetationFade.y >= 1.0 ? 0.0 : size;
+}
+
+vec3 Vegetation_getGroundNormal() {
+    vec2 slope = vec2(inInstanceData[1].w, inInstanceData[2].w);
+    return vec3(slope.x, sqrt(max(1.0 - dot(slope, slope), 0.0)), slope.y);
+}
+
+#ifdef WIND
+    uniform vec4 m_VegetationWind;
+    uniform vec4 m_VegetationGust;
+    uniform vec3 m_WindResponse;
+    uniform float m_PlantHeight;
+
+    float Vegetation_hash(ivec2 cell) {
+        uvec2 q = uvec2(cell) * uvec2(1597334677u, 3812015801u);
+        uint n = (q.x ^ q.y) * 1597334677u;
+        return float(n >> 8) * (1.0 / 16777215.0);
+    }
+
+    float Vegetation_noise(vec2 position) {
+        ivec2 cell = ivec2(floor(position));
+        vec2 f = fract(position);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(Vegetation_hash(cell), Vegetation_hash(cell + ivec2(1, 0)), f.x),
+                mix(Vegetation_hash(cell + ivec2(0, 1)), Vegetation_hash(cell + ivec2(1, 1)), f.x),
+                f.y);
+    }
+
+    /**
+     * Moves a vertex in the wind. All frequencies are multiples of 0.1, since the time starts
+     * again after a multiple of 20 * PI seconds.
+     *
+     * position: relative to the root of the plant, in world space
+     */
+    void Vegetation_applyWind(inout vec3 position, vec3 normal) {
+        float strength = m_VegetationWind.z;
+        float time = m_VegetationWind.w;
+        float phase = 6.2832 * fract(Vegetation_rank * 37.0);
+        vec2 gustPosition = (Vegetation_origin.xz - m_VegetationGust.xy) * m_VegetationGust.z;
+        float gust = 0.7 * Vegetation_noise(gustPosition)
+                + 0.3 * Vegetation_noise(3.1 * gustPosition + vec2(17.0));
+
+        float height = m_PlantHeight * Vegetation_scale;
+        float up = max(position.y, 0.0) / height;
+        float bend = 0.25 + 1.5 * gust * gust + 0.3 * gust * sin(1.7 * time + phase);
+        vec2 lean = m_VegetationWind.xy * (bend * strength * m_WindResponse.x * height * up * up);
+
+        // Branches move more the farther they reach from the trunk.
+        float reach = length(position.xz);
+        float side = dot(position.xz, vec2(1.3, 1.7)) / max(reach, 0.01);
+        float sway = strength * m_WindResponse.y * (0.3 + gust) * 0.04 * reach
+                * sin(2.3 * time + phase + side);
+
+        float flutter = strength * m_WindResponse.z * (0.3 + gust) * 0.03
+                * sin(8.9 * time + phase + dot(position, vec3(5.1, 3.7, 4.3)));
+
+        // Bending must not make the plant longer.
+        float size = length(position);
+        vec3 bent = position + vec3(lean.x, sway, lean.y);
+        position = bent * (size / max(length(bent), 1e-4)) + normal * flutter;
+    }
+#endif

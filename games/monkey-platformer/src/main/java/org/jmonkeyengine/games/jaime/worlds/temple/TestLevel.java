@@ -96,7 +96,7 @@ final class TestLevel {
 
     private Node pool(String name, float x0, float y0, float z0, float x1, float y1, float z1, float depth, String side) {
         Node n = marker("pool", (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
-        n.setUserData("name", name);
+        n.setUserData("pool", name);
         n.setUserData("x", x1 - x0);
         n.setUserData("y", y1 - y0);
         n.setUserData("z", z1 - z0);

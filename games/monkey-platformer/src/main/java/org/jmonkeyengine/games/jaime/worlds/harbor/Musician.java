@@ -27,7 +27,7 @@ final class Musician extends Entity {
     Musician(Session session, Level.Marker marker) {
         at = marker.position().clone();
         place = (int) marker.number("place", 0);
-        puppet = Villager.dress(session, marker.text("who", "Bandit"), at);
+        puppet = Villager.create(session, marker.text("who", "Skipper"), at);
         node.attachChild(puppet.getModel());
         node.setLocalTranslation(at);
         node.setLocalRotation(new Quaternion().fromAngleAxis(marker.yaw(), Vector3f.UNIT_Y));
@@ -45,12 +45,13 @@ final class Musician extends Entity {
         hop = 0;
         session.getSounds().pitch(Sounds.Id.CHIME, at, .7f * (float) Math.pow(2, NOTES[place % NOTES.length] / 12.0));
         session.getEffects().sparks(at.add(0, 1.6f, 0), 10, 2.5f, COLORS[place % COLORS.length]);
-        puppet.replay("PunchR", .05f);
+        cheer = HOP;
+        puppet.replay("Cheer", .05f);
     }
 
     void cheer(float seconds) {
         cheer = seconds;
-        puppet.replay("Victory", .2f);
+        puppet.replay("Cheer", .2f);
     }
 
     /** Everyone laughs about a wrong note, and nobody is angry. */
@@ -63,7 +64,7 @@ final class Musician extends Entity {
     public void step(Session session, float dt) {
         cheer -= dt;
         hop = hop < 0 || hop > HOP ? -1 : hop + dt;
-        if (cheer <= 0 && (puppet.isFinished() || puppet.isPlaying("Victory") || puppet.isPlaying("Wave"))) {
+        if (cheer <= 0) {
             puppet.play("Idle", .2f);
         }
     }

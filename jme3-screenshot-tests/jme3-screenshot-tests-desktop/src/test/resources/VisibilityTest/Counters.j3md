@@ -1,0 +1,13 @@
+MaterialDef Counters {
+    MaterialParameters {
+        ShaderStorageBufferObject Arguments
+    }
+    Technique {
+        VertexShader   Slang : Common/ShaderLib/Fullscreen.slang
+        FragmentShader Slang : VisibilityTest/Counters.slang
+        RenderState {
+            DepthTest Off
+            DepthWrite Off
+        }
+    }
+}

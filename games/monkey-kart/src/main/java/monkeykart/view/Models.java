@@ -51,7 +51,7 @@ final class Models {
     }
 
     private Material find(String name) {
-        Material material = assets.loadMaterial("Materials/" + name + ".j3m");
+        Material material = Blending.load(assets, "Materials/" + name + ".j3m");
         material.setName(name);
         return material;
     }

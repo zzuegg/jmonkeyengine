@@ -50,12 +50,17 @@ import com.jme3.scene.Geometry;
 import com.jme3.shader.DefineList;
 import com.jme3.shader.Shader;
 import com.jme3.shader.Uniform;
+import com.jme3.shader.UniformName;
 import com.jme3.shader.VarType;
 import com.jme3.util.TempVars;
 import java.util.EnumSet;
 
 public final class SinglePassLightingLogic extends DefaultTechniqueDefLogic {
 
+    private static final UniformName LIGHT_DATA = UniformName.of("g_LightData");
+    private static final UniformName LIGHT_COUNT = UniformName.of("g_LightCount");
+    private static final UniformName IS_FIRST_LIGHT_PASS = UniformName.of("g_IsFirstLightPass");
+    private static final UniformName AMBIENT_LIGHT_COLOR = UniformName.of("g_AmbientLightColor");
     private static final String DEFINE_SINGLE_PASS_LIGHTING = "SINGLE_PASS_LIGHTING";
     private static final String DEFINE_NB_LIGHTS = "NB_LIGHTS";
     private final RenderState additiveState = new RenderState();
@@ -105,12 +110,12 @@ public final class SinglePassLightingLogic extends DefaultTechniqueDefLogic {
             return 0;
         }
 
-        Uniform lightData = shader.getUniform("g_LightData");
+        Uniform lightData = shader.getUniform(LIGHT_DATA);
         lightData.setVector4Length(numLights * 3);//8 lights * max 3
-        Uniform lightCount = shader.getUniform("g_LightCount");
-        Uniform ambientColor = shader.getUniform("g_AmbientLightColor");
+        Uniform lightCount = shader.getUniform(LIGHT_COUNT);
+        Uniform ambientColor = shader.getUniform(AMBIENT_LIGHT_COLOR);
         // Fog belongs to the first pass only.
-        shader.getUniform("g_IsFirstLightPass").setValue(VarType.Boolean, startIndex == 0);
+        shader.getUniform(IS_FIRST_LIGHT_PASS).setValue(VarType.Boolean, startIndex == 0);
 
         if (startIndex != 0) {
             // apply additive blending for 2nd and future passes

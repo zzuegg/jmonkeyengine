@@ -118,7 +118,7 @@ public final class CalderaRules extends WorldRules {
         heart.step();
         PlayerBody player = session.getPlayer();
         Vector3f p = player.getPosition();
-        if (player.isGrounded() && lavas.stream().noneMatch(l -> l.carries(p))) {
+        if (session.getLevel().isFixed(player.getGround()) && lavas.stream().noneMatch(l -> l.carries(p))) {
             // remembers where he was a moment ago, because the last step is often at the very edge
             if (stoodFor % 15 == 0) {
                 safePlace.set(stoodFor == 0 ? p : lastPlace);
@@ -180,6 +180,11 @@ public final class CalderaRules extends WorldRules {
         session.getSounds().play(Sounds.Id.SIZZLE, p, .8f, .08f);
         session.getEffects().dust(p, 14, 2, new ColorRGBA(.25f, .22f, .2f, .8f));
         session.getEffects().sparks(p, 16, 5, new ColorRGBA(1, .5f, .1f, 1));
+    }
+
+    /** Where lava throws him back to. */
+    Vector3f getSafePlace() {
+        return safePlace;
     }
 
     boolean isLava(CollisionMesh mesh) {

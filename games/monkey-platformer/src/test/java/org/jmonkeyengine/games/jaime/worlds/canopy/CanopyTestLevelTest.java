@@ -115,6 +115,22 @@ class CanopyTestLevelTest {
         assertTrue(session.getPlayer().isTiny());
     }
 
+    /** Presses the jump button all the time, also while he sticks and before he lands. */
+    @Test
+    void nobodyJumpsOutOfTheHoney() {
+        play("go -9.4 4; shrink; tiny -12 5.4");
+        rules.getTrails().forEach(AntTrail::makeGhosts);
+        int[] steps = {0};
+        for (int i = 0; i < 60 * 25; i++) {
+            session.update(Session.STEP + 1e-6f, in -> {
+                Script.steer(session, in, -12, 18, 1);
+                in.jump = steps[0]++ % 4 == 0;
+                in.jumpHeld = true;
+            }, 0);
+            assertTrue(session.getPlayer().getPosition().z < 13, "crossed the honey without the ants");
+        }
+    }
+
     @Test
     void theOwlOpensTheLid() {
         play("go -14 -14; pound; pound; go -9 -11");

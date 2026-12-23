@@ -69,8 +69,8 @@ needs an ability from a later world.
   of the waterfall. Odd one: build the tallest shell tower and stand on it.
 - **Canopy City:** ride an ant through its nest; push a book at big size to make a bridge at small size; carry a drop of dew
   without spilling it. Odd one: guide a bee swarm to paint flowers.
-- **Sunken Temple:** move a pool from floor to ceiling to float a key across; swim through a hanging column between towers; send fish
-  to hold down a switch. Odd one: a turtle ride through a river that loops the room.
+- **Sunken Temple:** move a pool from floor to ceiling to float a key across; float from one hanging drop to the next; lead a school of
+  fish to weed on the ceiling, so that a door opens. Odd one: a turtle ride through a river that winds around its tunnel.
 - **Ember Caldera:** lava stands still on every fourth beat; geysers play a melody that has to be put in order; double the tempo to
   outrun the rising lava. Odd one: a mine cart ride where every jump is a note.
 - **Frostcap Springs:** grow the ball to fit the socket; let it melt to slip through; build a snow monkey that comes alive and helps.
@@ -103,7 +103,7 @@ they take part in at least one puzzle:
 | --- | --- |
 | Mango Cove | Bowler crab: catches a shell and bowls it back faster. Magpie crab: steals the top of a shell tower |
 | Canopy City | Soldier ant: tiny and harmless to big Jaime, an armoured giant to small Jaime. Owl: hunts only what is small |
-| Sunken Temple | Drip jelly: hangs in the pools on the ceiling and rains down when the water turns. Archerfish: spits columns of water that can be swum up |
+| Sunken Temple | Drip jelly: hangs in the pools on the ceiling and lies on dry tiles as a trampoline when the water turns. Archerfish: spits columns of water that can be swum up; helpless without water |
 | Ember Caldera | Ember imp: hops only on the beat; a new tempo trips it up. Metronome golem: swings between two places, safe to ride between beats |
 | Frostcap Springs | Frost imp: rolls a snowball of its own, which a bigger one swallows. Hot porcupine: melts snowballs, freezes when hit by a small one |
 | Clockwork Carnival | Wind-up acrobat: copies the jumps of Jaime or of his double. Ticket inspector: catches whoever moves twice the same way |
@@ -144,5 +144,5 @@ Friendly: the seven mask owners above, the villagers of the harbor and the snow 
   to), `glowflower`, `ring`, `totem`, `chime`, `hook`, `scrap`, `metal`, `shell`, `vine`, `platform`, and the enemies `crab`, `bandit`,
   `toucan`, `snapvine`. The group `mangoes` is done at 100 mangoes.
 - Water that hangs: a world adds its `Water` to `Level.getWaters()`. Jaime floats in it (`Move.FLOAT`) along its surface, whatever
-  way that faces: crouch dives, jump leaps out. The sea is not part of it.
+  way that faces: crouch dives, jump leaps out. Water that flows faster than 7 m/s takes him along instead. The sea is not part of it.
 - `Session.offer` shows what the interact button would do, for things that he can use.

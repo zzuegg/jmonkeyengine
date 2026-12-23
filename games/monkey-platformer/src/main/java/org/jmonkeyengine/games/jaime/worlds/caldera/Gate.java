@@ -29,7 +29,6 @@ final class Gate extends Entity {
         model = marker.node();
         group = marker.text("group", "plates");
         way = marker.number("y", -3);
-        session.getQuests().add(group, false);
         collision = solid(session, model, at);
     }
 

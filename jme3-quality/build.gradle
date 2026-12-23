@@ -41,9 +41,17 @@ dependencies {
     apiModules.each {
         releaseApi "org.jmonkeyengine:$it:$releaseVersion"
     }
+    // Without it, the materials would use their GLSL shaders.
+    runtimeOnly project(':jme3-slang')
+    runtimeOnly project(path: ':jme3-slang', configuration: 'slangNatives')
     implementation libs.jme3.testdata
     release libs.jme3.testdata
     japicmp 'com.github.siom79.japicmp:japicmp:1.0.0:jar-with-dependencies'
+}
+
+// It reads the jar with the Slang compiler, which another project builds.
+tasks.matching { it.name == 'generateNativeImageMetadata' }.configureEach {
+    dependsOn configurations.runtimeClasspath
 }
 
 tasks.named('run') {

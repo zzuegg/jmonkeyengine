@@ -6,7 +6,6 @@ import com.jme3.effect.ParticleMesh;
 import com.jme3.effect.shapes.EmitterBoxShape;
 import com.jme3.effect.shapes.EmitterSphereShape;
 import com.jme3.material.Material;
-import com.jme3.material.RenderState.BlendMode;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
@@ -24,13 +23,25 @@ final class Effects {
         ParticleEmitter emitter = new ParticleEmitter(picture, ParticleMesh.Type.Triangle, count);
         Material material = new Material(assets, "Common/MatDefs/Misc/Particle.j3md");
         material.setTexture("Texture", assets.loadTexture("Textures/Effects/" + picture + ".png"));
-        material.getAdditionalRenderState().setBlendMode(glowing ? BlendMode.AlphaAdditive : BlendMode.Alpha);
+        if (glowing) {
+            Blending.glow(material);
+        } else {
+            Blending.cover(material);
+        }
         emitter.setMaterial(material);
         emitter.setInWorldSpace(true);
         emitter.setParticlesPerSec(0f);
         emitter.setShadowMode(ShadowMode.Off);
         emitter.setRandomAngle(true);
         return emitter;
+    }
+
+    /** @return the brightest color of the same hue. Particles keep bytes, so more than 1 would start again at 0. */
+    static ColorRGBA brightest(ColorRGBA color) {
+        float most = Math.max(color.r, Math.max(color.g, color.b));
+        ColorRGBA bright = color.mult(1f / Math.max(most, 0.01f));
+        bright.a = color.a;
+        return bright;
     }
 
     ParticleEmitter dust() {
@@ -64,8 +75,8 @@ final class Effects {
         e.setShape(new EmitterBoxShape(new Vector3f(-0.3f, -0.04f, -0.04f), new Vector3f(0.3f, 0.04f, 0.04f)));
         e.setStartSize(0.17f);
         e.setEndSize(0.03f);
-        e.setStartColor(new ColorRGBA(3f, 1.5f, 0.35f, 0.9f));
-        e.setEndColor(new ColorRGBA(1.2f, 0.12f, 0.02f, 0f));
+        e.setStartColor(new ColorRGBA(1f, 0.6f, 0.16f, 0.9f));
+        e.setEndColor(new ColorRGBA(1f, 0.12f, 0.02f, 0f));
         e.setLowLife(0.12f);
         e.setHighLife(0.30f);
         e.setGravity(0f, 0f, 0f);
@@ -78,8 +89,8 @@ final class Effects {
         e.setShape(new EmitterSphereShape(Vector3f.ZERO, 0.4f));
         e.setStartSize(0.24f);
         e.setEndSize(0.10f);
-        e.setStartColor(new ColorRGBA(1.4f, 1.05f, 0.2f, 1f));
-        e.setEndColor(new ColorRGBA(1.2f, 0.7f, 0.1f, 0f));
+        e.setStartColor(new ColorRGBA(1f, 0.8f, 0.16f, 1f));
+        e.setEndColor(new ColorRGBA(1f, 0.6f, 0.08f, 0f));
         e.setLowLife(0.6f);
         e.setHighLife(1.1f);
         e.setGravity(0f, 5f, 0f);
@@ -95,7 +106,7 @@ final class Effects {
         e.setShape(new EmitterSphereShape(Vector3f.ZERO, 0.3f));
         e.setStartSize(0.26f);
         e.setEndSize(0.03f);
-        e.setStartColor(color.mult(2.2f));
+        e.setStartColor(brightest(color));
         e.setEndColor(new ColorRGBA(color.r, color.g, color.b, 0f));
         e.setLowLife(0.25f);
         e.setHighLife(0.6f);

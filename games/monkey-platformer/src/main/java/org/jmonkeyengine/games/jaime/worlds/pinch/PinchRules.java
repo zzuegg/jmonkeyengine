@@ -1,12 +1,15 @@
 package org.jmonkeyengine.games.jaime.worlds.pinch;
 
 import com.jme3.asset.AssetManager;
+import com.jme3.math.ColorRGBA;
+import com.jme3.math.Vector3f;
 import com.jme3.scene.Node;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.entity.Entity;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.world.Level;
 import org.jmonkeyengine.games.jaime.worlds.WorldRules;
+import org.jmonkeyengine.games.shared.world.DaylightState;
 
 /**
  * The beach of the first boss. Markers: "bigpinch" is where he waits and the middle of his arena (radius), and "rock" is
@@ -26,6 +29,21 @@ public final class PinchRules extends WorldRules {
     @Override
     public Node scene(AssetManager assets) {
         return test ? new TestArena(assets).build() : null;
+    }
+
+    /** The sun is low, over the wreck. */
+    @Override
+    public void light(DaylightState daylight) {
+        daylight.setSun(new Vector3f(-.80f, -.42f, .30f), new ColorRGBA(5.2f, 3.95f, 2.75f, 1));
+        daylight.setSkyColors(new ColorRGBA(.13f, .22f, .52f, 1), new ColorRGBA(.98f, .62f, .40f, 1), new ColorRGBA(.14f, .22f, .30f, 1));
+        daylight.setClouds(new ColorRGBA(1.25f, .86f, .66f, 1), new ColorRGBA(.44f, .36f, .50f, 1), .48f);
+    }
+
+    @Override
+    public void start(Session session) {
+        if (!test) {
+            session.getSounds().loop("shore", null, .10f, 0);
+        }
     }
 
     @Override

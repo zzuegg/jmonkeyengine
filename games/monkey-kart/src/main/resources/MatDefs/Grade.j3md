@@ -1,0 +1,18 @@
+MaterialDef Grade {
+    MaterialParameters {
+        Int NumSamples
+        Int NumSamplesDepth
+        Texture2D Texture
+        Float Contrast
+        Float Saturation
+    }
+    Technique {
+        VertexShader GLSL300 GLSL150 : Common/MatDefs/Post/Post.vert
+        FragmentShader GLSL300 GLSL150 : MatDefs/Grade.frag
+        WorldParameters {
+        }
+        Defines {
+            NUM_SAMPLES : NumSamples
+        }
+    }
+}

@@ -4,27 +4,15 @@ import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
-import com.jme3.scene.Geometry;
-import com.jme3.scene.Node;
-import com.jme3.scene.Spatial;
-import java.util.Set;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.Sounds;
 import org.jmonkeyengine.games.jaime.entity.Entity;
 import org.jmonkeyengine.games.jaime.entity.Puppet;
 import org.jmonkeyengine.games.jaime.world.Level;
-import org.jmonkeyengine.games.shared.monkey.Fur;
 
 /** Somebody from the harbor. Sleeps wherever the Hush came over him, and wakes up when light reaches him. */
 final class Villager extends Entity {
 
-    /** What the friends and the bandits wear, but nobody else. */
-    private static final Set<String> COSTUME = Set.of("Mask", "MaskEnds", "Sack", "SackTie", "Hat", "HatEdge", "Badge", "Sash", "SashEnds",
-            "Goggles", "GoggleCups", "Lenses", "Pin", "Tools", "Handle");
-    private static final ColorRGBA[] FURS = {new ColorRGBA(1.5f, 1.1f, .8f, 1), new ColorRGBA(.55f, .5f, .5f, 1), new ColorRGBA(1.2f, 1.25f, 1.35f, 1),
-        new ColorRGBA(1.3f, .75f, .5f, 1)};
-    private static final ColorRGBA[] CLOTHES = {new ColorRGBA(.35f, 1.1f, 1.2f, 1), new ColorRGBA(1.5f, .55f, .4f, 1), new ColorRGBA(1.4f, 1.1f, .4f, 1),
-        new ColorRGBA(.6f, .7f, 1.7f, 1)};
     private static final float GREETS = 6;
 
     private final LightField field;
@@ -44,34 +32,16 @@ final class Villager extends Entity {
         place = marker.position().clone();
         home = facing = marker.yaw();
         late = .6f + .5f * FastMath.sin(place.x * 3 + place.z);
-        puppet = dress(session, marker.text("who", "Bandit"), place);
+        puppet = create(session, marker.text("who", "Skipper"), place);
         node.attachChild(puppet.getModel());
         node.setLocalTranslation(place);
-        puppet.play("Defeat", 0);
+        puppet.play("Sleep", 0);
     }
 
-    /** One of the cast without its costume, in colors and a size that depend on the place. */
-    static Puppet dress(Session session, String who, Vector3f place) {
-        Puppet puppet = new Puppet(session.getAssets(), session.getCamera(), who);
-        int look = Math.abs(Math.round(place.x * 7 + place.z * 13));
-        ColorRGBA fur = FURS[look % FURS.length];
-        ColorRGBA cloth = CLOTHES[look / FURS.length % CLOTHES.length];
-        Fur shells = puppet.getModel().getControl(Fur.class);
-        if (shells != null) {
-            shells.getMaterial().setColor("BaseColor", fur);
-        }
-        for (Spatial s : ((Node) puppet.getModel()).descendantMatches(Spatial.class)) {
-            if (s.getName() != null && COSTUME.contains(s.getName())) {
-                s.setCullHint(Spatial.CullHint.Always);
-            } else if (s instanceof Geometry g && g.getMaterial() != null) {
-                String material = g.getMaterial().getName();
-                if ("Fur".equals(material) || "Cloth".equals(material)) {
-                    g.setMaterial(g.getMaterial().clone());
-                    g.getMaterial().setColor("BaseColor", "Fur".equals(material) ? fur : cloth);
-                }
-            }
-        }
-        puppet.getModel().setLocalScale(.86f + .05f * (look % 5));
+    /** Villagers of one shape differ a little in size, depending on their place. */
+    static Puppet create(Session session, String who, Vector3f place) {
+        Puppet puppet = new Puppet(session.getAssets(), session.getCamera(), "Villager" + who);
+        puppet.getModel().setLocalScale(1.02f + .06f * FastMath.sin(place.x * 7 + place.z * 13));
         return puppet;
     }
 
@@ -87,10 +57,10 @@ final class Villager extends Entity {
         if (now != up) {
             up = now;
             if (up) {
-                gesture("Victory", 2);
+                gesture("Cheer", 2);
                 session.getSounds().pitch(Sounds.Id.CHIME, place, 1.5f);
             } else {
-                puppet.play("Defeat", .4f);
+                puppet.play("Sleep", .4f);
             }
         }
         Vector3f to = session.getPlayer().getPosition().subtract(place);

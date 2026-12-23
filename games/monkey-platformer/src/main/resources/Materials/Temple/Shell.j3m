@@ -1,0 +1,7 @@
+Material Shell : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.10 0.22 0.16 1.0
+        SecondColor : 0.55 0.62 0.25 1.0
+        Roughness : 0.4
+    }
+}

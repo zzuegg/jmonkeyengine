@@ -170,8 +170,8 @@ def west(t):
         t.lamps((mx, my, 9.2), t.post(x, y), 1.4)
     for x, y, k in ((-47.5, -2.9, "Barrel"), (-48.3, -3.7, "Barrel"), (-31.5, -3.9, "Crate"), (-29.6, 9.8, "Barrel")):
         t.prop("Cove/" + k, (x, y, 0), x)
-    t.dweller("Kiki", -37.2, -4.6, 0.8)
-    t.dweller("Bandit", -42.8, 8.0, -0.4)
+    t.dweller("Granny", -37.2, -4.6, 0.8)
+    t.dweller("Lamplighter", -42.8, 8.0, -0.4)
     # Farther out, for the lanterns of later worlds
     t.deck("far west", FAR_WEST, [((-72, -6), (-60, -6)), ((-72, -6), (-72, 6)), ((-72, 6), (-60, 6))], [(-66, -6, 0)])
     t.pier((-50, 0), (-60, 0))
@@ -213,8 +213,8 @@ def north_west(t):
     t.stand("dunes", -54, 44, 15, np.pi / 2)
     t.marker("travel", "travel Shifting Dunes", (-60, 47, 0), 1.57, world="ShiftingDunes")
     t.ring(-60, 47, 3.0, 8)
-    t.dweller("Dash", -22.6, 33.0, 0.7)
-    t.dweller("Bandit", -31.2, 39.0, 0.2)
+    t.dweller("Skipper", -22.6, 33.0, 0.7)
+    t.dweller("Kid", -31.2, 39.0, 0.2)
     a, b, c = t.post(-22.0, 27.0), t.post(-22.5, 40.0), t.post(-39.4, 37.2)
     t.lamps(a, b, 1.0)
     t.lamps(b, c, 1.2)
@@ -234,7 +234,7 @@ def north_east(t):
     # Everyone sits around the conductor, one in each direction, and the ways in are between them
     t.prop("Harbor/Podium", (cx, cy, 0.44), np.pi)
     t.marker("conductor", "conductor", (cx, cy, 1.02), np.pi, group="band")
-    for k, (who, what, dx, dy) in enumerate((("Bandit", "Drum", -2.0, 0), ("Kiki", "Marimba", 0, 2.0), ("Dash", "Horn", 2.0, 0), ("NanaOrang", "Bass", 0, -2.0))):
+    for k, (who, what, dx, dy) in enumerate((("Skipper", "Drum", -2.0, 0), ("Granny", "Marimba", 0, 2.0), ("Kid", "Horn", 2.0, 0), ("Lamplighter", "Bass", 0, -2.0))):
         d = -unit(np.array([dx, dy], float))
         turn = np.arctan2(d[0], -d[1])
         t.prop("Harbor/" + what, (cx + dx, cy + dy, 0.44), turn)
@@ -274,8 +274,8 @@ def east(t):
     t.marker("travel", "travel Frostcap Springs", (39.2, -1.0, 0), -1.0, world="FrostcapSprings")
     t.mangoes((31, -1.5), (37, -1.5), 4)
     t.mangoes((42, 0), (49, 0), 4)
-    t.dweller("Bandit", 41.0, 4.6, -0.6)
-    t.dweller("Dash", 32.5, -6.0, 0.9)
+    t.dweller("Skipper", 41.0, 4.6, -0.6)
+    t.dweller("Kid", 32.5, -6.0, 0.9)
     for x, y, k in ((29.3, -9.6, "Crate"), (30.2, -10.6, "Crate"), (29.4, -10.7, "Barrel"), (41.0, 10.6, "Barrel"), (48.8, 0.0 + 3.4, "Crate")):
         t.prop("Cove/" + k, (x, y, 0), x)
     a, b, c = t.post(30.0, -4.4), t.post(41.4, -4.6), t.post(41.0, 8.4)

@@ -1,0 +1,6 @@
+Material Eye : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.01 0.01 0.015 1.0
+        Roughness : 0.08
+    }
+}

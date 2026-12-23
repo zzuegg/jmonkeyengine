@@ -6,6 +6,7 @@ import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import org.jmonkeyengine.games.shared.level.LevelLoader;
 import org.jmonkeyengine.games.shared.world.DaylightState;
 import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
@@ -14,7 +15,8 @@ import org.jmonkeyengine.games.shared.world.GrassField;
 /** Loads the levels that were made by the art scripts, and lights them. */
 final class IslandScenery {
 
-    private static final String GROUND = "Nature/Ground";
+    /** The kinds of ground whose first layer is grass. */
+    private static final Set<String> MEADOWS = Set.of("Nature/Ground", "Temple/Ground");
     private static final String GRASS = "Nature/Grass";
 
     private IslandScenery() {
@@ -35,7 +37,7 @@ final class IslandScenery {
         org.jmonkeyengine.games.shared.level.Level level = loader.load("Levels/" + name + "/" + name + ".gltf");
         List<Geometry> terrain = new ArrayList<>();
         for (Geometry g : level.getColliders()) {
-            if (GROUND.equals(g.getMaterial().getName())) {
+            if (g.getMaterial().getName() != null && MEADOWS.contains(g.getMaterial().getName())) {
                 terrain.add(g);
             }
         }
