@@ -88,6 +88,7 @@ class CrowdGeometry extends InstancedGeometry {
     private MatParamOverride bakedParam;
     private MatParamOverride bakedMapParam;
     private VertexBuffer skinData;
+    private final List<Geometry> visible = new ArrayList<>();
     private int numVisible = 0;
 
     /**
@@ -334,6 +335,7 @@ class CrowdGeometry extends InstancedGeometry {
 
     private void clearInstances() {
         numVisible = 0;
+        visible.clear();
         for (CrowdPart part : parts) {
             part.included = false;
         }
@@ -390,6 +392,7 @@ class CrowdGeometry extends InstancedGeometry {
                 skin[2] = member.isBaked() ? 1f : 0f;
                 skins.put(skin);
             }
+            visible.add(geometry);
             numVisible++;
         }
         if (cam != null) {
@@ -459,6 +462,11 @@ class CrowdGeometry extends InstancedGeometry {
     @Override
     public int getNumVisibleInstances() {
         return numVisible;
+    }
+
+    @Override
+    public Geometry getVisibleInstance(int index) {
+        return visible.get(index);
     }
 
     @Override
