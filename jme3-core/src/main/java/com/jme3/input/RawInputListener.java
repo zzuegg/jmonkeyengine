@@ -96,4 +96,30 @@ public interface RawInputListener {
      */
     public void onTouchEvent(TouchEvent evt);
 
+    /**
+     * Invoked when text was entered. Only happens between
+     * {@link InputManager#startTextInput()} and {@link InputManager#stopTextInput()}.
+     *
+     * @param evt information about the event
+     */
+    public default void onTextInput(TextInputEvent evt) {
+    }
+
+    /**
+     * Invoked when the text changes that is being composed with an input method.
+     *
+     * @param evt information about the event
+     */
+    public default void onTextEditing(TextEditingEvent evt) {
+    }
+
+    /**
+     * Invoked when a gamepad is used to move through a user interface. Only
+     * happens if this is {@link InputManager#setNavigationEventsEnabled(boolean) enabled}.
+     *
+     * @param evt information about the event
+     */
+    public default void onNavigation(NavigationEvent evt) {
+    }
+
 }

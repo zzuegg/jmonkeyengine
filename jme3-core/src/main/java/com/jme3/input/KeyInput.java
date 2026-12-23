@@ -566,4 +566,53 @@ public interface KeyInput extends Input {
      * @return the name of the key
      */
     public String getKeyName(int key);
+
+    /**
+     * Starts to report entered text to
+     * {@link RawInputListener#onTextInput(com.jme3.input.event.TextInputEvent)}.
+     *
+     * @return false if this isn't supported. Then the {@link InputManager}
+     * derives the text from the key events.
+     */
+    public default boolean startTextInput() {
+        return false;
+    }
+
+    /**
+     * Stops to report entered text.
+     */
+    public default void stopTextInput() {
+    }
+
+    /**
+     * Sets where the text is entered. See
+     * {@link InputManager#setTextInputArea(int, int, int, int, int)}.
+     *
+     * @param x           the left edge
+     * @param y           the bottom edge
+     * @param width       the width
+     * @param height      the height
+     * @param caretOffset the distance of the caret from the left edge
+     */
+    public default void setTextInputArea(int x, int y, int width, int height, int caretOffset) {
+    }
+
+    /**
+     * Returns the text in the clipboard of the operating system.
+     *
+     * @return the text, empty if there is none, or null if this isn't supported
+     */
+    public default String getClipboardText() {
+        return null;
+    }
+
+    /**
+     * Copies a text to the clipboard of the operating system.
+     *
+     * @param text the text (not null)
+     * @return false if this isn't supported
+     */
+    public default boolean setClipboardText(String text) {
+        return false;
+    }
 }
