@@ -1,0 +1,11 @@
+Material Basalt : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        ColorMap : Repeat Textures/Caldera/Basalt_Color.png
+        SurfaceMap : Repeat Textures/Caldera/Basalt_Surface.png
+        Triplanar : true
+        Tiling : 0.22
+        BaseColor : 1.5 1.5 1.6 1.0
+        TintVariation : 0.28
+        Roughness : 0.85
+    }
+}

@@ -1,0 +1,13 @@
+Material Sky : MatDefs/Nature/Sky.j3md {
+    MaterialParameters {
+        CloudNoise : Repeat Textures/Nature/CloudNoise.png
+        SunColor : 1.0 0.62 0.34 1.0
+        Zenith : 0.10 0.09 0.27 1.0
+        Horizon : 0.88 0.40 0.24 1.0
+        Sea : 0.20 0.12 0.18 1.0
+        CloudLight : 1.15 0.62 0.46 1.0
+        CloudShade : 0.20 0.13 0.25 1.0
+        Coverage : 0.50
+        CloudSpeed : 0.0022
+    }
+}

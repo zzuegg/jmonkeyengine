@@ -96,6 +96,7 @@ public class DaylightState extends BaseAppState {
     private final ColorRGBA sunColor = new ColorRGBA(4.7f, 4.15f, 3.35f, 1f);
     private float seaHeight;
     private boolean seaEnabled = true;
+    private String skyName = "Materials/Nature/Sky.j3m";
 
     private DirectionalLight sun;
     private Geometry sky;
@@ -151,6 +152,24 @@ public class DaylightState extends BaseAppState {
     }
 
     /**
+     * Returns the color and brightness of the sun.
+     *
+     * @return the live color, to be set before the state is attached
+     */
+    public ColorRGBA getSunColor() {
+        return sunColor;
+    }
+
+    /**
+     * Sets another sky. Has to be called before the state is attached.
+     *
+     * @param name the asset name of a material that uses {@code MatDefs/Nature/Sky.j3md}
+     */
+    public void setSky(String name) {
+        this.skyName = name;
+    }
+
+    /**
      * Returns the post processor, to add more filters.
      *
      * @return the processor, or null before initialization
@@ -182,7 +201,7 @@ public class DaylightState extends BaseAppState {
         AssetManager assets = app.getAssetManager();
         sun = new DirectionalLight(sunDirection, sunColor);
 
-        Material skyMaterial = assets.loadMaterial("Materials/Nature/Sky.j3m");
+        Material skyMaterial = assets.loadMaterial(skyName);
         skyMaterial.setVector3("SunDirection", sunDirection);
         skyMaterial.setFloat("SunDisc", 0f);
         skyMaterial.setFloat("Brightness", AMBIENT_BOOST);

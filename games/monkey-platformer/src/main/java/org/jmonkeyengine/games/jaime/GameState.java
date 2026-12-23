@@ -61,6 +61,7 @@ public final class GameState extends BaseAppState {
             PlainScenery.add(assets, scene, app.getViewPort());
         } else {
             daylight = IslandScenery.daylight(level.getSeaLevel(), quality);
+            rules.light(daylight);
             getStateManager().attach(daylight);
         }
         sounds = new Sounds(assets, app.getAudioRenderer() == null);

@@ -1,0 +1,5 @@
+Material Lava : MatDefs/Caldera/Lava.j3md {
+    MaterialParameters {
+        Noise : Repeat Textures/Caldera/LavaNoise.png
+    }
+}

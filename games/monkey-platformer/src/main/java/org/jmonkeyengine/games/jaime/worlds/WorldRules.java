@@ -8,6 +8,7 @@ import org.jmonkeyengine.games.jaime.entity.Entity;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.world.Level;
 import org.jmonkeyengine.games.jaime.worlds.caldera.CalderaRules;
+import org.jmonkeyengine.games.shared.world.DaylightState;
 
 /**
  * What is special about one world. Every world has its own package below this one, so that worlds can be
@@ -35,6 +36,11 @@ public class WorldRules {
      */
     public Node scene(AssetManager assets) {
         return null;
+    }
+
+    /** Sets the mood of the light, before it is switched on. Levels that are built in code don't use it. */
+    public void light(DaylightState daylight) {
+        // a warm late morning
     }
 
     /** The music that plays when the level starts, or null if the rules play their own. */

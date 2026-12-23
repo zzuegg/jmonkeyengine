@@ -1,10 +1,12 @@
 package org.jmonkeyengine.games.jaime.worlds.caldera;
 
+import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Matrix4f;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
+import com.jme3.scene.Geometry;
 import com.jme3.scene.Spatial;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.Sounds;
@@ -30,6 +32,7 @@ final class Piston extends Entity implements Beating {
     private final Vector3f now = new Vector3f();
     private final boolean rises;
     private float tremble;
+    private float heat;
 
     Piston(Session session, Level.Marker marker) {
         model = marker.node();
@@ -43,6 +46,13 @@ final class Piston extends Entity implements Beating {
         now.set(start);
         collision.moveTo(now, Quaternion.IDENTITY, 0);
         session.getLevel().getWorld().add(collision);
+        model.depthFirstTraversal(s -> {
+            if (s instanceof Geometry g && Looks.VEIN.equals(g.getMaterial().getName())) {
+                Material own = g.getMaterial().clone();        // its edge says when this one moves
+                own.setName("Edge of a piston");
+                g.setMaterial(own);
+            }
+        });
     }
 
     @Override
@@ -54,6 +64,8 @@ final class Piston extends Entity implements Beating {
         collision.moveTo(now, Quaternion.IDENTITY, Session.STEP);
         // it shivers before it moves
         tremble = pattern.changesAfter(heart.getBeat()) ? Math.max(0, heart.getPhase() * 2 - 1) : 0;
+        boolean soon = pattern.at(heart.getBeat() + 1) > to;
+        heat = soon ? .3f + 2.4f * heart.getPhase() * heart.getPhase() : to > from ? 2.7f * (1 - heart.getPhase()) + .3f : .25f;
         if (heart.isBeat() && rises && to > from && session.getPlayer().getPosition().distanceSquared(now) < 900) {
             session.getSounds().play(Sounds.Id.POUND_HIT, now, .25f, .03f);
             session.getEffects().dust(now, 3, 1, new ColorRGBA(.5f, .42f, .38f, .5f));
@@ -70,5 +82,6 @@ final class Piston extends Entity implements Beating {
         Vector3f p = new Vector3f().interpolateLocal(before, now, alpha).addLocal(offset);
         p.x += tremble * .025f * FastMath.sin(session.getTime() * 90);
         model.setLocalTranslation(p);
+        Looks.heat(model, heat);
     }
 }
