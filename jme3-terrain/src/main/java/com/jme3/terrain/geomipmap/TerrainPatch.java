@@ -115,7 +115,8 @@ public class TerrainPatch extends Geometry {
     protected Vector3f worldTranslationCached;
     protected Vector3f worldScaleCached;
 
-    protected float[] lodEntropy;
+    protected volatile float[] lodEntropy;
+    private volatile int heightChanges;
 
     public TerrainPatch() {
         super("TerrainPatch");
@@ -198,6 +199,10 @@ public class TerrainPatch extends Geometry {
      * This calculation is slow, so don't use it often.
      */
     public void generateLodEntropies() {
+        lodEntropy = calculateLodEntropies();
+    }
+
+    private float[] calculateLodEntropies() {
         float[] entropies = new float[getMaxLod()+1];
         for (int i = 0; i <= getMaxLod(); i++){
             int curLod = (int) Math.pow(2, i);
@@ -206,14 +211,21 @@ public class TerrainPatch extends Geometry {
             entropies[i] = EntropyComputeUtil.computeLodEntropy(mesh, ib);
         }
 
-        lodEntropy = entropies;
+        return entropies;
     }
 
     public float[] getLodEntropies(){
-        if (lodEntropy == null){
-            generateLodEntropies();
+        float[] entropies = lodEntropy;
+        if (entropies == null){
+            int changes = heightChanges;
+            entropies = calculateLodEntropies();
+            lodEntropy = entropies;
+            if (changes != heightChanges) {
+                // The terrain was edited while another thread calculated the level of detail.
+                lodEntropy = null;
+            }
         }
-        return lodEntropy;
+        return entropies;
     }
 
     public float[] getHeightMap() {
@@ -320,6 +332,9 @@ public class TerrainPatch extends Geometry {
         floatBuffer.clear();
         geomap.writeVertexArray(floatBuffer, stepScale, false);
         vertexBuffer.setUpdateNeeded();
+        // New hills can need more detail.
+        heightChanges++;
+        lodEntropy = null;
     }
 
     /**
