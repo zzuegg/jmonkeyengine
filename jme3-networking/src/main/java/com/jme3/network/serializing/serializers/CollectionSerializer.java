@@ -96,11 +96,11 @@ public class CollectionSerializer extends Serializer {
         if (length == 0) return;
 
         Iterator it = collection.iterator();
-        Class elementClass = it.next().getClass();
-        while (it.hasNext()) {
+        Class elementClass = getClass(it.next());
+        while (elementClass != null && it.hasNext()) {
             Object obj = it.next();
 
-            if (obj.getClass() != elementClass) {
+            if (getClass(obj) != elementClass) {
                 elementClass = null;
                 break;
             }
@@ -120,5 +120,9 @@ public class CollectionSerializer extends Serializer {
                 Serializer.writeClassAndObject(buffer, elem);
             }
         }
+    }
+
+    private static Class getClass(Object element) {
+        return element == null ? null : element.getClass();
     }
 }
