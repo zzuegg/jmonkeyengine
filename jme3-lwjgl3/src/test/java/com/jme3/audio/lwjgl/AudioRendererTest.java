@@ -37,11 +37,15 @@ import com.jme3.audio.AudioData;
 import com.jme3.audio.AudioKey;
 import com.jme3.audio.AudioNode;
 import com.jme3.audio.AudioSource;
+import com.jme3.audio.AudioStream;
 import com.jme3.audio.Environment;
 import com.jme3.audio.Listener;
+import com.jme3.audio.SeekableStream;
 import com.jme3.audio.openal.ALAudioRenderer;
 import com.jme3.audio.openal.EFX;
 import com.jme3.util.BufferUtils;
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import org.junit.jupiter.api.AfterEach;
@@ -149,12 +153,72 @@ public class AudioRendererTest {
     }
 
     @Test
+    public void playbackTimeOfLoopingStreamFollowsTheSound() throws Exception {
+        // 1.7 seconds, which is no multiple of the size of the stream buffers.
+        AudioNode node = node(stream(level(0.5f, 1.7f), true));
+        node.setLooping(true);
+        node.play();
+
+        float time = 0;
+        for (int i = 0; i < 40; i++) {
+            alc.render(0.1f);
+            time += 0.1f;
+            waitForDecoder();
+            // Both ends of the sound are the same moment.
+            float difference = Math.abs(time % 1.7f - node.getPlaybackTime());
+            assertEquals(0f, Math.min(difference, 1.7f - difference), 0.01f, "after " + time + " seconds");
+        }
+    }
+
+    @Test
+    public void playbackTimeFollowsAChangeOfTheTimeOffset() throws Exception {
+        AudioNode node = node(stream(level(0.5f, 6f), true));
+        node.play();
+        renderInSteps(1f);
+
+        node.setTimeOffset(0);
+        renderInSteps(2.5f);
+
+        // What was in the queue is heard first.
+        assertTrue(node.getPlaybackTime() < 2f, "time is " + node.getPlaybackTime());
+    }
+
+    @Test
+    public void loopingStreamHasNoGaps() throws Exception {
+        AudioNode node = node(stream(level(0.5f, 0.33f), true));
+        node.setLooping(true);
+        node.play();
+        alc.render(0.1f);
+
+        for (int i = 0; i < 20; i++) {
+            float quietest = Float.MAX_VALUE;
+            for (float sample : alc.render(0.1f)) {
+                quietest = Math.min(quietest, sample);
+            }
+            assertEquals(0.5f, quietest / gain, TOLERANCE);
+            waitForDecoder();
+        }
+    }
+
+    @Test
     public void reverbDecayLimitIsApplied() {
         Environment environment = new Environment();
         environment.setDecayHfLimit(false);
         renderer.setEnvironment(environment);
 
         verify(efx).alEffecti(anyInt(), eq(EFX.AL_REVERB_DECAY_HFLIMIT), eq(0));
+    }
+
+    private void renderInSteps(float seconds) throws InterruptedException {
+        for (float time = 0; time < seconds; time += 0.25f) {
+            alc.render(0.25f);
+            waitForDecoder();
+        }
+    }
+
+    /** Lets the decoder thread, which runs every 50 ms, do its work at least once. */
+    private static void waitForDecoder() throws InterruptedException {
+        Thread.sleep(110);
     }
 
     private static AudioNode node(AudioData data) {
@@ -170,6 +234,14 @@ public class AudioRendererTest {
         data.put(samples).flip();
         buffer.updateData(data);
         return buffer;
+    }
+
+    private static AudioStream stream(byte[] samples, boolean seekable) {
+        AudioStream stream = new AudioStream();
+        stream.setupFormat(1, 16, RATE);
+        InputStream in = seekable ? new SeekableSamples(samples) : new ByteArrayInputStream(samples);
+        stream.updateData(in, samples.length / (2f * RATE));
+        return stream;
     }
 
     /** Samples of a constant level, as the renderer changes nothing but the volume. */
@@ -189,5 +261,17 @@ public class AudioRendererTest {
             max = Math.max(max, Math.abs(sample));
         }
         return max / gain;
+    }
+
+    private static class SeekableSamples extends ByteArrayInputStream implements SeekableStream {
+
+        SeekableSamples(byte[] samples) {
+            super(samples);
+        }
+
+        @Override
+        public void setTime(float time) {
+            pos = Math.min(count, Math.round(time * RATE) * 2);
+        }
     }
 }

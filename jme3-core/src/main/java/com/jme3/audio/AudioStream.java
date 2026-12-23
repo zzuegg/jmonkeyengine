@@ -197,10 +197,22 @@ public class AudioStream extends AudioData implements Closeable {
         return in instanceof SeekableStream;
     }
 
+    /**
+     * (Internal use only) Returns up to which position the renderer has read
+     * the sound. {@link #setTime(float)} changes it.
+     *
+     * @return the position in bytes
+     */
     public int getUnqueuedBufferBytes() {
         return unqueuedBuffersBytes;
     }
 
+    /**
+     * (Internal use only) Sets up to which position the renderer has read the
+     * sound.
+     *
+     * @param unqueuedBuffers the position in bytes
+     */
     public void setUnqueuedBufferBytes(int unqueuedBuffers) {
         this.unqueuedBuffersBytes = unqueuedBuffers;
     }
@@ -210,8 +222,7 @@ public class AudioStream extends AudioData implements Closeable {
             ((SeekableStream) in).setTime(time);
             eof = false;
             
-            // TODO: when we actually support seeking, this will need to be properly set.
-            unqueuedBuffersBytes = 0; 
+            unqueuedBuffersBytes = Math.round(time * getSampleRate()) * getChannels() * getBitsPerSample() / 8;
         } else {
             throw new IllegalStateException(
                     "Cannot use setTime on a stream that "
