@@ -1,0 +1,502 @@
+/*
+ * Copyright (c) 2026 jMonkeyEngine
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are
+ * met:
+ *
+ * * Redistributions of source code must retain the above copyright
+ *   notice, this list of conditions and the following disclaimer.
+ *
+ * * Redistributions in binary form must reproduce the above copyright
+ *   notice, this list of conditions and the following disclaimer in the
+ *   documentation and/or other materials provided with the distribution.
+ *
+ * * Neither the name of 'jMonkeyEngine' nor the names of its contributors
+ *   may be used to endorse or promote products derived from this software
+ *   without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+ * TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+ * LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+ * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+package com.jme3.renderer.framegraph;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.jme3.asset.AssetManager;
+import com.jme3.asset.DesktopAssetManager;
+import com.jme3.export.binary.BinaryExporter;
+import com.jme3.material.Material;
+import com.jme3.math.ColorRGBA;
+import com.jme3.renderer.Camera;
+import com.jme3.renderer.RenderManager;
+import com.jme3.renderer.Renderer;
+import com.jme3.renderer.ViewPort;
+import com.jme3.renderer.framegraph.technique.BucketSky;
+import com.jme3.renderer.framegraph.technique.ForwardLighting;
+import com.jme3.system.NullRenderer;
+import com.jme3.texture.FrameBuffer;
+import com.jme3.texture.Image.Format;
+import com.jme3.texture.Texture2D;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.function.Consumer;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class FrameGraphTest {
+
+    private static final TextureDesc COLOR = TextureDesc.screen(Format.RGBA16F);
+
+    private final AssetManager assetManager = new DesktopAssetManager(true);
+    private final List<String> log = new ArrayList<>();
+    private final RecordingRenderer renderer = new RecordingRenderer();
+    private RenderManager renderManager;
+    private ViewPort viewPort;
+    private FrameGraph graph;
+
+    private static final class RecordingRenderer extends NullRenderer {
+        private FrameBuffer bound;
+        private final List<int[]> viewPorts = new ArrayList<>();
+
+        @Override
+        public void setFrameBuffer(FrameBuffer fb) {
+            bound = fb;
+        }
+
+        @Override
+        public void setViewPort(int x, int y, int width, int height) {
+            viewPorts.add(new int[]{x, y, width, height});
+        }
+    }
+
+    /** A technique whose passes are given by the test. */
+    private static class TestTechnique extends RenderTechnique {
+        private final Consumer<FrameGraphBuilder> passes;
+        private int builds;
+        private int initialized;
+        private int cleaned;
+
+        TestTechnique(Consumer<FrameGraphBuilder> passes) {
+            this.passes = passes;
+        }
+
+        @Override
+        protected void initialize(AssetManager assetManager, RenderManager renderManager) {
+            initialized++;
+        }
+
+        @Override
+        protected void build(FrameGraphBuilder builder) {
+            builds++;
+            passes.accept(builder);
+        }
+
+        @Override
+        protected void cleanup(RenderManager renderManager) {
+            cleaned++;
+        }
+    }
+
+    @BeforeEach
+    void setUp() {
+        renderManager = new RenderManager(renderer);
+        viewPort = renderManager.createMainView("main", new Camera(320, 240));
+        viewPort.setClearFlags(true, true, true);
+        renderManager.notifyReshape(320, 240);
+        graph = new FrameGraph(assetManager);
+        viewPort.setPipeline(graph);
+    }
+
+    private void render() {
+        renderManager.renderViewPort(viewPort, 0.1f);
+    }
+
+    /** Reads the scene color and publishes a new one, like a typical effect. */
+    private TestTechnique effect(String name) {
+        return new TestTechnique(b -> {
+            FrameTexture in = b.get(FrameKeys.SCENE_COLOR);
+            FrameTexture out = b.createTexture(name, COLOR);
+            b.addPass(name).read(in).write(out).execute(ctx -> {
+                assertNotSame(ctx.getTexture(in), ctx.getFrameBuffer().getColorTarget().getTexture());
+                log.add(name);
+            });
+            b.publish(FrameKeys.SCENE_COLOR, out);
+        });
+    }
+
+    private Material blitMaterial() {
+        return new Material(assetManager, "Common/MatDefs/Blit/Blit.j3md");
+    }
+
+    private List<String> passNames() {
+        List<String> names = new ArrayList<>();
+        for (FramePass pass : graph.findInstance(viewPort).getPasses()) {
+            names.add(pass.getName());
+        }
+        return names;
+    }
+
+    private int textureCount() {
+        return graph.findInstance(viewPort).getPool().size();
+    }
+
+    @Test
+    void defaultGraphRendersStraightToTheOutput() {
+        render();
+        assertEquals(Arrays.asList("Opaque", "Sky", "Transparent"), passNames());
+        assertEquals(0, textureCount());
+        assertNull(renderer.bound);
+    }
+
+    @Test
+    void lastFullscreenPassRendersStraightToTheOutput() {
+        Material material = blitMaterial();
+        graph.setTechnique(RenderSlots.TONE_MAPPING, new TestTechnique(b -> {
+            FrameTexture out = b.createTexture("Out", COLOR);
+            b.addPass("ToneMap").write(out).fullscreen(material)
+                    .texture("Texture", b.get(FrameKeys.SCENE_COLOR));
+            b.publish(FrameKeys.SCENE_COLOR, out);
+        }));
+        render();
+        assertEquals(Arrays.asList("Opaque", "Sky", "Transparent", "ToneMap"), passNames());
+        assertEquals(2, textureCount(), "scene color and depth");
+    }
+
+    @Test
+    void overlayViewPortIsBlendedWithTheOutput() {
+        Material material = blitMaterial();
+        graph.setTechnique(RenderSlots.TONE_MAPPING, new TestTechnique(b -> {
+            FrameTexture out = b.createTexture("Out", COLOR);
+            b.addPass("ToneMap").write(out).fullscreen(material)
+                    .texture("Texture", b.get(FrameKeys.SCENE_COLOR));
+            b.publish(FrameKeys.SCENE_COLOR, out);
+        }));
+        viewPort.setClearColor(false);
+        render();
+        assertEquals("Present", passNames().get(4));
+    }
+
+    @Test
+    void unusedPassesAreSkipped() {
+        graph.setTechnique(RenderSlots.EFFECTS, new TestTechnique(b -> {
+            FrameTexture a = b.createTexture("A", COLOR);
+            FrameTexture c = b.createTexture("C", COLOR);
+            b.addPass("A").write(a).execute(ctx -> log.add("A"));
+            b.addPass("C").read(a).write(c).execute(ctx -> log.add("C"));
+            b.addPass("Kept").keep().execute(ctx -> log.add("Kept"));
+        }));
+        render();
+        assertEquals(Arrays.asList("Kept"), log);
+        assertTrue(graph.describe(viewPort).contains("(skipped, not used) A"));
+    }
+
+    @Test
+    void texturesAreSharedWhenTheirUseDoesNotOverlap() {
+        for (int i = 0; i < 6; i++) {
+            graph.addTechnique(RenderSlots.EFFECTS, effect("E" + i));
+        }
+        render();
+        assertEquals(Arrays.asList("E0", "E1", "E2", "E3", "E4", "E5"), log);
+        assertEquals(3, textureCount(), "depth and two color textures");
+    }
+
+    @Test
+    void techniquesAreOnlyBuiltWhenSomethingChanged() {
+        TestTechnique technique = effect("E");
+        graph.setTechnique(RenderSlots.EFFECTS, technique);
+        render();
+        render();
+        assertEquals(1, technique.builds);
+        technique.invalidate();
+        render();
+        assertEquals(2, technique.builds);
+        renderManager.notifyReshape(640, 480);
+        render();
+        assertEquals(3, technique.builds);
+        assertEquals(1, technique.initialized);
+    }
+
+    @Test
+    void replacingATechniqueNeedsNoOtherChange() {
+        TestTechnique first = effect("First");
+        TestTechnique second = effect("Second");
+        graph.setTechnique(RenderSlots.EFFECTS, effect("Before"));
+        graph.setTechnique(RenderSlots.BLOOM, first);
+        graph.setTechnique(RenderSlots.TONE_MAPPING, effect("After"));
+        render();
+        graph.setTechnique(RenderSlots.BLOOM, second);
+        render();
+        first.setEnabled(true);
+        second.setEnabled(false);
+        render();
+        assertEquals(Arrays.asList("Before", "First", "After", "Before", "Second", "After", "Before", "After"), log);
+        assertEquals(1, first.cleaned);
+        assertEquals(0, second.cleaned);
+    }
+
+    @Test
+    void unsupportedTechniqueFallsBackToTheAlternative() {
+        TestTechnique unsupported = new TestTechnique(b -> {
+            throw new AssertionError("must not be used");
+        }) {
+            @Override
+            public boolean isSupported(Renderer renderer) {
+                return false;
+            }
+        };
+        TestTechnique alternative = effect("Alternative");
+        graph.setTechnique(RenderSlots.REFLECTIONS, unsupported, alternative);
+        render();
+        assertEquals(Arrays.asList("Alternative"), log);
+        assertSame(alternative, graph.getTechnique(RenderSlots.REFLECTIONS));
+        assertEquals(0, unsupported.initialized);
+    }
+
+    @Test
+    void techniqueCanAddPassesToOtherSlots() {
+        graph.setTechnique(RenderSlots.TONE_MAPPING, effect("ToneMap"));
+        graph.setTechnique(RenderSlots.ANTI_ALIASING, new RenderTechnique() {
+            @Override
+            protected void declare(Requirements requirements) {
+                requirements.needs(FrameKeys.VELOCITY);
+                requirements.before(RenderSlots.LIGHTING, b -> {
+                    assertTrue(b.isNeeded(FrameKeys.VELOCITY));
+                    b.addPass("First").keep().execute(ctx -> log.add("First"));
+                });
+                requirements.after(RenderSlots.TONE_MAPPING, b -> effect("Last").build(b));
+            }
+
+            @Override
+            protected void build(FrameGraphBuilder builder) {
+            }
+        });
+        render();
+        assertEquals(Arrays.asList("First", "ToneMap", "Last"), log);
+    }
+
+    @Test
+    void historyHoldsThePreviousFrame() {
+        List<Texture2D> written = new ArrayList<>();
+        List<Boolean> valid = new ArrayList<>();
+        TestTechnique technique = new TestTechnique(b -> {
+            FrameHistory history = b.createHistory("History", COLOR);
+            b.addPass("Accumulate").read(history.previous()).write(history.current()).execute(ctx -> {
+                if (ctx.isHistoryValid(history)) {
+                    assertSame(written.get(written.size() - 1), ctx.getTexture(history.previous()));
+                }
+                valid.add(ctx.isHistoryValid(history));
+                written.add((Texture2D) ctx.getFrameBuffer().getColorTarget().getTexture());
+            });
+            b.publish(FrameKeys.SCENE_COLOR, history.current());
+        });
+        graph.setTechnique(RenderSlots.ANTI_ALIASING, technique);
+        render();
+        render();
+        technique.invalidate();
+        render();
+        technique.setEnabled(false);
+        render();
+        technique.setEnabled(true);
+        render();
+        render();
+        assertEquals(Arrays.asList(false, true, true, false, true), valid);
+        assertNotSame(written.get(0), written.get(1));
+        assertSame(written.get(0), written.get(2));
+    }
+
+    @Test
+    void historyKeepsThePassThatWritesItAlive() {
+        graph.setTechnique(RenderSlots.EFFECTS, new TestTechnique(b -> {
+            FrameHistory history = b.createHistory("Exposure", TextureDesc.fixed(Format.R16F, 1, 1));
+            FrameTexture out = b.createTexture("Out", COLOR);
+            b.addPass("Apply").read(history.previous()).read(b.get(FrameKeys.SCENE_COLOR)).write(out)
+                    .execute(ctx -> log.add("Apply"));
+            b.addPass("Measure").read(b.get(FrameKeys.SCENE_COLOR)).write(history.current())
+                    .execute(ctx -> log.add("Measure"));
+            b.publish(FrameKeys.SCENE_COLOR, out);
+        }));
+        render();
+        assertEquals(Arrays.asList("Apply", "Measure"), log);
+    }
+
+    @Test
+    void conditionalPassKeepsItsResult() {
+        boolean[] dirty = {false};
+        TestTechnique technique = new TestTechnique(b -> {
+            FrameTexture table = b.createPersistentTexture("Table", TextureDesc.fixed(Format.RGBA16F, 64, 16));
+            FrameTexture out = b.createTexture("Out", COLOR);
+            b.addPass("Table").write(table).onlyIf(() -> dirty[0]).execute(ctx -> log.add("Table"));
+            b.addPass("Use").read(table).write(out).execute(ctx -> log.add("Use"));
+            b.publish(FrameKeys.SCENE_COLOR, out);
+        });
+        graph.setTechnique(RenderSlots.EFFECTS, technique);
+        render();
+        render();
+        technique.invalidate();
+        render();
+        dirty[0] = true;
+        render();
+        assertEquals(Arrays.asList("Table", "Use", "Use", "Use", "Table", "Use"), log);
+    }
+
+    @Test
+    void conditionalPassCannotRenderToATransientTexture() {
+        graph.setTechnique(RenderSlots.EFFECTS, new TestTechnique(b -> {
+            FrameTexture out = b.createTexture("Out", COLOR);
+            b.addPass("Wrong").write(out).onlyIf(() -> true).execute(ctx -> { });
+            b.publish(FrameKeys.SCENE_COLOR, out);
+        }));
+        assertMessage("does not keep its contents");
+    }
+
+    @Test
+    void errorsNameTheTechniqueAndTheMissingResource() {
+        graph.setTechnique(RenderSlots.LIGHTING, null);
+        assertMessage("BucketSky (slot Sky) needs 'SceneColor'");
+        assertMessage("BucketSky (slot Sky) needs 'SceneColor'");
+        graph.setTechnique(RenderSlots.LIGHTING, new ForwardLighting());
+        render();
+    }
+
+    @Test
+    void readingATextureThatWasNeverWrittenIsAnError() {
+        graph.setTechnique(RenderSlots.EFFECTS, new TestTechnique(b -> {
+            FrameTexture out = b.createTexture("Out", COLOR);
+            b.addPass("P").read(b.createTexture("Empty", COLOR)).write(out).execute(ctx -> { });
+            b.publish(FrameKeys.SCENE_COLOR, out);
+        }));
+        assertMessage("'Empty', which no earlier pass has written");
+    }
+
+    @Test
+    void undeclaredReadIsAnError() {
+        graph.setTechnique(RenderSlots.EFFECTS, new TestTechnique(b -> {
+            FrameTexture color = b.get(FrameKeys.SCENE_COLOR);
+            b.addPass("P").keep().execute(ctx -> ctx.getTexture(color));
+        }));
+        assertMessage("without declaring it");
+    }
+
+    private void assertMessage(String expected) {
+        String message = assertThrows(FrameGraphException.class, this::render).getMessage();
+        assertTrue(message.contains(expected), message);
+    }
+
+    @Test
+    void sizesFollowTheAreaOfTheViewPortAndTheScale() {
+        viewPort.getCamera().setViewPort(0.5f, 1f, 0f, 1f);
+        graph.setRenderScale(0.5f);
+        int[] size = new int[4];
+        graph.setTechnique(RenderSlots.EFFECTS, new TestTechnique(b -> {
+            FrameTexture out = b.createTexture("Half", TextureDesc.screen(Format.RGBA16F, 0.5f));
+            b.addPass("P").write(out).keep().execute(ctx -> {
+                size[0] = ctx.getWidth();
+                size[1] = ctx.getHeight();
+                size[2] = ctx.getFrameBuffer().getWidth();
+                size[3] = ctx.getCamera().getWidth();
+            });
+        }));
+        render();
+        assertEquals("[40, 60, 40, 160]", Arrays.toString(size));
+        assertEquals("Present", passNames().get(passNames().size() - 1));
+        assertEquals("[160, 0, 160, 240]",
+                Arrays.toString(renderer.viewPorts.get(renderer.viewPorts.size() - 1)));
+        assertEquals(320, viewPort.getCamera().getWidth());
+    }
+
+    @Test
+    void viewPortsShareTheTexturesOfOneGraph() {
+        graph.setTechnique(RenderSlots.EFFECTS, effect("E"));
+        render();
+        int count = textureCount();
+        ViewPort second = renderManager.createMainView("second", new Camera(320, 240));
+        renderManager.notifyReshape(320, 240);
+        second.setClearFlags(true, true, true);
+        second.setPipeline(graph);
+        renderManager.renderViewPort(second, 0.1f);
+        assertEquals(count, textureCount());
+        assertEquals(2, log.size());
+    }
+
+    @Test
+    void customSlots() {
+        RenderSlot custom = new RenderSlot("Custom");
+        graph.addSlotAfter(RenderSlots.BLOOM, custom);
+        graph.setTechnique(custom, effect("Custom"));
+        graph.setTechnique(RenderSlots.BLOOM, effect("Bloom"));
+        graph.setTechnique(RenderSlots.TONE_MAPPING, effect("ToneMap"));
+        render();
+        assertEquals(Arrays.asList("Bloom", "Custom", "ToneMap"), log);
+        assertThrows(IllegalArgumentException.class, () -> graph.addSlotAfter(custom, RenderSlots.BLOOM));
+    }
+
+    @Test
+    void techniqueBelongsToOneSlot() {
+        TestTechnique technique = effect("E");
+        graph.setTechnique(RenderSlots.BLOOM, technique);
+        graph.setTechnique(RenderSlots.BLOOM, technique);
+        assertThrows(IllegalArgumentException.class, () -> graph.setTechnique(RenderSlots.EFFECTS, technique));
+        assertThrows(IllegalArgumentException.class,
+                () -> new FrameGraph(assetManager).setTechnique(RenderSlots.BLOOM, technique));
+        graph.removeTechnique(technique);
+        graph.setTechnique(RenderSlots.EFFECTS, technique);
+        render();
+        assertEquals(0, technique.cleaned);
+    }
+
+    @Test
+    void savedGraphKeepsItsSetup() {
+        graph.setRenderScale(0.75f);
+        graph.addSlotBefore(RenderSlots.BLOOM, new RenderSlot("Custom"));
+        graph.getTechnique(RenderSlots.SKY).setEnabled(false);
+        graph.setTechnique(RenderSlots.TRANSPARENCY, null);
+        FrameGraph loaded = BinaryExporter.saveAndLoad(assetManager, graph);
+        assertEquals(0.75f, loaded.getRenderScale());
+        assertEquals(graph.getSlots(), loaded.getSlots());
+        assertEquals(ForwardLighting.class, loaded.getTechnique(RenderSlots.LIGHTING).getClass());
+        assertFalse(loaded.getTechnique(BucketSky.class).isEnabled());
+        assertNull(loaded.getTechnique(RenderSlots.TRANSPARENCY));
+        viewPort.setPipeline(loaded);
+        render();
+    }
+
+    @Test
+    void cleanupFreesEverythingAndTheGraphStaysUsable() {
+        TestTechnique technique = effect("E");
+        graph.setTechnique(RenderSlots.EFFECTS, technique);
+        render();
+        TransientPool pool = graph.findInstance(viewPort).getPool();
+        graph.cleanup(renderManager);
+        assertEquals(0, pool.size());
+        assertEquals(1, technique.cleaned);
+        render();
+        assertEquals(2, technique.initialized);
+    }
+
+    @Test
+    void clearingTargetsToDifferentColorsIsAnError() {
+        graph.setTechnique(RenderSlots.EFFECTS, new TestTechnique(b -> b.addPass("P")
+                .write(b.createTexture("A", COLOR), ColorRGBA.Red)
+                .write(b.createTexture("B", COLOR), ColorRGBA.Blue)
+                .execute(ctx -> { })));
+        assertMessage("different colors");
+    }
+}

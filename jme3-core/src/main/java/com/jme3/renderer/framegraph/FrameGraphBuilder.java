@@ -1,0 +1,313 @@
+/*
+ * Copyright (c) 2026 jMonkeyEngine
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are
+ * met:
+ *
+ * * Redistributions of source code must retain the above copyright
+ *   notice, this list of conditions and the following disclaimer.
+ *
+ * * Redistributions in binary form must reproduce the above copyright
+ *   notice, this list of conditions and the following disclaimer in the
+ *   documentation and/or other materials provided with the distribution.
+ *
+ * * Neither the name of 'jMonkeyEngine' nor the names of its contributors
+ *   may be used to endorse or promote products derived from this software
+ *   without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+ * TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+ * LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+ * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+package com.jme3.renderer.framegraph;
+
+import com.jme3.math.ColorRGBA;
+import com.jme3.renderer.ViewPort;
+import com.jme3.texture.Image.Format;
+import com.jme3.texture.Texture2D;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+/**
+ * Passed to {@link RenderTechnique#build(FrameGraphBuilder)} to describe a frame.
+ */
+public final class FrameGraphBuilder {
+
+    private static final ColorRGBA TRANSPARENT = new ColorRGBA(0f, 0f, 0f, 0f);
+
+    final List<FramePass> passes = new ArrayList<>();
+    final List<FrameHistory> histories = new ArrayList<>();
+    final Map<FrameHistory, RenderTechnique> historyOwners = new HashMap<>();
+    final Set<FrameKey<?>> needs = new HashSet<>();
+    private final Map<FrameKey<?>, Object> published = new HashMap<>();
+    private final FrameGraph graph;
+    private final ViewPort viewPort;
+    private final int outputWidth;
+    private final int outputHeight;
+    private int width;
+    private int height;
+
+    // The step that is being built.
+    private RenderSlot slot;
+    private RenderTechnique technique;
+    private String owner = "the frame graph";
+
+    FrameGraphBuilder(FrameGraph graph, ViewPort viewPort, int width, int height,
+            int outputWidth, int outputHeight) {
+        this.graph = graph;
+        this.viewPort = viewPort;
+        this.width = width;
+        this.height = height;
+        this.outputWidth = outputWidth;
+        this.outputHeight = outputHeight;
+    }
+
+    void begin(RenderSlot slot, RenderTechnique technique) {
+        this.slot = slot;
+        this.technique = technique;
+        this.owner = technique + " (slot " + slot + ")";
+    }
+
+    String getOwner() {
+        return owner;
+    }
+
+    /**
+     * Returns the latest published value of a key.
+     *
+     * @param <T> the type of the value
+     * @param key the key (not null)
+     * @return the value (not null)
+     * @throws FrameGraphException if nothing has been published yet
+     */
+    public <T> T get(FrameKey<T> key) {
+        T value = find(key);
+        if (value == null) {
+            throw new FrameGraphException(owner + " needs '" + key
+                    + "', but no technique in an earlier slot has published it. Published so far: "
+                    + published.keySet());
+        }
+        return value;
+    }
+
+    /**
+     * Returns the latest published value of a key, if there is one.
+     *
+     * @param <T> the type of the value
+     * @param key the key (not null)
+     * @return the value, or null
+     */
+    public <T> T find(FrameKey<T> key) {
+        return key.getType().cast(published.get(key));
+    }
+
+    /**
+     * Publishes a value for the techniques that follow, replacing the previous one.
+     *
+     * @param <T> the type of the value
+     * @param key the key (not null)
+     * @param value the value (not null)
+     */
+    public <T> void publish(FrameKey<T> key, T value) {
+        published.put(key, key.getType().cast(Objects.requireNonNull(value, "value")));
+    }
+
+    /**
+     * Tests whether any active technique asked for a key in
+     * {@link RenderTechnique#declare(RenderTechnique.Requirements)}. Use it to skip
+     * work that nobody needs.
+     *
+     * @param key the key (not null)
+     * @return true if the value is needed
+     */
+    public boolean isNeeded(FrameKey<?> key) {
+        return needs.contains(key);
+    }
+
+    /**
+     * Adds a pass. Passes run in the order they are added.
+     *
+     * @param name a name for error messages, profilers and debuggers (not null)
+     * @return the new pass
+     */
+    public FramePass addPass(String name) {
+        FramePass pass = new FramePass(name, owner);
+        passes.add(pass);
+        return pass;
+    }
+
+    /**
+     * Creates a texture that only exists during the frame. Its contents are
+     * undefined until a pass writes to it.
+     *
+     * @param name a name for error messages (not null)
+     * @param desc the size and format (not null)
+     * @return a new handle
+     */
+    public FrameTexture createTexture(String name, TextureDesc desc) {
+        return new FrameTexture(name, desc.resolve(width, height), FrameTexture.Kind.TRANSIENT, null);
+    }
+
+    /**
+     * Creates a texture that can be read again in the next frame.
+     *
+     * @param name a name that is unique within the technique (not null)
+     * @param desc the size and format (not null)
+     * @return the pair of textures
+     */
+    public FrameHistory createHistory(String name, TextureDesc desc) {
+        return createHistory(name, desc, true);
+    }
+
+    /**
+     * Creates a texture that keeps its contents until the graph changes its size or
+     * format, or stops using it. Together with
+     * {@link FramePass#onlyIf(java.util.function.BooleanSupplier)} this is for
+     * results that are expensive and rarely change, such as lookup tables.
+     *
+     * @param name a name that is unique within the technique (not null)
+     * @param desc the size and format (not null)
+     * @return a new handle
+     */
+    public FrameTexture createPersistentTexture(String name, TextureDesc desc) {
+        return createHistory(name, desc, false).current;
+    }
+
+    private FrameHistory createHistory(String name, TextureDesc desc, boolean swaps) {
+        for (FrameHistory other : histories) {
+            if (other.name.equals(name) && historyOwners.get(other) == technique) {
+                throw new FrameGraphException(owner + " creates the texture '" + name + "' twice");
+            }
+        }
+        FrameHistory history = new FrameHistory(name, desc.resolve(width, height), swaps);
+        histories.add(history);
+        historyOwners.put(history, technique);
+        return history;
+    }
+
+    /**
+     * Makes a texture from outside the graph available to passes. The caller stays
+     * its owner.
+     *
+     * @param name a name for error messages (not null)
+     * @param texture the texture (not null, alias created)
+     * @return a new handle
+     */
+    public FrameTexture importTexture(String name, Texture2D texture) {
+        TextureDesc desc = TextureDesc.fixed(texture.getImage().getFormat(),
+                texture.getImage().getWidth(), texture.getImage().getHeight());
+        FrameTexture handle = new FrameTexture(name, desc, FrameTexture.Kind.IMPORTED, null);
+        handle.physical[0] = texture;
+        handle.physical[1] = texture;
+        return handle;
+    }
+
+    /**
+     * Returns the width that {@link TextureDesc#screen(Format)} refers to.
+     *
+     * @return the width in pixels
+     */
+    public int getWidth() {
+        return width;
+    }
+
+    /**
+     * Returns the height that {@link TextureDesc#screen(Format)} refers to.
+     *
+     * @return the height in pixels
+     */
+    public int getHeight() {
+        return height;
+    }
+
+    /**
+     * Changes the resolution for this technique and the ones that follow. For
+     * techniques that upscale the scene.
+     *
+     * @param width the new width in pixels (at least 1)
+     * @param height the new height in pixels (at least 1)
+     */
+    public void setResolution(int width, int height) {
+        if (width < 1 || height < 1) {
+            throw new IllegalArgumentException("size must be at least 1x1: " + width + "x" + height);
+        }
+        this.width = width;
+        this.height = height;
+    }
+
+    /**
+     * Returns the width of the final image. It differs from {@link #getWidth()} if
+     * the scene is rendered at a different resolution.
+     *
+     * @return the width in pixels
+     */
+    public int getOutputWidth() {
+        return outputWidth;
+    }
+
+    /**
+     * Returns the height of the final image.
+     *
+     * @return the height in pixels
+     */
+    public int getOutputHeight() {
+        return outputHeight;
+    }
+
+    public ViewPort getViewPort() {
+        return viewPort;
+    }
+
+    /**
+     * Returns the slot whose passes are being added.
+     *
+     * @return the slot
+     */
+    public RenderSlot getSlot() {
+        return slot;
+    }
+
+    /**
+     * Returns the format for textures that hold the image of the scene.
+     *
+     * @return the format (not null)
+     */
+    public Format getColorFormat() {
+        return graph.getColorFormat();
+    }
+
+    /**
+     * Returns the format for the depth buffer of the scene.
+     *
+     * @return the format (not null)
+     */
+    public Format getDepthFormat() {
+        return graph.getDepthFormat();
+    }
+
+    /**
+     * Returns the color the image of the scene should start with: the background
+     * color of the view port, or transparent if the view port is drawn on top of
+     * another one.
+     *
+     * @return the color, which follows later changes (not null)
+     */
+    public ColorRGBA getClearColor() {
+        return viewPort.isClearColor() ? viewPort.getBackgroundColor() : TRANSPARENT;
+    }
+}
