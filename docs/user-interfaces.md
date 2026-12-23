@@ -9,6 +9,7 @@ This guide shows how to start. The [README of the module](../jme3-ui/README.md) 
 ## Add it to your game
 
 ```groovy
+def jmeVersion = '3.10.0-SNAPSHOT'
 dependencies {
     implementation "org.jmonkeyengine:jme3-ui:$jmeVersion"
 }
@@ -41,7 +42,7 @@ public class MenuGame extends SimpleApplication {
             ui.getContext().addStyleSheet("Interface/menu.jss");
 
             Label volume = new Label("Volume");
-            Slider slider = new Slider(0f, 1f, 0.8f);
+            Slider slider = new Slider(0f, 1f, app.getListener().getVolume());
             slider.onChange(value -> app.getListener().setVolume(value));
             menu = new UiElement().id("menu").add(
                     new Label("My game").addClass("title"),
@@ -157,12 +158,15 @@ rootNode.attachChild(sign);
 * While a text field has the keyboard, the game does not get the keys that type.
 * A click on a button takes the keyboard focus. If the keys of your game must keep working, call
   `ui.getInput().setFocusedByClicks(false)`.
-* A gamepad moves through menus by itself. [Audio and input](audio-and-input.md) has more about input.
+* A gamepad moves the focus while a dialog or popup is open, or when something has the focus. To let a gamepad use a
+  menu of your own from the start, make it a `Window` and show it with `openModal`.
+
+[Audio and input](audio-and-input.md) has more about input.
 
 ## Tools and editors
 
 The package `com.jme3.ui.editor` has what an editor needs: panels that can be docked, a view of a scene, gizmos to move
-things, properties, and undo. This is a small one:
+things, properties, and undo. This is a small one. `level` must be attached to the root node, which updates it:
 
 <!-- given: UiState ui, Node level -->
 ```java
@@ -188,7 +192,7 @@ ui.getInput().addAction(history.getUndoAction());
 ui.getInput().addAction(history.getRedoAction());
 ```
 
-`new PerformancePanel(this)` shows how long frames take, in any game.
+`ui.getScreen().add(new PerformancePanel(this))` shows how long frames take, in any game.
 
 ## Examples
 

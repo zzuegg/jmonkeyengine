@@ -6,6 +6,9 @@ together. `TerrainQuad`, `WaterFilter`, `SkyFactory` and `ParticleEmitter` are s
 Most effects here exist twice: as a technique for the [frame graph](lighting.md), and as a filter for a
 `FilterPostProcessor`. Use the technique if you have a graph, because some features only work there.
 
+Land and plants are in the module `jme3-terrain`, everything else is in `jme3-effects`, except for the particles, which
+are in `jme3-core`. The example takes a texture from `jme3-testdata`. Use one of your own instead.
+
 ## Land, sea and sky
 
 ```java
@@ -47,7 +50,7 @@ public class WorldGame extends SimpleApplication {
 
         CloudsTechnique clouds = new CloudsTechnique(sky.getAtmosphere());
         FrameGraph graph = new FrameGraph(assetManager);
-        graph.setTechnique(RenderSlots.SHADOWS, new CloudShadowTechnique(clouds));
+        graph.setTechnique(RenderSlots.SHADOWS, new CloudShadowTechnique(clouds)); // before the next one
         graph.addTechnique(RenderSlots.SHADOWS, new CascadedSunShadows(sun));
         graph.setTechnique(RenderSlots.ATMOSPHERE, new AerialPerspectiveTechnique(sky.getAtmosphere()));
         graph.setTechnique(RenderSlots.CLOUDS, clouds);
@@ -82,6 +85,7 @@ public class WorldGame extends SimpleApplication {
 ```
 
 The land starts to load when the game starts, so the first frames show only sea and sky.
+The shadows of the sun end 200 units from the camera. `setDistance` changes that.
 
 ## Terrain
 
@@ -110,7 +114,8 @@ public class SaveIsland {
 }
 ```
 
-Then load it with `new AssetTileSource(assetManager, "Terrains/Island")`.
+Then load it with `new AssetTileSource(assetManager, "Terrains/Island")`. A height map must be a square with 256, 512,
+1024 and so on samples on each side, or one more.
 
 * The material definitions in `Common/MatDefs/Terrain` work. `HideTiling` hides that textures repeat.
 * Change the ground with `setHeight` and `adjustHeight`. The changes are saved with the terrain.
@@ -163,10 +168,10 @@ The sky is much brighter than a screen, so it needs tone mapping.
 | Distant things fade into the air | `AerialPerspectiveTechnique` | `AerialPerspectiveFilter` |
 | Clouds | `CloudsTechnique` | `CloudsFilter` |
 | Shafts of light behind mountains | `AirShadowTechnique` | `AirShadowFilter` |
-| Shadows of clouds | `CloudShadowTechnique` | none |
+| Shadows of clouds | `CloudShadowTechnique`, in the slot of `CascadedSunShadows` and before it | none |
 
-`AirShadowTechnique` goes after the water: `graph.addTechnique(RenderSlots.WATER, new AirShadowTechnique(...))`. If
-the camera flies above the clouds, put `CloudsTechnique` into `RenderSlots.VOLUMETRICS`.
+`AirShadowTechnique` goes after the water: `graph.addTechnique(RenderSlots.WATER, new AirShadowTechnique(...))`.
+If there is an ocean, call its `setSeaLevel(0f)`. If the camera flies above the clouds, put `CloudsTechnique` into `RenderSlots.VOLUMETRICS`.
 
 <!-- given: AtmosphereState sky, CloudsTechnique clouds -->
 ```java
@@ -187,8 +192,12 @@ ocean.setWaterType(WaterType.Tropical);
 ocean.setShadowDistance(200f); // shadows on the water, off by default
 ```
 
+The model has to point along its Z axis. The control replaces its rotation in every frame, so turn the boat with
+`floating.setHeading(angle)`.
+
 For a boat with physics, `ocean.getWaves().getHeight(x, z)` tells the height of the water. The camera can go below the
-surface. Without a frame graph, add `new OceanFilter(ocean)` before the other filters.
+surface. Without a frame graph, add `new OceanFilter(ocean)` to the `FilterPostProcessor`, before all
+other filters except for the `AerialPerspectiveFilter`, which comes first.
 
 ## Particles
 
@@ -208,8 +217,8 @@ sparks.setCollisionEnabled(true);
 rootNode.attachChild(sparks);
 ```
 
-As with `ParticleEmitter`, gravity that points up in numbers pulls particles down. `GpuParticleEmitter.fromParticleEmitter` converts an
-existing emitter.
+As with `ParticleEmitter`, a positive Y in the gravity pulls particles down. `GpuParticleEmitter.fromParticleEmitter`
+converts an existing emitter.
 
 **Collisions and soft edges need the depth of the scene.** Put `new GpuParticlesTechnique()` into
 `RenderSlots.PARTICLES`, or add `new TranslucentBucketFilter(true)` to your `FilterPostProcessor`. Particles only
@@ -223,29 +232,32 @@ Bullet holes, dirt, footprints and signs. A decal is a box that puts a picture o
 
 <!-- given: FrameGraph graph, Texture picture, CollisionResult hit -->
 ```java
-graph.setTechnique(RenderSlots.GEOMETRY, new GBufferGeometry());
 graph.setTechnique(RenderSlots.DECALS, new DecalTechnique());
-graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
+graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting(), new ForwardLighting());
 
 Material holes = new Material(assetManager, Decal.MATERIAL);
 holes.setTexture("ColorMap", picture);
 
 Decal hole = new Decal("Hole", holes, 0.2f, 0.2f, 0.1f);
 hole.placeOn(hit.getContactPoint(), hit.getContactNormal(), 0f);
-hole.setLifetime(60f, 5f); // disappears after a minute, and fades for 5 seconds
+hole.setLifetime(60f, 5f); // gone after a minute, fading in the last 5 seconds
 rootNode.attachChild(hole);
 ```
 
 Use one material for many decals, with their pictures in one texture (`setAtlasTile`). `DecalLayers.receiveNone` keeps
 them off a character. Without deferred lighting, or with `DecalFilter`, decals work too, but shadows may be missing on
-them.
+them. With deferred lighting, objects that it draws with their own shaders get no decals, for example terrain with
+`TerrainLighting`.
 
 ## Limits
 
-* Ocean, particles, clouds and vegetation need OpenGL 3.3, OpenGL ES 3.0 or Vulkan. `Clouds`, `Atmosphere` and
+* Ocean, particles, clouds, decals and vegetation need OpenGL 3.3, OpenGL ES 3.0 or Vulkan. `Clouds`, `Atmosphere` and
   `GpuParticleEmitter` have a method `isSupported` to ask before you use them.
-* `VolumetricLight` fog, clouds and air do not know the depth of transparent objects.
+* Fog, clouds and air are drawn before transparent objects, so distant ones look too clear. With `CloudsTechnique` in
+  `VOLUMETRICS`, clouds can also cover transparent objects that are closer.
+* Ray traced techniques don't know the shape of a `StreamingTerrain`, and don't see plants.
 * The classes for physics have no shape for `StreamingTerrain` yet.
 * The sky has no moon and no stars.
-* Thin grass can shimmer without anti-aliasing.
+* Thin grass can shimmer without anti-aliasing. `TemporalAntiAliasing` can blur plants a little while the wind moves
+  them.
 * There are no measurements on real graphics cards. Clouds, dense grass and the ocean are the parts to watch.

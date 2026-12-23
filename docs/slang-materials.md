@@ -9,6 +9,7 @@ works with Vulkan, OpenGL and OpenGL ES. The engine's own materials, such as `PB
 Add the compiler and its native library for each desktop platform of your game:
 
 ```groovy
+def jmeVersion = '3.10.0-SNAPSHOT'
 dependencies {
     runtimeOnly "org.jmonkeyengine:jme3-slang:$jmeVersion"
     ['linux-x64', 'linux-arm64', 'windows-x64', 'windows-arm64', 'macos-x64', 'macos-arm64'].each { platform ->

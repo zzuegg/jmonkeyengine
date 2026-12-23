@@ -7,6 +7,9 @@ changing one is a single line.
 It is optional. A view port without a graph works as before, and a new graph without techniques draws the same
 picture.
 
+Most techniques are in the module `jme3-effects`. The example takes its light probe from `jme3-testdata`. Use one of
+your own instead.
+
 ## A scene with modern lighting
 
 ```java
@@ -56,26 +59,27 @@ public class LightingGame extends SimpleApplication {
 ```
 
 Give `setTechnique` alternatives after the first technique, like `ForwardLighting` here. The graph uses the first one
-that the computer supports. If it supports none, the slot stays empty.
+that the computer supports. If it supports none, the slot stays empty. The `LIGHTING` slot must never be empty, so end
+its list with `ForwardLighting`, which works everywhere.
 
-The order of the calls does not matter, the slots have a fixed order. These calls work at any time, also while the
-game runs:
+The slots have a fixed order, whatever the order of your calls is. Techniques within one slot run in the order in which
+you added them. You can change the graph while the game runs:
 
 <!-- given: FrameGraph graph, DirectionalLight lamp -->
 ```java
 graph.setTechnique(RenderSlots.BLOOM, new FftBloom(), new MipBloom()); // replace
 graph.setTechnique(RenderSlots.BLOOM, null);                          // empty the slot
-graph.addTechnique(RenderSlots.SHADOWS, new CascadedSunShadows(lamp)); // a second one in the same slot
+graph.addTechnique(RenderSlots.SHADOWS, new CascadedSunShadows(lamp)); // one more in this slot
 graph.getTechnique(ToneMapping.class).setExposure(0.5f);              // change a setting
-System.out.println(graph.describe(viewPort));                         // what is drawn, step by step
+System.out.println(graph.describe(viewPort));                         // after the first frame: all steps
 ```
 
 ## Which technique for what
 
 | Slot | Techniques |
 |---|---|
-| `GEOMETRY` | `GBufferGeometry`, or `VisibilityBuffer` for scenes with very many objects and triangles. Not needed for `DeferredLighting`, which adds the first one by itself |
-| `SHADOWS` | `CascadedSunShadows`, `RayTracedShadows` |
+| `GEOMETRY` | `GBufferGeometry`, or `VisibilityBuffer` for scenes with very many objects and triangles. That one needs the [Slang compiler](slang-materials.md#turn-it-on), so name `GBufferGeometry` as the alternative. The slot can stay empty for `DeferredLighting`, which then fills it by itself |
+| `SHADOWS` | `CascadedSunShadows` for one light such as the sun, up to 200 units away (`setDistance`), `RayTracedShadows` |
 | `AMBIENT_OCCLUSION` | `GroundTruthAmbientOcclusion`, `RayTracedAmbientOcclusion` |
 | `LIGHTING` | `ForwardLighting` (the default), `ForwardPlusLighting`, `DeferredLighting` |
 | `REFLECTIONS` | `ScreenSpaceReflections`, `RayTracedReflections` |
@@ -95,6 +99,9 @@ radius**, because a light without one is computed for every pixel.
 * `DeferredLighting` lights each pixel once. Screen space reflections, contact shadows and the best ambient
   occlusion need it.
 * `ForwardPlusLighting` needs less memory and works with all features of the materials.
+
+Attach lights to the root node if you can. Deferred lighting works for the largest group of objects that have the same
+lights and light probes. All others are drawn with their own shaders, without reflections, contact shadows and decals.
 
 `jme3test.light.TestDeferredLighting` switches between them, with 300 lights.
 
@@ -122,12 +129,13 @@ mist.setDensity(0.2f);
 rootNode.attachChild(mist);
 ```
 
-With `CascadedSunShadows` in the graph, the sun throws beams through windows and trees.
+With `CascadedSunShadows` in the graph, the sun throws beams through windows and trees. The fog ends 100 units from the
+camera, which `setDistance` changes. If there is an [ocean](worlds.md#ocean), call `fog.setSeaLevel(0f)`.
 
 ### Ray tracing
 
-Ray traced techniques need the [Vulkan renderer](vulkan.md) and a graphics card that supports ray tracing, so always
-name an alternative. To see the picture that other players get, start with `-Djme.vulkan.rayTracing=false`.
+Ray traced techniques need the [Vulkan renderer](vulkan.md), the [Slang compiler](slang-materials.md#turn-it-on) and a
+graphics card that supports ray tracing, so always name an alternative. To see the picture that other players get, start with `-Djme.vulkan.rayTracing=false`.
 
 ## Filters and shadow renderers that you already use
 
@@ -138,10 +146,11 @@ processor or the view port as well:
 <!-- import com.jme3.post.Filter; given: FrameGraph graph, Filter waterFilter, SpotLightShadowRenderer lampShadows -->
 ```java
 graph.setTechnique(RenderSlots.WATER, new FilterTechnique(waterFilter));
-graph.addTechnique(RenderSlots.REFLECTIONS, new ProcessorTechnique(lampShadows)); // beside reflections
+graph.addTechnique(RenderSlots.SHADOWS, new ProcessorTechnique(lampShadows)); // beside other shadows
 ```
 
-Shadow renderers darken the lit picture, so they go into a slot after the lighting, not into `SHADOWS`.
+Shadow renderers darken the lit picture, so in the `SHADOWS` slot, `ProcessorTechnique` waits for the lighting by itself.
+It can also be the alternative for `RayTracedShadows`.
 
 ## Your own technique
 
@@ -218,7 +227,7 @@ What to know:
 
 ## Your own materials
 
-`PBRLighting`, `Lighting` and the PBR terrain work with everything here. Other materials are always drawn, but take
+`PBRLighting`, `Lighting` and the PBR terrain work with all lighting techniques. Other materials are always drawn, but take
 part in fewer techniques:
 
 * Without a technique named `GBuffer`, deferred lighting draws an object with its own shader and lights.
@@ -227,6 +236,13 @@ part in fewer techniques:
 
 ## Limits
 
+* If the view port has a scene processor, the translucent bucket is drawn after the whole graph, also after the tone
+  mapping, and looks too bright. `AtmosphereState` and a `FilterPostProcessor` are such processors. Use the transparent
+  bucket instead.
+* With two `CascadedSunShadows` for two lights, objects that are drawn with their own shaders only show the shadows of
+  the last one.
+* Rays don't know the shape of a `StreamingTerrain`, and don't see `Vegetation`. Use `CascadedSunShadows` and
+  `ScreenSpaceReflections` in such worlds.
 * Point and spot lights only have shadows through `ProcessorTechnique` or ray tracing.
 * Multisampling has no effect once the graph has techniques that need the scene as a texture, such as bloom. Use
   `TemporalAntiAliasing`.
