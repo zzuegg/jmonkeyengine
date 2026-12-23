@@ -119,9 +119,9 @@ lamps are possible. Objects need the shadow mode `Cast` or `CastAndReceive`:
 graph.addTechnique(RenderSlots.SHADOWS, new LampShadows());
 ```
 
-The parts of the maps that the screen shows get a higher resolution, so the shadow of a large lamp stays sharp close to
-the camera. That costs some time per pixel, and `setTiled(false)` turns it off. Lamps that move all the time only have
-the coarser maps.
+Where the map of a lamp is much too coarse, the parts of it that the screen shows get a higher resolution. So the shadow
+of a large lamp stays sharp close to the camera. That costs some time per pixel, and `setTiled(false)` turns it off.
+Small lamps and lamps that move all the time only have the coarser maps.
 
 ### Lights with a size
 

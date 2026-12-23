@@ -742,6 +742,7 @@ class TestLampShadows {
         double[] result = measureMotion(tiled ? "closer-tiles" : "closer", 0, 160, 3f, frame -> {
             shadows.setTiled(tiled);
             shadows.setMaxFaceSize(tiled ? 256 : 1024);
+            shadows.setDetail(tiled ? 2f : 1f);
             float distance = 28f * FastMath.pow(0.988f, frame);
             look(0f, distance * 0.8f, distance * 0.6f, 0f, 0f, 0f);
             ((PointLight) root.getLocalLightList().get(0)).setRadius(8f);
