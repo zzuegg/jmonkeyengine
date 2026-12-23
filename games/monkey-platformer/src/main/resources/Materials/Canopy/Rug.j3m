@@ -1,0 +1,7 @@
+Material Rug : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        ColorMap : Repeat Textures/Canopy/Rug_Color.png
+        SurfaceMap : Repeat Textures/Canopy/Rug_Surface.png
+        Tiling : 0.5
+    }
+}

@@ -66,6 +66,20 @@ public final class FlyThrough extends SimpleApplication {
         new Sight("tower", new float[] {10, 17, 14}, new float[] {0, 15, 0}),
         new Sight("dial", new float[] {-1, 52, 14}, new float[] {0, 0, 0}),
     };
+    private static final Sight[] CITY = {
+        new Sight("city", new float[] {-34, 26, -62}, new float[] {0, 6, 0}),
+        new Sight("arrival", new float[] {0, 3, -38}, new float[] {0, 3.5f, 0}),
+        new Sight("plaza", new float[] {8, 4, -14}, new float[] {-3, 2, 0}),
+        new Sight("nest", new float[] {-1.6f, 1.2f, -11.5f}, new float[] {0, .5f, -7}),
+        new Sight("library", new float[] {28, 5.4f, -23}, new float[] {28, 4.2f, -14}),
+        new Sight("arena", new float[] {-24, 5.5f, -7}, new float[] {-27, 2, -17}),
+        new Sight("owl", new float[] {-24, 5, 24}, new float[] {-30, 4.5f, 9}),
+        new Sight("garden", new float[] {24, 10, 7}, new float[] {31, 6.3f, 14}),
+        new Sight("dew", new float[] {4, 8, 24}, new float[] {4, 4.4f, 34}),
+        new Sight("market", new float[] {-6, 15, 11}, new float[] {0, 13, 3}),
+        new Sight("crown", new float[] {-9, 28, -10}, new float[] {2, 24, 2}),
+        new Sight("moss", new float[] {-3.6f, .35f, -31.6f}, new float[] {-3, .25f, -28}),
+    };
     private static final int WARM_UP = 4;
     private static final int FROZEN = 2;
     private static final int STILL = 5;
@@ -133,7 +147,12 @@ public final class FlyThrough extends SimpleApplication {
         File out = new File(args.length > 2 ? args[2] : "build/fly-through");
         out.mkdirs();
         List<String> names = Arrays.asList(args).subList(Math.min(args.length, 4), args.length);
-        List<Sight> sights = Arrays.stream(LEVEL.equals("MangoCove") ? COVE : CARNIVAL).filter(s -> names.isEmpty() || names.contains(s.name)).toList();
+        Sight[] all = switch (LEVEL) {
+            case "MangoCove" -> COVE;
+            case "CanopyCity" -> CITY;
+            default -> CARNIVAL;
+        };
+        List<Sight> sights = Arrays.stream(all).filter(s -> names.isEmpty() || names.contains(s.name)).toList();
         FlyThrough app = new FlyThrough(out, Quality.valueOf(args.length > 3 ? args[3] : "HIGH"), sights);
         AppSettings settings = new AppSettings(true);
         settings.setResolution(args.length > 1 ? Integer.parseInt(args[0]) : 640, args.length > 1 ? Integer.parseInt(args[1]) : 360);
@@ -191,9 +210,11 @@ public final class FlyThrough extends SimpleApplication {
         Vector3f to = new Vector3f(sight.to[0], sight.to[1], sight.to[2]);
         Vector3f ahead = to.subtract(from).normalizeLocal();
         Vector3f side = ahead.cross(Vector3f.UNIT_Y).normalizeLocal();
+        // for the eyes of tiny Jaime a meter is five times as long
+        float speed = sight.name.equals("moss") ? .06f : .3f;
         // Creeps at 0.3 m/s and turns by 1.5 degrees per second. That is less than a pixel per frame, so what jumps
         // is an edge or a highlight that flickers, and not a leaf that passes by.
-        cam.setLocation(from.add(ahead.mult(moved * STEP * .3f)));
+        cam.setLocation(from.add(ahead.mult(moved * STEP * speed)));
         cam.lookAt(cam.getLocation().add(ahead).addLocal(side.mult(FastMath.tan(moved * STEP * 1.5f * FastMath.DEG_TO_RAD))), Vector3f.UNIT_Y);
     }
 

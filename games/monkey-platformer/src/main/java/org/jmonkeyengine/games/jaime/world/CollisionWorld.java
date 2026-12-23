@@ -49,8 +49,20 @@ public final class CollisionWorld {
 
     /** Casts a ray with a unit direction. Returns false if nothing is within the limit. */
     public boolean ray(Vector3f origin, Vector3f direction, float limit, Hit hit) {
+        return ray(origin, direction, limit, hit, false);
+    }
+
+    /** The same for the camera, which looks past some things. */
+    public boolean view(Vector3f origin, Vector3f direction, float limit, Hit hit) {
+        return ray(origin, direction, limit, hit, true);
+    }
+
+    private boolean ray(Vector3f origin, Vector3f direction, float limit, Hit hit, boolean view) {
         hit.mesh = null;
         for (CollisionMesh mesh : meshes) {
+            if (view && !mesh.isHidingView()) {
+                continue;
+            }
             toLocal(mesh, origin);
             inverse.mult(direction, d);
             float t = mesh.ray(o, d, limit, n);

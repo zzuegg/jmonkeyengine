@@ -1,0 +1,6 @@
+Material Pupil : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.012 0.010 0.012 1.0
+        Roughness : 0.08
+    }
+}
