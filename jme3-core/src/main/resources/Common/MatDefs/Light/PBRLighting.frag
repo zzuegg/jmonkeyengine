@@ -1,3 +1,7 @@
+#ifndef CLUSTERED_LIGHTS
+    // The clusters know which light probes are around a point.
+    #undef LOCAL_REFLECTIONS
+#endif
 #import "Common/ShaderLib/GLSLCompat.glsllib"
 
 // enable apis and import PBRLightingUtils
