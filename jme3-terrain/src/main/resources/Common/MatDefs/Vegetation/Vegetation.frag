@@ -44,6 +44,16 @@ void main() {
     surface.fZero *= VEGETATION_REFLECTANCE;
     surface.specularColor *= VEGETATION_REFLECTANCE;
 
+    #ifdef SUN_SHADOWS
+        // Shadows need to know how the surface lies. The normals of leaves and grass only say how
+        // they are lit.
+        vec3 geometryNormal = surface.geometryNormal;
+        #if !defined(IMPOSTOR) && (defined(BLADES) || defined(FIXED_NORMALS))
+            vec3 shape = cross(dFdx(wPosition), dFdy(wPosition));
+            float area = length(shape);
+            surface.geometryNormal = area > 0.0 ? shape / area : geometryNormal;
+        #endif
+    #endif
     vec3 transmitted = vec3(0.0);
     for (int i = 0; i < NB_LIGHTS; i += 3) {
         if (i >= g_LightCount * 3) {
@@ -58,9 +68,17 @@ void main() {
                     lightData0.w, lightData1.w, lightData2.w, lightData2.xyz);
             PBRLightingUtils_computeLightInWorldSpace(
                     surface.position, surface.normal, surface.viewDir, light);
-            transmitted += getTransmittedLight(surface, light);
+            vec3 through = getTransmittedLight(surface, light);
+            #ifdef SUN_SHADOWS
+                through *= SunShadows_getLight(lightData0.w, lightData1.xyz, surface.position,
+                        surface.geometryNormal);
+            #endif
+            transmitted += through;
         #endif
     }
+    #ifdef SUN_SHADOWS
+        surface.geometryNormal = geometryNormal;
+    #endif
     PBRLightingUtils_computeProbesContribution(surface);
 
     gl_FragColor.rgb = surface.directLightContribution;
