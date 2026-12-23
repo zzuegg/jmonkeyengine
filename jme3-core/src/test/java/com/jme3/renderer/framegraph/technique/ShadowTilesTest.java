@@ -312,4 +312,54 @@ public class ShadowTilesTest {
         }).size();
         assertTrue(count > 10, "tiles " + count);
     }
+
+    private void setValid(int level, boolean valid) {
+        tiles.getPlaced().stream().filter(tile -> tile.level == level).forEach(tile -> tile.valid = valid);
+    }
+
+    /** Whole maps can only get small if the tiles that replace them are there. */
+    @Test
+    void countsMissingTiles() {
+        LampShadowMap map = createMap(new PointLight(new Vector3f(), ColorRGBA.White, 30f), 2);
+        assertFalse(tiles.isCovered(map, 2, 1));
+        requireAll(map, 1500f, 1);
+        placeAll(map, 1, 1000);
+        assertTrue(tiles.isCovered(map, 2, 1));
+        assertTrue(tiles.isCovered(map, 4, 1));
+        setValid(2, false);
+        assertFalse(tiles.isCovered(map, 2, 1));
+        assertTrue(tiles.isCovered(map, 4, 1));
+    }
+
+    /** Shaders find a tile only through the coarser one around it, so it can't show more than that. */
+    @Test
+    void tilesBlendInWithTheCoarserOneAroundThem() {
+        LampShadowMap map = createMap(new PointLight(new Vector3f(), ColorRGBA.White, 30f), 2);
+        for (int frame = 1; frame <= 100; frame++) {
+            tiles.require(map, 256, 1f, 0.1f, 0.2f, 1000f, frame);
+            placeAll(map, frame, 1000);
+            tiles.selectBusy(frame, 0);
+            // The coarsest tile is away for some time.
+            setValid(2, frame < 40 || frame >= 50);
+            tiles.updateWeights(map, 2);
+            tiles.updateTable();
+            float limit = 0f;
+            for (float place : tiles.getRoots(map, 2) == null ? new float[0] : tiles.getRoots(map, 2)) {
+                limit = Math.max(limit, place % 1f);
+            }
+            int[] finer = {0};
+            for (ShadowTiles.Tile tile : tiles.getPlaced()) {
+                int place = (tile.position % 64 >> tiles.unitLevel)
+                        + (tile.position / 64 >> tiles.unitLevel) * tiles.columns;
+                for (int i = 0; i < 4; i++) {
+                    float child = tiles.table[place * 4 + i];
+                    finer[0] += child > 0f ? 1 : 0;
+                    assertTrue(child % 1f <= limit + 1e-3f, "frame " + frame + ": " + child % 1f + " of " + limit);
+                    assertTrue(frame != 50 && frame != 40 || child % 1f < 0.07f, "starts with " + child % 1f);
+                    assertTrue(frame != 39 && frame != 100 || child == 0f || child % 1f > 0.95f, "ends with " + child);
+                }
+            }
+            assertTrue(finer[0] > 0);
+        }
+    }
 }

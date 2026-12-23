@@ -74,6 +74,8 @@ final class ShadowTiles {
     /** How many times finer than its whole map tiles must be, so that a lamp gets them. */
     private static final float MIN_GAIN = 2f;
     private static final float KEEP_GAIN = 1.6f;
+    /** How many of the needed tiles must be there, so that whole maps can be small. */
+    private static final float MIN_COVERED = 0.8f;
 
     /** A part of a face. Level 0 is the whole face. */
     static final class Tile {
@@ -97,6 +99,8 @@ final class ShadowTiles {
         boolean valid;
         /** From 0 to 1, how much of the resolution shaders use. */
         private float weight;
+        /** The same, but never more than the coarser tile around it has. */
+        private float shownWeight;
         private int changes;
         /** Whether something in it changes all the time. */
         private boolean busy;
@@ -352,6 +356,73 @@ final class ShadowTiles {
         return lamp != null && lamp.validCount > 0;
     }
 
+    /**
+     * Tests whether shaders can read nearly all tiles of a level that the visible points need.
+     */
+    boolean isCovered(LampShadowMap map, int level, long frame) {
+        Lamp lamp = lamps.get(map);
+        if (lamp == null) {
+            return false;
+        }
+        int[] counts = new int[2];
+        for (Tile root : lamp.roots) {
+            if (root != null) {
+                count(root, level, frame, counts);
+            }
+        }
+        return counts[0] > 0 && counts[1] >= counts[0] * MIN_COVERED;
+    }
+
+    /** Counts the tiles of a level that are needed, and those of them that shaders may read. */
+    private void count(Tile tile, int level, long frame, int[] counts) {
+        if (tile.level == level) {
+            if (tile.ratio * detail * EARLY > 1f && frame - tile.neededFrame <= SEARCH_FRAMES) {
+                counts[0]++;
+                counts[1] += tile.valid ? 1 : 0;
+            }
+        } else if (tile.children != null) {
+            for (Tile child : tile.children) {
+                if (child != null) {
+                    count(child, level, frame, counts);
+                }
+            }
+        }
+    }
+
+    /**
+     * Finds out how much of the resolution of each tile shaders use. Tiles whose coarser tile
+     * is missing can't be found by shaders, so they blend in again when it comes back.
+     *
+     * @param first the level that shaders begin with
+     */
+    void updateWeights(LampShadowMap map, int first) {
+        Lamp lamp = lamps.get(map);
+        if (lamp != null) {
+            for (Tile root : lamp.roots) {
+                if (root != null) {
+                    updateWeights(root, first, 1f);
+                }
+            }
+        }
+    }
+
+    private void updateWeights(Tile tile, int first, float limit) {
+        if (tile.level >= first) {
+            if (limit < 0f) {
+                tile.weight = 0f;
+            }
+            tile.shownWeight = Math.max(Math.min(tile.weight, limit), 0f);
+            limit = tile.valid && limit >= 0f ? tile.shownWeight : -1f;
+        }
+        if (tile.children != null) {
+            for (Tile child : tile.children) {
+                if (child != null) {
+                    updateWeights(child, first, limit);
+                }
+            }
+        }
+    }
+
     /** Returns false if the tile is not needed any more. */
     private boolean update(Tile tile, Lamp lamp, long frame) {
         if (frame - tile.neededFrame > KEPT_FRAMES) {
@@ -595,7 +666,7 @@ final class ShadowTiles {
             return 0;
         }
         return (tile.position % TileAllocator.UNITS >> unitLevel)
-                + (tile.position / TileAllocator.UNITS >> unitLevel) * columns + 1 + tile.weight * 0.99f;
+                + (tile.position / TileAllocator.UNITS >> unitLevel) * columns + 1 + tile.shownWeight * 0.99f;
     }
 
     /**

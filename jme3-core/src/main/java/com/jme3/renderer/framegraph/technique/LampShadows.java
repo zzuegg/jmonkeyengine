@@ -75,6 +75,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
@@ -131,6 +132,10 @@ public class LampShadows extends RenderTechnique {
     private static final int SMALLEST_FACE = 32;
     /** The largest faces of lamps with tiles. The tiles are finer. */
     private static final int TILED_FACE = 256;
+    /** For how many frames tiles can be missing until the faces grow again. */
+    private static final int MISSING_FRAMES = 30;
+    /** After that, the faces stay large for this many frames. */
+    private static final int SMALL_DELAY = 240;
     /** After how many frames without a change of the light its tiles are rendered. */
     private static final int TILE_DELAY = 5;
     /** The part of the texture for all tiles, if all lamps have them. */
@@ -835,7 +840,25 @@ public class LampShadows extends RenderTechnique {
 
     /** Tests whether the tiles of a light are there and used, so that its faces can be small. */
     private boolean isTiled(LampShadowMap m) {
-        return view.tiles != null && view.tiles.isActive(m) && m.tiledFrames >= BLEND_FRAMES;
+        return view.tiles != null && m.small;
+    }
+
+    /**
+     * Decides whether the faces of a lamp can be small. Small faces need other tiles than
+     * large ones, so nearly all of these have to be there before. Otherwise the faces would
+     * have to grow again at once.
+     */
+    private void updateSmall(LampShadowMap m) {
+        boolean active = view.tiles.isActive(m);
+        int size = Math.min(TILED_FACE, m.isAllocated() ? getFaceSize(m.getLevel()) : TILED_FACE);
+        if (active && view.tiles.isCovered(m, view.tiles.getFirstLevel(size), view.frame)) {
+            m.missingFrames = 0;
+            m.small |= m.tiledFrames >= BLEND_FRAMES && view.frame >= m.smallFrame;
+        } else if (m.small && (!active || ++m.missingFrames > MISSING_FRAMES)) {
+            m.small = false;
+            m.missingFrames = 0;
+            m.smallFrame = view.frame + SMALL_DELAY;
+        }
     }
 
     /** Finds out which tiles are needed. */
@@ -874,6 +897,7 @@ public class LampShadows extends RenderTechnique {
             if (!view.tiles.hasTiles(m)) {
                 m.tiledFrames = 0;
             }
+            updateSmall(m);
         }
     }
 
@@ -1045,6 +1069,7 @@ public class LampShadows extends RenderTechnique {
         view.tileRecords.keySet().retainAll(view.records.keySet());
         for (LampShadowMap m : view.visible) {
             int level = m.isAllocated() ? view.tiles.getFirstLevel(getFaceSize(m.getLevel())) : 0;
+            view.tiles.updateWeights(m, level);
             float[] roots = m.isAllocated() ? view.tiles.getRoots(m, level) : null;
             if (roots == null) {
                 view.tileRecords.remove(m.light);
@@ -1085,17 +1110,14 @@ public class LampShadows extends RenderTechnique {
     /** Finds space for a map. Maps out of view make room if needed. */
     private boolean allocate(LampShadowMap m, int level) {
         boolean needed = !m.isAllocated() || m.hasOtherFaces();
-        if (!needed && !canFit(m, level)) {
-            return false;
+        while (!canFit(m, level)) {
+            if (!needed || level <= getSmallestLevel()) {
+                return false;
+            }
+            level--;
         }
         while (!m.allocate(view.allocator, level)) {
-            if (releaseOldest()) {
-                continue;
-            } else if (view.tiles != null && view.tiles.releaseSquare(level, view.frame)) {
-                continue;
-            } else if (level > getSmallestLevel() && needed) {
-                level--;
-            } else {
+            if (!releaseOldest() && (view.tiles == null || !view.tiles.releaseSquare(level, view.frame))) {
                 return false;
             }
         }
@@ -1118,13 +1140,21 @@ public class LampShadows extends RenderTechnique {
         return true;
     }
 
-    /** Tests whether there is enough space for a larger map if all maps out of view are removed. */
+    /**
+     * Tests whether there are enough squares for a map if all maps out of view and all tiles
+     * are removed. Otherwise they would be removed for nothing.
+     */
     private boolean canFit(LampShadowMap m, int level) {
-        int space = TileAllocator.UNITS * TileAllocator.UNITS;
+        BitSet squares = new BitSet();
         for (LampShadowMap other : view.visible) {
-            space -= other.getArea();
+            other.markSquares(squares, level);
         }
-        return space >= m.getFaceCount() << 2 * level;
+        int count = TileAllocator.UNITS >> level;
+        int free = count * count - squares.cardinality();
+        for (int i = 0; i < LampShadowMap.FACES; i++) {
+            free -= m.placement.usesFace(i) ? 1 : 0;
+        }
+        return free >= 0;
     }
 
     @Override

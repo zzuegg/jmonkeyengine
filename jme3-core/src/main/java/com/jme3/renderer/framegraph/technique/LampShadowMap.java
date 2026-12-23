@@ -41,6 +41,7 @@ import com.jme3.renderer.framegraph.LampShadowMaps;
 import com.jme3.renderer.queue.GeometryList;
 import com.jme3.renderer.queue.OpaqueComparator;
 import java.util.Arrays;
+import java.util.BitSet;
 
 /**
  * The shadow map of a point or spot light. It has the six faces of a cube, or one if the
@@ -161,6 +162,12 @@ final class LampShadowMap {
     int stillFrames;
     /** For how many frames it has had tiles, until all of them are used. */
     int tiledFrames;
+    /** Whether its faces are small, because shaders read tiles nearly everywhere. */
+    boolean small;
+    /** For how many frames too many tiles are missing for that. */
+    int missingFrames;
+    /** When its faces may be small again. */
+    long smallFrame;
     /** How many texels its faces have if it has no tiles. */
     float wholeTexels;
     /** The last frame in which the view showed the light. */
@@ -245,6 +252,25 @@ final class LampShadowMap {
     /** Returns how many units of the texture the map takes. */
     int getArea() {
         return isAllocated() ? getFaceCount() << 2 * level : 0;
+    }
+
+    /**
+     * Marks the squares of the texture in which it has a face.
+     *
+     * @param squares receives the squares, numbered as x + y * UNITS
+     * @param squareLevel the base 2 logarithm of their size in units
+     */
+    void markSquares(BitSet squares, int squareLevel) {
+        for (int tile : tiles) {
+            if (tile >= 0) {
+                int count = 1 << Math.max(level - squareLevel, 0);
+                int x = tile % TileAllocator.UNITS >> squareLevel;
+                int y = tile / TileAllocator.UNITS >> squareLevel;
+                for (int i = 0; i < count; i++) {
+                    squares.set(x + (y + i) * TileAllocator.UNITS, x + count + (y + i) * TileAllocator.UNITS);
+                }
+            }
+        }
     }
 
     /** Tests whether the light needs other faces than the map has. */
