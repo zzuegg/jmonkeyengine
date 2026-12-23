@@ -34,6 +34,7 @@ package com.jme3.ui.widget;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.event.EventType;
 import com.jme3.ui.event.PointerEvent;
+import com.jme3.ui.event.UiAction;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -41,7 +42,8 @@ import java.util.function.Consumer;
 
 /**
  * Shows one of several pages, chosen by tabs. Style sheets call it "tab-pane",
- * and what is in it "tab-bar", "tab" and "tab-page".
+ * and what is in it "tab-bar", "tab" and "tab-page". Tabs that do not fit are
+ * reached with the wheel or a menu.
  */
 public class TabPane extends UiElement {
 
@@ -141,18 +143,76 @@ public class TabPane extends UiElement {
         }
     }
 
-    private final UiElement bar = new UiElement("tab-bar");
+    private final UiElement header = new UiElement("tab-header");
+    private final UiElement bar = new Bar();
+    private final Button more = new Button();
     private final UiElement page = new UiElement("tab-page");
     private final List<Tab> tabs = new ArrayList<>();
     private final List<Consumer<? super Tab>> closeListeners = new ArrayList<>();
+    private final List<Consumer<? super Tab>> selectListeners = new ArrayList<>();
     private Tab selected;
+    /** The tab that must come into view once its place is known. */
+    private Tab wanted;
+
+    /** Holds the tabs, and scrolls if there are too many. */
+    private final class Bar extends UiElement {
+        Bar() {
+            super("tab-bar");
+            on(EventType.SCROLL, e -> {
+                if (more.isShown()) {
+                    e.consume();
+                    show(getScrollX() - (e.getDeltaY() - e.getDeltaX()) * 60);
+                }
+            });
+        }
+
+        private float length() {
+            if (tabs.isEmpty()) {
+                return 0;
+            }
+            UiElement last = tabs.get(tabs.size() - 1).button;
+            return last.getX() + last.getWidth();
+        }
+
+        private void show(float x) {
+            setScroll(Math.max(0, Math.min(x, length() - getWidth())), 0);
+        }
+
+        @Override
+        protected void onResized() {
+            super.onResized();
+            boolean tooMany = length() > header.getWidth() + 0.5f;
+            if (more.isShown() != tooMany) {
+                more.setShown(tooMany);
+            }
+            show(getScrollX());
+            if (wanted != null && wanted.pane == TabPane.this) {
+                UiElement button = wanted.button;
+                show(Math.min(button.getX(), Math.max(getScrollX(), button.getX() + button.getWidth() - getWidth())));
+            }
+            if (!tooMany || more.getWidth() > 0) {
+                wanted = null;
+            }
+        }
+    }
 
     /**
      * Creates a pane without pages.
      */
     public TabPane() {
         super("tab-pane");
-        add(bar, page);
+        more.addClass("quiet").add(new Icon("chevron-down"));
+        more.setShown(false);
+        more.onClick(e -> {
+            e.consume();
+            Menu menu = new Menu();
+            for (Tab tab : tabs) {
+                menu.add(new UiAction(tab.title, () -> choose(tab)).checkable(tab == selected));
+            }
+            menu.open(more, Popup.Side.BELOW);
+        });
+        header.add(bar, more);
+        add(header, page);
     }
 
     /**
@@ -228,6 +288,17 @@ public class TabPane extends UiElement {
     }
 
     /**
+     * Calls back when another page is shown.
+     *
+     * @param listener gets the page
+     * @return this pane
+     */
+    public TabPane onSelect(Consumer<? super Tab> listener) {
+        selectListeners.add(listener);
+        return this;
+    }
+
+    /**
      * Shows a page.
      *
      * @param tab a page of this pane
@@ -243,6 +314,11 @@ public class TabPane extends UiElement {
         selected = tab;
         tab.button.setState("selected", true);
         page.add(tab.content);
+        wanted = tab;
+        bar.requestLayout();
+        for (Consumer<? super Tab> listener : new ArrayList<>(selectListeners)) {
+            listener.accept(tab);
+        }
     }
 
     /**
@@ -261,13 +337,5 @@ public class TabPane extends UiElement {
      */
     public List<Tab> getTabs() {
         return Collections.unmodifiableList(tabs);
-    }
-
-    UiElement getBar() {
-        return bar;
-    }
-
-    UiElement getPage() {
-        return page;
     }
 }

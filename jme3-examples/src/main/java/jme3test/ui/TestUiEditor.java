@@ -34,6 +34,7 @@ package jme3test.ui;
 import com.jme3.app.SimpleApplication;
 import com.jme3.bounding.BoundingBox;
 import com.jme3.bounding.BoundingVolume;
+import com.jme3.export.binary.BinaryExporter;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.material.Material;
@@ -74,10 +75,17 @@ import com.jme3.ui.editor.TransformGizmo;
 import com.jme3.ui.editor.ViewGizmo;
 import com.jme3.ui.event.EventType;
 import com.jme3.ui.event.UiAction;
+import com.jme3.ui.widget.FileDialog;
+import com.jme3.ui.widget.Label;
 import com.jme3.ui.widget.Menu;
 import com.jme3.ui.widget.MenuBar;
+import com.jme3.ui.widget.MessageBox;
+import com.jme3.ui.widget.MessageKind;
+import com.jme3.ui.widget.Notifications;
 import com.jme3.ui.widget.RadioGroup;
+import com.jme3.ui.widget.StatusBar;
 import com.jme3.ui.widget.TabPane.Tab;
+import com.jme3.ui.widget.Toolbar;
 import com.jme3.ui.widget.TreeView;
 import java.io.IOException;
 import java.net.URI;
@@ -103,6 +111,8 @@ public class TestUiEditor extends SimpleApplication {
     private PropertyPanel properties;
     private TreeView<Spatial> tree;
     private DockPane dock;
+    private final StatusBar status = new StatusBar();
+    private final Notifications messages = new Notifications();
 
     /**
      * Starts the example.
@@ -190,11 +200,17 @@ public class TestUiEditor extends SimpleApplication {
         UiAction redo = history.getRedoAction();
         ui.getInput().addAction(undo);
         ui.getInput().addAction(redo);
+        UiAction save = new UiAction("Save a copy", () -> save(screen)).shortcut("ctrl+s").icon("save");
+        ui.getInput().addAction(save);
         MenuBar menus = new MenuBar()
-                .addMenu("File", new Menu().add("Quit", this::stop))
+                .addMenu("File", new Menu().add(save).addSeparator().add("Quit", () -> quit(screen)))
                 .addMenu("Edit", new Menu().add(undo).add(redo))
                 .addMenu("View", new Menu().add("Reset layout", () -> resetLayout(layout)));
-        screen.add(menus, dock);
+        Toolbar tools = new Toolbar().add(save).addSeparator().add(undo).add(redo);
+        Label count = new Label("");
+        selection.onChange(items -> count.setText(items.isEmpty() ? "" : items.size() + " selected"));
+        screen.add(menus, tools, dock, status.add(count), messages);
+        status.setText("Drag the title of a panel to move it. Click objects to select them.");
         selection.onChange(this::showSelection);
         selection.set(level.getChild("Crate"));
     }
@@ -229,6 +245,27 @@ public class TestUiEditor extends SimpleApplication {
         dock.dock(new Tab("Timeline", timeline), beside.getPane(), Side.CENTER, 1);
         dock.dock(new Tab("Curves", new UiElement("curves").css("flex-direction: row; gap: 4px")
                 .add(heights.css("flex: 1"), turns.css("flex: 1"))), beside.getPane(), Side.CENTER, 1);
+    }
+
+    private void save(UiRoot screen) {
+        new FileDialog(FileDialog.Mode.SAVE, null).filter("Models", "j3o").setFileName("Level.j3o").onChoose(files -> {
+            try {
+                BinaryExporter.getInstance().save(level, files.get(0).toFile());
+                history.markSaved();
+                messages.show(MessageKind.SUCCESS, "Level saved", files.get(0).toString());
+            } catch (IOException ex) {
+                messages.show(MessageKind.ERROR, "The level can't be saved", ex.toString());
+            }
+        }).openModal(screen);
+    }
+
+    private void quit(UiRoot screen) {
+        if (!history.isModified()) {
+            stop();
+        } else {
+            new MessageBox(MessageKind.QUESTION, "Quit without saving?", "The level has changes that are not saved.")
+                    .option("Quit", this::stop).dangerous().cancel("Cancel").openModal(screen);
+        }
     }
 
     private void resetLayout(String layout) {

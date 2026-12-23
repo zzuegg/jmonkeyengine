@@ -361,7 +361,10 @@ split-pane.horizontal > divider { width: 4px; cursor: ew-resize; }
 split-pane.vertical > divider { height: 4px; cursor: ns-resize; }
 
 tab-pane { background: var(--surface); border-radius: var(--radius); overflow: hidden; min-height: 0; }
-tab-bar { flex-direction: row; background: var(--surface-sunken); min-height: 30px; overflow: hidden; }
+tab-header { flex-direction: row; background: var(--surface-sunken); min-height: 30px;
+    & > button { padding: 4px 8px; border-radius: 0; }
+}
+tab-bar { flex-direction: row; flex: 1; min-width: 0; overflow: hidden; & > tab { flex-shrink: 0; } }
 tab {
     flex-direction: row;
     align-items: center;
@@ -506,7 +509,7 @@ vector-field { flex-direction: row; gap: 4px;
     & .number { padding: 0 4px; }
 }
 
-dock-preview { background: rgba(76, 141, 255, 0.25); border: 2px var(--accent); border-radius: 4px; }
+dock-preview { z-index: 10; background: rgba(76, 141, 255, 0.25); border: 2px var(--accent); border-radius: 4px; }
 
 node-graph { background: #14161a; grid-color: rgba(255, 255, 255, 0.09); }
 graph-node {
@@ -627,3 +630,84 @@ track { flex-direction: row; align-items: center; gap: 8px; padding: 0 10px; fon
 track-color { size: 8px; border-radius: 50%; }
 gradient-editor { width: 240px; gap: 8px; }
 gradient-bar { height: 46px; cursor: pointer; }
+
+/* ------------------------------------------------- dialogs and tool bars */
+
+menu-item mark icon.symbol { opacity: 0.8; }
+message-icon { font-size: 26px; flex-shrink: 0; color: var(--accent-hover);
+    &.success { color: var(--good); }
+    &.warning { color: var(--warning); }
+    &.error { color: var(--bad); }
+}
+message-box { width: 420px;
+    & window-content { padding: 18px 18px 14px 18px; gap: 18px; }
+}
+message-row { flex-direction: row; gap: 14px; }
+message-content { flex: 1; min-width: 0; gap: 10px; padding: 5px 0 0 0; }
+dialog-buttons { flex-direction: row; justify-content: end; gap: 8px;
+    & button { min-width: 84px; }
+}
+file-dialog { size: 760px 480px; }
+file-tools, file-choice { flex-direction: row; gap: 6px; align-items: center;
+    & > text-field { flex: 1; min-width: 0; }
+}
+file-body { flex: 1; min-height: 0; flex-direction: row; gap: 10px;
+    & > table { flex: 1; min-width: 0; }
+    & > places { width: 140px; gap: 1px; }
+    & > places button { justify-content: start; padding: 5px 8px; font: "Interface/Fonts/Inter/Inter-Regular.ttf"; }
+}
+file-name { flex-direction: row; gap: 8px; align-items: center; white-space: nowrap;
+    & icon { color: var(--text-dim); }
+}
+file-dialog .problem { color: var(--bad); }
+
+tool-bar {
+    flex-direction: row;
+    align-items: center;
+    gap: 2px;
+    padding: 4px 6px;
+    background: var(--surface);
+    overflow: hidden;
+    & > * { flex-shrink: 0; }
+    & > button { padding: 6px 8px; }
+    & > button:checked { background: rgba(76, 141, 255, 0.28); border-color: transparent; }
+    & > separator { width: 1px; height: 18px; margin: 0 5px; background: var(--line); }
+    & > space { flex: 1; }
+}
+status-bar {
+    flex-direction: row;
+    align-items: center;
+    gap: 14px;
+    padding: 3px 10px;
+    min-height: 24px;
+    font-size: 12px;
+    color: var(--text-dim);
+    white-space: nowrap;
+    background: var(--surface);
+    & progress { width: 120px; height: 6px; }
+}
+notifications { right: 16px; bottom: 16px; width: 330px; gap: 8px; z-index: 800; }
+notification {
+    flex-direction: row;
+    gap: 10px;
+    padding: 10px 8px 12px 12px;
+    background: #262a33;
+    border: 1px #3f4553;
+    border-radius: 8px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+    opacity: 0;
+    translate: 30px 0;
+    transition: opacity 0.18s ease-out, translate 0.18s ease-out;
+    &:shown { opacity: 1; translate: 0 0; }
+    & message-icon { font-size: 19px; align-self: start; }
+    & > button { padding: 3px; align-self: start; }
+}
+notification-text { flex: 1; min-width: 0; gap: 6px; font-size: 13px;
+    & .notification-title { font: "Interface/Fonts/Inter/Inter-Medium.ttf"; font-size: 14px; }
+    & button { align-self: start; padding: 3px 10px; }
+    & .message { color: var(--text-dim); }
+}
+dock-window { z-index: 5; border-radius: 8px;
+    & window-content { padding: 0; }
+    & window-title { padding: 2px 3px 2px 12px; font-size: 13px; }
+}
