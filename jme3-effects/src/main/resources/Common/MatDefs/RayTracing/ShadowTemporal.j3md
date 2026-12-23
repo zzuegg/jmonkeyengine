@@ -1,0 +1,29 @@
+MaterialDef Ray Traced Shadows Temporal {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Visibility
+        Texture2D Surface
+        Texture2D PreviousSurface
+        Texture2D PreviousVisibility
+        Texture2D PreviousLength
+        Texture2D Depth
+        Texture2D Velocity
+        Matrix4 InverseViewProjection
+        Matrix4 PreviousViewProjection
+        Vector3 PreviousLocation
+        Vector3 PreviousForward
+        Boolean HistoryValid
+        Float MaxLength
+    }
+
+    Technique {
+        VertexShader   Slang : Common/ShaderLib/Fullscreen.slang
+        FragmentShader Slang : Common/MatDefs/RayTracing/ShadowTemporal.slang
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            HAS_VELOCITY : Velocity
+        }
+    }
+}

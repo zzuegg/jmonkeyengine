@@ -58,9 +58,10 @@ import java.util.Objects;
  * shadows.setLight(sun);
  * graph.setTechnique(RenderSlots.REFLECTIONS, new ProcessorTechnique(shadows));
  * </pre>
- * Use {@link RenderSlots#REFLECTIONS} or a custom slot after
- * {@link RenderSlots#LIGHTING}, since the processor draws over the lit scene. The
- * processor must not be added to the view port as well. It belongs to one view port,
+ * The processor draws over the lit scene. In a slot before {@link RenderSlots#LIGHTING} it
+ * therefore runs right after the lighting. This makes shadow maps usable as the
+ * replacement for a technique in {@link RenderSlots#SHADOWS} that the hardware
+ * doesn't support. The processor must not be added to the view port as well. It belongs to one view port,
  * so the graph cannot be shared between view ports. Processors that replace the output
  * of the view port, such as {@link com.jme3.post.FilterPostProcessor}, are not
  * supported here.
@@ -72,6 +73,7 @@ public class ProcessorTechnique extends RenderTechnique {
     private ViewPort viewPort;
     private int width;
     private int height;
+    private boolean waitingForScene;
 
     /**
      * Wraps a processor.
@@ -128,7 +130,24 @@ public class ProcessorTechnique extends RenderTechnique {
     }
 
     @Override
+    protected void declare(Requirements requirements) {
+        requirements.after(RenderSlots.LIGHTING, builder -> {
+            if (waitingForScene) {
+                waitingForScene = false;
+                addPass(builder);
+            }
+        });
+    }
+
+    @Override
     protected void build(FrameGraphBuilder builder) {
+        waitingForScene = builder.find(FrameKeys.SCENE_COLOR) == null;
+        if (!waitingForScene) {
+            addPass(builder);
+        }
+    }
+
+    private void addPass(FrameGraphBuilder builder) {
         FrameTexture color = builder.get(FrameKeys.SCENE_COLOR);
         FrameTexture depth = builder.get(FrameKeys.SCENE_DEPTH);
         builder.addPass(processor.getClass().getSimpleName())
