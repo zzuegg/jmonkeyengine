@@ -339,6 +339,11 @@ public final class Session implements PlayerListener {
         return partner;
     }
 
+    /** Shows some words to the player. */
+    public void hint(String text) {
+        messages.hint(text);
+    }
+
     /** What the friend says now. */
     public String getLine() {
         return partner.getLines()[line].trim();
