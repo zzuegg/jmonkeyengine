@@ -283,6 +283,9 @@ def lava(level, _):
 def outer_slope(level, rng):
     g = level.ground
     level.marker("spawn", 0, g(0, 92) + 0.02, 92, turn=np.pi)
+    # They appear beside the place where he arrived, once he has found what they ask for
+    level.marker("lantern", -5, g(-5, 93) + 1.0, 93, id="mangoes", name="A Hundred Embers of Gold", group="mangoes")
+    level.marker("lantern", 5, g(5, 93) + 1.0, 93, id="chimes", name="Chimes of the Chimney", group="chimes")
     level.marker("checkpoint", 4.5, g(4.5, 62.5), 62.5)
     level.line((0, 88), (0, 84), 3)
     level.line((8, 90), (12, 84), 4)
