@@ -113,6 +113,7 @@ public final class Session implements PlayerListener {
     private float cameraYaw;
     private float pause;
     private boolean cameraReset = true;
+    private Vector3f sight;
 
     /** Visits a level for the first time with all abilities, and does not remember anything. */
     public Session(AssetManager assets, Level level, WorldRules rules, Camera camera, Sounds sounds, Messages messages) {
@@ -224,6 +225,7 @@ public final class Session implements PlayerListener {
     }
 
     private void step(float yaw) {
+        sight = null;
         cameraYaw = yaw;
         time += STEP;
         mangoChainTime -= STEP;
@@ -577,6 +579,16 @@ public final class Session implements PlayerListener {
         boolean r = cameraReset;
         cameraReset = false;
         return r;
+    }
+
+    /** Asks the camera to show a place next to Jaime. Has to be repeated in every step in which it matters. */
+    public void keepInView(Vector3f place) {
+        sight = place;
+    }
+
+    /** The place that should be in the picture, or null. */
+    public Vector3f getSight() {
+        return sight;
     }
 
     /** The camera that shows the level, for things that look different from afar. */

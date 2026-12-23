@@ -28,6 +28,11 @@ public final class OrbitCamera {
     private final Vector3f focus = new Vector3f();
     private boolean placed;
     private boolean follows = true;
+    private final Vector3f sight = new Vector3f();
+    private boolean sightWanted;
+    private float sightShare;                     // 0 is his own view, 1 is turned towards the sight
+    private float sightYaw;
+    private float sightPitch;
     private final CollisionWorld.Hit hit = new CollisionWorld.Hit();
     private final Vector3f back = new Vector3f();
     private final Vector3f from = new Vector3f();
@@ -37,6 +42,9 @@ public final class OrbitCamera {
     public void turn(float yawBy, float pitchBy) {
         if (yawBy != 0 || pitchBy != 0) {
             handled = 0;
+            yaw = getYaw();                       // the player goes on from what he sees
+            pitch = shownPitch();
+            sightShare = 0;
         }
         yaw = FastMath.normalize(yaw + yawBy, -FastMath.PI, FastMath.PI);
         pitch = FastMath.clamp(pitch + pitchBy, -.55f, 1.25f);
@@ -49,6 +57,15 @@ public final class OrbitCamera {
     /** @param follows false if it should only turn when the player turns it */
     public void setFollows(boolean follows) {
         this.follows = follows;
+    }
+
+    /**
+     * Turns towards a place, so that Jaime and the place are both in the picture. Has to be called for every picture
+     * as long as it matters; the camera eases there, and back afterwards. A player who turns the camera is stronger.
+     */
+    public void keepInView(Vector3f place) {
+        sight.set(place);
+        sightWanted = true;
     }
 
     /** Shows him from the front, on one side of the picture, for the title screen. It sways a little. */
@@ -69,6 +86,7 @@ public final class OrbitCamera {
         yaw = facing;
         pitch = .30f;
         placed = false;
+        sightShare = 0;
     }
 
     public void update(Camera cam, CollisionWorld world, PlayerBody body, Vector3f target, float tpf) {
@@ -107,6 +125,10 @@ public final class OrbitCamera {
             pitch += (.30f - pitch) * (1 - (float) Math.exp(-.6f * tpf));
         }
 
+        turnToSight(tpf);
+        distance *= 1 + .5f * sightShare;
+        float yaw = getYaw();
+        float pitch = shownPitch();
         float cp = FastMath.cos(pitch);
         back.set(-FastMath.sin(yaw) * cp, FastMath.sin(pitch), -FastMath.cos(yaw) * cp);
         from.set(focus).addLocal(0, HEIGHT * small, 0);
@@ -124,6 +146,31 @@ public final class OrbitCamera {
         cam.lookAtDirection(back.negate(), Vector3f.UNIT_Y);
     }
 
+    private void turnToSight(float tpf) {
+        boolean wanted = sightWanted && handled > .8f;
+        sightWanted = false;
+        if (wanted) {
+            float x = sight.x - focus.x;
+            float z = sight.z - focus.z;
+            float wantedYaw = FastMath.atan2(x, z);
+            float up = FastMath.atan2(sight.y - focus.y, FastMath.sqrt(x * x + z * z));
+            // Jaime stays in the lower half of the picture, so it looks a little below the place
+            float wantedPitch = FastMath.clamp(.30f - up * .6f, -.15f, .7f);
+            float k = sightShare == 0 ? 1 : 1 - (float) Math.exp(-3 * tpf);
+            sightYaw += FastMath.normalize(wantedYaw - sightYaw, -FastMath.PI, FastMath.PI) * k;
+            sightPitch += (wantedPitch - sightPitch) * k;
+        }
+        sightShare = FastMath.clamp(sightShare + (wanted ? tpf : -tpf) / 1.1f, 0, 1);
+    }
+
+    private float smoothShare() {
+        return sightShare * sightShare * (3 - 2 * sightShare);
+    }
+
+    private float shownPitch() {
+        return pitch + (sightPitch - pitch) * smoothShare();
+    }
+
     /** How far back the camera can go from a point beside the focus. */
     private float reach(CollisionWorld world, int side, int up, float cp, float distance) {
         float across = side * CLEARANCE * tiny / Math.max(cp, .2f);
@@ -136,7 +183,9 @@ public final class OrbitCamera {
         return tiny;
     }
 
+    /** Where the camera looks; 0 is +Z. */
     public float getYaw() {
-        return yaw;
+        float turn = FastMath.normalize(sightYaw - yaw, -FastMath.PI, FastMath.PI) * smoothShare();
+        return FastMath.normalize(yaw + turn, -FastMath.PI, FastMath.PI);
     }
 }

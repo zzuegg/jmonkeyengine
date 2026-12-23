@@ -154,6 +154,7 @@ public final class BigPinch extends Entity {
         }
         volleys.removeIf(v -> !v.step(session, position, 3));
         if (act != Act.WAIT && act != Act.BEATEN) {
+            session.keepInView(position);
             unhurt += dt;
             if (unhurt > HINT_TIME) {
                 unhurt = 0;

@@ -36,7 +36,7 @@ final class TestArena {
         for (int i = 0; i < 28; i++) {
             float a = FastMath.TWO_PI * (i + .5f) / 28;
             if (Math.abs(a - FastMath.PI) > .2f) {              // the way in
-                Geometry g = box(FastMath.sin(a) * (RADIUS + .6f), .7f, FastMath.cos(a) * (RADIUS + .6f), 1.9f, .7f + .2f * (i % 3), .6f, ROCK);
+                Geometry g = box(FastMath.sin(a) * (RADIUS + .6f), .4f, FastMath.cos(a) * (RADIUS + .6f), 1.9f, .4f + .08f * (i % 3), .6f, ROCK);
                 g.setLocalRotation(new Quaternion().fromAngleAxis(a, Vector3f.UNIT_Y));
             }
         }
