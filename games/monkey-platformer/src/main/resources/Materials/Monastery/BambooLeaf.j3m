@@ -1,0 +1,9 @@
+Material BambooLeaf : MatDefs/Nature/Foliage.j3md {
+    MaterialParameters {
+        BaseColor : .060 .15 .018 1.0
+        TipColor : .19 .32 .05 1.0
+        Transmission : 1.0 1.05 .45 1.0
+        Veins : 0.2
+        Wind : 0.35 1.1 0.2
+    }
+}

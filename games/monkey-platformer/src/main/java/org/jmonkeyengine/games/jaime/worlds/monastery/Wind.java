@@ -5,6 +5,7 @@ import com.jme3.math.Vector3f;
 import java.util.ArrayList;
 import java.util.List;
 import org.jmonkeyengine.games.jaime.Session;
+import org.jmonkeyengine.games.jaime.Sounds;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.player.Move;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
@@ -102,6 +103,7 @@ final class Wind {
             riding = flow.stroke;
             s = flow.s;
             slow = 0;
+            session.getSounds().play(Sounds.Id.GUST, middle);
         }
         s = Math.max(s, riding.nearest(middle, (int) s, (int) s + 6));
         riding.place(s, flow.middle);

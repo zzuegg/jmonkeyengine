@@ -23,6 +23,7 @@ import monkeykart.race.Mango;
 import monkeykart.race.Projectile;
 import monkeykart.race.Race;
 import monkeykart.race.RaceEvent;
+import monkeykart.track.Tile;
 import org.jmonkeyengine.games.shared.monkey.Cast;
 
 /** Shows the moving things of a race. It only reads the race. */
@@ -40,6 +41,7 @@ public final class RaceView {
     private final Map<Mango, Spatial> mangoes = new HashMap<>();
     private final Map<Gadget, Spatial> gadgets = new HashMap<>();
     private final List<CreatureView> creatures = new ArrayList<>();
+    private final List<TileView> tiles = new ArrayList<>();
     private final Spatial gadgetModel;
     private float time;
 
@@ -70,6 +72,11 @@ public final class RaceView {
             CreatureView view = CreatureView.create(assets, creature);
             creatures.add(view);
             node.attachChild(view.node);
+        }
+        for (Tile tile : race.track().tiles()) {
+            TileView view = new TileView(assets, models, race.track(), tile);
+            tiles.add(view);
+            node.attachChild(view.node());
         }
         gadgetModel = models.load("Models/Items/QuickFix.glb");
         gadgetModel.setShadowMode(ShadowMode.CastAndReceive);
@@ -124,6 +131,13 @@ public final class RaceView {
                 burst(event.position, 0.4f, new ColorRGBA(1f, 0.5f, 0.08f, 1f));
                 burst(event.position, 1f, new ColorRGBA(1f, 0.75f, 0.2f, 1f));
                 break;
+            case TOTEM_LANDED:
+                burst(event.position, 0.1f, new ColorRGBA(0.75f, 0.6f, 0.42f, 1f));
+                break;
+            case DRUM_HIT:
+                burst(event.position, 0.2f, event.value > 0f ? new ColorRGBA(1f, 0.55f, 0.1f, 1f)
+                        : new ColorRGBA(0.7f, 0.6f, 0.45f, 1f));
+                break;
             case WALL_HIT:
             case KART_HIT:
                 burst(event.position, 0.4f, new ColorRGBA(1f, 0.8f, 0.4f, 1f));
@@ -164,6 +178,9 @@ public final class RaceView {
         updateMangoes();
         for (CreatureView creature : creatures) {
             creature.update(race, tpf, time, ahead);
+        }
+        for (TileView tile : tiles) {
+            tile.update(race.beat() + ahead * race.beatRate());
         }
         updateGadgets(tpf);
         updateProjectiles(tpf, ahead);

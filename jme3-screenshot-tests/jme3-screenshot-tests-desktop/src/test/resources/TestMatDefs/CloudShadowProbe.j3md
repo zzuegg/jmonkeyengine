@@ -1,0 +1,17 @@
+MaterialDef Cloud Shadow Probe {
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Scene
+        Texture2D SunLightMap -LINEAR
+        Vector4Array SunLightMapData
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : TestMatDefs/CloudShadowProbe.frag
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+        }
+    }
+}

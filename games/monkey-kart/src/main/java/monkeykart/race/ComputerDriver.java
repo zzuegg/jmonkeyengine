@@ -3,6 +3,7 @@ package monkeykart.race;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import java.util.Random;
+import monkeykart.track.Tile;
 import monkeykart.track.Track;
 import monkeykart.track.TrackDefinition;
 
@@ -76,6 +77,7 @@ public final class ComputerDriver {
         side = FastMath.clamp(side, -0.75f, 0.75f) * half;
         side = avoid(track, side, half);
         side = aimForRamp(track, side);
+        side = aimForTiles(track, side);
         if (track.roadAt(track.wrap(ahead)) == 0) {
             side = aimForFork(track, side);
         }
@@ -251,6 +253,54 @@ public final class ComputerDriver {
         float edge = track.definition().sideRoads.get(decidedRoad - 1).fromSide
                 * track.halfWidth(track.mainDistance(fork));
         return side + (edge - side) * FastMath.clamp((60f - gap) / 35f, 0f, 1f);
+    }
+
+    /** Chooses the tile that will be on when the kart gets there. */
+    private float aimForTiles(Track track, float side) {
+        float place = kart.place.distance;
+        // The next row, or the one below the kart as long as most of it lies ahead.
+        float next = 45f;
+        for (Tile tile : track.tiles()) {
+            float gap = sameRoad(track, tile.start) ? track.ahead(place, tile.start) : Float.MAX_VALUE;
+            if (gap > -0.4f * tile.length && gap < next) {
+                next = gap;
+            }
+        }
+        if (next >= 45f) {
+            return side;
+        }
+        float rate = race.beatRate() / Math.max(8f, kart.speed());
+        float best = Float.MAX_VALUE;
+        float result = side;
+        for (Tile tile : track.tiles()) {
+            if (!sameRoad(track, tile.start) || Math.abs(track.ahead(place, tile.start) - next) > 0.5f) {
+                continue;
+            }
+            float arrival = race.beat() + Math.max(0f, next) * rate;
+            boolean works = tile.kind == Tile.Kind.DRUM ? tile.isOn(arrival)
+                    : tile.isOn(arrival - 0.1f, race.beat() + (next + tile.length) * rate + 0.1f);
+            float room = Math.max(0f, tile.width / 2f - 1.4f);
+            float there = FastMath.clamp(side, tile.side - room, tile.side + room);
+            float cost = Math.abs(there - kart.place.side);
+            if (tile.kind == Tile.Kind.LEDGE) {
+                // The safe way is slow, so that good drivers trust their sense of rhythm.
+                cost += 12f * skill;
+            }
+            boolean canMiss = tile.kind == Tile.Kind.BOOST || tile.kind == Tile.Kind.DRUM;
+            if (!works) {
+                if (canMiss) {
+                    continue;
+                }
+                cost += 100f;
+            } else if (canMiss && cost > 3f + 4f * skill) {
+                continue;
+            }
+            if (cost < best) {
+                best = cost;
+                result = there;
+            }
+        }
+        return result;
     }
 
     /** A gap can only be crossed from its ramp. */

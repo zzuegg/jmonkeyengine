@@ -1,0 +1,9 @@
+Material Soldier : MatDefs/Canopy/Critter.j3md {
+    MaterialParameters {
+        BaseColor : 0.012 0.13 0.15 1.0
+        SecondColor : 0.25 0.42 0.13 1.0
+        Roughness : 0.22
+        Metallic : 0.75
+        Limb : 0.0 0.0 0.0
+    }
+}

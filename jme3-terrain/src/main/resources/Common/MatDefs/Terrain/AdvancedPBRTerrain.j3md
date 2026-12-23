@@ -276,6 +276,15 @@ MaterialDef AdvancedPBRTerrain {
         // Shadows of the sun, set by the frame graph
         Texture2D SunShadowMap -LINEAR
         Vector4Array SunShadowData
+        // The light of the sun that gets through the clouds, see SunLightMap.glsllib
+        Texture2D SunLightMap -LINEAR
+        Vector4Array SunLightMapData
+
+        // Set by ForwardPlusLighting, see ClusteredLights.glsllib
+        Texture2D ClusterLights -LINEAR
+        Texture2D ClusterIndices -LINEAR
+        Matrix4 ClusterMatrix
+        Vector4 ClusterInfo
     }
 
     Technique {
@@ -299,6 +308,8 @@ MaterialDef AdvancedPBRTerrain {
             USE_VERTEX_COLORS_AS_SUN_EXPOSURE : UseVertexColorsAsSunExposure
             STATIC_SUN_EXPOSURE : StaticSunExposure
             SUN_SHADOWS : SunShadowMap
+            SUN_LIGHT_MAP : SunLightMap
+            CLUSTERED_LIGHTS : ClusterLights
             BRIGHTEN_INDOOR_SHADOWS : BrightenIndoorShadows
 
             NORMAL_TYPE: NormalType
@@ -503,6 +514,8 @@ MaterialDef AdvancedPBRTerrain {
             USE_TEXTURE_ARRAYS : AlbedoTextureArray
 
             SUN_SHADOWS : SunShadowMap
+            SUN_LIGHT_MAP : SunLightMap
+            CLUSTERED_LIGHTS : ClusterLights
         }
     }
 

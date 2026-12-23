@@ -194,6 +194,7 @@ public class TestUiWidgets extends SimpleApplication {
                 .column("Size", 90, i -> i * 7919 % 1000 + " kB", Comparator.comparing((Integer i) -> i * 7919 % 1000))
                 .column("Visible", 80, () -> new CheckBox("", false),
                         (box, i) -> ((CheckBox) box).setValue(i % 3 == 0), null);
+        table.groupBy((Integer i) -> i * 7919 % 1000 < 500 ? "Small" : "Large");
         table.setRows(numbers.subList(0, 1000)).css("flex: 1");
         return new UiElement().css("flex-direction: row; gap: 16px; padding: 16px")
                 .add(card("A million items", list), card("Table", table));

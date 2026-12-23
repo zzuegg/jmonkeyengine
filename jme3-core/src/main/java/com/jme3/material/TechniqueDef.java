@@ -600,7 +600,7 @@ public class TechniqueDef implements Savable, Cloneable {
      * @return true if the renderer has the required capabilities. Precompiled
      *     Slang shaders do not need {@link Caps#Slang}.
      */
-    boolean isSupported(AssetManager assetManager, EnumSet<Caps> rendererCaps) {
+    public boolean isSupported(AssetManager assetManager, EnumSet<Caps> rendererCaps) {
         if (rendererCaps.containsAll(requiredCaps)) {
             return true;
         }

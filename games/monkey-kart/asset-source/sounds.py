@@ -446,6 +446,102 @@ def lagoon(out):
     save(out, "Music/LagoonLoop", soft(song.sides / np.abs(song.sides).max() * 1.5, 1.2), .8, 5)
 
 
+def big_drum(f, seconds=.9, hard=1.0):
+    """A large drum with a deep skin and a wooden attack."""
+    t = times(seconds)
+    x = np.sin(2 * np.pi * sweep(f * 1.6, f, seconds, .25)) * np.exp(-5 * t)
+    x += .4 * np.sin(2 * np.pi * sweep(f * 2.7, f * 2.3, seconds, .3)) * np.exp(-10 * t)
+    x += noise(seconds, 200, 2600) * np.exp(-60 * t) * .5 * hard
+    return fade(soft(x, 1.4), .001, .05)
+
+
+def log_drum(f, seconds=.3):
+    t = times(seconds)
+    x = np.sin(2 * np.pi * f * t) * np.exp(-16 * t) + .5 * np.sin(2 * np.pi * 2.76 * f * t) * np.exp(-30 * t)
+    return fade(x + noise(seconds, 1200, 6000) * np.exp(-120 * t) * .25, .001, .03)
+
+
+def choir(f, seconds):
+    """Low voices that sing 'oh'."""
+    t = times(seconds)
+    x = np.zeros(len(t))
+    for detune, phase in ((.994, 0), (1.0, 1.3), (1.007, 2.1)):
+        p = 2 * np.pi * np.cumsum(f * detune * (1 + .004 * np.sin(2 * np.pi * 5 * t + phase))) / RATE
+        for k in range(1, 9):
+            strength = np.exp(-((f * k - 480) / 260) ** 2) + .35 * np.exp(-((f * k - 850) / 200) ** 2) + .12 / k
+            x += strength * np.sin(k * p + phase * k)
+    return fade(x * .25, .09, .16)
+
+
+TEMPLE_TEMPO = 120
+
+
+def temple(out):
+    """The music of the Drum Temple in D minor. Exactly 120 beats a minute, because the track moves with it."""
+    song = Song(128, TEMPLE_TEMPO)
+    roots = ["D2", "D2", "F2", "C2", "D2", "D2", "Bb1", "A1"]
+    chords = [("D3", "A3"), ("D3", "A3"), ("F3", "C4"), ("C3", "G3"), ("D3", "A3"), ("D3", "F3"), ("Bb2", "F3"),
+              ("A2", "E3")]
+    for bar in range(32):
+        at = bar * 4
+        # The drums that throw karts: low on the first and third beat, high on the others.
+        for beat in range(4):
+            song.add(big_drum(58 if beat % 2 == 0 else 82), at + beat, .62 if beat % 2 == 0 else .46,
+                     -.35 if beat % 2 == 0 else .35)
+        for beat in (.75, 1.5, 2.75, 3.25, 3.5):
+            if bar >= 4 or beat > 2:
+                song.add(big_drum(118, .35, 1.4), at + beat, .20, .2)
+        for i in range(16):
+            strong = (i * 5 + bar % 2 * 3) % 8 in (0, 3, 6)
+            song.add(shaker(.07, 1.0 if i % 4 == 2 else .5), at + i / 4, .11, .5)
+            if strong:
+                song.add(log_drum(hz(["D4", "F4", "A4", "C5"][(i + bar) % 4])), at + i / 4, .20, -.5 + .06 * i)
+        root = hz(roots[bar % 8])
+        for beat, k, length in ((0, 1, .9), (1.5, 1, .4), (2, 1, .4), (2.5, 2, .4), (3.5, 1.5, .4)):
+            song.add(bass(root * k, length * song.beat + .1), at + beat, .40)
+        if bar % 16 >= 8 or bar >= 24:
+            for note in chords[bar % 8]:
+                song.add(choir(hz(note), 3.6 * song.beat), at, .20, -.2)
+                song.add(choir(hz(note) * 2, 3.6 * song.beat), at, .08, .3)
+        if bar % 8 == 7:
+            for i in range(8):
+                song.add(big_drum(150 - 11 * i, .4, 1.3), at + 2 + i / 4, .22 + .02 * i, -.6 + .16 * i)
+    call = [(0, "D5", 1), (1, "F5", .5), (1.5, "G5", .5), (2, "A5", 1.5), (3.5, "G5", .5), (4, "F5", 1), (5, "D5", 2),
+            (8, "C5", .5), (8.5, "F5", .5), (9, "G5", 1), (10, "A5", .5), (10.5, "C6", 1.5), (12, "G5", 1.5),
+            (13.5, "E5", .5), (14, "C5", 1.5),
+            (16, "D5", 1), (17, "F5", .5), (17.5, "G5", .5), (18, "A5", 1.5), (19.5, "C6", .5), (20, "D6", 3),
+            (24, "Bb5", 1), (25, "A5", .5), (25.5, "G5", .5), (26, "F5", 1.5), (28, "E5", 1), (29, "C#5", 1),
+            (30, "A4", 1.5)]
+    answer = [(0, "A5", .5), (.5, "A5", .5), (1, "C6", 1), (2, "A5", .5), (2.5, "G5", .5), (3, "F5", 1),
+              (4, "A5", .5), (4.5, "A5", .5), (5, "D6", 1), (6, "C6", .5), (6.5, "A5", 1.5),
+              (8, "C6", .5), (8.5, "C6", .5), (9, "F6", 1), (10, "E6", .5), (10.5, "C6", .5), (11, "A5", 1),
+              (12, "G5", 1), (13, "E5", .5), (13.5, "G5", .5), (14, "C6", 2),
+              (16, "D6", 1.5), (17.5, "C6", .5), (18, "A5", 2), (20, "F5", .5), (20.5, "G5", .5), (21, "A5", 1),
+              (22, "D5", 2), (24, "F5", 1), (25, "Bb5", 1), (26, "D6", 2), (28, "C#6", 1), (29, "E6", 1), (30, "A5", 2)]
+    for start, melody, voice in ((0, call, "flute"), (32, call, "both"), (64, answer, "marimba"), (96, answer, "both")):
+        for at, note, length in melody:
+            if voice != "marimba":
+                song.add(flute(hz(note), length * song.beat * .95), start + at, .26, .1)
+            if voice != "flute":
+                song.add(marimba(hz(note), length * song.beat), start + at, .32, -.2)
+                song.add(marimba(hz(note) / 2, length * song.beat), start + at, .2, .3)
+    song.room(.22, 1.6)
+    save(out, "Music/DrumTemple", soft(song.sides / np.abs(song.sides).max() * 1.6, 1.2), .8, 5)
+
+
+def rhythm(out):
+    """Sounds of the things that move with the beat."""
+    low = big_drum(62, 1.1, .8)
+    ring = marimba(hz("D5"), 1.0) * .35 + marimba(hz("A5"), 1.0) * .3
+    good = low.copy()
+    good[:len(ring)] += ring[:len(good)]
+    save(out, "DrumHigh", good, .9)
+    save(out, "DrumLow", big_drum(74, .5, 1.3), .7)
+    t = times(.55)
+    thud = big_drum(48, .55, 1.6) + noise(.55, 80, 700) * np.exp(-14 * t) * .5
+    save(out, "Stomp", thud, .9)
+
+
 if __name__ == "__main__":
     only = sys.argv[2:]
     if not only or "effects" in only:
@@ -456,3 +552,7 @@ if __name__ == "__main__":
         creatures(sys.argv[1])
     if not only or "music" in only:
         lagoon(sys.argv[1])
+    if "temple" in only or not only or "music" in only:
+        temple(sys.argv[1])
+    if "rhythm" in only:
+        rhythm(sys.argv[1])

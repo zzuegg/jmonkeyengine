@@ -1,0 +1,7 @@
+Material Lacquer : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.030 0.085 0.115 1.0
+        Roughness : 0.30
+        Metallic : 0.0
+    }
+}

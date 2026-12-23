@@ -266,8 +266,9 @@ class SessionTest {
         for (int i = 0; i < 60; i++) {
             progress.getWorld("playground").getLanterns().add("l" + i);
         }
-        run(3);
-        assertEquals("Cloud Monastery is still in the dark", session.getOffer());
+        place(-10, .2f, 23, 0);
+        run(160);
+        assertEquals("Fly to Cloud Monastery", session.getOffer());
     }
 
     @Test

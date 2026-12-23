@@ -1,0 +1,7 @@
+Material LampTeal : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.2 0.8 0.75 1.0
+        Roughness : 0.8
+        Emissive : 0.10 0.85 0.66 1.5
+    }
+}
