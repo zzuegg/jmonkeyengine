@@ -40,9 +40,6 @@ import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
 import com.jme3.light.LightList;
 import com.jme3.material.Material;
-import com.jme3.material.RenderState;
-import com.jme3.material.Technique;
-import com.jme3.material.TechniqueDef;
 import com.jme3.math.FastMath;
 import com.jme3.math.Matrix4f;
 import com.jme3.math.Vector4f;
@@ -61,18 +58,13 @@ import com.jme3.renderer.framegraph.SunShadows;
 import com.jme3.renderer.framegraph.TextureDesc;
 import com.jme3.renderer.queue.GeometryList;
 import com.jme3.scene.Geometry;
-import com.jme3.scene.instancing.InstancedGeometry;
-import com.jme3.scene.instancing.InstancedNode;
 import com.jme3.texture.Image.Format;
 import com.jme3.texture.Texture;
 import java.io.IOException;
 import java.util.Arrays;
-import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.WeakHashMap;
-import java.util.function.Predicate;
 
 /**
  * Shadows of the sun, for {@link com.jme3.renderer.framegraph.RenderSlots#SHADOWS}:
@@ -111,8 +103,6 @@ import java.util.function.Predicate;
  * </ul>
  */
 public class CascadedSunShadows extends RenderTechnique {
-
-    private static final String CASTER_TECHNIQUE = "PreShadow";
 
     /** What is known about the shadow maps of a view port. */
     private static final class View {
@@ -177,15 +167,11 @@ public class CascadedSunShadows extends RenderTechnique {
     private boolean creatingMask = true;
 
     private final Map<ViewPort, View> views = new WeakHashMap<>();
-    private final RenderState casterState = new RenderState();
     private final LightList noLights = new LightList(new Geometry("Sun shadows"));
-    private final Set<InstancedGeometry> instances = new HashSet<>();
     private final Matrix4f clipToView = new Matrix4f();
     private final Matrix4f viewToWorld = new Matrix4f();
-    private Material fillMaterial;
+    private ShadowCasterRenderer casterRenderer;
     private Material maskMaterial;
-    /** For materials without a technique for shadow maps. */
-    private Material otherCasterMaterial;
     private RenderManager renderManager;
 
     /**
@@ -202,12 +188,6 @@ public class CascadedSunShadows extends RenderTechnique {
      * For serialization only. Do not use.
      */
     protected CascadedSunShadows() {
-        // Thin objects need both sides. The shader compares with the plane of the surface,
-        // so that no offset is needed.
-        casterState.setFaceCullMode(RenderState.FaceCullMode.Off);
-        casterState.setColorWrite(false);
-        casterState.setDepthTest(true);
-        casterState.setDepthWrite(true);
     }
 
     public DirectionalLight getLight() {
@@ -405,13 +385,7 @@ public class CascadedSunShadows extends RenderTechnique {
     @Override
     protected void initialize(AssetManager assetManager, RenderManager renderManager) {
         this.renderManager = renderManager;
-        fillMaterial = new Material(assetManager, "Common/MatDefs/FrameGraph/ShadowMapFill.j3md");
-        otherCasterMaterial = new Material(assetManager, "Common/MatDefs/Shadow/PreShadow.j3md");
-        RenderState state = fillMaterial.getAdditionalRenderState();
-        state.setColorWrite(false);
-        state.setDepthTest(true);
-        state.setDepthWrite(true);
-        state.setDepthFunc(RenderState.TestFunction.Always);
+        casterRenderer = new ShadowCasterRenderer(assetManager);
         maskMaterial = new Material(assetManager, "Common/MatDefs/FrameGraph/SunShadowMask.j3md");
         maskMaterial.setMatrix4("ClipToView", clipToView);
         maskMaterial.setMatrix4("ViewToWorld", viewToWorld);
@@ -549,90 +523,17 @@ public class CascadedSunShadows extends RenderTechnique {
             // The texture is new, but nothing reads it.
             return;
         }
-        if (background != null) {
-            fillMaterial.setTexture("Background", context.getTexture(background));
-        } else {
-            fillMaterial.clearParam("Background");
-        }
-        RenderManager rm = context.getRenderManager();
-        RenderState forcedState = rm.getForcedRenderState();
+        Texture backgroundTexture = background == null ? null : context.getTexture(background);
+        casterRenderer.begin(context);
         try {
             for (int i = 0; i < cascadeCount; i++) {
                 if (tiles.outdated[i]) {
-                    Camera camera = view.cascades.cameras[i];
-                    rm.setCamera(camera, false);
-                    context.drawFullscreen(fillMaterial);
-                    rm.setForcedRenderState(casterState);
-                    renderCasters(casters[i], camera);
-                    rm.setForcedRenderState(forcedState);
+                    casterRenderer.render(view.cascades.cameras[i], casters[i], backgroundTexture);
                     tiles.outdated[i] = false;
                 }
             }
         } finally {
-            rm.setForcedRenderState(forcedState);
-            // The view shows other instances than the shadow maps.
-            for (InstancedGeometry geometry : instances) {
-                geometry.updateInstances(context.getViewPort().getCamera());
-            }
-            instances.clear();
-        }
-    }
-
-    /**
-     * Draws the depth of objects. RenderManager.renderGeometry() can't be used, because it
-     * prefers the render state of the PreShadow techniques. They push the depth back so far
-     * that objects would lose the contact with their shadows.
-     */
-    private void renderCasters(GeometryList casters, Camera camera) {
-        updateInstances(casters, camera);
-        resetDistances(casters);
-        casters.setCamera(camera);
-        casters.sort();
-        // The queues of the view sort by the distance to its own camera.
-        resetDistances(casters);
-        Predicate<Geometry> filter = renderManager.getRenderFilter();
-        for (int i = 0; i < casters.size(); i++) {
-            Geometry geometry = casters.get(i);
-            if (filter != null && !filter.test(geometry)) {
-                continue;
-            }
-            renderManager.setWorldMatrix(geometry.isIgnoreTransform()
-                    ? Matrix4f.IDENTITY : geometry.getWorldMatrix());
-            Material material = geometry.getMaterial();
-            noLights.clear();
-            if (material.getMaterialDef().getTechniqueDefs(CASTER_TECHNIQUE) == null) {
-                otherCasterMaterial.render(geometry, noLights, renderManager);
-                continue;
-            }
-            Technique active = material.getActiveTechnique();
-            String previous = active == null ? TechniqueDef.DEFAULT_TECHNIQUE_NAME : active.getDef().getName();
-            material.selectTechnique(CASTER_TECHNIQUE, renderManager);
-            try {
-                material.render(geometry, noLights, renderManager);
-            } finally {
-                material.selectTechnique(previous, renderManager);
-            }
-        }
-    }
-
-    private static void resetDistances(GeometryList list) {
-        for (int i = 0; i < list.size(); i++) {
-            list.get(i).queueDistance = Float.NEGATIVE_INFINITY;
-        }
-    }
-
-    /**
-     * An InstancedNode keeps only the instances that a camera shows, so choose them again.
-     * Without a culling function they still have to be updated if the view does not show
-     * the node.
-     */
-    private void updateInstances(GeometryList casters, Camera camera) {
-        for (int i = 0; i < casters.size(); i++) {
-            Geometry geometry = casters.get(i);
-            if (geometry instanceof InstancedGeometry && geometry.getParent() instanceof InstancedNode) {
-                ((InstancedGeometry) geometry).updateInstances(camera);
-                instances.add((InstancedGeometry) geometry);
-            }
+            casterRenderer.end();
         }
     }
 
@@ -646,9 +547,8 @@ public class CascadedSunShadows extends RenderTechnique {
     @Override
     protected void cleanup(RenderManager renderManager) {
         views.clear();
-        fillMaterial = null;
+        casterRenderer = null;
         maskMaterial = null;
-        otherCasterMaterial = null;
     }
 
     @Override

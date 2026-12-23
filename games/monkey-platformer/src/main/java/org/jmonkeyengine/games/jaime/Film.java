@@ -23,11 +23,15 @@ import javax.imageio.ImageIO;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageOutputStream;
+import org.jmonkeyengine.games.jaime.save.Progress;
+import org.jmonkeyengine.games.jaime.save.Storage;
 import org.jmonkeyengine.games.jaime.ui.GameUi;
+import org.jmonkeyengine.games.jaime.worlds.World;
 
 /**
  * Lets a script play and saves what it sees, at a fixed frame rate no matter how slow the computer is.
- * Arguments: script name, seconds, width, height, frames per second, output directory.
+ * Arguments: script name, seconds, width, height, frames per second, output directory. For a quick look at a long
+ * script, -Devery=40 draws only one frame of 40, and -Dskip=60 begins with the second 60.
  */
 public final class Film extends SimpleApplication {
 
@@ -38,11 +42,17 @@ public final class Film extends SimpleApplication {
 
     private static final int WARM_UP = 3;
 
+    /** The end of the game, instead of the name of a level. */
+    private static final String ENDING = "ending";
+
     private final GameState state;
+    private final GameFlow flow;
     private final float seconds;
     private final int fps;
     private final File out;
     private int frame = -WARM_UP;
+    private boolean ending;
+    private final int every = Integer.getInteger("every", 1);
     private ByteBuffer pixels;
     private FrameBuffer drawn;
     private FrameBuffer resolved;
@@ -62,11 +72,12 @@ public final class Film extends SimpleApplication {
         this.out = out;
         frame -= (int) (Float.parseFloat(System.getProperty("skip", "0")) * fps);
         Script script = new Script(plan);
-        state = GameState.script(level, in -> script.play(state().getSession(), in));
+        flow = level.equals(ENDING) ? new GameFlow(new Storage(out.toPath().resolve("game")), null, options -> { }) : null;
+        state = flow != null ? null : GameState.script(level, in -> script.play(state().getSession(), in));
     }
 
     private GameState state() {
-        return state;
+        return flow == null ? state : flow.getGame();
     }
 
     private static String arg(String[] a, int i, String fallback) {
@@ -129,7 +140,7 @@ public final class Film extends SimpleApplication {
         setDisplayStatView(false);
         flyCam.setEnabled(false);
         stateManager.attach(new GameUi());
-        stateManager.attach(state);
+        stateManager.attach(flow == null ? state : flow);
         pixels = BufferUtils.createByteBuffer(cam.getWidth() * cam.getHeight() * 4);
         // The default framebuffer holds linear colors that are only converted on their way to the window.
         // Drawing into sRGB buffers gives the picture that a player sees.
@@ -140,24 +151,45 @@ public final class Film extends SimpleApplication {
     }
 
     @Override
+    public void simpleUpdate(float tpf) {
+        if (flow != null && !ending) {
+            ending = true;
+            flow.showEnding(finished());
+        }
+    }
+
+    /** A game with every lantern of every world. */
+    private static Progress finished() {
+        Progress progress = Progress.withAllAbilities();
+        for (World world : World.values()) {
+            for (int i = 0; i < world.getHeldLanterns(); i++) {
+                progress.getWorld(world.getLevel()).getLanterns().add(world.getLevel() + i);
+            }
+        }
+        progress.addSeconds(7 * 3600);
+        return progress;
+    }
+
+    @Override
     public void simpleRender(RenderManager rm) {
-        if (state.getSession() == null) {
+        if (state() == null || state().getSession() == null) {
             return;
         }
         if (frame == 0) {
             started = System.nanoTime();
         }
-        if (frame >= 0) {
+        if (frame >= 0 && frame % every == 0) {
             long t = System.nanoTime();
             save(new File(out, String.format("%05d.jpg", frame)));
             spent += System.nanoTime() - t;
         }
-        viewPort.setEnabled(++frame >= -WARM_UP);              // what is skipped is played, but not drawn
+        frame++;
+        viewPort.setEnabled(frame < 0 ? frame >= -WARM_UP : frame % every == 0);   // the rest is played, but not drawn
         if (frame >= seconds * fps) {
             float ms = (System.nanoTime() - started - spent) / 1e6f / frame;
-            Vector3f p = state.getSession().getPlayer().getPosition();
+            Vector3f p = state().getSession().getPlayer().getPosition();
             System.out.printf("%d frames, %.0f ms each on this computer; mangoes %d, lanterns %s, at %s%n", frame, ms,
-                    state.getSession().getMangoes(), state.getSession().getLanterns(), p);
+                    state().getSession().getMangoes(), state().getSession().getLanterns(), p);
             written.forEach(Film::await);
             writers.shutdown();
             stop();

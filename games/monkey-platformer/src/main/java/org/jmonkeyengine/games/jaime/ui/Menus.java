@@ -3,6 +3,7 @@ package org.jmonkeyengine.games.jaime.ui;
 import com.jme3.scene.Spatial;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.UiInput;
+import com.jme3.ui.style.Styles;
 import com.jme3.ui.widget.Label;
 import com.jme3.ui.widget.RadioGroup;
 import com.jme3.ui.widget.Slider;
@@ -14,6 +15,7 @@ import org.jmonkeyengine.games.jaime.save.Options;
 import org.jmonkeyengine.games.jaime.save.Progress;
 import org.jmonkeyengine.games.jaime.save.Storage;
 import org.jmonkeyengine.games.jaime.worlds.World;
+import org.jmonkeyengine.games.jaime.worlds.harbor.Festival;
 import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
 
 /** All menus of the game. One page is open at a time, and gets all input. Mouse, keys and gamepads all work. */
@@ -23,6 +25,9 @@ public final class Menus {
     private final GameFlow flow;
     private final Controls controls;
     private UiElement page;
+    private Label story;
+    private UiElement finale;
+    private Label result;
 
     public Menus(GameUi ui, GameFlow flow, Controls controls) {
         this.ui = ui;
@@ -114,6 +119,33 @@ public final class Menus {
                 new Label("The file can't be written. Is the disk full?").css("align-self: center"),
                 new UiElement().addClass("buttons").css("align-self: center").add(again, button("Keep playing", flow::resume),
                         button("Leave without saving", flow::showTitle))), keys());
+    }
+
+    /** The texts of the end of the game, and a way out of it. */
+    public void ending(Runnable done) {
+        story = new Label("");
+        result = new Label("");
+        finale = new UiElement().addClass("finale").add(new Label("The End").addClass("end"), result.addClass("result"),
+                new Label("Thank you for playing!").addClass("thanks"), new Label("Made with jMonkeyEngine").addClass("engine"));
+        Button on = button("Go on", done);
+        open("story", null, on, story.addClass("told"), finale, on.addClass("small", "on"));
+    }
+
+    /** Shows what the end of the game tells right now. */
+    public void tell(Festival festival) {
+        if (story == null) {
+            return;
+        }
+        String text = festival.getText();
+        story.setShown(text != null);
+        finale.setShown(text == null);
+        if (text != null && !text.equals(story.getText())) {
+            story.setText(text);
+        }
+        if (text == null && result.getText().isEmpty()) {
+            result.setText(festival.getResult());
+        }
+        (text == null ? finale : story).set(Styles.OPACITY, festival.getTextStrength());
     }
 
     private void options(Runnable back) {
@@ -261,6 +293,7 @@ public final class Menus {
             ui.getInput().removeModal(page);
             page.removeFromParent();
             page = null;
+            story = null;
         }
     }
 

@@ -32,6 +32,7 @@
 package com.jme3.ui.widget;
 
 import com.jme3.input.KeyInput;
+import com.jme3.ui.Narrator;
 import com.jme3.ui.event.EventType;
 import com.jme3.ui.event.KeyEvent;
 import com.jme3.ui.event.PointerEvent;
@@ -241,6 +242,16 @@ public class NumberField extends ValueElement<Double> {
     @Override
     protected boolean isEditing() {
         return typing || dragging;
+    }
+
+    @Override
+    protected String getSpokenValue(Narrator narrator) {
+        return format(getValue());
+    }
+
+    @Override
+    protected String findSpokenName(Narrator narrator) {
+        return (super.findSpokenName(narrator) + ' ' + prefix.getText()).trim();
     }
 
     @Override

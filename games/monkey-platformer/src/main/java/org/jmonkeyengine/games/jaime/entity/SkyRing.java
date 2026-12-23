@@ -20,6 +20,7 @@ public final class SkyRing extends Entity {
     private final float radius;
     private final String group;
     private final int order;
+    private final boolean wings;
     private final Spatial model;
     private final Quaternion rotation;
     private final Quaternion turn = new Quaternion();
@@ -35,6 +36,7 @@ public final class SkyRing extends Entity {
         radius = marker.number("radius", 1.8f);
         group = marker.text("group", "rings");
         order = (int) marker.number("order", 1);
+        wings = marker.number("wings", 1) > 0;                 // 0 for rings that he is shot through
         session.getQuests().add(group, true);
         model = session.getAssets().loadModel("Models/SkyRing/SkyRing.gltf");
         model.setShadowMode(ShadowMode.Off);
@@ -57,7 +59,7 @@ public final class SkyRing extends Entity {
         if (session.getPlayer().isGrounded() && order == 1 && quests.getDone(group) > 0 && !quests.isComplete(group)) {
             quests.reset(group);
         }
-        if (crossed && session.getPlayer().getMove() == Move.WINGS && quests.advance(group, order)) {
+        if (crossed && (!wings || session.getPlayer().getMove() == Move.WINGS) && quests.advance(group, order)) {
             gone = 0;
             session.getPlayer().addGlow(.25f);
             session.getSounds().pitch(Sounds.Id.CHIME, at, (float) Math.pow(2, Math.min(order - 1, 12) / 12.0));

@@ -42,10 +42,11 @@ final class TrayRace extends Entity {
     private static final float STRIPE = 11;                     // how long a striped patch is
     private static final float STRIPE_WIDTH = 1.05f;            // half of it
     private static final float TRAYS = 1.65f;                   // how far apart they stay
-    private static final float HOP = 6.2f;
+    private static final float HOP = 7.6f;
     private static final float GRAVITY = 20;
     private static final float START = 5;
     private static final float BALL = .62f;
+    private static final float LOST = 4;                        // so far from his tray he has left the race
     private static final float[][] STRIPES = {{26, -1.1f}, {58, 1.2f}, {92, -1.2f}, {124, .9f}, {160, -1}, {192, 1.2f}, {222, 0}};
     private static final float[] BALLS = {45, 78, 112, 146, 180, 211};
 
@@ -94,6 +95,8 @@ final class TrayRace extends Entity {
     private boolean won;
     private boolean ahead;
     private boolean told;
+    private boolean seated;                                     // Jaime is on his tray
+    private int hits;                                           // how often a ball has hit him in this race
     private boolean here;                                       // Jaime stands next to the trays
     private boolean rolled;                                     // Dash has not arrived yet
 
@@ -241,7 +244,7 @@ final class TrayRace extends Entity {
                 }
             }
             case COUNTING, RACING -> {
-                if (!session.isPlaying()) {
+                if (!session.isPlaying() || seated && player.getPosition().distance(me.now) > LOST) {   // beaten, or back at a checkpoint
                     state = State.WAITING;
                     line(session);
                     return;
@@ -259,6 +262,7 @@ final class TrayRace extends Entity {
                 if (state != State.OVER) {
                     Vector3f w = slope.way(me.s);
                     player.place(me.now.add(0, .10f, 0), FastMath.atan2(w.x, w.z) + (me.spin > 0 ? me.spin * 9 : 0));
+                    seated = true;
                     session.keepInView(slope.middle(Math.min(slope.getLength(), me.s + 16)).addLocal(0, -1.5f, 0));
                 }
             }
@@ -282,6 +286,8 @@ final class TrayRace extends Entity {
         time = 0;
         count = 0;
         won = false;
+        seated = false;
+        hits = 0;
         puppet.play("Crouch", .25f);
         session.hint("On the stripes, hold the ability button!");
     }
@@ -323,11 +329,12 @@ final class TrayRace extends Entity {
         for (int i = 0; i < BALLS.length; i++) {
             if (Math.abs(BALLS[i] - me.s) < BALL + .45f && Math.abs(ballSide(i, time) * half * .8f - me.side) < BALL + .4f && me.air < BALL * 1.6f && me.spin <= 0) {
                 me.spin = .7f;
+                hits++;
                 me.speed *= .45f;
                 session.getSounds().play(Sounds.Id.BONK, me.now, .8f, .1f);
                 session.getEffects().dust(me.now.add(0, .5f, 0), 16, 3, Snowball.POWDER);
             }
-            if (Math.abs(BALLS[i] - dash.s) < 3 && dash.air <= 0 && dash.s < BALLS[i]) {
+            if (BALLS[i] - dash.s < dash.speed * .3f && dash.air <= 0 && dash.s < BALLS[i]) {
                 dash.lift = HOP;
             }
         }
@@ -378,9 +385,10 @@ final class TrayRace extends Entity {
         if (first) {
             session.getQuests().advance(group, 0);
             if (!session.getPlayer().getAbilities().contains(Ability.STRIPE_RUSH)) {
-                session.teach(Ability.STRIPE_RUSH);
+                session.teach(Ability.STRIPE_RUSH);             // its explanation must stay on the screen
+            } else {
+                session.hint("Dash: You rush like one of us! Your stripes suit you.");
             }
-            session.hint("Dash: You rush like one of us! Take my stripes, they work without ice as well.");
         } else {
             session.hint("Dash: So close! Hold tight on the stripes, and hop over the snowballs. Once more?");
         }
@@ -390,12 +398,19 @@ final class TrayRace extends Entity {
         return won;
     }
 
+    int getHits() {
+        return hits;
+    }
+
     boolean isOver() {
         return state == State.OVER;
     }
 
-    /** What a good player would do now, for scripts. */
-    void play(Session session, InputFrame in, boolean stripes) {
+    /**
+     * What a player would do now, for scripts: a good one, one who is "slow" because he does not know the stripes, one who
+     * steers at every ball to "hop" over it, or one who lets them "bump" him.
+     */
+    void play(Session session, InputFrame in, String style) {
         if (state == State.WAITING || state == State.OVER) {
             in.interact = true;
             return;
@@ -409,7 +424,10 @@ final class TrayRace extends Entity {
         }
         for (int i = 0; i < BALLS.length; i++) {
             float to = BALLS[i] - me.s;
-            in.jump |= to > 0 && to < me.speed * .28f && to > me.speed * .15f;
+            in.jump |= !style.equals("bump") && to > 0 && to < me.speed * .28f && to > me.speed * .15f;
+            if ((style.equals("hop") || style.equals("bump")) && to > -BALL && to < 14) {
+                target = ballSide(i, time) * half * .8f;
+            }
         }
         Vector3f w = slope.way(me.s);
         float turn = FastMath.clamp((target - me.side) * 1.6f + slope.bend(me.s) * me.speed * .09f, -1, 1);
@@ -418,7 +436,7 @@ final class TrayRace extends Entity {
         float z = w.x * turn;
         in.moveY = x * FastMath.sin(yaw) + z * FastMath.cos(yaw);
         in.moveX = z * FastMath.sin(yaw) - x * FastMath.cos(yaw);
-        in.abilityHeld = stripes;
+        in.abilityHeld = style.isEmpty();
     }
 
     @Override
