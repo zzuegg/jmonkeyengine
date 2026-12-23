@@ -33,6 +33,9 @@ package com.jme3.editor;
 
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.ModelKey;
+import com.jme3.asset.TextureKey;
+import com.jme3.collision.CollisionResult;
+import com.jme3.decal.Decal;
 import com.jme3.editor.SceneFiles.Loaded;
 import com.jme3.editor.SceneFiles.SceneFileException;
 import com.jme3.light.AmbientLight;
@@ -45,8 +48,10 @@ import com.jme3.light.SpotLight;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
+import com.jme3.math.Ray;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
+import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.AssetLinkNode;
@@ -255,7 +260,7 @@ final class EditorWindow {
         } else if (SceneDocument.isSealed(item)) {
             return "link";
         }
-        return item instanceof Node ? "folder" : "cube";
+        return item instanceof Decal ? "image" : item instanceof Node ? "folder" : "cube";
     }
 
     // -------------------------------------------------------------- actions
@@ -307,6 +312,7 @@ final class EditorWindow {
                         .add("Sphere", () -> addShape("Sphere", new Sphere(32, 48, 0.5f)))
                         .add("Cylinder", () -> addShape("Cylinder", new Cylinder(2, 48, 0.5f, 1, true)))
                         .add("Floor", () -> addShape("Floor", new Box(5, 0.05f, 5))))
+                .add("Decal", this::addDecal)
                 .addMenu("Light", new Menu()
                         .add("Sun", () -> commands.addLight(sun()))
                         .add("Point", () -> commands.addLight(new PointLight(above(), ColorRGBA.White.mult(3), 10)))
@@ -430,7 +436,7 @@ final class EditorWindow {
     }
 
     /** Asks for a name, writes the material of some objects there, and lets them use the file. */
-    private void createMaterialFile(List<Geometry> targets) {
+    private void createMaterialFile(List<Spatial> targets) {
         stopPlaying();
         if (folders.isEmpty()) {
             chooseFolder(() -> createMaterialFile(targets));
@@ -450,7 +456,7 @@ final class EditorWindow {
                 }).openModal(screen);
     }
 
-    void writeMaterial(List<Geometry> targets, String name, Path target) {
+    void writeMaterial(List<? extends Spatial> targets, String name, Path target) {
         try {
             finishTyping();
             if (isUsed(name)) {
@@ -458,10 +464,10 @@ final class EditorWindow {
                         + ". Edit that file, or choose another name.");
                 return;
             }
-            Material before = targets.get(0).getMaterial();
+            Material before = Materials.of(targets.get(0));
             Material after = materialFiles.create(name, target, before);
-            document.getHistory().run("make a material file", () -> targets.forEach(g -> g.setMaterial(after)),
-                    () -> targets.forEach(g -> g.setMaterial(before)));
+            document.getHistory().run("make a material file", () -> targets.forEach(item -> Materials.set(item, after)),
+                    () -> targets.forEach(item -> Materials.set(item, before)));
             refreshAssets();
             messages.show(MessageKind.SUCCESS, "Saved", name);
         } catch (IOException | RuntimeException ex) {
@@ -472,7 +478,7 @@ final class EditorWindow {
     private boolean isUsed(String material) {
         boolean[] used = new boolean[1];
         document.getRoot().depthFirstTraversal(part -> {
-            Material of = part instanceof Geometry ? ((Geometry) part).getMaterial() : null;
+            Material of = Materials.of(part);
             used[0] |= of != null && material.equals(of.getAssetName());
         });
         return used[0];
@@ -540,7 +546,7 @@ final class EditorWindow {
 
     private static boolean canDrop(Object data) {
         return data instanceof Asset && (((Asset) data).getKind() == Asset.Kind.MODEL
-                || ((Asset) data).getKind() == Asset.Kind.MATERIAL);
+                || ((Asset) data).getKind() == Asset.Kind.MATERIAL || ((Asset) data).getKind() == Asset.Kind.IMAGE);
     }
 
     private void drop(PointerEvent e) {
@@ -555,11 +561,70 @@ final class EditorWindow {
         if (asset.getKind() == Asset.Kind.MODEL) {
             Vector3f point = view.pickPoint(e);
             insert(asset.getName(), point == null ? place() : point);
+        } else if (asset.getKind() == Asset.Kind.IMAGE) {
+            Material material = pictureMaterial(asset.getName());
+            if (material != null) {
+                addDecal(asset.getName(), material, view.getRay(e));
+            }
         } else {
+            Material material = loadMaterial(asset.getName());
             Geometry hit = view.pick(e);
-            if (hit != null && document.selectable(hit) == hit) {
+            if (material != null && Materials.isForDecals(material)) {
+                addDecal(asset.getName(), material, view.getRay(e));
+            } else if (material != null && hit != null && document.selectable(hit) == hit) {
                 paint(hit, asset.getName());
             }
+        }
+    }
+
+    private Material loadMaterial(String name) {
+        try {
+            return assetManager.loadMaterial(name);
+        } catch (RuntimeException ex) {
+            fail("The material can't be used", ex);
+            return null;
+        }
+    }
+
+    /** Makes a material for decals that shows a picture. */
+    private Material pictureMaterial(String name) {
+        try {
+            TextureKey key = new TextureKey(name);
+            key.setGenerateMips(true);
+            Material material = new Material(assetManager, Decal.MATERIAL);
+            material.setTexture("ColorMap", assetManager.loadTexture(key));
+            return material;
+        } catch (RuntimeException ex) {
+            fail("The picture can't be used", ex);
+            return null;
+        }
+    }
+
+    /** Adds a decal without a picture on what is in the middle of the view. */
+    private void addDecal() {
+        stopPlaying();
+        Camera camera = view.getCamera();
+        addDecal("Decal", new Material(assetManager, Decal.MATERIAL),
+                new Ray(camera.getLocation().clone(), camera.getDirection()));
+    }
+
+    /**
+     * Adds a decal to the first surface that a ray hits.
+     *
+     * @param name of its file
+     */
+    void addDecal(String name, Material material, Ray ray) {
+        document.updateGeometry();
+        CollisionResult hit = ray == null ? null : commands.surfaceOn(ray, List.of());
+        if (hit == null) {
+            messages.show(MessageKind.INFO, "Not added", "Decals need a surface. Aim at one.");
+            return;
+        }
+        check(commands.addDecal(name.substring(name.lastIndexOf('/') + 1).replaceFirst("\\.[^.]*$", ""), material,
+                hit.getContactPoint(), hit.getContactNormal()));
+        if (!look.showsDecals()) {
+            messages.show(MessageKind.WARNING, "Decals are off",
+                    "The lighting settings of this scene don't show them. Switch \"Decals\" on in the panel Lighting.");
         }
     }
 
@@ -679,7 +744,7 @@ final class EditorWindow {
                 if (item instanceof LightHandle) {
                     button.add(new Icon("light")).addClass("light-marker");
                 } else {
-                    button.addClass("empty-marker");
+                    button.addClass(item instanceof Decal ? "decal-marker" : "empty-marker");
                     Tooltip.attach(button, () -> new Label(String.valueOf(item.getName())));
                 }
                 button.onClick(e -> document.getSelection().click(List.of(item), e.getModifiers()));

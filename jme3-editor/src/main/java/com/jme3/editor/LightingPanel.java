@@ -31,6 +31,7 @@
  */
 package com.jme3.editor;
 
+import com.jme3.decal.DecalTechnique;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
 import com.jme3.post.technique.AutoExposure;
@@ -210,6 +211,8 @@ final class LightingPanel {
             panel.number("Max roughness", reflections::getMaxRoughness,
                     v -> reflections.setMaxRoughness(between(v, TINY, 1))).setStep(0.01);
         }
+
+        effect("Decals", RenderSlots.DECALS, DecalTechnique.class, DecalTechnique::new);
 
         panel.section("Shadows");
         CascadedSunShadows sun = effect("Sun", RenderSlots.SHADOWS, CascadedSunShadows.class,
