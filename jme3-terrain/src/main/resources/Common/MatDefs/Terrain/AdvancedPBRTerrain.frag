@@ -36,7 +36,6 @@ uniform bool g_IsFirstLightPass;
 
 #ifdef CLUSTERED_LIGHTS
     #import "Common/ShaderLib/ClusteredLights.glsllib"
-    uniform mat4 g_ViewMatrix;
 #endif
 
 #ifdef USE_FOG
