@@ -35,6 +35,7 @@ import com.jme3.asset.AssetManager;
 import com.jme3.light.LightList;
 import com.jme3.material.Material;
 import com.jme3.math.Matrix4f;
+import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.math.Vector4f;
 import com.jme3.renderer.Camera;
@@ -49,6 +50,7 @@ import com.jme3.texture.FrameBuffer.FrameBufferTarget;
 import com.jme3.texture.Image;
 import com.jme3.texture.Texture;
 import com.jme3.texture.Texture2D;
+import java.util.Arrays;
 import java.util.EnumSet;
 
 /**
@@ -73,9 +75,18 @@ final class GpuParticleSimulation {
     private int currentOrder;
     private int stateId = -1;
 
+    // earlier positions, in a grid of tiles that are reused in turn
+    private Texture2D trailPoints;
+    private FrameBuffer trailBuffer;
+    private int trailTiles;
+    private int trailColumns;
+    private int newestTile;
+    private double[] tileTimes = new double[0];
+
     private final Material simulate;
     private final Material sortKeys;
     private final Material sort;
+    private final Material record;
     private final Geometry triangle = new Geometry("GPU particle pass", new FullscreenTriangle());
     private final Camera passCamera = new Camera(1, 1);
     private final Matrix4f simToClip = new Matrix4f();
@@ -103,6 +114,7 @@ final class GpuParticleSimulation {
         sortKeys = new Material(assetManager, matDef);
         sortKeys.setInt("Capacity", capacity);
         sort = new Material(assetManager, matDef);
+        record = new Material(assetManager, matDef);
     }
 
     static boolean isSupported(Renderer renderer) {
@@ -115,6 +127,10 @@ final class GpuParticleSimulation {
     }
 
     private Texture2D createTexture(Image.Format format, String name) {
+        return createTexture(format, name, width, height);
+    }
+
+    private static Texture2D createTexture(Image.Format format, String name, int width, int height) {
         Texture2D texture = new Texture2D(width, height, format);
         texture.setMinFilter(Texture.MinFilter.NearestNoMipMaps);
         texture.setMagFilter(Texture.MagFilter.Nearest);
@@ -192,6 +208,94 @@ final class GpuParticleSimulation {
     }
 
     /**
+     * Chooses how many earlier positions of each particle are kept.
+     *
+     * @param tiles the number of positions, or 0 for none
+     */
+    void setTrailPoints(int tiles) {
+        if (tiles == trailTiles) {
+            return;
+        }
+        disposeTrail();
+        trailTiles = tiles;
+        tileTimes = new double[tiles];
+        forgetTrail();
+        if (tiles > 0) {
+            int bits = 32 - Integer.numberOfLeadingZeros(tiles - 1);
+            trailColumns = 1 << (bits / 2);
+            int rows = (tiles + trailColumns - 1) / trailColumns;
+            trailPoints = createTexture(Image.Format.RGBA32F, "Particle trail",
+                    width * trailColumns, height * rows);
+            trailBuffer = new FrameBuffer(width * trailColumns, height * rows, 1);
+            trailBuffer.addColorTarget(FrameBufferTarget.newTarget(trailPoints));
+            trailBuffer.setName("Particle trail");
+        }
+    }
+
+    /**
+     * Drops all earlier positions.
+     */
+    void forgetTrail() {
+        Arrays.fill(tileTimes, Double.NEGATIVE_INFINITY);
+    }
+
+    /**
+     * Keeps the current positions, unless the last ones are newer than the interval.
+     *
+     * @param time the time of the current positions
+     * @param interval the shortest time between two positions
+     */
+    void recordTrail(RenderManager renderManager, double time, double interval) {
+        if (trailTiles == 0 || time - tileTimes[newestTile] < interval * 0.999) {
+            return;
+        }
+        newestTile = (newestTile + 1) % trailTiles;
+        tileTimes[newestTile] = time;
+        int x = newestTile % trailColumns * width;
+        int y = newestTile / trailColumns * height;
+        record.setTexture("StateA", getStateA());
+        record.setTexture("StateB", getStateB());
+        record.setVector2("TileOffset", new Vector2f(x, y));
+        begin(renderManager, trailBuffer, height);
+        renderManager.getRenderer().setViewPort(x, y, width, height);
+        renderManager.getRenderer().setClipRect(x, y, width, height);
+        render(renderManager, record, "RecordTrail");
+        // the render manager does not know about the other viewport
+        renderManager.getRenderer().setViewPort(0, 0, width, height);
+        renderManager.getRenderer().setClipRect(0, 0, width, height);
+    }
+
+    Texture2D getTrailPoints() {
+        return trailPoints;
+    }
+
+    int getNewestTrailTile() {
+        return newestTile;
+    }
+
+    /**
+     * Returns how long ago the positions were recorded, from new to old. The
+     * first value is 0 for the current position, missing ones are -1.
+     */
+    float[] getTrailTimes(double time) {
+        float[] result = new float[trailTiles + 1];
+        for (int i = 0; i < trailTiles; i++) {
+            double recorded = tileTimes[(newestTile - i + trailTiles) % trailTiles];
+            result[i + 1] = recorded == Double.NEGATIVE_INFINITY ? -1f : (float) (time - recorded);
+        }
+        return result;
+    }
+
+    private void disposeTrail() {
+        if (trailBuffer != null) {
+            trailBuffer.dispose();
+            trailPoints.getImage().dispose();
+            trailBuffer = null;
+            trailPoints = null;
+        }
+    }
+
+    /**
      * Orders the particles from far to near.
      *
      * @param first the first slot in use
@@ -247,6 +351,11 @@ final class GpuParticleSimulation {
 
     private void draw(RenderManager renderManager, FrameBuffer target, int rows, Material material,
             String technique) {
+        begin(renderManager, target, rows);
+        render(renderManager, material, technique);
+    }
+
+    private void begin(RenderManager renderManager, FrameBuffer target, int rows) {
         renderManager.getRenderer().setFrameBuffer(target);
         // The camera only sets the viewport. It has to go through the render
         // manager, which remembers the last viewport.
@@ -255,6 +364,10 @@ final class GpuParticleSimulation {
         }
         renderManager.setCamera(passCamera, false, width, rows);
         renderManager.getRenderer().setViewPort(0, 0, width, rows);
+        renderManager.getRenderer().setClipRect(0, 0, width, rows);
+    }
+
+    private void render(RenderManager renderManager, Material material, String technique) {
         if (material.getActiveTechnique() == null) {
             material.selectTechnique(technique, renderManager);
         }
@@ -281,6 +394,7 @@ final class GpuParticleSimulation {
      * Frees the video memory.
      */
     void dispose() {
+        disposeTrail();
         for (int i = 0; i < 2; i++) {
             stateBuffers[i].dispose();
             stateA[i].getImage().dispose();

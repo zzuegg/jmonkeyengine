@@ -6,6 +6,13 @@
 // A particle is alive while age < lifetime. Every per-particle random value is
 // derived from the slot and the bits of the lifetime, which is jittered at spawn.
 
+// Light is the same on a whole particle, but changes along a trail
+#ifdef TRAIL
+  #define PARTICLE_LIGHT
+#else
+  #define PARTICLE_LIGHT flat
+#endif
+
 const float PARTICLE_TAU = 6.28318530718;
 
 ivec2 particleTexel(int slot, int width) {
