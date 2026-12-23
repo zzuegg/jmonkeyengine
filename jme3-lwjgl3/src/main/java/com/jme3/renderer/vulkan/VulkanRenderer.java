@@ -60,6 +60,7 @@ import com.jme3.texture.FrameBuffer.RenderBuffer;
 import com.jme3.texture.Image;
 import com.jme3.texture.Texture;
 import com.jme3.texture.TextureImage;
+import com.jme3.texture.TextureTable;
 import com.jme3.texture.image.ColorSpace;
 import com.jme3.util.IntMap;
 import com.jme3.util.ListMap;
@@ -226,6 +227,12 @@ public final class VulkanRenderer implements Renderer {
     private VulkanRayTracing rayTracing;
     private final IntMap<VulkanRayTracing.Structure> meshStructures = new IntMap<>();
     private final IntMap<VulkanRayTracing.Structure> sceneStructures = new IntMap<>();
+    private final IntMap<VulkanTextureTable> textureTables = new IntMap<>();
+    /** For shaders that read a texture table without having got one. */
+    private final TextureTable emptyTextureTable = new TextureTable();
+    /** The set for the current draw call. */
+    private long textureTableSet;
+    private long recordedTextureTableSet;
     private final BiPredicate<RayTracingMesh, VulkanRayTracing.Structure> structureCheck = this::isCurrent;
     private final VulkanRayTracing.Triangles triangles = new VulkanRayTracing.Triangles();
 
@@ -402,6 +409,9 @@ public final class VulkanRenderer implements Renderer {
         }
         if (device.rayQuery) {
             caps.add(Caps.RayQuery);
+        }
+        if (device.bindlessTextures) {
+            caps.add(Caps.BindlessTexture);
         }
         if (device.samplerAnisotropy) {
             caps.add(Caps.TextureFilterAnisotropic);
@@ -2909,11 +2919,78 @@ public final class VulkanRenderer implements Renderer {
                     resourceBuffer(resource); // uploads changes, which can't happen while rendering
             }
         }
+        if (program.textureTable != null) {
+            useTableImages(textureTable(), t);
+        }
         for (int i = 0; i < usedImageCount; i++) {
             prepareImage(usedImages[i], imageUses[i]);
             usedImages[i] = null;
         }
         usedImageCount = 0;
+        if (program.textureTable != null) {
+            updateTextureTable(textureTable());
+        }
+    }
+
+    private TextureTable textureTable() {
+        TextureTable table = program.textureTable.table;
+        return table == null ? emptyTextureTable : table;
+    }
+
+    /** Uploads the images of a table and collects those that are not ready to be sampled. */
+    private void useTableImages(TextureTable table, VulkanTarget t) {
+        for (int i = 0; i < table.size(); i++) {
+            Texture texture = table.get(i);
+            if (texture != null) {
+                VulkanImage image = updateImage(texture.getImage(), texture.getType(), 0);
+                VulkanImage.Use use = sampledUse(image, t);
+                if (image.getUse() != use) {
+                    addUse(image, use);
+                }
+            }
+        }
+    }
+
+    /** Brings the descriptor set of a table up to date. */
+    private void updateTextureTable(TextureTable table) {
+        if (table.getId() == NativeObject.INVALID_ID) {
+            table.setId(nextId++);
+            objects.registerObject(table);
+            textureTables.put(table.getId(), new VulkanTextureTable(device, commands));
+        }
+        VulkanTextureTable gpuTable = textureTables.get(table.getId());
+        // An empty table still has one place, because shaders may read it.
+        int size = Math.max(1, table.size());
+        gpuTable.begin(size);
+        for (int i = 0; i < size; i++) {
+            Texture texture = i < table.size() ? table.get(i) : null;
+            VulkanImage image = texture == null ? null : images.get(texture.getImage().getId());
+            int key = 1 << 12;
+            if (image == null) {
+                image = placeholder(program.textureTable);
+                if (image.getUse() != VulkanImage.Use.Sampled) {
+                    prepareImage(image, VulkanImage.Use.Sampled);
+                }
+            } else {
+                key = samplerKey(texture, image) & ~3; // never compares
+            }
+            gpuTable.put(i, image, sampler(key));
+        }
+        textureTableSet = gpuTable.finish(size);
+    }
+
+    @Override
+    public void deleteTextureTable(TextureTable table) {
+        if (table.getId() == NativeObject.INVALID_ID) {
+            return;
+        }
+        VulkanTextureTable gpuTable = textureTables.remove(table.getId());
+        if (gpuTable != null) {
+            gpuTable.destroyLater();
+        }
+        recordedTextureTableSet = 0L;
+        objects.unregisterObject(table);
+        table.resetObject();
     }
 
     /** Collects how the images are used, because the same image can be bound in several ways. */
@@ -3012,6 +3089,13 @@ public final class VulkanRenderer implements Renderer {
                 vkCmdBindDescriptorSets(cmd, bindPoint, program.pipelineLayout, VulkanProgram.RESOURCE_SET,
                         stack.longs(set), null);
             }
+        }
+        if (program.textureTable != null && (programChanged || textureTableSet != recordedTextureTableSet)) {
+            try (MemoryStack stack = stackPush()) {
+                vkCmdBindDescriptorSets(cmd, bindPoint, program.pipelineLayout,
+                        VulkanProgram.TEXTURE_TABLE_SET, stack.longs(textureTableSet), null);
+            }
+            recordedTextureTableSet = textureTableSet;
         }
         resourcesDirty = false;
         recordedProgram = program;

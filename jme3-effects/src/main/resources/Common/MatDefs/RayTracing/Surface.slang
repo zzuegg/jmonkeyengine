@@ -22,6 +22,8 @@ public struct Surface {
     public float3 normal;
     /** How far rays have to start from the surface to not hit it. */
     public float bias;
+    /** The width of a pixel at this distance. */
+    public float pixelSize;
     /** For the denoiser: distance from the camera plane, 0 for the sky, and the packed normal. */
     public float4 packed;
 }
@@ -81,6 +83,7 @@ public Surface getSurface(int2 pixel) {
     surface.position = position;
     surface.normal = normal;
     surface.bias = 0.001 * length(toCamera) + 0.0005;
+    surface.pixelSize = distance(getPosition(pixel + int2(1, 0), size, depth), position);
     surface.packed = float4(dot(-toCamera, m_CameraForward), packNormal(normal), 0);
     return surface;
 }
