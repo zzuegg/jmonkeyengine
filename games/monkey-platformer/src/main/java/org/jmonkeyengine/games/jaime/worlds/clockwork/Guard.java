@@ -12,7 +12,8 @@ import org.jmonkeyengine.games.jaime.world.Level;
 
 /**
  * The ticket collector. It stands in a doorway and shows Jaime out. It runs after anybody it sees, and it can't
- * tell Jaime from a double. Extras: leash, how far it leaves its post; sight; speed.
+ * tell Jaime from a double, until it catches somebody who does the same thing twice: that one is a machine and is
+ * wound down. Extras: leash, how far it leaves its post; sight; speed.
  */
 final class Guard extends Entity {
 
@@ -75,6 +76,13 @@ final class Guard extends Entity {
             dazed = .5f;                                       // it looks around, then walks home
             return;
         }
+        if (target instanceof WindUpDouble twice && twice.getRounds() > 0 && twice.now().position().distance(at) < REACH * 1.2f) {
+            session.getSounds().play(Sounds.Id.BONK, at);
+            rules.windDown(session, twice);
+            target = null;
+            dazed = .8f;
+            return;
+        }
         PlayerBody jaime = session.getPlayer();
         Vector3f p = jaime.getPosition();
         if (session.isPlaying() && Math.abs(p.y - at.y) < 1.8f && FastMath.sqr(p.x - at.x) + FastMath.sqr(p.z - at.z) < REACH * REACH) {
@@ -120,10 +128,9 @@ final class Guard extends Entity {
 
     /** No ticket, no entry: throws him back to where visitors come from. It costs only time. */
     private void showOut(Session session, PlayerBody jaime) {
-        jaime.bounce(false);
         float x = FastMath.sin(postYaw);
         float z = FastMath.cos(postYaw);
-        jaime.getVelocity().set(x * 9, 9, z * 9);
+        jaime.throwAt(new Vector3f(x * 7, 9, z * 7));
         session.getSounds().play(Sounds.Id.BONK, at);
         dazed = .6f;
         target = null;

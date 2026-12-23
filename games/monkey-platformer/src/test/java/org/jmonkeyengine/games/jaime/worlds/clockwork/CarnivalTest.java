@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.asset.AssetManager;
 import com.jme3.math.Vector3f;
+import com.jme3.renderer.Camera;
 import com.jme3.system.JmeSystem;
 import java.util.function.Consumer;
 import org.jmonkeyengine.games.jaime.Script;
@@ -45,7 +46,7 @@ class CarnivalTest {
     void setUp() {
         rules = new CarnivalRules();
         session = new Session(assets, new Level(new LevelLoader(assets).load("Levels/ClockworkTest/ClockworkTest.gltf").getScene()),
-                rules, new Sounds(assets, true), QUIET);
+                rules, new Camera(640, 360), new Sounds(assets, true), QUIET);
         session.getScene().updateGeometricState();
     }
 
@@ -58,11 +59,11 @@ class CarnivalTest {
 
     /** Plays a script to its end, and a little longer. */
     private void play(String plan) {
-        Script script = new Script(plan, session::getPlayer, () -> 0);
+        Script script = new Script(plan);
         int steps = 0;
         while (!script.isDone()) {
             assertTrue(steps++ < 60 * 180, "the script never ends");
-            frame(script);
+            frame(in -> script.play(session, 0, in));
             if (TRACE && steps % 12 == 0) {
                 System.out.printf("%.1f %s %s%n", steps / 60f, session.getPlayer().getMove(), session.getPlayer().getPosition());
             }
@@ -82,9 +83,9 @@ class CarnivalTest {
     void aDoubleRepeatsTheLastTwelveSeconds() {
         play("wait .5; go 0 5; go 5 5; go 5 0; wait 11");
         Vector3f[] real = new Vector3f[Tape.LENGTH];
-        Script more = new Script("go 0 0; jump 0 6; go -4 6; wait 20", session::getPlayer, () -> 0);
+        Script more = new Script("go 0 0; jump 0 6; go -4 6; wait 20");
         for (int i = 0; i < Tape.LENGTH; i++) {
-            frame(more);
+            frame(in -> more.play(session, 0, in));
             real[i] = session.getPlayer().getPosition().clone();
         }
         play("use");
@@ -153,6 +154,25 @@ class CarnivalTest {
     void ringsThreeBellsAtOnce() {
         play(CarnivalPlans.CHORD);
         assertFound("chord");
+    }
+
+    @Test
+    void oldTricksDoNotFoolTheTicketCollector() {
+        play("wait 1; go -14 -24; wait 3; use; go -30 -20; go -30 0; wait 12; wait 12");
+        assertTrue(rules.getDoubles().isEmpty(), "it caught the double that came twice");
+    }
+
+    @Test
+    void acrobatJumpsAfterTheDouble() {
+        play(CarnivalPlans.ACROBAT);
+        assertFound("acrobat");
+    }
+
+    @Test
+    void acrobatIsRepairedWhenJaimeFallsToo() {
+        play("go -20 31; go -20 39; wait 3; jump -13 39; wait 1.5; go -20 31; go -20 50; wait 1");
+        assertNothingFound();
+        assertFalse(rules.getAcrobats().get(0).isBroken());
     }
 
     @Test

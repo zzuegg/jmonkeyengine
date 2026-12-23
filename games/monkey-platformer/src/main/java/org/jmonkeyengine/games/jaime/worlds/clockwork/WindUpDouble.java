@@ -31,6 +31,7 @@ final class WindUpDouble extends Entity implements Actor {
     private final Pose pose;
     private final Node key = new Node("Key");
     private int step = -1;
+    private int rounds;
     private float size;
 
     /** @param color of its cloth, so that several doubles can be told apart */
@@ -58,7 +59,7 @@ final class WindUpDouble extends Entity implements Actor {
         session.getLevel().getWorld().add(top);
     }
 
-    private static Material clockwork(Material like, ColorRGBA cloth) {
+    static Material clockwork(Material like, ColorRGBA cloth) {
         Material m = like.clone();
         String name = String.valueOf(like.getName());
         switch (name) {
@@ -101,11 +102,12 @@ final class WindUpDouble extends Entity implements Actor {
     void advance(Session session, float dt) {
         boolean again = step == Tape.LENGTH - 1;
         step = (step + 1) % Tape.LENGTH;
-        Vector3f at = now().position().add(0, HEIGHT, 0);
+        Vector3f at = now().position().add(0, HEIGHT * now().size(), 0);
         if (step == 0) {
             top.moveTo(at, Quaternion.IDENTITY, 0);            // it jumps back to where it began and carries nobody there
         }
         if (again) {
+            rounds++;
             session.getEffects().dust(now().position(), 8, 1, PUFF);
             session.getSounds().pitch(Sounds.Id.MENU, at, .7f);
         }
@@ -157,8 +159,13 @@ final class WindUpDouble extends Entity implements Actor {
         // it springs up when it starts, and folds up at the end of its spring
         float time = step * Session.STEP;
         size = Math.min(1, Math.min((time + .05f) * 5, (Tape.SECONDS - time) * 5));
-        node.setLocalScale(Math.max(size, .02f));
+        node.setLocalScale(Math.max(size, .02f) * b.size());
         key.getChild(0).setLocalRotation(new Quaternion().fromAngleAxis(-time * 2.6f, Vector3f.UNIT_Z));
+    }
+
+    /** How often it has already done the same. */
+    int getRounds() {
+        return rounds;
     }
 
     void dismiss(Session session) {

@@ -1,0 +1,7 @@
+Material Monkey Fur : MatDefs/Monkey/Fur.j3md {
+    MaterialParameters {
+        BaseColorMap : Repeat Models/Monkey/fur_color.png
+        StrandMap : Repeat Models/Monkey/fur_strands.png
+        StrandScale : 1.7
+    }
+}

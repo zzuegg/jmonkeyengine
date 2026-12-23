@@ -3,7 +3,9 @@ package org.jmonkeyengine.games.shared.world;
 import com.jme3.material.Material;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
+import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
+import com.jme3.renderer.Camera;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
@@ -27,20 +29,29 @@ public class GrassField {
 
     private static final float STEEPEST = 0.80f;
 
+    private static final float PATCH_SIZE = 12f;
+    /** The share of tufts that is left in the distance, where each one covers more ground on the screen. */
+    private static final float FAR_SHARE = 0.65f;
+
     private final Mesh tuft;
+    private final Mesh farTuft;
     private final Material material;
     private float perSquareMetre = 4f;
-    private float patchSize = 16f;
+    private Camera camera;
+    private float detailDistance;
+    private float distance;
     private long seed = 7;
 
     /**
      * Creates a grass field.
      *
      * @param tuft the mesh of one tuft, growing along Y from its origin
-     * @param material a material with instancing enabled
+     * @param farTuft a lighter mesh for the distance
+     * @param material a material of the type Foliage with instancing enabled
      */
-    public GrassField(Mesh tuft, Material material) {
+    public GrassField(Mesh tuft, Mesh farTuft, Material material) {
         this.tuft = tuft;
+        this.farTuft = farTuft;
         this.material = material;
     }
 
@@ -54,6 +65,20 @@ public class GrassField {
     }
 
     /**
+     * Makes the grass lighter in the distance and lets it end somewhere. Without this all grass is drawn in full.
+     *
+     * @param camera the camera of the player
+     * @param detailDistance how far away the full mesh is used
+     * @param distance where the grass ends; it gets shorter on the last quarter of the way
+     */
+    public void setDistances(Camera camera, float detailDistance, float distance) {
+        this.camera = camera;
+        this.detailDistance = detailDistance;
+        this.distance = distance;
+        material.setVector2("FadeDistance", new Vector2f(distance * 0.74f, distance));
+    }
+
+    /**
      * Grows the grass.
      *
      * @param terrain the geometries to grow on
@@ -62,7 +87,7 @@ public class GrassField {
     public Node grow(List<Geometry> terrain) {
         Node field = new Node("grass");
         field.setUserData(LevelLoader.COLLIDE, false);
-        Map<Long, InstancedNode> patches = new HashMap<>();
+        Map<Long, Patch> patches = new HashMap<>();
         Random random = new Random(seed);
         Vector3f[] p = {new Vector3f(), new Vector3f(), new Vector3f()};
         Vector3f normal = new Vector3f();
@@ -93,11 +118,11 @@ public class GrassField {
                 }
             }
         }
-        patches.values().forEach(InstancedNode::instance);
+        patches.values().forEach(Patch::finish);
         return field;
     }
 
-    private void plant(Node field, Map<Long, InstancedNode> patches, Random random, Vector3f[] p, float weight) {
+    private void plant(Node field, Map<Long, Patch> patches, Random random, Vector3f[] p, float weight) {
         float u = random.nextFloat();
         float v = random.nextFloat();
         if (u + v > 1) {
@@ -105,20 +130,62 @@ public class GrassField {
             v = 1 - v;
         }
         Vector3f at = p[0].mult(1 - u - v).addLocal(p[1].mult(u)).addLocal(p[2].mult(v));
-        long column = (long) Math.floor(at.x / patchSize);
-        long row = (long) Math.floor(at.z / patchSize);
-        InstancedNode patch = patches.computeIfAbsent(column << 32 ^ (row & 0xffffffffL), k -> {
-            InstancedNode node = new InstancedNode("grass " + column + "," + row);
-            node.setShadowMode(ShadowMode.Receive);
-            field.attachChild(node);
-            return node;
+        long column = (long) Math.floor(at.x / PATCH_SIZE);
+        long row = (long) Math.floor(at.z / PATCH_SIZE);
+        Patch patch = patches.computeIfAbsent(column << 32 ^ (row & 0xffffffffL), k -> {
+            Patch created = new Patch("grass " + column + "," + row);
+            field.attachChild(created);
+            return created;
         });
-        Geometry blade = new Geometry("tuft", tuft);
+        Quaternion turn = new Quaternion().fromAngleAxis(random.nextFloat() * FastMath.TWO_PI, Vector3f.UNIT_Y);
+        float scale = (0.65f + 0.6f * random.nextFloat()) * (0.45f + 0.55f * weight);
+        patch.near.attachChild(blade(tuft, at, turn, scale));
+        if (camera != null && random.nextFloat() < FAR_SHARE) {
+            patch.far.attachChild(blade(farTuft, at, turn, scale * 1.1f));
+        }
+    }
+
+    private Geometry blade(Mesh mesh, Vector3f at, Quaternion turn, float scale) {
+        Geometry blade = new Geometry("tuft", mesh);
         blade.setMaterial(material);
         blade.setLocalTranslation(at);
-        blade.setLocalRotation(new Quaternion().fromAngleAxis(random.nextFloat() * FastMath.TWO_PI, Vector3f.UNIT_Y));
-        blade.setLocalScale((0.65f + 0.6f * random.nextFloat()) * (0.45f + 0.55f * weight));
-        patch.attachChild(blade);
+        blade.setLocalRotation(turn);
+        blade.setLocalScale(scale);
+        blade.setUserData(InstanceCulling.DETAIL, InstanceCulling.GROUND_COVER);
+        return blade;
+    }
+
+    /** A square of grass in two versions, of which at most one is drawn. */
+    private final class Patch extends Node {
+        private final InstancedNode near = new InstancedNode("near");
+        private final InstancedNode far = new InstancedNode("far");
+
+        Patch(String name) {
+            super(name);
+            setShadowMode(ShadowMode.Receive);
+            attachChild(near);
+        }
+
+        void finish() {
+            near.instance();
+            if (camera != null) {
+                far.instance();
+                attachChild(far);
+                far.setCullHint(CullHint.Always);
+            }
+        }
+
+        @Override
+        public void updateLogicalState(float tpf) {
+            super.updateLogicalState(tpf);
+            if (camera != null && getWorldBound() != null) {
+                float d = getWorldBound().distanceTo(camera.getLocation());
+                float middle = Math.max(0, d + PATCH_SIZE * 0.5f);
+                setCullHint(d > distance + PATCH_SIZE ? CullHint.Always : CullHint.Inherit);
+                near.setCullHint(middle < detailDistance ? CullHint.Inherit : CullHint.Always);
+                far.setCullHint(middle < detailDistance ? CullHint.Always : CullHint.Inherit);
+            }
+        }
     }
 
     private static float grassWeight(Mesh mesh, int vertex) {

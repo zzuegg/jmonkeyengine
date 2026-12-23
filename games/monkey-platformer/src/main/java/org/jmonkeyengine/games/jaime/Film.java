@@ -23,7 +23,6 @@ import javax.imageio.ImageIO;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageOutputStream;
-import org.jmonkeyengine.games.jaime.player.PlayerBody;
 
 /**
  * Lets a script play and saves what it sees, at a fixed frame rate no matter how slow the computer is.
@@ -58,15 +57,12 @@ public final class Film extends SimpleApplication {
         this.seconds = seconds;
         this.fps = fps;
         this.out = out;
-        state = new GameState(level, new Script(plan, this::jaime, this::cameraYaw));
+        Script script = new Script(plan);
+        state = new GameState(level, in -> script.play(state().getSession(), state().getCamera().getYaw(), in));
     }
 
-    private PlayerBody jaime() {
-        return state.getSession().getPlayer();
-    }
-
-    private double cameraYaw() {
-        return state.getCamera().getYaw();
+    private GameState state() {
+        return state;
     }
 
     private static String arg(String[] a, int i, String fallback) {

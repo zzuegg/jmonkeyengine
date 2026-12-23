@@ -55,10 +55,7 @@ final class Seesaw extends Machine {
         session.getSounds().pitch(Sounds.Id.BONK, home, .7f);
         Vector3f p = local(jaime.getPosition());
         if (session.isPlaying() && jaime.isGrounded() && p.z < -.4f && on(p)) {
-            jaime.bounce(true);
-            Vector3f v = homeTurn.mult(new Vector3f(0, up, out));
-            jaime.getVelocity().set(v);
-            session.getSounds().play(Sounds.Id.BIG_JUMP, home);
+            jaime.throwAt(homeTurn.mult(new Vector3f(0, up, out)));
             session.getEffects().ring(jaime.getPosition(), 2, new ColorRGBA(1, .85f, .4f, .8f));
         }
     }

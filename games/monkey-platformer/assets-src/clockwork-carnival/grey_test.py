@@ -99,8 +99,15 @@ def build():
     v.marker("door", (15, 0, -16), parts=[(BLUE, tube([z_up(0, 0, 0), z_up(0, 2.4, 0)], 1.3, 24))], signal="chord", rise=-2.45, seconds=1.2)
     v.lantern("chord", "The Big Chord", (15, 1.2, -16))
 
-    for x, z, turn in ((3, 3, 0),):
-        v.marker("checkpoint", (x, 0, z), turn)
+    # 6. The acrobat comes out on the beam to meet Jaime, and copies whoever jumps.
+    v.solid("beam", GREY, block((1.2, 0.5, 13.4), (-20, -0.5, 41.6)))
+    v.solid("stage", GREY, block((8, 1, 8), (-20, -1, 52)), block((0.4, 4, 8), (-24, 0, 52)), block((0.4, 4, 8), (-16, 0, 52)),
+            block((8.4, 4, 0.4), (-20, 0, 56)), block((3.2, 4, 0.4), (-22.4, 0, 48)), block((3.2, 4, 0.4), (-17.6, 0, 48)))
+    v.marker("acrobat", (-20, 0, 50.5), np.pi, signal="acrobat", radius=13.5)
+    v.marker("door", (-20, 0, 53), parts=[(BLUE, tube([z_up(0, 0, 0), z_up(0, 2.4, 0)], 1.2, 24))], signal="acrobat", rise=-2.45, seconds=0.8)
+    v.lantern("acrobat", "Follow My Leader", (-20, 1.2, 53))
+
+    v.marker("checkpoint", (3, 0, 3), 0)
     return v.g
 
 

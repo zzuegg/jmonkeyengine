@@ -41,9 +41,11 @@ public final class CarnivalRules extends WorldRules {
     private final List<Actor> actors = new ArrayList<>();
     private final List<Machine> machines = new ArrayList<>();
     private final List<Guard> guards = new ArrayList<>();
+    private final List<Acrobat> acrobats = new ArrayList<>();
     private final Set<String> given = new HashSet<>();
     private final Set<String> givenBefore = new HashSet<>();
     private final Set<String> forGood = new HashSet<>();
+    private final ScriptWords script = new ScriptWords();
     private Pose pose;
     private int wound;
 
@@ -59,6 +61,11 @@ public final class CarnivalRules extends WorldRules {
         if (machine != null) {
             machines.add(machine);
             return machine;
+        }
+        if (m.kind().equals("acrobat")) {
+            Acrobat a = new Acrobat(session, m);
+            acrobats.add(a);
+            return a;
         }
         if (m.kind().equals("guard")) {
             Guard g = new Guard(m);
@@ -100,6 +107,9 @@ public final class CarnivalRules extends WorldRules {
         for (Guard g : guards) {
             g.run(session, this, dt);
         }
+        for (Acrobat a : acrobats) {
+            a.run(session, this, dt);
+        }
     }
 
     private void record(Session session) {
@@ -107,6 +117,9 @@ public final class CarnivalRules extends WorldRules {
         Moment now = Moment.of(session.getPlayer(), before);
         if (before != null && before.position().distanceSquared(now.position()) > 4) {
             tape.clear();                                      // he woke up somewhere else
+            for (Acrobat a : acrobats) {
+                a.repair();
+            }
         }
         tape.add(now);
     }
@@ -120,6 +133,13 @@ public final class CarnivalRules extends WorldRules {
         WindUpDouble d = new WindUpDouble(session, tape.rewound(), CLOTH[wound++ % CLOTH.length]);
         doubles.add(d);
         session.add(d);
+    }
+
+    /** Somebody saw through a double. */
+    void windDown(Session session, WindUpDouble d) {
+        if (doubles.remove(d)) {
+            d.dismiss(session);
+        }
     }
 
     private void dismissAll(Session session) {
@@ -157,6 +177,15 @@ public final class CarnivalRules extends WorldRules {
     /** Machines don't run in a certain order, so a signal counts for the step after it as well. */
     boolean isGiven(String signal) {
         return given.contains(signal) || givenBefore.contains(signal) || forGood.contains(signal);
+    }
+
+    @Override
+    public boolean follow(Session session, String[] words, InputFrame in) {
+        return script.follow(session, words, in);
+    }
+
+    List<Acrobat> getAcrobats() {
+        return acrobats;
     }
 
     List<WindUpDouble> getDoubles() {

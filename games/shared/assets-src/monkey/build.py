@@ -1,58 +1,44 @@
-"""Builds the monkey: python build.py [output directory]. Needs numpy, scipy, scikit-image, fast-simplification and pillow."""
-import json, os, struct, sys
+"""Builds the cast: python build.py [--out directory] [--textures] [name ...]. Needs the packages in requirements.txt.
+
+Without names, builds everybody, one process per character. Output: Models/Monkey/Monkey.gltf for Jaime,
+Models/Monkey/<Name>/<Name>.gltf for the others, the shared textures, and cast.json with what games need to know.
+"""
+import argparse
+import json
+import multiprocessing
+import os
 import numpy as np
-from PIL import Image
-from rig import JOINTS, NAMES, INDEX, POS, PARENT
-from sdf import mesh, evaluate, occlusion, union, mirror
-import shapes
-from shapes import PARTS, EYE_C, EYE_R
+import textures
+from rig import INDEX, NAMES, PARENT, flipped
+from sdf import mesh, occlusion, tight_box
+from shapes import rgb
+from cast import CAST
 from clips import CLIPS
 from anim import track
-import textures
 
-OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                                          "../../src/main/resources/Models/Monkey")
+HERE = os.path.dirname(os.path.abspath(__file__))
 
-# name: base color (linear is computed from this sRGB), roughness, metallic, texture set, texture repeat per metre
+# roughness, metallic, texture set, texture repeat per metre of the unscaled model. Colors are in the vertices.
 MATERIALS = {
-    "Fur": ("#7a4a2c", .78, 0, "fur", 7), "Skin": ("#d9a06c", .52, 0, "skin", 6), "Shorts": ("#2f6f8f", .85, 0, "cloth", 9),
-    "Scarf": ("#f2a51d", .80, 0, "cloth", 9), "Leather": ("#5b3a1e", .55, 0, "skin", 9), "Metal": ("#e8b84a", .28, 1, None, 1),
-    "Mouth": ("#5a1518", .45, 0, None, 1), "Tongue": ("#c8545a", .35, 0, None, 1), "Teeth": ("#f4efe2", .25, 0, None, 1),
-    "Eye": ("#ffffff", .08, 0, "eye", 1),
+    "Fur": (.78, 0, "fur", 7), "Skin": (.52, 0, "skin", 6), "Cloth": (.85, 0, "cloth", 9), "Stripes": (.85, 0, "stripes", 9),
+    "Dots": (.80, 0, "dots", 16), "Leather": (.55, 0, "skin", 9), "Metal": (.28, 1, None, 1), "Glass": (.08, 0, None, 1),
+    "Wood": (.60, 0, "fur", 5), "Mouth": (1, 0, None, 1), "Tongue": (.35, 0, None, 1), "Teeth": (.25, 0, None, 1), "Eye": (.08, 0, "eye", 1),
 }
 
 
-def linear(hexcol):
-    c = np.array([int(hexcol[i:i + 2], 16) / 255 for i in (1, 3, 5)])
-    return [float(x) for x in np.where(c <= .04045, c / 12.92, ((c + .055) / 1.055) ** 2.4)] + [1.0]
+def linear(c):
+    return np.where(c <= .04045, c / 12.92, ((np.maximum(c, 0) + .055) / 1.055) ** 2.4)
 
 
-def box_uv(v, t, n, repeat):
-    """Projects each triangle along its main axis, duplicating the vertices where the axis changes."""
-    axis = np.abs(n[t].sum(1)).argmax(1)
+def box_uv(v, t, n, repeat, level=False):
+    """Projects each triangle along its main axis, duplicating the vertices where the axis changes. With level, V is
+    always the height, which keeps stripes in one piece over the shoulders."""
+    axis = (np.abs(n[t].sum(1)) * (1, 0 if level else 1, 1)).argmax(1)
     key, inv = np.unique(np.stack([t.ravel(), np.repeat(axis, 3)], 1), axis=0, return_inverse=True)
     src, ax = key[:, 0], key[:, 1]
     p = v[src]
     uv = np.choose(ax[:, None], [p[:, [2, 1]], p[:, [0, 2]], p[:, [0, 1]]]) * repeat
     return src, inv.reshape(-1, 3), uv
-
-
-def eyeball():
-    r, s = 24, 32
-    th, ph = np.meshgrid(np.linspace(0, np.pi, r + 1), np.linspace(0, 2 * np.pi, s + 1), indexing="ij")
-    n = np.stack([np.sin(th) * np.cos(ph), np.sin(th) * np.sin(ph), np.cos(th)], -1).reshape(-1, 3)
-    d = th.ravel() / np.pi
-    uv = np.stack([.5 + d * np.cos(ph.ravel()), .5 - d * np.sin(ph.ravel())], 1)
-    t = []
-    for i in range(r):
-        for j in range(s):
-            a = i * (s + 1) + j
-            b = a + s + 1
-            if i:
-                t.append((a, b, a + 1))
-            if i < r - 1:
-                t.append((a + 1, b, b + 1))
-    return EYE_C + n * EYE_R, np.array(t), n, uv
 
 
 class Gltf:
@@ -78,102 +64,194 @@ class Gltf:
         return len(self.accessors) - 1
 
 
-def main():
-    os.makedirs(OUT, exist_ok=True)
-    textures.write(OUT)
-    g = Gltf()
-    f4 = lambda a: np.asarray(a, "<f4")
-    images, tex, mats, mat_index = [], [], [], {}
+def f4(a):
+    return np.asarray(a, "<f4")
 
-    def texture(name):
-        images.append({"uri": name})
-        tex.append({"source": len(images) - 1, "sampler": 0})
-        return {"index": len(tex) - 1}
 
-    cache = {}
-    for name, (color, rough, metal, kind, _) in MATERIALS.items():
-        m = dict(name=name, pbrMetallicRoughness=dict(baseColorFactor=linear(color), roughnessFactor=rough, metallicFactor=metal))
+class Export:
+    """One character as glTF."""
+
+    def __init__(self, m, shared):
+        self.m, self.shared = m, shared
+        self.g = Gltf()
+        self.images, self.textures, self.materials, self.meshes, self.nodes = [], [], [], [], []
+        self.index, self.sets = {}, {}
+        self.triangles = 0
+        self.low, self.high = np.full(3, 9.0), np.full(3, -9.0)
+
+    def texture(self, uri):
+        self.images.append({"uri": uri})
+        self.textures.append({"source": len(self.images) - 1, "sampler": 0})
+        return {"index": len(self.textures) - 1}
+
+    def material(self, name):
+        if name in self.index:
+            return self.index[name]
+        rough, metal, kind, _ = MATERIALS[name]
+        d = dict(name=name, pbrMetallicRoughness=dict(baseColorFactor=[1, 1, 1, 1], roughnessFactor=rough, metallicFactor=metal))
         if kind:
-            if kind not in cache:
-                cache[kind] = (texture(kind + "_color.png"), texture(kind + "_normal.png") if kind != "eye" else None)
-            m["pbrMetallicRoughness"]["baseColorTexture"] = cache[kind][0]
-            if cache[kind][1]:
-                m["normalTexture"] = cache[kind][1]
-        mat_index[name] = len(mats)
-        mats.append(m)
+            if kind not in self.sets:
+                self.sets[kind] = (self.texture("eye_color.png"), None) if kind == "eye" else \
+                    (self.texture(self.shared + kind + "_color.png"), self.texture(self.shared + kind + "_normal.png"))
+            color, normal = self.sets[kind]
+            d["pbrMetallicRoughness"]["baseColorTexture"] = color
+            if normal:
+                d["normalTexture"] = normal
+        self.index[name] = len(self.materials)
+        self.materials.append(d)
+        return self.index[name]
 
-    solid = union(shapes.fur_body, shapes.fur_head, shapes.face, shapes.shorts, shapes.scarf_ring, mirror(shapes.hand), shapes.hand,
-                  mirror(shapes.feet), shapes.feet, mirror(shapes.ear), shapes.ear)
-    meshes, nodes = [], []
-    n_joints = len(JOINTS)
-    for i, (name, parent, pos) in enumerate(JOINTS):
-        nodes.append(dict(name=name, translation=[float(x) for x in pos - (POS[parent] if parent else 0)]))
-    for name, parent, _ in JOINTS:
-        if parent:
-            nodes[INDEX[parent]].setdefault("children", []).append(INDEX[name])
-
-    total = 0
-
-    def emit(name, material, v, t, n, uv, w):
-        nonlocal total
-        ao = np.clip(occlusion(solid, v, n), .25, 1) if material != "Eye" else np.ones(len(v))
+    def emit(self, name, material, v, t, n, uv, w, color, ao, fur=None):
+        g, size = self.g, self.m.size
         order = np.argsort(-w, 1)[:, :4]
         ww = np.take_along_axis(w, order, 1)
         ww /= ww.sum(1, keepdims=True)
         order = np.where(ww > 0, order, 0)
-        col = np.stack([ao, ao, ao, np.ones(len(ao))], 1)
-        prim = dict(attributes=dict(POSITION=g.add(f4(v), "VEC3", 34962, True), NORMAL=g.add(f4(n), "VEC3", 34962),
-                                    TEXCOORD_0=g.add(f4(uv), "VEC2", 34962), COLOR_0=g.add(f4(col), "VEC4", 34962),
-                                    JOINTS_0=g.add(order.astype("u1"), "VEC4", 34962), WEIGHTS_0=g.add(f4(ww), "VEC4", 34962)),
-                    indices=g.add(t.astype("<u2").ravel(), "SCALAR", 34963), material=mat_index[material])
+        rgba = np.concatenate([linear(color) * ao[:, None], np.ones((len(v), 1))], 1)
+        a = dict(POSITION=g.add(f4(v * size), "VEC3", 34962, True), NORMAL=g.add(f4(n), "VEC3", 34962), TEXCOORD_0=g.add(f4(uv), "VEC2", 34962),
+                 COLOR_0=g.add(f4(rgba), "VEC4", 34962), JOINTS_0=g.add(order.astype("u1"), "VEC4", 34962), WEIGHTS_0=g.add(f4(ww), "VEC4", 34962))
+        if fur is not None:
+            length, comb = fur                       # read by MatDefs/Fur.j3md: the way the fur lies, and its length
+            a["TEXCOORD_1"] = g.add(f4(comb[:, :2]), "VEC2", 34962)
+            a["TEXCOORD_2"] = g.add(f4(np.stack([comb[:, 2], length * size], 1)), "VEC2", 34962)
         assert len(v) < 65536
-        meshes.append(dict(name=name, primitives=[prim]))
-        nodes.append(dict(name=name, mesh=len(meshes) - 1, skin=0))
-        total += len(t)
+        self.meshes.append(dict(name=name, primitives=[dict(attributes=a, indices=g.add(t.astype("<u2").ravel(), "SCALAR", 34963), material=self.material(material))]))
+        self.nodes.append(dict(name=name, mesh=len(self.meshes) - 1, skin=0))
+        self.triangles += len(t)
+        self.low, self.high = np.minimum(self.low, v.min(0) * size), np.maximum(self.high, v.max(0) * size)
 
-    def flipped(w):
-        perm = [INDEX[n[:-2] + ("_R" if n.endswith("_L") else "_L")] if n[-2:] in ("_L", "_R") else INDEX[n] for n in NAMES]
-        return w[:, perm]
-
-    for name, material, f, lo, hi, step, tris, weights, pair in PARTS:
-        v, t, n = mesh(f, lo, hi, step, tris)
-        w = weights(v)
-        src, t2, uv = box_uv(v, t, n, MATERIALS[material][4])
-        emit(name + ("_L" if pair else ""), material, v[src], t2, n[src], uv, w[src])
-        if pair:
+    def part(self, part, solid):
+        if callable(part.shape):
+            lo, hi = tight_box(part.shape, *part.box)
+            v, t, n = mesh(part.shape, lo, hi, part.step, part.triangles)
+        else:
+            v, t, n = part.shape
+        w = part.weights(v)
+        src, t, uv = box_uv(v, t, n, MATERIALS[part.material][3], part.material == "Stripes")
+        ao = np.clip(occlusion(solid, v, n), part.shade, 1)[src]
+        color = np.clip(part.paint(v, n), 0, 1)[src]
+        fur = (np.maximum(part.fur(v), 0)[src], self.m.comb(v, w)[src]) if part.fur else None
+        v, n, w = v[src], n[src], w[src]
+        self.emit(part.name + ("_L" if part.pair else ""), part.material, v, t, n, uv, w, color, ao, fur)
+        if part.pair:
             m = np.array((-1, 1, 1))
-            emit(name + "_R", material, v[src] * m, t2[:, [0, 2, 1]], n[src] * m, uv, flipped(w)[src])
-    v, t, n, uv = eyeball()
-    for s, m in (("L", 1), ("R", -1)):
-        w = np.zeros((len(v), n_joints))
-        w[:, INDEX["eye_" + s]] = 1
-        emit("Eye_" + s, "Eye", v + np.array((2 * EYE_C[0], 0, 0)) * (0 if m > 0 else -1), t, n, uv, w)
+            self.emit(part.name + "_R", part.material, v * m, t[:, [0, 2, 1]], n * m, uv, flipped(w), color, ao, (fur[0], fur[1] * m) if fur else None)
 
-    inverse = np.tile(np.eye(4), (n_joints, 1, 1))
-    inverse[:, 3, :3] = [-POS[n] for n in NAMES]          # column-major
-    skin = dict(name="Monkey", skeleton=0, joints=list(range(n_joints)), inverseBindMatrices=g.add(f4(inverse.reshape(-1, 16)), "MAT4"))
+    def skeleton(self):
+        pos = self.m.J
+        for name in NAMES:
+            a = PARENT[name]
+            self.nodes.append(dict(name=name, translation=[float(x) for x in (pos[name] - (pos[a] if a else 0)) * self.m.size]))
+            if a:
+                self.nodes[INDEX[a]].setdefault("children", []).append(INDEX[name])
 
-    animations = []
-    for name, clip in CLIPS.items():
-        times, rot, hip = track(clip)
-        ti = g.add(f4(times), "SCALAR", None, True)
-        samplers = [dict(input=ti, output=g.add(f4(hip), "VEC3"), interpolation="LINEAR")]
-        channels = [dict(sampler=0, target=dict(node=INDEX["hips"], path="translation"))]
-        for j in range(n_joints):
-            samplers.append(dict(input=ti, output=g.add(f4(rot[:, j]), "VEC4"), interpolation="LINEAR"))
-            channels.append(dict(sampler=j + 1, target=dict(node=j, path="rotation")))
-        animations.append(dict(name=name, samplers=samplers, channels=channels))
+    def animations(self):
+        g, m, out = self.g, self.m, []
+        for name, clip in {**CLIPS, **m.clips()}.items():
+            posture = None if name in m.own_posture() or name.startswith("Kart_") else m.posture()
+            times, rot, hip = track(clip, m.rig, posture, m.kart_scale * m.size, m.size)
+            full = g.add(f4(times), "SCALAR", None, True)
+            ends = g.add(f4(times[[0, -1]]), "SCALAR", None, True)
+            samplers = [dict(input=full, output=g.add(f4(hip), "VEC3"), interpolation="LINEAR")]
+            channels = [dict(sampler=0, target=dict(node=INDEX["hips"], path="translation"))]
+            for j in range(1, len(NAMES)):
+                still = np.abs(rot[:, j] - rot[0, j]).max() < 1e-5   # two keys are enough for a joint that does not move
+                samplers.append(dict(input=ends if still else full, output=g.add(f4(rot[[0, -1], j] if still else rot[:, j]), "VEC4"), interpolation="LINEAR"))
+                channels.append(dict(sampler=len(samplers) - 1, target=dict(node=j, path="rotation")))
+            out.append(dict(name=name, samplers=samplers, channels=channels))
+        return out
 
-    nodes.append(dict(name="Monkey", children=[0] + list(range(n_joints, len(nodes)))))
-    doc = dict(asset=dict(version="2.0", generator="games/shared/assets-src/monkey/build.py", copyright="jMonkeyEngine showcase games, BSD-3-Clause"),
-               scene=0, scenes=[dict(name="Monkey", nodes=[len(nodes) - 1])], nodes=nodes, meshes=meshes, skins=[skin], materials=mats,
-               images=images, textures=tex, samplers=[dict(magFilter=9729, minFilter=9987, wrapS=10497, wrapT=10497)], animations=animations,
-               accessors=g.accessors, bufferViews=g.views, buffers=[dict(uri="Monkey.bin", byteLength=len(g.bin))])
-    with open(os.path.join(OUT, "Monkey.bin"), "wb") as f:
-        f.write(g.bin)
-    with open(os.path.join(OUT, "Monkey.gltf"), "w") as f:
+    def run(self, out, file):
+        m, g = self.m, self.g
+        self.skeleton()
+        solid = m.solid()
+        for p in m.parts():
+            self.part(p, solid)
+        v, t, n, uv = m.eyeball()
+        for s, k in (("L", 1), ("R", -1)):
+            w = np.zeros((len(v), len(NAMES)))
+            w[:, INDEX["eye_" + s]] = 1
+            self.emit("Eye_" + s, "Eye", v if k > 0 else v - np.array((2 * m.J["eye_L"][0], 0, 0)), t, n, uv, w, np.ones((len(v), 3)), np.ones(len(v)))
+        inverse = np.tile(np.eye(4), (len(NAMES), 1, 1))
+        inverse[:, 3, :3] = [-m.J[k] * m.size for k in NAMES]        # column-major
+        skin = dict(name="Monkey", skeleton=0, joints=list(range(len(NAMES))), inverseBindMatrices=g.add(f4(inverse.reshape(-1, 16)), "MAT4"))
+        animations = self.animations()
+        nodes = self.nodes
+        nodes.append(dict(name=m.name, children=[0] + list(range(len(NAMES), len(nodes)))))
+        doc = dict(asset=dict(version="2.0", generator="games/shared/assets-src/monkey/build.py", copyright="jMonkeyEngine showcase games, BSD-3-Clause"),
+                   scene=0, scenes=[dict(name=m.name, nodes=[len(nodes) - 1])], nodes=nodes, meshes=self.meshes, skins=[skin], materials=self.materials,
+                   images=self.images, textures=self.textures, samplers=[dict(magFilter=9729, minFilter=9987, wrapS=10497, wrapT=10497)], animations=animations,
+                   accessors=g.accessors, bufferViews=g.views, buffers=[dict(uri=file + ".bin", byteLength=len(g.bin))])
+        with open(os.path.join(out, file + ".bin"), "wb") as f:
+            f.write(g.bin)
+        with open(os.path.join(out, file + ".gltf"), "w") as f:
+            json.dump(doc, f, separators=(",", ":"))
+        textures.rng = np.random.default_rng(3)
+        textures.save(os.path.join(out, "eye_color.png"), textures.eye(256, rgb(m.iris[0]), rgb(m.iris[1]), m.iris_size, m.pupil_size, m.eye_white))
+        return [a["name"] for a in animations]
+
+
+def build(job):
+    name, out = job
+    m = CAST[name]()
+    jaime = name == "Jaime"
+    folder = out if jaime else os.path.join(out, name)
+    os.makedirs(folder, exist_ok=True)
+    e = Export(m, "" if jaime else "../")
+    e.run(folder, "Monkey" if jaime else name)
+    print("%-9s %6d triangles %8d bytes  height %.2f" % (name, e.triangles, len(e.g.bin), e.high[1]), flush=True)
+    return dict(name=name, title=m.title, model="Models/Monkey/" + ("Monkey.gltf" if jaime else "%s/%s.gltf" % (name, name)), height=round(float(e.high[1]), 3),
+                radius=round(float(m.radius()), 3), kartScale=m.kart_scale, vineDistance=round(m.rig.vine * m.size, 3), color=m.accent_color, clipSpeed=round(1 / (m.rig.leg * m.size) ** .5, 3))
+
+
+def animate(job):
+    """Replaces only the animations of a finished character, which are the last things in its files."""
+    name, out = job
+    m = CAST[name]()
+    path = os.path.join(out, "Monkey" if name == "Jaime" else os.path.join(name, name))
+    with open(path + ".gltf") as f:
+        doc = json.load(f)
+    with open(path + ".bin", "rb") as f:
+        data = f.read()
+    first = min(s["input"] for a in doc["animations"] for s in a["samplers"])
+    view = doc["accessors"][first]["bufferView"]
+    e = Export(m, "")
+    e.g.accessors, e.g.views = doc["accessors"][:first], doc["bufferViews"][:view]
+    e.g.bin = type(e.g.bin)(data[:doc["bufferViews"][view]["byteOffset"]])
+    doc.update(animations=e.animations(), accessors=e.g.accessors, bufferViews=e.g.views)
+    doc["buffers"][0]["byteLength"] = len(e.g.bin)
+    with open(path + ".bin", "wb") as f:
+        f.write(e.g.bin)
+    with open(path + ".gltf", "w") as f:
         json.dump(doc, f, separators=(",", ":"))
-    print("triangles", total, "clips", len(animations), "bytes", len(g.bin))
 
 
-main()
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("names", nargs="*")
+    parser.add_argument("--out", default=os.path.join(HERE, "../../src/main/resources/Models/Monkey"))
+    parser.add_argument("--textures", action="store_true", help="also write the shared textures")
+    parser.add_argument("--clips", action="store_true", help="only replace the animations of characters that were built before")
+    a = parser.parse_args()
+    os.makedirs(a.out, exist_ok=True)
+    if a.textures or not (a.names or a.clips):
+        textures.write_shared(a.out)
+    names = a.names or list(CAST)
+    with multiprocessing.Pool(min(len(names), os.cpu_count())) as pool:
+        if a.clips:
+            pool.map(animate, [(n, a.out) for n in names], 1)
+            return
+        infos = pool.map(build, [(n, a.out) for n in names], 1)
+    file = os.path.join(a.out, "cast.json")
+    known = {}
+    if os.path.exists(file):
+        with open(file) as f:
+            known = {i["name"]: i for i in json.load(f)["cast"]}
+    known.update({i["name"]: i for i in infos})
+    with open(file, "w") as f:
+        json.dump({"cast": [known[n] for n in CAST if n in known]}, f, indent=2)
+        f.write("\n")
+
+
+if __name__ == "__main__":
+    main()

@@ -14,6 +14,9 @@ final class CarnivalPlans {
     static final String CHORD = "go 9 -9; go 15 -10.5; beat 12 4; pound; use; go 19.7 -18.8; beat 12 4; pound; use;"
             + "go 10.3 -18.7; beat 12 4; pound; go 15 -13; go 15 -16; wait 4";
 
+    /** The double jumps to the side on firm ground when the acrobat is out on the beam. */
+    static final String ACROBAT = "go -20 30; wait .4; jump -14 30; use; go -20 32; go -20 38; wait 11; go -20 44; go -20 49; go -20 52.6; wait 4";
+
     private CarnivalPlans() {
     }
 }
