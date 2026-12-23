@@ -626,8 +626,11 @@ public class IosGL implements GL, GL2, GLES_30, GLExt, GLFbo {
             return;
         }
         checkLimit(data);
-        data = toDirect(data);
-        GLES.glTexImage2D(target, level, internalFormat, width, height, 0, format, type, data, data.position());
+        ByteBuffer direct = toDirect(data);
+        GLES.glTexImage2D(target, level, internalFormat, width, height, 0, format, type, direct, direct.position());
+        if (direct != data) {
+            BufferUtils.destroyDirectBuffer(direct);
+        }
     }
 
     @Override
@@ -644,8 +647,11 @@ public class IosGL implements GL, GL2, GLES_30, GLExt, GLFbo {
     public void glTexSubImage2D(int target, int level, int xoffset, int yoffset,
             int width, int height, int format, int type, ByteBuffer data) {
         checkLimit(data);
-        data = toDirect(data);
-        GLES.glTexSubImage2D(target, level, xoffset, yoffset, width, height, format, type, data, data.position());
+        ByteBuffer direct = toDirect(data);
+        GLES.glTexSubImage2D(target, level, xoffset, yoffset, width, height, format, type, direct, direct.position());
+        if (direct != data) {
+            BufferUtils.destroyDirectBuffer(direct);
+        }
     }
 
     @Override

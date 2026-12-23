@@ -166,10 +166,10 @@ float Shadow_DoBilinear_2x2(in SHADOWMAP tex, in vec4 projCoord){
         #endif
     #else
         coord.xy = (floor( texel ) + 0.5) * pixSize2;
-        gather.x = Shadow_DoShadowCompareOffset(tex, coord, vec2(0.0, 1.0));
-        gather.y = Shadow_DoShadowCompareOffset(tex, coord, vec2(1.0, 1.0));
-        gather.z = Shadow_DoShadowCompareOffset(tex, coord, vec2(1.0, 0.0));
-        gather.w = Shadow_DoShadowCompareOffset(tex, coord, vec2(0.0, 0.0));
+        gather.x = SHADOWCOMPARE(tex, vec4(coord.xy + vec2(0.0, 1.0) * pixSize2, coord.zw));
+        gather.y = SHADOWCOMPARE(tex, vec4(coord.xy + vec2(1.0, 1.0) * pixSize2, coord.zw));
+        gather.z = SHADOWCOMPARE(tex, vec4(coord.xy + vec2(1.0, 0.0) * pixSize2, coord.zw));
+        gather.w = SHADOWCOMPARE(tex, vec4(coord.xy + vec2(0.0, 0.0) * pixSize2, coord.zw));
     #endif
 
    vec2 mx = mix( gather.wx, gather.zy, f.x );
