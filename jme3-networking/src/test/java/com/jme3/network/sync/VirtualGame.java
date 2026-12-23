@@ -37,6 +37,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.PriorityQueue;
 import java.util.Random;
+import java.util.function.DoubleSupplier;
 import java.util.function.IntConsumer;
 
 /**
@@ -50,6 +51,7 @@ final class VirtualGame {
         double delay;
         double jitter;
         double loss;
+        double duplicates;
         boolean cut;
         int maxPacket;
         long bytes;
@@ -81,6 +83,8 @@ final class VirtualGame {
         final Link up = new Link();
         Runnable frame = () -> { };
         final double frameTime;
+        /** The length of the next frame, for uneven frames. */
+        DoubleSupplier frameTimes;
         double nextFrame;
         byte session;
         final List<RemoteObject> added = new ArrayList<>();
@@ -88,6 +92,7 @@ final class VirtualGame {
 
         Player(double framesPerSecond) {
             frameTime = 1 / framesPerSecond;
+            frameTimes = () -> frameTime;
             nextFrame = time + random.nextDouble() * frameTime;
             sync.setSender(data -> transfer(up, data, () -> server.receive(connection, data)));
             sync.addListener(new SyncListener() {
@@ -139,6 +144,15 @@ final class VirtualGame {
     int tick = 700;
     /** Simulates one step of the server. */
     IntConsumer step = t -> { };
+    /**
+     * The length of the next frame of the server. Null if it does each step on
+     * its own at exactly the right time.
+     */
+    DoubleSupplier serverFrames;
+    /** What a server doesn't catch up with after a long frame, in seconds. */
+    double maxCatchUp = 0.25;
+    private double lastFrame;
+    private double unsimulated;
     private double nextTick = time;
     private long order;
     private final PriorityQueue<Event> events = new PriorityQueue<>((a, b) ->
@@ -162,6 +176,10 @@ final class VirtualGame {
         if (!link.cut && random.nextDouble() >= link.loss) {
             double delay = link.delay + link.jitter * random.nextDouble();
             events.add(new Event(time + delay, order++, arrival));
+            if (random.nextDouble() < link.duplicates) {
+                delay = link.delay + 3 * link.jitter * random.nextDouble();
+                events.add(new Event(time + delay, order++, arrival));
+            }
         }
     }
 
@@ -188,14 +206,26 @@ final class VirtualGame {
             if (event) {
                 events.poll().action.run();
             } else if (next != null) {
-                next.nextFrame += next.frameTime;
+                next.nextFrame += next.frameTimes.getAsDouble();
                 next.sync.update(time);
                 next.frame.run();
             } else {
-                nextTick += 1.0 / protocol.getTicksPerSecond();
-                tick++;
-                step.accept(tick);
-                server.update(tick);
+                double tickTime = 1.0 / protocol.getTicksPerSecond();
+                if (serverFrames == null) {
+                    lastFrame = tickTime;
+                    unsimulated = 0;
+                }
+                double frame = serverFrames == null ? tickTime : serverFrames.getAsDouble();
+                nextTick += frame;
+                // like games do it: a frame simulates the time the last one took
+                unsimulated += Math.min(lastFrame, maxCatchUp);
+                lastFrame = frame;
+                while (unsimulated > tickTime * 0.999) {
+                    unsimulated -= tickTime;
+                    tick++;
+                    step.accept(tick);
+                    server.update(tick);
+                }
             }
         }
     }

@@ -1,0 +1,52 @@
+#ifndef __SUBSURFACE_LIB__
+#define __SUBSURFACE_LIB__
+
+/*
+ * How light spreads below a surface. The material definition needs the parameter
+ *
+ *   Vector4Array SubsurfaceData
+ *
+ * which SubsurfaceProfiles.bind() sets.
+ *
+ * It follows "Approximate Reflectance Profiles for Efficient Subsurface Scattering" by
+ * Christensen and Burley, 2015.
+ */
+
+/** For each profile: distances for red, green and blue, and the largest thickness. */
+uniform vec4 m_SubsurfaceData[8];
+
+/** Lets some light around the edge, because thin objects are lit from the side too. */
+const float SUBSURFACE_WRAP = 0.2588;
+
+/**
+ * Returns how thick an object is, in world units.
+ */
+float Subsurface_getThickness(int profile, float translucency) {
+    return (1.0 - translucency) * m_SubsurfaceData[profile].w;
+}
+
+vec3 Subsurface_getTransmittance(int profile, float strength, float thickness) {
+    vec3 depth = thickness / max(m_SubsurfaceData[profile].rgb * strength, vec3(1e-7));
+    return 0.25 * exp(-depth) + 0.75 * exp(-depth / 3.0);
+}
+
+/**
+ * Returns how much of the light on one side of an object leaves it on the other side.
+ */
+vec3 Subsurface_getTransmittance(int profile, float strength, float thickness, float maxThickness) {
+    // Falls to 0 at the largest thickness, so that thick parts look the same as without this.
+    return max(Subsurface_getTransmittance(profile, strength, thickness)
+            - Subsurface_getTransmittance(profile, strength, maxThickness), 0.0);
+}
+
+/**
+ * Returns how much light arrives on the other side of a surface.
+ *
+ * @param NdotL the cosine between the normal and the direction to the light
+ */
+float Subsurface_getLightFromBehind(float NdotL) {
+    float light = clamp((SUBSURFACE_WRAP - NdotL) / (1.0 + SUBSURFACE_WRAP), 0.0, 1.0);
+    return light * light;
+}
+
+#endif

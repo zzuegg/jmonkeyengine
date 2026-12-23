@@ -44,10 +44,14 @@ import com.jme3.light.PointLight;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
+import com.jme3.math.Quaternion;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
+import com.jme3.post.technique.ColorGrading;
+import com.jme3.post.technique.ColorLookup;
 import com.jme3.post.technique.DepthOfField;
 import com.jme3.post.technique.MipBloom;
+import com.jme3.post.technique.MotionBlur;
 import com.jme3.post.technique.TemporalAntiAliasing;
 import com.jme3.post.technique.ToneMapping;
 import com.jme3.renderer.framegraph.FrameGraph;
@@ -71,6 +75,13 @@ public class TestCameraEffects extends SimpleApplication implements ActionListen
 
     private FrameGraph graph;
     private DepthOfField depthOfField;
+    private MotionBlur motionBlur;
+    private final ColorGrading grading = new ColorGrading();
+    private ColorLookup lookup;
+    private boolean warm;
+    private final Node wheel = new Node("Wheel");
+    private Geometry ball;
+    private float time;
     private BitmapText text;
     private int fStop = 1;
     private int blades;
@@ -83,11 +94,17 @@ public class TestCameraEffects extends SimpleApplication implements ActionListen
     public void simpleInitApp() {
         depthOfField = new DepthOfField();
         depthOfField.setFStop(F_STOPS[fStop]);
+        motionBlur = new MotionBlur();
+        lookup = new ColorLookup(assetManager.loadTexture("jme3test/post/Moonlight.cube"));
+        lookup.setStrength(0f);
         graph = new FrameGraph(assetManager);
         graph.setTechnique(RenderSlots.ANTI_ALIASING, new TemporalAntiAliasing());
         graph.setTechnique(RenderSlots.DEPTH_OF_FIELD, depthOfField);
+        graph.setTechnique(RenderSlots.MOTION_BLUR, motionBlur);
         graph.setTechnique(RenderSlots.BLOOM, new MipBloom());
+        graph.setTechnique(RenderSlots.COLOR_GRADING, grading);
         graph.setTechnique(RenderSlots.TONE_MAPPING, new ToneMapping());
+        graph.setTechnique(RenderSlots.FINISHING, lookup);
         viewPort.setPipeline(graph);
 
         createScene();
@@ -103,7 +120,12 @@ public class TestCameraEffects extends SimpleApplication implements ActionListen
         inputManager.addMapping("fStop", new KeyTrigger(KeyInput.KEY_2));
         inputManager.addMapping("blades", new KeyTrigger(KeyInput.KEY_3));
         inputManager.addMapping("autoFocus", new KeyTrigger(KeyInput.KEY_4));
-        inputManager.addListener(this, "depthOfField", "fStop", "blades", "autoFocus");
+        inputManager.addMapping("motionBlur", new KeyTrigger(KeyInput.KEY_5));
+        inputManager.addMapping("exposureTime", new KeyTrigger(KeyInput.KEY_6));
+        inputManager.addMapping("grading", new KeyTrigger(KeyInput.KEY_7));
+        inputManager.addMapping("lookup", new KeyTrigger(KeyInput.KEY_8));
+        inputManager.addListener(this, "depthOfField", "fStop", "blades", "autoFocus", "motionBlur", "exposureTime",
+                "grading", "lookup");
         updateText();
     }
 
@@ -124,6 +146,22 @@ public class TestCameraEffects extends SimpleApplication implements ActionListen
                 blades = (blades + 1) % BLADES.length;
                 depthOfField.setBlades(BLADES[blades], 0.3f);
                 break;
+            case "motionBlur":
+                motionBlur.setEnabled(!motionBlur.isEnabled());
+                break;
+            case "exposureTime":
+                motionBlur.setExposureTime(motionBlur.getExposureTime() < 0.02f ? 0.02f : 0.005f);
+                break;
+            case "grading":
+                warm = !warm;
+                grading.setTemperature(warm ? 8500f : ColorGrading.NEUTRAL_TEMPERATURE);
+                grading.setContrast(warm ? 1.15f : 1f);
+                grading.setSaturation(warm ? 1.1f : 1f);
+                grading.setShadows(warm ? new ColorRGBA(0.8f, 1f, 1.25f, 1f) : ColorRGBA.White);
+                break;
+            case "lookup":
+                lookup.setStrength(1f - lookup.getStrength());
+                break;
             default:
                 boolean automatic = !depthOfField.isAutoFocus();
                 depthOfField.setFocusDistance(10f);
@@ -138,7 +176,18 @@ public class TestCameraEffects extends SimpleApplication implements ActionListen
                 + "2: aperture (f/" + depthOfField.getFStop() + ")\n"
                 + "3: aperture blades (" + (depthOfField.getBladeCount() == 0 ? "round" : depthOfField.getBladeCount())
                 + ")\n"
-                + "4: focus (" + (depthOfField.isAutoFocus() ? "center of the picture" : "10 m") + ")");
+                + "4: focus (" + (depthOfField.isAutoFocus() ? "center of the picture" : "10 m") + ")\n"
+                + "5: motion blur (" + (motionBlur.isEnabled() ? "on" : "off") + ")\n"
+                + "6: exposure time (" + motionBlur.getExposureTime() + " s)\n"
+                + "7: color grading (" + (warm ? "warm light, blue shadows" : "off") + ")\n"
+                + "8: color table (" + (lookup.getStrength() > 0f ? "moonlight" : "off") + ")");
+    }
+
+    @Override
+    public void simpleUpdate(float tpf) {
+        wheel.rotate(0f, 0f, tpf * 9f);
+        time += tpf;
+        ball.setLocalTranslation(1.6f * FastMath.sin(time * 5f), 0.35f + 0.8f * FastMath.abs(FastMath.sin(time * 6f)), -1.2f);
     }
 
     private void createScene() {
@@ -181,6 +230,17 @@ public class TestCameraEffects extends SimpleApplication implements ActionListen
                 add(new Sphere(8, 8, 0.03f), glowing(colors[(i + j) % colors.length].mult(60f)), x, y, z);
             }
         }
+        // Things that move.
+        rootNode.attachChild(wheel);
+        wheel.setLocalTranslation(1.1f, 1.25f, -0.3f);
+        for (int i = 0; i < 6; i++) {
+            Geometry sail = new Geometry("Sail", new Box(0.05f, 0.2f, 0.01f));
+            sail.setMaterial(lit(colors[i % colors.length]));
+            sail.setLocalRotation(new Quaternion().fromAngles(0f, 0f, i * FastMath.TWO_PI / 6f));
+            sail.setLocalTranslation(sail.getLocalRotation().mult(new Vector3f(0f, 0.25f, 0f)));
+            wheel.attachChild(sail);
+        }
+        ball = add(new Sphere(24, 24, 0.16f), lit(ColorRGBA.Yellow), 0f, 0f, 0f);
         // Something close to the camera.
         Geometry pole = add(new Cylinder(2, 24, 0.03f, 4f, true), lit(ColorRGBA.Orange), -1.05f, 1f, 1.9f);
         pole.rotate(FastMath.HALF_PI, 0f, 0f);
