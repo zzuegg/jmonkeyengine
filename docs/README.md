@@ -16,6 +16,7 @@ Your existing game keeps working: the new parts are optional, and each one is tu
 | Animation | State machines, blending, feet on stairs, swinging tails, crowds | [Animation and crowds](animation.md) |
 | Worlds and effects | Endless terrain, forests, sky and clouds, ocean, particles, decals | [Worlds and effects](worlds.md) |
 | User interfaces | Menus, game displays, panels in the 3D world, editors | [User interfaces](user-interfaces.md) |
+| Navigation | Characters find their way through levels and terrain | [Navigation](navigation.md) |
 | Physics | Jolt Physics behind the classes you know | [Physics with Jolt](physics.md) |
 | Networking | One encrypted UDP connection, objects in sync, prediction | [Networking](networking.md) |
 | Audio and input | Volume groups, sounds behind walls, text input, menus with a gamepad | [Audio and input](audio-and-input.md) |
