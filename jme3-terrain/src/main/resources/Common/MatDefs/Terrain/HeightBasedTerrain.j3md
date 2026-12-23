@@ -34,6 +34,10 @@ MaterialDef Terrain {
         Vector3 region3
         Vector3 region4
 
+        // Hides how often the ground textures repeat, for up to 3 times as many texture reads.
+        // Needs GLSL 1.30.
+        Boolean HideTiling
+
         // For shadows
         Int FilterMode
         Boolean HardwareShadows
@@ -73,6 +77,7 @@ MaterialDef Terrain {
 
         Defines {
             STREAMING_TERRAIN : TerrainHeights
+            HIDE_TILING : HideTiling
             BOUND_DRAW_BUFFER: BoundDrawBuffer
         }
     }
@@ -101,6 +106,7 @@ MaterialDef Terrain {
         FragmentShader   GLSL300 GLSL150 GLSL100:   Common/MatDefs/Shadow/PostShadow.frag
 
         WorldParameters {
+            DepthToDistance
             WorldViewProjectionMatrix
             WorldMatrix
             ViewProjectionMatrix

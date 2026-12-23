@@ -1,6 +1,7 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
 #import "Common/ShaderLib/Instancing.glsllib"
 #import "Common/MatDefs/Terrain/StreamingTerrain.glsllib"
+#import "Common/ShaderLib/Depth.glsllib"
 
 uniform mat4 m_LightViewProjectionMatrix0;
 uniform mat4 m_LightViewProjectionMatrix1;
@@ -59,7 +60,7 @@ void main(){
     vec3 lightDir;
 
     #if defined(PSSM) || defined(FADE)
-        shadowPosition = gl_Position.z;
+        shadowPosition = Depth_toOrdinaryClipZ(gl_Position);
     #endif  
 
     #ifndef POINTLIGHT

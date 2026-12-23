@@ -16,4 +16,13 @@ public uniform float3 g_CameraPosition;
 public uniform float3 g_CameraDirection;
 public uniform float2 g_Resolution;
 public uniform float2 g_FrustumNearFar;
+/** See Common/ShaderLib/Depth.glsllib. */
+public uniform float4 g_DepthToDistance;
 public uniform float g_Time;
+
+/**
+ * Returns whether the depth of the scene is 1 at the near plane and 0 at the far plane.
+ */
+public bool isDepthReversed() {
+    return g_DepthToDistance.y < g_DepthToDistance.w;
+}

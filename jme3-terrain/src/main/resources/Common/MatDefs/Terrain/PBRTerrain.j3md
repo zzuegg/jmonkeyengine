@@ -134,6 +134,10 @@ MaterialDef PBR Terrain {
         // use tri-planar mapping
         Boolean useTriPlanarMapping
 
+        // Hides how often the ground textures repeat, for up to 3 times as many texture reads.
+        // Needs GLSL 1.30.
+        Boolean HideTiling
+
         // Texture map #0
         Texture2D AlbedoMap_0
         Float AlbedoMap_0_scale
@@ -280,6 +284,7 @@ MaterialDef PBR Terrain {
 
         Defines {
             STREAMING_TERRAIN : TerrainHeights
+            HIDE_TILING : HideTiling
             BOUND_DRAW_BUFFER: BoundDrawBuffer
                 
             TILELOCATION : TileLocation
@@ -412,6 +417,7 @@ MaterialDef PBR Terrain {
         FragmentShader   GLSL300 GLSL150 GLSL100:   Common/MatDefs/Shadow/PostShadow.frag
 
         WorldParameters {
+            DepthToDistance
             WorldViewProjectionMatrix
             WorldMatrix
             ViewProjectionMatrix

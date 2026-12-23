@@ -42,6 +42,12 @@ float Depth_fromDistance(float distance) {
     return Depth_isReversed() ? clamp(depth, 1e-12, 1.0) : clamp(depth, 0.0, 0.9999998);
 }
 
+// The z of clip coordinates as it is without reversed depth, for vertex shaders that use
+// it as a measure of the distance. Only for passes that draw the scene.
+float Depth_toOrdinaryClipZ(vec4 clip) {
+    return Depth_isReversed() ? clip.w - 2.0 * clip.z : clip.z;
+}
+
 // The position in view space. The projection is the one of the camera that has rendered
 // the depth, and uv goes from 0 to 1 over the texture.
 vec3 Depth_toViewPosition(float depth, vec2 uv, mat4 projection) {

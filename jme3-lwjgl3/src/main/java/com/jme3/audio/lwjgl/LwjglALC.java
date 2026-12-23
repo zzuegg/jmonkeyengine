@@ -31,43 +31,146 @@
  */
 package com.jme3.audio.lwjgl;
 
+import com.jme3.audio.HeadphoneMode;
 import org.lwjgl.openal.*;
 
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * The LWJGL implementation of {@link com.jme3.audio.openal.ALC}.
  */
 public class LwjglALC implements com.jme3.audio.openal.ALC {
 
+    private static final Logger logger = Logger.getLogger(LwjglALC.class.getName());
+
+    /**
+     * How often the default device was changed. There is only one callback for
+     * all devices, which OpenAL calls from a thread of its own.
+     */
+    private static final AtomicInteger numDeviceChanges = new AtomicInteger();
+    private static SOFTSystemEventProc deviceCallback;
+
     /**
      * The device id.
      */
-    private long device;
+    private volatile long device;
 
     /**
      * The context id.
      */
-    private long context;
+    private volatile long context;
+
+    private volatile HeadphoneMode headphoneMode = HeadphoneMode.Auto;
+    private boolean supportHrtf;
+    private boolean supportReopen;
+    private int handledDeviceChanges;
+    private int lastDeviceChanges;
 
     @Override
     public void createALC() {
+        handledDeviceChanges = numDeviceChanges.get();
+        lastDeviceChanges = handledDeviceChanges;
         device = ALC10.alcOpenDevice((ByteBuffer) null);
         if (device == 0) {
             throw new IllegalStateException("No audio device could be opened.");
         }
         try {
             ALCCapabilities deviceCaps = ALC.createCapabilities(device);
-            context = ALC10.alcCreateContext(device, (IntBuffer) null);
+            supportHrtf = deviceCaps.ALC_SOFT_HRTF;
+            supportReopen = deviceCaps.ALC_SOFT_reopen_device;
+            context = ALC10.alcCreateContext(device, getAttributes());
             if (context == 0 || !ALC10.alcMakeContextCurrent(context)) {
                 throw new IllegalStateException("The audio device does not provide a context.");
             }
             AL.createCapabilities(deviceCaps);
+            // This isn't supported before a device was opened.
+            listenForDeviceChanges();
         } catch (RuntimeException ex) {
             destroyALC();
             throw ex;
         }
+    }
+
+    private static synchronized void listenForDeviceChanges() {
+        if (deviceCallback != null || !ALC10.alcIsExtensionPresent(0, "ALC_SOFT_system_events")) {
+            return;
+        }
+
+        int event = SOFTSystemEvents.ALC_EVENT_TYPE_DEFAULT_DEVICE_CHANGED_SOFT;
+        if (SOFTSystemEvents.alcEventIsSupportedSOFT(event, SOFTSystemEvents.ALC_PLAYBACK_DEVICE_SOFT)
+                == SOFTSystemEvents.ALC_EVENT_SUPPORTED_SOFT) {
+            deviceCallback = SOFTSystemEventProc.create((type, deviceType, changed, length, message, param) -> {
+                if (type == event && deviceType == SOFTSystemEvents.ALC_PLAYBACK_DEVICE_SOFT) {
+                    numDeviceChanges.incrementAndGet();
+                }
+            });
+            SOFTSystemEvents.alcEventCallbackSOFT(deviceCallback, 0);
+            SOFTSystemEvents.alcEventControlSOFT(new int[]{event}, true);
+        }
+    }
+
+    /**
+     * Returns the attributes for the context, or null if there are none.
+     */
+    private int[] getAttributes() {
+        if (!supportHrtf) {
+            return null;
+        }
+
+        int hrtf;
+        switch (headphoneMode) {
+            case On:
+                hrtf = ALC10.ALC_TRUE;
+                break;
+            case Off:
+                hrtf = ALC10.ALC_FALSE;
+                break;
+            default:
+                hrtf = SOFTHRTF.ALC_DONT_CARE_SOFT;
+                break;
+        }
+        return new int[]{SOFTHRTF.ALC_HRTF_SOFT, hrtf, 0};
+    }
+
+    @Override
+    public void setHeadphoneMode(HeadphoneMode mode) {
+        headphoneMode = mode;
+        if (context != 0 && supportHrtf && !SOFTHRTF.alcResetDeviceSOFT(device, getAttributes())) {
+            logger.log(Level.WARNING, "The audio device does not accept the headphone mode {0}.", mode);
+        }
+    }
+
+    @Override
+    public boolean isRenderingForHeadphones() {
+        return context != 0 && supportHrtf
+                && ALC10.alcGetInteger(device, SOFTHRTF.ALC_HRTF_SOFT) == ALC10.ALC_TRUE;
+    }
+
+    @Override
+    public boolean followDefaultDevice() {
+        int changes = numDeviceChanges.get();
+        boolean finished = changes == lastDeviceChanges;
+        lastDeviceChanges = changes;
+        // Several changes can follow each other, for example when headphones are connected.
+        if (changes == handledDeviceChanges || !finished) {
+            return false;
+        }
+
+        handledDeviceChanges = changes;
+        if (context != 0 && supportReopen) {
+            if (SOFTReopenDevice.alcReopenDeviceSOFT(device, (ByteBuffer) null, getAttributes())) {
+                logger.log(Level.INFO, "Audio continues on the new default device: {0}",
+                        ALC10.alcGetString(device, ALC11.ALC_ALL_DEVICES_SPECIFIER));
+                return true;
+            }
+            // If the old device was removed, the renderer finds out and starts again.
+            logger.warning("The new default audio device can't be used.");
+        }
+        return false;
     }
 
     @Override

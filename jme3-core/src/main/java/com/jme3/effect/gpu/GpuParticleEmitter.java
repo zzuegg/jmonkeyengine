@@ -125,6 +125,11 @@ public class GpuParticleEmitter extends Geometry {
     private static final int MAX_STEPS = 48;
     private static final int NO_UPDATE = -1;
     /**
+     * Without collisions, longer steps are good enough.
+     */
+    private static final float SKIP_TIME_STEP = 0.1f;
+    private static final int MAX_SKIP_STEPS = 1000;
+    /**
      * Lifetimes are made up to 1/4096 longer in the shader.
      */
     private static final double LIFE_MARGIN = 1.0 + 1.0 / 2048.0;
@@ -184,6 +189,7 @@ public class GpuParticleEmitter extends Geometry {
     private float ribbonSeconds;
     private int ribbonSegments;
     private int randomSeed = 1;
+    private float warmUp;
     private BoundingBox customBound;
 
     // state
@@ -199,6 +205,8 @@ public class GpuParticleEmitter extends Geometry {
     private Vector3f shapeMax = new Vector3f();
     private double time;
     private double pendingTime;
+    private double pendingSkip;
+    private boolean warmedUp;
     private float emissionPhase;
     private int pendingBurst;
     private int stepCount;
@@ -414,6 +422,47 @@ public class GpuParticleEmitter extends Geometry {
     }
 
     /**
+     * Lets this emitter start as if it had been running for a while, for
+     * example to have smoke in the air when a level starts. This happens the
+     * first time that the emitter is drawn while it is enabled, and again after
+     * the graphics context was lost. It takes up to 1000 simulation steps in
+     * one frame. See {@link #skipTime(float)} for what is left out.
+     *
+     * @param seconds the time, or 0 to start without particles (default=0)
+     */
+    public void setWarmUp(float seconds) {
+        if (!(seconds >= 0f)) {
+            throw new IllegalArgumentException("The time must not be negative: " + seconds);
+        }
+        warmUp = seconds;
+    }
+
+    /**
+     * Returns how long this emitter seems to have been running when it starts.
+     *
+     * @return the time in seconds
+     */
+    public float getWarmUp() {
+        return warmUp;
+    }
+
+    /**
+     * Moves the particles forward in time at once, for example after the player
+     * has slept. Particles are emitted, move and die as usual, with the current
+     * settings and as if the emitter had not moved. Only collisions are left
+     * out, because the scene is not known at other times. The jump happens the
+     * next time that the emitter is drawn while it is enabled.
+     *
+     * @param seconds the time to skip (not negative)
+     */
+    public void skipTime(float seconds) {
+        if (!(seconds >= 0f)) {
+            throw new IllegalArgumentException("The time must not be negative: " + seconds);
+        }
+        pendingSkip += seconds;
+    }
+
+    /**
      * Emits as many particles as possible at once.
      */
     public void emitAllParticles() {
@@ -425,6 +474,7 @@ public class GpuParticleEmitter extends Geometry {
      */
     public void killAllParticles() {
         pendingBurst = 0;
+        pendingSkip = 0;
         if (ring != null) {
             ring.clear();
             simulation.forgetTrail();
@@ -1306,6 +1356,7 @@ public class GpuParticleEmitter extends Geometry {
         if (simulation == null) {
             simulation = new GpuParticleSimulation(assetManager, maxParticles);
             ring = new EmissionRing(maxParticles);
+            warmedUp = false;
             simulationSettingsChanged = true;
             shapeChanged = true;
         }
@@ -1343,9 +1394,18 @@ public class GpuParticleEmitter extends Geometry {
         if (ring.getCount() > 0 && simulation.isLost()) {
             ring.clear();
             simulation.forgetTrail();
+            warmedUp = false;
         }
         Matrix4f emitterTo = worldSpace
                 ? getWorldTransform().toTransformMatrix() : new Matrix4f();
+        if (enabled) {
+            double skipped = pendingSkip + (warmedUp ? 0f : warmUp);
+            pendingSkip = 0;
+            warmedUp = true;
+            if (skipped > 0) {
+                skip(renderManager, camera, skipped, emitterTo);
+            }
+        }
         if (pendingTime <= 0 && pendingBurst == 0) {
             // no trail for movement while no time passes
             emitterFrom.set(emitterTo);
@@ -1353,12 +1413,7 @@ public class GpuParticleEmitter extends Geometry {
             return;
         }
         // After a long time out of sight, everything that lived before is gone
-        double longest = highLife * LIFE_MARGIN;
-        if (pendingTime > longest) {
-            time += pendingTime - longest;
-            pendingTime = longest;
-            ring.expire(time);
-        }
+        pendingTime = dropOldTime(pendingTime);
         int steps = (int) Math.max(1, Math.min(Math.ceil(pendingTime / MAX_TIME_STEP - 1e-3), MAX_STEPS));
         float timeStep = (float) (pendingTime / steps);
 
@@ -1390,6 +1445,51 @@ public class GpuParticleEmitter extends Geometry {
         emitterFrom.set(emitterTo);
         pendingTime = 0;
         pendingBurst = 0;
+    }
+
+    /**
+     * Jumps over the time that no living particle has seen.
+     *
+     * @return the rest of the time, which has to be simulated
+     */
+    private double dropOldTime(double seconds) {
+        double longest = highLife * LIFE_MARGIN;
+        if (seconds <= longest) {
+            return seconds;
+        }
+        time += seconds - longest;
+        ring.expire(time);
+        return longest;
+    }
+
+    private void skip(RenderManager renderManager, Camera camera, double seconds, Matrix4f emitterTo) {
+        seconds = dropOldTime(seconds);
+        if (!emitterPlaced) {
+            emitterPlaced = true;
+            emitterFrom.set(emitterTo);
+        }
+        updateSimulationSettings();
+        Material material = simulation.getMaterial();
+        simulation.setDepth(renderManager, null, 1, camera, simToWorld());
+        material.setVector3("InheritedVelocity", Vector3f.ZERO);
+        material.setMatrix4("EmitterFrom", emitterFrom);
+        material.setMatrix4("EmitterTo", emitterFrom);
+
+        // trails need their points as close as usual
+        double fine = Math.min(seconds, Math.min(ribbonSeconds, MAX_STEPS * MAX_TIME_STEP));
+        skipSteps(renderManager, material, seconds - fine, SKIP_TIME_STEP, MAX_SKIP_STEPS);
+        skipSteps(renderManager, material, fine, MAX_TIME_STEP, MAX_STEPS);
+    }
+
+    private void skipSteps(RenderManager renderManager, Material material, double seconds, float longestStep,
+            int maxSteps) {
+        if (seconds <= 0) {
+            return;
+        }
+        int steps = (int) Math.max(1, Math.min(Math.ceil(seconds / longestStep - 1e-3), maxSteps));
+        for (int i = 0; i < steps; i++) {
+            step(renderManager, material, (float) (seconds / steps), false);
+        }
     }
 
     private void step(RenderManager renderManager, Material material, float timeStep, boolean isLast) {
@@ -1762,6 +1862,8 @@ public class GpuParticleEmitter extends Geometry {
         ring = null;
         simulationSettingsChanged = true;
         pendingTime = 0;
+        pendingSkip = 0;
+        warmedUp = false;
         deferred = false;
         depthUpdate = NO_UPDATE;
         detachState();
@@ -1827,6 +1929,7 @@ public class GpuParticleEmitter extends Geometry {
         oc.write(lit, "lit", false);
         oc.write(sorting, "sorting", Sorting.Auto);
         oc.write(randomSeed, "randomSeed", 1);
+        oc.write(warmUp, "warmUp", 0f);
         oc.write(ribbonSeconds, "trailSeconds", 0f);
         oc.write(ribbonSegments, "trailSegments", 0);
         oc.write(customBound, "customBound", null);
@@ -1872,6 +1975,7 @@ public class GpuParticleEmitter extends Geometry {
         lit = ic.readBoolean("lit", false);
         sorting = ic.readEnum("sorting", Sorting.class, Sorting.Auto);
         randomSeed = ic.readInt("randomSeed", 1);
+        warmUp = ic.readFloat("warmUp", 0f);
         ribbonSeconds = ic.readFloat("trailSeconds", 0f);
         ribbonSegments = ic.readInt("trailSegments", 0);
         customBound = (BoundingBox) ic.readSavable("customBound", null);

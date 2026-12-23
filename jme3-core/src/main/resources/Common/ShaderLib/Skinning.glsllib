@@ -11,7 +11,8 @@
 
 attribute vec4 inHWBoneWeight;
 attribute vec4 inHWBoneIndex;
-// x = first joint of the current pose, y = first joint of the previous pose
+// x = first joint of the current pose, y = first joint of the previous pose,
+// z = 1 if both are baked poses: a list of samples of baked clips instead of joints
 attribute vec4 inInstanceSkin;
 
 #ifdef JOINT_PALETTE
@@ -25,7 +26,62 @@ attribute vec4 inInstanceSkin;
     #define JOINT_ROW(i) texelFetch(m_JointPaletteMap, ivec2((i) % 1536, (i) / 1536), 0)
 #endif
 
+#if defined(BAKED_JOINTS) || defined(BAKED_JOINTS_MAP)
+    #ifdef BAKED_JOINTS
+        layout(std430) readonly buffer m_BakedJoints {
+            vec4 bakedJointRows[];
+        };
+        #define BAKED_ROW(i) bakedJointRows[i]
+    #else
+        uniform highp sampler2D m_BakedJointsMap;
+        #define BAKED_ROW(i) texelFetch(m_BakedJointsMap, ivec2((i) % 1536, (i) / 1536), 0)
+    #endif
+
+    void Skinning_AddSample(float firstJoint, float sampleWeight, inout vec4 row0, inout vec4 row1, inout vec4 row2){
+        if (sampleWeight == 0.0) {
+            return;
+        }
+        ivec4 rows = (ivec4(inHWBoneIndex) + int(firstJoint)) * 3;
+        vec4 weights = inHWBoneWeight * sampleWeight;
+        row0 += BAKED_ROW(rows.x) * weights.x;
+        row1 += BAKED_ROW(rows.x + 1) * weights.x;
+        row2 += BAKED_ROW(rows.x + 2) * weights.x;
+        if (weights.y != 0.0) {
+            row0 += BAKED_ROW(rows.y) * weights.y;
+            row1 += BAKED_ROW(rows.y + 1) * weights.y;
+            row2 += BAKED_ROW(rows.y + 2) * weights.y;
+        }
+        if (weights.z != 0.0) {
+            row0 += BAKED_ROW(rows.z) * weights.z;
+            row1 += BAKED_ROW(rows.z + 1) * weights.z;
+            row2 += BAKED_ROW(rows.z + 2) * weights.z;
+        }
+        if (weights.w != 0.0) {
+            row0 += BAKED_ROW(rows.w) * weights.w;
+            row1 += BAKED_ROW(rows.w + 1) * weights.w;
+            row2 += BAKED_ROW(rows.w + 2) * weights.w;
+        }
+    }
+#endif
+
 void Skinning_BlendRows(float firstJoint, out vec4 row0, out vec4 row1, out vec4 row2){
+#if defined(BAKED_JOINTS) || defined(BAKED_JOINTS_MAP)
+    if (inInstanceSkin.z != 0.0) {
+        // The running clip and the one that fades out, two samples each:
+        // xy = first joints, zw = weights
+        int list = int(firstJoint) * 3;
+        vec4 running = JOINT_ROW(list);
+        vec4 fading = JOINT_ROW(list + 1);
+        row0 = vec4(0.0);
+        row1 = vec4(0.0);
+        row2 = vec4(0.0);
+        Skinning_AddSample(running.x, running.z, row0, row1, row2);
+        Skinning_AddSample(running.y, running.w, row0, row1, row2);
+        Skinning_AddSample(fading.x, fading.z, row0, row1, row2);
+        Skinning_AddSample(fading.y, fading.w, row0, row1, row2);
+        return;
+    }
+#endif
     ivec4 rows = (ivec4(inHWBoneIndex) + int(firstJoint)) * 3;
     row0 = JOINT_ROW(rows.x) * inHWBoneWeight.x;
     row1 = JOINT_ROW(rows.x + 1) * inHWBoneWeight.x;

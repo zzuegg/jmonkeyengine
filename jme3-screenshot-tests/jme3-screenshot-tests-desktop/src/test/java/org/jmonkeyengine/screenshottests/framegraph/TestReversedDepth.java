@@ -57,11 +57,13 @@ import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.framegraph.TextureDesc;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
 import com.jme3.renderer.framegraph.technique.ForwardLighting;
+import com.jme3.renderer.framegraph.technique.ProcessorTechnique;
 import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Quad;
 import com.jme3.scene.shape.Sphere;
+import com.jme3.shadow.DirectionalLightShadowRenderer;
 import com.jme3.texture.Image.Format;
 import com.jme3.util.SkyFactory;
 import java.util.ArrayList;
@@ -110,10 +112,10 @@ class TestReversedDepth {
     // ------------------------------------------------------------------- far away
 
     /** Green land that rises one meter for every 5 km out of a red sea, 10 km away. */
-    private void coast(SimpleApplication app) {
+    private void coast(SimpleApplication app, float near, float far) {
         createGraph(app);
         AssetManager assets = app.getAssetManager();
-        app.getCamera().setFrustumPerspective(1f, (float) WIDTH / HEIGHT, 1f, 60000f);
+        app.getCamera().setFrustumPerspective(1f, (float) WIDTH / HEIGHT, near, far);
         Geometry sea = unshaded(assets, new Geometry("Sea", new Quad(40000f, 40000f)), ColorRGBA.Red);
         sea.rotate(-FastMath.HALF_PI, 0f, 0f);
         sea.setLocalTranslation(-20000f, 0f, 1000f);
@@ -162,6 +164,16 @@ class TestReversedDepth {
 
     @Test
     void distantCoastDoesNotFlicker() throws Exception {
+        checkCoast("coast", 1f, 60000f);
+    }
+
+    /** One view from the cockpit to the horizon. */
+    @Test
+    void distantCoastDoesNotFlickerWithCloseNearPlane() throws Exception {
+        checkCoast("coast-close", 0.1f, 100000f);
+    }
+
+    private void checkCoast(String name, float near, float far) throws Exception {
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         for (int i = 0; i < 2 * FRAMES; i++) {
             int frame = i;
@@ -170,7 +182,7 @@ class TestReversedDepth {
                 moveAlongCoast(app, frame % FRAMES);
             });
         }
-        List<Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, this::coast, steps);
+        List<Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> coast(app, near, far), steps);
         int[] wrong = new int[2];
         int[] changes = new int[2];
         for (int i = 0; i < 2 * FRAMES; i++) {
@@ -179,9 +191,9 @@ class TestReversedDepth {
                 changes[i / FRAMES] += countChanges(frames.get(i - 1), frames.get(i));
             }
         }
-        frames.get(0).save("coast-ordinary", 1f);
-        frames.get(FRAMES).save("coast-reversed", 1f);
-        System.out.println("Coast: wrong pixels per frame " + (double) wrong[0] / FRAMES + " ordinary, "
+        frames.get(0).save(name + "-ordinary", 1f);
+        frames.get(FRAMES).save(name + "-reversed", 1f);
+        System.out.println("Coast: near " + near + ", far " + far + ", wrong pixels per frame " + (double) wrong[0] / FRAMES + " ordinary, "
                 + (double) wrong[1] / FRAMES + " reversed; changing pixels per frame "
                 + (double) changes[0] / (FRAMES - 1) + " ordinary, " + (double) changes[1] / (FRAMES - 1)
                 + " reversed; supported: " + supported);
@@ -332,7 +344,8 @@ class TestReversedDepth {
 
     @Test
     void looksTheSameNearby() throws Exception {
-        List<String> names = List.of("forward", "deferred", "parallel", "fog filter", "low resolution");
+        List<String> names = List.of("forward", "deferred", "parallel", "fog filter", "low resolution",
+                "without shadows", "shadows");
         List<Consumer<SimpleApplication>> changes = List.of(
                 app -> graph.setTechnique(RenderSlots.LIGHTING, new ForwardLighting()),
                 app -> graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting(), new ForwardLighting()),
@@ -348,6 +361,17 @@ class TestReversedDepth {
                 app -> {
                     app.getViewPort().clearProcessors();
                     graph.setRenderScale(0.5f);
+                },
+                app -> graph.setRenderScale(1f),
+                app -> {
+                    app.getRootNode().setShadowMode(RenderQueue.ShadowMode.CastAndReceive);
+                    DirectionalLightShadowRenderer shadows
+                            = new DirectionalLightShadowRenderer(app.getAssetManager(), 512, 3);
+                    shadows.setLight((DirectionalLight) app.getRootNode().getLocalLightList().get(0));
+                    // So that the scene needs all shadow maps, and fades out behind it
+                    shadows.setShadowZExtend(13f);
+                    shadows.setShadowZFadeLength(3f);
+                    graph.setTechnique(RenderSlots.EFFECTS, new ProcessorTechnique(shadows));
                 });
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         for (Consumer<SimpleApplication> change : changes) {
@@ -361,6 +385,8 @@ class TestReversedDepth {
         for (int i = 0; i < names.size(); i++) {
             compare(names.get(i), frames.get(2 * i), frames.get(2 * i + 1));
         }
+        int shadows = countDifferent(frames.get(10), frames.get(12));
+        assertTrue(shadows > 2000, "Only " + shadows + " values are in shadow");
     }
 
     /** Frames that depend on the ones before, with a moving camera and a moving object. */
@@ -391,14 +417,19 @@ class TestReversedDepth {
     private static void compare(String name, Frame ordinary, Frame reversed) throws Exception {
         ordinary.save("near-" + name + "-ordinary", 1f);
         reversed.save("near-" + name + "-reversed", 1f);
-        int different = 0;
-        for (int i = 0; i < ordinary.rgba.length; i++) {
-            if (Math.abs(ordinary.rgba[i] - reversed.rgba[i]) > 0.01 * (1 + Math.abs(ordinary.rgba[i]))) {
-                different++;
-            }
-        }
+        int different = countDifferent(ordinary, reversed);
         System.out.println("Nearby, " + name + ": " + different + " values differ");
         // Single pixels along lines where objects cross can flip.
         assertTrue(different < ordinary.rgba.length / 2000, name + ": " + different);
+    }
+
+    private static int countDifferent(Frame a, Frame b) {
+        int different = 0;
+        for (int i = 0; i < a.rgba.length; i++) {
+            if (Math.abs(a.rgba[i] - b.rgba[i]) > 0.01 * (1 + Math.abs(a.rgba[i]))) {
+                different++;
+            }
+        }
+        return different;
     }
 }

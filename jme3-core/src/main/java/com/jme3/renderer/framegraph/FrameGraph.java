@@ -508,7 +508,7 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
         List<ExtraStep> steps = new ArrayList<>();
         for (Slot s : slots) {
             for (RenderTechnique t : s.active) {
-                if (t.isEnabled()) {
+                if (t.running) {
                     Requirements requirements = new Requirements();
                     t.declare(requirements);
                     builder.needs.addAll(requirements.needs);
@@ -523,7 +523,7 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
         for (Slot s : slots) {
             buildExtraSteps(builder, s.slot, true, steps, stepOwners);
             for (RenderTechnique t : s.active) {
-                if (t.isEnabled()) {
+                if (t.running) {
                     builder.begin(s.slot, t);
                     build(builder, t::build);
                 }
@@ -600,7 +600,7 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
         for (int i = 0; i < slots.size(); i++) {
             List<RenderTechnique> active = slots.get(i).active;
             for (int j = 0; j < active.size(); j++) {
-                if (active.get(j).isEnabled()) {
+                if (active.get(j).running) {
                     active.get(j).updateCamera(camera, width, height, frame);
                 }
             }
@@ -650,10 +650,13 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
             step(prof, SpStep.ProcPreFrame, p);
             p.preFrame(tpf);
         }
+        if (depth == 1) {
+            updateRunning();
+        }
         for (int i = 0; i < slots.size(); i++) {
             List<RenderTechnique> active = slots.get(i).active;
             for (int j = 0; j < active.size(); j++) {
-                if (active.get(j).isEnabled()) {
+                if (active.get(j).running) {
                     active.get(j).preFrame(vp, tpf);
                 }
             }
@@ -678,11 +681,14 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
         for (int i = 0; i < slots.size(); i++) {
             List<RenderTechnique> active = slots.get(i).active;
             for (int j = 0; j < active.size(); j++) {
-                if (active.get(j).isEnabled()) {
+                if (active.get(j).running) {
                     active.get(j).postQueue(vp);
                 }
             }
         }
+
+        // A technique can find out only now that it needs more passes.
+        instance.update(vp);
 
         step(prof, VpStep.FlushQueue, vp);
         instance.execute(rm, vp, tpf);
@@ -706,6 +712,22 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
         // Must not affect a later Renderer.copyFrameBuffer().
         renderer.clearClipRect();
         step(prof, VpStep.EndRender, vp);
+    }
+
+    /**
+     * Techniques that are turned on during a frame would miss its first methods.
+     */
+    private void updateRunning() {
+        for (int i = 0; i < slots.size(); i++) {
+            List<RenderTechnique> active = slots.get(i).active;
+            for (int j = 0; j < active.size(); j++) {
+                RenderTechnique technique = active.get(j);
+                if (technique.running != technique.isEnabled()) {
+                    technique.running = technique.isEnabled();
+                    invalidate();
+                }
+            }
+        }
     }
 
     private void renderGui(RenderManager rm, ViewPort vp) {
@@ -854,8 +876,29 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
                 }
             }
         }
+        // The graph can come from a version of the engine that had fewer slots.
+        for (RenderSlot slot : RenderSlots.STANDARD) {
+            List<RenderSlot> present = getSlots();
+            if (!present.contains(slot)) {
+                slots.add(findPlace(present, slot), new Slot(slot));
+            }
+        }
         choicesChanged = true;
         invalidate();
+    }
+
+    /**
+     * Finds the index for a standard slot in a list without it, right after the standard
+     * slot that comes before it.
+     */
+    static int findPlace(List<RenderSlot> present, RenderSlot missing) {
+        for (int i = RenderSlots.STANDARD.indexOf(missing) - 1; i >= 0; i--) {
+            int index = present.indexOf(RenderSlots.STANDARD.get(i));
+            if (index >= 0) {
+                return index + 1;
+            }
+        }
+        return 0;
     }
 
     @Override

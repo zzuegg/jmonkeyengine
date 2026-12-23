@@ -167,6 +167,12 @@ public class LightProperty implements AnimatedProperty {
     }
 
     @Override
+    public boolean isSameProperty(AnimatedProperty other) {
+        return other instanceof LightProperty && ((LightProperty) other).light == light
+                && ((LightProperty) other).type == type;
+    }
+
+    @Override
     public LightProperty jmeClone() {
         try {
             return (LightProperty) super.clone();

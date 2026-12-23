@@ -5,6 +5,7 @@
 import Common.ShaderLib.VertexTransform;
 import Common.ShaderLib.Cutout;
 import Common.ShaderLib.Shadows;
+import Common.ShaderLib.World;
 
 struct VertexInput {
     float3 inPosition;
@@ -39,7 +40,8 @@ VertexOutput vertexMain(VertexInput input, VertexTransform transform, CutoutVert
 #endif
     output.position = transform.toClip(position);
     output.varyings.worldPosition = transform.toWorld(position);
-    output.varyings.depth = output.position.z;
+    // The ordinary depth, which the borders of the shadow maps are given in
+    output.varyings.depth = isDepthReversed() ? output.position.w - 2 * output.position.z : output.position.z;
 #ifndef BACKFACE_SHADOWS
     output.varyings.facing = dot(transform.normalToWorld(normal),
             getShadowLightDirection(output.varyings.worldPosition));

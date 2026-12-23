@@ -33,6 +33,7 @@ package jme3test.post;
 
 import com.jme3.app.SimpleApplication;
 import com.jme3.atmosphere.AerialPerspectiveFilter;
+import com.jme3.atmosphere.AirShadowFilter;
 import com.jme3.atmosphere.AtmosphereState;
 import com.jme3.atmosphere.CloudParameters;
 import com.jme3.atmosphere.Clouds;
@@ -48,6 +49,7 @@ import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import com.jme3.post.FilterPostProcessor;
 import com.jme3.post.filters.ToneMapFilter;
+import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.terrain.geomipmap.TerrainQuad;
 import com.jme3.terrain.heightmap.AbstractHeightMap;
 import com.jme3.terrain.heightmap.ImageBasedHeightMap;
@@ -91,6 +93,7 @@ public class TestAtmosphere extends SimpleApplication {
         if (Clouds.isSupported(renderer)) {
             processor.addFilter(new CloudsFilter(sky.getAtmosphere(), clouds));
         }
+        processor.addFilter(new AirShadowFilter(sky.getAtmosphere()));
         processor.addFilter(new ToneMapFilter(new Vector3f(11.2f, 11.2f, 11.2f)));
         viewPort.addProcessor(processor);
 
@@ -148,6 +151,7 @@ public class TestAtmosphere extends SimpleApplication {
         rock.setFloat("Metallic", 0f);
         rock.setFloat("Roughness", 0.95f);
         terrain.setMaterial(rock);
+        terrain.setShadowMode(RenderQueue.ShadowMode.Cast);
         return terrain;
     }
 }

@@ -33,7 +33,6 @@ package com.jme3.network.serializing.serializers;
 
 import com.jme3.network.serializing.Serializer;
 import java.io.IOException;
-import java.nio.BufferOverflowException;
 import java.nio.ByteBuffer;
 
 /**
@@ -65,22 +64,17 @@ public class StringSerializer extends Serializer {
         byte[] stringBytes = s.getBytes("UTF-8");
         int bufferLength = stringBytes.length;
 
-        try {
-            if (bufferLength <= Byte.MAX_VALUE) {
-                buffer.put((byte)1);
-                buffer.put((byte)bufferLength);
-            } else if (bufferLength <= Short.MAX_VALUE) {
-                buffer.put((byte)2);
-                buffer.putShort((short)bufferLength);
-            } else {
-                buffer.put((byte)3);
-                buffer.putInt(bufferLength);
-            }
-            buffer.put(stringBytes);
+        if (bufferLength <= Byte.MAX_VALUE) {
+            buffer.put((byte)1);
+            buffer.put((byte)bufferLength);
+        } else if (bufferLength <= Short.MAX_VALUE) {
+            buffer.put((byte)2);
+            buffer.putShort((short)bufferLength);
+        } else {
+            buffer.put((byte)3);
+            buffer.putInt(bufferLength);
         }
-        catch (BufferOverflowException e) {
-            e.printStackTrace();
-        }    
+        buffer.put(stringBytes);
     }
 
     /**
@@ -106,6 +100,10 @@ public class StringSerializer extends Serializer {
             length = data.getInt();
         }
         if (length == -1) throw new IOException("Could not read String: Invalid length identifier.");
+
+        if (length < 0 || length > data.remaining()) {
+            throw new IOException("Could not read String: Invalid length: " + length);
+        }
 
         byte[] buffer = new byte[length];
         data.get(buffer);
