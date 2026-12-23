@@ -156,17 +156,10 @@ float3 shadeHit(RayHit hit, float3 position, float3 direction, float width, floa
     if (isPhong) {
         return result + surface.color * m_AmbientLight;
     }
-    ProbeSurface probe;
-    probe.position = position;
-    probe.viewDirection = -direction;
-    probe.normal = normal;
-    probe.geometryNormal = normal;
-    probe.normalDotView = normalDotView;
-    probe.roughness = surface.roughness;
-    probe.diffuseColor = diffuseColor;
-    probe.specularColor = specularColor;
-    probe.occlusion = 1;
-    return result + reflectEnvironment(probe);
+    Environment environment = Environment(position, normal);
+    return result + environment.getDiffuse(normal) * diffuseColor
+            + environment.getReflection(-direction, normal, surface.roughness)
+                    * environmentBrdf(specularColor, surface.roughness, normalDotView);
 }
 
 /**
