@@ -664,7 +664,10 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
 
         al.alSourcef(sourceId, AL_GAIN, src.getVolume());
         al.alSourcef(sourceId, AL_PITCH, src.getPitch());
-        al.alSourcef(sourceId, AL_SEC_OFFSET, src.getTimeOffset());
+        if (src.getAudioData() instanceof AudioBuffer) {
+            // Streams are already at their time offset.
+            al.alSourcef(sourceId, AL_SEC_OFFSET, src.getTimeOffset());
+        }
 
         applySourceLooping(sourceId, src, forceNonLoop);
         applySourcePositionalState(sourceId, src);
@@ -1239,8 +1242,6 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
             }
 
             setSourceParams(sourceId, src, sound.instance);
-            // The sound continues where it was, not at its time offset.
-            al.alSourcef(sourceId, AL_SEC_OFFSET, 0);
             attachAudioToSource(index, data, !sound.instance && src.isLooping());
             if (data instanceof AudioBuffer) {
                 al.alSourcef(sourceId, AL_SEC_OFFSET, sound.time);
