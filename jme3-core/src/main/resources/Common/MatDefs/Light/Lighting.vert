@@ -50,6 +50,10 @@ varying vec3 lightVec;
   #ifndef NORMALMAP
     varying vec3 vNormal;
   #endif  
+  #if defined(NORMALMAP) && defined(MESH_VARYINGS)
+    // The normal in view space and 1 if there are no tangents, else 0.
+    varying vec4 vMeshNormal;
+  #endif
   varying vec3 vViewDir;
   varying vec4 vLightDir;
 #else
@@ -146,17 +150,31 @@ void main(){
      // Large objects have short tangents.
      float shortestTangent = 0.0001 * length(wvTangent);
      wvTangent = wvTangent - tbnNormal * dot(wvTangent, tbnNormal);
-     // Without tangents, no direction leans to a side of the texture.
      float tangentLength = length(wvTangent);
-     wvTangent = tangentLength > shortestTangent ? wvTangent / tangentLength : vec3(0.0);
-     vec3 wvBinormal = cross(tbnNormal, wvTangent) * inTangent.w;
-     mat3 tbnMat = mat3(wvTangent, wvBinormal, tbnNormal);
+     bool hasTangents = tangentLength > shortestTangent;
+     float side = inTangent.w;
+     if (hasTangents) {
+        wvTangent /= tangentLength;
+     } else {
+        // Any direction along the surface
+        wvTangent = normalize(cross(tbnNormal, abs(tbnNormal.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0)));
+        side = 1.0;
+     }
+     mat3 tbnMat = mat3(wvTangent, cross(tbnNormal, wvTangent) * side, tbnNormal);
+     #if defined(NORMALMAP) && defined(MESH_VARYINGS)
+        vMeshNormal = vec4(0.0);
+        if (!hasTangents) {
+            // The lighting stays in view space and uses the normal of the mesh.
+            vMeshNormal = vec4(wvNormal, 1.0);
+            tbnMat = mat3(1.0);
+        }
+     #endif
    #endif
  
    #if defined(NORMALMAP) && !defined(VERTEX_LIGHTING)
      vViewDir  = toCamera * tbnMat;    
      #if (defined(PARALLAXMAP) || (defined(NORMALMAP_PARALLAX) && defined(NORMALMAP))) 
-         vViewDirPrlx = vViewDir;
+         vViewDirPrlx = hasTangents ? vViewDir : vec3(0.0, 0.0, 1.0);
      #endif
      lightComputeDir(wvPosition, lightColor.w, wvLightPos, vLightDir, lightVec);
      vLightDir.xyz = (vLightDir.xyz * tbnMat).xyz;
@@ -164,7 +182,7 @@ void main(){
      vNormal = wvNormal;
      vViewDir = viewDir;
      #if defined(PARALLAXMAP)
-        vViewDirPrlx  =  toCamera * tbnMat;
+        vViewDirPrlx  =  hasTangents ? toCamera * tbnMat : vec3(0.0, 0.0, 1.0);
      #endif
      lightComputeDir(wvPosition, lightColor.w, wvLightPos, vLightDir, lightVec);
    #endif

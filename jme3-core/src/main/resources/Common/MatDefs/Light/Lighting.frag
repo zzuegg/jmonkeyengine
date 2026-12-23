@@ -62,6 +62,10 @@ varying vec3 SpecularSum;
   
 #ifdef NORMALMAP
   uniform sampler2D m_NormalMap;   
+  // Definitions of games may use this file with a vertex shader of their own, without the define.
+  #if defined(MESH_VARYINGS) && !defined(VERTEX_LIGHTING)
+    varying vec4 vMeshNormal;
+  #endif
 #else
   varying vec3 vNormal;
 #endif
@@ -158,6 +162,11 @@ void main(){
       #ifdef LATC
         normal.z = sqrt(1.0 - (normal.x * normal.x) - (normal.y * normal.y));
       #endif      
+      #ifdef MESH_VARYINGS
+        if (vMeshNormal.w > 0.5) {
+            normal = normalize(vMeshNormal.xyz);
+        }
+      #endif
     #elif !defined(VERTEX_LIGHTING)
       vec3 normal = vNormal;
       #if !defined(LOW_QUALITY) && !defined(V_TANGENT)
