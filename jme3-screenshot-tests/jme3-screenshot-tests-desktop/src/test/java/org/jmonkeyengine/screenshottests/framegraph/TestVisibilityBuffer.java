@@ -55,6 +55,7 @@ import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Torus;
 import com.jme3.util.BufferUtils;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 import java.util.function.Consumer;
@@ -127,6 +128,14 @@ class TestVisibilityBuffer {
                 new Geometry("Interleaved", interleaved), ColorRGBA.Red, 0f, 0.5f), 2.5f, 3f, 0f);
         TestDeferredLighting.place(root, TestDeferredLighting.pbr(assets,
                 new Geometry(CHANGING, new Box(0.5f, 1f, 0.5f)), ColorRGBA.Blue, 0f, 0.5f), -2.5f, 3f, 0f);
+        Mesh bright = new Box(0.5f, 1f, 0.5f);
+        float[] colors = new float[bright.getVertexCount() * 4];
+        Arrays.fill(colors, 3f);
+        bright.setBuffer(VertexBuffer.Type.Color, 4, colors);
+        Geometry brightBox = TestDeferredLighting.pbr(assets, new Geometry("Bright", bright),
+                new ColorRGBA(0.1f, 0.3f, 0.2f, 1f), 0f, 0.5f);
+        brightBox.getMaterial().setBoolean("UseVertexColor", true);
+        TestDeferredLighting.place(root, brightBox, 0f, 3f, 2.5f);
         for (int x = -8; x <= 8; x++) {
             for (int z = -8; z <= 8; z++) {
                 ColorRGBA color = new ColorRGBA(random.nextFloat(), random.nextFloat(), random.nextFloat(), 1f);
