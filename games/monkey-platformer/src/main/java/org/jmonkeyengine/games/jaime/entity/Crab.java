@@ -49,7 +49,7 @@ public final class Crab extends Entity {
         position = at.clone();
         previous.set(at);
         this.range = range;
-        Node model = (Node) session.getAssets().loadModel("Models/Crab/Crab.gltf");
+        Node model = (Node) session.getAssets().loadModel("Models/Creatures/Crab/Crab.gltf");
         model.setShadowMode(ShadowMode.CastAndReceive);
         node.attachChild(model);
         body = model.getChild("Body");
@@ -97,6 +97,7 @@ public final class Crab extends Entity {
                 if (moodTime > (squashed ? .45f : .8f)) {
                     session.getEffects().dust(position.add(0, .3f, 0), 10, 1.6f, new ColorRGBA(.95f, .9f, .8f, .9f));
                     session.dropMangoes(position.add(0, .5f, 0), 3);
+                    session.add(new Shell(session, position.add(0, squashed ? .05f : .3f, 0), false));
                     remove();
                 }
                 return;
@@ -214,6 +215,16 @@ public final class Crab extends Entity {
         if (mood != Mood.BEATEN && position.distance(from) < radius) {
             set(Mood.TIRED);
         }
+    }
+
+    @Override
+    public boolean hit(Session session, Vector3f push) {
+        if (mood == Mood.BEATEN) {
+            return false;
+        }
+        beat(session);
+        velocity.set(push);
+        return true;
     }
 
     private void beat(Session session) {

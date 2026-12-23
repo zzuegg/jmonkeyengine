@@ -38,7 +38,7 @@ public final class Totem extends Entity {
         group = marker.text("group", "totems");
         order = (int) marker.number("order", 1);
         session.getQuests().add(group, true);
-        Spatial model = session.getAssets().loadModel("Models/Totem/Totem.gltf");
+        Spatial model = session.getAssets().loadModel("Models/Creatures/Totem/Totem.gltf");
         model.setShadowMode(ShadowMode.CastAndReceive);
         eyes = ((com.jme3.scene.Node) model).getChild("Eyes");
         node.attachChild(model);
