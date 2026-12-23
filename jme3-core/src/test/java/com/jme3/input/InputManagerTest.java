@@ -33,6 +33,7 @@ package com.jme3.input;
 
 import com.jme3.input.controls.ActionListener;
 import com.jme3.input.controls.AnalogListener;
+import com.jme3.input.controls.JoyButtonTrigger;
 import com.jme3.input.controls.KeyTrigger;
 import com.jme3.input.dummy.DummyKeyInput;
 import com.jme3.input.dummy.DummyMouseInput;
@@ -80,6 +81,41 @@ public class InputManagerTest {
         // Leave the clock at a non-zero time, as in a running application.
         keys.now = 1000 * MS;
         inputManager.update(0.01f);
+    }
+
+    @Test
+    public void heldKeyAddsUpToTheTimeItWasHeldAtAnyFrameRate() {
+        inputManager.addMapping("Walk", new KeyTrigger(KeyInput.KEY_W));
+        inputManager.addListener(recordAnalog, "Walk");
+
+        for (int frameMs : new int[]{4, 10, 20, 40}) {
+            analogSum = 0;
+            // Pressed a quarter into one frame, released three quarters into a later one.
+            keyAt(frameMs * MS / 4, true);
+            frame(frameMs);
+            frame(frameMs);
+            keyAt(3 * frameMs * MS / 4, false);
+            frame(frameMs);
+            frame(frameMs);
+
+            assertEquals(2.5f * frameMs / 1000f, analogSum, TOLERANCE, frameMs + " ms frames");
+        }
+    }
+
+    @Test
+    public void eventsWithoutTimeCountFromPollToPoll() {
+        inputManager.addMapping("Fire", new JoyButtonTrigger(0, 0));
+        inputManager.addListener(recordAnalog, "Fire");
+
+        joy.queue.add(new JoyButtonEvent(stick.button, true));
+        frame(10);
+        frame(10);
+        frame(10);
+        joy.queue.add(new JoyButtonEvent(stick.button, false));
+        frame(10);
+        frame(10);
+
+        assertEquals(0.03f, analogSum, TOLERANCE);
     }
 
     @Test
