@@ -223,6 +223,7 @@ public class InstancedNode extends GeometryGroupNode {
             ig.setUserData(UserData.JME_PHYSICSIGNORE, true);
             ig.setCullHint(CullHint.Never);
             ig.setShadowMode(RenderQueue.ShadowMode.Inherit);
+            ig.setQueueBucket(geom.getLocalQueueBucket());
             instancesMap.put(lookUp.clone(), ig);
             attachChild(ig);
         }

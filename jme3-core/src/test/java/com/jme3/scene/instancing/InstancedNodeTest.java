@@ -37,6 +37,7 @@ import com.jme3.export.binary.BinaryExporter;
 import com.jme3.material.Material;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
+import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Spatial;
@@ -92,10 +93,14 @@ public class InstancedNodeTest {
         for (int i = 0; i < 3; i++) {
             Geometry geometry = new Geometry("box" + i, mesh);
             geometry.setMaterial(material);
+            geometry.setQueueBucket(Bucket.Transparent);
             geometry.setLocalTranslation(3f * i, 0f, 0f);
             instancedNode.attachChild(geometry);
         }
         instancedNode.instance();
+        for (Spatial child : instancedNode.getChildren()) {
+            assertEquals(Bucket.Transparent, child.getQueueBucket());
+        }
 
         InstancedNode loaded = (InstancedNode) BinaryExporter.saveAndLoad(assetManager, instancedNode);
 
