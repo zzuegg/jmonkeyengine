@@ -1,0 +1,10 @@
+Material PetalRed : MatDefs/Nature/Foliage.j3md {
+    MaterialParameters {
+        BaseColor : 0.50 0.05 0.04 1.0
+        TipColor : 0.70 0.015 0.025 1.0
+        Transmission : 1.0 0.8 0.7 1.0
+        Veins : 0.2
+        TintVariation : 0.08
+        Wind : 0.18 1.0 0.09
+    }
+}

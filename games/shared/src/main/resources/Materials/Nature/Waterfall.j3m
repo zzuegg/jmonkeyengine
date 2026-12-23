@@ -1,0 +1,7 @@
+Material Waterfall : MatDefs/Nature/Cascade.j3md {
+    MaterialParameters {
+        CloudNoise : Repeat Textures/Nature/CloudNoise.png
+        Width : 4.2
+        Speed : 5.5
+    }
+}

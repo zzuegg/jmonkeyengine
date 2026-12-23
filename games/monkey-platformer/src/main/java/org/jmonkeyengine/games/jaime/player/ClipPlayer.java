@@ -133,7 +133,7 @@ public final class ClipPlayer extends AbstractControl {
     }
 
     public boolean isFinished() {
-        return !loop && time >= current.length;
+        return current == null || !loop && time >= current.length;
     }
 
     /** Position in a mixed cycle, from 0 to 1. */
