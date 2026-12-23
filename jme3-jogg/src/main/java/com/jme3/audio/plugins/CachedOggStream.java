@@ -40,8 +40,11 @@ import de.jarnbjo.ogg.PhysicalOggStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -112,6 +115,32 @@ public class CachedOggStream implements PhysicalOggStream {
            los.setTime(granulePosition);
        }
    }
+
+    /**
+     * Returns the pages of the first Vorbis stream in the file, or of its last
+     * stream if none has the usual start.
+     */
+    List<OggPage> getVorbisPages() {
+        int serial = serialNumber;
+        for (int i = 0; i < pageNumber; i++) {
+            OggPage page = oggPages.get(i);
+            byte[] data = page.getData();
+            if (page.isBos() && data.length > 6 && data[0] == 1
+                    && new String(data, 1, 6, StandardCharsets.US_ASCII).equals("vorbis")) {
+                serial = page.getStreamSerialNumber();
+                break;
+            }
+        }
+
+        List<OggPage> pages = new ArrayList<>();
+        for (int i = 0; i < pageNumber; i++) {
+            OggPage page = oggPages.get(i);
+            if (page.getStreamSerialNumber() == serial) {
+                pages.add(page);
+            }
+        }
+        return pages;
+    }
 
     public LogicalOggStream reloadLogicalOggStream() {
         logicalStreams.clear();

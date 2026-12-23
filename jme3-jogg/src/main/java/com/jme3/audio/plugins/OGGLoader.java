@@ -138,33 +138,64 @@ public class OGGLoader implements AssetLoader {
     }
     
     private static class SeekableJOggInputStream extends JOggInputStream implements SeekableStream {
-     
-        public SeekableJOggInputStream(PhysicalOggStream ps, LogicalOggStream ls, VorbisStream vs, int maximum){           
+
+        private final int sampleRate;
+        private final int frameSize;
+        /** The sample at which to continue, or -1 if that is where the decoder is. */
+        private long seekSample = -1;
+
+        public SeekableJOggInputStream(PhysicalOggStream ps, LogicalOggStream ls, VorbisStream vs, int maximum) {
             super(ps, ls, vs, maximum);
+            sampleRate = vs.getIdentificationHeader().getSampleRate();
+            frameSize = vs.getIdentificationHeader().getChannels() * 2;
         }
 
         @Override
-        public void setTime(float time) {
-            if (time != 0.0) {
-                throw new UnsupportedOperationException("OGG/Vorbis seeking only supported for time = 0");
+        public synchronized void setTime(float time) {
+            if (time < 0f) {
+                throw new IllegalArgumentException("Time cannot be negative");
             }
-            
-            try {
-                // HACK: Reload the logical and vorbis streams from scratch
-                // based on the existing ogg page data. 
-                // This fixes an audio discontinuity issue when looping
-                // a streaming OGG file via setTime(0).
-                ls = ((CachedOggStream) ps).reloadLogicalOggStream();
-                vs = new VorbisStream(ls);
-                endOfStream = false;
-                current = 0;
-            } catch (IOException ex) {
-                ex.printStackTrace();
+            // The position is looked for when it is needed, because a sound
+            // that is stopped is rewound and often never played again.
+            seekSample = Math.min(Math.round((double) time * sampleRate), maximum / frameSize);
+            endOfStream = false;
+        }
+
+        private void seek(long sample) throws IOException {
+            current = (int) sample * frameSize;
+            if (current >= maximum) {
+                return;
+            }
+
+            long position = ((SeekableVorbisStream) ls).seek(sample);
+            vs = new VorbisStream(ls);
+            byte[] skipped = new byte[4096 * frameSize];
+            while (position < sample) {
+                int size = (int) Math.min(sample - position, 4096) * frameSize;
+                int numRead;
+                try {
+                    numRead = vs.readPcm(skipped, 0, size);
+                } catch (EndOfOggStreamException ex) {
+                    break;
+                }
+                if (numRead <= 0) {
+                    break;
+                }
+                position += numRead / frameSize;
             }
         }
-        
+
+        @Override
+        public synchronized int read(byte[] buf, int offset, int length) throws IOException {
+            if (seekSample >= 0) {
+                long sample = seekSample;
+                seekSample = -1;
+                seek(sample);
+            }
+            return super.read(buf, offset, length);
+        }
     }
-    
+
     /**
      * Returns the total of expected OGG bytes. 
      * 
@@ -268,8 +299,12 @@ public class OGGLoader implements AssetLoader {
             oggStream = new UncachedOggStream(in);
         }
 
-        Collection<LogicalOggStream> streams = oggStream.getLogicalStreams();
-        loStream = streams.iterator().next();
+        if (oggStream instanceof CachedOggStream) {
+            loStream = new SeekableVorbisStream(((CachedOggStream) oggStream).getVorbisPages());
+        } else {
+            Collection<LogicalOggStream> streams = oggStream.getLogicalStreams();
+            loStream = streams.iterator().next();
+        }
 
 //        if (loStream == null){
 //            throw new IOException("OGG File does not contain vorbis audio stream");

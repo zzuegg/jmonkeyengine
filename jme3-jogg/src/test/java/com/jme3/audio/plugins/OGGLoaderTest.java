@@ -93,6 +93,22 @@ public class OGGLoaderTest {
         assertArrayEquals(buffer, readAll(loadStream(cutOff, false)));
     }
 
+    @Test
+    public void streamsContinueAtAnyTime() throws IOException {
+        AudioStream stream = loadStream(file, true);
+        for (int frame : new int[]{30000, 0, 1, 3199, 3200, 3201, 6784, 20000, 62000, 64128, 66149}) {
+            stream.setTime((float) frame / RATE);
+
+            assertArrayEquals(Arrays.copyOfRange(samples, frame * FRAME_SIZE, samples.length), readAll(stream),
+                    "from sample " + frame);
+        }
+
+        stream.setTime(4f);
+        assertEquals(0, readAll(stream).length);
+        stream.setTime(0f);
+        assertArrayEquals(samples, readAll(stream));
+    }
+
     private static byte[] loadBuffer(byte[] file) throws IOException {
         AudioBuffer buffer = (AudioBuffer) new OGGLoader().load(info(file, new AudioKey("sweep.ogg")));
         byte[] data = new byte[buffer.getData().remaining()];

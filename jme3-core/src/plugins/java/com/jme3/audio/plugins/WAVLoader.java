@@ -42,9 +42,11 @@ import com.jme3.export.binary.ByteUtils;
 import com.jme3.util.BufferUtils;
 import com.jme3.util.LittleEndien;
 import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -52,7 +54,8 @@ import java.util.logging.Logger;
  * An {@code AssetLoader} for loading WAV audio files.
  * This loader supports PCM (Pulse Code Modulation) WAV files,
  * both as in-memory {@link AudioBuffer}s and streaming {@link AudioStream}s.
- * It handles 8-bit and 16-bit audio formats.
+ * It handles samples of 8, 16, 24 and 32 bits, and floating point samples of 32
+ * and 64 bits. Those with more than 16 bits are converted to 16 bits.
  *
  * <p>The WAV file format consists of chunks. This loader specifically parses
  * the 'RIFF', 'WAVE', 'fmt ', and 'data' chunks.
@@ -67,48 +70,26 @@ public class WAVLoader implements AssetLoader {
     private static final int i_fmt  = 0x20746D66;
     private static final int i_data = 0x61746164;
 
-    /**
-     * The number of bytes per second for the audio data, calculated from the WAV header.
-     * Used to determine the duration of the audio.
-     */
-    private int bytesPerSec;
-    /**
-     * The duration of the audio in seconds.
-     */
-    private float duration;
-    /**
-     * The input stream for reading the WAV file data.
-     */
-    private ResettableInputStream in;
+    private static final int ENCODING_PCM = 1;
+    private static final int ENCODING_FLOAT = 3;
+    private static final int ENCODING_EXTENSIBLE = 0xfffe;
 
     /**
-     * A custom {@link InputStream} extension that handles little-endian byte
-     * reading and provides seek capabilities for streaming audio by reopening
-     * and skipping the input stream.
+     * How the samples are stored in the file.
      */
-    private static class ResettableInputStream extends LittleEndien implements SeekableStream {
-        
-        private final AssetInfo info;
-        private int resetOffset = 0;
-        private int dataSize = Integer.MAX_VALUE;
-        private int remaining = Integer.MAX_VALUE;
-        
-        public ResettableInputStream(AssetInfo info, InputStream in) {
+    private SampleFormat format;
+    /**
+     * The input stream for reading the chunks of the WAV file.
+     */
+    private ChunkReader in;
+
+    /**
+     * Reads the chunks of a file up to the sound data.
+     */
+    private static class ChunkReader extends LittleEndien {
+
+        ChunkReader(InputStream in) {
             super(in);
-            this.info = info;
-        }
-
-        /**
-         * Restricts reading to the sound data, which starts at the current
-         * position. Other chunks may follow it.
-         *
-         * @param offset the position in the file
-         * @param size the number of bytes, or not positive if the file doesn't tell
-         */
-        public void setDataRange(int offset, int size) {
-            this.resetOffset = offset;
-            this.dataSize = size <= 0 ? Integer.MAX_VALUE : size;
-            this.remaining = dataSize;
         }
 
         /**
@@ -116,7 +97,7 @@ public class WAVLoader implements AssetLoader {
          *
          * @return true if it was there
          */
-        public boolean skipPadding() throws IOException {
+        boolean skipPadding() throws IOException {
             in.mark(1);
             int padding = in.read();
             if (padding > 0) {
@@ -125,53 +106,200 @@ public class WAVLoader implements AssetLoader {
             return padding == 0;
         }
 
-        @Override
-        public int read() throws IOException {
-            if (remaining <= 0) {
-                return -1;
-            }
-            int value = super.read();
-            if (value >= 0) {
-                remaining--;
-            }
-            return value;
+        /**
+         * Returns the stream with the rest of the file.
+         */
+        InputStream getRest() {
+            return in;
         }
+    }
 
-        @Override
-        public int read(byte[] buf) throws IOException {
-            return read(buf, 0, buf.length);
-        }
+    /**
+     * Reads the sound data, starting at any time.
+     */
+    private static class SampleInputStream extends InputStream implements SeekableStream {
 
-        @Override
-        public synchronized int read(byte[] buf, int off, int len) throws IOException {
-            if (remaining <= 0) {
-                return -1;
-            }
-            int numRead = super.read(buf, off, Math.min(len, remaining));
-            if (numRead > 0) {
-                remaining -= numRead;
-            }
-            return numRead;
+        private final AssetInfo info;
+        private InputStream in;
+        /** Where the sound data starts in the file. */
+        private final long offset;
+        /** The size of the sound data in the file. */
+        private final long size;
+        private final SampleFormat format;
+        private final int sampleRate;
+        /** The size of the samples of all channels in the file. */
+        private final int frameSize;
+        /** How much of the sound data was read. */
+        private long position;
+        /** Where to continue in the sound data. */
+        private long nextPosition;
+        private byte[] fileSamples = new byte[0];
+
+        SampleInputStream(AssetInfo info, InputStream in, long offset, long size, SampleFormat format,
+                int numChannels, int sampleRate) {
+            this.info = info;
+            this.in = in;
+            this.offset = offset;
+            this.size = size;
+            this.format = format;
+            this.sampleRate = sampleRate;
+            this.frameSize = format.size * numChannels;
         }
 
         @Override
         public synchronized void setTime(float time) {
-            if (time != 0f) {
-                throw new UnsupportedOperationException("Seeking WAV files not supported");
+            if (time < 0f) {
+                throw new IllegalArgumentException("Time cannot be negative");
             }
-            InputStream newStream = info.openStream();
-            try {
-                ByteUtils.skipFully(newStream, resetOffset);
-                this.in.close();
-                this.in = new BufferedInputStream(newStream);
-                this.remaining = dataSize;
-            } catch (IOException ex) {
-                // Resource could have gotten lost, etc.
+            // The file is opened when it is needed, because a sound that is
+            // stopped is rewound and often never played again.
+            nextPosition = Math.min(Math.round((double) time * sampleRate) * frameSize, size);
+        }
+
+        private void seek() throws IOException {
+            if (nextPosition < position) {
+                InputStream newStream;
                 try {
-                    newStream.close();
-                } catch (IOException ignored) {
+                    newStream = info.openStream();
+                } catch (RuntimeException ex) {
+                    throw new IOException("Can't open the file again", ex);
                 }
-                throw new RuntimeException(ex);
+                in.close();
+                in = new BufferedInputStream(newStream);
+                position = 0;
+                ByteUtils.skipFully(in, offset);
+            }
+            // The file can end before the sound data should.
+            ByteUtils.skipFully(in, nextPosition - position, false);
+            position = nextPosition;
+        }
+
+        @Override
+        public synchronized int read() throws IOException {
+            if (format.isConverted()) {
+                throw new UnsupportedOperationException("Converted samples can't be read as single bytes");
+            }
+            byte[] value = new byte[1];
+            return read(value, 0, 1) <= 0 ? -1 : value[0] & 0xff;
+        }
+
+        @Override
+        public synchronized int read(byte[] buf, int off, int len) throws IOException {
+            if (nextPosition != position) {
+                seek();
+            }
+            if (position >= size) {
+                return -1;
+            }
+
+            int numRead;
+            if (format.isConverted()) {
+                int fileLength = (int) Math.min((long) len / format.sizeInMemory * format.size, size - position);
+                if (fileSamples.length < fileLength) {
+                    fileSamples = new byte[fileLength];
+                }
+                numRead = readUpTo(fileLength);
+                int count = numRead / format.size;
+                format.convert(fileSamples, count, buf, off);
+                advance(numRead);
+                return count == 0 ? -1 : count * format.sizeInMemory;
+            }
+
+            numRead = in.read(buf, off, (int) Math.min(len, size - position));
+            advance(numRead);
+            return numRead;
+        }
+
+        private int readUpTo(int length) throws IOException {
+            int total = 0;
+            int numRead;
+            while (total < length && (numRead = in.read(fileSamples, total, length - total)) > 0) {
+                total += numRead;
+            }
+            return total;
+        }
+
+        private void advance(int numRead) {
+            if (numRead > 0) {
+                position += numRead;
+                nextPosition = position;
+            }
+        }
+
+        @Override
+        public void close() throws IOException {
+            in.close();
+        }
+    }
+
+    /**
+     * How a sample is stored in the file. Those that OpenAL doesn't know are
+     * converted to 16 bits.
+     */
+    private enum SampleFormat {
+
+        Int8(1), Int16(2), Int24(3), Int32(4), Float32(4), Float64(8);
+
+        /** The number of bytes of a sample in the file. */
+        final int size;
+        /** The number of bytes of a sample in the loaded sound. */
+        final int sizeInMemory;
+
+        SampleFormat(int size) {
+            this.size = size;
+            this.sizeInMemory = Math.min(size, 2);
+        }
+
+        boolean isConverted() {
+            return size > 2;
+        }
+
+        static SampleFormat find(int encoding, int bits) throws IOException {
+            if (encoding == ENCODING_PCM) {
+                switch (bits) {
+                    case 8: return Int8;
+                    case 16: return Int16;
+                    case 24: return Int24;
+                    case 32: return Int32;
+                    default: break;
+                }
+            } else if (encoding == ENCODING_FLOAT) {
+                switch (bits) {
+                    case 32: return Float32;
+                    case 64: return Float64;
+                    default: break;
+                }
+            } else {
+                throw new IOException("WAV Loader only supports PCM wave files, not encoding 0x"
+                        + Integer.toHexString(encoding));
+            }
+            throw new IOException("Unsupported number of bits per sample: " + bits);
+        }
+
+        void convert(byte[] in, int count, byte[] out, int off) {
+            ByteBuffer source = ByteBuffer.wrap(in).order(ByteOrder.LITTLE_ENDIAN);
+            for (int i = 0; i < count; i++) {
+                int position = i * size;
+                double value; // from -1 to 1
+                switch (this) {
+                    case Int24:
+                        value = (source.getShort(position + 1) * 256 + (in[position] & 0xff)) / 8388608.0;
+                        break;
+                    case Int32:
+                        value = source.getInt(position) / 2147483648.0;
+                        break;
+                    case Float32:
+                        value = source.getFloat(position);
+                        break;
+                    case Float64:
+                        value = source.getDouble(position);
+                        break;
+                    default:
+                        throw new IllegalStateException();
+                }
+                long sample = Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, Math.round(value * 32768.0)));
+                out[off + 2 * i] = (byte) sample;
+                out[off + 2 * i + 1] = (byte) (sample >> 8);
             }
         }
     }
@@ -187,78 +315,74 @@ public class WAVLoader implements AssetLoader {
      * parameters are invalid.
      */
     private void readFormatChunk(int chunkSize, AudioData audioData) throws IOException {
-        // if other compressions are supported, size doesn't have to be 16
-//        if (size != 16)
-//            logger.warning("Expected size of format chunk to be 16");
+        int encoding = in.readUnsignedShort();
+        int numChannels = in.readUnsignedShort();
+        int sampleRate = in.readInt();
+        int bytesPerSec = in.readInt(); // Average bytes per second
+        int bytesPerFrame = in.readUnsignedShort(); // Bytes per sample of all channels
+        int bitsPerSample = in.readUnsignedShort();
+        int bytesRead = 16;
 
-        int compression = in.readShort();
-        if (compression != 1) { // 1 = PCM (Pulse Code Modulation)
-            throw new IOException("WAV Loader only supports PCM wave files");
+        if (encoding == ENCODING_EXTENSIBLE && chunkSize >= 26) {
+            // Skip the size of the extension, the number of valid bits and the channel mask.
+            ByteUtils.skipFully((InputStream) in, 8);
+            // The first two bytes of the GUID of the format.
+            encoding = in.readUnsignedShort();
+            bytesRead += 10;
         }
 
-        int numChannels = in.readShort();
-        int sampleRate = in.readInt();
-        bytesPerSec = in.readInt(); // Average bytes per second
+        format = SampleFormat.find(encoding, bitsPerSample);
+        if (numChannels == 0 || sampleRate <= 0) {
+            throw new IOException("Invalid number of channels or sample rate");
+        }
+        if (format.size * numChannels != bytesPerFrame)
+            throw new IOException("Invalid bytes per sample value");
 
-        int bytesPerSample = in.readShort(); // Bytes per sample block (channels * bytesPerSample)
-        int bitsPerSample = in.readShort();
-
-        int expectedBytesPerSec = (bitsPerSample * numChannels * sampleRate) / 8;
+        int expectedBytesPerSec = bytesPerFrame * sampleRate;
         if (expectedBytesPerSec != bytesPerSec) {
+            // Nothing depends on this value.
             logger.log(Level.WARNING, "Expected {0} bytes per second, got {1}",
                     new Object[]{expectedBytesPerSec, bytesPerSec});
         }
 
-        if (bitsPerSample != 8 && bitsPerSample != 16)
-            throw new IOException("Only 8 and 16 bits per sample are supported!");
-
-        if ((bitsPerSample / 8) * numChannels != bytesPerSample)
-            throw new IOException("Invalid bytes per sample value");
-
-        if (bytesPerSample * sampleRate != bytesPerSec)
-            throw new IOException("Invalid bytes per second value");
-
-        audioData.setupFormat(numChannels, bitsPerSample, sampleRate);
+        audioData.setupFormat(numChannels, format.sizeInMemory * 8, sampleRate);
 
         // Skip any extra parameters in the format chunk (e.g., for non-PCM formats)
-        int remainingChunkBytes = chunkSize - 16;
+        int remainingChunkBytes = chunkSize - bytesRead;
         if (remainingChunkBytes > 0) {
             ByteUtils.skipFully((InputStream)in, remainingChunkBytes);
         }
     }
 
     /**
-     * Reads the 'data' chunk for an {@link AudioBuffer}. This involves loading
-     * the entire audio data into a {@link ByteBuffer} in memory.
+     * Loads the sound data into a {@link ByteBuffer} in memory.
      *
-     * @param dataChunkSize The size of the 'data' chunk in bytes.
-     * @param audioBuffer   The {@link AudioBuffer} to update with the loaded data.
+     * @param samples     The sound data.
+     * @param size        The size of the loaded data in bytes, or -1 if the file doesn't tell.
+     * @param audioBuffer The {@link AudioBuffer} to update with the loaded data.
      * @throws IOException if an error occurs while reading the data.
      */
-    private void readDataChunkForBuffer(int dataChunkSize, AudioBuffer audioBuffer) throws IOException {
-        ByteBuffer data = BufferUtils.createByteBuffer(dataChunkSize);
-        byte[] buf = new byte[1024]; // Use a larger buffer for efficiency
-        int read = 0;
-        while ((read = in.read(buf)) > 0) {
-            data.put(buf, 0, Math.min(read, data.remaining()));
+    private void readBuffer(InputStream samples, long size, AudioBuffer audioBuffer) throws IOException {
+        byte[] buf = new byte[16384];
+        int read;
+        ByteBuffer data;
+        if (size < 0) {
+            ByteArrayOutputStream all = new ByteArrayOutputStream();
+            while ((read = samples.read(buf, 0, buf.length)) > 0) {
+                all.write(buf, 0, read);
+            }
+            data = BufferUtils.createByteBuffer(all.size());
+            data.put(all.toByteArray());
+        } else if (size > Integer.MAX_VALUE) {
+            throw new IOException("The sound is too long for a buffer, load it as a stream");
+        } else {
+            data = BufferUtils.createByteBuffer((int) size);
+            while ((read = samples.read(buf, 0, buf.length)) > 0) {
+                data.put(buf, 0, Math.min(read, data.remaining()));
+            }
         }
         data.flip();
         audioBuffer.updateData(data);
-        in.close();
-    }
-
-    /**
-     * Configures the {@link AudioStream} to stream data from the 'data' chunk.
-     * This involves setting the reset offset for seeking and passing the
-     * input stream and duration to the {@link AudioStream}.
-     *
-     * @param dataChunkOffset The byte offset from the start of the file where the 'data' chunk begins.
-     * @param dataChunkSize   The size of the 'data' chunk in bytes.
-     * @param audioStream     The {@link AudioStream} to configure.
-     */
-    private void readDataChunkForStream(int dataChunkOffset, int dataChunkSize, AudioStream audioStream) {
-        in.setDataRange(dataChunkOffset, dataChunkSize);
-        audioStream.updateData(in, duration);
     }
 
     /**
@@ -273,7 +397,7 @@ public class WAVLoader implements AssetLoader {
      * @throws IOException if the file is not a valid WAV, or if any I/O error occurs.
      */
     private AudioData load(AssetInfo info, InputStream inputStream, boolean stream) throws IOException {
-        this.in = new ResettableInputStream(info, inputStream);
+        this.in = new ChunkReader(inputStream);
         int inOffset = 0;
 
         // Read RIFF chunk
@@ -315,13 +439,22 @@ public class WAVLoader implements AssetLoader {
                     inOffset += chunkSize;
                     break;
                 case i_data:
-                    // Compute duration based on data chunk size
-                    duration = (float) chunkSize / bytesPerSec;
-
+                    if (format == null) {
+                        throw new IOException("The format of the sound data is missing");
+                    }
+                    int numChannels = audioData.getChannels();
+                    int sampleRate = audioData.getSampleRate();
+                    // Recorders write one of these sizes first and never correct it if they are interrupted.
+                    boolean sizeKnown = chunkSize != 0 && chunkSize != -1;
+                    long size = sizeKnown ? chunkSize & 0xffffffffL : Long.MAX_VALUE;
+                    SampleInputStream samples = new SampleInputStream(info, in.getRest(), inOffset, size,
+                            format, numChannels, sampleRate);
                     if (stream) {
-                        readDataChunkForStream(inOffset, chunkSize, audioStream);
+                        float duration = sizeKnown
+                                ? (float) ((double) size / format.size / numChannels / sampleRate) : -1f;
+                        audioStream.updateData(samples, duration);
                     } else {
-                        readDataChunkForBuffer(chunkSize, audioBuffer);
+                        readBuffer(samples, sizeKnown ? size / format.size * format.sizeInMemory : -1, audioBuffer);
                     }
                     return audioData;
                 default:
@@ -369,8 +502,7 @@ public class WAVLoader implements AssetLoader {
             // Nullify/reset instance variables to ensure the loader instance is clean
             // for the next load operation.
             in = null;
-            bytesPerSec = 0;
-            duration = 0.0f;
+            format = null;
 
             if (is != null) {
                 is.close();

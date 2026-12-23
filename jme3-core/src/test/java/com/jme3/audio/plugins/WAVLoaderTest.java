@@ -140,6 +140,100 @@ public class WAVLoaderTest {
         assertEquals(0, openStreams);
     }
 
+    @Test
+    public void streamsContinueAtAnyTime() throws IOException {
+        byte[] sound = samples(400); // 200 samples for each channel
+        byte[] file = riff(format(2, 16), chunk("data", sound), chunk("LIST", new byte[500]));
+        AudioStream stream = (AudioStream) load(file, true);
+        for (int sample : new int[]{50, 0, 1, 120, 119, 199, 200, 0}) {
+            stream.setTime((float) sample / RATE);
+            assertArrayEquals(Arrays.copyOfRange(sound, sample * 4, sound.length), readAll(stream),
+                    "from sample " + sample);
+        }
+        stream.setTime(1000f);
+        assertEquals(0, readAll(stream).length);
+        assertEquals(1, openStreams);
+    }
+
+    @Test
+    public void otherFormatsAreConverted() throws IOException {
+        double[] values = {0, 0.5, -0.5, 0.25, 1.5, -1, 0.1, -0.7};
+        for (int bits : new int[]{24, 32, -32, -64}) { // negative for floating point numbers
+            for (boolean extensible : new boolean[]{false, true}) {
+                String name = bits + " bits" + (extensible ? ", extensible" : "");
+                byte[] file = riff(format(extensible, 2, bits), chunk("data", samples(values, bits)));
+
+                AudioStream stream = (AudioStream) load(file, true);
+                assertEquals(16, stream.getBitsPerSample());
+                assertEquals(4f / RATE, stream.getDuration(), 1e-6f, name);
+                assertSamples(values, readAll(stream), name);
+                stream.setTime(2f / RATE);
+                assertSamples(Arrays.copyOfRange(values, 4, 8), readAll(stream), name);
+
+                AudioBuffer buffer = (AudioBuffer) load(file, false);
+                byte[] loaded = new byte[buffer.getData().remaining()];
+                buffer.getData().get(loaded);
+                assertSamples(values, loaded, name);
+            }
+        }
+    }
+
+    @Test
+    public void bufferWithoutKnownSizeIsReadToItsEnd() throws IOException {
+        byte[] sound = samples(100);
+        for (byte size : new byte[]{0, -1}) {
+            byte[] file = riff(format(1, 16), chunk("data", sound));
+            int sizePosition = file.length - sound.length - 4;
+            Arrays.fill(file, sizePosition, sizePosition + 4, size);
+
+            assertEquals(sound.length, ((AudioBuffer) load(file, false)).getData().remaining());
+            assertArrayEquals(sound, readAll((AudioStream) load(file, true)));
+        }
+    }
+
+    private static void assertSamples(double[] expected, byte[] actual, String message) {
+        assertEquals(expected.length * 2, actual.length, message);
+        ByteBuffer data = ByteBuffer.wrap(actual).order(ByteOrder.LITTLE_ENDIAN);
+        for (double value : expected) {
+            assertEquals(Math.min(32767, value * 32768), data.getShort(), 0.51, message);
+        }
+    }
+
+    private static byte[] samples(double[] values, int bits) {
+        ByteBuffer data = ByteBuffer.allocate(values.length * Math.abs(bits) / 8).order(ByteOrder.LITTLE_ENDIAN);
+        for (double value : values) {
+            switch (bits) {
+                case 24:
+                    int scaled = (int) Math.min(8388607, value * 8388608);
+                    data.put((byte) scaled).putShort((short) (scaled >> 8));
+                    break;
+                case 32:
+                    data.putInt((int) (value * 2147483648.0));
+                    break;
+                case -32:
+                    data.putFloat((float) value);
+                    break;
+                default:
+                    data.putDouble(value);
+                    break;
+            }
+        }
+        return data.array();
+    }
+
+    private static byte[] format(boolean extensible, int channels, int bits) {
+        int size = Math.abs(bits);
+        short encoding = (short) (bits < 0 ? 3 : 1);
+        ByteBuffer data = ByteBuffer.allocate(extensible ? 40 : 16).order(ByteOrder.LITTLE_ENDIAN);
+        int frameSize = channels * size / 8;
+        data.putShort(extensible ? (short) 0xfffe : encoding).putShort((short) channels).putInt(RATE)
+                .putInt(RATE * frameSize).putShort((short) frameSize).putShort((short) size);
+        if (extensible) {
+            data.putShort((short) 22).putShort((short) size).putInt(3).putShort(encoding);
+        }
+        return chunk("fmt ", data.array());
+    }
+
     private AudioData load(byte[] file, boolean stream) throws IOException {
         AssetManager assetManager = JmeSystem.newAssetManager();
         AssetKey<?> key = new AudioKey("test.wav", stream);
@@ -181,11 +275,7 @@ public class WAVLoaderTest {
     }
 
     private static byte[] format(int channels, int bits) {
-        ByteBuffer data = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN);
-        int frameSize = channels * bits / 8;
-        data.putShort((short) 1).putShort((short) channels).putInt(RATE).putInt(RATE * frameSize)
-                .putShort((short) frameSize).putShort((short) bits);
-        return chunk("fmt ", data.array());
+        return format(false, channels, bits);
     }
 
     private static byte[] chunk(String id, byte[] data) {

@@ -1,0 +1,184 @@
+/*
+ * Copyright (c) 2009-2026 jMonkeyEngine
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are
+ * met:
+ *
+ * * Redistributions of source code must retain the above copyright
+ *   notice, this list of conditions and the following disclaimer.
+ *
+ * * Redistributions in binary form must reproduce the above copyright
+ *   notice, this list of conditions and the following disclaimer in the
+ *   documentation and/or other materials provided with the distribution.
+ *
+ * * Neither the name of 'jMonkeyEngine' nor the names of its contributors
+ *   may be used to endorse or promote products derived from this software
+ *   without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+ * TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+ * LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+ * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+package com.jme3.audio.plugins;
+
+import de.jarnbjo.ogg.EndOfOggStreamException;
+import de.jarnbjo.ogg.LogicalOggStream;
+import de.jarnbjo.ogg.OggPage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.util.List;
+
+/**
+ * Provides the packets of a Vorbis stream, starting at any time. A decoder that
+ * reads from it gets the three headers first, wherever it starts.
+ */
+class SeekableVorbisStream implements LogicalOggStream {
+
+    private static final int HEADER_COUNT = 3;
+
+    private final List<OggPage> pages;
+    private final byte[][] headers = new byte[HEADER_COUNT][];
+    /** The page and the segment in which the last packet that ends on a page begins, or -1. */
+    private final int[] lastPacketPage;
+    private final int[] lastPacketSegment;
+    /** The position after the headers. */
+    private int firstPage;
+    private int firstSegment;
+
+    private int nextHeader;
+    private int page;
+    private int segment;
+    private boolean open = true;
+
+    /**
+     * @param pages the pages of this stream only
+     */
+    SeekableVorbisStream(List<OggPage> pages) throws IOException {
+        this.pages = pages;
+        lastPacketPage = new int[pages.size()];
+        lastPacketSegment = new int[pages.size()];
+
+        for (int i = 0; i < HEADER_COUNT; i++) {
+            headers[i] = readPacket();
+        }
+        firstPage = page;
+        firstSegment = segment;
+        findPackets();
+        reset();
+    }
+
+    private void findPackets() {
+        int startPage = firstPage;
+        int startSegment = firstSegment;
+        for (int i = 0; i < pages.size(); i++) {
+            lastPacketPage[i] = -1;
+            int[] lengths = pages.get(i).getSegmentLengths();
+            for (int j = i == firstPage ? firstSegment : 0; i >= firstPage && j < lengths.length; j++) {
+                if (lengths[j] < 255) {
+                    lastPacketPage[i] = startPage;
+                    lastPacketSegment[i] = startSegment;
+                    startPage = i;
+                    startSegment = j + 1;
+                }
+            }
+        }
+    }
+
+    private byte[] readPacket() throws IOException {
+        ByteArrayOutputStream packet = new ByteArrayOutputStream();
+        while (page < pages.size()) {
+            OggPage current = pages.get(page);
+            int[] lengths = current.getSegmentLengths();
+            if (segment >= lengths.length) {
+                page++;
+                segment = 0;
+                continue;
+            }
+
+            packet.write(current.getData(), current.getSegmentOffsets()[segment], lengths[segment]);
+            if (lengths[segment++] < 255) {
+                return packet.toByteArray();
+            }
+        }
+        throw new EndOfOggStreamException();
+    }
+
+    @Override
+    public byte[] getNextOggPacket() throws IOException {
+        return nextHeader < HEADER_COUNT ? headers[nextHeader++] : readPacket();
+    }
+
+    /**
+     * Moves to a position from which the given sample can be decoded.
+     *
+     * @param sample the number of the sample in its channel
+     * @return the number of the first sample that a new decoder will return,
+     * which isn't after the given one
+     */
+    long seek(long sample) {
+        nextHeader = 0;
+        // The position of the last page tells where the sound was cut, not where its packets end.
+        for (int i = pages.size() - 2; i >= firstPage; i--) {
+            long end = pages.get(i).getAbsoluteGranulePosition();
+            if (end > 0 && end <= sample && lastPacketPage[i] >= 0) {
+                // A decoder needs a packet before the one which it can play first.
+                page = lastPacketPage[i];
+                segment = lastPacketSegment[i];
+                return end;
+            }
+        }
+        page = firstPage;
+        segment = firstSegment;
+        return 0;
+    }
+
+    @Override
+    public void reset() {
+        seek(0);
+    }
+
+    @Override
+    public void setTime(long granulePosition) {
+        seek(granulePosition);
+    }
+
+    @Override
+    public OggPage getNextOggPage() {
+        throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public long getMaximumGranulePosition() {
+        return pages.get(pages.size() - 1).getAbsoluteGranulePosition();
+    }
+
+    @Override
+    public long getTime() {
+        return page < pages.size() ? pages.get(page).getAbsoluteGranulePosition() : -1;
+    }
+
+    @Override
+    public String getFormat() {
+        return FORMAT_VORBIS;
+    }
+
+    @Override
+    public boolean isOpen() {
+        return open;
+    }
+
+    @Override
+    public void close() {
+        open = false;
+    }
+}
