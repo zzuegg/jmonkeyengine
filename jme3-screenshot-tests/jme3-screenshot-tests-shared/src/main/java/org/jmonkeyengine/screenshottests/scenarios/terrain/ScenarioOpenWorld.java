@@ -330,6 +330,7 @@ public class ScenarioOpenWorld {
         smoke.setSizeOverLife(ParticleCurve.linear(70f, 380f));
         smoke.setColorOverLife(ParticleGradient.of(new ColorRGBA(0.12f, 0.11f, 0.1f, 0.5f),
                 new ColorRGBA(0.25f, 0.24f, 0.23f, 0.25f), new ColorRGBA(0.4f, 0.4f, 0.4f, 0f)));
+        smoke.setAdditive(0f);
         smoke.setSoftness(60f);
         smoke.setLit(true);
         smoke.setTranslucency(0.4f);

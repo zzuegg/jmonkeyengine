@@ -91,6 +91,10 @@ Interaction.of(door)
 |---|---|
 | Panels that the user arranges, also in windows | `DockPane`, whose layout is saved as text |
 | Show and change a scene | `SceneView`, `SceneSelector`, `TransformGizmo`, `ViewGizmo` |
+| Fly through a scene | `SceneView`: hold the right button and use W A S D, Q and E |
+| Try the game's own 3D panels and clickable objects | `SceneView.setInput`, with the input of their `UiContext` |
+| Edit scripts and shaders | `CodeEditor` with a `Syntax`; `mark` shows messages of a compiler |
+| Take only sensible values | `TextInput.setCheck`, `NumberField` (which also calculates), `RangeSlider`, `TagField`, `Dropdown.setSearchable` |
 | Share what is selected | `Selection` |
 | Show and reorder the scene graph | `TreeView` with a `SceneMover` |
 | Change properties of one or several objects | `PropertyPanel` |
