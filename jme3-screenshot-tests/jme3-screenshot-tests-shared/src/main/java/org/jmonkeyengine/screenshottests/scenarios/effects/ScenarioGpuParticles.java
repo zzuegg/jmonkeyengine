@@ -135,6 +135,7 @@ public class ScenarioGpuParticles {
                 smoke.setSizeOverLife(ParticleCurve.linear(0.25f, 1f));
                 smoke.setAdditive(0f);
                 smoke.setLit(true);
+                smoke.setPbrLighting(false); // the scene uses Lighting.j3md
                 return smoke;
             }
 

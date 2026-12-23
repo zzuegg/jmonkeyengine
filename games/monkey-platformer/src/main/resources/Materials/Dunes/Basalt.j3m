@@ -1,0 +1,10 @@
+Material Basalt : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        ColorMap : Repeat Textures/Dunes/PaleStone_Color.png
+        SurfaceMap : Repeat Textures/Dunes/PaleStone_Surface.png
+        Triplanar : true
+        Tiling : 0.30
+        BaseColor : 0.20 0.17 0.25 1.0
+        Roughness : 0.75
+    }
+}

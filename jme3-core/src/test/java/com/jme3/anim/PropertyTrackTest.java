@@ -34,6 +34,7 @@ package com.jme3.anim;
 import com.jme3.anim.interpolator.KeyframeInterpolation;
 import com.jme3.anim.property.LightProperty;
 import com.jme3.anim.property.MaterialProperty;
+import com.jme3.anim.property.TextureTransformProperty;
 import com.jme3.anim.property.VisibilityProperty;
 import com.jme3.anim.tween.action.BlendAction;
 import com.jme3.anim.tween.action.ClipAction;
@@ -44,6 +45,9 @@ import com.jme3.light.PointLight;
 import com.jme3.light.SpotLight;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.FastMath;
+import com.jme3.math.Matrix3f;
+import com.jme3.math.Vector3f;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
@@ -105,6 +109,34 @@ public class PropertyTrackTest {
         assertEquals(new ColorRGBA(0.5f, 0f, 1f, 0.25f), material.getParamValue("Color"));
         assertThrows(IllegalArgumentException.class, () -> new MaterialProperty("Color", 1, material));
         assertThrows(IllegalArgumentException.class, () -> new MaterialProperty("Unknown", 1, material));
+    }
+
+    /**
+     * The value is read from the matrix, so that animations can be blended.
+     */
+    @Test
+    public void animatesTextureTransforms() {
+        Material material = new Material(assetManager, "Common/MatDefs/Light/PBRLighting.j3md");
+        TextureTransformProperty property = new TextureTransformProperty("BaseColorMapTransform", material);
+        float[] store = new float[5];
+        property.getValue(store);
+        assertArrayEquals(new float[] {0f, 0f, 0f, 1f, 1f}, store);
+        for (float[] value : new float[][] {{1f, 2f, 0.5f, 2f, 3f}, {0f, 0f, -2f, 1f, -1f}, {0f, 0f, 1f, 0f, 2f}}) {
+            property.setValue(value);
+            property.getValue(store);
+            assertArrayEquals(value, store, 1e-5f);
+        }
+        property.setValue(new float[] {1f, 2f, FastMath.HALF_PI, 2f, 3f});
+        Vector3f moved = material.<Matrix3f>getParamValue("BaseColorMapTransform").mult(new Vector3f(1f, 0f, 1f));
+        assertTrue(moved.isSimilar(new Vector3f(1f, 0f, 1f), 1e-5f));
+        float[] blended = {0f, 0f, -3f, 1f, 1f};
+        property.blendValues(blended, new float[] {0f, 0f, 3.5f, 1f, 1f}, 0.5f);
+        assertEquals(0.25f + FastMath.PI, blended[2], 1e-5f);
+        TextureTransformProperty saved = BinaryExporter.saveAndLoad(assetManager, property);
+        saved.getValue(store);
+        assertArrayEquals(new float[] {1f, 2f, FastMath.HALF_PI, 2f, 3f}, store, 1e-5f);
+        assertTrue(property.isSameProperty(property.split()[0]));
+        assertThrows(IllegalArgumentException.class, () -> new TextureTransformProperty("BaseColor", material));
     }
 
     /**

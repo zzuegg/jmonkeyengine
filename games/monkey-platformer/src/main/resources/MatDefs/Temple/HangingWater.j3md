@@ -1,0 +1,47 @@
+MaterialDef Hanging Water {
+
+    // Bodies of water that lie on any side of a room, or hang in the air. See HangingWaterFilter.
+
+    MaterialParameters {
+        Int NumSamples
+        Int NumSamplesDepth
+        Texture2D Texture
+        Texture2D DepthTexture
+        // rg slope of the waves, b caustics, a foam
+        Texture2D Waves -LINEAR
+        Matrix4 ViewProjection
+        Matrix4 ViewProjectionInverse
+        Vector3 Eye
+        // Size of a pixel at a distance of one unit
+        Float Pixel
+        Float Time
+        Vector3 SunDirection
+        Color SunColor
+        Color Zenith
+        Color Horizon
+        Int Count
+        // xyz middle, w kind: 0 box, 1 ball, 2 upright column, 3 river in a ring
+        Vector4Array Place
+        // box: xyz half size. ball: x radius. column: x radius, y half height. river: ring, tube, depth. w how rough it is
+        Vector4Array Size
+        // xyz the way out of the water, w how much sky it sees. River: start, sweep, turns
+        Vector4Array Out
+        // light that the water scatters
+        Vector4Array Tint
+        Boolean Reflections
+    }
+
+    Technique {
+        VertexShader GLSL300 GLSL150 : Common/MatDefs/Post/Post.vert
+        FragmentShader GLSL300 GLSL150 : MatDefs/Temple/HangingWater.frag
+
+        WorldParameters {
+        }
+
+        Defines {
+            RESOLVE_MS : NumSamples
+            RESOLVE_DEPTH_MS : NumSamplesDepth
+            REFLECTIONS : Reflections
+        }
+    }
+}

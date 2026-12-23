@@ -12,7 +12,6 @@ MaterialDef Reflection Temporal {
         Matrix4 InverseViewProjection
         Matrix4 PreviousViewProjection
         Matrix4 PreviousInverseViewProjection
-        Vector3 CameraLocation
         Vector3 PreviousLocation
         Vector3 PreviousForward
         Boolean HistoryValid

@@ -1,0 +1,37 @@
+MaterialDef Lake Of Light {
+
+    // A surface that shines by itself, so that ordinary shadows do not show on it. Only solid shadows do.
+    MaterialParameters {
+        Color Color : 1.0 0.72 0.36 1.0
+        // The bright veins that wander over it
+        Color Veins : 1.0 0.95 0.75 1.0
+        // Follows the color of the sun
+        Color Tint : 1.0 1.0 1.0 1.0
+        // Metres per pattern
+        Float Size : 9.0
+        Float Speed : 0.02
+        // How much the veins stand out
+        Float Contrast : 0.8
+        Texture2D CloudNoise -LINEAR
+        Boolean UseInstancing
+    }
+
+    Technique {
+        VertexShader GLSL300 GLSL150 : MatDefs/Dunes/LakeOfLight.vert
+        FragmentShader GLSL300 GLSL150 : MatDefs/Dunes/LakeOfLight.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldMatrix
+            WorldNormalMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+            CameraPosition
+            Time
+        }
+
+        Defines {
+            INSTANCING : UseInstancing
+        }
+    }
+}

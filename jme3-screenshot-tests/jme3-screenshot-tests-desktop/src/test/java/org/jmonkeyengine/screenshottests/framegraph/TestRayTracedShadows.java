@@ -55,6 +55,7 @@ import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
 import com.jme3.renderer.framegraph.technique.GBufferGeometry;
 import com.jme3.renderer.framegraph.technique.ProcessorTechnique;
+import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.renderer.visibility.VisibilityBuffer;
 import com.jme3.scene.Geometry;
@@ -355,6 +356,46 @@ class TestRayTracedShadows {
             assertTrue(get(last, leaves.get(i)) < 0.6f * lit, "No shadow from the leaves " + i);
             assertTrue(get(last, gaps.get(i)) > 0.9f * lit, "No light between the leaves " + i);
         }
+    }
+
+    /** A model with windows is in the transparent bucket, but still has a shadow, unlike pure glass. */
+    @Test
+    void modelsWithWindowsCastShadows() throws Exception {
+        lighting = Lighting.DEFERRED;
+        List<Vector3f> places = new ArrayList<>();
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (int i = 0; i < 24; i++) {
+            int frame = i;
+            steps.add(app -> {
+                if (frame == 0) {
+                    places.add(findShadow(app, -2f, 1.5f, 1f));
+                    places.add(findShadow(app, 2f, 1.5f, 1f));
+                }
+            });
+        }
+        List<Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            setUp(app);
+            shadows.setIntensity(1f);
+            model.removeFromParent();
+            ball.removeFromParent();
+            for (int i = 0; i < 2; i++) {
+                Geometry box = add(app, new Box(0.7f, 0.1f, 0.7f), ColorRGBA.White);
+                box.setLocalTranslation(-2f + 4f * i, 1.5f, 1f);
+                box.setQueueBucket(Bucket.Transparent);
+                Material material = box.getMaterial();
+                material.getAdditionalRenderState().setBlendMode(RenderState.BlendMode.PremultAlpha);
+                material.setFloat("Transmission", 1f);
+                if (i == 0) {
+                    material.setTexture("TransmissionMap", new Texture2D(createLeaf()));
+                }
+            }
+        }, steps);
+        assertTrue(supported, "The driver can't trace rays");
+        Frame last = frames.get(frames.size() - 1);
+        last.save("rt-shadows-windows", 1f);
+        float lit = last.get(10, 10, 1);
+        assertTrue(get(last, places.get(0)) < 0.6f * lit, "No shadow from the model with windows");
+        assertTrue(get(last, places.get(1)) > 0.9f * lit, "The glass has a shadow");
     }
 
     /** Returns where the sun puts the shadow of a point, in pixels. */

@@ -479,7 +479,9 @@ final class TextEditor extends UiElement {
                 }
                 return true;
             case KeyInput.KEY_V:
-                insert(clipboard.getText(), false);
+                if (!clipboard.getText().isEmpty()) {
+                    insert(clipboard.getText(), false);
+                }
                 return true;
             case KeyInput.KEY_Z:
                 step(shift ? redo : undo, shift ? undo : redo);

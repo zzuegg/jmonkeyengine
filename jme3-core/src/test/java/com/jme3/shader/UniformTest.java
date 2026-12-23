@@ -311,6 +311,23 @@ public class UniformTest {
         verifyFloatBufferContent(uniform.getMultiData(), expectedData2);
     }
 
+    @Test
+    public void testSetValue_afterClear_shouldNotKeepZeros() {
+        Matrix3f matrix3 = new Matrix3f(1, 2, 3, 4, 5, 6, 7, 8, 9);
+        Uniform uniform = new Uniform();
+        uniform.setValue(VarType.Matrix3, matrix3);
+        uniform.clearValue();
+        verifyFloatBufferContent(uniform.getMultiData(), new float[9]);
+        uniform.setValue(VarType.Matrix3, matrix3);
+        verifyFloatBufferContent(uniform.getMultiData(), new float[]{1, 4, 7, 2, 5, 8, 3, 6, 9});
+
+        uniform = new Uniform();
+        uniform.setValue(VarType.Matrix4, Matrix4f.IDENTITY);
+        uniform.clearValue();
+        uniform.setValue(VarType.Matrix4, Matrix4f.IDENTITY);
+        assertEquals(1, uniform.getMultiData().get(0));
+    }
+
     private void verifyFloatBufferContent(FloatBuffer floatBuffer, float[] floatArray) {
         assertEquals(0, floatBuffer.position());
         assertEquals(floatArray.length, floatBuffer.capacity());

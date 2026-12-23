@@ -1,0 +1,6 @@
+Material RedWood : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.30 0.07 0.03 1.0
+        Roughness : 0.45
+    }
+}
