@@ -55,6 +55,8 @@ final class LampShadowMap {
     private static final float DEPTH_RATIO = 65536f;
     /** Up to this many times its size, the shadows of an area light are worth all details. */
     private static final float AREA_REACH = 12f;
+    /** Up to this many times its size, an area light without a range has shadows. */
+    private static final float AREA_RANGE = 40f;
     /** Wider cones use the faces of a cube. */
     private static final float WIDEST_FACE = 55f * FastMath.DEG_TO_RAD;
     /** Up to this angle from its middle, a face of a cube shows something. */
@@ -80,7 +82,7 @@ final class LampShadowMap {
         float near;
         /** The outer angle of a cone, or pi. */
         float angle;
-        /** Up to where shadows are needed in detail. The range can be infinite. */
+        /** Up to where shadows are needed in detail. */
         float reach;
 
         void set(Light light, float nearDistance) {
@@ -107,9 +109,10 @@ final class LampShadowMap {
         private void set(AreaLight light, float nearDistance) {
             AreaLight.Shape shape = light.getShape();
             position.set(light.getPosition());
-            range = light.getRange() > 0f ? light.getRange() : Float.POSITIVE_INFINITY;
             boolean isBall = shape == AreaLight.Shape.Sphere;
             float size = isBall ? light.getWidth() : Math.max(light.getWidth(), light.getHeight());
+            // Without a range the light has no end, but there it is less than a thousandth of its color.
+            range = light.getRange() > 0f ? light.getRange() : size * AREA_RANGE;
             // Farther away, the light is weak.
             reach = Math.min(range, size * AREA_REACH);
             near = FastMath.clamp(nearDistance, reach * 0.001f, reach * 0.1f);

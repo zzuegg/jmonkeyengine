@@ -415,7 +415,6 @@ struct Shading {
 #else
         float roughness = sqrt(alpha);
 #endif
-        float2 lit = getAreaShadow(area, surface.position, surface.geometryNormal, normal, view, roughness, 0.0);
         float2 share;
         float reflection = light.getReflection(normal, view, roughness, share);
 #ifdef RETROREFLECTION
@@ -425,14 +424,26 @@ struct Shading {
 #endif
         float3 reflected = specularColor * share.x + grazingColor * share.y;
 
+        float diffuse = light.getDiffuse(normal);
+        float2 lit = 1.0;
+#if !defined(SHEEN) && !defined(CLEARCOAT)
+        // No need to look for shadows on the back.
+        if (diffuse + reflection > 0.0)
+#endif
+        {
+            lit = getAreaShadow(area, surface.position, surface.geometryNormal, normal, view, roughness, 0.0);
+        }
+
         Layers result;
-        result.diffuse = diffuseColor * (1.0 - reflected) * (lit.x * light.getDiffuse(normal));
+        result.diffuse = diffuseColor * (1.0 - reflected) * (lit.x * diffuse);
         result.specular = reflected * (lit.y * reflection);
 #ifdef DIFFUSE_TRANSMISSION
-        float litBehind = getAreaShadow(area, surface.position, -surface.geometryNormal, -normal, -normal, 1.0,
-                0.0).x;
+        float behind = light.getDiffuse(-normal);
+        if (behind > 0.0) {
+            behind *= getAreaShadow(area, surface.position, -surface.geometryNormal, -normal, -normal, 1.0, 0.0).x;
+        }
         result.diffuse = lerp(result.diffuse, surface.getDiffuseColor(surface.diffuseTransmissionColor)
-                * (litBehind * light.getDiffuse(-normal)), surface.diffuseTransmission);
+                * behind, surface.diffuseTransmission);
 #endif
 #ifdef SHEEN
         result.belowSheen = getBelowSheen(sheenAlbedoOfView);

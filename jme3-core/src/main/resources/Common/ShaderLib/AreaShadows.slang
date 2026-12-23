@@ -10,7 +10,7 @@ import Common.ShaderLib.AreaLights;
 import Common.ShaderLib.LampShadows;
 
 #if defined(AREA_LIGHTS) && defined(LAMP_SHADOWS) && defined(CLUSTERED_LIGHTS)
-static const int SEARCH = 48;
+static const int SEARCH = 64;
 static const int SAMPLES = 32;
 // A place on the way from the surface to the light is described by the distance to the surface
 // divided by that to the light. Objects outside of these limits are treated as if they were on
@@ -112,10 +112,10 @@ float3 turn(float3 vector, int face, float side) {
 
 /** Returns the first texel of a face, or false if it was not rendered. */
 bool getTile(View view, int face, out int2 tile) {
-    int tiles = view.faces[face / 2];
-    int place = face % 2 == 0 ? tiles % 4096 : tiles / 4096;
-    tile = int2(place % LAMP_SHADOW_UNITS, place / LAMP_SHADOW_UNITS) * view.unit;
-    return view.missing / (1 << face) % 2 == 0;
+    int tiles = view.faces[face >> 1];
+    int place = (face & 1) == 0 ? tiles & 4095 : tiles >> 12;
+    tile = int2(place & (LAMP_SHADOW_UNITS - 1), place / LAMP_SHADOW_UNITS) * view.unit;
+    return (view.missing >> face & 1) == 0;
 }
 
 /** Returns a point of the light, from a direction and a distance in a circle with a radius of 1. */
@@ -152,48 +152,55 @@ float2x3 getAxes(float3 direction) {
 }
 
 /**
- * Finds out in which layers there are objects between the surface and the light. The result is
- * about how many samples found one, less for those that only hide the edge of the light.
+ * Finds out in which layers there are objects between the surface and the light.
+ *
+ * @param firstLayer receives the first layer to look at, with one more than needed
+ * @param lastLayer receives the last one
+ * @return about how many samples found an object, less for those that only hide the edge of
+ *     the light
  */
-void findBlockers(View view, float2x3 axes, out float found[LAYERS]) {
-    for (int i = 0; i < LAYERS; i++) {
-        found[i] = 0.0;
-    }
+float findBlockers(View view, out int firstLayer, out int lastLayer) {
+    float found = 0.0;
+    firstLayer = LAYERS;
+    lastLayer = 0;
     float invWidth = 1.0 / dot(view.right, view.right);
     float invHeight = 1.0 / dot(view.up, view.up);
     float3 center = view.position + view.center;
+    float slack = view.planeOffset - dot(view.plane, view.position) + 0.7 * view.texelSize * view.distance;
     float place = CLOSEST;
     float4 directions = FIRST_DIRECTIONS;
     for (int i = 0; i < SEARCH; i++, directions = getNext(directions)) {
         // Many places close to the surface, and few close to the light, where objects have
         // large shadows. Together they are even in logarithms.
         place *= place < FARTHEST / 32.3492 ? 32.3492 : 0.323492;
-        float radius = sqrt((float(i) + 0.5) / float(SEARCH));
+        // Most of them at the edge, because objects first hide that.
+        float radius = sqrt(sqrt((float(i) + 0.5) / float(SEARCH)));
         float2 point = toShape(view, radius, directions.xy);
-        float3 small = getSmall(view, axes, directions.zw, i);
         int face;
         float side;
-        float3 direction = toFace(view.position + small
-                + (center + view.right * point.x + view.up * point.y) * place, face, side);
+        float3 way = view.position + (center + view.right * point.x + view.up * point.y) * place;
+        float3 direction = toFace(way, face, side);
         int2 tile;
         if (!getTile(view, face, tile)) {
+            // Not rendered yet, so it could hide the light anywhere.
+            firstLayer = 0;
+            lastLayer = LAYERS - 1;
+            found += 1.0;
             continue;
         }
-        float2 texel = floor(direction.xy / (direction.z * view.texelSize) + float(view.size) * 0.5);
-        texel = clamp(texel, 0.0, float(view.size) - 1.0);
+        float2 texel = direction.xy / (direction.z * view.texelSize) + float(view.size) * 0.5;
+        texel = clamp(texel, 0.0, float2(float(view.size) - 1.0));
         float depth = m_LampShadowMap.Load(int3(tile + int2(texel), 0)).r;
-        direction = float3((texel + 0.5 - float(view.size) * 0.5) * view.texelSize, 1.0);
-        float3 surface = direction / ((1.0 - depth * LAMP_SHADOW_DEPTH) * view.invNear);
-        float3 toSurface = surface - turn(view.position, face, side);
-        float part = dot(turn(view.facing, face, side), toSurface) / view.height;
-        if (dot(turn(view.plane, face, side), surface) <= view.planeOffset || part <= 1e-3
-                || part >= 0.999) {
+        // The line goes through a texel somewhere, so this can be off by half of one.
+        float3 surface = way / (direction.z * (1.0 - depth * LAMP_SHADOW_DEPTH) * view.invNear);
+        float3 toSurface = surface - view.position;
+        float part = dot(view.facing, toSurface) / view.height;
+        if (dot(view.plane, toSurface) <= slack || part <= 1e-3 || part >= 0.999) {
             continue;
         }
         // Where the line through this surface meets the light.
-        float3 hit = toSurface / part - turn(view.center, face, side);
-        float2 onLight = abs(float2(dot(hit, turn(view.right, face, side)) * invWidth,
-                dot(hit, turn(view.up, face, side)) * invHeight));
+        float3 hit = toSurface / part - view.center;
+        float2 onLight = abs(float2(dot(hit, view.right) * invWidth, dot(hit, view.up) * invHeight));
         float closeness = clamp(part / (1.0 - part), CLOSEST, FARTHEST);
         float2 more = view.smallest * view.distance / closeness * sqrt(float2(invWidth, invHeight));
         onLight /= 1.0 + more;
@@ -201,9 +208,13 @@ void findBlockers(View view, float2x3 axes, out float found[LAYERS]) {
         if (outwards > 1.0) {
             continue;
         }
-        int layer = int(clamp(log(closeness / CLOSEST) * LAYER_SCALE + 0.5, 0.0, float(LAYERS) - 0.5));
-        found[layer] += min(4.0 - 4.0 * outwards, 1.0);
+        int layer = int(clamp(log(closeness / CLOSEST) * LAYER_SCALE + 0.5, 0.0,
+                float(LAYERS) - 0.5));
+        firstLayer = min(firstLayer, max(layer - 1, 0));
+        lastLayer = max(lastLayer, min(layer + 1, LAYERS - 1));
+        found += min(4.0 - 4.0 * outwards, 1.0);
     }
+    return found;
 }
 
 /**
@@ -212,19 +223,20 @@ void findBlockers(View view, float2x3 axes, out float found[LAYERS]) {
  * @param toPlace a point on a line from the surface to the light
  * @param closeness how close to the light this point is
  * @param away how far a surface has to be above this one to count
- * @return how much of them is near this point and hides the light, as a smooth value, and how
- *     close to the light that surface is, or 0 if there is none
+ * @return how much of them is near this point and hides the light, as a smooth value, how much
+ *     of them is anywhere between the surface and the light, and how close to the light that is,
+ *     or 0 if there is none
  */
-float2 getHidden(View view, float3 toPlace, float closeness, float away) {
+float3 getHidden(View view, float3 toPlace, float closeness, float away) {
     int face;
     float side;
     float3 direction = toFace(toPlace, face, side);
     int2 tile;
     if (!getTile(view, face, tile)) {
-        return 0.0;
+        return float3(1.0, 1.0, 0.0);
     }
     float2 texel = direction.xy / (direction.z * view.texelSize) + float(view.size) * 0.5 - 0.5;
-    float2 first = clamp(floor(texel), 0.0, float(view.size) - 2.0);
+    float2 first = clamp(floor(texel), 0.0, float2(float(view.size) - 2.0));
     float2 part = clamp(texel - first, 0.0, 1.0);
     float4 inverse = gatherLampShadow(tile + int2(first)) * view.invNear;
     float2 start = (first + 0.5 - float(view.size) * 0.5) * view.texelSize;
@@ -250,8 +262,27 @@ float2 getHidden(View view, float3 toPlace, float closeness, float away) {
     // away. This is about the logarithm of the ratio, as long as it is small.
     float4 ratio = values / closeness;
     ratio -= 1.0 / ratio;
-    float4 near = clamp(1.4 - view.strictness * max(0.3 * ratio, -0.75 * ratio), 0.0, 1.0);
-    return float2(dot(blocks, near), dot(blocks, values) / sum);
+    float4 near = clamp(1.1 - view.strictness * max(0.3 * ratio, -0.75 * ratio), 0.0, 1.0);
+    return float3(dot(blocks, near), sum, dot(blocks, values) / sum);
+}
+
+/**
+ * Returns whether a line goes through a surface between two places, as a smooth value. At the
+ * first it is behind the surface, seen from the light, and at the second in front of it. This
+ * also finds surfaces that are not near to any of the places, so shadows are dark inside.
+ *
+ * @param first the place on the line, and what getHidden() returns there
+ * @param second the same closer to the light
+ */
+float getCrossing(float4 first, float4 second) {
+    if (first.w <= 0.0 || second.w <= 0.0) {
+        return 0.0;
+    }
+    float behind = clamp((first.w / first.x - 1.0) * 8.0 + 0.5, 0.0, 1.0);
+    float before = clamp((second.x / second.w - 1.0) * 8.0 + 0.5, 0.0, 1.0);
+    // Two surfaces with a large gap are not one.
+    float gap = max(first.w / second.w, second.w / first.w);
+    return first.z * second.z * behind * before * clamp(5.0 - gap, 0.0, 1.0);
 }
 
 /**
@@ -278,22 +309,10 @@ public float2 getAreaShadow(AreaLight light, float3 position, float3 meshNormal,
     view.planeOffset = dot(view.plane, view.position) + error;
 
     float2x3 axes = getAxes(view.position);
-    float found[LAYERS];
-    findBlockers(view, axes, found);
-    // The layers next to these are used too, and layers with few hits only count in part, so that
-    // nothing changes suddenly.
-    int firstLayer = LAYERS;
-    int lastLayer = 0;
-    float used[LAYERS];
-    for (int i = 0; i < LAYERS; i++) {
-        used[i] = found[i] + (i > 0 ? found[i - 1] : 0.0) + (i < LAYERS - 1 ? found[i + 1] : 0.0);
-        used[i] = min(0.4 * used[i], 1.0);
-        if (used[i] > 0.0) {
-            firstLayer = min(firstLayer, i);
-            lastLayer = i;
-        }
-    }
-    if (firstLayer == LAYERS) {
+    int firstLayer;
+    int lastLayer;
+    float found = findBlockers(view, firstLayer, lastLayer);
+    if (found <= 0.0) {
         return 1.0;
     }
 
@@ -324,25 +343,41 @@ public float2 getAreaShadow(AreaLight light, float3 position, float3 meshNormal,
         // Each line starts at other places within the layers, so that these can't be seen.
         float shift = frac(float(i) * 0.7548776662) - 0.5;
         float hidden = 0.0;
+        float4 last = float4(0.0);
         for (int k = firstLayer; k <= lastLayer && hidden < 0.99; k++) {
-            if (used[k] <= 0.0) {
-                continue;
-            }
             float closeness = CLOSEST * exp((float(k) + shift) / LAYER_SCALE);
-            float2 result = getHidden(view, view.position + small + (center + onLight) * closeness,
+            float3 result = getHidden(view, view.position + small + (center + onLight) * closeness,
                     closeness, away);
-            hidden = max(hidden, result.x * used[k]);
-            if (result.y > 0.0 && hidden < 0.99) {
+            hidden = max(hidden, result.x);
+            if (result.z > 0.0 && hidden < 0.99) {
                 // There is a surface, but closer or farther away than the line is here.
-                closeness = sqrt(closeness * result.y);
-                hidden = max(hidden, getHidden(view,
-                        view.position + small + (center + onLight) * closeness, closeness, away).x * used[k]);
+                float other = sqrt(closeness * result.z);
+                float3 second = getHidden(view, view.position + small + (center + onLight) * other,
+                        other, away);
+                hidden = max(hidden, second.x);
+                bool isBehind = result.z > closeness;
+                float4 a = float4(closeness, result);
+                float4 b = float4(other, second);
+                hidden = max(hidden, max(getCrossing(isBehind ? a : b, isBehind ? b : a),
+                        getCrossing(last, isBehind ? a : b)));
+                last = isBehind ? b : a;
+            } else {
+                if (result.y < 0.999 && last.w > last.x && hidden < 0.99) {
+                    // The line has left what it was behind, through a surface or past its edge.
+                    float other = sqrt(last.x * closeness);
+                    float3 second = getHidden(view, view.position + small + (center + onLight) * other,
+                            other, away);
+                    hidden = max(hidden, max(second.x, getCrossing(last, float4(other, second))));
+                }
+                last = float4(closeness, result);
             }
         }
-        sum += weight * (1.0 - hidden);
+        sum += weight * (1.0 - min(1.25 * hidden, 1.0));
         weights += weight;
     }
-    return sum / weights;
+    // A bit less light, so that a few wrong lines don't light a full shadow. With few hits, only a
+    // part of the shadow, so that it does not begin suddenly.
+    return lerp(1.0, max(sum / weights * 1.03 - 0.03, 0.0), min(found, 1.0));
 }
 #elif defined(AREA_LIGHTS) && defined(CLUSTERED_LIGHTS)
 /** Without shadows, all light arrives. */

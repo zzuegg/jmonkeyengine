@@ -164,12 +164,16 @@ void readLight(int index, vec3 normal, out vec4 light0, out vec4 light1, out vec
 }
 
 #ifdef AREA_LIGHTS
-    /** Returns how much of a light with a size reaches wPosition, for diffuse light and reflections. */
-    vec2 getAreaShadow(AreaLight area, vec3 normal, vec3 viewDirection, float roughness) {
+    /** Takes away what does not reach wPosition from the light with a size. */
+    void addAreaShadow(AreaLight area, vec3 normal, vec3 viewDirection, float roughness, inout vec3 diffuse,
+            inout vec3 specular) {
         #ifdef LAMP_SHADOWS
-            return AreaShadows_getLight(area, wPosition, meshNormal, normal, viewDirection, roughness, positionError);
-        #else
-            return vec2(1.0);
+            if (any(greaterThan(diffuse + specular, vec3(0.0)))) {
+                vec2 lit = AreaShadows_getLight(area, wPosition, meshNormal, normal, viewDirection, roughness,
+                        positionError);
+                diffuse *= lit.x;
+                specular *= lit.y;
+            }
         #endif
     }
 
@@ -217,8 +221,8 @@ vec3 computePhong(GBufferSurface surface, vec3 position, vec3 fromCamera, vec3 v
                     lampDiffuse += areaDiffuse;
                     lampSpecular += areaSpecular;
                 #else
-                    vec2 lit = getAreaShadow(area, surface.normal, viewDirection, surface.roughness);
-                    color += areaDiffuse * lit.x + areaSpecular * lit.y;
+                    addAreaShadow(area, surface.normal, viewDirection, surface.roughness, areaDiffuse, areaSpecular);
+                    color += areaDiffuse + areaSpecular;
                 #endif
                 continue;
             }
@@ -402,14 +406,14 @@ void main() {
                             lampSubsurface += areaDiffuse;
                             lampSpecular += areaSpecular;
                         #else
-                            vec2 lit = getAreaShadow(area, surface.normal, surface.viewDir, surface.roughness);
-                            subsurfaceLight += areaDiffuse * lit.x;
-                            surface.directLightContribution += areaSpecular * lit.y;
+                            addAreaShadow(area, surface.normal, surface.viewDir, surface.roughness, areaDiffuse,
+                            areaSpecular);
+                            subsurfaceLight += areaDiffuse;
+                            surface.directLightContribution += areaSpecular;
                             if (data.translucency > 0.0) {
                                 subsurfaceLight += transmittance
                                         * getAreaShadowBehind(area, surface.normal, wayThrough)
-                                        * AreaLights_shade(area, wPosition,
-                                        -surface.normal, surface.viewDir, vec3(1.0), vec3(0.0), 0.0,
+                                        * AreaLights_shade(area, wPosition, -surface.normal, surface.viewDir, vec3(1.0), vec3(0.0), 0.0,
                                         surface.roughness);
                             }
                         #endif
@@ -422,8 +426,9 @@ void main() {
                     lampDiffuse += areaDiffuse;
                     lampSpecular += areaSpecular;
                 #else
-                    vec2 lit = getAreaShadow(area, surface.normal, surface.viewDir, surface.roughness);
-                    surface.directLightContribution += areaDiffuse * lit.x + areaSpecular * lit.y;
+                    addAreaShadow(area, surface.normal, surface.viewDir, surface.roughness, areaDiffuse,
+                            areaSpecular);
+                    surface.directLightContribution += areaDiffuse + areaSpecular;
                     if (isLeaf) {
                         // As much as from a small light right behind the leaf.
                         leafLight += 0.8 * getAreaShadowBehind(area, surface.normal, 0.0)

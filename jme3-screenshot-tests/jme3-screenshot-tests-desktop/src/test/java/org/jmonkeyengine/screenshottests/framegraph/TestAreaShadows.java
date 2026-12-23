@@ -34,12 +34,16 @@ package org.jmonkeyengine.screenshottests.framegraph;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.app.SimpleApplication;
+import com.jme3.bounding.BoundingBox;
 import com.jme3.light.AreaLight;
 import com.jme3.light.AreaLight.Shape;
 import com.jme3.material.Material;
 import com.jme3.material.RenderState.BlendMode;
+import com.jme3.material.RenderState.FaceCullMode;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
+import com.jme3.math.Ray;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
@@ -56,6 +60,7 @@ import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.shape.Box;
+import com.jme3.scene.shape.CenterQuad;
 import com.jme3.scene.shape.Sphere;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -266,10 +271,38 @@ class TestAreaShadows {
             actual.save(name + "-map", 0.6f);
             expected.save(name + "-rays", 0.6f);
             error.save(name + "-error", 0.6f);
-            String result = String.format("%s: error %.4f of the light (bias %.4f), %.3f of the shadows%n", name,
-                    sum / light, bias / light, sum / without);
+            // How bright it is where no light should be, and steps between pixels that the rays don't have
+            List<Double> core = new ArrayList<>();
+            List<Double> stepSizes = new ArrayList<>();
+            for (int p = 0; p < expected.rgba.length; p += 4) {
+                if (expected.rgba[p + 3] == 0f || unshadowed.rgba[p] < 0.001f) {
+                    continue;
+                }
+                double visible = expected.rgba[p] / unshadowed.rgba[p];
+                double lit = actual.rgba[p] / unshadowed.rgba[p];
+                if (visible < 0.005) {
+                    core.add(lit);
+                }
+                for (int next : new int[]{p + 4, p + WIDTH * 4}) {
+                    if (next < expected.rgba.length && expected.rgba[next + 3] > 0f
+                            && unshadowed.rgba[next] > 0.001f) {
+                        double step = lit - actual.rgba[next] / unshadowed.rgba[next];
+                        double exact = visible - expected.rgba[next] / unshadowed.rgba[next];
+                        stepSizes.add(Math.max(Math.abs(step) - Math.abs(exact), 0));
+                    }
+                }
+            }
+            core.sort(null);
+            stepSizes.sort(null);
+            double coreMean = core.stream().mapToDouble(v -> v).average().orElse(0);
+            double coreWorst = core.isEmpty() ? 0 : core.get((int) (core.size() * 0.95));
+            double step = stepSizes.get((int) (stepSizes.size() * 0.999));
+            String result = String.format("%s: error %.4f of the light (bias %.4f), %.3f of the shadows,"
+                    + " core %.3f, 95%% below %.3f, steps %.3f%n", name, sum / light, bias / light, sum / without,
+                    coreMean, coreWorst, step);
             System.out.print("measure " + result);
-            if (!(sum < 0.25 * without)) {
+            // Without shadows, the first would be 1. The back of the box behind the window is the worst.
+            if (!(sum < 0.15 * without && coreMean < 0.02 && coreWorst < 0.1 && step < 0.17)) {
                 problems.append(result);
             }
         }
@@ -293,6 +326,7 @@ class TestAreaShadows {
                 material.setColor("Specular", ColorRGBA.Gray);
                 material.setFloat("Shininess", 60f);
                 floor.setMaterial(material);
+                floor.setName("Phong");
             }
             TestDeferredLighting.place(root, floor, i * 8f - 4f, -0.1f, 0f);
         }
@@ -305,6 +339,14 @@ class TestAreaShadows {
             glass.setQueueBucket(Bucket.Transparent);
             glass.setShadowMode(ShadowMode.Receive);
             TestDeferredLighting.place(root, glass, i * 2.4f - 1.4f, 0.6f, 2.2f);
+        }
+        // Thin walls that show their back, and get the shadow of the table
+        for (int i = 0; i < 2; i++) {
+            Geometry back = new Geometry("Back", new CenterQuad(1.4f, 0.9f));
+            back.setMaterial(((Geometry) root.getChild(i == 0 ? "Ball" : "Phong")).getMaterial().clone());
+            back.getMaterial().getAdditionalRenderState().setFaceCullMode(FaceCullMode.Off);
+            back.rotate(-FastMath.HALF_PI - 0.5f + FastMath.PI * 1.5f, 0f, 0f);
+            TestDeferredLighting.place(root, back, 1.9f, 0.45f, i * 0.8f - 1.1f);
         }
         TestDeferredLighting.smoothHighlights(root, false);
         List<AreaLight> lights = createLights();
@@ -400,7 +442,8 @@ class TestAreaShadows {
                     }
                 });
             }
-            List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            steps.add(app -> shadows.setLightFilter(l -> false));
+            List<HdrRenderer.Frame> frames = new ArrayList<>(HdrRenderer.render(WIDTH, HEIGHT, app -> {
                 setUp(app, new ForwardPlusLighting(), app.getRenderer().getCaps().contains(Caps.Slang));
                 pbr(app, new Geometry("Floor", new Box(8f, 0.1f, 8f)), 0f, -0.1f, 0f);
                 ball[0] = pbr(app, new Geometry("Ball", new Sphere(48, 96, 0.3f)), -0.6f, 0.9f, 0.8f);
@@ -416,21 +459,32 @@ class TestAreaShadows {
                         new ColorRGBA(6f, 6f, 6f, 1f));
                 light[0].setDirection(new Vector3f(0f, -1f, 0f), Vector3f.UNIT_Z);
                 app.getRootNode().addLight(light[0]);
-            }, steps);
+            }, steps));
             String[] names = {"object", "light", "camera"};
+            HdrRenderer.Frame unshadowed = frames.remove(frames.size() - 1);
+            // Only the floor counts, where nothing moves in front of it.
             boolean[] skipped = new boolean[WIDTH * HEIGHT];
-            for (int p = 0; p < skipped.length && mover == 0; p++) {
-                // The ball itself moves over other pixels.
+            double hidden = 0;
+            double all = 0;
+            for (int p = 0; p < skipped.length; p++) {
                 Vector3f direction = camera.getWorldCoordinates(new Vector2f(p % WIDTH + 0.5f, p / WIDTH + 0.5f), 0.9f)
                         .subtractLocal(EYE).normalizeLocal();
-                Vector3f toBall = new Vector3f(-0.485f, 0.9f, 0.8f).subtractLocal(EYE);
-                skipped[p] = toBall.cross(direction).length() < 0.45f;
+                Vector3f toBall = new Vector3f(mover == 0 ? -0.485f : -0.6f, 0.9f, 0.8f).subtractLocal(EYE);
+                Ray ray = new Ray(EYE, direction);
+                skipped[p] = direction.y > -0.05f || toBall.cross(direction).length() < (mover == 0 ? 0.45f : 0.32f)
+                        || new BoundingBox(new Vector3f(1.2f, 0.3f, 0.5f), 0.42f, 0.32f, 0.32f).intersects(ray)
+                        || new BoundingBox(new Vector3f(0.4f, 0.75f, 1.4f), 0.05f, 0.77f, 0.05f).intersects(ray);
+                if (!skipped[p]) {
+                    hidden += Math.abs(unshadowed.rgba[p * 4] - frames.get(23).rgba[p * 4]);
+                    all += unshadowed.rgba[p * 4];
+                }
             }
             double[] jumps = measureJumps(frames, skipped, "area-shadow-moving-" + names[variant]);
             String result = String.format("area shadow, moving %s: bends by %.5f of the light, 99.9%% of the pixels"
-                    + " by less than %.4f%n", names[variant], jumps[0], jumps[1]);
+                    + " by less than %.4f, shadows take %.3f of the light%n", names[variant], jumps[0], jumps[1],
+                    hidden / all);
             System.out.print("measure " + result);
-            if (!(jumps[0] < 0.004 && jumps[1] < 0.05)) {
+            if (!(jumps[0] < 0.005 && jumps[1] < 0.02 && hidden > 0.03 * all)) {
                 problems.append(result);
             }
         }

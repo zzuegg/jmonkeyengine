@@ -161,7 +161,7 @@ The light itself is invisible. Add a mesh with the material `Unshaded` and the s
 shows all shapes.
 
 `LampShadows` also give them soft shadows, which follow the shape of the light: sharp where an object touches the ground,
-and softer further away from it. One light takes about five times as long as the shadow of a point light, so choose the
+and softer further away from it. One light takes about seven times as long as the shadow of a point light, so choose the
 important ones with `setLightFilter` if there are many. [Ray tracing](#ray-tracing) can do more of them.
 
 ### Reflections

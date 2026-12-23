@@ -208,6 +208,11 @@ public bool evaluateSurface(SurfaceInput input, out PhongSurface surface, out fl
 #endif
     surface.normal = normal;
     surface.geometryNormal = normalize(input.normal);
+#ifdef HAS_BACK_FACES
+    if (!input.isFrontFace) {
+        surface.geometryNormal = -surface.geometryNormal;
+    }
+#endif
 #endif
 
     float4 diffuse = 1;
@@ -371,13 +376,15 @@ float3 shade(PhongSurface surface, AreaLight light) {
     // The shadow maps are in the world.
     float3x3 toView = float3x3(g_ViewMatrix);
     float3 origin = float3(g_ViewMatrix[0].w, g_ViewMatrix[1].w, g_ViewMatrix[2].w);
-    float2 lit = getAreaShadow(inWorld, mul(surface.position - origin, toView), mul(surface.geometryNormal, toView),
-            mul(surface.normal, toView), mul(toCamera, toView), roughness, 0.0);
     float2 share;
     float reflection = view.getReflection(surface.normal, toCamera, roughness, share);
     float3 reflected = m_Shininess > 1.0 ? surface.specular * surface.specularMap * share.x : 0.0;
-    return view.color * (surface.diffuse * (1.0 - reflected) * (lit.x * view.getDiffuse(surface.normal))
-            + reflected * (lit.y * reflection));
+    float2 lit = float2(view.getDiffuse(surface.normal), reflection);
+    if (any(lit > 0.0)) {
+        lit *= getAreaShadow(inWorld, mul(surface.position - origin, toView), mul(surface.geometryNormal, toView),
+                mul(surface.normal, toView), mul(toCamera, toView), roughness, 0.0);
+    }
+    return view.color * (surface.diffuse * (1.0 - reflected) * lit.x + reflected * lit.y);
 }
 #endif
 

@@ -145,6 +145,16 @@ class TestVolumetricLight {
     // --------------------------------------------------------- exact integration
 
     private final Map<AreaLight, List<double[]>> areaParts = new ConcurrentHashMap<>();
+    private double pixelLimit = Double.POSITIVE_INFINITY;
+    private double worstPixelLimit = Double.POSITIVE_INFINITY;
+    private final Map<AreaLight, List<double[]>> nearAreaParts = new ConcurrentHashMap<>();
+
+    /** Returns points of a light, with more of them where they look large. */
+    private List<double[]> getParts(AreaLight light, Vector3f from) {
+        boolean isNear = from.distance(light.getPosition()) < 1.2f * Math.max(light.getWidth(), light.getHeight());
+        return (isNear ? nearAreaParts : areaParts).computeIfAbsent(light, l -> TestAreaLights.split(l,
+                isNear ? 14 : l.getShape() == AreaLight.Shape.Rectangle ? 4 : 3));
+    }
 
     /** Returns the distance to the closest box, or infinity. */
     private float hit(Vector3f from, Vector3f direction) {
@@ -201,7 +211,7 @@ class TestVolumetricLight {
             }
             Vector3f to;
             if (light instanceof AreaLight) {
-                for (double[] part : areaParts.computeIfAbsent((AreaLight) light, l -> TestAreaLights.split(l, l.getShape() == AreaLight.Shape.Rectangle ? 4 : 3))) {
+                for (double[] part : getParts((AreaLight) light, p)) {
                     to = new Vector3f((float) part[0], (float) part[1], (float) part[2]).subtractLocal(p);
                     float distance = to.length();
                     to.divideLocal(distance);
@@ -307,17 +317,36 @@ class TestVolumetricLight {
             mean / values.size()};
     }
 
+    /**
+     * Compares each pixel in relation to its own brightness, so that the fog close to a bright light
+     * does not decide everything. Returns the mean and the 99th percentile.
+     */
+    private static double[] relativeDifference(Frame frame, Frame exact) {
+        List<Double> values = new ArrayList<>();
+        for (int y = 0; y < exact.height; y++) {
+            for (int x = 0; x < exact.width; x++) {
+                values.add(Math.abs(frame.get(x * GAP, y * GAP, 0) / (double) exact.get(x, y, 0) - 1));
+            }
+        }
+        values.sort(null);
+        return new double[]{values.stream().mapToDouble(Double::doubleValue).average().getAsDouble(),
+            values.get((int) (values.size() * 0.99))};
+    }
+
     /** Compares the last frame with the exact result. The limits are relative to the mean brightness. */
     private void compare(StringBuilder problems, String name, Frame frame, Camera camera, double rms, double worst) {
         Frame exact = integrate(camera);
         double[] d = difference(frame, exact);
-        String result = String.format("fog %s: error %.4f of mean, 99%% below %.4f, mean %.4f%n", name,
-                d[0] / d[2], d[1] / d[2], d[2]);
+        double[] relative = relativeDifference(frame, exact);
+        String result = String.format("fog %s: error %.4f of mean, 99%% below %.4f, mean %.4f,"
+                + " each pixel %.4f, 99%% below %.4f%n", name, d[0] / d[2], d[1] / d[2], d[2],
+                relative[0], relative[1]);
         System.out.print(result);
         float scale = (float) (0.35 / d[2]);
         frame.saveUnchecked("fog-" + name, scale);
         exact.saveUnchecked("fog-" + name + "-exact", scale);
-        if (!(d[0] / d[2] < rms && d[1] / d[2] < worst)) {
+        if (!(d[0] / d[2] < rms && d[1] / d[2] < worst
+                && relative[0] < pixelLimit && relative[1] < worstPixelLimit)) {
             problems.append(result);
         }
     }
@@ -472,12 +501,14 @@ class TestVolumetricLight {
     void areaLightsCastShadowsIntoFog() throws Exception {
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         repeat(steps, 40);
+        // Without shadows, it is about 0.4 for the mean.
+        pixelLimit = 0.055;
+        worstPixelLimit = 0.2;
         run("area-shadows", steps, app -> {
             createHall(app);
             addAreaLights(app);
-            // Close to the lights, the few points of the exact result can be seen. Without shadows it
-            // is 0.54 and 1.7.
-        }, 0.26, 0.85);
+            // These limits are large because the cells are coarse for the bright fog close to a light.
+        }, 0.26, 1);
     }
 
     @Test

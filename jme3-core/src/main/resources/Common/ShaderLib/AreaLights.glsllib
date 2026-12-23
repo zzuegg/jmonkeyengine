@@ -266,16 +266,6 @@ vec3 AreaLights_shade(AreaLight light, vec3 position, vec3 normal, vec3 view, ve
     return diffuseLight + specularLight;
 }
 
-/** The same with the part of the light that is not in shadow, for diffuse light and for reflections. */
-vec3 AreaLights_shade(AreaLight light, vec3 position, vec3 normal, vec3 view, vec3 diffuse, vec3 specular,
-        float grazing, float roughness, vec2 lit) {
-    vec3 diffuseLight;
-    vec3 specularLight;
-    AreaLights_shade(light, position, normal, view, diffuse, specular, grazing, roughness, diffuseLight,
-            specularLight);
-    return diffuseLight * lit.x + specularLight * lit.y;
-}
-
 vec3 AreaLights_shade(AreaLight light, vec3 position, vec3 normal, vec3 view, vec3 diffuse, vec3 specular,
         float roughness) {
     return AreaLights_shade(light, position, normal, view, diffuse, specular, 1.0, roughness);

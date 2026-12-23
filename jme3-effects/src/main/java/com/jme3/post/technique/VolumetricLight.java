@@ -169,6 +169,11 @@ public class VolumetricLight extends RenderTechnique {
                 shape = area.getShape();
                 twoSided = area.isTwoSided();
                 range = area.getRange();
+                if (range <= 0f) {
+                    // It has no end, but this far away fog gets less than a thousandth of the light.
+                    float size = 4f * halfWidth.length() * halfHeight.length();
+                    range = FastMath.sqrt(80f * size * Math.max(color.r, Math.max(color.g, color.b)));
+                }
             } else {
                 position.set(((PointLight) light).getPosition());
                 range = ((PointLight) light).getRadius();

@@ -496,7 +496,7 @@ class TestSubsurfaceScattering {
     }
 
     enum LightKind {
-        SUN_AND_PROBE, LAMP, AREA, BOUNCED
+        SUN_AND_PROBE, LAMP, AREA, AREA_WITH_SHADOWS, BOUNCED
     }
 
     /**
@@ -531,11 +531,13 @@ class TestSubsurfaceScattering {
                     app.getRootNode().addLight(new PointLight(new Vector3f(2f, 2f, 4f), ColorRGBA.White.mult(30f), 50f));
                     graph.setTechnique(RenderSlots.SHADOWS, new LampShadows());
                     app.getRootNode().setShadowMode(ShadowMode.CastAndReceive);
-                } else if (kind == LightKind.AREA) {
+                } else if (kind == LightKind.AREA || kind == LightKind.AREA_WITH_SHADOWS) {
                     app.getRootNode().addLight(new AreaLight(AreaLight.Shape.Sphere, 1f, 1f,
                             new Vector3f(2f, 1f, 4f), ColorRGBA.White.mult(10f)));
-                    graph.setTechnique(RenderSlots.SHADOWS, new LampShadows());
-                    app.getRootNode().setShadowMode(ShadowMode.CastAndReceive);
+                    if (kind == LightKind.AREA_WITH_SHADOWS) {
+                        graph.setTechnique(RenderSlots.SHADOWS, new LampShadows());
+                        app.getRootNode().setShadowMode(ShadowMode.CastAndReceive);
+                    }
                 } else if (kind == LightKind.BOUNCED) {
                     graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, new ProbeGlobalIllumination());
                 }

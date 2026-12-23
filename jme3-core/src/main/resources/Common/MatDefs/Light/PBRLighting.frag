@@ -89,13 +89,19 @@ void main(){
                     AreaLight area;
                     if (AreaLights_read(ClusteredLights_getIndex(lights, i), area)) {
                         float areaRoughness = PBRLightingUtils_getFilteredRoughness(surface);
-                        vec2 lit = vec2(1.0);
+                        vec3 areaDiffuse;
+                        vec3 areaSpecular;
+                        AreaLights_shade(area, wpos, surface.normal, surface.viewDir, surface.diffuseColor,
+                                surface.fZero, 1.0, areaRoughness, areaDiffuse, areaSpecular);
                         #ifdef LAMP_SHADOWS
-                            lit = AreaShadows_getLight(area, wpos, surface.geometryNormal, surface.normal,
-                                    surface.viewDir, areaRoughness, 0.0);
+                            if (any(greaterThan(areaDiffuse + areaSpecular, vec3(0.0)))) {
+                                vec2 lit = AreaShadows_getLight(area, wpos, surface.geometryNormal, surface.normal,
+                                        surface.viewDir, areaRoughness, 0.0);
+                                areaDiffuse *= lit.x;
+                                areaSpecular *= lit.y;
+                            }
                         #endif
-                        surface.directLightContribution += AreaLights_shade(area, wpos, surface.normal, surface.viewDir,
-                                surface.diffuseColor, surface.fZero, 1.0, areaRoughness, lit);
+                        surface.directLightContribution += areaDiffuse + areaSpecular;
                         continue;
                     }
                 #endif

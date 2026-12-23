@@ -275,19 +275,26 @@ void main(){
                     #endif
                     // The width of the highlight is the same as with physical light models.
                     float areaRoughness = pow(2.0 / (max(m_Shininess, 0.0) + 2.0), 0.25);
-                    vec2 areaLit = vec2(1.0);
-                    #ifdef LAMP_SHADOWS
-                        // The maps are in the world.
-                        mat3 toView = mat3(g_ViewMatrix);
-                        areaLit = AreaShadows_getLight(area, (vPos - g_ViewMatrix[3].xyz) * toView,
-                                normalize(vNormal) * toView, areaNormal * toView, normalize(toCamera) * toView,
-                                areaRoughness, 0.0);
-                    #endif
-                    AreaLights_toView(area, g_ViewMatrix);
-                    gl_FragColor.rgb += AreaLights_shade(area, vPos, areaNormal, normalize(toCamera),
+                    AreaLight areaInView = area;
+                    AreaLights_toView(areaInView, g_ViewMatrix);
+                    vec3 areaDiffuse;
+                    vec3 areaSpecular;
+                    AreaLights_shade(areaInView, vPos, areaNormal, normalize(toCamera),
                             DiffuseSum.rgb * diffuseColor.rgb,
                             m_Shininess > 1.0 ? SpecularSum * specularColor.rgb : vec3(0.0), 0.0,
-                            areaRoughness, areaLit);
+                            areaRoughness, areaDiffuse, areaSpecular);
+                    #ifdef LAMP_SHADOWS
+                        if (any(greaterThan(areaDiffuse + areaSpecular, vec3(0.0)))) {
+                            // The maps are in the world.
+                            mat3 toView = mat3(g_ViewMatrix);
+                            vec2 areaLit = AreaShadows_getLight(area, (vPos - g_ViewMatrix[3].xyz) * toView,
+                                    normalize(isFrontFace ? vNormal : -vNormal) * toView, areaNormal * toView,
+                                    normalize(toCamera) * toView, areaRoughness, 0.0);
+                            areaDiffuse *= areaLit.x;
+                            areaSpecular *= areaLit.y;
+                        }
+                    #endif
+                    gl_FragColor.rgb += areaDiffuse + areaSpecular;
                     continue;
                 }
             #endif
