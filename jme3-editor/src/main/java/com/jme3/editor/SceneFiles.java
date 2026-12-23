@@ -41,7 +41,11 @@ import com.jme3.export.Savable;
 import com.jme3.export.binary.BinaryExporter;
 import com.jme3.export.binary.BinaryImporter;
 import com.jme3.material.Material;
+import com.jme3.scene.AssetLinkNode;
+import com.jme3.scene.Geometry;
 import com.jme3.scene.Spatial;
+import com.jme3.scene.plugins.gltf.GltfModelKey;
+import com.jme3.scene.plugins.gltf.UserDataLoader;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -55,6 +59,7 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -119,6 +124,9 @@ final class SceneFiles {
         private final List<String> missingClasses = new ArrayList<>();
         private final List<String> missingFiles = new ArrayList<>();
         private final Set<AssetKey<?>> requested = new LinkedHashSet<>();
+        /** What is being loaded now: a file, and what it needs. */
+        private final List<AssetKey<?>> loading = new ArrayList<>();
+        private final Set<AssetKey<?>> ofOthers = new HashSet<>();
 
         private Watch(AssetManager assetManager, boolean onlyScenes) {
             this.assetManager = assetManager;
@@ -149,8 +157,15 @@ final class SceneFiles {
         @SuppressWarnings("rawtypes")
         public void assetDependencyNotFound(AssetKey parent, AssetKey missing) {
             // Loaders of other formats also look for files that do not have to be there.
-            if (Thread.currentThread() == thread && onlyScenes) {
+            if (Thread.currentThread() != thread || !onlyScenes) {
+                return;
+            }
+            loading.remove(missing);
+            if (loading.stream().allMatch(key -> key.getExtension().isEmpty() || key.getExtension().startsWith("j3"))) {
                 missing(missing);
+            } else {
+                // The scene only has a link to such a model, so it loses nothing.
+                ofOthers.add(missing);
             }
         }
 
@@ -159,17 +174,24 @@ final class SceneFiles {
         public void assetRequested(AssetKey key) {
             if (Thread.currentThread() == thread) {
                 requested.add(key);
+                // The engine does not say when it has found something in the cache.
+                if (key.getCacheType() == null || assetManager.getFromCache((AssetKey<?>) key) == null) {
+                    loading.add(key);
+                }
             }
         }
 
         @Override
         @SuppressWarnings("rawtypes")
         public void assetLoaded(AssetKey key) {
-            // Only missing ones matter.
+            if (Thread.currentThread() == thread) {
+                loading.remove(key);
+            }
         }
 
         /** Finds files that were deleted and are only still there because the asset manager keeps them. */
         private void checkRequested() throws IOException {
+            requested.removeAll(ofOthers);
             for (AssetKey<?> key : requested) {
                 AssetInfo info = assetManager.locateAsset(key);
                 if (info == null) {
@@ -206,6 +228,9 @@ final class SceneFiles {
         }
     }
 
+    /** Turns extras into user data. Only one, because it is a part of the key in the cache. */
+    private static final UserDataLoader EXTRAS = new UserDataLoader();
+
     private final AssetManager assetManager;
 
     SceneFiles(AssetManager assetManager) {
@@ -223,7 +248,19 @@ final class SceneFiles {
     Loaded open(String name) throws SceneFileException {
         // Materials, textures and linked models can have changed since they were loaded.
         assetManager.clearCache();
-        return load(name);
+        return load(name, keyOf(name), null);
+    }
+
+    /** Opens the automatic backup of a scene instead of the scene. */
+    Loaded openAutosave(String name, Path file) throws SceneFileException {
+        assetManager.clearCache();
+        // The model can have another format, but its backup is always a scene.
+        return load(name, new ModelKey(name + ENDING), file);
+    }
+
+    /** Loads a model as a game does that finds a link to it. */
+    Spatial openLinked(ModelKey key) throws SceneFileException {
+        return part(load(key.getName(), key, null));
     }
 
     /**
@@ -231,19 +268,21 @@ final class SceneFiles {
      * in it can't be read, because it would be missing from the scene.
      */
     Spatial openPart(String name) throws SceneFileException {
-        Loaded loaded = load(name);
+        return part(load(name, keyOf(name), null));
+    }
+
+    private static Spatial part(Loaded loaded) throws SceneFileException {
         if (!loaded.losses.isEmpty()) {
             throw new SceneFileException("Some of it can't be read: " + loaded.losses.get(0), List.of(), null);
         }
         return loaded.scene;
     }
 
-    private Loaded load(String name) throws SceneFileException {
-        ModelKey key = new ModelKey(name);
-        try (Watch watch = new Watch(assetManager, isScene(name))) {
+    private Loaded load(String name, ModelKey key, Path backup) throws SceneFileException {
+        try (Watch watch = new Watch(assetManager, isScene(key.getName()))) {
             Object asset;
             try {
-                asset = isScene(name) ? loadFile(key) : assetManager.loadModel(key);
+                asset = isScene(key.getName()) ? loadFile(key, backup) : assetManager.loadModel(key);
             } catch (AssetNotFoundException ex) {
                 throw new SceneFileException("The file " + ex.getMessage() + " does not exist in the asset folder.",
                         List.of(), ex);
@@ -262,8 +301,24 @@ final class SceneFiles {
         }
     }
 
+    static ModelKey keyOf(String name) {
+        String lower = name.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".gltf") || lower.endsWith(".glb")) {
+            // Games keep in the extras what the engine does not know, and it would be missing after saving.
+            GltfModelKey key = new GltfModelKey(name);
+            key.setExtrasLoader(EXTRAS);
+            return key;
+        }
+        return new ModelKey(name);
+    }
+
     /** Reads the file itself. From the cache it would be a copy that shares its meshes. */
-    private Object loadFile(ModelKey key) throws IOException {
+    private Object loadFile(ModelKey key, Path backup) throws IOException {
+        if (backup != null) {
+            try (InputStream in = Files.newInputStream(backup)) {
+                return assetManager.loadAssetFromStream(cast(key), in);
+            }
+        }
         AssetInfo info = assetManager.locateAsset(key);
         if (info == null) {
             throw new AssetNotFoundException(key.getName());
@@ -309,6 +364,51 @@ final class SceneFiles {
         } catch (IOException | RuntimeException | LinkageError ex) {
             throw new SceneFileException("The scene can't be written: " + ex, List.of(), ex);
         }
+        try {
+            replace(file, data, true);
+        } catch (IOException ex) {
+            throw new SceneFileException(file + " can't be written: " + ex, List.of(), ex);
+        }
+    }
+
+    /** Tells whether a link to a file is in a scene, or in anything that it links to. */
+    static boolean hasLink(Spatial scene, String name) {
+        return linksOf(scene).stream().anyMatch(key -> key.getName().equals(name));
+    }
+
+    private static Set<ModelKey> linksOf(Spatial scene) {
+        Set<ModelKey> keys = new LinkedHashSet<>();
+        scene.depthFirstTraversal(item -> {
+            if (item instanceof AssetLinkNode) {
+                keys.addAll(((AssetLinkNode) item).getAssetLoaderKeys());
+            }
+        });
+        return keys;
+    }
+
+    /** Writes what is there now, without any check. */
+    static void autosave(Spatial scene, Path backup) throws IOException {
+        replace(backup, write(scene), false);
+    }
+
+    private static byte[] write(Spatial scene) throws IOException {
+        // Clicks leave search trees in meshes, which only make files larger. The engine makes them when it needs them.
+        scene.depthFirstTraversal(item -> {
+            if (item instanceof Geometry && ((Geometry) item).getMesh() != null) {
+                ((Geometry) item).getMesh().clearCollisionData();
+            }
+        });
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        BinaryExporter.getInstance().save(scene, out);
+        return out.toByteArray();
+    }
+
+    /** Where the automatic backup is. */
+    static Path autosaveOf(Path file) {
+        return file.resolveSibling('.' + file.getFileName().toString() + ".autosave");
+    }
+
+    private static void replace(Path file, byte[] data, boolean keepBefore) throws IOException {
         Path folder = file.toAbsolutePath().getParent();
         Path part = folder.resolve('.' + file.getFileName().toString() + ".part");
         try {
@@ -322,12 +422,10 @@ final class SceneFiles {
                 // Otherwise a power failure can leave an empty file under the new name.
                 out.force(true);
             }
-            if (Files.exists(file)) {
+            if (keepBefore && Files.exists(file)) {
                 Files.copy(file, backupOf(file), StandardCopyOption.REPLACE_EXISTING);
             }
             move(part, file);
-        } catch (IOException ex) {
-            throw new SceneFileException(file + " can't be written: " + ex, List.of(), ex);
         } finally {
             try {
                 Files.deleteIfExists(part);
@@ -352,9 +450,13 @@ final class SceneFiles {
 
     /** Turns a scene into the content of a file, and makes sure that nothing is lost. */
     private byte[] verified(Spatial scene, Collection<String> accepted) throws IOException, SceneFileException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        BinaryExporter.getInstance().save(scene, out);
-        byte[] data = out.toByteArray();
+        for (ModelKey key : linksOf(scene)) {
+            if (assetManager.getFromCache(key) == null && assetManager.locateAsset(key) == null) {
+                throw new SceneFileException("The scene was not saved. It has a link to " + key.getName()
+                        + ", which is missing. Put the file back, or delete the link.", List.of(), null);
+            }
+        }
+        byte[] data = write(scene);
         try (Watch watch = new Watch(assetManager, true)) {
             BinaryImporter importer = BinaryImporter.getInstance();
             importer.setAssetManager(assetManager);

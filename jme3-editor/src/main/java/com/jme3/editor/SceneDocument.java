@@ -69,6 +69,7 @@ final class SceneDocument {
     /** The handles of the lights that are in the scene now. */
     private final Map<Light, LightHandle> handles = new IdentityHashMap<>();
     /** All handles since the scene was opened, because undoing can bring back a light, and then moves its handle. */
+    private boolean unsaved;
     private final Map<Light, LightHandle> allHandles = new IdentityHashMap<>();
     private final List<Light> lights = new ArrayList<>();
     private final Map<Spatial, Transform> undrawn = new IdentityHashMap<>();
@@ -103,6 +104,7 @@ final class SceneDocument {
         allHandles.clear();
         undrawn.clear();
         fileTime = time;
+        unsaved = false;
         stage.attachChild(scene);
         history.clear();
         history.markSaved();
@@ -116,7 +118,18 @@ final class SceneDocument {
         name = assetName;
         losses = List.of();
         fileTime = time;
+        unsaved = false;
         history.markSaved();
+    }
+
+    /** Remembers that the scene is not what its file holds, whatever is undone. */
+    void setUnsaved() {
+        unsaved = true;
+    }
+
+    /** Tells whether there is something to save. */
+    boolean isModified() {
+        return unsaved || history.isModified();
     }
 
     /** Returns the outermost node of the scene, which is the one in the file. */
@@ -321,6 +334,17 @@ final class SceneDocument {
             found = isSealed(at) ? at : found;
         }
         return found;
+    }
+
+    /** Returns the nodes with nothing in them. Games use such nodes to mark places. */
+    List<Spatial> getEmptyNodes() {
+        List<Spatial> result = new ArrayList<>();
+        root.depthFirstTraversal(s -> {
+            if (s != root && s instanceof Node && ((Node) s).getQuantity() == 0 && outermostSealed(s) == null) {
+                result.add(s);
+            }
+        });
+        return result;
     }
 
     /** Returns what a click on a part of the scene selects. */
