@@ -99,10 +99,7 @@ in vec2 texCoord;
 #endif
 
 #ifdef LOCAL_REFLECTIONS
-    #import "Common/ShaderLib/LocalReflections.glsllib"
-    // The surface in the space of the camera.
-    vec3 viewPosition;
-    LocalLight localLight;
+    #import "Common/ShaderLib/module/pbrlighting/LocalProbeLight.glsllib"
 #endif
 
 uniform mat3 m_ViewToWorld;
@@ -223,34 +220,10 @@ vec3 computePhong(GBufferSurface surface, vec3 position, vec3 fromCamera, vec3 v
     return color;
 }
 
-#ifdef LOCAL_REFLECTIONS
-    /** Finds the light of the rooms, once for everything that needs it. */
-    void findLocalLight(PBRSurface surface, float roughness) {
-        #ifdef PROBE_DIFFUSE_NORMAL
-            vec3 diffuseNormal = PROBE_DIFFUSE_NORMAL;
-        #else
-            vec3 diffuseNormal = surface.normal;
-        #endif
-        localLight = LocalReflections_getLight(viewPosition, surface.position, surface.normal, diffuseNormal,
-                surface.viewDir, roughness);
-    }
-#endif
-
 /** Returns the light of the probes alone. */
 vec3 getProbeLight(PBRSurface surface) {
     surface.envLightContribution = vec3(0.0);
-    #ifdef LOCAL_REFLECTIONS
-        // The same as in renderProbe() of PBR.glsllib.
-        float occlusion = clamp(surface.ao.r, 0.0, 1.0);
-        surface.envLightContribution = localLight.diffuse * surface.diffuseColor * occlusion
-                + localLight.specular * integrateBRDFApprox(surface.specularColor, surface.roughness, surface.NdotV)
-                * computeSpecularAO(occlusion, surface.roughness, surface.NdotV);
-        #ifdef USE_AMBIENT_LIGHT
-            surface.envLightContribution *= g_AmbientLightColor.rgb;
-        #endif
-    #else
-        PBRLightingUtils_computeProbesContribution(surface);
-    #endif
+    PBRLightingUtils_computeProbesContribution(surface);
     return surface.envLightContribution;
 }
 
@@ -298,9 +271,6 @@ void main() {
     #endif
     ClusterRange lights = ClusteredLights_find(view);
     wPosition = g_CameraPosition + fromCamera;
-    #ifdef LOCAL_REFLECTIONS
-        viewPosition = view;
-    #endif
     if (data.shadingModel == GBUFFER_MODEL_PHONG) {
         vec4 phong = vec4(computePhong(data, wPosition, fromCamera, normalize(toCamera), lights), 1.0);
         #ifdef AMBIENT_SPECULAR
@@ -430,8 +400,10 @@ void main() {
     #endif
 
     #ifdef LOCAL_REFLECTIONS
+        // The G-buffer does not know the normal of the mesh.
+        surface.geometryNormal = surface.normal;
         // Mirrors are smoother than what the lights can use.
-        findLocalLight(surface, data.roughness);
+        LocalProbeLight_find(view, surface, data.roughness);
     #endif
 
     // Before anything changes the diffuse color.
@@ -444,7 +416,7 @@ void main() {
         #if NB_PROBES >= 1 || defined(LOCAL_REFLECTIONS)
             // Where less light arrives than at the light probe, there is less to reflect too.
             #ifdef LOCAL_REFLECTIONS
-                vec3 probeLight = localLight.diffuse;
+                vec3 probeLight = localProbeLight.diffuse;
             #else
                 vec3 probeLight = sphericalHarmonics(surface.normal, g_ShCoeffs);
             #endif
@@ -472,13 +444,13 @@ void main() {
             if (data.translucency > 0.0) {
                 bentNormal = -bentNormal;
                 #ifdef LOCAL_REFLECTIONS
-                    findLocalLight(surface, data.roughness);
+                    LocalProbeLight_find(view, surface, data.roughness);
                 #endif
                 subsurfaceLight += transmittance
                         * getIndirectLight(surface, specular, fromCamera, -surface.normal);
                 bentNormal = -bentNormal;
                 #ifdef LOCAL_REFLECTIONS
-                    findLocalLight(surface, data.roughness);
+                    LocalProbeLight_find(view, surface, data.roughness);
                 #endif
             }
             outSubsurfaceLight = vec4(max(subsurfaceLight, 0.0), -view.z);

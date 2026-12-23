@@ -34,6 +34,15 @@ uniform mat4 g_ViewProjectionMatrix;
     #endif
 #endif
 
+#if defined(GLOBAL_ILLUMINATION) || defined(LOCAL_REFLECTIONS)
+    // Only the first import counts, and those below depend on more defines.
+    #import "Common/ShaderLib/Octahedron.glsllib"
+#endif
+
+#ifdef LOCAL_REFLECTIONS
+    #import "Common/ShaderLib/module/pbrlighting/LocalProbeLight.glsllib"
+#endif
+
 #ifdef GLOBAL_ILLUMINATION
     #import "Common/ShaderLib/module/pbrlighting/BouncedLight.glsllib"
 #endif
@@ -108,6 +117,11 @@ void main(){
     #endif
 
     // Calculate env probes
+    #ifdef LOCAL_REFLECTIONS
+        if (g_IsFirstLightPass) {
+            LocalProbeLight_find((g_ViewMatrix * vec4(wpos, 1.0)).xyz, surface, surface.roughness);
+        }
+    #endif
     #ifdef GLOBAL_ILLUMINATION
         if (g_IsFirstLightPass) {
             BouncedLight_computeContribution(surface);

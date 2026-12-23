@@ -39,7 +39,9 @@ import com.jme3.app.SimpleApplication;
 import com.jme3.bounding.BoundingBox;
 import com.jme3.environment.FastLightProbeFactory;
 import com.jme3.light.AreaLight;
+import com.jme3.light.Light;
 import com.jme3.light.LightProbe;
+import com.jme3.light.OrientedBoxProbeArea;
 import com.jme3.light.PointLight;
 import com.jme3.material.Material;
 import com.jme3.material.RenderState;
@@ -50,10 +52,12 @@ import com.jme3.math.Vector3f;
 import com.jme3.post.technique.GroundTruthAmbientOcclusion;
 import com.jme3.post.technique.ScreenSpaceReflections;
 import com.jme3.post.technique.SubsurfaceScattering;
+import com.jme3.renderer.Caps;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
+import com.jme3.renderer.framegraph.technique.ForwardPlusLighting;
 import com.jme3.renderer.framegraph.technique.GBufferGeometry;
 import com.jme3.renderer.framegraph.technique.LampShadows;
 import com.jme3.renderer.framegraph.technique.LocalReflections;
@@ -67,6 +71,7 @@ import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Sphere;
 import com.jme3.texture.FrameBuffer;
 import com.jme3.texture.Image;
+import com.jme3.util.mikktspace.MikktspaceTangentGenerator;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -187,6 +192,11 @@ class TestLocalReflections {
         return reflections;
     }
 
+    private static void makeTransparent(Geometry geometry) {
+        geometry.setQueueBucket(RenderQueue.Bucket.Transparent);
+        geometry.getMaterial().getAdditionalRenderState().setBlendMode(RenderState.BlendMode.Alpha);
+    }
+
     private static void look(SimpleApplication app, Vector3f from, Vector3f to) {
         app.getCamera().setFrustumPerspective(65f, (float) WIDTH / HEIGHT, 0.05f, 100f);
         app.getCamera().setLocation(from);
@@ -280,9 +290,10 @@ class TestLocalReflections {
             float x = -2f + 4f * i / (count - 1);
             steps.add(app -> look(app, new Vector3f(x, 1.6f, 0.1f), new Vector3f(x + 3f, 0.4f, 0f)));
         }
-        double[][] changes = new double[2][];
-        for (int variant = 0; variant < 2; variant++) {
-            boolean local = variant == 0;
+        double[][] changes = new double[3][];
+        for (int variant = 0; variant < 3; variant++) {
+            boolean local = variant != 1;
+            boolean forward = variant == 2;
             List<Frame> frames = HdrRenderer.render(WIDTH / 2, HEIGHT / 2, app -> {
                 setUp(app, true);
                 look(app, new Vector3f(-2f, 1.6f, 0.1f), new Vector3f(1f, 0.4f, 0f));
@@ -291,24 +302,35 @@ class TestLocalReflections {
                     things.setCullHint(Node.CullHint.Always);
                 }
                 setPipeline(app, local);
+                if (forward) {
+                    FrameGraph graph = (FrameGraph) app.getViewPort().getPipeline();
+                    graph.setTechnique(RenderSlots.GEOMETRY, null);
+                    graph.setTechnique(RenderSlots.LIGHTING, new ForwardPlusLighting());
+                    add(app, things, new Box(4f, 0.02f, 0.5f), ColorRGBA.LightGray, null, 1f, 0.2f)
+                            .setLocalTranslation(0f, 0.3f, 0.6f);
+                    makeTransparent((Geometry) things.getChild(things.getQuantity() - 1));
+                }
             }, steps);
             changes[variant] = new double[count - 1];
             for (int i = 1; i < count; i++) {
                 changes[variant][i - 1] = getDifference(frames.get(i + 2), frames.get(i + 3));
             }
             for (int i = 0; local && i < 4; i++) {
-                frames.get(3 + 53 * i).save("local-door-" + i, 1f);
+                frames.get(3 + 53 * i).save("local-door-" + variant + i, 1f);
             }
         }
         // A jump is a change that is much larger than those before and after it.
         double jump = 0;
+        double forwardJump = 0;
         double wallJump = 0;
         for (int i = 2; i < count - 3; i++) {
             jump = Math.max(jump, getJump(changes[0], i));
             wallJump = Math.max(wallJump, getJump(changes[1], i));
+            forwardJump = Math.max(forwardJump, getJump(changes[2], i));
         }
-        System.out.println("jumps in the door " + jump + ", walls alone " + wallJump);
+        System.out.println("jumps in the door " + jump + ", with Forward+ " + forwardJump + ", walls alone " + wallJump);
         assertTrue(jump < 0.003, "Something jumps: " + jump);
+        assertTrue(forwardJump < 0.003, "Something jumps with Forward+: " + forwardJump);
     }
 
     private static double getJump(double[] changes, int i) {
@@ -412,6 +434,149 @@ class TestLocalReflections {
             System.out.println("difference to the visibility buffer " + difference);
             assertEquals(0.0, difference, 0.002);
         }
+    }
+
+    /** Forward+ and transparent objects must look the same as with deferred lighting. */
+    @Test
+    void forwardObjectsLookTheSame() throws Exception {
+        boolean[] slang = {true, false};
+        for (boolean useSlang : slang) {
+            for (int scene = 0; scene < 2; scene++) {
+                boolean allTechniques = scene == 1;
+                List<Frame> pictures = new ArrayList<>();
+                for (int i = 0; i < 4; i++) {
+                    int variant = i;
+                    List<Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+                        if (!useSlang) {
+                            app.getRenderer().getCaps().remove(Caps.Slang);
+                        }
+                        setUp(app, true);
+                        for (int j = 0; j < 4; j++) {
+                            // Rough enough to not be changed by the filter of the G-buffer
+                            add(app, things, new Sphere(48, 48, 0.4f), ColorRGBA.LightGray, null, j % 2, 0.3f + 0.2f * j)
+                                    .setLocalTranslation(-3f + j * 1.4f, 0.6f, -0.6f + 0.2f * j);
+                        }
+                        look(app, new Vector3f(-5.8f, 2.2f, 0.4f), new Vector3f(0f, 0.6f, 0f));
+                        setPipeline(app, variant != 3);
+                        FrameGraph graph = (FrameGraph) app.getViewPort().getPipeline();
+                        if (allTechniques) {
+                            app.getRootNode().addLight(new PointLight(new Vector3f(-3f, 2.5f, 1f), ColorRGBA.White, 6f));
+                            graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, new ProbeGlobalIllumination());
+                        }
+                        if (variant == 1 || variant == 3) {
+                            graph.setTechnique(RenderSlots.GEOMETRY, null);
+                            graph.setTechnique(RenderSlots.LIGHTING, new ForwardPlusLighting());
+                        } else if (variant == 2) {
+                            for (int j = 0; j < things.getQuantity(); j++) {
+                                makeTransparent((Geometry) things.getChild(j));
+                            }
+                        }
+                    }, wait(allTechniques ? 40 : 3));
+                    pictures.add(frames.get(frames.size() - 1));
+                    pictures.get(i).save("local-forward-" + useSlang + scene + i, 1f);
+                }
+                double forward = getDifference(pictures.get(0), pictures.get(1));
+                double transparent = getDifference(pictures.get(0), pictures.get(2));
+                double without = getDifference(pictures.get(0), pictures.get(3));
+                String values = "Forward+ " + forward + ", transparent " + transparent + ", without " + without;
+                System.out.println("difference to deferred lighting, Slang " + useSlang + ", all " + allTechniques
+                        + ": " + values);
+                assertTrue(without > 0.05, "The test shows nothing: " + values);
+                assertTrue(forward < 0.005, "Forward+ differs: " + values);
+                assertTrue(transparent < 0.005, "Transparent objects differ: " + values);
+            }
+        }
+    }
+
+    /**
+     * A corner where four rooms and the area outside meet. The largest room is the last one of
+     * them in the lists, and must still get its own light. Bumps of the floor do not change
+     * which room it belongs to.
+     */
+    @Test
+    void cornerOfFourRooms() throws Exception {
+        List<Frame> pictures = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            int variant = i;
+            List<Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+                if (variant % 3 == 1) {
+                    app.getRenderer().getCaps().remove(Caps.Slang);
+                }
+                setUp(app, true);
+                walls.detachAllChildren();
+                Node root = app.getRootNode();
+                root.removeLight(warm);
+                root.removeLight(cold);
+                for (int j = 0; j < 4; j++) {
+                    // The walls are 0.1 thick. The rooms get a little larger from one to the next.
+                    float size = 2f + 0.1f * j;
+                    LightProbe probe = new LightProbe();
+                    LightProbe source = j == 3 ? warm : cold;
+                    probe.setPrefilteredMap(source.getPrefilteredEnvMap());
+                    probe.setNbMipMaps(source.getNbMipMaps());
+                    probe.setShCoeffs(source.getShCoeffs());
+                    probe.setAreaType(LightProbe.AreaType.OrientedBox);
+                    ((OrientedBoxProbeArea) probe.getArea()).setExtent(new Vector3f(size, 1.5f, size));
+                    probe.setPosition(new Vector3f((j % 2 == 0 ? -1f : 1f) * (size + 0.05f), 1.5f,
+                            (j < 2 ? -1f : 1f) * (size + 0.05f)));
+                    probe.setReady(true);
+                    root.addLight(probe);
+                }
+                if (variant > 2) {
+                    Geometry floor = (Geometry) things.getChild(0);
+                    MikktspaceTangentGenerator.generate(floor);
+                    floor.getMaterial().setTexture("NormalMap",
+                            app.getAssetManager().loadTexture("Textures/Terrain/BrickWall/BrickWall_normal.jpg"));
+                    floor.getMaterial().setFloat("Roughness", 0.3f);
+                }
+                look(app, new Vector3f(0.8f, 1.2f, 1.2f), new Vector3f(0f, 0f, 0f));
+                setPipeline(app, true);
+                if (variant != 2) {
+                    FrameGraph graph = (FrameGraph) app.getViewPort().getPipeline();
+                    graph.setTechnique(RenderSlots.GEOMETRY, null);
+                    graph.setTechnique(RenderSlots.LIGHTING, new ForwardPlusLighting());
+                }
+            }, wait(3));
+            pictures.add(frames.get(2));
+            frames.get(2).save("local-corner-" + i, 1f);
+        }
+        double languages = getDifference(pictures.get(0), pictures.get(1));
+        double deferred = getDifference(pictures.get(0), pictures.get(2));
+        double bumps = getDifference(pictures.get(3), pictures.get(4));
+        System.out.println("difference in the corner, GLSL " + languages + ", deferred " + deferred
+                + ", GLSL with bumps " + bumps);
+        assertTrue(languages < 0.0001, "Slang and GLSL differ: " + languages);
+        assertTrue(bumps < 0.0005, "Slang and GLSL differ with a normal map: " + bumps);
+        assertTrue(deferred < 0.005, "Forward+ and deferred lighting differ: " + deferred);
+    }
+
+    /** The probe of one scene must not light the objects of another one in the same view port. */
+    @Test
+    void scenesKeepTheirProbes() throws Exception {
+        List<Frame> pictures = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            boolean local = i == 0;
+            List<Frame> frames = HdrRenderer.render(WIDTH / 2, HEIGHT / 2, app -> {
+                setUp(app, true);
+                Node other = new Node("Other");
+                for (Light light : app.getRootNode().getLocalLightList()) {
+                    other.addLight(light);
+                }
+                app.getRootNode().getLocalLightList().clear();
+                Geometry glass = add(app, other, new Sphere(32, 32, 0.5f), ColorRGBA.LightGray, null, 1f, 0.3f);
+                glass.setLocalTranslation(-3f, 1f, 0f);
+                makeTransparent(glass);
+                other.updateGeometricState();
+                app.getViewPort().attachScene(other);
+                look(app, new Vector3f(-5.8f, 2.2f, 0.4f), new Vector3f(0f, 0.6f, 0f));
+                setPipeline(app, local);
+            }, wait(3));
+            pictures.add(frames.get(2));
+            frames.get(2).save("local-scenes-" + i, 1f);
+        }
+        double difference = getDifference(pictures.get(0), pictures.get(1));
+        System.out.println("difference with a second scene " + difference);
+        assertTrue(difference < 0.0001, "Objects take the light probes of another scene: " + difference);
     }
 
     /** View ports with different probes share a graph, and must not take the texture from each other. */

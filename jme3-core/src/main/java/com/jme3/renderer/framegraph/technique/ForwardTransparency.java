@@ -47,6 +47,7 @@ import com.jme3.renderer.framegraph.IlluminationGrid;
 import com.jme3.renderer.framegraph.LampShadowMaps;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.PassExecutor;
+import com.jme3.renderer.framegraph.ReflectionProbes;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.framegraph.SunShadows;
@@ -152,8 +153,9 @@ public class ForwardTransparency extends RenderTechnique {
         }
         ClusteredLights lights = builder.find(FrameKeys.CLUSTERED_LIGHTS);
         LampShadowMaps lampShadows = lights == null ? null : builder.find(FrameKeys.LAMP_SHADOWS);
+        ReflectionProbes reflections = lights == null ? null : builder.find(FrameKeys.LOCAL_REFLECTIONS);
         PassExecutor draw = lights == null ? this::draw
-                : context -> lights.render(context, lampShadows, this::draw);
+                : context -> lights.render(context, lampShadows, reflections, this::draw);
         IlluminationGrid illumination = builder.find(FrameKeys.GLOBAL_ILLUMINATION);
         PassExecutor lit = illumination == null ? draw : context -> illumination.render(context, draw);
         FogGrid fog = builder.find(FrameKeys.FOG_GRID);
@@ -164,6 +166,9 @@ public class ForwardTransparency extends RenderTechnique {
         }
         if (illumination != null) {
             illumination.read(pass);
+        }
+        if (reflections != null) {
+            reflections.read(pass);
         }
         SunShadows shadows = builder.find(FrameKeys.SUN_SHADOWS);
         if (shadows != null) {
