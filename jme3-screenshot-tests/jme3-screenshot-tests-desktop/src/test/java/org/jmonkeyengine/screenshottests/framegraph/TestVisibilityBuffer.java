@@ -101,7 +101,7 @@ class TestVisibilityBuffer {
     private static final int FRAMES = 24;
     private static final String CHANGING = "Changing";
 
-    private static void requireSupport(SimpleApplication app, RenderTechnique technique) {
+    static void requireSupport(SimpleApplication app, RenderTechnique technique) {
         Assumptions.assumeTrue(technique.isSupported(app.getRenderer()), "needs compute shaders and Slang");
     }
 

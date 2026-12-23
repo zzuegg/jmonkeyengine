@@ -46,7 +46,8 @@ final class TerrainShaper {
 
     /** What a brush does to the ground. */
     enum Tool {
-        OFF("Off"), RAISE("Raise"), LOWER("Lower"), SMOOTH("Smooth"), FLATTEN("Flatten");
+        OFF("Off"), RAISE("Raise"), LOWER("Lower"), SMOOTH("Smooth"), FLATTEN("Flatten"), PAINT("Paint"),
+        ERASE("Erase");
 
         private final String text;
 
@@ -111,6 +112,12 @@ final class TerrainShaper {
         }
     }
 
+    /** Full in the middle and nothing at the edge, without a visible border. */
+    static float weight(float x, float z) {
+        float square = x * x + z * z;
+        return square >= 1 ? 0 : (1 - square) * (1 - square);
+    }
+
     private static float[] cut(float[] all, int size, int left, int top, int right, int bottom) {
         int width = right - left + 1;
         float[] values = new float[width * (bottom - top + 1)];
@@ -121,7 +128,30 @@ final class TerrainShaper {
     }
 
     /** One stroke of a brush, from pressing the button until it is released. */
-    static final class Stroke {
+    interface Change {
+        /**
+         * Changes the ground around a point.
+         *
+         * @param point in the world
+         * @param radius of the brush in the world
+         * @param strength from 0 to 1
+         * @param seconds how long the brush is there
+         */
+        void apply(Tool tool, Vector3f point, float radius, float strength, float seconds);
+
+        /** Tells whether nothing has been changed. */
+        boolean isEmpty();
+
+        TerrainGround getGround();
+
+        /** Returns what brings back what was there before the stroke. */
+        Runnable getUndo();
+
+        Runnable getRedo();
+    }
+
+    /** A stroke that changes the heights. */
+    static final class Stroke implements Change {
         private final TerrainGround ground;
         private final int size;
         private final float[] before;
@@ -145,15 +175,8 @@ final class TerrainShaper {
             touched = new boolean[Heights.tilesOf(size) * Heights.tilesOf(size)];
         }
 
-        /**
-         * Changes the ground around a point.
-         *
-         * @param point in the world
-         * @param radius of the brush in the world
-         * @param strength from 0 to 1
-         * @param seconds how long the brush is there
-         */
-        void apply(Tool tool, Vector3f point, float radius, float strength, float seconds) {
+        @Override
+        public void apply(Tool tool, Vector3f point, float radius, float strength, float seconds) {
             Vector3f middle = ground.toGrid(point);
             Vector3f scale = ground.getScale();
             float x = middle.x;
@@ -193,12 +216,6 @@ final class TerrainShaper {
             ground.set(x0, z0, x1 - x0 + 1, cut(now, size, x0, z0, x1, z1));
         }
 
-        /** Full in the middle and nothing at the edge, without a visible border. */
-        private static float weight(float x, float z) {
-            float square = x * x + z * z;
-            return square >= 1 ? 0 : (1 - square) * (1 - square);
-        }
-
         private float average(float[] from, int x, int z) {
             float sum = 0;
             int count = 0;
@@ -215,21 +232,24 @@ final class TerrainShaper {
             return count == 0 ? Float.NaN : sum / count;
         }
 
-        boolean isEmpty() {
+        @Override
+        public boolean isEmpty() {
             return empty;
         }
 
-        TerrainGround getGround() {
+        @Override
+        public TerrainGround getGround() {
             return ground;
         }
 
-        /** Returns what was there before the stroke. */
-        Heights getBefore() {
-            return new Heights(ground, before, touched);
+        @Override
+        public Runnable getUndo() {
+            return new Heights(ground, before, touched)::apply;
         }
 
-        Heights getAfter() {
-            return new Heights(ground, now, touched);
+        @Override
+        public Runnable getRedo() {
+            return new Heights(ground, now, touched)::apply;
         }
     }
 

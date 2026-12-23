@@ -956,17 +956,17 @@ public abstract class LwjglWindow extends LwjglContext implements Runnable {
     }
 
     private void createBlitFramebuffer(int width, int height, int samples, boolean resolve) {
-        boolean halfFloatSupported = renderer.getCaps().contains(Caps.OpenGL32)
-                || (renderer.getCaps().contains(Caps.HalfFloatColorBufferRGBA)
-                && renderer.getCaps().contains(Caps.HalfFloatTexture));
-        Format colorFormat = !resolve && halfFloatSupported ? Format.RGBA16F : Format.RGBA8;
+        // The same range and precision as a window. In a format without limits, light above 1
+        // would add up, and what is drawn over it later, such as the GUI, would not show.
+        boolean srgb = settings.isGammaCorrection() && renderer.getCaps().contains(Caps.Srgb);
+        Format colorFormat = Format.RGBA8;
 
         FrameBuffer frameBuffer = new FrameBuffer(width, height, samples);
         frameBuffer.setName("LWJGL3 Blit FrameBuffer");
-        frameBuffer.setSrgb(false);
+        frameBuffer.setSrgb(srgb);
 
         Texture2D colorTexture = new Texture2D(
-                new Image(colorFormat, width, height, null, ColorSpace.Linear));
+                new Image(colorFormat, width, height, null, srgb ? ColorSpace.sRGB : ColorSpace.Linear));
         colorTexture.setMagFilter(Texture.MagFilter.Bilinear);
         colorTexture.setMinFilter(Texture.MinFilter.BilinearNoMipMaps);
         if (samples > 1 && !resolve) {
@@ -976,7 +976,7 @@ public abstract class LwjglWindow extends LwjglContext implements Runnable {
             frameBuffer.addColorTarget(FrameBufferTarget.newTarget(colorFormat));
             blitResolveFramebuffer = new FrameBuffer(width, height, 1);
             blitResolveFramebuffer.setName("LWJGL3 Blit Resolve FrameBuffer");
-            blitResolveFramebuffer.setSrgb(false);
+            blitResolveFramebuffer.setSrgb(srgb);
             blitResolveFramebuffer.addColorTarget(FrameBufferTarget.newTarget(colorTexture));
         } else {
             frameBuffer.addColorTarget(FrameBufferTarget.newTarget(colorTexture));

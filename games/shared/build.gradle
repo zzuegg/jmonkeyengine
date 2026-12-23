@@ -35,6 +35,7 @@ dependencies {
     api "org.jmonkeyengine:jme3-core:$jmeVersion"
     api "org.jmonkeyengine:jme3-effects:$jmeVersion"
     api "org.jmonkeyengine:jme3-plugins:$jmeVersion"
+    api "org.jmonkeyengine:jme3-ui:$jmeVersion"
     implementation "org.jmonkeyengine:jme3-lwjgl3:$jmeVersion"
     implementation 'com.google.code.gson:gson:2.15.0'
     runtimeOnly "org.jmonkeyengine:jme3-plugins-json-gson:$jmeVersion"

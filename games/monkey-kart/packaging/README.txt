@@ -13,10 +13,12 @@ Steer                    arrows or A, D          left stick or pad
 Accelerate               up or W                 A or right trigger
 Brake, reverse           down or S               B or left trigger
 Hop, drift while held    space or shift          right shoulder
-Use item                 E, Ctrl or Enter        left shoulder
+Use item                 E or Enter              left shoulder
 Ability, lantern full    F or right shift        X
 Look back                Q or C                  Y
 Pause                    P or Escape             Start
+
+Everything except Escape and Start can be changed on the page "Controls".
 
 PLAY ONLINE
 

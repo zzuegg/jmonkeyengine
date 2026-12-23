@@ -164,10 +164,7 @@ final class SceneCommands {
 
     /** Adds a terrain around the middle of the scene. */
     boolean addTerrain(int cells, float cell, TerrainShaper.Ground ground) {
-        Material material = new Material(assetManager, "Common/MatDefs/Light/PBRLighting.j3md");
-        material.setColor("BaseColor", new ColorRGBA(0.32f, 0.36f, 0.22f, 1));
-        material.setFloat("Metallic", 0);
-        material.setFloat("Roughness", 0.9f);
+        Material material = TerrainLayers.create(assetManager, cells, cells * cell);
         return add(TerrainShaper.create("Terrain", cells, cell, ground, material, System.nanoTime()), new Vector3f());
     }
 
@@ -376,6 +373,10 @@ final class SceneCommands {
         List<Spatial> copies = new ArrayList<>();
         items.forEach(item -> copies.add(cloner.clone(item)));
         copies.forEach(SceneCommands::ownProbes);
+        TerrainLayers.Separator separator = new TerrainLayers.Separator();
+        for (int i = 0; i < copies.size(); i++) {
+            separator.separate(items.get(i), copies.get(i));
+        }
         return copies;
     }
 

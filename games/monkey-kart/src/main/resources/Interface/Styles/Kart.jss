@@ -115,9 +115,13 @@ slider:focus-visible thumb { background: var(--accent); }
     & radio { width: 82sp; font-size: 20px; padding: 6px 0; border-radius: 9px; justify-content: center; & mark { display: none; } }
     & radio:checked { background: var(--accent); color: var(--on-accent); } }
 .controls { gap: 2px; }
-.control { flex-direction: row; gap: 20px; padding: 4px 12px; border-radius: 10px; }
-.control .what { width: 280sp; }
-.control .key { width: 210sp; color: var(--accent); }
+.control { flex-direction: row; gap: 6px; align-items: center; }
+.control .what { width: 236sp; }
+.control .device { width: 326sp; font-size: 20px; opacity: 0.8; }
+.control .press { width: 160sp; padding: 3px 6px; font-size: 19px; justify-content: center; }
+.control .press:empty { opacity: 0.6; }
+.control .press:listening { background: var(--accent); color: var(--on-accent); }
+.controls .note { font-size: 20px; color: var(--accent); height: 28sp; margin: 6px 0 0 0; }
 .loading { align-items: end; justify-content: end; background: #14241a; }
 
 /* ----------------------------------------------------------------- online */
