@@ -12,6 +12,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ThreadFactory;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -422,4 +423,25 @@ public class SceneGraphThreadWardenTest {
             fail("Unexpected InterruptedException");
         }
     }
+
+    /**
+     * Tests that the scene of a stopped application isn't kept in memory.
+     */
+    @Test
+    public void testSceneOfEndedThreadIsReleased() throws InterruptedException {
+        Node oldRoot = new Node("old root");
+        Node oldChild = new Node("old child");
+        oldRoot.attachChild(oldChild);
+        Thread thread = new Thread(() -> SceneGraphThreadWarden.setup(oldRoot));
+        thread.start();
+        thread.join();
+
+        Node root = new Node("root");
+        SceneGraphThreadWarden.setup(root);
+
+        assertFalse(SceneGraphThreadWarden.spatialsThatAreMainThreadReserved.containsKey(oldRoot));
+        assertFalse(SceneGraphThreadWarden.spatialsThatAreMainThreadReserved.containsKey(oldChild));
+        assertTrue(SceneGraphThreadWarden.spatialsThatAreMainThreadReserved.containsKey(root));
+    }
+
 }
