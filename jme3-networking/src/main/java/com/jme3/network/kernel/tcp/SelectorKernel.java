@@ -355,7 +355,12 @@ public class SelectorKernel extends AbstractKernel
             // writes.  For most cases, it shouldn't matter.
             for( Map.Entry<NioEndpoint,SelectionKey> e : endpointKeys.entrySet() ) {
                 if( e.getKey().hasPending() ) {
-                    e.getValue().interestOps(SelectionKey.OP_WRITE);
+                    try {
+                        e.getValue().interestOps(SelectionKey.OP_WRITE);
+                    } catch( CancelledKeyException ex ) {
+                        // Another thread is closing this endpoint right now
+                        log.log( Level.FINE, "Endpoint was closed:{0}.", e.getKey() );
+                    }
                 }
             }
         }
@@ -530,6 +535,10 @@ public class SelectorKernel extends AbstractKernel
                         write(key);
                     else if( key.isReadable() )
                         read(key);
+                } catch( CancelledKeyException e ) {
+                    // Another thread closed this endpoint in the meantime.  That
+                    // is no reason to stop serving the others.
+                    log.log( Level.FINE, "Key was cancelled:{0}.", key );
                 } catch( IOException e ) {
                     if( !go.get() )
                         return;  // error likely due to shutting down
