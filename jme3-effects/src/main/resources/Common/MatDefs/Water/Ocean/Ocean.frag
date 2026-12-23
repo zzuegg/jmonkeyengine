@@ -82,11 +82,15 @@ vec3 rayThrough(vec2 uv) {
     return m_RayCorner + uv.x * m_RayAcross + uv.y * m_RayUp;
 }
 
+vec2 pixelCenter(vec2 uv) {
+    vec2 size = vec2(textureSize(m_Surface, 0));
+    return (floor(uv * size) + 0.5) / size;
+}
+
 // Distance from the eye to the opaque scene
 float sceneDistance(vec2 uv) {
     // Between two pixels, a blend of their depths would be the depth of nothing.
-    vec2 size = vec2(textureSize(m_Surface, 0));
-    uv = (floor(uv * size) + 0.5) / size;
+    uv = pixelCenter(uv);
     float depth = fetchTextureSample(m_DepthTexture, uv, 0).r;
     if (Depth_isBackground(depth)) {
         return INFINITE;
@@ -107,7 +111,7 @@ vec3 sceneAt(vec2 uv, float d) {
         farthest = max(farthest, other);
     }
     if (farthest > 1.1 * closest) {
-        uv = (floor(uv * size) + 0.5) / size;
+        uv = pixelCenter(uv);
     }
     return getColor(m_Texture, uv).rgb;
 }
@@ -432,7 +436,9 @@ vec3 seaFromAbove(vec3 sceneColor, vec3 direction, float hit, vec4 surface) {
         uv = texCoord;
         bentBehind = behind;
     }
-    vec3 bottom = m_EyePosition + normalize(rayThrough(uv)) * min(bentBehind, 1e5);
+    // The distance belongs to the center of the pixel. From far away, even half a
+    // pixel beside it, the bottom would be meters too high or too low.
+    vec3 bottom = m_EyePosition + normalize(rayThrough(pixelCenter(uv))) * min(bentBehind, 1e5);
     float thickness = min(distance(bottom, position), 1e5);
     float bottomDepth = position.y - bottom.y;
     if (bottomDepth > 0.0) {
