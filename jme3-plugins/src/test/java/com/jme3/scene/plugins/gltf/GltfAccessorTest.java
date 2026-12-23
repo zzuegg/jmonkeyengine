@@ -35,6 +35,7 @@ import com.jme3.anim.AnimClip;
 import com.jme3.anim.AnimComposer;
 import com.jme3.anim.TransformTrack;
 import com.jme3.asset.AssetManager;
+import com.jme3.asset.AssetLoadException;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
@@ -135,6 +136,44 @@ public class GltfAccessorTest {
         ShortBuffer data = (ShortBuffer) joints.getData();
         Assertions.assertEquals(200, data.get(0));
         Assertions.assertEquals(300, data.get(1));
+    }
+
+    @Test
+    public void appliesSparseValuesToBaseData() {
+        String sparse = "\"sparse\":{\"count\":2,\"indices\":{\"bufferView\":1,\"componentType\":5123},"
+                + "\"values\":{\"bufferView\":2}}";
+        Spatial scene = load("\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":["
+                + "{\"attributes\":{\"POSITION\":0}},{\"attributes\":{\"POSITION\":1}},{\"attributes\":{\"POSITION\":2}}]}]",
+                "{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"," + sparse + "},"
+                + "{\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"," + sparse + "}," + POSITION_ACCESSOR,
+                POSITIONS, shorts(0, 2), floats(1, 2, 3, 4, 5, 6));
+        List<Mesh> meshes = getMeshes(scene);
+        assertFloats(meshes.get(0), VertexBuffer.Type.Position, 1, 2, 3, 1, 0, 0, 4, 5, 6);
+        assertFloats(meshes.get(1), VertexBuffer.Type.Position, 1, 2, 3, 0, 0, 0, 4, 5, 6);
+        assertFloats(meshes.get(2), VertexBuffer.Type.Position, 0, 0, 0, 1, 0, 0, 0, 1, 0);
+    }
+
+    @Test
+    public void rejectsSparseIndexOutOfRange() {
+        Assertions.assertThrows(AssetLoadException.class, () -> load("\"nodes\":[{\"mesh\":0}],"
+                + "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0}}]}]",
+                "{\"componentType\":5126,\"count\":3,\"type\":\"VEC3\",\"sparse\":{\"count\":1,"
+                + "\"indices\":{\"bufferView\":0,\"componentType\":5123},\"values\":{\"bufferView\":1}}}",
+                shorts(3), floats(1, 2, 3)));
+    }
+
+    @Test
+    public void convertsQuantizedAttributesToFloats() {
+        Spatial scene = load("\"extensionsRequired\":[\"KHR_mesh_quantization\"],\"nodes\":[{\"mesh\":0}],"
+                + "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"NORMAL\":1,\"TEXCOORD_0\":2}}]}]",
+                accessor(0, 5122, 3, "VEC3") + ",{\"bufferView\":1,\"componentType\":5120,\"normalized\":true,"
+                + "\"count\":3,\"type\":\"VEC3\"}," + accessor(2, 5123, 3, "VEC2"),
+                shorts(0, 0, 0, 1000, 0, 0, 0, -1000, 0), bytes(0, 0, 127, 0, 0, -127, 127, 0, 0),
+                shorts(0, 0, 65535, 0, 0, 40000));
+        Mesh mesh = getMeshes(scene).get(0);
+        assertFloats(mesh, VertexBuffer.Type.Position, 0, 0, 0, 1000, 0, 0, 0, -1000, 0);
+        assertFloats(mesh, VertexBuffer.Type.Normal, 0, 0, 1, 0, 0, -1, 1, 0, 0);
+        assertFloats(mesh, VertexBuffer.Type.TexCoord, 0, 0, 65535, 0, 0, 40000);
     }
 
     private static String accessor(int bufferView, int componentType, int count, String type) {

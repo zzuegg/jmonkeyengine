@@ -92,6 +92,62 @@ public class GltfUtils {
     }
 
     /**
+     * Returns the given region of a buffer as a little-endian buffer that shares its content.
+     *
+     * @param data the buffer
+     * @param byteOffset the start of the region
+     * @param byteLength the length of the region in bytes
+     * @return a new buffer with position 0 and the length as its limit
+     */
+    static ByteBuffer slice(ByteBuffer data, int byteOffset, int byteLength) {
+        if (byteOffset < 0 || byteLength < 0 || byteOffset > data.capacity() - byteLength) {
+            throw new AssetLoadException("Region of " + byteLength + " bytes at offset " + byteOffset
+                    + " exceeds the buffer size " + data.capacity());
+        }
+        ByteBuffer view = ByteBufferUtils.duplicate(data);
+        view.clear();
+        view.position(byteOffset);
+        view.limit(byteOffset + byteLength);
+        return asReadableByteBuffer(view);
+    }
+
+    /**
+     * Converts integers to floats of the same value, without normalizing them.
+     *
+     * @param buffer the integers, in a buffer type that matches the format
+     * @param format the format of the integers
+     * @return a new buffer
+     */
+    static FloatBuffer toFloatBuffer(Buffer buffer, VertexBuffer.Format format) {
+        int size = buffer.limit();
+        FloatBuffer result = BufferUtils.createFloatBuffer(size);
+        for (int i = 0; i < size; i++) {
+            float value;
+            switch (format) {
+                case Byte:
+                    value = ((ByteBuffer) buffer).get(i);
+                    break;
+                case UnsignedByte:
+                    value = ((ByteBuffer) buffer).get(i) & 0xff;
+                    break;
+                case Short:
+                    value = ((ShortBuffer) buffer).get(i);
+                    break;
+                case UnsignedShort:
+                    value = ((ShortBuffer) buffer).get(i) & 0xffff;
+                    break;
+                case UnsignedInt:
+                    value = ((IntBuffer) buffer).get(i) & 0xffffffffL;
+                    break;
+                default:
+                    throw new IllegalArgumentException("Unsupported format " + format);
+            }
+            result.put(i, value);
+        }
+        return result;
+    }
+
+    /**
      * Parse a json input stream and returns a {@link JsonObject}
      * @param stream the stream to parse
      * @return the JsonObject
