@@ -34,6 +34,10 @@ package jme3test.ui;
 import com.jme3.app.SimpleApplication;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
+import com.jme3.ui.Narrator;
+import com.jme3.ui.Speech;
+import com.jme3.ui.SystemSpeech;
+import com.jme3.ui.UiContext;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.UiRoot;
 import com.jme3.ui.UiState;
@@ -109,7 +113,8 @@ public class TestUiWidgets extends SimpleApplication {
         TabPane tabs = new TabPane()
                 .tab("Controls", controls(screen))
                 .tab("Lists", lists())
-                .tab("Charts", charts());
+                .tab("Charts", charts())
+                .tab("Accessibility", accessibility(screen.getContext()));
         tabs.css("flex: 1");
         screen.add(menus(screen), tabs);
     }
@@ -184,6 +189,46 @@ public class TestUiWidgets extends SimpleApplication {
                 .add(choices, text, new UiElement().css("gap: 16px")
                         .add(card("Color", picker).css("flex: none"),
                                 card("Date and time", new DateTimeField(LocalDateTime.now())).css("flex: none")));
+    }
+
+    // ------------------------------------------------------- accessibility
+
+    private UiElement accessibility(UiContext context) {
+        Slider size = new Slider(1, 2, 0.1f, 1);
+        size.onChange(context::setTextScale);
+        Switch contrast = new Switch("High contrast", false);
+        contrast.onChange(context::setHighContrast);
+        Switch motion = new Switch("Less motion", false);
+        motion.onChange(context::setReducedMotion);
+        Label spoken = new Label("Nothing yet");
+        SystemSpeech voice = new SystemSpeech();
+        Narrator narrator =
+                new Narrator(
+                        new Speech() {
+                            @Override
+                            public void speak(String text, boolean interrupt) {
+                                spoken.setText(text);
+                                voice.speak(text, interrupt);
+                            }
+
+                            @Override
+                            public void stop() {
+                                voice.stop();
+                            }
+                        });
+        Switch speaking = new Switch("Narrator", false);
+        speaking.onChange(on -> context.setNarrator(on ? narrator : null));
+        return new UiElement()
+                .css("flex-direction: row; gap: 16px; padding: 16px; align-items: start")
+                .add(
+                        card(
+                                "Settings",
+                                new Label("Size of texts"),
+                                size,
+                                contrast,
+                                motion,
+                                speaking),
+                        card("Spoken last", spoken));
     }
 
     // --------------------------------------------------------------- lists

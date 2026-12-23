@@ -13,6 +13,7 @@ import org.jmonkeyengine.games.jaime.worlds.harbor.HarborRules;
 import org.jmonkeyengine.games.jaime.worlds.canopy.CanopyRules;
 import org.jmonkeyengine.games.jaime.worlds.maestro.MaestroRules;
 import org.jmonkeyengine.games.jaime.worlds.mangocove.MangoCoveRules;
+import org.jmonkeyengine.games.jaime.worlds.circus.CircusRules;
 import org.jmonkeyengine.games.jaime.worlds.clockwork.CarnivalRules;
 import org.jmonkeyengine.games.jaime.worlds.monastery.MonasteryRules;
 import org.jmonkeyengine.games.jaime.worlds.frostcap.FrostRules;
@@ -40,6 +41,8 @@ public class WorldRules {
             case "harbor-test" -> new HarborRules(true);
             case "BigPinch" -> new PinchRules(false);
             case "pinch-test" -> new PinchRules(true);
+            case "AirshipCircus" -> new CircusRules(false);
+            case "circus-test" -> new CircusRules(true);
             case "MoonStage" -> new MaestroRules(false);
             case "maestro-test" -> new MaestroRules(true);
             case "SunkenTemple" -> new TempleRules(false);
@@ -106,6 +109,11 @@ public class WorldRules {
     /** How many seconds a word in a script may take before the script gives it up. */
     public float patience(String word) {
         return 12;
+    }
+
+    /** False for a marker that should be left out. */
+    public boolean wants(Level.Marker marker) {
+        return true;
     }
 
     /**

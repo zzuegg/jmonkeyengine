@@ -63,6 +63,13 @@ public struct VisibleMeshlet {
 /** Meshlets have up to 64 vertices, so an index holds the visible meshlet above 6 bits. */
 public static const uint VERTEX_BITS = 6;
 
+/**
+ * Mesh shaders draw no list of triangles. Then the number of a triangle holds
+ * the visible meshlet above these bits, and the list contains only NO_LIST.
+ */
+public static const uint TRIANGLE_BITS = 7;
+public static const uint NO_LIST = 0xffffffff;
+
 /** Everything about all meshes, in units of 4 bytes. */
 public StructuredBuffer<uint> m_VisibilityGeometry;
 
@@ -216,6 +223,67 @@ public float3 loadPosition(Instance instance, uint vertex) {
     return VertexPose(instance, instance.pose, vertex).movePoint(loadFloat3(instance.positions + vertex * 3));
 }
 
+/** A triangle that was drawn. */
+public struct DrawnTriangle {
+    /** The index in the list of visible meshlets. */
+    public uint visible;
+    /** The corners in the list of triangles, or if hasList is false, the triangle of the meshlet. */
+    uint place;
+    uint firstCorner;
+    bool hasList;
+
+    /**
+     * @param number what the visibility buffer contains
+     */
+    public __init(uint number, StructuredBuffer<uint> list) {
+        hasList = list[0] != NO_LIST;
+        if (hasList) {
+            place = number * 3;
+            uint first = list[place];
+            visible = first >> VERTEX_BITS;
+            firstCorner = first & ((1u << VERTEX_BITS) - 1);
+        } else {
+            visible = number >> TRIANGLE_BITS;
+            place = number & ((1u << TRIANGLE_BITS) - 1);
+            firstCorner = 0;
+        }
+    }
+
+    /** Returns the three vertices of the meshlet. */
+    public uint3 corners(Meshlet meshlet, StructuredBuffer<uint> list) {
+        if (!hasList) {
+            return meshlet.triangle(place);
+        }
+        uint2 others = uint2(list[place + 1], list[place + 2]) & ((1u << VERTEX_BITS) - 1);
+        return uint3(firstCorner, others);
+    }
+};
+
+/**
+ * Tests whether a triangle can cover the center of a pixel.
+ *
+ * @param flags those of the instance
+ */
+public bool isTriangleVisible(float4 a, float4 b, float4 c, uint flags, float2 viewportSize) {
+    if ((flags & CULL_BACK_FACES) != 0) {
+        float facing = determinant(float3x3(a.xyw, b.xyw, c.xyw));
+        if (((flags & MIRRORED) != 0 ? -facing : facing) <= 0) {
+            return false;
+        }
+    }
+    if (a.w <= 0 || b.w <= 0 || c.w <= 0) {
+        return true; // crosses the plane of the camera
+    }
+    // Pixel centers are at integers here.
+    float2 pa = (a.xy / a.w * 0.5 + 0.5) * viewportSize - 0.5;
+    float2 pb = (b.xy / b.w * 0.5 + 0.5) * viewportSize - 0.5;
+    float2 pc = (c.xy / c.w * 0.5 + 0.5) * viewportSize - 0.5;
+    // Rasterizers move vertices by up to half of 1/256 of a pixel.
+    float2 low = min(pa, min(pb, pc)) - 1.0 / 256;
+    float2 high = max(pa, max(pb, pc)) + 1.0 / 256;
+    return all(high >= 0) && all(low <= viewportSize - 1) && all(ceil(low) <= floor(high));
+}
+
 /** Returns a position in mesh space, for a matrix that has an inverse. */
 public float3 inverseTransformPoint(float4 rows[3], float3 position) {
     float3 p = position - float3(rows[0].w, rows[1].w, rows[2].w);
@@ -252,6 +320,17 @@ public static const uint COUNT_FIRST_ROUND = 20;
 public static const uint COUNT_HIDDEN = 21;
 /** Like ARGS_DRAW, for objects with holes. */
 public static const uint ARGS_DRAW_MASKED = 22;
+
+// Mesh shaders draw the visible meshlets directly. Those with holes are in the
+// second part of the list, and have numbers of their own.
+
+/** Work groups for the first round, and then the second. Each has those without holes first. */
+public static const uint ARGS_MESH = 32;
+/** Like COUNT_VISIBLE and COUNT_FIRST_ROUND, for objects with holes. */
+public static const uint COUNT_VISIBLE_MASKED = 44;
+public static const uint COUNT_FIRST_ROUND_MASKED = 45;
+/** Where the second part starts. */
+public static const uint FIRST_MASKED_MESHLET = 46;
 
 /** The size in pixels of the squares that materials are drawn in. */
 public static const int MATERIAL_TILE_SIZE = 16;

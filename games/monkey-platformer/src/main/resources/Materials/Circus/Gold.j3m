@@ -1,0 +1,7 @@
+Material Gold : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.98 0.6 0.15 1.0
+        Roughness : 0.34
+        Metallic : 0.45
+    }
+}

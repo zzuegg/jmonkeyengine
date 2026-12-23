@@ -1,0 +1,10 @@
+Material GearPlate : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 1.3 1.3 1.3 1.0
+        Metallic : 0.4
+        Roughness : 0.42
+        BaseColorMap : Repeat Textures/Props/GearPlate.jpg
+        NormalMap : Repeat Textures/Props/GearPlateNormal.jpg
+        NormalType : 1.0
+    }
+}

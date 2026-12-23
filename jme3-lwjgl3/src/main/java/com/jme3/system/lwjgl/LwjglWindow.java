@@ -601,8 +601,10 @@ public abstract class LwjglWindow extends LwjglContext implements Runnable {
         SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, settings.getDepthBits());
         SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, settings.getStencilBits());
         SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, settings.getAlphaBits());
-        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, settings.getSamples() > 0 ? 1 : 0);
-        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, Math.max(settings.getSamples(), 0));
+        // The blit frame buffer has the samples. In the window too, they would only waste memory.
+        int windowSamples = useBlitFramebuffer() ? 0 : Math.max(settings.getSamples(), 0);
+        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, windowSamples > 0 ? 1 : 0);
+        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, windowSamples);
 
         if (settings.getBitsPerPixel() == 24) {
             SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);

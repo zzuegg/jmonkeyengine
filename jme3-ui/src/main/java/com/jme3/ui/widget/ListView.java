@@ -34,6 +34,7 @@ package com.jme3.ui.widget;
 import com.jme3.input.KeyInput;
 import com.jme3.math.Vector2f;
 import com.jme3.scene.Spatial;
+import com.jme3.ui.Narrator;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.event.EventType;
 import com.jme3.ui.event.KeyEvent;
@@ -68,6 +69,13 @@ public class ListView<T> extends ScrollPane {
     private final List<Consumer<? super T>> openListeners = new ArrayList<>();
     private final Set<T> selected = new HashSet<>();
     private List<? extends T> items = List.of();
+
+    /** The size of the rows, and the same with the larger texts that the user may want. */
+    private float givenHeight = 26;
+
+    private float givenWidth;
+    /** How much larger the rows have become since they were placed. */
+    private float grown = 1;
     private float rowHeight = 26;
     /** The smallest width of an item if several of them share a row, else 0. */
     private float tileWidth;
@@ -304,12 +312,34 @@ public class ListView<T> extends ScrollPane {
      * @return this list
      */
     public ListView<T> setTiles(float width, float height) {
-        tileWidth = width;
-        rowHeight = height;
+        givenWidth = width;
+        givenHeight = height;
+        scaleRows();
         addClass("tiles");
         countColumns(getViewWidth());
         refresh();
         return this;
+    }
+
+    /** Tells whether the size of the rows has changed. */
+    private boolean scaleRows() {
+        float scale = getTextScale();
+        float before = rowHeight;
+        // Whole units, so that all rows look the same.
+        rowHeight = scale == 1 ? givenHeight : Math.round(givenHeight * scale);
+        tileWidth = givenWidth * scale;
+        return rowHeight != before;
+    }
+
+    @Override
+    protected void onStyleChanged() {
+        super.onStyleChanged();
+        float before = rowHeight;
+        if (scaleRows()) {
+            // The same items stay in view.
+            grown *= rowHeight / before;
+            refresh();
+        }
     }
 
     private int indexOf(Object item, int hint) {
@@ -317,24 +347,26 @@ public class ListView<T> extends ScrollPane {
     }
 
     /**
-     * Sets the height of the rows.
+     * Sets the height of the rows. It grows with {@link com.jme3.ui.UiContext#setTextScale larger
+     * texts}.
      *
      * @param height the height
      * @return this list
      */
     public ListView<T> setRowHeight(float height) {
-        rowHeight = height;
+        givenHeight = height;
+        scaleRows();
         refresh();
         return this;
     }
 
     /**
-     * Returns the height of the rows.
+     * Returns the height of the rows for texts of the usual size.
      *
      * @return the height
      */
     public float getRowHeight() {
-        return rowHeight;
+        return givenHeight;
     }
 
     /**
@@ -466,8 +498,44 @@ public class ListView<T> extends ScrollPane {
         placeRows();
     }
 
+    @Override
+    protected String getSpokenValue(Narrator narrator) {
+        int index = lead.find();
+        if (index < 0) {
+            return items.isEmpty() ? narrator.translate("empty") : "";
+        }
+        for (Row row : rows) {
+            if (row.index == index && !row.stale) {
+                UiElement content = row.element.getElements().get(0);
+                String state =
+                        content.hasState("expanded")
+                                ? ", " + narrator.translate("expanded")
+                                : content.hasState("collapsed")
+                                        ? ", " + narrator.translate("collapsed")
+                                        : "";
+                return Narrator.textIn(row.element)
+                        + state
+                        + ", "
+                        + narrator.translate("{0} of {1}", index + 1, items.size());
+            }
+        }
+        // It comes when the list has scrolled there.
+        return null;
+    }
+
     /** Gives each visible item a row. */
     private void placeRows() {
+        if (grown != 1) {
+            float top = getScrollTop() * grown;
+            int chosen = lead.find();
+            float from = chosen < 0 ? -1 : topOf(chosen);
+            boolean inView = from >= top - 1 && from + rowHeight <= top + getViewHeight() * grown + 1;
+            grown = 1;
+            jumpTo(getScroll(false), top);
+            if (inView) {
+                jumpToRow(chosen, getScroll(false));
+            }
+        }
         int firstRow = Math.max(0, (int) Math.floor(getScroll(true) / rowHeight));
         int endRow = (int) Math.floor((getScroll(true) + getViewHeight()) / rowHeight) + 1;
         placeHeadings(firstRow, endRow);

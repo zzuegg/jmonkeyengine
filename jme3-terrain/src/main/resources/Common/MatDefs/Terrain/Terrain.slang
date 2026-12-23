@@ -4,6 +4,9 @@
 import Common.ShaderLib.VertexTransform;
 import Common.ShaderLib.TextureCoord;
 import Common.ShaderLib.TriPlanar;
+#ifdef STREAMING_WEIGHTS
+import Common.MatDefs.Terrain.StreamingTerrain;
+#endif
 
 // The red, green and blue channel hold the strength of the layers.
 Sampler2D m_Alpha;
@@ -58,7 +61,11 @@ float4 sampleLayer(Sampler2D map, Varyings input, float scale) {
 
 [shader("fragment")]
 float4 fragmentMain(Varyings input) : SV_Target {
+#ifdef STREAMING_WEIGHTS
+    float4 weights = readTerrainWeights(m_Alpha, input.texCoord);
+#else
     float4 weights = m_Alpha.Sample(input.texCoord);
+#endif
     // Each layer covers those before it.
     float4 color = sampleLayer(m_Tex1, input, m_Tex1Scale) * weights.r;
     color = lerp(color, sampleLayer(m_Tex2, input, m_Tex2Scale), weights.g);

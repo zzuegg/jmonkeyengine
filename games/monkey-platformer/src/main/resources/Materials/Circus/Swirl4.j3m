@@ -1,0 +1,6 @@
+Material Swirl4 : Common/MatDefs/Misc/Unshaded.j3md {
+    MaterialParameters {
+        ColorMap : Textures/Circus/Swirl.png
+        Color : 1.17 0.31 1.54 1.0
+    }
+}

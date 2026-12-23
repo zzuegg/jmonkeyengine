@@ -20,7 +20,11 @@ public final class RaceEvent {
         /** Another bridge is open now. */
         GONG,
         /** The leader began a lap, which changes some tracks. */
-        STAGE
+        STAGE,
+        /** The value is 1 when carousels and gears turn in their first direction again, otherwise -1. */
+        TURNED_AROUND,
+        /** The weight of a giant clock has hit a kart. */
+        PENDULUM_HIT
     }
 
     public final Type type;

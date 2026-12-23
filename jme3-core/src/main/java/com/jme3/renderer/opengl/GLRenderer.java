@@ -100,6 +100,8 @@ public final class GLRenderer implements Renderer {
     private final IntBuffer intBuf16 = BufferUtils.createIntBuffer(16);
     private final RenderContext context = new RenderContext();
     private final boolean[] vertexAttribDivisorsInvalid = new boolean[context.boundAttribs.length];
+    /** Which part of its buffer each attribute slot reads, for example the row of a matrix. */
+    private final int[] boundAttribParts = new int[context.boundAttribs.length];
     private final NativeObjectManager objManager = new NativeObjectManager();
     private final EnumSet<Caps> caps = EnumSet.noneOf(Caps.class);
     private final EnumMap<Limits, Integer> limits = new EnumMap<>(Limits.class);
@@ -4372,7 +4374,14 @@ public final class GLRenderer implements Renderer {
                 context.boundAttribDivisors[slot] = instanceSpan;
             }
         }
-        if (attribs[loc]==null||attribs[loc].get() != vb) {
+        // Another shader can have the same matrix at another location, or other attributes
+        // in some of its slots.
+        boolean bound = true;
+        for (int i = 0; i < slotsRequired; i++) {
+            WeakReference<VertexBuffer> slotBuffer = attribs[loc + i];
+            bound &= slotBuffer != null && slotBuffer.get() == vb && boundAttribParts[loc + i] == i;
+        }
+        if (!bound) {
             // NOTE: Use id from interleaved buffer if specified
             int bufId = idb != null ? idb.getId() : vb.getId();
             assert bufId != -1;
@@ -4413,6 +4422,7 @@ public final class GLRenderer implements Renderer {
             for (int i = 0; i < slotsRequired; i++) {
                 int slot = loc + i;
                 attribs[slot] = vb.getWeakRef();
+                boundAttribParts[slot] = i;
             }
         }
         if (debug && caps.contains(Caps.GLDebug)) {

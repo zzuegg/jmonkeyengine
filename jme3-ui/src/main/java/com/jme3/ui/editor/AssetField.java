@@ -31,6 +31,7 @@
  */
 package com.jme3.ui.editor;
 
+import com.jme3.ui.Narrator;
 import com.jme3.ui.event.EventType;
 import com.jme3.ui.event.PointerEvent;
 import com.jme3.ui.widget.Button;
@@ -134,6 +135,11 @@ public class AssetField extends ValueElement<String> {
     @Override
     protected String accept(String next) {
         return next == null ? "" : next;
+    }
+
+    @Override
+    protected String getSpokenValue(Narrator narrator) {
+        return label.getText();
     }
 
     @Override

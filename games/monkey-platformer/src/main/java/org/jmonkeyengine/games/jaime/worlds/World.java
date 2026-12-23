@@ -18,7 +18,8 @@ public enum World {
     FROSTCAP_SPRINGS("FrostcapSprings", "Frostcap Springs", "It starts with one snowball", 32, 9),
     CLOCKWORK_CARNIVAL("ClockworkCarnival", "Clockwork Carnival", "You are your own best partner", 42, 9),
     SHIFTING_DUNES("ShiftingDunes", "Shifting Dunes", "Walk where the shadows fall", 52, 9),
-    CLOUD_MONASTERY("CloudMonastery", "Cloud Monastery", "Paint the wind and ride it", 60, 9);
+    CLOUD_MONASTERY("CloudMonastery", "Cloud Monastery", "Paint the wind and ride it", 60, 9),
+    AIRSHIP_CIRCUS("AirshipCircus", "Airship Circus", "Every hat leads to another hat", 68, 6);
 
     private final String level;
     private final String title;
@@ -45,6 +46,11 @@ public enum World {
 
     public String getMotto() {
         return motto;
+    }
+
+    /** How many lanterns can be found in it. */
+    public int getHeldLanterns() {
+        return holds;
     }
 
     /**

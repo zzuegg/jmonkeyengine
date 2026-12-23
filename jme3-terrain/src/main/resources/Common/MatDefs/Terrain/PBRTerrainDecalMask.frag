@@ -1,4 +1,5 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
+#import "Common/MatDefs/Terrain/TerrainWeights.glsllib"
 
 // Draws which layers of decals terrain does not receive. See DecalLayers.
 // It must leave out the same pixels as Modular/PBRTerrainSurface.glsllib.
@@ -20,7 +21,7 @@ void main() {
     #ifdef HAS_HOLES
         float transparency = 1.0;
         #ifdef ALPHAMAP
-            transparency = texture2D(m_AlphaMap, texCoord).r;
+            transparency = TerrainWeights_read(m_AlphaMap, texCoord).r;
         #endif
         if (transparency > 0.01) {
             discard;

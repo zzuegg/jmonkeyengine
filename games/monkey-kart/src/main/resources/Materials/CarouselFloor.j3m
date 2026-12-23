@@ -1,0 +1,10 @@
+Material CarouselFloor : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 1.0 1.0 1.0 1.0
+        Metallic : 0
+        Roughness : 0.5
+        BaseColorMap : Textures/Props/CarouselFloor.jpg
+        NormalMap : Textures/Props/CarouselFloorNormal.jpg
+        NormalType : 1.0
+    }
+}

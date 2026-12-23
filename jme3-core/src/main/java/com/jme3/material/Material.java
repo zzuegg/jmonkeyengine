@@ -1217,6 +1217,24 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
         renderer.drawIndirect(mode, indices, arguments, offset);
     }
 
+    /**
+     * Draws with this material, whose current technique must have a mesh
+     * shader, with the number of work groups taken from a buffer. World
+     * parameters that depend on an object are undefined.
+     *
+     * @param renderManager the render manager (not null)
+     * @param arguments the buffer that holds the number of work groups (not null)
+     * @param offset where it starts in the buffer, in bytes
+     * @see Renderer#drawMeshTasksIndirect(BufferObject, int)
+     */
+    public void drawMeshTasksIndirect(RenderManager renderManager, BufferObject arguments, int offset) {
+        Shader shader = prepareShader(renderManager);
+        Renderer renderer = renderManager.getRenderer();
+        updateRenderState(null, renderManager, renderer, technique.getDef());
+        renderer.setShader(shader);
+        renderer.drawMeshTasksIndirect(arguments, offset);
+    }
+
     /** Selects the shader and sets its parameters, for use without a geometry. */
     private Shader prepareShader(RenderManager renderManager) {
         if (defVersion != def.getVersion()) {

@@ -11,21 +11,18 @@ Your existing game keeps working: the new parts are optional, and each one is tu
 |---|---|---|
 | Vulkan | A second renderer beside OpenGL. Same scenes, materials and shaders | [Vulkan](vulkan.md) |
 | Shaders | Write shaders once in Slang, for Vulkan, OpenGL and OpenGL ES | [Slang materials](slang-materials.md) |
+| Lighting | Choose how a scene is lit: hundreds of lights, soft shadows, reflections, fog, bloom, and techniques of your own | [Frame graph and lighting](lighting.md) |
 | Assets | Load in the background, reload changed files, stream textures, more of glTF, KTX2, levels of detail | [Assets and streaming](assets.md) |
 | Animation | State machines, blending, feet on stairs, swinging tails, crowds | [Animation and crowds](animation.md) |
+| Worlds and effects | Endless terrain, forests, sky and clouds, ocean, particles, decals | [Worlds and effects](worlds.md) |
+| User interfaces | Menus, game displays, panels in the 3D world, editors | [User interfaces](user-interfaces.md) |
 | Physics | Jolt Physics behind the classes you know | [Physics with Jolt](physics.md) |
 | Networking | One encrypted UDP connection, objects in sync, prediction | [Networking](networking.md) |
 | Audio and input | Volume groups, sounds behind walls, text input, menus with a gamepad | [Audio and input](audio-and-input.md) |
 | Threads | Update controls and app states on all processor cores | [Multi-threading](multi-threading.md) |
 
-These areas are still changing. Until they have a guide, start with their examples:
-
-| Area | Where to look |
-|---|---|
-| Frame graph, lighting, shadows, bloom, reflections | `jme3test.post.TestFrameGraph`, `jme3test.light.TestDeferredLighting`, `jme3test.light.TestSunShadows` |
-| User interfaces | [jme3-ui](../jme3-ui/README.md), `jme3test.ui.TestUiGame`, `jme3test.ui.TestUiEditor` |
-| Large terrain, grass and trees | `jme3test.terrain.StreamingTerrainTest`, `jme3test.terrain.VegetationTest` |
-| Sky, ocean, particles, decals | `jme3test.post.TestAtmosphere`, `jme3test.water.TestOcean`, `jme3test.effect.TestGpuParticles`, `jme3test.effect.TestDecals` |
+The areas with the most changes at the moment are lighting, user interfaces and worlds. Their guides describe what works
+today, and new parts will be added.
 
 Run an example with
 
