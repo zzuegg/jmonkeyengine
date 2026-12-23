@@ -255,6 +255,59 @@ public final class Axis {
         max = round && Float.isNaN(fixedMax) ? (float) Math.ceil(high / step - 1e-4f) * step : high;
     }
 
+    /**
+     * Gives two axes beside the same plot the same lines, and the same place for
+     * zero if both show it. Does nothing if one of them has a range or powers of
+     * ten that can't be moved.
+     */
+    static void align(Axis a, float[] rangeA, Axis b, float[] rangeB) {
+        if (!a.isFree() || !b.isFree()) {
+            return;
+        }
+        double[] first = a.wanted(rangeA);
+        double[] second = b.wanted(rangeB);
+        if (a.min <= 0 && a.max >= 0 && b.min <= 0 && b.max >= 0) {
+            long under = Math.max(Math.round(-a.min / (double) a.step), Math.round(-b.min / (double) b.step));
+            long above = Math.max(Math.round(a.max / (double) a.step), Math.round(b.max / (double) b.step));
+            a.showAroundZero(first, under, above);
+            b.showAroundZero(second, under, above);
+        } else {
+            long lines = Math.max(Math.round((a.max - (double) a.min) / a.step),
+                    Math.round((b.max - (double) b.min) / b.step));
+            a.showSteps(first, lines);
+            b.showSteps(second, lines);
+        }
+    }
+
+    private boolean isFree() {
+        return !logarithmic && Float.isNaN(fixedMin) && Float.isNaN(fixedMax);
+    }
+
+    /** Returns the range of the data, or the one around it if it has no size. */
+    private double[] wanted(float[] range) {
+        return range[1] - range[0] > Math.abs(range[1]) * 1e-6f ? new double[]{range[0], range[1]}
+                : new double[]{min, max};
+    }
+
+    private void showAroundZero(double[] range, long under, long above) {
+        double rough = Math.max(above > 0 ? range[1] / above : 0, under > 0 ? -range[0] / under : 0);
+        step = niceStep((float) rough);
+        min = -under * step;
+        max = above * step;
+    }
+
+    private void showSteps(double[] range, long lines) {
+        float size = niceStep((float) ((range[1] - range[0]) / lines));
+        double start = Math.floor(range[0] / size + 1e-4);
+        while ((start + lines) * size < range[1] - size * 1e-3) {
+            size = niceStep(size * 1.5f);
+            start = Math.floor(range[0] / size + 1e-4);
+        }
+        step = size;
+        min = (float) (start * size);
+        max = (float) ((start + lines) * size);
+    }
+
     private void fitPowers(float low, float high, int steps, boolean round) {
         min = low > 0 ? low : high > 0 ? high * 1e-3f : 1;
         max = high > min ? high : min * 10;

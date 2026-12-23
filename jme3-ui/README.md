@@ -102,7 +102,7 @@ Interaction.of(door)
 | Choose assets | `AssetLibrary`, `AssetBrowser`, `AssetField` |
 | Edit many things of the same kind | `Table`, whose columns can be moved, hidden, pinned and edited, and whose rows can be grouped (`Table.groupBy`) |
 | Connect things | `NodeGraph` |
-| Show numbers | `Chart`, `PieChart`, `HeatMap` |
+| Show numbers | `Chart` (with an axis on the right for `addRight`), `PieChart`, `HeatMap` |
 | Find out why a frame is slow | `PerformancePanel`, `ProfilePanel` |
 | Animate | `Timeline`, `Curve` with `CurveEditor`, `Gradient` with `GradientField` |
 | Undo | `History`, which all of these take |

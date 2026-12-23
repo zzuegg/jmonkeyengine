@@ -49,6 +49,7 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 /**
@@ -62,6 +63,11 @@ import java.util.TreeMap;
  * <p>Style sheets call it "chart", and what is in it "chart-legend",
  * "legend-item", "chart-plot" and "chart-tip". The "series-colors" style gives
  * the series their colors, and "grid-color" is for the lines behind them.
+ *
+ * <p>Values of another kind, such as a temperature beside a speed, can have an
+ * axis of their own on the right side: {@link #addRight(Series)}. Two scales in
+ * one plot suggest a connection that may not exist, so two charts are often the
+ * better choice.
  */
 public class Chart extends UiElement implements UiRoot.Updating {
 
@@ -71,8 +77,10 @@ public class Chart extends UiElement implements UiRoot.Updating {
     private static final class Reference {
         private final float value;
         private final String text;
+        private final Axis axis;
 
-        private Reference(float value, String text) {
+        private Reference(float value, String text, Axis axis) {
+            this.axis = axis;
             this.value = value;
             this.text = text;
         }
@@ -84,6 +92,12 @@ public class Chart extends UiElement implements UiRoot.Updating {
     private final Map<Series, Integer> colorPlaces = new IdentityHashMap<>();
     private final Axis xAxis = new Axis();
     private final Axis yAxis = new Axis();
+    private final Axis rightAxis = new Axis();
+    /** The series of the axis on the right. */
+    private final Set<Series> onRight = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Map<Series, UiElement> legendItems = new IdentityHashMap<>();
+    /** Moves the names of the series of the right axis to its side. */
+    private final UiElement legendGap = new UiElement("legend-gap");
     private final UiElement legend = new UiElement("chart-legend");
     private final UiElement plot = new UiElement("chart-plot");
     private final UiElement tip = new UiElement("chart-tip");
@@ -186,11 +200,40 @@ public class Chart extends UiElement implements UiRoot.Updating {
             added.setShown(!added.isShown());
             item.setState("off", !added.isShown());
         });
-        legend.add(item);
+        legendItems.put(added, item);
+        arrangeLegend();
         // A single series is named by the title around the chart.
         legend.setShown(series.size() > 1);
         requestLayout();
         return this;
+    }
+
+    /**
+     * Adds a series whose values belong to the axis on the right side.
+     *
+     * @param added the series, which can change later
+     * @return this chart
+     */
+    public Chart addRight(Series added) {
+        onRight.add(added);
+        return add(added);
+    }
+
+    private void arrangeLegend() {
+        legend.detachAllChildren();
+        for (Series s : series) {
+            if (!onRight.contains(s)) {
+                legend.add(legendItems.get(s));
+            }
+        }
+        if (!onRight.isEmpty()) {
+            legend.add(legendGap);
+            for (Series s : series) {
+                if (onRight.contains(s)) {
+                    legend.add(legendItems.get(s));
+                }
+            }
+        }
     }
 
     /**
@@ -203,7 +246,9 @@ public class Chart extends UiElement implements UiRoot.Updating {
         if (index >= 0) {
             series.remove(index);
             colorPlaces.remove(removed);
-            legend.detachChildAt(index);
+            onRight.remove(removed);
+            legendItems.remove(removed);
+            arrangeLegend();
             legend.setShown(series.size() > 1);
             requestLayout();
         }
@@ -262,12 +307,45 @@ public class Chart extends UiElement implements UiRoot.Updating {
     }
 
     /**
-     * Returns the vertical axis.
+     * Returns the vertical axis, which is on the left.
      *
      * @return the axis (not null)
      */
     public Axis getYAxis() {
         return yAxis;
+    }
+
+    /**
+     * Returns the vertical axis on the right, which is only shown if a series
+     * uses it. Without a range or a logarithmic axis, it has its lines at the same
+     * places as the one on the left, and zero as well if both show it.
+     *
+     * @return the axis (not null)
+     */
+    public Axis getRightAxis() {
+        return rightAxis;
+    }
+
+    private Axis axisOf(Series s) {
+        return onRight.contains(s) ? rightAxis : yAxis;
+    }
+
+    /** Tells whether something that is shown now belongs to an axis. */
+    private boolean isUsed(Axis axis) {
+        for (Series s : series) {
+            if (s.isShown() && axisOf(s) == axis) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isRightShown() {
+        return rightAxis.isShown() && isUsed(rightAxis);
+    }
+
+    private boolean isLeftShown() {
+        return yAxis.isShown() && (isUsed(yAxis) || !isUsed(rightAxis));
     }
 
     /**
@@ -315,9 +393,29 @@ public class Chart extends UiElement implements UiRoot.Updating {
      * @return this chart
      */
     public Chart addReference(float value, String text) {
-        references.add(new Reference(value, text));
+        references.add(new Reference(value, text, yAxis));
         requestLayout();
         return this;
+    }
+
+    /**
+     * Draws a dashed line at a value of the axis on the right.
+     *
+     * @param value the value
+     * @param text the text beside the line
+     * @return this chart
+     */
+    public Chart addRightReference(float value, String text) {
+        references.add(new Reference(value, text, rightAxis));
+        requestLayout();
+        return this;
+    }
+
+    private List<Reference> shownReferences() {
+        List<Reference> result = new ArrayList<>(references);
+        result.removeIf(r -> r.axis == rightAxis && !isUsed(rightAxis) || r.axis == yAxis && !isUsed(yAxis)
+                && isUsed(rightAxis));
+        return result;
     }
 
     /**
@@ -413,7 +511,7 @@ public class Chart extends UiElement implements UiRoot.Updating {
             int i = s.isShown() ? s.nearest(x, xAxis) : -1;
             if (i >= 0 && Float.isFinite(s.getY(i)) && Math.abs(xAxis.toPart(s.getX(i)) - xAxis.toPart(x)) <= 0.05f) {
                 Label name = new Label(s.getName());
-                Label value = new Label(yAxis.valueText(s.getY(i)));
+                Label value = new Label(axisOf(s).valueText(s.getY(i)));
                 name.addClass("dim").css("flex: 1");
                 value.addClass("value");
                 tip.add(new UiElement("tip-row").add(new Swatch(s), name, value));
@@ -442,7 +540,7 @@ public class Chart extends UiElement implements UiRoot.Updating {
     }
 
     private int version() {
-        int v = xAxis.getVersion() * 31 + yAxis.getVersion();
+        int v = (xAxis.getVersion() * 31 + yAxis.getVersion()) * 31 + rightAxis.getVersion();
         for (Series s : series) {
             v = v * 31 + s.getVersion();
         }
@@ -474,37 +572,42 @@ public class Chart extends UiElement implements UiRoot.Updating {
     private void fitAxes(float width, float height) {
         float minX = Float.POSITIVE_INFINITY;
         float maxX = Float.NEGATIVE_INFINITY;
-        float minY = Float.POSITIVE_INFINITY;
-        float maxY = Float.NEGATIVE_INFINITY;
+        float[] left = {Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY};
+        float[] right = left.clone();
         boolean bars = false;
-        boolean zero = false;
+        boolean leftZero = false;
+        boolean rightZero = false;
         for (Series s : series) {
             if (!s.isShown()) {
                 continue;
             }
             bars |= s.getKind() == Series.Kind.BAR;
             // The length of bars and areas is what they say, so they start at zero.
-            zero |= s.getKind() == Series.Kind.BAR || s.getKind() == Series.Kind.AREA;
+            boolean zero = s.getKind() == Series.Kind.BAR || s.getKind() == Series.Kind.AREA;
+            Axis axis = axisOf(s);
+            leftZero |= zero && axis == yAxis;
+            rightZero |= zero && axis == rightAxis;
+            float[] range = axis == yAxis ? left : right;
             boolean stack = isStackable(s);
             for (int i = 0; i < s.size(); i++) {
                 float y = s.getY(i);
-                if (!yAxis.accepts(y) || !xAxis.accepts(s.getX(i))) {
+                if (!axis.accepts(y) || !xAxis.accepts(s.getX(i))) {
                     continue;
                 }
                 minX = Math.min(minX, s.getX(i));
                 maxX = Math.max(maxX, s.getX(i));
                 float top = stack ? y + stackBelow(s, i) : y;
-                minY = Math.min(minY, top);
-                maxY = Math.max(maxY, top);
+                include(range, top);
             }
         }
-        for (Reference r : references) {
-            minY = Math.min(minY, r.value);
-            maxY = Math.max(maxY, r.value);
+        for (Reference r : shownReferences()) {
+            include(r.axis == yAxis ? left : right, r.value);
         }
-        if (zero && !yAxis.isLogarithmic()) {
-            minY = Math.min(0, minY);
-            maxY = Math.max(0, maxY);
+        if (leftZero && !yAxis.isLogarithmic()) {
+            include(left, 0);
+        }
+        if (rightZero && !rightAxis.isLogarithmic()) {
+            include(right, 0);
         }
         if (bars && maxX >= minX) {
             float half = closestBars() * 0.5f;
@@ -519,7 +622,17 @@ public class Chart extends UiElement implements UiRoot.Updating {
         if (!Float.isNaN(zoomMin)) {
             xAxis.show(zoomMin, zoomMax, steps, false);
         }
-        yAxis.fit(minY, maxY, Math.max(2, (int) (height / 44)), true);
+        int lines = Math.max(2, (int) (height / 44));
+        yAxis.fit(left[0], left[1], lines, true);
+        rightAxis.fit(right[0], right[1], lines, true);
+        if (left[0] <= left[1] && right[0] <= right[1]) {
+            Axis.align(yAxis, left, rightAxis, right);
+        }
+    }
+
+    private static void include(float[] range, float value) {
+        range[0] = Math.min(range[0], value);
+        range[1] = Math.max(range[1], value);
     }
 
     /** The sum of the series below a stacked one, at one of its points. */
@@ -531,7 +644,7 @@ public class Chart extends UiElement implements UiRoot.Updating {
             if (other == s) {
                 break;
             }
-            if (isStackable(other) && other.getKind() == s.getKind() && index < other.size()) {
+            if (isStackable(other) && other.getKind() == s.getKind() && axisOf(other) == axisOf(s) && index < other.size()) {
                 float y = other.getY(index);
                 boolean sameSide = s.getKind() != Series.Kind.BAR || y >= 0 == up;
                 sum += Float.isFinite(y) && sameSide ? y : 0;
@@ -544,8 +657,8 @@ public class Chart extends UiElement implements UiRoot.Updating {
         return xAxis.toPart(x) * plot.getWidth();
     }
 
-    private float toPlotY(float y) {
-        return (1 - yAxis.toPart(y)) * plot.getHeight();
+    private float toPlotY(float y, Axis axis) {
+        return (1 - axis.toPart(y)) * plot.getHeight();
     }
 
     private float toDataX(float px) {
@@ -578,38 +691,64 @@ public class Chart extends UiElement implements UiRoot.Updating {
         float line = text("0").getLineHeight();
         float under = xAxis.isShown() ? line + 4 : 0;
         // Half a line above the plot, for the text of the uppermost grid line.
-        float over = yAxis.isShown() ? Math.round(line * 0.5f) : 0;
+        float over = isLeftShown() || isRightShown() ? Math.round(line * 0.5f) : 0;
         float height = Math.max(1, top + contentHeight - y - under - over);
         fitAxes(contentWidth, height);
-        float beside = 0;
-        if (yAxis.isShown()) {
-            for (float v : yAxis.ticks()) {
-                beside = Math.max(beside, text(yAxis.tickText(v)).getWidth());
-            }
-            beside = (float) Math.ceil(beside) + GAP;
-        }
-        plot.arrange(left + beside, y + over, Math.max(1, contentWidth - beside), height);
+        float before = isLeftShown() ? roomFor(yAxis) : 0;
+        float behind = isRightShown() ? roomFor(rightAxis) : 0;
+        plot.arrange(left + before, y + over, Math.max(1, contentWidth - before - behind), height);
         marks.requestPaint();
         cursor.requestPaint();
         requestPaint();
     }
 
+    private float roomFor(Axis axis) {
+        float width = 0;
+        for (float v : axis.ticks()) {
+            width = Math.max(width, text(axis.tickText(v)).getWidth());
+        }
+        return (float) Math.ceil(width) + GAP;
+    }
+
     // ------------------------------------------------------------- drawing
+
+    /** Writes the numbers of a vertical axis. Only one of two has lines, so that there are not too many. */
+    private void paintAxis(Painter painter, Axis axis, boolean lines) {
+        ColorRGBA ink = getStyle(Styles.COLOR);
+        ColorRGBA color = new ColorRGBA(ink.r, ink.g, ink.b, ink.a * 0.62f);
+        if (isLeftShown() && isRightShown()) {
+            // The color says which line the numbers are for, if there is just one.
+            List<Series> of = new ArrayList<>(series);
+            of.removeIf(s -> !s.isShown() || axisOf(s) != axis);
+            color = of.size() == 1 ? colorOf(of.get(0)) : color;
+        }
+        Paint grid = Paint.color(getStyle(Styles.GRID_COLOR));
+        float left = plot.getX();
+        float right = left + plot.getWidth();
+        for (float v : axis.ticks()) {
+            float y = plot.getY() + Math.min(plot.getHeight() - 1, Math.round(toPlotY(v, axis)));
+            if (lines) {
+                painter.rect(left, y, plot.getWidth(), 1, grid);
+            } else {
+                painter.rect(right, y, 4, 1, grid);
+            }
+            TextLayout t = text(axis.tickText(v));
+            float x = axis == yAxis ? (float) Math.floor(left - GAP - t.getWidth()) : (float) Math.ceil(right + GAP);
+            painter.text(t, x, y - Math.round(t.getHeight() * 0.5f), color);
+        }
+    }
 
     @Override
     protected void paintContent(Painter painter) {
-        ColorRGBA grid = getStyle(Styles.GRID_COLOR);
         ColorRGBA ink = getStyle(Styles.COLOR);
         ColorRGBA dim = new ColorRGBA(ink.r, ink.g, ink.b, ink.a * 0.62f);
         float left = plot.getX();
         float top = plot.getY();
-        if (yAxis.isShown()) {
-            for (float v : yAxis.ticks()) {
-                float y = top + Math.min(plot.getHeight() - 1, Math.round(toPlotY(v)));
-                painter.rect(left, y, plot.getWidth(), 1, Paint.color(grid));
-                TextLayout t = text(yAxis.tickText(v));
-                painter.text(t, (float) Math.floor(left - GAP - t.getWidth()), y - Math.round(t.getHeight() * 0.5f), dim);
-            }
+        if (isLeftShown()) {
+            paintAxis(painter, yAxis, true);
+        }
+        if (isRightShown()) {
+            paintAxis(painter, rightAxis, !isLeftShown());
         }
         if (xAxis.isShown()) {
             float y = top + plot.getHeight() + 4;
@@ -637,8 +776,9 @@ public class Chart extends UiElement implements UiRoot.Updating {
         }
         paintBars(p);
         ColorRGBA ink = getStyle(Styles.COLOR);
-        for (Reference r : references) {
-            float y = toPlotY(r.value);
+        List<Reference> limits = shownReferences();
+        for (Reference r : limits) {
+            float y = toPlotY(r.value, r.axis);
             p.dashedLines(6, 4, 0);
             p.line(0, y, plot.getWidth(), y, 1.5f, new ColorRGBA(ink.r, ink.g, ink.b, ink.a * 0.55f));
             p.solidLines();
@@ -650,14 +790,14 @@ public class Chart extends UiElement implements UiRoot.Updating {
                 Paint paint = Paint.color(colorOf(s));
                 for (int i = 0; i < s.size(); i++) {
                     if (Float.isFinite(s.getY(i))) {
-                        p.circle(toPlotX(s.getX(i)), toPlotY(s.getY(i)), 4, paint);
+                        p.circle(toPlotX(s.getX(i)), toPlotY(s.getY(i), axisOf(s)), 4, paint);
                     }
                 }
             }
         }
-        for (Reference r : references) {
+        for (Reference r : limits) {
             TextLayout t = text(r.text);
-            float y = toPlotY(r.value) - t.getHeight() - 2;
+            float y = toPlotY(r.value, r.axis) - t.getHeight() - 2;
             float x = plot.getWidth() - t.getWidth() - 4;
             p.text(t, Math.round(x), Math.round(y < 0 ? y + t.getHeight() + 5 : y), ink);
         }
@@ -667,6 +807,7 @@ public class Chart extends UiElement implements UiRoot.Updating {
         int from = Math.max(0, s.lowerBound(xAxis.getMin()) - 1);
         int to = Math.min(s.size(), s.lowerBound(xAxis.getMax()) + 1);
         boolean stack = area && isStackable(s);
+        Axis axis = axisOf(s);
         // Values are collected in columns that are fixed to the data, so a
         // moving chart shows the same shape in every frame.
         float column = (xAxis.scale(xAxis.getMax()) - xAxis.scale(xAxis.getMin())) / Math.max(1, plot.getWidth());
@@ -677,7 +818,7 @@ public class Chart extends UiElement implements UiRoot.Updating {
         int i = from;
         while (i < to) {
             float y = s.getY(i);
-            if (!yAxis.accepts(y) || !xAxis.accepts(s.getX(i))) {
+            if (!axis.accepts(y) || !xAxis.accepts(s.getX(i))) {
                 strip(p, s, points, below, n, area);
                 n = 0;
                 i++;
@@ -698,10 +839,10 @@ public class Chart extends UiElement implements UiRoot.Updating {
                 int at = k == 0 ? Math.min(low, high) : Math.max(low, high);
                 float base = stack ? stackBelow(s, at) : 0;
                 points[n * 2] = toPlotX(s.getX(at));
-                points[n * 2 + 1] = toPlotY(base + s.getY(at));
+                points[n * 2 + 1] = toPlotY(base + s.getY(at), axis);
                 if (stack) {
                     below[n * 2] = points[n * 2];
-                    below[n * 2 + 1] = toPlotY(base);
+                    below[n * 2 + 1] = toPlotY(base, axis);
                 }
                 n++;
             }
@@ -725,7 +866,7 @@ public class Chart extends UiElement implements UiRoot.Updating {
             if (below != null) {
                 p.band(points, below, n, paint);
             } else {
-                p.area(points, n, toPlotY(Math.max(0, yAxis.getMin())), paint);
+                p.area(points, n, toPlotY(Math.max(0, axisOf(s).getMin()), axisOf(s)), paint);
             }
         }
         p.polyline(points, n, false, 2, color);
@@ -750,10 +891,14 @@ public class Chart extends UiElement implements UiRoot.Updating {
     private void paintBars(Painter p) {
         List<Series> bars = new ArrayList<>();
         boolean touching = false;
+        boolean left = false;
+        boolean right = false;
         for (Series s : series) {
             if (s.isShown() && s.getKind() == Series.Kind.BAR) {
                 bars.add(s);
                 touching |= s.isHistogram();
+                left |= axisOf(s) == yAxis;
+                right |= axisOf(s) == rightAxis;
             }
         }
         if (bars.isEmpty()) {
@@ -761,7 +906,8 @@ public class Chart extends UiElement implements UiRoot.Updating {
         }
         float closest = closestBars();
         float slot = closest / xAxis.distance(xAxis.getMax(), xAxis.getMin()) * plot.getWidth();
-        int side = stacked ? 1 : bars.size();
+        // Values of two axes can't be added, so each has a stack.
+        int side = !stacked ? bars.size() : left && right ? 2 : 1;
         float gap = slot > 6 ? 2 : 0;
         float width = Math.max(1, Math.min(MAX_BAR, (slot * 0.8f - gap * (side - 1)) / side));
         if (slot > 6) {
@@ -774,15 +920,17 @@ public class Chart extends UiElement implements UiRoot.Updating {
         for (int b = 0; b < bars.size(); b++) {
             Series s = bars.get(b);
             Paint paint = Paint.color(colorOf(s));
+            Axis axis = axisOf(s);
+            int place = !stacked ? b : left && axis == rightAxis ? 1 : 0;
             for (int i = 0; i < s.size(); i++) {
                 float value = s.getY(i);
                 if (!Float.isFinite(value) || value == 0) {
                     continue;
                 }
                 float base = stacked ? stackBelow(s, i) : 0;
-                float y0 = toPlotY(base);
-                float y1 = toPlotY(base + value);
-                float x = toPlotX(s.getX(i)) - group * 0.5f + (stacked ? 0 : b * (width + gap));
+                float y0 = toPlotY(base, axis);
+                float y1 = toPlotY(base + value, axis);
+                float x = toPlotX(s.getX(i)) - group * 0.5f + place * (width + gap);
                 x = slot > 6 ? Math.round(x) : x;
                 boolean last = !stacked || isTopOfStack(bars, b, i);
                 // The gap between the parts of a stack belongs to the lower part.
@@ -797,9 +945,10 @@ public class Chart extends UiElement implements UiRoot.Updating {
         }
     }
 
-    private static boolean isTopOfStack(List<Series> bars, int index, int point) {
+    private boolean isTopOfStack(List<Series> bars, int index, int point) {
         for (int i = index + 1; i < bars.size(); i++) {
-            if (point < bars.get(i).size() && bars.get(i).getY(point) > 0) {
+            if (axisOf(bars.get(i)) == axisOf(bars.get(index)) && point < bars.get(i).size()
+                    && bars.get(i).getY(point) > 0) {
                 return false;
             }
         }
@@ -827,7 +976,7 @@ public class Chart extends UiElement implements UiRoot.Updating {
         for (Series s : series) {
             int i = s.isShown() && s.getKind() != Series.Kind.BAR ? s.nearest(x, xAxis) : -1;
             if (i >= 0 && s.getX(i) == x && Float.isFinite(s.getY(i))) {
-                float y = toPlotY(s.getY(i) + (isStackable(s) ? stackBelow(s, i) : 0));
+                float y = toPlotY(s.getY(i) + (isStackable(s) ? stackBelow(s, i) : 0), axisOf(s));
                 p.circle(toPlotX(x), y, 6, getStyle(Styles.BACKGROUND).isVisible() ? getStyle(Styles.BACKGROUND)
                         : Paint.color(new ColorRGBA(0.1f, 0.11f, 0.14f, 1)));
                 p.circle(toPlotX(x), y, 4, Paint.color(colorOf(s)));
