@@ -37,6 +37,7 @@ import com.jme3.math.ColorRGBA;
 import com.jme3.plugins.json.JsonElement;
 import com.jme3.plugins.json.JsonObject;
 import com.jme3.shader.VarType;
+import com.jme3.texture.image.ColorSpace;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.Collections;
@@ -87,10 +88,10 @@ public class PBRMaterialExtensionLoader implements ExtensionLoader {
                 number("specularFactor", "SpecularFactor", 1f),
                 texture("specularTexture", "SpecularFactorMap"),
                 color("specularColorFactor", "SpecularColor", ColorRGBA.White),
-                texture("specularColorTexture", "SpecularColorMap")));
+                colorTexture("specularColorTexture", "SpecularColorMap")));
         EXTENSIONS.put("KHR_materials_sheen", Arrays.asList(
                 color("sheenColorFactor", "SheenColor", ColorRGBA.Black),
-                texture("sheenColorTexture", "SheenColorMap"),
+                colorTexture("sheenColorTexture", "SheenColorMap"),
                 number("sheenRoughnessFactor", "SheenRoughness", 0f),
                 texture("sheenRoughnessTexture", "SheenRoughnessMap")));
         EXTENSIONS.put("KHR_materials_anisotropy", Arrays.asList(
@@ -110,14 +111,14 @@ public class PBRMaterialExtensionLoader implements ExtensionLoader {
                 number("diffuseTransmissionFactor", "DiffuseTransmission", 0f),
                 texture("diffuseTransmissionTexture", "DiffuseTransmissionMap"),
                 color("diffuseTransmissionColorFactor", "DiffuseTransmissionColor", ColorRGBA.White),
-                texture("diffuseTransmissionColorTexture", "DiffuseTransmissionColorMap")));
+                colorTexture("diffuseTransmissionColorTexture", "DiffuseTransmissionColorMap")));
         EXTENSIONS.put("KHR_materials_retroreflection", Arrays.asList(
                 number("retroreflectionFactor", "Retroreflection", 0f),
                 texture("retroreflectionTexture", "RetroreflectionMap")));
     }
 
     private enum Kind {
-        Number(VarType.Float), Color(VarType.Vector4), Texture(VarType.Texture2D),
+        Number(VarType.Float), Color(VarType.Vector4), Texture(VarType.Texture2D), ColorTexture(VarType.Texture2D),
         /**
          * A number that has no effect without tangents.
          */
@@ -165,6 +166,10 @@ public class PBRMaterialExtensionLoader implements ExtensionLoader {
 
     private static Property texture(String gltfName, String materialParam) {
         return new Property(Kind.Texture, gltfName, materialParam, null);
+    }
+
+    private static Property colorTexture(String gltfName, String materialParam) {
+        return new Property(Kind.ColorTexture, gltfName, materialParam, null);
     }
 
     private String extensionName;
@@ -231,11 +236,12 @@ public class PBRMaterialExtensionLoader implements ExtensionLoader {
             default:
                 JsonObject texture = json.getAsJsonObject(name);
                 boolean isNormalMap = property.kind == Kind.NormalTexture;
+                ColorSpace colorSpace = property.kind == Kind.ColorTexture ? ColorSpace.sRGB : ColorSpace.Linear;
                 return texture == null ? null : (GltfMaterialData.LazyValue) () -> {
                     if (isNormalMap) {
                         loader.requireTangents();
                     }
-                    return loader.readTexture(texture);
+                    return loader.readTexture(texture, colorSpace);
                 };
         }
         return value != null ? value : property.defaultValue;
