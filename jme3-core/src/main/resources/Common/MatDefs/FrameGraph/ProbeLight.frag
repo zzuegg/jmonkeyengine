@@ -40,10 +40,12 @@ vec3 getSky(vec3 direction) {
     }
     if (m_SkyMode == 2) {
         vec3 d = direction;
-        vec3 light = m_SkyCoefficients[0] + m_SkyCoefficients[1] * d.y + m_SkyCoefficients[2] * d.z
-                + m_SkyCoefficients[3] * d.x + m_SkyCoefficients[4] * d.y * d.x + m_SkyCoefficients[5] * d.y * d.z
+        // Light probes store what a surface receives from all sides. Their second band has 2/3 and
+        // the third one 1/4 of the light that comes from a single direction.
+        vec3 light = m_SkyCoefficients[0] + 1.5 * (m_SkyCoefficients[1] * d.y + m_SkyCoefficients[2] * d.z
+                + m_SkyCoefficients[3] * d.x) + 4.0 * (m_SkyCoefficients[4] * d.y * d.x + m_SkyCoefficients[5] * d.y * d.z
                 + m_SkyCoefficients[6] * (3.0 * d.z * d.z - 1.0) + m_SkyCoefficients[7] * d.z * d.x
-                + m_SkyCoefficients[8] * (d.x * d.x - d.y * d.y);
+                + m_SkyCoefficients[8] * (d.x * d.x - d.y * d.y));
         return max(light, 0.0) * m_SkyColor;
     }
     return m_SkyColor;
@@ -75,6 +77,80 @@ float getSunShadow(vec3 position, vec3 normal) {
     return 1.0;
 }
 
+/** How much of a lamp arrives at a position. */
+float getLampShadow(int index, vec3 position) {
+    // The tile, and the position of the lamp when it was filled.
+    vec4 info = texelFetch(m_LampTexture, ivec2(3, index), 0);
+    if (info.x < 0.0) {
+        return 1.0;
+    }
+    float columns = floor(1.0 / m_IlluminationData[2].x + 0.5);
+    vec2 tile = vec2(mod(info.x, columns), floor((info.x + 0.5) / columns));
+    vec3 fromLamp = position - info.yzw;
+    float distance = max(length(fromLamp), 1e-5);
+    vec2 seen = textureLod(m_IlluminationDistance, GlobalIllumination_place(tile, fromLamp / distance,
+            GI_DISTANCE_TILE, GI_DISTANCE_INNER), 0.0).rg;
+    // A tile has few directions, so it is not exact far away. Nothing is known if the lamp is
+    // inside of something, such as a light bulb.
+    // The tile ends at the range that the lamp had. Farther away, nothing is known to be in the way.
+    float excess = min(distance, texelFetch(m_LampTexture, ivec2(4, index), 0).y) * 0.95 - seen.x;
+    if (seen.x <= 0.0 || excess <= 0.0) {
+        return 1.0;
+    }
+    float variance = abs(seen.y - seen.x * seen.x);
+    float chance = variance / (variance + excess * excess);
+    return chance * chance * chance;
+}
+
+/** How much of the front of an area light a direction towards it sees. */
+float getAreaSide(float kind, vec3 axis, vec3 direction) {
+    if (kind > 5.5) {
+        float along = dot(axis, direction);
+        return sqrt(max(1.0 - along * along, 0.0));
+    }
+    float side = -dot(axis, direction);
+    return kind > 4.5 ? 1.0 : kind > 3.5 ? abs(side) : max(side, 0.0);
+}
+
+/** The light of a window, a screen, a ball or a tube, as if it came from its center. */
+vec3 getAreaLight(int index, vec4 color, float inverseRange, vec3 position, vec3 direction, float distance,
+        vec3 normal) {
+    vec4 shape = texelFetch(m_LampTexture, ivec2(2, index), 0);
+    float part = distance * inverseRange;
+    float fade = clamp(1.0 - part * part * part * part, 0.0, 1.0);
+    // Exact in front of a disk, also close to it. A surface can't receive more than that.
+    float size = shape.w / 3.14159265;
+    float squared = distance * distance;
+    squared = color.w > 4.5 && color.w < 5.5 ? max(squared, size) : squared + size;
+    float strength = fade * fade * max(dot(normal, direction), 0.0) * shape.w
+            * getAreaSide(color.w, shape.xyz, direction) / squared;
+    return strength > 0.0 ? color.rgb * strength * getLampShadow(index, position) : vec3(0.0);
+}
+
+/**
+ * Removes the light of a mesh that shows where an area light is. The light itself already
+ * lights everything.
+ */
+vec3 removeAreaLights(vec3 emission, vec3 position, vec3 direction, float distance) {
+    for (int i = 0; i < m_LampCount; i++) {
+        vec4 color = texelFetch(m_LampTexture, ivec2(0, i), 0);
+        if (color.w < 2.5) {
+            continue;
+        }
+        vec3 fromCenter = position - texelFetch(m_LampTexture, ivec2(1, i), 0).xyz;
+        vec4 shape = texelFetch(m_LampTexture, ivec2(2, i), 0);
+        // The position is as exact as a tile.
+        float tolerance = 0.05 + distance * 0.1;
+        bool isFlat = color.w < 4.5;
+        if (length(fromCenter) < texelFetch(m_LampTexture, ivec2(4, i), 0).x + tolerance
+                && (!isFlat || abs(dot(fromCenter, shape.xyz)) < tolerance)
+                && getAreaSide(color.w, shape.xyz, direction) > 0.0) {
+            emission = max(emission - color.rgb, 0.0);
+        }
+    }
+    return emission;
+}
+
 /** The light of a lamp, like PBRLightingUtils computes it. */
 vec3 getLamp(int index, vec3 position, vec3 normal) {
     vec4 color = texelFetch(m_LampTexture, ivec2(0, index), 0);
@@ -85,6 +161,9 @@ vec3 getLamp(int index, vec3 position, vec3 normal) {
     vec3 toLight = place.xyz - position;
     float distance = max(length(toLight), 1e-5);
     vec3 direction = toLight / distance;
+    if (color.w > 2.5) {
+        return getAreaLight(index, color, place.w, position, direction, distance, normal);
+    }
     float facing = dot(normal, direction);
     if (facing <= 0.0) {
         return vec3(0.0);
@@ -97,7 +176,10 @@ vec3 getLamp(int index, vec3 position, vec3 normal) {
         float outer = fract(spot.w);
         strength *= clamp((dot(-direction, spot.xyz) - outer) / max(inner - outer, 0.0001), 0.0, 1.0);
     }
-    return color.rgb * strength * facing;
+    if (strength <= 0.0) {
+        return vec3(0.0);
+    }
+    return color.rgb * strength * facing * getLampShadow(index, position);
 }
 
 void main() {
@@ -113,6 +195,10 @@ void main() {
         color = min(color * color, 0.95);
         vec3 normal = GBuffer_unpackNormal(texelFetch(m_SurfaceNormal, pixel, 0).rg);
         vec3 position = tileValue.xyz + direction * distance;
+
+        if (max(light.r, max(light.g, light.b)) > 0.0) {
+            light = removeAreaLights(light, position, direction, distance);
+        }
 
         vec3 direct = vec3(0.0);
         float facing = dot(normal, -m_SunDirection);

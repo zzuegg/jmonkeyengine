@@ -3,10 +3,17 @@
 
 /*
  * Reads fog and the light in it from a grid in front of the camera, see FogGrid.java.
- * The material definition needs these parameters, which FogGrid.bind() sets:
+ * The material definition needs these parameters:
  *
  *   Texture2D FogGrid
  *   Vector4Array FogGridData
+ *
+ * Fullscreen passes get them from FogGrid.bind() and call FogGrid_get(). Materials of
+ * transparent objects also need this define, and call FogGrid_apply() at the end:
+ *
+ *   FOG_GRID : FogGrid
+ *
+ * Keep it the same as FogGrid.slang.
  *
  * The slices of the grid lie side by side in the texture. A texel holds what is between
  * the camera and the end of its slice: the light that comes from there in rgb, and how
@@ -17,8 +24,14 @@
  * 0: columns, rows, slices, slices per row of the texture
  * 1: perspective: 1 / scale of the distance, 1 / growth of the slices, 0, 0
  *    parallel projection: slices per world unit / slices, distance of the first one, 0, 1
+ * The others are only set for objects:
+ * 2: the first pixel of the view, 1 / size of the view in pixels
+ * 3: distance along the view direction = (x + y * depth) / (z + w * depth)
+ * 4: for the blend mode, how much light of the fog the object adds, and how much of it
+ *    multiplied with alpha. If the object multiplies what is behind it, the color that
+ *    changes nothing, otherwise 0. 1 if the object darkens what is behind it by its color.
  */
-uniform vec4 m_FogGridData[2];
+uniform vec4 m_FogGridData[5];
 
 /** Returns the position in the grid along the view direction, from 0 to 1, for a distance along the view direction. */
 float FogGrid_getSlice(float distance, vec4 mapping) {
@@ -113,5 +126,38 @@ vec4 FogGrid_get(sampler2D grid, vec2 uv, float distance, bool smoothCells) {
     }
     return FogGrid_mix(before, behind, part);
 }
+
+#ifdef FOG_GRID
+uniform sampler2D m_FogGrid;
+
+/**
+ * Puts the fog in front of an object on its color, in the way that its blend mode needs.
+ *
+ * @param addLight false in further light passes, because the first one adds the light of
+ *     the fog
+ * @param smoothCells true to hide the cells better, for four times the texture reads
+ */
+vec4 FogGrid_apply(vec4 color, bool addLight, bool smoothCells) {
+    vec2 uv = (gl_FragCoord.xy - m_FogGridData[2].xy) * m_FogGridData[2].zw;
+    vec4 toDistance = m_FogGridData[3];
+    float distance = (toDistance.x + toDistance.y * gl_FragCoord.z) / (toDistance.z + toDistance.w * gl_FragCoord.z);
+    vec4 fog = FogGrid_get(m_FogGrid, uv, distance, smoothCells);
+    vec4 blending = m_FogGridData[4];
+    vec3 result = color.rgb * fog.a;
+    if (addLight) {
+        // The object must only change the light from behind it, but blending changes the light
+        // of the fog in front too. How much depends on what is behind: a brightness of 1 for
+        // objects that multiply, and 0 for those that darken by their color.
+        if (blending.z > 0.0) {
+            result = (result + blending.z * fog.rgb) / max(fog.rgb + fog.a, vec3(1e-6));
+        } else if (blending.w > 0.0) {
+            result /= max(1.0 - fog.rgb, vec3(max(fog.a, 1e-6)));
+        } else {
+            result += fog.rgb * (blending.x + blending.y * color.a);
+        }
+    }
+    return vec4(result, color.a);
+}
+#endif
 
 #endif

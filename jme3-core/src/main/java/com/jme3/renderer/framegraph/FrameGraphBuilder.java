@@ -243,6 +243,16 @@ public final class FrameGraphBuilder {
     }
 
     /**
+     * Tests whether a slot has a technique that takes part in the current frame.
+     *
+     * @param slot a slot of this graph (not null)
+     * @return true if there is one
+     */
+    public boolean isUsed(RenderSlot slot) {
+        return graph.isUsed(slot);
+    }
+
+    /**
      * Returns the width that {@link TextureDesc#screen(Format)} refers to.
      *
      * @return the width in pixels

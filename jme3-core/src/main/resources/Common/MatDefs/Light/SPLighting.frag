@@ -16,13 +16,16 @@
     #endif
 #endif
 
-#if defined(USE_FOG) || defined(USE_CLUSTERS)
+#if defined(USE_FOG) || defined(USE_CLUSTERS) || defined(FOG_GRID)
     uniform bool g_IsFirstLightPass;
 #endif
 // fog - jayfella
 #ifdef USE_FOG
     #import "Common/ShaderLib/MaterialFog.glsllib"
 #endif 
+#ifdef FOG_GRID
+    #import "Common/ShaderLib/FogGrid.glsllib"
+#endif
 
 #ifdef HSV_OFFSET
     #import "Common/ShaderLib/HSVUtils.glsllib"
@@ -347,4 +350,7 @@ void main(){
     #endif
 
     gl_FragColor.a = alpha;
+    #ifdef FOG_GRID
+        gl_FragColor = FogGrid_apply(vec4(gl_FragColor), g_IsFirstLightPass, true);
+    #endif
 }

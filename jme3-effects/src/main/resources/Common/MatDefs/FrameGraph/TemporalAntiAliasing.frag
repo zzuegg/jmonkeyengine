@@ -6,7 +6,7 @@ uniform sampler2D m_Texture;
 uniform sampler2D m_Depth;
 uniform sampler2D m_Velocity;
 uniform sampler2D m_History;        // compressed colors
-uniform sampler2D m_HistoryLength;  // the number of frames, and alpha
+uniform sampler2D m_HistoryLength;  // the number of frames, alpha, thin line, own speed in pixels
 uniform vec2 m_Jitter;     // how far the scene was moved on the screen, in pixels
 uniform vec2 m_Resolution; // of the result
 #ifdef UPSCALING
@@ -18,6 +18,14 @@ uniform vec2 m_Resolution; // of the result
     #define SCENE_RESOLUTION m_Resolution
 #endif
 uniform float m_MaxLength;
+// The camera of this frame and the one before, as in CameraMotion.frag
+uniform mat4 m_SceneProjection;
+uniform mat4 m_ViewToClip;
+uniform mat4 m_ViewToPreviousClip;
+uniform vec4 m_PreviousClipOffset;
+#ifdef CHANGES
+    uniform sampler2D m_Changes;
+#endif
 
 in vec2 texCoord;
 
@@ -69,6 +77,40 @@ vec4 sampleHistory(vec2 uv) {
             + texture2D(m_History, vec2(t12.x, t3.y)) * (w12.x * w3.y);
     float weight = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
     return sum / weight;
+}
+
+/** Returns how far something that stands still has moved on the screen. */
+vec2 getCameraMotion(ivec2 pixel) {
+    float depth = texelFetch(m_Depth, pixel, 0).r;
+    vec2 place = (vec2(pixel) + 0.5) / SCENE_RESOLUTION;
+    vec4 view = vec4(Depth_toViewPosition(depth, place, m_SceneProjection), 1.0);
+    vec4 now = m_ViewToClip * view;
+    vec4 before = m_ViewToPreviousClip * view;
+    if (!Depth_isBackground(depth)) {
+        before += m_PreviousClipOffset;
+    }
+    return 0.5 * (before.w > 1e-6 ? now.xy / now.w - before.xy / before.w : vec2(4.0));
+}
+
+/**
+ * Tests whether something else was here in the last frame, because it moved differently. The
+ * movement of the camera does not count, so that it can start, stop and shake.
+ */
+bool isNewHere(vec2 uv, float ownSpeed) {
+    vec2 position = uv * m_Resolution - 0.5;
+    vec2 corner = floor(position);
+    vec2 part = position - corner;
+    for (int i = 0; i < 4; i++) {
+        ivec2 side = ivec2(i & 1, i >> 1);
+        vec2 weight = mix(1.0 - part, part, vec2(side));
+        ivec2 p = clamp(ivec2(corner) + side, ivec2(0), ivec2(m_Resolution) - 1);
+        float before = texelFetch(m_HistoryLength, p, 0).a;
+        // The edges of an object lie next to pixels that did not move.
+        if (weight.x * weight.y > 0.1 && abs(before - ownSpeed) <= 0.5 + 0.25 * max(before, ownSpeed)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 #ifdef UPSCALING
@@ -177,19 +219,24 @@ void main() {
     float amount = 1.0;
     vec4 result = current;
 
+    // The edge of an object moves like the object, not like what is behind it. Within
+    // an object its own velocity is the exact one, and even small errors add up.
+    vec2 velocity = texelFetch(m_Velocity, pixel, 0).rg;
+    vec2 closestVelocity = texelFetch(m_Velocity, closestPixel, 0).rg;
+    ivec2 moving = pixel;
+    if (length((closestVelocity - velocity) * SCENE_RESOLUTION) > 0.25) {
+        velocity = closestVelocity;
+        moving = closestPixel;
+    }
+    float speed = length(velocity * m_Resolution);
+    float ownSpeed = min(length((velocity - getCameraMotion(moving)) * m_Resolution), 1000.0);
+
     #ifdef HISTORY_VALID
-        // The edge of an object moves like the object, not like what is behind it. Within
-        // an object its own velocity is the exact one, and even small errors add up.
-        vec2 velocity = texelFetch(m_Velocity, pixel, 0).rg;
-        vec2 closestVelocity = texelFetch(m_Velocity, closestPixel, 0).rg;
-        if (length((closestVelocity - velocity) * SCENE_RESOLUTION) > 0.25) {
-            velocity = closestVelocity;
-        }
         vec2 uv = texCoord - velocity;
         if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)))) {
             vec4 history = sampleHistory(uv);
             history.rgb = toYCoCg(history.rgb);
-            vec3 oldLength = texture2D(m_HistoryLength, uv).rgb;
+            vec4 oldLength = texture2D(m_HistoryLength, uv);
             vec2 lengthAndAlpha = oldLength.rg;
             // Reading between the pixels blurs a little each time, so movement by a part of
             // a pixel must not add up over many frames.
@@ -198,17 +245,23 @@ void main() {
             historyLength = min(lengthAndAlpha.r,
                     mix(m_MaxLength, min(m_MaxLength, 5.0), max(between.x, between.y)));
 
+            #ifdef CHANGES
+                float kept = 1.0 - texelFetch(m_Changes, pixel, 0).a;
+                historyLength *= kept;
+                oldLength.b *= kept;
+            #endif
+
             // Colors that the neighborhood does not have come from something that is no
             // longer here. Thin lines are missing in some frames because of the jitter,
             // so a picture that stands still is allowed to differ more.
             mean /= 9.0;
             vec3 deviation = sqrt(max(squares / 9.0 - mean * mean, vec3(0.0)));
-            float speed = length(velocity * m_Resolution);
+            bool isNew = isNewHere(uv, ownSpeed);
             float tolerance = mix(3.0, 1.25, clamp(speed * 4.0, 0.0, 1.0));
             vec3 extent = deviation * tolerance + 1e-4;
             vec3 low = mean - extent;
             vec3 high = mean + extent;
-            if (speed > 0.25) {
+            if (speed > 0.25 || isNew) {
                 low = max(low, smallest - 1e-4);
                 high = min(high, largest + 1e-4);
             }
@@ -217,7 +270,7 @@ void main() {
             vec3 units = abs(difference / max((high - low) * 0.5, vec3(1e-5)));
             float distance = max(units.x, max(units.y, units.z));
             #ifdef UPSCALING
-                if (speed < 0.25) {
+                if (speed < 0.25 && !isNew) {
                     line = clamp(oldLength.b + line - m_LineFade, 0.0, 1.0);
                     // Sparks and rain are seen only once at the same place, and must not stay.
                     if (!lineVisible && line > LINE_KNOWN) {
@@ -231,7 +284,7 @@ void main() {
                 vec3 clipped = middle + difference / distance;
                 history.a -= luminance(fromYCoCg(clipped - history.rgb));
                 history.rgb = clipped;
-                historyLength = min(historyLength, m_MaxLength / distance);
+                historyLength = min(historyLength, isNew ? m_MaxLength * max(2.0 - distance, 0.0) : m_MaxLength / distance);
             }
             #ifdef UPSCALING
                 // Samples far from this pixel are only good until there are better ones.
@@ -250,5 +303,5 @@ void main() {
     vec4 compressed = vec4(max(fromYCoCg(result.rgb), vec3(0.0)), clamp(result.a, smallestScale, largestScale));
     outColor = vec4(min(compressed.rgb / compressed.a, vec3(60000.0)), alpha);
     outHistory = compressed;
-    outLength = vec4(historyLength + amount, alpha, line, 0.0);
+    outLength = vec4(historyLength + amount, alpha, line, ownSpeed);
 }

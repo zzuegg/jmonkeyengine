@@ -53,7 +53,6 @@ MaterialDef Fog Light {
             LAMP_SHADOWS : LampShadowMap
             SHADOW_SAMPLES : ShadowSamples
             HISTORY : UseHistory
-            CHANGES : ChangeCount
         }
     }
 }
