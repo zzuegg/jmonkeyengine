@@ -150,6 +150,8 @@ public class TestAtmosphereShader {
         assertEquals(40f, BinaryExporter.saveAndLoad(assetManager, filter).getMaxDistance());
         AirShadowTechnique airShadow = new AirShadowTechnique(atmosphere);
         airShadow.setDistance(5f);
+        airShadow.setSeaLevel(3f);
+        assertEquals(3f, BinaryExporter.saveAndLoad(assetManager, airShadow).getSeaLevel());
         assertEquals(5f, BinaryExporter.saveAndLoad(assetManager, airShadow).getDistance());
         AirShadowFilter airShadowFilter = new AirShadowFilter(atmosphere);
         airShadowFilter.setDistance(6f);

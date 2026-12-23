@@ -68,6 +68,7 @@ public class AirShadowFilter extends Filter {
 
     private Atmosphere atmosphere;
     private float distance = 10f;
+    private float seaLevel = Float.NEGATIVE_INFINITY;
     private AirShadow airShadow;
     private FrameBuffer shadowBuffer;
     private Texture2D shadowTexture;
@@ -124,6 +125,31 @@ public class AirShadowFilter extends Filter {
         this.distance = distance;
     }
 
+    /**
+     * Returns the height of the water's surface.
+     *
+     * @return the Y coordinate (in world units), or negative infinity for no
+     *     water
+     */
+    public float getSeaLevel() {
+        return seaLevel;
+    }
+
+    /**
+     * Sets the height of the water's surface, if there is water. Shadows end
+     * there, and there are none while the camera is under water.
+     *
+
+     * @param height the desired Y coordinate (in world units), or negative
+     *     infinity for no water (default)
+     */
+    public void setSeaLevel(float height) {
+        if (Float.isNaN(height) || height == Float.POSITIVE_INFINITY) {
+            throw new IllegalArgumentException("The height must be a number: " + height);
+        }
+        seaLevel = height;
+    }
+
     @Override
     protected boolean isRequiresDepthTexture() {
         return true;
@@ -155,7 +181,7 @@ public class AirShadowFilter extends Filter {
             renderer.clearBuffers(true, false, false);
             return;
         }
-        airShadow.update(renderManager, viewPort, findClouds(viewPort), distance);
+        airShadow.update(renderManager, viewPort, findClouds(viewPort), distance, seaLevel);
         Texture depth = material.getParamValue("DepthTexture");
         Material shadowMaterial = airShadow.getMaterial();
         shadowMaterial.setTexture("DepthTexture", depth);
@@ -200,6 +226,7 @@ public class AirShadowFilter extends Filter {
         OutputCapsule oc = ex.getCapsule(this);
         oc.write(atmosphere, "atmosphere", null);
         oc.write(distance, "distance", 10f);
+        oc.write(seaLevel, "seaLevel", Float.NEGATIVE_INFINITY);
     }
 
     @Override
@@ -208,5 +235,6 @@ public class AirShadowFilter extends Filter {
         InputCapsule ic = im.getCapsule(this);
         atmosphere = (Atmosphere) ic.readSavable("atmosphere", null);
         distance = ic.readFloat("distance", 10f);
+        seaLevel = ic.readFloat("seaLevel", Float.NEGATIVE_INFINITY);
     }
 }

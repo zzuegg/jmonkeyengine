@@ -138,7 +138,7 @@ public class TestAtmosphereFrameGraph {
                 airShadow = new AirShadowTechnique(atmosphere);
                 graph.setTechnique(RenderSlots.ATMOSPHERE, new AerialPerspectiveTechnique(atmosphere));
                 graph.setTechnique(RenderSlots.CLOUDS, new CloudsTechnique(atmosphere, parameters));
-                graph.setTechnique(RenderSlots.VOLUMETRICS, airShadow);
+                graph.setTechnique(RenderSlots.WATER, airShadow);
                 viewPort.setPipeline(graph);
             } else if (frame == 2 * FRAMES) {
                 graph.removeTechnique(airShadow);

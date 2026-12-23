@@ -176,8 +176,10 @@ public class ScenarioOpenWorld {
                 graph.setTechnique(RenderSlots.ATMOSPHERE, new AerialPerspectiveTechnique(sky.getAtmosphere()));
                 graph.addTechnique(view == View.HIGH ? RenderSlots.VOLUMETRICS : RenderSlots.CLOUDS,
                         new CloudsTechnique(sky.getAtmosphere(), clouds));
-                graph.addTechnique(RenderSlots.VOLUMETRICS, new AirShadowTechnique(sky.getAtmosphere()));
                 graph.setTechnique(RenderSlots.WATER, new OceanTechnique(ocean));
+                AirShadowTechnique airShadow = new AirShadowTechnique(sky.getAtmosphere());
+                airShadow.setSeaLevel(0f);
+                graph.addTechnique(RenderSlots.WATER, airShadow);
                 graph.setTechnique(RenderSlots.PARTICLES, new GpuParticlesTechnique());
                 app.getViewPort().setPipeline(graph);
 
