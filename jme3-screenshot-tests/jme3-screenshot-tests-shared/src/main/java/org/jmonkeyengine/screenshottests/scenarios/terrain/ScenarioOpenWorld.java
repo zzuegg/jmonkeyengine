@@ -36,6 +36,7 @@ import com.jme3.app.SimpleApplication;
 import com.jme3.app.state.BaseAppState;
 import com.jme3.asset.AssetManager;
 import com.jme3.atmosphere.AerialPerspectiveTechnique;
+import com.jme3.atmosphere.AirShadowTechnique;
 import com.jme3.atmosphere.AtmosphereState;
 import com.jme3.atmosphere.CloudParameters;
 import com.jme3.atmosphere.CloudsTechnique;
@@ -170,8 +171,9 @@ public class ScenarioOpenWorld {
                 FrameGraph graph = new FrameGraph(assetManager);
                 graph.setTechnique(RenderSlots.REFLECTIONS, new ProcessorTechnique(shadows));
                 graph.setTechnique(RenderSlots.ATMOSPHERE, new AerialPerspectiveTechnique(sky.getAtmosphere()));
-                graph.setTechnique(view == View.HIGH ? RenderSlots.VOLUMETRICS : RenderSlots.CLOUDS,
+                graph.addTechnique(view == View.HIGH ? RenderSlots.VOLUMETRICS : RenderSlots.CLOUDS,
                         new CloudsTechnique(sky.getAtmosphere(), clouds));
+                graph.addTechnique(RenderSlots.VOLUMETRICS, new AirShadowTechnique(sky.getAtmosphere()));
                 graph.setTechnique(RenderSlots.WATER, new OceanTechnique(ocean));
                 graph.setTechnique(RenderSlots.PARTICLES, new GpuParticlesTechnique());
                 app.getViewPort().setPipeline(graph);

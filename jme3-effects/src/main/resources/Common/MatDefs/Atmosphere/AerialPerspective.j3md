@@ -13,7 +13,6 @@ MaterialDef Aerial Perspective {
         Vector3 RayRight
         Vector3 RayUp
         Vector4 DepthToView
-        Texture2D AirShadow -LINEAR
     }
 
     Technique {
@@ -24,7 +23,6 @@ MaterialDef Aerial Perspective {
             BOUND_DRAW_BUFFER : BoundDrawBuffer
             RESOLVE_MS : NumSamples
             RESOLVE_DEPTH_MS : NumSamplesDepth
-            AIR_SHADOW : AirShadow
         }
     }
 }

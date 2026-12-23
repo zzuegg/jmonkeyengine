@@ -9,45 +9,17 @@ uniform vec3 m_RayRight;
 uniform vec3 m_RayUp;
 // View depth = (x + y * depth) / (z + w * depth)
 uniform vec4 m_DepthToView;
-#ifdef AIR_SHADOW
-    // rgb: light that air in the shadow does not scatter, a: distance of the surface
-    uniform sampler2D m_AirShadow;
-#endif
 varying vec2 texCoord;
 
-// Returns the light missing in front of a surface.
-vec3 shadowAt(float surface) {
-    vec3 sum = vec3(0.0);
-    #ifdef AIR_SHADOW
-        // Average an area of 4x4 pixels, which completes the dither pattern. It moves smoothly,
-        // so it covers the outer ones of 5x5 pixels in part. Use those at a similar distance.
-        ivec2 size = textureSize(m_AirShadow, 0);
-        vec2 corner = texCoord * vec2(size) - 2.0;
-        ivec2 first = ivec2(floor(corner));
-        vec2 covered = 1.0 - fract(corner);
-        float weights = 0.0;
-        for (int y = 0; y < 5; y++) {
-            float wy = y == 0 ? covered.y : (y == 4 ? 1.0 - covered.y : 1.0);
-            for (int x = 0; x < 5; x++) {
-                float wx = x == 0 ? covered.x : (x == 4 ? 1.0 - covered.x : 1.0);
-                vec4 s = texelFetch(m_AirShadow, clamp(first + ivec2(x, y), ivec2(0), size - 1), 0);
-                float weight = wx * wy * (1.0e-4 + max(0.0, 1.0 - 8.0 * abs(s.a - surface) / surface));
-                sum += weight * s.rgb;
-                weights += weight;
-            }
-        }
-        sum /= weights;
-    #endif
-    return sum;
-}
-
 vec3 applyAir(vec3 color, float depth) {
+    if (depth >= 1.0) {
+        // The sky already contains the light scattered along its rays.
+        return color;
+    }
     float viewDepth = (m_DepthToView.x + m_DepthToView.y * depth) / (m_DepthToView.z + m_DepthToView.w * depth);
     vec3 ray = m_RayCorner + texCoord.x * m_RayRight + texCoord.y * m_RayUp;
-    float surface = length(ray) * viewDepth;
-    // The sky already contains the light scattered along its rays.
-    vec4 air = depth < 1.0 ? AerialPerspective_sample(texCoord, surface) : vec4(0.0, 0.0, 0.0, 1.0);
-    return max(color * air.a + air.rgb - shadowAt(surface), vec3(0.0));
+    vec4 air = AerialPerspective_sample(texCoord, length(ray) * viewDepth);
+    return color * air.a + air.rgb;
 }
 
 void main() {

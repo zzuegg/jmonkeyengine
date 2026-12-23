@@ -42,11 +42,6 @@ import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
 import com.jme3.renderer.ViewPort;
-import com.jme3.texture.FrameBuffer;
-import com.jme3.texture.FrameBuffer.FrameBufferTarget;
-import com.jme3.texture.Image;
-import com.jme3.texture.Texture;
-import com.jme3.texture.Texture2D;
 import java.io.IOException;
 
 /**
@@ -59,11 +54,7 @@ public class AerialPerspectiveFilter extends Filter {
 
     private Atmosphere atmosphere;
     private float maxDistance = 96f;
-    private float shadowDistance = 10f;
     private AerialPerspective aerialPerspective;
-    private AirShadow airShadow;
-    private FrameBuffer shadowBuffer;
-    private Texture2D shadowTexture;
     private RenderManager renderManager;
     private ViewPort viewPort;
 
@@ -118,33 +109,6 @@ public class AerialPerspectiveFilter extends Filter {
         this.maxDistance = distance;
     }
 
-    /**
-     * Returns how far from the camera the scene darkens the air behind it.
-     *
-     * @return the distance (in kilometers), or 0 if the air is lit everywhere
-     */
-    public float getShadowDistance() {
-        return shadowDistance;
-    }
-
-    /**
-     * Sets how far from the camera the scene darkens the air behind it, seen
-     * from the sun. This makes shafts of light and keeps the glow of the sun from
-     * shining through mountains. Objects cast such shadows if their shadow mode
-     * is {@link com.jme3.renderer.queue.RenderQueue.ShadowMode#Cast} or
-     * {@code CastAndReceive}. The larger the distance, the less detail the
-     * shadows have.
-     *
-     * @param distance the desired distance (in kilometers, &ge;0, 0 to turn the
-     *     shadows off, default=10)
-     */
-    public void setShadowDistance(float distance) {
-        if (!(distance >= 0f) || Float.isInfinite(distance)) {
-            throw new IllegalArgumentException("Not a distance: " + distance);
-        }
-        this.shadowDistance = distance;
-    }
-
     @Override
     protected boolean isRequiresDepthTexture() {
         return true;
@@ -157,16 +121,6 @@ public class AerialPerspectiveFilter extends Filter {
         aerialPerspective = new AerialPerspective(manager, atmosphere);
         material = new Material(manager, "Common/MatDefs/Atmosphere/AerialPerspective.j3md");
         aerialPerspective.applyTo(material);
-
-        airShadow = new AirShadow(manager, atmosphere);
-        int shadowWidth = Math.max(1, Math.round(w * AirShadow.SCALE));
-        int shadowHeight = Math.max(1, Math.round(h * AirShadow.SCALE));
-        shadowTexture = new Texture2D(shadowWidth, shadowHeight, Image.Format.RGBA16F);
-        shadowTexture.setMinFilter(Texture.MinFilter.NearestNoMipMaps);
-        shadowTexture.setMagFilter(Texture.MagFilter.Nearest);
-        shadowBuffer = new FrameBuffer(shadowWidth, shadowHeight, 1);
-        shadowBuffer.setName("Air shadow");
-        shadowBuffer.addColorTarget(FrameBufferTarget.newTarget(shadowTexture));
     }
 
     @Override
@@ -180,33 +134,10 @@ public class AerialPerspectiveFilter extends Filter {
     }
 
     @Override
-    protected void postFrame(RenderManager renderManager, ViewPort viewPort, FrameBuffer prevFilterBuffer,
-            FrameBuffer sceneBuffer) {
-        if (shadowDistance <= 0f) {
-            material.clearParam("AirShadow");
-            return;
-        }
-        airShadow.update(renderManager, viewPort, shadowDistance);
-        Texture depth = material.getParamValue("DepthTexture");
-        Material shadowMaterial = airShadow.getMaterial();
-        shadowMaterial.setTexture("DepthTexture", depth);
-        if (depth.getImage().getMultiSamples() > 1) {
-            shadowMaterial.setInt("NumSamplesDepth", depth.getImage().getMultiSamples());
-        } else {
-            shadowMaterial.clearParam("NumSamplesDepth");
-        }
-        airShadow.render(renderManager, shadowBuffer);
-        material.setTexture("AirShadow", shadowTexture);
-    }
-
-    @Override
     protected void cleanUpFilter(Renderer r) {
         if (aerialPerspective != null) {
             aerialPerspective.cleanup();
             aerialPerspective = null;
-            airShadow.cleanup();
-            shadowBuffer.dispose();
-            shadowTexture.getImage().dispose();
         }
     }
 
@@ -221,7 +152,6 @@ public class AerialPerspectiveFilter extends Filter {
         OutputCapsule oc = ex.getCapsule(this);
         oc.write(atmosphere, "atmosphere", null);
         oc.write(maxDistance, "maxDistance", 96f);
-        oc.write(shadowDistance, "shadowDistance", 10f);
     }
 
     @Override
@@ -230,6 +160,5 @@ public class AerialPerspectiveFilter extends Filter {
         InputCapsule ic = im.getCapsule(this);
         atmosphere = (Atmosphere) ic.readSavable("atmosphere", null);
         maxDistance = ic.readFloat("maxDistance", 96f);
-        shadowDistance = ic.readFloat("shadowDistance", 10f);
     }
 }

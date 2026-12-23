@@ -17,6 +17,11 @@ MaterialDef Air Shadow {
         Vector3 RayRight
         Vector3 RayUp
         Vector4 DepthToView
+        Float CameraHeight
+        // From CloudsResolve.frag
+        Texture2D CloudColor -LINEAR
+        Texture2D CloudDistance -LINEAR
+        Float UnitsPerKilometer
     }
 
     Technique {
@@ -32,6 +37,7 @@ MaterialDef Air Shadow {
         Defines {
             BOUND_DRAW_BUFFER : BoundDrawBuffer
             RESOLVE_DEPTH_MS : NumSamplesDepth
+            CLOUDS : CloudColor
         }
     }
 }

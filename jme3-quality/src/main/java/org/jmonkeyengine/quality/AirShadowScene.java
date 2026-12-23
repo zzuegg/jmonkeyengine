@@ -32,6 +32,7 @@
 package org.jmonkeyengine.quality;
 
 import com.jme3.atmosphere.AerialPerspectiveFilter;
+import com.jme3.atmosphere.AirShadowFilter;
 import com.jme3.atmosphere.Atmosphere;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
@@ -73,6 +74,7 @@ public class AirShadowScene implements QualityScene {
 
         FilterPostProcessor filters = new FilterPostProcessor(context.getAssetManager());
         filters.addFilter(new AerialPerspectiveFilter(atmosphere));
+        filters.addFilter(new AirShadowFilter(atmosphere));
         filters.addFilter(new ToneMapFilter(new Vector3f(11.2f, 11.2f, 11.2f)));
         context.getViewPort().addProcessor(filters);
     }

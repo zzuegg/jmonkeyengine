@@ -72,9 +72,10 @@ final class AirShadow {
      * Prepares the pass for a view. This changes the current frame buffer and
      * camera, so set both again afterwards.
      *
+     * @param clouds the clouds that hide the air behind them, or null for none
      * @param distance how far the shadows reach (in kilometers, &gt;0)
      */
-    void update(RenderManager renderManager, ViewPort viewPort, float distance) {
+    void update(RenderManager renderManager, ViewPort viewPort, Clouds clouds, float distance) {
         Camera camera = viewPort.getCamera();
         occlusion.update(renderManager, viewPort, atmosphere.getSunDirection(null),
                 distance * atmosphere.getUnitsPerKilometer());
@@ -88,6 +89,12 @@ final class AirShadow {
         sunlight.applyRaysTo(material);
         ViewRays.applyDepthTo(material, camera);
         material.setVector3("CameraPosition", new Vector3f(camera.getLocation()));
+        material.setFloat("CameraHeight", camera.getLocation().y - atmosphere.getGroundHeight());
+        if (clouds == null) {
+            material.clearParam("CloudColor");
+        } else {
+            clouds.applyTo(material);
+        }
     }
 
     void render(RenderManager renderManager, FrameBuffer target) {
