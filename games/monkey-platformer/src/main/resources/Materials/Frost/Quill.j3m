@@ -1,0 +1,5 @@
+Material Quill : MatDefs/Frost/Quill.j3md {
+    MaterialParameters {
+        Glow : 1.0
+    }
+}

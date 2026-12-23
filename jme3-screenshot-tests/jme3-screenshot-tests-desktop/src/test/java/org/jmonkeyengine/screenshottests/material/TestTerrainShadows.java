@@ -46,4 +46,22 @@ public class TestTerrainShadows extends ScreenshotTestDesktopBase {
         ScenarioTerrainShadows.testTerrainShadows("Common/MatDefs/Terrain/PBRTerrain.j3md")
                 .run(new DesktopRunner());
     }
+
+    @Test
+    public void testTerrainLightingShadows() {
+        ScenarioTerrainShadows.testTerrainShadows("Common/MatDefs/Terrain/TerrainLighting.j3md")
+                .run(new DesktopRunner());
+    }
+
+    @Test
+    public void testTerrainShadows() {
+        ScenarioTerrainShadows.testTerrainShadows("Common/MatDefs/Terrain/Terrain.j3md")
+                .run(new DesktopRunner());
+    }
+
+    @Test
+    public void testHeightBasedTerrainShadows() {
+        ScenarioTerrainShadows.testTerrainShadows("Common/MatDefs/Terrain/HeightBasedTerrain.j3md")
+                .run(new DesktopRunner());
+    }
 }

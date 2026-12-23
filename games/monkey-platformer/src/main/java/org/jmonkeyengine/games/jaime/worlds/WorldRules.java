@@ -11,6 +11,7 @@ import org.jmonkeyengine.games.jaime.worlds.caldera.CalderaRules;
 import org.jmonkeyengine.games.jaime.worlds.dunes.DunesRules;
 import org.jmonkeyengine.games.jaime.worlds.harbor.HarborRules;
 import org.jmonkeyengine.games.jaime.worlds.canopy.CanopyRules;
+import org.jmonkeyengine.games.jaime.worlds.maestro.MaestroRules;
 import org.jmonkeyengine.games.jaime.worlds.mangocove.MangoCoveRules;
 import org.jmonkeyengine.games.jaime.worlds.clockwork.CarnivalRules;
 import org.jmonkeyengine.games.jaime.worlds.monastery.MonasteryRules;
@@ -39,6 +40,8 @@ public class WorldRules {
             case "harbor-test" -> new HarborRules(true);
             case "BigPinch" -> new PinchRules(false);
             case "pinch-test" -> new PinchRules(true);
+            case "MoonStage" -> new MaestroRules(false);
+            case "maestro-test" -> new MaestroRules(true);
             case "SunkenTemple" -> new TempleRules(false);
             case "temple-test" -> new TempleRules(true);
             case "CloudMonastery" -> new MonasteryRules(false);

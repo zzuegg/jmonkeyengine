@@ -116,6 +116,14 @@ public class LwjglSlangCompilerTest {
     }
 
     @Test
+    public void testUsualEntryPoint() {
+        SlangProgram named = load("Shaders/Test.slang", "Shaders/Test.slang#fragmentMain", "", "GLSL330");
+        SlangProgram unnamed = load("Shaders/Test.slang", "Shaders/Test.slang", "", "GLSL330");
+        assertEquals(source(named, ShaderType.Fragment).getSource(),
+                source(unnamed, ShaderType.Fragment).getSource());
+    }
+
+    @Test
     public void testUniformLayout() {
         SlangProgram program = load("Shaders/Test.slang", "Shaders/Test.slang#fragmentMain", "",
                 "GLSL330");
@@ -276,6 +284,18 @@ public class LwjglSlangCompilerTest {
     }
 
     @Test
+    public void testPhongTerrainMaterialInComputeShader() {
+        String defines = "#define EXPLICIT_GRADIENTS 1\n#define SINGLE_PASS_LIGHTING 1\n"
+                + "#define NB_LIGHTS 12\n#define DIFFUSEMAP 1\n#define DIFFUSEMAP_1 1\n"
+                + "#define NORMALMAP_1 1\n#define ALPHAMAP 1\n#define SPECULARMAP 1\n"
+                + "#define USE_ALPHA 1\n#define TRI_PLANAR_MAPPING 1\n";
+        Map<ShaderType, String> stages = new EnumMap<>(ShaderType.class);
+        stages.put(ShaderType.Compute, "Shaders/PhongTerrainCompute.slang");
+        SlangProgram program = assetManager.loadAsset(new SlangKey(stages, defines, "SpirV"));
+        assertNotNull(source(program, ShaderType.Compute).getByteCode());
+    }
+
+    @Test
     public void testPositionIsInvariant() {
         String source = source(load("Shaders/Test.slang", "Shaders/Test.slang#fragmentMain", "",
                 "GLSL330"), ShaderType.Vertex).getSource();
@@ -285,7 +305,7 @@ public class LwjglSlangCompilerTest {
     @Test
     public void testSeveralEntryPointsNeedAName() {
         AssetLoadException ex = assertThrows(AssetLoadException.class,
-                () -> load("Shaders/Test.slang", "Shaders/Test.slang", "", "SpirV"));
+                () -> load("Shaders/Test.slang", "Shaders/UnusualNames.slang", "", "SpirV"));
         assertTrue(ex.getMessage().contains("#functionName"), ex.getMessage());
     }
 

@@ -229,6 +229,20 @@ find-bar { right: 14px; top: 6px; padding: 6px; gap: 6px; background: var(--surf
 }
 find-row { flex-direction: row; align-items: center; gap: 5px; }
 
+rich-text {
+    line-height: 1.2;
+    & .b { font: "Interface/Fonts/Inter/Inter-Bold.ttf"; }
+    & key-cap { margin: 1px 2px; }
+    & .u { text-decoration: underline; }
+    & .s { text-decoration: line-through; }
+    & .code { font: "Interface/Fonts/JetBrainsMono/JetBrainsMono-Regular.ttf"; background: rgba(255, 255, 255, 0.09);
+        border-radius: 4px; padding: 0 3px; }
+}
+link { color: var(--accent-hover); cursor: pointer; border-radius: 3px;
+    &:hover { text-decoration: underline; }
+    &:focus-visible { background: rgba(76, 141, 255, 0.35); }
+}
+
 caret { pointer-events: none; width: 2px; border-radius: 1px; background: var(--accent-hover); }
 caret:off { opacity: 0; }
 .placeholder { color: #6b7284; pointer-events: none; }
@@ -843,6 +857,7 @@ subtitle {
     gap: 8px;
     padding: 5px 12px;
     font-size: 18px;
+    line-height: 1.2;
     background: rgba(8, 9, 12, 0.72);
     border-radius: 6px;
     & .speaker { color: var(--warning); font: "Interface/Fonts/Inter/Inter-Medium.ttf"; white-space: nowrap; flex-shrink: 0; }

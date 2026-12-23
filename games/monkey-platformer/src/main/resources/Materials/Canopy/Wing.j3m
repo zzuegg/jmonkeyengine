@@ -1,0 +1,7 @@
+Material Wing : MatDefs/Canopy/Critter.j3md {
+    MaterialParameters {
+        BaseColor : 0.80 0.90 0.95 1.0
+        Roughness : 0.25
+        Limb : 0.0 0.09 90.0
+    }
+}

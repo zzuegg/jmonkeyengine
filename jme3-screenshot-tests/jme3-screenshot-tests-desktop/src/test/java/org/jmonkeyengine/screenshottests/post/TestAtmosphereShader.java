@@ -42,6 +42,7 @@ import com.jme3.atmosphere.AerialPerspectiveTechnique;
 import com.jme3.atmosphere.AirShadowFilter;
 import com.jme3.atmosphere.AirShadowTechnique;
 import com.jme3.atmosphere.Atmosphere;
+import com.jme3.atmosphere.CloudShadowTechnique;
 import com.jme3.atmosphere.CloudsFilter;
 import com.jme3.atmosphere.CloudsTechnique;
 import com.jme3.export.binary.BinaryExporter;
@@ -138,6 +139,8 @@ public class TestAtmosphereShader {
         CloudsTechnique loaded = BinaryExporter.saveAndLoad(assetManager, clouds);
         assertEquals(0.9f, loaded.getParameters().getCoverage());
         assertEquals(0.25f, loaded.getResolutionScale());
+        CloudShadowTechnique shadow = BinaryExporter.saveAndLoad(assetManager, new CloudShadowTechnique(clouds));
+        assertEquals(0.9f, shadow.getClouds().getParameters().getCoverage());
         CloudsFilter loadedFilter = BinaryExporter.saveAndLoad(assetManager,
                 new CloudsFilter(atmosphere, clouds.getParameters()));
         assertEquals(0.9f, loadedFilter.getParameters().getCoverage());

@@ -1,0 +1,6 @@
+Material Beak : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.75 0.42 0.08 1.0
+        Roughness : 0.4
+    }
+}

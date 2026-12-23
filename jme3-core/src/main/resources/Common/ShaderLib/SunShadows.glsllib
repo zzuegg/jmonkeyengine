@@ -9,6 +9,8 @@
  *   Texture2D SunShadowMap -LINEAR
  *   Vector4Array SunShadowData
  *
+ * The define SUN_LIGHT_MAP adds the shadows of clouds, see SunLightMap.glsllib.
+ *
  * SunShadows_getLight() returns how much of the sun reaches a surface. It is free of
  * noise, and needs no derivatives. SunShadows_getLightInAir() is a cheap version
  * without soft edges for many samples along a ray through fog.
@@ -18,6 +20,10 @@
 
 #ifndef GL_ES
     #extension GL_ARB_texture_gather : enable
+#endif
+
+#ifdef SUN_LIGHT_MAP
+    #import "Common/ShaderLib/SunLightMap.glsllib"
 #endif
 
 uniform sampler2D m_SunShadowMap;
@@ -179,14 +185,14 @@ float SunShadows_fade(float light, float distance) {
     return mix(1.0, light, clamp((m_SunShadowData[3].y - distance) * m_SunShadowData[3].z, 0.0, 1.0));
 }
 
-/**
- * Returns how much of the light of the sun reaches a surface, from 0 to 1.
- *
- * @param fromCamera the position relative to the camera, with the axes of the world
- * @param normal the normal of the mesh, without a normal map
- * @param error how far the position can be wrong, in world units
- */
-float SunShadows_getLight(vec3 fromCamera, vec3 normal, float error) {
+#ifdef SUN_LIGHT_MAP
+float SunShadows_getLightThroughClouds(vec3 fromCamera, vec3 normal) {
+    return SunLightMap_getLight(fromCamera, abs(dot(normal, fromCamera)) / max(length(fromCamera), 1e-6));
+}
+#endif
+
+// Without the clouds
+float SunShadows_getLightPastObjects(vec3 fromCamera, vec3 normal, float error) {
     float distance = length(fromCamera);
     int count = int(m_SunShadowData[3].x);
     if (count == 0 || distance >= m_SunShadowData[3].y) {
@@ -222,11 +228,22 @@ float SunShadows_getLight(vec3 fromCamera, vec3 normal, float error) {
 }
 
 /**
- * Returns 1 if the sun reaches a point that is not on a surface, and 0 if not.
+ * Returns how much of the light of the sun reaches a surface, from 0 to 1.
  *
  * @param fromCamera the position relative to the camera, with the axes of the world
+ * @param normal the normal of the mesh, without a normal map
+ * @param error how far the position can be wrong, in world units
  */
-float SunShadows_getLightInAir(vec3 fromCamera) {
+float SunShadows_getLight(vec3 fromCamera, vec3 normal, float error) {
+    float light = SunShadows_getLightPastObjects(fromCamera, normal, error);
+    #ifdef SUN_LIGHT_MAP
+        light *= SunShadows_getLightThroughClouds(fromCamera, normal);
+    #endif
+    return light;
+}
+
+// Without the clouds
+float SunShadows_getLightPastObjects(vec3 fromCamera) {
     float distance = length(fromCamera);
     vec3 position = vec3(dot(m_SunShadowData[0].xyz, fromCamera),
             dot(m_SunShadowData[1].xyz, fromCamera), dot(m_SunShadowData[2].xyz, fromCamera));
@@ -238,6 +255,20 @@ float SunShadows_getLightInAir(vec3 fromCamera) {
         }
     }
     return 1.0;
+}
+
+/**
+ * Returns how much of the light of the sun reaches a point that is not on a surface. Behind
+ * objects it is 0.
+ *
+ * @param fromCamera the position relative to the camera, with the axes of the world
+ */
+float SunShadows_getLightInAir(vec3 fromCamera) {
+    float light = SunShadows_getLightPastObjects(fromCamera);
+    #ifdef SUN_LIGHT_MAP
+        light *= SunLightMap_getLight(fromCamera);
+    #endif
+    return light;
 }
 
 /**
