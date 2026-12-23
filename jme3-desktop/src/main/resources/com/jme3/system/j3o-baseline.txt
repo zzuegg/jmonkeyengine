@@ -205,6 +205,7 @@ com.jme3.scene.debug.custom.JointShape
 com.jme3.scene.instancing.InstancedGeometry
 com.jme3.scene.instancing.InstancedGeometry$DefaultInstanceCullingFunction
 com.jme3.scene.instancing.InstancedNode
+com.jme3.scene.mesh.MeshletData
 com.jme3.scene.mesh.MorphTarget
 com.jme3.scene.shape.Box
 com.jme3.scene.shape.CenterQuad
