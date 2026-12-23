@@ -55,9 +55,21 @@ class LoopbackALC implements ALC {
     volatile boolean available = true;
     /** How often a context was created. */
     volatile int numCreated;
+    /** How long it takes to open the device, in milliseconds. */
+    volatile long openTime;
+    volatile boolean paused;
 
     @Override
-    public synchronized void createALC() {
+    public void createALC() {
+        try {
+            Thread.sleep(openTime);
+        } catch (InterruptedException ex) {
+            // Some implementations ignore it, too.
+        }
+        openDevice();
+    }
+
+    private synchronized void openDevice() {
         if (!available) {
             throw new IllegalStateException("There is no device.");
         }
@@ -71,6 +83,7 @@ class LoopbackALC implements ALC {
         ALC10.alcMakeContextCurrent(context);
         AL.createCapabilities(caps);
         connected = true;
+        paused = false;
         numCreated++;
     }
 
@@ -122,9 +135,11 @@ class LoopbackALC implements ALC {
 
     @Override
     public void alcDevicePauseSOFT() {
+        paused = true;
     }
 
     @Override
     public void alcDeviceResumeSOFT() {
+        paused = false;
     }
 }
