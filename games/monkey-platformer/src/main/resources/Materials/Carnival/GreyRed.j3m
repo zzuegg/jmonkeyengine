@@ -1,0 +1,7 @@
+Material GreyRed : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.55 0.07 0.05 1.0
+        Roughness : 0.7
+        Metallic : 0.0
+    }
+}

@@ -43,6 +43,7 @@ import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameKeys;
+import com.jme3.renderer.framegraph.FramePass;
 import com.jme3.renderer.framegraph.FrameTexture;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
@@ -99,7 +100,7 @@ public class ToneMapping extends RenderTechnique {
     }
 
     /**
-     * Sets how bright the image is.
+     * Sets how bright the image is. With {@link AutoExposure}, this is added to its result.
      *
      * @param exposure in stops: 1 doubles the brightness, -1 halves it (between -32 and
      *     32, default 0)
@@ -149,8 +150,12 @@ public class ToneMapping extends RenderTechnique {
     @Override
     protected void build(FrameGraphBuilder builder) {
         FrameTexture result = builder.createTexture("Tone mapped", TextureDesc.screen(builder.getColorFormat()));
-        builder.addPass("Tone mapping").write(result).fullscreen(material)
+        FramePass pass = builder.addPass("Tone mapping").write(result).fullscreen(material)
                 .texture("Texture", builder.get(FrameKeys.SCENE_COLOR));
+        FrameTexture sceneExposure = builder.find(FrameKeys.EXPOSURE);
+        if (sceneExposure != null) {
+            pass.texture("SceneExposure", sceneExposure);
+        }
         builder.publish(FrameKeys.SCENE_COLOR, result);
     }
 
