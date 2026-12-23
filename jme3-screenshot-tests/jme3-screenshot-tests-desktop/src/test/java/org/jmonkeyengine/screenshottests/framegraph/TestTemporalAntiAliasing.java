@@ -260,6 +260,32 @@ class TestTemporalAntiAliasing {
         assertTrue(jumps[1] < jumps[0] * 0.35, "shimmering: " + jumps[1] + " instead of " + jumps[0]);
     }
 
+    /**
+     * Moves the camera slowly past a lamp that is thousands of times brighter than what
+     * is around it.
+     */
+    @Test
+    void veryBrightEdges() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (int i = 0; i < 40; i++) {
+            int now = i;
+            steps.add(app -> app.getCamera().setLocation(new Vector3f(now * 0.0015f, 0f, 5f)));
+        }
+        HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            app.getViewPort().setBackgroundColor(new ColorRGBA(0.5f, 0.5f, 0.5f, 1f));
+            Material lamp = new Material(app.getAssetManager(), "Common/MatDefs/Misc/Unshaded.j3md");
+            lamp.setColor("Color", new ColorRGBA(5000f, 5000f, 5000f, 1f));
+            add(app.getRootNode(), lamp, new Sphere(16, 16, 0.7f), 0f, 0f, 0f);
+            graph = new FrameGraph(app.getAssetManager());
+            graph.setTechnique(RenderSlots.ANTI_ALIASING, new TemporalAntiAliasing());
+            app.getViewPort().setPipeline(graph);
+        }, steps, frame -> {
+            for (float value : frame.rgba) {
+                assertTrue(value >= 0f && value < 5500f, "Wrong value " + value);
+            }
+        });
+    }
+
     @Test
     void standingStill() throws Exception {
         run("still", 20, false, 0.4, 0.003);

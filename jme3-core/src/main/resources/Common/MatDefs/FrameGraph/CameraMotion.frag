@@ -20,6 +20,7 @@ void main() {
     if (depth < 1.0) {
         before += m_PreviousClipOffset;
     } // The sky is infinitely far away.
-    vec2 motion = before.w > 1e-6 ? now.xy / now.w - before.xy / before.w : vec2(0.0);
+    // What was behind the camera comes from outside of the previous picture.
+    vec2 motion = before.w > 1e-6 ? now.xy / now.w - before.xy / before.w : vec2(4.0);
     gl_FragColor = vec4(motion * 0.5, 0.0, 0.0);
 }

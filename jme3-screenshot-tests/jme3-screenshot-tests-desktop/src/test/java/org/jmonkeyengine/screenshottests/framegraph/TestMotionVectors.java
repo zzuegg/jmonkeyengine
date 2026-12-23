@@ -282,6 +282,24 @@ class TestMotionVectors {
     }
 
     @Test
+    void movingCharacterWithFrozenPose() throws Exception {
+        check("frozen pose", 0f, app -> {
+            Node other = skinned(app);
+            other.setLocalTranslation(0f, 100f, 0f);
+            other.setCullHint(Spatial.CullHint.Never);
+            app.getRootNode().attachChild(other);
+            Node character = skinned(app);
+            app.getRootNode().attachChild(character);
+            return time -> {
+                moveJoint(other, time * -0.3f, 0f);
+                moveJoint(character, 0.4f, 0f);
+                character.setLocalTranslation(time * 0.1f, time * -0.05f, 0f);
+                return new Vector3f(time * 0.1f + 0.2f, time * -0.05f, 0f);
+            };
+        });
+    }
+
+    @Test
     void instances() throws Exception {
         check("instances", 0f, app -> {
             InstancedNode node = new InstancedNode("Instances");

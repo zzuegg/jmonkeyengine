@@ -73,14 +73,22 @@ void main() {
     vec3 squares = vec3(0.0);
     vec3 smallest = vec3(1e10);
     vec3 largest = vec3(-1e10);
+    float smallestScale = 1.0;
+    float largestScale = 0.0;
     float closest = 2.0;
     ivec2 closestPixel = pixel;
     for (int y = -1; y <= 1; y++) {
         for (int x = -1; x <= 1; x++) {
             ivec2 p = clamp(pixel + ivec2(x, y), ivec2(0), last);
             vec4 texel = texelFetch(m_Texture, p, 0);
+            if (any(isnan(texel))) {
+                // Would stay in the history forever.
+                texel = vec4(0.0, 0.0, 0.0, 1.0);
+            }
             vec4 compressed = compress(texel.rgb);
             vec3 color = toYCoCg(compressed.rgb);
+            smallestScale = min(smallestScale, compressed.a);
+            largestScale = max(largestScale, compressed.a);
             // The center of the pixel is between the samples because of the jitter.
             vec2 offset = vec2(x, y) - m_Jitter;
             float weight = exp(-5.0 * dot(offset, offset));
@@ -153,8 +161,9 @@ void main() {
         }
     #endif
 
-    vec4 compressed = vec4(max(fromYCoCg(result.rgb), vec3(0.0)), clamp(result.a, 1e-5, 1.0));
-    outColor = vec4(compressed.rgb / compressed.a, alpha);
+    // The cubic filter overshoots next to very bright pixels.
+    vec4 compressed = vec4(max(fromYCoCg(result.rgb), vec3(0.0)), clamp(result.a, smallestScale, largestScale));
+    outColor = vec4(min(compressed.rgb / compressed.a, vec3(60000.0)), alpha);
     outHistory = compressed;
     outLength = vec4(historyLength + 1.0, alpha, 0.0, 0.0);
 }

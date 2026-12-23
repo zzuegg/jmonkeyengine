@@ -61,7 +61,9 @@ import java.io.IOException;
  * {@link com.jme3.renderer.framegraph.RenderSlots#ANTI_ALIASING}.
  * <p>
  * Transparent objects and other movement that {@link MotionVectors} does not cover can
- * leave short trails.
+ * leave short trails. Objects in the translucent bucket are drawn after this technique if
+ * the view port has scene processors. Their edges at solid objects can then tremble a
+ * little, so use the transparent bucket for them.
  */
 public class TemporalAntiAliasing extends RenderTechnique {
 

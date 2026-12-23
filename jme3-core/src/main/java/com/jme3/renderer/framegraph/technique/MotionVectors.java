@@ -72,8 +72,9 @@ import java.util.WeakHashMap;
  * <p>
  * Covers the movement of the camera, of opaque objects and instances, and of skinned
  * meshes and crowds.
- * Not covered are morph targets, meshes that change on the CPU, and materials that move vertices in their shaders. These get
- * the movement of the object as a whole.
+ * Meshes that change on the CPU get the movement of the object as a whole. Not covered are
+ * vertices that a shader moves, such as morph targets or wind. These pixels, and transparent
+ * objects, get the movement of the camera.
  */
 public final class MotionVectors {
 
@@ -96,6 +97,7 @@ public final class MotionVectors {
         float[] rows = new float[0];
         long frame = -2;
         int first;
+        boolean changed;
     }
 
     /** What is known about a view port from its last frame. */
@@ -181,6 +183,11 @@ public final class MotionVectors {
         location.set(camera.getLocation());
         setRotation(camera.getViewMatrix(), rotation);
         boolean known = view.frame == frame - 1;
+        if (!known) {
+            // What is known about the objects is from another time.
+            view.objects.clear();
+            view.bones.clear();
+        }
         previousProjection.set(known ? view.projection : projection);
         previousRotation.set(known ? view.rotation : rotation);
         previousLocation.set(known ? view.location : location);
@@ -223,7 +230,8 @@ public final class MotionVectors {
             boolean deforms = bones != null && updateBones(view, bones, frame);
             if (geometry instanceof InstancedGeometry) {
                 // Members of a crowd carry their poses with them.
-                deforms = updateInstances(view, (InstancedGeometry) geometry, state, frame) || hasPalette(geometry);
+                boolean posed = deforms || hasPalette(geometry);
+                deforms = updateInstances(view, (InstancedGeometry) geometry, state, frame, posed);
             }
             if (deforms || known && !geometry.isIgnoreTransform() && !world.equals(state.world)) {
                 moving.add(geometry);
@@ -231,7 +239,7 @@ public final class MotionVectors {
             }
             state.world.set(world);
         }
-        if (matrixCount > 0) {
+        if (matrixCount > 0 && !moving.isEmpty()) {
             previousMatrices.upload(matrixCount * 12);
         }
     }
@@ -240,14 +248,17 @@ public final class MotionVectors {
      * Puts the previous places of all instances into the texture and remembers the current
      * ones.
      *
-     * @return true if one of them has moved
+     * @param posed true if the instances are drawn even if none of them has moved
+     * @return true if the instances have to be drawn
      */
-    private boolean updateInstances(ViewState view, InstancedGeometry group, ObjectState groupState, long frame) {
+    private boolean updateInstances(ViewState view, InstancedGeometry group, ObjectState groupState, long frame,
+            boolean posed) {
         int count = group.getNumVisibleInstances();
         int start = matrixCount * 12;
-        previousMatrices.reserve(start + count * 12);
-        float[] target = previousMatrices.data;
-        boolean moved = false;
+        boolean draw = posed;
+        if (draw) {
+            previousMatrices.reserve(start + count * 12);
+        }
         for (int i = 0; i < count; i++) {
             Geometry instance = group.getVisibleInstance(i);
             ObjectState state = view.objects.get(instance);
@@ -259,25 +270,38 @@ public final class MotionVectors {
             if (state.frame != frame - 1) {
                 state.world.set(world);
             }
-            Matrix4f previous = state.world;
-            moved |= !previous.equals(world);
-            int to = start + i * 12;
-            for (int row = 0; row < 3; row++) {
-                for (int column = 0; column < 4; column++) {
-                    target[to++] = previous.get(row, column);
+            if (!draw && !state.world.equals(world)) {
+                // The first one that has moved. All before it are where they were.
+                draw = true;
+                previousMatrices.reserve(start + count * 12);
+                for (int j = 0; j < i; j++) {
+                    writePrevious(group.getVisibleInstance(j).getWorldMatrix(), start + j * 12);
                 }
             }
-            target[start + i * 12 + 3] -= previousLocation.x;
-            target[start + i * 12 + 7] -= previousLocation.y;
-            target[start + i * 12 + 11] -= previousLocation.z;
+            if (draw) {
+                writePrevious(state.world, start + i * 12);
+            }
             state.world.set(world);
             state.frame = frame;
         }
         groupState.first = matrixCount;
-        if (moved || hasPalette(group)) {
+        if (draw) {
             matrixCount += count;
         }
-        return moved;
+        return draw;
+    }
+
+    /** Writes a place relative to the previous camera. */
+    private void writePrevious(Matrix4f world, int to) {
+        float[] target = previousMatrices.data;
+        for (int row = 0; row < 3; row++) {
+            for (int column = 0; column < 4; column++) {
+                target[to + row * 4 + column] = world.get(row, column);
+            }
+        }
+        target[to + 3] -= previousLocation.x;
+        target[to + 7] -= previousLocation.y;
+        target[to + 11] -= previousLocation.z;
     }
 
     private static Object findOverride(Geometry geometry, String name) {
@@ -315,7 +339,7 @@ public final class MotionVectors {
         }
         if (state.frame == frame) {
             // Another part of the same model.
-            return state.first >= 0;
+            return state.changed;
         }
         boolean known = state.frame == frame - 1 && state.rows.length == bones.length * 12;
         state.frame = frame;
@@ -340,10 +364,10 @@ public final class MotionVectors {
                 }
             }
         }
-        state.first = changed ? matrixCount : -1;
-        if (changed) {
-            matrixCount += bones.length;
-        }
+        // Also needed without a change, when the object moves as a whole.
+        state.first = matrixCount;
+        state.changed = changed;
+        matrixCount += bones.length;
         return changed;
     }
 
@@ -385,12 +409,14 @@ public final class MotionVectors {
                         : previousViewProjection.mult(setRelative(previousWorld, previousLocation, relative)));
                 objectMotion.setBoolean("UseInstancing", instanced);
                 Matrix4f[] bones = findBones(geometry);
-                BoneState state = bones == null ? null : view.bones.get(bones);
-                if (state != null && state.first >= 0) {
-                    objectMotion.setInt("FirstPreviousBone", state.first);
+                BoneState pose = bones == null ? null : view.bones.get(bones);
+                if (pose != null) {
+                    objectMotion.setInt("FirstPreviousBone", pose.first);
                 }
-                objectMotion.getAdditionalRenderState().setFaceCullMode(
-                        geometry.getMaterial().getAdditionalRenderState().getFaceCullMode());
+                RenderState state = geometry.getMaterial().getAdditionalRenderState();
+                objectMotion.getAdditionalRenderState().setFaceCullMode(state.getFaceCullMode());
+                objectMotion.getAdditionalRenderState().setPolyOffset(state.getPolyOffsetFactor(),
+                        state.getPolyOffsetUnits());
                 renderManager.renderGeometry(geometry);
             }
         } finally {
