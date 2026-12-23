@@ -28,6 +28,7 @@ uniform float4x4 m_ViewProjection;
 uniform int m_Frame;
 uniform float m_MaxRoughness;
 uniform float m_MaxDistance;
+uniform float m_DistanceShift;
 uniform float4 m_Lights[MAX_LIGHTS * 3];
 uniform int m_LightCount;
 uniform float3 m_AmbientLight;
@@ -175,12 +176,18 @@ float getRoughness(int2 pixel, float viewDistance, float3 normal, float roughnes
         int3 place = int3(pixel + offsets[i], 0);
         // Outside of the picture, everything is 0.
         float distance = m_AmbientSpecular.Load(place).a;
+        distance = distance == 0.0 ? 0.0 : distance + m_DistanceShift;
         if (distance > 0.0 && abs(distance - viewDistance) < 0.03 * viewDistance
                 && dot(unpackNormal(m_Normals.Load(place).rg), normal) > 0.7) {
             roughness = min(roughness, m_GBufferMaterial.Load(place).g);
         }
     }
     return roughness;
+}
+
+/** Keeps broken colors, for example from normals without a length, out of the history. */
+float3 makeFinite(float3 color) {
+    return all(color >= 0.0) && all(color < 65000.0) ? color : 0.0;
 }
 
 /** Returns the light from the sky. */
@@ -211,16 +218,18 @@ Output traceFragment(FullscreenVaryings input) {
     float4 ambient = m_AmbientSpecular.Load(int3(pixel, 0));
     float4 material = m_GBufferMaterial.Load(int3(pixel, 0));
     float viewDistance = surface.packed.x;
+    // The lighting measures it from the location of the camera.
+    float litDistance = ambient.a + m_DistanceShift;
     float3 normal = surface.shadingNormal;
     float roughness = getRoughness(pixel, viewDistance, normal, material.g);
     // Objects that are not in the G-buffer can cover others that are.
-    if (!surface.exists || ambient.a <= 0.0 || abs(ambient.a - viewDistance) > 0.01 * viewDistance
+    if (!surface.exists || ambient.a == 0.0 || abs(litDistance - viewDistance) > 0.01 * viewDistance
             || roughness >= m_MaxRoughness) {
         return output;
     }
     output.surface = float4(viewDistance, packNormal(normal), roughness);
 
-    float3 view = normalize(m_CameraLocation - surface.position);
+    float3 view = surface.view;
     float3 tangent;
     float3 bitangent;
     createBasis(normal, tangent, bitangent);
@@ -244,7 +253,7 @@ Output traceFragment(FullscreenVaryings input) {
     RayHit hit = traceNearest(m_Scene, VISIBLE, surface.position + surface.normal * surface.bias,
             direction, m_MaxDistance, surface.pixelSize);
     if (!hit.found) {
-        output.reflection = float4(getSky(direction, ambientLight), FAR);
+        output.reflection = float4(makeFinite(getSky(direction, ambientLight)), FAR);
         return output;
     }
     float3 position = surface.position + surface.normal * surface.bias + direction * hit.distance;
@@ -256,6 +265,6 @@ Output traceFragment(FullscreenVaryings input) {
     if (!findInPicture(position, 2.0 * bias + 0.004 * distance(m_CameraLocation, position), color)) {
         color = shadeHit(hit, position, direction, width, bias, blueNoise(m_BlueNoise, pixel, m_Frame, 1).x);
     }
-    output.reflection = float4(color, min(hit.distance, FAR));
+    output.reflection = float4(makeFinite(color), min(hit.distance, FAR));
     return output;
 }

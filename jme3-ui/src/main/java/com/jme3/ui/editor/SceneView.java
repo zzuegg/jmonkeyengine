@@ -58,10 +58,13 @@ import com.jme3.texture.Texture;
 import com.jme3.texture.image.ColorSpace;
 import com.jme3.ui.Painter;
 import com.jme3.ui.UiElement;
+import com.jme3.ui.UiInput;
 import com.jme3.ui.UiRoot;
 import com.jme3.ui.event.EventType;
+import com.jme3.ui.event.KeyEvent;
 import com.jme3.ui.event.PointerEvent;
 import com.jme3.ui.style.Styles;
+import java.util.List;
 
 /**
  * Shows a 3D scene in a panel. The scene is rendered at the size of the element
@@ -70,7 +73,10 @@ import com.jme3.ui.style.Styles;
  * it "scene-view".
  *
  * <p>The user looks around by dragging with the secondary button, moves the
- * view with the middle button, and comes closer with the wheel.
+ * view with the middle button, and comes closer with the wheel. While the
+ * secondary button is held, the keys W, A, S and D fly through the scene, E and
+ * Q go up and down, the shift key makes it faster, and the wheel changes the
+ * speed. {@link #setInput} lets the user try what is in the scene.
  */
 public class SceneView extends UiElement implements UiRoot.Updating {
 
@@ -79,6 +85,9 @@ public class SceneView extends UiElement implements UiRoot.Updating {
     private final Camera camera;
     private final int samples;
     private final Vector3f center = new Vector3f();
+    private final SceneFlight flight;
+    /** What reacts in the scene, or null. */
+    private SceneInput input;
     /** Keeps its settings and filters while the view is not shown. */
     private final ViewPort viewPort;
     /** Renders the view port while the view is in a panel. */
@@ -101,6 +110,7 @@ public class SceneView extends UiElement implements UiRoot.Updating {
         this.scene = scene;
         this.samples = Math.max(1, samples);
         camera = new Camera(1, 1);
+        flight = new SceneFlight(camera, center);
         setFieldOfView(45);
         viewPort = new ViewPort("UI scene view", camera);
         viewPort.setClearFlags(true, true, true);
@@ -111,15 +121,66 @@ public class SceneView extends UiElement implements UiRoot.Updating {
         set(Styles.POINTER_EVENTS, Styles.PointerEvents.ALL);
         set(Styles.OVERFLOW, Styles.Overflow.HIDDEN);
         getInteraction().setFocusable(true);
+        listen();
+        SceneInput.listen(this);
+    }
+
+    private void listen() {
+        on(EventType.POINTER_MOVE, e -> {
+            if (input != null) {
+                input.move(e);
+            }
+        });
+        on(EventType.POINTER_LEAVE, e -> {
+            if (input != null) {
+                input.leave();
+            }
+        });
+        on(EventType.POINTER_DOWN, e -> {
+            if (input != null && input.press(e)) {
+                e.consume();
+            } else if (e.getButton() == PointerEvent.SECONDARY) {
+                flight.begin();
+            }
+        });
+        on(EventType.POINTER_UP, e -> {
+            flight.end();
+            if (input != null) {
+                input.release(e);
+            }
+        });
+        on(EventType.POINTER_CANCEL, e -> {
+            flight.end();
+            if (input != null) {
+                input.cancel();
+            }
+        });
+        on(EventType.BLUR, e -> {
+            flight.end();
+            if (input != null) {
+                input.blur();
+            }
+        });
+        for (EventType<PointerEvent> type : List.of(EventType.CLICK, EventType.CONTEXT_CLICK, EventType.DRAG_START,
+                EventType.DRAG, EventType.DRAG_END)) {
+            on(type, e -> {
+                if (input != null && input.isPressed()) {
+                    // The scene has got it already.
+                    e.consume();
+                }
+            });
+        }
         on(EventType.DRAG_START, e -> {
             if (e.getButton() != PointerEvent.PRIMARY) {
                 e.consume();
             }
         });
         on(EventType.DRAG, e -> {
-            if (e.getButton() != PointerEvent.PRIMARY) {
+            if (e.getButton() != PointerEvent.PRIMARY && !e.isConsumed()) {
                 e.consume();
-                if (e.getButton() == PointerEvent.SECONDARY) {
+                if (e.getButton() == PointerEvent.SECONDARY && flight.isFlying()) {
+                    flight.look(e.getDeltaX() * 0.004f, e.getDeltaY() * 0.004f);
+                } else if (e.getButton() == PointerEvent.SECONDARY) {
                     orbit(e.getDeltaX() * 0.008f, e.getDeltaY() * 0.008f);
                 } else {
                     pan(e.getDeltaX(), e.getDeltaY());
@@ -128,8 +189,90 @@ public class SceneView extends UiElement implements UiRoot.Updating {
         });
         on(EventType.SCROLL, e -> {
             e.consume();
-            zoom((float) Math.pow(0.88, e.getDeltaY()));
+            if (flight.isFlying()) {
+                flight.setSpeed(flight.getSpeed() * (float) Math.pow(1.2, e.getDeltaY()));
+            } else if (input == null || !input.scroll(e)) {
+                zoom((float) Math.pow(0.88, e.getDeltaY()));
+            }
         });
+        on(EventType.KEY_DOWN, e -> key(e, true));
+        on(EventType.KEY_UP, e -> key(e, false));
+    }
+
+    private void key(KeyEvent e, boolean down) {
+        if (flight.key(e, down) || input != null && input.key(e, down)) {
+            e.consume();
+        }
+    }
+
+    /**
+     * Lets the user click, drag and type in the scene, as in the finished
+     * program: in panels that are a part of it, and on all spatials with an
+     * {@link com.jme3.ui.event.Interaction}. What nothing in the scene takes
+     * still moves the view or selects.
+     *
+     * @param input the input of the panels in the scene, see {@link
+     *     com.jme3.ui.UiContext#getInput()}, or any other one if there are none.
+     *     Nothing else must feed or update it, so it can't be that of the panel
+     *     around this view. Null turns this off again
+     */
+    public void setInput(UiInput input) {
+        if (input == getInput()) {
+            return;
+        }
+        UiInput outer = getRoot() == null ? null : getRoot().getContext().getInput();
+        if (outer != null) {
+            SceneInput.check(input, outer);
+        }
+        if (this.input != null) {
+            this.input.end();
+        }
+        this.input = input == null ? null : new SceneInput(this, input);
+        if (this.input != null && outer != null) {
+            this.input.connect(outer);
+        }
+    }
+
+    /**
+     * Returns what reacts in the scene.
+     *
+     * @return the input from {@link #setInput}, or null
+     */
+    public UiInput getInput() {
+        return input == null ? null : input.getInput();
+    }
+
+    SceneInput getSceneInput() {
+        return input;
+    }
+
+    /**
+     * Sets how fast the keys fly through the scene. The user can change it with
+     * the wheel while flying.
+     *
+     * @param speed the speed in units per second, 6 at first
+     */
+    public void setFlySpeed(float speed) {
+        flight.setSpeed(speed);
+    }
+
+    /**
+     * Returns how fast the keys fly through the scene.
+     *
+     * @return the speed in units per second
+     */
+    public float getFlySpeed() {
+        return flight.getSpeed();
+    }
+
+    @Override
+    protected boolean isTextWanted() {
+        return input != null && input.getInput().isTextWanted();
+    }
+
+    @Override
+    protected float[] getTextInputArea() {
+        return input == null ? null : input.getTextArea();
     }
 
     /**
@@ -339,6 +482,9 @@ public class SceneView extends UiElement implements UiRoot.Updating {
     protected void onAttached() {
         super.onAttached();
         linear = getRoot().getContext().isLinearOutput();
+        if (input != null) {
+            input.connect(getRoot().getContext().getInput());
+        }
         hostPort = renderManager.createPreView("UI scene view host", camera);
         hostPort.setClearFlags(false, false, false);
         hostPort.addProcessor(new Host());
@@ -348,6 +494,10 @@ public class SceneView extends UiElement implements UiRoot.Updating {
 
     @Override
     protected void onDetached() {
+        flight.stop();
+        if (input != null) {
+            input.reset();
+        }
         renderManager.removePreView(hostPort);
         hostPort = null;
         cleanProcessors();
@@ -364,6 +514,10 @@ public class SceneView extends UiElement implements UiRoot.Updating {
         }
         viewPort.setEnabled(shown);
         hostPort.setEnabled(shown);
+        flight.update(tpf);
+        if (input != null) {
+            input.update(tpf);
+        }
     }
 
     private void cleanProcessors() {
