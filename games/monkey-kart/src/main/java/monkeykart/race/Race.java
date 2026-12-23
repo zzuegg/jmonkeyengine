@@ -48,6 +48,9 @@ public final class Race {
     /** The lap that the leader is in. */
     private int stage = 1;
     private int openRoads;
+    /** Whether the second road of each switch is open instead of the first. */
+    private final boolean[] turned;
+    private final List<Gong> gongs = new ArrayList<>();
 
     public Race(Track track, long seed) {
         this(track, seed, true);
@@ -57,6 +60,12 @@ public final class Race {
     public Race(Track track, long seed, boolean withItems) {
         this.track = track;
         this.random = new Random(seed);
+        turned = new boolean[track.definition().switches.size()];
+        for (int i = 0; i < turned.length; i++) {
+            for (TrackDefinition.Gong gong : track.definition().switches.get(i).gongs) {
+                gongs.add(new Gong(gong, i, track));
+            }
+        }
         openRoads = roadsOpenIn(1);
         for (TrackDefinition.BoxRow row : withItems ? track.definition().itemBoxes
                 : List.<TrackDefinition.BoxRow>of()) {
@@ -75,6 +84,7 @@ public final class Race {
                 float distance = track.at(row.sideRoad, row.at) + i * row.spacing;
                 float side = (row.from + (row.to - row.from) * t) * track.halfWidth(distance);
                 Mango mango = new Mango();
+                mango.road = row.sideRoad;
                 track.point(distance, side, mango.position);
                 mango.position.y = track.roadHeight(distance, side) + 0.6f + row.arc * 4f * t * (1f - t);
                 mangoes.add(mango);
@@ -251,6 +261,9 @@ public final class Race {
         stepGadgets();
         stepProjectiles();
         stepCreatures();
+        for (Gong gong : gongs) {
+            gong.step(this, STEP);
+        }
         rank();
     }
 
@@ -293,7 +306,39 @@ public final class Race {
                 open |= 1 << i;
             }
         }
+        for (int i = 0; i < turned.length; i++) {
+            TrackDefinition.Switch pair = track.definition().switches.get(i);
+            open &= ~(1 << (turned[i] ? pair.first : pair.second) - 1);
+        }
         return open;
+    }
+
+    /** Opens the other road of a switch. Who is on the closed one may finish it. */
+    void turn(int number) {
+        turned[number] = !turned[number];
+        openRoads = roadsOpenIn(stage);
+    }
+
+    public List<Gong> gongs() {
+        return Collections.unmodifiableList(gongs);
+    }
+
+    /** @return one bit for each side road that is open or has a kart or something flying on it */
+    public int usedRoads() {
+        int used = openRoads;
+        for (Kart kart : karts) {
+            int road = track.roadAt(kart.place.distance);
+            if (road > 0) {
+                used |= 1 << road - 1;
+            }
+        }
+        for (Projectile projectile : projectiles) {
+            int road = projectile.resting ? 0 : track.roadAt(projectile.place.distance);
+            if (road > 0) {
+                used |= 1 << road - 1;
+            }
+        }
+        return used;
     }
 
     /** @return the lap that the leader is in, which some tracks change with */
@@ -634,6 +679,7 @@ public final class Race {
                 track.point(distance, side, gadget.position);
                 track.direction(distance, temp);
                 gadget.yaw = FastMath.atan2(temp.x, temp.z);
+                gadget.road = track.roadAt(distance);
                 gadgets.add(gadget);
                 kart.boost(this, 0.5f);
                 break;
