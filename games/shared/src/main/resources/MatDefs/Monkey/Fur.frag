@@ -1,0 +1,89 @@
+#import "Common/ShaderLib/GLSLCompat.glsllib"
+
+#define ENABLE_PBRLightingUtils_getWorldPosition 1
+#define ENABLE_PBRLightingUtils_getWorldNormal 1
+#define ENABLE_PBRLightingUtils_getTexCoord 1
+#define ENABLE_PBRLightingUtils_computeDirectLightContribution 1
+#define ENABLE_PBRLightingUtils_computeProbesContribution 1
+#import "Common/ShaderLib/module/pbrlighting/PBRLightingUtils.glsllib"
+
+uniform vec4 g_LightData[NB_LIGHTS];
+uniform int g_LightCount;
+uniform bool g_IsFirstLightPass;
+uniform vec3 g_CameraPosition;
+
+uniform float m_Roughness;
+uniform float m_StrandScale;
+uniform float m_RootShade;
+uniform float m_TipShade;
+uniform float m_Shine;
+uniform sampler2D m_StrandMap;
+#ifdef BASECOLORMAP
+    uniform sampler2D m_BaseColorMap;
+#endif
+
+varying vec4 Color;
+varying vec3 wStrand;
+varying float layer;
+varying float cover;
+
+#ifdef USE_FOG
+    #import "Common/ShaderLib/MaterialFog.glsllib"
+#endif
+
+void main() {
+    // A hair is there as long as it is higher than this layer. Its edge gets softer the more of the strand map falls
+    // into one pixel, so hairs thinner than a pixel turn into even fuzz instead of flickering. The width comes from the
+    // map's scale on the screen: the change of the height itself would jump from one pixel to the next.
+    vec2 uv = texCoord * m_StrandScale;
+    float height = texture2D(m_StrandMap, uv).r;
+    vec2 texels = fwidth(uv) * vec2(textureSize(m_StrandMap, 0));
+    float soft = 0.12 + 0.30 * log2(max(max(texels.x, texels.y), 1.0));
+    float alpha = clamp((height - layer) / soft + 0.5, 0.0, 1.0) * cover;
+    if (alpha < 0.02) {
+        discard;
+    }
+
+    vec3 viewDir = normalize(g_CameraPosition - wPosition);
+    PBRSurface surface = PBRLightingUtils_createPBRSurface(viewDir);
+    vec3 albedo = Color.rgb;
+    #ifdef BASECOLORMAP
+        albedo *= texture2D(m_BaseColorMap, texCoord).rgb;
+    #endif
+    // neighbours keep light from the roots
+    float open = mix(m_RootShade, 1.0, layer);
+    surface.albedo = albedo * mix(m_RootShade, m_TipShade, layer);
+    surface.roughness = m_Roughness;
+    surface.metallic = 0.0;
+    surface.ao = vec3(open);
+    surface.normal = normalize(mix(surface.geometryNormal, wStrand, 0.35));
+    PBRLightingUtils_calculatePreLightingValues(surface);
+
+    vec3 strand = normalize(wStrand);
+    vec3 shine = vec3(0.0);
+    for (int i = 0; i < NB_LIGHTS; i += 3) {
+        if (i >= g_LightCount * 3) {
+            break;
+        }
+        PBRLightingUtils_computeDirectLightContribution(g_LightData[i], g_LightData[i + 1], g_LightData[i + 2], surface);
+
+        // highlights of a cylinder: a white one from the surface of the hair, a colored one from inside
+        Light light = PBRLightingUtils_newLight(vec4(g_LightData[i].rgb, 1.0), g_LightData[i + 1].xyz, g_LightData[i].w,
+                g_LightData[i + 1].w, g_LightData[i + 2].w, g_LightData[i + 2].xyz);
+        PBRLightingUtils_computeLightInWorldSpace(surface.position, surface.geometryNormal, viewDir, light);
+        float along = dot(strand, normalize(light.dir + viewDir));
+        float across = sqrt(max(0.0, 1.0 - along * along));
+        float facing = smoothstep(-0.2, 0.5, dot(surface.geometryNormal, light.dir));
+        shine += light.color.rgb * light.fallOff * facing * (0.10 * pow(across, 60.0) + 0.7 * albedo * pow(across, 14.0));
+    }
+    PBRLightingUtils_computeProbesContribution(surface);
+
+    vec3 color = surface.directLightContribution + shine * m_Shine * open * layer;
+    if (g_IsFirstLightPass) {
+        color += surface.envLightContribution;
+    }
+    gl_FragColor = vec4(color, alpha);
+    #ifdef USE_FOG
+        gl_FragColor = MaterialFog_calculateFogColor(gl_FragColor);
+    #endif
+}

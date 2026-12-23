@@ -98,18 +98,27 @@ def wall_slide(u, t):
 
 
 def climb(u, t):
-    """On a vine in front of the chest: arms and legs alternate."""
+    """On a vine in front of the chest: arms and legs alternate. He leans back so that the vine clears his face."""
     w = sin(2 * pi * u)
-    return dict(air=1, hy=.012 * cos(4 * pi * u), hp=-4, hr=5 * w, sp=2, sr=-9 * w, np=-16, nw=-6 * w,
-                aLs=140 + 26 * w, aRs=140 - 26 * w, aLo=12, aRo=12, shL=14 + 10 * w, shR=14 - 10 * w, aLe=52 - 32 * w, aRe=52 + 32 * w, aLt=30, aRt=30, fL=.9, fR=.9,
-                lLy=.13 - .055 * w, lRy=.13 + .055 * w, lLz=.125, lRz=.125, lLx=-.065, lRx=-.065, lLk=46, lRk=46, lLp=20, lRp=20,
-                lLw=-18, lRw=-18, tp=8, tc=9, twa=7, tph=u, brow=.5, jaw=3, scarf=-6 * w)
+    p = dict(air=1, grip=1, hy=.012 * cos(4 * pi * u), hz=-.045, hp=-10, hr=4 * w, sp=-12, sr=-7 * w, sw=8 * w, np=2, nw=-6 * w,
+             shL=16 + 12 * w, shR=16 - 12 * w, fL=.9, fR=.9,
+             lLy=.13 - .055 * w, lRy=.13 + .055 * w, lLz=.150, lRz=.150, lLx=-.065, lRx=-.065, lLk=46, lRk=46, lLp=20, lRp=20,
+             lLw=-18, lRw=-18, tp=8, tc=9, twa=7, tph=u, brow=.5, jaw=3, scarf=-6 * w)
+    for s, o in (("L", .25), ("R", .75)):
+        v = (u + o) % 1
+        if v < .62:                                    # holds on while the body rises
+            y, out = .56 - .76 * ease(v / .62) ** .9, 0
+        else:                                          # reaches up again, around the face
+            k = (v - .62) / .38
+            y, out = -.20 + .76 * ease(k), sin(pi * k)
+        p.update({"g%sy" % s: y, "g%sx" % s: .10 * out, "f" + s: .9 - .7 * out})
+    return p
 
 
 def climb_idle(u, t):
-    p = climb(.05, 0)
+    p = climb(.12, 0)
     b = sin(2 * pi * u)
-    p.update(hy=.004 * b, nw=28 * b, np=-6, tph=u, twa=12, lid=blink(t, .7))
+    p.update(hy=.004 * b, nw=28 * b, np=-2, tph=u, twa=12, lid=blink(t, .7), gLx=0, gRx=0, fL=.9, fR=.9, gLy=.34, gRy=-.10)
     return p
 
 
@@ -132,6 +141,20 @@ def carry(p):
     p = dict(p)
     p.update(both(aSs=158, aSo=40, aSe=14, aSt=24, fS=.2, shS=24))
     return p
+
+
+def carry_loop(u, t):
+    """Something flat on both hands, above the hair. Meant for the arms and the chest only, over any other clip."""
+    b = sin(2 * pi * u)
+    return both(hy=-.010, sp=-3, np=-2, aSs=171 + 1.2 * b, aSo=48, aSe=3, aSt=10, fS=.02, shS=40, hSz=-8, lSx=.022, brow=.5, low=.2, jaw=3, tc=2, tph=u, twa=6)
+
+
+def ride(u, t):
+    """Sideways on a sliding shell, like on a board: the left foot leads and the arms keep the balance."""
+    a, b = sin(2 * pi * u), sin(4 * pi * u + .7)
+    return both(hy=-.105 + .014 * b, hx=.012 * a, hw=-68, hp=8, hr=4 * a, sp=14 - 3 * b, sw=20 + 6 * a, sr=-7 * a, np=-10, nw=38 - 4 * a, nr=3 * a, lSk=14, brow=.75, jaw=12, low=.5,
+                fS=.05, tp=-8, tph=u, twa=14, twp=6, scarf=-44 + 9 * b, ear=-8) | dict(
+        lLx=-.075, lRx=-.075, lLz=.145, lRz=-.145, lLw=-20, lRw=52, aLs=22 + 12 * a, aRs=-10 - 10 * a, aLo=84 - 16 * a, aRo=80 + 16 * a, aLe=22, aRe=34, aLt=-20, aRt=-20)
 
 
 # --- key poses --------------------------------------------------------------------------------------
@@ -195,7 +218,7 @@ scratch = keys((0, stand), (.4, dict(stand, aRs=128, aRo=52, aRe=128, aRt=40, fR
                (1.9, stand))
 
 # --- seated in a kart -------------------------------------------------------------------------------
-_seat = both(air=1, hy=-.24, hp=-10, sp=8, np=2, lSz=.265, lSy=.115, lSp=-28, lSx=.0, lSk=14, aSs=58, aSo=4, aSe=34, aSt=22, fS=.85, tp=-34, tc=-6, brow=.4, low=.15)
+_seat = both(drive=1, air=1, hy=-.24, hp=-10, sp=8, np=2, lSz=.265, lSy=.115, lSp=-28, lSx=.0, lSk=14, aSs=58, aSo=4, aSe=34, aSt=22, fS=.85, tp=-34, tc=-6, brow=.4, low=.15)
 
 
 def seated(**kw):
@@ -229,7 +252,7 @@ CLIPS = {
     "PoundStart": pound_start, "PoundFall": pound_fall, "PoundLand": pound_land,
     "Spin": spin, "PunchR": punch("R", "L"), "PunchL": punch("L", "R"), "Throw": throw,
     "WallSlide": loop(.6, wall_slide), "Climb": loop(.8, climb), "ClimbIdle": loop(3.0, climb_idle), "Swing": loop(1.2, swing),
-    "Swim": loop(1.1, swim), "Hurt": hurt, "Defeat": defeat, "Victory": victory,
+    "Swim": loop(1.1, swim), "Carry": loop(1.6, carry_loop), "Ride": loop(1.6, ride), "Hurt": hurt, "Defeat": defeat, "Victory": victory,
     "Kart_Idle": loop(2.0, kart_idle), "Kart_SteerL": kart_left, "Kart_SteerR": kart_right, "Kart_LookBack": kart_back,
     "Kart_Cheer": kart_cheer, "Kart_Hit": kart_hit, "Kart_Throw": kart_throw,
 }
