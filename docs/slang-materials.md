@@ -27,6 +27,14 @@ Without the compiler, materials use their GLSL shaders. Most things look the sam
 `PBRLighting` leaves out some newer effects, such as clear coat and glass. `Caps.Slang` tells whether the compiler is
 available.
 
+## The first start takes longer
+
+Shaders are compiled when they are first used, on every renderer. When you start a game for the first time, the window
+can stay black for several seconds, and the log doesn't say why. The same happens after changes to shaders or the
+engine. Compiled shaders are kept on disk, so later starts are faster.
+
+To hide this from players, show a loading screen first, and let the game draw the scene once behind it.
+
 ## Write a material
 
 A material definition names Slang files like GLSL files. This is `MatDefs/Stripes.j3md`:
