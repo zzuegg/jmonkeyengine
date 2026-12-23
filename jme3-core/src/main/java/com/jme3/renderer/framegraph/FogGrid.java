@@ -220,10 +220,9 @@ public final class FogGrid {
 
     /** Chooses what the fog does to a color, so that the result is right after blending. */
     private void setBlending(RenderState state) {
-        BlendMode mode = state.getBlendMode();
         BlendFunc source = BlendFunc.One;
         BlendFunc target = BlendFunc.Zero;
-        switch (mode) {
+        switch (state.getBlendMode()) {
             case Off:
                 break;
             case Alpha:
@@ -235,8 +234,15 @@ public final class FogGrid {
                 target = BlendFunc.One_Minus_Src_Alpha;
                 break;
             case Modulate:
+                source = BlendFunc.Dst_Color;
+                break;
             case ModulateX2:
                 source = BlendFunc.Dst_Color;
+                target = BlendFunc.Src_Color;
+                break;
+            case Color:
+            case Screen:
+                target = BlendFunc.One_Minus_Src_Color;
                 break;
             case Custom:
                 source = state.getCustomSfactorRGB();
@@ -246,18 +252,20 @@ public final class FogGrid {
                 target = BlendFunc.One;
                 break;
         }
-        if (source == BlendFunc.Dst_Color && target == BlendFunc.Zero
+        Vector4f blending = data[4].set(0f, 0f, 0f, 0f);
+        if (source == BlendFunc.Dst_Color && target == BlendFunc.Src_Color) {
+            blending.z = 0.5f;
+        } else if (source == BlendFunc.Dst_Color && target == BlendFunc.Zero
                 || source == BlendFunc.Zero && target == BlendFunc.Src_Color) {
-            // Changes what is behind it less and less.
-            data[4].set(0f, 0f, mode == BlendMode.ModulateX2 ? 0.5f : 1f, 0f);
+            blending.z = 1f;
+        } else if (source == BlendFunc.One && target == BlendFunc.One_Minus_Src_Color) {
+            blending.w = 1f;
         } else if (target == BlendFunc.Zero
                 || source == BlendFunc.Src_Alpha && target == BlendFunc.One_Minus_Src_Alpha) {
-            data[4].set(1f, 0f, 0f, 0f);
+            blending.x = 1f;
         } else if (source == BlendFunc.One && target == BlendFunc.One_Minus_Src_Alpha) {
-            data[4].set(0f, 1f, 0f, 0f);
-        } else {
-            // The picture behind it has the light of the fog already.
-            data[4].set(0f, 0f, 0f, 0f);
+            blending.y = 1f;
         }
+        // The rest adds to a picture that has the light of the fog already.
     }
 }

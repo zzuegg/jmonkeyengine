@@ -75,12 +75,14 @@ class TestFogOnTransparentObjects {
     /** The fog needs some frames to settle. */
     private static final int FRAMES = 12;
     private static final float ALPHA = 0.4f;
+    private static final float[] COLOR = {1f, 0.5f, 0.25f};
 
     private Geometry pane;
 
     private Material createMaterial(SimpleApplication app, String definition, float brightness, float alpha) {
         Material material = new Material(app.getAssetManager(), definition);
-        ColorRGBA color = new ColorRGBA(brightness, brightness * 0.5f, brightness * 0.25f, alpha);
+        ColorRGBA color = new ColorRGBA(brightness * COLOR[0], brightness * COLOR[1],
+                brightness * COLOR[2], alpha);
         if (definition.contains("Particle")) {
             // Particles have their colors in the mesh.
             float[] colors = new float[pane.getVertexCount() * 4];
@@ -143,7 +145,7 @@ class TestFogOnTransparentObjects {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"Unshaded", "Unshaded parallel", "Unshaded right half", "Lighting", "Lighting MultiPass", "PBR", "PBR MultiPass",
+    @ValueSource(strings = {"Unshaded", "Unshaded dark", "Unshaded parallel", "Unshaded right half", "Lighting", "Lighting MultiPass", "PBR", "PBR MultiPass",
         "Particle"})
     void matchesOpaqueObjects(String variant) throws Exception {
         check(variant, false);
@@ -166,7 +168,7 @@ class TestFogOnTransparentObjects {
         BlendMode[] modes = variant.endsWith("MultiPass")
                 ? new BlendMode[]{BlendMode.Alpha, BlendMode.AlphaAdditive}
                 : new BlendMode[]{BlendMode.Alpha, BlendMode.Additive, BlendMode.AlphaAdditive,
-                    BlendMode.PremultAlpha, BlendMode.Modulate};
+                    BlendMode.PremultAlpha, BlendMode.Modulate, BlendMode.ModulateX2, BlendMode.Screen};
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         steps.add(app -> pane.removeFromParent());
         steps.add(app -> {
@@ -198,6 +200,9 @@ class TestFogOnTransparentObjects {
                     variant.endsWith("MultiPass") ? LightMode.MultiPass : LightMode.SinglePass);
             app.getRenderManager().setSinglePassLightBatchSize(variant.equals("PBR MultiPass") ? 1 : 4);
             createScene(app, variant.endsWith("parallel"));
+            if (variant.endsWith("dark")) {
+                app.getRootNode().getLocalLightList().clear();
+            }
             if (variant.endsWith("half")) {
                 app.getCamera().setViewPort(0.5f, 1f, 0f, 1f);
             }
@@ -220,7 +225,11 @@ class TestFogOnTransparentObjects {
         Frame solid = results.get(3);
         StringBuilder problems = new StringBuilder();
         for (int m = 0; m < modes.length; m++) {
-            if (modes[m] == BlendMode.Modulate && !definition.equals(unshaded)) {
+            boolean multiplies = modes[m] == BlendMode.Modulate || modes[m] == BlendMode.ModulateX2;
+            // In lit fog, the shader has to guess how bright it is behind these. It takes 1 for
+            // those that multiply, but the scene has about half of that.
+            boolean approximate = modes[m] == BlendMode.Screen || multiplies && !variant.endsWith("dark");
+            if ((multiplies || approximate) && !definition.equals(unshaded)) {
                 continue;
             }
             Frame frame = results.get(4 + m);
@@ -252,8 +261,15 @@ class TestFogOnTransparentObjects {
                             case PremultAlpha:
                                 expected = own + ALPHA * black.get(x, y, c) + (1f - ALPHA) * behind;
                                 break;
+                            case Modulate:
+                                // Only the light from behind the pane is multiplied, not that of the fog.
+                                expected = COLOR[c] * (behind - black.get(x, y, c)) + black.get(x, y, c);
+                                break;
+                            case ModulateX2:
+                                expected = 2f * COLOR[c] * (behind - black.get(x, y, c)) + black.get(x, y, c);
+                                break;
                             default:
-                                expected = behind * (own + 1f - through);
+                                expected = own + (1f - COLOR[c]) * (behind - black.get(x, y, c)) + black.get(x, y, c);
                                 break;
                         }
                         double error = Math.abs(frame.get(x, y, c) - expected);
@@ -269,7 +285,8 @@ class TestFogOnTransparentObjects {
             String result = String.format("fog on %s: error %.4f, at most %.4f, effect %.4f, %d values%n", name,
                     sum / count, worst, effect / count, count);
             System.out.print(result);
-            if (!(count > 6000 && effect / count > 0.005 && sum / count < 0.004 && worst < 0.04)) {
+            if (!(count > 6000 && effect / count > 0.005 && sum / count < (approximate ? 0.08 : 0.004)
+                    && worst < (approximate ? 0.2 : 0.04))) {
                 problems.append(result);
             }
         }

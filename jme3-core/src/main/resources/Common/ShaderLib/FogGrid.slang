@@ -113,7 +113,17 @@ public float4 applyFogGrid(float4 color, float3 pixel, bool addLight, bool smoot
     float4 blending = m_FogGridData[4];
     color.rgb *= fog.a;
     if (addLight) {
-        color.rgb += fog.rgb * (blending.x + blending.y * color.a) + blending.z * (1.0 - fog.a);
+        // The object must only change the light from behind it, but blending
+        // changes the light of the fog in front too. How much depends on what
+        // is behind: a brightness of 1 for objects that multiply, and 0 for
+        // those that darken by their color.
+        if (blending.z > 0.0) {
+            color.rgb = (color.rgb + blending.z * fog.rgb) / max(fog.rgb + fog.a, 1e-6);
+        } else if (blending.w > 0.0) {
+            color.rgb /= max(1.0 - fog.rgb, max(fog.a, 1e-6));
+        } else {
+            color.rgb += fog.rgb * (blending.x + blending.y * color.a);
+        }
     }
 #endif
     return color;

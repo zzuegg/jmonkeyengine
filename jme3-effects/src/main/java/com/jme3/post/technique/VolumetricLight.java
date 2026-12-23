@@ -102,7 +102,8 @@ import java.util.stream.Stream;
  * distance from the camera ({@link #setDistance}), and what is farther away looks as if it
  * was there. Transparent objects have fog too if their material supports it: Unshaded,
  * Lighting, PBRLighting and Particle do, except for glass that shows the scene behind it
- * ({@link com.jme3.renderer.framegraph.technique.OpaqueScene}). It is separate from the air of an atmosphere, so both can be used together.
+ * ({@link com.jme3.renderer.framegraph.technique.OpaqueScene}). With scene processors in the
+ * view port, objects in the translucent bucket have none. It is separate from the air of an atmosphere, so both can be used together.
  * <p>
  * The passes run right before {@link RenderSlots#TRANSPARENCY}, after the haze and the shadows
  * of an atmosphere. Clouds that are in the VOLUMETRICS slot cover the fog. Needs OpenGL 3.3 or OpenGL

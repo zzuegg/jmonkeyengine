@@ -27,8 +27,9 @@
  * The others are only set for objects:
  * 2: the first pixel of the view, 1 / size of the view in pixels
  * 3: distance along the view direction = (x + y * depth) / (z + w * depth)
- * 4: for the blend mode, how much light of the fog the object adds, how much of it is
- *    multiplied with alpha, the color to which the object fades, 0
+ * 4: for the blend mode, how much light of the fog the object adds, and how much of it
+ *    multiplied with alpha. If the object multiplies what is behind it, the color that
+ *    changes nothing, otherwise 0. 1 if the object darkens what is behind it by its color.
  */
 uniform vec4 m_FogGridData[5];
 
@@ -144,7 +145,16 @@ vec4 FogGrid_apply(vec4 color, bool addLight, bool smoothCells) {
     vec4 blending = m_FogGridData[4];
     vec3 result = color.rgb * fog.a;
     if (addLight) {
-        result += fog.rgb * (blending.x + blending.y * color.a) + vec3(blending.z * (1.0 - fog.a));
+        // The object must only change the light from behind it, but blending changes the light
+        // of the fog in front too. How much depends on what is behind: a brightness of 1 for
+        // objects that multiply, and 0 for those that darken by their color.
+        if (blending.z > 0.0) {
+            result = (result + blending.z * fog.rgb) / max(fog.rgb + fog.a, vec3(1e-6));
+        } else if (blending.w > 0.0) {
+            result /= max(1.0 - fog.rgb, vec3(max(fog.a, 1e-6)));
+        } else {
+            result += fog.rgb * (blending.x + blending.y * color.a);
+        }
     }
     return vec4(result, color.a);
 }
