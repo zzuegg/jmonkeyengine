@@ -40,7 +40,6 @@ import org.jmonkeyengine.games.shared.controls.PlayerControls;
 /** Place, laps, time, item and map on top of the race. Laid out on a page 720 units high. */
 final class RaceDisplay {
 
-    private static final float PAGE_HEIGHT = 720f;
     private static final float MARGIN = 28f;
     private static final float MAP_SIZE = 190f;
     private static final float LANTERN_WIDTH = 93f;
@@ -93,7 +92,10 @@ final class RaceDisplay {
     private Picture mapMango;
     /** How much larger small texts are than usual. */
     private float textScale = 1f;
+    /** The size of the page, in its own units. */
     private float width = 1280f;
+    private float height = 720f;
+    private final Vector3f page = new Vector3f();
     private float mapScale;
     private float mapX;
     private float mapZ;
@@ -118,8 +120,6 @@ final class RaceDisplay {
         this.drivers = drivers;
         node.setQueueBucket(Bucket.Gui);
         node.setCullHint(CullHint.Never);
-        // Behind the menus, which lie at zero.
-        node.setLocalTranslation(0f, 0f, -20f);
         font = assets.loadFont("Interface/Fonts/Lilita48.fnt");
         largeFont = assets.loadFont("Interface/Fonts/Lilita120.fnt");
         place = text(largeFont, 120f, GOLD);
@@ -452,12 +452,21 @@ final class RaceDisplay {
         message.setSize(messageSize * scale);
     }
 
-    /** @param screenWidth the size of the window in pixels */
-    void update(float tpf, float screenWidth, float screenHeight) {
+    /**
+     * Shows it all in a part of the window.
+     *
+     * @param left where the part begins, in pixels
+     * @param across the size of the part in pixels
+     * @param scale the size of a unit of this display in pixels, where a unit is 1/720 of the height of a whole window
+     */
+    void update(float tpf, float left, float bottom, float across, float up, float scale) {
         clock += tpf;
-        float scale = screenHeight / PAGE_HEIGHT;
         node.setLocalScale(scale, scale, 1f);
-        width = screenWidth / scale;
+        // Behind the menus, which lie at zero.
+        node.setLocalTranslation(left, bottom, -20f);
+        page.set(left, bottom, scale);
+        width = across / scale;
+        height = up / scale;
 
         if (player.rank != shownPlace) {
             shownPlace = player.rank;
@@ -473,22 +482,22 @@ final class RaceDisplay {
 
         int laps = race.track().definition().laps;
         lap.setText(heist != null ? "FIRST TO " + Heist.GOAL : "LAP " + Math.max(1, Math.min(player.lap, laps)) + "/" + laps);
-        lap.setLocalTranslation(width - MARGIN - lap.getLineWidth(), PAGE_HEIGHT - 20f, 0f);
+        lap.setLocalTranslation(width - MARGIN - lap.getLineWidth(), height - 20f, 0f);
         time.setText(heist != null ? heist.clock() : formatTime(player.finished ? player.finishTime : race.clock()));
-        time.setLocalTranslation(width - MARGIN - time.getLineWidth(), PAGE_HEIGHT - 20f - 46f * textScale, 0f);
+        time.setLocalTranslation(width - MARGIN - time.getLineWidth(), height - 20f - 46f * textScale, 0f);
 
-        lapTimes.setLocalTranslation(width - MARGIN - lapTimes.getLineWidth(), PAGE_HEIGHT - 20f - 84f * textScale, 0f);
+        lapTimes.setLocalTranslation(width - MARGIN - lapTimes.getLineWidth(), height - 20f - 84f * textScale, 0f);
         updateItem(tpf);
         updateLantern(tpf);
         updateMap();
         updateParcel();
         if (heist != null) {
             heist.setTextScale(textScale);
-            heist.update(tpf, width);
+            heist.update(tpf, width, height);
         }
         if (meddler != null) {
             meddler.setTextScale(textScale);
-            meddler.update(tpf, width);
+            meddler.update(tpf, width, height);
         }
 
         messageTime -= tpf;
@@ -497,12 +506,12 @@ final class RaceDisplay {
         }
         message.setCullHint(messageTime > 0f ? CullHint.Never : CullHint.Always);
         // Below the cards of a race with cards.
-        center(message, meddler != null ? 420f - 160f * (textScale - 1f) : heist == null ? 520f : 572f, 1f);
+        center(message, height - (meddler != null ? 300f + 160f * (textScale - 1f) : heist == null ? 200f : 148f), 1f);
         message.setAlpha(FastMath.clamp(messageTime * 3f, 0f, 1f));
 
         countAge += tpf;
         count.setCullHint(countAge < 0.95f ? CullHint.Never : CullHint.Always);
-        center(count, 470f, 1f + 0.8f * FastMath.pow(Math.max(0f, 1f - countAge * 5f), 2f));
+        center(count, height - 250f, 1f + 0.8f * FastMath.pow(Math.max(0f, 1f - countAge * 5f), 2f));
         count.setAlpha(FastMath.clamp((0.95f - countAge) * 5f, 0f, 1f));
 
         if (player.finished) {
@@ -517,7 +526,7 @@ final class RaceDisplay {
     }
 
     private void updateItem(float tpf) {
-        slot.setLocalTranslation(MARGIN, PAGE_HEIGHT - 124f - 20f, 0f);
+        slot.setLocalTranslation(MARGIN, height - 124f - 20f, 0f);
         ItemType shown = player.item;
         if (shown != null && player.itemRoll > 0f) {
             ItemType[] all = ItemType.values();
@@ -559,13 +568,13 @@ final class RaceDisplay {
         float grow = ready ? 1.06f + 0.05f * FastMath.sin(clock * 7f) : 1f;
         lantern.setLocalScale(grow);
         lantern.setLocalTranslation(lanternLeft - LANTERN_WIDTH * (grow - 1f) / 2f,
-                PAGE_HEIGHT - 142f - LANTERN_HEIGHT * (grow - 1f) / 2f, 0f);
+                height - 142f - LANTERN_HEIGHT * (grow - 1f) / 2f, 0f);
         String button = ready ? controls.nameOf(KartAction.ABILITY, "") : "";
         abilityName.setText(button.isEmpty() ? player.ability.label : button + ": " + player.ability.label);
         // The cards need its place.
         boolean isChoosing = meddler != null && meddler.isChoosing();
         abilityName.setCullHint((ready || active) && !isChoosing ? CullHint.Never : CullHint.Always);
-        abilityName.setLocalTranslation(lanternLeft + 2f + LANTERN_WIDTH, PAGE_HEIGHT - 66f, 0f);
+        abilityName.setLocalTranslation(lanternLeft + 2f + LANTERN_WIDTH, height - 66f, 0f);
     }
 
     private void updateParcel() {
@@ -580,7 +589,7 @@ final class RaceDisplay {
             boolean isBesideCards = meddler != null;
             // In a heist the middle belongs to the news and the pointer.
             parcel.setLocalTranslation(heist == null && !isBesideCards ? width / 2f - 80f * grow : MARGIN,
-                    PAGE_HEIGHT - (heist == null ? isBesideCards ? 290f : 116f : 390f), 0f);
+                    height - (heist == null ? isBesideCards ? 290f : 116f : 390f), 0f);
         }
     }
 
@@ -605,7 +614,7 @@ final class RaceDisplay {
 
     /** Shows where the mango and the others are, after the camera has moved. */
     void point(Camera camera, Function<Kart, Vector3f> positions, Vector3f mango) {
-        heist.point(camera, positions, mango, scale());
+        heist.point(camera, positions, mango, page);
     }
 
     /** @return whether it is time for the results */

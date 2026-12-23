@@ -26,7 +26,7 @@ import monkeykart.view.Driver;
  *
  * <p>Options, as name=value: track, out (directory), size (1280x720), start (seconds into the
  * race), frames, every (how many frames pass from one picture to the next), fps, view (chase, side, front, back, wide, above), seed,
- * mode (race, heist, meddler or trial), card (the name of one that is played), mango=1 (the player gets it), records (directory), driver, ability=1 (uses it at the start), item (its name, and after
+ * mode (race, heist, meddler or trial), players (how many share the screen), card (the name of one that is played), mango=1 (the player gets it), records (directory), driver, ability=1 (uses it at the start), item (its name, and after
  * a colon the place of the kart that uses it), after (seconds from then to the first picture), at (road:fraction:side, where the kart is put), and page (title, driver,
  * track, cup, options, controls, pause, results, standings, podium) for the menus. The level goes from 0 to 1.
  */
@@ -62,7 +62,7 @@ public final class Capture {
                 : RaceSetup.forPlayer(RaceSetup.Mode.valueOf(options.getOrDefault("mode", "race").toUpperCase(Locale.ROOT)),
                         track, driver, level, seed);
         Path records = options.containsKey("records") ? Path.of(options.get("records")) : null;
-        RaceSetup demo = new RaceSetup(setup.mode, setup.track, setup.drivers, 0, level, seed);
+        RaceSetup demo = setup.demo(Integer.parseInt(options.getOrDefault("players", "1")), level, seed);
         String page = options.get("page");
         boolean inRace = page == null || List.of("pause", "results", "standings").contains(page);
         ScreenshotAppState camera = new ScreenshotAppState(out.getPath() + File.separator, "frame");

@@ -23,7 +23,6 @@ final class MeddlerDisplay {
 
     private static final ColorRGBA GOLD = new ColorRGBA(1f, 0.62f, 0.05f, 1f);
     private static final ColorRGBA CREAM = new ColorRGBA(1f, 0.93f, 0.78f, 1f);
-    private static final float PAGE_HEIGHT = 720f;
     private static final float CARD_WIDTH = 138f;
     private static final float CARD_HEIGHT = 184f;
     private static final float SPACING = 158f;
@@ -48,6 +47,8 @@ final class MeddlerDisplay {
     /** From 0 to 1 while the cards come. */
     private float dealt;
     private float textScale = 1f;
+    /** Whether this is only a part of the screen. */
+    private boolean isPart;
 
     MeddlerDisplay(AssetManager assets, Meddler meddler, Kart player, List<Driver> drivers,
             PlayerControls<KartAction> controls) {
@@ -114,8 +115,16 @@ final class MeddlerDisplay {
         }
     }
 
-    /** @param width the width of the page */
-    void update(float tpf, float width) {
+    /** @param width the size of the page */
+    void update(float tpf, float width, float height) {
+        // The cards must not hide the road on a low part of the screen.
+        isPart = height < 700f;
+        float size = height < 600f ? 0.82f : 1f;
+        node.setLocalScale(size, size, 1f);
+        show(tpf, width / size, height / size);
+    }
+
+    private void show(float tpf, float width, float height) {
         float middle = width / 2f;
         // Leaves room for the lantern on narrow screens.
         float room = width < 1100f ? 0.84f : 1f;
@@ -131,8 +140,10 @@ final class MeddlerDisplay {
                 boolean isLit = i == meddler.pointer();
                 sizes[i] += ((isLit ? 1.14f : 0.88f) - sizes[i]) * (1f - FastMath.exp(-18f * tpf));
                 float come = FastMath.clamp(dealt * 2f - i * 0.4f, 0f, 1f);
-                float drop = (1f - come) * (1f - come) * 260f;
-                show(meddler.hand().get(i), middle + (i - 1) * SPACING * room, PAGE_HEIGHT - 124f + drop, sizes[i] * room,
+                // They fall in from the top, or grow where that belongs to another player.
+                float away = (1f - come) * (1f - come);
+                float drop = isPart ? 0f : away * 260f;
+                show(meddler.hand().get(i), middle + (i - 1) * SPACING * room, height - 124f + drop, sizes[i] * room * (isPart ? 1f - away : 1f),
                         isLit ? 1f : 0.55f, isLit ? 2f : 0f);
             }
             line = meddler.hand().get(meddler.pointer()).words;
@@ -140,7 +151,7 @@ final class MeddlerDisplay {
             float left = TIME_WIDTH * meddler.timeLeft() / Meddler.PATIENCE;
             time.setWidth(Math.max(1f, left));
             time.setHeight(6f);
-            time.setPosition(middle - left / 2f, PAGE_HEIGHT - 238f);
+            time.setPosition(middle - left / 2f, height - 238f);
         } else if (meddler.chooser() != null) {
             line = drivers.get(meddler.chooser().index).label + " chooses a card ...";
         }
@@ -149,8 +160,8 @@ final class MeddlerDisplay {
             float way = FastMath.clamp((settled - 0.72f) / 0.28f, 0f, 1f);
             way = way * way * (3f - 2f * way);
             float pop = 1f + 0.35f * Math.max(0f, 1f - settled * 9f);
-            show(meddler.active(), FastMath.interpolateLinear(way, middle, width - 40f - 140f * textScale - CARD_WIDTH * SMALL / 2f),
-                    PAGE_HEIGHT - FastMath.interpolateLinear(way, 124f, 22f + CARD_HEIGHT * SMALL / 2f),
+            show(meddler.active(), FastMath.interpolateLinear(way, middle, width - (40f + 140f * textScale) / node.getLocalScale().x - CARD_WIDTH * SMALL / 2f),
+                    height - FastMath.interpolateLinear(way, 124f, 22f + CARD_HEIGHT * SMALL / 2f),
                     FastMath.interpolateLinear(way, 1.14f, SMALL) * pop, 1f, 1f);
             if (way == 0f) {
                 line = meddler.active().words;
@@ -158,9 +169,9 @@ final class MeddlerDisplay {
         }
         boolean isUnderCards = isChoosing || meddler.active() != null && settled < 0.72f;
         words.setText(line);
-        words.setLocalTranslation(middle - words.getLineWidth() / 2f, PAGE_HEIGHT - (isUnderCards ? 246f : 24f), 2f);
+        words.setLocalTranslation(middle - words.getLineWidth() / 2f, height - (isUnderCards ? 246f : 24f), 2f);
         hint.setText(below);
-        hint.setLocalTranslation(middle - hint.getLineWidth() / 2f, PAGE_HEIGHT - 246f - words.getLineHeight(), 2f);
+        hint.setLocalTranslation(middle - hint.getLineWidth() / 2f, height - 246f - words.getLineHeight(), 2f);
     }
 
     private void show(Card card, float x, float y, float size, float light, float layer) {

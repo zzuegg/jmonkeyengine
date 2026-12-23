@@ -44,6 +44,7 @@ public class MonkeyKart extends SimpleApplication implements ActionListener {
     private final PlayerControls<KartAction> controls = new PlayerControls<>(KartAction.class, KartAction.bindings());
     private Menus menus;
     private boolean isPausePressed;
+    private boolean isEscapePressed;
 
     /**
      * @param first a race to begin with, or null for the title
@@ -136,6 +137,10 @@ public class MonkeyKart extends SimpleApplication implements ActionListener {
 
             @Override
             public void onNavigation(NavigationEvent event) {
+                if (menus.isJoining()) {
+                    event.setConsumed();
+                    return;
+                }
                 NavigationEvent.Action action = event.getAction();
                 boolean isDirection = action == NavigationEvent.Action.LEFT || action == NavigationEvent.Action.RIGHT
                         || action == NavigationEvent.Action.UP || action == NavigationEvent.Action.DOWN;
@@ -194,6 +199,10 @@ public class MonkeyKart extends SimpleApplication implements ActionListener {
             isPausePressed = false;
             menus.togglePause();
         }
+        if (isEscapePressed) {
+            isEscapePressed = false;
+            menus.escape();
+        }
         if (controls.take(KartAction.PAUSE)) {
             menus.pause();
         }
@@ -212,11 +221,14 @@ public class MonkeyKart extends SimpleApplication implements ActionListener {
     public void loseFocus() {
         super.loseFocus();
         controls.clear();
+        if (menus != null) {
+            menus.releaseAll();
+        }
     }
 
     @Override
     public void onAction(String name, boolean pressed, float tpf) {
-        isPausePressed |= pressed;
+        isEscapePressed |= pressed;
     }
 
     /** @return the tracks, in the order of the cup */

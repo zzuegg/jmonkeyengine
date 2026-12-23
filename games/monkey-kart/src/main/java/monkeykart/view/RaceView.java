@@ -323,10 +323,10 @@ public final class RaceView {
         }
     }
 
-    /** Moves what surrounds the camera, once it is known where that is. */
-    public void surround(float tpf, Vector3f camera) {
+    /** Moves what surrounds the cameras, once it is known where they are. */
+    public void surround(float tpf, List<Vector3f> cameras) {
         if (meddler != null) {
-            meddler.update(tpf, camera);
+            meddler.update(tpf, cameras);
         }
     }
 

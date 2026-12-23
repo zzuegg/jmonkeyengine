@@ -20,7 +20,7 @@ public final class Cup {
     public final List<String> tracks;
     /** From 0 to 1. */
     public final float difficulty;
-    private final Driver player;
+    private final List<Driver> players;
     /** The best first. Rivals stay as good as they are for the whole cup. */
     private final List<Driver> rivals;
     private final Map<Driver, Integer> points = new EnumMap<>(Driver.class);
@@ -28,13 +28,13 @@ public final class Cup {
     private List<Driver> lastOrder;
     private int racesDone;
 
-    public Cup(String name, List<String> tracks, Driver player, float difficulty, long seed) {
+    public Cup(String name, List<String> tracks, List<Driver> players, float difficulty, long seed) {
         this.name = name;
         this.tracks = List.copyOf(tracks);
-        this.player = player;
+        this.players = List.copyOf(players);
         this.difficulty = difficulty;
-        List<Driver> field = RaceSetup.forPlayer(tracks.get(0), player, difficulty, seed).drivers;
-        rivals = List.copyOf(field.subList(1, field.size()));
+        List<Driver> field = RaceSetup.forPlayers(RaceSetup.Mode.CUP, tracks.get(0), players, difficulty, seed).drivers;
+        rivals = List.copyOf(field.subList(players.size(), field.size()));
         for (Driver driver : field) {
             points.put(driver, 0);
         }
@@ -57,9 +57,9 @@ public final class Cup {
             throw new IllegalStateException("The cup is over");
         }
         List<Driver> drivers = standings();
-        drivers.remove(player);
-        drivers.add(0, player);
-        return new RaceSetup(RaceSetup.Mode.CUP, tracks.get(racesDone), drivers, 1, difficulty, seed,
+        drivers.removeAll(players);
+        drivers.addAll(0, players);
+        return new RaceSetup(RaceSetup.Mode.CUP, tracks.get(racesDone), drivers, players.size(), difficulty, seed,
                 rivals);
     }
 
@@ -102,12 +102,13 @@ public final class Cup {
         return result;
     }
 
-    /** @return the place of the player, 1 being the first */
-    public int playerPlace() {
-        return standings().indexOf(player) + 1;
+    /** @return the place of a driver, 1 being the first */
+    public int placeOf(Driver driver) {
+        return standings().indexOf(driver) + 1;
     }
 
-    public Driver player() {
-        return player;
+    /** @return the drivers of the players at this computer */
+    public List<Driver> players() {
+        return players;
     }
 }

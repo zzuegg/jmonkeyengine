@@ -39,7 +39,7 @@ public final class PlayerControls<A extends Enum<A>> extends RawInputListenerAda
     /** Nobody moves a mouse by less on purpose. */
     private static final int MOUSE_MOVED = 3;
     /** The keyboard and mouse, next to the numbers of gamepads. */
-    private static final int DESK = -1;
+    public static final int DESK = -1;
 
     private final Bindings<A> bindings;
     private final Set<A> pressed;
@@ -54,12 +54,31 @@ public final class PlayerControls<A extends Enum<A>> extends RawInputListenerAda
      * end, which must not count as pushed.
      */
     private final Map<Integer, Map<String, Float>> asleep = new HashMap<>();
+    /** The only device that counts, or null for all. */
+    private Integer own;
     private Joystick lastPad;
     private boolean isGamepad;
 
     public PlayerControls(Class<A> actions, Bindings<A> bindings) {
         this.bindings = Objects.requireNonNull(bindings);
         pressed = EnumSet.noneOf(actions);
+    }
+
+    /**
+     * Listens to one device alone, for several players on one computer.
+     *
+     * @param device {@link #DESK} for keyboard and mouse, or the number of a gamepad
+     */
+    public void hearOnly(int device) {
+        clear();
+        asleep.clear();
+        own = device;
+        lastPad = null;
+        isGamepad = device != DESK;
+    }
+
+    private boolean isDeaf(int device) {
+        return own != null && own != device;
     }
 
     public Bindings<A> bindings() {
@@ -263,7 +282,7 @@ public final class PlayerControls<A extends Enum<A>> extends RawInputListenerAda
 
     @Override
     public void onKeyEvent(KeyInputEvent event) {
-        if (!event.isRepeating()) {
+        if (!event.isRepeating() && !isDeaf(DESK)) {
             isGamepad &= !event.isPressed();
             change(DESK, Press.key(event.getKeyCode()), event.isPressed());
         }
@@ -271,19 +290,22 @@ public final class PlayerControls<A extends Enum<A>> extends RawInputListenerAda
 
     @Override
     public void onMouseButtonEvent(MouseButtonEvent event) {
+        if (isDeaf(DESK)) {
+            return;
+        }
         isGamepad &= !event.isPressed();
         change(DESK, Press.mouse(event.getButtonIndex()), event.isPressed());
     }
 
     @Override
     public void onMouseMotionEvent(MouseMotionEvent event) {
-        isGamepad &= Math.abs(event.getDX()) + Math.abs(event.getDY()) <= MOUSE_MOVED;
+        isGamepad &= isDeaf(DESK) || Math.abs(event.getDX()) + Math.abs(event.getDY()) <= MOUSE_MOVED;
     }
 
     @Override
     public void onJoyButtonEvent(JoyButtonEvent event) {
         Press press = Press.of(event.getButton());
-        if (press == null) {
+        if (press == null || isDeaf(event.getJoyIndex())) {
             return;
         }
         if (press.device() == Press.Device.AXIS) {
@@ -304,7 +326,7 @@ public final class PlayerControls<A extends Enum<A>> extends RawInputListenerAda
     }
 
     private void move(Joystick joystick, String axis, float value) {
-        if (isAsleep(joystick, axis, value)) {
+        if (isDeaf(joystick.getJoyId()) || isAsleep(joystick, axis, value)) {
             return;
         }
         int pad = joystick.getJoyId();
@@ -334,7 +356,7 @@ public final class PlayerControls<A extends Enum<A>> extends RawInputListenerAda
         asleep.remove(joystick.getJoyId());
         if (lastPad == joystick) {
             lastPad = null;
-            isGamepad = false;
+            isGamepad = own != null;
         }
     }
 }

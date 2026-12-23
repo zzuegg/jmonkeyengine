@@ -16,8 +16,10 @@ import com.jme3.scene.shape.Torus;
 import com.jme3.util.BufferUtils;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
 import monkeykart.race.Meddler;
 import monkeykart.race.Meddler.Card;
 
@@ -34,7 +36,10 @@ final class MeddlerView {
     private final Meddler meddler;
     private final Node rain = new Node("Rain");
     private final Material water;
+    private final Mesh drops;
     private final List<Geometry> blocks = new ArrayList<>();
+    /** Where a block is already, in whole blocks. */
+    private final Set<Vector3f> filled = new HashSet<>();
     private final List<Geometry> rings = new ArrayList<>();
     private float wet;
     private float ringSize;
@@ -44,15 +49,7 @@ final class MeddlerView {
         this.meddler = meddler;
         water = new Material(assets, "MatDefs/Rain.j3md");
         Blending.cover(water);
-        Mesh drops = drops();
-        for (int i = 0; i < (2 * AROUND + 1) * (2 * AROUND + 1) * 2; i++) {
-            Geometry block = new Geometry("Rain", drops);
-            block.setMaterial(water);
-            block.setQueueBucket(Bucket.Transparent);
-            block.setShadowMode(ShadowMode.Off);
-            blocks.add(block);
-            rain.attachChild(block);
-        }
+        drops = drops();
         world.attachChild(rain);
 
         Mesh ring = new Torus(28, 10, 0.13f, 1f);
@@ -104,23 +101,45 @@ final class MeddlerView {
         return wet < 0.02f ? 0f : wet > 0.98f ? 1f : wet;
     }
 
-    /** @param camera where the picture is taken from */
-    void update(float tpf, Vector3f camera) {
+    private Geometry addBlock() {
+        Geometry block = new Geometry("Rain", drops);
+        block.setMaterial(water);
+        block.setQueueBucket(Bucket.Transparent);
+        block.setShadowMode(ShadowMode.Off);
+        blocks.add(block);
+        rain.attachChild(block);
+        return block;
+    }
+
+    /** @param camera where a picture is taken from */
+    private void rainAround(Vector3f camera) {
+        for (int x = -AROUND; x <= AROUND; x++) {
+            for (int z = -AROUND; z <= AROUND; z++) {
+                for (int y = 0; y < 2; y++) {
+                    Vector3f place = new Vector3f(FastMath.floor(camera.x / BLOCK) + x,
+                            FastMath.floor((camera.y + fallen) / BLOCK - 0.5f) + y, FastMath.floor(camera.z / BLOCK) + z);
+                    if (filled.add(place)) {
+                        Geometry block = filled.size() > blocks.size() ? addBlock() : blocks.get(filled.size() - 1);
+                        block.setCullHint(CullHint.Inherit);
+                        block.setLocalTranslation(place.x * BLOCK, place.y * BLOCK - fallen, place.z * BLOCK);
+                    }
+                }
+            }
+        }
+    }
+
+    /** @param cameras where the pictures are taken from */
+    void update(float tpf, List<Vector3f> cameras) {
         float change = Math.min(1f, tpf * 1.6f);
         wet += ((meddler.active() == Card.RAIN ? 1f : 0f) - wet) * change;
         rain.setCullHint(wet > 0.02f ? CullHint.Inherit : CullHint.Always);
         if (wet > 0.02f) {
             fallen = (fallen + FALL_SPEED * tpf) % BLOCK;
             water.setColor("Color", new ColorRGBA(WATER.r, WATER.g, WATER.b, wet));
-            int i = 0;
-            for (int x = -AROUND; x <= AROUND; x++) {
-                for (int z = -AROUND; z <= AROUND; z++) {
-                    for (int y = 0; y < 2; y++) {
-                        blocks.get(i++).setLocalTranslation((FastMath.floor(camera.x / BLOCK) + x) * BLOCK,
-                                (FastMath.floor((camera.y + fallen) / BLOCK - 0.5f) + y) * BLOCK - fallen,
-                                (FastMath.floor(camera.z / BLOCK) + z) * BLOCK);
-                    }
-                }
+            filled.clear();
+            cameras.forEach(this::rainAround);
+            for (int i = filled.size(); i < blocks.size(); i++) {
+                blocks.get(i).setCullHint(CullHint.Always);
             }
         }
         ringSize += ((meddler.active() == Card.BUMPERS ? 1f : 0f) - ringSize) * Math.min(1f, tpf * 7f);
