@@ -262,7 +262,7 @@ public class DefaultServer implements Server
  
         ByteBuffer buffer = protocol.toByteBuffer(message, null);
  
-        FilterAdapter adapter = filter == null ? null : new FilterAdapter(filter);
+        FilterAdapter adapter = new FilterAdapter(filter);
                
         if( message.isReliable() || fastAdapter == null ) {
             // Don't need to copy the data because message protocol is already
@@ -287,7 +287,7 @@ public class DefaultServer implements Server
         
         ByteBuffer buffer = protocol.toByteBuffer(message, null);
  
-        FilterAdapter adapter = filter == null ? null : new FilterAdapter(filter);
+        FilterAdapter adapter = new FilterAdapter(filter);
 
         channels.get(channel+CH_FIRST).broadcast( adapter, buffer, true, false );               
     }
@@ -780,7 +780,8 @@ public class DefaultServer implements Server
         /**
          * Creates a filter adapter.
          *
-         * @param delegate the hosted-connection filter to delegate to
+         * @param delegate the hosted-connection filter to delegate to, or null
+         *     to accept every endpoint that belongs to a connected client
          */
         public FilterAdapter( Filter<? super HostedConnection> delegate )
         {
@@ -793,7 +794,7 @@ public class DefaultServer implements Server
             HostedConnection conn = getConnection( input );
             if( conn == null )
                 return false;
-            return delegate.apply(conn);
+            return delegate == null || delegate.apply(conn);
         } 
     }     
 }
