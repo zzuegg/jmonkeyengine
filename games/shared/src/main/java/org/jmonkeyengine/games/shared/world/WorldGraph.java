@@ -36,6 +36,8 @@ public final class WorldGraph {
     private static final float BRIGHTEN_AT_MOST = 0.1f;
     /** How far corners darken each other, in metres. */
     static final float OCCLUSION_RADIUS = 1.6f;
+    /** How much ambient light the materials of the engine are taken to have, as in ShaderLib/AmbientShare.glsllib. */
+    private static final float UNKNOWN_AMBIENT_SHARE = 0.36f;
 
     private WorldGraph() {
     }
@@ -66,6 +68,7 @@ public final class WorldGraph {
 
         GroundTruthAmbientOcclusion occlusion = new GroundTruthAmbientOcclusion();
         occlusion.setAmbientShareInAlpha(true);
+        occlusion.setUnknownAmbientShare(UNKNOWN_AMBIENT_SHARE);
         occlusion.setRadius(OCCLUSION_RADIUS);
         occlusion.setQuality(quality == Quality.HIGH ? GroundTruthAmbientOcclusion.Quality.HIGH
                 : GroundTruthAmbientOcclusion.Quality.LOW);

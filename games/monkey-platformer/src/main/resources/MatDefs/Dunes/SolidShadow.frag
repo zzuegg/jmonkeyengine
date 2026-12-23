@@ -1,4 +1,5 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
+#import "ShaderLib/AmbientShare.glsllib"
 
 uniform vec4 m_Night;
 uniform vec4 m_Haze;
@@ -30,5 +31,5 @@ void main(){
         color += m_Dusk.rgb * (0.40 * rim * rim + 0.0) * breath;
         color += mix(m_Dusk.rgb, m_Afterglow.rgb, 0.5) * smoothstep(0.80, 1.0, rim) * 1.15 * breath;
     }
-    gl_FragColor = vec4(color, 0.9);  // the sun's own shadows must not darken it, see AmbientShare.glsllib
+    gl_FragColor = vec4(color, AMBIENT_SHARE_GLOW);  // the sun's own shadows must not darken it
 }

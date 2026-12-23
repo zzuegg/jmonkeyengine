@@ -371,6 +371,7 @@ public class DaylightState extends BaseAppState {
     @Override
     protected void initialize(Application app) {
         AssetManager assets = app.getAssetManager();
+        framesUntilSun = 2;
         sun = new DirectionalLight(sunDirection, sunColor);
 
         Material skyMaterial = assets.loadMaterial("Materials/Nature/Sky.j3m");
@@ -485,6 +486,13 @@ public class DaylightState extends BaseAppState {
 
     @Override
     protected void cleanup(Application app) {
+        sun = null;
+        paleSun = null;
+        sky = null;
+        probe = null;
+        sea = null;
+        shadows = null;
+        occlusion = null;
         post = null;
         graph = null;
     }
@@ -519,6 +527,7 @@ public class DaylightState extends BaseAppState {
         } else {
             root.removeLight(paleSun);
             getApplication().getViewPort().setPipeline(null);
+            graph.cleanup(getApplication().getRenderManager());
         }
         root.removeControl(probe);
         root.removeLight(probe);

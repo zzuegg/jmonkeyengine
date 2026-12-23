@@ -55,10 +55,11 @@ void main(){
     surface.roughness = mix(0.12, 0.75, foam);
     surface.metallic = 0.0;
     PBRLightingUtils_calculatePreLightingValues(surface);
-    vec3 ambient = SceneLight_add(surface);
+    vec3 lamps = SceneLight_add(surface);
+    vec3 sky = vec3(0.0);
     PBRLightingUtils_computeProbesContribution(surface);
     if(g_IsFirstLightPass){
-        ambient += surface.envLightContribution;
+        sky = surface.envLightContribution;
     }
-    gl_FragColor = SceneLight_finish(surface.directLightContribution, ambient);
+    gl_FragColor = SceneLight_finish(surface.directLightContribution, sky, lamps);
 }

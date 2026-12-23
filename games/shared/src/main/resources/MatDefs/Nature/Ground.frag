@@ -81,17 +81,18 @@ void main(){
     surface.ao = vec3(l.ao * max(weights.a, 0.10));
     PBRLightingUtils_calculatePreLightingValues(surface);
 
-    vec3 ambient = SceneLight_add(surface);
+    vec3 lamps = SceneLight_add(surface);
+    vec3 sky = vec3(0.0);
     surface.directLightContribution *= Nature_sunVisibility(weights.a) * mix(1.0, l.ao, 0.45);
     PBRLightingUtils_computeProbesContribution(surface);
 
     if(g_IsFirstLightPass){
-        ambient += surface.envLightContribution;
+        sky = surface.envLightContribution;
         #ifdef GLOW_BELOW
             // Walls and undersides see the lava, the ground next to it only its shine in the air
             float seen = clamp(0.62 - 0.55 * surface.normal.y, 0.0, 1.0);
-            ambient += surface.albedo * m_GlowBelow.rgb * seen * surface.ao * exp(-max(p.y - m_GlowHeight.x, 0.0) / m_GlowHeight.y);
+            lamps += surface.albedo * m_GlowBelow.rgb * seen * surface.ao * exp(-max(p.y - m_GlowHeight.x, 0.0) / m_GlowHeight.y);
         #endif
     }
-    gl_FragColor = SceneLight_finish(surface.directLightContribution, ambient);
+    gl_FragColor = SceneLight_finish(surface.directLightContribution, sky, lamps);
 }

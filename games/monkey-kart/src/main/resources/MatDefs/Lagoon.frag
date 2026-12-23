@@ -1,4 +1,7 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
+#ifdef SUN_SHADOWS
+    #import "Common/ShaderLib/SunShadows.glsllib"
+#endif
 
 uniform sampler2D m_Ripples;
 uniform sampler2D m_SkyMap;
@@ -48,13 +51,22 @@ void main() {
     float sharpness = mix(900.0, 120.0, smoothstep(10.0, 200.0, distance));
     float glint = pow(max(dot(normal, halfway), 0.0), sharpness) * sharpness * 0.012;
 
+    float sunlight = 1.0;
+    #ifdef SUN_SHADOWS
+        sunlight = SunShadows_getLight(position - m_SunShadowData[9].xyz, vec3(0.0, 1.0, 0.0), 0.0);
+        glint *= sunlight;
+    #endif
+    // Shade keeps the light of the sky.
+    float shade = mix(0.4, 1.0, sunlight);
+    body *= shade;
+
     vec3 color = mix(body, sky, fresnel) + m_SunColor.rgb * min(glint, 12.0);
 
     // Foam rolls in where the water is shallow.
     float noise = ripple(p * 0.13 + slope * 0.02).x * 0.5 + 0.5;
     float wave = sin(depth * 95.0 + g_Time * 1.1 + noise * 5.0) * 0.5 + 0.5;
     float foam = smoothstep(0.055, 0.0, depth) * smoothstep(0.35, 0.9, wave * 0.6 + noise * 0.6);
-    color = mix(color, vec3(0.95), foam * 0.85);
+    color = mix(color, vec3(0.95) * shade, foam * 0.85);
 
     float fog = 1.0 - exp(-distance * distance * m_FogDensity * m_FogDensity);
     color = mix(color, m_FogColor.rgb, fog);

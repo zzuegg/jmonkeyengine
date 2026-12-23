@@ -77,20 +77,23 @@ void main() {
     surface.normal = normalize(n + vec3(slope.x, 0.0, -slope.y));
 
     PBRLightingUtils_calculatePreLightingValues(surface);
-    vec3 ambient = SceneLight_add(surface);
+    vec3 lamps = SceneLight_add(surface);
+    vec3 sky = vec3(0.0);
     PBRLightingUtils_computeProbesContribution(surface);
 
     if (g_IsFirstLightPass) {
         #ifdef SCENE_SHADOWS
             // Shadows on the ground tell how high a kart flies, so the sky lights them up only so far.
             const vec3 weights = vec3(0.3, 0.5, 0.2);
-            float sky = dot(surface.envLightContribution, weights);
-            float most = DEEPEST_SHADE * (sky + dot(surface.directLightContribution, weights));
-            surface.envLightContribution *= mix(min(1.0, most / max(sky, 1e-5)), 1.0, sceneSunlight);
+            float sunToSky = dot(surface.directLightContribution, weights)
+                    / max(dot(surface.envLightContribution, weights), 1e-5);
+            // Slopes that face away from the sun have no shadows that could tell anything.
+            float shadow = (1.0 - sceneSunlight) * smoothstep(0.0, 0.4, sunToSky);
+            surface.envLightContribution *= mix(1.0, min(1.0, DEEPEST_SHADE * (1.0 + sunToSky)), shadow);
         #endif
-        ambient += surface.envLightContribution;
+        sky = surface.envLightContribution;
     }
-    gl_FragColor = SceneLight_finish(surface.directLightContribution, ambient);
+    gl_FragColor = SceneLight_finish(surface.directLightContribution, sky, lamps);
     #ifndef SCENE_SHADOWS
         gl_FragColor.a = 1.0;
     #endif

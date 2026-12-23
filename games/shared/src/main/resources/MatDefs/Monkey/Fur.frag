@@ -68,7 +68,8 @@ void main() {
     surface.normal = normalize(mix(surface.geometryNormal, wStrand, 0.35));
     PBRLightingUtils_calculatePreLightingValues(surface);
 
-    vec3 ambient = SceneLight_add(surface);
+    vec3 lamps = SceneLight_add(surface);
+    vec3 sky = vec3(0.0);
     vec3 strand = normalize(wStrand);
     vec3 sunShine = vec3(0.0);
     vec3 lampShine = vec3(0.0);
@@ -97,11 +98,11 @@ void main() {
     #endif
     PBRLightingUtils_computeProbesContribution(surface);
 
-    ambient += lampShine * m_Shine * open * layer;
+    lamps += lampShine * m_Shine * open * layer;
     if (g_IsFirstLightPass) {
-        ambient += surface.envLightContribution;
+        sky = surface.envLightContribution;
     }
-    vec3 color = SceneLight_finish(surface.directLightContribution + sunShine * m_Shine * open * layer, ambient).rgb;
+    vec3 color = SceneLight_finish(surface.directLightContribution + sunShine * m_Shine * open * layer, sky, lamps).rgb;
     gl_FragColor = vec4(color, alpha);
     #ifdef USE_FOG
         gl_FragColor = MaterialFog_calculateFogColor(gl_FragColor);

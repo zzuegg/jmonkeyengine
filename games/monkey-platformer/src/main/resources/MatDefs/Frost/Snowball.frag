@@ -75,12 +75,13 @@ void main(){
     surface.ao = vec3(l.ao * (0.72 + 0.28 * n.y));
     PBRLightingUtils_calculatePreLightingValues(surface);
 
-    vec3 ambient = SceneLight_add(surface);
+    vec3 lamps = SceneLight_add(surface);
+    vec3 sky = vec3(0.0);
     surface.directLightContribution *= mix(1.0, l.ao, 0.45);
     PBRLightingUtils_computeProbesContribution(surface);
 
     if(g_IsFirstLightPass){
-        ambient += surface.envLightContribution;
+        sky = surface.envLightContribution;
     }
-    gl_FragColor = SceneLight_finish(surface.directLightContribution, ambient);
+    gl_FragColor = SceneLight_finish(surface.directLightContribution, sky, lamps);
 }

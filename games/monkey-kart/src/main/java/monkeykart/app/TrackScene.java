@@ -145,6 +145,7 @@ final class TrackScene {
             app.getViewPort().removeProcessor(filters);
         } else {
             app.getViewPort().setPipeline(null);
+            graph.cleanup(app.getRenderManager());
         }
     }
 
