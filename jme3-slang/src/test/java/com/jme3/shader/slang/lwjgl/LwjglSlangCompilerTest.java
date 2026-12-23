@@ -356,6 +356,24 @@ public class LwjglSlangCompilerTest {
     }
 
     @Test
+    public void testPrecompiledProgramWithoutImport() throws IOException {
+        SlangPrecompiler precompiler = new SlangPrecompiler(assetManager);
+        precompiler.compile("Fragment:Shaders/Test.slang#fragmentMain Vertex:Shaders/Test.slang",
+                Arrays.asList("GLSL330"));
+        precompiler.write(new File(folder, "assets"));
+        File file = new File(folder, "assets/Shaders/Test.slang");
+        try (InputStream in = getClass().getResourceAsStream("/Shaders/Test.slang")) {
+            Files.copy(in, file.toPath());
+        }
+        assertEquals(2, load(createAssetManager()).getSources().size());
+
+        // The developer edits the shader, and the import is really needed.
+        String text = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+        Files.write(file.toPath(), (text + "\n// changed\n").getBytes(StandardCharsets.UTF_8));
+        assertThrows(AssetLoadException.class, () -> load(createAssetManager()));
+    }
+
+    @Test
     public void testVersionCoversTheTranslation() {
         String version = SlangCompiler.getInstance().getVersion();
         assertTrue(version.matches("[0-9.]+-[0-9a-f]{16}-lwjgl-.+"), version);
@@ -373,6 +391,7 @@ public class LwjglSlangCompilerTest {
             }
         };
         assertTrue(compiler.isSupported());
+        assertFalse(compiler.start());
         Map<ShaderType, String> stages = new EnumMap<>(ShaderType.class);
         stages.put(ShaderType.Vertex, "Shaders/Test.slang");
         for (int i = 0; i < 2; i++) {

@@ -1211,7 +1211,13 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
         }
         Renderer renderer = renderManager.getRenderer();
         SafeArrayList<MatParamOverride> overrides = renderManager.getForcedMatParams();
-        Shader shader = technique.makeCurrent(renderManager, null, overrides, NO_LIGHTS, renderer.getCaps());
+        Shader shader;
+        try {
+            shader = technique.makeCurrent(renderManager, null, overrides, NO_LIGHTS, renderer.getCaps());
+        } catch (SlangProgramMissingException ex) {
+            replaceSlangTechnique(renderManager, ex);
+            return prepareShader(renderManager);
+        }
         clearUniformsSetByCurrent(shader);
         renderManager.updateUniformBindings(shader);
         updateShaderMaterialParameters(renderer, shader, NO_OVERRIDES, overrides);

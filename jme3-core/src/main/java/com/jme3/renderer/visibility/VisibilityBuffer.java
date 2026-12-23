@@ -61,6 +61,7 @@ import com.jme3.renderer.queue.GeometryList;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Geometry;
 import com.jme3.shader.VarType;
+import com.jme3.shader.slang.SlangPrograms;
 import com.jme3.texture.Image.Format;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -193,9 +194,10 @@ public class VisibilityBuffer extends RenderTechnique {
     @Override
     public boolean isSupported(Renderer renderer) {
         EnumSet<Caps> caps = renderer.getCaps();
-        return caps.contains(Caps.Slang) && caps.contains(Caps.ComputeShader)
+        return caps.contains(Caps.ComputeShader)
                 && caps.contains(Caps.ShaderStorageBufferObject) && caps.contains(Caps.GeometryShader)
-                && caps.contains(Caps.HalfFloatColorBufferRG) && caps.contains(Caps.PackedFloatColorBuffer);
+                && caps.contains(Caps.HalfFloatColorBufferRG) && caps.contains(Caps.PackedFloatColorBuffer)
+                && SlangPrograms.canCompile(caps);
     }
 
     @Override

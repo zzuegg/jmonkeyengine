@@ -42,6 +42,7 @@ import com.jme3.shader.Shader.ShaderType;
 import com.jme3.shader.ShaderBufferBlock.BufferType;
 import com.jme3.shader.bufferobject.BufferObject;
 import com.jme3.shader.slang.SlangKey;
+import com.jme3.shader.slang.SlangPrograms;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.util.Collections;
@@ -64,7 +65,7 @@ final class SkinnedPositions {
             SlangKey key = new SlangKey(
                     Collections.singletonMap(ShaderType.Compute, "Common/MatDefs/RayTracing/SkinPositions.slang"),
                     "", SlangKey.chooseTargetLanguage(renderer.getCaps()));
-            shader = assetManager.loadAsset(key).createShader();
+            shader = SlangPrograms.load(assetManager, key).createShader();
         }
 
         void dispose() {
