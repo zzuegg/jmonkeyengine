@@ -57,7 +57,7 @@ final class FogStone extends Entity {
         model.setLocalTranslation(Vector3f.ZERO);
         node.attachChild(model);
         node.setLocalTranslation(at);
-        shape = (Geometry) model.getChild(0);
+        shape = model.descendantMatches(Geometry.class).get(0);
     }
 
     @Override

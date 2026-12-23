@@ -1,0 +1,9 @@
+Material Stripe : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 1.5 0.42 0.32 1.0
+        ColorMap : Repeat Textures/Nature/RuinStone_Color.png
+        SurfaceMap : Repeat Textures/Nature/RuinStone_Surface.png
+        Triplanar : true
+        Tiling : 0.3
+    }
+}
