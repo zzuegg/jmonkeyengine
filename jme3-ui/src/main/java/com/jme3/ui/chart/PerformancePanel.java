@@ -75,6 +75,7 @@ public class PerformancePanel extends UiElement implements UiRoot.Updating {
     private int frame;
     private float sinceRefresh = REFRESH;
     private AppProfiler before;
+    private boolean countedBefore;
 
     /** Adds up the time of each part of a frame. */
     private final class Meter implements AppProfiler {
@@ -208,6 +209,10 @@ public class PerformancePanel extends UiElement implements UiRoot.Updating {
         before = app.getAppProfiler();
         meter.last = 0;
         app.setAppProfiler(meter);
+        if (app.getRenderer() != null) {
+            countedBefore = app.getRenderer().getStatistics().isEnabled();
+            app.getRenderer().getStatistics().setEnabled(true);
+        }
         getRoot().addUpdating(this);
     }
 
@@ -218,6 +223,9 @@ public class PerformancePanel extends UiElement implements UiRoot.Updating {
             app.setAppProfiler(before);
         }
         before = null;
+        if (app.getRenderer() != null) {
+            app.getRenderer().getStatistics().setEnabled(countedBefore);
+        }
         super.onDetached();
     }
 
@@ -251,14 +259,11 @@ public class PerformancePanel extends UiElement implements UiRoot.Updating {
         low.setText(String.format(Locale.ROOT, "%.0f", 1000 / Math.max(slow, 1e-3f)));
         time.setText(String.format(Locale.ROOT, "%.1f ms", average));
         Statistics statistics = app.getRenderer() == null ? null : app.getRenderer().getStatistics();
-        if (statistics != null && statistics.isEnabled()) {
+        if (statistics != null) {
             int[] data = new int[statistics.getLabels().length];
             statistics.getData(data);
             triangles.setText(compact(data[1]));
             objects.setText(compact(data[3]));
-        } else {
-            triangles.setText("off");
-            objects.setText("off");
         }
         Runtime runtime = Runtime.getRuntime();
         memory.setText((runtime.totalMemory() - runtime.freeMemory() >> 20) + " MB");

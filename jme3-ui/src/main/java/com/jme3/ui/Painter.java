@@ -417,6 +417,8 @@ public final class Painter {
         Paint paint = Paint.color(color);
         int segments = closed ? count : count - 1;
         float travelled = dashOffset;
+        // Transparent segments must not overlap, or their joints would be darker.
+        boolean split = color.a < 1;
         for (int i = 0; i < segments; i++) {
             float x0 = points[i * 2];
             float y0 = points[i * 2 + 1];
@@ -427,12 +429,12 @@ public final class Painter {
             float sy = 0;
             float ex = 0;
             float ey = 0;
-            if (closed || i > 0) {
+            if (split && (closed || i > 0)) {
                 int p = (i + count - 1) % count;
                 sx = bisect(points[p * 2], points[p * 2 + 1], x0, y0, x1, y1, true);
                 sy = bisect(points[p * 2], points[p * 2 + 1], x0, y0, x1, y1, false);
             }
-            if (closed || i < segments - 1) {
+            if (split && (closed || i < segments - 1)) {
                 int n = (j + 1) % count;
                 ex = bisect(x0, y0, x1, y1, points[n * 2], points[n * 2 + 1], true);
                 ey = bisect(x0, y0, x1, y1, points[n * 2], points[n * 2 + 1], false);
@@ -452,9 +454,9 @@ public final class Painter {
         float bl = Math.max(FastMath.sqrt(bx * bx + by * by), 1e-9f);
         float sum = wantX ? ax / al + bx / bl : ay / al + by / bl;
         float other = wantX ? ay / al + by / bl : ax / al + bx / bl;
-        if (sum * sum + other * other < 1e-8f) {
-            // The line turns back on itself: split along its own direction.
-            return wantX ? ax / al : ay / al;
+        if (sum * sum + other * other < 1) {
+            // In a sharp turn the parts lie over each other and can't be split.
+            return 0;
         }
         return sum;
     }
