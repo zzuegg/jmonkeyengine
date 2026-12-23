@@ -37,8 +37,6 @@ import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
 import com.jme3.material.Material;
-import com.jme3.math.Matrix4f;
-import com.jme3.math.Vector4f;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.Caps;
 import com.jme3.renderer.RenderManager;
@@ -188,6 +186,7 @@ public class ScreenSpaceReflections extends RenderTechnique {
     @Override
     protected void initialize(AssetManager assetManager, RenderManager renderManager) {
         firstRange = new Material(assetManager, "Common/MatDefs/Reflections/DepthRange.j3md");
+        firstRange.setBoolean("FromDepth", true);
         nextRange = new Material(assetManager, "Common/MatDefs/Reflections/DepthRange.j3md");
         trace = new Material(assetManager, "Common/MatDefs/Reflections/ScreenSpaceTrace.j3md");
         trace.setTexture("BlueNoise", RayTracedTechnique.loadBlueNoise(assetManager));
@@ -238,8 +237,8 @@ public class ScreenSpaceReflections extends RenderTechnique {
             if (i == 0) {
                 builder.addPass("Depth range 1").write(ranges[i]).fullscreen(firstRange)
                         .texture("Source", depth)
-                        .prepare(context -> firstRange.setVector4("DepthToDistance",
-                                getDepthToDistance(context.getCamera())));
+                        .prepare(context -> firstRange.setFloat("DistanceShift",
+                                PreviousCamera.getDistanceShift(context.getCamera())));
             } else {
                 builder.addPass("Depth range " + (i + 1)).write(ranges[i]).fullscreen(nextRange)
                         .texture("Source", ranges[i - 1]);
@@ -251,10 +250,8 @@ public class ScreenSpaceReflections extends RenderTechnique {
     private void update(PassContext context) {
         Camera camera = context.getCamera();
         trace.setMatrix4("ViewProjection", camera.getViewProjectionMatrix());
-        trace.setMatrix4("InverseViewProjection", camera.getViewProjectionMatrix().invert());
         trace.setVector3("CameraLocation", PreviousCamera.getEye(camera));
         trace.setVector3("CameraForward", camera.getDirection());
-        trace.setVector4("DepthToDistance", getDepthToDistance(camera));
         trace.setFloat("DistanceShift", PreviousCamera.getDistanceShift(camera));
         trace.setInt("Frame", (int) (context.getFrame() & 1023));
         trace.setInt("MaxSteps", maxSteps);
@@ -263,18 +260,6 @@ public class ScreenSpaceReflections extends RenderTechnique {
         trace.setFloat("Thickness", thickness);
         resolver.setIntensity(intensity);
         resolver.setMaxRoughness(maxRoughness);
-    }
-
-    /**
-     * Returns numbers that turn values of the depth buffer into distances from
-     * {@link PreviousCamera#getEye}: (x * depth + y) / (z * depth + w).
-     */
-    static Vector4f getDepthToDistance(Camera camera) {
-        Matrix4f p = camera.getProjectionMatrix();
-        if (camera.isParallelProjection()) {
-            return new Vector4f(-2f, p.m23 + 1f + PreviousCamera.getDistanceShift(camera) * p.m22, 0f, p.m22);
-        }
-        return new Vector4f(0f, p.m23, 2f, p.m22 - 1f);
     }
 
     @Override

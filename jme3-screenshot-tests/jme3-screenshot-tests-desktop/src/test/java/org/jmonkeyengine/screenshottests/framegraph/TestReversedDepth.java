@@ -50,6 +50,7 @@ import com.jme3.post.FilterPostProcessor;
 import com.jme3.post.filters.FogFilter;
 import com.jme3.post.technique.GroundTruthAmbientOcclusion;
 import com.jme3.post.technique.RayTracedReflections;
+import com.jme3.post.technique.ScreenSpaceReflections;
 import com.jme3.post.technique.TemporalAntiAliasing;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.Caps;
@@ -85,6 +86,8 @@ import org.jmonkeyengine.screenshottests.framegraph.HdrRenderer.Frame;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * Reversed depth must look the same as ordinary depth nearby, and stay precise far away.
@@ -509,9 +512,11 @@ class TestReversedDepth {
     }
 
     /** The history is made of random rays, which are the same in both pictures. */
-    @Test
-    void rayTracedReflectionsLookTheSame() throws Exception {
-        Assumptions.assumeTrue(AppSettings.LWJGL_VULKAN.equals(System.getProperty("jme.screenshot.renderer")));
+    @ParameterizedTest
+    @CsvSource({"true, false", "false, false", "false, true"})
+    void reflectionsLookTheSame(boolean rayTraced, boolean parallel) throws Exception {
+        Assumptions.assumeTrue(!rayTraced
+                || AppSettings.LWJGL_VULKAN.equals(System.getProperty("jme.screenshot.renderer")));
         List<Frame> results = new ArrayList<>();
         // The last one has no reflections.
         for (int mode = 0; mode < 3; mode++) {
@@ -527,16 +532,23 @@ class TestReversedDepth {
                 Node probe = (Node) app.getAssetManager().loadModel("Scenes/defaultProbe.j3o");
                 app.getRootNode().addLight(probe.getLocalLightList().get(0));
                 ((Geometry) app.getRootNode().getChild("Floor")).getMaterial().setFloat("Roughness", 0.1f);
+                if (parallel) {
+                    // The near plane is behind the location.
+                    app.getCamera().setParallelProjection(true);
+                    app.getCamera().setFrustum(-20f, 50f, -8f, 8f, 4.5f, -4.5f);
+                }
                 graph.setReversedDepth(reversed);
                 graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
                 if (reflections) {
-                    graph.setTechnique(RenderSlots.REFLECTIONS, new RayTracedReflections());
+                    graph.setTechnique(RenderSlots.REFLECTIONS,
+                            rayTraced ? new RayTracedReflections() : new ScreenSpaceReflections());
                 }
             }, steps);
             results.add(frames.get(frames.size() - 1));
         }
         assertTrue(countDifferent(results.get(0), results.get(2)) > 2000, "no reflections");
-        compare("reflections", results.get(0), results.get(1));
+        compare((rayTraced ? "ray traced" : "screen space") + " reflections" + (parallel ? " parallel" : ""),
+                results.get(0), results.get(1));
     }
 
     /** Flat pictures of trees write their own depth, also into shadow maps. */
