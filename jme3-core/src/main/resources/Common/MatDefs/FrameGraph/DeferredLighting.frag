@@ -20,6 +20,8 @@ vec3 wNormal;
 #define ENABLE_PBRLightingUtils_computeDirectLightContribution 1
 #define ENABLE_PBRLightingUtils_computeProbesContribution 1
 #import "Common/ShaderLib/module/pbrlighting/PBRLightingUtils.glsllib"
+#import "Common/ShaderLib/Lighting.glsllib"
+#import "Common/ShaderLib/BlinnPhongLighting.glsllib"
 
 uniform sampler2D m_GBufferColor;
 uniform sampler2D m_Normals;
@@ -49,10 +51,8 @@ in vec2 texCoord;
     layout(location = 1) out vec4 outAmbientSpecular;
 #endif
 
-void addLight(int index, inout PBRSurface surface) {
-    vec4 light0;
-    vec4 light1;
-    vec4 light2;
+/** Reads a light, dimmed by its shadow. */
+void readLight(int index, out vec4 light0, out vec4 light1, out vec4 light2) {
     ClusteredLights_read(index, light0, light1, light2);
     // Tens hold the channel of the shadow mask plus one, the rest is the type.
     float shadowChannel = floor(light0.w * 0.1);
@@ -62,7 +62,36 @@ void addLight(int index, inout PBRSurface surface) {
             light0.rgb *= shadowMask[int(shadowChannel) - 1];
         }
     #endif
-    PBRLightingUtils_computeDirectLightContribution(light0, light1, light2, surface);
+}
+
+/** The light model of the Lighting material, see SPLighting.frag. */
+vec3 computePhong(GBufferSurface surface, vec3 position, vec3 viewDirection, ClusterRange lights) {
+    vec3 color = vec3(0.0);
+    #ifdef USE_AMBIENT_LIGHT
+        float ambient = surface.occlusion;
+        #ifdef AMBIENT_OCCLUSION
+            ambient *= texture2D(m_AmbientOcclusion, texCoord).r;
+        #endif
+        color = surface.baseColor * g_AmbientLightColor.rgb * ambient;
+    #endif
+    float shininess = GBuffer_getShininess(surface);
+    for (int i = 0; i < lights.count; i++) {
+        vec4 light0;
+        vec4 light1;
+        vec4 light2;
+        readLight(ClusteredLights_getIndex(lights, i), light0, light1, light2);
+        vec4 lightDirection;
+        vec3 toLight;
+        lightComputeDir(position, light0.w, light1, lightDirection, toLight);
+        if (light0.w > 1.0) {
+            lightDirection.w *= computeSpotFalloff(light2, toLight);
+        }
+        // Without a shininess, the specular color is black.
+        vec2 light = computeLighting(surface.normal, viewDirection, lightDirection.xyz, lightDirection.w,
+                max(shininess, 1.0001));
+        color += light0.rgb * (surface.baseColor * light.x + surface.emission * light.y);
+    }
+    return color;
 }
 
 void main() {
@@ -80,7 +109,23 @@ void main() {
     view.xyz /= view.w;
     vec3 fromCamera = m_ViewToWorld * view.xyz;
 
+    #ifdef SHADOW_MASK
+        shadowMask = texture2D(m_ShadowMask, texCoord);
+    #endif
+    ClusterRange lights = ClusteredLights_find(view.xyz);
     wPosition = g_CameraPosition + fromCamera;
+    if (data.shadingModel == GBUFFER_MODEL_PHONG) {
+        vec4 phong = vec4(computePhong(data, wPosition, -normalize(fromCamera), lights), 1.0);
+        #ifdef AMBIENT_SPECULAR
+            // It doesn't reflect the surroundings.
+            outColor = phong;
+            outAmbientSpecular = vec4(0.0);
+        #else
+            gl_FragColor = phong;
+        #endif
+        return;
+    }
+
     wNormal = data.normal;
     PBRSurface surface = PBRLightingUtils_createPBRSurface(-normalize(fromCamera));
     surface.albedo = data.baseColor;
@@ -97,13 +142,13 @@ void main() {
     surface.diffuseColor = data.baseColor * (1.0 - data.metallic);
     surface.fZero = mix(vec3(data.reflectance), data.baseColor, data.metallic);
     surface.specularColor = surface.fZero;
-    #ifdef SHADOW_MASK
-        shadowMask = texture2D(m_ShadowMask, texCoord);
-    #endif
 
-    ClusterRange lights = ClusteredLights_find(view.xyz);
     for (int i = 0; i < lights.count; i++) {
-        addLight(ClusteredLights_getIndex(lights, i), surface);
+        vec4 light0;
+        vec4 light1;
+        vec4 light2;
+        readLight(ClusteredLights_getIndex(lights, i), light0, light1, light2);
+        PBRLightingUtils_computeDirectLightContribution(light0, light1, light2, surface);
     }
 
     PBRLightingUtils_computeProbesContribution(surface);
