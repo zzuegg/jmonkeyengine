@@ -248,6 +248,15 @@ public class UniformBindingManager {
         this.timer = timer;
     }
 
+    /**
+     * Returns the time that shaders see in this frame.
+     *
+     * @return the time in seconds
+     */
+    public float getTime() {
+        return time;
+    }
+
     public void setCamera(Camera cam, Matrix4f viewMatrix, Matrix4f projMatrix, Matrix4f viewProjMatrix) {
         this.viewMatrix.set(viewMatrix);
         this.projMatrix.set(projMatrix);

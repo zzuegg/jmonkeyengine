@@ -80,7 +80,7 @@ public class PBRLightingMaterialFactory implements GltfMaterialFactory {
 
 	protected void setStandardParams(Material material, GltfMaterialData gltfMaterialData) {
 		if (gltfMaterialData.containsGltfParam(NORMAL_TEXTURE_PARAM)) {
-			setParam(material, "NormalMap", gltfMaterialData.getGltfParam(NORMAL_TEXTURE_PARAM));
+			setTexture(material, "NormalMap", gltfMaterialData, NORMAL_TEXTURE_PARAM);
 			setParam(material, "NormalScale", gltfMaterialData.getGltfParam(NORMAL_SCALE_PARAM));
 			material.setFloat("NormalType", 1f);
 		}
@@ -89,6 +89,7 @@ public class PBRLightingMaterialFactory implements GltfMaterialFactory {
 			// Gltf only supports AO maps (gray scales and only the r channel must be read)
 			material.setBoolean("LightMapAsAOMap", true);
 			setOcclusionMap(material, (Texture) gltfMaterialData.getGltfParam(OCCLUSION_TEXTURE_PARAM));
+			TextureTransform.use(gltfMaterialData, OCCLUSION_TEXTURE_PARAM, "LightMap");
 			setParam(material, "AoStrength", gltfMaterialData.getGltfParam(OCCLUSION_TEXTURE_STRENGTH_PARAM));
 
 			// Check if the occlusion texture is actually the same instance as the metallic-roughness texture.
@@ -96,12 +97,13 @@ public class PBRLightingMaterialFactory implements GltfMaterialFactory {
 			if (gltfMaterialData.containsGltfParam(METALLIC_ROUGHNESS_TEXTURE_PARAM)) {
 				Texture occlusionTexture = (Texture) gltfMaterialData.getGltfParam(OCCLUSION_TEXTURE_PARAM);
 				Texture metallicRoughnessTexture = (Texture) gltfMaterialData.getGltfParam(METALLIC_ROUGHNESS_TEXTURE_PARAM);
-				isAoPackedInMRMap = occlusionTexture == metallicRoughnessTexture;
+				isAoPackedInMRMap = occlusionTexture == metallicRoughnessTexture
+						&& TextureTransform.isSame(gltfMaterialData, OCCLUSION_TEXTURE_PARAM, METALLIC_ROUGHNESS_TEXTURE_PARAM);
 			}
 			material.setBoolean("AoPackedInMRMap", isAoPackedInMRMap);
 		}
 
-		setParam(material, "EmissiveMap", gltfMaterialData.getGltfParam(EMISSIVE_TEXTURE_PARAM));
+		setTexture(material, "EmissiveMap", gltfMaterialData, EMISSIVE_TEXTURE_PARAM);
 		setParam(material, "Emissive", gltfMaterialData.getGltfParam(EMISSIVE_COLOR_PARAM), ColorRGBA.Black);
 		setParam(material, "EmissiveIntensity", gltfMaterialData.getGltfParam(EMISSIVE_STRENGTH_PARAM), 1f);
 
@@ -145,19 +147,24 @@ public class PBRLightingMaterialFactory implements GltfMaterialFactory {
 
 	protected void setMetallicRoughnessParams(Material material, GltfMaterialData gltfMaterialData) {
 		setParam(material, "BaseColor", gltfMaterialData.getGltfParam(BASE_COLOR_PARAM), ColorRGBA.White);
-		setParam(material, "BaseColorMap", gltfMaterialData.getGltfParam(BASE_COLOR_TEXTURE_PARAM));
+		setTexture(material, "BaseColorMap", gltfMaterialData, BASE_COLOR_TEXTURE_PARAM);
 		setParam(material, "Metallic", gltfMaterialData.getGltfParam(METALLIC_FACTOR_PARAM), 1f);
 		setParam(material, "Roughness", gltfMaterialData.getGltfParam(ROUGHNESS_FACTOR_PARAM), 1f);
-		setParam(material, "MetallicRoughnessMap", gltfMaterialData.getGltfParam(METALLIC_ROUGHNESS_TEXTURE_PARAM));
+		setTexture(material, "MetallicRoughnessMap", gltfMaterialData, METALLIC_ROUGHNESS_TEXTURE_PARAM);
 	}
 
 	protected void setSpecularGlossinessParams(Material material, GltfMaterialData gltfMaterialData) {
 		material.setBoolean("UseSpecGloss", true);
 		setParam(material, "BaseColor", gltfMaterialData.getGltfParam(DIFFUSE_COLOR_PARAM));
-		setParam(material, "BaseColorMap", gltfMaterialData.getGltfParam(DIFFUSE_TEXTURE_PARAM));
+		setTexture(material, "BaseColorMap", gltfMaterialData, DIFFUSE_TEXTURE_PARAM);
 		setParam(material, "Specular", gltfMaterialData.getGltfParam(SPECULAR_COLOR_PARAM));
 		setParam(material, "Glossiness", gltfMaterialData.getGltfParam(GLOSSINESS_FACTOR_PARAM));
-		setParam(material, "SpecularGlossinessMap", gltfMaterialData.getGltfParam(SPECULAR_GLOSSINESS_TEXTURE_PARAM));
+		setTexture(material, "SpecularGlossinessMap", gltfMaterialData, SPECULAR_GLOSSINESS_TEXTURE_PARAM);
+	}
+
+	private void setTexture(Material material, String paramName, GltfMaterialData gltfMaterialData, String gltfParamName) {
+		TextureTransform.use(gltfMaterialData, gltfParamName, paramName);
+		setParam(material, paramName, gltfMaterialData.getGltfParam(gltfParamName));
 	}
 
 	protected void setParam(Material material, String paramName, Object value) {

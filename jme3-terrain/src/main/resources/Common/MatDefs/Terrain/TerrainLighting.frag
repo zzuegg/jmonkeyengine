@@ -259,8 +259,9 @@ varying vec3 lightVec;
   }
 
   vec3 calculateNormal(in vec2 texCoord) {
-    vec3 normal = vec3(0,0,1);
-    vec3 n = vec3(0,0,0);
+    // The layers add up to a direction, which starts out flat.
+    vec3 normal = vec3(0.0, 0.0, 2.0);
+    vec3 n;
 
     vec4 alphaBlend = texture2D( m_AlphaMap, texCoord.xy );
 
@@ -273,77 +274,92 @@ varying vec3 lightVec;
 
     #ifdef NORMALMAP
       n = texture2D(m_NormalMap, texCoord * m_DiffuseMap_0_scale).xyz;
-      normal += n * alphaBlend.r;
-    #else
-      normal += vec3(0.5,0.5,1) * alphaBlend.r;
+      normal += (n * 2.0 - 1.0) * alphaBlend.r;
+    #elif defined(DIFFUSEMAP)
+      normal.z += alphaBlend.r;
     #endif
 
     #ifdef NORMALMAP_1
       n = texture2D(m_NormalMap_1, texCoord * m_DiffuseMap_1_scale).xyz;
-      normal += n * alphaBlend.g;
-    #else
-      normal += vec3(0.5,0.5,1) * alphaBlend.g;
+      normal += (n * 2.0 - 1.0) * alphaBlend.g;
+    #elif defined(DIFFUSEMAP_1)
+      normal.z += alphaBlend.g;
     #endif
 
     #ifdef NORMALMAP_2
       n = texture2D(m_NormalMap_2, texCoord * m_DiffuseMap_2_scale).xyz;
-      normal += n * alphaBlend.b;
-    #else
-      normal += vec3(0.5,0.5,1) * alphaBlend.b;
+      normal += (n * 2.0 - 1.0) * alphaBlend.b;
+    #elif defined(DIFFUSEMAP_2)
+      normal.z += alphaBlend.b;
     #endif
 
     #ifdef NORMALMAP_3
       n = texture2D(m_NormalMap_3, texCoord * m_DiffuseMap_3_scale).xyz;
-      normal += n * alphaBlend.a;
-    #else
-      normal += vec3(0.5,0.5,1) * alphaBlend.a;
+      normal += (n * 2.0 - 1.0) * alphaBlend.a;
+    #elif defined(DIFFUSEMAP_3)
+      normal.z += alphaBlend.a;
     #endif
 
     #ifdef ALPHAMAP_1
         #ifdef NORMALMAP_4
           n = texture2D(m_NormalMap_4, texCoord * m_DiffuseMap_4_scale).xyz;
-          normal += n * alphaBlend1.r;
+          normal += (n * 2.0 - 1.0) * alphaBlend1.r;
+        #elif defined(DIFFUSEMAP_4)
+          normal.z += alphaBlend1.r;
         #endif
 
         #ifdef NORMALMAP_5
           n = texture2D(m_NormalMap_5, texCoord * m_DiffuseMap_5_scale).xyz;
-          normal += n * alphaBlend1.g;
+          normal += (n * 2.0 - 1.0) * alphaBlend1.g;
+        #elif defined(DIFFUSEMAP_5)
+          normal.z += alphaBlend1.g;
         #endif
 
         #ifdef NORMALMAP_6
           n = texture2D(m_NormalMap_6, texCoord * m_DiffuseMap_6_scale).xyz;
-          normal += n * alphaBlend1.b;
+          normal += (n * 2.0 - 1.0) * alphaBlend1.b;
+        #elif defined(DIFFUSEMAP_6)
+          normal.z += alphaBlend1.b;
         #endif
 
         #ifdef NORMALMAP_7
           n = texture2D(m_NormalMap_7, texCoord * m_DiffuseMap_7_scale).xyz;
-          normal += n * alphaBlend1.a;
+          normal += (n * 2.0 - 1.0) * alphaBlend1.a;
+        #elif defined(DIFFUSEMAP_7)
+          normal.z += alphaBlend1.a;
         #endif
     #endif
 
     #ifdef ALPHAMAP_2
         #ifdef NORMALMAP_8
           n = texture2D(m_NormalMap_8, texCoord * m_DiffuseMap_8_scale).xyz;
-          normal += n * alphaBlend2.r;
+          normal += (n * 2.0 - 1.0) * alphaBlend2.r;
+        #elif defined(DIFFUSEMAP_8)
+          normal.z += alphaBlend2.r;
         #endif
 
         #ifdef NORMALMAP_9
-          n = texture2D(m_NormalMap_9, texCoord * m_DiffuseMap_9_scale);
-          normal += n * alphaBlend2.g;
+          n = texture2D(m_NormalMap_9, texCoord * m_DiffuseMap_9_scale).xyz;
+          normal += (n * 2.0 - 1.0) * alphaBlend2.g;
+        #elif defined(DIFFUSEMAP_9)
+          normal.z += alphaBlend2.g;
         #endif
 
         #ifdef NORMALMAP_10
-          n = texture2D(m_NormalMap_10, texCoord * m_DiffuseMap_10_scale);
-          normal += n * alphaBlend2.b;
+          n = texture2D(m_NormalMap_10, texCoord * m_DiffuseMap_10_scale).xyz;
+          normal += (n * 2.0 - 1.0) * alphaBlend2.b;
+        #elif defined(DIFFUSEMAP_10)
+          normal.z += alphaBlend2.b;
         #endif
 
         #ifdef NORMALMAP_11
-          n = texture2D(m_NormalMap_11, texCoord * m_DiffuseMap_11_scale);
-          normal += n * alphaBlend2.a;
+          n = texture2D(m_NormalMap_11, texCoord * m_DiffuseMap_11_scale).xyz;
+          normal += (n * 2.0 - 1.0) * alphaBlend2.a;
+        #elif defined(DIFFUSEMAP_11)
+          normal.z += alphaBlend2.a;
         #endif
     #endif
 
-    normal = (normal.xyz * vec3(2.0) - vec3(1.0));
     return normalize(normal);
   }
 
@@ -487,98 +503,98 @@ varying vec3 lightVec;
         vec4 alphaBlend2 = texture2D( m_AlphaMap_2, texCoord.xy );
       #endif
 
-      vec3 normal = vec3(0,0,1);
-      vec3 n = vec3(0,0,0);
+      // The layers add up to a direction, which starts out flat.
+      vec3 normal = vec3(0.0, 0.0, 2.0);
+      vec3 n;
 
       #ifdef NORMALMAP
           n = getTriPlanarBlend(coords, blending, m_NormalMap, m_DiffuseMap_0_scale).xyz;
-          normal += n * alphaBlend.r;
-      #else
-          normal += vec3(0.5,0.5,1) * alphaBlend.r;
+          normal += (n * 2.0 - 1.0) * alphaBlend.r;
+      #elif defined(DIFFUSEMAP)
+          normal.z += alphaBlend.r;
       #endif
 
       #ifdef NORMALMAP_1
           n = getTriPlanarBlend(coords, blending, m_NormalMap_1, m_DiffuseMap_1_scale).xyz;
-          normal += n * alphaBlend.g;
-      #else
-          normal += vec3(0.5,0.5,1) * alphaBlend.g;
+          normal += (n * 2.0 - 1.0) * alphaBlend.g;
+      #elif defined(DIFFUSEMAP_1)
+          normal.z += alphaBlend.g;
       #endif
 
       #ifdef NORMALMAP_2
           n = getTriPlanarBlend(coords, blending, m_NormalMap_2, m_DiffuseMap_2_scale).xyz;
-          normal += n * alphaBlend.b;
-      #else
-          normal += vec3(0.5,0.5,1) * alphaBlend.b;
+          normal += (n * 2.0 - 1.0) * alphaBlend.b;
+      #elif defined(DIFFUSEMAP_2)
+          normal.z += alphaBlend.b;
       #endif
 
       #ifdef NORMALMAP_3
           n = getTriPlanarBlend(coords, blending, m_NormalMap_3, m_DiffuseMap_3_scale).xyz;
-          normal += n * alphaBlend.a;
-      #else
-          normal += vec3(0.5,0.5,1) * alphaBlend.a;
+          normal += (n * 2.0 - 1.0) * alphaBlend.a;
+      #elif defined(DIFFUSEMAP_3)
+          normal.z += alphaBlend.a;
       #endif
 
       #ifdef ALPHAMAP_1
           #ifdef NORMALMAP_4
               n = getTriPlanarBlend(coords, blending, m_NormalMap_4, m_DiffuseMap_4_scale).xyz;
-              normal += n * alphaBlend1.r;
-          #else
-              normal += vec3(0.5,0.5,1) * alphaBlend.r;
+              normal += (n * 2.0 - 1.0) * alphaBlend1.r;
+          #elif defined(DIFFUSEMAP_4)
+              normal.z += alphaBlend1.r;
           #endif
 
           #ifdef NORMALMAP_5
               n = getTriPlanarBlend(coords, blending, m_NormalMap_5, m_DiffuseMap_5_scale).xyz;
-              normal += n * alphaBlend1.g;
-          #else
-              normal += vec3(0.5,0.5,1) * alphaBlend.g;
+              normal += (n * 2.0 - 1.0) * alphaBlend1.g;
+          #elif defined(DIFFUSEMAP_5)
+              normal.z += alphaBlend1.g;
           #endif
 
           #ifdef NORMALMAP_6
               n = getTriPlanarBlend(coords, blending, m_NormalMap_6, m_DiffuseMap_6_scale).xyz;
-              normal += n * alphaBlend1.b;
-          #else
-              normal += vec3(0.5,0.5,1) * alphaBlend.b;
+              normal += (n * 2.0 - 1.0) * alphaBlend1.b;
+          #elif defined(DIFFUSEMAP_6)
+              normal.z += alphaBlend1.b;
           #endif
 
           #ifdef NORMALMAP_7
               n = getTriPlanarBlend(coords, blending, m_NormalMap_7, m_DiffuseMap_7_scale).xyz;
-              normal += n * alphaBlend1.a;
-          #else
-              normal += vec3(0.5,0.5,1) * alphaBlend.a;
+              normal += (n * 2.0 - 1.0) * alphaBlend1.a;
+          #elif defined(DIFFUSEMAP_7)
+              normal.z += alphaBlend1.a;
           #endif
       #endif
 
       #ifdef ALPHAMAP_2
           #ifdef NORMALMAP_8
               n = getTriPlanarBlend(coords, blending, m_NormalMap_8, m_DiffuseMap_8_scale).xyz;
-              normal += n * alphaBlend2.r;
-          #else
-              normal += vec3(0.5,0.5,1) * alphaBlend.r;
+              normal += (n * 2.0 - 1.0) * alphaBlend2.r;
+          #elif defined(DIFFUSEMAP_8)
+              normal.z += alphaBlend2.r;
           #endif
 
           #ifdef NORMALMAP_9
               n = getTriPlanarBlend(coords, blending, m_NormalMap_9, m_DiffuseMap_9_scale).xyz;
-              normal += n * alphaBlend2.g;
-          #else
-              normal += vec3(0.5,0.5,1) * alphaBlend.g;
+              normal += (n * 2.0 - 1.0) * alphaBlend2.g;
+          #elif defined(DIFFUSEMAP_9)
+              normal.z += alphaBlend2.g;
           #endif
 
           #ifdef NORMALMAP_10
               n = getTriPlanarBlend(coords, blending, m_NormalMap_10, m_DiffuseMap_10_scale).xyz;
-              normal += n * alphaBlend2.b;
-          #else
-              normal += vec3(0.5,0.5,1) * alphaBlend.b;
+              normal += (n * 2.0 - 1.0) * alphaBlend2.b;
+          #elif defined(DIFFUSEMAP_10)
+              normal.z += alphaBlend2.b;
           #endif
 
           #ifdef NORMALMAP_11
               n = getTriPlanarBlend(coords, blending, m_NormalMap_11, m_DiffuseMap_11_scale).xyz;
-              normal += n * alphaBlend2.a;
-          #else
-              normal += vec3(0.5,0.5,1) * alphaBlend.a;
+              normal += (n * 2.0 - 1.0) * alphaBlend2.a;
+          #elif defined(DIFFUSEMAP_11)
+              normal.z += alphaBlend2.a;
           #endif
       #endif
 
-      normal = (normal.xyz * vec3(2.0) - vec3(1.0));
       return normalize(normal);
     }
   #endif
@@ -614,24 +630,14 @@ void main(){
       vec4 diffuseColor = vec4(1.0);
     #endif
 
-        float spotFallOff = 1.0;
-        if(g_LightDirection.w!=0.0){
-              vec3 L=normalize(lightVec.xyz);
-              vec3 spotdir = normalize(g_LightDirection.xyz);
-              float curAngleCos = dot(-L, spotdir);             
-              float innerAngleCos = floor(g_LightDirection.w) * 0.001;
-              float outerAngleCos = fract(g_LightDirection.w);
-              float innerMinusOuter = innerAngleCos - outerAngleCos;
-
-              spotFallOff = (curAngleCos - outerAngleCos) / innerMinusOuter;
-
-              if(spotFallOff <= 0.0){
-                  gl_FragColor = AmbientSum * diffuseColor;
-                  return;
-              }else{
-                  spotFallOff = clamp(spotFallOff, 0.0, 1.0);
-              }
+    float spotFallOff = 1.0;
+    if (g_LightDirection.w != 0.0) {
+        spotFallOff = computeSpotFalloff(g_LightDirection, lightVec);
+        if (spotFallOff <= 0.0) {
+            gl_FragColor = AmbientSum * diffuseColor;
+            return;
         }
+    }
 
     //---------------------
     // normal calculations
@@ -643,7 +649,7 @@ void main(){
         vec3 normal = calculateNormal(texCoord);
       #endif
     #else
-      vec3 normal = vNormal;
+      vec3 normal = normalize(vNormal);
     #endif
 
     //-----------------------
@@ -654,7 +660,7 @@ void main(){
     #ifdef SPECULARMAP
       vec4 specularMapColor = texture2D(m_SpecularMap, texCoord);
       #ifdef USE_SPECULARMAP_AS_SHININESS
-        finalShininessValue = specularMapColor.r; //assumes that specularMap is a gray-scale reflectivity/shininess map)
+        finalShininessValue *= specularMapColor.r; //assumes that specularMap is a gray-scale reflectivity/shininess map)
       #else
         specularColor = specularMapColor;
       #endif      
@@ -666,7 +672,7 @@ void main(){
     vec4 lightDir = vLightDir;
     lightDir.xyz = normalize(lightDir.xyz);
 
-    vec2 light = computeLighting(normal, vViewDir.xyz, lightDir.xyz,lightDir.w*spotFallOff,finalShininessValue);
+    vec2 light = computeLighting(normal, normalize(vViewDir), lightDir.xyz,lightDir.w*spotFallOff,finalShininessValue);
     #ifdef SUN_SHADOWS
         light *= SunShadows_getLight(g_LightColor.w, g_LightPosition.xyz, sunShadowPosition,
                 sunShadowNormal);
@@ -679,5 +685,6 @@ void main(){
                     DiffuseSum * diffuseColor  * light.x +
                     SpecularSum * specularColor * light.y;
 
-    //gl_FragColor.a = alpha;
+    // The colors of lights hold their type in alpha.
+    gl_FragColor.a = diffuseColor.a;
 }

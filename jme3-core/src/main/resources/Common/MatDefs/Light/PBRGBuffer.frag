@@ -16,12 +16,16 @@
 #import "Common/ShaderLib/module/pbrlighting/PBRLightingUtils.glsllib"
 
 uniform vec3 g_CameraPosition;
+uniform mat4 g_ViewMatrix;
+uniform mat4 g_ViewProjectionMatrix;
+#import "Common/ShaderLib/ViewDirection.glsllib"
 #ifdef EXCLUDED_DECAL_LAYERS
     uniform int m_ExcludedDecalLayers;
 #endif
 
 void main() {
-    vec3 viewDirection = normalize(g_CameraPosition - PBRLightingUtils_getWorldPosition());
+    vec3 viewDirection = ViewDirection_get(PBRLightingUtils_getWorldPosition(), g_CameraPosition,
+            g_ViewMatrix, g_ViewProjectionMatrix);
     PBRSurface surface = PBRLightingUtils_createPBRSurface(viewDirection);
     PBRLightingUtils_readPBRSurface(surface);
     PBRLightingUtils_calculatePreLightingValues(surface);

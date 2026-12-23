@@ -89,15 +89,15 @@ void main(){
     #endif
 
     #ifndef BACKFACE_SHADOWS
-        // Normals need the inverse transpose of the world matrix. Only the side
-        // of the light matters below, so the length of the normal is not needed.
+        // Normals need the inverse transpose of the world matrix. They have the
+        // length that they have for lights, so that shadows end where light does.
         vec3 axisX = TransformWorld(vec4(1.0, 0.0, 0.0, 0.0)).xyz;
         vec3 axisY = TransformWorld(vec4(0.0, 1.0, 0.0, 0.0)).xyz;
         vec3 axisZ = TransformWorld(vec4(0.0, 0.0, 1.0, 0.0)).xyz;
         vec3 crossYZ = cross(axisY, axisZ);
         vec3 normal = crossYZ * modelSpaceNormal.x + cross(axisZ, axisX) * modelSpaceNormal.y
                 + cross(axisX, axisY) * modelSpaceNormal.z;
-        normal *= sign(dot(axisX, crossYZ));
+        normal = normalize(normal * sign(dot(axisX, crossYZ)));
         #ifdef POINTLIGHT
             lightDir = worldPos.xyz - m_LightPos;
         #else

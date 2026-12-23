@@ -66,6 +66,17 @@ MaterialDef Terrain {
     }
 
     Technique {
+        VertexShader   Slang : Common/MatDefs/Terrain/HeightBasedTerrain.slang
+        FragmentShader Slang : Common/MatDefs/Terrain/HeightBasedTerrain.slang
+
+        Defines {
+            STREAMING_TERRAIN : TerrainHeights
+            HIDE_TILING : HideTiling
+            BOUND_DRAW_BUFFER: BoundDrawBuffer
+        }
+    }
+
+    Technique {
         VertexShader    GLSL300 GLSL150 GLSL100: Common/MatDefs/Terrain/HeightBasedTerrain.vert
         FragmentShader  GLSL300 GLSL150 GLSL100: Common/MatDefs/Terrain/HeightBasedTerrain.frag
 
@@ -78,6 +89,17 @@ MaterialDef Terrain {
         Defines {
             STREAMING_TERRAIN : TerrainHeights
             HIDE_TILING : HideTiling
+            BOUND_DRAW_BUFFER: BoundDrawBuffer
+        }
+    }
+
+    Technique PreShadow {
+
+        VertexShader   Slang : Common/MatDefs/Shadow/PreShadow.slang
+        FragmentShader Slang : Common/MatDefs/Shadow/PreShadow.slang
+
+        Defines {
+            STREAMING_TERRAIN : TerrainHeights
             BOUND_DRAW_BUFFER: BoundDrawBuffer
         }
     }
@@ -100,6 +122,30 @@ MaterialDef Terrain {
         }
     }
 
+
+    Technique PostShadow{
+        VertexShader   Slang : Common/MatDefs/Shadow/PostShadow.slang
+        FragmentShader Slang : Common/MatDefs/Shadow/PostShadow.slang
+
+        Defines {
+            STREAMING_TERRAIN : TerrainHeights
+            BOUND_DRAW_BUFFER: BoundDrawBuffer
+            HARDWARE_SHADOWS : HardwareShadows
+            FILTER_MODE : FilterMode
+            PCFEDGE : PCFEdge
+            SHADOWMAP_SIZE : ShadowMapSize
+            FADE : FadeInfo
+            PSSM : Splits
+            POINTLIGHT : LightViewProjectionMatrix5
+            BACKFACE_SHADOWS: BackfaceShadows
+        }
+
+        ForcedRenderState {
+            Blend Modulate
+            DepthWrite Off
+            PolyOffset -0.1 0
+        }
+    }
 
     Technique PostShadow{
         VertexShader     GLSL300 GLSL150 GLSL100:   Common/MatDefs/Terrain/TerrainPostShadow.vert

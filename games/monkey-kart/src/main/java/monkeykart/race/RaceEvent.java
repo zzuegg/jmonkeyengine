@@ -14,6 +14,9 @@ public final class RaceEvent {
         /** By a snapvine, which ate the item if there is one. */
         BITTEN,
         GOURD_DROPPED, GOURD_BURST,
+        TOTEM_LANDED,
+        /** A drum threw a kart up, with a value of 1 on its beat and 0 otherwise. */
+        DRUM_HIT,
         /** The leader began a lap, which changes some tracks. */
         STAGE
     }

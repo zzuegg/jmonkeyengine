@@ -3,6 +3,6 @@ void main(){
     vec3 dir = worldPos.xyz - cameraPos;
     float distance = dot(cameraDir, dir);
     float m11 = projectionMatrix[1][1];
-    float halfHeight = (viewport.w - viewport.y) * 0.5;
+    float halfHeight = viewport.w * 0.5;
     scale = ((distance/halfHeight) * spriteHeight)/m11;
 }
