@@ -527,7 +527,6 @@ MaterialDef PBR Lighting {
             EXPLICIT_GRADIENTS : VisibilityTexture
 
             // Materials that use one of these are drawn with the technique GBuffer.
-            RASTER_ONLY_ALPHA : AlphaDiscardThreshold
             RASTER_ONLY_TEXCOORD : SeparateTexCoord
         }
     }
