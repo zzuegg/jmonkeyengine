@@ -57,7 +57,8 @@ public abstract class NativeObject implements Cloneable {
                                OBJTYPE_BO           = 9,
                                OBJTYPE_FENCE = 10,
                                OBJTYPE_RAYTRACINGMESH = 11,
-                               OBJTYPE_RAYTRACINGSCENE = 12;
+                               OBJTYPE_RAYTRACINGSCENE = 12,
+                               OBJTYPE_TEXTURETABLE = 13;
     
     /**
      * The object manager to which this NativeObject is registered to.

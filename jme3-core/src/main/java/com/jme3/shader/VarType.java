@@ -45,6 +45,7 @@ import com.jme3.texture.Texture3D;
 import com.jme3.texture.TextureArray;
 import com.jme3.texture.TextureCubeMap;
 import com.jme3.texture.TextureImage;
+import com.jme3.texture.TextureTable;
 
 /**
  * Enum representing various GLSL variable types and their corresponding Java types.
@@ -84,7 +85,10 @@ public enum VarType {
     ShaderStorageBufferObject(false, false, "custom", BufferObject.class),
 
     /** A scene that shaders can trace rays in. Requires {@link com.jme3.renderer.Caps#RayQuery}. */
-    AccelerationStructure(false, false, "accelerationStructureEXT", RayTracingScene.class);
+    AccelerationStructure(false, false, "accelerationStructureEXT", RayTracingScene.class),
+
+    /** Textures that shaders read by number. Requires {@link com.jme3.renderer.Caps#BindlessTexture}. */
+    TextureTable(false, false, "custom", TextureTable.class);
 
     private boolean usesMultiData = false;
     private boolean textureType = false;

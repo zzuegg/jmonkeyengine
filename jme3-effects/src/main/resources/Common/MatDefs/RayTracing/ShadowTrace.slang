@@ -22,7 +22,7 @@ struct Output {
     float4 surface : SV_Target1;
 }
 
-float traceLight(int i, int2 pixel, float3 position, float3 normal, float bias) {
+float traceLight(int i, int2 pixel, float3 position, float3 normal, float bias, float width) {
     float3 toLight = m_LightPositions[i].xyz;
     float range = 1e6;
     float size = m_LightShapes[i].x;
@@ -42,7 +42,7 @@ float traceLight(int i, int2 pixel, float3 position, float3 normal, float bias) 
     createBasis(toLight, tangent, bitangent);
     float2 disk = sampleDisk(blueNoise(m_BlueNoise, pixel, m_Frame, i)) * size;
     float3 direction = normalize(toLight + tangent * disk.x + bitangent * disk.y);
-    return isBlocked(m_Scene, CASTS_SHADOW, position + normal * bias, direction, range - bias) ? 0 : 1;
+    return isBlocked(m_Scene, CASTS_SHADOW, position + normal * bias, direction, range - bias, width) ? 0 : 1;
 }
 
 [shader("fragment")]
@@ -54,7 +54,8 @@ Output traceFragment(FullscreenVaryings input) {
     output.surface = surface.packed;
     if (surface.exists) {
         for (int i = 0; i < m_LightCount; i++) {
-            output.visibility[i] = traceLight(i, pixel, surface.position, surface.normal, surface.bias);
+            output.visibility[i] = traceLight(i, pixel, surface.position, surface.normal, surface.bias,
+                    surface.pixelSize);
         }
     }
     return output;

@@ -46,7 +46,6 @@ import com.jme3.renderer.framegraph.FrameKeys;
 import com.jme3.renderer.framegraph.FrameTexture;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.RenderTechnique;
-import com.jme3.shader.VarType;
 import com.jme3.texture.Texture;
 import com.jme3.texture.image.ColorSpace;
 import java.util.Map;
@@ -115,7 +114,7 @@ public abstract class RayTracedTechnique extends RenderTechnique {
     /** Sets what all materials of {@link #createTraceMaterial} need in each frame. */
     static void updateTraceMaterial(Material material, PassContext context, RayTracingWorld world) {
         Camera camera = context.getCamera();
-        material.setParam("Scene", VarType.AccelerationStructure, world.getScene());
+        world.apply(material);
         material.setMatrix4("InverseViewProjection", camera.getViewProjectionMatrix().invert());
         material.setVector3("CameraLocation", camera.getLocation());
         material.setVector3("CameraForward", camera.getDirection());

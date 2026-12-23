@@ -43,16 +43,18 @@ import com.jme3.light.DirectionalLight;
 import com.jme3.light.PointLight;
 import com.jme3.light.SpotLight;
 import com.jme3.material.Material;
+import com.jme3.material.RenderState;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
+import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.post.technique.RayTracedShadows;
 import com.jme3.renderer.Caps;
 import com.jme3.renderer.framegraph.FrameGraph;
+import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
 import com.jme3.renderer.framegraph.technique.GBufferGeometry;
 import com.jme3.renderer.framegraph.technique.ProcessorTechnique;
-import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.renderer.visibility.VisibilityBuffer;
 import com.jme3.scene.Geometry;
@@ -60,9 +62,16 @@ import com.jme3.scene.Mesh;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.instancing.InstancedNode;
 import com.jme3.scene.shape.Box;
+import com.jme3.scene.shape.Quad;
 import com.jme3.scene.shape.Sphere;
 import com.jme3.shadow.DirectionalLightShadowRenderer;
 import com.jme3.system.AppSettings;
+import com.jme3.texture.Image;
+import com.jme3.texture.Texture2D;
+import com.jme3.texture.Texture;
+import com.jme3.texture.image.ColorSpace;
+import com.jme3.util.BufferUtils;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -291,6 +300,80 @@ class TestRayTracedShadows {
         last.save("rt-shadows-lamps-" + lighting.name().toLowerCase(Locale.ROOT), 1f);
         assertTrue(get(last, lampShadow) < 0.8f * get(last, unshadowed), "No shadow from the lamp");
         assertTrue(get(last, spotShadow) < 0.8f * get(last, behindLamp), "No shadow from the spot light");
+    }
+
+    /** The sun shines through a sheet of round leaves, once directly and once as an instance. */
+    @ParameterizedTest
+    @EnumSource
+    void lightPassesThroughHoles(Lighting lighting) throws Exception {
+        this.lighting = lighting;
+        List<Vector3f> leaves = new ArrayList<>();
+        List<Vector3f> gaps = new ArrayList<>();
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (int i = 0; i < 24; i++) {
+            int frame = i;
+            steps.add(app -> {
+                for (float x = -2f; frame == 0 && x < 3f; x += 4f) {
+                    leaves.add(findShadow(app, x + 0.25f, 1.5f, 1.25f));
+                    gaps.add(findShadow(app, x, 1.5f, 1f));
+                }
+            });
+        }
+        List<Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            setUp(app);
+            shadows.setIntensity(1f);
+            model.removeFromParent();
+            ball.removeFromParent();
+            Mesh mesh = new Quad(2f, 2f);
+            mesh.scaleTextureCoordinates(new Vector2f(4f, 4f));
+            Material material = createMaterial(app, ColorRGBA.Green);
+            Texture2D texture = new Texture2D(createLeaf());
+            texture.setWrap(Texture.WrapMode.Repeat);
+            texture.setMinFilter(Texture.MinFilter.Trilinear);
+            material.setTexture(lighting == Lighting.FORWARD ? "DiffuseMap" : "BaseColorMap", texture);
+            material.setFloat("AlphaDiscardThreshold", 0.5f);
+            material.getAdditionalRenderState().setFaceCullMode(RenderState.FaceCullMode.Off);
+            Geometry sheet = new Geometry("Leaves", mesh);
+            sheet.setMaterial(material);
+            sheet.rotate(-FastMath.HALF_PI, 0f, 0f);
+            sheet.setLocalTranslation(-3f, 1.5f, 2f);
+            app.getRootNode().attachChild(sheet);
+
+            InstancedNode instances = new InstancedNode("More leaves");
+            Geometry instance = sheet.clone(true);
+            instance.getMaterial().setBoolean("UseInstancing", true);
+            instance.setLocalTranslation(1f, 1.5f, 2f);
+            instances.attachChild(instance);
+            instances.instance();
+            app.getRootNode().attachChild(instances);
+        }, steps);
+        assertTrue(supported, "The driver can't trace rays");
+        Frame last = frames.get(frames.size() - 1);
+        last.save("rt-shadows-leaves-" + lighting.name().toLowerCase(Locale.ROOT), 1f);
+        float lit = last.get(10, 10, 1);
+        for (int i = 0; i < 2; i++) {
+            assertTrue(get(last, leaves.get(i)) < 0.6f * lit, "No shadow from the leaves " + i);
+            assertTrue(get(last, gaps.get(i)) > 0.9f * lit, "No light between the leaves " + i);
+        }
+    }
+
+    /** Returns where the sun puts the shadow of a point, in pixels. */
+    private static Vector3f findShadow(SimpleApplication app, float x, float y, float z) {
+        return app.getCamera().getScreenCoordinates(new Vector3f(x - y / 1.6f, 0f, z - y * 0.7f / 1.6f));
+    }
+
+    /** A white disk in a transparent square. */
+    private static Image createLeaf() {
+        int size = 64;
+        ByteBuffer data = BufferUtils.createByteBuffer(size * size * 4);
+        for (int i = 0; i < size * size; i++) {
+            float x = (i % size + 0.5f) / size - 0.5f;
+            float y = (i / size + 0.5f) / size - 0.5f;
+            boolean solid = x * x + y * y < 0.35f * 0.35f;
+            data.put((byte) 255).put((byte) 255).put((byte) 255).put((byte) (solid ? 255 : 0));
+        }
+        data.flip();
+        return new Image(Image.Format.RGBA8, size, size, data, ColorSpace.sRGB);
     }
 
     private static float get(Frame frame, Vector3f place) {
