@@ -83,7 +83,7 @@ final class PineFactory {
         pine.attachChild(factory.createGeometry("trunk", bark));
 
         factory = new PineFactory();
-        float width = 0.42f * FastMath.sqrt(130f / numBranches);
+        float width = 60f / numBranches;
         for (int i = 0; i < numBranches; i++) {
             factory.addBranch(i, (i + 0.5f) / numBranches, width);
         }
@@ -122,7 +122,7 @@ final class PineFactory {
         float yaw = 2.39996f * index + 0.6f * random.nextFloat();
         float length = 0.18f + 2.3f * FastMath.pow(1f - height, 0.8f) * (0.72f + 0.45f * random.nextFloat());
         float pitch = FastMath.interpolateLinear(height, -0.05f, 0.7f) + 0.25f * random.nextFloat();
-        addBranch(y, yaw, pitch, length, Math.min(width * length, 0.75f));
+        addBranch(y, yaw, pitch, length, width * Math.min(length, 1.9f));
     }
 
     /**

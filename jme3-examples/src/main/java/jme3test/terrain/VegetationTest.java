@@ -187,7 +187,7 @@ public class VegetationTest extends SimpleApplication {
         Spatial pine = PineFactory.createPine(assetManager, needles, 170);
         VegetationType pines = new VegetationType("pines");
         pines.addModel(pine, 45f);
-        pines.addModel(PineFactory.createPine(assetManager, needles, 80), 110f);
+        pines.addModel(PineFactory.createPine(assetManager, needles, 90), 110f);
         // A game would load the finished impostor with the asset manager.
         pines.setImpostor(new ImpostorBaker(assetManager).bake(renderManager, pine), 2000f);
         pines.setDensity(0.04f);

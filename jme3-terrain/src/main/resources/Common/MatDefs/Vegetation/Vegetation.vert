@@ -184,7 +184,7 @@ void main() {
             vec3 toCamera = g_CameraPosition - origin - relative;
             wNormal = dot(wNormal, toCamera) < 0.0 ? -wNormal : wNormal;
             // In the distance, single blades are too small to be lit one by one.
-            float calm = 0.55 + 0.4 * (1.0 - density);
+            float calm = 0.65 + 0.3 * (1.0 - density);
             wNormal = mix(normalize(wNormal), Vegetation_getGroundNormal(), calm);
         #endif
         wNormal = normalize(wNormal);
