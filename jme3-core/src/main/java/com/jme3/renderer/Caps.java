@@ -562,7 +562,13 @@ public enum Caps {
      * Converts sRGB textures to linear colors when a shader reads them, so
      * lighting is computed with linear colors.
      */
-    LinearizedTextures
+    LinearizedTextures,
+
+    /**
+     * Supports {@link Format#ASTC_4x4} and the other low dynamic range ASTC
+     * compressed formats.
+     */
+    TextureCompressionASTC
     ;
 
     /**
@@ -650,6 +656,34 @@ public enum Caps {
             case R32F:
             case RG32F:
                 return caps.contains(Caps.FloatTexture);
+            case R8:
+            case RG8:
+                return caps.contains(Caps.OpenGL30) || caps.contains(Caps.OpenGLES30);
+            case R16:
+            case RG16:
+            case RGB16:
+            case RGBA16:
+                return caps.contains(Caps.OpenGL30);
+            case EAC_R11:
+            case SIGNED_EAC_R11:
+            case EAC_RG11:
+            case SIGNED_EAC_RG11:
+                return caps.contains(Caps.TextureCompressionETC2);
+            case ASTC_4x4:
+            case ASTC_5x4:
+            case ASTC_5x5:
+            case ASTC_6x5:
+            case ASTC_6x6:
+            case ASTC_8x5:
+            case ASTC_8x6:
+            case ASTC_8x8:
+            case ASTC_10x5:
+            case ASTC_10x6:
+            case ASTC_10x8:
+            case ASTC_10x10:
+            case ASTC_12x10:
+            case ASTC_12x12:
+                return caps.contains(Caps.TextureCompressionASTC);
             default:
                 if (fmt.isFloatingPont()) {
                     return caps.contains(Caps.FloatTexture) || caps.contains(Caps.HalfFloatTexture);
@@ -778,75 +812,14 @@ public enum Caps {
                 continue;
             }
             if (source.getLanguage().startsWith("GLSL")) {
-                int ver = Integer.parseInt(source.getLanguage().substring(4));
-                switch (ver) {
-                    case 100:
-                        if (!caps.contains(Caps.GLSL100)) {
-                            return false;
-                        }
-                        // fall through
-                    case 110:
-                        if (!caps.contains(Caps.GLSL110)) {
-                            return false;
-                        }
-                        // fall through
-                    case 120:
-                        if (!caps.contains(Caps.GLSL120)) {
-                            return false;
-                        }
-                        // fall through
-                    case 130:
-                        if (!caps.contains(Caps.GLSL130)) {
-                            return false;
-                        }
-                        // fall through
-                    case 140:
-                        if (!caps.contains(Caps.GLSL140)) {
-                            return false;
-                        }
-                        // fall through
-                    case 150:
-                        if (!caps.contains(Caps.GLSL150)) {
-                            return false;
-                        }
-                        // fall through
-                    case 330:
-                        if (!caps.contains(Caps.GLSL330)) {
-                            return false;
-                        }
-                        // fall through
-                    case 400:
-                        if (!caps.contains(Caps.GLSL400)) {
-                            return false;
-                        }
-                        // fall through
-                    case 410:
-                        if (!caps.contains(Caps.GLSL410)) {
-                            return false;
-                        }
-                        // fall through
-                    case 420:
-                        if (!caps.contains(Caps.GLSL420)) {
-                            return false;
-                        }
-                        // fall through
-                    case 430:
-                        if (!caps.contains(Caps.GLSL430)) {
-                            return false;
-                        }
-                        // fall through
-                    case 440:
-                        if (!caps.contains(Caps.GLSL440)) {
-                            return false;
-                        }
-                        // fall through
-                    case 450:
-                        if (!caps.contains(Caps.GLSL450)) {
-                            return false;
-                        }
-                        // fall through
-                    default:
-                        return false;
+                Caps version;
+                try {
+                    version = Caps.valueOf(source.getLanguage());
+                } catch (IllegalArgumentException e) {
+                    return false; // a version the engine doesn't know
+                }
+                if (!caps.contains(version)) {
+                    return false;
                 }
             }
         }

@@ -48,6 +48,11 @@ public class AnimClip implements JmeCloneable, Savable {
     private double length;
 
     private AnimTrack[] tracks;
+    /**
+     * Times and names of the events, sorted by time.
+     */
+    private float[] eventTimes = new float[0];
+    private String[] eventNames = new String[0];
 
     /**
      * No-argument constructor needed by SavableClassUtil.
@@ -107,6 +112,73 @@ public class AnimClip implements JmeCloneable, Savable {
     }
 
     /**
+     * Adds an event, for example to play a sound when a foot touches the
+     * ground. An {@link com.jme3.anim.graph.AnimationGraphControl} notifies its
+     * listeners when it plays past the event.
+     *
+     * @param time when the event happens (in seconds from the start of the
+     * clip)
+     * @param eventName the name of the event, which needn't be unique (not null)
+     */
+    public void addEvent(float time, String eventName) {
+        if (eventName == null) {
+            throw new IllegalArgumentException("The event needs a name.");
+        }
+        int index = 0;
+        while (index < eventTimes.length && eventTimes[index] <= time) {
+            ++index;
+        }
+        // Clones share the arrays, so replace them instead of changing them.
+        float[] newTimes = new float[eventTimes.length + 1];
+        String[] newNames = new String[newTimes.length];
+        System.arraycopy(eventTimes, 0, newTimes, 0, index);
+        System.arraycopy(eventNames, 0, newNames, 0, index);
+        newTimes[index] = time;
+        newNames[index] = eventName;
+        System.arraycopy(eventTimes, index, newTimes, index + 1, eventTimes.length - index);
+        System.arraycopy(eventNames, index, newNames, index + 1, eventNames.length - index);
+        eventTimes = newTimes;
+        eventNames = newNames;
+    }
+
+    /**
+     * Removes all events.
+     */
+    public void clearEvents() {
+        eventTimes = new float[0];
+        eventNames = new String[0];
+    }
+
+    /**
+     * Returns the number of events.
+     *
+     * @return the count (&ge;0)
+     */
+    public int getEventCount() {
+        return eventTimes.length;
+    }
+
+    /**
+     * Returns when an event happens.
+     *
+     * @param index the index of the event, in the order of their times
+     * @return the time (in seconds from the start of the clip)
+     */
+    public float getEventTime(int index) {
+        return eventTimes[index];
+    }
+
+    /**
+     * Returns the name of an event.
+     *
+     * @param index the index of the event, in the order of their times
+     * @return the name (not null)
+     */
+    public String getEventName(int index) {
+        return eventNames[index];
+    }
+
+    /**
      * Create a shallow clone for the JME cloner.
      *
      * @return a new instance
@@ -160,6 +232,10 @@ public class AnimClip implements JmeCloneable, Savable {
         OutputCapsule oc = ex.getCapsule(this);
         oc.write(name, "name", null);
         oc.write(tracks, "tracks", null);
+        if (eventTimes.length > 0) {
+            oc.write(eventTimes, "eventTimes", null);
+            oc.write(eventNames, "eventNames", null);
+        }
 
     }
 
@@ -174,6 +250,8 @@ public class AnimClip implements JmeCloneable, Savable {
     public void read(JmeImporter im) throws IOException {
         InputCapsule ic = im.getCapsule(this);
         name = ic.readString("name", null);
+        eventTimes = ic.readFloatArray("eventTimes", new float[0]);
+        eventNames = ic.readStringArray("eventNames", new String[0]);
         Savable[] arr = ic.readSavableArray("tracks", null);
         if (arr != null) {
             tracks = new AnimTrack[arr.length];

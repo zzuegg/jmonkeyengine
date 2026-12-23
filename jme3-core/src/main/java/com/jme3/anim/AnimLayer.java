@@ -32,11 +32,13 @@
 package com.jme3.anim;
 
 import com.jme3.anim.tween.action.Action;
+import com.jme3.anim.tween.action.BlendableAction;
 import com.jme3.export.InputCapsule;
 import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
 import com.jme3.export.Savable;
+import com.jme3.scene.Spatial;
 import com.jme3.util.clone.Cloner;
 import com.jme3.util.clone.JmeCloneable;
 import java.io.IOException;
@@ -63,6 +65,10 @@ public class AnimLayer implements JmeCloneable, Savable {
      * The name of Action currently running on this layer, or null if none.
      */
     private String currentActionName;
+    /**
+     * Counts the calls that set the current Action.
+     */
+    private int startCount;
     
     /**
      * Limits the portion of the model animated by this layer. If null, this
@@ -199,6 +205,7 @@ public class AnimLayer implements JmeCloneable, Savable {
     public void setCurrentAction(String actionName, Action actionToRun, boolean loop) {
         this.time = 0.0;
         this.currentAction = actionToRun;
+        this.startCount++;
         this.currentActionName = actionName;
         this.loop = loop;
     }
@@ -248,6 +255,22 @@ public class AnimLayer implements JmeCloneable, Savable {
     }
 
     /**
+     * Tests whether {@link #update(float, float)} only modifies joints and the
+     * given branch of the scene.
+     *
+     * @param model the topmost spatial that may be modified
+     */
+    boolean canUpdateInParallel(Spatial model) {
+        if (currentAction == null) {
+            return true;
+        }
+        boolean isMaskKnown = mask == null
+                || mask.getClass() == ArmatureMask.class
+                || mask.getClass() == SingleLayerInfluenceMask.class;
+        return isMaskKnown && currentAction.canInterpolateInParallel(model);
+    }
+
+    /**
      * Updates the animation time and the current Action during a
      * controlUpdate().
      *
@@ -273,11 +296,25 @@ public class AnimLayer implements JmeCloneable, Savable {
 
         // update the current Action, filtered by this layer's mask:
         action.setMask(mask);
+        int startCountBefore = startCount;
         boolean running = action.interpolate(time);
         action.setMask(null);
 
+        if (startCount != startCountBefore) {
+            // A callback tween started an Action, maybe the same one again.
+            return;
+        }
+
         if (!running) { // went past the end of the current Action
-            time = 0.0;
+            double length = action.getLength();
+            if (loop && action instanceof BlendableAction && length > 0.0) {
+                // Carry the overshoot into the next cycle, so that the
+                // duration of a loop doesn't depend on the frame rate.
+                // Other actions may contain tweens that need to restart at 0.
+                time %= length;
+            } else {
+                time = 0.0;
+            }
             if (!loop) {
                 // Clear the current action
                 setCurrentAction(null);

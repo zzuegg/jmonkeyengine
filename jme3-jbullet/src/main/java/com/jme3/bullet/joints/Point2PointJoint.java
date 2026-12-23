@@ -103,8 +103,8 @@ public class Point2PointJoint extends PhysicsJoint {
         createJoint();
         InputCapsule cap=im.getCapsule(this);
         setDamping(cap.readFloat("damping", 1.0f));
-        setDamping(cap.readFloat("tau", 0.3f));
-        setDamping(cap.readFloat("impulseClamp", 0f));
+        setTau(cap.readFloat("tau", 0.3f));
+        setImpulseClamp(cap.readFloat("impulseClamp", 0f));
     }
 
     protected void createJoint() {
