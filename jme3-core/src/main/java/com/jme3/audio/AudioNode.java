@@ -767,7 +767,7 @@ public class AudioNode extends Node implements AudioSource {
         super.updateGeometricState();
         Vector3f currentWorldTranslation = worldTransform.getTranslation();
         if (!previousWorldTranslation.equals(currentWorldTranslation)) {
-            if (velocityFromTranslation && !Float.isNaN(previousWorldTranslation.x)) {
+            if (velocityFromTranslation && lastTpf > 0 && !Float.isNaN(previousWorldTranslation.x)) {
                 velocity.set(currentWorldTranslation)
                         .subtractLocal(previousWorldTranslation).multLocal(1f / lastTpf);
             }
