@@ -123,6 +123,10 @@ MaterialDef PBR Lighting {
         Int NumberOfBones
         Matrix4Array BoneMatrices
 
+        // For skinned instancing, set by com.jme3.anim.crowd.CrowdNode
+        ShaderStorageBufferObject JointPalette
+        Texture2D JointPaletteMap
+
         // For Morph animation
         FloatArray MorphWeights
         Int NumberOfMorphTargets
@@ -197,6 +201,8 @@ MaterialDef PBR Lighting {
             DISCARD_ALPHA : AlphaDiscardThreshold                        
             NUM_BONES : NumberOfBones                        
             INSTANCING : UseInstancing
+            JOINT_PALETTE : JointPalette
+            JOINT_PALETTE_MAP : JointPaletteMap
             USE_PACKED_MR: MetallicRoughnessMap
             USE_PACKED_SG: SpecularGlossinessMap
             SPECULARMAP : SpecularMap
@@ -243,6 +249,8 @@ MaterialDef PBR Lighting {
             DISCARD_ALPHA : AlphaDiscardThreshold
             NUM_BONES : NumberOfBones
             INSTANCING : UseInstancing
+            JOINT_PALETTE : JointPalette
+            JOINT_PALETTE_MAP : JointPaletteMap
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
         }
@@ -281,6 +289,8 @@ MaterialDef PBR Lighting {
             POINTLIGHT : LightViewProjectionMatrix5
             NUM_BONES : NumberOfBones
             INSTANCING : UseInstancing
+            JOINT_PALETTE : JointPalette
+            JOINT_PALETTE_MAP : JointPaletteMap
             BACKFACE_SHADOWS: BackfaceShadows
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
@@ -311,6 +321,8 @@ MaterialDef PBR Lighting {
             BASECOLORMAP_ALPHA : BaseColorMap            
             NUM_BONES : NumberOfBones
             INSTANCING : UseInstancing
+            JOINT_PALETTE : JointPalette
+            JOINT_PALETTE_MAP : JointPaletteMap
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
         }
@@ -335,6 +347,8 @@ MaterialDef PBR Lighting {
             NEED_TEXCOORD1
             NUM_BONES : NumberOfBones
             INSTANCING : UseInstancing
+            JOINT_PALETTE : JointPalette
+            JOINT_PALETTE_MAP : JointPaletteMap
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
         }

@@ -135,6 +135,11 @@ public class SkinningControl extends AbstractControl implements JmeCloneable {
     private MatParamOverride jointMatricesParam = new MatParamOverride(VarType.Matrix4Array, "BoneMatrices", null);
 
     /**
+     * True while something else deforms the meshes. Neither cloned nor saved.
+     */
+    private transient boolean externalSkinning = false;
+
+    /**
      * Serialization only. Do not use.
      */
     protected SkinningControl() {
@@ -246,6 +251,26 @@ public class SkinningControl extends AbstractControl implements JmeCloneable {
     }
 
     /**
+     * Hands the deformation of the meshes over to something else, such as a
+     * {@link com.jme3.anim.crowd.CrowdNode}. This control then only updates its
+     * armature. The setting is neither cloned nor saved.
+     *
+     * @param externalSkinning true if something else deforms the meshes, false
+     * to let this control do it (default=false)
+     */
+    public void setExternalSkinning(boolean externalSkinning) {
+        this.externalSkinning = externalSkinning;
+    }
+
+    /**
+     * @return true if something else deforms the meshes
+     * @see #setExternalSkinning(boolean)
+     */
+    public boolean isExternalSkinning() {
+        return externalSkinning;
+    }
+
+    /**
      * Recursively finds and adds animated geometries to the targets list.
      *
      * @param sp The spatial to search within.
@@ -309,7 +334,7 @@ public class SkinningControl extends AbstractControl implements JmeCloneable {
 
     @Override
     protected void controlRender(RenderManager rm, ViewPort vp) {
-        if (meshUpdateRequired) {
+        if (meshUpdateRequired && !externalSkinning) {
             updateAnimationTargets(spatial);
 
             // Prevent illegal cases. These should never happen.
@@ -412,6 +437,7 @@ public class SkinningControl extends AbstractControl implements JmeCloneable {
         super.cloneFields(cloner, original);
 
         this.armature = cloner.clone(armature);
+        this.externalSkinning = false;
 
         // If the targets were cloned then this will clone them.  If the targets
         // were shared then this will share them.
