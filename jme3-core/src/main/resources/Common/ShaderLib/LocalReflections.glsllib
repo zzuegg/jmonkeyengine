@@ -3,7 +3,7 @@
  * LocalReflections.java, and the lists of each cluster from LightClusters.java:
  *
  *     #ifdef LOCAL_REFLECTIONS
- *         LocalLight light = LocalReflections_getLight(viewPosition, position, normal, normal,
+ *         LocalLight light = LocalReflections_getLight(viewPosition, position, meshNormal, normal, normal,
  *                 viewDirection, roughness);
  *         color += light.diffuse * diffuseColor + light.specular * ...;
  *     #endif
@@ -186,8 +186,8 @@ float LocalReflections_getWeight(int probe, vec3 position, vec3 normal) {
  * @param diffuseNormal where diffuse light comes from, usually the same
  * @param toCamera the direction to the camera
  */
-LocalLight LocalReflections_getLight(vec3 viewPosition, vec3 position, vec3 normal, vec3 diffuseNormal,
-        vec3 toCamera, float roughness) {
+LocalLight LocalReflections_getLight(vec3 viewPosition, vec3 position, vec3 meshNormal, vec3 normal,
+        vec3 diffuseNormal, vec3 toCamera, float roughness) {
     LocalLight light;
     light.diffuse = vec3(0.0);
     light.specular = vec3(0.0);
@@ -208,7 +208,7 @@ LocalLight LocalReflections_getLight(vec3 viewPosition, vec3 position, vec3 norm
     float layer = 0.0;
     for (int i = 0; i <= count; i++) {
         int probe = i < count ? ClusteredLights_readIndex(first + i) : last;
-        float weight = LocalReflections_getWeight(probe, position, normal);
+        float weight = LocalReflections_getWeight(probe, position, meshNormal);
         if (weight <= 0.0 && i < count) {
             continue;
         }

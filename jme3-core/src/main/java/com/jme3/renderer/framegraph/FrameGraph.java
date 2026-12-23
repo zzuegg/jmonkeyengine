@@ -60,6 +60,7 @@ import com.jme3.renderer.pipeline.RenderPipeline;
 import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Spatial;
+import com.jme3.shader.slang.SlangPrograms;
 import com.jme3.shadow.AbstractShadowRenderer;
 import com.jme3.shadow.BasicShadowRenderer;
 import com.jme3.shadow.PssmShadowRenderer;
@@ -706,6 +707,7 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
         for (Slot s : slots) {
             s.active.clear();
             for (RenderTechnique[] choice : s.choices) {
+                reportUnsupported(rm.getRenderer(), s.slot, choice);
                 for (RenderTechnique t : choice) {
                     if (t.isSupported(rm.getRenderer())) {
                         if (!t.initialized) {
@@ -726,6 +728,39 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
         choicesChanged = false;
         // The choices can have changed after this frame was built.
         invalidate();
+    }
+
+    /** Writes to the log which techniques can't run, once for each of them. */
+    private static void reportUnsupported(Renderer renderer, RenderSlot slot, RenderTechnique[] choice) {
+        List<String> skipped = new ArrayList<>();
+        for (RenderTechnique t : choice) {
+            boolean isSupported = t.isSupported(renderer);
+            if (!isSupported && !t.reported) {
+                skipped.add(getName(t));
+            }
+            t.reported = !isSupported;
+            if (isSupported) {
+                if (!skipped.isEmpty()) {
+                    logger.log(Level.INFO, "{0} can''t run here, {1} is used for {2}.{3}", new Object[]{
+                        String.join(", ", skipped), getName(t), slot, getSlangHint(renderer)});
+                }
+                return;
+            }
+        }
+        if (!skipped.isEmpty()) {
+            logger.log(Level.WARNING, "{0} can''t run here, and there is no replacement for {1}.{2}", new Object[]{
+                String.join(", ", skipped), slot, getSlangHint(renderer)});
+        }
+    }
+
+    private static String getName(RenderTechnique technique) {
+        String name = technique.getClass().getSimpleName();
+        return name.isEmpty() ? technique.getClass().getName() : name;
+    }
+
+    private static String getSlangHint(Renderer renderer) {
+        return SlangPrograms.canCompile(renderer.getCaps()) ? ""
+                : " Some techniques need the library jme3-slang, which is missing or can't be used.";
     }
 
     void updateCamera(Camera camera, int width, int height, long frame) {

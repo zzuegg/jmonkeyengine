@@ -223,12 +223,15 @@ public class DeferredLighting extends RenderTechnique {
         }
         pass.lights(context -> prepareLights(context, objects, shadowLights, ownShadows, probes));
 
-        PassExecutor draw = context -> forwardLights.render(context, lampShadows,
+        PassExecutor draw = context -> forwardLights.render(context, lampShadows, probes,
                 c -> c.renderQueue(Bucket.Opaque, objects.negate()));
         FramePass forward = builder.addPass("Forward objects").modify(color).modify(depth)
                 .execute(illumination == null ? draw : context -> illumination.render(context, draw));
         if (illumination != null) {
             illumination.read(forward);
+        }
+        if (probes != null) {
+            probes.read(forward);
         }
         builder.publish(FrameKeys.CLUSTERED_LIGHTS, forwardLights);
         SunShadows shadows = builder.find(FrameKeys.SUN_SHADOWS);

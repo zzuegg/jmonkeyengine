@@ -323,6 +323,10 @@ MaterialDef PBR Lighting {
         Texture2D ClusterIndices -LINEAR
         Matrix4 ClusterMatrix
         Vector4 ClusterInfo
+        // The light probes around each pixel, set together with the clusters, see
+        // LocalReflections.glsllib
+        Texture2D LocalReflectionMap
+        Vector4 LocalReflectionInfo
         // Set by LampShadows, see LampShadows.glsllib
         Texture2D LampShadowMap -LINEAR
         // Set if there are area lights, see AreaLights.glsllib
@@ -459,6 +463,7 @@ MaterialDef PBR Lighting {
             GLOBAL_ILLUMINATION : IlluminationMap
             SUN_LIGHT_MAP : SunLightMap
             FOG_GRID : FogGrid
+            LOCAL_REFLECTIONS : LocalReflectionMap
             IGNORE_ALPHA : IgnoreAlpha
             TEXTURE_TRANSFORMS : UseTextureTransforms
         }
@@ -536,6 +541,7 @@ MaterialDef PBR Lighting {
             GLOBAL_ILLUMINATION : IlluminationMap
             SUN_LIGHT_MAP : SunLightMap
             FOG_GRID : FogGrid
+            LOCAL_REFLECTIONS : LocalReflectionMap
         }
     }
 

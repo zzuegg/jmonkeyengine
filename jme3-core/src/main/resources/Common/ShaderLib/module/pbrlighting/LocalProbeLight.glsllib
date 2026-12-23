@@ -1,0 +1,46 @@
+#ifndef __LOCAL_PROBE_LIGHT_MODULE__
+#define __LOCAL_PROBE_LIGHT_MODULE__
+
+#import "Common/ShaderLib/LocalReflections.glsllib"
+
+/*
+ * Lets PBRLightingUtils_computeProbesContribution use the light probes around each point,
+ * see LocalReflections.glsllib, in place of those of the object. Import this if
+ * LOCAL_REFLECTIONS is defined, and call LocalProbeLight_find before it.
+ */
+
+/** The light around the surface. */
+LocalLight localProbeLight;
+
+/**
+ * Finds the light around a surface.
+ *
+ * @param viewPosition its position in the space of the camera
+ * @param roughness for the reflections
+ */
+void LocalProbeLight_find(vec3 viewPosition, PBRSurface surface, float roughness) {
+    #ifdef PROBE_DIFFUSE_NORMAL
+        vec3 diffuseNormal = PROBE_DIFFUSE_NORMAL;
+    #else
+        vec3 diffuseNormal = surface.normal;
+    #endif
+    localProbeLight = LocalReflections_getLight(viewPosition, surface.position, surface.geometryNormal,
+            surface.normal, diffuseNormal, surface.viewDir, roughness);
+}
+
+/** Returns what the surface reflects of it, the same as renderProbe() of PBR.glsllib. */
+vec3 LocalProbeLight_shade(PBRSurface surface) {
+    float occlusion = clamp(surface.ao.r, 0.0, 1.0);
+    vec3 reflection = localProbeLight.specular
+            * integrateBRDFApprox(surface.specularColor, surface.roughness, surface.NdotV)
+            * computeSpecularAO(occlusion, surface.roughness, surface.NdotV);
+    #ifdef HORIZON_FADE
+        // See http://marmosetco.tumblr.com/post/81245981087
+        float horizon = clamp(1.0 + (1.0 - surface.roughness)
+                * dot(reflect(-surface.viewDir, surface.normal), surface.geometryNormal), 0.0, 1.0);
+        reflection *= horizon * horizon;
+    #endif
+    return localProbeLight.diffuse * surface.diffuseColor * occlusion + reflection;
+}
+
+#endif

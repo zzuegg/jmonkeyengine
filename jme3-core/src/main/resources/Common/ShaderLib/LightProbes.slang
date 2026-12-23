@@ -1,11 +1,13 @@
 /**
  * The light from the environment, as the closest light probes captured it.
  *
- * Defines: NB_PROBES, USE_AMBIENT_LIGHT, HORIZON_FADE.
+ * Defines: NB_PROBES, USE_AMBIENT_LIGHT, HORIZON_FADE, LOCAL_REFLECTIONS. With the last
+ * one, every point uses the probes around it, see LocalReflections.slang.
  */
 module LightProbes;
 
 import Common.ShaderLib.PBR;
+import Common.ShaderLib.LocalReflections;
 
 #ifndef NB_PROBES
 #define NB_PROBES 0
@@ -124,6 +126,9 @@ float3 sphericalHarmonics(float3 n, float3 coefficients[9]) {
 public struct Environment {
     float3 position;
     float3 geometryNormal;
+#ifdef LOCAL_REFLECTIONS
+    LocalProbes probes;
+#endif
 #if NB_PROBES >= 1
     Probe probe1;
 #endif
@@ -142,6 +147,9 @@ public struct Environment {
     public __init(float3 position, float3 geometryNormal) {
         this.position = position;
         this.geometryNormal = geometryNormal;
+#ifdef LOCAL_REFLECTIONS
+        probes = findLocalProbes(position, geometryNormal);
+#endif
 #if NB_PROBES >= 1
         probe1 = Probe(g_LightProbeData);
 #endif
@@ -179,6 +187,13 @@ public struct Environment {
      * Returns the light that a white surface with this normal reflects evenly.
      */
     public float3 getDiffuse(float3 normal) {
+#ifdef LOCAL_REFLECTIONS
+        float3 light = probes.getDiffuse(normal);
+#ifdef USE_AMBIENT_LIGHT
+        light *= g_AmbientLightColor.rgb;
+#endif
+        return light;
+#else
         float3 value1 = 0.0;
         float3 value2 = 0.0;
         float3 value3 = 0.0;
@@ -192,6 +207,7 @@ public struct Environment {
         value3 = probe3.isEnabled ? sphericalHarmonics(normal, g_ShCoeffs3) : 0.0;
 #endif
         return combine(value1, value2, value3);
+#endif
     }
 
     /**
@@ -210,6 +226,19 @@ public struct Environment {
     }
 
     float3 getLight(float3 direction, float3 normal, float roughness, bool isReflection) {
+#ifdef LOCAL_REFLECTIONS
+        float3 light = probes.getLight(position, direction, normal, roughness, isReflection);
+#ifdef HORIZON_FADE
+        if (isReflection) {
+            float horizon = saturate(1.0 + (1.0 - roughness) * dot(direction, geometryNormal));
+            light *= horizon * horizon;
+        }
+#endif
+#ifdef USE_AMBIENT_LIGHT
+        light *= g_AmbientLightColor.rgb;
+#endif
+        return light;
+#else
         float3 value1 = 0.0;
         float3 value2 = 0.0;
         float3 value3 = 0.0;
@@ -223,6 +252,7 @@ public struct Environment {
         value3 = getLight(probe3, g_PrefEnvMap3, direction, normal, roughness, isReflection);
 #endif
         return combine(value1, value2, value3);
+#endif
     }
 
     float3 getLight(Probe probe, SamplerCube map, float3 direction, float3 normal,
