@@ -32,6 +32,8 @@
 package com.jme3.ui.widget;
 
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.FastMath;
+import com.jme3.ui.Narrator;
 import com.jme3.ui.Painter;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.event.EventType;
@@ -113,6 +115,18 @@ public class ColorField extends ValueElement<ColorRGBA> {
     @Override
     protected ColorRGBA accept(ColorRGBA next) {
         return next.clone();
+    }
+
+    @Override
+    protected String getSpokenValue(Narrator narrator) {
+        ColorRGBA c = getValue();
+        String text =
+                String.format(
+                        "#%02x%02x%02x",
+                        Math.round(FastMath.saturate(c.r) * 255),
+                        Math.round(FastMath.saturate(c.g) * 255),
+                        Math.round(FastMath.saturate(c.b) * 255));
+        return c.a < 1 ? text + ", " + Math.round(c.a * 100) + "%" : text;
     }
 
     @Override

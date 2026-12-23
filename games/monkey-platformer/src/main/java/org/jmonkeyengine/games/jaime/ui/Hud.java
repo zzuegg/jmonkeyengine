@@ -36,6 +36,7 @@ public final class Hud implements Session.Messages {
     private final Label talkText = new Label("");
     private final Label talkKey = new Label("");
     private final BooleanSupplier gamepad;
+    private boolean reducedMotion;
     private float messageTime = 99;
     private float messageLength;
     private float shownGlow = 1;
@@ -83,21 +84,33 @@ public final class Hud implements Session.Messages {
 
     @Override
     public void hint(String text) {
-        message("", text, 4);
+        message("", withButtons(text), Math.max(4, 1.5f + text.length() * .06f));
+    }
+
+    /** Puts in the names that the buttons have on the device which the player holds. */
+    private String withButtons(String text) {
+        boolean pad = gamepad.getAsBoolean();
+        return text.replace("{move}", pad ? "Left stick" : "W, A, S, D").replace("{look}", pad ? "right stick" : "mouse")
+                .replace("{jump}", pad ? "A" : "Space").replace("{whip}", pad ? "X" : "Left mouse button")
+                .replace("{pound}", pad ? "LT" : "Shift").replace("{use}", pad ? "B" : "E").replace("{ability}", pad ? "Y" : "F");
     }
 
     @Override
     public void ability(Ability ability) {
-        String button = gamepad.getAsBoolean() ? "Y" : "F";
-        message(nameOf(ability), switch (ability) {
-            case LANTERN_WINGS -> "Jump three times in a row, then hold " + button + " to fly";
-            case CHEST_DRUM -> "Press " + button + " to drum. It wakes, breaks and shakes things";
-            case ACORN_COPTER -> "Press " + button + " to become tiny, and hold it in the air to hover";
-            case NOSE_BALLOON -> "Hold " + button + " to float up. Let go to shoot away";
-            case STRIPE_RUSH -> "Hold " + button + " to rush, even along walls and over water";
-            case QUICK_FIX -> "Press " + button + " at a heap of scrap to build something";
-            case TAIL_HOOK -> "Press " + button + " in the air near a ring to swing";
-        }, 7);
+        message(nameOf(ability), withButtons(switch (ability) {
+            case LANTERN_WINGS -> "Jump three times in a row, then hold {ability} to fly";
+            case CHEST_DRUM -> "Press {ability} to drum. It wakes, breaks and shakes things";
+            case ACORN_COPTER -> "Press {ability} to become tiny, and hold it in the air to hover";
+            case NOSE_BALLOON -> "Hold {ability} to float up. Let go to shoot away";
+            case STRIPE_RUSH -> "Hold {ability} to rush, even along walls and over water";
+            case QUICK_FIX -> "Press {ability} at a heap of scrap to build something";
+            case TAIL_HOOK -> "Press {ability} in the air near a ring to swing";
+        }), 7);
+    }
+
+    /** @param reduced true if everything should appear at once, without moving */
+    public void setReducedMotion(boolean reduced) {
+        reducedMotion = reduced;
     }
 
     public void message(String big, String small, float seconds) {
@@ -121,7 +134,7 @@ public final class Hud implements Session.Messages {
         messageTime += tpf;
         speak(session);
         float fade = Math.min(FastMath.clamp(messageTime / .25f, 0, 1), FastMath.clamp((messageLength - messageTime) / .4f, 0, 1));
-        show(message, fade);
+        show(message, reducedMotion ? (float) Math.ceil(fade) : fade);
 
         if (session.getMangoes() != shownMangoes) {
             mangoPop = shownMangoes < 0 ? 0 : 1;
@@ -138,6 +151,9 @@ public final class Hud implements Session.Messages {
             healthPop = shownHealth < 0 ? 0 : 1;
             shownHealth = parts;
             health.set(Styles.BACKGROUND_IMAGE, "Interface/health" + parts + ".png");
+        }
+        if (reducedMotion) {
+            mangoPop = healthPop = Math.min(.001f, mangoPop + healthPop);     // the icons go back to their size
         }
         mangoPop = settle(mangoIcon, mangoPop, .3f, 9 * tpf);
         healthPop = settle(health, healthPop, .25f, 6 * tpf);
@@ -160,7 +176,7 @@ public final class Hud implements Session.Messages {
             maskName.setText(shownMask == null ? "" : nameOf(shownMask));
         }
         maskTime -= tpf;
-        show(mask, FastMath.clamp(maskTime * 3, 0, 1));
+        show(mask, reducedMotion ? maskTime > 0 ? 1 : 0 : FastMath.clamp(maskTime * 3, 0, 1));
     }
 
     private void speak(Session session) {

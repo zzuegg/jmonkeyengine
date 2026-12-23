@@ -367,6 +367,8 @@ public final class Shader extends NativeObject {
         }
     }
 
+    private int parameterChangeCount;
+
     /**
      * Creates a new shader, initialize() must be called
      * after this constructor for the shader to be usable.
@@ -478,6 +480,9 @@ public final class Shader extends NativeObject {
         if (uniform == null){
             uniform = new Uniform();
             uniform.name = name;
+            if (name.charAt(0) == 'm') {
+                uniform.shader = this;
+            }
             uniforms.put(name, uniform);
         }
         return uniform;
@@ -500,6 +505,21 @@ public final class Shader extends NativeObject {
             uniformsByIndex[index] = uniform;
         }
         return uniform;
+    }
+
+    void parameterChanged() {
+        parameterChangeCount++;
+    }
+
+    /**
+     * Returns a number that is different after each change of a uniform for a
+     * material parameter. For internal use: a material can test whether the
+     * values that it has set are still there.
+     *
+     * @return the number of changes
+     */
+    public int getParameterChangeCount() {
+        return parameterChangeCount;
     }
 
     /**
@@ -546,6 +566,7 @@ public final class Shader extends NativeObject {
     }
 
     public void removeUniform(String name){
+        parameterChanged();
         Uniform uniform = uniforms.remove(name);
         for (int i = 0; i < uniformsByIndex.length; i++) {
             if (uniformsByIndex[i] == uniform) {

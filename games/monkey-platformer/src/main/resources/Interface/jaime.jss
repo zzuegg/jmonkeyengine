@@ -22,7 +22,7 @@ root {
 #hud .health { position: absolute; inset: 0; image-fit: contain; }
 #hud .firefly { position: absolute; left: 22px; top: 22px; size: 50px; background-image: "Effects/spark.png"; }
 #hud .mask { position: absolute; left: 140px; top: 52px; font: "Interface/Fonts/Fredoka/Fredoka-SemiBold.ttf"; font-size: 28px; }
-#hud .counters { position: absolute; right: 28px; top: 24px; width: 150px; gap: 8px; }
+#hud .counters { position: absolute; right: 28px; top: 24px; width: 150sp; gap: 8px; }
 #hud .counter { white-space: nowrap; flex-direction: row; align-items: center; gap: 12px; font: "Interface/Fonts/JaimeTitle/JaimeTitle-Regular.ttf"; font-size: 38px; }
 #hud .icon { size: 50px; image-fit: contain; }
 .mango { background-image: "Interface/mango.png"; }
@@ -32,12 +32,12 @@ root {
     text-shadow: 0 4px 6px rgba(0, 0, 0, 0.45); }
 #hud .small { font: "Interface/Fonts/Fredoka/Fredoka-SemiBold.ttf"; font-size: 30px; align-self: stretch; padding: 0 200px; }
 
-#hud .key { min-width: 38px; height: 38px; padding: 3px 9px 0 9px; border-radius: 12px; border: 2px #5a2c0e; background: #fff5dc; color: #3a1c05;
+#hud .key { min-width: 38sp; height: 38sp; padding: 3px 9px 0 9px; border-radius: 12px; border: 2px #5a2c0e; background: #fff5dc; color: #3a1c05;
     text-align: center; text-outline-width: 0; font: "Interface/Fonts/Fredoka/Fredoka-SemiBold.ttf"; font-size: 24px;
     box-shadow: 0 4px 0 rgba(45, 20, 5, 0.9); }
 #hud .prompt { position: absolute; left: 0; right: 0; bottom: 40px; flex-direction: row; align-items: center; justify-content: center; gap: 12px; white-space: nowrap;
     font: "Interface/Fonts/Fredoka/Fredoka-SemiBold.ttf"; font-size: 27px; }
-#hud .talk { position: absolute; left: 50%; bottom: 34px; width: 760px; translate-x: -380; padding: 30px 34px 24px 34px; min-height: 130px;
+#hud .talk { position: absolute; left: 50%; bottom: 34px; width: 760px; translate-x: -380; padding: 30px 34px 24px 34px; min-height: 130sp;
     border-radius: 30px; border: 4px var(--line); background: linear-gradient(180deg, rgba(255, 246, 224, 0.97), rgba(250, 226, 178, 0.97));
     box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45); color: #3a1c05; text-outline-width: 0; }
 #hud .talk .name { position: absolute; left: 30px; top: -26px; padding: 5px 20px 7px 20px; border-radius: 18px; background: #8a4818; border: 3px var(--line);
@@ -48,6 +48,7 @@ root {
 /* ----------------------------------------------------------- between worlds */
 
 #cover { position: absolute; inset: 0; z-index: 2000; align-items: center; justify-content: center; gap: 8px; background: #140a05; }
+#cover .big, #cover .small { white-space: nowrap; }
 #cover .big { font: "Interface/Fonts/JaimeTitle/JaimeTitle-Regular.ttf"; font-size: 76px; color: var(--accent); }
 #cover .small { font-size: 28px; color: var(--text-dim); }
 
@@ -83,11 +84,11 @@ root {
 }
 .panel .heading { font: "Interface/Fonts/JaimeTitle/JaimeTitle-Regular.ttf"; font-size: 44px; color: var(--accent); align-self: center;
     text-outline-width: 3px; text-outline-color: #3a1805; }
-.buttons { gap: 12px; align-items: stretch; width: 330px; }
+.buttons { gap: 12px; align-items: stretch; width: 330sp; }
 
 button {
     padding: 11px 26px 12px 26px;
-    min-height: 54px;
+    min-height: 54sp;
     border: 3px #5a2c0e;
     border-radius: 27px;
     background: linear-gradient(180deg, #9a5522, #713913);
@@ -103,9 +104,10 @@ button {
         box-shadow: 0 6px 0 rgba(45, 20, 5, 0.9), 0 0 26px rgba(255, 190, 70, 0.6);
     }
     &:pressed { scale: 0.97; background: #713913; }
-    &.primary { background: linear-gradient(180deg, #ffc24a, #ee9417); border-color: #6b3408; color: var(--on-accent); }
-    &.primary:hover { background: linear-gradient(180deg, #ffd06b, #f9a62c); border-color: #6b3408; }
-    &.small { min-height: 40px; padding: 5px 16px 6px 16px; font-size: 19px; border-radius: 20px; }
+    /* yellow is only for the one that Enter or A chooses */
+    &.primary { background: linear-gradient(180deg, #9a5522, #713913); border-color: #e0a044; color: var(--text); }
+    &.primary:hover { background: linear-gradient(180deg, #b0662c, #85461a); border-color: #e0a044; }
+    &.small { min-height: 40sp; padding: 5px 16px 6px 16px; font-size: 19px; border-radius: 20px; }
 }
 
 .keys { position: absolute; right: 34px; bottom: 26px; flex-direction: row; gap: 22px; font-size: 20px;
@@ -114,7 +116,7 @@ button {
 /* saved games and worlds */
 .cards { flex-direction: row; gap: 18px; }
 .card {
-    width: 246px;
+    width: 246sp;
     padding: 18px;
     gap: 8px;
     align-items: center;
@@ -132,15 +134,25 @@ button {
 .card .row { font: "Interface/Fonts/JaimeTitle/JaimeTitle-Regular.ttf"; font-size: 32px; }
 .card .row .lantern { size: 42px; image-fit: contain; }
 .card .motto { font-size: 18px; color: var(--text-dim); text-align: center; }
+/* leaves room for the names of buttons in the corner */
+.panel .short { align-self: start; width: 300sp; }
+.map { gap: 12px; }
+.map .cards { gap: 14px; }
+.map .card { width: 270px; height: 122sp; padding: 9px 8px; gap: 2px; border-radius: 20px; }
+.map .card .name { font-size: 21px; text-align: center; }
+.map .card .row { font-size: 27px; }
+.map .card .row .lantern { size: 34px; }
+.map .card .motto { font-size: 16px; }
 
 /* options */
-.options { width: 640px; gap: 11px; }
-.option { flex-direction: row; align-items: center; justify-content: space-between; min-height: 40px; }
+.options { width: 640sp; gap: 11px; }
+.option { flex-direction: row; align-items: center; justify-content: space-between; min-height: 40sp; }
 .option slider { width: 280px; }
 slider track { size: 10px; border-radius: 5px; background: var(--surface-sunken); }
 slider range { border-radius: 5px; background: linear-gradient(90deg, #ee9417, #ffc95e); }
 slider thumb { size: 28px; border: 3px #5a2c0e; background: #fff5dc; }
 slider:focus-visible thumb { background: var(--accent); box-shadow: 0 0 0 4px rgba(255, 240, 196, 0.9); }
+switch { align-self: center; }
 switch track { size: 62px 34px; padding: 4px; border-radius: 17px; background: var(--surface-sunken); }
 switch knob { size: 26px; background: #fff5dc; }
 switch:hover track { background: #45240d; }
@@ -153,7 +165,10 @@ radio-group.segmented { background: var(--surface-sunken); border-color: #5a2c0e
     & radio:focus-visible { box-shadow: 0 0 0 4px rgba(255, 240, 196, 0.9); }
 }
 
+.pair { flex-direction: row; gap: 16px; }
+.pair button { flex: 1; }
+
 /* the controls */
-.controls { flex-direction: row; flex-wrap: wrap; width: 760px; column-gap: 40px; row-gap: 7px; }
-.control { flex-direction: row; justify-content: space-between; width: 360px; font-size: 19px; }
+.controls { flex-direction: row; flex-wrap: wrap; width: 800sp; column-gap: 40px; row-gap: 7px; }
+.control { flex-direction: row; justify-content: space-between; width: 380sp; font-size: 19px; }
 .control .key { color: var(--accent); }

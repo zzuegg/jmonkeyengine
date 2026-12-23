@@ -21,6 +21,10 @@ uniform sampler2D m_LightMap;
     uniform vec3 m_HSVOffset;
 #endif
 
+#ifdef FOG_GRID
+    #import "Common/ShaderLib/FogGrid.glsllib"
+#endif
+
 varying vec2 texCoord1;
 varying vec2 texCoord2;
 
@@ -62,6 +66,10 @@ void main(){
     #ifdef DESATURATION
         vec3 gray = vec3(dot(vec3(0.2126,0.7152,0.0722), color.rgb));
         color.rgb = vec3(mix(color.rgb, gray, m_DesaturationValue));       
+    #endif
+
+    #ifdef FOG_GRID
+        color = FogGrid_apply(color, true, true);
     #endif
 
     gl_FragColor = color;

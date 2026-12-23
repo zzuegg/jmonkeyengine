@@ -587,6 +587,29 @@ public interface Renderer {
     public int getDefaultAnisotropicFilter();
 
     /**
+     * Makes the video hardware choose more or less detailed mipmap levels for two-dimensional
+     * textures and texture arrays. Pictures that are put together from several frames with
+     * fewer pixels need the details that fit to the final size.
+     *
+     * <p>It changes neither textures that were drawn by the video hardware nor cube maps,
+     * because shaders choose their levels on purpose. OpenGL ES does not support it, and
+     * ignores the value.
+     *
+     * @param bias what is added to the level, from -4 (more details) to 3.9. Default: 0
+     */
+    public default void setTextureLodBias(float bias) {
+    }
+
+    /**
+     * Returns what is added to the mipmap level of textures.
+     *
+     * @return the value set with {@link #setTextureLodBias(float)}, or 0 if the renderer does not support it
+     */
+    public default float getTextureLodBias() {
+        return 0f;
+    }
+
+    /**
      * Determines the maximum allowed width for lines.
      *
      * @return the maximum width (in pixels)

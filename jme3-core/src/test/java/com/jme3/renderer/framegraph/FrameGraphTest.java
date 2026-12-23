@@ -40,9 +40,11 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.jme3.app.state.ScreenshotAppState;
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.DesktopAssetManager;
 import com.jme3.export.binary.BinaryExporter;
+import com.jme3.light.LightList;
 import com.jme3.material.MatParamOverride;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
@@ -56,9 +58,12 @@ import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.technique.BucketSky;
 import com.jme3.renderer.framegraph.technique.ForwardLighting;
 import com.jme3.renderer.framegraph.technique.ProcessorTechnique;
+import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.scene.Geometry;
+import com.jme3.scene.Spatial;
 import com.jme3.scene.shape.Quad;
 import com.jme3.shader.VarType;
+import com.jme3.shadow.DirectionalLightShadowRenderer;
 import com.jme3.system.NullRenderer;
 import com.jme3.texture.FrameBuffer;
 import com.jme3.texture.Image.Format;
@@ -85,6 +90,7 @@ class FrameGraphTest {
     private static final class RecordingRenderer extends NullRenderer {
         private FrameBuffer bound;
         private boolean reversedDepth;
+        private float textureLodBias;
         private EnumSet<Caps> missing = EnumSet.of(Caps.Slang);
         private final List<int[]> viewPorts = new ArrayList<>();
 
@@ -97,6 +103,16 @@ class FrameGraphTest {
         @Override
         public void setReversedDepth(boolean reversed) {
             reversedDepth = reversed;
+        }
+
+        @Override
+        public void setTextureLodBias(float bias) {
+            textureLodBias = bias;
+        }
+
+        @Override
+        public float getTextureLodBias() {
+            return textureLodBias;
         }
 
         @Override
@@ -776,6 +792,39 @@ class FrameGraphTest {
         assertTrue(message.contains("Add it to the view port instead"), message);
     }
 
+    @Test
+    void translucentBucketIsLastOnlyWithProcessorsThatDrawOverThePicture() {
+        Geometry glass = new Geometry("glass", new Quad(1f, 1f));
+        Material material = new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md") {
+            @Override
+            public void render(Geometry geometry, LightList lights, RenderManager rm) {
+                super.render(geometry, lights, rm);
+                log.add("glass");
+            }
+        };
+        glass.setMaterial(material);
+        glass.setQueueBucket(RenderQueue.Bucket.Translucent);
+        glass.setCullHint(Spatial.CullHint.Never);
+        viewPort.attachScene(glass);
+        glass.updateGeometricState();
+        graph.setTechnique(RenderSlots.TONE_MAPPING, effect("ToneMap"));
+
+        // One that doesn't change the picture, like AtmosphereState has.
+        viewPort.addProcessor(new ScreenshotAppState());
+        render();
+        assertEquals(Arrays.asList("glass", "ToneMap"), log);
+
+        log.clear();
+        viewPort.addProcessor(new FilterPostProcessor(assetManager));
+        render();
+        assertEquals(Arrays.asList("ToneMap", "glass"), log);
+
+        viewPort.clearProcessors();
+        assertFalse(FrameGraph.isTranslucentLast(viewPort));
+        viewPort.addProcessor(new DirectionalLightShadowRenderer(assetManager, 512, 1));
+        assertTrue(FrameGraph.isTranslucentLast(viewPort));
+    }
+
     private static class ComposeLikeFilter extends Filter {
         @Override
         protected void initFilter(AssetManager manager, RenderManager rm, ViewPort vp, int w, int h) {
@@ -835,6 +884,28 @@ class FrameGraphTest {
         assertThrows(IllegalStateException.class, this::render);
         assertFalse(renderer.reversedDepth);
         assertFalse(renderManager.isReversedDepthTexture());
+    }
+
+    @Test
+    void upscalingChangesTheResolutionAndTheTexturesOnlyWithinTheGraph() {
+        graph.setRenderScale(0.5f);
+        graph.setTechnique(RenderSlots.EFFECTS, new TestTechnique(b -> b.addPass("Before").keep()
+                .execute(ctx -> log.add("Before " + renderer.textureLodBias))));
+        graph.setTechnique(RenderSlots.ANTI_ALIASING, new TestTechnique(b -> {
+            b.setTextureLodBias(-1f);
+            b.setResolution(b.getOutputWidth(), b.getOutputHeight());
+        }));
+        graph.setTechnique(RenderSlots.BLOOM, new TestTechnique(b -> log.add("Bloom at " + b.getWidth())));
+        render();
+        assertEquals(Arrays.asList("Bloom at 320", "Before -1.0"), log);
+        assertEquals(0f, renderer.textureLodBias);
+        graph.setTechnique(RenderSlots.ANTI_ALIASING, new TestTechnique(b -> b.addPass("Fails").keep()
+                .execute(ctx -> {
+                    throw new IllegalStateException("failed");
+                })));
+        renderer.textureLodBias = 0.5f;
+        assertThrows(IllegalStateException.class, this::render);
+        assertEquals(0.5f, renderer.textureLodBias);
     }
 
     @Test

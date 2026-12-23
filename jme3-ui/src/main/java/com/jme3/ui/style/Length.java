@@ -50,6 +50,8 @@ public final class Length {
         EM("em"),
         /** Multiples of the font size of the root. */
         REM("rem"),
+        /** One pixel, or more if the user wants larger texts. */
+        SP("sp"),
         /** Percent of the root's width. */
         VW("vw"),
         /** Percent of the root's height. */
@@ -71,6 +73,11 @@ public final class Length {
 
     private final float value;
     private final Unit unit;
+
+    /** Makes a font size larger, unless it follows from another one or does it by itself. */
+    Length scaleText(float scale) {
+        return unit == Unit.PX || isOfViewport() ? new Length(value * scale, unit) : this;
+    }
 
     boolean isOfViewport() {
         return unit == Unit.VW || unit == Unit.VH;
@@ -120,7 +127,7 @@ public final class Length {
         if (s.equals("auto") || s.equals("none")) {
             return AUTO;
         }
-        for (Unit unit : new Unit[]{Unit.REM, Unit.PX, Unit.PERCENT, Unit.EM, Unit.VW, Unit.VH}) {
+        for (Unit unit : new Unit[]{Unit.REM, Unit.PX, Unit.PERCENT, Unit.EM, Unit.SP, Unit.VW, Unit.VH}) {
             if (s.endsWith(unit.suffix)) {
                 return new Length(number(s.substring(0, s.length() - unit.suffix.length()), text), unit);
             }
@@ -203,12 +210,14 @@ public final class Length {
      * @param rootHeight the height of the root
      * @return a length in panel units, percent or auto
      */
-    Length absolute(float em, float rem, float rootWidth, float rootHeight) {
+    Length absolute(float em, float rem, float sp, float rootWidth, float rootHeight) {
         switch (unit) {
             case EM:
                 return px(value * em);
             case REM:
                 return px(value * rem);
+            case SP:
+                return px(value * sp);
             case VW:
                 return px(value * 0.01f * rootWidth);
             case VH:

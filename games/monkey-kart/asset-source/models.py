@@ -66,6 +66,13 @@ COLOURS = {
     "WindowLight": (1.0, 0.6, 0.2, 0.0, 0.8, 2.0),
     "LampLight": (1.0, 0.6, 0.2, 0.0, 0.8, 2.0),
     "SignalLight": (0.2, 0.9, 0.3, 0.0, 0.5, 2.0),
+    "StripesRed": (0.66, 0.06, 0.07, 0.0, 0.8, 0),
+    "StripesBlue": (0.05, 0.22, 0.42, 0.0, 0.8, 0),
+    "ClockFace": (0.95, 0.85, 0.66, 0.0, 0.6, 0.3),
+    "Bulb": (1.0, 0.7, 0.35, 0.0, 0.8, 2.0),
+    "Brass": (0.80, 0.52, 0.18, 1.0, 0.35, 0),
+    "PaintCream": (0.90, 0.78, 0.56, 0.0, 0.5, 0),
+    "PaintBlue": (0.05, 0.16, 0.34, 0.0, 0.45, 0),
     "Beak": (0.05, 0.045, 0.04, 0.0, 0.35, 0),
 }
 
@@ -868,6 +875,21 @@ def mango():
     bake_occlusion([join("Mango", parts)], .3, .55)
 
 
+def trophy():
+    """The prize of the Mango Cup: a golden mango on a cup, 1.5 m high."""
+    parts = [turned([(0, 1.0), (.34, .98), (.40, 1.02), (.42, .98), (.36, .74), (.22, .52), (.09, .42), (.07, .30),
+                     (.12, .26), (.28, .22), (.30, .17)], "Gold", 40),
+             turned([(.30, .18), (.36, .16), (.38, 0)], "Wood", 40)]
+    for s in (-1, 1):
+        parts.append(tube(curve([(s * .37, 0, .90), (s * .60, 0, .94), (s * .62, 0, .72), (s * .32, 0, .62)], 6), .035, "Gold", 10))
+    fruit = ball(.27, "Gold", (0, 0, 1.20), (0, 20, 0), (.86, .80, 1.2), 28, 18)
+    parts.append(fruit)
+    parts.append(tube(curve([(.09, 0, 1.46), (.11, 0, 1.53), (.15, 0, 1.58)], 4), .024, "Bark", 8))
+    parts.append(leaves([blade((.12, 0, 1.52), (.9, .25, .30), (0, 0, 1), .32, .08, "", .35, 5),
+                         blade((.12, 0, 1.52), (-.7, .5, .35), (0, 0, 1), .24, .06, "", .35, 5)], "LeafLight"))
+    bake_occlusion([join("Trophy", parts)], .4, .55)
+
+
 def quick_fix():
     """Nana Orang's ramp: planks on a pair of bent springs, held by rope and good will."""
     parts = []
@@ -1363,7 +1385,299 @@ def signal_lamp():
     join("Lamp", [ball(.62, "SignalLight", (0, 0, 3.7), scale=(1, .45, 1), segments=28, rings=16)])
 
 
+def ring_of(count, radius, z, make):
+    """Calls make with the place and the angle in degrees of each of some places on a circle."""
+    return [make((radius * math.cos(2 * math.pi * i / count), radius * math.sin(2 * math.pi * i / count), z),
+                 360 * i / count) for i in range(count)]
+
+
+def turned(profile, mat, segments=48, repeat=4, smooth=True):
+    """Turns a list of (radius, z) around the vertical axis, with the texture running down the profile."""
+    v, uv, f = [], [], []
+    along = 0
+    for i, (radius, z) in enumerate(profile):
+        if i:
+            along += math.dist(profile[i - 1], (radius, z))
+        for s in range(segments + 1):
+            a = 2 * math.pi * s / segments
+            v.append((radius * math.cos(a), radius * math.sin(a), z))
+            uv.append((s / segments * repeat, -along * .25))
+    w = segments + 1
+    for i in range(len(profile) - 1):
+        for s in range(segments):
+            f.append((i * w + s, (i + 1) * w + s, (i + 1) * w + s + 1, i * w + s + 1))
+    return mesh_object("turned", v, f, mat, uv, smooth)
+
+
+def valance(radius, z, depth, count, mat, repeat):
+    """Cloth with round points that hangs from the edge of a roof, visible from both sides."""
+    v, uv, f = [], [], []
+    steps = count * 8
+    for s in range(steps + 1):
+        a = 2 * math.pi * s / steps
+        low = depth * (.55 + .45 * abs(math.sin(math.pi * s / 8)))
+        for k, down in enumerate((0, low)):
+            v.append((radius * math.cos(a), radius * math.sin(a), z - down))
+            uv.append((s / steps * repeat, down * .3))
+        if s:
+            k = s * 2
+            f += [(k - 2, k - 1, k + 1, k), (k - 2, k, k + 1, k - 1)]
+    vs, uvs, fs = [], [], []
+    for face in f:
+        fs.append(tuple(range(len(vs), len(vs) + 4)))
+        vs += [v[i] for i in face]
+        uvs += [uv[i] for i in face]
+    return mesh_object("valance", vs, fs, mat, uvs, False)
+
+
+def banana_boat(at, turn, mat):
+    """A seat of the carousel: a banana that somebody can sit in."""
+    points, radii = [], []
+    for i in range(13):
+        t = i / 12 * 2 - 1
+        points.append((1.25 * t, 0, .62 * t * t))
+        radii.append(.10 + .34 * (1 - t * t) ** .6)
+    parts = [place(tube(points, radii, mat, 14), (0, 0, 0), (0, 0, 0), (1, 1.15, 1))]
+    parts += [ball(.13, "BananaTip", (s * 1.27, 0, .66), segments=8, rings=6) for s in (-1, 1)]
+    parts.append(place(tube([(-.3, 0, 0), (.3, 0, 0)], .3, "Seat", 12), (0, 0, .24), (0, 0, 0), (1, .9, .6)))
+    return [place(p, at, (0, 0, turn)) for p in parts]
+
+
+def carousel():
+    """What stands in the middle of a carousel. It turns with the floor."""
+    parts = [turned([(0, .55), (5.7, .55), (5.9, .5), (5.95, 0), (5.95, -.2)], "PaintBlue", 48)]
+    parts.append(turned([(5.72, .56), (5.85, .60), (5.98, .52), (5.98, .40), (5.9, .36)], "Gold", 48))
+    column = [(1.1, 8.4), (1.15, 7.6), (1.5, 7.1), (1.15, 6.7), (1.05, 5.2), (1.5, 4.0), (1.75, 2.0), (1.6, 1.1), (2.1, .9), (2.2, .5)]
+    parts.append(turned(column, "StripesRed", 32, 8))
+    for z, r in ((6.7, 1.22), (4.0, 1.56), (1.05, 1.95)):
+        parts.append(turned([(r - .1, z + .12), (r + .08, z), (r - .1, z - .12)], "Gold", 32))
+    for i in range(8):
+        a = 2 * math.pi * i / 8
+        x, y = 4.5 * math.cos(a), 4.5 * math.sin(a)
+        parts.append(tube([(x, y, .5), (x, y, 7.9)], .07, "Gold", 10, uv_length=1))
+        parts += banana_boat((x, y, 1.5 + .55 * (i % 2)), 45 * i + 90, "Banana")
+        parts.append(ball(.16, "Gold", (x, y, .6), segments=10, rings=6))
+    parts.append(turned([(.2, 11.6), (1.6, 10.6), (4.5, 9.3), (8.0, 8.3), (10.2, 7.9)], "StripesRed", 64, 16))
+    parts.append(turned([(10.15, 7.86), (6, 8.1), (1.1, 8.3)], "PaintCream", 48))
+    parts.append(valance(10.2, 7.95, 1.0, 32, "StripesRed", 16))
+    parts.append(turned([(10.1, 8.0), (10.3, 7.93), (10.1, 7.84)], "Gold", 64))
+    parts.append(ball(.55, "Gold", (0, 0, 11.9), segments=16, rings=10))
+    parts.append(tube([(0, 0, 12.3), (0, 0, 13.6)], [.10, .02], "Gold", 8))
+    bake_occlusion([join("Carousel", parts)], 1.6, .4)
+    bulbs = ring_of(40, 10.32, 7.75, lambda at, turn: ball(.13, "Bulb", at, segments=8, rings=6))
+    bulbs += ring_of(16, 1.75, 6.75, lambda at, turn: ball(.10, "Bulb", at, segments=8, rings=6))
+    bulbs += ring_of(28, 6.0, .28, lambda at, turn: ball(.10, "Bulb", at, segments=8, rings=6))
+    join("Bulbs", bulbs)
+
+
+def flag(at, mat, length=1.5):
+    x, y, z = at
+    v, uv, f = [], [], []
+    for i in range(9):
+        t = i / 8
+        for k in (1, -1):
+            v.append((x + length * t, y + .12 * math.sin(t * 7) * t, z + .38 * k * (1 - t)))
+            uv.append((t * .4, k * .3))
+        if i:
+            k = 2 * i
+            f += [(k - 2, k - 1, k + 1, k)]
+    back = [tuple(reversed([i + len(v) for i in q])) for q in f]
+    return mesh_object("flag", v + v, f + back, mat, uv + uv)
+
+
+def tent(mat):
+    """A round tent, 13 m across and 11 m high. The door is towards +Z of the engine."""
+    parts = [turned([(5.8, 4.2), (6.0, 2.2), (6.1, -1.0)], mat, 48, 12)]
+    parts.append(turned([(.12, 9.6), (.9, 7.9), (2.4, 6.3), (4.6, 4.95), (6.8, 4.2)], mat, 48, 12))
+    parts.append(valance(6.8, 4.22, .8, 24, mat, 12))
+    parts.append(tube([(0, 0, 9.2), (0, 0, 11.4)], .07, "Gold", 8))
+    parts.append(ball(.2, "Gold", (0, 0, 11.4), segments=12, rings=8))
+    parts.append(flag((.05, 0, 10.9), "PaintTrim"))
+    # The open door, dark with a warm light inside.
+    door = [(1.25 * math.cos(math.pi * i / 16), 0, 2.0 + 1.1 * math.sin(math.pi * i / 16)) for i in range(17)]
+    outline = [(1.25, 0, -.5)] + door + [(-1.25, 0, -.5)]
+    parts.append(place(tube(outline, .11, "Gold", 8, caps=False), (0, -6.12, 0)))
+    bake_occlusion([join("Tent", parts)], 1.2, .4)
+    v = [(x, -6.16, z) for x, y, z in outline]
+    # Seen from outside, the face looks towards -Y.
+    inside = mesh_object("inside", v, [tuple(range(len(v)))], "WindowLight", [(p[0], p[2]) for p in v], False)
+    if inside.data.polygons[0].normal.y > 0:
+        inside.data.flip_normals()
+    join("Door", [inside])
+    join("Bulbs", ring_of(24, 6.86, 4.15, lambda at, turn: ball(.12, "Bulb", at, segments=8, rings=6)))
+
+
+def booth():
+    """A stall with an awning and prizes. Its front is towards +Z of the engine."""
+    parts = [box((5.2, 2.6, 1.2), "PaintBlue", (0, 0, .5), round_edges=.05),
+             box((5.5, .7, .12), "Wood", (0, -1.3, 1.15)), box((5.2, .15, 3.2), "Wood", (0, 1.3, 1.7))]
+    for x in (-2.6, 2.6):
+        parts += [tube([(x, y, -.4), (x, y, 3.6 + .4 * (y > 0))], .08, "Gold", 8) for y in (-1.6, 1.3)]
+    v, uv, f = [], [], []
+    for i in range(15):
+        for k in range(4):
+            y = 1.7 - k * 1.45
+            v.append((-3 + 6 * i / 14, y, 4.5 - .30 * k - .09 * k * k))
+            uv.append((i / 14 * 4, k * .3))
+        if i:
+            for k in range(3):
+                b = i * 4 + k
+                f.append((b - 4, b - 3, b + 1, b))
+    under = [tuple(reversed([i + len(v) for i in q])) for q in f]
+    roof = mesh_object("roof", v + [(x, y, z - .06) for x, y, z in v], f + under, "StripesBlue", uv + uv)
+    parts.append(roof)
+    prizes = ("Banana", "MangoSkin", "FeatherRed", "Banana", "FeatherBlue", "MangoSkin", "Banana")
+    for shelf in range(2):
+        parts.append(box((4.8, .5, .07), "Wood", (0, 1.0, 1.75 + .8 * shelf)))
+        for i, mat in enumerate(prizes):
+            parts.append(ball(.24, mat, (-1.95 + .65 * i, 1.0, 2.03 + .8 * shelf), scale=(1, 1, 1.05), segments=12, rings=8))
+    bake_occlusion([join("Booth", parts)], .8, .35)
+    join("Bulbs", [ball(.11, "Bulb", (-2.9 + 5.8 * i / 11, -2.68, 2.78), segments=8, rings=6) for i in range(12)])
+
+
+def light_pole():
+    """A striped pole, 6.6 m high, that carries strings of bulbs."""
+    parts = [tube([(0, 0, -1), (0, 0, 6.4)], .13, "StripesRed", 12, uv_length=.8),
+             tube([(0, 0, -1), (0, 0, .35)], [.30, .22], "PaintBlue", 12),
+             ball(.24, "Gold", (0, 0, 6.5), segments=12, rings=8)]
+    bake_occlusion([join("Pole", parts)], .4, .6)
+
+
+def clock_tower():
+    """A tower of 46 m with four faces. Its parts Hand0 to Hand7 turn around their own places."""
+    parts = [box((9, 9, 32), "PaintCream", (0, 0, 14), round_edges=.25)]
+    for x in (-4.4, 4.4):
+        for y in (-4.4, 4.4):
+            parts.append(box((1.1, 1.1, 32.4), "StripesRed", (x, y, 14.2), round_edges=.12))
+    for z, w in ((5, 9.9), (17.5, 9.9), (30, 11.4)):
+        parts.append(box((w, w, .9), "PaintBlue", (0, 0, z), round_edges=.2))
+        parts.append(box((w + .3, w + .3, .22), "Gold", (0, 0, z + .5), round_edges=.05))
+    v, f = [], []
+    levels = [(5.6, 30.8), (4.6, 32.6), (3.2, 35.6), (1.7, 40), (.25, 45)]
+    for r, z in levels:
+        v += [(r, r, z), (-r, r, z), (-r, -r, z), (r, -r, z)]
+    vs, uvs, fs = [], [], []
+    for i in range(len(levels) - 1):
+        for s in range(4):
+            q = [i * 4 + s, i * 4 + (s + 1) % 4, i * 4 + 4 + (s + 1) % 4, i * 4 + 4 + s]
+            fs.append(tuple(range(len(vs), len(vs) + 4)))
+            vs += [v[k] for k in q]
+            uvs += [(0, i), (3, i), (3, i + 1), (0, i + 1)]
+    parts.append(mesh_object("roof", vs, fs, "StripesBlue", uvs, False))
+    parts.append(ball(.7, "Gold", (0, 0, 45.6), segments=16, rings=10))
+    parts.append(tube([(0, 0, 46), (0, 0, 49)], [.14, .03], "Gold", 8))
+    faces, hands = [], []
+    for side in range(4):
+        turn = 90 * side
+        ring = turned([(3.55, 0), (3.6, .35), (3.9, .4), (4.05, 0)], "Gold", 48)
+        parts.append(place(place(ring, (0, 0, 0), (90, 0, 0)), Matrix.Rotation(math.radians(turn), 3, "Z") @ Vector((0, -4.55, 24)), (0, 0, turn)))
+        v = [(3.6 * math.cos(2 * math.pi * i / 48), 0, 3.6 * math.sin(2 * math.pi * i / 48)) for i in range(48)]
+        disc = mesh_object("face", v, [tuple(range(48))], "ClockFace",
+                           [(.5 + .5 * x / 3.6, .5 + .5 * z / 3.6) for x, y, z in v], False)
+        if disc.data.polygons[0].normal.y > 0:
+            disc.data.flip_normals()
+        faces.append(place(disc, Matrix.Rotation(math.radians(turn), 3, "Z") @ Vector((0, -4.72, 24)), (0, 0, turn)))
+        for k, (length, width) in enumerate(((3.0, .22), (2.0, .34))):
+            at = Matrix.Rotation(math.radians(turn), 3, "Z") @ Vector((0, -4.95 - .08 * k, 24))
+            hand = [box((width, .08, length), "DarkMetal", (0, 0, length / 2 - .4), round_edges=.03),
+                    ball(width * 1.1, "Gold", scale=(1, .4, 1), segments=12, rings=8)]
+            hands.append((f"Hand{side * 2 + k}", [place(h, at, (0, 0, turn)) for h in hand], tuple(at)))
+    windows = []
+    for z in (9, 13):
+        for side in range(4):
+            for x in (-1.8, 1.8):
+                at = Matrix.Rotation(math.radians(90 * side), 3, "Z") @ Vector((x, -4.52, z))
+                windows.append(box((1.1, .1, 2.0), "WindowLight", at, (0, 0, 90 * side), .04))
+    bake_occlusion([join("Tower", parts)], 2, .45)
+    join("Faces", faces)
+    join("Windows", windows)
+    for name, pieces, at in hands:
+        join(name, pieces, at)
+
+
+def ferris_wheel():
+    """A wheel of 21 m radius that stands along X. The part Wheel turns around Y."""
+    middle = 24
+    legs = []
+    for y in (-2.6, 2.6):
+        for x in (-9, 9):
+            legs.append(tube([(x, y * 1.9, -3), (0, y, middle)], .42, "StripesRed", 12, uv_length=.25))
+        legs.append(tube([(-5.2, y * 1.5, 9), (5.2, y * 1.5, 9)], .24, "Gold", 10))
+    legs.append(tube([(0, -3.1, middle), (0, 3.1, middle)], .75, "Brass", 20))
+    bake_occlusion([join("Legs", legs)], 1.5, .5)
+    parts, bulbs, cabins = [], [], []
+    at = lambda a, r, y: (r * math.cos(a), y, middle + r * math.sin(a))
+    for y in (-1.7, 1.7):
+        for r, w in ((20, .24), (17.6, .15)):
+            parts.append(tube([at(2 * math.pi * i / 64, r, y) for i in range(65)], w, "PaintCream", 8, caps=False))
+        for i in range(16):
+            a = 2 * math.pi * i / 16
+            parts.append(tube([at(a, .5, y), at(a, 20, y)], .12, "PaintCream", 6))
+            parts.append(tube([at(a, 17.6, y), at(a + math.pi / 16, 20, y), at(a + math.pi / 8, 17.6, y)], .08, "Gold", 6))
+        for i in range(96):
+            bulbs.append(ball(.20, "Bulb", at(2 * math.pi * i / 96, 20, y * 1.17), segments=6, rings=4))
+        for i in range(16):
+            for k in range(1, 8):
+                bulbs.append(ball(.15, "Bulb", at(2 * math.pi * i / 16, 2.3 * k, y * 1.12), segments=6, rings=4))
+    mats = ("Paint", "Banana", "FeatherBlue", "MangoSkin")
+    for i in range(16):
+        a = 2 * math.pi * i / 16
+        parts.append(tube([at(a, 20, -1.7), at(a, 20, 1.7)], .12, "Gold", 8))
+        cabins.append(ball(1.35, mats[i % 4], at(a, 20.0, 0), segments=18, rings=12))
+        cabins.append(place(tube([(0, -.09, 0), (0, .09, 0)], 1.42, "Gold", 20), at(a, 20.0, 0)))
+    bake_occlusion([join("Wheel", parts + cabins, (0, 0, middle))], 1, .55)
+    join("WheelBulbs", bulbs, (0, 0, middle))
+
+
+def pendulum():
+    """The weight of a clock, 13 m below its origin. It swings along X."""
+    parts = [tube([(0, 0, 0), (0, 0, -11.4)], .13, "Brass", 10),
+             tube([(0, -.5, 0), (0, .5, 0)], .3, "DarkMetal", 14)]
+    disc = place(lathe([(0, .42), (.7, .40), (1.05, .30), (1.12, .42), (1.32, .42), (1.75, .16), (1.8, 0), (1.75, -.16),
+                        (1.32, -.42), (1.12, -.42), (1.05, -.30), (.7, -.40), (0, -.42)], "Gold", 40), (0, 0, -13), (0, 0, 90))
+    parts.append(disc)
+    # A sleepy monkey face on both sides.
+    for s in (-1, 1):
+        parts.append(ball(.62, "TemplePaint", (0, s * .33, -12.9), scale=(1, .28, 1), segments=20, rings=12))
+        parts.append(ball(.40, "PaintCream", (0, s * .46, -13.18), scale=(1.1, .22, .7), segments=16, rings=10))
+        for x in (-1, 1):
+            parts.append(ball(.17, "PaintCream", (x * .2, s * .48, -12.72), scale=(1, .3, 1), segments=12, rings=8))
+            parts.append(ball(.075, "Pupil", (x * .2, s * .54, -12.72), scale=(1, .4, 1), segments=8, rings=6))
+            parts.append(ball(.24, "TemplePaint", (x * .66, s * .33, -12.8), scale=(1, .3, 1), segments=12, rings=8))
+    bake_occlusion([join("Pendulum", parts)], .5, .55)
+
+
+def pendulum_frame():
+    """A gate that a pendulum hangs from, for a road of 20 m. The beam is 14.5 m up."""
+    parts = []
+    for x in (-1, 1):
+        for y in (-1.5, 1.5):
+            parts.append(tube([(x * 10.6, y * 1.5, -3), (x * 8.6, y * .4, 14.5)], [.42, .30], "StripesBlue", 12, uv_length=.3))
+        parts.append(tube([(x * 9.9, -1.25, 3.5), (x * 9.9, 1.25, 3.5)], .16, "Brass", 10))
+        parts.append(tube([(x * 9.2, -.8, 9.2), (x * 9.2, .8, 9.2)], .16, "Brass", 10))
+        wheel = [(1.25 * math.cos(2 * math.pi * i / 24) + x * 3.4, -.55, 14.6 + 1.25 * math.sin(2 * math.pi * i / 24)) for i in range(25)]
+        parts.append(tube(wheel, .17, "Brass", 8, caps=False))
+        for i in range(12):
+            a = 2 * math.pi * i / 12
+            parts.append(box((.3, .3, .3), "Brass", (x * 3.4 + 1.48 * math.cos(a), -.55, 14.6 + 1.48 * math.sin(a)), (0, -math.degrees(a), 0), .04))
+            if i % 3 == 0:
+                parts.append(tube([(x * 3.4, -.55, 14.6), (x * 3.4 + 1.2 * math.cos(a), -.55, 14.6 + 1.2 * math.sin(a))], .1, "Brass", 6))
+    parts.append(box((18.6, .9, .8), "PaintBlue", (0, 0, 14.6), round_edges=.1))
+    parts.append(box((19, 1.1, .16), "Gold", (0, 0, 15.05), round_edges=.03))
+    bake_occlusion([join("Frame", parts)], 1, .45)
+    join("Bulbs", [ball(.13, "Bulb", (-8.4 + 16.8 * i / 13, y, 14.1), segments=8, rings=6) for i in range(14) for y in (-.5, .5)])
+
+
 MODELS = {
+    "Scenery/Carousel": carousel,
+    "Scenery/TentRed": lambda: tent("StripesRed"),
+    "Scenery/TentBlue": lambda: tent("StripesBlue"),
+    "Scenery/Booth": booth,
+    "Scenery/LightPole": light_pole,
+    "Scenery/ClockTower": clock_tower,
+    "Scenery/FerrisWheel": ferris_wheel,
+    "Scenery/Pendulum": pendulum,
+    "Scenery/PendulumFrame": pendulum_frame,
     "Scenery/GiantTree": giant_tree,
     "Scenery/VillageTree": village_tree,
     "Scenery/HollowTree": hollow_tree,
@@ -1389,6 +1703,7 @@ MODELS = {
     "Items/Drum": drum,
     "Items/Rhino": rhino,
     "Items/Mango": mango,
+    "Items/Trophy": trophy,
     "Items/QuickFix": quick_fix,
     "Items/Lantern": lantern,
     "Items/Ring": ring,

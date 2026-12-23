@@ -9,9 +9,20 @@ MaterialDef Temporal Anti Aliasing {
         Texture2D History
         Texture2D HistoryLength
         Boolean HistoryValid
+        // Where transparent objects have just changed the picture, from TransparentChanges.frag
+        Texture2D Changes
         Vector2 Jitter
         Vector2 Resolution
+        // Only if the result has more pixels than the scene
+        Vector2 SceneResolution
+        // How fast thin lines are forgotten in each frame that does not see them
+        Float LineFade
         Float MaxLength
+        // The camera, to tell the movement of objects from its own
+        Matrix4 SceneProjection
+        Matrix4 ViewToClip
+        Matrix4 ViewToPreviousClip
+        Vector4 PreviousClipOffset
     }
 
     Technique {
@@ -24,6 +35,8 @@ MaterialDef Temporal Anti Aliasing {
 
         Defines {
             HISTORY_VALID : HistoryValid
+            UPSCALING : SceneResolution
+            CHANGES : Changes
         }
     }
 }

@@ -24,6 +24,7 @@ import monkeykart.race.Mango;
 import monkeykart.race.Projectile;
 import monkeykart.race.Race;
 import monkeykart.race.RaceEvent;
+import monkeykart.race.Turntable;
 import monkeykart.track.Tile;
 import monkeykart.track.TrackDefinition;
 import org.jmonkeyengine.games.shared.monkey.Cast;
@@ -47,6 +48,7 @@ public final class RaceView {
     /** What bridges do with the things on them, by the number of the side road. */
     private final Map<Integer, Sinking> bridges = new HashMap<>();
     private final Map<Mango, Sinking> mangoBridges = new HashMap<>();
+    private final List<TurntableView> turntables = new ArrayList<>();
     private final List<GongView> gongs = new ArrayList<>();
     private final Spatial gadgetModel;
     private float time;
@@ -81,13 +83,18 @@ public final class RaceView {
             node.attachChild(copy);
         }
         for (Creature creature : race.creatures()) {
-            CreatureView view = CreatureView.create(assets, creature);
+            CreatureView view = CreatureView.create(assets, creature, race.track());
             creatures.add(view);
             node.attachChild(view.node);
         }
         for (Tile tile : race.track().tiles()) {
             TileView view = new TileView(assets, models, race.track(), tile);
             tiles.add(view);
+            node.attachChild(view.node());
+        }
+        for (Turntable turntable : race.turntables()) {
+            TurntableView view = new TurntableView(assets, models, race.track().definition().theme, turntable);
+            turntables.add(view);
             node.attachChild(view.node());
         }
         for (Gong gong : race.gongs()) {
@@ -204,6 +211,9 @@ public final class RaceView {
         for (TileView tile : tiles) {
             tile.update(race.beat() + ahead * race.beatRate());
         }
+        for (TurntableView turntable : turntables) {
+            turntable.update(ahead);
+        }
         for (GongView gong : gongs) {
             gong.update(tpf);
         }
@@ -248,6 +258,14 @@ public final class RaceView {
                     - (bridge == null ? 0f : bridge.depth()), mango.position.z);
             model.setLocalRotation(new Quaternion().fromAngles(0f, phase, 0f));
         }
+    }
+
+    /** @return a model with the materials of the game and the haze of the track */
+    public Spatial load(String name) {
+        Spatial model = models.load(name);
+        TrackView.fogAll(model, race.track().definition().theme);
+        model.setShadowMode(ShadowMode.CastAndReceive);
+        return model;
     }
 
     private void updateGadgets(float tpf) {

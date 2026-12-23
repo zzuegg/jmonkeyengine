@@ -8,6 +8,7 @@ import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import com.jme3.post.SceneProcessor;
 import com.jme3.scene.Node;
+import com.jme3.scene.Spatial;
 import java.util.function.Consumer;
 import org.jmonkeyengine.games.jaime.input.Controls;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
@@ -19,7 +20,7 @@ import org.jmonkeyengine.games.jaime.world.Level;
 import org.jmonkeyengine.games.jaime.world.Playground;
 import org.jmonkeyengine.games.jaime.worlds.World;
 import org.jmonkeyengine.games.jaime.worlds.WorldRules;
-import org.jmonkeyengine.games.jaime.worlds.harbor.Festival;
+import org.jmonkeyengine.games.jaime.worlds.harbor.Story;
 import org.jmonkeyengine.games.jaime.worlds.harbor.HarborRules;
 import org.jmonkeyengine.games.shared.world.DaylightState;
 import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
@@ -46,7 +47,7 @@ public final class GameState extends BaseAppState {
     private SceneProcessor shadows;
     private boolean paused;
     private float portraitTime;
-    private Festival festival;
+    private Story story;
 
     private GameState(String levelName, Consumer<InputFrame> player, Controls controls, boolean portrait, Progress progress) {
         this.levelName = levelName;
@@ -81,10 +82,10 @@ public final class GameState extends BaseAppState {
         return new GameState(levelName, InputFrame::clear, new Controls(), true, new Progress());
     }
 
-    /** The end of the game, which plays by itself. */
-    public static GameState ending(Progress progress) {
+    /** The beginning or the end of the game, which plays by itself. */
+    public static GameState story(Story story, Progress progress) {
         GameState state = new GameState(World.LANTERN_HARBOR.getLevel(), InputFrame::clear, new Controls(), true, progress);
-        state.festival = new Festival();
+        state.story = story;
         return state;
     }
 
@@ -102,6 +103,7 @@ public final class GameState extends BaseAppState {
         camera.setFollows(options.cameraFollows);
         sounds.setVolumes(options.soundVolume, options.musicVolume);
         session.getPlayer().setGentle(options.gentle);
+        hud.setReducedMotion(options.reducedMotion);
         if (daylight != null && options.quality != shownQuality) {
             getStateManager().detach(daylight);
             light();
@@ -112,7 +114,7 @@ public final class GameState extends BaseAppState {
     protected void initialize(Application application) {
         app = (SimpleApplication) application;
         AssetManager assets = app.getAssetManager();
-        WorldRules rules = festival != null ? new HarborRules(festival) : WorldRules.of(levelName);
+        WorldRules rules = story != null ? new HarborRules(story) : WorldRules.of(levelName);
         scene = levelName.equals("playground") ? Playground.build(assets) : rules.scene(assets);
         boolean plain = scene != null;
         if (!plain) {
@@ -127,7 +129,7 @@ public final class GameState extends BaseAppState {
         } else {
             light();
         }
-        if (portrait && festival == null && daylight != null) {
+        if (portrait && story == null && daylight != null) {
             // the sun shines in his face
             Vector3f sun = daylight.getSunDirection();
             session.getPlayer().place(level.getSpawn(), FastMath.atan2(-sun.x, -sun.z) - .5f);
@@ -186,9 +188,9 @@ public final class GameState extends BaseAppState {
         if (paused) {
             return;
         }
-        if (festival != null) {
+        if (story != null) {
             session.update(tpf, player, 0);
-            festival.look(cam);
+            story.look(cam);
             return;
         }
         if (portrait) {
@@ -202,6 +204,9 @@ public final class GameState extends BaseAppState {
         }
         camera.turn(controls.takeLookX(tpf), controls.takeLookY(tpf));
         camera.zoom(controls.takeZoom());
+        if (controls.take(Controls.Action.ZOOM)) {
+            camera.changeDistance();
+        }
         session.update(tpf, player, camera.getYaw());
         camera.shift(session.takeCameraShift());
         if (session.takeCameraReset()) {
@@ -210,9 +215,13 @@ public final class GameState extends BaseAppState {
         if (session.getSight() != null) {
             camera.keepInView(session.getSight());
         }
+        if (session.getPartner() != null) {
+            camera.talkTo(session.getPartner().getPlace());
+        }
         camera.setExtraDistance(session.getRules().getCameraDistance());
         Vector3f shown = session.getView().getNode().getLocalTranslation();
         camera.update(cam, session.getLevel().getWorld(), session.getPlayer(), shown, tpf);
+        session.getView().getNode().setCullHint(camera.isInside() ? Spatial.CullHint.Always : Spatial.CullHint.Inherit);
         hud.update(session, tpf);
     }
 
@@ -226,9 +235,9 @@ public final class GameState extends BaseAppState {
         return session;
     }
 
-    /** The end of the game, or null while it is played. */
-    public Festival getFestival() {
-        return festival;
+    /** The story that is told, or null while the game is played. */
+    public Story getStory() {
+        return story;
     }
 
     public OrbitCamera getCamera() {

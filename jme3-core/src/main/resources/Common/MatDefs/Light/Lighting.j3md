@@ -170,6 +170,10 @@ MaterialDef Phong Lighting {
         // The light of the sun that gets through the clouds, see SunLightMap.glsllib
         Texture2D SunLightMap -LINEAR
         Vector4Array SunLightMapData
+
+        // Fog in front of transparent objects, set by the frame graph
+        Texture2D FogGrid
+        Vector4Array FogGridData
     }
 
     Technique {
@@ -217,6 +221,7 @@ MaterialDef Phong Lighting {
             LAMP_SHADOWS : LampShadowMap
             AREA_LIGHTS : AreaLightTable
             SUN_LIGHT_MAP : SunLightMap
+            FOG_GRID : FogGrid
         }
     }
 
@@ -276,6 +281,7 @@ MaterialDef Phong Lighting {
             LAMP_SHADOWS : LampShadowMap
             AREA_LIGHTS : AreaLightTable
             SUN_LIGHT_MAP : SunLightMap
+            FOG_GRID : FogGrid
 
         }
     }
@@ -322,6 +328,7 @@ MaterialDef Phong Lighting {
 
             SUN_SHADOWS : SunShadowMap
             SUN_LIGHT_MAP : SunLightMap
+            FOG_GRID : FogGrid
         }
     }
 
@@ -379,6 +386,7 @@ MaterialDef Phong Lighting {
 
             SUN_SHADOWS : SunShadowMap
             SUN_LIGHT_MAP : SunLightMap
+            FOG_GRID : FogGrid
         }
     }
 
@@ -554,7 +562,7 @@ MaterialDef Phong Lighting {
 
     Technique PostShadow {
         VertexShader   Slang : Common/MatDefs/Shadow/PostShadow.slang
-        FragmentShader Slang : Common/MatDefs/Shadow/PostShadow.slang
+        FragmentShader Slang : Common/MatDefs/Shadow/PostShadow.slang#twoSidedFragmentMain
 
         Defines {
             BOUND_DRAW_BUFFER: BoundDrawBuffer
@@ -575,6 +583,7 @@ MaterialDef Phong Lighting {
             BACKFACE_SHADOWS: BackfaceShadows
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
+            VERTEX_LIGHTING : VertexLighting
             DIFFUSEMAP : DiffuseMap
         }
 
@@ -587,7 +596,7 @@ MaterialDef Phong Lighting {
 
     Technique PostShadow {
         VertexShader   GLSL310 GLSL300 GLSL150 GLSL100:   Common/MatDefs/Shadow/PostShadow.vert
-        FragmentShader GLSL310 GLSL300 GLSL150 GLSL100: Common/MatDefs/Shadow/PostShadow.frag
+        FragmentShader GLSL310 GLSL300 GLSL150 GLSL100: Common/MatDefs/Shadow/PostShadowTwoSided.frag
 
         WorldParameters {
             DepthToDistance
@@ -617,6 +626,7 @@ MaterialDef Phong Lighting {
             BACKFACE_SHADOWS: BackfaceShadows
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
+            VERTEX_LIGHTING : VertexLighting
         }
 
         ForcedRenderState {

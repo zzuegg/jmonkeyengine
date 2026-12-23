@@ -95,6 +95,7 @@ The shadows of the sun end 200 units from the camera. `setDistance` changes that
 |---|---|
 | `NoiseTileSource` | Endless land from a number |
 | `HeightMapTileSource` | A height map that is in memory |
+| `ImageGridTileSource` | Many height maps next to each other, for example from a terrain tool. Save them as tiles |
 | `AssetTileSource` | A folder of tiles in your assets, for large worlds |
 | Your own `TerrainTileSource` | Anything else. It is called from background threads |
 
@@ -114,13 +115,40 @@ public class SaveIsland {
 }
 ```
 
-Then load it with `new AssetTileSource(assetManager, "Terrains/Island")`. A height map must be a square with 256, 512,
+For a world that is made of many images, use this source instead. It never needs all of them in memory:
+
+<!-- given: java.io.File folder -->
+```java
+ImageGrid images = new ImageGrid("HeightMaps/island_x%d_y%d.png", 16, 16); // columns and rows
+images.setFirstNumber(1);                                                   // the first file is island_x1_y1.png
+TerrainTileSource source = new ImageGridTileSource(assetManager, images, 128, 0f, 900f); // black and white in units
+
+AssetTileSource.save(source, folder, 0.02f);
+```
+
+Use 16-bit PNG files, or .raw files with 16-bit heights. With 8 bits, mountains get steps. `ImageGridWeightSource` does the
+same for painted textures.
+
+Then load the folder with `new AssetTileSource(assetManager, "Terrains/Island")`. A height map must be a square with 256, 512,
 1024 and so on samples on each side, or one more.
 
 * The material definitions in `Common/MatDefs/Terrain` work. `HideTiling` hides that textures repeat.
 * Change the ground with `setHeight` and `adjustHeight`. The changes are saved with the terrain.
 * `collideWith` finds the ground for rays and bounding volumes, as far as it is loaded.
-* The painted textures (the alpha map) are not streamed. They are one texture for the whole terrain.
+
+Textures are painted with alpha maps, which tell how strong each layer is. For large terrain, stream them too, instead
+of setting `AlphaMap` in the material:
+
+<!-- given: StreamingTerrain terrain, com.jme3.terrain.streaming.TerrainTileSource source, Texture alphaMap, java.io.File folder -->
+```java
+ImageWeightSource painted = new ImageWeightSource(source, alphaMap.getImage());
+AssetWeightSource.save(painted, source, folder);  // once, in a tool. It can be the folder of the heights
+
+terrain.setWeightSource(new AssetWeightSource(assetManager, "Terrains/Island"));
+```
+
+`terrain.getLayerWeights(position, 0)` then tells how strong the first four layers are, for example to choose the sound
+of steps. Plants can grow where a layer is painted: `grass.addMask(new TerrainLayerMask(terrain, 1), false)`.
 
 ## Grass, trees and rocks
 
@@ -259,6 +287,5 @@ them. With deferred lighting, objects that it draws with their own shaders get n
 * Ray traced techniques don't know the shape of a `StreamingTerrain`, and don't see plants.
 * The classes for physics have no shape for `StreamingTerrain` yet.
 * The sky has no moon and no stars.
-* Thin grass can shimmer without anti-aliasing. `TemporalAntiAliasing` can blur plants a little while the wind moves
-  them.
+* Thin grass can shimmer without anti-aliasing. `TemporalAntiAliasing` helps, also while the wind moves the plants.
 * There are no measurements on real graphics cards. Clouds, dense grass and the ocean are the parts to watch.

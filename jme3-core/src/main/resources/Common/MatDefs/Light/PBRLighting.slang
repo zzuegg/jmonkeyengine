@@ -4,9 +4,15 @@ import Common.ShaderLib.Lights;
 import Common.ShaderLib.PbrLighting;
 import Common.ShaderLib.TextureCoord;
 import Common.ShaderLib.Fog;
+import Common.ShaderLib.FogGrid;
 import Common.ShaderLib.GBuffer;
 import Common.MatDefs.Light.PbrMaterial;
 import Common.MatDefs.Light.PbrGBuffer;
+
+// PbrMaterial.slang and PBRLighting.slang have the same condition.
+#if defined(TWO_SIDED) || defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
+#define HAS_TWO_SIDES
+#endif
 
 uniform float4 m_BaseColor;
 uniform float4 m_FogColor;
@@ -44,7 +50,7 @@ struct Varyings {
 #ifdef TRANSMISSION
     float scale;
 #endif
-#if defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
+#ifdef HAS_TWO_SIDES
     // 1 if a negative scale turns the order of the vertices around
     nointerpolation int isMirrored;
 #endif
@@ -78,14 +84,14 @@ VertexOutput vertexMain(VertexInput input, VertexTransform transform) {
 #ifdef USE_VERTEX_COLORS_AS_SUN_INTENSITY
     output.varyings.sunIntensity = input.inColor.r;
 #endif
-#if defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
+#ifdef HAS_TWO_SIDES
+    output.varyings.isMirrored = transform.isMirrored() ? 1 : 0;
+#endif
+#ifdef TRANSMISSION
     float3 origin = transform.toWorld(float3(0.0));
     float3 axisX = transform.toWorld(float3(1.0, 0.0, 0.0)) - origin;
     float3 axisY = transform.toWorld(float3(0.0, 1.0, 0.0)) - origin;
     float3 axisZ = transform.toWorld(float3(0.0, 0.0, 1.0)) - origin;
-    output.varyings.isMirrored = dot(cross(axisX, axisY), axisZ) < 0.0 ? 1 : 0;
-#endif
-#ifdef TRANSMISSION
     output.varyings.scale = length(axisX + axisY + axisZ) / sqrt(3.0);
 #endif
     return output;
@@ -127,12 +133,15 @@ SurfaceInput getSurfaceInput(Varyings input) {
 
 [shader("fragment")]
 float4 fragmentMain(Varyings input
-#if defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
+#ifdef HAS_TWO_SIDES
         , bool isFrontFace : SV_IsFrontFace
+#endif
+#ifdef FOG_GRID
+        , float4 pixel : SV_Position
 #endif
         ) : SV_Target {
     SurfaceInput point = getSurfaceInput(input);
-#if defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
+#ifdef HAS_TWO_SIDES
     point.isFrontFace = isFrontFace != (input.isMirrored != 0);
 #endif
 
@@ -174,6 +183,9 @@ float4 fragmentMain(Varyings input
         color = float4(color.rgb + behind.light * alpha, alpha);
     }
 #endif
+#ifdef FOG_GRID
+    color = applyFogGrid(color, pixel.xyz, g_IsFirstLightPass, true);
+#endif
 #ifdef DEBUG_VALUES_MODE
     color = float4(debugColor(surface, alpha, color.rgb),
             m_DebugValuesMode >= 0 ? 1.0 : color.a);
@@ -183,10 +195,18 @@ float4 fragmentMain(Varyings input
 
 // Fills the G-buffer for deferred lighting.
 [shader("fragment")]
-GBufferOutput gBufferMain(Varyings input, float4 pixel : SV_Position) {
+GBufferOutput gBufferMain(Varyings input, float4 pixel : SV_Position
+#ifdef HAS_TWO_SIDES
+        , bool isFrontFace : SV_IsFrontFace
+#endif
+        ) {
+    SurfaceInput point = getSurfaceInput(input);
+#ifdef HAS_TWO_SIDES
+    point.isFrontFace = isFrontFace != (input.isMirrored != 0);
+#endif
     PbrSurface surface;
     float alpha;
-    if (!evaluateSurface(getSurfaceInput(input), surface, alpha)) {
+    if (!evaluateSurface(point, surface, alpha)) {
         discard;
     }
     GBufferSurface result = toGBuffer(surface);

@@ -58,6 +58,7 @@ public final class FrameGraphBuilder {
     private final FrameGraph graph;
     private final ViewPort viewPort;
     private final int outputWidth;
+    float textureLodBias;
     private final int outputHeight;
     private int width;
     private int height;
@@ -242,6 +243,16 @@ public final class FrameGraphBuilder {
     }
 
     /**
+     * Tests whether a slot has a technique that takes part in the current frame.
+     *
+     * @param slot a slot of this graph (not null)
+     * @return true if there is one
+     */
+    public boolean isUsed(RenderSlot slot) {
+        return graph.isUsed(slot);
+    }
+
+    /**
      * Returns the width that {@link TextureDesc#screen(Format)} refers to.
      *
      * @return the width in pixels
@@ -272,6 +283,17 @@ public final class FrameGraphBuilder {
         }
         this.width = width;
         this.height = height;
+    }
+
+    /**
+     * Makes textures in all passes of this frame graph more or less detailed. For techniques
+     * that upscale the scene from several frames.
+     *
+     * @param bias what is added to the mipmap level, usually less than 0
+     * @see com.jme3.renderer.Renderer#setTextureLodBias(float)
+     */
+    public void setTextureLodBias(float bias) {
+        this.textureLodBias = bias;
     }
 
     /**

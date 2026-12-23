@@ -35,6 +35,7 @@ import com.jme3.input.KeyInput;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector2f;
+import com.jme3.ui.Narrator;
 import com.jme3.ui.Painter;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.UiInput;
@@ -303,7 +304,11 @@ public class RadialMenu extends UiElement implements UiRoot.Updating {
             Option option = options.get(i);
             float goal = i == selected ? 1 : 0;
             if (option.light != goal) {
-                option.light += (goal - option.light) * (1 - (float) Math.exp(-22 * tpf));
+                option.light +=
+                        (goal - option.light)
+                                * (getRoot().getContext().isReducedMotion()
+                                        ? 1
+                                        : 1 - (float) Math.exp(-22 * tpf));
                 option.light = Math.abs(goal - option.light) < 0.01f ? goal : option.light;
                 changed = true;
             }
@@ -357,5 +362,10 @@ public class RadialMenu extends UiElement implements UiRoot.Updating {
             float sweep = 360f / count;
             painter.ring(r, r, inner, outer, (i - 0.5f) * sweep + gap / 2, sweep - gap, false, Paint.color(color));
         }
+    }
+
+    @Override
+    protected String getSpokenValue(Narrator narrator) {
+        return text.getText();
     }
 }

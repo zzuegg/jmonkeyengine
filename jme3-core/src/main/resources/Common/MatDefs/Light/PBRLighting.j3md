@@ -327,6 +327,10 @@ MaterialDef PBR Lighting {
             //   7 - alpha
             //   8 - geometryNormals
 
+        // Lights the back of the surface as if it faced the other way. Without this, the back has the
+        // light of the front. For materials that show both sides (FaceCull Off), such as leaves and flags.
+        Boolean TwoSidedLighting : false
+
         // Set by VisibilityBuffer.
         ShaderStorageBufferObject VisibilityGeometry
         ShaderStorageBufferObject VisibilityPoses
@@ -342,6 +346,10 @@ MaterialDef PBR Lighting {
         // The light of the sun that gets through the clouds, see SunLightMap.glsllib
         Texture2D SunLightMap -LINEAR
         Vector4Array SunLightMapData
+
+        // Fog in front of transparent objects, set by the frame graph
+        Texture2D FogGrid
+        Vector4Array FogGridData
     }
 
     Technique {
@@ -426,10 +434,12 @@ MaterialDef PBR Lighting {
             USE_OPAQUE_COLOR_MAP : UseOpaqueColorMap
             CLUSTERED_LIGHTS : ClusterLights
 
+            TWO_SIDED : TwoSidedLighting
             SUN_SHADOWS : SunShadowMap
             LAMP_SHADOWS : LampShadowMap
             AREA_LIGHTS : AreaLightTable
             SUN_LIGHT_MAP : SunLightMap
+            FOG_GRID : FogGrid
             IGNORE_ALPHA : IgnoreAlpha
             TEXTURE_TRANSFORMS : UseTextureTransforms
         }
@@ -500,10 +510,12 @@ MaterialDef PBR Lighting {
             TRANSMISSION : isSet(Transmission)
             CLUSTERED_LIGHTS : ClusterLights
 
+            TWO_SIDED : TwoSidedLighting
             SUN_SHADOWS : SunShadowMap
             LAMP_SHADOWS : LampShadowMap
             AREA_LIGHTS : AreaLightTable
             SUN_LIGHT_MAP : SunLightMap
+            FOG_GRID : FogGrid
         }
     }
 
@@ -551,6 +563,7 @@ MaterialDef PBR Lighting {
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
             HSV_OFFSET : HSVOffset
+            TWO_SIDED : TwoSidedLighting
 
             // Materials that use one of these do not go into the G-buffer.
             FORWARD_ONLY_FOG : UseFog
@@ -628,6 +641,7 @@ MaterialDef PBR Lighting {
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
             HSV_OFFSET : HSVOffset
+            TWO_SIDED : TwoSidedLighting
 
             // Materials that use one of these do not go into the G-buffer.
             FORWARD_ONLY_FOG : UseFog
@@ -685,6 +699,7 @@ MaterialDef PBR Lighting {
             AO_PACKED_IN_MR_MAP : AoPackedInMRMap
             AO_STRENGTH : AoStrength
             HSV_OFFSET : HSVOffset
+            TWO_SIDED : TwoSidedLighting
             EXCLUDED_DECAL_LAYERS : ExcludedDecalLayers
             EXPLICIT_GRADIENTS : VisibilityTexture
 
@@ -817,7 +832,7 @@ MaterialDef PBR Lighting {
 
     Technique PostShadow {
         VertexShader   Slang : Common/MatDefs/Shadow/PostShadow.slang
-        FragmentShader Slang : Common/MatDefs/Shadow/PostShadow.slang
+        FragmentShader Slang : Common/MatDefs/Shadow/PostShadow.slang#pbrFragmentMain
 
         Defines {
             BOUND_DRAW_BUFFER: BoundDrawBuffer
@@ -838,9 +853,12 @@ MaterialDef PBR Lighting {
             BACKFACE_SHADOWS: BackfaceShadows
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
+            TWO_SIDED : TwoSidedLighting
             BASECOLORMAP : BaseColorMap
             TEXTURE_TRANSFORMS : UseTextureTransforms
             IGNORE_ALPHA : IgnoreAlpha
+            TRANSMISSION : isSet(Transmission)
+            DIFFUSE_TRANSMISSION : isSet(DiffuseTransmission)
         }
 
         ForcedRenderState {
@@ -881,6 +899,7 @@ MaterialDef PBR Lighting {
             BACKFACE_SHADOWS: BackfaceShadows
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
+            TWO_SIDED : TwoSidedLighting
         }
 
         ForcedRenderState {

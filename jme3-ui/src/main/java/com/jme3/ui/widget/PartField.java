@@ -33,6 +33,7 @@ package com.jme3.ui.widget;
 
 import com.jme3.input.KeyInput;
 import com.jme3.math.Vector2f;
+import com.jme3.ui.Narrator;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.event.EventType;
 import com.jme3.ui.event.KeyEvent;
@@ -125,6 +126,9 @@ abstract class PartField<T extends Temporal & Comparable<? super T>> extends Val
      * date is worse than none.
      */
     abstract T parse(String text);
+
+    /** Writes a value in words. */
+    abstract String describe(T value, Locale language);
 
     /** Returns the next value that can be shown and entered, on the way of the arrow keys, or null. */
     T find(T next, int way) {
@@ -495,6 +499,15 @@ abstract class PartField<T extends Temporal & Comparable<? super T>> extends Val
     }
 
     // --------------------------------------------------------------- shown
+
+    @Override
+    protected String getSpokenValue(Narrator narrator) {
+        String value =
+                getValue() == null ? narrator.translate("empty") : describe(getValue(), locale);
+        return hasState("focus")
+                ? value + ", " + parts.get(current).field.getDisplayName(locale)
+                : value;
+    }
 
     private void showParts() {
         boolean focused = hasState("focus");

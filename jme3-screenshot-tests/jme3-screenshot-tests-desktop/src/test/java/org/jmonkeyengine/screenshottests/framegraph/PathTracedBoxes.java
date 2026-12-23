@@ -32,6 +32,7 @@
 package org.jmonkeyengine.screenshottests.framegraph;
 
 import com.jme3.asset.AssetManager;
+import com.jme3.light.AreaLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.PointLight;
 import com.jme3.material.Material;
@@ -69,13 +70,37 @@ final class PathTracedBoxes {
         }
     }
 
+    /** A rectangle that shines on one side. */
+    private static final class Panel {
+        final AreaLight light;
+        final double[] center;
+        final double[] right;
+        final double[] up;
+        final double[] front;
+        final double area;
+
+        Panel(AreaLight light) {
+            this.light = light;
+            center = toArray(light.getPosition());
+            right = toArray(light.getHalfWidth(new Vector3f()));
+            up = toArray(light.getHalfHeight(new Vector3f()));
+            front = toArray(light.getRotation().mult(Vector3f.UNIT_Z));
+            area = light.getWidth() * light.getHeight();
+        }
+    }
+
     final List<Block> blocks = new ArrayList<>();
     private DirectionalLight sun;
     private final List<PointLight> lamps = new ArrayList<>();
+    private final List<Panel> panels = new ArrayList<>();
     private double[] sky = new double[3];
 
     private static double[] toArray(ColorRGBA color) {
         return new double[]{color.r, color.g, color.b};
+    }
+
+    private static double[] toArray(Vector3f v) {
+        return new double[]{v.x, v.y, v.z};
     }
 
     PathTracedBoxes add(double x0, double y0, double z0, double x1, double y1, double z1, ColorRGBA color) {
@@ -95,6 +120,12 @@ final class PathTracedBoxes {
 
     PathTracedBoxes lamp(PointLight light) {
         lamps.add(light);
+        return this;
+    }
+
+    /** Adds a rectangle that shines on one side. It does not cast a shadow. */
+    PathTracedBoxes panel(AreaLight light) {
+        panels.add(new Panel(light));
         return this;
     }
 
@@ -130,6 +161,9 @@ final class PathTracedBoxes {
         }
         for (PointLight lamp : lamps) {
             node.addLight(lamp);
+        }
+        for (Panel panel : panels) {
+            node.addLight(panel.light);
         }
         return node;
     }
@@ -189,7 +223,7 @@ final class PathTracedBoxes {
                 return;
             }
             p = along(start, d, t[0]);
-            double[] direct = getDirectLight(p, n);
+            double[] direct = getDirectLight(p, n, random);
             for (int c = 0; c < 3; c++) {
                 sum[c] += share[c] * (hit.emission[c] + hit.color[c] * direct[c] / Math.PI);
                 share[c] *= hit.color[c];
@@ -197,7 +231,7 @@ final class PathTracedBoxes {
         }
     }
 
-    private double[] getDirectLight(double[] p, double[] n) {
+    private double[] getDirectLight(double[] p, double[] n, SplittableRandom random) {
         double[] light = new double[3];
         double[] start = along(p, n, EPSILON);
         if (sun != null) {
@@ -217,6 +251,21 @@ final class PathTracedBoxes {
             if (facing > 0 && trace(start, d, null, null, distance) == null) {
                 double part = distance * lamp.getInvRadius();
                 addLight(light, lamp.getColor(), facing / (distance * distance) * Math.max(0, 1 - Math.pow(part, 4)));
+            }
+        }
+        for (Panel panel : panels) {
+            double u = random.nextDouble() * 2 - 1;
+            double v = random.nextDouble() * 2 - 1;
+            double[] d = new double[3];
+            for (int i = 0; i < 3; i++) {
+                d[i] = panel.center[i] + panel.right[i] * u + panel.up[i] * v - p[i];
+            }
+            double distance = Math.sqrt(dot(d, d));
+            d = normalize(d);
+            double facing = dot(d, n);
+            double side = -dot(d, panel.front);
+            if (facing > 0 && side > 0 && trace(start, d, null, null, distance) == null) {
+                addLight(light, panel.light.getColor(), facing * side * panel.area / (distance * distance));
             }
         }
         return light;

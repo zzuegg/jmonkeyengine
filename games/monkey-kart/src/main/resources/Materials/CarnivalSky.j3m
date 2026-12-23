@@ -1,0 +1,8 @@
+Material CarnivalSky : MatDefs/CloudySky.j3md {
+    MaterialParameters {
+        SkyMap : Textures/Sky/Carnival.hdr
+        CloudNoise : Repeat Textures/Sky/CloudNoise.png
+        CloudCover : 0.38
+        Brightness : 0.8
+    }
+}

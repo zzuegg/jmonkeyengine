@@ -117,6 +117,7 @@ final class GraphInstance {
     private List<FrameHistory> liveHistories = Collections.emptyList();
     private int renderWidth;
     private int renderHeight;
+    private float textureLodBias;
     private long compiledVersion = -1;
     private long frame;
     private int idleFrames;
@@ -169,6 +170,7 @@ final class GraphInstance {
         target = t;
         renderWidth = graph.getRenderWidth(t.areaWidth);
         renderHeight = graph.getRenderHeight(t.areaHeight);
+        textureLodBias = builder.textureLodBias;
         compiledVersion = version;
     }
 
@@ -518,6 +520,7 @@ final class GraphInstance {
         // A view port can be rendered while rendering another one.
         boolean outerReversed = rm.isReversedDepth();
         boolean outerReversedTexture = rm.isReversedDepthTexture();
+        float outerLodBias = renderer.getTextureLodBias();
         boolean outputCleared = false;
         for (int i = 0; i < liveHistories.size(); i++) {
             liveHistories.get(i).storage.checkContents();
@@ -532,6 +535,7 @@ final class GraphInstance {
             }
             renderer.pushDebugGroup(pass.name);
             try {
+                renderer.setTextureLodBias(textureLodBias);
                 rm.setReversedDepthTexture(reversed);
                 rm.setReversedDepth(reversed && pass.drawsWithSceneDepth());
                 if (pass.rendersToOutput) {
@@ -547,6 +551,7 @@ final class GraphInstance {
                 pass.removeSceneBindings(context);
                 rm.setReversedDepth(outerReversed);
                 rm.setReversedDepthTexture(outerReversedTexture);
+                renderer.setTextureLodBias(outerLodBias);
                 renderer.popDebugGroup();
             }
         }

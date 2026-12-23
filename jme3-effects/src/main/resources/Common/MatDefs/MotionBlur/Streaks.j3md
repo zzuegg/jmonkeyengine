@@ -1,0 +1,24 @@
+MaterialDef Motion Blur Streaks {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Velocity
+        Texture2D Depth
+        // Turns motion vectors into half the length of the streaks, in pixels
+        Vector2 Scale
+        Float MaxRadius
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/MotionBlur/Streaks.frag
+
+        WorldParameters {
+            DepthToDistance
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+        }
+    }
+}

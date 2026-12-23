@@ -57,24 +57,19 @@ public class AndroidGL implements GL, GL2, GLES_30, GLExt, GLFbo {
         return false;
     }
 
-    private static int getLimitBytes(ByteBuffer buffer) {
+    private static int getRemainingBytes(ShortBuffer buffer) {
         checkLimit(buffer);
-        return buffer.limit();
+        return checkedLongToInt((long) buffer.remaining() * 2, "buffer size");
     }
 
-    private static int getLimitBytes(ShortBuffer buffer) {
+    private static int getRemainingBytes(IntBuffer buffer) {
         checkLimit(buffer);
-        return buffer.limit() * 2;
+        return checkedLongToInt((long) buffer.remaining() * 4, "buffer size");
     }
 
-    private static int getLimitBytes(IntBuffer buffer) {
+    private static int getRemainingBytes(FloatBuffer buffer) {
         checkLimit(buffer);
-        return buffer.limit() * 4;
-    }
-
-    private static int getLimitBytes(FloatBuffer buffer) {
-        checkLimit(buffer);
-        return buffer.limit() * 4;
+        return checkedLongToInt((long) buffer.remaining() * 4, "buffer size");
     }
 
     private static int getLimitCount(Buffer buffer, int elementSize) {
@@ -85,11 +80,6 @@ public class AndroidGL implements GL, GL2, GLES_30, GLExt, GLFbo {
     private static int getRemainingBytes(ByteBuffer buffer) {
         checkLimit(buffer);
         return buffer.remaining();
-    }
-
-    private static int getRemainingBytes(IntBuffer buffer) {
-        checkLimit(buffer);
-        return checkedLongToInt((long) buffer.remaining() * 4L, "buffer size");
     }
 
     private static int checkedLongToInt(long value, String name) {
@@ -190,17 +180,17 @@ public class AndroidGL implements GL, GL2, GLES_30, GLExt, GLFbo {
 
     @Override
     public void glBufferData(int target, FloatBuffer data, int usage) {
-        GLES20.glBufferData(target, getLimitBytes(data), data, usage);
+        GLES20.glBufferData(target, getRemainingBytes(data), data, usage);
     }
 
     @Override
     public void glBufferData(int target, ShortBuffer data, int usage) {
-        GLES20.glBufferData(target, getLimitBytes(data), data, usage);
+        GLES20.glBufferData(target, getRemainingBytes(data), data, usage);
     }
 
     @Override
     public void glBufferData(int target, ByteBuffer data, int usage) {
-        GLES20.glBufferData(target, getLimitBytes(data), data, usage);
+        GLES20.glBufferData(target, getRemainingBytes(data), data, usage);
     }
 
     @Override
@@ -210,17 +200,17 @@ public class AndroidGL implements GL, GL2, GLES_30, GLExt, GLFbo {
 
     @Override
     public void glBufferSubData(int target, long offset, FloatBuffer data) {
-        GLES20.glBufferSubData(target, checkedLongToInt(offset, "offset"), getLimitBytes(data), data);
+        GLES20.glBufferSubData(target, checkedLongToInt(offset, "offset"), getRemainingBytes(data), data);
     }
 
     @Override
     public void glBufferSubData(int target, long offset, ShortBuffer data) {
-        GLES20.glBufferSubData(target, checkedLongToInt(offset, "offset"), getLimitBytes(data), data);
+        GLES20.glBufferSubData(target, checkedLongToInt(offset, "offset"), getRemainingBytes(data), data);
     }
 
     @Override
     public void glBufferSubData(int target, long offset, ByteBuffer data) {
-        GLES20.glBufferSubData(target, checkedLongToInt(offset, "offset"), getLimitBytes(data), data);
+        GLES20.glBufferSubData(target, checkedLongToInt(offset, "offset"), getRemainingBytes(data), data);
     }
 
     @Override
@@ -649,12 +639,12 @@ public class AndroidGL implements GL, GL2, GLES_30, GLExt, GLFbo {
 
     @Override
     public void glBufferData(int target, IntBuffer data, int usage) {
-        GLES20.glBufferData(target, getLimitBytes(data), data, usage);
+        GLES20.glBufferData(target, getRemainingBytes(data), data, usage);
     }
 
     @Override
     public void glBufferSubData(int target, long offset, IntBuffer data) {
-        GLES20.glBufferSubData(target, checkedLongToInt(offset, "offset"), getLimitBytes(data), data);
+        GLES20.glBufferSubData(target, checkedLongToInt(offset, "offset"), getRemainingBytes(data), data);
     }
 
     @Override
@@ -698,6 +688,31 @@ public class AndroidGL implements GL, GL2, GLES_30, GLExt, GLFbo {
     }
 
     @Override
+    public boolean supportsBufferRanges() {
+        return true;
+    }
+
+    @Override
+    public void glBindBufferRange(int target, int index, int buffer, long offset, long size) {
+        GLES30.glBindBufferRange(target, index, buffer, checkedLongToInt(offset, "offset"),
+                checkedLongToInt(size, "size"));
+    }
+
+    @Override
+    public boolean glWriteUnusedBufferRange(int target, long offset, ByteBuffer data) {
+        int access = GLES30.GL_MAP_WRITE_BIT | GLES30.GL_MAP_INVALIDATE_RANGE_BIT
+                | GLES30.GL_MAP_UNSYNCHRONIZED_BIT;
+        Buffer mapped = GLES30.glMapBufferRange(target, checkedLongToInt(offset, "offset"), data.limit(), access);
+        if (!(mapped instanceof ByteBuffer)) {
+            return false;
+        }
+        ByteBuffer source = ByteBufferUtils.duplicate(data);
+        source.rewind();
+        ((ByteBuffer) mapped).put(source);
+        return GLES30.glUnmapBuffer(target);
+    }
+
+    @Override
     public void glBindBufferBase(int target, int index, int buffer) {
         GLES30.glBindBufferBase(target, index, buffer);
     }
@@ -709,12 +724,20 @@ public class AndroidGL implements GL, GL2, GLES_30, GLExt, GLFbo {
 
     @Override
     public int glGetProgramResourceIndex(int program, int programInterface, String name) {
-        throw new UnsupportedOperationException("Shader storage buffer objects require OpenGL ES 3.1");
+        return GLES31.glGetProgramResourceIndex(program, programInterface, name);
+    }
+
+    @Override
+    public int glGetShaderStorageBlockBinding(int program, int storageBlockIndex) {
+        int[] binding = new int[1];
+        GLES31.glGetProgramResourceiv(program, GLES31.GL_SHADER_STORAGE_BLOCK, storageBlockIndex,
+                1, new int[]{GLES31.GL_BUFFER_BINDING}, 0, 1, null, 0, binding, 0);
+        return binding[0];
     }
 
     @Override
     public void glShaderStorageBlockBinding(int program, int storageBlockIndex, int storageBlockBinding) {
-        throw new UnsupportedOperationException("Shader storage buffer objects require OpenGL ES 3.1");
+        throw new UnsupportedOperationException("OpenGL ES can't change the binding of storage blocks");
     }
 
     @Override

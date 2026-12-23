@@ -5,7 +5,11 @@ import com.jme3.app.state.BaseAppState;
 import com.jme3.input.InputManager;
 import com.jme3.input.JoystickButton;
 import com.jme3.input.RawInputListenerAdapter;
+import com.jme3.input.event.JoyAxisEvent;
 import com.jme3.input.event.JoyButtonEvent;
+import com.jme3.input.event.KeyInputEvent;
+import com.jme3.input.event.MouseButtonEvent;
+import com.jme3.input.event.MouseMotionEvent;
 import com.jme3.math.FastMath;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.style.Styles;
@@ -19,6 +23,8 @@ import org.jmonkeyengine.games.jaime.save.Storage;
 import org.jmonkeyengine.games.jaime.ui.GameUi;
 import org.jmonkeyengine.games.jaime.ui.Menus;
 import org.jmonkeyengine.games.jaime.worlds.World;
+import org.jmonkeyengine.games.jaime.worlds.harbor.Festival;
+import org.jmonkeyengine.games.jaime.worlds.harbor.Prologue;
 
 /**
  * Leads through the game: title, saved games, worlds and pause. Needs a {@link GameUi} that was attached before.
@@ -35,7 +41,7 @@ public final class GameFlow extends BaseAppState {
     private final String testLevel;
     private final Consumer<Options> display;
     private final Controls controls = new Controls();
-    private final StartButton startButton = new StartButton();
+    private final Devices devices = new Devices();
     private final UiElement cover = new UiElement().id("cover");
     private final Label coverTitle = new Label("");
     private final Label coverMotto = new Label("");
@@ -74,6 +80,8 @@ public final class GameFlow extends BaseAppState {
         input = app.getInputManager();
         worlds = World.available(app.getAssetManager());
         GameUi ui = getState(GameUi.class, true);
+        controls.setGamepad(input != null && input.getJoysticks() != null && input.getJoysticks().length > 0);
+        ui.setOptions(options);
         menus = new Menus(ui, this, controls);
         cover.add(coverTitle.addClass("big"), coverMotto.addClass("small"));
         ui.getScreen().add(cover);
@@ -89,7 +97,7 @@ public final class GameFlow extends BaseAppState {
     protected void onEnable() {
         if (input != null) {
             input.addRawInputListener(controls);
-            input.addRawInputListener(startButton, BEFORE_MENUS);
+            input.addRawInputListener(devices, BEFORE_MENUS);
         }
     }
 
@@ -97,7 +105,7 @@ public final class GameFlow extends BaseAppState {
     protected void onDisable() {
         if (input != null) {
             input.removeRawInputListener(controls);
-            input.removeRawInputListener(startButton);
+            input.removeRawInputListener(devices);
             input.setCursorVisible(true);
         }
     }
@@ -148,7 +156,9 @@ public final class GameFlow extends BaseAppState {
             progress = new Progress();
         }
         savedLanterns = progress.getLanternCount();
-        if (progress.getLastWorld() == null || worlds.size() == 1) {
+        if (progress.getLastWorld() == null && worlds.contains(World.LANTERN_HARBOR)) {
+            opening();
+        } else if (progress.getLastWorld() == null || worlds.size() == 1) {
             visit(World.MANGO_COVE);
         } else {
             menus.worlds(progress, () -> {
@@ -177,16 +187,29 @@ public final class GameFlow extends BaseAppState {
         save();
         change("", "", 0, () -> {
             titleShown = true;
-            replace(GameState.ending(progress), World.LANTERN_HARBOR.getLevel());
-            menus.ending(() -> visit(World.LANTERN_HARBOR));
+            replace(GameState.story(new Festival(), progress), World.LANTERN_HARBOR.getLevel());
+            menus.story("Go on", () -> visit(World.LANTERN_HARBOR));
         });
     }
 
-    /** Shows the end of a game that was not played, without saving it. */
-    void showEnding(Progress finished) {
-        progress = finished;
+    /** Tells how the lanterns were lost, and then begins with the first world. */
+    private void opening() {
+        change("", "", 0, () -> {
+            titleShown = true;
+            replace(GameState.story(new Prologue(), new Progress()), World.LANTERN_HARBOR.getLevel());
+            menus.story("Skip", () -> visit(World.MANGO_COVE));
+        });
+    }
+
+    /** Shows the beginning or the end of a game that was not played, without saving it. */
+    void showStory(Progress reached, boolean first) {
+        progress = reached;
         slot = -1;
-        ending();
+        if (first) {
+            opening();
+        } else {
+            ending();
+        }
     }
 
     public void pause() {
@@ -224,6 +247,7 @@ public final class GameFlow extends BaseAppState {
 
     /** Lets the player hear and see a change at once. */
     public void applyOptions() {
+        getState(GameUi.class, true).setOptions(options);
         if (state != null) {
             state.setOptions(options);
         }
@@ -264,14 +288,42 @@ public final class GameFlow extends BaseAppState {
         return storage.save(slot, progress);
     }
 
-    /** Start closes the pause menu, too. While a menu is open, the user interface keeps such presses for itself. */
-    private final class StartButton extends RawInputListenerAdapter {
+    /**
+     * Hears everything before the menus, which keep it for themselves: which device is used, and Start, which closes
+     * the pause menu, too.
+     */
+    private final class Devices extends RawInputListenerAdapter {
         @Override
         public void onJoyButtonEvent(JoyButtonEvent evt) {
+            controls.setGamepad(true);
             if (paused && evt.isPressed() && JoystickButton.BUTTON_XBOX_START.equals(evt.getButton().getLogicalId())) {
                 evt.setConsumed();
                 getApplication().enqueue(GameFlow.this::resume);
             }
+        }
+
+        @Override
+        public void onJoyAxisEvent(JoyAxisEvent evt) {
+            if (Math.abs(evt.getValue()) > Controls.DEAD_ZONE) {
+                controls.setGamepad(true);
+            }
+        }
+
+        @Override
+        public void onKeyEvent(KeyInputEvent evt) {
+            controls.setGamepad(false);
+        }
+
+        @Override
+        public void onMouseMotionEvent(MouseMotionEvent evt) {
+            if (Math.abs(evt.getDX()) + Math.abs(evt.getDY()) > Controls.MOUSE_MOVED) {
+                controls.setGamepad(false);
+            }
+        }
+
+        @Override
+        public void onMouseButtonEvent(MouseButtonEvent evt) {
+            controls.setGamepad(false);
         }
     }
 
@@ -298,8 +350,12 @@ public final class GameFlow extends BaseAppState {
 
     @Override
     public void update(float tpf) {
-        if (state != null && state.getFestival() != null) {
-            menus.tell(state.getFestival());
+        menus.update();
+        if (state != null && state.getStory() != null) {
+            menus.tell(state.getStory());
+            if (state.getStory().isOver() && state.getStory().getResult() == null && next == null && progress != null) {
+                visit(World.MANGO_COVE);
+            }
         }
         fade(Math.min(tpf, .2f));                          // the frame after loading is a long one
         if (input != null) {

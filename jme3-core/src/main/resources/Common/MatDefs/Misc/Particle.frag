@@ -12,6 +12,10 @@ varying vec4 texCoord;
 
 varying vec4 color;
 
+#ifdef FOG_GRID
+    #import "Common/ShaderLib/FogGrid.glsllib"
+#endif
+
 void main(){
     if (color.a <= 0.01)
         discard;
@@ -33,5 +37,10 @@ void main(){
             gl_FragColor.b <= 0.1) {
             discard;
         }
+    #endif
+
+    #ifdef FOG_GRID
+        // Particles are soft and overlap a lot, so the faster way is good enough.
+        gl_FragColor = FogGrid_apply(vec4(gl_FragColor), true, false);
     #endif
 }

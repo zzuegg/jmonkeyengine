@@ -1,0 +1,13 @@
+Material CarnivalGround : MatDefs/Ground.j3md {
+    MaterialParameters {
+        Color0 : Repeat Textures/Ground/Boards.jpg
+        Detail0 : Repeat Textures/Ground/BoardsDetail.png
+        Color1 : Repeat Textures/Ground/Cobble.jpg
+        Detail1 : Repeat Textures/Ground/CobbleDetail.png
+        Color2 : Repeat Textures/Ground/Grass.jpg
+        Detail2 : Repeat Textures/Ground/GrassDetail.png
+        Color3 : Repeat Textures/Ground/Rock.jpg
+        Detail3 : Repeat Textures/Ground/RockDetail.png
+        Repeat : 0.16 0.2 0.22 0.10
+    }
+}

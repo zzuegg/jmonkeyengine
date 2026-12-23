@@ -51,7 +51,6 @@ import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.math.Vector4f;
 import com.jme3.renderer.Camera;
-import com.jme3.renderer.Caps;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraph;
@@ -89,6 +88,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 import java.util.function.Consumer;
+import org.jmonkeyengine.screenshottests.testframework.ShaderLanguage;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -833,7 +833,7 @@ class TestSunShadows {
             }
             List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
                 if (!slang) {
-                    app.getRenderer().getCaps().remove(Caps.Slang);
+                    ShaderLanguage.useGlsl(app);
                 }
                 setUpHighObjects(app);
                 ground[0] = (Geometry) root.getChild(0);
