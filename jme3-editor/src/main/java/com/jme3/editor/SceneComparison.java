@@ -33,6 +33,7 @@ package com.jme3.editor;
 
 import com.jme3.anim.Joint;
 import com.jme3.animation.Bone;
+import com.jme3.atmosphere.CloudParameters;
 import com.jme3.decal.Decal;
 import com.jme3.export.JmeExporter;
 import com.jme3.export.OutputCapsule;
@@ -170,6 +171,10 @@ final class SceneComparison {
             for (Map.Entry<String, Object> field : expected.entrySet()) {
                 if (pair.first instanceof Spatial && "world_bound".equals(field.getKey())) {
                     // Every update computes it again.
+                    continue;
+                }
+                if (pair.first instanceof CloudParameters && field.getKey().startsWith("drift")) {
+                    // The wind moves them all the time.
                     continue;
                 }
                 if (isWind(pair.first) && field.getKey().startsWith("value")) {
