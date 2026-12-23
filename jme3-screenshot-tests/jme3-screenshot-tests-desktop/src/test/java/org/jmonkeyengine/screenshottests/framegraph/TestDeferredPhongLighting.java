@@ -58,6 +58,8 @@ import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
 import com.jme3.renderer.framegraph.technique.ForwardLighting;
 import com.jme3.renderer.framegraph.technique.GBufferGeometry;
+import com.jme3.renderer.visibility.VisibilityBuffer;
+import com.jme3.renderer.visibility.VisibilityCounters;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
@@ -65,12 +67,14 @@ import com.jme3.scene.Spatial;
 import com.jme3.scene.VertexBuffer.Type;
 import com.jme3.scene.instancing.InstancedNode;
 import com.jme3.scene.shape.Box;
+import com.jme3.scene.shape.Quad;
 import com.jme3.scene.shape.Sphere;
 import com.jme3.texture.Texture;
 import com.jme3.util.mikktspace.MikktspaceTangentGenerator;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -298,6 +302,55 @@ public class TestDeferredPhongLighting {
         });
         assertEquals(steps.size(), next[0]);
         assertEquals("", problems.toString());
+    }
+
+    /** The visibility buffer must fill the G-buffer like drawing the objects one by one does. */
+    @Test
+    void visibilityBufferLooksTheSame() throws Exception {
+        VisibilityBuffer buffer = new VisibilityBuffer();
+        VisibilityCounters counters = new VisibilityCounters(buffer);
+        Consumer<SimpleApplication> useBuffer = app -> {
+            Assumptions.assumeTrue(buffer.isSupported(app.getRenderer()), "needs compute shaders and Slang");
+            graph.setTechnique(RenderSlots.GEOMETRY, buffer);
+        };
+        List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            setUp(app);
+            // Seen from behind, and mirrored
+            Geometry sheet = new Geometry("Sheet", new Quad(0.7f, 0.7f));
+            sheet.setMaterial(addBox());
+            sheet.getMaterial().getAdditionalRenderState().setFaceCullMode(FaceCullMode.Off);
+            sheet.rotate(0.3f, FastMath.PI - 0.4f, 0f);
+            sheet.setLocalTranslation(1.6f, -1.8f, 0f);
+            root.attachChild(sheet);
+            addBox().setTexture("DiffuseMap", load("Interface/Logo/Monkey.jpg"));
+            deferred.get(deferred.size() - 1).setLocalScale(-1f, 1f, 1f);
+            graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
+        }, List.of(
+                app -> graph.setTechnique(RenderSlots.GEOMETRY, new GBufferGeometry()),
+                useBuffer,
+                app -> {
+                    graph.setTechnique(RenderSlots.GEOMETRY, new GBufferGeometry());
+                    app.getCamera().setParallelProjection(true);
+                    app.getCamera().setFrustum(-20f, 50f, -4f, 4f, 3f, -3f);
+                    app.getCamera().setLocation(new Vector3f(3f, 2f, 8f));
+                    app.getCamera().lookAt(Vector3f.ZERO, Vector3f.UNIT_Y);
+                },
+                useBuffer,
+                app -> graph.setTechnique(RenderSlots.FINISHING, counters)));
+        StringBuilder problems = new StringBuilder();
+        for (int i = 0; i < 2; i++) {
+            String name = i == 0 ? "phong-visibility-perspective" : "phong-visibility-parallel";
+            frames.get(i * 2).save("lighting-" + name + "-expected", 1f);
+            frames.get(i * 2 + 1).save("lighting-" + name, 1f);
+            TestDeferredLighting.compare(name, frames.get(i * 2), frames.get(i * 2 + 1), 0.002, problems);
+        }
+        assertEquals("", problems.toString());
+        counters.read(x -> frames.get(4).get(x, 0, 0));
+        System.out.println("visibility counters with Lighting: " + counters);
+        assertTrue(counters.triangles > 5000, "drawn as usual: " + counters);
+        if (counters.supportsHoles) {
+            assertTrue(counters.trianglesWithHoles > 0, "holes are drawn as usual: " + counters);
+        }
     }
 
     /** The colors must also be right in a scene without ambient light, and far from white. */
