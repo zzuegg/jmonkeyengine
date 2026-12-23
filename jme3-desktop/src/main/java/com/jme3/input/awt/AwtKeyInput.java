@@ -125,7 +125,7 @@ public class AwtKeyInput implements KeyInput, KeyListener {
         if (!keyStateSet.get(code)){
             keyStateSet.set(code);
             KeyInputEvent keyEvent = new KeyInputEvent(code, evt.getKeyChar(), true, false);
-            keyEvent.setTime(evt.getWhen());
+            keyEvent.setTime(getInputTimeNanos());
             synchronized (eventQueue){
                 eventQueue.add(keyEvent);
             }            
@@ -140,7 +140,7 @@ public class AwtKeyInput implements KeyInput, KeyListener {
         if (keyStateSet.get(code)) {
             keyStateSet.clear(code);
             KeyInputEvent keyEvent = new KeyInputEvent(code, evt.getKeyChar(), false, false);
-            keyEvent.setTime(evt.getWhen());
+            keyEvent.setTime(getInputTimeNanos());
             synchronized (eventQueue){
                 eventQueue.add(keyEvent);
             }                        
