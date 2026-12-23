@@ -226,6 +226,13 @@ public class LwjglSlangCompilerTest {
     }
 
     @Test
+    public void testPositionIsInvariant() {
+        String source = source(load("Shaders/Test.slang", "Shaders/Test.slang#fragmentMain", "",
+                "GLSL330"), ShaderType.Vertex).getSource();
+        assertTrue(source.contains("invariant gl_Position;"), source);
+    }
+
+    @Test
     public void testSeveralEntryPointsNeedAName() {
         AssetLoadException ex = assertThrows(AssetLoadException.class,
                 () -> load("Shaders/Test.slang", "Shaders/Test.slang", "", "SpirV"));

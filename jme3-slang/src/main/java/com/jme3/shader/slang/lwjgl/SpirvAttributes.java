@@ -49,6 +49,10 @@ import java.util.Set;
  * the name alone. A matrix attribute has to be an array of four vectors in
  * Slang, and becomes a matrix here as in GLSL, because OpenGL ES has no arrays
  * of attributes. Both have the same locations and are read in the same way.
+ *
+ * <p>The position is marked as invariant, because an object is often drawn
+ * again with another shader that must find the same depth, such as that of its
+ * shadows.
  */
 final class SpirvAttributes {
 
@@ -63,6 +67,10 @@ final class SpirvAttributes {
     private static final int OP_CONSTANT = 43;
     private static final int OP_VARIABLE = 59;
     private static final int OP_LOAD = 61;
+    private static final int OP_DECORATE = 71;
+    private static final int DECORATION_BUILT_IN = 11;
+    private static final int DECORATION_INVARIANT = 18;
+    private static final int BUILT_IN_POSITION = 0;
     private static final int EXECUTION_MODEL_VERTEX = 0;
     private static final int STORAGE_CLASS_INPUT = 1;
 
@@ -75,6 +83,7 @@ final class SpirvAttributes {
     /** Maps the ids of vector types to the ids of the matrix type of four of them. */
     private final Map<Integer, Integer> matrixTypes = new HashMap<>();
     private boolean isVertex;
+    private int positionCount;
 
     private SpirvAttributes(byte[] module) {
         this.module = module;
@@ -130,6 +139,11 @@ final class SpirvAttributes {
                         }
                     }
                     break;
+                case OP_DECORATE:
+                    if (isPosition(i)) {
+                        positionCount++;
+                    }
+                    break;
                 case OP_LOAD:
                     // A copy of the whole array needs the array type.
                     matrices.remove(word(i + 3));
@@ -152,7 +166,8 @@ final class SpirvAttributes {
         }
 
         // Each column type adds a matrix type and a pointer type.
-        ByteBuffer out = ByteBuffer.allocate(module.length + columns.size() * 8 * 4)
+        int addedWords = columns.size() * 8 + positionCount * 3;
+        ByteBuffer out = ByteBuffer.allocate(module.length + addedWords * 4)
                 .order(ByteOrder.nativeOrder());
         out.put(module, 0, HEADER_WORDS * 4);
         out.putInt(BOUND_WORD * 4, bound);
@@ -172,6 +187,9 @@ final class SpirvAttributes {
             } else {
                 out.put(module, i * 4, length * 4);
             }
+            if (operation == OP_DECORATE && isPosition(i)) {
+                writeWords(out, 3 << 16 | OP_DECORATE, word(i + 1), DECORATION_INVARIANT);
+            }
             if (operation == OP_TYPE_VECTOR && columns.contains(word(i + 1))) {
                 int matrixType = matrixTypes.get(word(i + 1));
                 writeWords(out, 4 << 16 | OP_TYPE_MATRIX, matrixType, word(i + 1), 4);
@@ -180,6 +198,10 @@ final class SpirvAttributes {
             }
         }
         return Arrays.copyOf(out.array(), out.position());
+    }
+
+    private boolean isPosition(int index) {
+        return word(index + 2) == DECORATION_BUILT_IN && word(index + 3) == BUILT_IN_POSITION;
     }
 
     private static void writeWords(ByteBuffer out, int... words) {
