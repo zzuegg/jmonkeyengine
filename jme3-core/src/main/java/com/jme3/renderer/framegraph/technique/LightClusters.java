@@ -43,6 +43,7 @@ import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.math.Vector4f;
 import com.jme3.renderer.Camera;
+import com.jme3.renderer.framegraph.LampShadowMaps;
 import com.jme3.texture.Image.Format;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -74,6 +75,8 @@ final class LightClusters {
     final DataTexture indexTexture = new DataTexture(Format.R32F, 1, INDICES_PER_ROW);
 
     private final List<Light> local = new ArrayList<>();
+    /** The lights in the order of the texture. */
+    private final List<Light> written = new ArrayList<>();
     private final int[] counts = new int[COLUMNS * ROWS * SLICES];
     private final int[] starts = new int[COLUMNS * ROWS * SLICES];
     /** Pairs of a cluster and a light. */
@@ -113,8 +116,9 @@ final class LightClusters {
      * @param camera the camera that the scene was rendered with (not null)
      * @param lights the lights. Ambient lights and light probes are ignored. (not null)
      * @param shadowLights the lights of the shadow mask, or null
+     * @param lampShadows the shadow maps of point and spot lights, or null
      */
-    void update(Camera camera, List<Light> lights, Light[] shadowLights) {
+    void update(Camera camera, List<Light> lights, Light[] shadowLights, LampShadowMaps lampShadows) {
         camera.getProjectionMatrix().invert(clipToView);
         camera.getViewMatrix().invert(viewToWorld);
         updateSlices(camera);
@@ -122,6 +126,7 @@ final class LightClusters {
         rotated = p.m01 != 0f || p.m10 != 0f || p.m30 != 0f || p.m31 != 0f;
         updateBounds(camera);
         local.clear();
+        written.clear();
         lightCount = 0;
         pairCount = 0;
         Arrays.fill(counts, 0);
@@ -160,7 +165,9 @@ final class LightClusters {
         for (int i = 0; i < pairCount; i++) {
             indexTexture.data[starts[pairs[i * 2]]++] = pairs[i * 2 + 1];
         }
-        lightTexture.upload(lightCount * 12);
+        int shadowCount = lampShadows == null ? 0 : addShadows(lampShadows);
+        lightTexture.upload((lightCount + shadowCount) * 12);
+        written.clear();
         indexTexture.upload(GRID_SIZE + pairCount);
 
         float x = 0.5f * COLUMNS;
@@ -436,12 +443,33 @@ final class LightClusters {
         counts[cluster]++;
     }
 
+    /**
+     * Writes where the shadow maps of the lights are, behind the lights. A light with
+     * shadows gets 100 times the position of that, counted from 1, added to its type.
+     */
+    private int addShadows(LampShadowMaps lampShadows) {
+        int count = 0;
+        for (int i = 0; i < lightCount; i++) {
+            float[] record = lampShadows.getRecord(written.get(i));
+            // One kind of shadow is enough.
+            if (record != null && lightTexture.data[i * 12 + 3] < 10f) {
+                int position = lightCount + count;
+                count++;
+                lightTexture.reserve((position + 1) * 12);
+                System.arraycopy(record, 0, lightTexture.data, position * 12, 12);
+                lightTexture.data[i * 12 + 3] += 100 * (position + 1);
+            }
+        }
+        return count;
+    }
+
     /** Writes a light in the layout of SinglePassAndImageBasedLightingLogic. */
     private void addLight(Light light, Light[] shadowLights) {
         lightTexture.reserve((lightCount + 1) * 12);
         float[] data = lightTexture.data;
         int i = lightCount * 12;
         lightCount++;
+        written.add(light);
         ColorRGBA color = light.getColor();
         data[i] = color.r;
         data[i + 1] = color.g;
