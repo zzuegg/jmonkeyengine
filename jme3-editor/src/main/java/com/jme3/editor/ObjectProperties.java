@@ -231,23 +231,27 @@ final class ObjectProperties {
         // The picture can be one of several in the same file.
         panel.number("Columns", () -> columns(d), v -> grid(d, (int) v, rows(d))).setRange(1, 64).setDecimals(0).setStep(0.1);
         panel.number("Rows", () -> rows(d), v -> grid(d, columns(d), (int) v)).setRange(1, 64).setDecimals(0).setStep(0.1);
-        panel.number("Picture", () -> index(d) + 1, v -> tile(d, columns(d), rows(d), (int) v - 1))
+        panel.number("Picture", () -> index(d) + 1, v -> picture(d, (int) v - 1))
                 .setRange(1, 64 * 64).setDecimals(0).setStep(0.1);
         panel.number("Order", d::getSortOrder, v -> d.setSortOrder((int) v)).setDecimals(0).setStep(0.1);
         panel.number("Layer", d::getLayer, v -> d.setLayer((int) v)).setRange(0, DecalLayers.COUNT - 1).setDecimals(0).setStep(0.1);
         // Each one stops at the other, because undo only brings back one of them.
-        panel.number("Fades from", () -> d.getFadeStartAngle() * FastMath.RAD_TO_DEG, v -> d.setAngleFade(
-                Math.max(0, Math.min(d.getFadeEndAngle() - 0.01f, (float) v * FastMath.DEG_TO_RAD)),
-                d.getFadeEndAngle())).setRange(0, 180).setDecimals(1);
-        panel.number("Hidden from", () -> d.getFadeEndAngle() * FastMath.RAD_TO_DEG, v -> d.setAngleFade(
-                d.getFadeStartAngle(), Math.min(FastMath.PI,
-                        Math.max(d.getFadeStartAngle() + 0.01f, (float) v * FastMath.DEG_TO_RAD))))
-                .setRange(0, 180).setDecimals(1);
+        panel.number("Fades from", () -> Math.toDegrees(d.getFadeStartAngle()), v -> {
+            float start = (float) Math.toRadians(v);
+            float end = d.getFadeEndAngle();
+            d.setAngleFade(start < end ? start : Math.max(0, end - 0.01f), end);
+        }).setRange(0, 180).setDecimals(1);
+        panel.number("Hidden from", () -> Math.toDegrees(d.getFadeEndAngle()), v -> {
+            float start = d.getFadeStartAngle();
+            float end = (float) Math.toRadians(v);
+            d.setAngleFade(start, end > start ? end : Math.min(FastMath.PI, start + 0.01f));
+        }).setRange(0, 180).setDecimals(1);
         panel.number("Visible up to", d::getMaxDistance, v -> d.setMaxDistance((float) Math.max(0, v)));
     }
 
     private static float positive(float size) {
-        return Math.max(0.001f, size);
+        // Files can have smaller ones than anybody would choose.
+        return size > 0 ? size : 0.001f;
     }
 
     private static int columns(Decal d) {
@@ -268,13 +272,31 @@ final class ObjectProperties {
     /** Divides the file in another way. Going back to one that was there before also brings back its picture. */
     private void grid(Decal d, int columns, int rows) {
         Map<List<Integer>, Vector4f> before = grids.computeIfAbsent(d, key -> new HashMap<>());
-        before.put(List.of(columns(d), rows(d)), d.getAtlasRect().clone());
+        remember(d, before);
         Vector4f known = before.get(List.of(columns, rows));
         if (known != null) {
             d.setAtlasRect(known.x, known.y, known.z, known.w);
         } else {
             tile(d, columns, rows, index(d));
         }
+    }
+
+    /** Chooses a picture. Undo also brings back parts of the file that are not a picture of the grid. */
+    private void picture(Decal d, int index) {
+        Map<List<Integer>, Vector4f> before = grids.computeIfAbsent(d, key -> new HashMap<>());
+        remember(d, before);
+        Vector4f known = before.get(List.of(columns(d), rows(d), index));
+        if (known != null) {
+            d.setAtlasRect(known.x, known.y, known.z, known.w);
+        } else {
+            tile(d, columns(d), rows(d), index);
+        }
+    }
+
+    private static void remember(Decal d, Map<List<Integer>, Vector4f> before) {
+        Vector4f part = d.getAtlasRect().clone();
+        before.put(List.of(columns(d), rows(d)), part);
+        before.put(List.of(columns(d), rows(d), index(d)), part);
     }
 
     private static void tile(Decal d, int columns, int rows, int index) {
@@ -335,7 +357,7 @@ final class ObjectProperties {
         }
         if (!linked || edited) {
             MaterialProperties parameters = new MaterialProperties(panel, assetManager, document.getHistory(), opened);
-            parameters.show(material, single);
+            parameters.show(materialFiles.shownFor(material), single);
         }
     }
 

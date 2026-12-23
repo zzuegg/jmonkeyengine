@@ -51,6 +51,7 @@ import com.jme3.renderer.framegraph.technique.CascadedSunShadows;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
 import com.jme3.renderer.framegraph.technique.ForwardLighting;
 import com.jme3.renderer.framegraph.technique.LampShadows;
+import com.jme3.scene.Spatial;
 import java.util.List;
 import java.util.function.Supplier;
 
@@ -87,6 +88,7 @@ final class SceneLook {
     private boolean modern = true;
     private boolean studio = true;
     private boolean studioShown;
+    private boolean playing;
 
     SceneLook(SceneDocument document, ViewPort viewPort, RenderManager renderManager, AssetManager assetManager,
             Supplier<LightProbe> skyMaker) {
@@ -101,8 +103,8 @@ final class SceneLook {
         plain = new FrameGraph(assetManager);
         plain.setTechnique(RenderSlots.DECALS, new DecalTechnique());
         usualDecals = List.of(usual.getTechnique(DecalTechnique.class), plain.getTechnique(DecalTechnique.class));
-        document.onChange(this::findDecals);
-        findDecals();
+        document.onChange(() -> findDecals(document.getRoot()));
+        findDecals(document.getRoot());
         plain.setTechnique(RenderSlots.TONE_MAPPING, new ToneMapping(ToneMapping.Curve.CLAMP));
         plain.setTechnique(RenderSlots.ANTI_ALIASING, new TemporalAntiAliasing());
         show(usual);
@@ -132,9 +134,10 @@ final class SceneLook {
         return new CascadedSunShadows(sun);
     }
 
-    private void findDecals() {
+    /** Drawing them costs time, also if there are none. */
+    private void findDecals(Spatial scene) {
         boolean[] found = new boolean[1];
-        document.getRoot().depthFirstTraversal(part -> found[0] |= part instanceof Decal);
+        scene.depthFirstTraversal(part -> found[0] |= part instanceof Decal);
         usualDecals.forEach(technique -> technique.setEnabled(found[0]));
     }
 
@@ -241,6 +244,14 @@ final class SceneLook {
         if (wanted != studioShown) {
             studioShown = wanted;
             document.setStudioLights(wanted ? List.of(studioSun, studioAmbient, getStudioSky()) : List.of());
+        }
+        if (document.getStage() != document.getRoot()) {
+            // Controls of a game can add some at any time.
+            findDecals(document.getStage());
+            playing = true;
+        } else if (playing) {
+            findDecals(document.getRoot());
+            playing = false;
         }
         FrameGraph own = document.getShownLighting();
         FrameGraph next = !modern ? plain : own != null ? own : usual;

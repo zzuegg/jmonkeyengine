@@ -33,6 +33,7 @@ package com.jme3.editor;
 
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.MaterialKey;
+import com.jme3.decal.Decal;
 import com.jme3.asset.TextureKey;
 import com.jme3.material.MatParam;
 import com.jme3.material.Material;
@@ -77,7 +78,11 @@ final class MaterialFiles {
 
         /** The editor only changes parameters. */
         private boolean isChanged() {
-            return isAnyDifferent(saved, shown) || isAnyDifferent(shown, saved);
+            return isDifferent(saved, shown);
+        }
+
+        private static boolean isDifferent(Material one, Material other) {
+            return isAnyDifferent(one, other) || isAnyDifferent(other, one);
         }
 
         private static boolean isAnyDifferent(Material one, Material other) {
@@ -126,6 +131,11 @@ final class MaterialFiles {
         return false;
     }
 
+    /** Returns the material that holds the changes of an edited file, or the same one. Decals have copies of it. */
+    Material shownFor(Material material) {
+        return isEdited(material) ? edited.get(material.getAssetName()).shown : material;
+    }
+
     /** Starts to edit the file of a material. */
     void edit(Material material) throws IOException {
         String name = material.getAssetName();
@@ -144,12 +154,16 @@ final class MaterialFiles {
         assetManager.deleteFromCache(new MaterialKey(name));
         Material now = assetManager.loadMaterial(name);
         // The same object stays, because undo knows it.
-        copyParameters(now, file.shown);
-        file.shown.getAdditionalRenderState().set(now.getAdditionalRenderState());
-        file.shown.setTransparent(now.isTransparent());
-        file.shown.setReceivesShadows(now.isReceivesShadows());
+        copyAll(now, file.shown);
         file.saved = now;
         file.data = data;
+    }
+
+    private static void copyAll(Material from, Material to) {
+        copyParameters(from, to);
+        to.getAdditionalRenderState().set(from.getAdditionalRenderState());
+        to.setTransparent(from.isTransparent());
+        to.setReceivesShadows(from.isReceivesShadows());
     }
 
     private static void copyParameters(Material from, Material to) {
@@ -169,7 +183,7 @@ final class MaterialFiles {
     }
 
     /**
-     * Gives all objects that use an edited file the same material. Call it once a frame.
+     * Gives all objects that use an edited file the same material, and decals the same values. Call it once a frame.
      *
      * @param copy true if the scene is a copy that plays. Its controls can do anything to its materials, so it gets
      *     copies of them, and only once.
@@ -184,6 +198,17 @@ final class MaterialFiles {
             Material material = Materials.of(part);
             Edited file = material == null || material.getAssetName() == null ? null
                     : edited.get(material.getAssetName());
+            if (file != null && part instanceof Decal) {
+                // They keep their materials, because these decide which decal is on top.
+                if (Edited.isDifferent(file.shown, material)
+                        || !file.shown.getAdditionalRenderState().equals(material.getAdditionalRenderState())) {
+                    copyAll(file.shown, material);
+                    if (copy) {
+                        SceneFiles.ownValues(material);
+                    }
+                }
+                return;
+            }
             // Parts of a batch can't have another one.
             if (file != null && file.shown != material && !(part instanceof Geometry && ((Geometry) part).isGrouped())) {
                 Materials.set(part, copy ? file.shown.clone() : file.shown);

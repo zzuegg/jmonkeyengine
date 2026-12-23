@@ -55,6 +55,10 @@ final class Materials {
      */
     static void set(Spatial item, Material material) {
         if (item instanceof Decal) {
+            if (!isForDecals(material)) {
+                // It would go to everything that hangs on the decal.
+                throw new IllegalArgumentException("This material is not made for decals.");
+            }
             ((Decal) item).setMaterial(material);
         } else if (isForDecals(material)) {
             throw new IllegalArgumentException("This material is made for decals.");
@@ -63,7 +67,8 @@ final class Materials {
         }
     }
 
+    /** Games can have definitions of their own for decals, which all need this parameter. */
     static boolean isForDecals(Material material) {
-        return Decal.MATERIAL.equals(material.getMaterialDef().getAssetName());
+        return material.getMaterialDef().getMaterialParam("WorldToClip") != null;
     }
 }

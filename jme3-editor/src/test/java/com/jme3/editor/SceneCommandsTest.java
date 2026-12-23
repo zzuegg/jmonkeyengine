@@ -44,6 +44,7 @@ import com.jme3.light.SpotLight;
 import com.jme3.material.MatParamOverride;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Triangle;
 import com.jme3.math.Vector3f;
@@ -467,5 +468,61 @@ public class SceneCommandsTest {
         document.updateGeometry();
         assertEquals(1, sign.getWorldRotation().mult(Vector3f.UNIT_Z).dot(normal), 1e-4f);
         assertEquals(0.5f, sign.getWorldTranslation().dot(normal), 1e-3f);
+    }
+
+    @Test
+    void decalsStayOnWhatIsPutDownWithThem() throws Exception {
+        Geometry box = new Geometry("Crate", new Box(1, 1, 1));
+        box.setMaterial(new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md"));
+        box.setLocalTranslation(50, 5, 50);
+        root.attachChild(box);
+        Decal sign = new Decal("Sign", new Material(assetManager, Decal.MATERIAL), 1, 1, 3);
+        sign.setLocalTranslation(50, 6, 50);
+        sign.setLocalRotation(new Quaternion().fromAngleAxis(-FastMath.HALF_PI, Vector3f.UNIT_X));
+        root.attachChild(sign);
+        document.updateGeometry();
+        document.getSelection().set(List.of(sign, box));
+        // One step brings both back.
+        expectUndo(commands::putDown);
+        document.getHistory().redo();
+        document.updateGeometry();
+        assertEquals(1, box.getWorldTranslation().y, 1e-3f);
+        assertEquals(2, sign.getWorldTranslation().y, 1e-3f);
+
+        // What the decal reaches into is not a part of the group.
+        Node group = new Node("Group");
+        root.attachChild(group);
+        group.attachChild(box);
+        group.attachChild(sign);
+        sign.setLocalTranslation(50, 1, 51);
+        group.setLocalTranslation(0, 4, 0);
+        document.updateGeometry();
+        document.getSelection().set(group);
+        commands.putDown();
+        document.updateGeometry();
+        assertEquals(1, box.getWorldTranslation().y, 1e-3f);
+    }
+
+    @Test
+    void copiedDecalsStayInTheSameOrder() throws Exception {
+        Material material = new Material(assetManager, Decal.MATERIAL);
+        Decal low = new Decal("Low", material, 1, 1, 1);
+        Decal top = new Decal("Top", material, 1, 1, 1);
+        Node before = new Node("Decals");
+        before.attachChild(low);
+        before.attachChild(top);
+        root.attachChild(before);
+        document.updateGeometry();
+        document.getSelection().set(List.of(top, low));
+        commands.copy();
+        document.getSelection().set(root);
+        commands.paste();
+        Node after = new Node("Decals");
+        List<Spatial> pasted = new ArrayList<>(document.getSelection().getItems());
+        after.attachChild(pasted.get(1));
+        after.attachChild(pasted.get(0));
+        after.getChild(0).setName("Low");
+        after.getChild(1).setName("Top");
+        assertNull(SceneComparison.compare(before, after));
     }
 }

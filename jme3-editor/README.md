@@ -50,6 +50,8 @@ the asset manager, so choose the folder that is the root of your assets, for exa
   that is made for decals works in the same way. "Add / Decal" puts one without a picture in the middle of the view.
 - Decals are shown as small circles. "Size" is width, height and how deep it reaches. If the file holds several pictures
   in columns and rows, choose one with "Picture". Where decals overlap, the one with the higher "Order" is on top.
+- Also set "Order" where a decal overlaps one of a linked model. The engine loads the model again each time, so nothing else
+  says which one is on top.
 - `End` puts a decal flat on what it looks at, after you have moved or turned it.
 - A game only shows decals with `DecalTechnique` in its frame graph, or with a `DecalFilter`. Lighting settings that are
   saved with the scene have it. Older ones get it with "Decals" in the panel "Lighting".
@@ -119,6 +121,7 @@ keyboard, and saves pictures of every screen:
     ./gradlew :jme3-editor:editorPictures -Ppictures="build/pictures 1600 960"
 
 Add `saves` to check that drawing a scene does not change what is saved, `first` to start without a folder, or `motion`
-for frames with a moving camera, `work` for links, the clipboard and backups, `play` for animations, `light` for lighting, `material` for material files, or `decal` for decals.
+for frames with a moving camera, `work` for links, the clipboard and backups, `play` for animations, `light` for
+lighting, `material` for material files, or `decal` for decals.
 `tour path/to/assets Scenes/MyScene.j3o`
 opens a scene of your own, saves it as `Scenes/Tour.j3o` and prints how long that takes. Use a copy of the folder.
