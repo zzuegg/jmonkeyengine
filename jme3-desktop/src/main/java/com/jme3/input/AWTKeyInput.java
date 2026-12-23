@@ -188,7 +188,7 @@ public class AWTKeyInput extends AWTInput implements KeyInput, KeyListener{
 
     private void onKeyEvent(KeyEvent keyEvent, boolean pressed) {
 
-        int code = convertKeyCode(keyEvent.getID());
+        int code = convertKeyCode(keyEvent.getKeyCode());
         char keyChar = keyEvent.getKeyChar();
 
         final KeyInputEvent event = new KeyInputEvent(code, keyChar, pressed, false);
