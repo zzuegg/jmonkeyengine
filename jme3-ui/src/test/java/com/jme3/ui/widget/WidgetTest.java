@@ -379,6 +379,25 @@ public class WidgetTest {
     }
 
     @Test
+    public void testAnotherTreeForgetsExpandedItems() {
+        TreeView<String> tree = new TreeView<>(s -> s.length() < 3 ? List.of(s + "a", s + "b") : List.of(), s -> s);
+        List<String> roots = new ArrayList<>(List.of("x"));
+        tree.setRoots(roots);
+        tree.setExpanded("x", true);
+        tree.setExpanded("xa", true);
+        tree.setExpanded("x", false);
+        roots.add("y");
+        tree.setRoots(roots);
+        assertTrue(tree.isExpanded("xa"), "It is the same tree with one more item");
+        // Items of the next tree can be expanded before it is shown.
+        tree.setExpanded("z", true);
+        tree.setRoots(List.of("z"));
+        assertEquals(List.of("z", "za", "zb"), tree.getList().getItems());
+        assertFalse(tree.isExpanded("x"));
+        assertFalse(tree.isExpanded("xa"));
+    }
+
+    @Test
     public void testTreeExpands() {
         TreeView<String> tree = new TreeView<>(s -> s.length() < 3 ? List.of(s + "a", s + "b") : List.of(), s -> s);
         tree.setRoots(List.of("x")).css("width: 200px; height: 200px");

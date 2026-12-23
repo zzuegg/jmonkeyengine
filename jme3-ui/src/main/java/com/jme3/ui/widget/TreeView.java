@@ -41,6 +41,7 @@ import com.jme3.ui.style.Length;
 import com.jme3.ui.style.Styles;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -121,8 +122,12 @@ public class TreeView<T> extends UiElement {
     /** What each visible item is in. The outermost ones are in null. */
     private final Map<T, T> parents = new HashMap<>();
     private final Set<T> expanded = new HashSet<>();
+    /** The expanded items that were found in the tree since it was set. */
+    private final Set<T> found = new HashSet<>();
     private final List<T> visible = new ArrayList<>();
     private List<T> roots = List.of();
+    /** A copy, because the application can change its list and set it again. */
+    private Set<T> shownRoots = Set.of();
     private Mover<T> mover;
 
     /** The content of a row. */
@@ -311,12 +316,19 @@ public class TreeView<T> extends UiElement {
     }
 
     /**
-     * Shows other items.
+     * Shows other items. Expanded items stay so if one of the outermost items
+     * was there before. Otherwise this is another tree, and the items of the
+     * old one are forgotten.
      *
      * @param roots the outermost items
      * @return this tree
      */
     public TreeView<T> setRoots(List<T> roots) {
+        if (Collections.disjoint(shownRoots, roots)) {
+            // Items that were expanded for the new tree have not been found yet, and stay.
+            expanded.removeAll(found);
+            found.clear();
+        }
         this.roots = roots;
         refresh();
         return this;
@@ -363,6 +375,7 @@ public class TreeView<T> extends UiElement {
         visible.clear();
         depths.clear();
         parents.clear();
+        shownRoots = new HashSet<>(roots);
         for (T root : roots) {
             collect(root, null, 0);
         }
@@ -374,6 +387,7 @@ public class TreeView<T> extends UiElement {
         depths.put(item, depth);
         parents.putIfAbsent(item, parent);
         if (expanded.contains(item)) {
+            found.add(item);
             for (T child : childrenOf.apply(item)) {
                 collect(child, item, depth + 1);
             }
@@ -398,6 +412,7 @@ public class TreeView<T> extends UiElement {
      */
     public void setExpanded(T item, boolean on) {
         if (on ? expanded.add(item) : expanded.remove(item)) {
+            found.remove(item);
             refresh();
         }
     }

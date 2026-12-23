@@ -65,7 +65,6 @@ import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -96,6 +95,9 @@ public class PropertyPanel extends UiElement {
     private static final class Shared<T> {
         private final List<Supplier<T>> getters = new ArrayList<>();
         private final List<Consumer<T>> setters = new ArrayList<>();
+        /** Read and write what undoing brings back, which can be more than the value of the widget. */
+        private final List<Supplier<?>> savers = new ArrayList<>();
+        private final List<Consumer<Object>> restorers = new ArrayList<>();
         private Class<?> widget;
         /** The row that shows it. */
         private UiElement row;
@@ -114,15 +116,96 @@ public class PropertyPanel extends UiElement {
             return false;
         }
 
-        List<T> getAll() {
-            List<T> values = new ArrayList<>();
-            getters.forEach(getter -> values.add(getter.get()));
-            return values;
+        List<Object> save() {
+            List<Object> states = new ArrayList<>(savers.size());
+            savers.forEach(saver -> states.add(saver.get()));
+            return states;
         }
 
-        void setAll(List<T> values) {
-            for (int i = 0; i < setters.size(); i++) {
-                setters.get(i).accept(values.get(i));
+        void restore(List<Object> states) {
+            for (int i = 0; i < restorers.size(); i++) {
+                restorers.get(i).accept(states.get(i));
+            }
+        }
+    }
+
+    /**
+     * A rotation and the angles that are shown for it. Many angles give the
+     * same rotation, so the ones that were entered are kept.
+     */
+    private static final class Angles {
+
+        /** What undoing brings back: one angle alone means something else with other angles around it. */
+        private static final class State {
+            private final Quaternion rotation;
+            private final Vector3f angles;
+
+            State(Quaternion rotation, Vector3f angles) {
+                this.rotation = rotation;
+                this.angles = angles;
+            }
+
+            @Override
+            public boolean equals(Object other) {
+                return other instanceof State && rotation.equals(((State) other).rotation)
+                        && angles.equals(((State) other).angles);
+            }
+
+            @Override
+            public int hashCode() {
+                return Objects.hash(rotation, angles);
+            }
+        }
+
+        private final Supplier<Quaternion> getter;
+        private final Consumer<Quaternion> setter;
+        private final Vector3f shown = new Vector3f();
+        /** The rotation that the shown angles are for. */
+        private final Quaternion last = new Quaternion(0, 0, 0, 0);
+
+        Angles(Supplier<Quaternion> getter, Consumer<Quaternion> setter) {
+            this.getter = getter;
+            this.setter = setter;
+        }
+
+        private boolean isShown() {
+            return Math.abs(getter.get().dot(last)) >= 0.999999f;
+        }
+
+        Vector3f get() {
+            if (!isShown()) {
+                Quaternion q = getter.get();
+                float[] a = q.toAngles(null);
+                shown.set(a[0], a[1], a[2]).multLocal(FastMath.RAD_TO_DEG);
+                last.set(q);
+            }
+            return shown;
+        }
+
+        void set(Vector3f v) {
+            apply(new Quaternion().fromAngles(v.x * FastMath.DEG_TO_RAD, v.y * FastMath.DEG_TO_RAD,
+                    v.z * FastMath.DEG_TO_RAD), v);
+        }
+
+        State save() {
+            Vector3f angles = get().clone();
+            return new State(getter.get().clone(), angles);
+        }
+
+        void restore(Object state) {
+            apply(((State) state).rotation, ((State) state).angles);
+        }
+
+        private void apply(Quaternion rotation, Vector3f angles) {
+            Vector3f oldAngles = shown.clone();
+            Quaternion old = last.clone();
+            setter.accept(rotation.clone());
+            shown.set(angles);
+            last.set(rotation);
+            if (!isShown()) {
+                // The setter has refused it.
+                shown.set(oldAngles);
+                last.set(old);
             }
         }
     }
@@ -139,6 +222,8 @@ public class PropertyPanel extends UiElement {
     /** How often each name was used for the current object, because two lights can have the same one. */
     private final Map<String, Integer> used = new HashMap<>();
     private int pass;
+    /** What the methods return for all objects but the first, which need no widgets of their own. */
+    private final Map<Class<?>, ValueElement<?>> spare = new HashMap<>();
 
     /**
      * Creates an empty panel.
@@ -184,7 +269,7 @@ public class PropertyPanel extends UiElement {
         if (assets == null) {
             throw new IllegalStateException("The panel needs a library to choose assets from");
         }
-        return row(name, bind(name, new AssetField(assets, kind, getter.get()), getter, setter));
+        return row(name, bind(name, AssetField.class, () -> new AssetField(assets, kind, getter.get()), getter, setter));
     }
 
     /**
@@ -290,6 +375,7 @@ public class PropertyPanel extends UiElement {
             // The history keeps the properties, but must not keep the panel.
             shared.values().forEach(property -> property.row = null);
             shared = null;
+            spare.clear();
             pass = 0;
         }
         for (UiElement group : new ArrayList<>(getElements())) {
@@ -307,7 +393,8 @@ public class PropertyPanel extends UiElement {
 
     /** Collects the property if there are several objects. */
     @SuppressWarnings("unchecked")
-    private <T> Shared<T> share(String name, ValueElement<T> widget, Supplier<T> getter, Consumer<T> setter) {
+    private <T> Shared<T> share(String name, Class<?> type, Supplier<T> getter, Consumer<T> setter,
+            Supplier<?> saver, Consumer<Object> restorer) {
         Shared<T> property = null;
         if (shared != null) {
             String key = unique(sectionTitle + '/' + name + '/' + pending.size());
@@ -316,7 +403,7 @@ public class PropertyPanel extends UiElement {
                 shared.put(key, property);
             } else {
                 property = (Shared<T>) shared.get(key);
-                if (property == null || property.getters.size() != pass || property.widget != widget.getClass()) {
+                if (property == null || property.getters.size() != pass || property.widget != type) {
                     // Another object before does not have it.
                     property = new Shared<>();
                 }
@@ -325,19 +412,31 @@ public class PropertyPanel extends UiElement {
         if (property == null) {
             property = new Shared<>();
         }
-        property.widget = widget.getClass();
+        property.widget = type;
         property.getters.add(getter);
         property.setters.add(setter);
+        property.savers.add(saver);
+        property.restorers.add(restorer);
         pending.add(property);
         return property;
     }
 
     /** Connects a widget, and remembers its changes if there is a history. */
-    private <T, W extends ValueElement<T>> W bind(String name, W widget, Supplier<T> getter, Consumer<T> setter) {
-        Shared<T> property = share(name, widget, getter, setter);
+    @SuppressWarnings("unchecked")
+    private <T, W extends ValueElement<T>> W bind(String name, Class<? super W> type, Supplier<W> maker,
+            Supplier<T> getter, Consumer<T> setter) {
+        return bind(name, type, maker, getter, setter, getter, state -> setter.accept((T) state));
+    }
+
+    /** Connects a widget whose changes are undone by bringing back a state, not only its value. */
+    @SuppressWarnings("unchecked")
+    private <T, W extends ValueElement<T>> W bind(String name, Class<? super W> type, Supplier<W> maker,
+            Supplier<T> getter, Consumer<T> setter, Supplier<?> saver, Consumer<Object> restorer) {
+        Shared<T> property = share(name, type, getter, setter, saver, restorer);
         if (pass > 0) {
-            return widget;
+            return (W) spare.computeIfAbsent(type, t -> maker.get());
         }
+        W widget = maker.get();
         // One key press or click chooses these. Others change step by step.
         boolean atOnce = widget instanceof CheckBox || widget instanceof Dropdown;
         History h = history;
@@ -346,14 +445,14 @@ public class PropertyPanel extends UiElement {
             return property.get();
         };
         // What the objects had before the change that is not finished yet.
-        AtomicReference<List<T>> first = new AtomicReference<>();
-        Consumer<List<T>> change = values -> {
-            List<T> before = property.getAll();
+        AtomicReference<List<Object>> first = new AtomicReference<>();
+        Consumer<Runnable> change = action -> {
+            List<Object> before = property.save();
             first.compareAndSet(null, before);
-            property.setAll(values);
+            action.run();
             if (h != null) {
                 // The setter can have refused the value.
-                h.changed(name, widget, before, property.getAll(), property::setAll);
+                h.changed(name, widget, before, property.save(), property::restore);
             }
         };
         Runnable finish = () -> {
@@ -363,15 +462,16 @@ public class PropertyPanel extends UiElement {
             }
         };
         widget.bind(source, value -> {
-            change.accept(Collections.nCopies(property.setters.size(), value));
+            change.accept(() -> property.setters.forEach(set -> set.accept(value)));
             if (atOnce) {
                 finish.run();
             }
         });
         widget.onFinish(finish);
         widget.onCancel(() -> {
-            if (first.get() != null) {
-                change.accept(first.get());
+            List<Object> old = first.get();
+            if (old != null) {
+                change.accept(() -> property.restore(old));
             }
         });
         widget.on(EventType.POINTER_CANCEL, e -> finish.run());
@@ -389,8 +489,8 @@ public class PropertyPanel extends UiElement {
      * @return the widget, to set its range and step
      */
     public NumberField number(String name, DoubleSupplier getter, DoubleConsumer setter) {
-        NumberField field = bind(name, new NumberField(getter.getAsDouble()), getter::getAsDouble,
-                setter::accept);
+        NumberField field = bind(name, NumberField.class, () -> new NumberField(getter.getAsDouble()),
+                getter::getAsDouble, setter::accept);
         row(name, field);
         return field;
     }
@@ -404,7 +504,7 @@ public class PropertyPanel extends UiElement {
      * @return this panel
      */
     public PropertyPanel flag(String name, Supplier<Boolean> getter, Consumer<Boolean> setter) {
-        return row(name, bind(name, new CheckBox("", getter.get()), getter, setter));
+        return row(name, bind(name, CheckBox.class, () -> new CheckBox("", getter.get()), getter, setter));
     }
 
     /**
@@ -416,7 +516,7 @@ public class PropertyPanel extends UiElement {
      * @return this panel
      */
     public PropertyPanel text(String name, Supplier<String> getter, Consumer<String> setter) {
-        return row(name, bind(name, new TextField(getter.get()), getter, setter));
+        return row(name, bind(name, TextField.class, () -> new TextField(getter.get()), getter, setter));
     }
 
     /**
@@ -429,7 +529,7 @@ public class PropertyPanel extends UiElement {
      * @return this panel
      */
     public <E extends Enum<E>> PropertyPanel choice(String name, Supplier<E> getter, Consumer<E> setter) {
-        return row(name, bind(name, Dropdown.of(getter.get()), getter, setter));
+        return row(name, this.<E, Dropdown<E>>bind(name, Dropdown.class, () -> Dropdown.of(getter.get()), getter, setter));
     }
 
     /**
@@ -441,7 +541,7 @@ public class PropertyPanel extends UiElement {
      * @return the widget, to set its range
      */
     public DateField date(String name, Supplier<LocalDate> getter, Consumer<LocalDate> setter) {
-        DateField field = bind(name, new DateField(getter.get()), getter, setter);
+        DateField field = bind(name, DateField.class, () -> new DateField(getter.get()), getter, setter);
         row(name, field);
         return field;
     }
@@ -455,7 +555,7 @@ public class PropertyPanel extends UiElement {
      * @return the widget, to set its range
      */
     public TimeField time(String name, Supplier<LocalTime> getter, Consumer<LocalTime> setter) {
-        TimeField field = bind(name, new TimeField(getter.get()), getter, setter);
+        TimeField field = bind(name, TimeField.class, () -> new TimeField(getter.get()), getter, setter);
         row(name, field);
         return field;
     }
@@ -470,8 +570,8 @@ public class PropertyPanel extends UiElement {
      */
     public PropertyPanel color(String name, Supplier<ColorRGBA> getter, Consumer<ColorRGBA> setter) {
         // The widget shows sRGB. Only new values are converted back, so nothing drifts.
-        return row(name, bind(name, new ColorField(getter.get().getAsSrgb()), () -> getter.get().getAsSrgb(),
-                c -> setter.accept(new ColorRGBA().setAsSrgb(c.r, c.g, c.b, c.a))));
+        return row(name, bind(name, ColorField.class, () -> new ColorField(getter.get().getAsSrgb()),
+                () -> getter.get().getAsSrgb(), c -> setter.accept(new ColorRGBA().setAsSrgb(c.r, c.g, c.b, c.a))));
     }
 
     /**
@@ -483,7 +583,7 @@ public class PropertyPanel extends UiElement {
      * @return this panel
      */
     public PropertyPanel gradient(String name, Supplier<Gradient> getter, Consumer<Gradient> setter) {
-        return row(name, bind(name, new GradientField(getter.get()), getter, setter));
+        return row(name, bind(name, GradientField.class, () -> new GradientField(getter.get()), getter, setter));
     }
 
     /**
@@ -496,17 +596,32 @@ public class PropertyPanel extends UiElement {
      * @return this panel
      */
     public PropertyPanel vector(String name, double step, Supplier<Vector3f> getter, Consumer<Vector3f> setter) {
-        UiElement fields = new UiElement("vector-field");
+        return vector(name, step, getter, setter, null);
+    }
+
+    /** Adds three numbers. With angles, undoing one of them brings back the whole rotation. */
+    private PropertyPanel vector(String name, double step, Supplier<Vector3f> getter, Consumer<Vector3f> setter,
+            Angles angles) {
+        UiElement fields = pass > 0 ? null : new UiElement("vector-field");
         String[] axes = {"X", "Y", "Z"};
         for (int i = 0; i < 3; i++) {
             int axis = i;
-            NumberField field = new NumberField(0).setPrefix(axes[i]).setStep(step);
-            field.addClass(axes[i].toLowerCase(Locale.ROOT));
-            fields.add(this.<Double, NumberField>bind(name, field, () -> (double) getter.get().get(axis), v -> {
+            Supplier<NumberField> maker = () -> {
+                NumberField field = new NumberField(0).setPrefix(axes[axis]).setStep(step);
+                field.addClass(axes[axis].toLowerCase(Locale.ROOT));
+                return field;
+            };
+            Supplier<Double> read = () -> (double) getter.get().get(axis);
+            Consumer<Double> write = v -> {
                 Vector3f next = getter.get().clone();
                 next.set(axis, v.floatValue());
                 setter.accept(next);
-            }));
+            };
+            NumberField field = angles == null ? bind(name, NumberField.class, maker, read, write)
+                    : bind(name, NumberField.class, maker, read, write, angles::save, angles::restore);
+            if (fields != null) {
+                fields.add(field);
+            }
         }
         return row(name, fields);
     }
@@ -520,22 +635,8 @@ public class PropertyPanel extends UiElement {
      * @return this panel
      */
     public PropertyPanel rotation(String name, Supplier<Quaternion> getter, Consumer<Quaternion> setter) {
-        // Many angles give the same rotation, so the ones that were entered are kept.
-        Vector3f shown = new Vector3f();
-        Quaternion last = new Quaternion(0, 0, 0, 0);
-        return vector(name, 1, () -> {
-            Quaternion q = getter.get();
-            if (Math.abs(q.dot(last)) < 0.999999f) {
-                float[] a = q.toAngles(null);
-                shown.set(a[0], a[1], a[2]).multLocal(FastMath.RAD_TO_DEG);
-                last.set(q);
-            }
-            return shown;
-        }, v -> {
-            shown.set(v);
-            last.fromAngles(v.x * FastMath.DEG_TO_RAD, v.y * FastMath.DEG_TO_RAD, v.z * FastMath.DEG_TO_RAD);
-            setter.accept(last.clone());
-        });
+        Angles angles = new Angles(getter, setter);
+        return vector(name, 1, angles::get, angles::set, angles);
     }
 
     /**
@@ -737,7 +838,8 @@ public class PropertyPanel extends UiElement {
 
     private void enumeration(Object o, String name, Method get, Method set) {
         List<Object> options = Arrays.asList(get.getReturnType().getEnumConstants());
-        row(name, bind(name, new Dropdown<>(options, call(o, get), Object::toString), () -> call(o, get),
+        row(name, this.<Object, Dropdown<Object>>bind(name, Dropdown.class,
+                () -> new Dropdown<>(options, call(o, get), Object::toString), () -> call(o, get),
                 v -> call(o, set, v)));
     }
 
