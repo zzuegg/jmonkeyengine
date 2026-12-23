@@ -40,7 +40,8 @@ public final class Capture {
             throw new IllegalStateException("Cannot create " + out);
         }
 
-        RaceSetup setup = RaceSetup.forPlayer(options.getOrDefault("track", "LagoonLoop"), Driver.JAIME, 0.6f, seed);
+        RaceSetup setup = RaceSetup.forPlayer(options.getOrDefault("track", "LagoonLoop"),
+                Driver.valueOf(options.getOrDefault("driver", "JAIME")), 0.6f, seed);
         RaceSetup demo = new RaceSetup(setup.track, setup.drivers, 0, 0.6f, seed);
         ScreenshotAppState camera = new ScreenshotAppState(out.getPath() + File.separator, "frame");
         MonkeyKart game = new MonkeyKart(demo) {
@@ -58,6 +59,9 @@ public final class Capture {
                 RaceState state = stateManager.getState(RaceState.class);
                 if (frame == -4) {
                     state.skipTo(start);
+                    if (options.containsKey("ability")) {
+                        state.race().useAbility(state.player());
+                    }
                 }
                 frame++;
                 place(state);
@@ -79,6 +83,12 @@ public final class Capture {
                         break;
                     case "front":
                         look(kart.add(forward.mult(3.6f)).addLocal(right.mult(1.3f)).addLocal(0f, 1.3f, 0f), kart);
+                        break;
+                    case "back":
+                        look(kart.add(forward.mult(-3.4f)).addLocal(right.mult(1.4f)).addLocal(0f, 1.6f, 0f), kart);
+                        break;
+                    case "wide":
+                        look(kart.add(forward.mult(-9f)).addLocal(right.mult(6f)).addLocal(0f, 5f, 0f), kart);
                         break;
                     case "above":
                         look(kart.add(-60f, 95f, -90f), kart);

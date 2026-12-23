@@ -19,11 +19,14 @@ From the `games` directory:
 | Accelerate | up or W | A or right trigger |
 | Brake, reverse | down or S | B or left trigger |
 | Hop, drift (hold while steering) | space or shift | right shoulder |
-| Use item (with look back: the other way) | E, Ctrl or Enter | X or left shoulder |
+| Use item (with look back: the other way) | E, Ctrl or Enter | left shoulder |
+| Use the driver's ability, when the lantern is full | F or right shift | X |
 | Look back | Q or C | Y |
 | Pause | P | Start |
 
 A long drift earns a boost: green, then gold, then pink sparks.
+Drifts, mangoes, close calls and jumps fill the lantern on the kart. A full lantern gives one use of the
+ability that only this driver has; see `DESIGN.md`.
 
 ## How it is built
 

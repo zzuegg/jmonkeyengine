@@ -18,6 +18,7 @@ public final class TrackDefinition {
     public List<Pad> boostPads = new ArrayList<>();
     public List<Ramp> ramps = new ArrayList<>();
     public List<BoxRow> itemBoxes = new ArrayList<>();
+    public List<MangoRow> mangoes = new ArrayList<>();
     /** Stretches where the shoulder has no barrier. */
     public List<Range> openEdges = new ArrayList<>();
     /** Stretches without ground, to be jumped over. */
@@ -56,6 +57,20 @@ public final class TrackDefinition {
     public static final class BoxRow {
         public float at;
         public int count = 5;
+    }
+
+    /** A line of mangoes, which may lead from one side of the road to the other. */
+    public static final class MangoRow {
+        public float at;
+        public int count = 5;
+        /** Metres between two mangoes. */
+        public float spacing = 4f;
+        /** From -1 at the left edge to 1 at the right edge, at the first mango. */
+        public float from;
+        /** The same at the last mango. */
+        public float to;
+        /** How high the middle of the line rises above the ground, for lines over jumps. */
+        public float arc;
     }
 
     public static final class Range {

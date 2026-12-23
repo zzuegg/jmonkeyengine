@@ -12,11 +12,12 @@ A paper lantern hangs from the back of each kart. It fills when the driver does 
 
 | Source | Share of the lantern |
 | --- | --- |
-| Drift boost, by level | 10, 20, 30 % |
-| Mango picked up from the road | 5 % |
-| Passing close by a hazard or a kart at speed | 8 % |
-| Landing a jump with a boost | 10 % |
-| Being hit | 15 % |
+| Drift boost, by level | 15, 30, 45 % |
+| Mango picked up from the road | 9 % |
+| Passing close by a hazard or a kart at speed | 12 % |
+| Landing a jump with a boost | 12 % |
+| Item box | 6 % |
+| Being hit | 30 % |
 
 A full lantern glows, which rivals can see too, and gives one use of the driver's own ability. So skill earns abilities, while luck
 gives items. The two are on separate buttons.

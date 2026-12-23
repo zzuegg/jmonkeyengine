@@ -46,6 +46,17 @@
     {"at": 0.40, "count": 5},
     {"at": 0.74, "count": 5}
   ],
+  "mangoes": [
+    {"at": 0.035, "count": 6, "from": -0.5, "to": -0.5},
+    {"at": 0.165, "count": 7, "from": 0.2, "to": 0.75},
+    {"at": 0.265, "count": 7, "from": -0.7, "to": 0.5},
+    {"at": 0.345, "count": 6, "from": 0.6, "to": 0.1},
+    {"at": 0.455, "count": 6, "from": 0.75, "to": 0.75},
+    {"at": 0.5265, "count": 5, "spacing": 4.5, "from": 0.0, "to": 0.0, "arc": 2.2},
+    {"at": 0.63, "count": 7, "from": -0.2, "to": 0.75},
+    {"at": 0.79, "count": 6, "from": -0.75, "to": -0.4},
+    {"at": 0.92, "count": 6, "from": 0.4, "to": -0.6}
+  ],
   "scenery": [
     {"model": "Models/Scenery/Tree.glb", "count": 90, "minDistance": 9, "maxDistance": 75, "minScale": 0.8, "maxScale": 1.5, "seed": 9},
     {"model": "Models/Scenery/Palm.glb", "count": 170, "minDistance": 3.5, "maxDistance": 50, "minScale": 0.8, "maxScale": 1.35, "seed": 3},

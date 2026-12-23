@@ -20,6 +20,7 @@ public final class ComputerDriver {
     private float wanderTarget;
     private float decision;
     private float itemDelay = 1f;
+    private float abilityDelay = 1f;
     private float stuck;
     private float reversing;
 
@@ -43,6 +44,7 @@ public final class ComputerDriver {
         KartInput input = kart.input;
         Track track = race.track();
         input.useItem = false;
+        input.useAbility = false;
         input.lookBack = false;
         input.brake = 0f;
         input.throttle = race.isRunning() ? 1f : 0f;
@@ -86,6 +88,51 @@ public final class ComputerDriver {
         brakeForBends(track, input, distance, speed);
         unstick(input, dt, speed);
         useItem(track, input, dt);
+        useAbility(track, input, dt);
+    }
+
+    private void useAbility(Track track, KartInput input, float dt) {
+        if (kart.lantern < 1f || kart.abilityTime > 0f) {
+            abilityDelay = 0.8f + random.nextFloat() * 4f * (1.3f - skill);
+            return;
+        }
+        abilityDelay -= dt;
+        if (abilityDelay > 0f) {
+            return;
+        }
+        float distance = kart.place.distance;
+        boolean straight = Math.abs(averageCurvature(track, distance + 25f, 40f)) < 0.012f;
+        switch (kart.ability) {
+            case CHEST_DRUM:
+                int near = 0;
+                for (Kart other : race.karts()) {
+                    if (other != kart && other.position.distanceSquared(kart.position) < 9f * 9f) {
+                        near++;
+                    }
+                }
+                input.useAbility = near > 1 || near == 1 && abilityDelay < -6f;
+                break;
+            case LANTERN_WINGS:
+            case STRIPE_RUSH:
+                input.useAbility = straight && kart.grounded;
+                break;
+            case QUICK_FIX:
+                input.useAbility = kart.grounded && Math.abs(kart.place.side) < track.halfWidth(distance) - 1.5f
+                        && !track.isOpenEdge(distance);
+                break;
+            case TAIL_HOOK:
+            case HAT_TRICK:
+            case SNATCH:
+                Kart target = race.targetOf(kart);
+                boolean fair = kart.ability == Ability.SNATCH ? kart.item == null
+                        : target != null && track.ahead(distance, target.place.distance) > 9f && kart.grounded
+                        && !track.isOpenEdge(distance);
+                input.useAbility = target != null && fair;
+                break;
+            default:
+                input.useAbility = true;
+                break;
+        }
     }
 
     private static float averageCurvature(Track track, float distance, float span) {

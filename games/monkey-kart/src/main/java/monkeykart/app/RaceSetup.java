@@ -8,6 +8,9 @@ import monkeykart.view.Driver;
 
 /** What to race: the track, the drivers and who controls them. */
 public final class RaceSetup {
+    /** How many karts race. */
+    private static final int FIELD = 8;
+
     public final String track;
     public final List<Driver> drivers;
     /** The first karts of the list belong to players, the others to the computer. */
@@ -34,6 +37,6 @@ public final class RaceSetup {
         drivers.remove(player);
         Collections.shuffle(drivers, new Random(seed));
         drivers.add(0, player);
-        return new RaceSetup(track, drivers, 1, difficulty, seed);
+        return new RaceSetup(track, drivers.subList(0, FIELD), 1, difficulty, seed);
     }
 }

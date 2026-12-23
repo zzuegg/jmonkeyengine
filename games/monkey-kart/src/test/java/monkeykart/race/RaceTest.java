@@ -15,6 +15,7 @@ import monkeykart.track.TrackDefinition;
 import monkeykart.track.TrackLoader;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class RaceTest {
@@ -29,7 +30,7 @@ class RaceTest {
     private static Race running(int karts) {
         Race race = new Race(load("LagoonLoop"), 1);
         for (int i = 0; i < karts; i++) {
-            race.addKart(KartStats.BALANCED);
+            race.addKart(KartStats.BALANCED, Ability.LANTERN_WINGS);
         }
         while (!race.isRunning()) {
             race.step();
@@ -49,8 +50,10 @@ class RaceTest {
         Track track = load(name);
         for (long seed = 1; seed <= 12; seed++) {
             Race race = new Race(track, seed);
+            Ability[] abilities = Ability.values();
             for (int i = 0; i < 8; i++) {
-                race.addComputer(race.addKart(KartStats.BALANCED), 0.3f + i * 0.1f);
+                Ability ability = abilities[(int) (i + seed) % abilities.length];
+                race.addComputer(race.addKart(KartStats.BALANCED, ability), 0.3f + i * 0.1f);
             }
             Map<RaceEvent.Type, Integer> seen = new EnumMap<>(RaceEvent.Type.class);
             float limit = track.definition().laps * track.length() / 13f;
@@ -77,7 +80,7 @@ class RaceTest {
         for (int run = 0; run < 2; run++) {
             Race race = new Race(load("LagoonLoop"), 42);
             for (int i = 0; i < 4; i++) {
-                race.addComputer(race.addKart(KartStats.BALANCED), 0.5f);
+                race.addComputer(race.addKart(KartStats.BALANCED, Ability.LANTERN_WINGS), 0.5f);
             }
             run(race, 40f);
             progress[run] = race.standings().get(0).progress;
@@ -88,7 +91,7 @@ class RaceTest {
     @Test
     void nobodyMovesBeforeTheStartSignal() {
         Race race = new Race(load("LagoonLoop"), 1);
-        Kart kart = race.addKart(KartStats.BALANCED);
+        Kart kart = race.addKart(KartStats.BALANCED, Ability.LANTERN_WINGS);
         kart.input.throttle = 1f;
         run(race, 3.5f);
         assertFalse(race.isRunning());
@@ -233,6 +236,105 @@ class RaceTest {
         boolean hit = race.events().stream()
                 .anyMatch(e -> e.type == RaceEvent.Type.SPIN_OUT && e.kart == leader);
         assertTrue(hit);
+    }
+
+    /** Two karts on the straight, the first 15 m behind the second, both at speed. */
+    private static Race pair(Ability ability) {
+        Race race = new Race(load("LagoonLoop"), 1);
+        race.addKart(KartStats.BALANCED, ability);
+        race.addKart(KartStats.BALANCED, ability);
+        while (!race.isRunning()) {
+            race.step();
+        }
+        for (int i = 0; i < 2; i++) {
+            Kart kart = race.karts().get(i);
+            kart.placeAt(race.track(), 10f + 15f * i, 0f);
+            kart.progress = 10f + 15f * i;
+            kart.forward(kart.velocity).multLocal(22f);
+            kart.input.throttle = 1f;
+        }
+        return race;
+    }
+
+    @ParameterizedTest
+    @EnumSource(Ability.class)
+    void everyAbilityStartsAndEnds(Ability ability) {
+        Race race = pair(ability);
+        Kart kart = race.karts().get(0);
+        race.give(race.karts().get(1), ItemType.COCONUT);
+        kart.input.useAbility = true;
+        run(race, 0.02f);
+        assertFalse(race.events().stream().anyMatch(e -> e.type == RaceEvent.Type.ABILITY_USED), "needs a lantern");
+        race.useAbility(kart);
+        assertTrue(race.events().stream().anyMatch(e -> e.type == RaceEvent.Type.ABILITY_USED));
+        assertEquals(0f, kart.lantern);
+        run(race, ability.seconds + 1.5f);
+        assertEquals(0f, kart.abilityTime);
+        assertTrue(kart.grounded);
+        assertNull(kart.hooked);
+        assertEquals(0f, race.track().ahead(race.track().wrap(kart.progress), kart.place.distance), 0.5f);
+    }
+
+    @Test
+    void hookPullsPastTheKartAhead() {
+        Race race = pair(Ability.TAIL_HOOK);
+        race.useAbility(race.karts().get(0));
+        run(race, 2.6f);
+        assertTrue(race.karts().get(0).progress > race.karts().get(1).progress);
+    }
+
+    @Test
+    void hatTrickTradesPlaces() {
+        Race race = pair(Ability.HAT_TRICK);
+        run(race, 0.1f);
+        assertEquals(2, race.karts().get(0).rank);
+        race.useAbility(race.karts().get(0));
+        run(race, 0.1f);
+        assertEquals(1, race.karts().get(0).rank);
+        assertEquals(15f, race.karts().get(0).progress - race.karts().get(1).progress, 2f);
+    }
+
+    @Test
+    void wingsCrossTheGapWithoutTheRamp() {
+        Race race = running(1);
+        Track track = race.track();
+        Kart kart = race.karts().get(0);
+        float gap = track.definition().gaps.get(0).from * track.length();
+        kart.placeAt(track, gap - 25f, -7.6f);
+        kart.progress = gap - 25f;
+        kart.forward(kart.velocity).multLocal(20f);
+        kart.input.throttle = 1f;
+        race.useAbility(kart);
+        run(race, 1.9f);
+        assertFalse(track.isGap(kart.place.distance));
+        assertTrue(kart.progress > gap && kart.position.y > track.height(kart.place.distance, 0f) + 1f);
+        assertTrue(race.events().stream().noneMatch(e -> e.type == RaceEvent.Type.FELL));
+    }
+
+    @Test
+    void balloonThrowsACoconutBack() {
+        Race race = pair(Ability.NOSE_BALLOON);
+        Kart front = race.karts().get(1);
+        front.placeAt(race.track(), 17f, 0f);
+        front.forward(front.velocity).multLocal(22f);
+        race.useAbility(front);
+        race.give(race.karts().get(0), ItemType.COCONUT);
+        race.karts().get(0).input.useItem = true;
+        run(race, 2.5f);
+        assertTrue(race.events().stream().noneMatch(e -> e.type == RaceEvent.Type.SPIN_OUT && e.kart == front));
+        assertTrue(race.events().stream().anyMatch(e -> e.type == RaceEvent.Type.SPIN_OUT
+                && e.kart == race.karts().get(0)));
+    }
+
+    @Test
+    void goodDrivingFillsTheLantern() {
+        Race race = running(1);
+        Kart kart = race.karts().get(0);
+        for (int i = 0; i < 20; i++) {
+            kart.light(race, 0.05f);
+        }
+        assertEquals(1f, kart.lantern);
+        assertEquals(1, race.events().stream().filter(e -> e.type == RaceEvent.Type.ABILITY_READY).count());
     }
 
     @Test

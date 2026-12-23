@@ -18,11 +18,13 @@ import com.jme3.shadow.EdgeFilteringMode;
 import com.jme3.texture.Image;
 import java.util.ArrayList;
 import java.util.List;
+import monkeykart.race.Ability;
 import monkeykart.race.Kart;
 import monkeykart.race.Race;
 import monkeykart.race.RaceEvent;
 import monkeykart.track.Track;
 import monkeykart.view.ChaseView;
+import monkeykart.view.Driver;
 import monkeykart.view.RaceView;
 import monkeykart.view.TrackView;
 
@@ -64,9 +66,10 @@ public final class RaceState extends BaseAppState {
         List<Kart> karts = new ArrayList<>();
         // Players start at the back.
         for (int i = 0; i < setup.drivers.size(); i++) {
-            karts.add(race.addKart(setup.drivers.get(setup.drivers.size() - 1 - i).stats));
+            Driver driver = setup.drivers.get(setup.drivers.size() - 1 - i);
+            karts.add(race.addKart(driver.stats, driver.ability));
         }
-        List<monkeykart.view.Driver> drivers = new ArrayList<>(setup.drivers);
+        List<Driver> drivers = new ArrayList<>(setup.drivers);
         java.util.Collections.reverse(drivers);
         int computers = karts.size() - setup.players;
         for (int i = 0; i < computers; i++) {
@@ -218,6 +221,9 @@ public final class RaceState extends BaseAppState {
 
     private void shakeCamera(RaceEvent event) {
         switch (event.type) {
+            case ABILITY_USED:
+                chase.shake(player.ability == Ability.CHEST_DRUM ? 0.8f : 0.15f);
+                break;
             case SPIN_OUT:
                 chase.shake(1f);
                 break;

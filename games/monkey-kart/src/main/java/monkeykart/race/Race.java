@@ -22,6 +22,7 @@ public final class Race {
     private static final float ROLL_TIME = 1.4f;
     private static final float COCONUT_SPEED = 40f;
     private static final float PARROT_SPEED = 38f;
+    private static final float DRUM_REACH = 14f;
 
     private final Track track;
     private final List<Kart> karts = new ArrayList<>();
@@ -29,6 +30,8 @@ public final class Race {
     private final List<ComputerDriver> computers = new ArrayList<>();
     private final List<Projectile> projectiles = new ArrayList<>();
     private final List<ItemBox> boxes = new ArrayList<>();
+    private final List<Mango> mangoes = new ArrayList<>();
+    private final List<Gadget> gadgets = new ArrayList<>();
     private final List<RaceEvent> events = new ArrayList<>();
     private final Random random;
     private final Vector3f temp = new Vector3f();
@@ -51,11 +54,22 @@ public final class Race {
                 boxes.add(box);
             }
         }
+        for (TrackDefinition.MangoRow row : track.definition().mangoes) {
+            for (int i = 0; i < row.count; i++) {
+                float t = row.count == 1 ? 0f : i / (row.count - 1f);
+                float distance = row.at * track.length() + i * row.spacing;
+                float side = (row.from + (row.to - row.from) * t) * track.halfWidth(distance);
+                Mango mango = new Mango();
+                track.point(distance, side, mango.position);
+                mango.position.y = track.roadHeight(distance, side) + 0.6f + row.arc * 4f * t * (1f - t);
+                mangoes.add(mango);
+            }
+        }
     }
 
     /** Adds a kart on the next free starting place. */
-    public Kart addKart(KartStats stats) {
-        Kart kart = new Kart(karts.size(), stats);
+    public Kart addKart(KartStats stats, Ability ability) {
+        Kart kart = new Kart(karts.size(), stats, ability);
         int place = karts.size();
         float distance = track.gridDistance(place);
         kart.placeAt(track, distance, track.gridSide(place));
@@ -92,6 +106,14 @@ public final class Race {
 
     public List<ItemBox> boxes() {
         return Collections.unmodifiableList(boxes);
+    }
+
+    public List<Mango> mangoes() {
+        return Collections.unmodifiableList(mangoes);
+    }
+
+    public List<Gadget> gadgets() {
+        return Collections.unmodifiableList(gadgets);
     }
 
     /** @return what happened since the last {@link #clearEvents()} */
@@ -149,12 +171,16 @@ public final class Race {
         for (Kart kart : karts) {
             kart.step(this, STEP);
             stepItem(kart);
+            stepAbility(kart);
             // One press uses one item, however many steps a frame takes.
             kart.input.useItem = false;
+            kart.input.useAbility = false;
             countLaps(kart);
         }
         collideKarts();
         stepBoxes();
+        stepMangoes();
+        stepGadgets();
         stepProjectiles();
         rank();
     }
@@ -209,6 +235,7 @@ public final class Race {
             kart.finishTime = clock;
             kart.item = null;
             kart.itemRoll = 0f;
+            kart.lantern = 0f;
             finishers++;
             kart.finishPlace = finishers;
             emit(RaceEvent.Type.FINISH, kart, null, kart.position, finishers);
@@ -247,6 +274,9 @@ public final class Race {
         float ez = b.position.z - a.position.z;
         float distance = FastMath.sqrt(ex * ex + ez * ez);
         if (distance >= 2f * Kart.RADIUS) {
+            if (distance < 2.7f && a.closeCallTime <= 0f && b.closeCallTime <= 0f && isRunning()) {
+                closeCall(a, b);
+            }
             return;
         }
         if (distance < 1e-3f) {
@@ -256,8 +286,8 @@ public final class Race {
         }
         float nx = ex / distance;
         float nz = ez / distance;
-        float massA = a.stats.weight * (a.chargeTime > 0f ? 20f : 1f);
-        float massB = b.stats.weight * (b.chargeTime > 0f ? 20f : 1f);
+        float massA = massOf(a);
+        float massB = massOf(b);
         float shareA = massB / (massA + massB);
         float overlap = 2f * Kart.RADIUS - distance;
         a.position.x -= nx * overlap * shareA;
@@ -275,13 +305,195 @@ public final class Race {
             a.hit(this);
         }
         // A small extra push makes light touches readable.
-        float impulse = closing * 1.4f + 1.2f;
+        boolean bouncy = a.uses(Ability.NOSE_BALLOON) || b.uses(Ability.NOSE_BALLOON);
+        float impulse = bouncy ? closing * 2f + 7f : closing * 1.4f + 1.2f;
         a.velocity.x -= nx * impulse * shareA;
         a.velocity.z -= nz * impulse * shareA;
         b.velocity.x += nx * impulse * (1f - shareA);
         b.velocity.z += nz * impulse * (1f - shareA);
         if (closing > 1.5f) {
             emit(RaceEvent.Type.KART_HIT, a, null, a.position, closing);
+        }
+    }
+
+    private static float massOf(Kart kart) {
+        return kart.stats.weight * (kart.chargeTime > 0f ? 20f : kart.uses(Ability.NOSE_BALLOON) ? 6f : 1f);
+    }
+
+    /** Overtaking with little room fills the lantern of the faster kart. */
+    private void closeCall(Kart a, Kart b) {
+        float difference = a.speed() - b.speed();
+        Kart faster = difference > 0f ? a : b;
+        if (Math.abs(difference) > 5f && faster.controllable()) {
+            a.closeCallTime = 1.5f;
+            b.closeCallTime = 1.5f;
+            faster.light(this, 0.12f);
+            emit(RaceEvent.Type.CLOSE_CALL, faster, null, faster.position, 1f);
+        }
+    }
+
+    private void stepMangoes() {
+        for (Mango mango : mangoes) {
+            if (mango.away > 0f) {
+                mango.away = Math.max(0f, mango.away - STEP);
+                continue;
+            }
+            for (Kart kart : karts) {
+                if (touches(kart, mango.position, 1.5f, 1.7f)) {
+                    mango.away = 8f;
+                    kart.light(this, 0.09f);
+                    emit(RaceEvent.Type.MANGO_TAKEN, kart, null, mango.position, 1f);
+                    break;
+                }
+            }
+        }
+    }
+
+    private static boolean touches(Kart kart, Vector3f position, float reach, float height) {
+        float ex = kart.position.x - position.x;
+        float ez = kart.position.z - position.z;
+        return ex * ex + ez * ez < reach * reach && kart.rescueTime <= 0f
+                && Math.abs(kart.position.y + 0.4f - position.y) < height;
+    }
+
+    private void stepGadgets() {
+        for (Gadget gadget : gadgets) {
+            gadget.age += STEP;
+            gadget.gone |= gadget.age > Gadget.LIFE;
+            for (Kart kart : karts) {
+                if (!gadget.gone && kart.grounded && gadget.age > 0.5f && touches(kart, gadget.position, 1.7f, 1f)
+                        && FastMath.cos(kart.yaw - gadget.yaw) > 0.3f) {
+                    kart.grounded = false;
+                    kart.velocity.y = 8.5f;
+                    kart.boost(this, kart == gadget.owner ? 1.6f : 0.8f);
+                    emit(RaceEvent.Type.GADGET_USED, kart, null, gadget.position, 1f);
+                }
+            }
+        }
+        gadgets.removeIf(g -> g.gone);
+    }
+
+    private void stepAbility(Kart kart) {
+        if (kart.hooked != null) {
+            Kart other = kart.hooked;
+            boolean lost = other.rescueTime > 0f || other.position.distanceSquared(kart.position) > 60f * 60f;
+            if (lost || track.ahead(kart.place.distance, other.place.distance) < 1.5f) {
+                kart.endAbility(this);
+                if (!lost) {
+                    kart.boost(this, 1f);
+                }
+            }
+        }
+        if (kart.uses(Ability.STRIPE_RUSH)) {
+            for (Kart other : karts) {
+                float gap = track.ahead(other.place.distance, kart.place.distance);
+                if (other != kart && gap > 0f && gap < 32f) {
+                    other.draftTime = 0.4f;
+                }
+            }
+        }
+        if (!kart.input.useAbility || kart.finished || !isRunning() || !kart.controllable()) {
+            return;
+        }
+        Kart target = targetOf(kart);
+        boolean needsTarget = kart.ability == Ability.TAIL_HOOK || kart.ability == Ability.HAT_TRICK
+                || kart.ability == Ability.SNATCH;
+        if (kart.lantern < 1f || kart.abilityTime > 0f || needsTarget && target == null) {
+            emit(RaceEvent.Type.ABILITY_REFUSED, kart, null, kart.position, 1f);
+            return;
+        }
+        kart.lantern = 0f;
+        kart.abilityTime = kart.ability.seconds;
+        emit(RaceEvent.Type.ABILITY_USED, kart, null, kart.position, 1f);
+        use(kart, target);
+    }
+
+    /** @return the kart that the ability of a kart would work on now, or null */
+    public Kart targetOf(Kart kart) {
+        float reach;
+        switch (kart.ability) {
+            case TAIL_HOOK:
+                reach = 40f;
+                break;
+            case HAT_TRICK:
+                reach = 45f;
+                break;
+            case SNATCH:
+                reach = 20f;
+                break;
+            default:
+                return null;
+        }
+        Kart best = null;
+        for (Kart other : karts) {
+            if (other == kart || other.finished || other.rescueTime > 0f) {
+                continue;
+            }
+            float gap = track.ahead(kart.place.distance, other.place.distance);
+            float distance = Math.abs(gap);
+            if (kart.ability == Ability.SNATCH ? other.item == null || other.itemRoll > 0f : gap < 4f) {
+                continue;
+            }
+            if (distance < reach) {
+                reach = distance;
+                best = other;
+            }
+        }
+        return best;
+    }
+
+    private void use(Kart kart, Kart target) {
+        switch (kart.ability) {
+            case CHEST_DRUM:
+                for (Kart other : karts) {
+                    temp.set(other.position).subtractLocal(kart.position);
+                    float distance = temp.length();
+                    if (other != kart && distance < DRUM_REACH && other.rescueTime <= 0f
+                            && other.chargeTime <= 0f && !other.uses(Ability.NOSE_BALLOON)) {
+                        temp.y = 0f;
+                        temp.normalizeLocal().multLocal(13f * (1.15f - distance / DRUM_REACH));
+                        other.velocity.addLocal(temp.x, 0f, temp.z);
+                        if (other.grounded) {
+                            other.grounded = false;
+                            other.velocity.y = 4.5f;
+                        }
+                        other.slowTime = Math.max(other.slowTime, 0.7f);
+                        other.endAbility(this);
+                    }
+                }
+                for (Projectile p : projectiles) {
+                    if (p.position.distance(kart.position) < DRUM_REACH) {
+                        p.gone = true;
+                        emit(RaceEvent.Type.BOUNCE, null, p.type, p.position, 1f);
+                    }
+                }
+                break;
+            case QUICK_FIX:
+                Gadget gadget = new Gadget(kart);
+                kart.forward(temp);
+                float distance = kart.place.distance - 3f;
+                track.point(distance, kart.place.side, gadget.position);
+                track.direction(distance, temp);
+                gadget.yaw = FastMath.atan2(temp.x, temp.z);
+                gadgets.add(gadget);
+                kart.boost(this, 1.2f);
+                break;
+            case TAIL_HOOK:
+                kart.hooked = target;
+                break;
+            case HAT_TRICK:
+                kart.trade(track, target);
+                emit(RaceEvent.Type.ROBBED, target, null, target.position, 1f);
+                break;
+            case SNATCH:
+                kart.item = target.item;
+                kart.itemRoll = 0f;
+                target.item = null;
+                emit(RaceEvent.Type.ROBBED, target, kart.item, target.position, 1f);
+                emit(RaceEvent.Type.ITEM_READY, kart, kart.item, kart.position, 1f);
+                break;
+            default:
+                break;
         }
     }
 
@@ -296,6 +508,7 @@ public final class Race {
                 float ez = kart.position.z - box.position.z;
                 if (ex * ex + ez * ez < 1.9f && Math.abs(kart.position.y - box.position.y) < 2f) {
                     box.away = 3f;
+                    kart.light(this, 0.06f);
                     emit(RaceEvent.Type.BOX_TAKEN, kart, null, box.position, 1f);
                     if (kart.item == null && !kart.finished) {
                         float standing = karts.size() < 2 ? 0f
@@ -326,6 +539,14 @@ public final class Race {
             kart.item = null;
             use(kart, item);
         }
+    }
+
+    /** Uses the ability of a kart at once, for tests and debugging. */
+    public void useAbility(Kart kart) {
+        kart.light(this, 1f);
+        kart.input.useAbility = true;
+        stepAbility(kart);
+        kart.input.useAbility = false;
     }
 
     /** Gives a kart an item at once, for tests and debugging. */
@@ -529,7 +750,19 @@ public final class Race {
             float ex = kart.position.x - p.position.x;
             float ey = kart.position.y + 0.4f - p.position.y;
             float ez = kart.position.z - p.position.z;
-            if (ex * ex + ez * ez < 1.6f && Math.abs(ey) < 1.3f) {
+            float reach = p.resting ? 0.95f : 1.3f;
+            if (ex * ex + ez * ez < 1.6f && Math.abs(ey) < reach) {
+                if (kart.uses(Ability.NOSE_BALLOON)) {
+                    // Back to where it came from.
+                    p.velocity.multLocal(-1f, 1f, -1f).addLocal(kart.velocity.x * 1.4f, 0f, kart.velocity.z * 1.4f);
+                    p.velocity.y = Math.max(p.velocity.y, p.type == ItemType.BANANA_PEEL ? 8f : 0f);
+                    p.resting = false;
+                    p.owner = kart;
+                    p.target = null;
+                    p.age = 0f;
+                    emit(RaceEvent.Type.BOUNCE, null, p.type, p.position, 1f);
+                    return;
+                }
                 kart.hit(this);
                 p.gone = true;
                 return;
