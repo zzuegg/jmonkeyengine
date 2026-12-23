@@ -36,6 +36,7 @@ import com.jme3.asset.AssetKey;
 import com.jme3.asset.AssetManager;
 import com.jme3.audio.AudioData;
 import com.jme3.audio.AudioKey;
+import com.jme3.audio.AudioStream;
 import com.jme3.system.JmeSystem;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -44,8 +45,10 @@ import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
@@ -63,6 +66,28 @@ public class WAVLoaderTest {
 
         assertEquals(1.75f, load(file, true).getDuration(), 1e-4f);
         assertEquals(1.75f, load(file, false).getDuration(), 1e-4f);
+    }
+
+    @Test
+    public void streamEndsWithTheSoundData() throws IOException {
+        byte[] sound = samples(100);
+        byte[] file = riff(format(1, 16), chunk("data", sound), chunk("LIST", new byte[500]));
+        AudioStream stream = (AudioStream) load(file, true);
+
+        assertArrayEquals(sound, readAll(stream));
+        // The same after starting over.
+        stream.setTime(0);
+        assertArrayEquals(sound, readAll(stream));
+    }
+
+    @Test
+    public void streamWithoutKnownSizeIsReadToItsEnd() throws IOException {
+        byte[] sound = samples(100);
+        byte[] file = riff(format(1, 16), chunk("data", sound));
+        int sizePosition = file.length - sound.length - 4;
+        Arrays.fill(file, sizePosition, sizePosition + 4, (byte) 0);
+
+        assertArrayEquals(sound, readAll((AudioStream) load(file, true)));
     }
 
     private AudioData load(byte[] file, boolean stream) throws IOException {
@@ -85,6 +110,16 @@ public class WAVLoaderTest {
                 };
             }
         });
+    }
+
+    private static byte[] readAll(AudioStream stream) {
+        byte[] buffer = new byte[10000];
+        int size = 0;
+        int read;
+        while ((read = stream.readSamples(buffer, size, buffer.length - size)) > 0) {
+            size += read;
+        }
+        return Arrays.copyOf(buffer, size);
     }
 
     private static byte[] samples(int count) {
