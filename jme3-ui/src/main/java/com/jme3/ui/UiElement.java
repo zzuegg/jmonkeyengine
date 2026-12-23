@@ -1043,7 +1043,7 @@ public class UiElement extends Node implements Styleable {
      *
      * @return the radii: top left, top right, bottom right, bottom left
      */
-    protected final float[] getCornerRadii() {
+    public final float[] getCornerRadii() {
         float base = Math.min(width, height);
         return new float[]{style.get(Styles.BORDER_TOP_LEFT_RADIUS).resolve(base, 0),
             style.get(Styles.BORDER_TOP_RIGHT_RADIUS).resolve(base, 0),
