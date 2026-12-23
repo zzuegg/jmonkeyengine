@@ -269,8 +269,9 @@ class TestDecals {
                     side.placeOn(new Vector3f(2f, 0f, 0f), Vector3f.UNIT_X, 0f);
                     root.attachChild(side);
                     Decal old = onFloor(material, 1f, 0f, 2f);
-                    old.setLifetime(100f, 10f);
-                    old.setAge(95f);
+                    // It ages while shaders are compiled, so that must not matter.
+                    old.setLifetime(10000f, 1000f);
+                    old.setAge(9500f);
                     root.attachChild(old);
                     Decal far = onFloor(material, 1f, 2f, 2f);
                     far.setMaxDistance(10f);

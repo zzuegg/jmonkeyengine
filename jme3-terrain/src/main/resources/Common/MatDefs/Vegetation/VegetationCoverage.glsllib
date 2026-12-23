@@ -123,8 +123,8 @@ bool Vegetation_isBackSide(vec3 normal, vec3 toCamera) {
     float Impostor_getDepth(vec3 position) {
         vec4 projected = g_ViewProjectionMatrix * vec4(position, 1.0);
         float depth = projected.z / projected.w;
-        return clamp(0.5 * (gl_DepthRange.diff * depth + gl_DepthRange.near + gl_DepthRange.far),
-                0.0, 1.0);
+        // This assumes the usual depth range, because Vulkan has no gl_DepthRange.
+        return clamp(0.5 * depth + 0.5, 0.0, 1.0);
     }
 #elif defined(VEGETATION_ALPHA) && defined(BASECOLORMAP)
     #define VEGETATION_HAS_ALPHA
