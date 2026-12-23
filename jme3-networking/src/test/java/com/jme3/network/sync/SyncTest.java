@@ -615,6 +615,145 @@ public class SyncTest {
         assertFalse(player.added.size() > 1);
     }
 
+    /** Mostly even frames, but some take several times as long, and a few much longer. */
+    private java.util.function.DoubleSupplier unevenFrames(double normal, double worst) {
+        return () -> {
+            int dice = game.random.nextInt(200);
+            return dice == 0 ? worst * (0.5 + game.random.nextDouble() / 2)
+                    : dice < 15 ? normal * (2 + game.random.nextInt(3))
+                    : normal * (0.7 + 0.6 * game.random.nextDouble());
+        };
+    }
+
+    /** What the players of a race notice. */
+    private static final class Experience {
+        double worstError;
+        double worstOwnJump;
+        int frames;
+        int badFrames;
+        double realInputs;
+        int corrections;
+        double lastView = Double.NaN;
+        double lastOwn = Double.NaN;
+        double lastTime;
+    }
+
+    private Experience play(double hostWorst, double clientWorst, double delay, double jitter, double loss,
+            boolean outages) {
+        HostedObject other = game.server.create(THING);
+        java.util.function.IntToDoubleFunction path = tick -> 8 * Math.sin(tick / 90.0);
+        game.step = tick -> moveTo(other, (float) path.applyAsDouble(tick));
+        VirtualGame.Player player = game.join(60);
+        player.link(delay, jitter, loss);
+        player.up.duplicates = 0.02;
+        player.down.duplicates = 0.02;
+        Driver driver = new Driver();
+        drive(player, driver);
+        game.run(4);
+
+        if (hostWorst > 0) {
+            game.serverFrames = unevenFrames(1 / 60.0, hostWorst);
+        }
+        if (clientWorst > 0) {
+            player.frameTimes = unevenFrames(1 / 60.0, clientWorst);
+        }
+        Experience result = new Experience();
+        player.frame = () -> {
+            if (game.random.nextInt(40) == 0) {
+                driver.throttle = game.random.nextFloat() * 2 - 1;
+            }
+            RemoteObject remote = player.sync.getObject(other.getId());
+            double view = player.sync.getViewTick();
+            double x = x(remote.getValues());
+            double own = x(player.sync.getPrediction().getValues());
+            double low = Math.floor(view);
+            double right = path.applyAsDouble((int) low)
+                    + (path.applyAsDouble((int) low + 1) - path.applyAsDouble((int) low)) * (view - low);
+            double error = Math.abs(x - right);
+            result.frames++;
+            result.worstError = Math.max(result.worstError, error);
+            if (error > 0.3) {
+                result.badFrames++;
+            }
+            if (!Double.isNaN(result.lastView)) {
+                assertTrue(view >= result.lastView - 60 && Double.isFinite(own));
+                double seconds = game.time - result.lastTime;
+                // what is more than the movement of about 20 units per second
+                result.worstOwnJump = Math.max(result.worstOwnJump,
+                        Math.abs(own - result.lastOwn) - 22 * seconds);
+            }
+            result.lastTime = game.time;
+            result.lastView = view;
+            result.lastOwn = own;
+        };
+        inputs = 0;
+        realInputs = 0;
+        int before = player.sync.getPrediction().getCorrections();
+        for (int i = 0; i < 12; i++) {
+            game.run(5);
+            if (outages) {
+                player.up.cut = true;
+                player.down.cut = true;
+                game.run(0.4);
+                player.up.cut = false;
+                player.down.cut = false;
+            }
+        }
+        result.realInputs = realInputs / (double) inputs;
+        result.corrections = player.sync.getPrediction().getCorrections() - before;
+        // whatever happened, it must recover completely
+        game.serverFrames = null;
+        player.frameTimes = () -> 1 / 60.0;
+        player.link(delay, 0, 0);
+        game.run(8);
+        inputs = 0;
+        realInputs = 0;
+        result.lastView = Double.NaN;
+        double worst = result.worstError;
+        result.worstError = 0;
+        game.run(3);
+        assertTrue(realInputs > inputs * 0.99, "after it: " + realInputs + " of " + inputs);
+        assertTrue(result.worstError < 0.1, "after it: " + result.worstError);
+        result.worstError = worst;
+        return result;
+    }
+
+    @Test
+    public void testBadNetwork() {
+        Experience result = play(0, 0, 0.06, 0.03, 0.05, false);
+        assertTrue(result.realInputs > 0.99, "inputs " + result.realInputs);
+        assertTrue(result.worstError < 0.1, "error " + result.worstError);
+        assertTrue(result.corrections < 5, "corrections " + result.corrections);
+    }
+
+    @Test
+    public void testDroppedFramesOnTheClient() {
+        Experience result = play(0, 0.5, 0.06, 0.03, 0.05, false);
+        // what the player does during a frozen picture can't arrive in time
+        assertTrue(result.realInputs > 0.9, "inputs " + result.realInputs);
+        assertTrue(result.worstError < 0.8, "error " + result.worstError);
+        assertTrue(result.worstOwnJump < 0.5, "jump " + result.worstOwnJump);
+        assertTrue(result.corrections < 15, "corrections " + result.corrections);
+    }
+
+    @Test
+    public void testDroppedFramesOnTheHost() {
+        Experience result = play(0.5, 0, 0.06, 0.03, 0.05, false);
+        assertTrue(result.realInputs > 0.99, "inputs " + result.realInputs);
+        assertTrue(result.badFrames < result.frames * 0.01, "bad frames " + result.badFrames);
+        assertTrue(result.worstError < 0.5, "error " + result.worstError);
+        assertTrue(result.worstOwnJump < 0.1, "jump " + result.worstOwnJump);
+        assertTrue(result.corrections < 5, "corrections " + result.corrections);
+    }
+
+    @Test
+    public void testDroppedFramesEverywhereOnABadNetwork() {
+        Experience result = play(0.5, 0.5, 0.06, 0.03, 0.05, true);
+        assertTrue(result.realInputs > 0.85, "inputs " + result.realInputs);
+        assertTrue(result.badFrames < result.frames * 0.03, "bad frames " + result.badFrames);
+        assertTrue(result.worstError < 1, "error " + result.worstError);
+    }
+
     @Test
     public void testPredictionWithSlowFrames() {
         VirtualGame.Player player = game.join(15);

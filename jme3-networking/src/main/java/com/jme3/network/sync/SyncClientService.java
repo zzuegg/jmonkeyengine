@@ -522,12 +522,15 @@ public class SyncClientService extends AbstractClientService
         double reserve = protocol.getTicksPerUpdate() * (1 + Math.min(1, loss * 20));
         double target = time * rate - delays.get() - reserve;
         double error = target - viewTick;
-        if (!viewing || Math.abs(error) > rate * 0.5) {
+        if (!viewing || Math.abs(error) > rate) {
             viewing = true;
             viewTick = target;
         } else {
-            viewTick += seconds * rate * (1 + Math.max(-0.1, Math.min(0.1, 2 * error / rate)));
+            viewTick += seconds * rate * (1 + Math.max(-0.5, Math.min(0.5, 2 * error / rate)));
         }
+        // If the server or the network stands still, so does the picture. It
+        // then goes on from there, instead of jumping to where it would be.
+        viewTick = Math.min(viewTick, newestTick + maxExtrapolation * rate);
     }
 
     private void updateObjects(double seconds) {
