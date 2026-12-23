@@ -28,6 +28,7 @@ uniform sampler2D m_Detail2;
 uniform sampler2D m_Color3;
 uniform sampler2D m_Detail3;
 uniform vec4 m_Repeat;
+uniform float m_Wet;
 
 varying vec4 Color;
 
@@ -74,6 +75,11 @@ void main() {
     vec4 detail = detail0 * weights.x + detail1 * weights.y + detail2 * weights.z + detail3 * weights.w;
     surface.roughness = clamp(detail.b, 0.2, 1.0);
     surface.ao = vec3(0.6 + 0.4 * smoothstep(0.0, 0.5, detail.a));
+    // Water darkens the ground, and fills the low places of the road until they are smooth.
+    float puddle = m_Wet * weights.x * (1.0 - smoothstep(0.35, 0.75, detail.a)) * smoothstep(0.6, 0.95, n.y);
+    surface.albedo *= 1.0 - 0.4 * m_Wet;
+    surface.roughness = mix(surface.roughness * (1.0 - 0.35 * m_Wet), 0.12, puddle * 0.8);
+    detail.xy = mix(detail.xy, vec2(0.5), puddle);
     vec2 slope = (detail.xy * 2.0 - 1.0) * (1.0 - 0.6 * far);
     surface.normal = normalize(n + vec3(slope.x, 0.0, -slope.y));
 

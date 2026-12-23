@@ -1,5 +1,7 @@
 package org.jmonkeyengine.games.jaime.save;
 
+import java.util.Map;
+import java.util.TreeMap;
 import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
 
 /** What the player likes. Belongs to the computer and not to a saved game. */
@@ -24,12 +26,18 @@ public final class Options {
     /** Enemies and falls cost nothing, and the glow for abilities lasts longer. */
     public boolean gentle;
 
+    /** Keys and buttons that the player has changed. */
+    public Map<String, String> controls = new TreeMap<>();
+
     /** Repairs values that can't be right, for example after someone edited the file. */
     void check() {
         cameraSpeed = clamp(cameraSpeed, .25f, 3, 1);
         soundVolume = clamp(soundVolume, 0, 1, .9f);
         musicVolume = clamp(musicVolume, 0, 1, .6f);
         textScale = clamp(textScale, 1, LARGEST_TEXT, 1);
+        if (controls == null) {
+            controls = new TreeMap<>();
+        }
         if (quality == null) {
             quality = Quality.HIGH;
         }

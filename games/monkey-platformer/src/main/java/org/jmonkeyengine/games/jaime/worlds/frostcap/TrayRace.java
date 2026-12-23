@@ -289,7 +289,7 @@ final class TrayRace extends Entity {
         seated = false;
         hits = 0;
         puppet.play("Crouch", .25f);
-        session.hint("On the stripes, hold the ability button!");
+        session.hint("On the stripes, hold {ability}!");
     }
 
     private void count(Session session) {

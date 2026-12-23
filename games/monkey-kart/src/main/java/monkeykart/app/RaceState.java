@@ -206,7 +206,7 @@ public final class RaceState extends BaseAppState {
         race.clearEvents();
         if (player.finished && !lapOffered) {
             lapOffered = true;
-            if (race.heist() == null) {
+            if (race.heist() == null && race.meddler() == null) {
                 records.offerLap(setup.track, race.track(), player.bestLap);
                 records.save();
             }
@@ -224,6 +224,8 @@ public final class RaceState extends BaseAppState {
             names.update(camera, view::position, display.scale(), records.isOn("large") ? Menus.LARGE_TEXT : 1f);
         }
         updateDisplay(tpf);
+        view.surround(tpf, getApplication().getCamera().getLocation());
+        scene.view().setWet(view.wetness());
         if (sounds != null) {
             sounds.update(tpf);
             Camera camera = getApplication().getCamera();

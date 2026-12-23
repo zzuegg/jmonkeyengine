@@ -12,7 +12,7 @@ import monkeykart.view.Driver;
 /** What to race: the track, the drivers and who controls them. */
 public final class RaceSetup {
     /** What the race is about. */
-    public enum Mode { RACE, TIME_TRIAL, CUP, ONLINE, HEIST }
+    public enum Mode { RACE, TIME_TRIAL, CUP, ONLINE, HEIST, MEDDLER }
 
     /** How many karts race. */
     public static final int FIELD = 8;
@@ -80,6 +80,8 @@ public final class RaceSetup {
         }
         if (mode == Mode.HEIST) {
             race.startHeist();
+        } else if (mode == Mode.MEDDLER) {
+            race.startMeddler();
         }
         return race;
     }

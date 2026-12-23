@@ -55,6 +55,8 @@ public final class RaceView {
     private final ParcelView parcel;
     /** Null without a heist. */
     private final HeistView heist;
+    /** Null without cards. */
+    private final MeddlerView meddler;
     private final List<GumView> gums = new ArrayList<>();
     /** One kart of the pair that each strand is between, or null. */
     private final List<Kart> gumOwners = new ArrayList<>();
@@ -114,6 +116,7 @@ public final class RaceView {
         gadgetModel.setShadowMode(ShadowMode.CastAndReceive);
         parcel = new ParcelView(models, node);
         heist = race.heist() == null ? null : new HeistView(models, node, race.heist());
+        meddler = race.meddler() == null ? null : new MeddlerView(assets, node, race.meddler(), karts);
         for (int i = 0; i < race.karts().size() / 2; i++) {
             GumView gum = new GumView(models);
             gums.add(gum);
@@ -224,6 +227,9 @@ public final class RaceView {
                 burst(event.position, 2f, new ColorRGBA(1f, 0.5f, 0.12f, 1f));
                 burst(event.position, 2.6f, new ColorRGBA(1f, 0.9f, 0.5f, 1f));
                 break;
+            case CARD_PLAYED:
+                burst(event.position, 1.4f, new ColorRGBA(1f, 0.85f, 0.35f, 1f));
+                break;
             case GUMMED:
             case GUM_TORN:
                 burst(event.position, 0.6f, new ColorRGBA(1f, 0.3f, 0.55f, 1f));
@@ -315,6 +321,18 @@ public final class RaceView {
         if (bridge != null) {
             bridge.hide(model);
         }
+    }
+
+    /** Moves what surrounds the camera, once it is known where that is. */
+    public void surround(float tpf, Vector3f camera) {
+        if (meddler != null) {
+            meddler.update(tpf, camera);
+        }
+    }
+
+    /** @return from 0 to 1, how much it rains */
+    public float wetness() {
+        return meddler == null ? 0f : meddler.wetness();
     }
 
     /** @return where the golden mango of a heist is drawn */

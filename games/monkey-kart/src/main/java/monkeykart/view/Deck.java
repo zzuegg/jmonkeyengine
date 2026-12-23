@@ -39,6 +39,11 @@ final class Deck {
         return material;
     }
 
+    /** @return what the driving surface is made of */
+    Material planks() {
+        return planks;
+    }
+
     void build(int number, Node parent) {
         Node node = new Node("Deck");
         float length = number == 0 ? track.length() : track.sideRoadLength(number - 1);

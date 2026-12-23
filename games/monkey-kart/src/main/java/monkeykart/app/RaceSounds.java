@@ -177,6 +177,12 @@ final class RaceSounds {
             case HEIST_DELIVERED:
                 play(isOurs(event.kart) ? "HeistPoint" : "HeistAgainst", 0.9f, 1f, null);
                 break;
+            case CARDS_DEALT:
+                play("CardsDealt", own ? 0.9f : 0.4f, 1f, null);
+                break;
+            case CARD_PLAYED:
+                play("CardPlayed", 0.9f, 1f, null);
+                break;
             case PARCEL_SENT:
                 play("Toucan", own ? 0.8f : 0.5f, event);
                 break;
