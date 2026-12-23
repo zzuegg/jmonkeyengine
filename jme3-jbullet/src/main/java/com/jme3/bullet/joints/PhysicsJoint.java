@@ -126,6 +126,7 @@ public abstract class PhysicsJoint implements Savable {
         capsule.write(nodeB, "nodeB", null);
         capsule.write(pivotA, "pivotA", null);
         capsule.write(pivotB, "pivotB", null);
+        capsule.write(collisionBetweenLinkedBodys, "collisionBetweenLinkedBodys", true);
     }
 
     @Override
@@ -135,6 +136,7 @@ public abstract class PhysicsJoint implements Savable {
         this.nodeB = (PhysicsRigidBody) capsule.readSavable("nodeB", null);
         this.pivotA = (Vector3f) capsule.readSavable("pivotA", new Vector3f());
         this.pivotB = (Vector3f) capsule.readSavable("pivotB", new Vector3f());
+        this.collisionBetweenLinkedBodys = capsule.readBoolean("collisionBetweenLinkedBodys", true);
     }
 
 }
