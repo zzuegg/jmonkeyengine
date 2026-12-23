@@ -60,7 +60,7 @@ final class LocalNetwork {
     interface Answer {
 
         /** Returns null to stay silent. */
-        Map<String, Object> answer(Map<String, Object> question);
+        Map<String, Object> answer(Map<String, Object> question, InetAddress source);
     }
 
     private final DatagramSocket socket;
@@ -84,7 +84,7 @@ final class LocalNetwork {
             throw e;
         }
         return new LocalNetwork(socket, "Local games", (question, source) -> {
-            Map<String, Object> message = answer.answer(question);
+            Map<String, Object> message = answer.answer(question, source.getAddress());
             if (message != null) {
                 send(socket, message, source);
             }

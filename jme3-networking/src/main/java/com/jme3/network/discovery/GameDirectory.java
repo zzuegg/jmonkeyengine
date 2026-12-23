@@ -45,6 +45,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -109,6 +110,7 @@ public final class GameDirectory implements AutoCloseable {
     private static final long ANSWER_TIME = 12_000;
     private static final long OFFER_INTERVAL = 2000;
     private static final int RECONNECT_PAUSE = 1000;
+    private static final int MAX_LOCAL_ADDRESSES = 4;
     private static final int CHECK_SECONDS = 5;
 
     /** A game that was seen, on the internet or nearby or both. */
@@ -116,7 +118,8 @@ public final class GameDirectory implements AutoCloseable {
         GameListing listing;
         long eventTime = Long.MIN_VALUE;
         GameListing local;
-        long localSeen;
+        /** From where it answered, and when. */
+        final Map<InetSocketAddress, Long> localSeen = new LinkedHashMap<>();
     }
 
     private static final class Threads implements ThreadFactory {
@@ -255,6 +258,9 @@ public final class GameDirectory implements AutoCloseable {
                 }
             }
         }
+        if (nostr != null) {
+            nostr.retryRefused();
+        }
         if (closed && leaving.isEmpty()) {
             executor.shutdown();
             slowTasks.shutdown();
@@ -331,7 +337,7 @@ public final class GameDirectory implements AutoCloseable {
         Map<String, Object> map = Json.parseObject(event.content);
         // An empty one means that the game was closed
         GameListing listing = map.isEmpty() ? null
-                : new GameListing(event.publicKey, GameInfo.parse(map), null, null);
+                : new GameListing(event.publicKey, GameInfo.parse(map), Collections.emptyList(), null);
         synchronized (found) {
             Found entry = found.get(event.publicKey);
             if (entry == null) {
@@ -399,12 +405,12 @@ public final class GameDirectory implements AutoCloseable {
                 entry = new Found();
                 found.put(listing.getId(), entry);
             }
-            // Somebody may repeat the answers of a host, so the first address counts while it answers
-            if (entry.local == null || entry.local.address.equals(listing.address)
-                    || System.nanoTime() - entry.localSeen > LOCAL_LIFETIME * 1_000_000) {
-                entry.local = listing;
-                entry.localSeen = System.nanoTime();
+            InetSocketAddress address = listing.addresses.get(0);
+            if (entry.localSeen.size() < MAX_LOCAL_ADDRESSES || entry.localSeen.containsKey(address)) {
+                entry.localSeen.put(address, System.nanoTime());
             }
+            entry.local = new GameListing(listing.getId(), listing.getInfo(),
+                    new ArrayList<>(entry.localSeen.keySet()), listing.serverKey);
         }
     }
 
@@ -440,7 +446,7 @@ public final class GameDirectory implements AutoCloseable {
             throw new IllegalArgumentException("Not a port: " + port);
         }
         return new GameListing(event.publicKey, GameInfo.parse(Json.object(content.get("info"))),
-                new InetSocketAddress(source.getAddress(), (int) port),
+                Collections.singletonList(new InetSocketAddress(source.getAddress(), (int) port)),
                 Base64.getDecoder().decode(Json.string(content.get("key"))));
     }
 
@@ -448,7 +454,8 @@ public final class GameDirectory implements AutoCloseable {
         long localNow = System.nanoTime();
         for (Iterator<Found> i = found.values().iterator(); i.hasNext();) {
             Found entry = i.next();
-            if (entry.local != null && localNow - entry.localSeen > LOCAL_LIFETIME * 1_000_000) {
+            entry.localSeen.values().removeIf(seen -> localNow - seen > LOCAL_LIFETIME * 1_000_000);
+            if (entry.localSeen.isEmpty()) {
                 entry.local = null;
             }
             boolean old = entry.eventTime < now - HostedGame.LIFETIME_SECONDS;
@@ -564,19 +571,22 @@ public final class GameDirectory implements AutoCloseable {
                                 closedGames.add(event.publicKey);
                             } else if (event.time > newest[0]) {
                                 newest[0] = event.time;
-                                results.add(new GameListing(event.publicKey, GameInfo.parse(map), null, null));
+                                results.add(new GameListing(event.publicKey, GameInfo.parse(map), Collections.emptyList(), null));
                             }
                         });
             }
             long end = System.nanoTime() + SEARCH_TIME * 1_000_000;
             GameListing remote = null;
             while (System.nanoTime() - end < 0) {
+                if (internet != null) {
+                    internet.retryRefused();
+                }
                 if (local != null) {
                     local.ask(localQuestion(code.room, nonce), settings.getLocalPort());
                 }
                 GameListing result = results.poll(remote == null ? 1000 : 300, TimeUnit.MILLISECONDS);
                 if (result != null && result.isLocal()) {
-                    return result;
+                    return collect(result, results);
                 }
                 if (result != null) {
                     // the same game may answer nearby a moment later
@@ -593,6 +603,10 @@ public final class GameDirectory implements AutoCloseable {
                     }
                 }
             }
+            String refusal = internet == null ? null : internet.getRefusal(subscription);
+            if (refusal != null) {
+                throw refused(refusal);
+            }
             throw new JoinException(JoinException.Reason.NOT_FOUND, "No open game has this code", null);
         } finally {
             if (local != null) {
@@ -604,6 +618,22 @@ public final class GameDirectory implements AutoCloseable {
         }
     }
 
+    /** Waits a moment for more addresses of a nearby game. */
+    private static GameListing collect(GameListing first, BlockingQueue<GameListing> results)
+            throws InterruptedException {
+        Set<InetSocketAddress> addresses = new LinkedHashSet<>(first.addresses);
+        for (GameListing next = first; next != null; next = results.poll(150, TimeUnit.MILLISECONDS)) {
+            if (next.getId().equals(first.getId()) && addresses.size() < MAX_LOCAL_ADDRESSES) {
+                addresses.addAll(next.addresses);
+            }
+        }
+        return new GameListing(first.getId(), first.getInfo(), new ArrayList<>(addresses), first.serverKey);
+    }
+
+    private static JoinException refused(String reason) {
+        return new JoinException(JoinException.Reason.OFFLINE, "The relays refuse to send events: " + reason, null);
+    }
+
     private static JoinException offline() {
         return new JoinException(JoinException.Reason.OFFLINE, "No relay can be reached", null);
     }
@@ -613,7 +643,7 @@ public final class GameDirectory implements AutoCloseable {
         boolean connected = false;
         try {
             socket = new UdpClientSocket(settings.getClientSettings());
-            Client client = connect(socket, Collections.singletonList(game.address), game.serverKey, null);
+            Client client = connect(socket, game.addresses, game.serverKey, null);
             connected = true;
             return client;
         } catch (IOException e) {
@@ -669,7 +699,8 @@ public final class GameDirectory implements AutoCloseable {
 
             runSlowly(address::resolve);
             waitForAddress(address);
-            Map<String, Object> answer = askHost(internet, answers, address, key, host, conversation, session, code);
+            Map<String, Object> answer = askHost(internet, answers, address, key, host, conversation, session, code,
+                    subscription);
             if (answer.get("refused") != null) {
                 throw new JoinException("full".equals(answer.get("refused")) ? JoinException.Reason.FULL
                         : JoinException.Reason.REFUSED, "The host refused: " + answer.get("refused"), null);
@@ -713,8 +744,8 @@ public final class GameDirectory implements AutoCloseable {
     }
 
     private Map<String, Object> askHost(Nostr internet, BlockingQueue<Map<String, Object>> answers,
-            PublicAddress address, NostrKey key, String host, byte[] conversation, String session, GameCode code)
-            throws JoinException, InterruptedException {
+            PublicAddress address, NostrKey key, String host, byte[] conversation, String session, GameCode code,
+            String subscription) throws JoinException, InterruptedException {
         long end = System.nanoTime() + ANSWER_TIME * 1_000_000;
         while (System.nanoTime() - end < 0) {
             if (internet.isUnreachable()) {
@@ -724,6 +755,7 @@ public final class GameDirectory implements AutoCloseable {
                 Thread.sleep(50);
                 continue;
             }
+            internet.retryRefused();
             address.ask();
             Map<String, Object> offer = new LinkedHashMap<>();
             offer.put("session", session);
@@ -738,6 +770,10 @@ public final class GameDirectory implements AutoCloseable {
             if (answer != null) {
                 return answer;
             }
+        }
+        String refusal = internet.getRefusal(subscription);
+        if (refusal != null) {
+            throw refused(refusal);
         }
         throw new JoinException(JoinException.Reason.NO_ANSWER, "The host doesn't answer", null);
     }

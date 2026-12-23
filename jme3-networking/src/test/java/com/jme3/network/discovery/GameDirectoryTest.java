@@ -266,7 +266,7 @@ public class GameDirectoryTest {
         assertEquals(JoinException.Reason.NOT_FOUND, failure(player.join(wrong)));
 
         // someone who knows the host from its events, but not the code
-        GameListing guessed = new GameListing(hosted.getId(), hosted.getInfo(), null, null);
+        GameListing guessed = new GameListing(hosted.getId(), hosted.getInfo(), Collections.emptyList(), null);
         assertEquals(JoinException.Reason.NO_ANSWER, failure(player.join(guessed)));
     }
 
@@ -500,6 +500,22 @@ public class GameDirectoryTest {
     }
 
     @Test
+    public void testRelayRefusesOnlyTheHost() throws Exception {
+        relay.maxSubscriptions = 1;
+        GameDirectory host = directory(internet());
+        host.startSearch();
+        waitFor(host::isOnline);
+        HostedGame hosted = host.host(server(), new GameInfo("Race", 1, 8), Visibility.PUBLIC);
+        waitFor(() -> hosted.getProblem() != null);
+        assertTrue(hosted.getProblem().contains("too many"), hosted.getProblem());
+        assertFalse(hosted.isListed());
+        assertEquals(JoinException.Reason.OFFLINE, failure(host.join("AAAA-AAAA")));
+        relay.maxSubscriptions = 2;
+        waitFor(hosted::isListed);
+        assertNull(hosted.getProblem());
+    }
+
+    @Test
     public void testWithoutStunServer() throws Exception {
         DirectorySettings settings = new DirectorySettings(GAME, 7).addRelay(relay.getAddress()).setLocalPort(0)
                 .setPortMapping(false);
@@ -576,7 +592,7 @@ public class GameDirectoryTest {
         String content = "{\"port\":9,\"key\":\"AAAA\",\"info\":" + Json.write(new GameInfo("Fake", 1, 8).toMap())
                 + ",\"nonce\":\"";
         // it answers sooner than the real ones, and knows everything that is said nearby
-        LocalNetwork pretender = LocalNetwork.host(localPort, question -> {
+        LocalNetwork pretender = LocalNetwork.host(localPort, (question, source) -> {
             Object topic = question.get("room") != null ? question.get("room") : question.get("topic");
             Map<String, Object> answer = new LinkedHashMap<>(NostrEvent.create(key, 1, GameDirectory.LOCAL_ANSWER,
                     Collections.singletonList(java.util.Arrays.asList("t", (String) topic)), content + question.get("nonce") + "\"}").toMap());

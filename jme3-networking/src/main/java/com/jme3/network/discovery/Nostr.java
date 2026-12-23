@@ -196,6 +196,27 @@ final class Nostr implements NostrRelay.Listener {
         }
     }
 
+    /** To be called again and again, as relays may refuse something only for a while. */
+    void retryRefused() {
+        for (NostrRelay relay : relays) {
+            relay.retryRefused();
+        }
+    }
+
+    /** Returns why a relay doesn't send events for a subscription, or null if there is one that does. */
+    String getRefusal(String id) {
+        String result = null;
+        for (NostrRelay relay : relays) {
+            if (relay.isConnected()) {
+                result = relay.getRefusal(id);
+                if (result == null) {
+                    return null;
+                }
+            }
+        }
+        return result;
+    }
+
     void publish(NostrEvent event) {
         for (NostrRelay relay : relays) {
             relay.publish(event);
@@ -204,7 +225,13 @@ final class Nostr implements NostrRelay.Listener {
 
     @Override
     public void connected(NostrRelay relay) {
-        subscriptions.forEach((id, subscription) -> relay.subscribe(id, subscription.filter.apply(time())));
+        subscriptions.forEach((id, subscription) -> {
+            relay.subscribe(id, subscription.filter.apply(time()));
+            if (!subscriptions.containsKey(id)) {
+                // it has ended in this moment
+                relay.unsubscribe(id);
+            }
+        });
         for (Runnable listener : connectListeners) {
             listener.run();
         }
@@ -222,7 +249,7 @@ final class Nostr implements NostrRelay.Listener {
         for (String id : ids) {
             Subscription subscription = subscriptions.get(id);
             if (subscription != null) {
-                relay.subscribe(id, subscription.filter.apply(time()));
+                relay.subscribeAgain(id, subscription.filter.apply(time()));
             }
         }
     }

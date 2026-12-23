@@ -43,6 +43,7 @@ import java.util.Base64;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -73,6 +74,7 @@ public final class HostedGame implements AutoCloseable {
     private static final int OPENING_INTERVAL = 200;
     private static final int OPENING_TIME = 10_000;
     private static final int MAX_LOCAL_ANSWERS = 64;
+    private static final int MAX_SIGNATURES = 50;
     private static final int MAX_OPENING = 32;
     private static final int MAX_OPEN_ADDRESSES = 48;
     private static final int MAX_PORTS_PER_ADDRESS = 6;
@@ -134,6 +136,9 @@ public final class HostedGame implements AutoCloseable {
     /** What each searching player gets, because signing takes a while. */
     private final Map<String, NostrEvent> localAnswers = new HashMap<>();
     private GameInfo localInfo;
+    /** How many answers were signed for each computer lately. */
+    private final Map<InetAddress, Integer> signatures = new HashMap<>();
+    private long signaturesSince = System.nanoTime();
 
     private static final class Opening {
         final Set<InetSocketAddress> addresses;
@@ -266,9 +271,9 @@ public final class HostedGame implements AutoCloseable {
         }
     }
 
-    /** Returns true if the other one also needs this port of the router. */
+    /** Returns true if this game also needs the port of the router that the other one had. */
     boolean sharesPort(HostedGame other) {
-        return other != this && other.port == port && other.mapping != null;
+        return other != this && other.port == port && visibility != Visibility.LOCAL && settings.isPortMapping();
     }
 
     boolean needsMapping() {
@@ -337,7 +342,15 @@ public final class HostedGame implements AutoCloseable {
      * @return true if at least one relay has the game and is connected
      */
     public boolean isListed() {
-        return !closed && !listedBy.isEmpty();
+        if (!closed) {
+            for (NostrRelay relay : listedBy) {
+                // a relay that doesn't pass on what players send is of no use
+                if (relay.getRefusal(subscription()) == null) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**
@@ -357,6 +370,10 @@ public final class HostedGame implements AutoCloseable {
             PublicAddress current = publicAddress;
             if (current != null && mapped == null && current.isUnpredictable()) {
                 return "The router makes it hard for some players to connect";
+            }
+            String refusal = nostr.getRefusal(subscription());
+            if (refusal != null) {
+                return "The relays refuse to send events: " + refusal;
             }
         }
         return problem != null ? problem : localProblem;
@@ -429,8 +446,8 @@ public final class HostedGame implements AutoCloseable {
         } else {
             List<Object> texts = Json.list(offer.get("addresses"));
             Set<InetSocketAddress> addresses = publicAddress.choose(texts, false);
-            // Without any address on the internet, the one in the local network is all there is
-            boolean neighbor = mapped == null && !publicAddress.hasPublicAddress();
+            // In a closed network, the inner address is all there is
+            boolean neighbor = mapped == null && publicAddress.isClosedNetwork();
             for (InetSocketAddress address : addresses) {
                 neighbor |= publicAddress.isOwn(address.getAddress());
             }
@@ -490,27 +507,41 @@ public final class HostedGame implements AutoCloseable {
         Set<InetSocketAddress> addresses = new LinkedHashSet<>();
         synchronized (opening) {
             opening.values().removeIf(way -> way.until - now < 0);
-            List<Opening> ways = new ArrayList<>(opening.values());
-            Collections.reverse(ways);
-            Map<InetAddress, Integer> counts = new HashMap<>();
-            for (Opening way : ways) {
-                for (InetSocketAddress address : way.addresses) {
-                    // Nobody may use this to flood others
-                    if (addresses.size() < MAX_OPEN_ADDRESSES
-                            && counts.merge(address.getAddress(), 1, Integer::sum) <= MAX_PORTS_PER_ADDRESS) {
-                        addresses.add(address);
-                    }
-                }
+            List<Set<InetSocketAddress>> ways = new ArrayList<>();
+            for (Opening way : opening.values()) {
+                ways.add(way.addresses);
             }
+            choose(ways, addresses);
         }
         for (InetSocketAddress address : addresses) {
             publicAddress.open(address);
         }
     }
 
+    /** Limits the packets, as nobody may use this to flood others. By chance, so that every player gets a share. */
+    private static void choose(List<Set<InetSocketAddress>> ways, Set<InetSocketAddress> result) {
+        Collections.shuffle(ways);
+        List<Iterator<InetSocketAddress>> left = new ArrayList<>();
+        for (Set<InetSocketAddress> way : ways) {
+            left.add(way.iterator());
+        }
+        Map<InetAddress, Integer> counts = new HashMap<>();
+        while (!left.isEmpty()) {
+            // one of each player, then the next one of each
+            left.removeIf(iterator -> !iterator.hasNext());
+            for (Iterator<InetSocketAddress> iterator : left) {
+                InetSocketAddress address = iterator.next();
+                if (result.size() < MAX_OPEN_ADDRESSES
+                        && counts.merge(address.getAddress(), 1, Integer::sum) <= MAX_PORTS_PER_ADDRESS) {
+                    result.add(address);
+                }
+            }
+        }
+    }
+
     // ---- players in the local network
 
-    private Map<String, Object> answerLocal(Map<String, Object> question) {
+    private Map<String, Object> answerLocal(Map<String, Object> question, InetAddress source) {
         if (closed || !settings.getTopic().equals(question.get("topic"))) {
             return null;
         }
@@ -520,16 +551,28 @@ public final class HostedGame implements AutoCloseable {
             return null;
         }
         Object nonce = question.get("nonce");
-        return nonce instanceof String && ((String) nonce).length() <= 64 ? createLocalAnswer((String) nonce).toMap()
-                : null;
+        if (!(nonce instanceof String) || ((String) nonce).length() > 64) {
+            return null;
+        }
+        NostrEvent answer = createLocalAnswer((String) nonce, source);
+        return answer == null ? null : answer.toMap();
     }
 
     /** Only called by the thread for the local network. */
-    private NostrEvent createLocalAnswer(String nonce) {
+    private NostrEvent createLocalAnswer(String nonce, InetAddress source) {
         GameInfo current = info;
         if (current != localInfo || localAnswers.size() > MAX_LOCAL_ANSWERS) {
             localAnswers.clear();
             localInfo = current;
+        }
+        long now = System.nanoTime();
+        if (now - signaturesSince > 10_000_000_000L) {
+            signatures.clear();
+            signaturesSince = now;
+        }
+        // One computer must not keep this thread busy with new questions
+        if (!localAnswers.containsKey(nonce) && signatures.merge(source, 1, Integer::sum) > MAX_SIGNATURES) {
+            return null;
         }
         return localAnswers.computeIfAbsent(nonce, value -> signLocalAnswer(value, current));
     }

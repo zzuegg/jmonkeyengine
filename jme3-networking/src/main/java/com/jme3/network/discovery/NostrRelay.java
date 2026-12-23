@@ -33,6 +33,7 @@ package com.jme3.network.discovery;
 
 import java.io.IOException;
 import java.net.URI;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -71,7 +72,7 @@ final class NostrRelay {
     private static final int MAX_QUEUE = 256;
     private static final int LONGEST_PAUSE = 60_000;
     /** How long to wait after a refused subscription, in nanoseconds. */
-    private static final long RETRY_PAUSE = 5_000_000_000L;
+    private static final long RETRY_PAUSE = 2_000_000_000L;
     /** After so many nanoseconds without a problem, earlier ones are forgotten. */
     private static final long STABLE_TIME = 30_000_000_000L;
 
@@ -86,7 +87,8 @@ final class NostrRelay {
     private volatile String failure = "";
     /** Subscriptions of this connection. */
     private final Set<String> wanted = new HashSet<>();
-    private final Set<String> refused = new HashSet<>();
+    /** Those that the relay doesn't serve now, and why. */
+    private final Map<String, String> refused = new HashMap<>();
     private long refusedAt;
     private volatile long serverTimeOffset = Long.MIN_VALUE;
 
@@ -155,7 +157,11 @@ final class NostrRelay {
         try {
             List<Object> message = Json.list(Json.parse(text));
             switch (Json.string(message.get(0))) {
+                case "EOSE":
+                    accepted(Json.string(message.get(1)));
+                    break;
                 case "EVENT":
+                    accepted(Json.string(message.get(1)));
                     listener.eventReceived(Json.string(message.get(1)),
                             NostrEvent.parse(Json.object(message.get(2))));
                     break;
@@ -182,9 +188,9 @@ final class NostrRelay {
             // some also send this if they were asked to stop
             if (wanted.contains(subscription)) {
                 failure = uri + " refused to send events: " + reason;
-                refused.add(subscription);
+                refused.put(subscription, reason);
                 refusedAt = System.nanoTime();
-                if (refused.containsAll(wanted)) {
+                if (refused.keySet().containsAll(wanted)) {
                     // Such a relay is of no use now. Trying again later is the same as for a lost connection.
                     throw new IOException("It refused to send events: " + reason);
                 }
@@ -192,16 +198,30 @@ final class NostrRelay {
         }
     }
 
-    private void retryRefused(long pause) {
+    private void accepted(String subscription) {
+        synchronized (wanted) {
+            refused.remove(subscription);
+        }
+    }
+
+    /** Asks again for what the relay has refused, but not too often. */
+    void retryRefused() {
         Set<String> again;
         synchronized (wanted) {
-            if (refused.isEmpty() || System.nanoTime() - refusedAt < pause) {
+            if (refused.isEmpty() || System.nanoTime() - refusedAt < RETRY_PAUSE) {
                 return;
             }
-            again = new HashSet<>(refused);
-            refused.clear();
+            refusedAt = System.nanoTime();
+            again = new HashSet<>(refused.keySet());
         }
         listener.retry(this, again);
+    }
+
+    /** Returns why the relay doesn't send events for a subscription now, or null. */
+    String getRefusal(String subscription) {
+        synchronized (wanted) {
+            return refused.get(subscription);
+        }
     }
 
     boolean isConnected() {
@@ -226,24 +246,32 @@ final class NostrRelay {
     void subscribe(String subscription, Map<String, Object> filter) {
         synchronized (wanted) {
             wanted.add(subscription);
-            refused.remove(subscription);
+            send(java.util.Arrays.asList("REQ", subscription, filter));
         }
-        send(java.util.Arrays.asList("REQ", subscription, filter));
+    }
+
+    /** Asks again, unless the subscription has ended meanwhile. */
+    void subscribeAgain(String subscription, Map<String, Object> filter) {
+        synchronized (wanted) {
+            if (wanted.contains(subscription)) {
+                send(java.util.Arrays.asList("REQ", subscription, filter));
+            }
+        }
     }
 
     void unsubscribe(String subscription) {
         synchronized (wanted) {
             wanted.remove(subscription);
             refused.remove(subscription);
+            send(java.util.Arrays.asList("CLOSE", subscription));
+            // It may have had too many
+            refusedAt = System.nanoTime() - RETRY_PAUSE;
         }
-        send(java.util.Arrays.asList("CLOSE", subscription));
-        // It may have had too many
-        retryRefused(0);
+        retryRefused();
     }
 
     void publish(NostrEvent event) {
         send(java.util.Arrays.asList("EVENT", event.toMap()));
-        retryRefused(RETRY_PAUSE);
     }
 
     /** Sends something soon, or never if there is no connection. */

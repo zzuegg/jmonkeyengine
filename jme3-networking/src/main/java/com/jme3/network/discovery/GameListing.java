@@ -32,6 +32,7 @@
 package com.jme3.network.discovery;
 
 import java.net.InetSocketAddress;
+import java.util.List;
 
 /**
  * An open game that was found by a {@link GameDirectory}.
@@ -40,14 +41,14 @@ public final class GameListing {
 
     private final String id;
     private final GameInfo info;
-    /** Only known in the local network. */
-    final InetSocketAddress address;
+    /** Where answers came from in the local network. One may be somebody who only repeats them. */
+    final List<InetSocketAddress> addresses;
     final byte[] serverKey;
 
-    GameListing(String id, GameInfo info, InetSocketAddress address, byte[] serverKey) {
+    GameListing(String id, GameInfo info, List<InetSocketAddress> addresses, byte[] serverKey) {
         this.id = id;
         this.info = info;
-        this.address = address;
+        this.addresses = addresses;
         this.serverKey = serverKey;
     }
 
@@ -76,7 +77,7 @@ public final class GameListing {
      * @return true if it is nearby, false if it was found on the internet
      */
     public boolean isLocal() {
-        return address != null;
+        return !addresses.isEmpty();
     }
 
     @Override

@@ -215,11 +215,17 @@ final class PublicAddress implements UdpSideChannel.Receiver {
                 // doesn't send anything, but chooses the network
                 socket.connect(server);
                 InetAddress address = socket.getLocalAddress();
-                if (address instanceof Inet4Address && address.isSiteLocalAddress()) {
+                if (address instanceof Inet4Address && isInside(address)) {
                     return new InetSocketAddress(address, channel.getPort());
                 }
             } catch (SocketException | UncheckedIOException e) {
                 logger.log(Level.FINE, "No way to {0}: {1}", new Object[]{server, e});
+            }
+        }
+        // a network without a way out
+        for (InetAddress address : localAddresses()) {
+            if (isInside(address)) {
+                return new InetSocketAddress(address, channel.getPort());
             }
         }
         return null;
@@ -285,7 +291,7 @@ final class PublicAddress implements UdpSideChannel.Receiver {
      */
     Set<InetSocketAddress> choose(List<Object> texts, boolean neighbors) {
         List<InetSocketAddress> all = new ArrayList<>();
-        boolean neighbor = !hasPublicAddress();
+        boolean neighbor = isClosedNetwork();
         for (Object text : texts) {
             if (all.size() < 2 * MAX_CHOSEN) {
                 InetSocketAddress address = parse(Json.string(text));
@@ -298,7 +304,7 @@ final class PublicAddress implements UdpSideChannel.Receiver {
         for (InetSocketAddress address : all) {
             InetAddress ip = address.getAddress();
             boolean allowed = address.getPort() != 0 && (isPublic(ip) || isOwn(ip)
-                    || neighbors && neighbor && ip.isSiteLocalAddress());
+                    || neighbors && neighbor && isInside(ip));
             if (allowed && result.size() < MAX_CHOSEN && counts.merge(ip, 1, Integer::sum) <= MAX_PORTS) {
                 result.add(address);
             }
@@ -307,16 +313,21 @@ final class PublicAddress implements UdpSideChannel.Receiver {
     }
 
     /**
-     * Returns whether the own address on the internet is known. In a closed
-     * network with its own STUN server, there is none.
+     * Returns whether this seems to be a network of its own, for example of a
+     * school. Then there is no STUN server, or it only sees inner addresses. A
+     * server that doesn't answer means nothing.
      */
-    boolean hasPublicAddress() {
+    boolean isClosedNetwork() {
         for (InetSocketAddress own : answers.values()) {
-            if (isPublic(own.getAddress())) {
-                return true;
+            if (!isInside(own.getAddress())) {
+                return false;
             }
         }
-        return false;
+        return serverNames.isEmpty() || !answers.isEmpty();
+    }
+
+    private static boolean isInside(InetAddress ip) {
+        return ip.isSiteLocalAddress() || PortMapping.isShared(ip);
     }
 
     private static boolean isPublic(InetAddress ip) {

@@ -258,14 +258,28 @@ public class NostrFormatTest {
             }
         }, Collections.singletonList("127.0.0.1:3478"));
         assertTrue(known.choose(Arrays.asList("192.168.1.1:80", "10.0.0.1:80", "127.0.0.1:80", "224.0.0.1:80",
-                "255.255.255.255:80", "0.0.0.0:80", "169.254.1.1:80", "100.100.1.1:80", "[fd00::1]:80", "[::1]:80", "4.4.4.4:0"), false)
+                "255.255.255.255:80", "0.0.0.0:80", "169.254.1.1:80", "100.100.1.1:80", "[fd00::1]:80", "[::1]:80", "4.4.4.4:0"), true)
                 .isEmpty());
         assertEquals("[/9.8.7.6:5, /9.8.7.6:6, /9.8.7.6:7, /4.4.4.4:1]", known.choose(
                 Arrays.asList("9.8.7.6:5", "9.8.7.6:6", "9.8.7.6:7", "9.8.7.6:8", "4.4.4.4:1"), true).toString());
 
-        // without an own address, the host may be in the same network
-        assertEquals("[/192.168.1.1:80]", known.choose(Arrays.asList("192.168.1.1:80", "127.0.0.1:1"), true)
-                .toString());
+        // without a STUN server, both are in the same network, or in a closed one
+        PublicAddress inside = new PublicAddress(new UdpSideChannel() {
+            @Override
+            public int getPort() {
+                return 5000;
+            }
+
+            @Override
+            public void send(byte[] data, InetSocketAddress target) {
+            }
+
+            @Override
+            public void setReceiver(Receiver receiver) {
+            }
+        }, Collections.emptyList());
+        assertEquals("[/192.168.1.1:80, /100.100.1.1:80]", inside.choose(
+                Arrays.asList("192.168.1.1:80", "100.100.1.1:80", "127.0.0.1:1"), true).toString());
 
         // now 9.8.7.6 becomes the own address
         known.resolve();
