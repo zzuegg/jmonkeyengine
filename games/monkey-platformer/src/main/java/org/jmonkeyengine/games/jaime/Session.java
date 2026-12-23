@@ -214,7 +214,7 @@ public final class Session implements PlayerListener {
         for (Level.MovingPlatform p : level.getPlatforms()) {
             p.show(alpha);
         }
-        view.setCarrying(held != null);
+        view.setCarrying(held != null || rules.isCarrying());
         view.setRiding(isRiding());
         view.update(player, previous, previousFacing, alpha, tpf);
         for (Entity e : entities) {
@@ -410,7 +410,9 @@ public final class Session implements PlayerListener {
         if (rested) {
             player.restore();
         }
-        if (checkpoint != null) {
+        if (rules.getWakePlace() != null) {
+            player.place(rules.getWakePlace(), player.getFacing());
+        } else if (checkpoint != null) {
             player.place(checkpoint.getWakePlace(), checkpoint.getYaw());
         } else {
             player.place(level.getSpawn(), level.getSpawnYaw());

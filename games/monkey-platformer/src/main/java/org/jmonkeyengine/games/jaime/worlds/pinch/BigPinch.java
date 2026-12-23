@@ -161,6 +161,8 @@ public final class BigPinch extends Entity {
             slept = true;
         } else if (slept && session.isPlaying()) {
             startAgain(session);
+        } else if (act != Act.WAIT && act != Act.BEATEN && flat(home, player.getPosition()) > arena + 4) {
+            startAgain(session);                               // he left, by a fall or back to the torch
         }
         volleys.removeIf(v -> !v.step(session, position, 3));
         if (act != Act.WAIT && act != Act.BEATEN) {
@@ -239,7 +241,7 @@ public final class BigPinch extends Entity {
         }
         keepShells(session);
         block(session);
-        if (act != Act.FLEE && act != Act.BEATEN) {
+        if (act != Act.POP && act != Act.FLEE && act != Act.BEATEN) {
             shell.set(position);
         }
         moveDome(dt);
@@ -460,12 +462,12 @@ public final class BigPinch extends Entity {
         if (time < .05f) {
             target.set(position).addLocal(way.normalizeLocal().multLocal(6)).setY(home.y);
             velocity.set(position);
+            shell.set(position).setY(home.y);
         }
         position.interpolateLocal(velocity, target, t);
         position.y = home.y + 4 * 3 * t * (1 - t);
         if (t == 1) {
             session.getSounds().pitch(Sounds.Id.CRAB, position, 1.8f);
-            shell.set(velocity).setY(home.y);
             set(Act.FLEE);
         }
     }
