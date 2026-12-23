@@ -55,6 +55,9 @@ final class Wind {
         middle.set(player.getPosition()).addLocal(0, PlayerBody.MIDDLE * player.getSize(), 0);
         paint(player);
         strokes.removeIf(stroke -> !stroke.age(now));
+        if (riding != null && !strokes.contains(riding)) {
+            riding = null;
+        }
         if (player.getMove() == Move.WINGS) {
             riding = null;
             // crossing a ribbon changes nothing, flying along it helps
