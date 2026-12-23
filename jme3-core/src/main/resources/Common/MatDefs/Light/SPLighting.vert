@@ -156,13 +156,9 @@ void main(){
             #endif
             vec4 lightColor = g_LightData[i];            
             vec4 lightData1 = g_LightData[i+1];            
-            #ifdef MATERIAL_COLORS
-              diffuseColor  = m_Diffuse * vec4(lightColor.rgb, 1.0);                
-              specularColor = m_Specular.rgb * lightColor.rgb;
-            #else                
-              diffuseColor  = vec4(lightColor.rgb, 1.0);
-              specularColor = vec3(0.0);
-            #endif
+            // DiffuseSum and SpecularSum already hold the colors of the material
+            diffuseColor  = vec4(lightColor.rgb, 1.0);
+            specularColor = lightColor.rgb;
 
             vec4 lightDir;
             vec3 lightVec;
