@@ -98,7 +98,9 @@ public class DefaultTechniqueDefLogic implements TechniqueDefLogic {
         if (additiveState.isFaceCullFlippable() && scale.x * scale.y * scale.z < 0f) {
             additiveState.flipFaceCull();
         }
-        additiveState.setBlendMode(RenderState.BlendMode.AlphaAdditive);
+        // The first pass of an opaque surface ignores its alpha, so its other lights must too.
+        additiveState.setBlendMode(additiveState.getBlendMode() == RenderState.BlendMode.Off
+                ? RenderState.BlendMode.Additive : RenderState.BlendMode.AlphaAdditive);
         additiveState.setDepthWrite(false);
         // The first pass has written the depth of the same surface.
         if (additiveState.getDepthFunc() == RenderState.TestFunction.Less) {
