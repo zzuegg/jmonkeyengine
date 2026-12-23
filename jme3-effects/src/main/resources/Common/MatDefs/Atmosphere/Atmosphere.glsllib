@@ -1,0 +1,194 @@
+// Shared functions of the physically based atmosphere.
+//
+// After S. Hillaire, "A Scalable and Production Ready Sky and Atmosphere
+// Rendering Technique" (2020), with the transmittance mapping of
+// E. Bruneton and F. Neyret, "Precomputed Atmospheric Scattering" (2008).
+//
+// Lengths are in kilometers. Positions are given as an altitude above the
+// ground, never as a distance to the planet's center: at 6360 km a float only
+// resolves half a meter. The local up direction is +Y.
+//
+// AtmosphereModel.java evaluates the same equations on the CPU. Keep both in step.
+
+#ifndef __ATMOSPHERE_GLSLLIB__
+#define __ATMOSPHERE_GLSLLIB__
+
+#define ATMOSPHERE_PI 3.14159265358979
+
+uniform vec3 m_RayleighScattering;
+uniform vec3 m_MieScattering;
+uniform vec3 m_MieExtinction;
+uniform vec3 m_OzoneAbsorption;
+uniform vec3 m_GroundAlbedo;
+// x: ground radius, y: thickness of the atmosphere
+uniform vec2 m_PlanetSize;
+// x: 1 / Rayleigh scale height, y: 1 / Mie scale height, z: altitude of the ozone layer, w: 1 / its half width
+uniform vec4 m_DensityProfile;
+uniform float m_MieAnisotropy;
+uniform float m_SunAngularRadius;
+
+struct Medium {
+    vec3 rayleigh;
+    vec3 mie;
+    vec3 extinction;
+};
+
+Medium Atmosphere_getMedium(float altitude) {
+    float h = max(altitude, 0.0);
+    float rayleigh = exp(-h * m_DensityProfile.x);
+    float mie = exp(-h * m_DensityProfile.y);
+    float ozone = max(0.0, 1.0 - abs(h - m_DensityProfile.z) * m_DensityProfile.w);
+    Medium medium;
+    medium.rayleigh = m_RayleighScattering * rayleigh;
+    medium.mie = m_MieScattering * mie;
+    medium.extinction = medium.rayleigh + m_MieExtinction * mie + m_OzoneAbsorption * ozone;
+    return medium;
+}
+
+float Atmosphere_rayleighPhase(float cosTheta) {
+    return 3.0 / (16.0 * ATMOSPHERE_PI) * (1.0 + cosTheta * cosTheta);
+}
+
+float Atmosphere_miePhase(float cosTheta) {
+    float g = m_MieAnisotropy;
+    float g2 = g * g;
+    float base = 1.0 + g2 - 2.0 * g * cosTheta;
+    return 3.0 / (8.0 * ATMOSPHERE_PI) * (1.0 - g2) * (1.0 + cosTheta * cosTheta)
+            / ((2.0 + g2) * base * sqrt(base));
+}
+
+// Distance from the given altitude to the point where a horizontal ray touches the ground.
+float Atmosphere_horizonDistance(float altitude) {
+    return sqrt(max(altitude * (2.0 * m_PlanetSize.x + altitude), 0.0));
+}
+
+// Altitude after travelling a distance along a ray that starts with the zenith cosine mu.
+float Atmosphere_altitudeAt(float altitude, float mu, float distance) {
+    float radius = m_PlanetSize.x;
+    float d = altitude * (2.0 * radius + altitude)
+            + 2.0 * (radius + altitude) * mu * distance + distance * distance;
+    return d / (sqrt(max(radius * radius + d, 0.0)) + radius);
+}
+
+// Distances at which a ray enters and leaves the atmosphere. Empty if y <= x.
+vec2 Atmosphere_intersectTop(float altitude, float mu) {
+    float rmu = (m_PlanetSize.x + altitude) * mu;
+    float disc = rmu * rmu
+            + (m_PlanetSize.y - altitude) * (2.0 * m_PlanetSize.x + m_PlanetSize.y + altitude);
+    if (disc < 0.0) {
+        return vec2(0.0);
+    }
+    float root = sqrt(disc);
+    return max(vec2(-rmu - root, -rmu + root), 0.0);
+}
+
+// Distance to the ground along a ray that is known to hit it.
+float Atmosphere_groundDistance(float altitude, float mu) {
+    float rmu = (m_PlanetSize.x + altitude) * mu;
+    float rho = Atmosphere_horizonDistance(altitude);
+    return max(-rmu - sqrt(max((rmu - rho) * (rmu + rho), 0.0)), 0.0);
+}
+
+bool Atmosphere_hitsGround(float altitude, float mu) {
+    return mu < 0.0 && -(m_PlanetSize.x + altitude) * mu > Atmosphere_horizonDistance(altitude);
+}
+
+// Keep lookups half a texel away from the border, so that 0 and 1 are exact texel centers.
+vec2 Atmosphere_unitToUv(vec2 unit, vec2 size) {
+    return (unit * (size - 1.0) + 0.5) / size;
+}
+
+vec2 Atmosphere_uvToUnit(vec2 uv, vec2 size) {
+    return clamp((uv * size - 0.5) / (size - 1.0), 0.0, 1.0);
+}
+
+vec2 Atmosphere_transmittanceUnit(float altitude, float mu) {
+    float h = clamp(altitude, 0.0, m_PlanetSize.y);
+    float H = Atmosphere_horizonDistance(m_PlanetSize.y);
+    float rho = Atmosphere_horizonDistance(h);
+    float d = Atmosphere_intersectTop(h, mu).y;
+    float dMin = m_PlanetSize.y - h;
+    float dMax = rho + H;
+    return clamp(vec2((d - dMin) / (dMax - dMin), rho / H), 0.0, 1.0);
+}
+
+vec3 Atmosphere_transmittanceToTop(sampler2D lut, float altitude, float mu) {
+    vec2 size = vec2(textureSize(lut, 0));
+    return texture2D(lut, Atmosphere_unitToUv(Atmosphere_transmittanceUnit(altitude, mu), size)).rgb;
+}
+
+// Transmittance towards the sun, including the part of its disk that the planet hides.
+vec3 Atmosphere_transmittanceToSun(sampler2D lut, float altitude, float mu) {
+    float h = max(altitude, 0.0);
+    float sinHorizon = m_PlanetSize.x / (m_PlanetSize.x + h);
+    float cosHorizon = -Atmosphere_horizonDistance(h) / (m_PlanetSize.x + h);
+    float softness = sinHorizon * m_SunAngularRadius;
+    float visible = smoothstep(-softness, softness, mu - cosHorizon);
+    return visible * Atmosphere_transmittanceToTop(lut, h, mu);
+}
+
+vec3 Atmosphere_multiScattering(sampler2D lut, float altitude, float sunMu) {
+    vec2 size = vec2(textureSize(lut, 0));
+    vec2 unit = clamp(vec2(sunMu * 0.5 + 0.5, altitude / m_PlanetSize.y), 0.0, 1.0);
+    return texture2D(lut, Atmosphere_unitToUv(unit, size)).rgb;
+}
+
+// Light scattered into a ray between two distances, for a sun of illuminance 1.
+void Atmosphere_integrate(sampler2D transmittanceLut, sampler2D multiScatteringLut,
+        float altitude, vec3 direction, vec3 sun, float start, float end, int steps,
+        out vec3 radiance, out vec3 transmittance) {
+    radiance = vec3(0.0);
+    transmittance = vec3(1.0);
+    float cosTheta = dot(direction, sun);
+    float rayleighPhase = Atmosphere_rayleighPhase(cosTheta);
+    float miePhase = Atmosphere_miePhase(cosTheta);
+    float previous = start;
+    for (int i = 0; i < steps; i++) {
+        // Steps grow with the distance, because the air is densest near a viewer on the ground.
+        float f = float(i + 1) / float(steps);
+        float next = start + (end - start) * f * f;
+        float dt = next - previous;
+        float t = previous + 0.5 * dt;
+        previous = next;
+
+        float h = Atmosphere_altitudeAt(altitude, direction.y, t);
+        float sunMu = ((m_PlanetSize.x + altitude) * sun.y + t * cosTheta) / (m_PlanetSize.x + h);
+        h = max(h, 0.0);
+        Medium medium = Atmosphere_getMedium(h);
+        vec3 toSun = Atmosphere_transmittanceToSun(transmittanceLut, h, sunMu);
+        vec3 scattered = toSun * (medium.rayleigh * rayleighPhase + medium.mie * miePhase)
+                + Atmosphere_multiScattering(multiScatteringLut, h, sunMu) * (medium.rayleigh + medium.mie);
+        vec3 stepTransmittance = exp(-medium.extinction * dt);
+        radiance += transmittance * scattered * (1.0 - stepTransmittance) / max(medium.extinction, vec3(1.0e-9));
+        transmittance *= stepTransmittance;
+    }
+}
+
+// Sky view table: x follows the azimuth from the sun, y the zenith angle, both denser where the sky changes quickly.
+vec2 Atmosphere_skyViewUnit(float altitude, vec3 direction, vec3 sun) {
+    float beta = acos(clamp(Atmosphere_horizonDistance(altitude) / (m_PlanetSize.x + altitude), 0.0, 1.0));
+    float horizonAngle = ATMOSPHERE_PI - beta;
+    float angle = acos(clamp(direction.y, -1.0, 1.0));
+    vec2 unit;
+    if (angle < horizonAngle) {
+        unit.y = 0.5 - 0.5 * sqrt(1.0 - angle / horizonAngle);
+    } else {
+        unit.y = 0.5 + 0.5 * sqrt(clamp((angle - horizonAngle) / beta, 0.0, 1.0));
+    }
+    float lengths = length(direction.xz) * length(sun.xz);
+    float cosAzimuth = lengths > 1.0e-6 ? dot(direction.xz, sun.xz) / lengths : 1.0;
+    unit.x = sqrt(clamp(0.5 - 0.5 * cosAzimuth, 0.0, 1.0));
+    return unit;
+}
+
+vec3 Atmosphere_skyRadiance(sampler2D lut, float altitude, vec3 direction, vec3 sun) {
+    vec2 size = vec2(textureSize(lut, 0));
+    // Never blend the rows above the horizon with those below it.
+    vec2 unit = Atmosphere_skyViewUnit(altitude, direction, sun);
+    float row = unit.y * (size.y - 1.0);
+    float half_ = 0.5 * size.y;
+    row = unit.y < 0.5 ? min(row, half_ - 1.0) : max(row, half_);
+    return texture2D(lut, vec2((unit.x * (size.x - 1.0) + 0.5) / size.x, (row + 0.5) / size.y)).rgb;
+}
+
+#endif

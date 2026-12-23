@@ -38,6 +38,7 @@ import static com.jme3.scene.plugins.gltf.GltfUtils.getAdapterForMaterial;
 import static com.jme3.scene.plugins.gltf.GltfUtils.getAsBoolean;
 import static com.jme3.scene.plugins.gltf.GltfUtils.getAsColor;
 import static com.jme3.scene.plugins.gltf.GltfUtils.getAsFloat;
+import static com.jme3.scene.plugins.gltf.GltfUtils.getAsInt;
 import static com.jme3.scene.plugins.gltf.GltfUtils.getAsInteger;
 import static com.jme3.scene.plugins.gltf.GltfUtils.getAsString;
 import static com.jme3.scene.plugins.gltf.GltfUtils.getIndex;
@@ -59,6 +60,7 @@ import java.io.UnsupportedEncodingException;
 import java.net.URLDecoder;
 import java.nio.Buffer;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -79,6 +81,8 @@ import com.jme3.anim.MorphControl;
 import com.jme3.anim.MorphTrack;
 import com.jme3.anim.SkinningControl;
 import com.jme3.anim.TransformTrack;
+import com.jme3.anim.interpolator.KeyframeInterpolation;
+import com.jme3.anim.util.HasLocalTransform;
 import com.jme3.asset.AssetInfo;
 import com.jme3.asset.AssetLoadException;
 import com.jme3.asset.AssetLoader;
@@ -105,6 +109,7 @@ import com.jme3.scene.Spatial;
 import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.VertexBuffer.Usage;
 import com.jme3.scene.control.CameraControl;
+import com.jme3.scene.mesh.IndexBuffer;
 import com.jme3.scene.mesh.MorphTarget;
 import com.jme3.texture.Texture;
 import com.jme3.texture.Texture2D;
@@ -123,6 +128,8 @@ public class GltfLoader implements AssetLoader {
 
     // Data cache for already parsed JME objects
     private final Map<String, Object[]> dataCache = new HashMap<>();
+    // Buffer views that don't exist in the JSON. Their indices follow those of the JSON.
+    private final List<BufferViewData> generatedBufferViews = new ArrayList<>();
     private JsonArray scenes;
     private JsonArray nodes;
     private JsonArray meshes;
@@ -244,6 +251,7 @@ public class GltfLoader implements AssetLoader {
         } finally {
             stream.close();
             dataCache.clear();
+            generatedBufferViews.clear();
             skinBuffers.clear();
             skinnedSpatials.clear();
             info = null;
@@ -644,7 +652,15 @@ public class GltfLoader implements AssetLoader {
         boolean normalized = getAsBoolean(accessor, "normalized", false);
 
         // TODO min / max...don't know what to do about them.
-        // TODO sparse
+
+        JsonObject sparse = accessor.getAsJsonObject("sparse");
+        if (sparse != null) {
+            // From here on, the accessor reads from a tightly packed copy that has the sparse values applied.
+            ByteBuffer elements = readSparseElements(sparse, bufferViewIndex, byteOffset, count,
+                    getNumberOfComponents(type), getVertexBufferFormat(componentType));
+            bufferViewIndex = addGeneratedBufferView(elements);
+            byteOffset = 0;
+        }
 
         R data = populator.populate(bufferViewIndex, componentType, type, count, byteOffset, normalized);
         data = customContentManager.readExtensionAndExtras("accessor", accessor, data);
@@ -653,13 +669,69 @@ public class GltfLoader implements AssetLoader {
 
     public Object readBuffer(Integer bufferViewIndex, int byteOffset, int count, Object store,
             int numComponents, VertexBuffer.Format format) throws IOException {
-        JsonObject bufferView = bufferViews.get(bufferViewIndex).getAsJsonObject();
-        Integer bufferIndex = getAsInteger(bufferView, "buffer");
-        assertNotNull(bufferIndex, "No buffer defined for bufferView " + bufferViewIndex);
-        int bvByteOffset = getAsInteger(bufferView, "byteOffset", 0);
-        Integer byteLength = getAsInteger(bufferView, "byteLength");
-        assertNotNull(byteLength, "No byte length defined for bufferView " + bufferViewIndex);
+        BufferViewData bufferView = readBufferView(bufferViewIndex);
+
+        if (store == null) {
+            store = BufferUtils.createByteBuffer(bufferView.byteLength);
+        }
+
+        if (count == -1) {
+            count = bufferView.byteLength;
+        }
+
+        populateBuffer(store, bufferView.data, count, byteOffset + bufferView.byteOffset, bufferView.byteStride,
+                numComponents, format);
+
+        return store;
+    }
+
+    public Buffer viewBuffer(Integer bufferViewIndex, int byteOffset, int count, int numComponents,
+            VertexBuffer.Format originalFormat, VertexBuffer.Format targetFormat) throws IOException {
+        BufferViewData bufferView = readBufferView(bufferViewIndex);
+
+        if (count == -1) {
+            count = bufferView.byteLength;
+        }
+
+        return GltfUtils.getBufferView(bufferView.data, byteOffset + bufferView.byteOffset, count,
+                bufferView.byteStride, numComponents, originalFormat, targetFormat);
+
+    }
+
+    /**
+     * Resolves a buffer view to the data it refers to, decompressing it if necessary.
+     *
+     * @param index the index of a buffer view from the glTF JSON, or one that was returned by
+     *     {@link #addGeneratedBufferView(ByteBuffer)}
+     * @return the data and layout of the buffer view
+     */
+    private BufferViewData readBufferView(int index) throws IOException {
+        int jsonCount = bufferViews == null ? 0 : bufferViews.size();
+        if (index >= jsonCount && index < jsonCount + generatedBufferViews.size()) {
+            return generatedBufferViews.get(index - jsonCount);
+        }
+
+        JsonObject bufferView = getBufferView(index);
         int byteStride = getAsInteger(bufferView, "byteStride", 0);
+
+        BufferViewData decoded = fetchFromCache("decodedBufferViews", index, BufferViewData.class);
+        if (decoded == null) {
+            ByteBuffer data = customContentManager.readCompressedBufferView(bufferView);
+            if (data != null) {
+                data = customContentManager.readExtensionAndExtras("bufferView", bufferView, data);
+                decoded = new BufferViewData(data, 0, data.limit(), byteStride);
+                addToCache("decodedBufferViews", index, decoded, jsonCount);
+            }
+        }
+        if (decoded != null) {
+            return decoded;
+        }
+
+        Integer bufferIndex = getAsInteger(bufferView, "buffer");
+        assertNotNull(bufferIndex, "No buffer defined for bufferView " + index);
+        int byteOffset = getAsInteger(bufferView, "byteOffset", 0);
+        Integer byteLength = getAsInteger(bufferView, "byteLength");
+        assertNotNull(byteLength, "No byte length defined for bufferView " + index);
 
         // target defines ELEMENT_ARRAY_BUFFER or ARRAY_BUFFER,
         // but we already know that since we know we load the index buffer or any other...
@@ -672,44 +744,75 @@ public class GltfLoader implements AssetLoader {
         if (!(data instanceof ByteBuffer)) {
             throw new IOException("Buffer data is not a NIO Buffer");
         }
-
-        if (store == null) {
-            store = BufferUtils.createByteBuffer(byteLength);
-        }
-
-        if (count == -1) {
-            count = byteLength;
-        }
-
-        populateBuffer(store, data, count, byteOffset + bvByteOffset, byteStride, numComponents, format);
-
-        return store;
+        return new BufferViewData(data, byteOffset, byteLength, byteStride);
     }
 
-    public Buffer viewBuffer(Integer bufferViewIndex, int byteOffset, int count, int numComponents,
-            VertexBuffer.Format originalFormat, VertexBuffer.Format targetFormat) throws IOException {
-        JsonObject bufferView = bufferViews.get(bufferViewIndex).getAsJsonObject();
-        Integer bufferIndex = getAsInteger(bufferView, "buffer");
-        assertNotNull(bufferIndex, "No buffer defined for bufferView " + bufferViewIndex);
-        int bvByteOffset = getAsInteger(bufferView, "byteOffset", 0);
-        Integer byteLength = getAsInteger(bufferView, "byteLength");
-        assertNotNull(byteLength, "No byte length defined for bufferView " + bufferViewIndex);
-        int byteStride = getAsInteger(bufferView, "byteStride", 0);
+    /**
+     * Makes data that was produced while loading available as a tightly packed buffer view.
+     *
+     * @param data the content of the buffer view
+     * @return an index that can be used like the index of a buffer view from the glTF JSON
+     */
+    private int addGeneratedBufferView(ByteBuffer data) {
+        generatedBufferViews.add(new BufferViewData(data, 0, data.limit(), 0));
+        int jsonCount = bufferViews == null ? 0 : bufferViews.size();
+        return jsonCount + generatedBufferViews.size() - 1;
+    }
 
-        ByteBuffer data = readData(bufferIndex);
-        data = customContentManager.readExtensionAndExtras("bufferView", bufferView, data);
-
-        if (!(data instanceof ByteBuffer)) {
-            throw new IOException("Buffer data is not a NIO Buffer");
+    /**
+     * Reads the elements of a sparse accessor.
+     *
+     * @param sparse the "sparse" object of the accessor
+     * @param baseBufferView the buffer view with the initial elements, or null to start with zeros
+     * @param baseOffset the byte offset of the accessor in the base buffer view
+     * @param count the number of elements of the accessor
+     * @param numComponents the number of components per element
+     * @param format the format of the components
+     * @return the tightly packed elements
+     */
+    private ByteBuffer readSparseElements(JsonObject sparse, Integer baseBufferView, int baseOffset, int count,
+            int numComponents, VertexBuffer.Format format) throws IOException {
+        int elementSize = numComponents * format.getComponentSize();
+        ByteBuffer elements = BufferUtils.createByteBuffer(count * elementSize);
+        elements.order(ByteOrder.LITTLE_ENDIAN);
+        if (baseBufferView != null) {
+            copyElements(readBufferView(baseBufferView), baseOffset, count, elementSize, elements, null);
         }
 
-        if (count == -1) {
-            count = byteLength;
+        int sparseCount = getAsInt(sparse, "sparse accessor", "count");
+        JsonObject indices = sparse.getAsJsonObject("indices");
+        JsonObject values = sparse.getAsJsonObject("values");
+        assertNotNull(indices, "No indices defined for sparse accessor");
+        assertNotNull(values, "No values defined for sparse accessor");
+
+        int indicesView = getAsInt(indices, "sparse accessor indices", "bufferView");
+        int indicesOffset = getAsInteger(indices, "byteOffset", 0);
+        VertexBuffer.Format indexFormat = getVertexBufferFormat(
+                getAsInt(indices, "sparse accessor indices", "componentType"));
+        IndexBuffer targets = IndexBuffer.wrapIndexBuffer(
+                viewBuffer(indicesView, indicesOffset, sparseCount, 1, indexFormat, indexFormat));
+        for (int i = 0; i < sparseCount; i++) {
+            validateIndex("sparse accessor element", targets.get(i), count);
         }
 
-        return GltfUtils.getBufferView(data, byteOffset + bvByteOffset, count, byteStride, numComponents,
-                originalFormat, targetFormat);
+        int valuesView = getAsInt(values, "sparse accessor values", "bufferView");
+        int valuesOffset = getAsInteger(values, "byteOffset", 0);
+        copyElements(readBufferView(valuesView), valuesOffset, sparseCount, elementSize, elements, targets);
+        return elements;
+    }
 
+    private static void copyElements(BufferViewData source, int sourceOffset, int count, int elementSize,
+            ByteBuffer target, IndexBuffer targetIndices) {
+        ByteBuffer data = GltfUtils.asReadableByteBuffer(source.data);
+        int start = source.byteOffset + sourceOffset;
+        int stride = Math.max(elementSize, source.byteStride);
+        for (int i = 0; i < count; i++) {
+            int from = start + i * stride;
+            int to = (targetIndices == null ? i : targetIndices.get(i)) * elementSize;
+            for (int k = 0; k < elementSize; k++) {
+                target.put(to + k, data.get(from + k));
+            }
+        }
     }
 
     /**
@@ -1021,7 +1124,8 @@ public class GltfLoader implements AssetLoader {
 
         Texture2D texture2d = fetchFromCache("textures", textureIndex, Texture2D.class);
         if (texture2d != null) {
-            return texture2d;
+            // The extensions belong to this reference to the texture, and may modify the current mesh.
+            return customContentManager.readExtensionAndExtras("texture", texture, texture2d);
         }
 
         JsonObject textureData = textures.get(textureIndex).getAsJsonObject();
@@ -1043,11 +1147,9 @@ public class GltfLoader implements AssetLoader {
             texture2d.setWrap(Texture.WrapMode.Repeat);
         }
 
-        texture2d = customContentManager.readExtensionAndExtras("texture", texture, texture2d);
-
         addToCache("textures", textureIndex, texture2d, textures.size());
 
-        return texture2d;
+        return customContentManager.readExtensionAndExtras("texture", texture, texture2d);
     }
 
     public Texture2D readImage(int sourceIndex, boolean flip) throws IOException {
@@ -1136,13 +1238,15 @@ public class GltfLoader implements AssetLoader {
             assertNotNull(dataIndex, "No output accessor Provided for animation sampler");
 
             String interpolation = getAsString(sampler, "interpolation");
-            boolean cubicSpline = "CUBICSPLINE".equals(interpolation);
-            if (interpolation == null || !interpolation.equals("LINEAR")) {
-                // JME anim system only supports Linear interpolation (will be possible with monkanim though)
-                // TODO rework this once monkanim is core,
-                // or allow a hook for animation loading to fit custom animation systems
-                logger.log(Level.WARNING, "JME only supports linear interpolation for animations");
+            KeyframeInterpolation mode = KeyframeInterpolation.Linear;
+            if ("STEP".equals(interpolation)) {
+                mode = KeyframeInterpolation.Step;
+            } else if ("CUBICSPLINE".equals(interpolation)) {
+                mode = KeyframeInterpolation.CubicSpline;
+            } else if (interpolation != null && !interpolation.equals("LINEAR")) {
+                logger.log(Level.WARNING, "Unknown animation interpolation {0}, using LINEAR instead", interpolation);
             }
+            boolean cubicSpline = mode == KeyframeInterpolation.CubicSpline;
 
             trackData = customContentManager.readExtensionAndExtras("animation.sampler", sampler, trackData);
 
@@ -1153,31 +1257,39 @@ public class GltfLoader implements AssetLoader {
             }
 
             if (targetPath.equals("translation")) {
-                trackData.timeArrays.add(new TrackData.TimeData(times, TrackData.Type.Translation));
+                trackData.timeArrays.add(new TrackData.TimeData(times, TrackData.Type.Translation, mode));
                 Vector3f[] translations = readAccessorData(dataIndex, vector3fArrayPopulator);
                 if (cubicSpline) {
-                    translations = getCubicSplineValues(translations);
+                    trackData.translationInTangents = getCubicSplinePart(translations, 0);
+                    trackData.translationOutTangents = getCubicSplinePart(translations, 2);
+                    translations = getCubicSplinePart(translations, 1);
                 }
                 trackData.translations = translations;
             } else if (targetPath.equals("scale")) {
-                trackData.timeArrays.add(new TrackData.TimeData(times, TrackData.Type.Scale));
+                trackData.timeArrays.add(new TrackData.TimeData(times, TrackData.Type.Scale, mode));
                 Vector3f[] scales = readAccessorData(dataIndex, vector3fArrayPopulator);
                 if (cubicSpline) {
-                    scales = getCubicSplineValues(scales);
+                    trackData.scaleInTangents = getCubicSplinePart(scales, 0);
+                    trackData.scaleOutTangents = getCubicSplinePart(scales, 2);
+                    scales = getCubicSplinePart(scales, 1);
                 }
                 trackData.scales = scales;
             } else if (targetPath.equals("rotation")) {
-                trackData.timeArrays.add(new TrackData.TimeData(times, TrackData.Type.Rotation));
+                trackData.timeArrays.add(new TrackData.TimeData(times, TrackData.Type.Rotation, mode));
                 Quaternion[] rotations = readAccessorData(dataIndex, quaternionArrayPopulator);
                 if (cubicSpline) {
-                    rotations = getCubicSplineValues(rotations);
+                    trackData.rotationInTangents = getCubicSplinePart(rotations, 0);
+                    trackData.rotationOutTangents = getCubicSplinePart(rotations, 2);
+                    rotations = getCubicSplinePart(rotations, 1);
                 }
                 trackData.rotations = rotations;
             } else {
-                trackData.timeArrays.add(new TrackData.TimeData(times, TrackData.Type.Morph));
+                trackData.timeArrays.add(new TrackData.TimeData(times, TrackData.Type.Morph, mode));
                 float[] weights = readAccessorData(dataIndex, floatArrayPopulator);
                 if (cubicSpline) {
-                    weights = getCubicSplineValues(weights, times.length);
+                    trackData.weightInTangents = getCubicSplinePart(weights, times.length, 0);
+                    trackData.weightOutTangents = getCubicSplinePart(weights, times.length, 2);
+                    weights = getCubicSplinePart(weights, times.length, 1);
                 }
                 trackData.weights = weights;
                 hasMorphTrack = true;
@@ -1207,9 +1319,7 @@ public class GltfLoader implements AssetLoader {
                 spatials.add(s);
                 if (trackData.rotations != null || trackData.translations != null
                         || trackData.scales != null) {
-                    TransformTrack track = new TransformTrack(s, trackData.times, trackData.translations,
-                            trackData.rotations, trackData.scales);
-                    aTracks.add(track);
+                    aTracks.add(toTransformTrack(trackData, s));
                 }
                 if (trackData.weights != null) {
                     if (s instanceof Node) {
@@ -1239,9 +1349,7 @@ public class GltfLoader implements AssetLoader {
                     }
                 }
 
-                TransformTrack track = new TransformTrack(jw.joint, trackData.times, trackData.translations,
-                        trackData.rotations, trackData.scales);
-                aTracks.add(track);
+                aTracks.add(toTransformTrack(trackData, jw.joint));
             }
         }
 
@@ -1509,10 +1617,48 @@ public class GltfLoader implements AssetLoader {
     private MorphTrack toMorphTrack(TrackData data, Spatial spatial) {
         Geometry g = (Geometry) spatial;
         int nbMorph = g.getMesh().getMorphTargets().length;
-        return new MorphTrack(g, data.times, data.weights, nbMorph);
+        MorphTrack track = new MorphTrack(g, data.times, data.weights, nbMorph);
+        KeyframeInterpolation interpolation = data.getInterpolation(TrackData.Type.Morph);
+        if (interpolation == KeyframeInterpolation.CubicSpline) {
+            track.setSpline(data.weightInTangents, data.weightOutTangents);
+        } else {
+            track.setInterpolation(interpolation);
+        }
+        return track;
     }
 
-    private <T> T[] getCubicSplineValues(T[] data) {
+    private TransformTrack toTransformTrack(TrackData data, HasLocalTransform target) {
+        TransformTrack track = new TransformTrack(target, data.times, data.translations, data.rotations,
+                data.scales);
+
+        KeyframeInterpolation interpolation = data.getInterpolation(TrackData.Type.Translation);
+        if (interpolation == KeyframeInterpolation.CubicSpline) {
+            track.setTranslationSpline(data.translationInTangents, data.translationOutTangents);
+        } else {
+            track.setTranslationInterpolation(interpolation);
+        }
+        interpolation = data.getInterpolation(TrackData.Type.Rotation);
+        if (interpolation == KeyframeInterpolation.CubicSpline) {
+            track.setRotationSpline(data.rotationInTangents, data.rotationOutTangents);
+        } else {
+            track.setRotationInterpolation(interpolation);
+        }
+        interpolation = data.getInterpolation(TrackData.Type.Scale);
+        if (interpolation == KeyframeInterpolation.CubicSpline) {
+            track.setScaleSpline(data.scaleInTangents, data.scaleOutTangents);
+        } else {
+            track.setScaleInterpolation(interpolation);
+        }
+        return track;
+    }
+
+    /**
+     * Extracts one part of the in-tangent, value, out-tangent triplets in the
+     * output of a cubic spline animation sampler.
+     *
+     * @param part 0 for the in-tangents, 1 for the values, 2 for the out-tangents
+     */
+    private <T> T[] getCubicSplinePart(T[] data, int part) {
         if (data == null) {
             throw new AssetLoadException("No output data defined for cubic spline animation sampler");
         }
@@ -1521,12 +1667,12 @@ public class GltfLoader implements AssetLoader {
         }
         T[] values = Arrays.copyOf(data, data.length / 3);
         for (int i = 0; i < values.length; i++) {
-            values[i] = data[i * 3 + 1];
+            values[i] = data[i * 3 + part];
         }
         return values;
     }
 
-    private float[] getCubicSplineValues(float[] data, int timesLength) {
+    private float[] getCubicSplinePart(float[] data, int timesLength, int part) {
         if (data == null) {
             throw new AssetLoadException("No output data defined for cubic spline animation sampler");
         }
@@ -1536,7 +1682,7 @@ public class GltfLoader implements AssetLoader {
         int valuesPerTime = data.length / timesLength / 3;
         float[] values = new float[timesLength * valuesPerTime];
         for (int i = 0; i < timesLength; i++) {
-            System.arraycopy(data, (i * 3 + 1) * valuesPerTime, values, i * valuesPerTime, valuesPerTime);
+            System.arraycopy(data, (i * 3 + part) * valuesPerTime, values, i * valuesPerTime, valuesPerTime);
         }
         return values;
     }
@@ -1621,6 +1767,23 @@ public class GltfLoader implements AssetLoader {
         boolean used = false;
     }
 
+    /**
+     * The data and layout of a buffer view.
+     */
+    private static class BufferViewData {
+        final ByteBuffer data;
+        final int byteOffset;
+        final int byteLength;
+        final int byteStride;
+
+        BufferViewData(ByteBuffer data, int byteOffset, int byteLength, int byteStride) {
+            this.data = data;
+            this.byteOffset = byteOffset;
+            this.byteLength = byteLength;
+            this.byteStride = byteStride;
+        }
+    }
+
     static class SkinBuffers {
         short[] joints;
         float[] weights;
@@ -1660,10 +1823,10 @@ public class GltfLoader implements AssetLoader {
             VertexBuffer vb = new VertexBuffer(bufferType);
             VertexBuffer.Format format = getVertexBufferFormat(componentType);
             VertexBuffer.Format originalFormat = format;
-            if (normalized) {
-                // Some float data can be packed into short buffers,
-                // "normalized" means they have to be unpacked.
-                // In that case the buffer is a FloatBuffer
+            // Vertex attributes can be packed into integers. The engine expects them as floats,
+            // so they are unpacked, either to [-1, 1] ("normalized") or to the value of the integer.
+            boolean unpack = bufferType != VertexBuffer.Type.Index && format != VertexBuffer.Format.Float;
+            if (unpack) {
                 format = VertexBuffer.Format.Float;
             }
             int numComponents = getNumberOfComponents(type);
@@ -1674,6 +1837,9 @@ public class GltfLoader implements AssetLoader {
                 buff = VertexBuffer.createBuffer(format, numComponents, count);
                 // no referenced buffer, specs says to pad the buffer with zeros.
                 padBuffer(buff, bufferSize);
+            } else if (unpack && !normalized) {
+                buff = GltfUtils.toFloatBuffer(viewBuffer(bufferViewIndex, byteOffset, count, numComponents,
+                        originalFormat, originalFormat), originalFormat);
             } else {
                 buff = (Buffer) viewBuffer(bufferViewIndex, byteOffset, count, numComponents, originalFormat,
                         format);
@@ -1738,12 +1904,11 @@ public class GltfLoader implements AssetLoader {
         public Vector3f[] populate(Integer bufferViewIndex, int componentType, String type, int count,
                 int byteOffset, boolean normalized) throws IOException {
             int numComponents = getNumberOfComponents(type);
-            int dataSize = numComponents * count;
             Vector3f[] data = new Vector3f[count];
 
             if (bufferViewIndex == null) {
                 // no referenced buffer, specs say to pad the data with zeros.
-                padBuffer(data, dataSize);
+                padBuffer(data, count);
             } else {
                 readBuffer(bufferViewIndex, byteOffset, count, data, numComponents,
                         getVertexBufferFormat(componentType));
@@ -1758,12 +1923,11 @@ public class GltfLoader implements AssetLoader {
         public Quaternion[] populate(Integer bufferViewIndex, int componentType, String type, int count,
                 int byteOffset, boolean normalized) throws IOException {
             int numComponents = getNumberOfComponents(type);
-            int dataSize = numComponents * count;
             Quaternion[] data = new Quaternion[count];
 
             if (bufferViewIndex == null) {
                 // no referenced buffer, specs say to pad the data with zeros.
-                padBuffer(data, dataSize);
+                padBuffer(data, count);
             } else {
                 readBuffer(bufferViewIndex, byteOffset, count, data, numComponents,
                         getVertexBufferFormat(componentType));
@@ -1779,12 +1943,11 @@ public class GltfLoader implements AssetLoader {
         public Matrix4f[] populate(Integer bufferViewIndex, int componentType, String type, int count,
                 int byteOffset, boolean normalized) throws IOException {
             int numComponents = getNumberOfComponents(type);
-            int dataSize = numComponents * count;
             Matrix4f[] data = new Matrix4f[count];
 
             if (bufferViewIndex == null) {
                 // no referenced buffer, specs says to pad the data with zeros.
-                padBuffer(data, dataSize);
+                padBuffer(data, count);
             } else {
                 readBuffer(bufferViewIndex, byteOffset, count, data, numComponents,
                         getVertexBufferFormat(componentType));
@@ -1802,9 +1965,9 @@ public class GltfLoader implements AssetLoader {
             int numComponents = getNumberOfComponents(type);
 
             // can be bytes or shorts.
-            VertexBuffer.Format format = VertexBuffer.Format.Byte;
+            VertexBuffer.Format format = VertexBuffer.Format.UnsignedByte;
             if (componentType == 5123) {
-                format = VertexBuffer.Format.Short;
+                format = VertexBuffer.Format.UnsignedShort;
             }
 
             int dataSize = numComponents * count;
