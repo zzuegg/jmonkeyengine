@@ -88,6 +88,7 @@ public class SdlMouseInput implements MouseInput, SdlEventListener {
     private int mouseX;
     private int mouseY;
     private int mouseWheel;
+    private float wheelRemainder;
     private int currentWidth;
     private int currentHeight;
     private float windowCoordWidth = 1f;
@@ -206,9 +207,13 @@ public class SdlMouseInput implements MouseInput, SdlEventListener {
             if (event.wheel().windowID() != context.getWindowId()) {
                 return;
             }
-            int wheelDelta = event.wheel().integer_y() * WHEEL_SCALE;
+            // Precise wheels and touchpads report parts of a notch. SDL also counts
+            // them up to whole notches, which must not be added on top.
+            wheelRemainder += event.wheel().y() * WHEEL_SCALE;
+            int wheelDelta = Math.round(wheelRemainder);
+            wheelRemainder -= wheelDelta;
             if (wheelDelta == 0) {
-                wheelDelta = Math.round(event.wheel().y() * WHEEL_SCALE);
+                return;
             }
             mouseWheel += wheelDelta;
             MouseMotionEvent mouseMotionEvent =
