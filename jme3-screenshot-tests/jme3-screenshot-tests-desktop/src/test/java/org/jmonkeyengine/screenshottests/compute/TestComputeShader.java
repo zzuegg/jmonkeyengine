@@ -125,7 +125,7 @@ public class TestComputeShader extends ScreenshotTestDesktopBase {
         }
 
         private void bindColors(Renderer renderer, Shader shader) {
-            shader.getBufferBlock("Colors").setBufferObject(BufferType.ShaderStorageBufferObject, colors);
+            shader.getBufferBlock("m_Colors").setBufferObject(BufferType.ShaderStorageBufferObject, colors);
             renderer.setShaderStorageBufferObject(0, colors);
         }
 
