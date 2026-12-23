@@ -46,7 +46,7 @@ attribute vec3 inNormal;
 #ifndef VERTEX_LIGHTING
     varying vec3 vNormal;
     varying vec3 vPos;
-    #ifdef NORMALMAP
+    #if defined(NORMALMAP) || defined(PARALLAXMAP)
         attribute vec4 inTangent;
         varying vec4 vTangent;
     #endif
@@ -64,20 +64,20 @@ attribute vec3 inNormal;
     /**
      * Input:
      * attribute inPosition
-     * attribute inNormal
+     * modelSpaceNorm
      * uniform g_WorldMatrix
      * uniform g_CameraPosition
      *
      * Output:
      * varying refVec
      */
-    void computeRef(in vec4 modelSpacePos){
+    void computeRef(in vec4 modelSpacePos, in vec3 modelSpaceNorm){
         // vec3 worldPos = (g_WorldMatrix * modelSpacePos).xyz;
         vec3 worldPos = TransformWorld(modelSpacePos).xyz;
 
         vec3 I = normalize( g_CameraPosition - worldPos  ).xyz;
         // vec3 N = normalize( (g_WorldMatrix * vec4(inNormal, 0.0)).xyz );
-        vec3 N = normalize( TransformWorld(vec4(inNormal, 0.0)).xyz );
+        vec3 N = normalize( TransformWorld(vec4(modelSpaceNorm, 0.0)).xyz );
 
         refVec.xyz = reflect(I, N);
         refVec.w   = m_FresnelParams.x + m_FresnelParams.y * pow(1.0 + dot(I, N), m_FresnelParams.z);
@@ -88,12 +88,12 @@ void main(){
    vec4 modelSpacePos = vec4(inPosition, 1.0);
    vec3 modelSpaceNorm = inNormal;
    
-   #if  defined(NORMALMAP) && !defined(VERTEX_LIGHTING)
+   #if  (defined(NORMALMAP) || defined(PARALLAXMAP)) && !defined(VERTEX_LIGHTING)
         vec3 modelSpaceTan  = inTangent.xyz;
    #endif
 
    #ifdef NUM_MORPH_TARGETS
-        #if defined(NORMALMAP) && !defined(VERTEX_LIGHTING)
+        #if (defined(NORMALMAP) || defined(PARALLAXMAP)) && !defined(VERTEX_LIGHTING)
            Morph_Compute(modelSpacePos, modelSpaceNorm, modelSpaceTan);
         #else
            Morph_Compute(modelSpacePos, modelSpaceNorm);
@@ -101,7 +101,7 @@ void main(){
    #endif
 
    #ifdef NUM_BONES
-        #if defined(NORMALMAP) && !defined(VERTEX_LIGHTING)
+        #if (defined(NORMALMAP) || defined(PARALLAXMAP)) && !defined(VERTEX_LIGHTING)
         Skinning_Compute(modelSpacePos, modelSpaceNorm, modelSpaceTan);
         #else
         Skinning_Compute(modelSpacePos, modelSpaceNorm);
@@ -119,7 +119,7 @@ void main(){
    vec3 viewDir = normalize(-wvPosition);
   
        
-    #if defined(NORMALMAP) && !defined(VERTEX_LIGHTING)
+    #if (defined(NORMALMAP) || defined(PARALLAXMAP)) && !defined(VERTEX_LIGHTING)
       vTangent = vec4(TransformNormal(modelSpaceTan).xyz,inTangent.w);
       vNormal = wvNormal;         
       vPos = wvPosition;
@@ -156,13 +156,9 @@ void main(){
             #endif
             vec4 lightColor = g_LightData[i];            
             vec4 lightData1 = g_LightData[i+1];            
-            #ifdef MATERIAL_COLORS
-              diffuseColor  = m_Diffuse * vec4(lightColor.rgb, 1.0);                
-              specularColor = m_Specular.rgb * lightColor.rgb;
-            #else                
-              diffuseColor  = vec4(lightColor.rgb, 1.0);
-              specularColor = vec3(0.0);
-            #endif
+            // DiffuseSum and SpecularSum already hold the colors of the material
+            diffuseColor  = vec4(lightColor.rgb, 1.0);
+            specularColor = lightColor.rgb;
 
             vec4 lightDir;
             vec3 lightVec;
@@ -197,7 +193,7 @@ void main(){
     
 
     #ifdef USE_REFLECTION
-        computeRef(modelSpacePos);
+        computeRef(modelSpacePos, modelSpaceNorm);
     #endif
 
     #ifdef USE_FOG

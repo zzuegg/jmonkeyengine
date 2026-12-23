@@ -99,8 +99,8 @@ class Volume:
             k = solid.shape[2] - 1 - np.argmax(solid[:, :, ::-1], axis=2)
             i, j = np.indices(k.shape)
             above, under = self.d[i, j, k + 1], self.d[i, j, k]
-            crossing = np.divide(under, under - above, out=np.zeros_like(under), where=under > above)
-            self._top = self.low[2] + self.step * (k + crossing)
+            crossing = np.divide(under, under - above, out=np.zeros_like(under), where=under < above)
+            self._top = np.where(solid.any(2), self.low[2] + self.step * (k + crossing), self.low[2])
         return self._top
 
     def mesh(self):

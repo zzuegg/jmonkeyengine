@@ -89,6 +89,7 @@ def effects():
     save("skid", decay(noise(.35, 900, 4200), 8, .02), .4)
     save("vine", mix((0, decay(noise(.18, 700, 3500), 20)), (0, decay(tone([220, 160], .16), 22) * .5)), .5)
     save("checkpoint", mix((0, decay(noise(.6, 300, 2500), 6, .05) * .5), *[(.08 * i, bell(hz(n), .8, 5) * .6) for i, n in enumerate(("G5", "B5", "D6"))]), .7)
+    save("chime", mix((0, bell(hz("G5"), 2.2, 1.9)), (.012, bell(hz("G5") * 1.004, 2.0, 2.2) * .5)), .6)
     save("menu", marimba(hz("A5"), .25), .4)
     chords = [(0, "C5 E5 G5"), (.16, "C5 E5 G5"), (.32, "D5 F5 A5"), (.64, "E5 G5 C6"), (.96, "G5 C6 E6")]
     fan = [(o, sum(decay(tone(hz(n), 1.6 if o > .9 else .4, ((1, 1), (2, .5), (3, .35), (4, .18), (5, .10))), 2.2 if o > .9 else 6, .012) for n in c.split())) for o, c in chords]
@@ -150,5 +151,6 @@ def music():
     print("music", round(total, 1), "s")
 
 
-effects()
-music()
+if __name__ == "__main__":
+    effects()
+    music()

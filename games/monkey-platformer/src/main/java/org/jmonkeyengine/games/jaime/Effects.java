@@ -78,13 +78,12 @@ public final class Effects {
     }
 
     private void burst(ParticleEmitter e, Vector3f at, int count, float speed, float radius, ColorRGBA from, ColorRGBA to) {
-        e.setLocalTranslation(at);
-        e.setShape(new EmitterSphereShape(Vector3f.ZERO, radius));
+        // the emitter stays where it is, because its place in the world is only updated once per picture
+        e.setShape(new EmitterSphereShape(at, radius));
         e.setStartColor(from);
         e.setEndColor(to);
         e.getParticleInfluencer().setInitialVelocity(new Vector3f(0, speed, 0));
         e.getParticleInfluencer().setVelocityVariation(.9f);
-        e.updateGeometricState();
         e.emitParticles(count);
     }
 
