@@ -41,7 +41,7 @@ public final class Baron extends Entity {
     static final int ROUNDS = 3;
     private static final int HATS = 3;
     /** How often he has to be hit in each round. */
-    private static final int[] HITS = {2, 2, 3};
+    private static final int[] HITS = {3, 3, 4};
     private static final float ROW = 4.6f;                      // between the hats
     private static final float HIDE_TIME = 1.1f;
     private static final float GUESS_TIME = 9;
@@ -53,6 +53,9 @@ public final class Baron extends Entity {
     /** In the shaft the wind carries him so high above its middle at most, and as far below. */
     static final float SHAFT_HALF = 7;
     private static final float WIND = 3.5f;
+    private static final float THROW_IN_WIND = 3.4f;
+    private static final float FLY_TIME = 2;
+    private static final float BALL_AT = 2.9f;
     private static final float HINT_TIME = 25;
     private static final ColorRGBA STARS = new ColorRGBA(1, .8f, .45f, 1);
     private static final ColorRGBA DUST = new ColorRGBA(.9f, .82f, .75f, .8f);
@@ -96,6 +99,7 @@ public final class Baron extends Entity {
     private int hits;
     private int throwsDone;
     private float unhurt;
+    private float roam;                                        // how far he flew in the wind
     private boolean slept;
     private HatPlace hatPlace = HatPlace.HEAD;
     private boolean holdsCane;
@@ -350,7 +354,7 @@ public final class Baron extends Entity {
         if (t == 1) {
             session.getSounds().pitch(Sounds.Id.LAND, home, .7f);
             session.getEffects().dust(home, 14, 2, DUST);
-            swaps = hits == 0 ? 4 : 7;
+            swaps = 4 + 2 * hits;
             swap = 1;
             set(Act.SHUFFLE);
         }
@@ -370,7 +374,7 @@ public final class Baron extends Entity {
             swap = 0;
             session.getSounds().play(Sounds.Id.SKID, home, .5f, .2f);
         }
-        swap = Math.min(1, swap + dt / (hits == 0 ? .75f : .5f));
+        swap = Math.min(1, swap + dt / (.75f - .15f * hits));
         float s = swap * swap * (3 - 2 * swap);
         circle(swapA, swapB, s);
         circle(swapB, swapA, s);
@@ -428,7 +432,7 @@ public final class Baron extends Entity {
     private void throwHats(Session session, PlayerBody player, float dt) {
         position.set(podium);
         look(player.getPosition(), 5, dt);
-        float sway = hits == 0 ? 0 : 1.7f * FastMath.sin(time * 1.4f);
+        float sway = hits == 0 ? 0 : (.6f + .7f * hits) * FastMath.sin(time * 1.4f);
         above.put(podium.add(FastMath.cos(homeYaw) * sway, 7.5f, -FastMath.sin(homeYaw) * sway), homeYaw, 180);
         Vector3f p = player.getPosition();
         if (flat(p, position) < REACH && p.y > podium.y && p.y < podium.y + 1.9f && player.getVelocity().y < -2) {
@@ -558,8 +562,13 @@ public final class Baron extends Entity {
 
     private void fall(Session session, PlayerBody player, float dt) {
         Vector3f p = player.getPosition();
-        float a = time * (.5f + .25f * hits);
-        Vector3f to = shaft.add(FastMath.sin(a) * shaftRadius * .5f, SHAFT_HALF * (-.5f + .25f * FastMath.sin(time * 1.1f)), FastMath.cos(a * 1.3f) * shaftRadius * .5f);
+        // he flies for a while, then stops to throw a ball: that is the moment to pound
+        float phase = time % THROW_IN_WIND;
+        if (phase < FLY_TIME) {
+            roam += dt * (.7f + .18f * hits);
+        }
+        float a = roam;
+        Vector3f to = shaft.add(FastMath.sin(a) * shaftRadius * .5f, SHAFT_HALF * (-.5f + .25f * FastMath.sin(roam * 1.6f)), FastMath.cos(a * 1.3f) * shaftRadius * .5f);
         Vector3f way = to.subtract(position);
         float most = (4 + hits) * dt;
         position.addLocal(way.length() > most ? way.normalizeLocal().multLocal(most) : way);
@@ -569,14 +578,13 @@ public final class Baron extends Entity {
             hurt(session);
             return;
         }
-        float every = 1.5f - .3f * hits;
-        if ((int) (time / every) != (int) ((time - dt) / every)) {
+        if (phase >= BALL_AT && phase - dt < BALL_AT) {
             Missile m = missile(false);
             m.position.set(position).addLocal(0, 2, 0);
             m.before.set(m.position);
             Vector3f aim = p.add(0, .5f, 0).subtractLocal(m.position);
             aim.y = Math.max(aim.y, 1);
-            m.velocity.set(aim.normalizeLocal().multLocal(6));
+            m.velocity.set(aim.normalizeLocal().multLocal(5.5f));
             session.getSounds().play(Sounds.Id.SPIT, position, .6f, .1f);
         }
     }

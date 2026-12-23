@@ -10,6 +10,7 @@ import org.jmonkeyengine.games.jaime.player.PlayerBody;
 final class Guest {
 
     private final Baron baron;
+    private final Vector3f before = new Vector3f();
     private int step;
     private int pressedAt = -99;
     private int jumpedAt = -99;
@@ -48,12 +49,22 @@ final class Guest {
                 }
             }
             case FALL, REEL -> {
-                go(session, in, him);
+                Vector3f moved = him.subtract(before).multLocal(33);          // where he will be when the pound arrives
+                him = him.add(moved.setY(0));
+                Vector3f to = him.clone();
+                for (Vector3f ball : baron.getDangers()) {
+                    Vector3f d = p.add(0, .6f, 0).subtractLocal(ball);
+                    if (d.length() < 2.6f) {
+                        to.addLocal(d.setY(0).addLocal(.05f, 0, 0).normalizeLocal().multLocal(5));
+                    }
+                }
+                go(session, in, to);
                 in.jumpHeld = p.y < him.y + 4;
                 in.crouch = baron.getAct() == Baron.Act.FALL && flat(p, him) < .9f && p.y > him.y + 2.5f && every(40);
             }
             default -> go(session, in, front);
         }
+        before.set(baron.getMiddle());
     }
 
     private void jumpInto(Session session, InputFrame in, PlayerBody body, Hat hat) {
