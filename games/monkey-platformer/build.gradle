@@ -91,3 +91,7 @@ tasks.register('menuReview', JavaExec) {
     jvmArgs = ['--enable-native-access=ALL-UNNAMED']
     args = (project.findProperty('menus') ?: '').tokenize()
 }
+
+// Downloads that need nothing installed: ../gradlew :monkey-platformer:packages
+ext.packageTitle = 'Jaime and the Lost Lanterns'
+apply from: rootProject.file('shared/package.gradle')

@@ -66,3 +66,7 @@ tasks.register('capture', JavaExec) {
     jvmArgs = jvmFlags
     args = (project.findProperty('captureArgs') ?: '').tokenize()
 }
+
+// Downloads that need nothing installed: ../gradlew :monkey-kart:packages
+ext.packageTitle = 'Canopy Kart'
+apply from: rootProject.file('shared/package.gradle')

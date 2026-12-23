@@ -93,6 +93,11 @@ public final class RaceState extends BaseAppState {
         }
     }
 
+    /** @return the name of the track's file */
+    public String trackName() {
+        return setup.track;
+    }
+
     public Race race() {
         return race;
     }
