@@ -30,8 +30,11 @@ Menus work with the mouse, with the arrow keys, Enter and Escape, and with a con
 
 ## Modes
 
+- Mango Cup: four races with points against the same seven rivals, with standings and a podium.
 - Race: eight karts, three laps, three levels of difficulty.
 - Time trial: alone, without item boxes, against the ghost of the best drive on this computer.
+
+The options include high contrast, larger texts and less motion.
 
 Records and options are kept in the folder `CanopyKart` of the user's application data.
 

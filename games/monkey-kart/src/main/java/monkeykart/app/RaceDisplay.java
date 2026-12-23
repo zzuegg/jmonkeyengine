@@ -71,6 +71,8 @@ final class RaceDisplay {
     private final BitmapText lapTimes;
     private final Node map = new Node("Map");
     private final List<Picture> dots = new ArrayList<>();
+    /** How much larger small texts are than usual. */
+    private float textScale = 1f;
     private float width = 1280f;
     private float mapScale;
     private float mapX;
@@ -298,6 +300,19 @@ final class RaceDisplay {
         return String.format("%d:%02d.%02d", hundredths / 6000, hundredths / 100 % 60, hundredths % 100);
     }
 
+    /** Makes the small texts larger. */
+    void setTextScale(float scale) {
+        if (scale == textScale) {
+            return;
+        }
+        textScale = scale;
+        lap.setSize(38f * scale);
+        time.setSize(30f * scale);
+        lapTimes.setSize(26f * scale);
+        abilityName.setSize(26f * scale);
+        message.setSize(72f * scale);
+    }
+
     /** @param screenWidth the size of the window in pixels */
     void update(float tpf, float screenWidth, float screenHeight) {
         clock += tpf;
@@ -321,9 +336,9 @@ final class RaceDisplay {
         lap.setText("LAP " + Math.max(1, Math.min(player.lap, laps)) + "/" + laps);
         lap.setLocalTranslation(width - MARGIN - lap.getLineWidth(), PAGE_HEIGHT - 20f, 0f);
         time.setText(formatTime(player.finished ? player.finishTime : race.clock()));
-        time.setLocalTranslation(width - MARGIN - time.getLineWidth(), PAGE_HEIGHT - 66f, 0f);
+        time.setLocalTranslation(width - MARGIN - time.getLineWidth(), PAGE_HEIGHT - 20f - 46f * textScale, 0f);
 
-        lapTimes.setLocalTranslation(width - MARGIN - lapTimes.getLineWidth(), PAGE_HEIGHT - 104f, 0f);
+        lapTimes.setLocalTranslation(width - MARGIN - lapTimes.getLineWidth(), PAGE_HEIGHT - 20f - 84f * textScale, 0f);
         updateItem(tpf);
         updateLantern(tpf);
         updateMap();

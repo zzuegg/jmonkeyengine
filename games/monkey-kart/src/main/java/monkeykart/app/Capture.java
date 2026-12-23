@@ -8,6 +8,7 @@ import com.jme3.system.Timer;
 import java.io.File;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import monkeykart.MonkeyKart;
 import monkeykart.view.Driver;
@@ -50,7 +51,7 @@ public final class Capture {
         Path records = options.containsKey("records") ? Path.of(options.get("records")) : null;
         RaceSetup demo = new RaceSetup(setup.mode, setup.track, setup.drivers, 0, 0.6f, seed);
         String page = options.get("page");
-        boolean inRace = page == null || page.equals("pause") || page.equals("results");
+        boolean inRace = page == null || List.of("pause", "results", "standings").contains(page);
         ScreenshotAppState camera = new ScreenshotAppState(out.getPath() + File.separator, "frame");
         MonkeyKart game = new MonkeyKart(inRace ? demo : null, records) {
             private int frame = -4;
