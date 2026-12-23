@@ -33,7 +33,6 @@ final class HeistDisplay {
     static final ColorRGBA THEIRS = new ColorRGBA().setAsSrgb(1f, 0.45f, 0.38f, 1f);
 
     private static final String PICTURE = "Interface/Items/GOLDEN_MANGO.png";
-    private static final float PAGE_HEIGHT = 720f;
     private static final float ICON = 84f;
     private static final float POINTER = 46f;
     /** How close the pointer comes to the edges. */
@@ -64,6 +63,9 @@ final class HeistDisplay {
     private final Mark[] marks;
     private final Vector3f point = new Vector3f();
     private float textScale = 1f;
+    /** The size of the page. */
+    private float width = 1280f;
+    private float height = 720f;
     private float pop;
     private int popping;
 
@@ -196,7 +198,9 @@ final class HeistDisplay {
     }
 
     /** @param width the width of the page */
-    void update(float tpf, float width) {
+    void update(float tpf, float width, float height) {
+        this.width = width;
+        this.height = height;
         pop = Math.max(0f, pop - tpf * 1.6f);
         float middle = width / 2f;
         for (int i = 0; i < 2; i++) {
@@ -204,11 +208,11 @@ final class HeistDisplay {
             float grow = i == popping ? 1f + 0.5f * pop : 1f;
             points[i].setLocalScale(grow);
             float x = middle + (i == 0 ? -84f : 84f);
-            points[i].setLocalTranslation(x - points[i].getLineWidth() * grow / 2f, PAGE_HEIGHT - 10f, 0f);
+            points[i].setLocalTranslation(x - points[i].getLineWidth() * grow / 2f, height - 10f, 0f);
             float half = sides[i].getLineWidth() / 2f;
-            sides[i].setLocalTranslation(middle + (i == 0 ? -122f - 2f * half : 122f), PAGE_HEIGHT - 42f, 0f);
+            sides[i].setLocalTranslation(middle + (i == 0 ? -122f - 2f * half : 122f), height - 42f, 0f);
         }
-        icon.setPosition(middle - ICON / 2f, PAGE_HEIGHT - ICON - 14f);
+        icon.setPosition(middle - ICON / 2f, height - ICON - 14f);
 
         Kart carrier = heist.carrier();
         String words = "";
@@ -219,18 +223,18 @@ final class HeistDisplay {
         }
         way.setText(words);
         way.setColor(carrier == null ? CREAM : isOurs(carrier) ? OURS : THEIRS);
-        way.setLocalTranslation(middle - way.getLineWidth() / 2f, PAGE_HEIGHT - ICON - 18f, 0f);
+        way.setLocalTranslation(middle - way.getLineWidth() / 2f, height - ICON - 18f, 0f);
 
         goal.setText("Bring the golden mango over the line.\nTouch rivals to steal it. " + Heist.GOAL + " points win.");
         goal.setCullHint(race.clock() < 1.5f ? CullHint.Never : CullHint.Always);
-        goal.setLocalTranslation(middle - goal.getLineWidth() / 2f, 250f, 0f);
+        goal.setLocalTranslation(middle - goal.getLineWidth() / 2f, 0.35f * height, 0f);
 
         hint.setCullHint(carrier == player ? CullHint.Never : CullHint.Always);
         if (carrier == player) {
             Kart partner = heist.partnerOf(player);
             hint.setText(controls.nameOf(KartAction.ITEM, "Item button") + ": throw " + (partner != null
                     ? "to " + nameOf(partner) : player.input.lookBack ? "back" : "ahead"));
-            hint.setLocalTranslation(28f, PAGE_HEIGHT - 226f, 0f);
+            hint.setLocalTranslation(28f, height - 226f, 0f);
         }
     }
 
@@ -243,9 +247,9 @@ final class HeistDisplay {
      *
      * @param positions where each kart is drawn
      * @param mango where the mango is drawn
-     * @param scale the size of a unit of the page in pixels
+     * @param page where the page begins on the screen, and the size of a unit in pixels as z
      */
-    void point(Camera camera, Function<Kart, Vector3f> positions, Vector3f mango, float scale) {
+    void point(Camera camera, Function<Kart, Vector3f> positions, Vector3f mango, Vector3f page) {
         for (Kart kart : race.karts()) {
             Mark mark = marks[kart.index];
             if (mark == null) {
@@ -255,10 +259,15 @@ final class HeistDisplay {
             point.set(positions.apply(kart)).addLocal(0f, kart == heist.carrier() ? 3.4f : 2.2f, 0f);
             float ahead = ahead(camera, point);
             boolean seen = ahead > 1f && ahead < 2f * FAR && kart.rescueTime <= 0f && !race.isOver();
-            mark.node.setCullHint(seen ? CullHint.Never : CullHint.Always);
             if (seen) {
                 camera.getScreenCoordinates(point, point);
-                mark.node.setLocalTranslation(point.x / scale, point.y / scale, -1f);
+                // The page of another player may be beside this one.
+                seen = point.x > page.x && point.x < page.x + width * page.z && point.y > page.y
+                        && point.y < page.y + height * page.z;
+            }
+            mark.node.setCullHint(seen ? CullHint.Never : CullHint.Always);
+            if (seen) {
+                mark.node.setLocalTranslation((point.x - page.x) / page.z, (point.y - page.y) / page.z, -1f);
                 mark.node.setLocalScale(textScale * FastMath.clamp(18f / ahead, 0.7f, 1.2f));
                 mark.setAlpha(FastMath.clamp(2f - ahead / FAR, 0f, 1f) * 0.95f);
             }
@@ -266,7 +275,7 @@ final class HeistDisplay {
         boolean isNeeded = heist.carrier() != player && heist.winner() < 0;
         pointer.setCullHint(isNeeded ? CullHint.Never : CullHint.Always);
         if (isNeeded) {
-            pointAt(camera, mango, scale);
+            pointAt(camera, mango, page);
         }
     }
 
@@ -276,16 +285,15 @@ final class HeistDisplay {
                 + (place.z - camera.getLocation().z) * camera.getDirection().z;
     }
 
-    private void pointAt(Camera camera, Vector3f mango, float scale) {
-        float width = camera.getWidth() / scale;
+    private void pointAt(Camera camera, Vector3f mango, Vector3f page) {
         float ahead = ahead(camera, mango);
         point.set(mango).addLocal(0f, 1.6f, 0f);
         float x;
         float y;
         if (ahead > 0.5f) {
             camera.getScreenCoordinates(point, point);
-            x = point.x / scale;
-            y = point.y / scale + 44f;
+            x = (point.x - page.x) / page.z;
+            y = (point.y - page.y) / page.z + 44f;
         } else {
             // Behind the camera, so it is shown at the bottom, on the side where it is.
             point.subtractLocal(camera.getLocation());
@@ -294,7 +302,7 @@ final class HeistDisplay {
             y = -EDGE;
         }
         // Below the points and above the lower edge.
-        float shownY = FastMath.clamp(y, EDGE, PAGE_HEIGHT - 235f);
+        float shownY = FastMath.clamp(y, EDGE, height - 235f);
         // At the lower right is the map.
         float shownX = FastMath.clamp(x, EDGE, width - (shownY < 270f ? 270f : EDGE));
         // The pointer keeps this distance from what it points at.

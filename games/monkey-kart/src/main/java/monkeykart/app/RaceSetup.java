@@ -25,6 +25,8 @@ public final class RaceSetup {
     public final List<Driver> drivers;
     /** The first karts of the list belong to players, the others to the computer. */
     public final int players;
+    /** How many people look at the race on this computer. */
+    public final int views;
     /** From 0 to 1. */
     public final float difficulty;
     public final long seed;
@@ -38,6 +40,13 @@ public final class RaceSetup {
     /** @param strongestFirst the drivers of the computer, the best one first, whatever their places at the start */
     RaceSetup(Mode mode, String track, List<Driver> drivers, int players, float difficulty, long seed,
             List<Driver> strongestFirst) {
+        this(mode, track, drivers, players, mode == Mode.ONLINE ? 1 : Math.max(1, players), difficulty, seed,
+                strongestFirst);
+    }
+
+    private RaceSetup(Mode mode, String track, List<Driver> drivers, int players, int views, float difficulty, long seed,
+            List<Driver> strongestFirst) {
+        this.views = views;
         this.mode = mode;
         this.track = track;
         this.drivers = List.copyOf(drivers);
@@ -51,6 +60,11 @@ public final class RaceSetup {
         List<Driver> result = new ArrayList<>(drivers);
         Collections.reverse(result);
         return result;
+    }
+
+    /** @return the same race, but the computer drives for everybody */
+    RaceSetup demo(int views, float difficulty, long seed) {
+        return new RaceSetup(mode, track, drivers, 0, views, difficulty, seed, reversed(drivers));
     }
 
     /** @return how well the computer drives with a driver, about 0 to 1 */
@@ -126,10 +140,15 @@ public final class RaceSetup {
 
     /** One player and seven others, for a race or a heist. */
     static RaceSetup forPlayer(Mode mode, String track, Driver player, float difficulty, long seed) {
+        return forPlayers(mode, track, List.of(player), difficulty, seed);
+    }
+
+    /** Players at one computer, and others up to a full field. */
+    static RaceSetup forPlayers(Mode mode, String track, List<Driver> players, float difficulty, long seed) {
         List<Driver> drivers = new ArrayList<>(List.of(Driver.values()));
-        drivers.remove(player);
+        drivers.removeAll(players);
         Collections.shuffle(drivers, new Random(seed));
-        drivers.add(0, player);
-        return new RaceSetup(mode, track, drivers.subList(0, FIELD), 1, difficulty, seed);
+        drivers.addAll(0, players);
+        return new RaceSetup(mode, track, drivers.subList(0, FIELD), players.size(), difficulty, seed);
     }
 }

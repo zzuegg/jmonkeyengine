@@ -3,6 +3,7 @@ package monkeykart.app;
 import com.jme3.asset.AssetManager;
 import com.jme3.audio.AudioData.DataType;
 import com.jme3.audio.AudioNode;
+import com.jme3.audio.Listener;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Node;
@@ -10,6 +11,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 import monkeykart.race.Ability;
 import monkeykart.race.ItemType;
 import monkeykart.race.Heist;
@@ -24,7 +26,10 @@ final class RaceSounds {
 
     private final AssetManager assets;
     private final Race race;
-    private final Kart player;
+    /** The karts of those who listen. */
+    private final List<Kart> players;
+    /** Where the only pair of ears is. */
+    private final Listener listener;
     private final Node node = new Node("Sounds");
     private final Map<String, AudioNode> effects = new HashMap<>();
     private final List<AudioNode> engines = new ArrayList<>();
@@ -39,12 +44,14 @@ final class RaceSounds {
     private int mangoRow;
     private float lastMango = -10f;
 
-    RaceSounds(AssetManager assets, Race race, Kart player, float musicVolume, float effectVolume) {
+    RaceSounds(AssetManager assets, Race race, List<Kart> players, Listener listener, float musicVolume,
+            float effectVolume) {
         this.assets = assets;
         this.race = race;
-        this.player = player;
+        this.players = players;
+        this.listener = listener;
         for (Kart kart : race.karts()) {
-            AudioNode engine = loop("Engine", kart != player);
+            AudioNode engine = loop("Engine", !players.contains(kart));
             engine.setVolume(0f);
             engines.add(engine);
         }
@@ -93,7 +100,7 @@ final class RaceSounds {
             return made;
         });
         if (position != null) {
-            sound.setLocalTranslation(position);
+            sound.setLocalTranslation(heard(position));
             sound.updateGeometricState();
         }
         sound.setVolume(volume * effectVolume);
@@ -103,11 +110,11 @@ final class RaceSounds {
 
     /** Plays sounds of the player's own kart in the middle, and others from where they happen. */
     private void play(String name, float volume, RaceEvent event) {
-        play(name, volume, 1f, event.kart == player ? null : event.position);
+        play(name, volume, 1f, players.contains(event.kart) ? null : event.position);
     }
 
     void handle(RaceEvent event) {
-        boolean own = event.kart == player;
+        boolean own = players.contains(event.kart);
         switch (event.type) {
             case COUNTDOWN:
                 play("Countdown", 0.9f, 1f, null);
@@ -278,7 +285,7 @@ final class RaceSounds {
     }
 
     private boolean isOurs(Kart kart) {
-        return Heist.isTogether(kart, player);
+        return Heist.isTogether(kart, players.get(0));
     }
 
     private static String soundOf(Ability ability) {
@@ -332,35 +339,58 @@ final class RaceSounds {
                 pitch = 0.6f + 0.35f * load;
             }
             engine.setPitch(FastMath.clamp(pitch + 0.02f * (kart.index % 4), 0.5f, 2f));
-            engine.setVolume((kart == player ? 0.13f + 0.10f * load : 0.38f) * effectVolume);
-            engine.setLocalTranslation(kart.position);
+            engine.setVolume((players.contains(kart) ? (0.13f + 0.10f * load) / FastMath.sqrt(players.size()) : 0.38f) * effectVolume);
+            engine.setLocalTranslation(heard(kart.position));
             engine.play();
         }
         if (music != null && race.isRunning() && race.beatRate() > 0f) {
             followBeat();
         }
-        boolean rolling = player.grounded && Math.abs(player.speed()) > 4f;
-        fadeTo(drift, rolling && player.driftDirection != 0 && player.surface != Surface.SHOULDER ? 0.28f : 0f, tpf);
-        fadeTo(gravel, rolling && player.surface == Surface.SHOULDER ? 0.5f : 0f, tpf);
+        fadeTo(drift, anyone(kart -> isRolling(kart) && kart.driftDirection != 0 && kart.surface != Surface.SHOULDER)
+                ? 0.28f : 0f, tpf);
+        fadeTo(gravel, anyone(kart -> isRolling(kart) && kart.surface == Surface.SHOULDER) ? 0.5f : 0f, tpf);
         if (gears != null) {
-            fadeTo(gears, player.turnRate != 0f ? 0.7f : 0f, tpf);
+            fadeTo(gears, anyone(kart -> kart.turnRate != 0f) ? 0.7f : 0f, tpf);
         }
         Parcel parcel = race.parcel();
         if (parcel != null && parcel.isDelivered()) {
             parcelTick -= tpf;
             if (parcelTick <= 0f) {
                 parcelTick = 1f / parcel.tickRate();
-                boolean own = parcel.holder == player;
+                boolean own = players.contains(parcel.holder);
                 play("ParcelTick", own ? 0.8f : 0.6f, 1f, own ? null : parcel.holder.position);
             }
         }
-        if (player.item != null && player.itemRoll > 0f) {
+        if (anyone(kart -> kart.item != null && kart.itemRoll > 0f)) {
             rollTick -= tpf;
             if (rollTick <= 0f) {
                 rollTick = 0.09f;
                 play("ItemTick", 0.4f, 1f, null);
             }
         }
+    }
+
+    private boolean anyone(Predicate<Kart> condition) {
+        return players.stream().anyMatch(condition);
+    }
+
+    private static boolean isRolling(Kart kart) {
+        return kart.grounded && Math.abs(kart.speed()) > 4f;
+    }
+
+    /**
+     * Several players have one pair of speakers, so they hear how far away something is from whoever is closest, but not
+     * the direction.
+     */
+    private Vector3f heard(Vector3f position) {
+        if (players.size() == 1) {
+            return position;
+        }
+        float distance = Float.MAX_VALUE;
+        for (Kart kart : players) {
+            distance = Math.min(distance, kart.position.distance(position));
+        }
+        return listener.getDirection().mult(distance).addLocal(listener.getLocation());
     }
 
     /** Keeps the music together with the race, which counts the beats by itself. */

@@ -238,6 +238,31 @@ public class ControlsTest {
     }
 
     @Test
+    public void severalPlayersDoNotHearEachOther() {
+        PlayerControls<Act> second = new PlayerControls<>(Act.class, bindings);
+        manager.addRawInputListener(second);
+        player.hearOnly(PlayerControls.DESK);
+        second.hearOnly(other.getJoyId());
+        assertTrue(second.isGamepad());
+        key(KeyInput.KEY_W, true);
+        button(pad, JoystickButton.BUTTON_XBOX_A, true);
+        assertTrue(player.isHeld(Act.GO));
+        assertFalse(player.isHeld(Act.JUMP));
+        assertFalse(second.isHeld(Act.GO) || second.isHeld(Act.JUMP));
+        button(other, JoystickButton.BUTTON_XBOX_A, true);
+        push(other, TRIGGER, 0.8f);
+        assertTrue(second.isHeld(Act.JUMP));
+        assertTrue(second.value(Act.GO) > 0.7f);
+        assertFalse(player.isHeld(Act.JUMP));
+        // Another gamepad takes the place of one that is gone.
+        second.hearOnly(pad.getJoyId());
+        assertFalse(second.isHeld(Act.JUMP));
+        button(pad, JoystickButton.BUTTON_XBOX_A, false);
+        button(pad, JoystickButton.BUTTON_XBOX_A, true);
+        assertTrue(second.isHeld(Act.JUMP));
+    }
+
+    @Test
     public void menusLeaveNothingBehind() {
         key(KeyInput.KEY_SPACE, true);
         key(KeyInput.KEY_W, true);

@@ -1009,11 +1009,14 @@ public final class TrackView {
         }
     }
 
-    /** Leaves out what is too far away to matter. @param eye where the camera is */
-    public void hideDistant(Vector3f eye) {
+    /** Leaves out what is too far away to matter. @param eyes where the cameras are */
+    public void hideDistant(List<Vector3f> eyes) {
         for (Patch patch : patches) {
             BoundingBox bound = (BoundingBox) patch.node.getWorldBound();
-            float distance = bound.distanceToEdge(eye);
+            float distance = Float.MAX_VALUE;
+            for (Vector3f eye : eyes) {
+                distance = Math.min(distance, bound.distanceToEdge(eye));
+            }
             patch.node.setCullHint(distance < patch.visibleDistance ? CullHint.Inherit : CullHint.Always);
             patch.node.setShadowMode(patch.castsShadow && distance < SHADOW_DISTANCE
                     ? ShadowMode.CastAndReceive : ShadowMode.Receive);

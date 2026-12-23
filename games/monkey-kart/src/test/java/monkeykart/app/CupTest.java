@@ -17,14 +17,14 @@ class CupTest {
     private static final List<String> TRACKS = List.of("One", "Two", "Three", "Four");
 
     private static Cup cup() {
-        return new Cup("Test Cup", TRACKS, Driver.KIKI, 0.6f, 3L);
+        return new Cup("Test Cup", TRACKS, List.of(Driver.KIKI), 0.6f, 3L);
     }
 
     /** @return the drivers of a cup with the player at a place, 1 being the first */
     private static List<Driver> playerAt(Cup cup, int place) {
         List<Driver> order = cup.standings();
-        order.remove(cup.player());
-        order.add(place - 1, cup.player());
+        order.remove(cup.players().get(0));
+        order.add(place - 1, cup.players().get(0));
         return order;
     }
 
