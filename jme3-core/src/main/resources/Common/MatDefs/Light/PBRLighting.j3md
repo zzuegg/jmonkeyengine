@@ -325,6 +325,7 @@ MaterialDef PBR Lighting {
 
         // Set by VisibilityBuffer.
         ShaderStorageBufferObject VisibilityGeometry
+        ShaderStorageBufferObject VisibilityPoses
         ShaderStorageBufferObject VisibilityInstances
         ShaderStorageBufferObject VisibilityMeshlets
         ShaderStorageBufferObject VisibilityTriangles

@@ -9,6 +9,7 @@ MaterialDef Visibility {
         TextureTable Textures
         Boolean FirstLevel
         ShaderStorageBufferObject VisibilityGeometry
+        ShaderStorageBufferObject VisibilityPoses
         ShaderStorageBufferObject Instances
         ShaderStorageBufferObject Batches
         ShaderStorageBufferObject VisibleMeshlets
