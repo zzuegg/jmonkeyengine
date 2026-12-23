@@ -227,6 +227,10 @@ public final class PlayerView {
             pitchTarget = -body.getFlyPitch();
             rollTarget = FastMath.clamp(-body.getFlyTurn() * .5f, -.9f, .9f);
         }
+        if (body.getMove() == Move.WIND) {
+            pitchTarget = -FastMath.atan2(body.getVelocity().y, body.horizontalSpeed() + 2) * .8f;
+            rollTarget = tpf > 0 ? FastMath.clamp(-turn / tpf * .16f, -.6f, .6f) : 0;
+        }
         Hook hook = body.getHook();
         if (hook != null) {
             // hangs along the rope
@@ -431,6 +435,7 @@ public final class PlayerView {
                 }
             }
             case WINGS -> fly(started);
+            case WIND -> play("Ride", .15f);
             case COPTER -> sequence(started, "Ability_AcornCopter_Start", "Ability_AcornCopter_Loop");
             case BALLOON -> sequence(started, "Ability_NoseBalloon_Start", "Ability_NoseBalloon_Loop");
             case HOOKED -> sequence(started, "Ability_TailHook_Throw", "Ability_TailHook_Swing");
