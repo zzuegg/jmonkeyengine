@@ -15,7 +15,13 @@ public enum ItemType {
     /** Slows everyone who is ahead. */
     THUNDER_DRUM(0f, 1.5f),
     /** Runs over others and ignores the slow ground. */
-    RHINO_CHARGE(0f, 4f);
+    RHINO_CHARGE(0f, 4f),
+    /** Drives the line of its owner backwards, towards everyone who follows. */
+    ECHO_MASK(5f, 1f),
+    /** Ties two karts together, which then share every boost and every spin. */
+    STICKY_GUM(0f, 4f),
+    /** Goes to the leader by air, and bursts at whoever has it in the end. */
+    TICKING_PARCEL(0f, 3.5f);
 
     private final float leaderWeight;
     private final float lastWeight;

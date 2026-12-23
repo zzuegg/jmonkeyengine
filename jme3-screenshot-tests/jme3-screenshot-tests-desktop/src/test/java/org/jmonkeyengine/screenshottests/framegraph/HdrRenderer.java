@@ -51,6 +51,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import javax.imageio.ImageIO;
+import org.jmonkeyengine.screenshottests.testframework.ContextLoss;
 import org.opentest4j.TestAbortedException;
 
 /**
@@ -165,6 +166,7 @@ final class HdrRenderer {
             @Override
             public void simpleUpdate(float tpf) {
                 if (next < steps.size()) {
+                    ContextLoss.update(this, next, steps.size() - 1);
                     steps.get(next).accept(this);
                 }
             }

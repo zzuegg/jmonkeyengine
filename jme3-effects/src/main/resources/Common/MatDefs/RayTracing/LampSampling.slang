@@ -117,14 +117,14 @@ public LitSurface getLitSurface(int2 pixel) {
         return result;
     }
     float3 baseColor = color.rgb * color.rgb;
-    float metallic = material.r;
+    float metallic = getMetallic(material);
     float shadingModel = fmod(round(material.w * 255.0), 16.0);
     result.roughness = clamp(material.g, 0.01, 1.0);
     if (shadingModel == GBUFFER_MODEL_PHONG) {
         metallic = 0.0;
         result.f0 = m_GBufferEmissive.Load(int3(pixel, 0)).rgb;
     } else {
-        result.f0 = lerp(material.b * material.b, baseColor, metallic);
+        result.f0 = lerp(getReflectance(material), baseColor, metallic);
     }
     // Not 0, so that black surfaces and metals still help their neighbors.
     result.diffuse = max(dot(baseColor, 1.0 / 3.0) * (1.0 - metallic), 0.02);

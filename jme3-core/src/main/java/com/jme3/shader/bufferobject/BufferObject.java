@@ -312,6 +312,8 @@ public class BufferObject extends NativeObject implements Savable {
     @Override
     public void resetObject() {
         this.id = -1;
+        // The next buffer has to get the data again.
+        setUpdateNeeded();
     }
 
     @Override

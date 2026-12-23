@@ -44,6 +44,7 @@ import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import com.jme3.post.technique.RayTracedLampShadows;
 import com.jme3.post.technique.RayTracedShadows;
+import com.jme3.post.technique.SubsurfaceScattering;
 import com.jme3.renderer.Caps;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
@@ -89,6 +90,7 @@ class TestRayTracedLampShadows {
     private Geometry door;
     private boolean supported;
     private boolean rooms;
+    private boolean skin;
     private final List<Vector3f> places = new ArrayList<>();
     private final List<Consumer<SimpleApplication>> steps = new ArrayList<>();
     private final Map<Integer, String> names = new HashMap<>();
@@ -105,6 +107,10 @@ class TestRayTracedLampShadows {
         material.setColor("BaseColor", color);
         material.setFloat("Metallic", metallic);
         material.setFloat("Roughness", roughness);
+        if (skin && metallic == 0f) {
+            material.setFloat("Subsurface", 1f);
+            material.setFloat("SubsurfaceTranslucency", 0.5f);
+        }
         Geometry geometry = new Geometry("Object", mesh);
         geometry.setMaterial(material);
         geometry.setLocalTranslation(x, y, z);
@@ -145,6 +151,9 @@ class TestRayTracedLampShadows {
         graph = new FrameGraph(app.getAssetManager());
         graph.setTechnique(RenderSlots.SHADOWS, shadows);
         graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
+        if (skin) {
+            graph.setTechnique(RenderSlots.SUBSURFACE_SCATTERING, new SubsurfaceScattering());
+        }
         app.getViewPort().setPipeline(graph);
     }
 
@@ -287,11 +296,12 @@ class TestRayTracedLampShadows {
         shadows.setLampRadius(0.15f);
     }
 
-    /** With rooms, most lamps are behind walls. */
+    /** In the rooms, most lamps are behind walls. With skin, light spreads below the surface of the objects. */
     @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void looksLikeSingleLamps(boolean rooms) throws Exception {
-        setUpLamps(rooms);
+    @ValueSource(strings = {"hall", "rooms", "skin"})
+    void looksLikeSingleLamps(String scene) throws Exception {
+        skin = scene.equals("skin");
+        setUpLamps(scene.equals("rooms"));
         settle(2, app -> { });
         keep("first");
         settle(SETTLED, app -> { });
@@ -300,7 +310,7 @@ class TestRayTracedLampShadows {
         keep("still");
         addReference("reference");
         run();
-        String name = "rt-lamps-" + (rooms ? "rooms" : "hall");
+        String name = "rt-lamps-" + scene;
         Frame reference = pictures.get("reference");
         reference.save(name + "-reference", 1f);
         pictures.get("first").save(name + "-first", 1f);

@@ -83,6 +83,7 @@ System.out.println(graph.describe(viewPort));                         // after t
 | `GLOBAL_ILLUMINATION` | `ProbeGlobalIllumination`: light that surfaces reflect onto each other |
 | `AMBIENT_OCCLUSION` | `GroundTruthAmbientOcclusion`, `RayTracedAmbientOcclusion` |
 | `LIGHTING` | `ForwardLighting` (the default), `ForwardPlusLighting`, `DeferredLighting` |
+| `SUBSURFACE_SCATTERING` | `SubsurfaceScattering`: soft light in skin, wax and leaves |
 | `REFLECTIONS` | `ScreenSpaceReflections`, `RayTracedReflections` |
 | `VOLUMETRICS` | `VolumetricLight`: fog with beams of light |
 | `ANTI_ALIASING` | `TemporalAntiAliasing`, which can also [upscale](#more-frames-per-second-with-upscaling) |
@@ -155,8 +156,28 @@ graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, new ProbeGlobalIllumination(
 ```
 
 Light reflected by walls and floors, light of glowing objects and light of the sky, without anything to prepare. Lights
-and objects can move, and no ray tracing is needed. Only objects that `DeferredLighting` lights itself receive it. Walls
+and objects can move, and no ray tracing is needed. Lamps and area lights do not shine through walls here, also without
+`LampShadows`. Only objects that `DeferredLighting` lights itself receive it. Walls
 should be at least a fifth as thick as the distance between probes (`setSpacing`), or light comes through.
+
+### Skin, wax and leaves
+
+Light enters these materials and leaves them nearby, which makes them look soft. Ears and leaves glow with the sun behind
+them. It needs `DeferredLighting` and the material `PBRLighting`:
+
+<!-- given: FrameGraph graph, Material material -->
+```java
+graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting(), new ForwardLighting());
+graph.setTechnique(RenderSlots.SUBSURFACE_SCATTERING, new SubsurfaceScattering());
+
+material.setFloat("Subsurface", 1f);
+material.setInt("SubsurfaceProfile", SubsurfaceScattering.SKIN);
+material.setFloat("SubsurfaceTranslucency", 0.7f); // for thin parts
+```
+
+A `SubsurfaceMap` makes parts of an object different: red is the strength, green lets light through. The sizes are real
+ones for a world in which a unit is a meter. For others, and for small characters, use `setScale`.
+`jme3test.light.TestSubsurfaceScattering` shows skin, wax, marble and leaves.
 
 ### Fog
 
@@ -235,7 +256,8 @@ illumination.setSource(new RayTracedProbeSource()); // draws the surroundings of
 
 `RayTracedLampShadows` gives soft shadows to all point, spot and area lights on objects that `DeferredLighting` lights
 itself. The number of rays does not depend on the number of lamps, and all of them can move. A mesh around a lamp, such as
-a light bulb, needs the shadow mode `Off`, or it blocks the light.
+a light bulb, needs the shadow mode `Off`, or it blocks the light. With it, no lamps shine through ears and leaves from
+behind, as they do with `LampShadows`.
 
 ### More frames per second with upscaling
 
@@ -360,7 +382,8 @@ part in fewer techniques:
 * Area lights have no shadows, and only light objects with the materials `PBRLighting` and `Lighting`.
 * Multisampling has no effect once the graph has techniques that need the scene as a texture, such as bloom. Use
   `TemporalAntiAliasing`.
-* Transparent objects show no reflections of these techniques, and can leave short trails with temporal anti-aliasing.
+* Transparent objects show no reflections of these techniques, and get a little softer with temporal
+  anti-aliasing while they move.
 * Depth of field and motion blur treat a transparent object like what is behind it. Where two things move in very
   different directions close to each other, motion blur leaves out a part of the slower one.
 * `ToneMapping` needs gamma correction, which is on by default in the application settings.

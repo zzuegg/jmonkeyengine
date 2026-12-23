@@ -39,7 +39,8 @@ void main() {
 
     vec3 baseColor = texelFetch(m_GBufferColor, pixel, 0).rgb;
     vec4 material = texelFetch(m_GBufferMaterial, pixel, 0);
-    vec3 specularColor = mix(vec3(material.z * material.z), baseColor * baseColor, material.x);
+    vec3 specularColor = mix(vec3(GBuffer_getReflectance(material)), baseColor * baseColor,
+            GBuffer_getMetallic(material));
 
     vec3 light = texelFetch(m_Reflection, pixel, 0).rgb;
     light /= max(1.0 - max(max(light.r, light.g), light.b), 1e-3); // see compress() in Temporal.frag

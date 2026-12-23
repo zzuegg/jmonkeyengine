@@ -73,6 +73,10 @@ COLOURS = {
     "Brass": (0.80, 0.52, 0.18, 1.0, 0.35, 0),
     "PaintCream": (0.90, 0.78, 0.56, 0.0, 0.5, 0),
     "PaintBlue": (0.05, 0.16, 0.34, 0.0, 0.45, 0),
+    "ParcelPaper": (0.62, 0.38, 0.17, 0.0, 0.8, 0),
+    "Gum": (0.95, 0.22, 0.45, 0.0, 0.18, 0),
+    "EchoWood": (0.13, 0.06, 0.20, 0.0, 0.5, 0.3),
+    "EchoGlow": (0.10, 0.75, 0.65, 0.0, 0.6, 1.5),
     "Beak": (0.05, 0.045, 0.04, 0.0, 0.35, 0),
 }
 
@@ -873,6 +877,77 @@ def mango():
              leaves([blade((.10, 0, .33), (.9, .25, .30), (0, 0, 1), .30, .07, "", .35, 5),
                      blade((.10, 0, .33), (-.7, .5, .35), (0, 0, 1), .22, .055, "", .35, 5)], "LeafLight")]
     bake_occlusion([join("Mango", parts)], .3, .55)
+
+
+def parcel():
+    """A parcel in brown paper with red string, and an alarm clock on its front. The ground is at 0."""
+    parts = [box((.62, .62, .52), "ParcelPaper", (0, 0, .28), round_edges=.05)]
+    for turn in (0, 90):
+        parts.append(place(box((.07, .645, .545), "FeatherRed", round_edges=.012), (0, 0, .28), (0, 0, turn)))
+    for s in (-1, 1):
+        parts.append(tube(curve([(0, 0, .55), (s * .10, .03, .68), (s * .24, .02, .66), (s * .20, 0, .57), (0, 0, .55)], 5),
+                          .024, "FeatherRed", 8))
+    # The clock looks at whoever drives behind.
+    face = lathe([(.205, -.035), (.225, 0), (.205, .035)], "Gold", 32)
+    parts.append(place(face, (0, -.335, .28), (0, 0, 90)))
+    parts.append(ball(.20, "PaintCream", (0, -.355, .28), scale=(1, .14, 1), segments=28, rings=10))
+    parts.append(tube([(0, -.39, .28), (0, -.39, .43)], .014, "Pupil", 6))
+    parts.append(tube([(0, -.39, .28), (.09, -.39, .33)], .017, "Pupil", 6))
+    for i in range(12):
+        a = math.pi * i / 6
+        parts.append(ball(.012, "Pupil", (.155 * math.sin(a), -.378, .28 + .155 * math.cos(a)), segments=8, rings=6))
+    for s in (-1, 1):
+        parts.append(ball(.075, "Gold", (s * .15, -.34, .50), scale=(1, .8, .8), segments=16, rings=10))
+    bake_occlusion([join("Parcel", parts)], .3, .5)
+
+
+def echo_mask():
+    """A tall wooden mask with glowing eyes and mouth. It looks along -Y, and stands on the ground."""
+    rows = []
+    for k in range(15):
+        t = k / 14
+        z = 1.35 * t
+        half = .40 * math.sin(math.pi * (.16 + .74 * t)) ** .7
+        ring = []
+        for i in range(25):
+            a = math.pi * i / 24
+            ring.append((half * math.cos(a), -.26 * math.sin(a) ** .8 * (.65 + .5 * math.sin(math.pi * t)), z))
+        rows.append(ring)
+    v = [p for r in rows for p in r]
+    f = [(k * 25 + i, k * 25 + i + 1, (k + 1) * 25 + i + 1, (k + 1) * 25 + i) for k in range(14) for i in range(24)]
+    shell = mesh_object("shell", v, [tuple(reversed(q)) for q in f], "EchoWood")
+    apply(shell, "SOLIDIFY", thickness=.05, offset=-1)
+    parts = [shell]
+    parts.append(ball(.075, "EchoWood", (0, -.31, .66), scale=(1, 1.1, 2.4), segments=16, rings=12))
+    for s in (-1, 1):
+        parts.append(ball(.10, "EchoGlow", (s * .165, -.255, .86), (0, s * -16, s * 12), (1.15, .5, .62), 20, 12))
+        parts.append(tube(curve([(s * .03, -.32, .96), (s * .16, -.31, 1.05), (s * .31, -.20, .99)], 5), .035, "EchoWood", 10))
+        for i in range(3):
+            parts.append(tube(curve([(s * .20, -.275 + .015 * i, .60 - .085 * i), (s * .27, -.22, .585 - .085 * i),
+                                     (s * .325, -.13, .60 - .085 * i)], 4), .017, "PaintCream", 8))
+        parts.append(leaves([blade((s * (.06 + .07 * i), 0, 1.28 - .03 * i), (s * (.15 + .28 * i), .1, 1), (0, -1, 0),
+                                   .52 - .07 * i, .085, "", .1, 5) for i in range(4)], "FeatherRed" if s > 0 else "FeatherBlue"))
+    parts.append(tube(curve([(-.17, -.235, .30), (0, -.305, .23), (.17, -.235, .30)], 6), .055, "EchoGlow", 12))
+    bake_occlusion([join("EchoMask", parts)], .25, .5)
+
+
+def gum():
+    """A chewed lump of gum, which sticks to the kart."""
+    parts = [ball(.20, "Gum", (0, 0, 0), scale=(1.15, 1, .8), segments=24, rings=14)]
+    for i, (a, r) in enumerate(((20, .12), (100, .10), (165, .13), (235, .09), (300, .12))):
+        c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
+        parts.append(ball(r, "Gum", (.19 * c, .17 * s, -.05 + .03 * (i % 3)), segments=16, rings=10))
+    bake_occlusion([join("Gum", parts)], .15, .6)
+
+
+def gum_icon():
+    """A stick of gum half out of its paper, for the item display."""
+    parts = [box((.30, .09, .62), "Gum", (0, 0, .18), (0, 18, 0), .035),
+             box((.36, .13, .46), "PaintCream", (-.09, 0, -.10), (0, 18, 0), .03),
+             box((.365, .135, .12), "FeatherBlue", (-.09, 0, -.10), (0, 18, 0), .02)]
+    drop = tube(curve([(.12, 0, .45), (.34, 0, .52), (.40, 0, .25), (.38, 0, .02)], 6), [.075 - .001 * i for i in range(19)], "Gum", 12)
+    parts += [drop, ball(.11, "Gum", (.38, 0, -.04), scale=(1, 1, 1.25), segments=18, rings=12)]
+    join("GumStick", parts)
 
 
 def trophy():
@@ -1704,6 +1779,10 @@ MODELS = {
     "Items/Rhino": rhino,
     "Items/Mango": mango,
     "Items/Trophy": trophy,
+    "Items/Parcel": parcel,
+    "Items/EchoMask": echo_mask,
+    "Items/Gum": gum,
+    "Items/GumStick": gum_icon,
     "Items/QuickFix": quick_fix,
     "Items/Lantern": lantern,
     "Items/Ring": ring,

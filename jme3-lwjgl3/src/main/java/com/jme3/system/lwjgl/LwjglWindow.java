@@ -143,8 +143,8 @@ public abstract class LwjglWindow extends LwjglContext implements Runnable {
 
 
     private static final LibraryInfo d3dcompiler_47 = new LibraryInfo("d3dcompiler_47")
-            .addNativeVariant(Platform.Windows64, "native/d3dcompiler/windows/x86_64/d3dcompiler_47.dll")
-            .addNativeVariant(Platform.Windows_ARM64, "native/d3dcompiler/windows/arm64/d3dcompiler_47.dll");
+            .addNativeVariant(Platform.Windows64, "native/angle/windows/x86_64/d3dcompiler_47.dll")
+            .addNativeVariant(Platform.Windows_ARM64, "native/angle/windows/arm64/d3dcompiler_47.dll");
 
     static {
         configureNvidiaThreadedOptimizations();

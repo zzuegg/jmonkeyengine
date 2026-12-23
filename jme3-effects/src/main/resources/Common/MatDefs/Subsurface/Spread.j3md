@@ -1,0 +1,36 @@
+MaterialDef Subsurface Spread {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        // The light to spread along x
+        Texture2D Light
+        // The results of that, to spread along y and add to the picture
+        Texture2D Light1
+        Texture2D Light2
+        Texture2D Light3
+        Texture2D SceneColor -LINEAR
+        Texture2D GBufferColor -LINEAR
+
+        Texture2D Depth -LINEAR
+        Texture2D GBufferMaterial -LINEAR
+        Vector4Array SubsurfaceData
+        // The size of a pixel: xy * distance + zw
+        Vector4 PixelSize
+        // How many places are read on each side of a pixel
+        Int Samples
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Subsurface/Spread.frag
+
+        WorldParameters {
+            DepthToDistance
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            SECOND_PASS : Light1
+        }
+    }
+}

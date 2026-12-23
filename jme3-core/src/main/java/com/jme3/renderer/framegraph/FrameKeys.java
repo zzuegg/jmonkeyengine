@@ -129,6 +129,20 @@ public final class FrameKeys {
      */
     public static final FrameKey<FrameTexture> AMBIENT_SPECULAR = FrameKey.texture("AmbientSpecular");
     /**
+     * How light spreads below the surface of materials such as skin. Published before
+     * {@link RenderSlots#SHADOWS} by a technique for subsurface scattering, which asks
+     * the lighting for {@link #SUBSURFACE_LIGHT} this way.
+     */
+    public static final FrameKey<SubsurfaceProfiles> SUBSURFACE_PROFILES =
+            FrameKey.of("SubsurfaceProfiles", SubsurfaceProfiles.class);
+    /**
+     * The diffuse light on surfaces with subsurface scattering, without the color of the
+     * surface. It is missing in {@link #SCENE_COLOR}. {@link Format#RGBA16F}, with the
+     * distance from the camera plane in alpha, which is 0 for all other surfaces. If the
+     * distance differs from {@link #SCENE_DEPTH}, another object covers the pixel.
+     */
+    public static final FrameKey<FrameTexture> SUBSURFACE_LIGHT = FrameKey.texture("SubsurfaceLight");
+    /**
      * How much of the light of up to four lights reaches the surfaces, one light per
      * channel. 1 means fully lit. {@link #SHADOW_LIGHTS} names the lights.
      */

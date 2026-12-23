@@ -1,0 +1,8 @@
+Material ParcelPaper : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 0.62 0.38 0.17 1.0
+        Metallic : 0
+        Roughness : .8
+        UseVertexColor : true
+    }
+}

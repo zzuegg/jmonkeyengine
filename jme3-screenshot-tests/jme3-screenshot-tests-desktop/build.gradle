@@ -161,8 +161,12 @@ tasks.register("screenshotTestAndroidGl", Test) {
     // First, because it replaces a class of jme3-lwjgl3.
     classpath = files(sourceSets.androidGl.output, classpath,
             project(':jme3-android').sourceSets.main.output.classesDirs)
-
     configureSlang(it)
+
+    // -Pscreenshot.loseContext=N loses the OpenGL context N frames before the end of each test
+    // (1 = just before the last picture), as when the user switches to another application and
+    // back. With 1, tests of effects that collect several frames fail.
+    systemProperty 'jme.screenshot.loseContext', findProperty('screenshot.loseContext') ?: '0'
 }
 
 // The same for the class that calls OpenGL ES on iOS (IosGL).
