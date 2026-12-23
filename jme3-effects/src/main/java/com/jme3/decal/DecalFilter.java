@@ -157,7 +157,7 @@ public class DecalFilter extends Filter {
 
     @Override
     protected void preFrame(float tpf) {
-        queue.clear();
+        queue.begin();
     }
 
     @Override

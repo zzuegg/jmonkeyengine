@@ -122,7 +122,7 @@ public class DecalTechnique extends RenderTechnique {
 
     @Override
     protected void preFrame(ViewPort viewPort, float tpf) {
-        getView(viewPort).queue.clear();
+        getView(viewPort).queue.begin();
     }
 
     @Override

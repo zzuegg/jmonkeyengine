@@ -54,6 +54,7 @@ import com.jme3.renderer.framegraph.technique.GBufferGeometry;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.shape.Box;
+import com.jme3.scene.shape.Quad;
 import com.jme3.scene.shape.Sphere;
 import com.jme3.texture.Image;
 import com.jme3.texture.Texture;
@@ -378,6 +379,45 @@ class TestDecals {
         // The light is reflected straight into the camera.
         assertTrue(at(frames.get(1), 0f, 0f).r > before * 2f, "no highlight");
         assertEquals(before, at(frames.get(1), 2f, 0f).r, 0.002f);
+    }
+
+    /**
+     * A decal must be as sharp and as calm in motion as the same picture on the surface itself. That
+     * depends on the mipmaps, which decals have to choose on their own.
+     */
+    @Test
+    void looksLikeATextureOfTheSurface() throws Exception {
+        List<HdrRenderer.Frame> frames = HdrRenderer.render(480, 270, app -> {
+            floor(Path.DEFERRED).accept(app);
+            Texture picture = app.getAssetManager().loadTexture("Textures/Terrain/Pond/Pond.jpg");
+            root.detachChild(floor);
+            Geometry quad = new Geometry("Floor", new Quad(8f, 8f));
+            quad.setMaterial(floor.getMaterial());
+            quad.rotate(-(float) Math.PI / 2, 0f, 0f);
+            quad.setLocalTranslation(-4f, 0f, 4f);
+            root.attachChild(quad);
+            floor = quad;
+            floor.getMaterial().setColor("BaseColor", ColorRGBA.White);
+            floor.getMaterial().setTexture("BaseColorMap", picture);
+            app.getCamera().setParallelProjection(false);
+            app.getCamera().setFrustumPerspective(45f, 16f / 9f, 0.1f, 100f);
+            app.getCamera().setLocation(new Vector3f(0f, 0.7f, 5f));
+            app.getCamera().lookAt(new Vector3f(0f, 0f, 1f), Vector3f.UNIT_Y);
+        }, List.of(app -> { }, app -> {
+            Material material = new Material(app.getAssetManager(), Decal.MATERIAL);
+            material.setTexture("ColorMap", floor.getMaterial().getTextureParam("BaseColorMap").getTextureValue());
+            floor.getMaterial().clearParam("BaseColorMap");
+            root.attachChild(onFloor(material, 8f, 0f, 0f));
+        }));
+        frames.get(0).save("decals-texture-expected", 1f);
+        frames.get(1).save("decals-texture-actual", 1f);
+        double sum = 0;
+        for (int i = 0; i < frames.get(0).rgba.length; i++) {
+            sum += i % 4 == 3 ? 0 : Math.abs(frames.get(0).rgba[i] - frames.get(1).rgba[i]);
+        }
+        double mean = sum / (480 * 270 * 3);
+        System.out.printf("A decal differs from a texture by %.5f%n", mean);
+        assertTrue(mean < 0.002, "differs by " + mean);
     }
 
     /** Decals that are not visible must not change anything. */

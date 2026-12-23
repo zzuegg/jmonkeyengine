@@ -121,6 +121,7 @@ class DecalTest {
 
     private DecalQueue collect() {
         DecalQueue queue = DecalQueue.open(viewPort);
+        queue.begin();
         root.updateGeometricState();
         viewPort.getQueue().clear();
         renderManager.renderScene(root, viewPort);
@@ -281,6 +282,16 @@ class DecalTest {
         renderManager.renderScene(root, viewPort);
         assertEquals(0, queue.getDecals().size());
         assertNull(DecalQueue.find(viewPort));
+    }
+
+    @Test
+    void disabledEffectCollectsNothing() {
+        attach(decal(material), 0f, 0f, 0f);
+        DecalQueue queue = collect();
+        // The next frames are drawn without the effect.
+        renderManager.renderScene(root, viewPort);
+        renderManager.renderScene(root, viewPort);
+        assertEquals(1, queue.getDecals().size());
     }
 
     @Test

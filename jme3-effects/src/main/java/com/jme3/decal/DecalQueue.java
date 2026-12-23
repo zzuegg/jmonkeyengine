@@ -70,6 +70,9 @@ final class DecalQueue {
     private final List<Geometry> excluded = new ArrayList<>();
     private final Set<Light> lights = Collections.newSetFromMap(new IdentityHashMap<>());
 
+    /** False while the effect is disabled. The scene is still drawn then, but nothing empties the queue. */
+    private boolean collecting;
+
     private DecalQueue() {
     }
 
@@ -84,6 +87,7 @@ final class DecalQueue {
     void close(ViewPort viewPort) {
         QUEUES.remove(viewPort, this);
         clear();
+        collecting = false;
     }
 
     /** Returns the queue of a view port, or null if nothing draws its decals. */
@@ -104,18 +108,26 @@ final class DecalQueue {
     }
 
     /** Call before the scene is culled. */
-    void clear() {
+    void begin() {
+        clear();
+        collecting = true;
+    }
+
+    private void clear() {
         decals.clear();
         excluded.clear();
         lights.clear();
     }
 
     void add(Decal decal) {
-        decals.add(decal);
+        if (collecting) {
+            decals.add(decal);
+        }
     }
 
     /** Call after the scene was culled. */
     void finish(RenderQueue queue) {
+        collecting = false;
         decals.sort(DRAW_ORDER);
         excluded.clear();
         if (decals.isEmpty()) {
