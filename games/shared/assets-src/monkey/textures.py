@@ -90,6 +90,23 @@ def strands(n=512, count=1500):
     return h.reshape(n, n)
 
 
+def leaf(n=256):
+    """A leaf from its stem (V = 0) to its tip, U across it: the color, and the light in its veins."""
+    v, u = (np.mgrid[0:n, 0:n] + .5) / n
+    x = np.abs(u * 2 - 1)
+    veins = np.clip(1 - x / (.075 * (1.15 - .75 * v)), 0, 1)
+    for i in range(8):
+        # side veins leave the middle at an angle and bend towards the tip
+        d = np.abs(v - (.05 + .115 * i) - .14 * x ** 1.35)
+        veins = np.maximum(veins, np.clip(1 - d / .013, 0, 1) * np.clip((.92 - x) / .25, 0, 1))
+    veins = veins ** .8
+    halo = ndimage.gaussian_filter(veins, n / 40, mode="nearest")
+    ground = mix3((.50, .70, .24), (.22, .46, .19), np.clip(x * 1.1, 0, 1) ** 1.3)
+    ground = mix3(ground, (.91, .64, .22), np.clip((v - .62) / .38, 0, 1) * .75) * (1 + .05 * noise(n, 3)[..., None])
+    light = np.clip(veins * .95 + halo * .45, 0, 1)[..., None] * (1.0, .74, .34)
+    return mix3(ground, (1.0, .92, .66), veins), light
+
+
 def eye(n=512, inner=(.70, .34, .10), outer=(.36, .12, .035), iris_size=1.0, pupil_size=1.0, white_color=(.95, .94, .91)):
     """Looks along +Z: the centre is the pupil, distance from it is the angle from the front."""
     y, x = (np.mgrid[0:n, 0:n] + .5) / n - .5

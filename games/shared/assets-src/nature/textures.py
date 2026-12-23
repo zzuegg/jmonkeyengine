@@ -140,12 +140,16 @@ def sand(rng):
     ripple = ripple ** 1.4
     grain = noise(rng, 90, 340, 0.0)
     soft = noise(rng, 2, 24, 1.2)
-    h = 0.55 * ripple + 0.35 * soft + 0.10 * grain
-    c = ramp(0.45 * soft + 0.35 * ripple + 0.2 * grain, "bd9661", "d6b47e", "ead0a0")
-    d, _, i = cells(rng, 260)
-    shell = (rng.random(260)[i] > 0.86) * smoothstep(0.17, 0.11, d)
-    c = mix(c, rgb("fff3dd"), shell * 0.8)
-    return c, h + shell * 0.35, 0.93 - 0.1 * soft, 2.6
+    h = 0.45 * ripple + 0.40 * soft + 0.15 * grain
+    c = ramp(0.55 * soft + 0.22 * ripple + 0.23 * grain, "bd9661", "d6b47e", "ead0a0")
+    # A few shells and pebbles, each with its own size, shape and color.
+    d, _, i = cells(rng, 150, [(noise(rng, 5, 30) - 0.5) * 0.02 for _ in range(2)])
+    size = rng.uniform(0.05, 0.13, 150)
+    found = rng.random(150) > 0.93
+    shell = found[i] * smoothstep(size[i], size[i] * 0.7, d)
+    tint = rng.random(150)[i]
+    c = mix(c, ramp(tint, "8d8377", "d9a98c", "f3e3cb"), shell * 0.75)
+    return c, h + shell * 0.30, 0.93 - 0.1 * soft, 2.6
 
 
 def dirt(rng):

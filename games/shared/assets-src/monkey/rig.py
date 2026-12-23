@@ -69,12 +69,13 @@ class Rig:
 
     def __init__(self, leg=1, torso=1, shoulders=1, hips=1, depth=1, arm=1, fore=1, hand=1, foot=1, head=1, neck=1,
                  head_forward=0.0, eye=(.066, .965, .118), ear=(.165, .945, -.01), brow=(.068, 1.035, .150), jaw=(0, .880, .055),
-                 tail=1, tail_curve=None, scarf=1, seat=1, seat_forward=0.0):
+                 tail=1, tail_curve=None, scarf=1, seat=1, seat_forward=0.0, vine=.17):
         J = JAIME
         self.leg, self.torso, self.arm, self.hand, self.foot, self.head = leg, torso, arm, hand, foot, head
         self.shoulders, self.hips, self.depth, self.scarf = shoulders, hips, depth, scarf
         self.seat = seat                # thickness of the seat of the pants
         self.seat_forward = seat_forward  # short arms sit closer to the wheel, in metres
+        self.vine = vine                # how far in front a vine hangs, in metres
         p = {"root": J["root"].copy()}
         ankle = J["foot_L"][1] * foot
         up = lambda n: ankle + (J[n][1] - J["foot_L"][1]) * leg

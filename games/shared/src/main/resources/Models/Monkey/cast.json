@@ -7,6 +7,7 @@
       "height": 1.233,
       "radius": 0.12,
       "kartScale": 1.0,
+      "vineDistance": 0.17,
       "color": "#f2a51d",
       "clipSpeed": 1.0
     },
@@ -17,6 +18,7 @@
       "height": 1.316,
       "radius": 0.445,
       "kartScale": 0.8,
+      "vineDistance": 0.305,
       "color": "#f2b632",
       "clipSpeed": 1.169
     },
@@ -27,6 +29,7 @@
       "height": 0.667,
       "radius": 0.062,
       "kartScale": 1.42,
+      "vineDistance": 0.12,
       "color": "#5f9e3e",
       "clipSpeed": 1.64
     },
@@ -37,6 +40,7 @@
       "height": 1.203,
       "radius": 0.198,
       "kartScale": 0.9,
+      "vineDistance": 0.275,
       "color": "#2f9c95",
       "clipSpeed": 1.231
     },
@@ -47,6 +51,7 @@
       "height": 1.871,
       "radius": 0.177,
       "kartScale": 0.82,
+      "vineDistance": 0.207,
       "color": "#5b2a6b",
       "clipSpeed": 0.794
     },
@@ -57,6 +62,7 @@
       "height": 1.162,
       "radius": 0.11,
       "kartScale": 1.04,
+      "vineDistance": 0.162,
       "color": "#d13a3a",
       "clipSpeed": 1.026
     },
@@ -67,6 +73,7 @@
       "height": 1.441,
       "radius": 0.134,
       "kartScale": 0.94,
+      "vineDistance": 0.18,
       "color": "#2fb5c4",
       "clipSpeed": 0.943
     },
@@ -77,6 +84,7 @@
       "height": 1.192,
       "radius": 0.106,
       "kartScale": 0.98,
+      "vineDistance": 0.167,
       "color": "#ff6a2a",
       "clipSpeed": 0.93
     },
@@ -87,6 +95,7 @@
       "height": 0.975,
       "radius": 0.108,
       "kartScale": 1.1,
+      "vineDistance": 0.176,
       "color": "#5a3f8c",
       "clipSpeed": 1.177
     }

@@ -10,6 +10,7 @@ import java.util.EnumSet;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
+import org.jmonkeyengine.games.jaime.player.Ability;
 import org.jmonkeyengine.games.jaime.player.Move;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
 import org.jmonkeyengine.games.jaime.world.Level;
@@ -45,7 +46,7 @@ class PlayerBodyTest {
     private void step() {
         level.step(DT);
         body.step(in, 0, DT);
-        in.jump = in.attack = in.crouch = in.interact = false;
+        in.jump = in.attack = in.crouch = in.interact = in.ability = false;
         seen.add(body.getMove());
         highest = Math.max(highest, body.getPosition().y);
         Vector3f p = body.getPosition();
@@ -268,5 +269,190 @@ class PlayerBodyTest {
         run(120);
         assertEquals(Move.GROUND, body.getMove());
         assertTrue(body.getPosition().x < -1);
+    }
+
+    @Test
+    void nothingWakesHimWhenHisHealthIsGone() {
+        at(0, 0, 0, 0);
+        for (int i = 0; i < 4; i++) {
+            body.hurt(new Vector3f(1, 0, 0));
+            run(180);
+        }
+        assertEquals(0, body.getHealth());
+        body.bounce(true);
+        run(60);
+        assertEquals(Move.SLEEP, body.getMove());
+    }
+
+    @Test
+    void fliesByTradingHeightForSpeed() {
+        body.learn(Ability.LANTERN_WINGS);
+        at(-30, 0, -30, 0);
+        body.launch(17);
+        assertTrue(runUntil(90, () -> body.getMove() == Move.WINGS), state());
+        run(30);
+        float start = body.getPosition().y;
+        run(120);
+        float glided = start - body.getPosition().y;
+        assertTrue(glided > .3f && glided < 5, "sinks " + glided + " m in two seconds");
+        // dives, and gets part of the height back
+        body.place(new Vector3f(-30, 60, -30), 0);
+        body.launch(12);
+        assertTrue(runUntil(90, () -> body.getMove() == Move.WINGS), state());
+        in.moveY = 1;
+        run(100);
+        float fast = body.getVelocity().length();
+        in.moveY = -1;
+        assertTrue(runUntil(90, () -> body.getVelocity().y > 0), state());
+        float low = body.getPosition().y;
+        float top = 60 - low;
+        highest = low;
+        run(180);
+        float climbed = highest - low;
+        assertTrue(climbed > top * .35f && climbed < top * .9f, "climbs " + climbed + " after falling " + top);
+    }
+
+    @Test
+    void flightEndsWithTheGlow() {
+        body.learn(Ability.LANTERN_WINGS);
+        body.place(new Vector3f(0, 500, 0), 0);
+        body.launch(12);
+        assertTrue(runUntil(90, () -> body.getMove() == Move.WINGS), state());
+        for (int i = 0; i < 40; i++) {
+            in.jump = true;
+            run(20);
+        }
+        assertTrue(body.getGlow() < .11f, "glow " + body.getGlow());
+        assertTrue(runUntil(900, () -> body.getMove() == Move.FALL), state());
+    }
+
+    @Test
+    void drumsOnlyWithEnoughGlow() {
+        body.learn(Ability.CHEST_DRUM);
+        int drums = 0;
+        for (int i = 0; i < 6; i++) {
+            in.ability = true;
+            step();
+            drums += body.getMove() == Move.DRUM ? 1 : 0;
+            run(54);
+        }
+        assertTrue(drums >= 4, "drums " + drums);
+        assertEquals(Move.GROUND, body.getMove());
+    }
+
+    @Test
+    void swingsFromHookToHook() {
+        body.learn(Ability.TAIL_HOOK);
+        body.setHooks(level.getHooks());
+        at(-26, 0, -4, 0);
+        for (int i = 0; i < 4; i++) {
+            in.moveY = 1;
+            assertTrue(runUntil(120, () -> {
+                in.ability = body.findHook() != null;
+                return body.getMove() == Move.HOOKED;
+            }), "hook " + i + " " + state());
+            in.ability = false;
+            float z = body.getHook().position.z;
+            assertEquals(2 + i * 8, z, .01f, "caught hook " + i);
+            assertTrue(runUntil(240, () -> body.getMoveTime() > .4f && body.getVelocity().y > 2.5f && body.getVelocity().z > 3), state());
+            assertTrue(body.getPosition().y > .3f, state());
+            in.jump = true;
+            step();
+        }
+    }
+
+    @Test
+    void acornCopterFitsThroughGapsAndHovers() {
+        body.learn(Ability.ACORN_COPTER);
+        at(-34, 0, -13, 0);
+        in.moveY = 1;
+        run(90);
+        assertTrue(body.getPosition().z < -9.9f, "too big for the gap: " + state());
+        in.ability = true;
+        step();
+        assertTrue(body.getSize() < .5f);
+        run(45);
+        assertTrue(body.getPosition().z > -9.5f, "small enough: " + state());
+        in.ability = true;
+        step();
+        assertTrue(body.getSize() < .5f, "no room to grow here");
+        assertTrue(runUntil(120, () -> body.getPosition().z > -5), state());
+        in.jump = in.jumpHeld = true;
+        assertTrue(runUntil(90, () -> body.getMove() == Move.COPTER), state());
+        run(150);
+        assertEquals(Move.COPTER, body.getMove(), "still up after 2.5 seconds");
+        in.jumpHeld = false;
+        assertTrue(runUntil(200, body::isGrounded), state());
+        in.ability = true;
+        step();
+        assertEquals(1, body.getSize());
+    }
+
+    @Test
+    void noseBalloonRisesAndShootsHimBackwards() {
+        body.learn(Ability.NOSE_BALLOON);
+        at(-20, 0, 0, 0);
+        in.ability = in.abilityHeld = true;
+        run(120);
+        assertEquals(Move.BALLOON, body.getMove());
+        assertTrue(body.getPosition().y > 3.5f, state());
+        in.abilityHeld = false;
+        step();
+        assertEquals(Move.JET, body.getMove());
+        assertTrue(runUntil(200, body::isGrounded), state());
+        assertTrue(body.getPosition().z < -6, "shot away from where his nose pointed: " + state());
+    }
+
+    @Test
+    void stripeRushRunsAlongWallsAndOverWater() {
+        body.learn(Ability.STRIPE_RUSH);
+        at(-36, 0, -8, 0);
+        in.moveY = 1;
+        in.ability = in.abilityHeld = true;
+        run(12);
+        assertEquals(Move.RUSH, body.getMove());
+        in.moveX = .55f;                                       // towards -X, into the wall at an angle
+        assertTrue(runUntil(60, () -> body.getRushWall() != null), state());
+        in.moveX = 0;
+        run(20);
+        assertTrue(body.getRushWall() != null && body.getPosition().y > .8f, state());
+        in.jump = true;
+        step();
+        assertEquals(Move.WALL_JUMP, body.getMove());
+        assertTrue(body.getVelocity().x > 5 && body.getVelocity().z > 5, state());
+
+        body.setSeaLevel(4);                                   // the playground under water
+        at(-20, 4.5f, -20, 0);
+        body.addGlow(1);
+        in.clear();
+        in.moveY = 1;
+        in.ability = in.abilityHeld = true;
+        run(80);
+        assertEquals(4, body.getPosition().y, .1f, state());
+        assertTrue(body.getPosition().z > -7, state());
+        assertTrue(runUntil(200, () -> body.getMove() == Move.SWIM), "sinks when the glow is used up: " + state());
+    }
+
+    @Test
+    void windCarriesTheBalloonHigherThanHim() {
+        body.learn(Ability.NOSE_BALLOON);
+        at(-20, 0, 0, 0);
+        float plain = hoverHeight();
+        at(-20, 0, 0, 0);
+        in.ability = in.abilityHeld = true;
+        float balloon = hoverHeight();
+        assertTrue(plain > 3 && plain < 7.3f, "plain " + plain);
+        assertTrue(balloon > plain + .7f, "balloon " + balloon + ", plain " + plain);
+    }
+
+    private float hoverHeight() {
+        for (int i = 0; i < 180; i++) {
+            float y = body.getPosition().y;
+            if (y < 8) {
+                body.blow(Vector3f.UNIT_Y, 15 * FastMath.sqrt(1 - y / 8));
+            }
+            step();
+        }
+        return body.getPosition().y;
     }
 }

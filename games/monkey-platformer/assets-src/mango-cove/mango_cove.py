@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 import numpy as np
-from scipy.ndimage import map_coordinates
+from scipy.ndimage import gaussian_filter, map_coordinates
 
 import cove_props as props
 from artlib import Gltf, Part, grid_faces, rot_z, smooth_normals, unit
@@ -44,7 +44,7 @@ TRAILS = [
 ]
 TREES = [dict(at=(28.0, -29.0), deck=5.6, scale=0.86, turn=0.4), dict(at=(37.0, -19.0), deck=7.2, scale=0.95, turn=2.1),
          dict(at=(44.0, -7.0), deck=9.4, scale=1.0, turn=3.9), dict(at=(40.5, 7.0), deck=11.6, scale=1.12, turn=5.0)]
-SKY_ISLANDS = [(24.5, 22.5, 25.0, 3.6), (30.5, 34.0, 27.0, 3.2), (46.0, 40.0, 29.0, 8.2)]
+SKY_ISLANDS = [(24.5, 22.5, 25.0, 3.6), (30.0, 31.8, 26.3, 3.2), (46.0, 40.0, 29.0, 8.2)]
 STACK = [(10.0, -54.5, 1.2, 1.5), (14.2, -60.0, 1.5, 1.4), (19.0, -64.5, 2.6, 2.4), (22.0, -67.0, 6.3, 2.7)]
 
 _shore, _roll, _rough, _edge = waves(1), waves(2), waves(3), waves(4)
@@ -73,9 +73,9 @@ def height(x, y):
     top = smoothstep(16.6, 15.1, rp)
     h = h + (13.0 + 0.3 * _roll(x / 6, y / 6) - h) * top
     pond = np.hypot(x - BROOK[0][0], y - BROOK[0][1])
-    h = h - 1.0 * smoothstep(3.1, 1.6, pond) * top
+    h = h + (np.minimum(h, 11.9) - h) * smoothstep(3.1, 1.6, pond) * top
     brook = polyline_distance(x, y, BROOK)[0]
-    h = h - 0.75 * smoothstep(1.7, 0.8, brook) * top
+    h = h + (np.minimum(h, 12.0) - h) * smoothstep(1.8, 0.9, brook) * top
 
     rm = np.hypot(x - MOUNTAIN[0], y - MOUNTAIN[1])
     cone = np.interp(rm + 0.35 * _edge(x / 3, y / 3), [0, 4.9, 5.6, 19, 21.5, 23], [30, 30, 28.6, 4.2, -2, -50])
@@ -123,7 +123,7 @@ def sculpt():
     cave = capsule(x, y, z, (-19.8, 13.0, 2.7), (-19.0, 20.0, 3.0), 1.65)
     hall = (np.sqrt(((x + 18.5) / 6.6) ** 2 + ((y - 27) / 6.0) ** 2 + ((z - 3.6) / 4.6) ** 2) - 1) * 4.6
     cave = smooth_min(cave, hall, 1.2)
-    cave = smooth_min(cave, capsule(x, y, z, (-19, 32, 3.2), (-21.5, 47, 3.4), 1.6), 1.0)
+    cave = smooth_min(cave, capsule(x, y, z, (-19, 32, 3.2), (-21.5, 47, 3.4), 1.9), 1.0)
     cave = np.maximum(cave + 0.42 * big + 0.20 * small, 1.45 - z + 0.06 * small)
     d = np.maximum(d, -cave)
 
@@ -133,7 +133,7 @@ def sculpt():
         r = np.hypot(x - sx, y - sy)
         under = (r - sr * (1 - k ** 1.6) - 0.1) * 0.75 + (0.55 * big + 0.35 * small) * smoothstep(0.02, 0.2, k)
         d = np.minimum(d, np.maximum(np.maximum(under, z - sz - 0.04 * small), (sz - deep) - z))
-    v.d = d.astype(np.float32)
+    v.d = gaussian_filter(d.astype(np.float32), 0.7)  # takes away thin spikes
     return v
 
 
@@ -155,12 +155,16 @@ def paint(v, pos, normal):
     sand = sand * (1 - np.maximum(cave, 0))
     ledge = polyline_distance(x, y, LEDGE)[0]
     bare = smoothstep(1.9, 1.2, ledge) * (z > 0.6) * (z < 2.4)  # wet rock behind the waterfall
-    grass = np.clip(1 - sand - dirt - cave - bare, 0, 1) * (z < 40)
+    # Only broad ground carries grass, not every small ledge in a cliff.
+    r = 1.3
+    rise = np.hypot(height(x + r, y)[0] - height(x - r, y)[0], height(x, y + r)[0] - height(x, y - r)[0]) / (2 * r)
+    broad = np.where(sky & ~on_mountain, 1, smoothstep(2.0, 0.9, rise + 0.3 * n1))
+    grass = np.clip(1 - sand - dirt - cave - bare, 0, 1) * broad
     sand = sand * (1 - bare)
     return np.stack([grass, sand, dirt, ao], 1)
 
 
-def ribbon(points, widths, foam, speed=1.0, across=7, sag=0.0, opacity=None):
+def ribbon(points, widths, foam, speed=1.0, across=7, sag=0.0):
     """A strip of running water along a path. V counts metres downstream."""
     p = np.asarray(points, float)
     n = len(p)
@@ -175,8 +179,7 @@ def ribbon(points, widths, foam, speed=1.0, across=7, sag=0.0, opacity=None):
     part = Part(pos.reshape(-1, 3), grid_faces(n, across), uv.reshape(-1, 2))
     if part.normal[:, 2].mean() < 0:
         part = Part(part.pos, part.tri[:, ::-1], part.uv)
-    alpha = np.ones(n) if opacity is None else opacity
-    part.with_color(r=np.repeat(np.broadcast_to(foam, n), across), g=speed, b=0.5, a=np.repeat(alpha, across))
+    part.with_color(r=np.repeat(np.broadcast_to(foam, n), across), g=speed, b=0.5, a=1.0)
     return part
 
 
@@ -204,6 +207,8 @@ class Level:
         return 0.0 if z is None else z
 
     def marker(self, kind, label, pos, turn=None, **extras):
+        if kind in ("mango", "lantern") and self.v.sample(np.array([pos], float))[0] < 0.25:
+            raise ValueError(f"{label} is inside the ground at {pos}")
         self.g.node(label, pos=pos, rot=turn, extras={"kind": kind, **extras})
 
     def prop(self, asset, pos, turn=0.0, scale=1.0, **extras):
@@ -284,26 +289,39 @@ def water(level):
     pond = np.array(BROOK[0])
     a = np.linspace(0, 2 * np.pi, 33)
     rings = [np.column_stack([pond[0] + np.cos(a) * r, pond[1] + np.sin(a) * r, 0 * a + 12.55]) for r in (0.01, 1.2, 2.2, 3.0)]
-    pool = Part(np.concatenate(rings), grid_faces(4, 33), np.concatenate([r[:, :2] * 0.6 for r in rings]))
+    pool = Part(np.concatenate(rings), grid_faces(4, 33), np.zeros((4 * 33, 2)))
     if pool.normal[:, 2].mean() < 0:
         pool = Part(pool.pos, pool.tri[:, ::-1], pool.uv)
     pool.with_color(r=0.0, g=0.2, a=1.0)
     # The pond shares the material of the brook, whose banks are at U 0 and 1.
-    pool.uv = np.column_stack([np.full(len(pool.pos), 0.5) + 0.0 * pool.uv[:, 0], pool.uv[:, 1]])
+    pool.uv = np.column_stack([0.5 + (pool.pos[:, 0] - pond[0]) * 0.1, pool.pos[:, 1]])
     # The brook runs out to where the cliff drops away.
     source, mouth = np.array(BROOK[-2][:2]), np.array(BROOK[-1][:2])
     t = next(t for t in np.linspace(0, 1.3, 260) if level.ground(*(source + (mouth - source) * t)) < 11)
     edge = source + (mouth - source) * (t + 0.02)
     path = catmull([(p[0], p[1], 12.52 - 0.06 * i) for i, p in enumerate(BROOK[:-1])] + [(edge[0], edge[1], 12.34)])
     lip = path[-1]
-    level.meshes("brook", [("Nature/Stream", ribbon(path, 2.5, np.linspace(0.05, 0.45, len(path)))), ("Nature/Stream", pool)],
+    level.meshes("brook", [("Nature/Stream", ribbon(path, 2.5, np.linspace(0.0, 0.25, len(path)))), ("Nature/Stream", pool)],
                  collide=False, shadow=False)
     t = np.linspace(0, 1, 26)
     out = unit(path[-1] - path[-3])
     fall = np.column_stack([lip[0] + out[0] * (3.7 * t), lip[1] + out[1] * (3.7 * t), lip[2] - (lip[2] + 0.4) * t ** 2.1])
-    front = ribbon(fall, 2.5 + 1.7 * t, 0.55 + 0.45 * t, opacity=np.clip(t * 8, 0.6, 1))
+    front = ribbon(fall, 2.5 + 1.7 * t, 0.55 + 0.45 * t)
     level.meshes("waterfall", [("Nature/Waterfall", front)], collide=False, shadow=False)
     level.marker("splash", "waterfall splash", (fall[-1][0], fall[-1][1], 0.1), radius=2.4)
+
+
+def seabed(level):
+    """Carries the bottom of the sea on beyond the sculpted terrain, down to where nobody can see it."""
+    a = np.linspace(0, 2 * np.pi, 145)
+    inland = np.concatenate([[-15, -17, -19, -22, -26], np.linspace(-32, -260, 12)])
+    r = shore_distance(np.cos(a), np.sin(a))[:, None] + 1 - inland
+    x, y = np.cos(a)[:, None] * r, np.sin(a)[:, None] * r
+    z = np.interp(inland, [-260, -90, -30, -24, -17, -15], [-70, -48, -17, -12.2, -7.9, -7.1]) + 0 * x
+    part = Part(np.stack([x, y, z], -1).reshape(-1, 3), grid_faces(len(a), len(inland)))
+    if part.normal[:, 2].mean() < 0:
+        part = Part(part.pos, part.tri[:, ::-1])
+    level.meshes("seabed", [("Nature/Ground", part.with_color(r=0.0, g=1.0, b=0.0, a=1.0))], collide=False, shadow=False)
 
 
 def between(value, low, high):
@@ -384,6 +402,7 @@ def gameplay(level, rng):
     level.marker("killzone", "killzone", (0, 0, -7), height=-7.0)
     level.marker("spawn", "spawn", (-4, -43, g(-4, -43) + 0.02), turn=np.pi)  # looks north, up the trail
     level.prop("Cove/Signpost", (-1.6, -37.5, g(-1.6, -37.5)), 0.2)
+    level.keep_clear(-1.6, -38.5, 3.2)
 
     # Mangoes along the main trails, as a guide.
     line(level, (-3.6, -39), (-3, -33), 5)
@@ -433,7 +452,8 @@ def gameplay(level, rng):
         level.marker("light", "crystal light", (x + (-18.5 - x) * 0.2, y + (27 - y) * 0.1, g(x, y, 5) + 1.6), radius=11.0, r=2.0, g=9.0, b=14.0)
     ring(level, hall, 2.7, 6, below=6)
     for y in (17.5, 20.5, 36.5, 40.0):
-        level.marker("mango", "mango", (-19.4 - 0.1 * (y - 20), y, g(-19.4 - 0.1 * (y - 20), y, 4.5) + 0.9))
+        x = np.interp(y, [20, 32, 47], [-19, -19, -21.5])  # along the passage
+        level.marker("mango", "mango", (x, y, g(x, y, 4.5) + 0.9))
 
     # Wall jump canyon
     end = (-8.7, 32.3)
@@ -472,7 +492,7 @@ def gameplay(level, rng):
     level.prop("Cove/ColumnBroken", (x - 1.6, y + 1.2, z - 0.05), 0.7, 0.9)
     level.prop("Cove/Column", (x + 1.0, y + 1.9, z - 0.05), 1.7, 0.9)
     first = np.array([16.6, 12.6, SPIRAL[int(495 / 650 * 159)][2] - 0.1])
-    for name, start, move, period in (("platform sky 1", first, (4.0, 5.4, 1.1), 7.0), ("platform sky 2", np.array([35.2, 35.4, 27.0]), (2.6, 1.0, 1.8), 6.0)):
+    for name, start, move, period in (("platform sky 1", first, (4.0, 5.4, 1.1), 7.0), ("platform sky 2", np.array([34.7, 33.2, 26.3]), (2.5, 2.0, 2.2), 6.0)):
         # Moves are in game axes, Y up
         level.prop("Cove/Platform", start, np.arctan2(move[1], move[0]), 0.9, kind="platform", moves=True,
                    x=round(move[0], 2), y=round(move[2], 2), z=round(-move[1], 2), period=period)
@@ -505,6 +525,7 @@ def main():
     for x, y in CANYON:
         level.keep_clear(x, y, 3.0)
     level.keep_clear(-5, 31.2, 2.5)
+    seabed(level)
     water(level)
     village(level, rng)
     gameplay(level, rng)
