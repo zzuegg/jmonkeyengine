@@ -101,7 +101,7 @@ slider:focus-visible thumb { background: var(--accent); }
 .setting label { width: 150sp; }
 .setting slider { width: 260px; }
 .setting radio-group.segmented { align-self: center; border-radius: 12px; padding: 4px; gap: 4px;
-    & radio { width: 82sp; font-size: 20px; padding: 6px 0; border-radius: 9px; text-align: center; }
+    & radio { width: 82sp; font-size: 20px; padding: 6px 0; border-radius: 9px; justify-content: center; & mark { display: none; } }
     & radio:checked { background: var(--accent); color: var(--on-accent); } }
 .controls { gap: 2px; }
 .control { flex-direction: row; gap: 20px; padding: 4px 12px; border-radius: 10px; }
@@ -114,9 +114,9 @@ slider:focus-visible thumb { background: var(--accent); }
 .online .wrap { width: 440sp; }
 .online text-field { width: 260sp; }
 .online radio-group.segmented { align-self: start; border-radius: 12px; padding: 4px; gap: 4px;
-    & radio { width: 128sp; font-size: 20px; padding: 6px 0; border-radius: 9px; text-align: center; }
+    & radio { width: 128sp; font-size: 20px; padding: 6px 0; border-radius: 9px; justify-content: center; & mark { display: none; } }
     & radio:checked { background: var(--accent); color: var(--on-accent); } }
-.problem { border-color: #ff7a2e; padding: 10px 22px; margin: 10px 0 0 0; align-self: start; }
+.problem { border-color: #ff7a2e; padding: 10px 22px; margin: 10px 0 0 0; align-self: start; font-size: 21px; }
 .races { gap: 8px; min-height: 190px; }
 .races button { flex-direction: column; align-items: start; padding: 7px 18px; gap: 0; font-size: 22px; }
 .races button:focus-visible .small { color: var(--on-accent); }

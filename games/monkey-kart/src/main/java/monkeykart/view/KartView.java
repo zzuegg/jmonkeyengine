@@ -191,6 +191,16 @@ final class KartView {
     }
 
     /**
+     * @param time how long the kart still spins, which can be a little above the longest time, because times from other
+     *     computers are rounded
+     * @return how far it is turned
+     */
+    static float spin(float time) {
+        float done = FastMath.clamp(1f - time / Kart.SPIN_TIME, 0f, 1f);
+        return done == 1f ? 0f : FastMath.TWO_PI * 2f * (1f - FastMath.pow(done, 0.6f));
+    }
+
+    /**
      * Moves the picture to where the kart is.
      *
      * @param ahead seconds since the last step of the race
@@ -222,8 +232,7 @@ final class KartView {
         bounce.update(tpf, 0f);
         float shake = race01(kart.index, position) * 0.004f * pace;
 
-        float spin = kart.spinTime > 0f
-                ? FastMath.TWO_PI * 2f * (1f - FastMath.pow(1f - kart.spinTime / 1.1f, 0.6f)) : 0f;
+        float spin = spin(kart.spinTime);
         chassis.setLocalTranslation(0f, Math.max(-0.07f, bounce.value()) + shake, 0f);
         chassis.setLocalRotation(vars.quat1.fromAngles(pitch, -drift + spin, roll));
 

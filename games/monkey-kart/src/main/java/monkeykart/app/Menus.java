@@ -375,9 +375,9 @@ public final class Menus extends BaseAppState {
         return LEVELS[best];
     }
 
-    /** Shows the driver of the player behind the page. */
-    void showDriver() {
-        backdrop.showDriver(driver);
+    /** Shows a driver behind the page. */
+    void showDriver(Driver shown) {
+        backdrop.showDriver(shown);
     }
 
     void focus(UiElement element) {

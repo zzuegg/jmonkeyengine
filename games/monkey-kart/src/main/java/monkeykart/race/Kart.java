@@ -21,7 +21,8 @@ public final class Kart {
     static final float[] DRIFT_LEVELS = {0.7f, 1.5f, 2.5f};
     private static final float[] DRIFT_BOOSTS = {0.7f, 1.2f, 1.9f};
     private static final float GRAVITY = 26f;
-    private static final float SPIN_TIME = 1.1f;
+    /** How long a kart spins after a hit, in seconds. */
+    public static final float SPIN_TIME = 1.1f;
     /** How long a lost kart is out of sight. */
     private static final float LOST_TIME = 0.64f;
     /** How long it takes to lower a kart back onto the road, also when it is carried across the pit. */

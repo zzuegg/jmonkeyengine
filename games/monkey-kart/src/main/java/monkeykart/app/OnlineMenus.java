@@ -18,6 +18,7 @@ import com.jme3.ui.widget.RadioGroup;
 import com.jme3.ui.widget.TextField;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import monkeykart.online.OnlineGame;
@@ -130,7 +131,7 @@ final class OnlineMenus {
         }
         content.add(Menus.row(own, open).css("gap: 22px; align-items: start; margin: 14px 0 0 0"));
         problem = null;
-        menus.showDriver();
+        menus.showDriver(menus.driver());
         menus.open(content, this::back, host);
         fillList();
     }
@@ -161,7 +162,7 @@ final class OnlineMenus {
         list.detachAllChildren();
         for (GameListing each : games.subList(0, Math.min(MOST_LISTED, games.size()))) {
             GameInfo info = each.getInfo();
-            Button button = menus.button("", () -> join(directory.join(each)));
+            Button button = menus.button("", () -> join(() -> directory.join(each)));
             String track = info.get(TRACK);
             button.add(Menus.label(OnlineGame.cleanName(info.getTitle()), "name"), Menus.label(
                     (tracks.contains(track) ? menus.load(track).definition().name : "") + "  "
@@ -223,12 +224,14 @@ final class OnlineMenus {
             fail("Type the code that the host sees in the lobby.");
             return;
         }
-        join(directory.join(code.strip()));
+        join(() -> directory.join(code.strip()));
     }
 
-    private void join(JoinAttempt next) {
+    private void join(Supplier<JoinAttempt> next) {
         records.save();
-        attempt = next;
+        // Before the attempt, which makes the client.
+        RaceGuest.prepareNetwork();
+        attempt = next.get();
         isConnecting = true;
         Button cancel = menus.button("Cancel", this::leave);
         menus.open(Menus.page("shade").add(Menus.panel().add(Menus.label("Connecting...", "heading"),
@@ -240,7 +243,6 @@ final class OnlineMenus {
         JoinAttempt done = attempt;
         attempt = null;
         try {
-            RaceGuest.prepareNetwork();
             game = new RaceGuest(done.getClient(), menus.getApplication().getAssetManager(), name(),
                     menus.driver());
             directory.stopSearch();
@@ -313,7 +315,6 @@ final class OnlineMenus {
         UiElement content = Menus.page("choice").add(Menus.label("Lobby", "heading"),
                 Menus.row(Menus.panel().add(players), facts).css(
                         "gap: 22px; align-items: start; margin: 14px 0 0 0"));
-        menus.showDriver();
         menus.open(content, null, first);
         fillLobby();
     }
@@ -343,6 +344,10 @@ final class OnlineMenus {
         shownState = state.toString();
         players.detachAllChildren();
         List<? extends OnlineGame.Player> all = game.players();
+        if (game.self() >= 0 && game.self() < all.size()) {
+            // Somebody else may have taken the chosen one before.
+            menus.showDriver(all.get(game.self()).driver());
+        }
         for (int i = 0; i < OnlineGame.MOST_PLAYERS; i++) {
             boolean taken = i < all.size();
             UiElement line = new UiElement().addClass("line").add(Menus.label(i + 1 + ".", "rank"),

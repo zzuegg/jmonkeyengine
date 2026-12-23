@@ -153,7 +153,7 @@ public final class RaceGuest extends OnlineGame {
 
             @Override
             public void clientDisconnected(Client disconnected, DisconnectInfo info) {
-                String reason = info == null || info.reason == null ? "The connection to the host is lost."
+                String reason = info == null || info.error != null || info.reason == null ? "The connection to the host is lost."
                         : info.reason;
                 arrived.add(() -> fail(reason));
             }
