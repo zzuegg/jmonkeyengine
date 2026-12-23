@@ -33,7 +33,6 @@ MaterialDef Occlusion Resolve {
             BOUND_DRAW_BUFFER : BoundDrawBuffer
             BENT_NORMALS : BentNormals
             HISTORY : UseHistory
-            VELOCITY : Velocity
             ORTHOGRAPHIC : Orthographic
         }
     }

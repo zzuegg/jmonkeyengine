@@ -21,9 +21,7 @@ uniform float m_Intensity;
     #ifdef BENT_NORMALS
         uniform sampler2D m_BentNormalHistory;
     #endif
-    #ifdef VELOCITY
-        uniform sampler2D m_Velocity;
-    #endif
+    uniform sampler2D m_Velocity;
 #endif
 
 // How far earlier frames can be from the last few, relative to how much the surroundings of the pixel vary.
@@ -117,15 +115,18 @@ void main() {
         #ifndef ORTHOGRAPHIC
             previous.xy /= max(previousDistance, 1e-6);
         #endif
-        vec2 previousUv = (previous.xy - m_PreviousViewScaleOffset.zw) / m_PreviousViewScaleOffset.xy;
+        // Where the camera alone would have moved this, and where it really was.
+        vec2 cameraUv = (previous.xy - m_PreviousViewScaleOffset.zw) / m_PreviousViewScaleOffset.xy;
+        vec2 previousUv = uv - texelFetch(m_Velocity, pixel, 0).rg;
         float allowed = 0.02 * m_Radius + 0.003 * distance;
         // Neighbors on a steep surface are at other distances.
         allowed += 1.5 * abs(Occlusion_surfaceDistance(depth - abs(slopes.x) - abs(slopes.y), uv) - distance);
-        #ifdef VELOCITY
-            previousUv = uv - texelFetch(m_Velocity, pixel, 0).rg;
-            // The object can have moved towards the camera.
-            allowed += 0.1 * m_Radius;
+        // An object that moves across the image can also move towards the camera.
+        vec2 moved = abs((previousUv - cameraUv) * m_PreviousViewScaleOffset.xy);
+        #ifndef ORTHOGRAPHIC
+            moved *= distance;
         #endif
+        allowed += moved.x + moved.y;
 
         if (previousDistance > 0.0 && all(greaterThanEqual(previousUv, vec2(0.0)))
                 && all(lessThanEqual(previousUv, vec2(1.0)))) {

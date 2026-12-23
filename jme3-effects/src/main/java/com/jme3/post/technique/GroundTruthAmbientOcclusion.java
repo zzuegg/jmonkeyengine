@@ -56,6 +56,7 @@ import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.framegraph.TextureDesc;
+import com.jme3.renderer.framegraph.technique.MotionVectors;
 import com.jme3.shader.VarType;
 import com.jme3.texture.Image.Format;
 import java.io.IOException;
@@ -78,9 +79,8 @@ import java.util.WeakHashMap;
  * finished image of the opaque scene, including direct light and glowing surfaces.
  * <p>
  * It measures at half the resolution and only a few directions per pixel. The rest comes
- * from neighboring pixels and earlier frames, which are followed when the camera moves.
- * Techniques that publish {@link FrameKeys#VELOCITY} make this work for moving objects
- * too. Without them, the occlusion around those is built up again while they move.
+ * from neighboring pixels and earlier frames, which are followed when the camera or
+ * objects move, see {@link MotionVectors}.
  * <p>
  * Only what is visible in the image can occlude. Needs OpenGL 3.3 or OpenGL ES 3.0 with
  * floating point render targets.
@@ -139,6 +139,7 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
     private Material denoiseMaterial;
     private Material resolveMaterial;
     private Material applyMaterial;
+    private MotionVectors motionVectors;
     private FrameTexture result;
 
     private final Map<ViewPort, CameraState> previousCameras = new WeakHashMap<>();
@@ -250,13 +251,14 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
         denoiseMaterial = new Material(assetManager, "Common/MatDefs/FrameGraph/OcclusionDenoise.j3md");
         resolveMaterial = new Material(assetManager, "Common/MatDefs/FrameGraph/OcclusionResolve.j3md");
         applyMaterial = new Material(assetManager, "Common/MatDefs/FrameGraph/OcclusionApply.j3md");
+        motionVectors = new MotionVectors();
+        motionVectors.initialize(assetManager);
         distanceFormat = renderManager.getRenderer().getCaps().contains(Caps.FloatColorBufferR)
                 ? Format.R32F : Format.R16F;
     }
 
     @Override
     protected void declare(Requirements requirements) {
-        requirements.needs(FrameKeys.VELOCITY);
         requirements.after(RenderSlots.LIGHTING, this::applyToImage);
     }
 
@@ -295,7 +297,7 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
             builder.addPass(name + " distance " + i).write(distances[i]).fullscreen(depthMaterial)
                     .texture("Texture", source)
                     .param("FromDepth", i == 0)
-                    .update(context -> updateCamera(depthMaterial, context));
+                    .prepare(context -> updateCamera(depthMaterial, context));
         }
 
         TextureDesc desc = TextureDesc.fixed(bentNormals ? Format.RGBA16F : Format.RG16F,
@@ -306,7 +308,7 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
                 .texture("Distance1", distances[1])
                 .texture("Distance2", distances[2])
                 .param("BentNormals", bentNormals)
-                .update(this::updateTrace);
+                .prepare(this::updateTrace);
         if (normals != null) {
             trace.texture("Normals", normals);
         } else {
@@ -319,7 +321,7 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
                     .texture("Texture", occlusion)
                     .param("Step", 1 << i)
                     .param("BentNormals", bentNormals)
-                    .update(context -> {
+                    .prepare(context -> {
                         updateCamera(denoiseMaterial, context);
                         denoiseMaterial.setFloat("Radius", radius);
                     });
@@ -334,6 +336,8 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
         FrameHistory history = temporal ? builder.createHistory(name, desc) : null;
         FrameHistory bentHistory = temporal && bentNormals ? builder.createHistory(name + " bent normals", bentDesc) : null;
 
+        FrameTexture velocity = temporal ? motionVectors.build(builder) : null;
+
         FrameTexture output = temporal ? history.current() : builder.createTexture(name, desc);
         FramePass resolve = builder.addPass(name + " resolve").write(output);
         if (bentNormals) {
@@ -345,16 +349,13 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
                 .texture("Texture", occlusion)
                 .texture("Depth", depth)
                 .param("BentNormals", bentNormals)
-                .update(context -> updateResolve(context, history));
+                .prepare(context -> updateResolve(context, history));
         if (temporal) {
             resolve.texture("History", history.previous());
             if (bentNormals) {
                 resolve.texture("BentNormalHistory", bentHistory.previous());
             }
-            FrameTexture velocity = builder.find(FrameKeys.VELOCITY);
-            if (velocity != null) {
-                resolve.texture("Velocity", velocity);
-            }
+            resolve.texture("Velocity", velocity);
         }
         builder.publish(FrameKeys.AMBIENT_OCCLUSION, output);
         return output;
@@ -429,6 +430,8 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
 
     @Override
     protected void cleanup(RenderManager renderManager) {
+        motionVectors.cleanup();
+        motionVectors = null;
         depthMaterial = null;
         traceMaterial = null;
         denoiseMaterial = null;
