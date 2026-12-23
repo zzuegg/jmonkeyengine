@@ -36,6 +36,7 @@ import com.jme3.input.JoyInput;
 import com.jme3.input.MouseInput;
 import com.jme3.input.MouseMotionAccumulator;
 import com.jme3.input.RawInputListener;
+import com.jme3.input.event.InputEvent;
 import com.jme3.input.event.MouseButtonEvent;
 import com.jme3.input.event.MouseMotionEvent;
 import com.jme3.math.Vector2f;
@@ -71,8 +72,8 @@ public class SdlMouseInput implements MouseInput, SdlEventListener {
     private static final int WHEEL_SCALE = 120;
 
     private final Map<JmeCursor, long[]> jmeToSdlCursorMap = new HashMap<>();
-    private final Queue<MouseMotionEvent> mouseMotionEvents = new ArrayDeque<>();
-    private final Queue<MouseButtonEvent> mouseButtonEvents = new ArrayDeque<>();
+    // Motion and buttons share a queue, so that they are reported in order.
+    private final Queue<InputEvent> mouseEvents = new ArrayDeque<>();
     private final Vector2f inputScale = new Vector2f(1f, 1f);
     private final MouseMotionAccumulator relativeMotion = new MouseMotionAccumulator();
 
@@ -149,7 +150,7 @@ public class SdlMouseInput implements MouseInput, SdlEventListener {
         if (type == SDL_EVENT_WINDOW_FOCUS_LOST) {
             if (event.window().windowID() == context.getWindowId()) {
                 windowFocused = false;
-                mouseMotionEvents.clear();
+                mouseEvents.removeIf(MouseMotionEvent.class::isInstance);
                 if (!cursorVisible) {
                     restoreVisibleCursorPosition();
                 }
@@ -196,7 +197,7 @@ public class SdlMouseInput implements MouseInput, SdlEventListener {
                 MouseMotionEvent mouseMotionEvent =
                         new MouseMotionEvent(x, y, xDelta, yDelta, mouseWheel, 0);
                 mouseMotionEvent.setTime(event.motion().timestamp());
-                mouseMotionEvents.add(mouseMotionEvent);
+                mouseEvents.add(mouseMotionEvent);
             }
             return;
         }
@@ -213,7 +214,7 @@ public class SdlMouseInput implements MouseInput, SdlEventListener {
             MouseMotionEvent mouseMotionEvent =
                     new MouseMotionEvent(mouseX, mouseY, 0, 0, mouseWheel, wheelDelta);
             mouseMotionEvent.setTime(event.wheel().timestamp());
-            mouseMotionEvents.add(mouseMotionEvent);
+            mouseEvents.add(mouseMotionEvent);
             return;
         }
 
@@ -234,7 +235,7 @@ public class SdlMouseInput implements MouseInput, SdlEventListener {
             MouseButtonEvent mouseButtonEvent =
                     new MouseButtonEvent(convertButton(button), event.button().down(), mouseX, mouseY);
             mouseButtonEvent.setTime(event.button().timestamp());
-            mouseButtonEvents.add(mouseButtonEvent);
+            mouseEvents.add(mouseButtonEvent);
         }
     }
 
@@ -320,17 +321,17 @@ public class SdlMouseInput implements MouseInput, SdlEventListener {
         }
 
         if (listener == null) {
-            mouseMotionEvents.clear();
-            mouseButtonEvents.clear();
+            mouseEvents.clear();
             return;
         }
 
-        while (!mouseMotionEvents.isEmpty()) {
-            listener.onMouseMotionEvent(mouseMotionEvents.poll());
-        }
-
-        while (!mouseButtonEvents.isEmpty()) {
-            listener.onMouseButtonEvent(mouseButtonEvents.poll());
+        while (!mouseEvents.isEmpty()) {
+            InputEvent event = mouseEvents.poll();
+            if (event instanceof MouseMotionEvent) {
+                listener.onMouseMotionEvent((MouseMotionEvent) event);
+            } else {
+                listener.onMouseButtonEvent((MouseButtonEvent) event);
+            }
         }
     }
 
@@ -351,8 +352,7 @@ public class SdlMouseInput implements MouseInput, SdlEventListener {
             }
         }
         jmeToSdlCursorMap.clear();
-        mouseMotionEvents.clear();
-        mouseButtonEvents.clear();
+        mouseEvents.clear();
         initialized = false;
         LOGGER.fine("SDL mouse destroyed.");
     }
@@ -412,7 +412,7 @@ public class SdlMouseInput implements MouseInput, SdlEventListener {
     private void queueMousePositionSyncEvent() {
         MouseMotionEvent event = new MouseMotionEvent(mouseX, mouseY, 0, 0, mouseWheel, 0);
         event.setTime(getInputTimeNanos());
-        mouseMotionEvents.add(event);
+        mouseEvents.add(event);
     }
 
     @Override

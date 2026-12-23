@@ -39,6 +39,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.EnumSet;
 
+import com.jme3.anim.AnimClip;
+import com.jme3.anim.AnimComposer;
+import com.jme3.anim.TransformTrack;
+import com.jme3.anim.interpolator.KeyframeInterpolation;
 import com.jme3.asset.AssetLoadException;
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.plugins.FileLocator;
@@ -52,6 +56,7 @@ import com.jme3.material.Material;
 import com.jme3.material.RenderState;
 import com.jme3.material.plugin.TestMaterialWrite;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.Caps;
@@ -163,6 +168,17 @@ public class GltfLoaderTest {
         try {
             Spatial scene = assetManager.loadModel("gltf/cubicSplineScale.gltf");
             dumpScene(scene, 0);
+
+            AnimClip clip = ((Node) scene).getChild("AnimatedNode").getControl(AnimComposer.class)
+                    .getAnimClip("CubicSplineScale");
+            TransformTrack track = (TransformTrack) clip.getTracks()[0];
+            Assertions.assertEquals(KeyframeInterpolation.CubicSpline, track.getScaleInterpolation());
+            Transform transform = new Transform();
+            track.getDataAtTime(1.25, transform);
+            // Keyframe 1 has value and tangents 1, and keyframe 2 has value and tangents 2.
+            // The spline formula of the glTF specification gives
+            // 0.84375 * 1 + 0.140625 * 1 + 0.15625 * 2 - 0.046875 * 2
+            Assertions.assertEquals(1.203125f, transform.getScale().y, 1e-5f);
         } catch (AssetLoadException ex) {
             ex.printStackTrace();
             Assertions.fail("Failed to import gltf model with cubic spline scale animation");
