@@ -154,12 +154,11 @@ public class MorphControl extends AbstractControl implements ParallelControl, Sa
                 nbGPUTargets++;
             }
 
-            if (nbGPUTargets < matWeights.length) {
-                // if we have less simultaneous GPU targets than the length of the weight array, the array is padded with 0
-                for (int i = nbGPUTargets; i < matWeights.length; i++) {
-                    matWeights[i] = 0;
-                }
-            } else if (cpuWeightSum > 0) {
+            // if we have less simultaneous GPU targets than the length of the weight array, the array is padded with 0
+            for (int i = nbGPUTargets; i < matWeights.length; i++) {
+                matWeights[i] = 0;
+            }
+            if (cpuWeightSum > 0 && nbGPUTargets > 0) {
                 // we have more simultaneous morph targets than available gpu slots,
                 // we merge the additional morph targets and bind them to the last gpu slot
                 MorphTarget mt = geom.getFallbackMorphTarget();
