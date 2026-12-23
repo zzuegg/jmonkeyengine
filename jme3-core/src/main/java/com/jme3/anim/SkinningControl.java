@@ -48,6 +48,7 @@ import com.jme3.scene.Spatial;
 import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.VertexBuffer.Type;
 import com.jme3.scene.control.AbstractControl;
+import com.jme3.scene.control.ParallelControl;
 import com.jme3.scene.mesh.IndexBuffer;
 import com.jme3.shader.VarType;
 import com.jme3.util.SafeArrayList;
@@ -76,7 +77,7 @@ import java.util.logging.Logger;
  *
  * @author Nehon
  */
-public class SkinningControl extends AbstractControl implements JmeCloneable {
+public class SkinningControl extends AbstractControl implements ParallelControl, JmeCloneable {
 
     private static final Logger logger = Logger.getLogger(SkinningControl.class.getName());
 
@@ -345,6 +346,12 @@ public class SkinningControl extends AbstractControl implements JmeCloneable {
 
             meshUpdateRequired = false; // Reset flag after update
         }
+    }
+
+    @Override
+    public boolean canUpdateInParallel() {
+        // If controlling a geometry, the attachment nodes are its siblings.
+        return getClass() == SkinningControl.class && spatial instanceof Node;
     }
 
     @Override

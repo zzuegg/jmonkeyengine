@@ -398,6 +398,14 @@ public class SpotLight extends Light {
     }
 
     @Override
+    float computeSortDistance(Spatial owner) {
+        if (getClass() != SpotLight.class) {
+            return super.computeSortDistance(owner);
+        }
+        return distanceSquared(owner, position);
+    }
+
+    @Override
     public Type getType() {
         return Type.Spot;
     }
