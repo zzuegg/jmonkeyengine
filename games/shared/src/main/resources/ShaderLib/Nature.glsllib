@@ -1,0 +1,75 @@
+// Shared by the material definitions in MatDefs/Nature.
+// Surfaces are stored as two textures: Color (rgb base color, a height) and
+// Surface (rg normal, b roughness, a ambient occlusion).
+#ifndef __NATURE_GLSLLIB__
+#define __NATURE_GLSLLIB__
+
+struct NatureLayer {
+    vec4 color;   // rgb base color, a height
+    vec3 normal;  // tangent space, or world space after a projection
+    float roughness;
+    float ao;
+};
+
+vec3 Nature_unpackNormal(vec2 xy){
+    vec2 n = xy * 2.0 - 1.0;
+    return vec3(n, sqrt(max(1.0 - dot(n, n), 0.05)));
+}
+
+NatureLayer Nature_read(sampler2D colorMap, sampler2D surfaceMap, vec2 uv){
+    NatureLayer l;
+    l.color = texture2D(colorMap, uv);
+    vec4 s = texture2D(surfaceMap, uv);
+    l.normal = Nature_unpackNormal(s.xy);
+    l.roughness = s.z;
+    l.ao = s.w;
+    return l;
+}
+
+NatureLayer Nature_mix(NatureLayer a, NatureLayer b, float t){
+    a.color = mix(a.color, b.color, t);
+    a.normal = mix(a.normal, b.normal, t);
+    a.roughness = mix(a.roughness, b.roughness, t);
+    a.ao = mix(a.ao, b.ao, t);
+    return a;
+}
+
+// Images are stored top row first, so projections that point V up have to flip it.
+NatureLayer Nature_readUp(sampler2D colorMap, sampler2D surfaceMap, vec2 uv){
+    return Nature_read(colorMap, surfaceMap, vec2(uv.x, -uv.y));
+}
+
+// Projects a layer from above. The normal is bent onto the geometry normal, so slopes stay correct.
+NatureLayer Nature_readTop(sampler2D colorMap, sampler2D surfaceMap, vec3 position, vec3 n, float scale){
+    NatureLayer l = Nature_readUp(colorMap, surfaceMap, vec2(position.x, -position.z) * scale);
+    l.normal = normalize(vec3(l.normal.x + n.x, max(n.y, 0.2) * l.normal.z, -l.normal.y + n.z));
+    return l;
+}
+
+// Projects a layer along the three axes. V follows the world's up axis on walls.
+NatureLayer Nature_readTriplanar(sampler2D colorMap, sampler2D surfaceMap, vec3 position, vec3 n, float scale){
+    vec3 w = pow(abs(n), vec3(6.0));
+    w /= w.x + w.y + w.z;
+    vec3 s = vec3(n.x < 0.0 ? -1.0 : 1.0, n.y < 0.0 ? -1.0 : 1.0, n.z < 0.0 ? -1.0 : 1.0);
+    vec3 p = position * scale;
+    NatureLayer x = Nature_readUp(colorMap, surfaceMap, vec2(-p.z * s.x, p.y));
+    NatureLayer y = Nature_readUp(colorMap, surfaceMap, vec2(p.x, -p.z * s.y) + 0.37);
+    NatureLayer z = Nature_readUp(colorMap, surfaceMap, vec2(p.x * s.z, p.y) + 0.71);
+    vec3 nx = vec3(x.normal.z * abs(n.x) * s.x, x.normal.y + n.y, -x.normal.x * s.x + n.z);
+    vec3 ny = vec3(y.normal.x + n.x, y.normal.z * abs(n.y) * s.y, -y.normal.y * s.y + n.z);
+    vec3 nz = vec3(z.normal.x * s.z + n.x, z.normal.y + n.y, z.normal.z * abs(n.z) * s.z);
+    NatureLayer l;
+    l.color = x.color * w.x + y.color * w.y + z.color * w.z;
+    l.normal = normalize(nx * w.x + ny * w.y + nz * w.z);
+    l.roughness = x.roughness * w.x + y.roughness * w.y + z.roughness * w.z;
+    l.ao = x.ao * w.x + y.ao * w.y + z.ao * w.z;
+    return l;
+}
+
+// Sunlight that reaches a point with the given baked occlusion. Only deep caves lose it: open ground is handled by
+// the shadow maps.
+float Nature_sunVisibility(float bakedAo){
+    return smoothstep(0.02, 0.22, bakedAo);
+}
+
+#endif

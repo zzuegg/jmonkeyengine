@@ -12,6 +12,7 @@ import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.ui.Hud;
 import org.jmonkeyengine.games.jaime.world.Level;
 import org.jmonkeyengine.games.jaime.world.Playground;
+import org.jmonkeyengine.games.shared.world.DaylightState;
 
 /** Plays one level. */
 public final class GameState extends BaseAppState {
@@ -25,6 +26,7 @@ public final class GameState extends BaseAppState {
     private Session session;
     private Hud hud;
     private Sounds sounds;
+    private DaylightState daylight;
     private boolean paused;
 
     /**
@@ -43,14 +45,19 @@ public final class GameState extends BaseAppState {
         if (levelName.equals("playground")) {
             scene = Playground.build(assets);
         } else {
-            scene = (Node) assets.loadModel("Levels/" + levelName + "/" + levelName + ".gltf");
+            scene = IslandScenery.load(assets, levelName);
         }
         Level level = new Level(scene);
-        PlainScenery.add(assets, scene, app.getViewPort());
+        if (levelName.equals("playground")) {
+            PlainScenery.add(assets, scene, app.getViewPort());
+        } else {
+            daylight = IslandScenery.daylight(level.getSeaLevel());
+            getStateManager().attach(daylight);
+        }
         sounds = new Sounds(assets, app.getAudioRenderer() == null);
         hud = new Hud(assets, app.getCamera().getWidth(), app.getCamera().getHeight());
         session = new Session(assets, level, sounds, hud);
-        app.getCamera().setFrustumPerspective(58, (float) app.getCamera().getWidth() / app.getCamera().getHeight(), .1f, 700);
+        app.getCamera().setFrustumPerspective(58, (float) app.getCamera().getWidth() / app.getCamera().getHeight(), .1f, 1200);
         controls = new Controls();
     }
 
@@ -75,6 +82,9 @@ public final class GameState extends BaseAppState {
     @Override
     protected void cleanup(Application application) {
         // the scene goes with the state
+        if (daylight != null) {
+            getStateManager().detach(daylight);
+        }
     }
 
     @Override
