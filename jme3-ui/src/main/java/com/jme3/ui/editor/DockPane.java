@@ -380,7 +380,7 @@ public class DockPane extends UiElement {
                 at++;
             }
             String word = text.substring(start, at);
-            at++;
+            expect(' ');
             return word;
         }
 

@@ -318,7 +318,7 @@ public class TreeView<T> extends UiElement {
     }
 
     private boolean expandTo(T from, T item) {
-        if (from == item) {
+        if (from.equals(item)) {
             return true;
         }
         for (T child : childrenOf.apply(from)) {
