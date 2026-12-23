@@ -1,0 +1,57 @@
+MaterialDef Ray Traced Lamp Shadows {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+
+        // Set by RayTracingWorld
+        AccelerationStructure Scene
+        ShaderStorageBufferObject HitObjects
+        ShaderStorageBufferObject HitGeometry
+        ShaderStorageBufferObject HitMaterials
+        TextureTable Textures
+
+        Texture2D Depth
+        Texture2D Normals
+        Texture2D GBufferColor
+        Texture2D GBufferMaterial
+        Texture2D GBufferEmissive
+        Texture2D BlueNoise -LINEAR
+        Vector3 CameraLocation
+        Vector3 CameraForward
+        Int Frame
+        Float LampRadius
+
+        // Set by LightClusters
+        Texture2D ClusterLights -LINEAR
+        Texture2D ClusterIndices -LINEAR
+        Matrix4 ClusterMatrix
+        Vector4 ClusterInfo
+        Matrix3 ViewToWorld
+        Texture2D AreaLightTable
+
+        Texture2D Velocity
+        Texture2D PreviousSurface
+        Texture2D PreviousReservoirs
+        ShaderStorageBufferObject LampChanges
+        ShaderStorageBufferObject MovedLamps
+        Boolean HistoryValid
+        Vector3 PreviousLocation
+        Vector3 PreviousForward
+        Vector2 JitterChange
+    }
+
+    Technique {
+        LightMode SinglePassAndImageBased
+
+        VertexShader   Slang : Common/ShaderLib/Fullscreen.slang
+        FragmentShader Slang : Common/MatDefs/RayTracing/LampTrace.slang
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            HAS_NORMALS : Normals
+            HAS_HIT_SURFACES : HitObjects
+            CLUSTERED_LIGHTS : ClusterLights
+            AREA_LIGHTS : AreaLightTable
+        }
+    }
+}

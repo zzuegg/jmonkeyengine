@@ -1,0 +1,467 @@
+/*
+ * Copyright (c) 2026 jMonkeyEngine
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are
+ * met:
+ *
+ * * Redistributions of source code must retain the above copyright
+ *   notice, this list of conditions and the following disclaimer.
+ *
+ * * Redistributions in binary form must reproduce the above copyright
+ *   notice, this list of conditions and the following disclaimer in the
+ *   documentation and/or other materials provided with the distribution.
+ *
+ * * Neither the name of 'jMonkeyEngine' nor the names of its contributors
+ *   may be used to endorse or promote products derived from this software
+ *   without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+ * TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+ * LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+ * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+package org.jmonkeyengine.screenshottests.framegraph;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.jme3.app.SimpleApplication;
+import com.jme3.light.AreaLight;
+import com.jme3.light.Light;
+import com.jme3.light.PointLight;
+import com.jme3.light.SpotLight;
+import com.jme3.material.Material;
+import com.jme3.math.ColorRGBA;
+import com.jme3.math.FastMath;
+import com.jme3.math.Vector3f;
+import com.jme3.post.technique.RayTracedLampShadows;
+import com.jme3.post.technique.RayTracedShadows;
+import com.jme3.renderer.Caps;
+import com.jme3.renderer.framegraph.FrameGraph;
+import com.jme3.renderer.framegraph.RenderSlots;
+import com.jme3.renderer.framegraph.technique.DeferredLighting;
+import com.jme3.renderer.queue.RenderQueue.ShadowMode;
+import com.jme3.scene.Geometry;
+import com.jme3.scene.Mesh;
+import com.jme3.scene.shape.Box;
+import com.jme3.scene.shape.Sphere;
+import com.jme3.system.AppSettings;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Random;
+import java.util.function.Consumer;
+import org.jmonkeyengine.screenshottests.framegraph.HdrRenderer.Frame;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/**
+ * Compares {@link RayTracedLampShadows} with the sum of pictures that show one lamp each, in
+ * still pictures and while lamps, objects or the camera move.
+ */
+@Tag("integration")
+class TestRayTracedLampShadows {
+
+    private static final int WIDTH = 480;
+    private static final int HEIGHT = 270;
+    private static final int SETTLED = 40;
+
+    private final List<Light> lamps = new ArrayList<>();
+    private final RayTracedLampShadows shadows = new RayTracedLampShadows();
+    private FrameGraph graph;
+    private Geometry ball;
+    private boolean supported;
+    private boolean rooms;
+    private final List<Vector3f> places = new ArrayList<>();
+    private final List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+    private final Map<Integer, String> names = new HashMap<>();
+    private final Map<String, Frame> pictures = new HashMap<>();
+
+    @BeforeEach
+    void requireVulkan() {
+        Assumptions.assumeTrue(AppSettings.LWJGL_VULKAN.equals(System.getProperty("jme.screenshot.renderer")));
+    }
+
+    private Geometry add(SimpleApplication app, Mesh mesh, ColorRGBA color, float metallic, float roughness, float x,
+            float y, float z) {
+        Material material = new Material(app.getAssetManager(), "Common/MatDefs/Light/PBRLighting.j3md");
+        material.setColor("BaseColor", color);
+        material.setFloat("Metallic", metallic);
+        material.setFloat("Roughness", roughness);
+        Geometry geometry = new Geometry("Object", mesh);
+        geometry.setMaterial(material);
+        geometry.setLocalTranslation(x, y, z);
+        app.getRootNode().attachChild(geometry);
+        return geometry;
+    }
+
+    /** A hall with pillars and lamps of many colors. */
+    private void setUp(SimpleApplication app) {
+        look(app, 0f);
+        ColorRGBA gray = new ColorRGBA(0.6f, 0.6f, 0.6f, 1f);
+        add(app, new Box(12f, 0.1f, 12f), gray, 0f, 0.4f, 0f, -0.1f, 0f);
+        add(app, new Box(12f, 4f, 0.1f), gray, 0f, 0.9f, 0f, 4f, -7f);
+        add(app, new Box(0.1f, 4f, 12f), gray, 0f, 0.9f, -8f, 4f, 0f);
+        for (int i = 0; i < 10; i++) {
+            add(app, new Box(0.2f, 1.5f, 0.2f), ColorRGBA.White, 0f, 0.7f, (i % 5) * 2.8f - 5.6f, 1.5f,
+                    i / 5 * 4f - 4f);
+        }
+        ball = add(app, new Sphere(32, 32, 0.6f), ColorRGBA.Orange, 0f, 0.3f, 0f, 0.6f, 2f);
+        add(app, new Sphere(32, 32, 0.6f), new ColorRGBA(0.9f, 0.8f, 0.6f, 1f), 1f, 0.35f, 3f, 0.6f, 2.5f);
+        if (rooms) {
+            // Most lamps are behind these walls.
+            add(app, new Box(0.1f, 2f, 5f), gray, 0f, 0.7f, -2.6f, 2f, -2.5f);
+            add(app, new Box(0.1f, 2f, 5f), gray, 0f, 0.7f, 2.2f, 2f, -2.5f);
+            add(app, new Box(3f, 1.4f, 0.1f), gray, 0f, 0.7f, 0f, 1.4f, -1.2f);
+            add(app, new Box(3f, 1.4f, 0.1f), gray, 0f, 0.7f, 5f, 1.4f, 0.8f);
+            add(app, new Box(3f, 1.4f, 0.1f), gray, 0f, 0.7f, -5f, 1.4f, 0.8f);
+        }
+        for (Light lamp : lamps) {
+            app.getRootNode().addLight(lamp);
+        }
+        setUpGraph(app);
+    }
+
+    private void setUpGraph(SimpleApplication app) {
+        supported = app.getRenderer().getCaps().contains(Caps.RayQuery);
+        app.getRootNode().setShadowMode(ShadowMode.CastAndReceive);
+        graph = new FrameGraph(app.getAssetManager());
+        graph.setTechnique(RenderSlots.SHADOWS, shadows);
+        graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
+        app.getViewPort().setPipeline(graph);
+    }
+
+    private static void look(SimpleApplication app, float x) {
+        app.getCamera().setLocation(new Vector3f(x, 4.5f, 9.5f));
+        app.getCamera().lookAt(new Vector3f(x * 0.5f, 0.8f, 0f), Vector3f.UNIT_Y);
+    }
+
+    private void addLamps(int count, float brightness) {
+        Random random = new Random(3);
+        for (int i = 0; i < count; i++) {
+            float hue = i * 0.618f % 1f;
+            ColorRGBA color = new ColorRGBA(
+                    0.4f + 0.6f * FastMath.sqr(FastMath.cos(FastMath.PI * hue)),
+                    0.4f + 0.6f * FastMath.sqr(FastMath.cos(FastMath.PI * (hue - 0.333f))),
+                    0.4f + 0.6f * FastMath.sqr(FastMath.cos(FastMath.PI * (hue - 0.667f))), 1f).mult(brightness);
+            Vector3f position = new Vector3f(random.nextFloat() * 14f - 7f, 1f + random.nextFloat() * (rooms ? 1.5f : 3f),
+                    random.nextFloat() * 11f - 6f);
+            places.add(position);
+            lamps.add(i % 4 == 3
+                    ? new SpotLight(position, new Vector3f(0.2f, -1f, 0.1f).normalizeLocal(), 12f, color.mult(3f), 0.6f, 0.9f)
+                    : new PointLight(position, color, 10f));
+        }
+    }
+
+    /**
+     * Adds steps for a while without changes.
+     *
+     * @param first runs before the first of them
+     */
+    private void settle(int count, Consumer<SimpleApplication> first) {
+        steps.add(first);
+        for (int i = 1; i < count; i++) {
+            steps.add(app -> { });
+        }
+    }
+
+    /** Keeps the picture of the last step. */
+    private void keep(String name) {
+        names.put(steps.size() - 1, name);
+    }
+
+    /**
+     * Adds a picture for each lamp alone. {@link #run} adds them up.
+     */
+    private void addReference(String name) {
+        for (Light lamp : lamps) {
+            settle(SETTLED, app -> {
+                for (Light other : lamps) {
+                    other.setEnabled(other == lamp);
+                }
+                RayTracedShadows single = new RayTracedShadows(lamp);
+                single.setLampRadius(shadows.getLampRadius());
+                graph.setTechnique(RenderSlots.SHADOWS, single);
+            });
+            keep(name);
+        }
+        steps.add(app -> {
+            for (Light other : lamps) {
+                other.setEnabled(true);
+            }
+            graph.setTechnique(RenderSlots.SHADOWS, shadows);
+        });
+    }
+
+    /** Renders all steps. Pictures with the same name are added up. */
+    private void run() throws Exception {
+        run(this::setUp);
+    }
+
+    private void run(Consumer<SimpleApplication> setUp) throws Exception {
+        int[] next = {0};
+        HdrRenderer.render(WIDTH, HEIGHT, setUp, steps, frame -> {
+            String name = names.get(next[0]++);
+            if (name != null) {
+                Frame sum = pictures.putIfAbsent(name, frame);
+                for (int i = 0; sum != null && i < sum.rgba.length; i++) {
+                    sum.rgba[i] += frame.rgba[i];
+                }
+            }
+        });
+        assertTrue(supported, "The driver can't trace rays");
+    }
+
+    /** Returns the difference as a part of the brightness of b. */
+    private static double compare(Frame a, Frame b) {
+        double difference = 0;
+        double sum = 0;
+        for (int i = 0; i < a.rgba.length; i++) {
+            if (i % 4 != 3) {
+                difference += Math.abs(a.rgba[i] - b.rgba[i]);
+                sum += b.rgba[i];
+            }
+        }
+        return difference / sum;
+    }
+
+    private static void saveDifference(Frame a, Frame b, String name) throws Exception {
+        Frame difference = new Frame(WIDTH, HEIGHT);
+        for (int i = 0; i < a.rgba.length; i++) {
+            difference.rgba[i] = Math.abs(a.rgba[i] - b.rgba[i]) * 3f;
+        }
+        difference.save(name, 1f);
+    }
+
+    /** Moves the camera, the ball and the lamps. Each value is a time from 0 to 1. */
+    private void move(SimpleApplication app, float cameraTime, float ballTime, float lampTime) {
+        look(app, cameraTime * 1.5f);
+        ball.setLocalTranslation(ballTime * 1.8f, 0.6f, 2f);
+        for (int i = 0; i < lamps.size(); i++) {
+            Vector3f position = places.get(i).add(FastMath.sin(lampTime * 2f + i) - FastMath.sin(i), 0f,
+                    FastMath.cos(lampTime * 2f + i) - FastMath.cos(i));
+            if (lamps.get(i) instanceof PointLight) {
+                ((PointLight) lamps.get(i)).setPosition(position);
+            } else {
+                ((SpotLight) lamps.get(i)).setPosition(position);
+            }
+        }
+    }
+
+    /**
+     * Moves the camera, the ball or the lamps for a second. Keeps the picture of the last
+     * moving frame, and the same view after a while.
+     */
+    private void addMotion(String kind) {
+        for (int i = 1; i <= 30; i++) {
+            float time = i / 30f;
+            steps.add(app -> move(app, kind.equals("camera") ? time : 0f, kind.equals("ball") ? time : 0f,
+                    kind.equals("lamps") ? time : 0f));
+        }
+        keep(kind + "-moving");
+        settle(SETTLED, app -> { });
+        keep(kind + "-settled");
+        settle(10, app -> move(app, 0f, 0f, 0f));
+    }
+
+    private void setUpLamps(boolean rooms) {
+        this.rooms = rooms;
+        addLamps(rooms ? 24 : 16, rooms ? 6f : 3f);
+        shadows.setLampRadius(0.15f);
+    }
+
+    /** With rooms, most lamps are behind walls. */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void looksLikeSingleLamps(boolean rooms) throws Exception {
+        setUpLamps(rooms);
+        settle(2, app -> { });
+        keep("first");
+        settle(SETTLED, app -> { });
+        keep("before");
+        settle(1, app -> { });
+        keep("still");
+        addReference("reference");
+        run();
+        String name = "rt-lamps-" + (rooms ? "rooms" : "hall");
+        Frame reference = pictures.get("reference");
+        reference.save(name + "-reference", 1f);
+        pictures.get("first").save(name + "-first", 1f);
+        pictures.get("still").save(name, 1f);
+        saveDifference(pictures.get("still"), reference, name + "-difference");
+        double error = compare(pictures.get("still"), reference);
+        double first = compare(pictures.get("first"), reference);
+        double flicker = compare(pictures.get("still"), pictures.get("before"));
+        String values = String.format("%s: error %.4f, second frame %.4f, flicker %.4f", name, error, first, flicker);
+        System.out.println("measure " + values);
+        assertTrue(error < 0.035, "Not like the lamps alone: " + values);
+        assertTrue(first < 0.05, "Needs too long: " + values);
+        assertTrue(flicker < 0.015, "Noise in a still picture: " + values);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void nothingTrails(boolean rooms) throws Exception {
+        setUpLamps(rooms);
+        settle(10, app -> { });
+        List<String> kinds = List.of("camera", "ball", "lamps");
+        kinds.forEach(this::addMotion);
+        run();
+        for (String kind : kinds) {
+            String name = "rt-lamps-" + (rooms ? "rooms" : "hall") + "-" + kind;
+            Frame moving = pictures.get(kind + "-moving");
+            Frame settled = pictures.get(kind + "-settled");
+            moving.save(name, 1f);
+            saveDifference(moving, settled, name + "-difference");
+            double error = compare(moving, settled);
+            System.out.printf("measure %s moving: %.4f%n", name, error);
+            assertTrue(error < 0.04, "Shadows lag behind: " + name + " " + error);
+        }
+    }
+
+    /** The first lamp gets its shadows from another technique, which must not change the picture. */
+    @Test
+    void sharesLightsWithOtherShadows() throws Exception {
+        setUpLamps(false);
+        settle(SETTLED, app -> { });
+        keep("alone");
+        settle(SETTLED, app -> {
+            RayTracedShadows other = new RayTracedShadows(lamps.get(0));
+            other.setLampRadius(shadows.getLampRadius());
+            graph.setTechnique(RenderSlots.SHADOWS, other);
+            graph.addTechnique(RenderSlots.SHADOWS, shadows);
+        });
+        keep("shared");
+        run();
+        pictures.get("shared").save("rt-lamps-shared", 1f);
+        double difference = compare(pictures.get("shared"), pictures.get("alone"));
+        System.out.printf("measure shared: %.4f%n", difference);
+        assertTrue(difference < 0.03, "Not the same picture: " + difference);
+    }
+
+    private static final Vector3f BLOCKER = new Vector3f(0.2f, 1.2f, 0f);
+    private static final float BLOCKER_RADIUS = 0.4f;
+
+    /** Returns which part of the light of an area light gets past a ball to a point on the floor. */
+    private static float getVisiblePart(AreaLight light, Vector3f point) {
+        final int size = 64;
+        Vector3f right = light.getHalfWidth(new Vector3f());
+        Vector3f up = light.getHalfHeight(new Vector3f());
+        Vector3f forward = right.cross(up).normalizeLocal();
+        float radius = up.length();
+        double all = 0;
+        double visible = 0;
+        for (int i = 0; i < size * size; i++) {
+            float u = (i % size + 0.5f) / size * 2f - 1f;
+            float v = (i / size + 0.5f) / size * 2f - 1f;
+            float angle = v * FastMath.PI;
+            Vector3f normal = forward;
+            Vector3f place;
+            switch (light.getShape()) {
+                case Rectangle:
+                    place = right.mult(u).addLocal(up.mult(v));
+                    break;
+                case Disk:
+                    float distance = FastMath.sqrt((u + 1f) / 2f);
+                    place = right.mult(distance * FastMath.cos(angle)).addLocal(up.mult(distance * FastMath.sin(angle)));
+                    break;
+                case Sphere:
+                    float ring = FastMath.sqrt(1f - u * u);
+                    normal = new Vector3f(ring * FastMath.cos(angle), u, ring * FastMath.sin(angle));
+                    place = normal.mult(radius);
+                    break;
+                default:
+                    normal = up.mult(FastMath.cos(angle) / radius).addLocal(forward.mult(FastMath.sin(angle)));
+                    place = right.mult(u).addLocal(normal.mult(radius));
+            }
+            Vector3f toLight = place.addLocal(light.getPosition()).subtractLocal(point);
+            float length = toLight.length();
+            toLight.divideLocal(length);
+            double weight = Math.max(0f, toLight.y) * Math.max(0f, -toLight.dot(normal)) / (length * length);
+            all += weight;
+            Vector3f toBall = BLOCKER.subtract(point);
+            float along = toBall.dot(toLight);
+            if (toBall.lengthSquared() - along * along > BLOCKER_RADIUS * BLOCKER_RADIUS) {
+                visible += weight;
+            }
+        }
+        return (float) (visible / all);
+    }
+
+    /** Compares the soft shadow of a ball with what the shape of the light gives. */
+    @ParameterizedTest
+    @EnumSource
+    void areaLightsHaveSoftShadows(AreaLight.Shape shape) throws Exception {
+        AreaLight light = new AreaLight(shape, shape == AreaLight.Shape.Tube ? 2f : 1.2f,
+                shape == AreaLight.Shape.Tube ? 0.2f : 0.8f, new Vector3f(0f, 3f, 0f), ColorRGBA.White.mult(4f));
+        light.setDirection(Vector3f.UNIT_Y.negate(), Vector3f.UNIT_Z);
+        List<Vector3f> points = new ArrayList<>();
+        List<Vector3f> pixels = new ArrayList<>();
+        settle(20, app -> {
+            graph.setTechnique(RenderSlots.SHADOWS, null);
+            for (float x = -2f; x <= 2.5f; x += 0.1f) {
+                for (float z = -1f; z <= 1f; z += 0.25f) {
+                    points.add(new Vector3f(x, 0f, z));
+                    pixels.add(app.getCamera().getScreenCoordinates(new Vector3f(x, 0f, z)));
+                }
+            }
+        });
+        keep("open");
+        settle(SETTLED, app -> graph.setTechnique(RenderSlots.SHADOWS, shadows));
+        keep("shadow");
+        Vector3f eye = new Vector3f(0f, 2.6f, 4.5f);
+        run(app -> {
+            app.getCamera().setLocation(eye);
+            app.getCamera().lookAt(new Vector3f(0f, 0.2f, 0f), Vector3f.UNIT_Y);
+            add(app, new Box(12f, 0.1f, 12f), ColorRGBA.White, 0f, 1f, 0f, -0.1f, 0f);
+            add(app, new Sphere(64, 64, BLOCKER_RADIUS), ColorRGBA.Orange, 0f, 1f, BLOCKER.x, BLOCKER.y, BLOCKER.z);
+            app.getRootNode().addLight(light);
+            setUpGraph(app);
+        });
+        String name = "rt-lamps-area-" + shape.name().toLowerCase(Locale.ROOT);
+        pictures.get("shadow").save(name, 1f);
+        double error = 0;
+        double worst = 0;
+        double darkest = 1;
+        int count = 0;
+        for (int i = 0; i < points.size(); i++) {
+            Vector3f point = points.get(i);
+            Vector3f sight = point.subtract(eye).normalizeLocal();
+            Vector3f toBall = BLOCKER.subtract(eye);
+            float along = toBall.dot(sight);
+            if (toBall.lengthSquared() - along * along < 1.2f * BLOCKER_RADIUS * BLOCKER_RADIUS) {
+                continue; // behind the ball
+            }
+            int x = (int) pixels.get(i).x;
+            int y = (int) pixels.get(i).y;
+            double part = pictures.get("shadow").get(x, y, 1) / pictures.get("open").get(x, y, 1);
+            double expected = getVisiblePart(light, point);
+            error += Math.abs(part - expected);
+            worst = Math.max(worst, Math.abs(part - expected));
+            darkest = Math.min(darkest, expected);
+            count++;
+        }
+        error /= count;
+        String values = String.format("%s: error %.4f, worst %.4f, %d points, darkest %.3f", name, error, worst, count,
+                darkest);
+        System.out.println("measure " + values);
+        assertTrue(darkest < 0.5, "The test shows no shadow: " + values);
+        assertTrue(error < 0.02, "Wrong shadow: " + values);
+        assertTrue(worst < 0.12, "Wrong shadow: " + values);
+    }
+}

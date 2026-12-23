@@ -31,6 +31,7 @@
  */
 package com.jme3.renderer.framegraph.technique;
 
+import com.jme3.asset.AssetManager;
 import com.jme3.light.AreaLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
@@ -46,8 +47,10 @@ import com.jme3.math.Vector4f;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.framegraph.LampShadowMaps;
 import com.jme3.texture.Image.Format;
+import com.jme3.texture.Texture;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -55,8 +58,11 @@ import java.util.List;
  * pixel only computes the lights of its own box. The lists go to shaders in textures,
  * which works on all hardware that can render floating point colors. Shaders read them
  * with {@code Common/ShaderLib/ClusteredLights.glsllib} and {@code Lights.slang}.
+ * <p>
+ * For fullscreen passes that light a G-buffer. Objects that are drawn with their own
+ * materials use {@link ClusteredLights} instead.
  */
-final class LightClusters {
+public final class LightClusters {
 
     static final int COLUMNS = 16;
     static final int ROWS = 9;
@@ -112,6 +118,21 @@ final class LightClusters {
     private final Vector3f coneDirection = new Vector3f();
     private float coneSin;
     private float coneCos;
+    /** What shaders need for area lights, or null if they don't use them. */
+    private final Texture areaLightTable;
+
+    LightClusters() {
+        areaLightTable = null;
+    }
+
+    /**
+     * Creates clusters for the materials that {@link #apply(Material)} is called for.
+     *
+     * @param assetManager to load the table that area lights need (not null)
+     */
+    public LightClusters(AssetManager assetManager) {
+        areaLightTable = ClusteredLights.loadAreaLightTable(assetManager);
+    }
 
     /**
      * Assigns lights to clusters and fills the textures.
@@ -121,7 +142,7 @@ final class LightClusters {
      * @param shadowLights the lights of the shadow mask, or null
      * @param lampShadows the shadow maps of point and spot lights, or null
      */
-    void update(Camera camera, List<Light> lights, Light[] shadowLights, LampShadowMaps lampShadows) {
+    public void update(Camera camera, List<Light> lights, Light[] shadowLights, LampShadowMaps lampShadows) {
         camera.getViewMatrix().invert(viewToWorld);
         updateSlices(camera);
         Matrix4f p = camera.getProjectionMatrix();
@@ -171,7 +192,6 @@ final class LightClusters {
         int areaCount = addAreas(lightCount + shadowCount);
         hasAreas = areaCount > 0;
         lightTexture.upload((lightCount + shadowCount + areaCount) * 12);
-        written.clear();
         indexTexture.upload(GRID_SIZE + pairCount);
 
         float x = 0.5f * COLUMNS;
@@ -185,24 +205,42 @@ final class LightClusters {
     }
 
     /**
-     * Sets the material parameters of the last update.
+     * Returns the lights in the order in which shaders count them. It can be different in
+     * each frame.
+     *
+     * @return the pre-existing list, unmodifiable
      */
-    void apply(Material material) {
+    public List<Light> getLightOrder() {
+        return Collections.unmodifiableList(written);
+    }
+
+    /**
+     * Sets the parameters of the last update: ClusterLights, ClusterIndices, ClusterMatrix,
+     * ClusterInfo, and ViewToWorld, which is a Matrix3. AreaLightTable is only set if there are
+     * area lights.
+     *
+     * @param material the material whose shader reads the lights (not null)
+     */
+    public void apply(Material material) {
         material.setTexture("ClusterLights", lightTexture.texture);
         material.setTexture("ClusterIndices", indexTexture.texture);
         material.setMatrix4("ClusterMatrix", viewToCluster);
         material.setVector4("ClusterInfo", info);
         material.setParam("ViewToWorld", viewToWorld.toRotationMatrix());
+        if (hasAreas && areaLightTable != null) {
+            material.setTexture(ClusteredLights.AREA_TABLE_PARAM, areaLightTable);
+        } else if (material.getParam(ClusteredLights.AREA_TABLE_PARAM) != null) {
+            material.clearParam(ClusteredLights.AREA_TABLE_PARAM);
+        }
     }
 
-    void dispose() {
+    /**
+     * Frees the textures.
+     */
+    public void dispose() {
+        written.clear();
         lightTexture.dispose();
         indexTexture.dispose();
-    }
-
-    /** Tells whether there are lights with a size, for which materials need a table. */
-    boolean hasAreaLights() {
-        return hasAreas;
     }
 
     int getGlobalCount() {
