@@ -15,6 +15,19 @@ import monkeykart.race.KartInput;
 /** Reads the keyboard and any game controller for one player. */
 final class PlayerInput implements ActionListener, AnalogListener, JoystickConnectionListener {
 
+    /** What each control does, the keys for it and the buttons of a gamepad, to show to players. */
+    static final String[][] CONTROLS = {
+        {"", "Keyboard", "Gamepad"},
+        {"Steer", "Arrows or A, D", "Left stick or pad"},
+        {"Accelerate", "Up or W", "A or right trigger"},
+        {"Brake, reverse", "Down or S", "B or left trigger"},
+        {"Hop, hold to drift", "Space or Shift", "Right shoulder"},
+        {"Use item", "E, Ctrl or Enter", "Left shoulder"},
+        {"Use ability", "F or right Shift", "X"},
+        {"Look back, throw items back", "Q or C", "Y"},
+        {"Pause", "P or Escape", "Start"},
+    };
+
     private static final String PREFIX = "Kart.";
     private static final String LEFT = PREFIX + "Left";
     private static final String RIGHT = PREFIX + "Right";
