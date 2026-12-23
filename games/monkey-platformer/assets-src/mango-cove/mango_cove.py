@@ -7,7 +7,7 @@ Gameplay nodes carry glTF extras. "kind" is one of spawn, mango, lantern (id, na
 period), vine (length), checkpoint, sea (height), killzone (height), light (radius, r, g, b), splash (radius), glowflower,
 ring (group, order, radius), totem (group, order, height), chime (note), bandit (radius), toucan, snapvine,
 hook, shell, bell (group), tower (group, shells), bowler, magpie, friend (who, says, teaches, group) and
-heavysleeper (group, x and z of the fruits that fall beside him). A lantern with a group appears when that group is done.
+heavysleeper (group, x and z of the fruits that fall beside him) and travel (world). A lantern with a group appears when that group is done.
 """
 import sys
 import time
@@ -511,6 +511,8 @@ def gameplay(level, rng):
     level.marker("sea", "sea", (0, 0, 0), height=0.0)
     level.marker("killzone", "killzone", (0, 0, -7), height=-7.0)
     level.marker("spawn", "spawn", (-4, -43, g(-4, -43) + 0.02), turn=np.pi)  # looks north, up the trail
+    level.marker("travel", "travel Lantern Harbor", (3.6, -33.0, g(3.6, -33.0) - 0.06), turn=-0.9, world="LanternHarbor")
+    level.keep_clear(3.6, -33.0, 2.6)
     level.prop("Cove/Signpost", (-1.6, -37.5, g(-1.6, -37.5)), 0.2)
     level.keep_clear(-1.6, -38.5, 3.2)
 

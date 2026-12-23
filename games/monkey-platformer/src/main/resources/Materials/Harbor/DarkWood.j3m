@@ -1,0 +1,9 @@
+Material DarkWood : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.42 0.36 0.34 1.0
+        ColorMap : Repeat Textures/Nature/Planks_Color.png
+        SurfaceMap : Repeat Textures/Nature/Planks_Surface.png
+        Tiling : 1.0
+        TintVariation : 0.15
+    }
+}

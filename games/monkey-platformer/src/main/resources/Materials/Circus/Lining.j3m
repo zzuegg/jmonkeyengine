@@ -1,0 +1,7 @@
+Material Lining : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.42 0.02 0.06 1.0
+        Roughness : 0.45
+        Metallic : 0.0
+    }
+}
