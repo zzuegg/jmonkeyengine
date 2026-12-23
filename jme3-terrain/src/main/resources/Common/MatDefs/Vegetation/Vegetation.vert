@@ -1,4 +1,8 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
+// Plants are always instanced.
+#ifndef INSTANCING
+    #define INSTANCING 1
+#endif
 #import "Common/ShaderLib/Instancing.glsllib"
 #import "Common/MatDefs/Vegetation/Vegetation.glsllib"
 
