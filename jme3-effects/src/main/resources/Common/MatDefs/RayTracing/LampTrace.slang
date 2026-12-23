@@ -22,7 +22,7 @@ uniform float3 m_PreviousLocation;
 uniform float3 m_PreviousForward;
 uniform float2 m_JitterChange;
 /** How many frames the choice of the past counts for at most. */
-static const float MAX_COUNT = 20.0;
+static const float MAX_COUNT = 10.0;
 
 struct Output {
     float4 reservoir : SV_Target0;

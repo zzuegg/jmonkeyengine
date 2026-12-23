@@ -85,6 +85,8 @@ class TestRayTracedLampShadows {
     private final RayTracedLampShadows shadows = new RayTracedLampShadows();
     private FrameGraph graph;
     private Geometry ball;
+    /** The wall in the middle of the rooms. */
+    private Geometry door;
     private boolean supported;
     private boolean rooms;
     private final List<Vector3f> places = new ArrayList<>();
@@ -127,7 +129,7 @@ class TestRayTracedLampShadows {
             // Most lamps are behind these walls.
             add(app, new Box(0.1f, 2f, 5f), gray, 0f, 0.7f, -2.6f, 2f, -2.5f);
             add(app, new Box(0.1f, 2f, 5f), gray, 0f, 0.7f, 2.2f, 2f, -2.5f);
-            add(app, new Box(3f, 1.4f, 0.1f), gray, 0f, 0.7f, 0f, 1.4f, -1.2f);
+            door = add(app, new Box(3f, 1.4f, 0.1f), gray, 0f, 0.7f, 0f, 1.4f, -1.2f);
             add(app, new Box(3f, 1.4f, 0.1f), gray, 0f, 0.7f, 5f, 1.4f, 0.8f);
             add(app, new Box(3f, 1.4f, 0.1f), gray, 0f, 0.7f, -5f, 1.4f, 0.8f);
         }
@@ -332,6 +334,32 @@ class TestRayTracedLampShadows {
             System.out.printf("measure %s moving: %.4f%n", name, error);
             assertTrue(error < 0.04, "Shadows lag behind: " + name + " " + error);
         }
+    }
+
+    /** The lamps behind a wall become visible at once, although they have not changed. */
+    @Test
+    void openedDoorLetsLightIn() throws Exception {
+        setUpLamps(true);
+        settle(SETTLED, app -> { });
+        keep("closed");
+        settle(5, app -> door.removeFromParent());
+        keep("5");
+        settle(5, app -> { });
+        keep("10");
+        settle(SETTLED, app -> { });
+        keep("open");
+        run();
+        Frame open = pictures.get("open");
+        double change = compare(pictures.get("closed"), open);
+        double after5 = compare(pictures.get("5"), open);
+        double after10 = compare(pictures.get("10"), open);
+        pictures.get("5").save("rt-lamps-door-5", 1f);
+        open.save("rt-lamps-door-open", 1f);
+        saveDifference(pictures.get("5"), open, "rt-lamps-door-difference");
+        String values = String.format("change %.4f, after 5 frames %.4f, after 10 frames %.4f", change, after5, after10);
+        System.out.println("measure door: " + values);
+        assertTrue(after5 < 0.05, "Light comes too late: " + values);
+        assertTrue(after10 < 0.035, "Light comes too late: " + values);
     }
 
     /** The first lamp gets its shadows from another technique, which must not change the picture. */

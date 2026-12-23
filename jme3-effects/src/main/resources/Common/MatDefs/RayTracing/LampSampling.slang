@@ -26,10 +26,10 @@ uniform float m_LampRadius;
 public struct LitSurface {
     public Surface surface;
     /** How much a surface point weighs the diffuse light for choosing lamps. */
-    float diffuse;
-    float3 f0;
-    float roughness;
-    float normalDotView;
+    public float diffuse;
+    public float3 f0;
+    public float roughness;
+    public float normalDotView;
 }
 
 /** The light of one or more lamps without shadows. */
