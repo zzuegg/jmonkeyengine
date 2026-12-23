@@ -39,6 +39,7 @@ import com.jme3.util.ListMap;
 import com.jme3.util.NativeObject;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 
 public final class Shader extends NativeObject {
 
@@ -56,6 +57,12 @@ public final class Shader extends NativeObject {
      * Maps storage block name to the buffer block variables.
      */
     private final ListMap<String, ShaderBufferBlock> bufferBlocks;
+
+    /**
+     * Blocks that hold the plain uniforms. Empty if the uniforms are set one by
+     * one.
+     */
+    private UniformBlock[] uniformBlocks = new UniformBlock[0];
 
     /**
      * Uniforms bound to {@link UniformBinding}s.
@@ -96,7 +103,44 @@ public final class Shader extends NativeObject {
          * Controls tessellation transform (e.g. similar to the vertex shader, but
          * required to mix inputs manual)
          */
-        TessellationEvaluation("tseval");
+        TessellationEvaluation("tseval"),
+        /**
+         * General purpose computation, outside the graphics pipeline.
+         */
+        Compute("comp"),
+        /**
+         * Selects and amplifies the meshlets that a mesh shader will process.
+         */
+        Task("task"),
+        /**
+         * Generates the vertices and primitives of a meshlet, in place of the
+         * vertex and geometry stages.
+         */
+        Mesh("mesh"),
+        /**
+         * Starts the rays of a ray tracing pipeline.
+         */
+        RayGeneration("rgen"),
+        /**
+         * Decides whether a ray accepts a candidate hit (e.g. alpha testing).
+         */
+        AnyHit("rahit"),
+        /**
+         * Runs for the closest hit of a ray.
+         */
+        ClosestHit("rchit"),
+        /**
+         * Runs for a ray that hits nothing.
+         */
+        Miss("rmiss"),
+        /**
+         * Intersects a ray with procedural geometry.
+         */
+        Intersection("rint"),
+        /**
+         * Can be called from the other ray tracing stages.
+         */
+        Callable("rcall");
 
         private String extension;
 
@@ -115,11 +159,20 @@ public final class Shader extends NativeObject {
      */
     public static class ShaderSource extends NativeObject {
 
+        /**
+         * The language of a source that holds a SPIR-V module instead of text.
+         *
+         * @see #setByteCode(byte[])
+         */
+        public static final String SPIRV_LANGUAGE = "SpirV";
+
         ShaderType sourceType;
         String language;
         String name;
         String source;
         String defines;
+        byte[] byteCode;
+        String entryPoint = "main";
 
         public ShaderSource(ShaderType type) {
             super();
@@ -163,11 +216,22 @@ public final class Shader extends NativeObject {
             setUpdateNeeded();
         }
 
+        /**
+         * Sets the text of this source. If the source held byte code, that is
+         * dropped, and the language must be set again.
+         *
+         * @param source the source code (not null)
+         */
         public void setSource(String source) {
             if (source == null) {
                 throw new IllegalArgumentException("Shader source cannot be null");
             }
             this.source = source;
+            if (byteCode != null) {
+                // The language described the byte code that this text replaces.
+                byteCode = null;
+                language = null;
+            }
             setUpdateNeeded();
         }
 
@@ -185,6 +249,54 @@ public final class Shader extends NativeObject {
 
         public String getDefines() {
             return defines;
+        }
+
+        /**
+         * Sets a compiled SPIR-V module as the content of this source. A
+         * source with byte code has no text, so {@link #getSource()} returns
+         * null.
+         *
+         * @param byteCode the SPIR-V module (not null, not copied)
+         */
+        public void setByteCode(byte[] byteCode) {
+            if (byteCode == null) {
+                throw new IllegalArgumentException("Shader byte code cannot be null");
+            }
+            this.byteCode = byteCode;
+            this.source = null;
+            this.language = SPIRV_LANGUAGE;
+            setUpdateNeeded();
+        }
+
+        /**
+         * Returns the compiled SPIR-V module.
+         *
+         * @return the pre-existing array, or null if this source is text
+         */
+        public byte[] getByteCode() {
+            return byteCode;
+        }
+
+        /**
+         * Sets the name of the function where this stage starts.
+         *
+         * @param entryPoint the function name (not null, default="main")
+         */
+        public void setEntryPoint(String entryPoint) {
+            if (entryPoint == null) {
+                throw new IllegalArgumentException("Shader entry point cannot be null");
+            }
+            this.entryPoint = entryPoint;
+            setUpdateNeeded();
+        }
+
+        /**
+         * Returns the name of the function where this stage starts.
+         *
+         * @return the function name (not null)
+         */
+        public String getEntryPoint() {
+            return entryPoint;
         }
 
         @Override
@@ -278,6 +390,23 @@ public final class Shader extends NativeObject {
         setUpdateNeeded();
     }
 
+    /**
+     * Adds a compiled SPIR-V module to a certain pipeline.
+     *
+     * @param type the pipeline to control
+     * @param name a name for the new shader object
+     * @param byteCode the SPIR-V module (not null, not copied)
+     * @param entryPoint the function where the stage starts (not null)
+     */
+    public void addByteCode(ShaderType type, String name, byte[] byteCode, String entryPoint) {
+        ShaderSource shaderSource = new ShaderSource(type);
+        shaderSource.setName(name);
+        shaderSource.setByteCode(byteCode);
+        shaderSource.setEntryPoint(entryPoint);
+        shaderSourceList.add(shaderSource);
+        setUpdateNeeded();
+    }
+
     public void addUniformBinding(UniformBinding binding){
         String uniformName = "g_" + binding.name();
         Uniform uniform = uniforms.get(uniformName);
@@ -320,6 +449,28 @@ public final class Shader extends NativeObject {
         }
 
         return block;
+    }
+
+    /**
+     * Declares that the shader reads its plain uniforms from uniform blocks.
+     *
+     * @param layouts the layout of each block (not null)
+     */
+    public void setUniformBlocks(List<UniformBlockLayout> layouts) {
+        uniformBlocks = new UniformBlock[layouts.size()];
+        for (int i = 0; i < uniformBlocks.length; i++) {
+            uniformBlocks[i] = new UniformBlock(layouts.get(i));
+        }
+    }
+
+    /**
+     * Returns the blocks that hold the plain uniforms.
+     *
+     * @return the pre-existing array, empty if uniforms are set one by one (not
+     *     null, do not modify)
+     */
+    public UniformBlock[] getUniformBlocks() {
+        return uniformBlocks;
     }
 
     public void removeUniform(String name){
@@ -422,6 +573,11 @@ public final class Shader extends NativeObject {
         if (bufferBlocks != null) {
             for (ShaderBufferBlock shaderBufferBlock : bufferBlocks.values()) {
                 shaderBufferBlock.reset();
+            }
+        }
+        if (uniformBlocks != null) {
+            for (UniformBlock uniformBlock : uniformBlocks) {
+                uniformBlock.setBindingPoint(-1);
             }
         }
         if (attribs != null) {

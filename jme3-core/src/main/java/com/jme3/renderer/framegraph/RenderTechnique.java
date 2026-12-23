@@ -1,0 +1,262 @@
+/*
+ * Copyright (c) 2026 jMonkeyEngine
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are
+ * met:
+ *
+ * * Redistributions of source code must retain the above copyright
+ *   notice, this list of conditions and the following disclaimer.
+ *
+ * * Redistributions in binary form must reproduce the above copyright
+ *   notice, this list of conditions and the following disclaimer in the
+ *   documentation and/or other materials provided with the distribution.
+ *
+ * * Neither the name of 'jMonkeyEngine' nor the names of its contributors
+ *   may be used to endorse or promote products derived from this software
+ *   without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+ * TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+ * LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+ * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+package com.jme3.renderer.framegraph;
+
+import com.jme3.asset.AssetManager;
+import com.jme3.export.InputCapsule;
+import com.jme3.export.JmeExporter;
+import com.jme3.export.JmeImporter;
+import com.jme3.export.OutputCapsule;
+import com.jme3.export.Savable;
+import com.jme3.renderer.Camera;
+import com.jme3.renderer.RenderManager;
+import com.jme3.renderer.Renderer;
+import com.jme3.renderer.ViewPort;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * A rendering technique that can be plugged into a slot of a {@link FrameGraph},
+ * such as a bloom or a lighting model.
+ * <p>
+ * A technique loads its materials in {@link #initialize(AssetManager, RenderManager)}
+ * and describes its passes in {@link #build(FrameGraphBuilder)}. Build is not called
+ * every frame, but only when the graph changes. A setter that changes which passes
+ * are built must therefore call {@link #invalidate()}. Setters that only change
+ * material parameters do not need to.
+ * <p>
+ * A technique should not modify a published texture that it did not create.
+ * It creates a new one and publishes that instead, so that others can still use the
+ * old contents.
+ */
+public abstract class RenderTechnique implements Savable {
+
+    /**
+     * Adds passes to the frame.
+     */
+    @FunctionalInterface
+    public interface Step {
+        void build(FrameGraphBuilder builder);
+    }
+
+    /**
+     * What a technique needs besides the passes in its own slot.
+     */
+    public static final class Requirements {
+
+        static final class ExtraStep {
+            final RenderSlot slot;
+            final boolean before;
+            final Step step;
+
+            ExtraStep(RenderSlot slot, boolean before, Step step) {
+                this.slot = slot;
+                this.before = before;
+                this.step = step;
+            }
+        }
+
+        final Set<FrameKey<?>> needs = new HashSet<>();
+        final List<ExtraStep> steps = new ArrayList<>(2);
+
+        Requirements() {
+        }
+
+        /**
+         * Asks other techniques to publish a result that they only provide on
+         * request, such as {@link FrameKeys#VELOCITY}.
+         *
+         * @param key the key (not null)
+         * @return this instance
+         */
+        public Requirements needs(FrameKey<?> key) {
+            needs.add(key);
+            return this;
+        }
+
+        /**
+         * Adds passes that run before the technique in another slot.
+         *
+         * @param slot the other slot (not null)
+         * @param step adds the passes (not null)
+         * @return this instance
+         */
+        public Requirements before(RenderSlot slot, Step step) {
+            steps.add(new ExtraStep(slot, true, step));
+            return this;
+        }
+
+        /**
+         * Adds passes that run after the technique in another slot.
+         *
+         * @param slot the other slot (not null)
+         * @param step adds the passes (not null)
+         * @return this instance
+         */
+        public Requirements after(RenderSlot slot, Step step) {
+            steps.add(new ExtraStep(slot, false, step));
+            return this;
+        }
+    }
+
+    private boolean enabled = true;
+    FrameGraph graph;
+    /** The graph this was removed from, until that graph has cleaned it up. */
+    FrameGraph cleanupOwner;
+    boolean initialized;
+
+    /**
+     * Tests whether the hardware can run this technique. If it cannot, the graph
+     * uses the next alternative given to
+     * {@link FrameGraph#setTechnique(RenderSlot, RenderTechnique, RenderTechnique...)}.
+     *
+     * @param renderer the renderer (not null)
+     * @return true if supported
+     */
+    public boolean isSupported(Renderer renderer) {
+        return true;
+    }
+
+    /**
+     * Loads materials and other resources. Called once, before the first build.
+     *
+     * @param assetManager for loading assets (not null)
+     * @param renderManager the render manager (not null)
+     */
+    protected void initialize(AssetManager assetManager, RenderManager renderManager) {
+    }
+
+    /**
+     * Declares what this technique needs from the rest of the graph. Most techniques
+     * do not need this.
+     *
+     * @param requirements collects the declarations (not null)
+     */
+    protected void declare(Requirements requirements) {
+    }
+
+    /**
+     * Adds the passes of this technique.
+     *
+     * @param builder creates passes and textures (not null)
+     */
+    protected abstract void build(FrameGraphBuilder builder);
+
+    /**
+     * Called every frame before the scene is culled.
+     *
+     * @param viewPort the view port that is about to be rendered (not null)
+     * @param tpf the time per frame in seconds
+     */
+    protected void preFrame(ViewPort viewPort, float tpf) {
+    }
+
+    /**
+     * Called every frame after the visible objects have been collected, and before
+     * the first pass.
+     *
+     * @param viewPort the view port that is being rendered (not null)
+     */
+    protected void postQueue(ViewPort viewPort) {
+    }
+
+    /**
+     * Allows changing the camera that the passes render with, for example to add
+     * sub-pixel jitter. The camera of the view port stays unchanged. Can be called
+     * more than once in a frame, with different cameras.
+     *
+     * @param camera the camera to change (not null)
+     * @param width the width the scene is rendered at, in pixels
+     * @param height the height the scene is rendered at, in pixels
+     * @param frame the frame number
+     */
+    protected void updateCamera(Camera camera, int width, int height, long frame) {
+    }
+
+    /**
+     * Frees what {@link #initialize(AssetManager, RenderManager)} created. Called
+     * after the technique was removed from its graph. Textures created through the
+     * builder are freed by the graph.
+     *
+     * @param renderManager the render manager (not null)
+     */
+    protected void cleanup(RenderManager renderManager) {
+    }
+
+    /**
+     * Makes the graph call {@link #build(FrameGraphBuilder)} again before the next
+     * frame.
+     */
+    protected final void invalidate() {
+        if (graph != null) {
+            graph.invalidate();
+        }
+    }
+
+    public boolean isEnabled() {
+        return enabled;
+    }
+
+    /**
+     * Turns this technique on or off. While it is off, the graph behaves as if its
+     * slot was empty.
+     *
+     * @param enabled true to turn on, false to turn off
+     */
+    public void setEnabled(boolean enabled) {
+        if (this.enabled != enabled) {
+            this.enabled = enabled;
+            invalidate();
+        }
+    }
+
+    @Override
+    public void write(JmeExporter ex) throws IOException {
+        OutputCapsule oc = ex.getCapsule(this);
+        oc.write(enabled, "enabled", true);
+    }
+
+    @Override
+    public void read(JmeImporter im) throws IOException {
+        InputCapsule ic = im.getCapsule(this);
+        enabled = ic.readBoolean("enabled", true);
+    }
+
+    @Override
+    public String toString() {
+        String name = getClass().getSimpleName();
+        return name.isEmpty() ? getClass().getName() : name;
+    }
+}

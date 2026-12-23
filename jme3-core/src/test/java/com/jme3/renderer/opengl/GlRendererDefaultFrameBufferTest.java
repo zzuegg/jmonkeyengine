@@ -33,8 +33,11 @@ package com.jme3.renderer.opengl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 import com.jme3.texture.FrameBuffer;
+import com.jme3.util.BufferUtils;
+import java.nio.ByteBuffer;
 import org.junit.jupiter.api.Test;
 
 /** Tests the platform presentation framebuffer when its name is nonzero. */
@@ -104,6 +107,35 @@ public class GlRendererDefaultFrameBufferTest extends FrameBufferTestSupport {
         renderer.copyFrameBuffer(null, null, true, false);
         assertEquals(override.getId(), driver.blitReadFramebuffer);
         assertEquals(override.getId(), driver.blitDrawFramebuffer);
+    }
+
+    @Test
+    void currentFramebufferIsTheBoundOneDespiteMainOverride() {
+        FrameBuffer override = framebuffer(texture());
+        FrameBuffer offscreen = framebuffer(texture());
+        renderer.setMainFrameBufferOverride(override);
+        assertSame(override, renderer.getCurrentFrameBuffer());
+        renderer.setFrameBuffer(offscreen);
+        assertSame(offscreen, renderer.getCurrentFrameBuffer());
+        renderer.setFrameBuffer(null);
+        assertSame(override, renderer.getCurrentFrameBuffer());
+    }
+
+    @Test
+    void screenIsReadAsSrgbFromLinearMainOverride() {
+        // The driver of this test leaves the pixels in the buffer as they are.
+        byte[] linear = {0, 51, (byte) 255, 51};
+        ByteBuffer pixels = BufferUtils.createByteBuffer(linear);
+        renderer.setLinearizeSrgbImages(true);
+        renderer.setMainFrameBufferOverride(framebuffer(texture()));
+        renderer.setViewPort(0, 0, 1, 1);
+
+        renderer.readFrameBuffer(null, pixels);
+
+        assertEquals(0, pixels.get(0));
+        assertEquals(124, pixels.get(1) & 0xff);
+        assertEquals(255, pixels.get(2) & 0xff);
+        assertEquals(51, pixels.get(3), "alpha is not converted");
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.jme3.input.lwjgl;
 
+import com.jme3.input.RawInputListenerAdapter;
 import com.jme3.input.event.MouseButtonEvent;
 import com.jme3.input.event.MouseMotionEvent;
 import com.jme3.math.Vector2f;
@@ -20,6 +21,7 @@ import org.mockito.MockedStatic;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.sdl.SDLEvents.SDL_EVENT_MOUSE_BUTTON_DOWN;
+import static org.lwjgl.sdl.SDLEvents.SDL_EVENT_MOUSE_BUTTON_UP;
 import static org.lwjgl.sdl.SDLEvents.SDL_EVENT_MOUSE_MOTION;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -46,7 +48,7 @@ public class SdlMouseInputTest {
             event.free();
         }
 
-        Queue<?> mouseMotionEvents = getField(mouseInput, "mouseMotionEvents");
+        Queue<?> mouseMotionEvents = getField(mouseInput, "mouseEvents");
         assertTrue(mouseMotionEvents.isEmpty());
     }
 
@@ -86,7 +88,7 @@ public class SdlMouseInputTest {
             assertEquals(Arrays.asList("warp", "disable relative mode"), calls);
             assertEquals(123, (int) getField(mouseInput, "mouseX"));
             assertEquals(144, (int) getField(mouseInput, "mouseY"));
-            Queue<MouseMotionEvent> mouseMotionEvents = getField(mouseInput, "mouseMotionEvents");
+            Queue<MouseMotionEvent> mouseMotionEvents = getField(mouseInput, "mouseEvents");
             MouseMotionEvent syncEvent = mouseMotionEvents.remove();
             assertEquals(123, syncEvent.getX());
             assertEquals(144, syncEvent.getY());
@@ -135,7 +137,7 @@ public class SdlMouseInputTest {
              MemoryStack stack = MemoryStack.stackPush()) {
             sdlMouse.when(() -> SDLMouse.SDL_GetWindowRelativeMouseMode(42L)).thenReturn(true);
             SdlMouseInput mouseInput = new SdlMouseInput(context);
-            Queue<MouseMotionEvent> mouseMotionEvents = getField(mouseInput, "mouseMotionEvents");
+            Queue<MouseMotionEvent> mouseMotionEvents = getField(mouseInput, "mouseEvents");
             SDL_Event event = SDL_Event.calloc(stack);
             event.type(SDL_EVENT_MOUSE_MOTION);
             event.motion().windowID(7);
@@ -170,7 +172,7 @@ public class SdlMouseInputTest {
              MemoryStack stack = MemoryStack.stackPush()) {
             sdlMouse.when(() -> SDLMouse.SDL_GetWindowRelativeMouseMode(42L)).thenReturn(true);
             SdlMouseInput mouseInput = new SdlMouseInput(context);
-            Queue<MouseMotionEvent> mouseMotionEvents = getField(mouseInput, "mouseMotionEvents");
+            Queue<MouseMotionEvent> mouseMotionEvents = getField(mouseInput, "mouseEvents");
             SDL_Event event = SDL_Event.calloc(stack);
             event.type(SDL_EVENT_MOUSE_MOTION);
             event.motion().windowID(7);
@@ -215,12 +217,57 @@ public class SdlMouseInputTest {
 
             assertEquals(900, (int) getField(mouseInput, "mouseX"));
             assertEquals(-100, (int) getField(mouseInput, "mouseY"));
-            Queue<MouseButtonEvent> mouseButtonEvents = getField(mouseInput, "mouseButtonEvents");
+            Queue<MouseButtonEvent> mouseButtonEvents = getField(mouseInput, "mouseEvents");
             MouseButtonEvent buttonEvent = mouseButtonEvents.remove();
             assertEquals(900, buttonEvent.getX());
             assertEquals(-100, buttonEvent.getY());
             assertTrue(mouseButtonEvents.isEmpty());
         }
+    }
+
+    @Test
+    public void shouldReportMotionAndButtonsInOrder() {
+        LwjglWindow context = mockRenderableContext(800, 600);
+        when(context.getWindowId()).thenReturn(7);
+        List<String> received = new ArrayList<>();
+
+        try (MockedStatic<SDLMouse> sdlMouse = mockStatic(SDLMouse.class);
+             MemoryStack stack = MemoryStack.stackPush()) {
+            SdlMouseInput mouseInput = new SdlMouseInput(context);
+            mouseInput.setInputListener(new RawInputListenerAdapter() {
+                @Override
+                public void onMouseMotionEvent(MouseMotionEvent evt) {
+                    received.add("move " + evt.getX());
+                }
+
+                @Override
+                public void onMouseButtonEvent(MouseButtonEvent evt) {
+                    received.add((evt.isPressed() ? "press " : "release ") + evt.getX());
+                }
+            });
+
+            SDL_Event event = SDL_Event.calloc(stack);
+            sendMotion(mouseInput, event, 10f);
+            sendButton(mouseInput, event, 10f, true);
+            sendMotion(mouseInput, event, 50f);
+            sendButton(mouseInput, event, 50f, false);
+            sendMotion(mouseInput, event, 90f);
+            mouseInput.update();
+        }
+
+        assertEquals(Arrays.asList("move 10", "press 10", "move 50", "release 50", "move 90"), received);
+    }
+
+    private static void sendMotion(SdlMouseInput mouseInput, SDL_Event event, float x) {
+        event.type(SDL_EVENT_MOUSE_MOTION);
+        event.motion().windowID(7).x(x);
+        mouseInput.onSDLEvent(event);
+    }
+
+    private static void sendButton(SdlMouseInput mouseInput, SDL_Event event, float x, boolean down) {
+        event.type(down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP);
+        event.button().windowID(7).x(x).down(down).button((byte) SDLMouse.SDL_BUTTON_LEFT);
+        mouseInput.onSDLEvent(event);
     }
 
     private static LwjglWindow mockRenderableContext(int width, int height) {

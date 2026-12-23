@@ -108,6 +108,7 @@ include 'jme3-ui'
 include 'jme3-desktop'
 include 'jme3-lwjgl'
 include 'jme3-lwjgl3'
+include 'jme3-slang'
 include 'jme3-saferallocator'
 
 // Other external dependencies
@@ -132,6 +133,7 @@ if (isAndroidExamplesTaskRequested()) {
 if (isIosExamplesTaskRequested()) {
     include 'jme3-ios-examples'
 }
+include 'jme3-quality'
 include 'jme3-screenshot-tests'
 include 'jme3-screenshot-tests:jme3-screenshot-tests-shared'
 include 'jme3-screenshot-tests:jme3-screenshot-tests-desktop'

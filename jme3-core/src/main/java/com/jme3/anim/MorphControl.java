@@ -38,6 +38,7 @@ import com.jme3.material.Material;
 import com.jme3.renderer.*;
 import com.jme3.scene.*;
 import com.jme3.scene.control.AbstractControl;
+import com.jme3.scene.control.ParallelControl;
 import com.jme3.scene.mesh.MorphTarget;
 import com.jme3.shader.VarType;
 import com.jme3.util.BufferUtils;
@@ -59,7 +60,7 @@ import java.util.logging.Logger;
  *
  * @author Rémy Bouquet
  */
-public class MorphControl extends AbstractControl implements Savable {
+public class MorphControl extends AbstractControl implements ParallelControl, Savable {
 
     private static final Logger logger = Logger.getLogger(MorphControl.class.getName());
 
@@ -97,6 +98,11 @@ public class MorphControl extends AbstractControl implements Savable {
         if (spatial != null) {
             spatial.depthFirstTraversal(targetLocator);
         }
+    }
+
+    @Override
+    public boolean canUpdateInParallel() {
+        return getClass() == MorphControl.class;
     }
 
     @Override
@@ -148,12 +154,11 @@ public class MorphControl extends AbstractControl implements Savable {
                 nbGPUTargets++;
             }
 
-            if (nbGPUTargets < matWeights.length) {
-                // if we have less simultaneous GPU targets than the length of the weight array, the array is padded with 0
-                for (int i = nbGPUTargets; i < matWeights.length; i++) {
-                    matWeights[i] = 0;
-                }
-            } else if (cpuWeightSum > 0) {
+            // if we have less simultaneous GPU targets than the length of the weight array, the array is padded with 0
+            for (int i = nbGPUTargets; i < matWeights.length; i++) {
+                matWeights[i] = 0;
+            }
+            if (cpuWeightSum > 0 && nbGPUTargets > 0) {
                 // we have more simultaneous morph targets than available gpu slots,
                 // we merge the additional morph targets and bind them to the last gpu slot
                 MorphTarget mt = geom.getFallbackMorphTarget();
