@@ -4,6 +4,7 @@ import Common.ShaderLib.PbrLighting;
 import Common.ShaderLib.ColorAdjust;
 import Common.ShaderLib.Fog;
 import Common.ShaderLib.Parallax;
+import Common.ShaderLib.TangentFrame;
 
 #if defined(NORMALMAP) && defined(NORMALMAP_PARALLAX)
 #define HEIGHT_MAP m_NormalMap
@@ -104,34 +105,6 @@ VertexOutput vertexMain(VertexInput input, VertexTransform transform) {
     return output;
 }
 
-/**
- * The directions of a normal map, in world space.
- */
-struct TangentFrame {
-    float3 tangent;
-    float3 bitangent;
-    float3 normal;
-    /** False if the mesh has no usable tangents. */
-    bool isValid;
-
-    __init(float3 normal, float4 meshTangent) {
-        this.normal = normal;
-        float3 direction = meshTangent.xyz - normal * dot(meshTangent.xyz, normal);
-        float lengthSquared = dot(direction, direction);
-        isValid = lengthSquared > 1e-8;
-        tangent = isValid ? direction * rsqrt(lengthSquared) : 0.0;
-        bitangent = cross(normal, tangent) * meshTangent.w;
-    }
-
-    float3 toWorld(float3 v) {
-        return tangent * v.x + bitangent * v.y + normal * v.z;
-    }
-
-    float3 toTangent(float3 v) {
-        return float3(dot(tangent, v), dot(bitangent, v), dot(normal, v));
-    }
-}
-
 float2 getSurfaceTexCoord(Varyings input, TangentFrame frame, float3 viewDirection) {
 #ifdef HEIGHT_MAP
     if (frame.isValid) {
@@ -172,7 +145,7 @@ float3 getNormal(TangentFrame frame, float2 texCoord) {
 #ifdef NORMALSCALE
         normal.xy *= m_NormalScale;
 #endif
-        return normalize(frame.toWorld(normalize(normal)));
+        return normalize(frame.fromTangent(normalize(normal)));
     }
 #endif
     return frame.normal;
