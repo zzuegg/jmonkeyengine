@@ -34,6 +34,11 @@ NatureLayer readGround(sampler2D colorMap, sampler2D surfaceMap, vec3 p, vec3 n,
     return Nature_mix(near, wide, 0.25 + 0.45 * far);
 }
 
+#ifdef GLOW_BELOW
+    uniform vec4 m_GlowBelow;
+    uniform vec2 m_GlowHeight;
+#endif
+
 void main(){
     vec3 p = PBRLightingUtils_getWorldPosition();
     vec3 n = PBRLightingUtils_getWorldNormal();
@@ -93,6 +98,11 @@ void main(){
     vec3 ambient = local;
     if(g_IsFirstLightPass){
         ambient += surface.envLightContribution;
+        #ifdef GLOW_BELOW
+            // Walls and undersides see the lava, the ground next to it only its shine in the air
+            float seen = clamp(0.62 - 0.55 * surface.normal.y, 0.0, 1.0);
+            ambient += surface.albedo * m_GlowBelow.rgb * seen * surface.ao * exp(-max(p.y - m_GlowHeight.x, 0.0) / m_GlowHeight.y);
+        #endif
     }
     gl_FragColor.rgb = surface.directLightContribution + ambient;
     gl_FragColor.a = AmbientShare_encode(ambient, surface.directLightContribution);

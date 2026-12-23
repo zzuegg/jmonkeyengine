@@ -13,13 +13,19 @@ import com.jme3.anim.SkinningControl;
 import com.jme3.anim.tween.action.BlendableAction;
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.DesktopAssetManager;
+import com.jme3.bounding.BoundingBox;
+import com.jme3.material.Material;
+import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
 import com.jme3.scene.Geometry;
+import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
+import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.control.Control;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
@@ -89,6 +95,40 @@ class CastTest {
             assertFalse(own.isEmpty(), m.getName());
             assertTrue(jaime.containsAll(own), m.getName());
         }
+    }
+
+    /** Creatures load, have the clips that games count on, stand on the ground, and glow only while they are told to. */
+    @Test
+    void creaturesAreReadyToUse() {
+        Map<String, Cast.Member> creatures = Cast.loadCreatures(assets);
+        assertFalse(creatures.isEmpty());
+        for (Cast.Member m : creatures.values()) {
+            Spatial model = m.loadModel(assets);
+            assertTrue(clips(model).containsAll(Set.of("Idle", "Hurt", "Beaten")), m.getName() + clips(model));
+            float low = 9;
+            float high = 0;
+            for (Geometry g : geometries(model)) {
+                BoundingBox box = new BoundingBox();
+                box.computeFromPoints(g.getMesh().getFloatBuffer(VertexBuffer.Type.Position));
+                low = Math.min(low, box.getCenter().y - box.getYExtent());
+                high = Math.max(high, box.getCenter().y + box.getYExtent());
+            }
+            assertEquals(0, low, .03f, m.getName());
+            assertEquals(m.getHeight(), high, .01f, m.getName());
+        }
+        Node pinch = (Node) creatures.get("BigPinch").loadModel(assets);
+        for (String shell : List.of("Shell0", "Shell1", "Shell2")) {
+            assertEquals("Shell", pinch.getChild(shell).getParent().getName());
+        }
+        assertNotNull(control(pinch, SkinningControl.class).getAttachmentsNode("ClawR"));
+        Spatial imp = creatures.get("EmberImp").loadModel(assets);
+        Material skin = geometries(imp).get(0).getMaterial();
+        ColorRGBA hot = ((ColorRGBA) skin.getParamValue("Emissive")).clone();
+        Glow glow = new Glow(imp);
+        glow.set(0);
+        assertEquals(0, ((ColorRGBA) skin.getParamValue("Emissive")).r);
+        glow.set(1);
+        assertEquals(hot, skin.getParamValue("Emissive"));
     }
 
     @Test

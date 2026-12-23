@@ -34,6 +34,7 @@ public final class Effects {
     private final ParticleEmitter dust;
     private final ParticleEmitter sparks;
     private final List<Ring> rings = new ArrayList<>();
+    private float scale = 1;
 
     public Effects(AssetManager assets) {
         this.assets = assets;
@@ -69,9 +70,20 @@ public final class Effects {
         return e;
     }
 
+    /** Makes dust, sparks and rings smaller, for things that are seen from close by. */
+    public void setScale(float scale) {
+        if (scale != this.scale) {
+            this.scale = scale;
+            dust.setStartSize(.09f * scale);
+            dust.setEndSize(.30f * scale);
+            sparks.setStartSize(.20f * scale);
+            sparks.setEndSize(.02f * scale);
+        }
+    }
+
     public void dust(Vector3f at, int count, float speed, ColorRGBA color) {
         // the pictures face the camera, so they need some room above the ground
-        burst(dust, at.add(0, .16f, 0), count, speed, .10f, color, new ColorRGBA(color.r, color.g, color.b, 0));
+        burst(dust, at.add(0, .16f * scale, 0), count, speed, .10f, color, new ColorRGBA(color.r, color.g, color.b, 0));
     }
 
     public void sparks(Vector3f at, int count, float speed, ColorRGBA color) {
@@ -80,10 +92,10 @@ public final class Effects {
 
     private void burst(ParticleEmitter e, Vector3f at, int count, float speed, float radius, ColorRGBA from, ColorRGBA to) {
         // the emitter stays where it is, because its place in the world is only updated once per picture
-        e.setShape(new EmitterSphereShape(at, radius));
+        e.setShape(new EmitterSphereShape(at, radius * scale));
         e.setStartColor(from);
         e.setEndColor(to);
-        e.getParticleInfluencer().setInitialVelocity(new Vector3f(0, speed, 0));
+        e.getParticleInfluencer().setInitialVelocity(new Vector3f(0, speed * scale, 0));
         e.getParticleInfluencer().setVelocityVariation(.9f);
         e.emitParticles(count);
     }
@@ -107,8 +119,8 @@ public final class Effects {
         r.geometry.setLocalTranslation(-1, -1, 0);
         r.pivot.attachChild(r.geometry);
         r.pivot.rotate(-FastMath.HALF_PI, 0, 0);
-        r.pivot.setLocalTranslation(at.x, at.y + .05f, at.z);
-        r.size = size;
+        r.pivot.setLocalTranslation(at.x, at.y + .05f * scale, at.z);
+        r.size = size * scale;
         r.life = life;
         r.color = color.clone();
         rings.add(r);

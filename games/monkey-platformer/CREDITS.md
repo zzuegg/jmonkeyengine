@@ -13,6 +13,9 @@ BSD-3-Clause.
 | `Textures/Carnival/*` | `clockwork-carnival/glass.py` |
 | `Materials/Carnival/*` | written by hand |
 | `Sounds/ClockworkCarnival.ogg`, `Sounds/wind.ogg` | `clockwork-carnival/music.py` |
+| `Levels/EmberCaldera/*`, `Models/Caldera/*`, `Textures/Caldera/*` | `ember-caldera/ember_caldera.py`, `caldera_models.py` and `caldera_textures.py` |
+| `Materials/Caldera/*` | written by hand |
+| `Sounds/Ember*`, `Sounds/geyser.ogg`, `Sounds/sizzle.ogg` | `ember-caldera/music.py` |
 | `Interface/*.png` | `interface.py` |
 | `Interface/jaime.jss` | written by hand |
 | all other `Sounds/*`, music included | `sounds.py` |

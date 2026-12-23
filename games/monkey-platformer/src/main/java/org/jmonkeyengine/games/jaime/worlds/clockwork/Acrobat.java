@@ -4,8 +4,6 @@ import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
-import com.jme3.scene.Geometry;
-import com.jme3.scene.Node;
 import com.jme3.scene.Spatial.CullHint;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.Sounds;
@@ -14,8 +12,6 @@ import org.jmonkeyengine.games.jaime.entity.Puppet;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
 import org.jmonkeyengine.games.jaime.world.CollisionWorld;
 import org.jmonkeyengine.games.jaime.world.Level;
-import org.jmonkeyengine.games.shared.level.LevelLoader;
-import org.jmonkeyengine.games.shared.monkey.Fur;
 
 /**
  * A vain clockwork performer. It comes to meet Jaime, blocks his way, and copies every jump it sees, in the same
@@ -25,7 +21,6 @@ import org.jmonkeyengine.games.shared.monkey.Fur;
 final class Acrobat extends Entity {
 
     private static final Vector3f DOWN = new Vector3f(0, -1, 0);
-    private static final ColorRGBA SUIT = new ColorRGBA(.75f, .03f, .10f, 1);
     private static final float SEES_JUMPS = 18;
     private static final float KEEPS = 2.6f;                    // the distance at which it stands and poses
     private static final float DEEP = 7;                        // a fall this deep breaks it, even over the sea
@@ -36,7 +31,6 @@ final class Acrobat extends Entity {
     private final float radius;
     private final String signal;
     private final Puppet puppet;
-    private final Node key = new Node("Key");
     private final Vector3f at = new Vector3f();
     private final Vector3f before = new Vector3f();
     private final Vector3f velocity = new Vector3f();
@@ -46,27 +40,17 @@ final class Acrobat extends Entity {
     private boolean flying;
     private boolean broken;
     private boolean walking;
+    private boolean posing;
+    private boolean bows;
     private float landed = 9;
-    private float time;
 
     Acrobat(Session session, Level.Marker m) {
         home = m.position().clone();
         homeYaw = m.yaw();
         radius = m.number("radius", 12);
         signal = m.text("signal", "");
-        puppet = new Puppet(session.getAssets(), session.getCamera(), "Bandit");
-        Fur fur = puppet.getModel().getControl(Fur.class);
-        fur.setEnabled(false);
-        puppet.getModel().removeControl(fur);
-        puppet.getModel().depthFirstTraversal(s -> {
-            if (s instanceof Geometry g) {
-                g.setMaterial(WindUpDouble.clockwork(g.getMaterial(), SUIT));
-            }
-        });
+        puppet = new Puppet(session.getAssets(), session.getCamera(), "WindUpAcrobat");
         node.attachChild(puppet.getModel());
-        key.attachChild(new LevelLoader(session.getAssets()).loadModel("Models/Carnival/Key.gltf"));
-        key.setLocalTranslation(0, .50f, -.14f);
-        node.attachChild(key);
         repair();
     }
 
@@ -74,6 +58,7 @@ final class Acrobat extends Entity {
     void repair() {
         broken = false;
         flying = false;
+        puppet.play("Idle", 0);
         at.set(home);
         before.set(home);
         velocity.set(0, 0, 0);
@@ -90,7 +75,6 @@ final class Acrobat extends Entity {
     }
 
     void run(Session session, CarnivalRules rules, float dt) {
-        time += dt;
         if (broken) {
             rules.signal(signal);
             return;
@@ -106,6 +90,7 @@ final class Acrobat extends Entity {
         }
         if (at.y < home.y - DEEP || !flying && at.y < home.y - HARD) {
             broken = true;
+            puppet.play("Beaten", .05f);
             session.getSounds().play(Sounds.Id.BONK, at);
             session.getEffects().sparks(before, 30, 6, new ColorRGBA(1, .8f, .3f, 1));
             session.dropMangoes(home.add(0, .6f, 0), 5);
@@ -156,7 +141,7 @@ final class Acrobat extends Entity {
             velocity.x = velocity.z = 0;
         }
         if (velocity.y < 0) {
-            puppet.play("Fall", .2f);
+            puppet.play(at.y < home.y - 1 ? "Tumble" : "Fall", .2f);
             if (world.ray(at.add(0, .6f, 0), DOWN, .62f - velocity.y * dt, hit) && hit.normal.y > .6f) {
                 at.y += .6f - hit.distance;
                 flying = false;
@@ -189,9 +174,17 @@ final class Acrobat extends Entity {
         }
         walking = floor && go > .3f;
         if (landed > .3f) {
-            puppet.play(walking ? "Walk" : awake ? "Wave" : "Idle", .15f);
-            puppet.setSpeed(walking ? go / 1.45f : 1);
+            if (walking) {
+                puppet.play("Walk", .15f);
+                puppet.setSpeed(go / 1.45f);
+            } else if (!awake) {
+                puppet.play("Idle", .15f);
+            } else if (!posing || puppet.isFinished()) {
+                bows = posing && !bows;                        // it shows off, and thanks itself for it
+                puppet.play(bows ? "Bow" : "Pose", .15f);
+            }
         }
+        posing = awake && !walking && landed > .3f;
     }
 
     private void touch(Session session) {
@@ -223,10 +216,9 @@ final class Acrobat extends Entity {
 
     @Override
     public void show(Session session, float alpha, float tpf) {
-        node.setCullHint(broken ? CullHint.Always : CullHint.Inherit);
+        node.setCullHint(broken && (flying || puppet.isFinished()) ? CullHint.Always : CullHint.Inherit);
         node.setLocalTranslation(new Vector3f().interpolateLocal(before, at, alpha));
         float turned = yawBefore + FastMath.normalize(yaw - yawBefore, -FastMath.PI, FastMath.PI) * alpha;
         node.setLocalRotation(new Quaternion().fromAngleAxis(turned, Vector3f.UNIT_Y));
-        key.getChild(0).setLocalRotation(new Quaternion().fromAngleAxis(-time * 4, Vector3f.UNIT_Z));
     }
 }

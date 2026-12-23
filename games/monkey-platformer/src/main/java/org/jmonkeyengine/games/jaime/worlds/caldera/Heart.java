@@ -64,6 +64,21 @@ public final class Heart {
         return wanted;
     }
 
+    /**
+     * How bright the glow of the volcano is, from 0 to 1. It jumps on every beat, higher each time, and is out while
+     * everything is stone, so the bar can be read without sound.
+     */
+    public float getSwell() {
+        int inBar = beat % BAR;
+        float phase = getPhase();
+        if (inBar == BAR - 1) {
+            return 0;
+        }
+        float rest = .12f + .16f * inBar;
+        float peak = .45f + .27f * inBar;
+        return rest + (peak - rest) * (float) Math.exp(-3.2 * phase);
+    }
+
     /** Seconds until the start of the given beat, at the tempo of now. */
     public float until(int otherBeat) {
         return ((otherBeat - beat) * length() - step + 1) / 60f;
