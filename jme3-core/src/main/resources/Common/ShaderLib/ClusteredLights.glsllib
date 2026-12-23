@@ -82,6 +82,12 @@ void ClusteredLights_readRaw(int index, out vec4 data0, out vec4 data1, out vec4
     data2 = texelFetch(m_ClusterLights, texel + ivec2(2, 0), 0);
 }
 
+/** Reads one of the texels, which are three for each index. */
+vec4 ClusteredLights_readTexel(int texel) {
+    int columns = CLUSTER_LIGHTS_PER_ROW * 3;
+    return texelFetch(m_ClusterLights, ivec2(texel % columns, texel / columns), 0);
+}
+
 /**
  * Reads a light in the layout of g_LightData, in world space.
  *

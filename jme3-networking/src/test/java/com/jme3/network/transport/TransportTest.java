@@ -102,6 +102,42 @@ public class TransportTest {
         return ByteBuffer.wrap(message).getInt();
     }
 
+    @Test
+    public void testServerWithSeveralAddresses() {
+        for (int seed = 0; seed < 20; seed++) {
+            serverSettings.setIdentity(ServerIdentity.generate());
+            clientSettings.setExpectedServerKey(serverSettings.getIdentity().getPublicKey());
+            network = new VirtualNetwork(NetworkConditions.WIFI, seed);
+            server = new TestServer(network, serverSettings);
+            // an address that means another computer here, with its own server
+            TransportSettings otherSettings = new TransportSettings();
+            otherSettings.setIdentity(ServerIdentity.generate());
+            if (seed % 2 == 0) {
+                otherSettings.setMaxConnections(1);
+            }
+            TestServer other = new TestServer(network, otherSettings, 7);
+            TestClient first = seed % 2 == 0 ? new TestClient(network, new TransportSettings(),
+                    VirtualNetwork.address(8, 1), other.address) : null;
+            network.run(first == null ? 1 : 1000);
+            client = new TestClient(network, clientSettings, VirtualNetwork.address(2, 40000), other.address,
+                    VirtualNetwork.address(9, 9), server.address);
+            assertTrue(network.runUntil(() -> client.connection != null, 5000), "seed " + seed + ": " + client.reason);
+            assertEquals(1, server.connections.size());
+            assertEquals(server.address, client.connection.getAddress());
+        }
+    }
+
+    @Test
+    public void testConnectingWhileTheWayOpensLate() {
+        network = new VirtualNetwork(NetworkConditions.PERFECT.withLatency(30), 1);
+        server = new TestServer(network, serverSettings);
+        long[] open = {2000 * TransportConnection.MILLISECOND};
+        network.observer = (data, from, to) -> network.now > open[0];
+        client = new TestClient(network, clientSettings, VirtualNetwork.address(2, 40000),
+                VirtualNetwork.address(9, 9), server.address);
+        assertTrue(network.runUntil(() -> client.connection != null, 2600), "took too long");
+    }
+
     @ParameterizedTest
     @MethodSource("conditions")
     public void testReliableChannels(NetworkConditions conditions) {
@@ -476,6 +512,11 @@ public class TransportTest {
         TestClient fourth = newClient(5);
         assertTrue(network.runUntil(() -> fourth.reason != null, 5000));
         assertEquals("The server is full", fourth.reason);
+        // also if the other address is a dead end
+        TestClient unlucky = new TestClient(network, clientSettings, VirtualNetwork.address(12, 40000),
+                VirtualNetwork.address(9, 9), server.address);
+        assertTrue(network.runUntil(() -> unlucky.reason != null, 15000));
+        assertEquals("The server is full", unlucky.reason);
 
         // A place becomes free
         client.core.close("Bye", network.now);

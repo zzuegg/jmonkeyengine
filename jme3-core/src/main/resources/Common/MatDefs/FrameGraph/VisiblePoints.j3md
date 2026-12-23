@@ -1,0 +1,24 @@
+MaterialDef Visible Points {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Depth -LINEAR
+        Matrix3 ViewToWorld
+        // From 0 to 1 within a pixel of the result
+        Vector2 Offset
+    }
+
+    Technique {
+        VertexShader   GLSL310 GLSL300 GLSL150 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL310 GLSL300 GLSL150 : Common/MatDefs/FrameGraph/VisiblePoints.frag
+
+        WorldParameters {
+            ProjectionMatrix
+            DepthToDistance
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+        }
+    }
+}
