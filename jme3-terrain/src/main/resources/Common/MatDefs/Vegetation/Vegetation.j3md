@@ -60,6 +60,9 @@ MaterialDef Vegetation {
         Vector4 VegetationWind
         // The offset and the inverse size of the gusts
         Vector4 VegetationGust
+        // The same in the previous frame
+        Vector4 VegetationPreviousWind
+        Vector4 VegetationPreviousGust
         // Where this level of detail fades in and out: start and inverse range of both
         Vector4 VegetationLod
         // Where plants begin to disappear, and the inverse range
@@ -70,6 +73,11 @@ MaterialDef Vegetation {
         Boolean BakeSurface
         // Whether colors are linear, so that they must be encoded
         Boolean BakeSrgb
+
+        // ---- set by MotionVectors ----
+        Texture2D MotionDepth
+        Texture2D PreviousMatrices -LINEAR
+        Vector4Array MotionData
 
         // ---- shadows ----
         Int FilterMode
@@ -322,6 +330,35 @@ MaterialDef Vegetation {
             WIND : WindResponse
             IMPOSTOR : ImpostorColorMap
             FIXED_NORMALS : FixedNormals
+        }
+    }
+
+    // Draws how far the plants have moved since the previous frame.
+    Technique MotionVectors {
+        VertexShader   GLSL330 GLSL300: Common/MatDefs/Vegetation/Vegetation.vert
+        FragmentShader GLSL330 GLSL300: Common/MatDefs/Vegetation/VegetationMotion.frag
+
+        WorldParameters {
+            ViewProjectionMatrix
+            ViewMatrix
+            ProjectionMatrix
+            CameraPosition
+            Resolution
+        }
+
+        Defines {
+            MOTION_VECTORS : MotionDepth
+            INSTANCING : UseInstancing
+            BASECOLORMAP : BaseColorMap
+            BLADES : Blades
+            WIND : WindResponse
+            IMPOSTOR : ImpostorColorMap
+        }
+
+        ForcedRenderState {
+            FaceCull Off
+            DepthTest Off
+            DepthWrite Off
         }
     }
 

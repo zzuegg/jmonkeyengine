@@ -38,6 +38,7 @@ import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
+import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameKeys;
 import com.jme3.renderer.framegraph.FramePass;
@@ -57,11 +58,11 @@ import java.util.WeakHashMap;
 
 /**
  * Renders the transparent and then the translucent bucket over the scene, sorted
- * from back to front. If the view port has scene processors, the translucent bucket is
- * rendered after them, like in the default pipeline. The default for {@link RenderSlots#TRANSPARENCY}.
+ * from back to front. If the view port has a {@link com.jme3.post.FilterPostProcessor} or
+ * a shadow renderer, the translucent bucket is rendered after it, like in the default pipeline. The default for {@link RenderSlots#TRANSPARENCY}.
  * <p>
  * Materials in these buckets can show the scene behind them, see {@link OpaqueScene}. In
- * the translucent bucket that does not work together with scene processors. While such a
+ * the translucent bucket that does not work together with these processors. While such a
  * material is visible, the scene goes through a texture. So without other effects in the
  * graph, multisampling of the output has no effect then; use
  * {@link RenderSlots#ANTI_ALIASING} instead.
@@ -108,9 +109,9 @@ public class ForwardTransparency extends RenderTechnique {
     }
 
     private boolean isDrawn(Bucket bucket, ViewPort viewPort) {
-        // With scene processors, the graph renders the translucent bucket after them.
+        // The graph renders the translucent bucket itself after some scene processors.
         return buckets.contains(bucket)
-                && (bucket == Bucket.Transparent || viewPort.getProcessors().isEmpty());
+                && (bucket == Bucket.Transparent || !FrameGraph.isTranslucentLast(viewPort));
     }
 
     @Override

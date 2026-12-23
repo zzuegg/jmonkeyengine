@@ -6,7 +6,21 @@ repositories {
     mavenCentral()
 }
 
+sourceSets {
+    // Stands in for Android's OpenGL ES bindings, see screenshotTestAndroidGl.
+    androidGl
+    // The same for iOS, see screenshotTestIosGl.
+    iosGl
+}
+
 dependencies {
+    androidGlImplementation project(':jme3-android')
+    androidGlImplementation libs.lwjgl3.base
+    androidGlImplementation libs.lwjgl3.opengles
+    iosGlImplementation project(':jme3-ios')
+    iosGlImplementation libs.lwjgl3.base
+    iosGlImplementation libs.lwjgl3.opengles
+
     implementation project(':jme3-desktop')
     implementation project(':jme3-core')
     implementation project(':jme3-effects')
@@ -14,6 +28,7 @@ dependencies {
     implementation project(':jme3-lwjgl3')
     implementation project(':jme3-plugins')
     implementation project(':jme3-meshopt')
+    implementation project(':jme3-ui')
     implementation project(':jme3-screenshot-tests:jme3-screenshot-tests-shared')
 
     implementation libs.extent.reports
@@ -66,8 +81,11 @@ def configureScreenshotTest = { Test task, String renderer ->
     }
     task.systemProperty "jme.screenshot.referenceDir", screenshotReferenceDirectory
 
-    // Tests for noise and flicker keep many frames, and all tests share one process.
+    // Tests for noise and flicker keep many frames, and many tests share one process.
     task.maxHeapSize = '2g'
+
+    // One process for all tests grows to 6 GB, mostly native memory of the drivers.
+    task.forkEvery = 25
 
     // A generate run and a compare run have identical inputs as far as Gradle can tell, so
     // without this the second of the two would be skipped as up to date and never execute.
@@ -111,6 +129,50 @@ tasks.register("screenshotTest", Test) {
 // the ANGLE binaries used here have no X11 EGL platform support.
 tasks.register("screenshotTestAngle", Test) {
     configureScreenshotTest(it, "ANGLE_GLES3")
+}
+
+// -Pscreenshot.slangRecord=<file> lists the Slang programs that the tests use, and
+// -Pscreenshot.precompiledSlang=<folder> runs without the compiler, like a phone, with
+// the output of :jme3-slang:precompileShaders.
+void configureSlang(Test task) {
+    task.with {
+        def record = findProperty('screenshot.slangRecord')
+        if (record != null) {
+            systemProperty 'jme3.slang.record', record
+            maxParallelForks = 1
+        }
+        def precompiled = findProperty('screenshot.precompiledSlang')
+        if (precompiled != null) {
+            systemProperty 'jme.screenshot.precompiledSlang', 'true'
+            def compiler = project(':jme3-slang')
+            classpath = files(precompiled) + classpath.filter {
+                !it.toPath().startsWith(compiler.projectDir.toPath())
+            }
+        }
+    }
+}
+
+// Runs the same screenshot tests with the class that calls OpenGL ES on Android (AndroidGL)
+// in place of the desktop one. A small copy of Android's bindings passes the calls to ANGLE.
+// This finds errors in AndroidGL without a device, but says nothing about the drivers of
+// phones. Requires a Wayland compositor, like screenshotTestAngle.
+tasks.register("screenshotTestAndroidGl", Test) {
+    configureScreenshotTest(it, "ANGLE_GLES3")
+    // First, because it replaces a class of jme3-lwjgl3.
+    classpath = files(sourceSets.androidGl.output, classpath,
+            project(':jme3-android').sourceSets.main.output.classesDirs)
+
+    configureSlang(it)
+}
+
+// The same for the class that calls OpenGL ES on iOS (IosGL).
+tasks.register("screenshotTestIosGl", Test) {
+    configureScreenshotTest(it, "ANGLE_GLES3")
+    classpath = files(sourceSets.iosGl.output, classpath,
+            project(':jme3-ios').sourceSets.main.output.classesDirs)
+    // needs OpenGL ES 3.1
+    filter.excludeTestsMatching '*TestStorageBuffers*'
+    configureSlang(it)
 }
 
 // Runs the same screenshot tests with the Vulkan renderer.

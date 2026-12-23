@@ -57,6 +57,8 @@ final class PatchGeometry extends Geometry {
     private final Vector4f patchParam = new Vector4f();
     /** Location of the first sample in the height atlas, for this level and the next. */
     private final Vector4f atlasParam = new Vector4f();
+    /** Location of the first sample in the atlases of the alpha maps, in the same way. */
+    private final Vector4f weightAtlasParam = new Vector4f();
     private final BoundingBox localBound = new BoundingBox();
 
     /**
@@ -68,6 +70,8 @@ final class PatchGeometry extends Geometry {
         addMatParamOverride(morphOverride);
         addMatParamOverride(new MatParamOverride(VarType.Vector4, "TerrainPatch", patchParam));
         addMatParamOverride(new MatParamOverride(VarType.Vector4, "TerrainAtlas", atlasParam));
+        addMatParamOverride(
+                new MatParamOverride(VarType.Vector4, "TerrainWeightAtlas", weightAtlasParam));
     }
 
     void setPatchParam(float x, float z, float cellWidth, float patchSize) {
@@ -76,6 +80,10 @@ final class PatchGeometry extends Geometry {
 
     void setAtlasParam(float x, float z, float coarseX, float coarseZ) {
         atlasParam.set(x, z, coarseX, coarseZ);
+    }
+
+    void setWeightAtlasParam(float x, float z, float coarseX, float coarseZ) {
+        weightAtlasParam.set(x, z, coarseX, coarseZ);
     }
 
     /**

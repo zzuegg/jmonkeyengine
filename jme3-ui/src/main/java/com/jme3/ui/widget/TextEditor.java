@@ -34,6 +34,7 @@ package com.jme3.ui.widget;
 import com.jme3.input.KeyInput;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector2f;
+import com.jme3.ui.Narrator;
 import com.jme3.ui.Painter;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.UiInput;
@@ -119,6 +120,10 @@ final class TextEditor extends UiElement {
     /** Sets how many lines the page keys move. */
     void setPageLines(int lines) {
         pageLines = Math.max(1, lines);
+    }
+
+    boolean isPassword() {
+        return password;
     }
 
     void setPassword(boolean password) {
@@ -362,6 +367,25 @@ final class TextEditor extends UiElement {
         }
     }
 
+    /** Speaks the letter behind the caret after the user has moved it. */
+    static void tellLetter(UiElement e, String text, int at) {
+        Narrator narrator = e.getRoot() == null ? null : e.getRoot().getContext().getNarrator();
+        if (narrator != null) {
+            narrator.sayNow(at >= text.length() ? narrator.translate("end")
+                    : narrator.textOfLetter(new String(Character.toChars(text.codePointAt(at)))));
+        }
+    }
+
+    private void tellLine() {
+        TextLayout t = layout(getContentWidth());
+        int line = t.getCaretLine(caret);
+        Narrator narrator = getRoot() == null ? null : getRoot().getContext().getNarrator();
+        if (narrator != null) {
+            String shown = text.substring(t.getLineStart(line), t.getLineEnd(line));
+            narrator.sayNow(shown.isBlank() ? narrator.translate("empty") : shown);
+        }
+    }
+
     private boolean isWordPart(int i) {
         return Character.isLetterOrDigit(text.charAt(i)) || text.charAt(i) == '_';
     }
@@ -416,6 +440,9 @@ final class TextEditor extends UiElement {
             case KeyInput.KEY_RIGHT:
                 boolean right = e.getKeyCode() == KeyInput.KEY_RIGHT;
                 moveSideways(right != t.isRightToLeft(t.getCaretLine(caret)), word, shift);
+                if (!password) {
+                    tellLetter(this, text, caret);
+                }
                 break;
             case KeyInput.KEY_UP:
             case KeyInput.KEY_DOWN:
@@ -423,6 +450,7 @@ final class TextEditor extends UiElement {
                     return;
                 }
                 moveLines(e.getKeyCode() == KeyInput.KEY_UP ? -1 : 1, shift);
+                tellLine();
                 break;
             case KeyInput.KEY_PGUP:
             case KeyInput.KEY_PGDN:
@@ -432,6 +460,7 @@ final class TextEditor extends UiElement {
                 int lines = e.getKeyCode() == KeyInput.KEY_PGUP ? -pageLines : pageLines;
                 host.scrollLines(lines);
                 moveLines(lines, shift);
+                tellLine();
                 break;
             case KeyInput.KEY_HOME:
                 setCaret(e.isCommand() ? 0 : t.getLineStart(t.getCaretLine(caret)), shift);

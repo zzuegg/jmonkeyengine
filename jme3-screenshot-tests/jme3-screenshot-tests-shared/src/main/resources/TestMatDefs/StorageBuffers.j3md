@@ -1,0 +1,16 @@
+MaterialDef Storage Buffers {
+
+    MaterialParameters {
+        ShaderStorageBufferObject Upper
+        ShaderStorageBufferObject Lower
+    }
+
+    Technique {
+        VertexShader GLSL430 GLSL310 : TestMatDefs/StorageBuffers.vert
+        FragmentShader GLSL430 GLSL310 : TestMatDefs/StorageBuffers.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+        }
+    }
+}

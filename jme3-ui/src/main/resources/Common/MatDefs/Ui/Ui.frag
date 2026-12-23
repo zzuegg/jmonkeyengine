@@ -175,13 +175,14 @@ vec4 glyph(vec2 dx, vec2 dy) {
     vec2 scale = (uvRect.zw - uvRect.xy) / (2.0 * halfSize);
     vec2 uv = uvRect.xy + (local + halfSize) * scale;
     float w = sqrt(0.5 * (dot(dx, dx) + dot(dy, dy)));
-    float outline = extra.x;
+    // Soft edges have to end before the distance field does, or they would fill the box around the glyph.
+    float outline = max(0.0, min(extra.x, 0.5 * softness - 0.6 * w));
     float blur = extra.y;
     float grow = extra.z;
 
     if (blur > 0.0) {
-        float d = glyphDistance(uv).y + grow;
         float reach = max(blur, w);
+        float d = glyphDistance(uv).y + min(grow, 0.5 * softness - 0.5 * reach);
         return premultiply(vec4(colorA.rgb, colorA.a * smoothstep(-0.5 * reach, 0.5 * reach, d)));
     }
 

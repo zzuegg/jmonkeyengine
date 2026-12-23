@@ -65,6 +65,10 @@ public final class Session implements PlayerListener {
     public interface Messages {
         void lantern(String title);
 
+        /**
+         * Shows a few words. Buttons are written as {move}, {look}, {jump}, {whip}, {pound}, {use} and {ability}, and
+         * shown with the name that they have on the device of the player.
+         */
         void hint(String text);
 
         /** A friend has taught him something. */
@@ -81,6 +85,7 @@ public final class Session implements PlayerListener {
     private final Effects effects;
     private final Sounds sounds;
     private final Messages messages;
+    private final boolean inGame;                             // not in a level for tests
     private final PlayerBody player;
     private final PlayerView view;
     private final List<Entity> entities = new ArrayList<>();
@@ -105,6 +110,7 @@ public final class Session implements PlayerListener {
     private float mangoChainTime;
     private Checkpoint checkpoint;
     private Lantern found;
+    private float told = -99;                                 // when the last words were shown
     private Shell held;
     private Friend partner;
     private int line;
@@ -132,6 +138,7 @@ public final class Session implements PlayerListener {
             Progress game, String levelName) {
         this.game = game;
         progress = game.getWorld(levelName);
+        inGame = World.of(levelName) != null;
         this.assets = assets;
         this.level = level;
         this.rules = rules;
@@ -271,9 +278,11 @@ public final class Session implements PlayerListener {
 
     /** Presses that belong to a talk, or to something that he can use here. */
     private void act() {
+        player.setSpared(partner != null);
         if (partner != null) {
             boolean next = input.interact || input.jump || input.attack;
             input.clear();
+            player.turnTo(partner.getPlace(), STEP);
             if (next) {
                 line++;
                 if (line < partner.getLines().length) {
@@ -350,8 +359,14 @@ public final class Session implements PlayerListener {
         return partner;
     }
 
+    /** For how many seconds nothing new was written on the screen. */
+    public float getSilence() {
+        return time - told;
+    }
+
     /** Shows some words to the player. */
     public void hint(String text) {
+        told = time;
         messages.hint(text);
     }
 
@@ -367,6 +382,7 @@ public final class Session implements PlayerListener {
         game.getAbilities().add(ability);
         sounds.play(Sounds.Id.LANTERN, player.getPosition(), 1, 0);
         effects.sparks(player.getPosition().add(0, 1.2f, 0), 40, 5, FIREFLIES);
+        told = time;
         messages.ability(ability);
     }
 
@@ -406,6 +422,24 @@ public final class Session implements PlayerListener {
         return won;
     }
 
+    /** After a lantern: which world opens next, and how many lanterns it still needs. */
+    private void tellGoal() {
+        if (!inGame) {
+            return;
+        }
+        int count = game.getLanternCount();
+        for (World world : World.available(assets)) {
+            int missing = getNeeded(world) - count;
+            if (missing == 0) {
+                hint(world.getTitle() + " is open! Pause and choose \"Other worlds\" to go there.");
+                return;
+            } else if (missing > 0) {
+                hint(missing + (missing == 1 ? " more lantern opens " : " more lanterns open ") + world.getTitle() + ".");
+                return;
+            }
+        }
+    }
+
     private void changeMask(int by) {
         List<Ability> known = new ArrayList<>(player.getAbilities());
         player.wear(known.get(Math.floorMod(known.indexOf(player.getAbility()) + by, known.size())));
@@ -418,6 +452,7 @@ public final class Session implements PlayerListener {
             scene.removeLight(found.getLight());
             found = null;
             player.release();
+            tellGoal();
         } else {
             wakeUp(true);
         }
@@ -452,7 +487,7 @@ public final class Session implements PlayerListener {
         if (mangoes >= MANGOES_FOR_LANTERN && !manyMangoes) {
             manyMangoes = true;
             quests.advance(MANY_MANGOES, 1);
-            messages.hint(MANGOES_FOR_LANTERN + " mangoes! A lantern shines where you arrived.");
+            hint(MANGOES_FOR_LANTERN + " mangoes! A lantern shines where you arrived.");
         }
         player.addGlow(.12f);
         player.heal(mangoes % 10 == 0 ? 1 : 0);
@@ -484,6 +519,7 @@ public final class Session implements PlayerListener {
         player.celebrate(cameraYaw + FastMath.PI);
         sounds.play(Sounds.Id.LANTERN, player.getPosition(), 1, 0);
         effects.sparks(player.getPosition().add(0, 1.6f, 0), 40, 5, new ColorRGBA(1, .7f, .3f, 1));
+        told = time;
         messages.lantern(lantern.getTitle());
     }
 

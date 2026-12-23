@@ -33,6 +33,7 @@ package com.jme3.ui.widget;
 
 import com.jme3.input.KeyInput;
 import com.jme3.math.Vector2f;
+import com.jme3.ui.Narrator;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.event.EventType;
 import com.jme3.ui.event.KeyEvent;
@@ -176,6 +177,11 @@ public class Slider extends ValueElement<Float> {
     @Override
     protected boolean isEditing() {
         return dragging;
+    }
+
+    @Override
+    protected String getSpokenValue(Narrator narrator) {
+        return Narrator.textOf(getValue());
     }
 
     @Override

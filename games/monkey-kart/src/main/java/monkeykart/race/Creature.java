@@ -32,6 +32,8 @@ public abstract class Creature {
                 return new Toucan(definition, track);
             case "totem":
                 return new Totem(definition, number, track);
+            case "pendulum":
+                return new Pendulum(definition, number, track);
             default:
                 throw new IllegalArgumentException("Unknown creature " + definition.kind);
         }
@@ -40,6 +42,11 @@ public abstract class Creature {
     /** @return whether it has come out, which some only do when the tide has fallen */
     public boolean isOut(Race race) {
         return race.stage() >= fromLap;
+    }
+
+    /** @return where on the road not to be for a kart that arrives in some seconds */
+    float dangerSide(Race race, float seconds) {
+        return danger.side;
     }
 
     abstract void step(Race race, float dt);

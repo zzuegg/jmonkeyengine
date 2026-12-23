@@ -118,8 +118,8 @@ final class Scale {
 
     /** Lays out one line of text in the style of an element. */
     static TextLayout layout(UiElement e, String text, float size, float width) {
-        return new TextLayout(text, e.getRoot().getContext().getFont(e.getStyle(Styles.FONT)), size, 1, 0, width,
-                false, width < Float.POSITIVE_INFINITY);
+        return new TextLayout(text, e.getRoot().getContext().getFont(e.getStyle(Styles.FONT)),
+                size * e.getRoot().getContext().getTextScale(), 1, 0, width, false, width < Float.POSITIVE_INFINITY);
     }
 
     static void text(UiElement e, Painter painter, String text, float x, float y, ColorRGBA color) {

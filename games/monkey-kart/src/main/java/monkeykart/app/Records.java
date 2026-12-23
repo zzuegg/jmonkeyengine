@@ -77,6 +77,29 @@ public final class Records {
         return number("effects", 0f, 1f, 1f);
     }
 
+    public boolean isOn(String name) {
+        return number(name, 0f, 1f, 0f) > 0f;
+    }
+
+    public void setOn(String name, boolean on) {
+        setNumber(name, on ? 1f : 0f);
+    }
+
+    /** @return the best place in a cup, or 0 if it was never finished */
+    public int cupPlace(String cup, int level) {
+        return (int) number("cup." + cup.replace(' ', '-') + "." + level, 1f, 8f, 0f);
+    }
+
+    /** Keeps the place at the end of a cup if it is the best. @return whether it is */
+    public boolean offerCupPlace(String cup, int level, int place) {
+        int best = cupPlace(cup, level);
+        if (best > 0 && best <= place) {
+            return false;
+        }
+        setNumber("cup." + cup.replace(' ', '-') + "." + level, place);
+        return true;
+    }
+
     /** Times on a track that has changed since are not compared. */
     private static String key(String name, Track track) {
         return name + "-" + Integer.toHexString(track.fingerprint());

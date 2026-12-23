@@ -31,6 +31,7 @@
  */
 package com.jme3.ui.widget;
 
+import com.jme3.ui.Narrator;
 import com.jme3.ui.UiElement;
 import java.util.List;
 
@@ -66,6 +67,12 @@ public class CheckBox extends ValueElement<Boolean> {
             edit(!getValue());
         });
         setValue(checked);
+    }
+
+    @Override
+    protected String findSpokenName(Narrator narrator) {
+        String text = Narrator.textIn(this);
+        return text.isEmpty() ? super.findSpokenName(narrator) : text;
     }
 
     @Override

@@ -683,14 +683,14 @@ public class CurveEditor extends UiElement implements UiRoot.Updating {
         for (double t : times.lines(w, 70)) {
             float x = Math.round(times.toView((float) t));
             painter.rect(x, 0, 1, h, Paint.color(Scale.fade(grid, Math.abs(t) < step * 0.01 ? 2.5f : 1)));
-            Scale.text(this, painter, Scale.text(t, step), x + 4, h - 16, text);
+            Scale.text(this, painter, Scale.text(t, step), x + 4, h - 16 * getTextScale(), text);
         }
         step = values.step(36);
         for (double v : values.lines(h, 36)) {
             float y = Math.round(values.toView((float) v));
             painter.rect(0, y, w, 1, Paint.color(Scale.fade(grid, Math.abs(v) < step * 0.01 ? 2.5f : 1)));
             if (y > 14 && y < h - 18) {
-                Scale.text(this, painter, Scale.text(v, step), 5, y - 15, text);
+                Scale.text(this, painter, Scale.text(v, step), 5, y - 15 * getTextScale(), text);
             }
         }
     }

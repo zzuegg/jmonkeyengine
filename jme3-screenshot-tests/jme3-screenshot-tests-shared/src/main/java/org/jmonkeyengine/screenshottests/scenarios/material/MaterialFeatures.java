@@ -41,7 +41,6 @@ import com.jme3.math.FastMath;
 import com.jme3.math.Matrix4f;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
-import com.jme3.renderer.Caps;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
@@ -57,6 +56,7 @@ import java.nio.FloatBuffer;
 import java.util.function.Function;
 import org.jmonkeyengine.screenshottests.testframework.Scenario;
 import org.jmonkeyengine.screenshottests.testframework.ScreenshotTest;
+import org.jmonkeyengine.screenshottests.testframework.ShaderLanguage;
 
 /**
  * Shows the features of a material definition, each on an object of its own.
@@ -113,8 +113,8 @@ abstract class MaterialFeatures extends BaseAppState {
      */
     static void selectLanguage(Application app, boolean useSlang) {
         if (!useSlang) {
-            app.getRenderer().getCaps().remove(Caps.Slang);
-        } else if (!app.getRenderer().getCaps().contains(Caps.Slang)) {
+            ShaderLanguage.useGlsl(app);
+        } else if (!ShaderLanguage.hasSlang(app)) {
             throw new IllegalStateException("This renderer cannot use Slang.");
         }
     }

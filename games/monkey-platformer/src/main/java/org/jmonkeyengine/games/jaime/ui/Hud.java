@@ -83,21 +83,28 @@ public final class Hud implements Session.Messages {
 
     @Override
     public void hint(String text) {
-        message("", text, 4);
+        message("", withButtons(text), Math.max(4, 1.5f + text.length() * .06f));
+    }
+
+    /** Puts in the names that the buttons have on the device which the player holds. */
+    private String withButtons(String text) {
+        boolean pad = gamepad.getAsBoolean();
+        return text.replace("{move}", pad ? "Left stick" : "W, A, S, D").replace("{look}", pad ? "right stick" : "mouse")
+                .replace("{jump}", pad ? "A" : "Space").replace("{whip}", pad ? "X" : "Left mouse button")
+                .replace("{pound}", pad ? "LT" : "Shift").replace("{use}", pad ? "B" : "E").replace("{ability}", pad ? "Y" : "F");
     }
 
     @Override
     public void ability(Ability ability) {
-        String button = gamepad.getAsBoolean() ? "Y" : "F";
-        message(nameOf(ability), switch (ability) {
-            case LANTERN_WINGS -> "Jump three times in a row, then hold " + button + " to fly";
-            case CHEST_DRUM -> "Press " + button + " to drum. It wakes, breaks and shakes things";
-            case ACORN_COPTER -> "Press " + button + " to become tiny, and hold it in the air to hover";
-            case NOSE_BALLOON -> "Hold " + button + " to float up. Let go to shoot away";
-            case STRIPE_RUSH -> "Hold " + button + " to rush, even along walls and over water";
-            case QUICK_FIX -> "Press " + button + " at a heap of scrap to build something";
-            case TAIL_HOOK -> "Press " + button + " in the air near a ring to swing";
-        }, 7);
+        message(nameOf(ability), withButtons(switch (ability) {
+            case LANTERN_WINGS -> "Jump three times in a row, then hold {ability} to fly";
+            case CHEST_DRUM -> "Press {ability} to drum. It wakes, breaks and shakes things";
+            case ACORN_COPTER -> "Press {ability} to become tiny, and hold it in the air to hover";
+            case NOSE_BALLOON -> "Hold {ability} to float up. Let go to shoot away";
+            case STRIPE_RUSH -> "Hold {ability} to rush, even along walls and over water";
+            case QUICK_FIX -> "Press {ability} at a heap of scrap to build something";
+            case TAIL_HOOK -> "Press {ability} in the air near a ring to swing";
+        }), 7);
     }
 
     public void message(String big, String small, float seconds) {

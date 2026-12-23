@@ -31,6 +31,7 @@
  */
 package com.jme3.ui.widget;
 
+import com.jme3.ui.Narrator;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.UiRoot;
 import java.util.ArrayList;
@@ -55,6 +56,7 @@ public class MessageBox extends Window {
     private final UiElement content = new UiElement("message-content");
     private final UiElement buttons = new UiElement("dialog-buttons");
     private final List<Runnable> dismissListeners = new ArrayList<>();
+    private final String text;
     private boolean answered;
 
     /**
@@ -67,6 +69,7 @@ public class MessageBox extends Window {
     public MessageBox(MessageKind kind, String title, String text) {
         super(title);
         addType("message-box");
+        this.text = text;
         Label message = new Label(text);
         message.addClass("message");
         content.add(message);
@@ -166,5 +169,10 @@ public class MessageBox extends Window {
         List<UiElement> all = buttons.getElements();
         UiElement first = all.stream().filter(b -> !b.hasStyleClass("danger")).findFirst().orElse(all.get(0));
         root.getContext().getInput().setFocus(first, false);
+    }
+
+    @Override
+    protected String findSpokenName(Narrator narrator) {
+        return super.findSpokenName(narrator) + ", " + text;
     }
 }
