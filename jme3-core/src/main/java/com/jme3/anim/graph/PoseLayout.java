@@ -75,6 +75,19 @@ public final class PoseLayout {
      * @param clips the animations that will be played (not null)
      */
     public PoseLayout(Armature armature, Collection<AnimClip> clips) {
+        this(armature, clips, new IdentityHashMap<>(), new IdentityHashMap<>());
+    }
+
+    /**
+     * Creates a layout, using the rest pose of an earlier one.
+     *
+     * @param restSpatials the transforms of spatials at rest. Spatials that are
+     * missing get added.
+     * @param restWeights the weights of morph targets at rest. Geometries that
+     * are missing get added.
+     */
+    PoseLayout(Armature armature, Collection<AnimClip> clips, Map<HasLocalTransform, Transform> restSpatials,
+            Map<Geometry, float[]> restWeights) {
         List<HasLocalTransform> targetList = new ArrayList<>();
         if (armature != null) {
             for (Joint joint : armature.getJointList()) {
@@ -114,14 +127,16 @@ public final class PoseLayout {
         morphOffsets = new int[morphGeometries.length + 1];
         morphScratch = new float[morphGeometries.length][];
         for (int i = 0; i < morphGeometries.length; ++i) {
-            morphScratch[i] = morphGeometries[i].getMorphState().clone();
+            morphScratch[i] = restWeights.computeIfAbsent(morphGeometries[i],
+                    geometry -> geometry.getMorphState().clone()).clone();
             morphOffsets[i + 1] = morphOffsets[i] + morphScratch[i].length;
         }
 
         restTransforms = new float[(targets.length + 1) * Pose.STRIDE];
         for (int i = 0; i < targets.length; ++i) {
             Transform rest = targets[i] instanceof Joint
-                    ? ((Joint) targets[i]).getInitialTransform() : targets[i].getLocalTransform();
+                    ? ((Joint) targets[i]).getInitialTransform()
+                    : restSpatials.computeIfAbsent(targets[i], target -> target.getLocalTransform().clone());
             Pose.write(restTransforms, i, rest);
         }
         Pose.write(restTransforms, targets.length, Transform.IDENTITY); // no root motion

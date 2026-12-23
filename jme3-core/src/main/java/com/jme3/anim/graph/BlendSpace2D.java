@@ -112,9 +112,9 @@ public class BlendSpace2D extends BlendNode {
 
     @Override
     protected void bind(AnimationContext context) {
-        super.bind(context);
         xParameter = context.getParameter(xName);
         yParameter = context.getParameter(yName);
+        super.bind(context);
     }
 
     @Override

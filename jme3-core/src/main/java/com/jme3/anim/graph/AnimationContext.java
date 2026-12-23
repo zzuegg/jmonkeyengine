@@ -81,7 +81,7 @@ public final class AnimationContext {
     public AnimClip getClip(String name) {
         AnimClip result = clips.get(name);
         if (result == null) {
-            throw new IllegalArgumentException("Cannot find clip named " + name + " in " + clips.keySet());
+            throw new IllegalArgumentException("Cannot find clip named " + name);
         }
         return result;
     }

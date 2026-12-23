@@ -42,6 +42,7 @@ import com.jme3.export.OutputCapsule;
 import com.jme3.math.Transform;
 import com.jme3.util.clone.Cloner;
 import java.io.IOException;
+import java.util.Set;
 
 /**
  * Plays an animation clip. Joints that the clip doesn't animate are at rest.
@@ -172,6 +173,11 @@ public class ClipNode extends PoseNode {
     }
 
     @Override
+    protected void collectClips(Set<String> store) {
+        store.add(clipName);
+    }
+
+    @Override
     protected void reset() {
         time = speed < 0f && clip != null ? clip.getLength() : 0.0;
         previousTime = time;
@@ -216,7 +222,7 @@ public class ClipNode extends PoseNode {
     }
 
     private boolean isFinished() {
-        return !looping && played >= 1.0;
+        return !looping && (speed < 0f ? time <= 0.0 : time >= clip.getLength());
     }
 
     private void collectEvents(AnimationContext context, double length, boolean forward, float weight) {
@@ -289,7 +295,13 @@ public class ClipNode extends PoseNode {
 
     @Override
     protected float getProgress() {
-        return clip.getLength() > 0.0 ? (float) played : 1f;
+        double length = clip.getLength();
+        if (length <= 0.0) {
+            return 1f;
+        } else if (looping) {
+            return (float) played;
+        }
+        return (float) ((speed < 0f ? length - time : time) / length);
     }
 
     @Override

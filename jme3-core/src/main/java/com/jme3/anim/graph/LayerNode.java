@@ -39,6 +39,7 @@ import com.jme3.export.OutputCapsule;
 import com.jme3.export.Savable;
 import com.jme3.util.clone.Cloner;
 import java.io.IOException;
+import java.util.Set;
 
 /**
  * Puts a second node on top of another one, for example to wave with one arm
@@ -86,7 +87,8 @@ public class LayerNode extends PoseNode {
     /**
      * Restricts the upper node to some joints.
      *
-     * @param mask the joints to affect (alias created), or null for all of them
+     * @param mask the joints to affect (alias created), or null for all of
+     * them. Must be Savable to save the model.
      * @return this
      */
     public LayerNode setMask(AnimationMask mask) {
@@ -132,6 +134,7 @@ public class LayerNode extends PoseNode {
      */
     public LayerNode setWeightParameter(String parameterName) {
         this.weightParameterName = parameterName;
+        this.weightParameter = null;
         return this;
     }
 
@@ -194,6 +197,15 @@ public class LayerNode extends PoseNode {
             }
         }
         started = false;
+    }
+
+    @Override
+    protected void collectClips(Set<String> store) {
+        base.collectClips(store);
+        overlay.collectClips(store);
+        if (additive && referenceClipName != null) {
+            store.add(referenceClipName);
+        }
     }
 
     @Override
@@ -277,9 +289,11 @@ public class LayerNode extends PoseNode {
         oc.write(fadeTime, "fadeTime", 0f);
         oc.write(additive, "additive", false);
         oc.write(referenceClipName, "referenceClipName", null);
-        if (animationMask instanceof Savable) {
-            oc.write((Savable) animationMask, "animationMask", null);
+        if (animationMask != null && !(animationMask instanceof Savable)) {
+            throw new IOException("The mask of a LayerNode can't be saved, because "
+                    + animationMask.getClass().getName() + " isn't Savable.");
         }
+        oc.write((Savable) animationMask, "animationMask", null);
         oc.write(maskJointName, "maskJointName", null);
         oc.write(maskFeather, "maskFeather", 0);
     }

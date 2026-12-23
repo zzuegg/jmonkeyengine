@@ -64,11 +64,15 @@ public final class AnimationParameter {
     }
 
     /**
-     * Changes the value.
+     * Changes the value. NaN and infinite values are ignored, because they
+     * would spread to the whole pose.
      *
      * @param value the desired value
      */
     public void set(float value) {
+        if (Float.isNaN(value) || Float.isInfinite(value)) {
+            return;
+        }
         this.value = value;
         this.trigger = false;
     }
@@ -88,6 +92,14 @@ public final class AnimationParameter {
     public void trigger() {
         value = 1f;
         trigger = true;
+    }
+
+    /**
+     * Copies the state of another parameter.
+     */
+    void copyFrom(AnimationParameter other) {
+        value = other.value;
+        trigger = other.trigger;
     }
 
     /**

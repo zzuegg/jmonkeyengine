@@ -37,6 +37,7 @@ import com.jme3.export.Savable;
 import com.jme3.util.clone.Cloner;
 import com.jme3.util.clone.JmeCloneable;
 import java.io.IOException;
+import java.util.Set;
 
 /**
  * A part of an animation graph, which calculates a {@link Pose}, often from the
@@ -56,6 +57,14 @@ public abstract class PoseNode implements Savable, JmeCloneable {
      * @param context the shared state of the graph (not null)
      */
     protected abstract void bind(AnimationContext context);
+
+    /**
+     * Lists the clips that this node and its inputs use. Only joints, and what
+     * these clips animate, are part of the pose.
+     *
+     * @param store where to add the names of the clips (not null, modified)
+     */
+    protected abstract void collectClips(Set<String> store);
 
     /**
      * Restarts the playback, for example when a state is entered. Nodes must

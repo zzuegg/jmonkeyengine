@@ -50,7 +50,22 @@ public class StateTransition implements Savable, JmeCloneable {
 
     private enum Comparison {
         Greater,
-        Less
+        Less,
+        NotZero,
+        Zero;
+
+        boolean test(float value, float threshold) {
+            switch (this) {
+                case Greater:
+                    return value > threshold;
+                case Less:
+                    return value < threshold;
+                case NotZero:
+                    return value != 0f;
+                default:
+                    return value == 0f;
+            }
+        }
     }
 
     private String from;
@@ -116,7 +131,7 @@ public class StateTransition implements Savable, JmeCloneable {
      * @return this
      */
     public StateTransition when(String parameterName) {
-        return whenGreater(parameterName, 0f);
+        return addCondition(parameterName, Comparison.NotZero, 0f);
     }
 
     /**
@@ -126,7 +141,7 @@ public class StateTransition implements Savable, JmeCloneable {
      * @return this
      */
     public StateTransition whenNot(String parameterName) {
-        return whenLess(parameterName, Float.MIN_VALUE);
+        return addCondition(parameterName, Comparison.Zero, 0f);
     }
 
     /**
@@ -234,9 +249,7 @@ public class StateTransition implements Savable, JmeCloneable {
             return false;
         }
         for (int i = 0; i < parameters.length; ++i) {
-            float value = parameters[i].get();
-            boolean greater = comparisons[i].equals(Comparison.Greater.name());
-            if (greater ? !(value > thresholds[i]) : !(value < thresholds[i])) {
+            if (!Comparison.valueOf(comparisons[i]).test(parameters[i].get(), thresholds[i])) {
                 return false;
             }
         }

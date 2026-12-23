@@ -39,6 +39,7 @@ import com.jme3.math.FastMath;
 import com.jme3.util.clone.Cloner;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Set;
 
 /**
  * Plays one of several nodes at a time, called states, and blends smoothly when
@@ -78,6 +79,10 @@ public class StateMachineNode extends PoseNode {
      * how many of the 2 results above are valid
      */
     private transient int validPoses;
+    /**
+     * true if the last update was followed by an evaluation
+     */
+    private transient boolean evaluated;
     private transient float lastTpf;
     /**
      * the pose to blend from after an interruption, and how it changed in the
@@ -240,34 +245,50 @@ public class StateMachineNode extends PoseNode {
         earlierPose = new Pose(context.getLayout());
         snapshot = new Pose(context.getLayout());
         snapshotMotion = new Pose(context.getLayout());
-        String requested = requestedState;
         reset();
-        requestedState = requested;
+    }
+
+    @Override
+    protected void collectClips(Set<String> store) {
+        for (PoseNode node : nodes) {
+            node.collectClips(store);
+        }
     }
 
     @Override
     protected void reset() {
         current = 0;
         previous = NONE;
-        requestedState = null;
+        // Don't forget a requested state: it may have been requested along with
+        // the state of an outer state machine that causes this reset.
         validPoses = 0;
         nodes.get(current).reset();
     }
 
     @Override
     protected void update(AnimationContext context, float tpf, float weight) {
-        if (previous != NONE) {
-            transitionTime += tpf;
-            if (transitionTime >= transitionDuration) {
-                previous = NONE;
-            }
+        if (!evaluated) {
+            // The last results are from an earlier time.
+            validPoses = 0;
         }
+        evaluated = false;
 
+        if (previous != NONE && transitionTime + tpf >= transitionDuration) {
+            previous = NONE; // The transition is complete, so the next one may start.
+        }
         if (requestedState != null) {
             start(requireState(requestedState), requestedDuration, true);
             requestedState = null;
         } else if (previous == NONE || interruptible) {
             checkTransitions(context);
+        }
+
+        if (previous != NONE) {
+            // A new transition starts right away, so its state gets a weight.
+            transitionTime += tpf;
+            if (transitionTime >= transitionDuration) {
+                previous = NONE;
+            }
         }
 
         float blend = getBlend();
@@ -363,6 +384,7 @@ public class StateMachineNode extends PoseNode {
         lastPose = oldest;
         lastPose.set(store);
         validPoses = Math.min(2, validPoses + 1);
+        evaluated = true;
     }
 
     @Override

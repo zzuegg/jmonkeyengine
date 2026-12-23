@@ -41,6 +41,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 
 /**
  * A node that mixes any number of inputs. Subclasses decide how much each input
@@ -59,6 +60,10 @@ public abstract class BlendNode extends PoseNode {
 
     private transient float[] weights = new float[0];
     private transient float duration;
+    /**
+     * the duration that all synchronized inputs play at
+     */
+    private transient float cycle;
     private transient double progress;
     private transient boolean started;
 
@@ -158,12 +163,22 @@ public abstract class BlendNode extends PoseNode {
     }
 
     @Override
+    protected void collectClips(Set<String> store) {
+        for (PoseNode input : inputs) {
+            input.collectClips(store);
+        }
+    }
+
+    @Override
     protected void reset() {
         for (PoseNode input : inputs) {
             input.reset();
         }
         progress = 0.0;
         started = false;
+        // The duration must be known before the first update.
+        computeWeights(1f, weights);
+        updateDuration();
     }
 
     @Override
@@ -181,8 +196,8 @@ public abstract class BlendNode extends PoseNode {
             PoseNode input = inputs.get(i);
             float inputTpf = tpf;
             float inputDuration = input.getDuration();
-            if (synchronizing && duration > 0f && inputDuration > 0f) {
-                inputTpf = tpf * inputDuration / duration;
+            if (synchronizing && inputDuration > 0f) {
+                inputTpf = tpf * inputDuration / cycle;
             }
             input.update(context, inputTpf, weight * weights[i]);
         }
@@ -192,14 +207,22 @@ public abstract class BlendNode extends PoseNode {
     private void updateDuration() {
         float sum = 0f;
         float weightSum = 0f;
+        float unweightedSum = 0f;
+        int count = 0;
         for (int i = 0; i < weights.length; ++i) {
             float inputDuration = inputs.get(i).getDuration();
+            if (inputDuration > 0f) {
+                unweightedSum += inputDuration;
+                ++count;
+            }
             if (weights[i] > 0f && inputDuration > 0f) {
                 sum += inputDuration * weights[i];
                 weightSum += weights[i];
             }
         }
         duration = weightSum > 0f ? sum / weightSum : 0f;
+        // Inputs must stay in step even while none of them is visible.
+        cycle = weightSum > 0f || count == 0 ? duration : unweightedSum / count;
     }
 
     @Override

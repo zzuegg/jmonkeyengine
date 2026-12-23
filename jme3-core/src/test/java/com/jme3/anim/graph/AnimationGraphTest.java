@@ -49,6 +49,8 @@ import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.shape.Box;
 import com.jme3.scene.mesh.MorphTarget;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -539,5 +541,207 @@ public class AnimationGraphTest {
         pose.setTransform(1, transform);
         assertEquals(transform, pose.getTransform(1, new Transform()));
         assertEquals(Transform.IDENTITY, pose.getRootMotion(new Transform()));
+    }
+
+    /**
+     * An event at the start of a clip must be reported although the clip fades
+     * in, and only once.
+     */
+    @Test
+    public void testEventAtStartOfTransition() {
+        StateMachineNode states = createStates();
+        composer.getAnimClip("b").addEvent(0f, "start");
+        List<String> events = new ArrayList<>();
+        play(states).addListener((control, clip, event, weight) -> events.add(event));
+        model.updateLogicalState(0.1f);
+        states.enter("b", 0.3f);
+        for (int i = 0; i < 9; ++i) {
+            model.updateLogicalState(0.1f);
+        }
+        assertEquals(Arrays.asList("start"), events);
+    }
+
+    @Test
+    public void testCloneKeepsTrigger() {
+        StateMachineNode states = createStates();
+        states.addTransition("a", "b", 0f).when("go");
+        play(states).trigger("go");
+        AnimationGraphControl clone = ((Node) model.clone()).getControl(AnimationGraphControl.class);
+        clone.getSpatial().updateLogicalState(0.1f);
+        assertEquals("b", ((StateMachineNode) clone.getRoot()).getCurrentState());
+        assertEquals(0f, clone.getParameter("go").get());
+    }
+
+    @Test
+    public void testBlendSpaceAsFirstState() {
+        addClip("intro", 1f, 0f, 0f, hips);
+        addClip("idle", 1f, 0f, 0f, hips);
+        StateMachineNode states = new StateMachineNode()
+                .addState("intro", new BlendSpace1D("p").add(0f, "intro"))
+                .addState("idle", "idle", true);
+        states.addTransition("intro", "idle", 0.2f);
+        play(states);
+        model.updateLogicalState(0.1f);
+        assertEquals("intro", states.getCurrentState());
+        model.updateLogicalState(0.8f);
+        model.updateLogicalState(0.01f);
+        assertEquals("idle", states.getCurrentState());
+    }
+
+    /**
+     * After a state machine was hidden, the pose from before must not be taken
+     * for a sudden movement.
+     */
+    @Test
+    public void testInterruptionAfterHiding() {
+        StateMachineNode states = createStates();
+        LayerNode layer = new LayerNode(new ClipNode("a"), states);
+        play(layer);
+        model.updateLogicalState(0.01f);
+        layer.setWeight(0f);
+        states.enter("b", 0f);
+        for (int i = 0; i < 100; ++i) {
+            model.updateLogicalState(0.01f);
+        }
+        layer.setWeight(1f);
+        model.updateLogicalState(0.01f);
+        states.enter("b", 0.3f);
+        for (int i = 0; i < 40; ++i) {
+            model.updateLogicalState(0.01f);
+            assertEquals(1f, x(hips), 1e-4f);
+        }
+    }
+
+    @Test
+    public void testHiddenInputsStayInStep() {
+        AnimClip still = new AnimClip("still");
+        still.setTracks(new AnimTrack[]{new TransformTrack(hips, new float[]{0f},
+            new Vector3f[]{new Vector3f()}, null, null)});
+        composer.addAnimClip(still);
+        addClip("walk", 1f, 0f, 1f, hips);
+        addClip("run", 0.7f, 0f, 1f, hips);
+        ClipNode walk = new ClipNode("walk");
+        ClipNode run = new ClipNode("run");
+        play(new BlendSpace1D("speed").add(0f, "still").add(1f, walk).add(2f, run));
+        for (int i = 0; i < 77; ++i) {
+            model.updateLogicalState(0.05f);
+        }
+        assertEquals(walk.getTime(), run.getTime() / 0.7, 1e-4);
+    }
+
+    /**
+     * What a clip has changed must not become the rest pose, and what no clip
+     * of the graph animates belongs to the application.
+     */
+    @Test
+    public void testAnimatedSpatials() {
+        Node door = new Node("door");
+        Node lamp = new Node("lamp");
+        model.attachChild(door);
+        model.attachChild(lamp);
+        String[] names = {"open", "swing"};
+        Node[] targets = {door, lamp};
+        for (int i = 0; i < 2; ++i) {
+            AnimClip clip = new AnimClip(names[i]);
+            clip.setTracks(new AnimTrack[]{new TransformTrack(targets[i], new float[]{0f, 1f},
+                new Vector3f[]{new Vector3f(), new Vector3f(1f, 0f, 0f)}, null, null)});
+            composer.addAnimClip(clip);
+        }
+        addClip("idle", 1f, 0f, 0f, hips);
+        StateMachineNode states = new StateMachineNode()
+                .addState("open", "open", false).addState("idle", "idle", true);
+        AnimationGraphControl control = play(states);
+        model.updateLogicalState(1f);
+        assertEquals(1f, door.getLocalTranslation().x);
+        lamp.setLocalTranslation(3f, 0f, 0f);
+
+        Node clone = (Node) model.clone();
+        ((StateMachineNode) clone.getControl(AnimationGraphControl.class).getRoot()).enter("idle", 0f);
+        clone.updateLogicalState(0.1f);
+        assertEquals(0f, clone.getChild("door").getLocalTranslation().x);
+
+        control.invalidate();
+        states.enter("idle", 0f);
+        model.updateLogicalState(0.1f);
+        assertEquals(0f, door.getLocalTranslation().x);
+        assertEquals(3f, lamp.getLocalTranslation().x);
+    }
+
+    @Test
+    public void testNestedStateMachines() {
+        StateMachineNode inner = createStates();
+        addClip("idle", 1f, 0f, 0f, hips);
+        StateMachineNode outer = new StateMachineNode().addState("idle", "idle", true).addState("inner", inner);
+        play(outer);
+        model.updateLogicalState(0.1f);
+        outer.enter("inner", 0.2f);
+        inner.enter("b", 0.1f);
+        model.updateLogicalState(0.1f);
+        assertEquals("b", inner.getCurrentState());
+    }
+
+    @Test
+    public void testFinishAfterChangingPlayback() {
+        addClip("clip", 1f, 0f, 1f, hips);
+        ClipNode node = new ClipNode("clip");
+        List<String> finished = new ArrayList<>();
+        play(node).addListener(new AnimationEventListener() {
+            @Override
+            public void onAnimationEvent(AnimationGraphControl source, AnimClip clip, String event,
+                    float weight) {
+            }
+
+            @Override
+            public void onClipFinished(AnimationGraphControl source, AnimClip clip) {
+                finished.add(clip.getName());
+            }
+        });
+        model.updateLogicalState(3.2f);
+        node.setLooping(false);
+        model.updateLogicalState(0.5f);
+        assertEquals(0, finished.size());
+        model.updateLogicalState(0.5f);
+        model.updateLogicalState(0.5f);
+        assertEquals(1, finished.size());
+        node.setSpeed(-1f);
+        model.updateLogicalState(0.5f);
+        assertEquals(1, finished.size());
+        model.updateLogicalState(0.6f);
+        assertEquals(2, finished.size());
+    }
+
+    @Test
+    public void testParameters() {
+        StateMachineNode states = createStates();
+        states.addTransition("a", "b", 0f).when("strafe");
+        states.addTransition("b", "a", 0f).whenNot("strafe");
+        AnimationGraphControl control = play(states);
+        control.setParameter("strafe", -1f);
+        control.setParameter("strafe", Float.NaN);
+        for (int i = 0; i < 3; ++i) {
+            model.updateLogicalState(0.1f);
+            assertEquals("b", states.getCurrentState());
+        }
+        control.setParameter("strafe", 0f);
+        model.updateLogicalState(0.1f);
+        assertEquals("a", states.getCurrentState());
+        assertThrows(IllegalArgumentException.class, () -> control.setSpeed(-1f));
+    }
+
+    @Test
+    public void testChangeWeightParameter() {
+        addClip("base", 1f, 0f, 0f, hips);
+        addClip("wave", 1f, 1f, 1f, hips);
+        LayerNode layer = new LayerNode(new ClipNode("base"), new ClipNode("wave")).setWeightParameter("wave");
+        AnimationGraphControl control = play(layer);
+        model.updateLogicalState(0.1f);
+        layer.setWeightParameter("aim");
+        control.setParameter("aim", 1f);
+        model.updateLogicalState(0.1f);
+        assertEquals(1f, x(hips), 1e-6f);
+
+        layer.setMask(target -> true);
+        assertThrows(IOException.class,
+                () -> BinaryExporter.getInstance().save(layer, new ByteArrayOutputStream()));
     }
 }

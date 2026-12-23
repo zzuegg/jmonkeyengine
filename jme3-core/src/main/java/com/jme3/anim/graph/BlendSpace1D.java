@@ -98,8 +98,8 @@ public class BlendSpace1D extends BlendNode {
 
     @Override
     protected void bind(AnimationContext context) {
-        super.bind(context);
         parameter = context.getParameter(parameterName);
+        super.bind(context);
     }
 
     @Override

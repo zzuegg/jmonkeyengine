@@ -35,6 +35,7 @@ import com.jme3.anim.AnimClip;
 import com.jme3.anim.AnimComposer;
 import com.jme3.anim.Armature;
 import com.jme3.anim.SkinningControl;
+import com.jme3.anim.util.HasLocalTransform;
 import com.jme3.export.InputCapsule;
 import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
@@ -43,15 +44,19 @@ import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
+import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.control.AbstractControl;
 import com.jme3.scene.control.Control;
 import com.jme3.util.clone.Cloner;
 import java.io.IOException;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
@@ -92,6 +97,11 @@ public class AnimationGraphControl extends AbstractControl {
     private Map<String, AnimationParameter> parameters = new LinkedHashMap<>();
     private List<AnimationEventListener> listeners = new CopyOnWriteArrayList<>();
     private Transform rootMotion = new Transform();
+    /**
+     * how animated spatials and morph targets were before the first update
+     */
+    private Map<HasLocalTransform, Transform> restSpatials = new IdentityHashMap<>();
+    private Map<Geometry, float[]> restWeights = new IdentityHashMap<>();
 
     /**
      * null until the graph is bound to the model
@@ -191,9 +201,13 @@ public class AnimationGraphControl extends AbstractControl {
     /**
      * Changes the speed of all animations.
      *
-     * @param speed the desired speed, 1 for normal speed (default)
+     * @param speed the desired speed (&ge;0), 1 for normal speed (default). To
+     * play a clip backward, use {@link ClipNode#setSpeed(float)}.
      */
     public void setSpeed(float speed) {
+        if (!(speed >= 0f)) {
+            throw new IllegalArgumentException("The speed can't be negative.");
+        }
         this.speed = speed;
     }
 
@@ -292,7 +306,11 @@ public class AnimationGraphControl extends AbstractControl {
         skinningControl = null;
         collect(spatial, clips);
         Armature armature = skinningControl == null ? null : skinningControl.getArmature();
-        PoseLayout layout = new PoseLayout(armature, clips.values());
+        // Leave alone what is animated only by clips that aren't used here.
+        Set<String> usedClips = new HashSet<>();
+        root.collectClips(usedClips);
+        clips.keySet().retainAll(usedClips);
+        PoseLayout layout = new PoseLayout(armature, clips.values(), restSpatials, restWeights);
 
         AnimationContext.RootMotionSettings settings = null;
         if (rootMotionJoint != null) {
@@ -399,7 +417,18 @@ public class AnimationGraphControl extends AbstractControl {
         Map<String, AnimationParameter> originalParameters = parameters;
         parameters = new LinkedHashMap<>();
         for (AnimationParameter parameter : originalParameters.values()) {
-            getParameter(parameter.getName()).set(parameter.get());
+            getParameter(parameter.getName()).copyFrom(parameter);
+        }
+
+        Map<HasLocalTransform, Transform> originalSpatials = restSpatials;
+        restSpatials = new IdentityHashMap<>();
+        for (Map.Entry<HasLocalTransform, Transform> entry : originalSpatials.entrySet()) {
+            restSpatials.put(cloner.clone(entry.getKey()), entry.getValue().clone());
+        }
+        Map<Geometry, float[]> originalWeights = restWeights;
+        restWeights = new IdentityHashMap<>();
+        for (Map.Entry<Geometry, float[]> entry : originalWeights.entrySet()) {
+            restWeights.put(cloner.clone(entry.getKey()), entry.getValue().clone());
         }
     }
 
