@@ -1,0 +1,473 @@
+/*
+ * Copyright (c) 2026 jMonkeyEngine
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are
+ * met:
+ *
+ * * Redistributions of source code must retain the above copyright
+ *   notice, this list of conditions and the following disclaimer.
+ *
+ * * Redistributions in binary form must reproduce the above copyright
+ *   notice, this list of conditions and the following disclaimer in the
+ *   documentation and/or other materials provided with the distribution.
+ *
+ * * Neither the name of 'jMonkeyEngine' nor the names of its contributors
+ *   may be used to endorse or promote products derived from this software
+ *   without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+ * TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+ * LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+ * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+package com.jme3.editor;
+
+import com.jme3.app.SimpleApplication;
+import com.jme3.input.KeyInput;
+import com.jme3.math.Quaternion;
+import com.jme3.math.Vector2f;
+import com.jme3.math.Vector3f;
+import com.jme3.renderer.Camera;
+import com.jme3.scene.Geometry;
+import com.jme3.scene.Node;
+import com.jme3.scene.SceneGraphVisitorAdapter;
+import com.jme3.scene.Spatial;
+import com.jme3.system.AppSettings;
+import com.jme3.system.JmeSystem;
+import com.jme3.texture.FrameBuffer;
+import com.jme3.ui.UiElement;
+import com.jme3.ui.UiInput;
+import com.jme3.ui.event.KeyEvent;
+import com.jme3.ui.event.PointerEvent;
+import com.jme3.ui.widget.Label;
+import com.jme3.util.BufferUtils;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+
+/**
+ * Uses the editor like a person, with a mouse and a keyboard, and saves
+ * pictures to look at. It fails if a step does not do what it should.
+ */
+public final class EditorPictures {
+
+    /** Temporal anti-aliasing needs some frames for a calm picture. */
+    private static final int FRAMES = 12;
+    private static final String[] ASSETS = {"Models/Teapot/Teapot.j3o", "Models/Oto/Oto.j3o",
+        "Models/Oto/Oto.jpg", "Models/Ferrari/Car.j3o", "Models/Ferrari/Car.jpg", "Models/Sign Post/Sign Post.j3o",
+        "Models/gltf/duck/Duck.gltf", "Models/gltf/duck/Duck0.bin", "Models/gltf/duck/DuckCM.png",
+        "Textures/Terrain/Pond/Pond.jpg", "Textures/Terrain/Pond/Pond_normal.png",
+        "Textures/Terrain/Pond/Pond.j3m", "Textures/Terrain/BrickWall/BrickWall.jpg",
+        "Textures/Terrain/BrickWall/BrickWall.j3m"};
+
+    private final Path pictures;
+    private Path assets;
+    private final Deque<Runnable> steps = new ArrayDeque<>();
+    private final CountDownLatch closed = new CountDownLatch(1);
+    private SceneEditor editor;
+    private int wait = 30;
+    private Throwable failure;
+
+    private EditorPictures(Path pictures, Path assets) {
+        this.pictures = pictures;
+        this.assets = assets;
+    }
+
+    /**
+     * Runs all steps.
+     *
+     * @param args the folder for the pictures, the width, the height, and what to do:
+     *     screens, saves, first or motion
+     */
+    public static void main(String[] args) throws IOException, InterruptedException {
+        Path pictures = Path.of(args[0]);
+        Files.createDirectories(pictures);
+        Path assets = Files.createTempDirectory("editor-assets");
+        for (String name : ASSETS) {
+            try (InputStream in = EditorPictures.class.getResourceAsStream("/" + name)) {
+                if (in == null) {
+                    System.out.println("There is no " + name);
+                    continue;
+                }
+                Files.createDirectories(assets.resolve(name).getParent());
+                Files.copy(in, assets.resolve(name));
+            }
+        }
+        Files.createDirectories(assets.resolve("Scenes"));
+        new EditorPictures(pictures, assets).run(Integer.parseInt(args[1]), Integer.parseInt(args[2]),
+                args.length > 3 ? args[3] : "screens");
+    }
+
+    private void run(int width, int height, String what) throws InterruptedException {
+        switch (what) {
+            case "saves":
+                planSaves();
+                break;
+            case "first":
+                assets = null;
+                planFirstStart();
+                break;
+            case "motion":
+                planMotion();
+                break;
+            default:
+                planScreens();
+        }
+        editor = new SceneEditor(assets, null, List.of()) {
+            @Override
+            public void simpleUpdate(float tpf) {
+                next();
+                super.simpleUpdate(tpf);
+            }
+
+            @Override
+            public void destroy() {
+                super.destroy();
+                closed.countDown();
+            }
+
+            @Override
+            public void handleError(String message, Throwable error) {
+                failure = error == null ? new IllegalStateException(message) : error;
+                super.handleError(message, error);
+            }
+        };
+        AppSettings settings = SceneEditor.makeSettings(width, height);
+        settings.setVSync(false);
+        editor.setSettings(settings);
+        editor.setShowSettings(false);
+        editor.start();
+        closed.await();
+        if (failure != null) {
+            failure.printStackTrace();
+        }
+        System.exit(failure == null && steps.isEmpty() ? 0 : 1);
+    }
+
+    private void next() {
+        if (editor.getWindow() == null || --wait > 0) {
+            return;
+        }
+        if (steps.isEmpty()) {
+            editor.stop();
+            return;
+        }
+        wait = 4;
+        try {
+            steps.poll().run();
+        } catch (RuntimeException | AssertionError ex) {
+            failure = ex;
+            save("failure");
+            editor.stop();
+        }
+    }
+
+    // ---------------------------------------------------------------- steps
+
+    private void planScreens() {
+        step(() -> { });
+        picture("1-new-scene");
+        step(() -> editor.getWindow().open("Models/Oto/Oto.j3o"));
+        step(() -> clickText("Hierarchy", 0));
+        picture("2-model-without-lights");
+        step(() -> editor.getWindow().newScene());
+        menu("Add", "Shape", "Floor");
+        menu("Add", "Light", "Sun");
+        menu("Add", "Light", "Ambient");
+        step(() -> {
+            editor.getWindow().insert("Models/Teapot/Teapot.j3o", new Vector3f(-1.5f, 0, 0));
+            editor.getWindow().insert("Models/Ferrari/Car.j3o", new Vector3f(1.8f, 0, -1.5f));
+        });
+        menu("Add", "Shape", "Cylinder");
+        picture("3-scene-with-lights");
+        step(() -> drag(gizmoTip(Vector3f.UNIT_X), 160, 0));
+        picture("4-moved");
+        step(() -> expect(selected().getLocalTranslation().x > 0.3f, "The cylinder did not move"));
+        step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL));
+        step(() -> expect(Math.abs(selected().getLocalTranslation().x) < 1e-4f, "Undo did not move it back"));
+        step(() -> key(KeyInput.KEY_E, 0));
+        picture("5-rotate");
+        step(() -> key(KeyInput.KEY_R, 0));
+        menu("Add", "Light", "Spot");
+        step(() -> {
+            selected().setLocalTranslation(3, 3, 3);
+            editor.getWindow().getDocument().getHandles().get(0).setLocalRotation(new Quaternion().lookAt(
+                    new Vector3f(1, -1, 1), Vector3f.UNIT_Y));
+        });
+        picture("6-spot-light");
+        step(() -> editor.getWindow().getDocument().getSelection().set(part("Floor")));
+        step(() -> editor.getWindow().paint((Geometry) part("Floor"), "Textures/Terrain/Pond/Pond.j3m"));
+        picture("6b-linked-material");
+        step(() -> clickText("Edit a copy", 0));
+        picture("6c-own-material");
+        step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL));
+        step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL));
+        step(() -> key(KeyInput.KEY_S, KeyEvent.CTRL));
+        picture("7-save-dialog");
+        step(() -> key(KeyInput.KEY_ESCAPE, 0));
+        step(() -> doubleClickText("Models"));
+        step(() -> doubleClickText("Teapot"));
+        picture("8-assets");
+        step(() -> doubleClickText("Teapot.j3o"));
+        picture("8b-changes-would-be-lost");
+        step(() -> clickText("Cancel", 0));
+        menu("Edit");
+        picture("9-menu");
+        step(() -> key(KeyInput.KEY_ESCAPE, 0));
+        step(() -> editor.getWindow().quit());
+        picture("10-quit");
+    }
+
+    /** Draws scenes with all effects, saves them, and looks for changes. */
+    private void planSaves() {
+        step(() -> { });
+        for (String model : new String[]{"Models/Oto/Oto.j3o", "Models/gltf/duck/Duck.gltf", "Models/Ferrari/Car.j3o"}) {
+            step(() -> editor.getWindow().open(model));
+            // Drawing must not change what is saved.
+            step(() -> wait = FRAMES);
+            step(() -> expectSavedUnchanged(model));
+        }
+        step(() -> editor.getWindow().newScene());
+        menu("Add", "Shape", "Floor");
+        menu("Add", "Light", "Sun");
+        menu("Add", "Light", "Point");
+        step(() -> editor.getWindow().paint((Geometry) part("Floor"), "Textures/Terrain/BrickWall/BrickWall.j3m"));
+        step(() -> editor.getWindow().insert("Models/Oto/Oto.j3o", new Vector3f(0, 0, 0)));
+        picture("s1-own-scene");
+        step(() -> editor.getWindow().write("Scenes/Own.j3o", () -> { }));
+        step(() -> expect(!editor.getWindow().getDocument().getHistory().isModified(), "The scene is still modified"));
+        step(() -> editor.getWindow().open("Scenes/Own.j3o"));
+        picture("s2-own-scene-again");
+        step(() -> expectSavedUnchanged("Scenes/Own.j3o"));
+        menu("View", "Modern lighting");
+        picture("s3-plain");
+        step(() -> expectSavedUnchanged("Scenes/Own.j3o"));
+    }
+
+    /** Starts without a folder, and must not lose what was made before one was chosen. */
+    private void planFirstStart() {
+        picture("f1-choose-folder");
+        step(() -> key(KeyInput.KEY_ESCAPE, 0));
+        menu("Add", "Shape", "Box");
+        step(() -> {
+            // All kinds of values, and a light with a dark color.
+            selected().setUserData("short", (short) 3);
+            selected().setUserData("byte", (byte) 4);
+            selected().setUserData("long", 9007199254740993L);
+            selected().setUserData("double", 0.5);
+            selected().setUserData("text", "a");
+        });
+        picture("f2-user-data");
+        step(() -> key(KeyInput.KEY_S, KeyEvent.CTRL));
+        step(() -> clickText("Choose", 0));
+        picture("f3-save");
+        step(() -> {
+            expect(part("Box") != null, "Choosing a folder has thrown the scene away");
+            expect(editor.getWindow().getDocument().getHistory().isModified(), "The scene counts as saved");
+            expect(part("Box").<Long>getUserData("long") == 9007199254740993L, "A number has changed");
+        });
+    }
+
+    /** Moves slowly past a scene, to see noise and flicker. */
+    private void planMotion() {
+        menu("Add", "Shape", "Floor");
+        menu("Add", "Light", "Sun");
+        step(() -> editor.getWindow().insert("Models/Ferrari/Car.j3o", new Vector3f(0, 0, 0)));
+        step(() -> editor.getWindow().getDocument().getSelection().clear());
+        step(() -> wait = 2 * FRAMES);
+        Vector2f place = new Vector2f(500, 500);
+        step(() -> {
+            input().pointerMoved(place.x, place.y);
+            input().pointerButton(PointerEvent.SECONDARY, true, place.x, place.y);
+            // Far enough to count as dragging.
+            input().pointerMoved(place.x += 10, place.y);
+        });
+        for (int i = 0; i < 10; i++) {
+            int number = i;
+            step(() -> {
+                save("m" + number);
+                input().pointerMoved(++place.x, place.y);
+                wait = 1;
+            });
+        }
+        step(() -> {
+            save("m10");
+            input().pointerButton(PointerEvent.SECONDARY, false, place.x, place.y);
+            wait = 3 * FRAMES;
+        });
+        // The first one shows the same view as the last one of the motion.
+        for (int i = 0; i < 4; i++) {
+            int number = i;
+            step(() -> {
+                save("still" + number);
+                wait = 1;
+            });
+        }
+    }
+
+    private void expectSavedUnchanged(String model) {
+        try {
+            editor.getWindow().write("Scenes/Copy.j3o", () -> { });
+            SceneFiles files = new SceneFiles(editor.getAssetManager());
+            Spatial original = files.open(model).scene;
+            Spatial copy = files.open("Scenes/Copy.j3o").scene;
+            for (Spatial scene : List.of(original, copy)) {
+                // Some files hold no bounds, which every update computes again.
+                scene.updateGeometricState();
+                // Every start of a game sets how the buffers of animated meshes are uploaded.
+                scene.depthFirstTraversal(new SceneGraphVisitorAdapter() {
+                    @Override
+                    public void visit(Geometry geometry) {
+                        if (geometry.getMesh().isAnimated()) {
+                            geometry.getMesh().prepareForAnim(false);
+                        }
+                    }
+                });
+            }
+            String difference = SceneComparison.compare(original, copy);
+            expect(difference == null, "Saving has changed " + difference + " of " + model);
+        } catch (IOException | SceneFiles.SceneFileException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    private Spatial part(String name) {
+        return ((Node) editor.getWindow().getDocument().getRoot()).getChild(name);
+    }
+
+    private void doubleClickText(String text) {
+        clickText(text, 0);
+        clickText(text, 0);
+    }
+
+    private void step(Runnable command) {
+        steps.add(command);
+    }
+
+    private void picture(String name) {
+        // One more step, so that everything before it is shown.
+        steps.add(() -> wait = FRAMES);
+        steps.add(() -> save(name));
+    }
+
+    private void menu(String... texts) {
+        for (String text : texts) {
+            step(() -> clickText(text, 0));
+        }
+    }
+
+    private static void expect(boolean right, String message) {
+        if (!right) {
+            throw new AssertionError(message);
+        }
+    }
+
+    private Spatial selected() {
+        return editor.getWindow().getDocument().getSelection().getLast();
+    }
+
+    private Vector2f gizmoTip(Vector3f axis) {
+        Camera camera = editor.getWindow().getView().getCamera();
+        UiElement view = editor.getWindow().getView();
+        Vector3f middle = camera.getScreenCoordinates(selected().getWorldTranslation());
+        Vector3f beside = camera.getScreenCoordinates(selected().getWorldTranslation().add(axis));
+        Vector2f direction = new Vector2f(beside.x - middle.x, beside.y - middle.y).normalizeLocal().multLocal(60);
+        Vector3f corner = view.localToWorld(Vector3f.ZERO, null);
+        float scale = camera.getWidth() / view.getWidth();
+        return new Vector2f(corner.x + (middle.x + direction.x) / scale,
+                corner.y - view.getHeight() + (middle.y + direction.y) / scale);
+    }
+
+    // ---------------------------------------------------------------- input
+
+    private UiInput input() {
+        return editor.getWindow().getScreen().getContext().getInput();
+    }
+
+    private void drag(Vector2f from, float dx, float dy) {
+        input().pointerMoved(from.x, from.y);
+        input().pointerButton(PointerEvent.PRIMARY, true, from.x, from.y);
+        for (int i = 1; i <= 10; i++) {
+            input().pointerMoved(from.x + dx * i / 10, from.y + dy * i / 10);
+        }
+        input().pointerButton(PointerEvent.PRIMARY, false, from.x + dx, from.y + dy);
+    }
+
+    private void clickText(String text, int index) {
+        UiElement found = find(text, index);
+        expect(found != null, "There is no text " + text);
+        click(found);
+    }
+
+    private void click(UiElement e) {
+        Vector3f corner = e.localToWorld(Vector3f.ZERO, null);
+        float x = corner.x + e.getWidth() / 2;
+        float y = corner.y - e.getHeight() / 2;
+        input().pointerMoved(x, y);
+        input().pointerButton(PointerEvent.PRIMARY, true, x, y);
+        input().pointerButton(PointerEvent.PRIMARY, false, x, y);
+    }
+
+    private void key(int code, int modifiers) {
+        input().setModifiers(modifiers);
+        input().key(code, true, false);
+        input().key(code, false, false);
+        input().setModifiers(0);
+    }
+
+    /** Finds a label with a text, the last ones first, because menus are on top. */
+    private UiElement find(String text, int index) {
+        List<UiElement> found = new ArrayList<>();
+        Node top = editor.getWindow().getScreen();
+        while (top.getParent() != null) {
+            top = top.getParent();
+        }
+        collect(top, text, found);
+        return index < found.size() ? found.get(found.size() - 1 - index) : null;
+    }
+
+    private static void collect(Spatial s, String text, List<UiElement> found) {
+        if (s instanceof UiElement && !((UiElement) s).isShown()) {
+            return;
+        }
+        if (s instanceof Label && ((Label) s).getText().equals(text)) {
+            found.add((UiElement) s);
+        }
+        if (s instanceof Node) {
+            ((Node) s).getChildren().forEach(child -> collect(child, text, found));
+        }
+    }
+
+    // ------------------------------------------------------------- pictures
+
+    private void save(String name) {
+        SimpleApplication app = editor;
+        Camera camera = app.getGuiViewPort().getCamera();
+        int width = camera.getWidth();
+        int height = camera.getHeight();
+        ByteBuffer pixels = BufferUtils.createByteBuffer(width * height * 4);
+        app.getRenderer().readFrameBuffer((FrameBuffer) null, pixels);
+        try (OutputStream out = Files.newOutputStream(pictures.resolve(name + ".png"))) {
+            JmeSystem.writeImageFile(out, "png", pixels, width, height);
+        } catch (IOException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+}
