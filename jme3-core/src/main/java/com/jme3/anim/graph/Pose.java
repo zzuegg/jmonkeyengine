@@ -31,6 +31,7 @@
  */
 package com.jme3.anim.graph;
 
+import com.jme3.anim.property.AnimatedProperty;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Transform;
@@ -39,8 +40,9 @@ import java.util.Arrays;
 
 /**
  * The local transforms of all animated joints and spatials, the weights of all
- * animated morph targets, and the root motion of one update. Everything is kept
- * in arrays of floats, so poses blend without creating objects.
+ * animated morph targets, the values of animated properties, and the root motion
+ * of one update. Everything is kept in arrays of floats, so poses blend without
+ * creating objects.
  */
 public final class Pose {
 
@@ -56,6 +58,14 @@ public final class Pose {
      */
     final float[] transforms;
     final float[] morphWeights;
+    final float[] propertyValues;
+    /**
+     * for each property, how much of its value comes from animations. If this is
+     * 0, the property is at rest.
+     */
+    final float[] propertyWeights;
+    private float[] scratch1;
+    private float[] scratch2;
 
     /**
      * Creates a pose in which everything is at rest.
@@ -66,6 +76,8 @@ public final class Pose {
         this.layout = layout;
         this.transforms = new float[(layout.getTargetCount() + 1) * STRIDE];
         this.morphWeights = new float[layout.getMorphWeightCount()];
+        this.propertyValues = new float[layout.restPropertyValues.length];
+        this.propertyWeights = new float[layout.getPropertyCount()];
         setToRest();
     }
 
@@ -84,6 +96,8 @@ public final class Pose {
     public void setToRest() {
         System.arraycopy(layout.restTransforms, 0, transforms, 0, transforms.length);
         System.arraycopy(layout.restMorphWeights, 0, morphWeights, 0, morphWeights.length);
+        System.arraycopy(layout.restPropertyValues, 0, propertyValues, 0, propertyValues.length);
+        Arrays.fill(propertyWeights, 0f);
     }
 
     /**
@@ -94,6 +108,8 @@ public final class Pose {
     public void set(Pose other) {
         System.arraycopy(other.transforms, 0, transforms, 0, transforms.length);
         System.arraycopy(other.morphWeights, 0, morphWeights, 0, morphWeights.length);
+        System.arraycopy(other.propertyValues, 0, propertyValues, 0, propertyValues.length);
+        System.arraycopy(other.propertyWeights, 0, propertyWeights, 0, propertyWeights.length);
     }
 
     /**
@@ -179,6 +195,52 @@ public final class Pose {
     }
 
     /**
+     * Reads the value of an animated property.
+     *
+     * @param index the index of the property in the layout
+     * @param store storage for the value, which may be longer than necessary
+     * (not null, modified)
+     */
+    public void getPropertyValue(int index, float[] store) {
+        int offset = layout.getPropertyOffset(index);
+        System.arraycopy(propertyValues, offset, store, 0, layout.getPropertyOffset(index + 1) - offset);
+    }
+
+    /**
+     * Changes the value of an animated property. Properties that no node
+     * changes keep the value that the game gave them.
+     *
+     * @param index the index of the property in the layout
+     * @param value the desired value. If it is shorter than the value in this
+     * pose, the last components stay as they are. (not null, unaffected)
+     */
+    public void setPropertyValue(int index, float[] value) {
+        int offset = layout.getPropertyOffset(index);
+        int size = layout.getPropertyOffset(index + 1) - offset;
+        System.arraycopy(value, 0, propertyValues, offset, Math.min(size, value.length));
+        propertyWeights[index] = 1f;
+    }
+
+    private void blendProperty(Pose other, int index, float weight) {
+        if (weight <= 0f || propertyWeights[index] == 0f && other.propertyWeights[index] == 0f) {
+            return;
+        }
+        float w = Math.min(weight, 1f);
+        float animated = propertyWeights[index] * (1f - w) + other.propertyWeights[index] * w;
+        AnimatedProperty property = layout.getProperty(index);
+        int size = property.getComponentCount();
+        if (scratch1 == null || scratch1.length < size) {
+            scratch1 = new float[size];
+            scratch2 = new float[size];
+        }
+        getPropertyValue(index, scratch1);
+        other.getPropertyValue(index, scratch2);
+        property.blendValues(scratch1, scratch2, w);
+        setPropertyValue(index, scratch1);
+        propertyWeights[index] = animated;
+    }
+
+    /**
      * Moves this pose toward another one.
      *
      * @param other the pose to blend with, with the same layout (not null)
@@ -197,6 +259,9 @@ public final class Pose {
         }
         for (int i = 0; i < morphWeights.length; ++i) {
             morphWeights[i] += (other.morphWeights[i] - morphWeights[i]) * weight;
+        }
+        for (int i = 0; i < layout.getPropertyCount(); ++i) {
+            blendProperty(other, i, weight);
         }
     }
 
@@ -222,6 +287,9 @@ public final class Pose {
         }
         for (int i = 0; i < morphWeights.length; ++i) {
             morphWeights[i] += (other.morphWeights[i] - morphWeights[i]) * weight * mask.morphWeights[i];
+        }
+        for (int i = 0; i < layout.getPropertyCount(); ++i) {
+            blendProperty(other, i, weight * mask.propertyWeights[i]);
         }
     }
 
@@ -285,6 +353,15 @@ public final class Pose {
         for (int i = 0; i < morphWeights.length; ++i) {
             morphWeights[i] -= reference.morphWeights[i];
         }
+        for (int property = 0; property < propertyWeights.length; ++property) {
+            // The game may have changed the rest values since then.
+            float[] values = reference.propertyWeights[property] == 0f
+                    ? layout.restPropertyValues : reference.propertyValues;
+            int propertyEnd = layout.getPropertyOffset(property + 1);
+            for (int i = layout.getPropertyOffset(property); i < propertyEnd; ++i) {
+                propertyValues[i] -= values[i];
+            }
+        }
     }
 
     private static float ratio(float value, float reference) {
@@ -336,6 +413,16 @@ public final class Pose {
         for (int i = 0; i < morphWeights.length; ++i) {
             float w = mask == null ? weight : weight * mask.morphWeights[i];
             morphWeights[i] += difference.morphWeights[i] * w;
+        }
+        for (int property = 0; property < layout.getPropertyCount(); ++property) {
+            float w = mask == null ? weight : weight * mask.propertyWeights[property];
+            if (w != 0f && difference.propertyWeights[property] != 0f) {
+                propertyWeights[property] = 1f;
+                int end = layout.getPropertyOffset(property + 1);
+                for (int i = layout.getPropertyOffset(property); i < end; ++i) {
+                    propertyValues[i] += difference.propertyValues[i] * w;
+                }
+            }
         }
     }
 
