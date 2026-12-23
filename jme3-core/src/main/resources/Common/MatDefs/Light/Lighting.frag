@@ -8,6 +8,7 @@
 
 #ifdef USE_FOG
     #import "Common/ShaderLib/MaterialFog.glsllib"
+    uniform bool g_IsFirstLightPass;
 #endif 
 
 #ifdef HSV_OFFSET
@@ -202,7 +203,7 @@ void main(){
           if(spotFallOff <= 0.0){
               gl_FragColor.rgb = AmbientSum * diffuseColor.rgb;
               #ifdef USE_FOG
-                  gl_FragColor = MaterialFog_calculateFogColor(vec4(gl_FragColor));
+                  gl_FragColor = MaterialFog_calculateFogColor(vec4(gl_FragColor), g_IsFirstLightPass);
               #endif
               gl_FragColor.a   = alpha;
               return;
@@ -242,7 +243,7 @@ void main(){
     // add fog after the lighting because shadows will cause the fog to darken
     // which just results in the geometry looking like it's changed color
     #ifdef USE_FOG
-        gl_FragColor = MaterialFog_calculateFogColor(vec4(gl_FragColor));
+        gl_FragColor = MaterialFog_calculateFogColor(vec4(gl_FragColor), g_IsFirstLightPass);
     #endif
 
     gl_FragColor.a = alpha;

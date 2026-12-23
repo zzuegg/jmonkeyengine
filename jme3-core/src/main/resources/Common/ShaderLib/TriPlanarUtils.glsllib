@@ -1,5 +1,7 @@
 #ifndef __TRIPLANAR_UTILS_MODULE__
     #define __TRIPLANAR_UTILS_MODULE__
+
+    #import "Common/ShaderLib/HideTiling.glsllib"
     
     #ifndef NORMAL_TYPE
         #define NORMAL_TYPE -1.0
@@ -17,9 +19,9 @@
 
     //  basic triplanar blend:
     vec4 getTriPlanarBlend(in vec3 coords, in sampler2D map, in float scale) {
-        vec4 col1 = texture2D( map, coords.yz * scale);
-        vec4 col2 = texture2D( map, coords.xz * scale);
-        vec4 col3 = texture2D( map, coords.xy * scale); 
+        vec4 col1 = HideTiling_Texture(map, coords.yz * scale, triBlending.x);
+        vec4 col2 = HideTiling_Texture(map, coords.xz * scale, triBlending.y);
+        vec4 col3 = HideTiling_Texture(map, coords.xy * scale, triBlending.z); 
         // blend the results of the 3 planar projections.
         vec4 tex = col1 * triBlending.x + col2 * triBlending.y + col3 * triBlending.z;
 
@@ -28,9 +30,9 @@
 
     //  basic triplanar blend for TextureArrays:
     vec4 getTriPlanarBlendFromTexArray(in vec3 coords, in int idInTexArray, in float scale, in sampler2DArray texArray) {
-        vec4 col1 = texture2DArray( texArray, vec3((coords.yz * scale), idInTexArray ) );
-        vec4 col2 = texture2DArray( texArray, vec3((coords.xz * scale), idInTexArray ) );
-        vec4 col3 = texture2DArray( texArray, vec3((coords.xy * scale), idInTexArray ) );
+        vec4 col1 = HideTiling_TextureArray(texArray, coords.yz * scale, float(idInTexArray), triBlending.x);
+        vec4 col2 = HideTiling_TextureArray(texArray, coords.xz * scale, float(idInTexArray), triBlending.y);
+        vec4 col3 = HideTiling_TextureArray(texArray, coords.xy * scale, float(idInTexArray), triBlending.z);
         // blend the results of the 3 planar projections.
         vec4 tex = col1 * triBlending.x + col2 * triBlending.y + col3 * triBlending.z;
 
@@ -39,9 +41,9 @@
      
     //  triplanar blend for Normal maps:
     vec4 getTriPlanarNormalBlend(in vec3 coords, in sampler2D map, in float scale) {
-        vec4 col1 = texture2D( map, coords.yz * scale);
-        vec4 col2 = texture2D( map, coords.xz * scale);
-        vec4 col3 = texture2D( map, coords.xy * scale); 
+        vec4 col1 = HideTiling_Texture(map, coords.yz * scale, triBlending.x);
+        vec4 col2 = HideTiling_Texture(map, coords.xz * scale, triBlending.y);
+        vec4 col3 = HideTiling_Texture(map, coords.xy * scale, triBlending.z); 
       
         col1.xyz = col1.xyz * vec3(2.0, NORMAL_TYPE * 2.0, 2.0) - vec3(1.0, NORMAL_TYPE * 1.0, 1.0);
         col2.xyz = col2.xyz * vec3(2.0, NORMAL_TYPE * 2.0, 2.0) - vec3(1.0, NORMAL_TYPE * 1.0, 1.0);
@@ -55,9 +57,9 @@
  
     //  triplanar blend for Normal maps in a TextureArray:
     vec4 getTriPlanarNormalBlendFromTexArray(in vec3 coords, in int idInTexArray, in float scale, in sampler2DArray texArray) {
-        vec4 col1 = texture2DArray( texArray, vec3((coords.yz * scale), idInTexArray ));
-        vec4 col2 = texture2DArray( texArray, vec3((coords.xz * scale), idInTexArray ));
-        vec4 col3 = texture2DArray( texArray, vec3((coords.xy * scale), idInTexArray ));
+        vec4 col1 = HideTiling_TextureArray(texArray, coords.yz * scale, float(idInTexArray), triBlending.x);
+        vec4 col2 = HideTiling_TextureArray(texArray, coords.xz * scale, float(idInTexArray), triBlending.y);
+        vec4 col3 = HideTiling_TextureArray(texArray, coords.xy * scale, float(idInTexArray), triBlending.z);
       
         col1.xyz = col1.xyz * vec3(2.0, NORMAL_TYPE * 2.0, 2.0) - vec3(1.0, NORMAL_TYPE * 1.0, 1.0);
         col2.xyz = col2.xyz * vec3(2.0, NORMAL_TYPE * 2.0, 2.0) - vec3(1.0, NORMAL_TYPE * 1.0, 1.0);

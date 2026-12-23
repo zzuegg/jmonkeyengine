@@ -224,7 +224,7 @@ public float getSunLightInAir(float3 fromCamera) {
  *
  * @param direction the direction of a directional light in the world
  */
-bool isSun(float3 direction) {
+public bool isSun(float3 direction) {
     float3 difference = direction - m_SunShadowData[2].xyz;
     return dot(difference, difference) < 1e-7;
 }

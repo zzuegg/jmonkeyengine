@@ -56,13 +56,15 @@ import java.util.EnumSet;
 /**
  * The textures that hold the particles of one emitter, and the passes that
  * change them. Each pass reads one set of textures and writes the other, so
- * all of it works without compute shaders.
+ * all of it works without compute shaders. Where those are supported, they do
+ * the sort, which takes most of the time otherwise.
  */
 final class GpuParticleSimulation {
 
     private static final int MAX_STEPS_PER_SORT_PASS = 3;
     private static final LightList NO_LIGHTS = new LightList(new Geometry());
 
+    private final AssetManager assetManager;
     private final int width;
     private final int height;
     private final int capacity;
@@ -73,6 +75,7 @@ final class GpuParticleSimulation {
     private final FrameBuffer[] orderBuffers = new FrameBuffer[2];
     private int currentState;
     private int currentOrder;
+    private boolean computeAllowed = true;
     private int stateId = -1;
 
     // earlier positions, in a grid of tiles that are reused in turn
@@ -95,6 +98,7 @@ final class GpuParticleSimulation {
     private final Vector4f depthPlane = new Vector4f();
 
     GpuParticleSimulation(AssetManager assetManager, int capacity) {
+        this.assetManager = assetManager;
         this.capacity = capacity;
         int bits = 32 - Integer.numberOfLeadingZeros(Math.max(capacity, 64) - 1);
         width = 1 << ((bits + 1) / 2);
@@ -157,6 +161,14 @@ final class GpuParticleSimulation {
 
     Texture2D getOrder() {
         return order[currentOrder];
+    }
+
+    /**
+     * Compute shaders are used where they are supported, unless a test turns
+     * them off to check the other way.
+     */
+    void setComputeAllowed(boolean allowed) {
+        computeAllowed = allowed;
     }
 
     FrameBuffer getStateBuffer() {
@@ -296,23 +308,13 @@ final class GpuParticleSimulation {
     }
 
     /**
-     * Orders the particles from far to near.
+     * Orders the particles from far to near, with compute shaders if the
+     * renderer supports them.
      *
      * @param first the first slot in use
      * @param count the number of slots in use
      */
     void sort(RenderManager renderManager, Camera camera, Matrix4f simToWorld, int first, int count) {
-        if (order[0] == null) {
-            for (int i = 0; i < 2; i++) {
-                order[i] = createTexture(Image.Format.RG32F, "Particle order " + i);
-                orderBuffers[i] = new FrameBuffer(width, height, 1);
-                orderBuffers[i].addColorTarget(FrameBufferTarget.newTarget(order[i]));
-                orderBuffers[i].setName("Particle order " + i);
-            }
-        }
-        int bits = 32 - Integer.numberOfLeadingZeros(count - 1);
-        int rows = (count + width - 1) / width;
-
         // distance in front of the camera = dot(plane, (position, 1))
         Vector3f direction = camera.getDirection();
         Matrix4f m = simToWorld;
@@ -321,6 +323,36 @@ final class GpuParticleSimulation {
                 direction.x * m.m02 + direction.y * m.m12 + direction.z * m.m22,
                 direction.x * m.m03 + direction.y * m.m13 + direction.z * m.m23
                 - direction.dot(camera.getLocation()));
+
+        Renderer renderer = renderManager.getRenderer();
+        if (computeAllowed && ParticleRadixSort.isSupported(renderer, count)) {
+            if (order[currentOrder] == null) {
+                order[currentOrder] = createTexture(Image.Format.RG32F, "Particle order " + currentOrder);
+            }
+            ParticleRadixSort.get(assetManager).sort(renderer, getStateA(), getStateB(), capacity,
+                    first, count, depthPlane, getOrder());
+        } else {
+            sortWithoutCompute(renderManager, first, count);
+        }
+    }
+
+    /**
+     * Sorts with fragment shaders (bitonic sort).
+     */
+    private void sortWithoutCompute(RenderManager renderManager, int first, int count) {
+        for (int i = 0; i < 2; i++) {
+            if (order[i] == null) {
+                order[i] = createTexture(Image.Format.RG32F, "Particle order " + i);
+            }
+            if (orderBuffers[i] == null) {
+                orderBuffers[i] = new FrameBuffer(width, height, 1);
+                orderBuffers[i].addColorTarget(FrameBufferTarget.newTarget(order[i]));
+                orderBuffers[i].setName("Particle order " + i);
+            }
+        }
+        int bits = 32 - Integer.numberOfLeadingZeros(count - 1);
+        int rows = (count + width - 1) / width;
+
         sortKeys.setTexture("StateA", getStateA());
         sortKeys.setTexture("StateB", getStateB());
         sortKeys.setVector4("DepthPlane", depthPlane);
@@ -434,8 +466,10 @@ final class GpuParticleSimulation {
             stateBuffers[i].dispose();
             stateA[i].getImage().dispose();
             stateB[i].getImage().dispose();
-            if (order[i] != null) {
+            if (orderBuffers[i] != null) {
                 orderBuffers[i].dispose();
+            }
+            if (order[i] != null) {
                 order[i].getImage().dispose();
             }
         }

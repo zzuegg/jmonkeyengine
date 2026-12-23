@@ -83,7 +83,7 @@ public class TestSunShadows extends SimpleApplication implements ActionListener 
 
         sun.setColor(new ColorRGBA(3f, 2.8f, 2.4f, 1f));
         rootNode.addLight(sun);
-        LightProbe probe = (LightProbe) assetManager.loadAsset("Scenes/defaultProbe.j3o");
+        LightProbe probe = (LightProbe) assetManager.loadAsset("Scenes/LightProbes/quarry_Probe.j3o");
         probe.getArea().setRadius(1000f);
         rootNode.addLight(probe);
         rootNode.setShadowMode(ShadowMode.CastAndReceive);

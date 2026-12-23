@@ -77,4 +77,28 @@ public interface AnimatedProperty extends Savable, JmeCloneable {
             store[i] += (other[i] - store[i]) * weight;
         }
     }
+
+    /**
+     * Divides a property that changes several things at once, such as the same
+     * parameter of several materials, so that each can have its own value.
+     *
+     * @return properties for one thing each, in a new array. The default is
+     * this instance.
+     */
+    default AnimatedProperty[] split() {
+        return new AnimatedProperty[]{this};
+    }
+
+    /**
+     * Tests whether another instance changes the same thing. Each clip of a
+     * model may have its own instance.
+     *
+     * @param other the instance to compare with, from {@link #split()} like
+     * this one (not null)
+     * @return true if both change the same thing, even if one of them has fewer
+     * components. The default only recognizes this instance.
+     */
+    default boolean isSameProperty(AnimatedProperty other) {
+        return this == other;
+    }
 }
