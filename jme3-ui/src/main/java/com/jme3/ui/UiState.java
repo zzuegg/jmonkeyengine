@@ -205,6 +205,7 @@ public class UiState extends BaseAppState {
             layer.updateLogicalState(tpf);
         }
         input.update(tpf);
+        context.update();
     }
 
     @Override

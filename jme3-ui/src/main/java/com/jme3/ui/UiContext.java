@@ -205,6 +205,16 @@ public class UiContext {
     }
 
     /**
+     * Shows the glyphs that fonts have finished in the background. {@link
+     * UiState} calls this once per frame.
+     */
+    public void update() {
+        for (UiFont font : fonts.values()) {
+            font.update();
+        }
+    }
+
+    /**
      * Uses a font under a name, for fonts that do not come from an asset.
      *
      * @param name the name that styles use
