@@ -35,10 +35,7 @@ import com.jme3.math.Vector3f;
 import com.jme3.terrain.streaming.StreamingTerrain;
 import java.io.IOException;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.FutureTask;
 
 /**
  * The ground of a {@link StreamingTerrain}. It loads the finest tiles itself, since plants reach
@@ -46,29 +43,18 @@ import java.util.concurrent.FutureTask;
  */
 final class StreamingTerrainGround implements VegetationGround {
 
-    private static final int MAX_CACHED_TILES = 64;
-
-    private final StreamingTerrain terrain;
     private final Vector3f translation;
     private final Vector3f scale;
     private final int tileSize;
     private final int halfSize;
-    private final Map<Long, FutureTask<float[]>> cache
-            = new LinkedHashMap<Long, FutureTask<float[]>>(64, 0.75f, true) {
-        private static final long serialVersionUID = 1L;
-
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<Long, FutureTask<float[]>> eldest) {
-            return size() > MAX_CACHED_TILES;
-        }
-    };
+    private final TerrainTileCache<float[]> cache;
 
     StreamingTerrainGround(StreamingTerrain terrain) {
-        this.terrain = terrain;
         this.translation = terrain.getWorldTranslation().clone();
         this.scale = terrain.getWorldScale().clone();
         this.tileSize = terrain.getTileSource().getTileSize();
         this.halfSize = terrain.getTileSource().getWorldSize() / 2;
+        this.cache = new TerrainTileCache<>((x, z) -> terrain.loadHeights(0, x, z));
     }
 
     @Override
@@ -79,36 +65,6 @@ final class StreamingTerrainGround implements VegetationGround {
     @Override
     public Reader createReader() {
         return new TileReader();
-    }
-
-    private float[] getTile(int tileX, int tileZ) throws IOException {
-        long key = getKey(tileX, tileZ);
-        FutureTask<float[]> task;
-        synchronized (cache) {
-            task = cache.get(key);
-            if (task == null) {
-                task = new FutureTask<>(() -> terrain.loadHeights(0, tileX, tileZ));
-                cache.put(key, task);
-            }
-        }
-        // Whoever comes first loads the tile, and the others wait for it.
-        task.run();
-        try {
-            return task.get();
-        } catch (ExecutionException exception) {
-            synchronized (cache) {
-                cache.remove(key, task);
-            }
-            throw new IOException("Could not load the ground of tile (" + tileX + ", " + tileZ
-                    + ").", exception.getCause());
-        } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
-            throw new IOException("Interrupted while waiting for a terrain tile.", exception);
-        }
-    }
-
-    private static long getKey(int tileX, int tileZ) {
-        return ((long) tileX << 32) | (tileZ & 0xFFFFFFFFL);
     }
 
     private class TileReader implements Reader {
@@ -123,13 +79,13 @@ final class StreamingTerrainGround implements VegetationGround {
         private final Map<Long, float[]> recent = new HashMap<>();
 
         private float[] getRecentTile(int neededX, int neededZ) throws IOException {
-            float[] result = recent.get(getKey(neededX, neededZ));
+            float[] result = recent.get(TerrainTileCache.getKey(neededX, neededZ));
             if (result == null) {
-                result = getTile(neededX, neededZ);
+                result = cache.get(neededX, neededZ);
                 // Plants are placed row by row, so earlier tiles are done. One row can cover
                 // three rows of tiles, because plants are not exactly in line.
                 recent.keySet().removeIf(key -> key.intValue() < neededZ - 2);
-                recent.put(getKey(neededX, neededZ), result);
+                recent.put(TerrainTileCache.getKey(neededX, neededZ), result);
             }
             return result;
         }

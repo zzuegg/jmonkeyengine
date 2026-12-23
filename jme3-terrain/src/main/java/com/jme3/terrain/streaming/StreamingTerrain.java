@@ -43,6 +43,7 @@ import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
 import com.jme3.material.MatParamOverride;
 import com.jme3.material.Material;
+import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Matrix4f;
 import com.jme3.math.Ray;
@@ -133,6 +134,7 @@ public class StreamingTerrain extends Node implements Terrain {
 
     // settings
     private TerrainTileSource source;
+    private TerrainWeightSource weightSource;
     private int patchSize;
     private Material terrainMaterial;
     private float lodDistance = 6f;
@@ -161,11 +163,16 @@ public class StreamingTerrain extends Node implements Terrain {
     private Texture2D atlas;
     private int atlasColumns;
     private Image uploadImage;
+    private Texture2D[] weightAtlases;
+    private Image weightUploadImage;
     private Vector4f centerParam;
     private Vector4f textureParam;
     private Vector4f originParam;
     private Vector4f[] morphParams;
     private MatParamOverride[] morphOverrides;
+
+    /** The overrides that depend on the number of tiles. */
+    private List<MatParamOverride> atlasOverrides;
 
     // temporary storage
     private TileKey tempKey = new TileKey();
@@ -227,6 +234,7 @@ public class StreamingTerrain extends Node implements Terrain {
         centerParam = new Vector4f();
         textureParam = new Vector4f();
         originParam = new Vector4f();
+        atlasOverrides = new ArrayList<>();
         patchMesh = createPatchMesh(patchSize);
 
         patchNode = new Node("Terrain patches");
@@ -284,15 +292,16 @@ public class StreamingTerrain extends Node implements Terrain {
         int tilesInMemory = maxTiles > 0 ? maxTiles
                 : TileStreamer.suggestMaxTiles(source, patchSize, lodDistance);
         int stride = source.getTileSize() + 3;
-        int maxColumns = Math.max(1, maxAtlasSize / stride);
+        int weightStride = weightSource == null ? 0 : getWeightStride();
+        int maxColumns = Math.max(1, maxAtlasSize / Math.max(stride, weightStride));
         if (tilesInMemory > maxColumns * maxColumns) {
             logger.log(Level.WARNING, "{0} tiles don''t fit into a texture of {1} x {1}. The"
                     + " detail near the camera is reduced.",
                     new Object[]{tilesInMemory, maxAtlasSize});
             tilesInMemory = maxColumns * maxColumns;
         }
-        streamer = new TileStreamer(source, patchSize, lodDistance, tilesInMemory, MAX_LOADS,
-                executor != null ? executor : getDefaultExecutor(), edits);
+        streamer = new TileStreamer(source, weightSource, patchSize, lodDistance, tilesInMemory,
+                MAX_LOADS, executor != null ? executor : getDefaultExecutor(), edits);
 
         atlasColumns = (int) Math.ceil(Math.sqrt(tilesInMemory));
         int atlasRows = (tilesInMemory + atlasColumns - 1) / atlasColumns;
@@ -305,13 +314,40 @@ public class StreamingTerrain extends Node implements Terrain {
         uploadImage = new Image(
                 Image.Format.Luminance32F, stride, stride, uploadBuffer, ColorSpace.Linear);
 
-        for (MatParamOverride override : patchNode.getLocalMatParamOverrides()) {
-            if (override.getName().equals("TerrainHeights")) {
-                patchNode.removeMatParamOverride(override);
-            }
+        for (MatParamOverride override : atlasOverrides) {
+            patchNode.removeMatParamOverride(override);
         }
-        patchNode.addMatParamOverride(
-                new MatParamOverride(VarType.Texture2D, "TerrainHeights", atlas));
+        atlasOverrides.clear();
+        atlasOverrides.add(new MatParamOverride(VarType.Texture2D, "TerrainHeights", atlas));
+        weightAtlases = null;
+        if (weightSource != null) {
+            createWeightAtlases(atlasRows);
+        }
+        for (MatParamOverride override : atlasOverrides) {
+            patchNode.addMatParamOverride(override);
+        }
+    }
+
+    private void createWeightAtlases(int atlasRows) {
+        int stride = getWeightStride();
+        int width = atlasColumns * stride;
+        int height = atlasRows * stride;
+        weightAtlases = new Texture2D[weightSource.getNumMaps()];
+        for (int map = 0; map < weightAtlases.length; map++) {
+            Texture2D texture = new Texture2D(
+                    new Image(Image.Format.RGBA8, width, height, null, ColorSpace.Linear));
+            texture.setMinFilter(Texture.MinFilter.BilinearNoMipMaps);
+            texture.setMagFilter(Texture.MagFilter.Bilinear);
+            weightAtlases[map] = texture;
+            atlasOverrides.add(new MatParamOverride(VarType.Texture2D,
+                    map == 0 ? "AlphaMap" : "AlphaMap_" + map, texture));
+        }
+        // Terrain.j3md has another name for it.
+        atlasOverrides.add(new MatParamOverride(VarType.Texture2D, "Alpha", weightAtlases[0]));
+        atlasOverrides.add(new MatParamOverride(VarType.Vector4, "TerrainWeightSize",
+                new Vector4f(1f / width, 1f / height, weightSource.getSamplesPerCell(), 0f)));
+        weightUploadImage = new Image(Image.Format.RGBA8, stride, stride,
+                BufferUtils.createByteBuffer(4 * stride * stride), ColorSpace.Linear);
     }
 
     private static synchronized Executor getDefaultExecutor() {
@@ -348,6 +384,45 @@ public class StreamingTerrain extends Node implements Terrain {
      */
     public TerrainTileSource getTileSource() {
         return source;
+    }
+
+    /**
+     * Streams the strength of the texture layers too, instead of using alpha maps that cover the
+     * whole terrain. The material doesn't need any alpha maps then. All material definitions in
+     * <i>Common/MatDefs/Terrain</i> that have alpha maps support this, on terrain with and
+     * without bounds.
+     *
+     * @param weightSource supplies the strength of the layers (alias created). Its tiles must
+     *     have the same size as those of the heights. Null for the alpha maps of the material
+     *     (default=null)
+     */
+    public void setWeightSource(TerrainWeightSource weightSource) {
+        if (weightSource != null) {
+            if (weightSource.getTileSize() != source.getTileSize()) {
+                throw new IllegalArgumentException("The tiles must have the same size as those of"
+                        + " the heights, which is " + source.getTileSize() + ", but not "
+                        + weightSource.getTileSize() + ".");
+            }
+            if (weightSource.getNumMaps() < 1 || weightSource.getNumMaps() > 3) {
+                throw new IllegalArgumentException("There must be between 1 and 3 maps, but there"
+                        + " are " + weightSource.getNumMaps() + ".");
+            }
+            if (!FastMath.isPowerOfTwo(weightSource.getSamplesPerCell())) {
+                throw new IllegalArgumentException("The samples per cell must be a power of two: "
+                        + weightSource.getSamplesPerCell());
+            }
+        }
+        this.weightSource = weightSource;
+        reset();
+    }
+
+    /**
+     * Returns the source of the strength of the texture layers.
+     *
+     * @return the pre-existing instance, or null
+     */
+    public TerrainWeightSource getWeightSource() {
+        return weightSource;
     }
 
     /**
@@ -440,7 +515,8 @@ public class StreamingTerrain extends Node implements Terrain {
 
     /**
      * Sets the number of tiles to keep in memory. Each takes about 8 * tileSize<sup>2</sup>
-     * bytes, half of them on the GPU. With too few, the detail near the camera is reduced.
+     * bytes, half of them on the GPU, and as much again for each streamed alpha map, times the
+     * square of its samples per cell. With too few, the detail near the camera is reduced.
      *
      * @param maxTiles the number of tiles, or 0 to choose automatically (default=0)
      */
@@ -671,6 +747,15 @@ public class StreamingTerrain extends Node implements Terrain {
         patch.setAtlasParam(getAtlasX(tile.slot) + 1 + column * patchSize,
                 getAtlasY(tile.slot) + 1 + row * patchSize,
                 getAtlasX(parent.slot) + 1 + parentX, getAtlasY(parent.slot) + 1 + parentZ);
+        if (weightSource != null) {
+            int stride = getWeightStride();
+            int samples = weightSource.getSamplesPerCell();
+            patch.setWeightAtlasParam(
+                    tile.slot % atlasColumns * stride + 1 + column * patchSize * samples,
+                    tile.slot / atlasColumns * stride + 1 + row * patchSize * samples,
+                    parent.slot % atlasColumns * stride + 1 + parentX * samples,
+                    parent.slot / atlasColumns * stride + 1 + parentZ * samples);
+        }
 
         int index = row * patchesPerTile + column;
         int parentIndex = parentRow * patchesPerTile + parentColumn;
@@ -690,6 +775,13 @@ public class StreamingTerrain extends Node implements Terrain {
 
     private int getAtlasY(int slot) {
         return slot / atlasColumns * (source.getTileSize() + 3);
+    }
+
+    /**
+     * Returns the number of samples along the edge of an alpha map tile, with its border.
+     */
+    private int getWeightStride() {
+        return weightSource.getTileSize() * weightSource.getSamplesPerCell() + 3;
     }
 
     @Override
@@ -731,29 +823,53 @@ public class StreamingTerrain extends Node implements Terrain {
 
         // After the context was lost, everything has to be copied again.
         boolean uploadAll = atlas.getImage().isUpdateNeeded();
+        if (weightAtlases != null) {
+            for (Texture2D weightAtlas : weightAtlases) {
+                uploadAll |= weightAtlas.getImage().isUpdateNeeded();
+            }
+        }
         for (Tile tile : streamer.getTiles()) {
             // Neighbors share samples, so modified ones must not wait for another frame.
             if (tile.state == Tile.State.READY && (tile.modified || uploadAll)) {
-                uploadTile(renderer, tile);
+                uploadHeights(renderer, tile);
+                if (uploadAll) {
+                    uploadWeights(renderer, tile);
+                }
             }
         }
         for (Tile tile : streamer.getTilesToUpload()) {
             if (uploadsLeft == 0) {
                 break;
             }
-            uploadTile(renderer, tile);
+            uploadHeights(renderer, tile);
+            uploadWeights(renderer, tile);
             tile.state = Tile.State.READY;
             uploadsLeft--;
         }
         uploadsLeft = 0;
     }
 
-    private void uploadTile(Renderer renderer, Tile tile) {
+    private void uploadHeights(Renderer renderer, Tile tile) {
         ByteBuffer buffer = uploadImage.getData(0);
         buffer.clear();
         buffer.asFloatBuffer().put(tile.heights);
         renderer.modifyTexture(atlas, uploadImage, getAtlasX(tile.slot), getAtlasY(tile.slot));
         tile.modified = false;
+    }
+
+    private void uploadWeights(Renderer renderer, Tile tile) {
+        if (weightAtlases == null) {
+            return;
+        }
+        int stride = getWeightStride();
+        int mapLength = 4 * stride * stride;
+        for (int map = 0; map < weightAtlases.length; map++) {
+            ByteBuffer buffer = weightUploadImage.getData(0);
+            buffer.clear();
+            buffer.put(tile.weights, map * mapLength, mapLength).flip();
+            renderer.modifyTexture(weightAtlases[map], weightUploadImage,
+                    tile.slot % atlasColumns * stride, tile.slot / atlasColumns * stride);
+        }
     }
 
     // ---- heights ----
@@ -960,7 +1076,7 @@ public class StreamingTerrain extends Node implements Terrain {
         int tileSize = source.getTileSize();
         float[] heights = new float[(tileSize + 3) * (tileSize + 3)];
         if (!source.loadTile(level, x, z, heights)) {
-            Tile tile = new Tile(new TileKey().set(level, x, z), 0, tileSize, patchSize, null);
+            Tile tile = new Tile(new TileKey().set(level, x, z), 0, tileSize, patchSize, 0, null);
             if (level < source.getNumLevels() - 1) {
                 float[] parent = loadHeights(level + 1, x >> 1, z >> 1);
                 float[] parentEdits = new float[parent.length];
@@ -974,6 +1090,78 @@ public class StreamingTerrain extends Node implements Terrain {
         }
         edits.apply(level, x, z, heights);
         return heights;
+    }
+
+    /**
+     * Returns how strong four of the texture layers are at a position, for instance to choose the
+     * sound of footsteps. Needs a weight source.
+     *
+     * @param xz the X and Z coordinates in world space
+     * @param map the index of the alpha map: 0 for the first four layers, 1 for the next four
+     * @return a new color with one layer per channel, or null if no tile has been loaded there
+     */
+    public ColorRGBA getLayerWeights(Vector2f xz, int map) {
+        if (weightSource == null) {
+            throw new IllegalStateException("The terrain has no weight source.");
+        }
+        if (map < 0 || map >= weightSource.getNumMaps()) {
+            throw new IllegalArgumentException("There is no alpha map " + map + ".");
+        }
+        float x = toLocalX(xz.x);
+        float z = toLocalZ(xz.y);
+        Tile tile = findTile(x, z);
+        if (tile == null) {
+            return null;
+        }
+
+        int samples = tile.tileSize * weightSource.getSamplesPerCell();
+        double sampleWidth = (double) (1L << tile.key.level) / weightSource.getSamplesPerCell();
+        float sampleX = (float) (x / sampleWidth - (double) tile.key.x * samples);
+        float sampleZ = (float) (z / sampleWidth - (double) tile.key.z * samples);
+        int column = Math.max(0, Math.min((int) sampleX, samples - 1));
+        int row = Math.max(0, Math.min((int) sampleZ, samples - 1));
+        float fx = sampleX - column;
+        float fz = sampleZ - row;
+        int stride = samples + 3;
+        float[] result = new float[4];
+        for (int i = 0; i < 4; i++) {
+            int index = 4 * ((map * stride + row + (i >> 1) + 1) * stride + column + (i & 1) + 1);
+            float weight = ((i & 1) == 0 ? 1f - fx : fx) * ((i >> 1) == 0 ? 1f - fz : fz) / 255f;
+            for (int channel = 0; channel < 4; channel++) {
+                result[channel] += weight * (tile.weights[index + channel] & 0xFF);
+            }
+        }
+        return new ColorRGBA(result[0], result[1], result[2], result[3]);
+    }
+
+    /**
+     * Loads the strength of the texture layers of a tile. This doesn't depend on which tiles the
+     * terrain has in memory. It may be called from any thread, and blocks until the tile is
+     * loaded. Needs a weight source.
+     *
+     * @param level the level of detail, 0 being the finest
+     * @param x the X coordinate of the tile
+     * @param z the Z coordinate of the tile
+     * @return a new array, laid out as described in
+     *     {@link TerrainWeightSource#loadWeights(int, int, int, byte[])}
+     * @throws IOException if the tile can't be read
+     */
+    public byte[] loadWeights(int level, int x, int z) throws IOException {
+        if (weightSource == null) {
+            throw new IllegalStateException("The terrain has no weight source.");
+        }
+        byte[] weights = new byte[Tile.getNumWeights(weightSource)];
+        if (!weightSource.loadWeights(level, x, z, weights)) {
+            int samples = weightSource.getTileSize() * weightSource.getSamplesPerCell();
+            if (level < source.getNumLevels() - 1) {
+                Tile.interpolateWeights(new TileKey().set(level, x, z),
+                        new TileKey().set(level + 1, x >> 1, z >> 1),
+                        loadWeights(level + 1, x >> 1, z >> 1), weights, samples);
+            } else {
+                Tile.fillFirstLayer(weights, samples);
+            }
+        }
+        return weights;
     }
 
     /**
@@ -1371,6 +1559,7 @@ public class StreamingTerrain extends Node implements Terrain {
 
         OutputCapsule capsule = ex.getCapsule(this);
         capsule.write(source, "tileSource", null);
+        capsule.write(weightSource, "weightSource", null);
         capsule.write(patchSize, "patchSize", DEFAULT_PATCH_SIZE);
         capsule.write(terrainMaterial, "terrainMaterial", null);
         capsule.write(lodDistance, "lodDistance", 6f);
@@ -1400,6 +1589,7 @@ public class StreamingTerrain extends Node implements Terrain {
         super.read(im);
         InputCapsule capsule = im.getCapsule(this);
         source = (TerrainTileSource) capsule.readSavable("tileSource", null);
+        weightSource = (TerrainWeightSource) capsule.readSavable("weightSource", null);
         patchSize = capsule.readInt("patchSize", DEFAULT_PATCH_SIZE);
         terrainMaterial = (Material) capsule.readSavable("terrainMaterial", null);
         lodDistance = capsule.readFloat("lodDistance", 6f);

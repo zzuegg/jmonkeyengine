@@ -1,0 +1,43 @@
+#ifndef __TERRAIN_WEIGHTS_LIB__
+#define __TERRAIN_WEIGHTS_LIB__
+
+// Reads the alpha maps of terrain, which tell how strong each layer is. With STREAMING_WEIGHTS
+// they come from com.jme3.terrain.streaming.StreamingTerrain, in tiles around the camera like
+// its heights. Keep it in sync with StreamingTerrain.slang.
+
+#ifdef STREAMING_WEIGHTS
+    // see StreamingTerrain.glsllib
+    uniform vec4 m_TerrainPatch;
+    uniform vec4 m_TerrainMorph;
+    uniform vec4 m_TerrainCenter;
+    uniform vec4 m_TerrainTexCoord;
+    // texel of the first vertex of the patch at this level of detail (xy) and at the next
+    // coarser one (zw)
+    uniform vec4 m_TerrainWeightAtlas;
+    // 1 / size of the maps (xy), and texels per cell (z)
+    uniform vec4 m_TerrainWeightSize;
+#endif
+
+/**
+ * @param map one of the alpha maps
+ * @param texCoord the texture coordinates of the terrain, without any scale
+ */
+vec4 TerrainWeights_read(sampler2D map, vec2 texCoord) {
+    #ifdef STREAMING_WEIGHTS
+        vec2 position = vec2(texCoord.x - m_TerrainTexCoord.y, m_TerrainTexCoord.z - texCoord.y)
+                / m_TerrainTexCoord.x;
+        // Rounding must not reach into the next tile.
+        vec2 cell = clamp((position - m_TerrainPatch.xy) / m_TerrainPatch.z, 0.0, m_TerrainPatch.w)
+                * m_TerrainWeightSize.z;
+        // The same blend as for the heights
+        float dist = length(vec3(position - m_TerrainCenter.xy, m_TerrainCenter.z));
+        float morph = clamp((dist - m_TerrainMorph.x) * m_TerrainMorph.y, 0.0, 1.0);
+        vec4 fine = textureLod(map, (m_TerrainWeightAtlas.xy + cell + 0.5) * m_TerrainWeightSize.xy, 0.0);
+        vec4 coarse = textureLod(map, (m_TerrainWeightAtlas.zw + 0.5 * cell + 0.5) * m_TerrainWeightSize.xy, 0.0);
+        return mix(fine, coarse, morph);
+    #else
+        return texture2D(map, texCoord);
+    #endif
+}
+
+#endif
