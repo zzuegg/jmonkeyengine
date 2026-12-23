@@ -136,6 +136,8 @@ MaterialDef Unshaded {
             HAS_COLORMAP : ColorMap
             NUM_BONES : NumberOfBones
             INSTANCING : UseInstancing
+            JOINT_PALETTE : JointPalette
+            JOINT_PALETTE_MAP : JointPaletteMap
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
         }
@@ -176,6 +178,8 @@ MaterialDef Unshaded {
             HAS_COLORMAP : ColorMap
             NUM_BONES : NumberOfBones
             INSTANCING : UseInstancing
+            JOINT_PALETTE : JointPalette
+            JOINT_PALETTE_MAP : JointPaletteMap
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
         }
@@ -241,6 +245,8 @@ MaterialDef Unshaded {
             POINTLIGHT : LightViewProjectionMatrix5
             NUM_BONES : NumberOfBones
             INSTANCING : UseInstancing
+            JOINT_PALETTE : JointPalette
+            JOINT_PALETTE_MAP : JointPaletteMap
             BACKFACE_SHADOWS: BackfaceShadows
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
@@ -301,6 +307,8 @@ MaterialDef Unshaded {
             HAS_GLOWCOLOR : GlowColor
             NUM_BONES : NumberOfBones
             INSTANCING : UseInstancing
+            JOINT_PALETTE : JointPalette
+            JOINT_PALETTE_MAP : JointPaletteMap
             HAS_POINTSIZE : PointSize
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
