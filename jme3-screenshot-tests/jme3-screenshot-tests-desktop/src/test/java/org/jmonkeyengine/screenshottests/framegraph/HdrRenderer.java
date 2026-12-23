@@ -204,8 +204,8 @@ final class HdrRenderer {
             app.start();
             result.get(100, TimeUnit.SECONDS);
         } catch (ExecutionException exception) {
+            // So that a test can skip itself from inside the application.
             if (exception.getCause() instanceof TestAbortedException) {
-                // The test doesn't apply to this renderer, which is not a failure.
                 throw (TestAbortedException) exception.getCause();
             }
             throw exception;
