@@ -285,6 +285,22 @@ public class GltfSceneTest {
     }
 
     /**
+     * A material may move its texture although the mesh has no texture coordinates.
+     */
+    @Test
+    public void ignoresTextureTransformWithoutCoordinates() {
+        String png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+        Spatial scene = load("\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}],"
+                + "\"extensionsUsed\":[\"KHR_texture_transform\"],"
+                + "\"images\":[{\"uri\":\"data:image/png;base64," + png + "\"}],\"textures\":[{\"source\":0}],"
+                + "\"materials\":[{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0,"
+                + "\"extensions\":{\"KHR_texture_transform\":{\"scale\":[2,2]}}}}}],"
+                + "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"material\":0}]}],"
+                + "\"accessors\":[{\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"}]");
+        Assertions.assertEquals(3, scene.getVertexCount());
+    }
+
+    /**
      * Colors are in sRGB and other textures are linear, also if they use the same image.
      */
     @Test
