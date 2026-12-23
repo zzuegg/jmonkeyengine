@@ -154,6 +154,7 @@ public final class Session implements PlayerListener {
             e.show(this, alpha, tpf);
         }
         rules.show(this, alpha, tpf);
+        sounds.update(tpf);
         effects.update(tpf);
     }
 
@@ -343,6 +344,10 @@ public final class Session implements PlayerListener {
     /** The camera that shows the level, for things that look different from afar. */
     public Camera getCamera() {
         return camera;
+    }
+
+    public WorldRules getRules() {
+        return rules;
     }
 
     public Quests getQuests() {
