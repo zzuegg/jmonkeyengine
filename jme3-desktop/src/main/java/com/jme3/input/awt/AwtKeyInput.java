@@ -35,6 +35,9 @@ import com.jme3.input.KeyInput;
 import com.jme3.input.RawInputListener;
 import com.jme3.input.event.KeyInputEvent;
 import java.awt.Component;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
+import java.awt.event.FocusListener;
 import java.awt.event.KeyEvent;
 import java.awt.event.KeyListener;
 import java.util.ArrayList;
@@ -57,6 +60,13 @@ public class AwtKeyInput implements KeyInput, KeyListener {
     private final List<KeyInputEvent> eventQueue = new ArrayList<>();
     private RawInputListener listener;
     private Component component;
+    // The keys that are released elsewhere wouldn't be reported.
+    private final FocusListener focusListener = new FocusAdapter() {
+        @Override
+        public void focusLost(FocusEvent evt) {
+            releaseKeys();
+        }
+    };
     private final BitSet keyStateSet = new BitSet(0xFF);
     
     public AwtKeyInput(){
@@ -74,11 +84,24 @@ public class AwtKeyInput implements KeyInput, KeyListener {
         synchronized (eventQueue){
             if (component != null){
                 component.removeKeyListener(this);
+                component.removeFocusListener(focusListener);
                 eventQueue.clear();
                 keyStateSet.clear();
             }
             component = comp;
             component.addKeyListener(this);
+            component.addFocusListener(focusListener);
+        }
+    }
+
+    private void releaseKeys() {
+        synchronized (eventQueue) {
+            for (int code = keyStateSet.nextSetBit(0); code >= 0; code = keyStateSet.nextSetBit(code + 1)) {
+                KeyInputEvent keyEvent = new KeyInputEvent(code, '\0', false, false);
+                keyEvent.setTime(getInputTimeNanos());
+                eventQueue.add(keyEvent);
+            }
+            keyStateSet.clear();
         }
     }
     
