@@ -35,6 +35,7 @@ import com.jme3.export.InputCapsule;
 import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
+import com.jme3.light.AreaLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
 import com.jme3.light.PointLight;
@@ -56,6 +57,9 @@ import java.io.IOException;
  * <p>
  * This is particularly useful for attaching lights to animated characters,
  * moving vehicles, or dynamically controlled objects.
+ * <p>
+ * An {@link AreaLight} takes over the whole rotation, so that it shines along the z axis of the
+ * spatial. The axis settings have no effect on it.
  * </p>
  *
  * @author Tim
@@ -103,7 +107,7 @@ public class LightControl extends AbstractControl {
      *
      * @param light The light to be synced.
      * @throws IllegalArgumentException if the light type is not supported
-     * (only Point, Directional, and Spot lights are supported).
+     * (only Point, Directional, Spot and Area lights are supported).
      */
     public LightControl(Light light) {
         validateSupportedLightType(light);
@@ -116,7 +120,7 @@ public class LightControl extends AbstractControl {
      * @param light The light to be synced.
      * @param controlDir The direction of synchronization (SpatialToLight or LightToSpatial).
      * @throws IllegalArgumentException if the light type is not supported
-     * (only Point, Directional, and Spot lights are supported).
+     * (only Point, Directional, Spot and Area lights are supported).
      */
     public LightControl(Light light, ControlDirection controlDir) {
         validateSupportedLightType(light);
@@ -166,6 +170,7 @@ public class LightControl extends AbstractControl {
             case Point:
             case Directional:
             case Spot:
+            case Area:
                 // These types are supported, validation passes.
                 break;
             default:
@@ -218,6 +223,11 @@ public class LightControl extends AbstractControl {
             SpotLight sl = (SpotLight) light;
             sl.setPosition(worldPosition);
             sl.setDirection(lightDirection);
+
+        } else if (light instanceof AreaLight) {
+            AreaLight area = (AreaLight) light;
+            area.setPosition(worldPosition);
+            area.setRotation(spatial.getWorldRotation());
         }
         vars.release();
     }
@@ -258,6 +268,17 @@ public class LightControl extends AbstractControl {
             }
             translateSpatial = true;
             rotateSpatial = true;
+
+        } else if (light instanceof AreaLight) {
+            AreaLight area = (AreaLight) light;
+            lightPosition.set(area.getPosition());
+            translateSpatial = true;
+            rotation.set(area.getRotation());
+            if (spatial.getParent() != null) {
+                Quaternion parent = vars.quat2.set(spatial.getParent().getWorldRotation()).inverseLocal();
+                rotation.set(parent.multLocal(rotation));
+            }
+            spatial.setLocalRotation(rotation);
         }
 
         // Transform light's world properties to spatial's parent's local space

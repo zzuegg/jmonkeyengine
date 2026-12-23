@@ -1,0 +1,11 @@
+MaterialDef Probe Sky {
+
+    MaterialParameters {
+        Texture2D Texture
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/ProbeSky.frag
+    }
+}
