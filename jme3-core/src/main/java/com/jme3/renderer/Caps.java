@@ -480,6 +480,13 @@ public enum Caps {
     GpuTimerQuery,
 
     /**
+     * The renderer uses Vulkan. It also reports the OpenGL and GLSL versions
+     * whose features it covers, so that existing materials select the same
+     * techniques.
+     */
+    Vulkan,
+
+    /**
      * Supporting working with UniformBufferObject.
      */
     UniformBufferObject,
