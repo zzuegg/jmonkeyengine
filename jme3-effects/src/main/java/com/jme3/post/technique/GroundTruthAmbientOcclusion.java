@@ -76,7 +76,8 @@ import java.util.WeakHashMap;
  * With these techniques, it only darkens ambient light and light probes, as in reality.
  * It also works with any other lighting, including
  * {@link com.jme3.renderer.framegraph.technique.ForwardLighting}. It then darkens the
- * finished image of the opaque scene, including direct light and glowing surfaces.
+ * finished image of the opaque scene, including direct light and glowing surfaces, unless
+ * the materials support {@link #setAmbientShareInAlpha(boolean)}.
  * <p>
  * It measures at half the resolution and only a few directions per pixel. The rest comes
  * from neighboring pixels and earlier frames, which are followed when the camera or
@@ -138,6 +139,7 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
     private Quality quality = Quality.MEDIUM;
     private boolean bentNormals;
     private boolean temporal = true;
+    private boolean ambientShareInAlpha;
     private int maxFrames = 24;
 
     private Format distanceFormat = Format.R32F;
@@ -243,6 +245,27 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
         }
     }
 
+    public boolean isAmbientShareInAlpha() {
+        return ambientShareInAlpha;
+    }
+
+    /**
+     * Darkens only ambient light if the lighting does not read the occlusion itself, as with
+     * {@link com.jme3.renderer.framegraph.technique.ForwardLighting}. For this, the materials
+     * of all opaque objects have to write into the alpha of their color how much of it is
+     * ambient light: 0 is only direct light and glow, which stay as they are, and 1 is only
+     * ambient light. Usual materials write 1, so they get darker as a whole. Afterwards the
+     * alpha is 1. Has no effect if the lighting has used the occlusion.
+     *
+     * @param ambientShareInAlpha true if the materials do so (default false)
+     */
+    public void setAmbientShareInAlpha(boolean ambientShareInAlpha) {
+        if (this.ambientShareInAlpha != ambientShareInAlpha) {
+            this.ambientShareInAlpha = ambientShareInAlpha;
+            invalidate();
+        }
+    }
+
     @Override
     public boolean isSupported(Renderer renderer) {
         EnumSet<Caps> caps = renderer.getCaps();
@@ -295,9 +318,13 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
                 builder.get(FrameKeys.SCENE_DEPTH), null, false);
         FrameTexture color = builder.createTexture("SceneColor with occlusion",
                 TextureDesc.screen(builder.getColorFormat()));
-        builder.addPass("Occlusion apply").write(color).fullscreen(applyMaterial)
+        FramePass pass = builder.addPass("Occlusion apply").write(color).fullscreen(applyMaterial)
                 .texture("Texture", builder.get(FrameKeys.SCENE_COLOR))
-                .texture("Occlusion", occlusion);
+                .texture("Occlusion", occlusion)
+                .param("AmbientShareInAlpha", ambientShareInAlpha);
+        if (ambientShareInAlpha) {
+            pass.texture("Depth", builder.get(FrameKeys.SCENE_DEPTH));
+        }
         builder.publish(FrameKeys.SCENE_COLOR, color);
     }
 
@@ -488,6 +515,7 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
         oc.write(quality, "quality", Quality.MEDIUM);
         oc.write(bentNormals, "bentNormals", false);
         oc.write(temporal, "temporal", true);
+        oc.write(ambientShareInAlpha, "ambientShareInAlpha", false);
     }
 
     @Override
@@ -499,5 +527,6 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
         quality = ic.readEnum("quality", Quality.class, Quality.MEDIUM);
         bentNormals = ic.readBoolean("bentNormals", false);
         temporal = ic.readBoolean("temporal", true);
+        ambientShareInAlpha = ic.readBoolean("ambientShareInAlpha", false);
     }
 }

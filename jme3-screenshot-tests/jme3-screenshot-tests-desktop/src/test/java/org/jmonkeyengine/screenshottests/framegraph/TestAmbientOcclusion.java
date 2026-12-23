@@ -717,4 +717,70 @@ class TestAmbientOcclusion {
             assertTrue(Math.abs(background[i] / background[off] - 1) < 0.001, name + " darkens the background");
         }
     }
+
+    // ------------------------------------------------------------- forward lighting
+
+    /** A floor and a wall without any lighting, whose alpha tells how much of it is ambient light. */
+    private static void addShare(SimpleApplication app, float share) {
+        for (int i = 0; i < 2; i++) {
+            Geometry geometry = add(app, "Share", i == 0 ? new Box(60f, 0.1f, 60f) : new Box(60f, 0.5f, 1f),
+                    0f, i == 0 ? -0.1f : 0.5f, i == 0 ? 0f : -1f);
+            Material material = new Material(app.getAssetManager(), "Common/MatDefs/Misc/Unshaded.j3md");
+            material.setColor("Color", new ColorRGBA(0.5f, 0.5f, 0.5f, share));
+            geometry.setMaterial(material);
+        }
+    }
+
+    /** The alpha of the scene limits the occlusion to ambient light. */
+    @Test
+    void darkensOnlyTheAmbientShare() throws Exception {
+        float[] shares = {1f, 0.5f, 0f};
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (float share : shares) {
+            steps.add(app -> {
+                app.getRootNode().detachAllChildren();
+                addShare(app, share);
+            });
+            repeat(steps, 15);
+        }
+        steps.add(app -> {
+            app.getRootNode().detachAllChildren();
+            addShare(app, 1f);
+            occlusion.setAmbientShareInAlpha(false);
+        });
+        repeat(steps, 15);
+        steps.add(app -> app.getRootNode().detachAllChildren());
+        List<Frame> last = new ArrayList<>();
+        int[] next = new int[1];
+        HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            graph = new FrameGraph(app.getAssetManager());
+            graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, occlusion);
+            app.getViewPort().setPipeline(graph);
+            occlusion.setAmbientShareInAlpha(true);
+            perspective(app.getCamera());
+            look(app.getCamera(), 0.5f, 3f, 5f, 0f, 0.5f, 0f);
+        }, steps, frame -> {
+            if (++next[0] % 16 == 0) {
+                last.add(frame);
+            }
+        });
+        double[] darkening = new double[4];
+        for (int i = 0; i < 4; i++) {
+            Frame frame = last.get(i);
+            for (int y = 0; y < HEIGHT / 2; y++) {
+                for (int x = 0; x < WIDTH; x++) {
+                    darkening[i] += 0.5 - frame.get(x, y, 0);
+                    assertTrue(frame.get(x, y, 3) > 0.99f, "Alpha is " + frame.get(x, y, 3));
+                }
+            }
+            darkening[i] /= WIDTH * HEIGHT / 2;
+            save(frame, "ao-share-" + i);
+        }
+        System.out.printf("ambient share 1: %.5f darker, 0.5: %.5f, 0: %.5f, turned off: %.5f%n", darkening[0],
+                darkening[1], darkening[2], darkening[3]);
+        assertTrue(darkening[0] > 0.005, "No occlusion: " + darkening[0]);
+        assertTrue(Math.abs(darkening[1] / darkening[0] - 0.5) < 0.03, "Half: " + darkening[1]);
+        assertTrue(Math.abs(darkening[2]) < 1e-4, "Direct light is darker by " + darkening[2]);
+        assertTrue(Math.abs(darkening[3] - darkening[0]) < 0.0005, "Turned off: " + darkening[3]);
+    }
 }
