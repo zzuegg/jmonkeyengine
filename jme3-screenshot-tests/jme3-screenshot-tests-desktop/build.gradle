@@ -127,6 +127,27 @@ tasks.register("screenshotTestAngle", Test) {
     configureScreenshotTest(it, "ANGLE_GLES3")
 }
 
+// -Pscreenshot.slangRecord=<file> lists the Slang programs that the tests use, and
+// -Pscreenshot.precompiledSlang=<folder> runs without the compiler, like a phone, with
+// the output of :jme3-slang:precompileShaders.
+void configureSlang(Test task) {
+    task.with {
+        def record = findProperty('screenshot.slangRecord')
+        if (record != null) {
+            systemProperty 'jme3.slang.record', record
+            maxParallelForks = 1
+        }
+        def precompiled = findProperty('screenshot.precompiledSlang')
+        if (precompiled != null) {
+            systemProperty 'jme.screenshot.precompiledSlang', 'true'
+            def compiler = project(':jme3-slang')
+            classpath = files(precompiled) + classpath.filter {
+                !it.toPath().startsWith(compiler.projectDir.toPath())
+            }
+        }
+    }
+}
+
 // Runs the same screenshot tests with the class that calls OpenGL ES on Android (AndroidGL)
 // in place of the desktop one. A small copy of Android's bindings passes the calls to ANGLE.
 // This finds errors in AndroidGL without a device, but says nothing about the drivers of
@@ -137,22 +158,7 @@ tasks.register("screenshotTestAndroidGl", Test) {
     classpath = files(sourceSets.androidGl.output, classpath,
             project(':jme3-android').sourceSets.main.output.classesDirs)
 
-    // -Pscreenshot.slangRecord=<file> lists the Slang programs that the tests use, and
-    // -Pscreenshot.precompiledSlang=<folder> runs without the compiler, like a phone, with
-    // the output of :jme3-slang:precompileShaders.
-    def record = findProperty('screenshot.slangRecord')
-    if (record != null) {
-        systemProperty 'jme3.slang.record', record
-        maxParallelForks = 1
-    }
-    def precompiled = findProperty('screenshot.precompiledSlang')
-    if (precompiled != null) {
-        systemProperty 'jme.screenshot.precompiledSlang', 'true'
-        def compiler = project(':jme3-slang')
-        classpath = files(precompiled) + classpath.filter {
-            !it.toPath().startsWith(compiler.projectDir.toPath())
-        }
-    }
+    configureSlang(it)
 }
 
 // The same for the class that calls OpenGL ES on iOS (IosGL).
@@ -162,6 +168,7 @@ tasks.register("screenshotTestIosGl", Test) {
             project(':jme3-ios').sourceSets.main.output.classesDirs)
     // needs OpenGL ES 3.1
     filter.excludeTestsMatching '*TestStorageBuffers*'
+    configureSlang(it)
 }
 
 // Runs the same screenshot tests with the Vulkan renderer.
