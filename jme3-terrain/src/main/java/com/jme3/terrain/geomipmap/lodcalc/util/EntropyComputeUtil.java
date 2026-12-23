@@ -31,20 +31,11 @@
  */
 package com.jme3.terrain.geomipmap.lodcalc.util;
 
-import com.jme3.bounding.BoundingBox;
-import com.jme3.collision.CollisionResults;
-import com.jme3.math.Matrix4f;
-import com.jme3.math.Ray;
-import com.jme3.math.Vector3f;
 import com.jme3.scene.Mesh;
-import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.VertexBuffer.Type;
-import com.jme3.util.BufferUtils;
+import com.jme3.scene.mesh.IndexBuffer;
 import java.nio.Buffer;
-import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
-import java.nio.IntBuffer;
-import java.nio.ShortBuffer;
 
 /**
  * Computes the entropy value δ (delta) for a given terrain block and
@@ -61,60 +52,60 @@ public class EntropyComputeUtil {
     private EntropyComputeUtil() {
     }
 
-    public static float computeLodEntropy(Mesh terrainBlock, Buffer lodIndices){
-        // Bounding box for the terrain block
-        BoundingBox bbox = (BoundingBox) terrainBlock.getBound();
-
-        // Vertex positions for the block
+    /**
+     * Finds the largest vertical distance between a terrain block in full detail and in a
+     * reduced one. Doesn't change the mesh, which may be drawn at the same time.
+     *
+     * @param terrainBlock a mesh with a square grid of vertices, in rows
+     * @param lodIndices the indices of the reduced detail
+     * @return the distance, in units of the mesh
+     */
+    public static float computeLodEntropy(Mesh terrainBlock, Buffer lodIndices) {
         FloatBuffer positions = terrainBlock.getFloatBuffer(Type.Position);
+        int size = (int) Math.round(Math.sqrt(positions.limit() / 3));
+        IndexBuffer indices = IndexBuffer.wrapIndexBuffer(lodIndices);
+        int step = terrainBlock.getMode() == Mesh.Mode.TriangleStrip ? 1 : 3;
 
-        // Prepare to cast rays
-        Vector3f pos = new Vector3f();
-        Vector3f dir = new Vector3f(0, -1, 0);
-        Ray ray = new Ray(pos, dir);
+        float entropy = 0f;
+        for (int i = 0; i + 2 < indices.size(); i += step) {
+            entropy = Math.max(entropy, computeTriangle(positions, size,
+                    indices.get(i), indices.get(i + 1), indices.get(i + 2)));
+        }
+        return entropy;
+    }
 
-        // Prepare collision results
-        CollisionResults results = new CollisionResults();
-
-        // Set the LOD indices on the block
-        VertexBuffer originalIndices = terrainBlock.getBuffer(Type.Index);
-
-        terrainBlock.clearBuffer(Type.Index);
-        if (lodIndices instanceof IntBuffer)
-            terrainBlock.setBuffer(Type.Index, 3, (IntBuffer)lodIndices);
-        else if (lodIndices instanceof ShortBuffer) {
-            terrainBlock.setBuffer(Type.Index, 3, (ShortBuffer) lodIndices);
-        } else {
-            terrainBlock.setBuffer(Type.Index, 3, (ByteBuffer) lodIndices);
+    /** Compares the triangle with the heights of all vertices that it covers. */
+    private static float computeTriangle(FloatBuffer positions, int size, int a, int b, int c) {
+        int ax = a % size;
+        int az = a / size;
+        int bx = b % size;
+        int bz = b / size;
+        int cx = c % size;
+        int cz = c / size;
+        int area = (bx - ax) * (cz - az) - (cx - ax) * (bz - az);
+        if (area == 0) {
+            // It only connects the parts of a strip.
+            return 0f;
         }
 
-        // Recalculate collision mesh
-        terrainBlock.createCollisionData();
-
-        float entropy = 0;
-        for (int i = 0; i < positions.limit() / 3; i++){
-            BufferUtils.populateFromBuffer(pos, positions, i);
-
-            float realHeight = pos.y;
-
-            pos.addLocal(0, bbox.getYExtent(), 0);
-            ray.setOrigin(pos);
-
-            results.clear();
-            terrainBlock.collideWith(ray, Matrix4f.IDENTITY, bbox, results);
-
-            if (results.size() > 0){
-                Vector3f contactPoint = results.getClosestCollision().getContactPoint();
-                float delta = Math.abs(realHeight - contactPoint.y);
-                entropy = Math.max(delta, entropy);
+        float highest = 0f;
+        for (int z = Math.min(az, Math.min(bz, cz)); z <= Math.max(az, Math.max(bz, cz)); z++) {
+            for (int x = Math.min(ax, Math.min(bx, cx)); x <= Math.max(ax, Math.max(bx, cx)); x++) {
+                float weightA = (float) ((bx - x) * (cz - z) - (cx - x) * (bz - z)) / area;
+                float weightB = (float) ((cx - x) * (az - z) - (ax - x) * (cz - z)) / area;
+                float weightC = (float) ((ax - x) * (bz - z) - (bx - x) * (az - z)) / area;
+                if (weightA >= 0f && weightB >= 0f && weightC >= 0f) {
+                    float height = weightA * getHeight(positions, a) + weightB * getHeight(positions, b)
+                            + weightC * getHeight(positions, c);
+                    highest = Math.max(highest, Math.abs(height - getHeight(positions, z * size + x)));
+                }
             }
         }
+        return highest;
+    }
 
-        // Restore original indices
-        terrainBlock.clearBuffer(Type.Index);
-        terrainBlock.setBuffer(originalIndices);
-
-        return entropy;
+    private static float getHeight(FloatBuffer positions, int vertex) {
+        return positions.get(vertex * 3 + 1);
     }
 
 }

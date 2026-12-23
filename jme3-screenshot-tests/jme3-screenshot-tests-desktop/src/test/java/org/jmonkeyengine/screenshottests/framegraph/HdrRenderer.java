@@ -49,6 +49,8 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import javax.imageio.ImageIO;
 import org.jmonkeyengine.screenshottests.testframework.ContextLoss;
@@ -150,6 +152,7 @@ final class HdrRenderer {
     static void render(int width, int height, Consumer<SimpleApplication> setup,
             List<Consumer<SimpleApplication>> steps, Consumer<Frame> consumer) throws Exception {
         CompletableFuture<Void> result = new CompletableFuture<>();
+        AtomicInteger progress = new AtomicInteger();
         SimpleApplication app = new SimpleApplication(new AppState[0]) {
             private FrameBuffer output;
             private int next;
@@ -182,6 +185,7 @@ final class HdrRenderer {
                 pixels.order(ByteOrder.nativeOrder()).asFloatBuffer().get(frame.rgba);
                 BufferUtils.destroyDirectBuffer(pixels);
                 consumer.accept(frame);
+                progress.incrementAndGet();
                 if (next == steps.size()) {
                     result.complete(null);
                 }
@@ -204,7 +208,7 @@ final class HdrRenderer {
         app.setDisplayFps(false);
         try {
             app.start();
-            result.get(200, TimeUnit.SECONDS);
+            waitFor(result, progress);
         } catch (ExecutionException exception) {
             // So that a test can skip itself from inside the application.
             if (exception.getCause() instanceof TestAbortedException) {
@@ -214,6 +218,21 @@ final class HdrRenderer {
         } finally {
             // Waiting for the context could block forever if a frame has failed.
             app.stop(false);
+        }
+    }
+
+    /** Only gives up when no frame was drawn for a long time, because many frames take long on a slow computer. */
+    private static void waitFor(CompletableFuture<Void> result, AtomicInteger progress) throws Exception {
+        while (true) {
+            int before = progress.get();
+            try {
+                result.get(200, TimeUnit.SECONDS);
+                return;
+            } catch (TimeoutException exception) {
+                if (progress.get() == before) {
+                    throw exception;
+                }
+            }
         }
     }
 }

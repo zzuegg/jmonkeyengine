@@ -175,6 +175,7 @@ class TestVisibilityPlants {
             });
         }
         return HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            TestVisibilityBuffer.requireSupport(app, technique);
             app.setTimer(new SteadyTimer());
             app.getCamera().setFrustumPerspective(45f, (float) WIDTH / HEIGHT, 0.2f, 100f);
             lookAround(app, 0);

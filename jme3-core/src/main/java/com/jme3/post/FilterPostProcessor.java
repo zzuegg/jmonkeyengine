@@ -280,6 +280,9 @@ public class FilterPostProcessor implements SceneProcessor, Savable {
      * @param mat The `Material` to use for rendering the filter.
      */
     private void renderProcessing(Renderer r, FrameBuffer buff, Material mat) {
+        // Binding a framebuffer can reset the viewport, so the camera has to come after it.
+        r.setFrameBuffer(buff);
+
         // Adjust camera and viewport based on target framebuffer
         if (buff == outputBuffer) {
             Camera camera = prepareProcessingCamera(cameraWidth, cameraHeight, left, right, bottom, top);
@@ -301,7 +304,6 @@ public class FilterPostProcessor implements SceneProcessor, Savable {
         fsQuad.setMaterial(mat);
         fsQuad.updateGeometricState();
 
-        r.setFrameBuffer(buff);
         r.clearBuffers(true, true, true); // Clear color, depth, and stencil buffers
         renderManager.renderGeometry(fsQuad);
     }
