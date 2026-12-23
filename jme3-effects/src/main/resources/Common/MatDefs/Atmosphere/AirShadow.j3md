@@ -16,7 +16,6 @@ MaterialDef Air Shadow {
         Vector3 RayCorner
         Vector3 RayRight
         Vector3 RayUp
-        Vector4 DepthToView
         Float CameraHeight
         Float SeaDistance
         // From CloudsResolve.frag
@@ -31,6 +30,10 @@ MaterialDef Air Shadow {
     Technique {
         VertexShader   GLSL300 GLSL150 : Common/MatDefs/Post/Post.vert
         FragmentShader GLSL300 GLSL150 : Common/MatDefs/Atmosphere/AirShadow.frag
+
+        WorldParameters {
+            DepthToDistance
+        }
 
         RenderState {
             DepthTest Off

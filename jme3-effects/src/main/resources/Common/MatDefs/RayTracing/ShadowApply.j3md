@@ -6,7 +6,6 @@ MaterialDef Ray Traced Shadows Apply {
         Texture2D Visibility
         Texture2D Surface
         Texture2D Depth
-        Matrix4 InverseViewProjection
         Int LightCount
         Vector4Array LightPositions
         Float Intensity

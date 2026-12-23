@@ -27,6 +27,8 @@ public static const uint UNSHADED = 1;
 public static const uint PHONG = 2;
 static const uint PACKED = 4;
 static const uint VERTEX_COLOR = 8;
+/** The back looks like the front. */
+public static const uint TWO_SIDED = 16;
 
 struct HitObject {
     /** Where the vertex numbers of the triangles start in m_HitGeometry. */
@@ -165,7 +167,7 @@ public bool isHole(uint object, uint triangle, float2 barycentrics, float width)
 
 /** The surface that a ray hit, without the details of normal maps. */
 public struct HitSurface {
-    /** UNSHADED, PHONG or neither. */
+    /** UNSHADED, PHONG and TWO_SIDED, or none of them. */
     public uint flags;
     public float3 color;
     /** In the space of the mesh, and not always on the side of the ray. */

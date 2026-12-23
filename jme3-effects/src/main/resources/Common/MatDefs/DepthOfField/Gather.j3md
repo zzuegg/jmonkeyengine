@@ -1,0 +1,22 @@
+MaterialDef Depth Of Field Gather {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Back
+        Texture2D Near
+        Texture2D Tiles
+        Float TileSize
+        Int Rings
+        Vector4Array Kernel
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/DepthOfField/Gather.frag
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            RINGS : Rings
+        }
+    }
+}

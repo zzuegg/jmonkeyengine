@@ -33,6 +33,7 @@ package com.jme3.raytracing;
 
 import com.jme3.material.MatParam;
 import com.jme3.material.Material;
+import com.jme3.material.RenderState;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Matrix3f;
@@ -84,6 +85,8 @@ final class HitSurfaces {
     /** Roughness and metallic are the green and blue channels of the same texture. */
     private static final int PACKED = 4;
     private static final int VERTEX_COLOR = 8;
+    /** The back looks like the front. */
+    private static final int TWO_SIDED = 16;
     /** How many frames meshes and materials are kept after their last use. */
     private static final int LIFETIME = 300;
 
@@ -415,8 +418,11 @@ final class HitSurfaces {
                 || Boolean.TRUE.equals(getValue(material, "VertexColor"))) {
             flags |= VERTEX_COLOR;
         }
+        if (material.getAdditionalRenderState().getFaceCullMode() == RenderState.FaceCullMode.Off) {
+            flags |= TWO_SIDED;
+        }
         Texture[] textures = {
-            getTexture(material, "BaseColorMap", "DiffuseMap", "ColorMap"),
+            getTexture(material, "BaseColorMap", "DiffuseMap", "ColorMap", "AlbedoMap_0"),
             getTexture(material, "AlphaMap"),
             packed != null ? packed : getTexture(material, "RoughnessMap"),
             packed != null ? packed : getTexture(material, "MetallicMap"),

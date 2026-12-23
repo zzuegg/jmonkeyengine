@@ -6,6 +6,7 @@
 
 #define CUSTOM_FRAGMENT_OUTPUTS
 #import "Common/ShaderLib/GLSLCompat.glsllib"
+#import "Common/ShaderLib/Depth.glsllib"
 #import "Common/ShaderLib/GBuffer.glsllib"
 #import "Common/ShaderLib/PBR.glsllib"
 
@@ -26,13 +27,13 @@ uniform sampler2D m_AmbientSpecular;
 uniform sampler2D m_SceneColor;
 uniform sampler2D m_BlueNoise;
 uniform mat4 m_ViewProjection;
-uniform mat4 m_InverseViewProjection;
+uniform mat4 g_ProjectionMatrix;
+uniform mat4 g_ViewMatrix;
+uniform vec3 g_CameraPosition;
 /** For parallel cameras, a point in front of the near plane, so that all distances are positive. */
 uniform vec3 m_CameraLocation;
 uniform vec3 m_CameraForward;
-/** The distance is (x * depth + y) / (z * depth + w). */
-uniform vec4 m_DepthToDistance;
-/** From the distances of the lighting to those from m_CameraLocation. */
+/** From the distances of the lighting and the depth buffer to those from m_CameraLocation. */
 uniform float m_DistanceShift;
 uniform int m_Frame;
 uniform int m_MaxSteps;
@@ -49,13 +50,14 @@ const float FARTHEST = 65000.0;
 const float BORDER = 0.1;
 
 float getDistance(float depth) {
-    vec4 m = m_DepthToDistance;
-    return (m.x * depth + m.y) / (m.z * depth + m.w);
+    return Depth_toDistance(depth) + m_DistanceShift;
 }
 
+/** The opposite, also for places in front of the near plane or behind the far plane. */
 float getDepth(float distance) {
-    vec4 m = m_DepthToDistance;
-    return (m.y - m.w * distance) / (m.z * distance - m.x);
+    vec4 m = g_DepthToDistance;
+    distance -= m_DistanceShift;
+    return (m.x - m.z * distance) / (m.w * distance - m.y);
 }
 
 /** Keeps broken colors, for example from normals without a length, out of the history. */
@@ -64,8 +66,7 @@ vec3 makeFinite(vec3 color) {
 }
 
 vec3 getPosition(vec2 place, float depth) {
-    vec4 world = m_InverseViewProjection * vec4(vec3(place, depth) * 2.0 - 1.0, 1.0);
-    return world.xyz / world.w;
+    return Depth_toViewPosition(depth, place, g_ProjectionMatrix) * mat3(g_ViewMatrix) + g_CameraPosition;
 }
 
 /** The same as in RayTracing.slang. */
@@ -152,7 +153,7 @@ float getRoughness(ivec2 pixel, float viewDistance, vec3 normal, float roughness
 vec2 readRange(int level, ivec2 cell) {
     if (level == 0) {
         float depth = texelFetch(m_Depth, cell, 0).r;
-        return vec2(depth >= 1.0 ? FARTHEST : getDistance(depth));
+        return vec2(Depth_isBackground(depth) ? FARTHEST : getDistance(depth));
     } else if (level == 1) {
         return texelFetch(m_DepthRange1, cell, 0).rg;
     } else if (level == 2) {
@@ -286,6 +287,12 @@ vec4 trace(vec3 position, vec3 direction, vec4 plane, out float distance) {
     // The first square must be in the picture.
     from.xy = clamp(from.xy, vec2(0.01), size - 0.01);
     vec3 to = (end.xyz / end.w * 0.5 + 0.5) * vec3(size, 1.0);
+    if (Depth_isReversed()) {
+        // From the distances, because the clip coordinates are not precise enough far away.
+        float distanceBefore = dot(position - m_CameraLocation, m_CameraForward);
+        from.z = getDepth(distanceBefore);
+        to.z = getDepth(distanceBefore + dot(direction, m_CameraForward) * reach);
+    }
     vec3 hit;
     bool isFree;
     if (findHit(from, to - from, direction, plane, hit, isFree)) {
@@ -297,7 +304,7 @@ vec4 trace(vec3 position, vec3 direction, vec4 plane, out float distance) {
         // Where the ray would end after an endless way
         vec2 place = change.xy / change.w * 0.5 + 0.5;
         if (all(greaterThan(place, vec2(0.0))) && all(lessThan(place, vec2(1.0)))
-                && texelFetch(m_Depth, ivec2(place * size), 0).r >= 1.0) {
+                && Depth_isBackground(texelFetch(m_Depth, ivec2(place * size), 0).r)) {
             return vec4(readColor(place), getBorderFade(place));
         }
     }
@@ -310,14 +317,14 @@ void main() {
     outSurface = vec4(0.0);
     float depth = texelFetch(m_Depth, pixel, 0).r;
     vec4 ambient = texelFetch(m_AmbientSpecular, pixel, 0);
-    if (depth >= 1.0 || ambient.a == 0.0) {
+    if (Depth_isBackground(depth) || ambient.a == 0.0) {
         return;
     }
     vec2 place = gl_FragCoord.xy / vec2(textureSize(m_Depth, 0));
     vec3 position = getPosition(place, depth);
     float viewDistance = dot(position - m_CameraLocation, m_CameraForward);
     vec4 material = texelFetch(m_GBufferMaterial, pixel, 0);
-    vec3 view = normalize(getPosition(place, 0.0) - getPosition(place, 0.5));
+    vec3 view = normalize(getPosition(place, Depth_isReversed() ? 1.0 : 0.0) - getPosition(place, 0.5));
     vec3 flatNormal = getFlatNormal(pixel, position, depth, view);
     vec3 normal = GBuffer_unpackNormal(texelFetch(m_Normals, pixel, 0).rg);
     // Meshes can have normals without a length, which would spread through the history.

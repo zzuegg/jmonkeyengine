@@ -12,7 +12,6 @@ MaterialDef Clouds Composite {
         Vector3 RayCorner
         Vector3 RayRight
         Vector3 RayUp
-        Vector4 DepthToView
         Texture2D CloudColor -LINEAR
         Texture2D CloudDistance -LINEAR
         Float UnitsPerKilometer
@@ -21,6 +20,10 @@ MaterialDef Clouds Composite {
     Technique {
         VertexShader   GLSL300 GLSL150 : Common/MatDefs/Post/Post.vert
         FragmentShader GLSL300 GLSL150 : Common/MatDefs/Atmosphere/CloudsComposite.frag
+
+        WorldParameters {
+            DepthToDistance
+        }
 
         Defines {
             BOUND_DRAW_BUFFER : BoundDrawBuffer

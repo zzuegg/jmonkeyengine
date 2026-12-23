@@ -4,6 +4,7 @@
 
 #define CUSTOM_FRAGMENT_OUTPUTS
 #import "Common/ShaderLib/GLSLCompat.glsllib"
+#import "Common/ShaderLib/Depth.glsllib"
 #import "Common/ShaderLib/GBuffer.glsllib"
 
 layout(location = 0) out vec4 outSignal;
@@ -22,7 +23,9 @@ uniform sampler2D m_PreviousLength;
 uniform sampler2D m_PreviousRecent;
 uniform sampler2D m_Depth;
 uniform sampler2D m_Velocity;
-uniform mat4 m_InverseViewProjection;
+uniform mat4 g_ProjectionMatrix;
+uniform mat4 g_ViewMatrix;
+uniform vec3 g_CameraPosition;
 uniform vec3 m_PreviousLocation;
 uniform vec3 m_PreviousForward;
 uniform bool m_HistoryValid;
@@ -137,9 +140,8 @@ void main() {
     vec3 normal = GBuffer_unpackNormal(surface.yz);
 
     float depth = texelFetch(m_Depth, pixel, 0).r;
-    vec4 world = m_InverseViewProjection * vec4(texCoord * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
-    world.xyz /= world.w;
-    float expectedDistance = dot(world.xyz - m_PreviousLocation, m_PreviousForward);
+    vec3 world = Depth_toViewPosition(depth, texCoord, g_ProjectionMatrix) * mat3(g_ViewMatrix) + g_CameraPosition;
+    float expectedDistance = dot(world - m_PreviousLocation, m_PreviousForward);
     vec2 place = texCoord - texelFetch(m_Velocity, pixel, 0).rg + m_JitterChange;
 
     // What the surroundings look like now, and what they looked like in the history. Both

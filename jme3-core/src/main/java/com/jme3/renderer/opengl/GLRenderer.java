@@ -99,6 +99,8 @@ public final class GLRenderer implements Renderer {
     private final IntBuffer intBuf1 = BufferUtils.createIntBuffer(1);
     private final IntBuffer intBuf16 = BufferUtils.createIntBuffer(16);
     private final RenderContext context = new RenderContext();
+    private float depthRangeStart = 0f;
+    private float depthRangeEnd = 1f;
     private final boolean[] vertexAttribDivisorsInvalid = new boolean[context.boundAttribs.length];
     /** Which part of its buffer each attribute slot reads, for example the row of a matrix. */
     private final int[] boundAttribParts = new int[context.boundAttribs.length];
@@ -200,6 +202,7 @@ public final class GLRenderer implements Renderer {
     private int vpX, vpY, vpW, vpH;
     private int clipX, clipY, clipW, clipH;
     private int defaultAnisotropicFilter = 1;
+    private float textureLodBias;
     private boolean linearizeSrgbImages;
 
     /**
@@ -792,6 +795,11 @@ public final class GLRenderer implements Renderer {
             caps.add(Caps.SrgbWriteControl);
         }
 
+        if (glext != null && glext.hasClipControl() && caps.contains(Caps.FloatDepthBuffer)
+                && (caps.contains(Caps.OpenGL45) || hasAnyExtension("GL_ARB_clip_control", "GL_EXT_clip_control"))) {
+            caps.add(Caps.ReversedDepth);
+        }
+
         // Supports seamless cubemap
         if (hasExtension("GL_ARB_seamless_cube_map") || caps.contains(Caps.OpenGL32)) {
             caps.add(Caps.SeamlessCubemap);
@@ -1044,6 +1052,11 @@ public final class GLRenderer implements Renderer {
         gl.glColorMask(true, true, true, true);
         gl.glDisable(GL.GL_POLYGON_OFFSET_FILL);
         gl.glPolygonOffset(0f, 0f);
+        if (context.reversedDepth) {
+            glext.glClipControl(GLExt.GL_LOWER_LEFT, GLExt.GL_NEGATIVE_ONE_TO_ONE);
+            glext.glClearDepth(1f);
+            gl.glDepthRange(depthRangeStart, depthRangeEnd);
+        }
         gl.glDisable(GL.GL_CULL_FACE);
         gl.glCullFace(GL.GL_BACK);
         gl.glDisable(GL.GL_BLEND);
@@ -1114,7 +1127,46 @@ public final class GLRenderer implements Renderer {
      \*********************************************************************/
     @Override
     public void setDepthRange(float start, float end) {
-        gl.glDepthRange(start, end);
+        depthRangeStart = start;
+        depthRangeEnd = end;
+        if (context.reversedDepth) {
+            gl.glDepthRange(1f - end, 1f - start);
+        } else {
+            gl.glDepthRange(start, end);
+        }
+    }
+
+    @Override
+    public void setReversedDepth(boolean reversed) {
+        if (reversed == context.reversedDepth) {
+            return;
+        }
+        if (!caps.contains(Caps.ReversedDepth)) {
+            throw new UnsupportedOperationException("This renderer does not support a reversed depth buffer");
+        }
+        context.reversedDepth = reversed;
+        glext.glClipControl(GLExt.GL_LOWER_LEFT, reversed ? GLExt.GL_ZERO_TO_ONE : GLExt.GL_NEGATIVE_ONE_TO_ONE);
+        glext.glClearDepth(reversed ? 0f : 1f);
+        setDepthRange(depthRangeStart, depthRangeEnd);
+        gl.glDepthFunc(convertDepthFunction(context.depthFunc));
+        if (context.polyOffsetEnabled) {
+            setPolygonOffset(context.polyOffsetFactor, context.polyOffsetUnits);
+        }
+    }
+
+    private int convertDepthFunction(TestFunction function) {
+        if (context.reversedDepth) {
+            function = function.mirrored();
+        }
+        return convertTestFunction(function);
+    }
+
+    private void setPolygonOffset(float factor, float units) {
+        if (context.reversedDepth) {
+            gl.glPolygonOffset(-factor, -units);
+        } else {
+            gl.glPolygonOffset(factor, units);
+        }
     }
 
     @Override
@@ -1196,7 +1248,7 @@ public final class GLRenderer implements Renderer {
             context.depthTestEnabled = false;
         }
         if (state.isDepthTest() && state.getDepthFunc() != context.depthFunc) {
-            gl.glDepthFunc(convertTestFunction(state.getDepthFunc()));
+            gl.glDepthFunc(convertDepthFunction(state.getDepthFunc()));
             context.depthFunc = state.getDepthFunc();
         }
 
@@ -1219,7 +1271,7 @@ public final class GLRenderer implements Renderer {
         if (state.isPolyOffset()) {
             if (!context.polyOffsetEnabled) {
                 gl.glEnable(GL.GL_POLYGON_OFFSET_FILL);
-                gl.glPolygonOffset(state.getPolyOffsetFactor(),
+                setPolygonOffset(state.getPolyOffsetFactor(),
                         state.getPolyOffsetUnits());
                 context.polyOffsetEnabled = true;
                 context.polyOffsetFactor = state.getPolyOffsetFactor();
@@ -1227,7 +1279,7 @@ public final class GLRenderer implements Renderer {
             } else {
                 if (state.getPolyOffsetFactor() != context.polyOffsetFactor
                         || state.getPolyOffsetUnits() != context.polyOffsetUnits) {
-                    gl.glPolygonOffset(state.getPolyOffsetFactor(),
+                    setPolygonOffset(state.getPolyOffsetFactor(),
                             state.getPolyOffsetUnits());
                     context.polyOffsetFactor = state.getPolyOffsetFactor();
                     context.polyOffsetUnits = state.getPolyOffsetUnits();
@@ -3160,6 +3212,44 @@ public final class GLRenderer implements Renderer {
         readFrameBufferWithGLFormat(fb, byteBuf, glFormat.format, glFormat.dataType);
     }
 
+    @Override
+    public PixelReader createPixelReader() {
+        return caps.contains(Caps.OpenGL32) || caps.contains(Caps.OpenGLES30)
+                ? new GLPixelReader(this, gl, glext) : null;
+    }
+
+    /** Creates a buffer without contents, which is deleted together with the other objects. */
+    void createPixelBuffer(BufferObject buffer) {
+        intBuf1.clear();
+        gl.glGenBuffers(intBuf1);
+        buffer.setId(intBuf1.get(0));
+        objManager.registerObject(buffer);
+    }
+
+    /**
+     * Starts to copy all pixels of a frame buffer into a buffer.
+     *
+     * @param bufferId the buffer
+     * @param newSize the number of bytes that the buffer has to get first, or 0 if it is large
+     *     enough
+     */
+    void readPixels(FrameBuffer fb, Image.Format format, int bufferId, int newSize) {
+        GLImageFormat glFormat = texUtil.getImageFormatWithError(format, false);
+        FrameBuffer previous = context.boundFB;
+        setFrameBuffer(fb);
+        gl.glBindBuffer(GLExt.GL_PIXEL_PACK_BUFFER_ARB, bufferId);
+        try {
+            if (newSize > 0) {
+                gl.glBufferData(GLExt.GL_PIXEL_PACK_BUFFER_ARB, newSize, GL.GL_STREAM_READ);
+            }
+            gl.glReadPixels(0, 0, fb.getWidth(), fb.getHeight(), glFormat.format, glFormat.dataType, 0L);
+        } finally {
+            // Other reads would write into the buffer.
+            gl.glBindBuffer(GLExt.GL_PIXEL_PACK_BUFFER_ARB, 0);
+        }
+        setFrameBuffer(previous);
+    }
+
     private void deleteRenderBuffer(RenderBuffer rb) {
         int id = rb.getId();
         if (id == -1 || rb.getTexture() != null) {
@@ -3357,6 +3447,13 @@ public final class GLRenderer implements Renderer {
             // Relative to GL_TEXTURE_BASE_LEVEL
             gl.glTexParameterf(target, GL2.GL_TEXTURE_MIN_LOD, minLod);
             curState.minLod = minLod;
+        }
+
+        float lodBias = haveMips && textureLodBias != 0f && TextureUtil.takesLodBias(tex) ? textureLodBias : 0f;
+        if (curState.lodBias != lodBias) {
+            bindTextureAndUnit(target, image, unit);
+            gl.glTexParameterf(target, GL2.GL_TEXTURE_LOD_BIAS, lodBias);
+            curState.lodBias = lodBias;
         }
 
         switch (tex.getType()) {
@@ -4774,6 +4871,21 @@ public final class GLRenderer implements Renderer {
     @Override
     public int getDefaultAnisotropicFilter() {
         return this.defaultAnisotropicFilter;
+    }
+
+    @Override
+    public void setTextureLodBias(float bias) {
+        if (!(bias >= -4f && bias < 4f)) {
+            throw new IllegalArgumentException("bias must be from -4 to less than 4: " + bias);
+        }
+        if (gl2 != null && !(gl instanceof GLES_30)) {
+            textureLodBias = bias;
+        }
+    }
+
+    @Override
+    public float getTextureLodBias() {
+        return textureLodBias;
     }
 
     /**
