@@ -325,6 +325,87 @@ class FrameGraphTest {
     }
 
     @Test
+    void samplesAreResolvedAfterAllObjects() {
+        graph.setSamples(4);
+        render();
+        assertEquals(Arrays.asList("Opaque", "Sky", "Transparent", "Resolve SceneColor"), passNames());
+        assertEquals(2, textureCount(), "samples of color and depth");
+        assertNull(renderer.bound);
+
+        graph.setSamples(1);
+        render();
+        assertEquals(Arrays.asList("Opaque", "Sky", "Transparent"), passNames());
+    }
+
+    @Test
+    void samplesAreResolvedWhereATechniqueReadsThem() {
+        graph.setSamples(4);
+        List<Integer> samples = new ArrayList<>();
+        // Reads the depth, but does not touch the image.
+        graph.setTechnique(RenderSlots.SUBSURFACE_SCATTERING, new TestTechnique(b -> {
+            FrameTexture out = b.createTexture("Out", COLOR);
+            FramePass pass = b.addPass("Measure").write(out).keep();
+            FrameTexture depth = b.get(FrameKeys.SCENE_DEPTH);
+            samples.add(depth.getDesc().getSamples());
+            pass.read(depth).execute(context -> { });
+        }));
+        render();
+        assertEquals(Arrays.asList("Opaque", "Sky", "Resolve SceneDepth", "Measure", "Transparent",
+                "Resolve SceneColor"), passNames());
+
+        // Transparent objects have to be drawn over the result of this one.
+        graph.setTechnique(RenderSlots.ATMOSPHERE, effect("Fog"));
+        samples.clear();
+        render();
+        assertEquals(Arrays.asList("Opaque", "Sky", "Resolve SceneColor", "Resolve SceneDepth", "Measure", "Fog",
+                "Transparent", "Present"), passNames());
+        assertEquals(Arrays.asList(1), samples);
+    }
+
+    @Test
+    void depthIsResolvedAgainAfterMoreObjects() {
+        graph.setSamples(4);
+        List<FrameTexture> depths = new ArrayList<>();
+        for (RenderSlot slot : Arrays.asList(RenderSlots.SUBSURFACE_SCATTERING, RenderSlots.EFFECTS)) {
+            graph.setTechnique(slot, new TestTechnique(b -> {
+                FrameTexture depth = b.get(FrameKeys.SCENE_DEPTH);
+                depths.add(depth);
+                b.addPass("Measure").read(depth).keep().execute(context -> { });
+            }));
+        }
+        render();
+        assertEquals(Arrays.asList("Opaque", "Sky", "Resolve SceneDepth", "Measure", "Transparent",
+                "Resolve SceneColor", "Resolve SceneDepth", "Measure"), passNames());
+        assertNotSame(depths.get(0), depths.get(1));
+    }
+
+    @Test
+    void skyIsPartOfTheFirstImageThatIsRead() {
+        graph.setSamples(4);
+        graph.setTechnique(RenderSlots.SUBSURFACE_SCATTERING, effect("Early"));
+        render();
+        assertEquals(Arrays.asList("Opaque", "Sky", "Resolve SceneColor", "Early", "Transparent", "Present"),
+                passNames().stream().filter(name -> !name.equals("Resolve SceneDepth"))
+                        .collect(java.util.stream.Collectors.toList()));
+    }
+
+    @Test
+    void samplesDependOnTheHardware() {
+        graph.setSamples(16);
+        renderer.getLimits().put(Limits.DepthTextureSamples, 8);
+        int[] samples = {0};
+        graph.setTechnique(RenderSlots.EFFECTS, new TestTechnique(b -> samples[0] = b.getSamples()));
+        render();
+        assertEquals(8, samples[0]);
+        renderer.missing.add(Caps.TextureMultisample);
+        graph.setSamples(4);
+        render();
+        assertEquals(1, samples[0]);
+        assertEquals(4, graph.getSamples());
+        assertThrows(IllegalArgumentException.class, () -> graph.setSamples(3));
+    }
+
+    @Test
     void overlayViewPortIsBlendedWithTheOutput() {
         Material material = blitMaterial();
         graph.setTechnique(RenderSlots.TONE_MAPPING, new TestTechnique(b -> {
@@ -650,11 +731,13 @@ class FrameGraphTest {
     @Test
     void savedGraphKeepsItsSetup() {
         graph.setRenderScale(0.75f);
+        graph.setSamples(4);
         graph.addSlotBefore(RenderSlots.BLOOM, new RenderSlot("Custom"));
         graph.getTechnique(RenderSlots.SKY).setEnabled(false);
         graph.setTechnique(RenderSlots.TRANSPARENCY, null);
         FrameGraph loaded = BinaryExporter.saveAndLoad(assetManager, graph);
         assertEquals(0.75f, loaded.getRenderScale());
+        assertEquals(4, loaded.getSamples());
         assertEquals(graph.getSlots(), loaded.getSlots());
         assertEquals(ForwardLighting.class, loaded.getTechnique(RenderSlots.LIGHTING).getClass());
         assertFalse(loaded.getTechnique(BucketSky.class).isEnabled());

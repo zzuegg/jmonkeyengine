@@ -83,6 +83,26 @@ public interface Renderer {
     public EnumMap<Limits, Integer> getLimits();
 
     /**
+     * Finds how many samples per pixel a texture gets that is drawn to. Graphics cards don't
+     * support every number, and it can depend on the format.
+     *
+     * @param format the format of the texture (not null)
+     * @param samples the wanted number (&ge;1)
+     * @return the number to use, 1 if the format can't have several
+     */
+    public default int getTextureSamples(Format format, int samples) {
+        int result = samples;
+        for (Limits limit : new Limits[]{Limits.FrameBufferSamples,
+            format.isDepthFormat() ? Limits.DepthTextureSamples : Limits.ColorTextureSamples}) {
+            Integer most = getLimits().get(limit);
+            while (most != null && result > Math.max(1, most)) {
+                result /= 2;
+            }
+        }
+        return Math.max(1, result);
+    }
+
+    /**
      * Copies the render statistics.
      *
      * <p>The statistics allow tracking of how data

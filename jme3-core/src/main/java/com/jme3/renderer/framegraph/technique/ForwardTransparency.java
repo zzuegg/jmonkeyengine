@@ -157,9 +157,7 @@ public class ForwardTransparency extends RenderTechnique {
         IlluminationGrid illumination = builder.find(FrameKeys.GLOBAL_ILLUMINATION);
         PassExecutor lit = illumination == null ? draw : context -> illumination.render(context, draw);
         FogGrid fog = builder.find(FrameKeys.FOG_GRID);
-        FramePass pass = builder.addPass("Transparent")
-                .modify(builder.get(FrameKeys.SCENE_COLOR))
-                .modify(builder.get(FrameKeys.SCENE_DEPTH))
+        FramePass pass = builder.addScenePass("Transparent")
                 .execute(fog == null ? lit : context -> fog.render(context, lit));
         if (fog != null) {
             pass.read(fog.getTexture());

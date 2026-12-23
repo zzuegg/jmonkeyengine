@@ -32,7 +32,6 @@
 package com.jme3.renderer.framegraph.technique;
 
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
-import com.jme3.renderer.framegraph.FrameKeys;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
@@ -45,9 +44,6 @@ public class BucketSky extends RenderTechnique {
 
     @Override
     protected void build(FrameGraphBuilder builder) {
-        builder.addPass("Sky")
-                .modify(builder.get(FrameKeys.SCENE_COLOR))
-                .modify(builder.get(FrameKeys.SCENE_DEPTH))
-                .execute(context -> context.renderQueue(Bucket.Sky));
+        builder.addScenePass("Sky").execute(context -> context.renderQueue(Bucket.Sky));
     }
 }
