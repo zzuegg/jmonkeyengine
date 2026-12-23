@@ -37,6 +37,7 @@ public class SceneGraphThreadWarden {
     }
 
     private static final Object WHOLE_SCENE = new Object();
+    private static final Object NOTHING = new Object();
 
     /**
      * The part of the scene that each thread may currently modify in a parallel update: a spatial, WHOLE_SCENE, or null.
@@ -146,6 +147,13 @@ public class SceneGraphThreadWarden {
         Thread restrictingThread = spatialsThatAreMainThreadReserved.get(spatial);
         if(restrictingThread!=null){
             Object permit = PERMIT.get();
+            if(permit == NOTHING){
+                String message = "The spatial " + spatial + " was mutated during a parallel update of an app state that did not declare to write to the scene.";
+                IllegalThreadSceneGraphMutation ex = new IllegalThreadSceneGraphMutation(message);
+                logger.log(Level.WARNING, message, ex);
+
+                throw ex;
+            }
             boolean permitted = permit != null && ParallelExecutor.getOwnerThread() == restrictingThread;
             if(permitted && permit instanceof Spatial && permit != spatial && !(permit instanceof Node && spatial.hasAncestor((Node) permit))){
                 String message = "The spatial " + spatial + " was mutated during a parallel update of " + permit + ". Parallel updates must only modify the updated spatial and its descendants.";
@@ -193,7 +201,16 @@ public class SceneGraphThreadWarden {
     }
 
     /**
-     * Ends the effect of {@link #permitBranch(com.jme3.scene.Spatial)} or {@link #permitAll()}.
+     * Declares that the current thread is not going to modify any scene that is reserved for a thread. For use by the engine.
+     *
+     * @return the previous state, to be passed to {@link #restorePermit(java.lang.Object)}
+     */
+    public static Object permitNothing(){
+        return setPermit(NOTHING);
+    }
+
+    /**
+     * Ends the effect of {@link #permitBranch(com.jme3.scene.Spatial)} {@link #permitAll()} or {@link #permitNothing()}.
      *
      * @param previousPermit the return value of the method whose effect to end
      */

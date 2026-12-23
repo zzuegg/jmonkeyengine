@@ -31,6 +31,13 @@
  */
 package com.jme3.scene;
 
+import com.jme3.anim.AnimClip;
+import com.jme3.anim.AnimComposer;
+import com.jme3.anim.AnimTrack;
+import com.jme3.anim.Armature;
+import com.jme3.anim.Joint;
+import com.jme3.anim.SkinningControl;
+import com.jme3.anim.TransformTrack;
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.DesktopAssetManager;
 import com.jme3.bounding.BoundingSphere;
@@ -135,6 +142,69 @@ public class ParallelSceneUpdateTest {
             names.add(light.getName());
         }
         return names;
+    }
+
+    /**
+     * Animated clones, which share their animation data, end up in the same pose
+     * as with sequential updates.
+     */
+    @Test
+    public void testAnimatedClones() {
+        for (int run = 0; run < 20; run++) {
+            Node sequential = createCharacters();
+            Node parallel = createCharacters();
+            parallel.setUpdateExecutor(executor);
+            for (int frame = 0; frame < 10; frame++) {
+                sequential.updateLogicalState(0.07f);
+                parallel.updateLogicalState(0.07f);
+                sequential.updateGeometricState();
+                parallel.updateGeometricState();
+                assertSameState(sequential, parallel);
+            }
+            Node hand = (Node) ((Node) parallel.getChild(5)).getChild(0);
+            Assertions.assertNotEquals(Quaternion.IDENTITY, hand.getWorldRotation());
+        }
+    }
+
+    private static Node createCharacters() {
+        int frames = 20;
+        float[] times = new float[frames];
+        Vector3f[] translations = new Vector3f[frames];
+        Quaternion[] rotations = new Quaternion[frames];
+        for (int i = 0; i < frames; i++) {
+            times[i] = i * 0.1f;
+            translations[i] = new Vector3f(0, 1, i);
+            rotations[i] = new Quaternion().fromAngles(i * 0.05f, 0, 0);
+        }
+        Joint[] joints = new Joint[30];
+        AnimTrack<?>[] tracks = new AnimTrack<?>[joints.length];
+        for (int i = 0; i < joints.length; i++) {
+            joints[i] = new Joint("joint" + i);
+            if (i > 0) {
+                joints[i - 1].addChild(joints[i]);
+            }
+            tracks[i] = new TransformTrack(joints[i], times, translations, rotations, null);
+        }
+        AnimClip clip = new AnimClip("clip");
+        clip.setTracks(tracks);
+        AnimComposer composer = new AnimComposer();
+        composer.addAnimClip(clip);
+        Node character = new Node("character");
+        character.addControl(composer);
+        SkinningControl skinning = new SkinningControl(new Armature(joints));
+        character.addControl(skinning);
+        skinning.getAttachmentsNode("joint29");
+
+        Node root = new Node("root");
+        for (int i = 0; i < 50; i++) {
+            Node clone = (Node) character.clone();
+            AnimComposer cloned = clone.getControl(AnimComposer.class);
+            cloned.setCurrentAction("clip");
+            cloned.setTime(i * 0.03);
+            Assertions.assertTrue(cloned.canUpdateInParallel());
+            root.attachChild(clone);
+        }
+        return root;
     }
 
     /**
