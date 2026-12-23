@@ -1,0 +1,6 @@
+Material Green : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.06 0.33 0.06 1.0
+        Roughness : 0.32
+    }
+}
