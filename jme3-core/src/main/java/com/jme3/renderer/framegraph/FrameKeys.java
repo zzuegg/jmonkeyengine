@@ -186,6 +186,12 @@ public final class FrameKeys {
      */
     public static final FrameKey<LampShadowMaps> LAMP_SHADOWS =
             FrameKey.of("LampShadows", LampShadowMaps.class);
+    /**
+     * The light probes of the scene, for lighting that chooses them for each pixel. See
+     * {@link ReflectionProbes}.
+     */
+    public static final FrameKey<ReflectionProbes> LOCAL_REFLECTIONS =
+            FrameKey.of("LocalReflections", ReflectionProbes.class);
 
     private FrameKeys() {
     }
