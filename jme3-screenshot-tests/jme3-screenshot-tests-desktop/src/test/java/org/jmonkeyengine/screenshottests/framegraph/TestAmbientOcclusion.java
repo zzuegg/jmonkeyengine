@@ -35,6 +35,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.app.SimpleApplication;
 import com.jme3.asset.AssetManager;
+import com.jme3.light.DirectionalLight;
+import com.jme3.light.LightProbe;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
@@ -42,6 +44,7 @@ import com.jme3.math.Vector3f;
 import com.jme3.post.technique.GroundTruthAmbientOcclusion;
 import com.jme3.post.technique.GroundTruthAmbientOcclusion.Quality;
 import com.jme3.renderer.Camera;
+import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameKey;
@@ -51,8 +54,10 @@ import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.framegraph.TextureDesc;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
+import com.jme3.renderer.framegraph.technique.ForwardLighting;
 import com.jme3.renderer.framegraph.technique.GBufferGeometry;
 import com.jme3.scene.Geometry;
+import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
 import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Cylinder;
@@ -99,7 +104,7 @@ class TestAmbientOcclusion {
         }
 
         @Override
-        protected void initialize(AssetManager assetManager, com.jme3.renderer.RenderManager renderManager) {
+        protected void initialize(AssetManager assetManager, RenderManager renderManager) {
             material = new Material(assetManager, "Common/MatDefs/FrameGraph/Present.j3md");
         }
 
@@ -123,13 +128,13 @@ class TestAmbientOcclusion {
     private void useGBuffer(boolean gBuffer) {
         graph.setTechnique(RenderSlots.GEOMETRY, gBuffer ? new GBufferGeometry() : null);
         graph.setTechnique(RenderSlots.LIGHTING, gBuffer ? new DeferredLighting()
-                : new com.jme3.renderer.framegraph.technique.ForwardLighting());
+                : new ForwardLighting());
     }
 
-    private static Geometry add(SimpleApplication app, String name, com.jme3.scene.Mesh mesh, float x, float y, float z) {
+    private static Geometry add(SimpleApplication app, String name, Mesh mesh, float x, float y, float z) {
         Geometry geometry = new Geometry(name, mesh);
         Material material = new Material(app.getAssetManager(), "Common/MatDefs/Light/PBRLighting.j3md");
-        material.setColor("BaseColor", ColorRGBA.White);
+        material.setColor("BaseColor", ColorRGBA.Gray);
         material.setFloat("Metallic", 0f);
         material.setFloat("Roughness", 1f);
         geometry.setMaterial(material);
@@ -277,7 +282,7 @@ class TestAmbientOcclusion {
         Camera[] camera = new Camera[1];
         List<Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
             occlusion.setBentNormals(true);
-            occlusion.setRadius(1000f);
+            occlusion.setRadius(20f);
             start(app, FrameKeys.BENT_NORMALS);
             perspective(app.getCamera());
             look(app.getCamera(), 0f, 1.5f, 3f, 0f, 0f, 0f);
@@ -289,7 +294,7 @@ class TestAmbientOcclusion {
         for (int i : new int[]{31, 63, 64}) {
             Vector3f mean = new Vector3f();
             for (float x = -0.5f; x <= 0.5f; x += 0.01f) {
-                Vector3f screen = camera[0].getScreenCoordinates(new Vector3f(x, 0f, 0.03f));
+                Vector3f screen = camera[0].getScreenCoordinates(new Vector3f(x, 0f, 0.15f));
                 float nx = frames.get(i).get((int) screen.x, (int) screen.y, 0);
                 float ny = frames.get(i).get((int) screen.x, (int) screen.y, 1);
                 mean.addLocal(unpack(nx, ny));
@@ -320,7 +325,7 @@ class TestAmbientOcclusion {
 
     private void createObjects(SimpleApplication app) {
         add(app, "Floor", new Box(30f, 0.1f, 30f), 0f, -0.1f, 0f);
-        add(app, "Wall", new Box(30f, 3f, 0.5f), 0f, 3f, -4f);
+        add(app, "Wall", new Box(30f, 2f, 0.5f), 0f, 2f, -4f);
         for (int i = 0; i < 7; i++) {
             add(app, "Box", new Box(0.3f, 0.2f + 0.15f * i, 0.3f), i * 1.1f - 3.5f, 0.2f + 0.15f * i, -2.8f);
             add(app, "Ball", new Sphere(24, 32, 0.35f), i * 1.1f - 3.3f, 0.35f, 0f);
@@ -361,6 +366,11 @@ class TestAmbientOcclusion {
     /** Runs a sequence, then lets a reference converge at its end. Returns the last frames of both. */
     private Frame[] compareWithReference(String name, Consumer<SimpleApplication> setup, int frames,
             Consumer<Integer> animation) throws Exception {
+        return compareWithReference(name, FrameKeys.AMBIENT_OCCLUSION, setup, frames, animation);
+    }
+
+    private Frame[] compareWithReference(String name, FrameKey<FrameTexture> shown,
+            Consumer<SimpleApplication> setup, int frames, Consumer<Integer> animation) throws Exception {
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         for (int i = 0; i < frames; i++) {
             int frame = i;
@@ -371,7 +381,7 @@ class TestAmbientOcclusion {
         Frame[] result = new Frame[3];
         int[] next = new int[1];
         HdrRenderer.render(WIDTH, HEIGHT, app -> {
-            start(app, FrameKeys.AMBIENT_OCCLUSION);
+            start(app, shown);
             createObjects(app);
             perspective(app.getCamera());
             look(app.getCamera(), 0f, 3f, 6f, 0f, 0.5f, -1f);
@@ -401,8 +411,8 @@ class TestAmbientOcclusion {
     void stillImageDoesNotFlicker() throws Exception {
         Frame[] frames = compareWithReference("still", app -> { }, 40, frame -> { });
         StringBuilder problems = new StringBuilder();
-        check(problems, "still, flicker", difference(frames[0], frames[1], 0, 0), 0.003, 0.03);
-        check(problems, "still, noise", difference(frames[1], frames[2], 0, 0), 0.02, 0.12);
+        check(problems, "still, flicker", difference(frames[0], frames[1], 0, 0), 0.002, 0.02);
+        check(problems, "still, noise", difference(frames[1], frames[2], 0, 0), 0.017, 0.09);
         assertTrue(problems.length() == 0, problems.toString());
     }
 
@@ -414,7 +424,7 @@ class TestAmbientOcclusion {
             look(camera[0], -1f + t, 2.5f, 6f - 0.5f * t, 0.3f * t, 0.5f, -1f);
         });
         StringBuilder problems = new StringBuilder();
-        check(problems, "moving camera", difference(frames[1], frames[2], 0, 0), 0.03, 0.2);
+        check(problems, "moving camera", difference(frames[1], frames[2], 0, 0), 0.024, 0.14);
         assertTrue(problems.length() == 0, problems.toString());
     }
 
@@ -428,17 +438,138 @@ class TestAmbientOcclusion {
         }, 40, frame -> camera[0].setLocation(
                 new Vector3f(0f, 3f, 6f).addLocal(camera[0].getLeft().mult(-5f / HEIGHT * frame))));
         StringBuilder problems = new StringBuilder();
-        check(problems, "panning, flicker", difference(frames[1], frames[0], 1, 2), 0.01, 0.06);
-        check(problems, "panning, noise", difference(frames[1], frames[2], 0, 0), 0.03, 0.2);
+        check(problems, "panning, flicker", difference(frames[1], frames[0], 1, 2), 0.002, 0.02);
+        check(problems, "panning, noise", difference(frames[1], frames[2], 0, 0), 0.023, 0.12);
         assertTrue(problems.length() == 0, problems.toString());
     }
 
     @Test
     void movingObjectLeavesNoTrail() throws Exception {
-        Frame[] frames = compareWithReference("moving-object", app -> { }, 40,
+        Camera[] camera = new Camera[1];
+        Frame[] frames = compareWithReference("moving-object", app -> camera[0] = app.getCamera(), 40,
                 frame -> mover.setLocalTranslation(-2f + 0.08f * frame, 0.6f, 1.2f));
         StringBuilder problems = new StringBuilder();
-        check(problems, "moving object", difference(frames[1], frames[2], 0, 0), 0.03, 0.2);
+        // The floor where the object was a moment ago. A trail would make it too dark.
+        double darkest = 0;
+        for (float x = -2.4f; x < 0.4f; x += 0.01f) {
+            for (float z = 1.65f; z < 2.2f; z += 0.01f) {
+                Vector3f screen = camera[0].getScreenCoordinates(new Vector3f(x, 0f, z));
+                darkest = Math.max(darkest, frames[2].get((int) screen.x, (int) screen.y, 0)
+                        - frames[1].get((int) screen.x, (int) screen.y, 0));
+            }
+        }
+        String trail = String.format("moving object, trail: %.3f%n", darkest);
+        System.out.print(trail);
+        if (darkest > 0.06) {
+            problems.append(trail);
+        }
+        check(problems, "moving object", difference(frames[1], frames[2], 0, 0), 0.02, 0.13);
         assertTrue(problems.length() == 0, problems.toString());
+    }
+
+    @Test
+    void bentNormalsFollowMovingObject() throws Exception {
+        occlusion.setBentNormals(true);
+        Frame[] frames = compareWithReference("moving-bent-normals", FrameKeys.BENT_NORMALS, app -> { }, 40, frame -> {
+            mover.setLocalTranslation(-2f + 0.05f * frame, 0.6f, 1.2f);
+            mover.rotate(0f, 0.02f, 0f);
+        });
+        List<Float> values = new ArrayList<>();
+        Frame picture = new Frame(WIDTH, HEIGHT);
+        double sum = 0;
+        for (int y = 0; y < HEIGHT; y++) {
+            for (int x = 0; x < WIDTH; x++) {
+                float angle = FastMath.RAD_TO_DEG * unpack(frames[1].get(x, y, 0), frames[1].get(x, y, 1))
+                        .angleBetween(unpack(frames[2].get(x, y, 0), frames[2].get(x, y, 1)));
+                values.add(angle);
+                sum += angle;
+                picture.rgba[(y * WIDTH + x) * 4] = angle / 45f;
+            }
+        }
+        picture.saveUnchecked("ao-moving-bent-normals-error", 1f);
+        values.sort(null);
+        float worst = values.get((int) (values.size() * 0.999));
+        String result = String.format("moving bent normals: %.2f degrees off, 99.9%% below %.1f%n",
+                sum / values.size(), worst);
+        System.out.print(result);
+        assertTrue(sum / values.size() < 1.5 && worst < 25f, result);
+    }
+
+    // ----------------------------------------------------------------- lighting
+
+    /** Deferred lighting only darkens indirect light, and forward lighting the finished image. */
+    @Test
+    void darkensTheScene() throws Exception {
+        DirectionalLight sun = new DirectionalLight(new Vector3f(-1f, -2f, -1.5f).normalizeLocal(), ColorRGBA.White);
+        LightProbe[] probe = new LightProbe[1];
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        List<Consumer<SimpleApplication>> views = List.of(
+                app -> { },
+                app -> occlusion.setEnabled(false),
+                app -> {
+                    occlusion.setEnabled(true);
+                    occlusion.setBentNormals(true);
+                },
+                // Lights the scene with a G-buffer that did not exist before.
+                app -> graph.setTechnique(RenderSlots.GEOMETRY, null),
+                app -> useGBuffer(false),
+                // The G-buffer exists, but forward lighting does not use the result.
+                app -> graph.setTechnique(RenderSlots.GEOMETRY, new GBufferGeometry()),
+                app -> occlusion.setEnabled(false),
+                app -> {
+                    useGBuffer(true);
+                    probe[0].setEnabled(false);
+                },
+                app -> occlusion.setEnabled(true));
+        for (Consumer<SimpleApplication> view : views) {
+            steps.add(view);
+            repeat(steps, 15);
+        }
+        List<String> names = List.of("deferred", "deferred-off", "deferred-bent-normals", "deferred-late", "forward",
+                "forward-with-g-buffer", "forward-off", "sun-only-off", "sun-only");
+        double[] corner = new double[names.size()];
+        double[] open = new double[names.size()];
+        double[] background = new double[names.size()];
+        int[] next = new int[1];
+        HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            start(app, FrameKeys.SCENE_COLOR);
+            Node scene = (Node) app.getAssetManager().loadModel("Scenes/defaultProbe.j3o");
+            probe[0] = (LightProbe) scene.getLocalLightList().get(0);
+            app.getRootNode().addLight(probe[0]);
+            app.getRootNode().addLight(sun);
+            app.getViewPort().setBackgroundColor(new ColorRGBA(0.2f, 0.4f, 0.8f, 1f));
+            createObjects(app);
+            perspective(app.getCamera());
+            look(app.getCamera(), 0f, 3f, 6f, 0f, 1.6f, -1f);
+        }, steps, frame -> {
+            int step = next[0]++;
+            if (step % 16 != 15) {
+                return;
+            }
+            int i = step / 16;
+            frame.saveUnchecked("ao-scene-" + names.get(i), 1f);
+            Camera camera = new Camera(WIDTH, HEIGHT);
+            perspective(camera);
+            look(camera, 0f, 3f, 6f, 0f, 1.6f, -1f);
+            Vector3f at = camera.getScreenCoordinates(new Vector3f(4.6f, 0f, -3.47f));
+            corner[i] = frame.get((int) at.x, (int) at.y, 1);
+            at = camera.getScreenCoordinates(new Vector3f(4.6f, 0f, -1.8f));
+            open[i] = frame.get((int) at.x, (int) at.y, 1);
+            background[i] = frame.get(5, HEIGHT - 2, 1);
+            System.out.printf("still scene %s: corner %.4f, open floor %.4f, background %.4f%n", names.get(i),
+                    corner[i], open[i], background[i]);
+        });
+        for (int i = 0; i < corner.length; i++) {
+            String name = names.get(i);
+            int off = name.startsWith("deferred") ? 1 : name.startsWith("forward") ? 6 : 7;
+            double darkening = corner[i] / corner[off];
+            if (i == off || i == 8) {
+                assertTrue(Math.abs(darkening - 1) < 0.001, name + " darkens the sun: " + darkening);
+            } else {
+                assertTrue(darkening > 0.3 && darkening < 0.8, name + " has the wrong darkness: " + darkening);
+            }
+            assertTrue(Math.abs(open[i] / open[off] - 1) < 0.02, name + " darkens the open floor");
+            assertTrue(Math.abs(background[i] / background[off] - 1) < 0.001, name + " darkens the background");
+        }
     }
 }

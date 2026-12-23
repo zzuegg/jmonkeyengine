@@ -5,11 +5,10 @@ MaterialDef Occlusion Trace {
         Texture2D Distance0
         Texture2D Distance1
         Texture2D Distance2
-        // One of these. Normals of the G-buffer, or the depth buffer to derive them from.
-        Texture2D Normals
         Texture2D Depth
+        // Derived from the depth buffer if not set.
+        Texture2D Normals
         Matrix3 WorldToView
-        Float Radius
         Vector2 PixelsPerUnit
         Float NoiseIndex
         Int Slices
@@ -18,6 +17,8 @@ MaterialDef Occlusion Trace {
         Matrix4 ClipToView
         Vector4 ViewScaleOffset
         Vector2 TexelOffset
+        Float Radius
+        Float PixelSize
         Boolean Orthographic
     }
 

@@ -3,12 +3,15 @@ MaterialDef Occlusion Denoise {
     MaterialParameters {
         Int BoundDrawBuffer
         Texture2D Texture
-        Int Step
-        Float Radius
+        // Selects visibility with directions, whose distances are in another texture
         Boolean BentNormals
+        Texture2D Distance
+        Int Step
         Matrix4 ClipToView
         Vector4 ViewScaleOffset
         Vector2 TexelOffset
+        Float Radius
+        Float PixelSize
         Boolean Orthographic
     }
 

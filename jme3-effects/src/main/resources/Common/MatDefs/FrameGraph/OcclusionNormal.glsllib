@@ -1,0 +1,72 @@
+#ifndef __OCCLUSION_NORMAL_LIB__
+#define __OCCLUSION_NORMAL_LIB__
+#import "Common/ShaderLib/GBuffer.glsllib"
+
+// The normals of the surfaces, from the G-buffer, or derived from the depth buffer.
+
+uniform sampler2D m_Depth;
+#ifdef NORMALS
+    uniform sampler2D m_Normals;
+    uniform mat3 m_WorldToView;
+#endif
+uniform vec2 m_PixelsPerUnit;
+
+ivec2 fullSize;
+
+#ifndef NORMALS
+    vec3 Occlusion_depthPosition(ivec2 pixel, float depth) {
+        vec2 uv = (vec2(pixel) + 0.5) / vec2(fullSize);
+        return Occlusion_position(uv, Occlusion_surfaceDistance(depth, uv));
+    }
+
+    /**
+     * Returns the step to the neighbor on the same surface. That is the side whose next
+     * two pixels are in line with this one.
+     */
+    vec3 Occlusion_surfaceStep(ivec2 pixel, ivec2 direction, float depth, vec3 position) {
+        ivec2 last = fullSize - 1;
+        ivec2 a = pixel - direction;
+        ivec2 b = pixel + direction;
+        float a1 = texelFetch(m_Depth, max(a, ivec2(0)), 0).r;
+        float a2 = texelFetch(m_Depth, max(a - direction, ivec2(0)), 0).r;
+        float b1 = texelFetch(m_Depth, min(b, last), 0).r;
+        float b2 = texelFetch(m_Depth, min(b + direction, last), 0).r;
+        float errorA = any(lessThan(a, ivec2(0))) ? 2.0 : abs(2.0 * a1 - a2 - depth);
+        float errorB = any(greaterThan(b, last)) ? 2.0 : abs(2.0 * b1 - b2 - depth);
+        return errorA < errorB ? position - Occlusion_depthPosition(a, a1) : Occlusion_depthPosition(b, b1) - position;
+    }
+#endif
+
+/** Returns the normal of a pixel in view space, always facing the camera. */
+vec3 Occlusion_normal(ivec2 pixel, vec3 position) {
+    #ifdef NORMALS
+        vec3 normal = normalize(m_WorldToView * GBuffer_unpackNormal(texelFetch(m_Normals, pixel, 0).rg));
+    #else
+        float depth = texelFetch(m_Depth, pixel, 0).r;
+        vec3 right = Occlusion_surfaceStep(pixel, ivec2(1, 0), depth, position);
+        vec3 up = Occlusion_surfaceStep(pixel, ivec2(0, 1), depth, position);
+        // Scaled up first, because the square of a tiny length would become 0.
+        vec3 normal = normalize(cross(right * m_PixelsPerUnit.x, up * m_PixelsPerUnit.y));
+    #endif
+    #ifdef ORTHOGRAPHIC
+        vec3 view = vec3(0.0, 0.0, 1.0);
+    #else
+        vec3 view = normalize(-position);
+    #endif
+    // Normal maps and smooth normals can point away from the camera.
+    return normalize(normal + view * max(0.01 - dot(normal, view), 0.0));
+}
+
+/**
+ * Returns two directions along a surface, and its normal. They only change abruptly around
+ * normals that point straight away from the camera, which are not visible. See Duff et al.,
+ * "Building an Orthonormal Basis, Revisited".
+ */
+mat3 Occlusion_basis(vec3 normal) {
+    float a = -1.0 / (1.0 + max(normal.z, -0.999));
+    float b = normal.x * normal.y * a;
+    return mat3(vec3(1.0 + normal.x * normal.x * a, b, -normal.x),
+            vec3(b, 1.0 + normal.y * normal.y * a, -normal.y), normal);
+}
+
+#endif

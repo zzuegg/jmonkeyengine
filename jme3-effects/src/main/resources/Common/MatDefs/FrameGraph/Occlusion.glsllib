@@ -14,6 +14,9 @@ uniform mat4 m_ClipToView;
 // Turns texture coordinates into view space positions at a distance of 1.
 uniform vec4 m_ViewScaleOffset;
 uniform vec2 m_TexelOffset;
+uniform float m_Radius;
+// The height of a pixel of the scene at a distance of 1.
+uniform float m_PixelSize;
 
 /** Returns the distance of a value of the depth buffer, or 0 for the background. */
 float Occlusion_distance(float depth, vec2 uv) {
@@ -43,6 +46,24 @@ vec3 Occlusion_position(vec2 uv, float distance) {
 /** Returns the texel of the next larger texture that a texel was taken from. */
 ivec2 Occlusion_source(ivec2 texel, ivec2 sourceSize) {
     return min(texel * 2 + ivec2(m_TexelOffset), sourceSize - 1);
+}
+
+/**
+ * Prepares visibility for being stored. Some hardware rounds down, which would make open
+ * surfaces a bit darker with every pass.
+ */
+float Occlusion_round(float visibility) {
+    return min(visibility + 1e-4, 1.0);
+}
+
+/** Returns how far from a flat surface a sample can be to still count as part of it. */
+float Occlusion_tolerance(float distance) {
+    // A few pixels, so that the sides of a corner stay apart even if the radius is large.
+    float size = 3.0 * m_PixelSize;
+    #ifndef ORTHOGRAPHIC
+        size *= distance;
+    #endif
+    return min(0.1 * m_Radius, size) + 0.003 * distance;
 }
 
 /** Weighs a sample by how far it is from where it should be. Never 0, so the best of many bad samples wins. */

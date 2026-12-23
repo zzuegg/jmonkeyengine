@@ -297,7 +297,7 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
             builder.addPass(name + " distance " + i).write(distances[i]).fullscreen(depthMaterial)
                     .texture("Texture", source)
                     .param("FromDepth", i == 0)
-                    .prepare(context -> updateCamera(depthMaterial, context));
+                    .prepare(context -> updateCamera(depthMaterial, context, depth));
         }
 
         TextureDesc desc = TextureDesc.fixed(bentNormals ? Format.RGBA16F : Format.RG16F,
@@ -307,30 +307,30 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
                 .texture("Distance0", distances[0])
                 .texture("Distance1", distances[1])
                 .texture("Distance2", distances[2])
+                .texture("Depth", depth)
                 .param("BentNormals", bentNormals)
-                .prepare(this::updateTrace);
+                .prepare(context -> updateTrace(context, depth));
         if (normals != null) {
             trace.texture("Normals", normals);
-        } else {
-            trace.texture("Depth", depth);
         }
 
         for (int i = 0; i < DENOISE_PASSES; i++) {
             FrameTexture smooth = builder.createTexture(name + " denoised " + i, desc);
-            builder.addPass(name + " denoise " + i).write(smooth).fullscreen(denoiseMaterial)
+            FramePass denoise = builder.addPass(name + " denoise " + i).write(smooth).fullscreen(denoiseMaterial)
                     .texture("Texture", occlusion)
                     .param("Step", 1 << i)
                     .param("BentNormals", bentNormals)
-                    .prepare(context -> {
-                        updateCamera(denoiseMaterial, context);
-                        denoiseMaterial.setFloat("Radius", radius);
-                    });
+                    .prepare(context -> updateCamera(denoiseMaterial, context, depth));
+            if (bentNormals) {
+                denoise.texture("Distance", distances[0]);
+            }
             occlusion = smooth;
         }
-        return addResolve(builder, name, depth, occlusion);
+        return addResolve(builder, name, depth, normals, occlusion, distances[0]);
     }
 
-    private FrameTexture addResolve(FrameGraphBuilder builder, String name, FrameTexture depth, FrameTexture occlusion) {
+    private FrameTexture addResolve(FrameGraphBuilder builder, String name, FrameTexture depth, FrameTexture normals,
+            FrameTexture occlusion, FrameTexture distance) {
         TextureDesc desc = TextureDesc.screen(Format.RGBA16F).withLinearFilter(false);
         TextureDesc bentDesc = desc.withFormat(Format.RG16F);
         FrameHistory history = temporal ? builder.createHistory(name, desc) : null;
@@ -349,7 +349,13 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
                 .texture("Texture", occlusion)
                 .texture("Depth", depth)
                 .param("BentNormals", bentNormals)
-                .prepare(context -> updateResolve(context, history));
+                .prepare(context -> updateResolve(context, depth, history));
+        if (bentNormals) {
+            resolve.texture("Distance", distance);
+            if (normals != null) {
+                resolve.texture("Normals", normals);
+            }
+        }
         if (temporal) {
             resolve.texture("History", history.previous());
             if (bentNormals) {
@@ -367,7 +373,7 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
 
     // -------------------------------------------------------------- every frame
 
-    private void updateCamera(Material material, PassContext context) {
+    private void updateCamera(Material material, PassContext context, FrameTexture depth) {
         Camera camera = context.getCamera();
         Matrix4f projection = camera.getProjectionMatrix();
         boolean orthographic = projection.m33 != 0f;
@@ -388,23 +394,28 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
         material.setVector4("ViewScaleOffset", current.viewScaleOffset);
         material.setVector2("TexelOffset", texelOffset);
         material.setBoolean("Orthographic", orthographic);
+        material.setFloat("Radius", radius);
+        material.setFloat("PixelSize", current.viewScaleOffset.y / depth.getHeight());
     }
 
-    private void updateTrace(PassContext context) {
-        updateCamera(traceMaterial, context);
-        traceMaterial.setParam("WorldToView", VarType.Matrix3, current.worldToView);
-        traceMaterial.setFloat("Radius", radius);
+    private void updateNormal(Material material, PassContext context) {
+        material.setParam("WorldToView", VarType.Matrix3, current.worldToView);
         pixelsPerUnit.set(context.getWidth() / current.viewScaleOffset.x, context.getHeight() / current.viewScaleOffset.y);
-        traceMaterial.setVector2("PixelsPerUnit", pixelsPerUnit);
+        material.setVector2("PixelsPerUnit", pixelsPerUnit);
+    }
+
+    private void updateTrace(PassContext context, FrameTexture depth) {
+        updateCamera(traceMaterial, context, depth);
+        updateNormal(traceMaterial, context);
         // The step between frames is the one of XeGTAO, chosen to give well spread values.
         traceMaterial.setFloat("NoiseIndex", temporal ? 288f * (context.getFrame() % NOISE_FRAMES) : 0f);
         traceMaterial.setInt("Slices", quality.slices);
         traceMaterial.setInt("Steps", quality.steps);
     }
 
-    private void updateResolve(PassContext context, FrameHistory history) {
-        updateCamera(resolveMaterial, context);
-        resolveMaterial.setFloat("Radius", radius);
+    private void updateResolve(PassContext context, FrameTexture depth, FrameHistory history) {
+        updateCamera(resolveMaterial, context, depth);
+        updateNormal(resolveMaterial, context);
         resolveMaterial.setFloat("Intensity", intensity);
         viewToWorld.set(current.worldToView).transposeLocal();
         resolveMaterial.setParam("ViewToWorld", VarType.Matrix3, viewToWorld);

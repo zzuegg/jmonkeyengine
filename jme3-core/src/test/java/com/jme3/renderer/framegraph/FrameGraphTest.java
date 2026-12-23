@@ -723,4 +723,24 @@ class FrameGraphTest {
             return null;
         }
     }
+
+    @Test
+    void tellsWhetherAResultIsUsed() {
+        FrameTexture[] result = new FrameTexture[1];
+        List<Boolean> used = new ArrayList<>();
+        graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, new TestTechnique(b -> {
+            result[0] = b.createTexture("Result", COLOR);
+            b.addPass("Result").write(result[0]).execute(ctx -> { });
+            used.add(b.isRead(result[0]));
+        }));
+        graph.setTechnique(RenderSlots.BLOOM, new TestTechnique(b -> {
+            used.add(b.isRead(result[0]));
+            FrameTexture color = b.createTexture("Color", COLOR);
+            b.addPass("Uses it").read(result[0]).write(color).execute(ctx -> { });
+            b.publish(FrameKeys.SCENE_COLOR, color);
+            used.add(b.isRead(result[0]));
+        }));
+        render();
+        assertEquals(Arrays.asList(false, false, true), used);
+    }
 }

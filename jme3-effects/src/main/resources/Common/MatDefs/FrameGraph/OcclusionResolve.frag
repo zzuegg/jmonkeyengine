@@ -1,15 +1,18 @@
 #define CUSTOM_FRAGMENT_OUTPUTS
 #import "Common/ShaderLib/GLSLCompat.glsllib"
-#import "Common/ShaderLib/GBuffer.glsllib"
 #import "Common/MatDefs/FrameGraph/Occlusion.glsllib"
+#ifdef BENT_NORMALS
+    #import "Common/MatDefs/FrameGraph/OcclusionNormal.glsllib"
+#else
+    uniform sampler2D m_Depth;
+#endif
 
 // Brings occlusion to the full resolution and combines it with earlier frames.
 
 uniform sampler2D m_Texture;
-uniform sampler2D m_Depth;
-uniform float m_Radius;
 uniform float m_Intensity;
 #ifdef BENT_NORMALS
+    uniform sampler2D m_Distance;
     uniform mat3 m_ViewToWorld;
 #endif
 #ifdef HISTORY
@@ -28,7 +31,11 @@ uniform float m_Intensity;
 const float CLAMP_DEVIATIONS = 1.0;
 const float CLAMP_MIN = 0.01;
 // The part of the newest frame in the occlusion of the last few frames.
-const float RECENT = 0.4;
+const float RECENT = 0.45;
+// Earlier bent normals count less from the first angle on, and not at all from the second.
+const float BENT_MAX_COSINE = 0.98;
+const float BENT_MIN_COSINE = 0.85;
+const float BENT_NEWEST = 0.2;
 
 layout(location = 0) out vec4 outOcclusion;
 #ifdef BENT_NORMALS
@@ -64,31 +71,34 @@ void main() {
         return;
     }
     vec2 slopes = vec2(slope(pixel, ivec2(1, 0), size - 1, depth), slope(pixel, ivec2(0, 1), size - 1, depth));
-    float tolerance = 0.1 * m_Radius + 0.003 * distance;
+    float tolerance = Occlusion_tolerance(distance);
 
     ivec2 nearest = ivec2(floor((vec2(pixel) - m_TexelOffset) * 0.5 + 0.5));
     float weights = 0.0;
     float sum = 0.0;
     float squares = 0.0;
-    vec3 bent = vec3(0.0);
+    vec3 direction = vec3(0.0, 0.0, 1e-9);
     for (int y = -1; y <= 1; y++) {
         for (int x = -1; x <= 1; x++) {
             ivec2 small = clamp(nearest + ivec2(x, y), ivec2(0), smallSize - 1);
             vec4 value = texelFetch(m_Texture, small, 0);
-            if (value.g == 0.0) {
+            #ifdef BENT_NORMALS
+                float smallDistance = texelFetch(m_Distance, small, 0).r;
+            #else
+                float smallDistance = value.g;
+            #endif
+            if (smallDistance == 0.0) {
                 continue;
             }
             ivec2 source = Occlusion_source(small, size);
             vec2 offset = vec2(source - pixel);
             float expected = Occlusion_surfaceDistance(depth + dot(slopes, offset), uv + offset * texel);
-            float weight = Occlusion_depthWeight(value.g - expected, tolerance)
+            float weight = Occlusion_depthWeight(smallDistance - expected, tolerance)
                     * exp(-0.35 * dot(offset, offset)) + 1e-12;
             weights += weight;
             sum += value.r * weight;
             squares += value.r * value.r * weight;
-            #ifdef BENT_NORMALS
-                bent += GBuffer_unpackNormal(value.ba) * weight;
-            #endif
+            direction += value.gba * weight;
         }
     }
     float occlusion = 1.0;
@@ -96,15 +106,16 @@ void main() {
     if (weights > 0.0) {
         occlusion = sum / weights;
         deviation = sqrt(max(squares / weights - occlusion * occlusion, 0.0));
-    } else {
-        // Nothing around this pixel was measured.
-        bent = vec3(0.0, 0.0, 1.0);
     }
     // The slope of the power, so that the deviation still fits.
     deviation *= m_Intensity * pow(max(occlusion, 1e-3), m_Intensity - 1.0);
     occlusion = pow(occlusion, m_Intensity);
     #ifdef BENT_NORMALS
-        bent = m_ViewToWorld * normalize(bent);
+        fullSize = size;
+        vec3 normal = Occlusion_normal(pixel, Occlusion_position(uv, distance));
+        // Nothing can be seen from below a surface.
+        direction.z = max(direction.z, 1e-9);
+        vec3 bent = m_ViewToWorld * (Occlusion_basis(normal) * normalize(direction));
     #endif
     float frames = 1.0;
     float recent = occlusion;
@@ -161,13 +172,16 @@ void main() {
                 frames = min(history.b * clamp(1.0 - wrong * 8.0, 0.0, 1.0) + 1.0, m_MaxFrames);
                 occlusion = mix(limited, occlusion, 1.0 / frames);
                 #ifdef BENT_NORMALS
-                    bent = mix(historyBent / historyWeights, bent, 1.0 / frames);
+                    // Objects that move or rotate change the direction even where the occlusion stays.
+                    historyBent = normalize(historyBent + bent * 1e-3);
+                    float agreement = smoothstep(BENT_MIN_COSINE, BENT_MAX_COSINE, dot(historyBent, bent));
+                    bent = mix(bent, historyBent, agreement * (1.0 - max(1.0 / frames, BENT_NEWEST)));
                 #endif
             }
         }
     #endif
 
-    outOcclusion = vec4(occlusion, min(distance, 65000.0), frames, recent);
+    outOcclusion = vec4(Occlusion_round(occlusion), min(distance, 65000.0), frames, Occlusion_round(recent));
     #ifdef BENT_NORMALS
         outBentNormal = vec4(GBuffer_packNormal(normalize(bent)), 0.0, 1.0);
     #endif

@@ -1,6 +1,6 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
-#import "Common/ShaderLib/GBuffer.glsllib"
 #import "Common/MatDefs/FrameGraph/Occlusion.glsllib"
+#import "Common/MatDefs/FrameGraph/OcclusionNormal.glsllib"
 
 // Measures how much of the sky each surface sees, see Jimenez et al., "Practical Realtime
 // Strategies for Accurate Indirect Occlusion". The noise, the falloff and the bent normals
@@ -9,21 +9,23 @@
 uniform sampler2D m_Distance0;
 uniform sampler2D m_Distance1;
 uniform sampler2D m_Distance2;
-#ifdef NORMALS
-    uniform sampler2D m_Normals;
-    uniform mat3 m_WorldToView;
-#else
-    uniform sampler2D m_Depth;
-#endif
-uniform float m_Radius;
-uniform vec2 m_PixelsPerUnit;
 uniform float m_NoiseIndex;
+
+// Directions, and samples on both sides of each.
+#ifndef SLICES
+    #define SLICES 1
+#endif
+#ifndef STEPS
+    #define STEPS 8
+#endif
 
 const float PI = 3.14159265;
 // The part of the radius over which occluders lose their effect.
 const float FALLOFF = 0.615;
 
-ivec2 fullSize;
+// The mean direction of a surface without occluders.
+const vec3 OPEN_DIRECTION = vec3(0.0, 0.0, 2.0 / 3.0);
+
 ivec2 size0;
 ivec2 size1;
 ivec2 size2;
@@ -69,42 +71,6 @@ vec3 fetchPosition(ivec2 texel, int level) {
     return Occlusion_position(uv, distance);
 }
 
-#ifndef NORMALS
-    vec3 depthPosition(ivec2 pixel, float depth) {
-        vec2 uv = (vec2(pixel) + 0.5) / vec2(fullSize);
-        return Occlusion_position(uv, Occlusion_surfaceDistance(depth, uv));
-    }
-
-    /**
-     * Returns the step to the neighbor on the same surface. That is the side whose next
-     * two pixels are in line with this one.
-     */
-    vec3 surfaceStep(ivec2 pixel, ivec2 direction, float depth, vec3 position) {
-        ivec2 last = fullSize - 1;
-        ivec2 a = pixel - direction;
-        ivec2 b = pixel + direction;
-        float a1 = texelFetch(m_Depth, max(a, ivec2(0)), 0).r;
-        float a2 = texelFetch(m_Depth, max(a - direction, ivec2(0)), 0).r;
-        float b1 = texelFetch(m_Depth, min(b, last), 0).r;
-        float b2 = texelFetch(m_Depth, min(b + direction, last), 0).r;
-        float errorA = any(lessThan(a, ivec2(0))) ? 2.0 : abs(2.0 * a1 - a2 - depth);
-        float errorB = any(greaterThan(b, last)) ? 2.0 : abs(2.0 * b1 - b2 - depth);
-        return errorA < errorB ? position - depthPosition(a, a1) : depthPosition(b, b1) - position;
-    }
-#endif
-
-vec3 fetchNormal(ivec2 pixel, vec3 position) {
-    #ifdef NORMALS
-        return normalize(m_WorldToView * GBuffer_unpackNormal(texelFetch(m_Normals, pixel, 0).rg));
-    #else
-        float depth = texelFetch(m_Depth, pixel, 0).r;
-        vec3 right = surfaceStep(pixel, ivec2(1, 0), depth, position);
-        vec3 up = surfaceStep(pixel, ivec2(0, 1), depth, position);
-        // Scaled up first, because the square of a tiny length would become 0.
-        return normalize(cross(right * m_PixelsPerUnit.x, up * m_PixelsPerUnit.y));
-    #endif
-}
-
 /** Integrates the visible part of a slice up to the angle h. Both angles start at the view vector. */
 float integrate(float h, float n) {
     return 0.25 * (cos(n) + 2.0 * h * sin(n) - cos(2.0 * h - n));
@@ -118,20 +84,17 @@ vec2 meanDirection(float h0, float h1, float n) {
                 - 3.0 * (cos(h0 + n) + cos(h1 + n))) / 12.0;
 }
 
-void write(float visibility, float distance, vec3 bentNormal) {
+/** The mean visible direction is relative to the surface, and gets shorter where less is visible. */
+void write(float visibility, float distance, vec3 direction) {
     #ifdef BENT_NORMALS
-        gl_FragColor = vec4(visibility, distance, GBuffer_packNormal(bentNormal));
+        gl_FragColor = vec4(Occlusion_round(visibility), direction);
     #else
-        gl_FragColor = vec4(visibility, distance, 0.0, 1.0);
+        gl_FragColor = vec4(Occlusion_round(visibility), distance, 0.0, 1.0);
     #endif
 }
 
 void main() {
-    #ifdef NORMALS
-        fullSize = textureSize(m_Normals, 0);
-    #else
-        fullSize = textureSize(m_Depth, 0);
-    #endif
+    fullSize = textureSize(m_Depth, 0);
     size0 = textureSize(m_Distance0, 0);
     size1 = textureSize(m_Distance1, 0);
     size2 = textureSize(m_Distance2, 0);
@@ -139,18 +102,16 @@ void main() {
     ivec2 texel = ivec2(gl_FragCoord.xy);
     float distance = texelFetch(m_Distance0, texel, 0).r;
     if (distance == 0.0) {
-        write(1.0, 0.0, vec3(0.0, 0.0, 1.0));
+        write(1.0, 0.0, OPEN_DIRECTION);
         return;
     }
     vec3 position = fetchPosition(texel, 0);
-    vec3 normal = fetchNormal(Occlusion_source(texel, fullSize), position);
+    vec3 normal = Occlusion_normal(Occlusion_source(texel, fullSize), position);
     #ifdef ORTHOGRAPHIC
         vec3 view = vec3(0.0, 0.0, 1.0);
     #else
         vec3 view = normalize(-position);
     #endif
-    // Normal maps and smooth normals can point away from the camera.
-    normal = normalize(normal + view * max(0.01 - dot(normal, view), 0.0));
 
     vec2 radius = m_Radius * m_PixelsPerUnit;
     #ifndef ORTHOGRAPHIC
@@ -160,7 +121,7 @@ void main() {
     // Too small to be measured. Fades out before that.
     float fade = smoothstep(1.5, 4.0, pixels);
     if (fade == 0.0) {
-        write(1.0, distance, normal);
+        write(1.0, distance, OPEN_DIRECTION);
         return;
     }
     // The nearest samples would hit the pixel itself.
@@ -180,17 +141,26 @@ void main() {
         float projectedLength = max(length(projected), 1e-4);
         float n = atan(dot(projected, along), dot(projected, view));
 
+        // Keeps the samples on the slice and in the image.
+        vec2 line = direction.xy * radius;
+        vec2 reach = max(abs(line), 1e-6);
+        vec2 before = vec2(texel) / reach;
+        vec2 behind = vec2(size0 - 1 - texel) / reach;
+        vec2 limits;
+        limits.x = min(line.x > 0.0 ? behind.x : before.x, line.y > 0.0 ? behind.y : before.y);
+        limits.y = min(line.x > 0.0 ? before.x : behind.x, line.y > 0.0 ? before.y : behind.y);
+        limits = min(limits, 1.0);
+
         // The highest occluder on both sides, as the sine of its angle above the surface.
         vec2 highest = vec2(0.0);
         for (int i = 0; i < STEPS; i++) {
             float s = fract(random.y + float(slice + i * STEPS) * 0.618034);
             s = (float(i) + s) / float(STEPS);
-            s = s * s + nearest;
-            vec2 offset = s * direction.xy * radius;
-            int level = clamp(int(log2(max(abs(offset.x), abs(offset.y))) - 3.0), 0, 2);
-            ivec2 step = ivec2(floor(offset + 0.5));
+            s *= s;
             for (int side = 0; side < 2; side++) {
-                vec3 delta = fetchPosition(side == 0 ? texel + step : texel - step, level) - position;
+                vec2 offset = (s * limits[side] + nearest) * (side == 0 ? line : -line);
+                int level = clamp(int(log2(max(abs(offset.x), abs(offset.y))) - 3.0), 0, 2);
+                vec3 delta = fetchPosition(texel + ivec2(floor(offset + 0.5)), level) - position;
                 if (delta.z == -position.z) {
                     continue; // the background
                 }
@@ -214,10 +184,6 @@ void main() {
         #endif
     }
     float visibility = 1.0 - fade * clamp(occluded / float(SLICES), 0.0, 1.0);
-    #ifdef BENT_NORMALS
-        // Without occluders, the mean direction is the normal with a length of 2/3.
-        bent = normal * 2.0 / 3.0 + bent * fade / float(SLICES);
-        bent = normalize(bent + normal * 1e-3);
-    #endif
-    write(visibility, distance, bent);
+    // Relative to the surface, so that blurring does not mix the directions of its sides at an edge.
+    write(visibility, distance, OPEN_DIRECTION + bent * Occlusion_basis(normal) * fade / float(SLICES));
 }
