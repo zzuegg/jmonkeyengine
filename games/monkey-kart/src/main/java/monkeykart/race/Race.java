@@ -46,9 +46,14 @@ public final class Race {
     private final Vector3f temp = new Vector3f();
     private final Vector3f temp2 = new Vector3f();
 
-    private float clock = -COUNTDOWN;
+    /** Steps since the countdown began. */
+    private int tick;
     private float leftover;
     private double beat;
+    /** The time at which the leader began each lap, which decides how everything has turned since. */
+    private final float[] stageStart;
+    /** Whether steps are only repeated, so that nothing they do is news. */
+    private boolean isReplaying;
     private int countdownShown = 4;
     private int finishers;
     /** The lap that the leader is in. */
@@ -70,6 +75,8 @@ public final class Race {
     public Race(Track track, long seed, boolean withItems) {
         this.track = track;
         this.random = new Random(seed);
+        stageStart = new float[Math.max(1, track.definition().laps) + 1];
+        stageStart[1] = -COUNTDOWN;
         turned = new boolean[track.definition().switches.size()];
         for (int i = 0; i < turned.length; i++) {
             for (TrackDefinition.Gong gong : track.definition().switches.get(i).gongs) {
@@ -237,7 +244,12 @@ public final class Race {
 
     /** @return seconds since the start signal, negative during the countdown */
     public float clock() {
-        return clock;
+        return tick * STEP - COUNTDOWN;
+    }
+
+    /** @return the number of steps since the countdown began */
+    public int tick() {
+        return tick;
     }
 
     /** @return the number of beats of the music since the start signal */
@@ -301,7 +313,7 @@ public final class Race {
     }
 
     public boolean isRunning() {
-        return clock >= 0f;
+        return clock() >= 0f;
     }
 
     public boolean isOver() {
@@ -324,7 +336,8 @@ public final class Race {
     }
 
     public void step() {
-        clock += STEP;
+        tick++;
+        float clock = clock();
         if (clock < 0f) {
             int number = (int) FastMath.ceil(-clock);
             if (number < countdownShown) {
@@ -335,14 +348,12 @@ public final class Race {
             countdownShown = 0;
             emit(RaceEvent.Type.GO, null, null, Vector3f.ZERO, 0f);
         }
-        if (clock >= 0f) {
-            beat += beatRate() * STEP;
-        }
+        beat = beatAt(clock);
         for (ComputerDriver driver : computers) {
             driver.update(STEP);
         }
         for (Turntable turntable : turntables) {
-            turntable.step(this, STEP);
+            turntable.turnTo(clock, stage, stageStart);
         }
         for (Kart kart : karts) {
             kart.step(this, STEP);
@@ -368,8 +379,55 @@ public final class Race {
         rank();
     }
 
+    private double beatAt(float clock) {
+        int laps = track.definition().laps;
+        double time = Math.max(0f, clock);
+        if (stage >= laps) {
+            time += (LAST_LAP_PACE - 1.0) * Math.max(0f, clock - Math.max(0f, stageStart[laps]));
+        }
+        return track.definition().tempo / 60.0 * time;
+    }
+
+    /**
+     * Moves everything that only depends on the time to another moment: the music, the turning ground and the tide.
+     *
+     * @param tick steps since the countdown began
+     */
+    public void setMoment(int tick) {
+        this.tick = tick;
+        float clock = clock();
+        beat = beatAt(clock);
+        for (Turntable turntable : turntables) {
+            turntable.turnTo(clock, stage, stageStart);
+        }
+        int then = 1;
+        while (then < stage && stageStart[then + 1] <= clock) {
+            then++;
+        }
+        openRoads = roadsOpenIn(then);
+    }
+
+    /**
+     * Drives one kart on by a step, without anybody else, items or laps. For a player whose race runs on another
+     * computer, so that the own kart does not have to wait for it.
+     *
+     * @param tick the number of the step
+     * @param isReplay true to repeat a step, without events
+     */
+    public void drive(Kart kart, int tick, boolean isReplay) {
+        setMoment(tick);
+        isReplaying = isReplay;
+        try {
+            kart.step(this, STEP);
+        } finally {
+            isReplaying = false;
+        }
+    }
+
     void emit(RaceEvent.Type type, Kart kart, ItemType item, Vector3f position, float value) {
-        events.add(new RaceEvent(type, kart, item, position, value));
+        if (!isReplaying) {
+            events.add(new RaceEvent(type, kart, item, position, value));
+        }
     }
 
     /** Computer drivers get a little faster when behind the best human and slower when ahead. */
@@ -461,12 +519,15 @@ public final class Race {
             return;
         }
         if (kart.lap > 0) {
-            kart.lastLap = clock - kart.lapStart;
+            kart.lastLap = clock() - kart.lapStart;
             kart.bestLap = Math.min(kart.bestLap, kart.lastLap);
-            kart.lapStart = clock;
+            kart.lapStart = clock();
         }
         kart.lap = lap;
         if (lap > stage && lap <= track.definition().laps) {
+            for (int s = stage + 1; s <= lap; s++) {
+                stageStart[s] = clock();
+            }
             stage = lap;
             openRoads = roadsOpenIn(stage);
             emit(RaceEvent.Type.STAGE, null, null, kart.position, stage);
@@ -476,7 +537,7 @@ public final class Race {
         }
         if (lap > track.definition().laps) {
             kart.finished = true;
-            kart.finishTime = clock;
+            kart.finishTime = clock();
             kart.item = null;
             kart.itemRoll = 0f;
             kart.lantern = 0f;

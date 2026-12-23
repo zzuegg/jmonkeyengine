@@ -32,7 +32,27 @@ public final class RaceEvent {
         PARCEL_GIVEN, PARCEL_BURST,
         /** Another kart is tied to this one. */
         GUMMED,
-        GUM_TORN
+        GUM_TORN;
+
+        /** @return whether it comes from driving alone, so that {@link Race#drive} also tells about it */
+        public boolean isOfDriving() {
+            switch (this) {
+                case HOP:
+                case LAND:
+                case DRIFT_LEVEL:
+                case BOOST:
+                case WALL_HIT:
+                case FELL:
+                case RESCUED:
+                case ABILITY_READY:
+                case ABILITY_ENDED:
+                case DRUM_HIT:
+                case GUM_TORN:
+                    return true;
+                default:
+                    return false;
+            }
+        }
     }
 
     public final Type type;
