@@ -4,7 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.jme3.math.Vector3f;
 import java.util.List;
+import org.jmonkeyengine.games.jaime.player.Ability;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
 import org.jmonkeyengine.games.jaime.save.Progress;
 import org.jmonkeyengine.games.jaime.worlds.World;
@@ -46,6 +48,19 @@ class WaysTest {
         run.play("at 40 1 110; wait 1; go 40 700", 60);
         assertTrue(player.getPosition().z < 125, () -> "he got to " + player.getPosition());
         assertTrue(run.getMessages().stream().anyMatch(m -> m.contains("wind blows you back")), () -> run.getMessages().toString());
+    }
+
+    @Test
+    void whatKikiLendsStaysWithHim() {
+        Progress progress = new Progress();
+        HeadlessRun run = new HeadlessRun("ShiftingDunes", progress);
+        Vector3f hook = run.getSession().getLevel().getHooks().get(0).position;
+        run.play("at " + hook.x + " " + (hook.y - 2) + " " + hook.z + "; wait .2", 5);
+        assertTrue(run.getMessages().stream().anyMatch(m -> m.contains("in a cage")), () -> run.getMessages().toString());
+        assertTrue(run.play("at -46 .6 14; go -53.5 8; go -54.5 0; go -57 -11.5; go -68.8 -12.9; turn .95; wait 1; go -66.4 -7; go -66 -4; wait 4", 60));
+        assertTrue(progress.getAbilities().contains(Ability.TAIL_HOOK));
+        Session next = new HeadlessRun("ClockworkCarnival", progress).getSession();
+        assertTrue(next.getPlayer().getAbilities().contains(Ability.TAIL_HOOK));
     }
 
     @Test

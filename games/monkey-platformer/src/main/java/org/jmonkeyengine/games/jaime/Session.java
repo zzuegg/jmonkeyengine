@@ -305,7 +305,9 @@ public final class Session implements PlayerListener {
     public void tellAboutHooks() {
         if (!toldHooks) {
             toldHooks = true;
-            hint("This ring is for a hook. A friend in a later world will lend you one, so come back then.");
+            boolean here = level.getMarkers().stream().anyMatch(m -> m.kind().equals("captive"));
+            hint("This ring is for a hook. " + (here ? "Someone in a cage here has one."
+                    : "A friend in a later world will lend you one, so come back then."));
         }
     }
 
