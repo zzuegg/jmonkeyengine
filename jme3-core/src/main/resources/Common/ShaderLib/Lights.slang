@@ -45,6 +45,34 @@ public int getLightCount() {
 }
 
 /**
+ * The values of a light as the engine sends them.
+ */
+public struct LightData {
+    /** The color, and in w the number of the {@link LightType}. */
+    public float4 colorAndType;
+    /** The position and 1 / radius, or the direction of a directional light. */
+    public float4 position;
+    /** The direction of a spotlight and its packed angles, or 0. */
+    public float4 spot;
+}
+
+/**
+ * Returns a light in the space that the light mode uses: SinglePass sends the
+ * lights relative to the camera, SinglePassAndImageBased in the world.
+ *
+ * @param index 0 to getLightCount() - 1
+ */
+public LightData getLightData(int index) {
+    LightData result = {};
+#ifdef NB_LIGHTS
+    result.colorAndType = g_LightData[index * 3];
+    result.position = g_LightData[index * 3 + 1];
+    result.spot = g_LightData[index * 3 + 2];
+#endif
+    return result;
+}
+
+/**
  * Computes how a light arrives at a point, with physical falloff.
  *
  * @param index 0 to getLightCount() - 1

@@ -79,13 +79,14 @@ public Reflection reflectLight(float3 normal, float3 lightDirection, float3 view
  *
  * See http://www.jp.square-enix.com/tech/library/pdf/ImprovedGeometricSpecularAA(slides).pdf
  *
+ * @param dx the change of the normal to the next pixel on the right
+ * @param dy the change of the normal to the next pixel above
  * @param strength 0 to 1
  * @param threshold the largest change of alpha squared
  * @return the new alpha
  */
-public float antiAliasSpecular(float3 normal, float alpha, float strength, float threshold) {
-    float3 dx = ddx(normal);
-    float3 dy = ddy(normal);
+public float antiAliasSpecular(float3 dx, float3 dy, float alpha, float strength,
+        float threshold) {
     float variance = strength * strength * (dot(dx, dx) + dot(dy, dy));
     return sqrt(alpha * alpha + min(threshold, variance));
 }
