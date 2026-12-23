@@ -167,7 +167,8 @@ final class ProbeLevels {
     }
 
     int getRows() {
-        return countZ * levels;
+        // The last ones are for lamps.
+        return countZ * levels + (ProbeLamps.MAX_LAMPS + getColumns() - 1) / getColumns();
     }
 
     double getSpacing(int level) {
@@ -176,8 +177,10 @@ final class ProbeLevels {
 
     /**
      * Moves the levels along with the camera.
+     *
+     * @param center the middle of the levels, for example the camera
      */
-    void update(Vector3f camera, Vector3f direction) {
+    void update(Vector3f camera, Vector3f direction, Vector3f center) {
         viewDirection.set(direction);
         time++;
         cameraX = camera.x;
@@ -185,11 +188,12 @@ final class ProbeLevels {
         cameraZ = camera.z;
         movedCount = 0;
         data[0].set(camera.x, camera.y, camera.z, levels);
+        data[3].set(center.x - camera.x, center.y - camera.y, center.z - camera.z, 0f);
         for (int level = 0; level < levels; level++) {
             double s = spacing[level];
-            long x = (long) Math.floor(cameraX / s - OFFSET_X) - countX / 2 + 1;
-            long y = (long) Math.floor(cameraY / s - OFFSET_Y) - countY / 2 + 1;
-            long z = (long) Math.floor(cameraZ / s - OFFSET_Z) - countZ / 2 + 1;
+            long x = (long) Math.floor(center.x / s - OFFSET_X) - countX / 2 + 1;
+            long y = (long) Math.floor(center.y / s - OFFSET_Y) - countY / 2 + 1;
+            long z = (long) Math.floor(center.z / s - OFFSET_Z) - countZ / 2 + 1;
             int i = level * 3;
             if (!started || origin[i] != x || origin[i + 1] != y || origin[i + 2] != z) {
                 origin[i] = x;
@@ -449,6 +453,10 @@ final class ProbeLevels {
     void markCaptured(ProbeBatch batch) {
         for (int i = 0; i < batch.size(); i++) {
             int tile = batch.tiles[i];
+            if (tile >= captured.length) {
+                // A lamp.
+                continue;
+            }
             captured[tile] = true;
             urgency[tile] = 0f;
             captureTime[tile] = time;

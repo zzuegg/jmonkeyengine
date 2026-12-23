@@ -108,6 +108,8 @@ public class TestDriver extends BaseAppState{
     public void update(float tpf){
         super.update(tpf);
 
+        ContextLoss.update(getApplication(), tick,
+                framesToTakeScreenshotsOn.stream().mapToInt(i -> i).max().orElse(0));
         if(framesToTakeScreenshotsOn.contains(tick)){
             Path screenshotPath;
             try {

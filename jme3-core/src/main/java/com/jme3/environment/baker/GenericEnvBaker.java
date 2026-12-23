@@ -305,7 +305,7 @@ public abstract class GenericEnvBaker implements EnvBaker {
         for (int i = 0; i < bos.size(); i++) {
             ByteArrayOutputStream bo = bos.get(i);
             if (bo != null) {
-                // The renderer reads the memory directly when it uploads the texture again after a restart.
+                // Android and iOS only upload direct buffers.
                 ByteBuffer faceMip = BufferUtils.createByteBuffer(bo.toByteArray());
                 tx.getImage().setData(i, faceMip);
             } else {

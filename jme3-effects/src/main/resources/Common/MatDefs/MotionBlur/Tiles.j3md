@@ -1,0 +1,18 @@
+MaterialDef Motion Blur Tiles {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Texture
+        Int TileSize
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/MotionBlur/Tiles.frag
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            TILE_SIZE : TileSize
+        }
+    }
+}

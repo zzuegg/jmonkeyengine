@@ -49,11 +49,6 @@ dependencies {
     japicmp 'com.github.siom79.japicmp:japicmp:1.0.0:jar-with-dependencies'
 }
 
-// It reads the jar with the Slang compiler, which another project builds.
-tasks.matching { it.name == 'generateNativeImageMetadata' }.configureEach {
-    dependsOn configurations.runtimeClasspath
-}
-
 tasks.named('run') {
     workingDir = rootDir
     def toolClasses = sourceSets.main.output
