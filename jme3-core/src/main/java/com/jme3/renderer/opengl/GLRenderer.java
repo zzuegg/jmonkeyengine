@@ -2628,10 +2628,8 @@ public final class GLRenderer implements Renderer {
 
     @Override
     public FrameBuffer getCurrentFrameBuffer() {
-        if(mainFbOverride!=null){
-            return mainFbOverride;
-        }
-        return context.boundFB;
+        // The override only takes the place of the main frame buffer.
+        return context.boundFB != null ? context.boundFB : mainFbOverride;
     }
 
     public void setReadDrawBuffers(FrameBuffer fb) {
