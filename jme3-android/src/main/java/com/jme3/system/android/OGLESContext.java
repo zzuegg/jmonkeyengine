@@ -842,6 +842,8 @@ public class OGLESContext implements JmeContext, GLSurfaceView.Renderer, SoftTex
         renderer.setMainFrameBufferOverride(linearFrameBuffer);
         try {
             listener.update();
+            // The application may have left another frame buffer bound.
+            renderer.setFrameBuffer(null);
             FrameBuffer currentMainFramebuffer = renderer.getCurrentFrameBuffer();
             if (currentMainFramebuffer != linearFrameBuffer) {
                 restoreMainFramebuffer = currentMainFramebuffer;

@@ -142,6 +142,12 @@ public class FrameInterpolator {
     }
 
     public static class TrackDataReader<T> {
+        /**
+         * Temporary values for the interpolators in AnimInterpolators.
+         */
+        final Vector3f[] tempVectors = {new Vector3f(), new Vector3f(), new Vector3f(), new Vector3f()};
+        final Quaternion[] tempQuaternions = {new Quaternion(), new Quaternion(), new Quaternion(),
+            new Quaternion(), new Quaternion(), new Quaternion()};
         private CompactArray<T> data;
 
         protected void setData(CompactArray<T> data) {
