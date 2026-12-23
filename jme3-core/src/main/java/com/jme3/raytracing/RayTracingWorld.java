@@ -31,13 +31,16 @@
  */
 package com.jme3.raytracing;
 
+import com.jme3.anim.SkinningControl;
 import com.jme3.asset.AssetManager;
 import com.jme3.material.MatParam;
 import com.jme3.material.MatParamOverride;
 import com.jme3.material.Material;
 import com.jme3.math.Matrix4f;
 import com.jme3.renderer.Caps;
+import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
+import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
@@ -105,6 +108,9 @@ public class RayTracingWorld {
     private final Map<Mesh, SharedMesh> meshes = new IdentityHashMap<>();
     private SkinnedPositions.Program skinning;
     private HitSurfaces surfaces;
+    private boolean surfacesNeeded;
+    /** True once an object had holes. */
+    private boolean hasHoles;
     /** True if the renderer can find holes in textures. */
     private boolean bindless;
     private long frame;
@@ -136,6 +142,7 @@ public class RayTracingWorld {
      * ShaderStorageBufferObject HitObjects
      * ShaderStorageBufferObject HitGeometry
      * ShaderStorageBufferObject HitMaterials
+     * ShaderStorageBufferObject HitNormals
      * TextureTable Textures
      * </pre>
      * to the parameters, and {@code HAS_HIT_SURFACES : HitObjects} to the
@@ -145,23 +152,60 @@ public class RayTracingWorld {
      */
     public void apply(Material material) {
         material.setParam("Scene", VarType.AccelerationStructure, scene);
-        if (surfaces != null && material.getMaterialDef().getMaterialParam("HitObjects") != null) {
+        if (hasHoles && material.getMaterialDef().getMaterialParam("HitObjects") != null) {
             surfaces.apply(material);
         }
+    }
+
+    /**
+     * Like {@link #apply(Material)}, for materials that also use the colors of what
+     * their rays hit, with the functions in Common/ShaderLib/HitSurfaces.slang.
+     *
+     * @param material the material, whose definition has all parameters (not null, modified)
+     * @see #setSurfacesNeeded(boolean)
+     */
+    public void applySurfaces(Material material) {
+        apply(material);
+        createSurfaces().apply(material);
+    }
+
+    /**
+     * Tells whether shaders want to know the colors, normals and textures of all
+     * objects, and not only the holes of some. This needs more memory, and
+     * {@link Caps#BindlessTexture}.
+     *
+     * @param surfacesNeeded true for {@link #applySurfaces(Material)} (default is false)
+     */
+    public void setSurfacesNeeded(boolean surfacesNeeded) {
+        this.surfacesNeeded = surfacesNeeded;
+    }
+
+    public boolean isSurfacesNeeded() {
+        return surfacesNeeded;
+    }
+
+    private HitSurfaces createSurfaces() {
+        if (surfaces == null) {
+            surfaces = new HitSurfaces();
+        }
+        return surfaces;
     }
 
     /**
      * Applies all changes since the last call. Call it once in every frame, after
      * the scene graph was updated.
      *
-     * @param renderer the renderer, which must support ray queries (not null)
-     * @param roots the scene graphs (not null)
+     * @param renderManager the render manager, whose renderer must support ray queries (not null)
+     * @param viewPort the view port with the scene graphs (not null)
      */
-    public void update(Renderer renderer, List<? extends Spatial> roots) {
+    public void update(RenderManager renderManager, ViewPort viewPort) {
+        Renderer renderer = renderManager.getRenderer();
         frame++;
         visited = 0;
         bindless = renderer.getCaps().contains(Caps.BindlessTexture);
+        List<Spatial> roots = viewPort.getScenes();
         for (int i = 0; i < roots.size(); i++) {
+            animate(renderManager, viewPort, roots.get(i));
             visit(renderer, roots.get(i));
         }
         if (visited != entries.size()) {
@@ -206,10 +250,32 @@ public class RayTracingWorld {
         if (surfaces != null) {
             surfaces.dispose();
             surfaces = null;
+            hasHoles = false;
         }
         if (skinning != null) {
             skinning.dispose();
             skinning = null;
+        }
+    }
+
+    /**
+     * Moves the vertices of animated models. The engine does it only for models that
+     * the camera sees, but the others also cast shadows and appear in mirrors.
+     */
+    private static void animate(RenderManager renderManager, ViewPort viewPort, Spatial spatial) {
+        if (spatial.getCullHint() == Spatial.CullHint.Always) {
+            return;
+        }
+        SkinningControl control = spatial.getControl(SkinningControl.class);
+        if (control != null) {
+            // Does nothing if it already happened in this frame.
+            control.render(renderManager, viewPort);
+        }
+        if (spatial instanceof Node) {
+            List<Spatial> children = ((Node) spatial).getChildren();
+            for (int i = 0; i < children.size(); i++) {
+                animate(renderManager, viewPort, children.get(i));
+            }
         }
     }
 
@@ -294,8 +360,14 @@ public class RayTracingWorld {
             visited++;
         }
         if (bones != null) {
+            boolean normals = surfacesNeeded && bindless;
+            if (skinning != null && skinning.hasNormals() != normals) {
+                skinning.dispose();
+                skinning = null;
+            }
             if (skinning == null) {
-                skinning = new SkinnedPositions.Program(assetManager, renderer);
+                skinning = new SkinnedPositions.Program(assetManager, renderer,
+                        normals ? createSurfaces().getSkinnedNormals() : null);
             }
             if (entry.skin.update(renderer, skinning, bones)) {
                 scene.setUpdateNeeded();
@@ -311,15 +383,15 @@ public class RayTracingWorld {
     /** Lets shaders find the holes in an object if it has any. */
     private void updateSurface(Entry entry, Geometry drawn) {
         boolean holes = hasHoles(drawn);
-        if (holes) {
-            if (surfaces == null) {
-                surfaces = new HitSurfaces();
-            }
+        hasHoles |= holes;
+        if (holes || surfacesNeeded && bindless && drawn.getMaterial() != null) {
+            createSurfaces();
             if (entry.surface < 0) {
                 entry.surface = surfaces.createObject();
                 entry.instance.setCustomId(entry.surface);
             }
-            surfaces.update(entry.surface, entry.mesh, drawn.getMaterial());
+            surfaces.update(entry.surface, entry.mesh, drawn.getMaterial(),
+                    entry.skin == null ? -1 : entry.skin.getFirstNormal());
         } else if (entry.surface >= 0) {
             surfaces.releaseObject(entry.surface);
             entry.surface = -1;
