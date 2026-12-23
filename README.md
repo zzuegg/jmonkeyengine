@@ -36,6 +36,11 @@ The engine is used by several commercial game studios and computer-science cours
  - [Star Colony: Beyond Horizons (on Google Play)](https://play.google.com/store/apps/details?id=game.colony.ColonyBuilder)
  - [High Impact (on Steam)](https://store.steampowered.com/app/3059050/High_Impact/)
 
+## New in this fork
+
+A Vulkan renderer, Slang shaders, modern lighting, a user interface toolkit, Jolt physics and more.
+Read the [guides](docs/README.md), and how to [move an existing game over](docs/moving-a-game.md).
+
 ## Getting Started
 
 Go to https://github.com/jMonkeyEngine/sdk/releases to download the jMonkeyEngine SDK.
