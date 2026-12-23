@@ -33,11 +33,6 @@ dependencies {
     testImplementation project(':jme3-plugins')
 }
 
-// It reads the jar with the Slang compiler, which another project builds.
-tasks.matching { it.name == 'generateNativeImageMetadata' }.configureEach {
-    dependsOn configurations.runtimeClasspath
-}
-
 // It is an application, so games have nothing to depend on.
 tasks.withType(AbstractPublishToMaven).configureEach {
     enabled = false

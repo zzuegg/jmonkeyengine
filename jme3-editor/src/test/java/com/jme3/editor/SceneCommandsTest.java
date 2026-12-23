@@ -34,15 +34,21 @@ package com.jme3.editor;
 import com.jme3.asset.AssetManager;
 import com.jme3.light.AreaLight;
 import com.jme3.light.DirectionalLight;
+import com.jme3.light.Light;
 import com.jme3.light.PointLight;
 import com.jme3.light.SpotLight;
+import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
+import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
+import com.jme3.scene.control.BillboardControl;
+import com.jme3.scene.instancing.InstancedNode;
 import com.jme3.scene.shape.Box;
 import com.jme3.system.JmeSystem;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -186,5 +192,94 @@ public class SceneCommandsTest {
         area.setPosition(new Vector3f(4, 4, 4));
         document.update();
         assertEquals(new Vector3f(4, 4, 4), document.getHandle(area).getLocalTranslation());
+    }
+
+    @Test
+    void undoingReachesALightThatWasDeletedInBetween() {
+        LightHandle handle = document.getHandles().get(0);
+        PointLight light = (PointLight) handle.getLight();
+        document.getHistory().run("move", () -> handle.setLocalTranslation(9, 5, 0),
+                () -> handle.setLocalTranslation(0, 5, 0));
+        document.update();
+        document.getSelection().set(handle);
+        commands.delete();
+        document.update();
+        document.getHistory().undo();
+        document.update();
+        assertEquals(new Vector3f(9, 5, 0), light.getPosition());
+        document.getHistory().undo();
+        document.update();
+        assertEquals(new Vector3f(0, 5, 0), light.getPosition());
+        assertSame(handle, document.getHandle(light));
+    }
+
+    @Test
+    void lightsKeepTheirOrder() {
+        root.addLight(new DirectionalLight(new Vector3f(0, -1, 0)));
+        root.addLight(new SpotLight(new Vector3f(0, 1, 0), new Vector3f(0, -1, 0)));
+        document.update();
+        List<Light> before = new ArrayList<>();
+        root.getLocalLightList().forEach(before::add);
+        document.getSelection().set(List.of(document.getHandles().get(0), document.getHandles().get(1)));
+        commands.delete();
+        document.getHistory().undo();
+        List<Light> after = new ArrayList<>();
+        root.getLocalLightList().forEach(after::add);
+        assertEquals(before, after);
+    }
+
+    @Test
+    void theColorOfALightDoesNotChangeItsBrightness() {
+        LightHandle handle = document.getHandles().get(0);
+        Light light = handle.getLight();
+        light.setColor(new ColorRGBA(3, 3, 3, 1));
+        for (float red = 1; red > 0; red -= 0.25f) {
+            handle.setHue(new ColorRGBA(red, 0, 0, 1));
+            assertEquals(3 * red, light.getColor().r, 1e-6f);
+            assertEquals(red, handle.getHue().r, 1e-6f);
+        }
+        handle.setHue(new ColorRGBA(0, 0, 0, 1));
+        assertEquals(3, handle.getBrightness());
+        handle.setHue(new ColorRGBA(1, 1, 1, 1));
+        assertEquals(new ColorRGBA(3, 3, 3, 1), light.getColor());
+        light.setColor(new ColorRGBA(0, 8, 0, 1));
+        assertEquals(8, handle.getBrightness());
+    }
+
+    @Test
+    void instancedNodesCanBeDuplicated() throws Exception {
+        InstancedNode many = new InstancedNode("Many");
+        Material material = new Material(assetManager, "Common/MatDefs/Light/PBRLighting.j3md");
+        material.setBoolean("UseInstancing", true);
+        Box mesh = new Box(1, 1, 1);
+        for (int i = 0; i < 3; i++) {
+            Geometry part = new Geometry("Part " + i, mesh);
+            part.setMaterial(material);
+            many.attachChild(part);
+        }
+        many.instance();
+        root.attachChild(many);
+        document.update();
+        document.getSelection().set(many);
+        expectUndo(commands::duplicate);
+        document.getSelection().set(many);
+        commands.duplicate();
+        Node copy = (Node) document.getSelection().getLast();
+        assertEquals(many.getQuantity(), copy.getQuantity());
+        assertSame(mesh, ((Geometry) copy.getChild("Part 1")).getMesh());
+        // A click selects all of them, because the node draws them together.
+        assertSame(many, document.selectable(many.getChild(0)));
+    }
+
+    @Test
+    void whatDrawingTurnsDoesNotStay() {
+        Node sign = new Node("Sign");
+        sign.addControl(new BillboardControl());
+        root.attachChild(sign);
+        document.update();
+        document.updateGeometry();
+        sign.setLocalRotation(new Quaternion().fromAngles(1, 1, 1));
+        document.afterDrawing();
+        assertEquals(new Quaternion(), sign.getLocalRotation());
     }
 }

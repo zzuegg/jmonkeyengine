@@ -46,6 +46,8 @@ import com.jme3.scene.Spatial;
 import com.jme3.scene.shape.Cylinder;
 import com.jme3.ui.editor.History;
 import com.jme3.ui.editor.SceneMover;
+import com.jme3.util.clone.Cloner;
+import com.jme3.util.clone.IdentityCloneFunction;
 import com.jme3.util.mikktspace.MikktspaceTangentGenerator;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -206,7 +208,7 @@ final class SceneCommands {
         Set<String> names = names();
         for (Spatial item : items) {
             // The copies share the materials, as the same model does when it is used twice.
-            Spatial copy = item.clone(false);
+            Spatial copy = copyOf(item);
             copy.setName(uniqueName(item.getName(), names));
             copies.add(copy);
             parents.add(item.getParent());
@@ -238,6 +240,16 @@ final class SceneCommands {
         select(added);
     }
 
+    /** Copies an item, but not its meshes and materials. The clone methods of some nodes do not work. */
+    private static Spatial copyOf(Spatial item) {
+        Cloner cloner = new Cloner();
+        cloner.setCloneFunction(Material.class, new IdentityCloneFunction<Material>());
+        cloner.setCloneFunction(Mesh.class, new IdentityCloneFunction<Mesh>());
+        // Only the item, and not what it hangs on.
+        cloner.setClonedValue(item.getParent(), null);
+        return cloner.clone(item);
+    }
+
     /** Takes what is selected out of the scene. The outermost node always stays. */
     void delete() {
         List<Spatial> items = parts();
@@ -247,7 +259,14 @@ final class SceneCommands {
         }
         List<Place> places = placesOf(items);
         List<Spatial> owners = new ArrayList<>();
-        lights.forEach(light -> owners.add(document.getHandle(light).getOwner()));
+        List<List<Light>> orders = new ArrayList<>();
+        for (Light light : lights) {
+            Spatial owner = document.getHandle(light).getOwner();
+            List<Light> order = new ArrayList<>();
+            owner.getLocalLightList().forEach(order::add);
+            owners.add(owner);
+            orders.add(order);
+        }
         history().run("delete", () -> {
             items.forEach(Spatial::removeFromParent);
             for (int i = 0; i < lights.size(); i++) {
@@ -256,7 +275,10 @@ final class SceneCommands {
         }, () -> {
             restore(places);
             for (int i = 0; i < lights.size(); i++) {
-                owners.get(i).addLight(lights.get(i));
+                // The first sun casts the shadows, so the order has to come back too.
+                Spatial owner = owners.get(i);
+                orders.get(i).forEach(owner::removeLight);
+                orders.get(i).forEach(owner::addLight);
             }
         });
         select(List.of());

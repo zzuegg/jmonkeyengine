@@ -97,11 +97,14 @@ final class MaterialProperties {
         List<MatParam> others = new ArrayList<>();
         for (MatParam definition : definitions) {
             String name = definition.getName();
-            if (!extra.contains(name) && !isInteresting(material, definition)) {
-                if (material.getParam(name) != null || definition.getVarType() == VarType.Texture2D || firstValue(definition) != null) {
+            boolean texture = definition.getVarType() == VarType.Texture2D;
+            // Undoing can take away a parameter that was added.
+            boolean asked = extra.contains(name) && (texture || material.getParam(name) != null);
+            if (!asked && !isInteresting(material, definition)) {
+                if (material.getParam(name) != null || texture || firstValue(definition) != null) {
                     others.add(definition);
                 }
-            } else if (definition.getVarType() == VarType.Texture2D) {
+            } else if (texture) {
                 texture(material, name);
             } else {
                 value(material, definition);

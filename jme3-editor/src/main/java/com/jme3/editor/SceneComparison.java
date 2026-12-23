@@ -40,6 +40,10 @@ import com.jme3.material.MatParamOverride;
 import com.jme3.material.Material;
 import com.jme3.material.RenderState;
 import com.jme3.renderer.Camera;
+import com.jme3.scene.Geometry;
+import com.jme3.scene.Spatial;
+import com.jme3.scene.instancing.InstancedGeometry;
+import com.jme3.scene.instancing.InstancedNode;
 import com.jme3.util.IntMap;
 import java.io.File;
 import java.io.IOException;
@@ -154,6 +158,23 @@ final class SceneComparison {
                 return pair.path;
             }
             for (Map.Entry<String, Object> field : expected.entrySet()) {
+                if (pair.first instanceof Spatial && "world_bound".equals(field.getKey())) {
+                    // Every update computes it again.
+                    continue;
+                }
+                if (pair.first instanceof Geometry && "material".equals(field.getKey())
+                        && expected.get("materialName") != null) {
+                    // Its file is loaded again, whatever the engine has put into it to draw it.
+                    continue;
+                }
+                if (pair.first instanceof InstancedNode && "children".equals(field.getKey())) {
+                    difference = comparison.values(instances(field.getValue()), instances(found.get("children")),
+                            pair.path + "/children");
+                    if (difference != null) {
+                        break;
+                    }
+                    continue;
+                }
                 if (pair.first instanceof Camera && field.getKey().startsWith("coeff")) {
                     // A camera computes these from its other values, also when it is read.
                     continue;
@@ -185,6 +206,16 @@ final class SceneComparison {
             }
         }
         return difference;
+    }
+
+    /** Leaves out what the node makes itself to draw the others, again after each loading. */
+    private static List<Object> instances(Object children) {
+        List<Object> result = new ArrayList<>();
+        if (children != null) {
+            result.addAll((Collection<?>) children);
+            result.removeIf(child -> child instanceof InstancedGeometry);
+        }
+        return result;
     }
 
     private static Object orDefault(Object renderState) {

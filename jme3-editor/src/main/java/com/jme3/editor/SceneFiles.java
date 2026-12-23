@@ -54,6 +54,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -91,10 +92,18 @@ final class SceneFiles {
     static final class SceneFileException extends Exception {
         /** The classes that the scene needs and the editor does not have. */
         final transient List<String> missingClasses;
+        /** What stops the scene from being saved, if it is only that files are missing. */
+        final transient List<String> missingFiles;
 
         private SceneFileException(String message, List<String> missingClasses, Throwable cause) {
+            this(message, missingClasses, List.of(), cause);
+        }
+
+        private SceneFileException(String message, List<String> missingClasses, List<String> missingFiles,
+                Throwable cause) {
             super(message, cause);
             this.missingClasses = List.copyOf(missingClasses);
+            this.missingFiles = List.copyOf(missingFiles);
         }
     }
 
@@ -108,6 +117,7 @@ final class SceneFiles {
         private final Thread thread = Thread.currentThread();
         private final List<String> losses = new ArrayList<>();
         private final List<String> missingClasses = new ArrayList<>();
+        private final List<String> missingFiles = new ArrayList<>();
         private final Set<AssetKey<?>> requested = new LinkedHashSet<>();
 
         private Watch(AssetManager assetManager, boolean onlyScenes) {
@@ -140,7 +150,7 @@ final class SceneFiles {
         public void assetDependencyNotFound(AssetKey parent, AssetKey missing) {
             // Loaders of other formats also look for files that do not have to be there.
             if (Thread.currentThread() == thread && onlyScenes) {
-                add(losses, "The file " + missing.getName() + " is missing");
+                missing(missing);
             }
         }
 
@@ -163,12 +173,18 @@ final class SceneFiles {
             for (AssetKey<?> key : requested) {
                 AssetInfo info = assetManager.locateAsset(key);
                 if (info == null) {
-                    add(losses, "The file " + key.getName() + " is missing");
+                    missing(key);
                 } else {
                     // Some locators have opened it already.
                     info.openStream().close();
                 }
             }
+        }
+
+        private void missing(AssetKey<?> key) {
+            String text = "The file " + key.getName() + " is missing";
+            add(missingFiles, text);
+            add(losses, text);
         }
 
         private static void add(List<String> list, String text) {
@@ -231,7 +247,8 @@ final class SceneFiles {
             } catch (AssetNotFoundException ex) {
                 throw new SceneFileException("The file " + ex.getMessage() + " does not exist in the asset folder.",
                         List.of(), ex);
-            } catch (IOException | RuntimeException ex) {
+            } catch (IOException | RuntimeException | LinkageError ex) {
+                // A class can also need another one that is missing.
                 checkClasses(name, watch);
                 String reason = watch.losses.isEmpty() ? String.valueOf(ex.getMessage()) : watch.losses.get(0);
                 throw new SceneFileException(name + " can't be read: " + reason, List.of(), ex);
@@ -282,13 +299,14 @@ final class SceneFiles {
      *
      * @param scene the scene
      * @param file the file to write or replace
+     * @param accepted missing files that the user knows about. The scene keeps their names
      * @throws SceneFileException if the file was not written
      */
-    void save(Spatial scene, Path file) throws SceneFileException {
+    void save(Spatial scene, Path file, Collection<String> accepted) throws SceneFileException {
         byte[] data;
         try {
-            data = verified(scene);
-        } catch (IOException | RuntimeException ex) {
+            data = verified(scene, accepted);
+        } catch (IOException | RuntimeException | LinkageError ex) {
             throw new SceneFileException("The scene can't be written: " + ex, List.of(), ex);
         }
         Path folder = file.toAbsolutePath().getParent();
@@ -333,7 +351,7 @@ final class SceneFiles {
     }
 
     /** Turns a scene into the content of a file, and makes sure that nothing is lost. */
-    private byte[] verified(Spatial scene) throws IOException, SceneFileException {
+    private byte[] verified(Spatial scene, Collection<String> accepted) throws IOException, SceneFileException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         BinaryExporter.getInstance().save(scene, out);
         byte[] data = out.toByteArray();
@@ -344,15 +362,19 @@ final class SceneFiles {
             watch.checkRequested();
             List<String> losses = new ArrayList<>(watch.losses);
             losses.addAll(watch.missingClasses);
+            // Something else can also be known from opening, but that is not in the scene any more.
+            losses.removeIf(loss -> watch.missingFiles.contains(loss) && accepted.contains(loss));
+            boolean onlyFiles = watch.missingFiles.containsAll(losses);
             if (losses.isEmpty()) {
                 String difference = SceneComparison.compare(scene, copy);
                 if (difference == null) {
                     return data;
                 }
                 losses.add(difference);
+                onlyFiles = false;
             }
             throw new SceneFileException("The scene was not saved, because this would be lost: "
-                    + String.join("; ", losses), List.of(), null);
+                    + String.join("; ", losses), List.of(), onlyFiles ? losses : List.of(), null);
         }
     }
 }

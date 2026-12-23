@@ -35,6 +35,7 @@ import com.jme3.asset.AssetManager;
 import com.jme3.asset.plugins.FileLocator;
 import com.jme3.editor.SceneFiles.Loaded;
 import com.jme3.editor.SceneFiles.SceneFileException;
+import com.jme3.export.binary.BinaryExporter;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.AreaLight;
 import com.jme3.light.DirectionalLight;
@@ -85,7 +86,6 @@ import com.jme3.ui.widget.TabPane.Tab;
 import com.jme3.ui.widget.Toolbar;
 import com.jme3.ui.widget.TreeView;
 import java.io.IOException;
-import java.net.MalformedURLException;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
@@ -105,6 +105,18 @@ final class EditorWindow {
 
     private static final Logger LOGGER = Logger.getLogger(EditorWindow.class.getName());
     private static final String[] MODELS = {"j3o", "gltf", "glb", "obj", "scene"};
+
+    /** One for all jars, because their classes can need each other. */
+    private static final class GameClasses extends URLClassLoader {
+        private GameClasses(ClassLoader parent) {
+            super(new URL[0], parent);
+        }
+
+        @Override
+        protected void addURL(URL url) {
+            super.addURL(url);
+        }
+    }
 
     private final SceneEditor app;
     private final UiRoot screen;
@@ -130,6 +142,7 @@ final class EditorWindow {
     private final Label studioNote = new Label("Studio light: the scene has no lights of its own");
     private final Notifications messages = new Notifications();
     private final List<UiAction> needSelection = new ArrayList<>();
+    private final GameClasses gameClasses = new GameClasses(getClass().getClassLoader());
     private Path folder;
     private String title;
 
@@ -221,7 +234,7 @@ final class EditorWindow {
         UiAction scale = action(ui, "Scale", null, "r", () -> modes.setValue(Mode.SCALE));
 
         menus.addMenu("File", new Menu().add(create).add(open).addSeparator().add(save).add(saveAs).addSeparator()
-                .add("Asset folder...", () -> unlessModified(this::chooseFolder))
+                .add("Asset folder...", () -> unlessModified(() -> chooseFolder(this::newScene)))
                 .add("Add classes of the game...", this::chooseJar).addSeparator()
                 .add("Quit", this::quit));
         menus.addMenu("Edit", new Menu().add(undo).add(redo).addSeparator().add(copy).add(delete).add(group)
@@ -390,6 +403,10 @@ final class EditorWindow {
     private void sceneChanged() {
         tree.setRoots(List.of(document.getRoot()));
         if (shownRoot != document.getRoot()) {
+            if (shownRoot != null) {
+                // Or else the tree would keep all scenes that were ever opened.
+                shownRoot.depthFirstTraversal(item -> tree.setExpanded(item, false));
+            }
             shownRoot = document.getRoot();
             tree.setExpanded(shownRoot, true);
         }
@@ -416,7 +433,7 @@ final class EditorWindow {
             return result;
         }
         try (Stream<Path> found = Files.list(folder.resolve(name))) {
-            found.filter(file -> !file.getFileName().toString().startsWith("."))
+            found.filter(file -> !file.getFileName().toString().startsWith(".") && !leadsBack(file))
                     .forEach(file -> result.add(file.getFileName() + (Files.isDirectory(file) ? "/" : "")));
         } catch (IOException ex) {
             LOGGER.log(Level.WARNING, "Cannot list the folder " + name, ex);
@@ -424,12 +441,24 @@ final class EditorWindow {
         return result;
     }
 
+    /** Finds links to a folder that they are in, which would never end. */
+    private static boolean leadsBack(Path link) {
+        try {
+            return Files.isSymbolicLink(link) && Files.isDirectory(link)
+                    && link.toAbsolutePath().getParent().toRealPath().startsWith(link.toRealPath());
+        } catch (IOException ex) {
+            // Such a link leads nowhere.
+            return true;
+        }
+    }
+
     /** Shows the first scene. */
     void start(Path first, String scene, List<Path> jars) {
         jars.forEach(this::addJar);
         newScene();
+        assetManager.addClassLoader(gameClasses);
         if (first == null) {
-            chooseFolder();
+            chooseFolder(() -> { });
         } else {
             setFolder(first);
             if (scene != null) {
@@ -450,10 +479,10 @@ final class EditorWindow {
         SceneEditor.rememberFolder(folder);
     }
 
-    private void chooseFolder() {
+    private void chooseFolder(Runnable next) {
         new FileDialog(FileDialog.Mode.FOLDER, folder).onChoose(chosen -> {
-            newScene();
             setFolder(chosen.get(0));
+            next.run();
         }).openModal(screen);
     }
 
@@ -465,10 +494,12 @@ final class EditorWindow {
     /** Makes the classes of a game known, because scenes can hold its controls. */
     private void addJar(Path jar) {
         try {
-            assetManager.addClassLoader(new URLClassLoader(new URL[]{jar.toUri().toURL()},
-                    getClass().getClassLoader()));
+            if (!Files.isRegularFile(jar)) {
+                throw new IOException("There is no file " + jar);
+            }
+            gameClasses.addURL(jar.toUri().toURL());
             messages.show(MessageKind.SUCCESS, "Classes added", jar.getFileName().toString());
-        } catch (MalformedURLException ex) {
+        } catch (IOException ex) {
             fail("The archive can't be used", ex);
         }
     }
@@ -494,7 +525,7 @@ final class EditorWindow {
 
     private void chooseScene() {
         if (folder == null) {
-            chooseFolder();
+            chooseFolder(this::chooseScene);
             return;
         }
         new FileDialog(FileDialog.Mode.OPEN, folderOf(document.getName())).filter("Scenes and models", MODELS)
@@ -578,7 +609,7 @@ final class EditorWindow {
 
     private void saveAs(Runnable next) {
         if (folder == null) {
-            chooseFolder();
+            chooseFolder(() -> saveAs(next));
             return;
         }
         String name = document.getName();
@@ -586,30 +617,51 @@ final class EditorWindow {
                 : name.substring(name.lastIndexOf('/') + 1).replaceFirst("\\.[^.]*$", "") + SceneFiles.ENDING;
         new FileDialog(FileDialog.Mode.SAVE, folderOf(name)).filter("Scenes", "j3o").setFileName(file)
                 .onChoose(chosen -> {
-                    String target = nameOf(chosen.get(0));
-                    if (target == null) {
+                    String wanted = nameOf(chosen.get(0));
+                    if (wanted == null) {
                         return;
                     }
-                    if (!document.getLosses().isEmpty() && target.equals(name)) {
+                    String target = SceneFiles.isScene(wanted) ? wanted : wanted + SceneFiles.ENDING;
+                    if (!document.getLosses().isEmpty() && isSameFile(target, name)) {
                         messages.show(MessageKind.WARNING, "Not saved",
                                 "Parts of this file could not be read and would be lost. Choose another name.");
                         return;
                     }
-                    write(SceneFiles.isScene(target) ? target : target + SceneFiles.ENDING, next);
+                    write(target, next);
                 }).openModal(screen);
+    }
+
+    /** Upper and lower case can be the same file. */
+    private boolean isSameFile(String one, String other) {
+        try {
+            return one.equals(other) || other != null && Files.exists(folder.resolve(one))
+                    && Files.exists(folder.resolve(other))
+                    && Files.isSameFile(folder.resolve(one), folder.resolve(other));
+        } catch (IOException ex) {
+            return true;
+        }
     }
 
     void write(String name, Runnable next) {
         try {
             document.syncLights();
-            files.save(document.getRoot(), folder.resolve(name));
+            files.save(document.getRoot(), folder.resolve(name), document.getAccepted());
             document.saved(name, timeOf(name));
             library.refresh();
             browser.refresh();
             messages.show(MessageKind.SUCCESS, "Saved", name);
             next.run();
         } catch (SceneFileException ex) {
-            fail("The scene was not saved", ex);
+            if (ex.missingFiles.isEmpty()) {
+                fail("The scene was not saved", ex);
+                return;
+            }
+            new MessageBox(MessageKind.WARNING, "Save although files are missing?", describe(ex.missingFiles)
+                    + "\n\nThe scene keeps their names, and is complete again when they are back.")
+                    .option("Save", () -> {
+                        document.getAccepted().addAll(ex.missingFiles);
+                        write(name, next);
+                    }).cancel("Cancel").openModal(screen);
         }
     }
 
@@ -617,6 +669,25 @@ final class EditorWindow {
         LOGGER.log(Level.WARNING, what, ex);
         new MessageBox(MessageKind.ERROR, what, String.valueOf(ex.getMessage())).option("OK", () -> { })
                 .openModal(screen);
+    }
+
+    /** Saves the changes under a name of its own when the editor has to stop. This must not need anything else. */
+    void rescue() {
+        if (folder == null || !document.getHistory().isModified()) {
+            return;
+        }
+        try {
+            int number = 1;
+            while (Files.exists(folder.resolve("Rescued " + number + SceneFiles.ENDING))) {
+                number++;
+            }
+            Path file = folder.resolve("Rescued " + number + SceneFiles.ENDING);
+            document.syncLights();
+            BinaryExporter.getInstance().save(document.getRoot(), file.toFile());
+            LOGGER.log(Level.SEVERE, "The editor has to stop. The changes are in {0}", file);
+        } catch (IOException | RuntimeException ex) {
+            LOGGER.log(Level.SEVERE, "The changes could not be rescued", ex);
+        }
     }
 
     void quit() {

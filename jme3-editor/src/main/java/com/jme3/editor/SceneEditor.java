@@ -33,6 +33,7 @@ package com.jme3.editor;
 
 import com.jme3.app.SimpleApplication;
 import com.jme3.app.state.AppState;
+import com.jme3.renderer.RenderManager;
 import com.jme3.system.AppSettings;
 import com.jme3.ui.UiState;
 import java.nio.file.Files;
@@ -147,6 +148,21 @@ public class SceneEditor extends SimpleApplication {
         if (window != null) {
             window.update();
         }
+    }
+
+    @Override
+    public void simpleRender(RenderManager rm) {
+        if (window != null) {
+            window.getDocument().afterDrawing();
+        }
+    }
+
+    @Override
+    public void handleError(String message, Throwable error) {
+        if (window != null) {
+            window.rescue();
+        }
+        super.handleError(message, error);
     }
 
     /** Returns the window, for tests. */

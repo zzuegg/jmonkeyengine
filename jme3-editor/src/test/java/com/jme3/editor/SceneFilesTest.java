@@ -34,6 +34,8 @@ package com.jme3.editor;
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.ModelKey;
 import com.jme3.asset.plugins.FileLocator;
+import com.jme3.effect.ParticleEmitter;
+import com.jme3.effect.ParticleMesh;
 import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
 import com.jme3.export.binary.BinaryExporter;
@@ -45,10 +47,13 @@ import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.AssetLinkNode;
 import com.jme3.scene.Geometry;
+import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
+import com.jme3.scene.instancing.InstancedNode;
 import com.jme3.scene.shape.Box;
 import com.jme3.system.JmeSystem;
+import com.jme3.terrain.geomipmap.TerrainQuad;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -121,7 +126,7 @@ public class SceneFilesTest {
     private void expectUnchanged(String name) throws Exception {
         SceneFiles.Loaded first = files.open(name);
         assertEquals(List.of(), first.losses);
-        files.save(first.scene, folder.resolve("copy.j3o"));
+        files.save(first.scene, folder.resolve("copy.j3o"), List.of());
         Spatial copy = files.open("copy.j3o").scene;
         // The first one again, because saving could also have changed the scene itself.
         assertNull(SceneComparison.compare(files.open(name).scene, copy));
@@ -148,7 +153,7 @@ public class SceneFilesTest {
         AreaLight area = new AreaLight();
         area.setPosition(new Vector3f(1, 2, 3));
         scene.addLight(area);
-        files.save(scene, folder.resolve("scene.j3o"));
+        files.save(scene, folder.resolve("scene.j3o"), List.of());
 
         Node read = (Node) files.open("scene.j3o").scene;
         assertNull(SceneComparison.compare(scene, read));
@@ -164,11 +169,11 @@ public class SceneFilesTest {
     void theVersionBeforeIsKept() throws Exception {
         Path file = folder.resolve("scene.j3o");
         Node scene = scene();
-        files.save(scene, file);
+        files.save(scene, file, List.of());
         byte[] first = Files.readAllBytes(file);
         assertFalse(Files.exists(SceneFiles.backupOf(file)));
         scene.getChild("Box").setLocalTranslation(9, 9, 9);
-        files.save(scene, file);
+        files.save(scene, file, List.of());
         assertArrayEquals(first, Files.readAllBytes(SceneFiles.backupOf(file)));
         assertEquals(new Vector3f(9, 9, 9),
                 ((Node) files.open("scene.j3o").scene).getChild("Box").getLocalTranslation());
@@ -205,7 +210,7 @@ public class SceneFilesTest {
     @Test
     void aFileStaysAsItIsWhenSavingFails() throws Exception {
         Path file = folder.resolve("scene.j3o");
-        files.save(scene(), file);
+        files.save(scene(), file, List.of());
         byte[] before = Files.readAllBytes(file);
 
         Node scene = scene();
@@ -213,13 +218,13 @@ public class SceneFilesTest {
         part.value = 5;
         scene.attachChild(part);
         SceneFiles.SceneFileException ex = assertThrows(SceneFiles.SceneFileException.class,
-                () -> files.save(scene, file));
+                () -> files.save(scene, file, List.of()));
         assertTrue(ex.getMessage().contains("value"), ex.getMessage());
         assertArrayEquals(before, Files.readAllBytes(file));
 
         part.removeFromParent();
         scene.attachChild(new Broken());
-        assertThrows(SceneFiles.SceneFileException.class, () -> files.save(scene, file));
+        assertThrows(SceneFiles.SceneFileException.class, () -> files.save(scene, file, List.of()));
         assertArrayEquals(before, Files.readAllBytes(file));
         try (Stream<Path> all = Files.list(folder)) {
             assertEquals(1, all.count(), "Something was left in the folder");
@@ -259,7 +264,7 @@ public class SceneFilesTest {
                 + "  MaterialParameters {\n    Color : 1 0 0 1\n  }\n}\n").getBytes(StandardCharsets.UTF_8));
         Node scene = scene();
         ((Geometry) scene.getChild("Box")).setMaterial(assetManager.loadMaterial("own.j3m"));
-        files.save(scene, folder.resolve("scene.j3o"));
+        files.save(scene, folder.resolve("scene.j3o"), List.of());
         assertEquals(List.of(), files.open("scene.j3o").losses);
         Files.delete(folder.resolve("own.j3m"));
         expectReported("scene.j3o");
@@ -273,12 +278,26 @@ public class SceneFilesTest {
         Node scene = scene();
         ((Geometry) scene.getChild("Box")).getMaterial().setTexture("BaseColorMap",
                 assetManager.loadTexture("own.jpg"));
-        files.save(scene, folder.resolve("scene.j3o"));
+        files.save(scene, folder.resolve("scene.j3o"), List.of());
         assertEquals(List.of(), files.open("scene.j3o").losses);
         Files.delete(folder.resolve("own.jpg"));
         expectReported("scene.j3o");
-        // Nor is it saved again without the texture.
-        assertThrows(SceneFiles.SceneFileException.class, () -> files.save(scene, folder.resolve("scene.j3o")));
+        // The scene keeps the name, so it can be saved when the user knows about it.
+        SceneFiles.Loaded loaded = files.open("scene.j3o");
+        SceneFiles.SceneFileException ex = assertThrows(SceneFiles.SceneFileException.class,
+                () -> files.save(loaded.scene, folder.resolve("other.j3o"), List.of()));
+        assertEquals(loaded.losses, ex.missingFiles);
+        files.save(loaded.scene, folder.resolve("other.j3o"), loaded.losses);
+        try (InputStream in = SceneFilesTest.class.getResourceAsStream("/Models/Ferrari/Car.jpg")) {
+            Files.copy(in, folder.resolve("own.jpg"));
+        }
+        SceneFiles.Loaded again = files.open("other.j3o");
+        assertEquals(List.of(), again.losses);
+        assertNotNull(((Geometry) ((Node) again.scene).getChild("Box")).getMaterial()
+                .getTextureParam("BaseColorMap"));
+        Files.delete(folder.resolve("own.jpg"));
+        // Nor is it saved again when the file has gone in the meantime.
+        assertThrows(SceneFiles.SceneFileException.class, () -> files.save(scene, folder.resolve("scene.j3o"), List.of()));
     }
 
     /** What can't be read has to be told, or else it would be missing after the next save. */
@@ -288,6 +307,38 @@ public class SceneFilesTest {
         } catch (SceneFiles.SceneFileException ex) {
             assertNotNull(ex.getMessage());
         }
+    }
+
+    @Test
+    void instancedNodesFlatTerrainsAndParticlesCanBeSaved() throws Exception {
+        Node scene = scene();
+        InstancedNode instanced = new InstancedNode("Many");
+        Mesh mesh = new Box(1, 1, 1);
+        Material material = material();
+        material.setBoolean("UseInstancing", true);
+        for (int i = 0; i < 3; i++) {
+            Geometry part = new Geometry("Part " + i, mesh);
+            part.setMaterial(material);
+            part.setLocalTranslation(i, 0, 0);
+            instanced.attachChild(part);
+        }
+        instanced.instance();
+        scene.attachChild(instanced);
+        TerrainQuad terrain = new TerrainQuad("Flat", 17, 33, new float[33 * 33]);
+        terrain.setMaterial(material());
+        scene.attachChild(terrain);
+        ParticleEmitter particles = new ParticleEmitter("Smoke", ParticleMesh.Type.Point, 10);
+        particles.setMaterial(assetManager.loadMaterial("Textures/Terrain/BrickWall/BrickWall.j3m"));
+        // As the engine does while it draws them.
+        particles.getMaterial().setFloat("Shininess", 3);
+        scene.attachChild(particles);
+        scene.updateGeometricState();
+        files.save(scene, folder.resolve("scene.j3o"), List.of());
+        scene.attachChild(terrain.clone(false));
+        files.save(scene, folder.resolve("scene.j3o"), List.of());
+        expectUnchanged("scene.j3o");
+        Node read = (Node) files.open("scene.j3o").scene;
+        assertNotNull(read.getChild("Part 2"));
     }
 
     @Test

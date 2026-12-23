@@ -120,7 +120,7 @@ final class SceneLook {
 
     /** Follows the lights of the scene. Call it once a frame. */
     void update() {
-        boolean wanted = studio && document.getHandles().isEmpty();
+        boolean wanted = studio && document.getLights().isEmpty();
         if (wanted != studioShown) {
             studioShown = wanted;
             for (Light light : new Light[]{studioSun, studioAmbient}) {
@@ -138,9 +138,9 @@ final class SceneLook {
 
     private void updateShadows(boolean always) {
         DirectionalLight now = studioShown ? studioSun : null;
-        for (LightHandle handle : document.getHandles()) {
-            if (now == null && handle.getLight() instanceof DirectionalLight && handle.getLight().isEnabled()) {
-                now = (DirectionalLight) handle.getLight();
+        for (Light light : document.getLights()) {
+            if (now == null && light instanceof DirectionalLight && light.isEnabled()) {
+                now = (DirectionalLight) light;
             }
         }
         if (now != sun || always) {

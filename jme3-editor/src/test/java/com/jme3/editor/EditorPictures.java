@@ -78,7 +78,7 @@ public final class EditorPictures {
         "Textures/Terrain/BrickWall/BrickWall.j3m"};
 
     private final Path pictures;
-    private final Path assets;
+    private Path assets;
     private final Deque<Runnable> steps = new ArrayDeque<>();
     private final CountDownLatch closed = new CountDownLatch(1);
     private SceneEditor editor;
@@ -94,7 +94,7 @@ public final class EditorPictures {
      * Runs all steps.
      *
      * @param args the folder for the pictures, the width, the height, and what to do:
-     *     screens, saves or motion
+     *     screens, saves, first or motion
      */
     public static void main(String[] args) throws IOException, InterruptedException {
         Path pictures = Path.of(args[0]);
@@ -119,6 +119,10 @@ public final class EditorPictures {
         switch (what) {
             case "saves":
                 planSaves();
+                break;
+            case "first":
+                assets = null;
+                planFirstStart();
                 break;
             case "motion":
                 planMotion();
@@ -255,6 +259,30 @@ public final class EditorPictures {
         menu("View", "Modern lighting");
         picture("s3-plain");
         step(() -> expectSavedUnchanged("Scenes/Own.j3o"));
+    }
+
+    /** Starts without a folder, and must not lose what was made before one was chosen. */
+    private void planFirstStart() {
+        picture("f1-choose-folder");
+        step(() -> key(KeyInput.KEY_ESCAPE, 0));
+        menu("Add", "Shape", "Box");
+        step(() -> {
+            // All kinds of values, and a light with a dark color.
+            selected().setUserData("short", (short) 3);
+            selected().setUserData("byte", (byte) 4);
+            selected().setUserData("long", 9007199254740993L);
+            selected().setUserData("double", 0.5);
+            selected().setUserData("text", "a");
+        });
+        picture("f2-user-data");
+        step(() -> key(KeyInput.KEY_S, KeyEvent.CTRL));
+        step(() -> clickText("Choose", 0));
+        picture("f3-save");
+        step(() -> {
+            expect(part("Box") != null, "Choosing a folder has thrown the scene away");
+            expect(editor.getWindow().getDocument().getHistory().isModified(), "The scene counts as saved");
+            expect(part("Box").<Long>getUserData("long") == 9007199254740993L, "A number has changed");
+        });
     }
 
     /** Moves slowly past a scene, to see noise and flicker. */

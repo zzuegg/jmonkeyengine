@@ -31,20 +31,29 @@
  */
 package com.jme3.editor;
 
+import com.jme3.anim.AnimComposer;
+import com.jme3.anim.MorphControl;
+import com.jme3.anim.SkinningControl;
+import com.jme3.animation.SkeletonControl;
 import com.jme3.light.Light;
+import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.AssetLinkNode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
+import com.jme3.scene.control.Control;
+import com.jme3.scene.instancing.InstancedNode;
 import com.jme3.terrain.Terrain;
 import com.jme3.ui.editor.History;
 import com.jme3.ui.editor.Selection;
 import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /**
@@ -57,11 +66,17 @@ final class SceneDocument {
     private final Node handleNode = new Node("Light handles");
     private final History history = new History();
     private final Selection<Spatial> selection = new Selection<>();
+    /** The handles of the lights that are in the scene now. */
     private final Map<Light, LightHandle> handles = new IdentityHashMap<>();
+    /** All handles since the scene was opened, because undoing can bring back a light, and then moves its handle. */
+    private final Map<Light, LightHandle> allHandles = new IdentityHashMap<>();
+    private final List<Light> lights = new ArrayList<>();
+    private final Map<Spatial, Transform> undrawn = new IdentityHashMap<>();
     private final List<Runnable> listeners = new ArrayList<>();
     private Spatial root;
     private String name;
     private List<String> losses = List.of();
+    private final Set<String> accepted = new HashSet<>();
     private FileTime fileTime;
     private long shape;
 
@@ -83,6 +98,10 @@ final class SceneDocument {
         root = scene;
         name = assetName;
         losses = missing;
+        accepted.clear();
+        accepted.addAll(missing);
+        allHandles.clear();
+        undrawn.clear();
         fileTime = time;
         stage.attachChild(scene);
         history.clear();
@@ -123,6 +142,11 @@ final class SceneDocument {
         return losses;
     }
 
+    /** Returns what the user knows to be missing. This can be saved, but not over the file that still had it. */
+    Set<String> getAccepted() {
+        return accepted;
+    }
+
     FileTime getFileTime() {
         return fileTime;
     }
@@ -150,6 +174,11 @@ final class SceneDocument {
         return result;
     }
 
+    /** Returns all lights, also those inside of linked models. */
+    List<Light> getLights() {
+        return lights;
+    }
+
     /**
      * Finds what has changed, also by undoing, and brings lights and their
      * handles together. Call it once a frame.
@@ -174,6 +203,30 @@ final class SceneDocument {
     void updateGeometry() {
         stage.updateGeometricState();
         handleNode.updateGeometricState();
+        undrawn.clear();
+        root.depthFirstTraversal(s -> {
+            for (int i = 0; i < s.getNumControls(); i++) {
+                Control control = s.getControl(i);
+                if (!(control instanceof SkinningControl || control instanceof SkeletonControl
+                        || control instanceof MorphControl || control instanceof AnimComposer)) {
+                    s.depthFirstTraversal(part -> undrawn.put(part, part.getLocalTransform().clone()));
+                    return;
+                }
+            }
+        });
+    }
+
+    /**
+     * Call it after drawing. Some controls turn things to the camera when they
+     * are drawn, and the one of the editor has no place in a file.
+     */
+    void afterDrawing() {
+        undrawn.forEach((s, transform) -> {
+            if (!s.getLocalTransform().equals(transform)) {
+                s.setLocalTransform(transform);
+            }
+        });
+        undrawn.clear();
     }
 
     /** Gives all lights the places of their handles. */
@@ -201,19 +254,19 @@ final class SceneDocument {
     }
 
     private void findHandles() {
-        Map<Light, LightHandle> before = new IdentityHashMap<>(handles);
         handles.clear();
+        lights.clear();
         handleNode.detachAllChildren();
         root.depthFirstTraversal(s -> {
+            s.getLocalLightList().forEach(lights::add);
             if (isInsideSealed(s)) {
                 return;
             }
             for (Light light : s.getLocalLightList()) {
-                LightHandle handle = before.get(light);
-                if (handle == null || handle.getOwner() != s) {
-                    // Lights without a place are shown in a row beside each other.
-                    handle = new LightHandle(light, s, new Vector3f(handles.size() * 0.8f, 4, 0));
-                }
+                // Lights without a place are shown in a row beside each other.
+                LightHandle handle = allHandles.computeIfAbsent(light,
+                        l -> new LightHandle(l, s, new Vector3f(handles.size() * 0.8f, 4, 0)));
+                handle.setOwner(s);
                 handles.put(light, handle);
                 handleNode.attachChild(handle);
             }
@@ -229,11 +282,11 @@ final class SceneDocument {
 
     /** Returns what the tree shows in an item: its children, and then its lights. */
     List<Spatial> childrenOf(Spatial item) {
-        if (item instanceof LightHandle || isSealed(item)) {
+        if (item instanceof LightHandle) {
             return List.of();
         }
         List<Spatial> result = new ArrayList<>();
-        if (item instanceof Node) {
+        if (item instanceof Node && !isSealed(item)) {
             result.addAll(((Node) item).getChildren());
         }
         for (Light light : item.getLocalLightList()) {
@@ -251,10 +304,11 @@ final class SceneDocument {
     /**
      * Tells whether the parts of something can't be changed one by one. Those of
      * a linked model come from another file, so changes would not be saved, and
-     * those of a terrain belong together.
+     * those of a terrain belong together. An instanced node draws its children
+     * itself.
      */
     static boolean isSealed(Spatial s) {
-        return s instanceof AssetLinkNode || s instanceof Terrain;
+        return s instanceof AssetLinkNode || s instanceof Terrain || s instanceof InstancedNode;
     }
 
     private static boolean isInsideSealed(Spatial s) {

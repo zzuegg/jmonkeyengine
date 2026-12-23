@@ -37,11 +37,13 @@ import com.jme3.light.AreaLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
 import com.jme3.light.LightProbe;
+import com.jme3.light.OrientedBoxProbeArea;
 import com.jme3.light.PointLight;
+import com.jme3.light.ProbeArea;
+import com.jme3.light.SphereProbeArea;
 import com.jme3.light.SpotLight;
 import com.jme3.material.MatParam;
 import com.jme3.material.Material;
-import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
@@ -65,6 +67,9 @@ import java.util.logging.Logger;
  * Shows and changes the properties of what is selected.
  */
 final class ObjectProperties {
+
+    /** More than this would take seconds to list. */
+    private static final int MOST = 200;
 
     private static final Logger LOGGER = Logger.getLogger(ObjectProperties.class.getName());
 
@@ -98,6 +103,9 @@ final class ObjectProperties {
         panel.clear();
         if (items.isEmpty()) {
             panel.add(empty);
+        } else if (items.size() > MOST) {
+            panel.section(String.format("%,d objects", items.size()));
+            hint("Select up to " + MOST + " to change their properties.");
         } else {
             panel.each(items, this::describe);
         }
@@ -138,7 +146,9 @@ final class ObjectProperties {
     private void spatial(Spatial s) {
         boolean single = document.getSelection().getItems().size() == 1;
         panel.section(s.getClass().getSimpleName());
-        panel.text("Name", () -> s.getName() == null ? "" : s.getName(), s::setName);
+        boolean unnamed = s.getName() == null;
+        panel.text("Name", () -> s.getName() == null ? "" : s.getName(),
+                v -> s.setName(unnamed && v.isEmpty() ? null : v));
         if (single && SceneDocument.isSealed(s)) {
             hint("The parts inside can't be changed here.");
         }
@@ -249,10 +259,19 @@ final class ObjectProperties {
             } else if (value instanceof Integer) {
                 panel.number(key, () -> s.<Integer>getUserData(key), v -> s.setUserData(key, (int) v)).setDecimals(0);
             } else if (value instanceof Long) {
-                panel.number(key, () -> s.<Long>getUserData(key), v -> s.setUserData(key, (long) v)).setDecimals(0);
+                // A field can't hold all digits of very large ones.
+                long first = (Long) value;
+                panel.number(key, () -> s.<Long>getUserData(key),
+                        v -> s.setUserData(key, v == (double) first ? first : (long) v)).setDecimals(0);
+            } else if (value instanceof Short) {
+                panel.number(key, () -> s.<Short>getUserData(key), v -> s.setUserData(key, (short) v))
+                        .setRange(Short.MIN_VALUE, Short.MAX_VALUE).setDecimals(0);
+            } else if (value instanceof Byte) {
+                panel.number(key, () -> s.<Byte>getUserData(key), v -> s.setUserData(key, (byte) v))
+                        .setRange(Byte.MIN_VALUE, Byte.MAX_VALUE).setDecimals(0);
             } else if (value instanceof Float) {
                 panel.number(key, () -> s.<Float>getUserData(key), v -> s.setUserData(key, (float) v));
-            } else {
+            } else if (value instanceof Double) {
                 panel.number(key, () -> s.<Double>getUserData(key), v -> s.setUserData(key, v));
             }
         }
@@ -267,9 +286,8 @@ final class ObjectProperties {
         panel.flag("Enabled", light::isEnabled, light::setEnabled);
         if (!(light instanceof LightProbe)) {
             // Lights can be brighter than white, which a color field can't show.
-            panel.color("Color", () -> hue(light), color -> light.setColor(color.mult(brightness(light))));
-            panel.number("Brightness", () -> brightness(light),
-                    v -> light.setColor(hue(light).mult((float) Math.max(0.001, v)))).setStep(0.02);
+            panel.color("Color", handle::getHue, handle::setHue);
+            panel.number("Brightness", handle::getBrightness, v -> handle.setBrightness(positive(v))).setStep(0.02);
         }
         if (handle.hasPlace()) {
             panel.vector("Position", 0.02, handle::getLocalTranslation, handle::setLocalTranslation);
@@ -297,9 +315,13 @@ final class ObjectProperties {
             panel.number("Range", area::getRange, v -> area.setRange(positive(v))).setStep(0.05);
             panel.flag("Two-sided", area::isTwoSided, area::setTwoSided);
         } else if (light instanceof LightProbe) {
-            LightProbe probe = (LightProbe) light;
-            panel.number("Radius", () -> probe.getArea().getRadius(), v -> probe.getArea().setRadius(positive(v)))
-                    .setStep(0.05);
+            ProbeArea area = ((LightProbe) light).getArea();
+            if (area instanceof SphereProbeArea) {
+                panel.number("Radius", area::getRadius, v -> area.setRadius(positive(v))).setStep(0.05);
+            } else if (area instanceof OrientedBoxProbeArea) {
+                OrientedBoxProbeArea box = (OrientedBoxProbeArea) area;
+                panel.vector("Extent", 0.02, box::getExtent, box::setExtent);
+            }
         }
         if (light instanceof AmbientLight) {
             hint("Shines equally on everything.");
@@ -313,17 +335,5 @@ final class ObjectProperties {
     /** Angles are measured from the middle, and the engine only takes those below a right angle. */
     private static float angle(double degrees) {
         return (float) Math.max(0, Math.min(89, degrees)) * FastMath.DEG_TO_RAD;
-    }
-
-    private static float brightness(Light light) {
-        ColorRGBA c = light.getColor();
-        float most = Math.max(c.r, Math.max(c.g, c.b));
-        return most <= 0 ? 0.001f : most;
-    }
-
-    private static ColorRGBA hue(Light light) {
-        ColorRGBA c = light.getColor();
-        float most = Math.max(c.r, Math.max(c.g, c.b));
-        return most <= 0 ? new ColorRGBA(1, 1, 1, 1) : new ColorRGBA(c.r / most, c.g / most, c.b / most, 1);
     }
 }

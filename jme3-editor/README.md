@@ -23,7 +23,9 @@ the asset manager, so choose the folder that is the root of your assets, for exa
 
 Scenes with controls or other classes of a game need these classes. Add the jar with
 "File / Add classes of the game...", or start with `--classes path/to/game.jar`. Without them the scene is not opened,
-because the unknown parts would be missing after the next save. Controls do not run in the editor.
+because the unknown parts would be missing after the next save. Controls are not updated in the editor, so nothing
+moves. Those that turn something to the camera while it is drawn still do, and the editor takes that back before it
+saves.
 
 ## How it protects scenes
 
@@ -31,10 +33,18 @@ because the unknown parts would be missing after the next save. Controls do not 
   anything would be lost, it says what, and leaves the file as it is.
 - The version before is kept beside the scene, as `.MyScene.j3o.backup`.
 - If a part of a scene can't be read, such as a missing texture, the editor tells you, and only saves under another
-  name.
+  name. Such a scene keeps the names of missing textures, and is complete again when the files are back.
 - A material from a j3m file is always loaded from that file, so it can't be changed in the scene. "Edit a copy" gives
   the object its own material.
-- Linked models (`AssetLinkNode`) and terrains can be moved, but their insides can't be changed.
+- Linked models (`AssetLinkNode`), terrains and instanced nodes can be moved, but their insides can't be changed.
+
+- If the editor has to stop because of an error, it saves the changes as `Rescued 1.j3o` in the asset folder.
+
+## Limits
+
+- Undoing a typed angle after the object was also turned with the handles can give another rotation.
+- With more than 200 objects selected, the panel shows no properties. All commands still work.
+- It has not been tried on a real graphics card, Windows or macOS.
 
 ## Tests
 
@@ -43,4 +53,5 @@ keyboard, and saves pictures of every screen:
 
     ./gradlew :jme3-editor:editorPictures -Ppictures="build/pictures 1600 960"
 
-Add `saves` to check that drawing a scene does not change what is saved, or `motion` for frames with a moving camera.
+Add `saves` to check that drawing a scene does not change what is saved, `first` to start without a folder, or `motion`
+for frames with a moving camera.

@@ -37,6 +37,7 @@ import com.jme3.light.Light;
 import com.jme3.light.LightProbe;
 import com.jme3.light.PointLight;
 import com.jme3.light.SpotLight;
+import com.jme3.math.ColorRGBA;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
@@ -50,7 +51,13 @@ import com.jme3.scene.Spatial;
 final class LightHandle extends Node {
 
     private final Light light;
-    private final Spatial owner;
+    private Spatial owner;
+    private final String firstName;
+    /** The color without the brightness, so that a dark one can be chosen and stays. */
+    private final ColorRGBA hue = new ColorRGBA();
+    private float brightness;
+    /** The color that the light has got from these two. */
+    private final ColorRGBA mixed = new ColorRGBA(Float.NaN, 0, 0, 0);
     /** The transform that the light has already got. */
     private final Transform applied = new Transform();
 
@@ -65,6 +72,7 @@ final class LightHandle extends Node {
         super("Light");
         this.light = light;
         this.owner = owner;
+        firstName = light.getName();
         setLocalTranslation(place);
         Vector3f direction = getDirection();
         if (direction != null) {
@@ -82,6 +90,54 @@ final class LightHandle extends Node {
         return owner;
     }
 
+    void setOwner(Spatial owner) {
+        this.owner = owner;
+    }
+
+    /** Returns the color with 1 as its largest part, or a darker one if the user has chosen it. */
+    ColorRGBA getHue() {
+        separate();
+        return hue;
+    }
+
+    float getBrightness() {
+        separate();
+        return brightness;
+    }
+
+    void setHue(ColorRGBA next) {
+        separate();
+        hue.set(next);
+        mix();
+    }
+
+    void setBrightness(float next) {
+        separate();
+        brightness = next;
+        mix();
+    }
+
+    private void mix() {
+        mixed.set(hue.r * brightness, hue.g * brightness, hue.b * brightness, light.getColor().a);
+        light.setColor(mixed.clone());
+    }
+
+    /** Finds both again if the color of the light was changed elsewhere. */
+    private void separate() {
+        ColorRGBA c = light.getColor();
+        if (c.equals(mixed)) {
+            return;
+        }
+        mixed.set(c);
+        brightness = Math.max(c.r, Math.max(c.g, c.b));
+        if (brightness > 0) {
+            hue.set(c.r / brightness, c.g / brightness, c.b / brightness, 1);
+        } else {
+            hue.set(1, 1, 1, 1);
+            brightness = 0;
+        }
+    }
+
     @Override
     public String getName() {
         return light == null || light.getName() == null || light.getName().isEmpty() ? describe(light)
@@ -92,7 +148,9 @@ final class LightHandle extends Node {
     public void setName(String name) {
         super.setName(name);
         if (light != null) {
-            light.setName(name);
+            // A light without a name is only shown with one.
+            boolean none = (firstName == null || firstName.isEmpty()) && describe(light).equals(name);
+            light.setName(none ? firstName : name);
         }
     }
 
