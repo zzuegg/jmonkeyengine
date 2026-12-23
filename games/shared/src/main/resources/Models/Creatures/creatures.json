@@ -43,6 +43,17 @@
       "vineDistance": 0,
       "color": "#ffffff",
       "clipSpeed": 1
+    },
+    {
+      "name": "Hushling",
+      "title": "Hushling",
+      "model": "Models/Creatures/Hushling/Hushling.gltf",
+      "height": 1.037,
+      "radius": 0.3,
+      "kartScale": 1,
+      "vineDistance": 0,
+      "color": "#ffffff",
+      "clipSpeed": 1
     }
   ]
 }

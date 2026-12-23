@@ -85,12 +85,12 @@ class Creature(Export):
             steps += [lambda p, a=pts[i], d=d: ramp(-width, width, (p - a) @ d), joints[i]]
         return self.blend(*steps)
 
-    def add(self, name, material, shape, weights, color, step=.004, triangles=1200, shade=.3, solid=True, uv=None, box=((-1.2, -.1, -1.2), (1.2, 1.6, 1.2)), reach=.07, around=None):
+    def add(self, name, material, shape, weights, color, step=.004, triangles=1200, shade=.3, solid=True, uv=None, box=((-1.2, -.1, -1.2), (1.2, 1.6, 1.2)), reach=.07, around=None, alpha=None):
         """around: what shades the part, when that is not everything solid. color: a hex string or a function of points and normals. uv: a function of points, or None for the material's own."""
         if solid and callable(shape):
             self.solid.append(both(shape) if name.endswith("_L") else shape)
         self.parts.append(SimpleNamespace(name=name, material=material, shape=shape, weights=self.on(weights) if isinstance(weights, str) else weights,
-                                          color=color, step=step, triangles=triangles, shade=shade, uv=uv, box=box, reach=reach, around=around))
+                                          color=color, step=step, triangles=triangles, shade=shade, uv=uv, box=box, reach=reach, around=around, alpha=alpha))
 
     def eye(self, at, r, texture, joint="eye", lids="lid", lid_color=None, material="Skin", part="Eye"):
         """Eyeballs that look along +Z and lids that turn around them."""
@@ -118,14 +118,15 @@ class Creature(Export):
         color = (np.tile(rgb(p.color), (len(v), 1)) if isinstance(p.color, str) else p.color(v, n))[src]
         w = p.weights(v)[src]
         v, n = v[src], n[src]
-        self.emit(p.name, p.material, v, t, n, uv, w, np.clip(color, 0, 1), ao)
+        alpha = p.alpha(v) if getattr(p, "alpha", None) else None
+        self.emit(p.name, p.material, v, t, n, uv, w, np.clip(color, 0, 1), ao, alpha=alpha)
         if p.name.endswith("_L"):
             m = V(-1, 1, 1)
             if getattr(p, "same", False):                # eyes look the same way instead of mirroring their texture
                 o = self.pos[self.names[int(w[0].argmax())]] * (2, 0, 0)
                 self.emit(p.name[:-2] + "_R", p.material, v - o, t, n, uv, self.mirrored(w), color, ao)
             else:
-                self.emit(p.name[:-2] + "_R", p.material, v * m, t[:, [0, 2, 1]], n * m, uv, self.mirrored(w), color, ao)
+                self.emit(p.name[:-2] + "_R", p.material, v * m, t[:, [0, 2, 1]], n * m, uv, self.mirrored(w), color, ao, alpha=alpha)
 
     # --- movement ---------------------------------------------------------------------------------
 
@@ -283,7 +284,7 @@ class Creature(Export):
             self.write_part(p, getattr(p, "around", None) or solid)
         for m in self.materials:
             for k, v in self.extra.get(m["name"], {}).items():
-                m[k] = v if not isinstance(v, str) else self.texture(v)
+                m[k] = v if k == "alphaMode" or not isinstance(v, str) else self.texture(v)
             color = self.extra.get(m["name"], {}).get("color")
             if color:
                 m["pbrMetallicRoughness"]["baseColorTexture"] = m.pop("color")
