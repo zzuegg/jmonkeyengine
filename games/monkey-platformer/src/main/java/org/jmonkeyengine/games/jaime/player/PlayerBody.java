@@ -11,6 +11,7 @@ import org.jmonkeyengine.games.jaime.world.CollisionMesh;
 import org.jmonkeyengine.games.jaime.world.CollisionWorld;
 import org.jmonkeyengine.games.jaime.world.Hook;
 import org.jmonkeyengine.games.jaime.world.Vine;
+import org.jmonkeyengine.games.jaime.world.Water;
 
 /**
  * How Jaime moves: a state machine over simple kinematics, stepped at a fixed rate. It knows nothing about
@@ -35,6 +36,10 @@ public final class PlayerBody {
     private static final float STEP = .22f;                     // free space below the lower sphere on the ground
     private static final float FLOOR = FastMath.cos(50 * FastMath.DEG_TO_RAD);
     private static final float SWIM_DEPTH = .72f;
+    /** How high his middle is above his feet. It has to be in the water for him to float. */
+    public static final float MIDDLE = .55f;
+    private static final float FLOAT_DEPTH = .42f;
+    private static final float FLOAT_SPEED = 5;
     private static final float GENTLE_GLOW = .4f;
     private static final float DRUM_COST = .25f;
     private static final float HOOK_COST = .06f;
@@ -118,6 +123,12 @@ public final class PlayerBody {
     private List<Vector3f> scraps = List.of();
     private boolean fixed;
     private final Vector3f wind = new Vector3f();
+    private List<Water> waters = List.of();
+    private Water water;
+    private final Vector3f heading = new Vector3f(0, 0, 1);     // where his nose points while he floats
+    private final Vector3f flow = new Vector3f();
+    private final Vector3f along = new Vector3f();
+    private float dryTime;                                      // just leapt out, so he does not fall back in at once
 
     // the wanted direction in the world for this step
     private float wishX;
@@ -191,6 +202,7 @@ public final class PlayerBody {
         jumpBuffer = in.jump ? BUFFER / tempo : jumpBuffer - dt;
         safeTime = Math.max(0, safeTime - dt);
         vineCooldown -= dt;
+        dryTime -= dt;
         controlLock -= dt;
         if (rushing && (!in.abilityHeld || glow <= 0)) {
             stopRushing();
@@ -226,6 +238,8 @@ public final class PlayerBody {
             if (!in.ability || !out || !useAbility()) {
                 swim(in, dt);
             }
+        } else if (move == Move.FLOAT) {
+            floating(in, dt);
         } else if (move == Move.DRUM) {
             drum(dt);
         } else if (move == Move.FIX) {
@@ -259,6 +273,9 @@ public final class PlayerBody {
             leaveGround();
             velocity.y *= .35f;
             set(Move.SWIM);
+        }
+        if (move != Move.FLOAT && move != Move.SLEEP && move != Move.CELEBRATE && move != Move.CLIMB && dryTime <= 0) {
+            dipInto(findWater());
         }
     }
 
@@ -789,7 +806,7 @@ public final class PlayerBody {
 
     private void applyWind(float dt) {
         float speed = wind.length();
-        if (speed > .1f && move != Move.CLIMB && move != Move.SLEEP && move != Move.CELEBRATE && move != Move.HOOKED) {
+        if (speed > .1f && move != Move.CLIMB && move != Move.FLOAT && move != Move.SLEEP && move != Move.CELEBRATE && move != Move.HOOKED) {
             wind.divideLocal(speed);
             if (isTiny()) {
                 speed = Math.min(speed * tempo / unit, TINY_WIND);
@@ -855,7 +872,7 @@ public final class PlayerBody {
 
     /** What the Tail Hook would catch now: the best one above him, in front of him and in sight. */
     public Hook findHook() {
-        if (ability != Ability.TAIL_HOOK || move == Move.HOOKED || move == Move.SWIM || move == Move.CLIMB || move == Move.HURT) {
+        if (ability != Ability.TAIL_HOOK || move == Move.HOOKED || move == Move.SWIM || move == Move.FLOAT || move == Move.CLIMB || move == Move.HURT) {
             return null;
         }
         Hook best = null;
@@ -1150,6 +1167,155 @@ public final class PlayerBody {
         }
     }
 
+    private Vector3f middle() {
+        return center.set(position).addLocal(0, MIDDLE * size, 0);
+    }
+
+    private Water findWater() {
+        Vector3f p = middle();
+        for (Water w : waters) {
+            if (w.contains(p)) {
+                return w;
+            }
+        }
+        return null;
+    }
+
+    private void dipInto(Water next) {
+        if (next == null) {
+            return;
+        }
+        water = next;
+        float speed = velocity.length();
+        leaveGround();
+        rushing = false;
+        chain = 0;
+        airSpinUsed = false;
+        velocity.multLocal(.45f);
+        set(Move.FLOAT);
+        Vector3f out = water.getOut();
+        heading.set(FastMath.sin(facing), 0, FastMath.cos(facing));
+        straighten(heading, out);
+        listener.onPlayer(Event.SPLASH, Math.min(1, speed / 14));
+    }
+
+    /** Makes a direction lie in the surface of the water; one that pointed straight in then points up. */
+    private static void straighten(Vector3f direction, Vector3f out) {
+        float d = direction.dot(out);
+        direction.addLocal(out.x * -d, out.y * -d, out.z * -d);
+        if (direction.lengthSquared() < .04f) {
+            direction.set(0, 1, 0);
+        }
+        direction.normalizeLocal();
+    }
+
+    /** Swims in water that may hang: along its surface with the stick, and deeper while crouching. */
+    private void floating(InputFrame in, float dt) {
+        if (!water.contains(middle())) {
+            Water next = findWater();
+            if (next == null) {
+                dryOff(Move.FALL);
+                velocity.multLocal(.6f);
+                fall(dt);
+                return;
+            }
+            water = next;
+        }
+        middle();
+        Vector3f out = water.getOut();
+        water.getFlow(center, flow);
+        if (water.isRushing()) {
+            velocity.set(flow);
+            straighten(heading, out);
+            return;
+        }
+        boolean wall = Math.abs(out.y) < .5f;
+        if (wall) {
+            // up is up, and right is right for somebody who looks at the wall
+            along.set(out.z * in.moveX, in.moveY, -out.x * in.moveX);
+        } else {
+            along.set(wishX, 0, wishZ);
+        }
+        float effort = controlLock > 0 ? 0 : Math.min(1, along.length());
+        if (effort > .1f) {
+            heading.interpolateLocal(tmp.set(along).normalizeLocal(), Math.min(1, 9 * dt));
+            straighten(heading, out);
+        }
+        if (jumpBuffer > 0 && moveTime > .15f && water.getDepth(center) < FLOAT_DEPTH + .5f) {
+            leapOut(out, wall, effort);
+            return;
+        }
+        float wanted = in.crouchHeld ? water.getThickness() - MIDDLE : Math.min(FLOAT_DEPTH, water.getThickness() / 2);
+        float rise = FastMath.clamp((water.getDepth(center) - wanted) * 6, -5, 8);
+        along.multLocal(FLOAT_SPEED);
+        along.addLocal(out.x * rise, out.y * rise, out.z * rise).addLocal(flow);
+        velocity.interpolateLocal(along, Math.min(1, 7 * dt));
+        if (!wall && horizontalSpeed() > .5f) {
+            facing = FastMath.atan2(heading.x, heading.z);
+        } else if (wall) {
+            facing = FastMath.atan2(-out.x, -out.z);
+        }
+        if (wall && in.moveY < -.5f && moveTime > .3f) {
+            tmp.set(center).addLocal(0, -.45f, 0);
+            if (!water.contains(tmp)) {                        // swims out at the lower edge
+                dryOff(Move.FALL);
+                velocity.set(out.x * 3, -1, out.z * 3);
+                dryTime = .5f;
+                return;
+            }
+        }
+        // the skin of the water keeps him in
+        middle().addLocal(velocity.x * dt, velocity.y * dt, velocity.z * dt);
+        tmp.set(center);
+        water.hold(center);
+        velocity.addLocal((center.x - tmp.x) / dt, (center.y - tmp.y) / dt, (center.z - tmp.z) / dt);
+    }
+
+    private void leapOut(Vector3f out, boolean wall, float effort) {
+        boolean overTheTop = false;
+        if (wall) {
+            // close to the upper edge he leaps up and over it, otherwise away from the wall
+            tmp.set(center).addLocal(0, .7f, 0);
+            overTheTop = along.y > .3f && !water.contains(tmp);
+            Vector3f side = along.setY(0);
+            float away = overTheTop ? 0 : 5.5f;
+            velocity.set(out.x * away + side.x * 4, overTheTop ? 11.5f : 9.5f, out.z * away + side.z * 4);
+            facing = overTheTop ? FastMath.atan2(-out.x, -out.z) : FastMath.atan2(velocity.x, velocity.z);
+        } else {
+            velocity.set(along.x * 5, out.y > 0 ? 12.2f : -3, along.z * 5);
+            if (effort > .1f) {
+                facing = FastMath.atan2(along.x, along.z);
+            }
+        }
+        jumpBuffer = 0;
+        cutJump = true;
+        dryOff(out.y < -.5f ? Move.FALL : Move.JUMP);
+        dryTime = overTheTop || !wall ? .35f : .25f;
+        listener.onPlayer(Event.JUMP, 1);
+    }
+
+    private void dryOff(Move next) {
+        water = null;
+        leaveGround();
+        airTime = COYOTE;
+        set(next);
+    }
+
+    /** The hanging water he can swim in. */
+    public void setWaters(List<Water> waters) {
+        this.waters = waters;
+    }
+
+    /** The hanging water he is in, or null. */
+    public Water getWater() {
+        return move == Move.FLOAT ? water : null;
+    }
+
+    /** Where his nose points while he floats. */
+    public Vector3f getHeading() {
+        return heading;
+    }
+
     // --- collision -------------------------------------------------------------------------------------
 
     private void advance(float dt) {
@@ -1235,7 +1401,7 @@ public final class PlayerBody {
                 if (canWallJump()) {
                     wallTime = 0;
                     boolean pressing = wish > .3f && (wishX * nx + wishZ * nz) < -.3f * wish;
-                    if (pressing && velocity.y < 0 && move != Move.WALL_SLIDE && move != Move.SWIM && height < HEAD * size) {
+                    if (pressing && velocity.y < 0 && move != Move.WALL_SLIDE && move != Move.SWIM && move != Move.FLOAT && height < HEAD * size) {
                         set(Move.WALL_SLIDE);
                     }
                 }
@@ -1252,6 +1418,9 @@ public final class PlayerBody {
     }
 
     private void findGround(float dt) {
+        if (move == Move.FLOAT) {
+            return;
+        }
         if (move == Move.SWIM && position.y < seaLevel - SWIM_DEPTH * size + .1f && velocity.y < .5f) {
             // in the water the bottom only stops him from sinking further
             if (world.ray(center.set(position).addLocal(0, .6f * unit, 0), Vector3f.UNIT_Y.negate(), .6f * unit, hit)) {

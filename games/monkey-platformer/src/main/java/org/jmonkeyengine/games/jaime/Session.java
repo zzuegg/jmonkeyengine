@@ -141,6 +141,7 @@ public final class Session implements PlayerListener {
         player = new PlayerBody(level.getWorld(), level.getVines(), this);
         player.setSeaLevel(level.getSeaLevel());
         player.setHooks(level.getHooks());
+        player.setWaters(level.getWaters());
         List<Vector3f> scraps = new ArrayList<>();
         player.setScraps(scraps);
         game.getAbilities().forEach(player::learn);
@@ -507,7 +508,7 @@ public final class Session implements PlayerListener {
             }
             case SPLASH -> {
                 sounds.play(Sounds.Id.SPLASH, at, .5f + .5f * strength, .06f);
-                Vector3f surface = new Vector3f(at.x, level.getSeaLevel() + .05f, at.z);
+                Vector3f surface = player.getWater() != null ? at.add(0, .5f, 0) : new Vector3f(at.x, level.getSeaLevel() + .05f, at.z);
                 effects.dust(surface, 8 + (int) (14 * strength), 2.6f, FOAM);
                 effects.ring(surface, 1.8f, FOAM);
             }

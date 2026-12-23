@@ -51,7 +51,7 @@ final class Sparring {
         if (held == null) {
             Shell near = null;
             for (Entity e : session.getEntities()) {
-                if (e instanceof Shell s && !s.isSliding() && (near == null || s.getPosition().distance(p) < near.getPosition().distance(p))) {
+                if (e instanceof Shell s && !s.isSliding() && s.getPosition().length() < 16 && (near == null || s.getPosition().distance(p) < near.getPosition().distance(p))) {
                     near = s;
                 }
             }
@@ -187,6 +187,9 @@ final class Sparring {
             place = d.dot(way) > 0 ? shell.add(side) : place;
         } else {
             in.attack = d.length() < BigPinch.WIDE + 1 && every(30);
+        }
+        if (step % 300 > 270) {
+            in.attack = every(20);                             // a rock may be in the way
         }
         go(session, in, place.x, place.z);
     }

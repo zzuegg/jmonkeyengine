@@ -43,6 +43,7 @@ public final class BigPinch extends Entity {
     static final float SLAM_TIME = .3f;
     static final float SLAM_REACH = 4.1f;
     private static final float SLAM_WIDE = 1.9f;
+    private static final float CHASE_TIME = 3;
     private static final float HOP_TIME = .8f;
     private static final float HOP_HEIGHT = 2.6f;
     private static final float CROUCH_TIME = 1;
@@ -83,6 +84,7 @@ public final class BigPinch extends Entity {
     private int round = 1;
     private int turn;                                           // counts what he did in this round
     private int tickles;
+    private float chased;                                       // how long he ran before he lifted the claw
     private int bounces;
     private boolean slept;
     private float unhurt;                                       // seconds without any progress
@@ -227,6 +229,7 @@ public final class BigPinch extends Entity {
                 rollShell(session, player, dt);
             }
         }
+        keepShells(session);
         block(session);
         if (act != Act.FLEE && act != Act.BEATEN) {
             shell.set(position);
@@ -239,6 +242,7 @@ public final class BigPinch extends Entity {
         turn++;
         if (round == 1) {
             set(turn % 3 == 0 ? Act.AIM : Act.BOWL);
+            chased = 0;
         } else {
             set(turn % 2 == 0 ? Act.SPIN_UP : Act.BOWL);
         }
@@ -246,7 +250,7 @@ public final class BigPinch extends Entity {
     }
 
     private void bowl(Session session) {
-        long lying = session.getEntities().stream().filter(e -> e instanceof Shell).count();
+        long lying = session.getEntities().stream().filter(e -> e instanceof Shell s && flat(s.getPosition(), home) < arena).count();
         Shell ball = null;
         if (lying >= MOST_SHELLS) {
             for (Entity e : session.getEntities()) {            // takes the one that is farthest from Jaime
@@ -274,7 +278,8 @@ public final class BigPinch extends Entity {
         Vector3f p = player.getPosition();
         look(p, 5, dt);
         float distance = flat(position, p);
-        if (distance > SLAM_REACH + .4f && time < 2.5f) {
+        if (distance > SLAM_REACH + .4f && time < .3f && chased < CHASE_TIME) {
+            chased += dt;
             walk(p.subtract(position), 7, dt);
             time = Math.min(time, .2f);
         } else if (time < AIM_TIME * .7f) {
@@ -581,6 +586,22 @@ public final class BigPinch extends Entity {
     }
 
     // --- what touches him ------------------------------------------------------------------------------
+
+    /** Nothing that slides leaves the arena, so that there is always something to bowl. */
+    private void keepShells(Session session) {
+        for (Entity e : session.getEntities()) {
+            if (e instanceof Shell s && s.isSliding()) {
+                Vector3f out = s.getPosition().subtract(home).setY(0);
+                float distance = out.length();
+                out.divideLocal(Math.max(.01f, distance));
+                float speed = s.getVelocity().dot(out);
+                if (distance > arena - .6f && distance < arena + 2 && speed > 0) {
+                    s.getVelocity().subtractLocal(out.multLocal(1.8f * speed));
+                    session.getSounds().play(Sounds.Id.BONK, s.getPosition(), .7f, .1f);
+                }
+            }
+        }
+    }
 
     /** Shells that slide against him. */
     private void block(Session session) {
