@@ -32,7 +32,9 @@
 package com.jme3.input.lwjgl;
 
 import com.jme3.input.InputManager;
+import com.jme3.input.JoyInput;
 import com.jme3.input.Joystick;
+import com.jme3.input.JoystickAxis;
 import com.jme3.input.JoystickButton;
 import com.jme3.input.RawInputListenerAdapter;
 import com.jme3.input.dummy.DummyKeyInput;
@@ -58,6 +60,8 @@ import static org.lwjgl.sdl.SDLEvents.SDL_PollEvent;
 import static org.lwjgl.sdl.SDLGamepad.SDL_GAMEPAD_AXIS_COUNT;
 import static org.lwjgl.sdl.SDLGamepad.SDL_GAMEPAD_AXIS_LEFT_TRIGGER;
 import static org.lwjgl.sdl.SDLGamepad.SDL_GAMEPAD_BUTTON_COUNT;
+import static org.lwjgl.sdl.SDLGamepad.SDL_GAMEPAD_BUTTON_DPAD_DOWN;
+import static org.lwjgl.sdl.SDLGamepad.SDL_GAMEPAD_BUTTON_DPAD_UP;
 import static org.lwjgl.sdl.SDLGamepad.SDL_GAMEPAD_BUTTON_SOUTH;
 import static org.lwjgl.sdl.SDLInit.SDL_INIT_EVENTS;
 import static org.lwjgl.sdl.SDLInit.SDL_INIT_JOYSTICK;
@@ -66,10 +70,13 @@ import static org.lwjgl.sdl.SDLInit.SDL_QuitSubSystem;
 import static org.lwjgl.sdl.SDLJoystick.SDL_AttachVirtualJoystick;
 import static org.lwjgl.sdl.SDLJoystick.SDL_CloseJoystick;
 import static org.lwjgl.sdl.SDLJoystick.SDL_DetachVirtualJoystick;
+import static org.lwjgl.sdl.SDLJoystick.SDL_HAT_LEFTUP;
 import static org.lwjgl.sdl.SDLJoystick.SDL_JOYSTICK_TYPE_GAMEPAD;
+import static org.lwjgl.sdl.SDLJoystick.SDL_JOYSTICK_TYPE_UNKNOWN;
 import static org.lwjgl.sdl.SDLJoystick.SDL_OpenJoystick;
 import static org.lwjgl.sdl.SDLJoystick.SDL_SetJoystickVirtualAxis;
 import static org.lwjgl.sdl.SDLJoystick.SDL_SetJoystickVirtualButton;
+import static org.lwjgl.sdl.SDLJoystick.SDL_SetJoystickVirtualHat;
 
 /**
  * Tests {@link SdlJoystickInput} with the virtual devices of SDL.
@@ -159,6 +166,57 @@ public class SdlJoystickInputTest {
 
         assertTrue(received.contains("0:" + JoystickButton.BUTTON_XBOX_LT + "+"), received.toString());
         assertEquals("0:" + JoystickButton.BUTTON_XBOX_LT + "-", received.get(received.size() - 1));
+    }
+
+    @Test
+    public void directionalPadDrivesBothPovAxes() {
+        long device = open(attachGamepad());
+        start();
+
+        SDL_SetJoystickVirtualButton(device, SDL_GAMEPAD_BUTTON_DPAD_UP, true);
+        frame();
+        assertTrue(received.contains("0:pov_y=1.0"), received.toString());
+
+        SDL_SetJoystickVirtualButton(device, SDL_GAMEPAD_BUTTON_DPAD_UP, false);
+        SDL_SetJoystickVirtualButton(device, SDL_GAMEPAD_BUTTON_DPAD_DOWN, true);
+        frame();
+        assertTrue(received.contains("0:pov_y=-1.0"), received.toString());
+        SDL_CloseJoystick(device);
+
+        // Used to fail, because there was no vertical POV axis.
+        inputManager.getJoysticks()[0].assignAxis("Up", "Down", JoyInput.AXIS_POV_Y);
+    }
+
+    @Test
+    public void hatOfRawJoystickDrivesThePovAxes() {
+        AppSettings settings = new AppSettings(true);
+        settings.setJoysticksMapper(AppSettings.JOYSTICKS_RAW_MAPPER);
+        long device = open(attach(SDL_JOYSTICK_TYPE_UNKNOWN, 2, 4, 1));
+        start(settings);
+        Joystick joystick = inputManager.getJoysticks()[0];
+        assertEquals(JoystickAxis.POV_X, joystick.getPovXAxis().getLogicalId());
+
+        SDL_SetJoystickVirtualHat(device, 0, (byte) SDL_HAT_LEFTUP);
+        frame();
+        SDL_CloseJoystick(device);
+
+        assertTrue(received.contains("0:pov_x=-1.0"), received.toString());
+        assertTrue(received.contains("0:pov_y=1.0"), received.toString());
+    }
+
+    @Test
+    public void rawJoystickWithoutHatHasIdlePovAxes() {
+        AppSettings settings = new AppSettings(true);
+        settings.setJoysticksMapper(AppSettings.JOYSTICKS_RAW_MAPPER);
+        attach(SDL_JOYSTICK_TYPE_UNKNOWN, 2, 4, 0);
+        start(settings);
+
+        Joystick joystick = inputManager.getJoysticks()[0];
+        joystick.assignAxis("Right", "Left", JoyInput.AXIS_POV_X);
+        joystick.assignAxis("Up", "Down", JoyInput.AXIS_POV_Y);
+        frame();
+
+        assertEquals(Collections.emptyList(), received);
     }
 
     private void start() {
