@@ -73,8 +73,24 @@ final class FullscreenPass {
      * after its processors' {@code preFrame()}.
      */
     void render(RenderManager renderManager, FrameBuffer target) {
+        render(renderManager, target, null);
+    }
+
+    /**
+     * Like {@link #render(RenderManager, FrameBuffer)}, for materials that read the depth
+     * of a view.
+     *
+     * @param view the camera that has rendered the depth, or null if there is none
+     */
+    void render(RenderManager renderManager, FrameBuffer target, Camera view) {
         if (camera == null || camera.getWidth() != target.getWidth() || camera.getHeight() != target.getHeight()) {
             camera = new Camera(target.getWidth(), target.getHeight());
+        }
+        if (view != null) {
+            // For the world parameter DepthToDistance
+            camera.setParallelProjection(view.isParallelProjection());
+            camera.setFrustum(view.getFrustumNear(), view.getFrustumFar(), view.getFrustumLeft(),
+                    view.getFrustumRight(), view.getFrustumTop(), view.getFrustumBottom());
         }
         String forcedTechnique = renderManager.getForcedTechnique();
         Material forcedMaterial = renderManager.getForcedMaterial();

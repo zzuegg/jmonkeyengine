@@ -225,7 +225,6 @@ public class CloudsTechnique extends RenderTechnique {
         view.aerialPerspective.update(renderManager, camera);
         view.aerialPerspective.applyTo(view.material);
         view.aerialPerspective.applyRaysTo(view.material);
-        ViewRays.applyDepthTo(view.material, camera);
     }
 
     @Override

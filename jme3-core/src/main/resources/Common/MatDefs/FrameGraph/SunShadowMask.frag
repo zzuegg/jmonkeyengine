@@ -11,7 +11,6 @@ uniform sampler2D m_Normals;
 #endif
 uniform int m_Channel;
 uniform mat4 m_ViewToWorld;
-uniform mat4 m_ViewToClip;
 uniform float m_ContactShadowLength;
 
 const int CONTACT_STEPS = 16;
@@ -38,7 +37,7 @@ float getContactLight(vec3 view, vec3 normal, float pixelSize, float error) {
     for (int i = 1; i <= CONTACT_STEPS; i++) {
         float part = float(i) / float(CONTACT_STEPS);
         vec3 point = start + toSun * len * part;
-        vec4 clip = m_ViewToClip * vec4(point, 1.0);
+        vec4 clip = g_ProjectionMatrix * vec4(point, 1.0);
         vec2 coord = clip.xy / clip.w * 0.5 + 0.5;
         if (clip.w <= 0.0 || any(lessThan(coord, vec2(0.0))) || any(greaterThanEqual(coord, vec2(1.0)))) {
             break;

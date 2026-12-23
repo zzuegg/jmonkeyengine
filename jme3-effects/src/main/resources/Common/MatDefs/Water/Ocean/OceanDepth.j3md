@@ -16,6 +16,7 @@ MaterialDef Ocean Depth {
         FragmentShader GLSL330 GLSL310 GLSL300 : Common/MatDefs/Water/Ocean/OceanDepth.frag
 
         WorldParameters {
+            DepthToDistance
         }
 
         Defines {

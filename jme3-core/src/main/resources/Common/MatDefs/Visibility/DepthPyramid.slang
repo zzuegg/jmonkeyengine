@@ -1,3 +1,5 @@
+import Common.ShaderLib.Depth;
+
 // Writes one level of the depth pyramid. Each texel holds the farthest depth
 // of the pixels it covers.
 
@@ -12,6 +14,10 @@ RWTexture2D<float> m_Source;
 RWTexture2D<float> m_Target;
 uniform float2 m_TargetSize;
 
+float getFarther(float a, float b) {
+    return isDepthNearer(a, b) ? b : a;
+}
+
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID) {
@@ -20,7 +26,7 @@ void main(uint3 id : SV_DispatchThreadID) {
     if (any(texel >= targetSize)) {
         return;
     }
-    float farthest = 0;
+    float farthest = isDepthReversed() ? 1 : 0;
 #ifdef FIRST_LEVEL
     // The target has the next smaller power of two as its size.
     int2 depthSize = int2(m_DepthSize);
@@ -28,7 +34,7 @@ void main(uint3 id : SV_DispatchThreadID) {
     int2 last = min(((texel + 1) * depthSize + targetSize - 1) / targetSize, depthSize);
     for (int y = first.y; y < last.y; y++) {
         for (int x = first.x; x < last.x; x++) {
-            farthest = max(farthest, m_Depth.Load(int3(x, y, 0)).r);
+            farthest = getFarther(farthest, m_Depth.Load(int3(x, y, 0)).r);
         }
     }
 #else
@@ -36,7 +42,7 @@ void main(uint3 id : SV_DispatchThreadID) {
     m_Source.GetDimensions(sourceWidth, sourceHeight);
     int2 last = int2(sourceWidth, sourceHeight) - 1;
     for (int i = 0; i < 4; i++) {
-        farthest = max(farthest, m_Source[min(texel * 2 + int2(i & 1, i >> 1), last)]);
+        farthest = getFarther(farthest, m_Source[min(texel * 2 + int2(i & 1, i >> 1), last)]);
     }
 #endif
     m_Target[texel] = farthest;

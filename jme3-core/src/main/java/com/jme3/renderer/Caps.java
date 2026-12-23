@@ -596,7 +596,14 @@ public enum Caps {
      *
      * @see com.jme3.texture.Image#getFirstLevel()
      */
-    TextureLevelStreaming
+    TextureLevelStreaming,
+
+    /**
+     * Supports a depth buffer that is 1 at the near plane and 0 at the far plane.
+     *
+     * @see Renderer#setReversedDepth(boolean)
+     */
+    ReversedDepth
     ;
 
     /**

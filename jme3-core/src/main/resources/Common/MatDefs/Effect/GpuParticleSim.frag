@@ -106,7 +106,11 @@ uniform sampler2D m_DepthTexture;
 #define DEPTH_SIZE textureSize(m_DepthTexture, 0)
 #endif
 uniform mat4 m_SimToClip;
-uniform mat4 m_ClipToSim;
+uniform mat4 m_ViewToSim;
+uniform mat4 m_DepthProjection;
+uniform vec4 m_DepthToDistance;
+#define DEPTH_TO_DISTANCE m_DepthToDistance
+#import "Common/ShaderLib/Depth.glsllib"
 uniform vec3 m_SimCamera;
 uniform vec4 m_Collision;
 uniform float m_CollisionLifeLoss;
@@ -114,8 +118,8 @@ uniform float m_CollisionLifeLoss;
 vec3 surfacePoint(ivec2 pixel, ivec2 size) {
     pixel = clamp(pixel, ivec2(0), size - 1);
     float depth = texelFetch(m_DepthTexture, pixel, 0).r;
-    vec4 p = m_ClipToSim * vec4(vec3((vec2(pixel) + 0.5) / vec2(size), depth) * 2.0 - 1.0, 1.0);
-    return p.xyz / p.w;
+    vec3 view = Depth_toViewPosition(depth, (vec2(pixel) + 0.5) / vec2(size), m_DepthProjection);
+    return (m_ViewToSim * vec4(view, 1.0)).xyz;
 }
 
 // The neighbor closest to the center belongs to the same surface
@@ -132,7 +136,7 @@ void collide(inout vec3 position, inout vec3 velocity, inout float age, float li
     }
     ivec2 size = DEPTH_SIZE;
     ivec2 pixel = ivec2((clip.xy / clip.w * 0.5 + 0.5) * vec2(size));
-    if (texelFetch(m_DepthTexture, clamp(pixel, ivec2(0), size - 1), 0).r >= 1.0) {
+    if (Depth_isBackground(texelFetch(m_DepthTexture, clamp(pixel, ivec2(0), size - 1), 0).r)) {
         return; // nothing was drawn here
     }
     vec3 surface = surfacePoint(pixel, size);
