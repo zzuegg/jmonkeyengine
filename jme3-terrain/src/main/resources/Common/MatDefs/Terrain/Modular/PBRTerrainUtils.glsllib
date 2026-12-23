@@ -4,6 +4,7 @@
     #import "Common/MatDefs/Terrain/Modular/PBRTerrainTextureLayer.glsl"    
 
     #import "Common/ShaderLib/TangentUtils.glsllib"
+    #import "Common/ShaderLib/HideTiling.glsllib"
     #import "Common/ShaderLib/TriPlanarUtils.glsllib"
 
     #ifdef ENABLE_PBRTerrainUtils_readPBRTerrainLayers   
@@ -143,18 +144,18 @@
   
         //  Albedo:
         void PBRTerrainUtils_readAlbedoTexture(in sampler2D tex, in float scale, inout PBRTerrainTextureLayer layer){         
-            vec4 packedAlbedoVec = texture2D(tex, texCoord * scale);
+            vec4 packedAlbedoVec = HideTiling_Texture(tex, texCoord * scale, 1.0);
             updateLayerFromPackedAlbedoMap(packedAlbedoVec, layer);
         }    
         //  normal:
         void PBRTerrainUtils_readNormalTexture(in sampler2D tex, in float scale, inout PBRTerrainTextureLayer layer){
-            vec4 packedNormalParallaxVec = texture2D(tex, texCoord * scale);
+            vec4 packedNormalParallaxVec = HideTiling_Texture(tex, texCoord * scale, 1.0);
             packedNormalParallaxVec.xyz = normalize(packedNormalParallaxVec.xyz * vec3(2.0, NORMAL_TYPE * 2.0, 2.0) - vec3(1.0, NORMAL_TYPE * 1.0, 1.0));
             updateLayerFromPackedNormalParallaxVec(packedNormalParallaxVec, layer);
         } 
         //  metallicRoughnessAoEi:
         void PBRTerrainUtils_readMetallicRoughnessAoEiTexture(in sampler2D tex, in float scale, inout PBRTerrainTextureLayer layer){
-            vec4 packedMRAoEi = texture2D(tex, texCoord * scale);
+            vec4 packedMRAoEi = HideTiling_Texture(tex, texCoord * scale, 1.0);
             updateLayerFromPackedMRAoEiVec(packedMRAoEi, layer);
         }     
    //________________________________    
@@ -180,18 +181,18 @@
   
        //  Albedo TextureArray:
         void PBRTerrainUtils_readAlbedoTexArray(in int indexInTexArray, in float scale, in sampler2DArray texArray, inout PBRTerrainTextureLayer layer){
-            vec4 packedAlbedoVec = texture2DArray(texArray, vec3(texCoord * scale, indexInTexArray));
+            vec4 packedAlbedoVec = HideTiling_TextureArray(texArray, texCoord * scale, float(indexInTexArray), 1.0);
             updateLayerFromPackedAlbedoMap(packedAlbedoVec, layer);           
         }    
      //  Normal TextureArray:
         void PBRTerrainUtils_readNormalTexArray(in int indexInTexArray, in float scale, in sampler2DArray texArray, inout PBRTerrainTextureLayer layer){
-            vec4 packedNormalParallaxVec = texture2DArray(texArray, vec3(texCoord * scale, indexInTexArray));
+            vec4 packedNormalParallaxVec = HideTiling_TextureArray(texArray, texCoord * scale, float(indexInTexArray), 1.0);
             packedNormalParallaxVec.xyz = normalize(packedNormalParallaxVec.xyz * vec3(2.0, NORMAL_TYPE * 2.0, 2.0) - vec3(1.0, NORMAL_TYPE * 1.0, 1.0));
             updateLayerFromPackedNormalParallaxVec(packedNormalParallaxVec, layer);           
         } 
      //  metallicRoughnessAoEi TextureArray:
         void PBRTerrainUtils_readMetallicRoughnessAoEiTexArray(in int indexInTexArray, float scale, in sampler2DArray texArray, inout PBRTerrainTextureLayer layer){
-            vec4 packedMRAoEi = texture2DArray(texArray, vec3(texCoord * scale, indexInTexArray));
+            vec4 packedMRAoEi = HideTiling_TextureArray(texArray, texCoord * scale, float(indexInTexArray), 1.0);
             updateLayerFromPackedMRAoEiVec(packedMRAoEi, layer);           
         } 
    //________________________________    

@@ -48,8 +48,12 @@ public enum World {
 
     /** The worlds that this version of the game contains. */
     public static List<World> available(AssetManager assets) {
-        return Arrays.stream(values())
-                .filter(w -> assets.locateAsset(new ModelKey("Levels/" + w.level + "/" + w.level + ".gltf")) != null).toList();
+        return Arrays.stream(values()).filter(w -> w.isAvailable(assets)).toList();
+    }
+
+    /** True if this version of the game contains it. */
+    public boolean isAvailable(AssetManager assets) {
+        return assets.locateAsset(new ModelKey("Levels/" + level + "/" + level + ".gltf")) != null;
     }
 
     /** The world with a level name, or null for a test level. */

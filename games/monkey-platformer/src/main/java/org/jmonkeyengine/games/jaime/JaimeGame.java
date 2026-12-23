@@ -43,6 +43,7 @@ public final class JaimeGame extends SimpleApplication {
         settings.setFullscreen(options.fullscreen);
         // no size means the size of the screen
         settings.setResolution(options.fullscreen ? -1 : WIDTH, options.fullscreen ? -1 : HEIGHT);
+        settings.setWindowSize(settings.getWidth(), settings.getHeight());
     }
 
     private void changeDisplay(Options options) {
@@ -51,11 +52,10 @@ public final class JaimeGame extends SimpleApplication {
             AppSettings changed = new AppSettings(false);
             changed.copyFrom(now);
             boolean resized = now.isFullscreen() != options.fullscreen;
-            int width = now.getWidth();
-            int height = now.getHeight();
             apply(options, changed);
             if (!resized) {
-                changed.setResolution(width, height);
+                changed.setResolution(now.getWidth(), now.getHeight());
+                changed.setWindowSize(now.getWindowWidth(), now.getWindowHeight());
             }
             setSettings(changed);
             restart();

@@ -1,0 +1,29 @@
+MaterialDef Ocean Dry Volume {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+    }
+
+    // Finds the parts of the surface that are inside a volume
+    Technique {
+        VertexShader   GLSL330 GLSL310 GLSL300 : Common/MatDefs/Water/Ocean/OceanDry.vert
+        FragmentShader GLSL330 GLSL310 GLSL300 : Common/MatDefs/Water/Ocean/OceanDry.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+        }
+    }
+
+    // Removes them
+    Technique Remove {
+        VertexShader   GLSL330 GLSL310 GLSL300 : Common/MatDefs/Post/Post.vert
+        FragmentShader GLSL330 GLSL310 GLSL300 : Common/MatDefs/Water/Ocean/OceanDry.frag
+
+        WorldParameters {
+        }
+    }
+}

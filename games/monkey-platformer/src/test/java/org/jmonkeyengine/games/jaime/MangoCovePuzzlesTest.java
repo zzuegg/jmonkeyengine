@@ -71,6 +71,22 @@ class MangoCovePuzzlesTest {
     }
 
     @Test
+    void threePoundsWakeTheHeavySleeper() {
+        Vector3f sleeper = marker("heavysleeper");
+        body.place(sleeper.add(2, .1f, 0), 0);
+        run(420, in -> { });
+        assertEquals(0, session.getQuests().getDone("gogo"), "the fruits alone do not wake him");
+        for (int i = 1; i <= 3; i++) {
+            run(1, in -> in.jump = in.jumpHeld = true);
+            run(18, in -> in.jumpHeld = true);
+            run(1, in -> in.crouch = true);
+            run(100, in -> { });
+            assertEquals(i, session.getQuests().getDone("gogo"));
+        }
+        assertTrue(session.getQuests().isComplete("gogo"));
+    }
+
+    @Test
     void towerOfFiveCanBeBuiltAndClimbed() {
         Vector3f base = marker("tower");
         List<Shell> shells = shellsNear(base);

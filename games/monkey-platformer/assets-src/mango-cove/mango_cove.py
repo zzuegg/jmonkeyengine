@@ -6,7 +6,8 @@ Coordinates are Blender's (X east, Y north, Z up, metres). The writer turns them
 Gameplay nodes carry glTF extras. "kind" is one of spawn, mango, lantern (id, name), crab (radius), platform (x, y, z,
 period), vine (length), checkpoint, sea (height), killzone (height), light (radius, r, g, b), splash (radius), glowflower,
 ring (group, order, radius), totem (group, order, height), chime (note), bandit (radius), toucan, snapvine,
-hook, shell, bell (group), tower (group, shells), bowler and magpie. A lantern with a group appears when that group is done.
+hook, shell, bell (group), tower (group, shells), bowler, magpie, friend (who, says, teaches, group) and
+heavysleeper (group, x and z of the fruits that fall beside him). A lantern with a group appears when that group is done.
 """
 import sys
 import time
@@ -398,6 +399,18 @@ def shells(level):
         level.keep_clear(x, y, 1.0)
 
 
+def friends(level):
+    """Gogo sleeps under a mango tree beside the first trail. Ground pounds wake him, and he teaches the Chest Drum."""
+    x, y = -8.6, -35.0
+    z = level.ground(x, y)
+    level.prop("Nature/MangoTree", (x - 2.0, y + 1.6, level.ground(x - 2.0, y + 1.6) - 0.1), 1.1, 1.05)
+    level.marker("friend", "friend Gogo", (x, y, z), turn=np.arctan2(1, 0.4), who="Gogo", teaches="CHEST_DRUM", group="gogo",
+                 says="Five more minutes, Mom... Oh! That was you? Great thumping!|The grey fog sang to me, and I was gone. I even slept through lunch."
+                      "|Here, take my mask. Drum on your chest, and everything asleep wakes up.|Even stones. Especially stones. They are terrible sleepyheads!")
+    level.marker("heavysleeper", "heavy sleeper", (x, y, z), group="gogo", x=0.2, z=-1.35)
+    level.keep_clear(x, y, 3.5)
+
+
 def enemies(level):
     """Everyone who gets in the way. The crabs on the beaches are placed with the mangoes."""
     g = level.ground
@@ -633,6 +646,7 @@ def main():
     flight(level)
     shells(level)
     enemies(level)
+    friends(level)
     plants(level, rng)
     kinds = {}
     for n in level.g.nodes:

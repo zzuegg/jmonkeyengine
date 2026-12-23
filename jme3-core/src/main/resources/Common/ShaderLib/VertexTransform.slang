@@ -10,7 +10,8 @@
  *         output.position = transform.toClip(position);
  *
  * Defines: NUM_BONES, NUM_MORPH_TARGETS, NUM_TARGETS_BUFFERS, INSTANCING, and
- * JOINT_PALETTE or JOINT_PALETTE_MAP for the skinned instances of a CrowdNode.
+ * JOINT_PALETTE or JOINT_PALETTE_MAP for the skinned instances of a CrowdNode,
+ * with BAKED_JOINTS or BAKED_JOINTS_MAP if some of them play baked clips.
  */
 module VertexTransform;
 
@@ -26,6 +27,11 @@ StructuredBuffer<float4> m_JointPalette;
 Sampler2D m_JointPaletteMap;
 // Keep in sync with JointPalette.TEXTURE_WIDTH.
 static const int JOINT_PALETTE_WIDTH = 1536;
+#endif
+#ifdef BAKED_JOINTS
+StructuredBuffer<float4> m_BakedJoints;
+#elif defined(BAKED_JOINTS_MAP)
+Sampler2D m_BakedJointsMap;
 #endif
 #elif defined(NUM_BONES)
 // In a block of its own, because 255 bones nearly fill the smallest maximum size.
@@ -53,7 +59,8 @@ public struct VertexTransform {
     float4 inHWBoneIndex;
 #endif
 #ifdef SKINNED_INSTANCING
-    // x = first joint of the current pose, y = first joint of the previous pose
+    // x = first joint of the current pose, y = first joint of the previous pose,
+    // z = 1 if both are baked poses: a list of samples of baked clips
     float4 inInstanceSkin;
 #endif
 #ifdef INSTANCING
@@ -201,6 +208,15 @@ public struct VertexTransform {
 
 #ifdef SKINNED_INSTANCING
     float3x4 blendJoints(int firstJoint) {
+#if defined(BAKED_JOINTS) || defined(BAKED_JOINTS_MAP)
+        if (inInstanceSkin.z != 0.0) {
+            // The running clip and the one that fades out, two samples each:
+            // xy = first joints, zw = weights
+            float3x4 list = readJoint(firstJoint);
+            return blendSample(list[0].x, list[0].z) + blendSample(list[0].y, list[0].w)
+                    + blendSample(list[1].x, list[1].z) + blendSample(list[1].y, list[1].w);
+        }
+#endif
         int4 joints = int4(inHWBoneIndex) + firstJoint;
         float3x4 result = readJoint(joints.x) * inHWBoneWeight.x;
         // Many vertices follow one or two joints only.
@@ -217,16 +233,54 @@ public struct VertexTransform {
     }
 
     static float3x4 readJoint(int joint) {
-        int row = joint * 3;
 #ifdef JOINT_PALETTE
-        return float3x4(m_JointPalette[row], m_JointPalette[row + 1], m_JointPalette[row + 2]);
+        return readJoint(m_JointPalette, joint);
 #else
-        // The width is a multiple of 3, so the rows of a joint are side by side.
-        int3 texel = int3(row % JOINT_PALETTE_WIDTH, row / JOINT_PALETTE_WIDTH, 0);
-        return float3x4(m_JointPaletteMap.Load(texel), m_JointPaletteMap.Load(texel + int3(1, 0, 0)),
-                m_JointPaletteMap.Load(texel + int3(2, 0, 0)));
+        return readJoint(m_JointPaletteMap, joint);
 #endif
     }
+
+#if defined(BAKED_JOINTS) || defined(BAKED_JOINTS_MAP)
+    float3x4 blendSample(float firstJoint, float sampleWeight) {
+        float3x4 result = float3x4(0.0);
+        if (sampleWeight != 0.0) {
+            int4 joints = int4(inHWBoneIndex) + int(firstJoint);
+            result = readBakedJoint(joints.x) * inHWBoneWeight.x;
+            if (inHWBoneWeight.y != 0.0) {
+                result += readBakedJoint(joints.y) * inHWBoneWeight.y;
+            }
+            if (inHWBoneWeight.z != 0.0) {
+                result += readBakedJoint(joints.z) * inHWBoneWeight.z;
+            }
+            if (inHWBoneWeight.w != 0.0) {
+                result += readBakedJoint(joints.w) * inHWBoneWeight.w;
+            }
+        }
+        return result * sampleWeight;
+    }
+
+    static float3x4 readBakedJoint(int joint) {
+#ifdef BAKED_JOINTS
+        return readJoint(m_BakedJoints, joint);
+#else
+        return readJoint(m_BakedJointsMap, joint);
+#endif
+    }
+#endif
+
+#ifdef JOINT_PALETTE
+    static float3x4 readJoint(StructuredBuffer<float4> rows, int joint) {
+        int row = joint * 3;
+        return float3x4(rows[row], rows[row + 1], rows[row + 2]);
+    }
+#else
+    static float3x4 readJoint(Sampler2D rows, int joint) {
+        int row = joint * 3;
+        // The width is a multiple of 3, so the rows of a joint are side by side.
+        int3 texel = int3(row % JOINT_PALETTE_WIDTH, row / JOINT_PALETTE_WIDTH, 0);
+        return float3x4(rows.Load(texel), rows.Load(texel + int3(1, 0, 0)), rows.Load(texel + int3(2, 0, 0)));
+    }
+#endif
 #endif
 
     void morph(inout float3 position, inout float3 normal, inout float3 tangent) {

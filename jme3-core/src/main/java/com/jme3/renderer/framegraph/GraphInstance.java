@@ -524,8 +524,10 @@ final class GraphInstance {
                     bindTargets(rm, pass, parity);
                 }
                 context.pass = pass;
+                pass.applySceneBindings(context);
                 pass.executor.execute(context);
             } finally {
+                pass.removeSceneBindings(context);
                 renderer.popDebugGroup();
             }
         }
