@@ -67,8 +67,12 @@ import com.jme3.plugins.json.JsonParser;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.VertexBuffer;
+import com.jme3.scene.mesh.IndexBuffer;
+import com.jme3.scene.mesh.MorphTarget;
 import com.jme3.scene.plugins.gltf.GltfLoader.SkinBuffers;
+import com.jme3.texture.Image;
 import com.jme3.texture.Texture;
+import com.jme3.texture.image.ColorSpace;
 import com.jme3.util.ByteBufferUtils;
 import com.jme3.util.BufferUtils;
 import com.jme3.util.IntMap;
@@ -939,6 +943,12 @@ public class GltfUtils {
         System.err.println("");
     }
 
+    /**
+     * Finds the lowest node that contains all spatials.
+     *
+     * @param spatials the spatials. Those without a parent are ignored.
+     * @return the node, or null if there is none
+     */
     public static Spatial findCommonAncestor(List<Spatial> spatials) {
         Map<Spatial, List<Spatial>> flatParents = new HashMap<>();
 
@@ -949,7 +959,12 @@ public class GltfUtils {
                 parents.add(0, parent);
                 parent = parent.getParent();
             }
-            flatParents.put(spatial, parents);
+            if (!parents.isEmpty()) {
+                flatParents.put(spatial, parents);
+            }
+        }
+        if (flatParents.isEmpty()) {
+            return null;
         }
 
         int index = 0;
@@ -958,9 +973,6 @@ public class GltfUtils {
         while (true) {
             for (Spatial spatial : flatParents.keySet()) {
                 List<Spatial> parents = flatParents.get(spatial);
-                if (parents.isEmpty()) {
-                    continue;
-                }
                 if (index == parents.size()) {
                     //we reached the end of a spatial hierarchy let's return;
                     return lastCommonParent;
@@ -979,6 +991,173 @@ public class GltfUtils {
 
 
 
+    }
+
+    /**
+     * Gives each triangle of a mesh its own vertices and normals, as glTF requires for meshes without normals. The
+     * mesh becomes a list of triangles without an index. Does nothing if the mesh has no triangles.
+     *
+     * @param mesh the mesh (modified)
+     */
+    static void generateFlatNormals(Mesh mesh) {
+        VertexBuffer positions = mesh.getBuffer(VertexBuffer.Type.Position);
+        if (positions == null || !(positions.getData() instanceof FloatBuffer)
+                || mesh.getMode() != Mesh.Mode.Triangles && mesh.getMode() != Mesh.Mode.TriangleStrip
+                && mesh.getMode() != Mesh.Mode.TriangleFan) {
+            return;
+        }
+        // Converts strips and fans to a list of triangles.
+        IndexBuffer indices = mesh.getIndicesAsList();
+        int vertexCount = indices.size() / 3 * 3;
+        if (vertexCount <= 0) {
+            return;
+        }
+        // Tangents without normals must be ignored.
+        mesh.clearBuffer(VertexBuffer.Type.Tangent);
+
+        for (VertexBuffer buffer : mesh.getBufferList().getArray()) {
+            VertexBuffer.Type type = buffer.getBufferType();
+            if (type == VertexBuffer.Type.Index || buffer.getData() == null) {
+                continue;
+            }
+            Buffer data = VertexBuffer.createBuffer(buffer.getFormat(), buffer.getNumComponents(), vertexCount);
+            VertexBuffer expanded = new VertexBuffer(type);
+            expanded.setupData(buffer.getUsage(), buffer.getNumComponents(), buffer.getFormat(), data);
+            expanded.setNormalized(buffer.isNormalized());
+            for (int i = 0; i < vertexCount; i++) {
+                buffer.copyElement(indices.get(i), expanded, i);
+            }
+            mesh.clearBuffer(type);
+            mesh.setBuffer(expanded);
+        }
+        for (MorphTarget target : mesh.getMorphTargets()) {
+            for (Map.Entry<VertexBuffer.Type, FloatBuffer> entry : target.getBuffers().entrySet()) {
+                FloatBuffer source = entry.getValue();
+                FloatBuffer expanded = BufferUtils.createFloatBuffer(vertexCount * 3);
+                for (int i = 0; i < vertexCount * 3; i++) {
+                    expanded.put(i, source.get(indices.get(i / 3) * 3 + i % 3));
+                }
+                entry.setValue(expanded);
+            }
+        }
+        mesh.clearBuffer(VertexBuffer.Type.Index);
+        mesh.setMode(Mesh.Mode.Triangles);
+
+        FloatBuffer position = mesh.getFloatBuffer(VertexBuffer.Type.Position);
+        FloatBuffer normals = BufferUtils.createFloatBuffer(vertexCount * 3);
+        Vector3f a = new Vector3f();
+        Vector3f b = new Vector3f();
+        Vector3f c = new Vector3f();
+        for (int i = 0; i < vertexCount; i += 3) {
+            BufferUtils.populateFromBuffer(a, position, i);
+            BufferUtils.populateFromBuffer(b, position, i + 1);
+            BufferUtils.populateFromBuffer(c, position, i + 2);
+            Vector3f normal = b.subtractLocal(a).crossLocal(c.subtractLocal(a));
+            // Very small triangles have a tiny, but valid cross product.
+            float length = (float) Math.sqrt((double) normal.x * normal.x + (double) normal.y * normal.y
+                    + (double) normal.z * normal.z);
+            if (length > 0) {
+                normal.divideLocal(length);
+            } else {
+                normal.set(0, 0, 1);
+            }
+            for (int j = 0; j < 3; j++) {
+                BufferUtils.setInBuffer(normal, normals, i + j);
+            }
+        }
+        mesh.setBuffer(VertexBuffer.Type.Normal, 3, normals);
+        if (mesh.getBuffer(VertexBuffer.Type.BoneIndex) != null) {
+            mesh.clearBuffer(VertexBuffer.Type.BindPosePosition);
+            mesh.clearBuffer(VertexBuffer.Type.BindPoseNormal);
+            mesh.clearBuffer(VertexBuffer.Type.BindPoseTangent);
+            mesh.generateBindPose();
+        }
+        mesh.updateCounts();
+    }
+
+    /**
+     * Tells whether the GPU can convert the colors of a format from sRGB. It can't for floating point numbers, the
+     * format of images with 16 bits per channel.
+     */
+    static boolean supportsSrgb(Image.Format format) {
+        switch (format) {
+            case Luminance16F:
+            case Luminance16FAlpha16F:
+            case RGB16F:
+            case RGBA16F:
+                return false;
+            default:
+                return true;
+        }
+    }
+
+    /**
+     * Copies an image with sRGB colors in a format with 16-bit floating point numbers, and makes the colors linear.
+     *
+     * @param image the image to copy (unaffected)
+     * @return a new image
+     */
+    static Image convertSrgbImage(Image image) {
+        Image.Format format = image.getFormat();
+        boolean alpha = format == Image.Format.Luminance16FAlpha16F || format == Image.Format.RGBA16F;
+        int channels = format.getBitsPerPixel() / 16;
+        ArrayList<ByteBuffer> results = new ArrayList<>();
+        for (ByteBuffer source : image.getData()) {
+            ByteBuffer result = BufferUtils.createByteBuffer(source.limit());
+            ByteBuffer view = source.duplicate();
+            view.rewind();
+            ShortBuffer from = view.order(source.order()).asShortBuffer();
+            ShortBuffer to = result.asShortBuffer();
+            for (int i = 0; i < from.limit(); i++) {
+                short value = from.get(i);
+                if (!alpha || i % channels != channels - 1) {
+                    double color = FastMath.convertHalfToFloat(value);
+                    // The exact sRGB curve, like the GPU
+                    color = color <= 0.04045 ? color / 12.92 : Math.pow((color + 0.055) / 1.055, 2.4);
+                    value = FastMath.convertFloatToHalf((float) color);
+                }
+                to.put(i, value);
+            }
+            results.add(result);
+        }
+        return new Image(format, image.getWidth(), image.getHeight(), image.getDepth(), results,
+                image.getMipMapSizes(), ColorSpace.Linear);
+    }
+
+    /**
+     * Copies a mesh so that its texture coordinates can be changed. Everything else is shared.
+     */
+    static Mesh copyTextureCoordinates(Mesh mesh) {
+        Mesh copy = mesh.clone();
+        for (VertexBuffer buffer : mesh.getBufferList().getArray()) {
+            if (isTextureCoordinate(buffer.getBufferType())) {
+                VertexBuffer copiedBuffer = buffer.clone();
+                copy.clearBuffer(buffer.getBufferType());
+                copy.setBuffer(copiedBuffer);
+            }
+        }
+        return copy;
+    }
+
+    /**
+     * Tells whether two copies of a mesh have the same texture coordinates and tangents.
+     */
+    static boolean canShareMesh(Mesh mesh1, Mesh mesh2) {
+        for (VertexBuffer buffer : mesh1.getBufferList().getArray()) {
+            VertexBuffer.Type type = buffer.getBufferType();
+            // Tangents are generated from the texture coordinates if needed.
+            if (type == VertexBuffer.Type.Tangent && mesh2.getBuffer(type) == null) {
+                return false;
+            }
+            if (isTextureCoordinate(type) && !buffer.getData().equals(mesh2.getBuffer(type).getData())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isTextureCoordinate(VertexBuffer.Type type) {
+        return type.name().startsWith("TexCoord");
     }
 
     public static void dumpMesh(Mesh m) {

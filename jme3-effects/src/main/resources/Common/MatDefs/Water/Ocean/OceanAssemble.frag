@@ -37,6 +37,8 @@ void main() {
     // The area that a unit of surface at rest covers now
     float area = (1.0 + b.z) * (1.0 + b.w) - a.w * a.w;
     float fresh = clamp((m_FoamThreshold - area) * m_FoamGain, 0.0, 1.0);
-    float old = texelFetch(m_History, ivec3(local, m_Cascade), 0).r * m_FoamRemaining;
+    // The history is undefined at first, and may not even be a number.
+    float old = m_FoamRemaining > 0.0
+            ? texelFetch(m_History, ivec3(local, m_Cascade), 0).r * m_FoamRemaining : 0.0;
     outMoments = vec4(max(fresh, old), b.x * b.x, b.y * b.y, b.x * b.y);
 }
