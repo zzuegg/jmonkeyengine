@@ -28,6 +28,11 @@ MaterialDef Visibility {
         Image2D Source
         Image2D Target
         Texture2D Visibility
+        ShaderStorageBufferObject MaterialArguments
+        ShaderStorageBufferObject Tiles
+        Int MaterialCount
+        Boolean Count
+        Boolean Write
     }
 
     Technique Cull {
@@ -68,6 +73,14 @@ MaterialDef Visibility {
         RenderState {
             FaceCull Off
             DepthFunc Always
+        }
+    }
+
+    Technique MaterialTiles {
+        ComputeShader Slang : Common/MatDefs/Visibility/MaterialTiles.slang
+        Defines {
+            COUNT : Count
+            WRITE : Write
         }
     }
 

@@ -2,11 +2,12 @@
  * Finds the point of a mesh that is visible in a pixel, for materials that are
  * evaluated after all objects have been drawn.
  *
- * A technique for this has the name "VisibilityGBuffer". It draws a triangle
- * over the whole screen, and the depth test selects the pixels of the material.
+ * A technique for this has the name "VisibilityGBuffer". It draws the
+ * squares of the screen that show the material, and the depth test selects its
+ * pixels in them.
  * The material definition needs the parameters VisibilityGeometry,
- * VisibilityInstances, VisibilityMeshlets, VisibilityTriangles (all
- * ShaderStorageBufferObject), VisibilityTexture (Texture2D) and
+ * VisibilityInstances, VisibilityMeshlets, VisibilityTriangles, VisibilityTiles
+ * (all ShaderStorageBufferObject), VisibilityTexture (Texture2D) and
  * VisibilityMaterial (Int). The technique defines EXPLICIT_GRADIENTS by
  * VisibilityTexture. It names defines RASTER_ONLY_... for parameters that it
  * doesn't support, and objects that use one are drawn as usual.
@@ -19,13 +20,20 @@ import Common.ShaderLib.Visibility;
 StructuredBuffer<Instance> m_VisibilityInstances;
 StructuredBuffer<VisibleMeshlet> m_VisibilityMeshlets;
 StructuredBuffer<uint> m_VisibilityTriangles;
+StructuredBuffer<uint> m_VisibilityTiles;
 Sampler2D<uint> m_VisibilityTexture;
 uniform int m_VisibilityMaterial;
 
-/** Returns the position of a vertex of the triangle that covers the pixels of the material. */
+/** Returns the position of a vertex of the squares that show the material. */
 public float4 getMaterialVertex(uint index) {
-    float2 corner = float2((index & 1) != 0 ? 3 : -1, (index & 2) != 0 ? 3 : -1);
-    return float4(corner, m_VisibilityMaterial / 65536.0 * 2 - 1, 1);
+    uint tile = m_VisibilityTiles[index / 6];
+    // The corners 0, 1, 2 and 2, 1, 3.
+    uint corner = index % 6;
+    corner = corner < 3 ? corner : corner == 3 ? 2 : corner == 4 ? 1 : 3;
+    int width, height;
+    m_VisibilityTexture.GetDimensions(width, height);
+    float2 pixel = (uint2(tile & 0xffff, tile >> 16) + uint2(corner & 1, corner >> 1)) * MATERIAL_TILE_SIZE;
+    return float4(pixel / float2(width, height) * 2 - 1, m_VisibilityMaterial / 65536.0 * 2 - 1, 1);
 }
 
 struct Barycentrics {

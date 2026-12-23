@@ -39,12 +39,14 @@ import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
+import com.jme3.meshopt.ModelOptimizer;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
 import com.jme3.renderer.framegraph.technique.GBufferGeometry;
 import com.jme3.renderer.visibility.VisibilityBuffer;
+import com.jme3.renderer.visibility.VisibilityCounters;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
@@ -102,16 +104,20 @@ class TestVisibilityBuffer {
     }
 
     /** Creates a town with houses that hide most of the rings behind them. */
-    private static void setUpTown(SimpleApplication app, RenderTechnique technique, List<Node> spinning) {
+    private static void setUpTown(SimpleApplication app, RenderTechnique technique, List<Node> spinning,
+            boolean optimize) {
         AssetManager assets = app.getAssetManager();
         Node root = app.getRootNode();
         root.addLight(new DirectionalLight(new Vector3f(-1f, -2f, -1.5f).normalizeLocal(), ColorRGBA.White));
         root.addLight(new AmbientLight(ColorRGBA.White.mult(0.5f)));
         Random random = new Random(3);
-        Mesh ring = new Torus(24, 40, 0.15f, 0.5f);
+        Mesh ring = new Torus(48, 80, 0.15f, 0.5f);
         Mesh house = new Box(1f, 2f, 1f);
         TestDeferredLighting.place(root, TestDeferredLighting.pbr(assets,
                 new Geometry("Ground", new Box(60f, 0.1f, 60f)), ColorRGBA.Gray, 0f, 0.8f), 0f, -2.1f, 0f);
+        if (optimize) {
+            assertTrue(new ModelOptimizer().optimize(ring));
+        }
         for (int x = -8; x <= 8; x++) {
             for (int z = -8; z <= 8; z++) {
                 ColorRGBA color = new ColorRGBA(random.nextFloat(), random.nextFloat(), random.nextFloat(), 1f);
@@ -121,7 +127,8 @@ class TestVisibilityBuffer {
                 TestDeferredLighting.place(root, pivot, x * 5f + 2.5f, 0f, z * 5f + 2.5f);
                 TestDeferredLighting.place(pivot, TestDeferredLighting.pbr(assets,
                         new Geometry("Ring", ring), color, 0.2f, 0.4f), 0.8f, random.nextFloat(), 0f);
-                pivot.setLocalScale(1f, 1f + random.nextFloat(), 1f);
+                // Some are mirrored.
+                pivot.setLocalScale(x % 3 == 0 ? -1f : 1f, 1f + random.nextFloat(), 1f);
                 spinning.add(pivot);
             }
         }
@@ -132,7 +139,8 @@ class TestVisibilityBuffer {
         graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
     }
 
-    private static List<HdrRenderer.Frame> renderTown(RenderTechnique technique) throws Exception {
+    private static List<HdrRenderer.Frame> renderTown(RenderTechnique technique, boolean optimize)
+            throws Exception {
         List<Node> spinning = new ArrayList<>();
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         for (int i = 0; i < FRAMES; i++) {
@@ -148,13 +156,13 @@ class TestVisibilityBuffer {
                 }
             });
         }
-        return HdrRenderer.render(WIDTH, HEIGHT, app -> setUpTown(app, technique, spinning), steps);
+        return HdrRenderer.render(WIDTH, HEIGHT, app -> setUpTown(app, technique, spinning, optimize), steps);
     }
 
     @Test
     void nothingIsMissingInMotion() throws Exception {
-        List<HdrRenderer.Frame> expected = renderTown(new GBufferGeometry());
-        List<HdrRenderer.Frame> actual = renderTown(new VisibilityBuffer());
+        List<HdrRenderer.Frame> expected = renderTown(new GBufferGeometry(), false);
+        List<HdrRenderer.Frame> actual = renderTown(new VisibilityBuffer(), false);
         StringBuilder problems = new StringBuilder();
         for (int i = 0; i < FRAMES; i++) {
             if (i % 8 == 1) {
@@ -162,6 +170,49 @@ class TestVisibilityBuffer {
                 actual.get(i).save("visibility-town-" + i, 1f);
             }
             TestDeferredLighting.compare("visibility-town-" + i, expected.get(i), actual.get(i), 0.002, problems);
+        }
+        assertTrue(problems.length() == 0, problems.toString());
+    }
+
+    /** Counts what is drawn in a street of the town, with a fixed camera. */
+    private static VisibilityCounters countTown(VisibilityBuffer technique, boolean optimize) throws Exception {
+        VisibilityCounters counters = new VisibilityCounters(technique);
+        Consumer<SimpleApplication> look = app -> {
+            app.getCamera().setLocation(new Vector3f(0f, 0.5f, 14f));
+            app.getCamera().lookAt(Vector3f.ZERO, Vector3f.UNIT_Y);
+        };
+        List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            setUpTown(app, technique, new ArrayList<>(), optimize);
+            ((FrameGraph) app.getViewPort().getPipeline()).setTechnique(RenderSlots.FINISHING, counters);
+        }, List.of(look, look, look));
+        counters.read(x -> frames.get(2).get(x, 0, 0));
+        System.out.println("visibility counters: " + counters);
+        return counters;
+    }
+
+    @Test
+    void drawsOnlyWhatIsNeeded() throws Exception {
+        VisibilityBuffer everything = new VisibilityBuffer();
+        everything.setOcclusionCulling(false);
+        VisibilityCounters all = countTown(everything, false);
+        VisibilityCounters visible = countTown(new VisibilityBuffer(), false);
+        VisibilityCounters reduced = countTown(new VisibilityBuffer(), true);
+        assertTrue(all.triangles > 100000, "test scene too small: " + all);
+        assertTrue(visible.triangles < all.triangles / 3, "hidden objects are drawn: " + visible);
+        assertTrue(visible.revealedMeshlets == 0, "a still picture reveals something: " + visible);
+        assertTrue(reduced.triangles < visible.triangles * 2 / 3, "the detail is not reduced: " + reduced);
+    }
+
+    @Test
+    void reducedDetailIsNotVisible() throws Exception {
+        List<HdrRenderer.Frame> expected = renderTown(new GBufferGeometry(), false);
+        List<HdrRenderer.Frame> actual = renderTown(new VisibilityBuffer(), true);
+        StringBuilder problems = new StringBuilder();
+        for (int i = 0; i < FRAMES; i++) {
+            if (i % 8 == 1) {
+                actual.get(i).save("visibility-detail-" + i, 1f);
+            }
+            TestDeferredLighting.compare("visibility-detail-" + i, expected.get(i), actual.get(i), 0.02, problems);
         }
         assertTrue(problems.length() == 0, problems.toString());
     }
