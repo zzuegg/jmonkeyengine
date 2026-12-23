@@ -33,6 +33,8 @@ package com.jme3.renderer;
 
 import com.jme3.material.RenderState;
 import com.jme3.math.ColorRGBA;
+import com.jme3.raytracing.RayTracingMesh;
+import com.jme3.raytracing.RayTracingScene;
 import com.jme3.renderer.opengl.GLFence;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.VertexBuffer;
@@ -604,6 +606,36 @@ public interface Renderer {
      */
     public default void dispatchCompute(Shader shader, int groupsX, int groupsY, int groupsZ) {
         throw new RendererException("Compute shaders are not supported by this renderer");
+    }
+
+    /**
+     * Builds everything in a scene that changed, so that rays can hit it. This
+     * also happens when a shader uses a scene that needs an update, so calling
+     * it is only useful to choose the time.
+     * <p>
+     * Requires {@link Caps#RayQuery}.
+     *
+     * @param scene the scene (not null)
+     */
+    public default void updateRayTracingScene(RayTracingScene scene) {
+        throw new RendererException("Ray tracing is not supported by this renderer");
+    }
+
+    /**
+     * Frees what the renderer created for a scene. The scene can be used again
+     * afterwards.
+     *
+     * @param scene the scene (not null)
+     */
+    public default void deleteRayTracingScene(RayTracingScene scene) {
+    }
+
+    /**
+     * Frees what the renderer created for tracing rays against a mesh.
+     *
+     * @param mesh the mesh (not null)
+     */
+    public default void deleteRayTracingMesh(RayTracingMesh mesh) {
     }
 
     /**

@@ -156,6 +156,9 @@ final class VulkanShaderCompiler {
         if (type == ShaderType.Compute) {
             version = Math.max(version, 430);
         }
+        if (source.getSource().contains("GL_EXT_ray_query")) {
+            version = Math.max(version, 460);
+        }
         // Older versions don't know continued lines, but OpenGL drivers accept them.
         String code = CONTINUED_LINE.matcher(source.getDefines() + source.getSource()).replaceAll("");
 

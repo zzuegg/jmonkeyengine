@@ -34,6 +34,8 @@ package com.jme3.renderer.vulkan;
 import com.jme3.material.RenderState;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
+import com.jme3.raytracing.RayTracingMesh;
+import com.jme3.raytracing.RayTracingScene;
 import com.jme3.renderer.Caps;
 import com.jme3.renderer.Limits;
 import com.jme3.renderer.RenderContext;
@@ -101,6 +103,7 @@ import org.lwjgl.vulkan.VkRenderingInfo;
 import org.lwjgl.vulkan.VkSamplerCreateInfo;
 import org.lwjgl.vulkan.VkViewport;
 import org.lwjgl.vulkan.VkWriteDescriptorSet;
+import org.lwjgl.vulkan.VkWriteDescriptorSetAccelerationStructureKHR;
 
 import static org.lwjgl.system.MemoryStack.stackPush;
 import static org.lwjgl.util.spvc.Spvc.SPVC_BASETYPE_INT32;
@@ -221,6 +224,10 @@ public final class VulkanRenderer implements Renderer {
     private final Map<Integer, VulkanImage> placeholders = new HashMap<>();
     private VulkanBuffer defaultAttributes;
     private VulkanBuffer emptyBuffer;
+    private VulkanRayTracing rayTracing;
+    private final IntMap<VulkanRayTracing.Structure> meshStructures = new IntMap<>();
+    private final IntMap<VulkanRayTracing.Structure> sceneStructures = new IntMap<>();
+    private final VulkanRayTracing.Triangles triangles = new VulkanRayTracing.Triangles();
 
     // Render state as set by the engine
     private final ColorRGBA backgroundColor = new ColorRGBA(0, 0, 0, 0);
@@ -326,6 +333,7 @@ public final class VulkanRenderer implements Renderer {
         commands = new VulkanCommands(device);
         pipelines = new VulkanPipelines(device);
         compiler = new VulkanShaderCompiler();
+        rayTracing = new VulkanRayTracing(device, commands);
         swapchain = device.surface == 0L ? null : new VulkanSwapchain(device, window);
         loadCapabilities();
 
@@ -391,6 +399,9 @@ public final class VulkanRenderer implements Renderer {
         }
         if (device.timestampPeriod > 0f) {
             caps.add(Caps.GpuTimerQuery);
+        }
+        if (device.rayQuery) {
+            caps.add(Caps.RayQuery);
         }
         if (device.samplerAnisotropy) {
             caps.add(Caps.TextureFilterAnisotropic);
@@ -547,6 +558,7 @@ public final class VulkanRenderer implements Renderer {
         currentFrameBuffer = null;
         mainOverride = null;
         target = null;
+        rayTracing.destroy();
         if (mainTarget != null) {
             destroyOwnedImages(mainTarget);
             mainTarget = null;
@@ -2769,6 +2781,9 @@ public final class VulkanRenderer implements Renderer {
                                 VulkanImage.Use.Storage);
                     }
                     break;
+                case AccelerationStructure:
+                    sceneStructure(resource); // builds changes, which can't happen while rendering
+                    break;
                 default:
                     resourceBuffer(resource); // uploads changes, which can't happen while rendering
             }
@@ -2962,6 +2977,11 @@ public final class VulkanRenderer implements Renderer {
                 key.add(VK_IMAGE_LAYOUT_GENERAL);
                 break;
             }
+            case AccelerationStructure:
+                key.add(sceneStructure(resource).handle);
+                key.add(0L);
+                key.add(0L);
+                break;
             default: {
                 VulkanBuffer buffer = resourceBuffer(resource);
                 key.add(buffer.handle);
@@ -3001,6 +3021,10 @@ public final class VulkanRenderer implements Renderer {
                                 .imageLayout((int) key.values[k + 2]);
                     }
                     write.pImageInfo(info);
+                } else if (resource.kind == VulkanProgram.ResourceKind.AccelerationStructure) {
+                    write.pNext(VkWriteDescriptorSetAccelerationStructureKHR.calloc(stack).sType$Default()
+                            .pAccelerationStructures(stack.longs(key.values[k])));
+                    k += 3;
                 } else {
                     VkDescriptorBufferInfo.Buffer info = VkDescriptorBufferInfo.calloc(resource.count, stack);
                     for (int element = 0; element < resource.count; element++, k += 3) {
@@ -3036,6 +3060,159 @@ public final class VulkanRenderer implements Renderer {
         boundShader = previous;
         pipelineDirty = true;
         resourcesDirty = true;
+    }
+
+    // Ray tracing
+
+    @Override
+    public void updateRayTracingScene(RayTracingScene scene) {
+        if (!device.rayQuery) {
+            throw new RendererException("Ray tracing is not supported by " + device.deviceName);
+        }
+        List<RayTracingScene.Instance> instances = scene.getInstances();
+        // Uploading a buffer may record copies, so all uploads come first.
+        for (int i = 0; i < instances.size(); i++) {
+            uploadTriangles(instances.get(i).getMesh());
+        }
+        flushClears();
+        endRendering();
+        flushStorageBarrier();
+        rayTracing.beginBuilds();
+        VulkanRayTracing.Structure[] meshes = new VulkanRayTracing.Structure[instances.size()];
+        boolean built = false;
+        for (int i = 0; i < meshes.length; i++) {
+            RayTracingMesh mesh = instances.get(i).getMesh();
+            built |= updateStructure(mesh);
+            meshes[i] = mesh.getId() == NativeObject.INVALID_ID ? null : meshStructures.get(mesh.getId());
+        }
+        if (built) {
+            rayTracing.finishBuilds();
+        }
+        if (scene.getId() == NativeObject.INVALID_ID) {
+            scene.setId(nextId++);
+            objects.registerObject(scene);
+        }
+        sceneStructures.put(scene.getId(),
+                rayTracing.buildScene(sceneStructures.get(scene.getId()), instances, meshes));
+        rayTracing.endBuilds();
+        scene.clearUpdateNeeded();
+        resourcesDirty = true;
+    }
+
+    /** Brings the buffers that hold the triangles of a mesh to the GPU. */
+    private void uploadTriangles(RayTracingMesh source) {
+        BufferObject positions = source.getPositions();
+        if (positions != null) {
+            if (positions.isUpdateNeeded()) {
+                updateBufferObject(positions);
+            }
+        } else {
+            VertexBuffer storage = positionStorage(source.getMesh());
+            if (storage.isUpdateNeeded()) {
+                updateBufferData(storage);
+            }
+        }
+        VertexBuffer indices = source.getTriangleIndices();
+        if (indices != null && indices.isUpdateNeeded()) {
+            updateBufferData(indices);
+        }
+    }
+
+    private static VertexBuffer positionStorage(Mesh mesh) {
+        VertexBuffer position = mesh.getBuffer(VertexBuffer.Type.Position);
+        VertexBuffer interleaved = mesh.getBuffer(VertexBuffer.Type.InterleavedData);
+        return position.getStride() != 0 && interleaved != null ? interleaved : position;
+    }
+
+    /**
+     * Builds the acceleration structure of a mesh if something changed.
+     *
+     * @return true if commands were recorded
+     */
+    private boolean updateStructure(RayTracingMesh source) {
+        VulkanRayTracing.Triangles t = triangles;
+        Mesh mesh = source.getMesh();
+        if (source.getPositions() != null) {
+            t.vertices = bufferObjects.get(source.getPositions().getId());
+            t.vertexOffset = 0;
+            t.vertexStride = RayTracingMesh.POSITION_STRIDE;
+        } else {
+            VertexBuffer position = mesh.getBuffer(VertexBuffer.Type.Position);
+            t.vertices = geometryBuffers.get(positionStorage(mesh).getId()).buffer;
+            t.vertexOffset = position.getOffset();
+            t.vertexStride = position.getStride() != 0 ? position.getStride() : position.getNumComponents() * 4;
+        }
+        t.vertexCount = mesh.getVertexCount();
+        VertexBuffer indices = source.getTriangleIndices();
+        if (indices == null) {
+            t.indices = null;
+            t.indexType = 0;
+            t.triangleCount = t.vertexCount / 3;
+        } else {
+            GeometryBuffer buffer = geometryBuffers.get(indices.getId());
+            t.indices = buffer.buffer;
+            t.indexType = buffer.indexType;
+            t.triangleCount = indices.getData().limit() / 3;
+        }
+
+        VulkanRayTracing.Structure old = source.getId() == NativeObject.INVALID_ID ? null
+                : meshStructures.get(source.getId());
+        if (t.triangleCount == 0) {
+            deleteRayTracingMesh(source);
+            return false;
+        }
+        if (old != null && !source.isUpdateNeeded() && old.triangles.isSame(t)) {
+            return false;
+        }
+        if (old == null) {
+            source.setId(nextId++);
+            objects.registerObject(source);
+        }
+        meshStructures.put(source.getId(), rayTracing.buildMesh(old, t, source.isDeforming()));
+        source.clearUpdateNeeded();
+        return true;
+    }
+
+    private VulkanRayTracing.Structure sceneStructure(VulkanProgram.Resource resource) {
+        RayTracingScene scene = resource.scene;
+        if (scene == null) {
+            if (!rayTracing.hasEmpty()) {
+                flushClears();
+                endRendering();
+            }
+            return rayTracing.empty();
+        }
+        if (scene.isUpdateNeeded()) {
+            updateRayTracingScene(scene);
+        }
+        return sceneStructures.get(scene.getId());
+    }
+
+    @Override
+    public void deleteRayTracingScene(RayTracingScene scene) {
+        if (scene.getId() == NativeObject.INVALID_ID) {
+            return;
+        }
+        VulkanRayTracing.Structure structure = sceneStructures.remove(scene.getId());
+        if (structure != null) {
+            rayTracing.destroyLater(structure);
+        }
+        resourcesDirty = true;
+        objects.unregisterObject(scene);
+        scene.resetObject();
+    }
+
+    @Override
+    public void deleteRayTracingMesh(RayTracingMesh mesh) {
+        if (mesh.getId() == NativeObject.INVALID_ID) {
+            return;
+        }
+        VulkanRayTracing.Structure structure = meshStructures.remove(mesh.getId());
+        if (structure != null) {
+            rayTracing.destroyLater(structure);
+        }
+        objects.unregisterObject(mesh);
+        mesh.resetObject();
     }
 
     // Settings and queries
