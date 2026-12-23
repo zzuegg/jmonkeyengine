@@ -122,13 +122,13 @@ public class TreeView<T> extends UiElement {
     /** What each visible item is in. The outermost ones are in null. */
     private final Map<T, T> parents = new HashMap<>();
     private final Set<T> expanded = new HashSet<>();
-    /** The expanded items that were found in the tree since it was set. */
-    private final Set<T> found = new HashSet<>();
     private final List<T> visible = new ArrayList<>();
     private List<T> roots = List.of();
     /** A copy, because the application can change its list and set it again. */
     private Set<T> shownRoots = Set.of();
     private Mover<T> mover;
+    /** The item under the last press. */
+    private T pressed;
 
     /** The content of a row. */
     private final class Row extends UiElement {
@@ -136,7 +136,6 @@ public class TreeView<T> extends UiElement {
         private final Icon symbol = new Icon("file");
         private final Label label = new Label("");
         private T item;
-        private T pressed;
 
         Row() {
             super("tree-item");
@@ -264,6 +263,7 @@ public class TreeView<T> extends UiElement {
         this.text = text;
         list = new ListView<>(Row::new, this::bind);
         list.css("flex: 1");
+        list.onRowHidden(this::unbind);
         add(list);
         list.on(EventType.KEY_DOWN, this::key);
         list.onOpen(item -> setExpanded(item, !isExpanded(item)));
@@ -272,6 +272,12 @@ public class TreeView<T> extends UiElement {
     @SuppressWarnings("unchecked")
     private void bind(UiElement row, T item) {
         ((Row) row).show(item);
+    }
+
+    /** A row that is not needed now must not keep a closed scene in memory. */
+    @SuppressWarnings("unchecked")
+    private void unbind(UiElement row) {
+        ((Row) row).item = null;
     }
 
     private boolean canMove(List<T> items, T parent) {
@@ -316,21 +322,23 @@ public class TreeView<T> extends UiElement {
     }
 
     /**
-     * Shows other items. Expanded items stay so if one of the outermost items
-     * was there before. Otherwise this is another tree, and the items of the
-     * old one are forgotten.
+     * Shows other items. If one of the outermost items was there before, all
+     * expanded and selected items stay so. Otherwise this is another tree, also
+     * if it is empty, and only what can be seen in it stays expanded and
+     * selected. So expand items inside of collapsed ones after this call.
      *
      * @param roots the outermost items
      * @return this tree
      */
     public TreeView<T> setRoots(List<T> roots) {
-        if (Collections.disjoint(shownRoots, roots)) {
-            // Items that were expanded for the new tree have not been found yet, and stay.
-            expanded.removeAll(found);
-            found.clear();
-        }
+        boolean other = !shownRoots.isEmpty() && Collections.disjoint(shownRoots, roots);
         this.roots = roots;
         refresh();
+        if (other) {
+            expanded.retainAll(parents.keySet());
+            list.forgetAllBut(parents.keySet());
+            pressed = null;
+        }
         return this;
     }
 
@@ -387,7 +395,6 @@ public class TreeView<T> extends UiElement {
         depths.put(item, depth);
         parents.putIfAbsent(item, parent);
         if (expanded.contains(item)) {
-            found.add(item);
             for (T child : childrenOf.apply(item)) {
                 collect(child, item, depth + 1);
             }
@@ -412,7 +419,6 @@ public class TreeView<T> extends UiElement {
      */
     public void setExpanded(T item, boolean on) {
         if (on ? expanded.add(item) : expanded.remove(item)) {
-            found.remove(item);
             refresh();
         }
     }

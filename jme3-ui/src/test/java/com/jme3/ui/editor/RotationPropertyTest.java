@@ -43,6 +43,7 @@ import com.jme3.scene.Node;
 import com.jme3.ui.TestPanel;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.event.KeyEvent;
+import com.jme3.ui.event.PointerEvent;
 import com.jme3.ui.widget.NumberField;
 import java.util.ArrayList;
 import java.util.List;
@@ -208,7 +209,72 @@ public class RotationPropertyTest {
         enter(fields.get(0), 90);
         assertFalse(history.getUndoAction().isEnabled());
         assertEquals(0, fields.get(0).getValue(), 1e-3);
+        // Too small to see, but still refused.
+        panel.click(fields.get(0));
+        panel.key(KeyInput.KEY_A, KeyEvent.CTRL);
+        panel.type("0.1");
+        panel.key(KeyInput.KEY_RETURN);
+        panel.update(2);
+        assertFalse(history.getUndoAction().isEnabled());
+        assertEquals(0, fields.get(0).getValue(), 1e-3);
         assertEquals(45, fields.get(2).getValue(), 1e-3);
+    }
+
+    /** Presses a field and drags, and leaves the button down. */
+    private void hold(NumberField field, float... steps) {
+        float x = panel.left(field) + field.getWidth() / 2;
+        float y = 600 - panel.top(field) - field.getHeight() / 2;
+        panel.getInput().pointerMoved(x, y);
+        panel.getInput().pointerButton(PointerEvent.PRIMARY, true, x, y);
+        for (float step : steps) {
+            panel.getInput().pointerMoved(x + step, y);
+            panel.update();
+        }
+    }
+
+    private void letGo() {
+        panel.getInput().pointerButton(PointerEvent.PRIMARY, false, 0, 0);
+        panel.update(2);
+        panel.getRoot().detachAllChildren();
+    }
+
+    @Test
+    public void testEscapeLeavesNoStep() {
+        for (int i = 0; i < 20; i++) {
+            Node node = new Node();
+            node.setLocalRotation(degrees(i * 4, 80 - i * 3, i * 37 % 80));
+            Quaternion start = node.getLocalRotation().clone();
+            hold(show(node).get(i % 3), 10, 30);
+            assertTrue(history.isModified());
+            panel.key(KeyInput.KEY_ESCAPE);
+            letGo();
+            assertRotation(start, node.getLocalRotation());
+            assertFalse(history.isModified());
+        }
+    }
+
+    @Test
+    public void testEscapeAfterTheSetterChangedTheValue() {
+        for (int end = 10; end <= 30; end++) {
+            Node node = new Node();
+            node.setLocalRotation(degrees(0, 0, 80));
+            PropertyPanel properties = new PropertyPanel().setHistory(history);
+            // The application only allows steps of 5 degrees around Z.
+            properties.rotation("Rotation", node::getLocalRotation, q -> {
+                float angle = 2 * FastMath.atan2(q.getZ(), q.getW()) * FastMath.RAD_TO_DEG;
+                node.setLocalRotation(degrees(0, 0, Math.round(angle / 5) * 5));
+            });
+            properties.css("width: 500px");
+            panel.getRoot().add(properties);
+            panel.update(2);
+            List<NumberField> fields = new ArrayList<>();
+            collect(properties, fields);
+            hold(fields.get(2), 8, end);
+            panel.key(KeyInput.KEY_ESCAPE);
+            letGo();
+            assertRotation(degrees(0, 0, 80), node.getLocalRotation());
+            assertFalse(history.isModified());
+        }
     }
 
     @Test

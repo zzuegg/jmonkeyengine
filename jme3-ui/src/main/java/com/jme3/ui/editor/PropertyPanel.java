@@ -147,13 +147,14 @@ public class PropertyPanel extends UiElement {
 
             @Override
             public boolean equals(Object other) {
-                return other instanceof State && rotation.equals(((State) other).rotation)
+                // Calculated again from the same angles, a rotation can differ in the last digit.
+                return other instanceof State && isSame(rotation, ((State) other).rotation)
                         && angles.equals(((State) other).angles);
             }
 
             @Override
             public int hashCode() {
-                return Objects.hash(rotation, angles);
+                return angles.hashCode();
             }
         }
 
@@ -169,7 +170,11 @@ public class PropertyPanel extends UiElement {
         }
 
         private boolean isShown() {
-            return Math.abs(getter.get().dot(last)) >= 0.999999f;
+            return isSame(getter.get(), last);
+        }
+
+        private static boolean isSame(Quaternion a, Quaternion b) {
+            return Math.abs(a.dot(b)) >= 0.999999f;
         }
 
         Vector3f get() {
@@ -199,10 +204,11 @@ public class PropertyPanel extends UiElement {
         private void apply(Quaternion rotation, Vector3f angles) {
             Vector3f oldAngles = shown.clone();
             Quaternion old = last.clone();
+            Quaternion before = getter.get().clone();
             setter.accept(rotation.clone());
             shown.set(angles);
             last.set(rotation);
-            if (!isShown()) {
+            if (!isShown() || getter.get().equals(before) && !rotation.equals(before)) {
                 // The setter has refused it.
                 shown.set(oldAngles);
                 last.set(old);

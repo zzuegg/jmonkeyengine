@@ -39,10 +39,13 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.input.KeyInput;
+import com.jme3.scene.Node;
+import com.jme3.scene.Spatial;
 import com.jme3.ui.TestPanel;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.event.KeyEvent;
 import com.jme3.ui.event.UiAction;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -395,6 +398,59 @@ public class WidgetTest {
         assertEquals(List.of("z", "za", "zb"), tree.getList().getItems());
         assertFalse(tree.isExpanded("x"));
         assertFalse(tree.isExpanded("xa"));
+        // A part of the same tree keeps what is open in it.
+        tree.setExpanded("za", true);
+        tree.setRoots(List.of("za"));
+        assertEquals(List.of("za", "zaa", "zab"), tree.getList().getItems());
+    }
+
+    @Test
+    public void testItemsExpandedBeforeTheFirstTreeStay() {
+        TreeView<String> tree = new TreeView<>(s -> s.length() < 3 ? List.of(s + "a", s + "b") : List.of(), s -> s);
+        tree.setExpanded("xa", true);
+        tree.setRoots(List.of("x"));
+        tree.setExpanded("x", true);
+        assertEquals(List.of("x", "xa", "xaa", "xab", "xb"), tree.getList().getItems());
+    }
+
+    private WeakReference<Node> openAndClose(TreeView<Spatial> tree, boolean click) {
+        Node scene = new Node("old");
+        Node in = new Node("in");
+        in.attachChild(new Node("leaf"));
+        scene.attachChild(in);
+        tree.setRoots(List.of(scene));
+        // One that is not visible, and then all.
+        tree.setExpanded(in, true);
+        tree.setExpanded(scene, true);
+        panel.update(2);
+        if (click) {
+            panel.clickAt(panel.left(tree) + 80, panel.top(tree) + 13, 0);
+            assertEquals(List.of(scene), tree.getList().getSelection());
+        } else {
+            tree.setSelection(List.of(in));
+        }
+        tree.setRoots(List.of(new Node("new")));
+        // The mouse has to leave the row, as its target is remembered too.
+        panel.getInput().pointerMoved(790, 10);
+        panel.update(3);
+        return new WeakReference<>(scene);
+    }
+
+    @Test
+    public void testAClosedTreeIsFreed() throws InterruptedException {
+        for (boolean click : new boolean[]{false, true}) {
+            TreeView<Spatial> tree = new TreeView<>(
+                    s -> s instanceof Node ? ((Node) s).getChildren() : List.of(), Spatial::getName);
+            tree.css("width: 200px; height: 200px");
+            show(tree);
+            WeakReference<Node> scene = openAndClose(tree, click);
+            for (int i = 0; i < 50 && scene.get() != null; i++) {
+                System.gc();
+                Thread.sleep(20);
+            }
+            assertNull(scene.get(), click ? "after a click" : "after a selection");
+            tree.removeFromParent();
+        }
     }
 
     @Test
