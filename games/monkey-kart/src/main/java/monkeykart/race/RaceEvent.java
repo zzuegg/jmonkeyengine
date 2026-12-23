@@ -1,0 +1,28 @@
+package monkeykart.race;
+
+import com.jme3.math.Vector3f;
+
+/** Something that happened in a race, for sounds and effects. */
+public final class RaceEvent {
+    public enum Type {
+        COUNTDOWN, GO, HOP, LAND, DRIFT_LEVEL, BOOST, WALL_HIT, KART_HIT, SPIN_OUT, SHIELD_BROKEN,
+        BOX_TAKEN, ITEM_READY, ITEM_USED, BOUNCE, FELL, RESCUED, LAP, FINISH, SLOWED
+    }
+
+    public final Type type;
+    /** The kart concerned, or null. */
+    public final Kart kart;
+    /** The item concerned, or null. */
+    public final ItemType item;
+    public final Vector3f position = new Vector3f();
+    /** Depends on the type: a strength, a level or a count. */
+    public final float value;
+
+    RaceEvent(Type type, Kart kart, ItemType item, Vector3f position, float value) {
+        this.type = type;
+        this.kart = kart;
+        this.item = item;
+        this.position.set(position);
+        this.value = value;
+    }
+}

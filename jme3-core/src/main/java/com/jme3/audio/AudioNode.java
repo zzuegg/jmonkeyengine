@@ -91,6 +91,7 @@ public class AudioNode extends Node implements AudioSource {
     protected boolean positional = true;
     protected boolean velocityFromTranslation = false;
     protected float lastTpf;
+    private boolean movedLastFrame = false;
 
     /**
      * <code>Status</code> indicates the current status of the audio node.
@@ -753,22 +754,33 @@ public class AudioNode extends Node implements AudioSource {
     public void updateLogicalState(float tpf) {
         super.updateLogicalState(tpf);
         lastTpf = tpf;
+
+        // The geometric state isn't updated while the node stands still.
+        if (velocityFromTranslation && !movedLastFrame && !velocity.equals(Vector3f.ZERO)) {
+            setVelocity(Vector3f.ZERO);
+        }
+        movedLastFrame = false;
     }
 
     @Override
     public void updateGeometricState() {
         super.updateGeometricState();
-        if (channel < 0)
-            return;
         Vector3f currentWorldTranslation = worldTransform.getTranslation();
         if (!previousWorldTranslation.equals(currentWorldTranslation)) {
-            getRenderer().updateSourceParam(this, AudioParam.Position);
-            if (velocityFromTranslation && !Float.isNaN(previousWorldTranslation.x)) {
+            if (velocityFromTranslation && lastTpf > 0 && !Float.isNaN(previousWorldTranslation.x)) {
                 velocity.set(currentWorldTranslation)
                         .subtractLocal(previousWorldTranslation).multLocal(1f / lastTpf);
-                getRenderer().updateSourceParam(this, AudioParam.Velocity);
             }
+
+            if (channel >= 0) {
+                getRenderer().updateSourceParam(this, AudioParam.Position);
+                if (velocityFromTranslation) {
+                    getRenderer().updateSourceParam(this, AudioParam.Velocity);
+                }
+            }
+
             previousWorldTranslation.set(currentWorldTranslation);
+            movedLastFrame = true;
         }
     }
 

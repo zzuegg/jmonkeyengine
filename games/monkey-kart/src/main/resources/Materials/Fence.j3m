@@ -1,0 +1,11 @@
+Material Fence : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 1.0 1.0 1.0 1.0
+        Metallic : 0
+        Roughness : .5
+        UseVertexColor : false
+        BaseColorMap : Repeat Textures/Props/Bamboo.jpg
+        NormalMap : Repeat Textures/Props/BambooNormal.jpg
+        NormalType : 1.0
+    }
+}

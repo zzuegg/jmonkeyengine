@@ -52,11 +52,18 @@ import com.jme3.util.BufferUtils;
 import com.jme3.util.NativeObjectManager;
 import com.jme3.util.TempVars;
 
+import java.lang.ref.Reference;
+import java.lang.ref.ReferenceQueue;
+import java.lang.ref.WeakReference;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -70,6 +77,10 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     private static final String THREAD_NAME = "jME3 Audio Decoder";
 
     private final NativeObjectManager objManager = new NativeObjectManager();
+    // The buffers of all streams, which NativeObjectManager can't manage
+    // because each stream has several.
+    private final Set<StreamBuffers> streamBuffers = new HashSet<>();
+    private final ReferenceQueue<AudioStream> unusedStreams = new ReferenceQueue<>();
     // When multiplied by STREAMING_BUFFER_COUNT, will equal 44100 * 2 * 2
     // which is exactly 1 second of audio.
     private static final int BUFFER_SIZE = 35280;
@@ -85,6 +96,8 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     // Channel management
     private int[] channels; // OpenAL source IDs
     private AudioSource[] channelSources; // jME source associated with each channel
+    private StreamQueue[] streamQueues; // Queued buffers of each channel that plays a stream
+    private float[] playbackTimes; // Last known playback time of each channel, in seconds
     private int nextChannelIndex = 0; // Next available channel index
     private final ArrayDeque<Integer> freeChannels = new ArrayDeque<>(); // Pool of freed channels
 
@@ -99,10 +112,21 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     private boolean supportEfx = false;
     private boolean supportPauseDevice = false;
     private boolean supportDisconnect = false;
+    private boolean devicePaused = false;
+
+    // Sounds which continue as soon as a device can be opened again,
+    // or null if the device isn't lost.
+    private List<InterruptedSound> interruptedSounds;
+    private int updatesUntilRestart;
+    private boolean restartFailed;
+    // Whether there is a new device on which the sounds can continue.
+    private boolean deviceReopened;
+    private static final int RESTART_INTERVAL = 20; // Number of updates, 1 second
 
     // Update thread
     private static final float UPDATE_RATE = 0.05f; // Update streaming sources every 50ms
     private final Thread decoderThread = new Thread(this, THREAD_NAME);
+    private volatile boolean stopDecoderThread = false;
     private final Object threadLock = new Object(); // Lock for thread safety
 
     // OpenAL API interfaces
@@ -124,19 +148,28 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     }
 
     /**
-     * Initializes the OpenAL and ALC context.
+     * Opens the audio device and creates the context.
+     *
+     * @param failureLevel How to log that this isn't possible.
+     * @return True if there is a context.
      */
-    private void initOpenAL() {
+    private boolean createContext(Level failureLevel) {
         try {
             if (!alc.isCreated()) {
                 alc.createALC();
             }
         } catch (Exception ex) {
-            logger.log(Level.SEVERE, "Failed to load audio library (OpenAL). Audio will be disabled.", ex);
-            audioDisabled = true;
-            return;
+            logger.log(failureLevel, "Failed to load audio library (OpenAL). Audio will be disabled.", ex);
+            return false;
         }
+        // The native implementations don't throw exceptions.
+        return alc.isCreated();
+    }
 
+    /**
+     * Creates the OpenAL objects that belong to the context.
+     */
+    private void initOpenAL() {
         enumerateAvailableChannels();
 
         printAudioRendererInfo();
@@ -198,6 +231,8 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
 
         ib = BufferUtils.createIntBuffer(channels.length);
         channelSources = new AudioSource[channels.length];
+        streamQueues = new StreamQueue[channels.length];
+        playbackTimes = new float[channels.length];
     }
 
     /**
@@ -265,6 +300,15 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
         // Delete audio buffers and filters managed by NativeObjectManager
         objManager.deleteAllObjects(this);
 
+        for (StreamBuffers buffers : streamBuffers) {
+            deleteStreamBuffers(buffers);
+            AudioStream stream = buffers.get();
+            if (stream != null) {
+                stream.resetObject();
+            }
+        }
+        streamBuffers.clear();
+
         // Delete EFX objects if they were created
         if (supportEfx) {
             if (reverbFx != -1) {
@@ -284,6 +328,8 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
 
         channels = null; // Force re-enumeration
         channelSources = null;
+        streamQueues = null;
+        playbackTimes = null;
         freeChannels.clear();
         nextChannelIndex = 0;
 
@@ -302,12 +348,12 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
         }
 
         // Initialize OpenAL context.
-        initOpenAL();
-
-        if (audioDisabled) {
+        if (!createContext(Level.SEVERE)) {
+            audioDisabled = true;
             logger.warning("Audio Disabled. Cannot start decoder thread.");
             return;
         }
+        initOpenAL();
 
         // Initialize decoder thread.
         // Set high priority to avoid buffer starvation.
@@ -332,18 +378,22 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     @Override
     public void run() {
         long updateRateNanos = (long) (UPDATE_RATE * 1_000_000_000);
+        boolean openDevice;
         mainloop:
         while (true) {
             long startTime = System.nanoTime();
 
-            if (Thread.interrupted()) {
+            if (Thread.interrupted() || stopDecoderThread) {
                 logger.fine("Audio decoder thread interrupted, exiting.");
                 break;
             }
 
             synchronized (threadLock) {
-                checkDevice();
+                openDevice = checkDevice();
                 updateInDecoderThread(UPDATE_RATE);
+            }
+            if (openDevice) {
+                reopenDevice();
             }
 
             long endTime = System.nanoTime();
@@ -372,6 +422,7 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     public void cleanup() {
         // kill audio thread
         if (decoderThread.isAlive()) {
+            stopDecoderThread = true;
             decoderThread.interrupt();
             try {
                 decoderThread.join();
@@ -383,6 +434,10 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
 
         // Destroy OpenAL context
         destroyOpenAL();
+        if (deviceReopened) {
+            alc.destroyALC();
+            deviceReopened = false;
+        }
     }
 
     /**
@@ -439,45 +494,41 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
         checkDead();
         synchronized (threadLock) {
             if (audioDisabled) {
-                return 0;
+                InterruptedSound sound = findInterruptedSound(src);
+                return sound == null ? 0 : sound.time;
             }
 
             if (src.getChannel() < 0) {
                 return 0; // Not playing or invalid state
             }
 
-            int sourceId = channels[src.getChannel()];
-            AudioData data = src.getAudioData();
-            if (data == null) {
-                return 0; // No audio data
-            }
-            int playbackOffsetBytes = 0;
-
-            // For streams, add the bytes from buffers that have already been fully processed and unqueued.
-            if (data instanceof AudioStream) {
-                AudioStream stream = (AudioStream) data;
-                // This value is updated by the decoder thread when buffers are unqueued.
-                playbackOffsetBytes = stream.getUnqueuedBufferBytes();
-            }
-
-            // Add byte offset from source (for both streams and buffers)
-            int byteOffset = al.alGetSourcei(sourceId, AL_BYTE_OFFSET);
-            playbackOffsetBytes += byteOffset;
-
-            // Compute time value from bytes
-            // E.g. for 44100 source with 2 channels and 16 bits per sample:
-            //    (44100 * 2 * 16 / 8) = 176400
-            int bytesPerSecond = (data.getSampleRate()
-                    * data.getChannels()
-                    * data.getBitsPerSample() / 8);
-
-            if (bytesPerSecond <= 0) {
-                logger.warning("Invalid bytesPerSecond calculated for source. Cannot get playback time.");
-                return 0; // Avoid division by zero
-            }
-
-            return (float) playbackOffsetBytes / bytesPerSecond;
+            return getChannelPlaybackTime(src.getChannel(), src.getAudioData());
         }
+    }
+
+    private float getChannelPlaybackTime(int index, AudioData data) {
+        if (data == null) {
+            return 0; // No audio data
+        }
+        int byteOffset = al.alGetSourcei(channels[index], AL_BYTE_OFFSET);
+        StreamQueue queue = streamQueues[index];
+        int playbackOffsetBytes = queue == null ? byteOffset : queue.getPosition(byteOffset);
+
+        int bytesPerSecond = getBytesPerSecond(data);
+        if (bytesPerSecond <= 0) {
+            logger.warning("Invalid bytesPerSecond calculated for source. Cannot get playback time.");
+            return 0; // Avoid division by zero
+        }
+
+        return (float) playbackOffsetBytes / bytesPerSecond;
+    }
+
+    /**
+     * E.g. for 44100 source with 2 channels and 16 bits per sample:
+     * (44100 * 2 * 16 / 8) = 176400
+     */
+    private static int getBytesPerSecond(AudioData data) {
+        return data.getSampleRate() * data.getChannels() * data.getBitsPerSample() / 8;
     }
 
     /**
@@ -613,7 +664,10 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
 
         al.alSourcef(sourceId, AL_GAIN, src.getVolume());
         al.alSourcef(sourceId, AL_PITCH, src.getPitch());
-        al.alSourcef(sourceId, AL_SEC_OFFSET, src.getTimeOffset());
+        if (src.getAudioData() instanceof AudioBuffer) {
+            // Streams are already at their time offset.
+            al.alSourcef(sourceId, AL_SEC_OFFSET, src.getTimeOffset());
+        }
 
         applySourceLooping(sourceId, src, forceNonLoop);
         applySourcePositionalState(sourceId, src);
@@ -815,6 +869,7 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     public void setEnvironment(Environment env) {
         checkDead();
         synchronized (threadLock) {
+            this.environment = env;
             if (audioDisabled || !supportEfx) {
                 return;
             }
@@ -832,10 +887,10 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
             efx.alEffectf(reverbFx, EFX.AL_REVERB_LATE_REVERB_DELAY, env.getLateReverbDelay());
             efx.alEffectf(reverbFx, EFX.AL_REVERB_AIR_ABSORPTION_GAINHF, env.getAirAbsorbGainHf());
             efx.alEffectf(reverbFx, EFX.AL_REVERB_ROOM_ROLLOFF_FACTOR, env.getRoomRolloffFactor());
+            efx.alEffecti(reverbFx, EFX.AL_REVERB_DECAY_HFLIMIT, env.isDecayHfLimit() ? AL_TRUE : AL_FALSE);
 
             // (Re)attach the configured reverb effect to the slot
             efx.alAuxiliaryEffectSloti(reverbFxSlot, EFX.AL_EFFECTSLOT_EFFECT, reverbFx);
-            this.environment = env;
         }
     }
 
@@ -845,9 +900,9 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
      *
      * @param stream   The AudioStream to read from.
      * @param bufferId The OpenAL buffer ID to fill.
-     * @return True if the buffer was filled with data, false if stream EOF was reached before filling.
+     * @return The number of bytes, 0 if stream EOF was reached before filling.
      */
-    private boolean fillBuffer(AudioStream stream, int bufferId) {
+    private int fillBuffer(AudioStream stream, int bufferId) {
         int totalBytesRead = 0;
         int bytesRead;
 
@@ -862,7 +917,7 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
         }
 
         if (totalBytesRead == 0) {
-            return false;
+            return 0;
         }
 
         // Copy data from arrayBuf to nativeBuf
@@ -875,104 +930,90 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
         int sampleRate = stream.getSampleRate();
         al.alBufferData(bufferId, format, nativeBuf, totalBytesRead, sampleRate);
 
+        return totalBytesRead;
+    }
+
+    /**
+     * Fills a buffer with the next part of a stream and queues it.
+     *
+     * @param sourceId The OpenAL source ID.
+     * @param bufferId The OpenAL buffer ID, which isn't queued.
+     * @param stream   The AudioStream.
+     * @param queue    The queue of the source.
+     * @param looping  Whether to start over at the end of the stream.
+     * @return True if there was data left.
+     */
+    private boolean queueNextBuffer(int sourceId, int bufferId, AudioStream stream, StreamQueue queue,
+            boolean looping) {
+        int position = stream.getUnqueuedBufferBytes();
+        int size = fillBuffer(stream, bufferId);
+        if (size == 0 && looping && stream.isSeekable()) {
+            stream.setTime(0);
+            position = 0;
+            size = fillBuffer(stream, bufferId);
+        }
+
+        if (size == 0) {
+            return false;
+        }
+
+        ib.clear().limit(1);
+        ib.put(0, bufferId);
+        al.alSourceQueueBuffers(sourceId, 1, ib);
+        queue.add(position, size);
+        stream.setUnqueuedBufferBytes(position + size);
         return true;
     }
 
     /**
      * Unqueues processed buffers from a streaming source and refills/requeues them.
-     * Updates the stream's internal count of processed bytes.
      *
      * @param sourceId The OpenAL source ID.
      * @param stream   The AudioStream.
+     * @param queue    The queue of the source.
      * @param looping  Whether the stream should loop internally.
      * @return True if at least one buffer was successfully refilled and requeued.
      */
-    private boolean fillStreamingSource(int sourceId, AudioStream stream, boolean looping) {
+    private boolean fillStreamingSource(int sourceId, AudioStream stream, StreamQueue queue, boolean looping) {
         boolean success = false;
         int processed = al.alGetSourcei(sourceId, AL_BUFFERS_PROCESSED);
-        int unqueuedBufferBytes = 0;
 
         for (int i = 0; i < processed; i++) {
-            int buffer;
-
             ib.clear().limit(1);
             al.alSourceUnqueueBuffers(sourceId, 1, ib);
-            buffer = ib.get(0);
+            int buffer = ib.get(0);
+            queue.remove();
 
-            // XXX: assume that reading from AudioStream always
-            // gives BUFFER_SIZE amount of bytes! This might not always
-            // be the case...
-            unqueuedBufferBytes += BUFFER_SIZE;
-
-            // Try to refill the buffer
-            boolean filled = fillBuffer(stream, buffer);
-            if (!filled && !stream.isEOF()) {
-                throw new AssertionError();
-            }
-
-            if (!filled && looping) {
-                stream.setTime(0);
-                filled = fillBuffer(stream, buffer); // Try filling again
-                if (!filled) {
-                    throw new IllegalStateException("Looping streaming source "
-                            + "was rewound but could not be filled");
-                }
-            }
-
-            if (filled) {
-                ib.clear().limit(1);
-                ib.put(0, buffer);
-                al.alSourceQueueBuffers(sourceId, 1, ib);
-                // At least one buffer enqueued = success.
-                success = true;
-            } else {
+            if (!queueNextBuffer(sourceId, buffer, stream, queue, looping)) {
                 // No more data left to process.
                 break;
             }
+            // At least one buffer enqueued = success.
+            success = true;
         }
-
-        // Update the stream's internal counter for processed bytes
-        stream.setUnqueuedBufferBytes(stream.getUnqueuedBufferBytes() + unqueuedBufferBytes);
 
         return success;
     }
 
-    private void attachStreamToSource(int sourceId, AudioStream stream, boolean looping) {
+    private void attachStreamToSource(int sourceId, AudioStream stream, StreamQueue queue, boolean looping) {
         boolean success = false;
 
         // Reset the stream. Typically, happens if it finished playing on its own and got reclaimed.
         // Note that AudioNode.stop() already resets the stream since it might not be at the EOF when stopped.
-        if (stream.isEOF()) {
+        if (stream.isEOF() && stream.isSeekable()) {
             stream.setTime(0);
         }
 
         for (int id : stream.getIds()) {
-            // Try to refill the buffer
-            boolean filled = fillBuffer(stream, id);
-            if (!filled && !stream.isEOF()) {
-                throw new AssertionError();
-            }
-
-            if (!filled && looping) {
-                stream.setTime(0);
-                filled = fillBuffer(stream, id);
-                if (!filled) {
-                    throw new IllegalStateException("Looping streaming source "
-                            + "was rewound but could not be filled");
-                }
-            }
-
-            if (filled) {
-                ib.clear().limit(1);
-                ib.put(id).flip();
-                al.alSourceQueueBuffers(sourceId, 1, ib);
+            if (queueNextBuffer(sourceId, id, stream, queue, looping)) {
                 success = true;
             }
         }
 
         if (!success) {
-            // should never happen
-            throw new IllegalStateException("No valid data could be read from stream");
+            throw new IllegalStateException("No data could be read from the stream."
+                    + (stream.isSeekable() ? "" : " It can only be played once, unless it is"
+                    + " loaded with the streamCache option set to true."));
         }
     }
 
@@ -980,11 +1021,14 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
         al.alSourcei(sourceId, AL_BUFFER, buffer.getId());
     }
 
-    private void attachAudioToSource(int sourceId, AudioData data, boolean looping) {
+    private void attachAudioToSource(int index, AudioData data, boolean looping) {
+        int sourceId = channels[index];
         if (data instanceof AudioBuffer) {
             attachBufferToSource(sourceId, (AudioBuffer) data);
         } else if (data instanceof AudioStream) {
-            attachStreamToSource(sourceId, (AudioStream) data, looping);
+            streamQueues[index] = new StreamQueue();
+            attachStreamToSource(sourceId, (AudioStream) data, streamQueues[index], looping);
+            playbackTimes[index] = getChannelPlaybackTime(index, data);
         } else {
             throw new UnsupportedOperationException();
         }
@@ -1020,6 +1064,8 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
             }
 
             channelSources[index] = null;
+            streamQueues[index] = null;
+            playbackTimes[index] = 0;
         }
     }
 
@@ -1045,13 +1091,42 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     }
 
     /**
-     * Checks the device connection status and attempts to restart the renderer if disconnected.
+     * Checks the device connection status and closes the device if it is disconnected.
      * Called periodically from the decoder thread.
+     *
+     * @return True if it is time to open another device.
      */
-    private void checkDevice() {
+    private boolean checkDevice() {
+        if (interruptedSounds != null) {
+            updatesUntilRestart--;
+            return !deviceReopened && updatesUntilRestart <= 0;
+        }
+
         if (isDeviceDisconnected()) {
             logger.log(Level.WARNING, "Audio device disconnected! Attempting to restart audio renderer...");
-            restartAudioRenderer();
+            interruptedSounds = collectActiveSounds();
+            destroyOpenAL();
+            audioDisabled = true;
+            restartFailed = false;
+            return true;
+        }
+
+        if (supportDisconnect && !audioDisabled) {
+            // The position in a sound is lost together with the device.
+            for (int i = 0; i < channels.length; i++) {
+                if (channelSources[i] != null) {
+                    updatePlaybackTime(i);
+                }
+            }
+        }
+        return false;
+    }
+
+    private void updatePlaybackTime(int index) {
+        float time = getChannelPlaybackTime(index, channelSources[index].getAudioData());
+        // OpenAL stops the sources of a lost device, maybe just now, and then they have no position.
+        if (convertStatus(al.alGetSourcei(channels[index], AL_SOURCE_STATE)) != Status.Stopped) {
+            playbackTimes[index] = time;
         }
     }
 
@@ -1071,36 +1146,199 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
         return ib.get(0) == 0;
     }
 
+    private List<InterruptedSound> collectActiveSounds() {
+        List<InterruptedSound> sounds = new ArrayList<>();
+        for (int i = 0; i < channels.length; i++) {
+            AudioSource src = channelSources[i];
+            if (src == null) {
+                continue;
+            }
+
+            updatePlaybackTime(i);
+            int readPosition = streamQueues[i] == null ? 0 : streamQueues[i].end;
+            // The status remains, since the sound will continue.
+            sounds.add(new InterruptedSound(src, i != src.getChannel(), playbackTimes[i], readPosition));
+        }
+        return sounds;
+    }
+
+    /**
+     * Opens a device after the previous one was lost. Called from the decoder
+     * thread without the lock, because the render thread shouldn't have to
+     * wait for it.
+     */
+    private void reopenDevice() {
+        boolean opened = createContext(restartFailed ? Level.FINE : Level.WARNING);
+        synchronized (threadLock) {
+            deviceReopened = opened;
+            if (!opened) {
+                restartFailed = true;
+                updatesUntilRestart = RESTART_INTERVAL;
+            }
+        }
+    }
+
+    /**
+     * Continues the interrupted sounds on the new device. Called from the
+     * render thread, which owns the positions of the sounds.
+     */
     private void restartAudioRenderer() {
-        // Preserve internal state variables
-        Listener currentListener = this.listener;
-        Environment currentEnvironment = this.environment;
-
-        // Destroy existing OpenAL resources
-        destroyOpenAL();
-
-        // Re-initialize OpenAL
-        // Creates new context, enumerates channels, checks caps, inits EFX
+        deviceReopened = false;
+        audioDisabled = false;
         initOpenAL();
 
-        // Restore Listener and Environment (if possible and successful init)
-        if (!audioDisabled) {
-            if (currentListener != null) {
-                setListener(currentListener); // Re-apply listener params
-            }
-            if (currentEnvironment != null) {
-                setEnvironment(currentEnvironment); // Re-apply environment
-            }
-            // TODO: What about existing AudioSource objects?
-            // Their state (Playing/Paused/Stopped) is lost.
-            // Their AudioData (buffers/streams) needs re-uploading/re-preparing.
-            // This requires iterating through all known AudioNodes, which the renderer doesn't track.
-            // The application layer would need to handle re-playing sounds after a device reset.
-            logger.warning("Audio renderer restarted. Application may need to re-play active sounds.");
-
-        } else {
-            logger.severe("Audio remained disabled after attempting restart.");
+        if (devicePaused && supportPauseDevice) {
+            alc.alcDevicePauseSOFT();
         }
+        if (listener != null) {
+            setListenerParams(listener);
+        }
+        if (environment != null) {
+            setEnvironment(environment);
+        }
+
+        List<InterruptedSound> sounds = interruptedSounds;
+        interruptedSounds = null;
+        for (InterruptedSound sound : sounds) {
+            try {
+                continueSound(sound);
+            } catch (RuntimeException ex) {
+                logger.log(Level.WARNING, "Can't continue " + sound.src + " on the new audio device.", ex);
+            }
+        }
+        logger.info("Audio renderer restarted.");
+    }
+
+    private void continueSound(InterruptedSound sound) {
+        AudioSource src = sound.src;
+        boolean paused = !sound.instance && src.getStatus() == Status.Paused;
+        if (!sound.instance) {
+            // Unless it can continue.
+            src.setStatus(Status.Stopped);
+            src.setChannel(-1);
+        }
+
+        AudioData data = src.getAudioData();
+        int index = data == null ? -1 : newChannel();
+        if (index == -1) {
+            return;
+        }
+
+        int sourceId = channels[index];
+        channelSources[index] = src;
+        try {
+            if (data.isUpdateNeeded()) {
+                updateAudioData(data);
+            }
+
+            boolean finished = false;
+            if (data instanceof AudioStream) {
+                finished = !seekStream((AudioStream) data, sound, src.isLooping());
+            }
+            if (finished) {
+                clearChannel(index);
+                freeChannel(index);
+                return;
+            }
+
+            setSourceParams(sourceId, src, sound.instance);
+            attachAudioToSource(index, data, !sound.instance && src.isLooping());
+            if (data instanceof AudioBuffer) {
+                al.alSourcef(sourceId, AL_SEC_OFFSET, sound.time);
+                playbackTimes[index] = sound.time;
+            }
+        } catch (RuntimeException | Error ex) {
+            clearChannel(index);
+            freeChannel(index);
+            throw ex;
+        }
+
+        if (paused) {
+            // Only a playing source can be paused.
+            al.alSourcef(sourceId, AL_GAIN, 0);
+        }
+        al.alSourcePlay(sourceId);
+        if (paused) {
+            al.alSourcePause(sourceId);
+            al.alSourcef(sourceId, AL_GAIN, src.getVolume());
+        }
+
+        if (!sound.instance) {
+            src.setChannel(index);
+            src.setStatus(paused ? Status.Paused : Status.Playing);
+        }
+    }
+
+    /**
+     * Moves a stream back to where it was interrupted. If it can't do that,
+     * the part that was queued on the lost device is skipped. Does nothing if
+     * the stream was moved since then.
+     *
+     * @return False if there is nothing left to play.
+     */
+    private boolean seekStream(AudioStream stream, InterruptedSound sound, boolean looping) {
+        if (stream.getUnqueuedBufferBytes() != sound.readPosition) {
+            return true;
+        }
+
+        try {
+            stream.setTime(sound.time);
+            return true;
+        } catch (UnsupportedOperationException | IllegalStateException ex) {
+            return !stream.isEOF() || (looping && stream.isSeekable());
+        }
+    }
+
+    /**
+     * Ends the interrupted sounds that would be over by now. Nobody expects to
+     * hear them when a device returns much later.
+     */
+    private void endMissedSounds(float tpf) {
+        for (Iterator<InterruptedSound> it = interruptedSounds.iterator(); it.hasNext();) {
+            InterruptedSound sound = it.next();
+            AudioSource src = sound.src;
+            AudioData data = src.getAudioData();
+            if (!sound.instance && (src.isLooping() || src.getStatus() == Status.Paused)) {
+                continue;
+            }
+
+            sound.missedTime += tpf * src.getPitch();
+            // The duration of some streams isn't known.
+            if (data == null || data.getDuration() > 0 && sound.time + sound.missedTime >= data.getDuration()) {
+                it.remove();
+                if (!sound.instance) {
+                    src.setStatus(Status.Stopped);
+                    src.setChannel(-1);
+                    if (data instanceof AudioStream && ((AudioStream) data).isSeekable()) {
+                        ((AudioStream) data).setTime(0);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Remembers a sound that was started while the device is lost.
+     */
+    private boolean playWhenDeviceReturns(AudioSource src) {
+        if (interruptedSounds == null || src.getAudioData() == null) {
+            return false;
+        }
+
+        // Streams start from wherever they are.
+        interruptedSounds.add(new InterruptedSound(src, false, src.getTimeOffset(), -1));
+        return true;
+    }
+
+    private InterruptedSound findInterruptedSound(AudioSource src) {
+        if (interruptedSounds != null) {
+            for (InterruptedSound sound : interruptedSounds) {
+                if (sound.src == src && !sound.instance) {
+                    return sound;
+                }
+            }
+        }
+        return null;
     }
 
     /**
@@ -1110,6 +1348,12 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
      * @param tpf Time per frame (currently unused).
      */
     public void updateInRenderThread(float tpf) {
+        if (interruptedSounds != null) {
+            endMissedSounds(tpf);
+        }
+        if (deviceReopened) {
+            restartAudioRenderer();
+        }
         if (audioDisabled) {
             return;
         }
@@ -1128,6 +1372,11 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
             // Get OpenAL status for the source
             int openALState = al.alGetSourcei(sourceId, AL_SOURCE_STATE);
             Status openALStatus = convertStatus(openALState);
+
+            if (openALStatus == Status.Stopped && isDeviceDisconnected()) {
+                // The sounds didn't finish. They will continue on another device.
+                return;
+            }
 
             // --- Handle Instanced Playback (Not bound to a specific channel) ---
             if (!boundSource) {
@@ -1157,8 +1406,8 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
                     if (src.getAudioData() instanceof AudioStream) {
                         AudioStream stream = (AudioStream) src.getAudioData();
 
-                        if (stream.isEOF() && !src.isLooping()) {
-                            // Stream reached EOF and is not looping.
+                        if (stream.isEOF() && !(src.isLooping() && stream.isSeekable())) {
+                            // Stream reached EOF and can't continue.
                             if (logger.isLoggable(Level.FINE)) {
                                 logger.log(Level.FINE, "Stream source on channel {0} finished.", i);
                             }
@@ -1238,7 +1487,7 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
             Status jmeStatus = src.getStatus();
 
             // Keep filling data (even if we are stopped / paused)
-            boolean buffersWereFilled = fillStreamingSource(sourceId, stream, src.isLooping());
+            boolean buffersWereFilled = fillStreamingSource(sourceId, stream, streamQueues[i], src.isLooping());
 
             // Check if the source stopped due to buffer starvation while it was supposed to be playing
             if (buffersWereFilled
@@ -1253,16 +1502,25 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
 
         // Delete any unused objects (buffers, filters) that are no longer referenced.
         objManager.deleteUnused(this);
+
+        Reference<? extends AudioStream> unused;
+        while ((unused = unusedStreams.poll()) != null) {
+            if (streamBuffers.remove(unused)) {
+                deleteStreamBuffers((StreamBuffers) unused);
+            }
+        }
+    }
+
+    private void deleteStreamBuffers(StreamBuffers buffers) {
+        ib.clear();
+        ib.put(buffers.ids).flip();
+        al.alDeleteBuffers(buffers.ids.length, ib);
     }
 
     @Override
     public void setListener(Listener listener) {
         checkDead();
         synchronized (threadLock) {
-            if (audioDisabled) {
-                return;
-            }
-
             if (this.listener != null) {
                 // previous listener no longer associated with current renderer
                 this.listener.setRenderer(null);
@@ -1272,7 +1530,9 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
 
             if (this.listener != null) {
                 this.listener.setRenderer(this);
-                setListenerParams(listener);
+                if (!audioDisabled) {
+                    setListenerParams(listener);
+                }
             } else {
                 logger.info("Listener set to null.");
             }
@@ -1292,7 +1552,12 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
                             " (requires ALC_SOFT_pause_device).");
         }
 
-        alc.alcDevicePauseSOFT();
+        synchronized (threadLock) {
+            devicePaused = true;
+            if (!audioDisabled) {
+                alc.alcDevicePauseSOFT();
+            }
+        }
         logger.info("Audio device paused.");
     }
 
@@ -1309,7 +1574,12 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
                             " (requires ALC_SOFT_pause_device).");
         }
 
-        alc.alcDeviceResumeSOFT();
+        synchronized (threadLock) {
+            devicePaused = false;
+            if (!audioDisabled) {
+                alc.alcDeviceResumeSOFT();
+            }
+        }
         logger.info("Audio device resumed.");
     }
 
@@ -1351,10 +1621,17 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
             int sourceId = channels[index];
             clearChannel(index);
 
-            // Set parameters for this specific instance (force non-looping)
-            setSourceParams(sourceId, src, true);
-            attachAudioToSource(sourceId, audioData, false);
             channelSources[index] = src;
+            try {
+                // Set parameters for this specific instance (force non-looping)
+                setSourceParams(sourceId, src, true);
+                attachAudioToSource(index, audioData, false);
+                playbackTimes[index] = src.getTimeOffset();
+            } catch (RuntimeException | Error ex) {
+                clearChannel(index);
+                freeChannel(index);
+                throw ex;
+            }
 
             // play the channel
             al.alSourcePlay(sourceId);
@@ -1371,6 +1648,9 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
         checkDead();
         synchronized (threadLock) {
             if (audioDisabled) {
+                if (findInterruptedSound(src) != null || playWhenDeviceReturns(src)) {
+                    src.setStatus(Status.Playing);
+                }
                 return;
             }
 
@@ -1398,15 +1678,25 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
                 int sourceId = channels[index];
                 clearChannel(index);
                 src.setChannel(index);
-
-                if (audioData.isUpdateNeeded()) {
-                    updateAudioData(audioData);
-                }
-
-                // Set all source parameters and attach the audio data
                 channelSources[index] = src;
-                setSourceParams(sourceId, src, false);
-                attachAudioToSource(sourceId, audioData, src.isLooping());
+
+                try {
+                    if (audioData.isUpdateNeeded()) {
+                        updateAudioData(audioData);
+                    }
+
+                    // Set all source parameters and attach the audio data
+                    setSourceParams(sourceId, src, false);
+                    attachAudioToSource(index, audioData, src.isLooping());
+                    if (audioData instanceof AudioBuffer) {
+                        playbackTimes[index] = src.getTimeOffset();
+                    }
+                } catch (RuntimeException | Error ex) {
+                    src.setChannel(-1);
+                    clearChannel(index);
+                    freeChannel(index);
+                    throw ex;
+                }
             }
 
             // play the channel
@@ -1425,6 +1715,9 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
         checkDead();
         synchronized (threadLock) {
             if (audioDisabled) {
+                if (findInterruptedSound(src) != null) {
+                    src.setStatus(Status.Paused);
+                }
                 return;
             }
 
@@ -1453,6 +1746,13 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     public void stopSource(AudioSource src) {
         synchronized (threadLock) {
             if (audioDisabled) {
+                InterruptedSound sound = findInterruptedSound(src);
+                if (sound != null) {
+                    interruptedSounds.remove(sound);
+                    src.setStatus(Status.Stopped);
+                    src.setChannel(-1);
+                    resetStream(src.getAudioData());
+                }
                 return;
             }
 
@@ -1471,16 +1771,20 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
                 clearChannel(channel);
                 freeChannel(channel);
 
-                if (src.getAudioData() instanceof AudioStream) {
-                    // If the stream is seekable, rewind it to the beginning.
-                    // Otherwise (non-seekable), close it, as it might be invalid now.
-                    AudioStream stream = (AudioStream) src.getAudioData();
-                    if (stream.isSeekable()) {
-                        stream.setTime(0);
-                    } else {
-                        stream.close();
-                    }
-                }
+                resetStream(audioData);
+            }
+        }
+    }
+
+    private static void resetStream(AudioData data) {
+        if (data instanceof AudioStream) {
+            // If the stream is seekable, rewind it to the beginning.
+            // Otherwise (non-seekable), close it, as it might be invalid now.
+            AudioStream stream = (AudioStream) data;
+            if (stream.isSeekable()) {
+                stream.setTime(0);
+            } else {
+                stream.close();
             }
         }
     }
@@ -1530,13 +1834,16 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
             objManager.registerObject(ab);
         }
 
-        ByteBuffer data = ab.getData();
-
-        data.clear(); // Ensure buffer is ready for reading
+        // From the start to the limit, which is what getDuration() counts too.
+        // A file can end within a sample, which OpenAL doesn't accept.
+        ByteBuffer data = ab.getData().duplicate();
+        int frameSize = ab.getChannels() * ab.getBitsPerSample() / 8;
+        data.rewind();
+        data.limit(data.limit() - data.limit() % frameSize);
         int format = getOpenALFormat(ab);
         int sampleRate = ab.getSampleRate();
 
-        al.alBufferData(id, format, data, data.capacity(), sampleRate);
+        al.alBufferData(id, format, data, data.limit(), sampleRate);
         ab.clearUpdateNeeded();
     }
 
@@ -1559,9 +1866,8 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
         ib.rewind();
         ib.get(ids);
 
-        // Streams are managed directly, not via NativeObjectManager,
-        // because their lifecycle is tied to active playback.
         as.setIds(ids);
+        streamBuffers.add(new StreamBuffers(as, ids, unusedStreams));
         as.clearUpdateNeeded();
     }
 
@@ -1615,10 +1921,85 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
                     ib.clear();
                     ib.put(ids).flip();
                     al.alDeleteBuffers(ids.length, ib);
+                    streamBuffers.removeIf(buffers -> buffers.ids == ids);
                     as.resetObject(); // Mark as deleted on JME side
                 }
             }
         }
     }
 
+    /**
+     * A sound that was playing or paused when the device was lost.
+     */
+    private static class InterruptedSound {
+
+        private final AudioSource src;
+        /** Whether it was started by playSourceInstance(). */
+        private final boolean instance;
+        /** The playback time in seconds. */
+        private final float time;
+        /** Up to where a stream was read, in bytes, or -1 if it wasn't playing. */
+        private final int readPosition;
+        /** How long the sound couldn't be heard, in seconds of the sound. */
+        private float missedTime;
+
+        InterruptedSound(AudioSource src, boolean instance, float time, int readPosition) {
+            this.src = src;
+            this.instance = instance;
+            this.time = time;
+            this.readPosition = readPosition;
+        }
+    }
+
+    /**
+     * The OpenAL buffers of a stream, which outlive it until they are deleted.
+     */
+    private static class StreamBuffers extends WeakReference<AudioStream> {
+
+        private final int[] ids;
+
+        StreamBuffers(AudioStream stream, int[] ids, ReferenceQueue<AudioStream> unusedStreams) {
+            super(stream, unusedStreams);
+            this.ids = ids;
+        }
+    }
+
+    /**
+     * Knows which part of a stream the queued buffers of a source hold. Their
+     * sizes differ, and they can come from before and after a rewind.
+     */
+    private static class StreamQueue {
+
+        // Alternates the position of a buffer in the stream and its size, both in bytes.
+        private final ArrayDeque<Integer> buffers = new ArrayDeque<>();
+        /** The position in the stream at the end of the last buffer. */
+        private int end;
+
+        void add(int position, int size) {
+            buffers.add(position);
+            buffers.add(size);
+            end = position + size;
+        }
+
+        void remove() {
+            buffers.remove();
+            buffers.remove();
+        }
+
+        /**
+         * Converts an offset in the queue to a position in the stream.
+         */
+        int getPosition(int offset) {
+            Iterator<Integer> it = buffers.iterator();
+            while (it.hasNext()) {
+                int start = it.next();
+                int size = it.next();
+                if (offset < size) {
+                    return start + offset;
+                }
+                offset -= size;
+            }
+            return end;
+        }
+    }
 }

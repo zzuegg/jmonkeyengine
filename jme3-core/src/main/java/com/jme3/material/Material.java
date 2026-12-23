@@ -1036,10 +1036,60 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
         }
     }
 
+    /**
+     * Counts the textures of this material that will be bound if the given
+     * overrides contain textures. Without such overrides, the result is 0.
+     */
+    private int countTextures(SafeArrayList<MatParamOverride> worldOverrides,
+            SafeArrayList<MatParamOverride> forcedOverrides) {
+        if (!hasTexture(worldOverrides) && !hasTexture(forcedOverrides)) {
+            return 0;
+        }
+        int count = 0;
+        for (int i = 0; i < paramValues.size(); i++) {
+            MatParam param = paramValues.getValue(i);
+            if (isTexture(param) && !isReplaced(param, worldOverrides) && !isReplaced(param, forcedOverrides)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static boolean isTexture(MatParam param) {
+        return param.getVarType().isTextureType() || param.getVarType().isImageType();
+    }
+
+    private static boolean hasTexture(SafeArrayList<MatParamOverride> overrides) {
+        if (overrides != null) {
+            for (MatParamOverride override : overrides.getArray()) {
+                if (override.isEnabled() && override.getValue() != null && isTexture(override)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isReplaced(MatParam param, SafeArrayList<MatParamOverride> overrides) {
+        if (overrides != null) {
+            for (MatParamOverride override : overrides.getArray()) {
+                if (override.isEnabled() && override.getValue() != null
+                        && override.getVarType() == param.getVarType()
+                        && override.getName().equals(param.getName())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private BindUnits updateShaderMaterialParameters(Renderer renderer, Shader shader,
                  SafeArrayList<MatParamOverride> worldOverrides, SafeArrayList<MatParamOverride> forcedOverrides) {
 
-        bindUnits.textureUnit = 0;
+        // Overrides are applied first, but their textures go behind those of
+        // the material. Samplers without a texture read from unit 0, and OpenGL ES
+        // refuses to draw if samplers of different types use the same unit.
+        bindUnits.textureUnit = countTextures(worldOverrides, forcedOverrides);
         bindUnits.bufferUnit = 0;
 
         if (worldOverrides != null) {
@@ -1048,12 +1098,15 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
         if (forcedOverrides != null) {
             applyOverrides(renderer, shader, forcedOverrides, bindUnits);
         }
+        int numTextureUnits = bindUnits.textureUnit;
+        bindUnits.textureUnit = 0;
 
         for (int i = 0; i < paramValues.size(); i++) {
             MatParam param = paramValues.getValue(i);
             VarType type = param.getVarType();
             updateShaderMaterialParameter(renderer, type, shader, param, bindUnits, false);
         }
+        bindUnits.textureUnit = Math.max(bindUnits.textureUnit, numTextureUnits);
 
         // TODO: HACKY HACK remove this when texture unit is handled by the uniform.
         return bindUnits;

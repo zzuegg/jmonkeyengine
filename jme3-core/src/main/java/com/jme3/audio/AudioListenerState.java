@@ -80,7 +80,11 @@ public class AudioListenerState extends BaseAppState {
 
         if (!lastLocation.equals(currentLocation)) {
             velocity.set(currentLocation).subtractLocal(lastLocation);
-            velocity.multLocal(1f / lastTpf);
+            if (lastTpf > 0) {
+                velocity.multLocal(1f / lastTpf);
+            } else {
+                velocity.set(Vector3f.ZERO);
+            }
             listener.setLocation(currentLocation);
             listener.setVelocity(velocity);
         } else if (!velocity.equals(Vector3f.ZERO)) {

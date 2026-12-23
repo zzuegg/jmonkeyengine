@@ -35,6 +35,7 @@ import com.jme3.anim.AnimComposer;
 import com.jme3.anim.Armature;
 import com.jme3.anim.SkinningControl;
 import com.jme3.asset.AssetManager;
+import com.jme3.export.binary.BinaryExporter;
 import com.jme3.light.Light;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
@@ -144,6 +145,106 @@ public class GltfSceneTest {
                 + "{\"translation\":[0,5,0],\"children\":[4]},{\"translation\":[0,0,2]}";
         assertSkinOrigins(load(skinnedScene(nodes, "[2,4]")), new Vector3f(1, 0, 0));
         assertSkinOrigins(load(skinnedScene(nodes, "[4,2]")), new Vector3f(0, 5, 2));
+    }
+
+    /**
+     * A node can be a joint of several skins, whose meshes are at different places.
+     */
+    @Test
+    public void sharesJointsBetweenSkins() {
+        String nodes = "{\"children\":[1,3,4]},{\"translation\":[5,0,0],\"children\":[2]},{\"mesh\":0,\"skin\":0},"
+                + "{\"mesh\":0,\"skin\":1},{\"translation\":[0,2,0],\"children\":[5,6]},{},{\"translation\":[1,0,0]}";
+        assertSkinOrigins(load(skinnedScene(nodes, "[5,6]", "[5]")), new Vector3f(0, 2, 0), new Vector3f(0, 2, 0));
+        // The second mesh is closer to the root, so it comes first.
+        assertSkinOrigins(load(skinnedScene(nodes, "[5,6]", "[6,5]")), new Vector3f(1, 2, 0), new Vector3f(0, 2, 0));
+    }
+
+    /**
+     * Joints of one skin can be below a joint of another skin, or below other nodes that are below a joint.
+     */
+    @Test
+    public void placesNestedSkeletons() {
+        assertSkinOrigins(load(skinnedScene("{\"children\":[1,2,3]},{\"mesh\":0,\"skin\":0},{\"mesh\":0,\"skin\":1},"
+                + "{\"translation\":[1,0,0],\"children\":[4]},{\"translation\":[0,2,0],\"children\":[5]},"
+                + "{\"translation\":[0,0,3]}", "[3]", "[5]")), new Vector3f(1, 0, 0), new Vector3f(1, 2, 3));
+        assertSkinOrigins(load(skinnedScene("{\"children\":[1,2]},{\"mesh\":0,\"skin\":0},"
+                + "{\"translation\":[1,0,0],\"children\":[3]},{\"translation\":[0,2,0],\"children\":[4]},"
+                + "{\"translation\":[0,0,3]}", "[4,2]")), new Vector3f(1, 2, 3));
+    }
+
+    /**
+     * A joint does not move a skinned mesh as a whole.
+     */
+    @Test
+    public void placesSkinnedMeshBelowJoint() {
+        assertSkinOrigins(load(skinnedScene("{\"children\":[1]},{\"translation\":[0,1,0],\"children\":[2]},"
+                + "{\"translation\":[7,8,9],\"mesh\":0,\"skin\":0}", "[1]")), new Vector3f(0, 1, 0));
+        String nodes = "{\"children\":[1,3]},{\"translation\":[0,1,0],\"children\":[2]},"
+                + "{\"translation\":[7,8,9],\"mesh\":0,\"skin\":%d},{\"translation\":[2,0,0]}";
+        assertSkinOrigins(load(skinnedScene(String.format(nodes, 1), "[1]", "[3]")), new Vector3f(2, 0, 0));
+        assertSkinOrigins(load(skinnedScene(String.format(nodes, 0), "[3]", "[1]")), new Vector3f(2, 0, 0));
+    }
+
+    /**
+     * Animations of the nodes above a skeleton also move its meshes, and those of the node of the mesh don't.
+     */
+    @Test
+    public void animatesNodesAboveSkeleton() {
+        // Node 2 is above joint 3.
+        String nodes = "{\"children\":[1,2]},{\"mesh\":0,\"skin\":0},{\"translation\":[1,0,0],\"children\":[3]},"
+                + "{\"translation\":[0,0,2]}";
+        assertSkinOrigins(animate(nodes, new int[]{2}, "[3]"), new Vector3f(0, 3, 2));
+        assertSkinOrigins(animate(nodes, new int[]{2, 3}, "[3]"), new Vector3f(0, 6, 0));
+        assertSkinOrigins(animate(nodes, new int[]{1, 3}, "[3]"), new Vector3f(1, 3, 0));
+    }
+
+    /**
+     * An animation can move several skins together, and a joint that belongs to more than one of them.
+     */
+    @Test
+    public void animatesSeveralSkins() {
+        String nodes = "{\"children\":[1,2,3,4]},{\"mesh\":0,\"skin\":0},{\"mesh\":0,\"skin\":1},"
+                + "{\"translation\":[1,0,0]},{\"translation\":[2,0,0],\"children\":[5]},{\"translation\":[0,0,1]}";
+        assertSkinOrigins(animate(nodes, new int[]{3, 4}, "[3]", "[5,4]"), new Vector3f(0, 3, 0),
+                new Vector3f(0, 3, 1));
+        assertSkinOrigins(animate(nodes, new int[]{4}, "[4]", "[5,4]"), new Vector3f(0, 3, 0),
+                new Vector3f(0, 3, 1));
+        assertSkinOrigins(animate(nodes, new int[]{4}, "[3]", "[5]"), new Vector3f(1, 0, 0),
+                new Vector3f(0, 3, 1));
+    }
+
+    /**
+     * Loads and plays an animation that moves nodes to (0,3,0).
+     */
+    private Spatial animate(String nodes, int[] animatedNodes, String... joints) {
+        StringBuilder channels = new StringBuilder();
+        for (int node : animatedNodes) {
+            channels.append(channels.length() == 0 ? "" : ",").append("{\"sampler\":0,\"target\":"
+                    + "{\"path\":\"translation\",\"node\":").append(node).append("}}");
+        }
+        String scene = skinnedScene(nodes, joints);
+        Spatial loaded = load(scene.substring(0, scene.length() - 1)
+                + ",{\"bufferView\":0,\"componentType\":5126,\"count\":1,\"type\":\"SCALAR\"},"
+                + "{\"bufferView\":1,\"componentType\":5126,\"count\":1,\"type\":\"VEC3\"}],"
+                + "\"bufferViews\":[{\"buffer\":0,\"byteLength\":4},{\"buffer\":0,\"byteOffset\":4,\"byteLength\":12}],"
+                + "\"buffers\":[{\"byteLength\":16,\"uri\":\"data:application/octet-stream;base64,AAAAAAAAAAAAAEBAAAAAAA==\"}],"
+                + "\"animations\":[{\"name\":\"move\",\"channels\":[" + channels
+                + "],\"samplers\":[{\"input\":3,\"output\":4}]}]");
+        // Joints and controls must also stay connected in copies.
+        Spatial model = BinaryExporter.saveAndLoad(assetManager, loaded).clone();
+        List<AnimComposer> composers = new ArrayList<>();
+        model.depthFirstTraversal(spatial -> {
+            AnimComposer composer = spatial.getControl(AnimComposer.class);
+            if (composer != null && composer.getAnimClip("move") != null) {
+                composers.add(composer);
+            }
+        });
+        Assertions.assertEquals(1, composers.size());
+        composers.get(0).setCurrentAction("move");
+        model.updateLogicalState(1f);
+        model.updateLogicalState(1f);
+        model.updateGeometricState();
+        return model;
     }
 
     /**

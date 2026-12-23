@@ -34,10 +34,7 @@ package com.jme3.atmosphere;
 import com.jme3.asset.AssetManager;
 import com.jme3.material.Material;
 import com.jme3.math.Vector2f;
-import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
-import com.jme3.scene.Geometry;
-import com.jme3.scene.shape.FullscreenTriangle;
 import com.jme3.texture.FrameBuffer;
 import com.jme3.texture.FrameBuffer.FrameBufferTarget;
 import com.jme3.texture.Image;
@@ -50,12 +47,9 @@ import com.jme3.util.NativeObject;
  */
 final class LutPass {
 
-    private final String technique;
-    private final Material material;
+    private final FullscreenPass pass;
     private final Texture2D texture;
     private final FrameBuffer frameBuffer;
-    private final Camera camera;
-    private final Geometry triangle;
 
     /**
      * @param assetManager loads the material (not null)
@@ -64,9 +58,8 @@ final class LutPass {
      * @param height the height of the texture (in pixels)
      */
     LutPass(AssetManager assetManager, String technique, int width, int height) {
-        this.technique = technique;
-        material = new Material(assetManager, "Common/MatDefs/Atmosphere/AtmosphereLut.j3md");
-        material.setVector2("LutSize", new Vector2f(width, height));
+        pass = new FullscreenPass(assetManager, "Common/MatDefs/Atmosphere/AtmosphereLut.j3md", technique);
+        pass.getMaterial().setVector2("LutSize", new Vector2f(width, height));
         texture = new Texture2D(width, height, Image.Format.RGBA16F);
         texture.setName("Atmosphere " + technique);
         texture.setMinFilter(Texture.MinFilter.BilinearNoMipMaps);
@@ -74,14 +67,10 @@ final class LutPass {
         texture.setWrap(Texture.WrapMode.EdgeClamp);
         frameBuffer = new FrameBuffer(width, height, 1);
         frameBuffer.addColorTarget(FrameBufferTarget.newTarget(texture));
-        camera = new Camera(width, height);
-        triangle = new Geometry("Atmosphere " + technique, new FullscreenTriangle());
-        triangle.setMaterial(material);
-        triangle.updateGeometricState();
     }
 
     Material getMaterial() {
-        return material;
+        return pass.getMaterial();
     }
 
     Texture2D getTexture() {
@@ -89,21 +78,10 @@ final class LutPass {
     }
 
     /**
-     * Renders the table. The caller must set the frame buffer and the camera
-     * again before it renders anything else, which a view port does after its
-     * processors' {@code preFrame()}.
+     * Renders the table. See {@link FullscreenPass#render(RenderManager, FrameBuffer)}.
      */
     void render(RenderManager renderManager) {
-        String forcedTechnique = renderManager.getForcedTechnique();
-        Material forcedMaterial = renderManager.getForcedMaterial();
-        renderManager.setForcedTechnique(null);
-        renderManager.setForcedMaterial(null);
-        renderManager.setCamera(camera, false);
-        renderManager.getRenderer().setFrameBuffer(frameBuffer);
-        material.selectTechnique(technique, renderManager);
-        renderManager.renderGeometry(triangle);
-        renderManager.setForcedTechnique(forcedTechnique);
-        renderManager.setForcedMaterial(forcedMaterial);
+        pass.render(renderManager, frameBuffer);
     }
 
     /**

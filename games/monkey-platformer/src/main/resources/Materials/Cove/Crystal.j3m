@@ -1,0 +1,8 @@
+Material Crystal : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.02 0.16 0.38 1.0
+        SecondColor : 0.12 0.60 0.80 1.0
+        Roughness : 0.12
+        Emissive : 0.02 0.20 0.38 0.35
+    }
+}
