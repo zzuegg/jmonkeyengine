@@ -260,6 +260,14 @@ public final class RaceView {
         }
     }
 
+    /** @return a model with the materials of the game and the haze of the track */
+    public Spatial load(String name) {
+        Spatial model = models.load(name);
+        TrackView.fogAll(model, race.track().definition().theme);
+        model.setShadowMode(ShadowMode.CastAndReceive);
+        return model;
+    }
+
     private void updateGadgets(float tpf) {
         for (Gadget gadget : race.gadgets()) {
             if (!gadgets.containsKey(gadget)) {

@@ -5,6 +5,7 @@ import com.jme3.app.SimpleApplication;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
+import com.jme3.scene.Spatial;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -30,6 +31,10 @@ final class Backdrop {
     private RaceView view;
     /** The driver to look at, or null during a race. */
     private Driver driver;
+    /** Whether the best three of a cup are shown. */
+    private boolean podium;
+    /** Turns in front of the winner, otherwise null. */
+    private Spatial trophy;
     private float time;
     private float sinceShow;
     private int shot;
@@ -54,6 +59,10 @@ final class Backdrop {
     }
 
     private void replace(Race next, List<Driver> drivers) {
+        if (trophy != null) {
+            trophy.removeFromParent();
+            trophy = null;
+        }
         if (view != null) {
             view.node().removeFromParent();
         }
@@ -69,6 +78,7 @@ final class Backdrop {
             return;
         }
         driver = null;
+        podium = false;
         Race next = new Race(track, random.nextLong());
         List<Driver> drivers = new ArrayList<>(List.of(Driver.values()));
         java.util.Collections.shuffle(drivers, random);
@@ -86,10 +96,11 @@ final class Backdrop {
     }
 
     void showDriver(Driver chosen) {
-        if (driver == chosen) {
+        if (driver == chosen && !podium) {
             return;
         }
         driver = chosen;
+        podium = false;
         Race next = new Race(track, 1L, false);
         star = next.addKart(chosen.stats, chosen.ability);
         while (next.clock() < 0.5f) {
@@ -100,6 +111,33 @@ final class Backdrop {
         sinceShow = SHOW_EVERY - 1.2f;
     }
 
+    /** Shows the best three of a cup around the trophy. @param best the winner first */
+    void showPodium(List<Driver> best) {
+        driver = best.get(0);
+        podium = true;
+        Race next = new Race(track, 1L, false);
+        float middle = next.track().gridDistance(0);
+        for (int i = 0; i < 3; i++) {
+            Kart kart = next.addKart(best.get(i).stats, best.get(i).ability);
+            next.moveTo(kart, middle - (i == 0 ? 0f : 1.6f + 0.7f * i), i == 0 ? 0f : i == 1 ? -3.1f : 3.1f);
+            kart.velocity.zero();
+            if (i == 0) {
+                star = kart;
+            }
+        }
+        while (next.clock() < 0.5f) {
+            next.step();
+        }
+        next.clearEvents();
+        replace(next, best.subList(0, 3));
+        sinceShow = SHOW_EVERY - 2f;
+
+        trophy = view.load("Models/Items/Trophy.glb");
+        Vector3f front = star.forward(new Vector3f());
+        trophy.setLocalTranslation(star.position.add(front.mult(2f)).addLocal(front.z * 1.75f, 0f, -front.x * 1.75f));
+        scene.node().attachChild(trophy);
+    }
+
     void update(float tpf) {
         if (race == null) {
             return;
@@ -108,6 +146,9 @@ final class Backdrop {
             scene.light();
         }
         time += tpf;
+        if (trophy != null) {
+            trophy.rotate(0f, tpf * 0.7f, 0f);
+        }
         if (driver != null) {
             perform(tpf);
         }
@@ -148,13 +189,14 @@ final class Backdrop {
 
     private void turnAround() {
         Camera camera = app.getCamera();
-        float angle = star.yaw + 0.55f + 0.5f * FastMath.sin(time * 0.35f);
+        float angle = star.yaw + (podium ? 0.15f : 0.55f) + (podium ? 0.3f : 0.5f) * FastMath.sin(time * 0.35f);
         Vector3f middle = star.position.add(0f, 0.75f, 0f);
-        eye.set(FastMath.sin(angle) * 6.6f, 0.75f, FastMath.cos(angle) * 6.6f).addLocal(middle);
+        float distance = podium ? 12f : 6.6f;
+        eye.set(FastMath.sin(angle) * distance, podium ? 2.2f : 0.75f, FastMath.cos(angle) * distance).addLocal(middle);
         // Puts the kart beside the menu, which covers the left part of the screen.
         Vector3f right = new Vector3f(middle).subtractLocal(eye).normalizeLocal().crossLocal(Vector3f.UNIT_Y);
         float shift = 0.62f * camera.getWidth() / camera.getHeight();
-        middle.subtractLocal(right.multLocal(shift * 2.1f));
+        middle.subtractLocal(right.multLocal(shift * (podium ? 2.9f : 2.1f)));
         camera.setFov(42f);
         camera.setLocation(eye);
         camera.lookAt(middle, Vector3f.UNIT_Y);

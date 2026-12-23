@@ -10,6 +10,11 @@ root {
     --accent-hover: #ffd96e;
     --accent-pressed: #e0a41c;
     --on-accent: #3a1c06;
+    --hover: #3d5f3c;
+    --press: #26401f;
+    --edge: #fff0b8;
+    --special: #ffb14a;
+    --mine: rgba(255, 200, 61, 0.22);
     --radius: 16px;
 
     font: "Interface/Fonts/LilitaOne-Regular.ttf";
@@ -22,10 +27,10 @@ button {
     padding: 12px 26px;
     border: 3px var(--line);
     box-shadow: 0 4px 0 rgba(0, 0, 0, 0.4);
-    &:hover { background: #3d5f3c; border-color: var(--accent); }
-    &:pressed { background: #26401f; }
+    &:hover { background: var(--hover); border-color: var(--accent); }
+    &:pressed { background: var(--press); }
     &:focus-visible { border-color: var(--accent); scale: 1.05; box-shadow: 0 0 0 3px rgba(255, 200, 61, 0.45), 0 6px 18px rgba(0, 0, 0, 0.45); }
-    &.primary { border-color: #fff0b8; }
+    &.primary { border-color: var(--edge); }
 }
 
 #screen .page { position: absolute; left: 0; top: 0; right: 0; bottom: 0; padding: 40px 56px; pointer-events: none; }
@@ -50,38 +55,42 @@ button {
 .logo { font-size: 128px; line-height: 0.86; color: var(--accent); letter-spacing: 0;
     text-outline-width: 5; text-outline-color: #4a1d05; text-shadow: 0 9px 0 rgba(48, 18, 3, 0.85); }
 .logo.second { color: #ff7a2e; margin: 0 0 0 74px; }
-.choices { gap: 14px; width: 330px; }
+.large .logo { font-size: 96px; }
+.choices { gap: 14px; width: 330sp; }
 .choices button { font-size: 30px; justify-content: start; }
 
 /* ---------------------------------------------------------------- drivers */
 .drivers { grid-columns: 118px 118px 118px; gap: 12px; }
 button.driver { flex-direction: column; padding: 5px 5px 7px; gap: 3px; font-size: 16px; border-radius: 18px;
-    &:checked { background: var(--accent); border-color: #fff0b8; color: var(--on-accent); } }
+    &:checked { background: var(--accent); border-color: var(--edge); color: var(--on-accent); } }
 .portrait { size: 102px 92px; border-radius: 12px; image-fit: cover; }
 .stat { flex-direction: row; align-items: center; gap: 12px; }
-.stat label { width: 120px; }
+.stat label { width: 120sp; }
 .stat progress { width: 210px; height: 14px; border-radius: 7px; background: var(--surface-sunken); }
 .stat progress bar { border-radius: 7px; background: linear-gradient(90deg, #ff8a2e, #ffd84f); transition: width 0.25s ease-out; }
-.ability { color: #ffb14a; font-size: 26px; }
+.ability { color: var(--special); font-size: 26px; }
 
 /* ----------------------------------------------------------------- tracks */
-.tracks { gap: 10px; width: 330px; }
-.tracks button { justify-content: start; &:checked { background: var(--accent); color: var(--on-accent); border-color: #fff0b8; } }
+.tracks { gap: 10px; width: 330sp; }
+.tracks button { justify-content: start; &:checked { background: var(--accent); color: var(--on-accent); border-color: var(--edge); } }
 track-map { size: 230px 190px; }
 .record { flex-direction: row; justify-content: space-between; gap: 30px; }
 .segments { flex-direction: row; gap: 8px; }
-.segments button { font-size: 20px; padding: 8px 16px; &:checked { background: var(--accent); color: var(--on-accent); border-color: #fff0b8; } }
+.segments button { font-size: 20px; padding: 8px 16px; &:checked { background: var(--accent); color: var(--on-accent); border-color: var(--edge); } }
 
 /* ---------------------------------------------------------------- results */
-.line { flex-direction: row; gap: 18px; width: 520px; padding: 6px 14px; border-radius: 12px; font-size: 25px; }
-.line .rank { width: 36px; text-align: end; }
+.line { flex-direction: row; gap: 18px; width: 520sp; padding: 6px 14px; border-radius: 12px; font-size: 25px; }
+.line .rank { width: 36sp; text-align: end; }
 .line .name { flex: 1; }
-.line.player { background: rgba(255, 200, 61, 0.22); color: var(--accent); }
+.line.player { background: var(--mine); color: var(--accent); }
+
+.narrow .line { width: 400sp; font-size: 22px; padding: 3px 10px; }
+.narrow .wrap { width: 400sp; }
 
 .setting { flex-direction: row; align-items: center; gap: 20px; }
-.setting label { width: 150px; }
+.setting label { width: 150sp; }
 .setting slider { width: 260px; }
 .setting radio-group.segmented { align-self: center; border-radius: 12px; padding: 4px; gap: 4px;
-    & radio { width: 82px; font-size: 20px; padding: 6px 0; border-radius: 9px; text-align: center; }
+    & radio { width: 82sp; font-size: 20px; padding: 6px 0; border-radius: 9px; text-align: center; }
     & radio:checked { background: var(--accent); color: var(--on-accent); } }
 .loading { align-items: end; justify-content: end; background: #14241a; }
