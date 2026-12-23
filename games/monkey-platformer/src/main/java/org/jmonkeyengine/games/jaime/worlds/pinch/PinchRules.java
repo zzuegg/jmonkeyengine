@@ -34,7 +34,7 @@ public final class PinchRules extends WorldRules {
     /** The sun is low, over the wreck. */
     @Override
     public void light(DaylightState daylight) {
-        daylight.setSun(new Vector3f(-.80f, -.42f, .30f), new ColorRGBA(5.4f, 3.75f, 2.3f, 1));
+        daylight.setSun(new Vector3f(-.80f, -.42f, .30f), new ColorRGBA(5.2f, 3.95f, 2.75f, 1));
         daylight.setSkyColors(new ColorRGBA(.13f, .22f, .52f, 1), new ColorRGBA(.98f, .62f, .40f, 1), new ColorRGBA(.14f, .22f, .30f, 1));
         daylight.setClouds(new ColorRGBA(1.25f, .86f, .66f, 1), new ColorRGBA(.44f, .36f, .50f, 1), .48f);
     }

@@ -21,13 +21,14 @@ from mango_cove import Level, line, ring  # noqa: E402
 from volume import Volume, chunks, polyline_distance, smoothstep, waves  # noqa: E402
 
 START = time.time()
+SAND = "Cove/PackedSand"
 ARENA = 16.0                                                   # what BigPinch keeps to
 FLOOR = 1.6
 ROCKS = [(np.sin(a) * 10.5, np.cos(a) * 10.5) for a in np.radians([0, 72, 144, 216, 288])]
 ROCK_RADIUS = 1.1
 CASTLE = np.array([0.0, 29.0])
-PIER = [(-1.5, -37.0), (-1.5, -50.0)]
-SPAWN = (-1.5, -45.0)
+PIER = [(-1.5, -41.5), (-1.5, -54.5)]
+SPAWN = (-1.5, -49.5)
 PIP = (-3.4, -23.0)
 
 _shore, _roll, _rough, _reef = waves(21), waves(22), waves(23), waves(24)
@@ -58,7 +59,7 @@ def height(x, y):
     h = h + (floor - h) * smoothstep(16.6, 15.8, r)
     # A mound for the castle
     mound = np.hypot((x - CASTLE[0]) / 1.35, y - CASTLE[1])
-    return np.maximum(h, FLOOR + 1.0 - 2.2 * smoothstep(5.2, 9.0, mound))
+    return np.maximum(h, np.interp(mound, [5.2, 9.0, 12.0], [FLOOR + 1.0, FLOOR - 0.6, -20]))
 
 
 def sculpt():
@@ -167,17 +168,10 @@ def castle(level, rng):
     sand += tower(rng, (0, 1.2), 2.5, 4.4)                      # the keep, one bucket on the other
     sand += [p.moved((0, 0, 4.4)) for p in tower(rng, (0, 1.2), 1.65, 2.6)]
     sand += [p.moved((0, 0, 7.0)) for p in tower(rng, (0, 1.2), 0.95, 1.5, cone=True)]
-    parts = []
-    for p in sand:
-        # Wet and dark at the foot, and with a shadow under every rim
-        dark = 0.62 + 0.38 * smoothstep(0.0, 1.6, p.pos[:, 2])
-        p = Part(p.pos, p.tri, None, p.normal)
-        parts.append(("Nature/Ground", p.with_color(r=0.0, g=1.0, b=0.0, a=dark)))
-    everything = [("Nature/Ground", join([p for _, p in parts]))]
     # A flagpole with a leaf-colored cloth on the highest roof
     pole = props.beam((0, 1.2, 10.0), (0.06, 1.2, 12.9), 0.09, 0.09, rng)
     cloth = flag()
-    everything += [("Nature/Planks", pole), ("Cove/Bandana", cloth)]
+    everything = props.finish([(SAND, sand), (props.WOOD, [pole]), (props.BANDANA, [cloth])], 0.0, 1.6)
     level.meshes("sandcastle", everything, (*CASTLE, base))
     # Shells that he won, as trophies on the walls
     for x, y, z, s in ((-6.2, -3.6, 3.62, 1.5), (6.2, -3.6, 3.62, 1.5), (0, -4.0, 3.15, 1.1)):
@@ -203,7 +197,7 @@ def pier(level, rng):
     for k in range(n):
         y = a[1] - (k + 0.5) * (a[1] - b[1]) / n
         w = 1.45 + rng.uniform(-0.08, 0.08)
-        wood.append(props.beam((a[0] - w, y, 1.31), (a[0] + w, y, 1.31 + rng.uniform(-0.02, 0.02)), 0.09, 0.38, rng))
+        wood.append(props.beam((a[0] - w, y, 1.31), (a[0] + w, y, 1.31 + rng.uniform(-0.02, 0.02)), 0.38, 0.09, rng))
     for x in (-1.15, 1.15):
         wood.append(props.beam((a[0] + x, a[1] + 0.6, 1.16), (a[0] + x, b[1], 1.16), 0.2, 0.2, rng))
         for y in np.linspace(a[1] - 0.4, b[1] + 0.3, 5):
