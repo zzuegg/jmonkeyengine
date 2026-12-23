@@ -11,10 +11,11 @@ import org.jmonkeyengine.games.jaime.player.PlayerBody;
 
 /**
  * What scripts for this world can say in addition:
- * "rise x z" runs onto a glow flower and waits until the wings are open, "paint x y z" flies there, "whirl x z radius y
- * turns" flies around a place, "furl" folds the wings and drops, "fold" folds them and stays on the wind,
- * "land" waits for the ground, "rest" for a full glow, "catch x z" jumps into the wind, "surf x y z" stays on it until he is close to a place, "leap x z" jumps off, and "found" waits
- * until a cloud has been found so often. "seek" flies to where the cloud child is.
+ * "rise x z" runs to a glow flower, jumps in it and waits until the wings are open, "paint x y z" flies there, "whirl x z
+ * radius y turns" flies around a place, "furl" folds the wings and drops, "fold" folds them and stays on the wind, "land"
+ * waits for the ground, "rest" for a full glow, "catch x z" jumps into the wind, "surf x y z" stays on it until he is close
+ * to a place, "leap x z" jumps off, and "found" waits until a cloud has been found so often. "seek" flies to where the
+ * cloud child is.
  */
 final class ScriptWords {
 
@@ -48,6 +49,7 @@ final class ScriptWords {
             case "rise" -> {
                 if (body.isGrounded()) {
                     Script.steer(session, in, f(w, 1), f(w, 2), .6f);
+                    in.jump = session.getOffer() != null;      // he stands in the flower
                 }
                 yield body.getMove() == Move.WINGS;
             }

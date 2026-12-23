@@ -160,7 +160,7 @@ public class CascadedSunShadows extends RenderTechnique {
     private int mapSize = 2048;
     private int cascadeCount = SunShadows.MAX_CASCADES;
     private float distance = 200f;
-    private float splitLambda = 0.8f;
+    private float splitLambda = 0.85f;
     private float sunAngle = 0.53f;
     private float maxSoftness = 1f;
     private float contactShadowLength = 0.2f;
@@ -268,7 +268,7 @@ public class CascadedSunShadows extends RenderTechnique {
      * Sets how the cascades share the distance.
      *
      * @param splitLambda 0 for the same length, up to 1 for much more detail close to the
-     *     camera (default=0.8)
+     *     camera (default=0.85)
      */
     public void setSplitLambda(float splitLambda) {
         if (!(splitLambda >= 0f && splitLambda <= 1f)) {
@@ -300,7 +300,8 @@ public class CascadedSunShadows extends RenderTechnique {
 
     /**
      * Limits how soft the edges of shadows get far from the object that casts them. Lower
-     * values keep the shadows of high objects sharper.
+     * values keep the shadows of high objects sharper. With 0 all edges are as sharp as the
+     * shadow maps and the pixels allow, which takes much less time.
      *
      * @param maxSoftness the distance from the middle of a soft edge to its end, in world
      *     units (at least 0, default=1)
@@ -561,7 +562,7 @@ public class CascadedSunShadows extends RenderTechnique {
         oc.write(mapSize, "mapSize", 2048);
         oc.write(cascadeCount, "cascadeCount", SunShadows.MAX_CASCADES);
         oc.write(distance, "distance", 200f);
-        oc.write(splitLambda, "splitLambda", 0.8f);
+        oc.write(splitLambda, "splitLambda", 0.85f);
         oc.write(sunAngle, "sunAngle", 0.53f);
         oc.write(maxSoftness, "maxSoftness", 1f);
         oc.write(contactShadowLength, "contactShadowLength", 0.2f);
@@ -577,7 +578,7 @@ public class CascadedSunShadows extends RenderTechnique {
         mapSize = ic.readInt("mapSize", 2048);
         cascadeCount = ic.readInt("cascadeCount", SunShadows.MAX_CASCADES);
         distance = ic.readFloat("distance", 200f);
-        splitLambda = ic.readFloat("splitLambda", 0.8f);
+        splitLambda = ic.readFloat("splitLambda", 0.85f);
         sunAngle = ic.readFloat("sunAngle", 0.53f);
         maxSoftness = ic.readFloat("maxSoftness", 1f);
         contactShadowLength = ic.readFloat("contactShadowLength", 0.2f);

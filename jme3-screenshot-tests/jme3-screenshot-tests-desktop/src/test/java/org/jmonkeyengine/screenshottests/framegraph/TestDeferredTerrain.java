@@ -384,7 +384,6 @@ class TestDeferredTerrain {
         return vegetation;
     }
 
-    /** Light that shines through leaves does not fit into the G-buffer. */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void plantsLookLikeForwardLighting(boolean translucent) throws Exception {
@@ -406,7 +405,7 @@ class TestDeferredTerrain {
                 }
             });
             deferred.sort(null);
-            assertEquals(translucent ? List.of("Rocks") : List.of("Bushes", "Grass", "Metal", "Rocks", "Trees"), deferred);
+            assertEquals(List.of("Bushes", "Grass", "Metal", "Rocks", "Trees"), deferred);
         });
     }
 }

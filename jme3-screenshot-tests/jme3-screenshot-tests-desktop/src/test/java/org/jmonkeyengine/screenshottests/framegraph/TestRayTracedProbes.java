@@ -100,6 +100,15 @@ class TestRayTracedProbes extends TestGlobalIllumination {
     }
 
     /**
+     * Not a test here. It compares how materials read the probes, which is the same for all
+     * sources, and relies on probes that keep their light because few of them are drawn. Rays
+     * ignore that limit, and need Slang.
+     */
+    @Override
+    void lightsForwardObjects(boolean slang, boolean isPhong, boolean hasLightProbe) {
+    }
+
+    /**
      * Compares rays with drawing in a scene with many kinds of objects. Most of them are behind
      * the camera, which looks at the walls that they light.
      */

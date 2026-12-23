@@ -85,6 +85,8 @@ public final class LightClusters {
     private final List<Light> local = new ArrayList<>();
     /** The lights in the order of the texture. */
     private final List<Light> written = new ArrayList<>();
+    /** Where the finer parts of shadow maps are described. */
+    private final List<Integer> tileRecords = new ArrayList<>();
     private final int[] counts = new int[COLUMNS * ROWS * SLICES];
     private final int[] starts = new int[COLUMNS * ROWS * SLICES];
     /** Pairs of a cluster and a light. */
@@ -502,6 +504,7 @@ public final class LightClusters {
      */
     private int addShadows(LampShadowMaps lampShadows) {
         int count = 0;
+        tileRecords.clear();
         for (int i = 0; i < lightCount; i++) {
             float[] record = lampShadows.getRecord(written.get(i));
             // One kind of shadow is enough.
@@ -511,7 +514,27 @@ public final class LightClusters {
                 lightTexture.reserve((position + 1) * 12);
                 System.arraycopy(record, 0, lightTexture.data, position * 12, 12);
                 lightTexture.data[i * 12 + 3] += 100 * (position + 1);
+                float[] tiles = lampShadows.getTiles(written.get(i));
+                if (tiles != null) {
+                    int start = (position + 1) * 12;
+                    lightTexture.reserve(start + tiles.length);
+                    System.arraycopy(tiles, 0, lightTexture.data, start, tiles.length);
+                    // The texel of the first tiles, which follow these three.
+                    lightTexture.data[start + 4] = start / 4 + 3;
+                    tileRecords.add(start);
+                    count += tiles.length / 12;
+                }
             }
+        }
+        float[] table = tileRecords.isEmpty() ? null : lampShadows.getTileTable();
+        if (table != null) {
+            int start = (lightCount + count) * 12;
+            lightTexture.reserve(start + table.length);
+            System.arraycopy(table, 0, lightTexture.data, start, table.length);
+            for (int i = 0; i < tileRecords.size(); i++) {
+                lightTexture.data[tileRecords.get(i) + 5] = start / 4;
+            }
+            count += (table.length + 11) / 12;
         }
         return count;
     }

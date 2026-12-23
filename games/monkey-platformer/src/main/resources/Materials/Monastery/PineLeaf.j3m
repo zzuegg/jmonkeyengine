@@ -5,5 +5,6 @@ Material PineLeaf : MatDefs/Nature/Foliage.j3md {
         Transmission : .7 1.0 .5 1.0
         Veins : 0.1
         Wind : 0.14 1.0 0.08
+        NearFade : 1.6 4.0
     }
 }

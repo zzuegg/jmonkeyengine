@@ -20,8 +20,14 @@ final class TurntableView {
     private static final float THICKNESS = 1.6f;
     private static final float ROOT = 0.25f;
     private static final float TIP = 0.19f;
+    /** Half the size of the wood texture on the ground of a fence, in metres. */
+    private static final float PLANKS = 2f;
+    /** The heights of the rails of a fence, the highest first. */
+    private static final float[] RAILS = {0.95f, 0.5f};
 
     private final Node node = new Node("Turntable");
+    /** What stands still. */
+    private final Node root = new Node("TurntablePlace");
     private final Turntable turntable;
     private final Geometry leftArrows;
     private final Geometry rightArrows;
@@ -47,12 +53,101 @@ final class TurntableView {
         Material light = material(assets, theme, "ArrowLight");
         leftArrows = add("Arrows", arrows(1f), light, ShadowMode.Off);
         rightArrows = add("Arrows", arrows(-1f), light, ShadowMode.Off);
-        node.setLocalTranslation(turntable.position);
+        root.attachChild(node);
+        if (turntable.isFenced()) {
+            addFence(assets, theme);
+        }
+        root.setLocalTranslation(turntable.position);
         update(0f);
     }
 
     Node node() {
-        return node;
+        return root;
+    }
+
+    /** Rails along both sides, and a ring below the teeth that closes the gaps between them. */
+    private void addFence(AssetManager assets, TrackDefinition.Theme theme) {
+        float reach = turntable.reach();
+        float radius = reach + 0.25f;
+        MeshData ring = new MeshData();
+        MeshData rails = new MeshData();
+        MeshData posts = new MeshData();
+        float first = FastMath.asin(Math.min(1f, turntable.openBehind / reach));
+        float last = FastMath.PI - FastMath.asin(Math.min(1f, turntable.openBefore / reach));
+        int parts = 24;
+        for (int s = -1; s <= 1; s += 2) {
+            for (int i = 0; i < parts; i++) {
+                float from = s * FastMath.interpolateLinear(i / (float) parts, first, last);
+                float to = s * FastMath.interpolateLinear((i + 1f) / parts, first, last);
+                for (float height : RAILS) {
+                    rails.tube(onCircle(from, radius, height), onCircle(to, radius, height), 0.09f, 8, 0.5f);
+                }
+            }
+            for (int i = 0; i <= parts; i += 3) {
+                float angle = s * FastMath.interpolateLinear(i / (float) parts, first, last);
+                posts.tube(onCircle(angle, radius, -THICKNESS), onCircle(angle, radius, RAILS[0] + 0.1f), 0.13f, 8, 0.5f);
+            }
+        }
+        int steps = 96;
+        float height = -0.05f;
+        for (int i = 0; i < steps; i++) {
+            float from = i * FastMath.TWO_PI / steps;
+            float to = (i + 1) * FastMath.TWO_PI / steps;
+            float inner = turntable.radius - 0.1f;
+            ring.quad(corner(ring, from, inner, height, Vector3f.UNIT_Y, PLANKS),
+                    corner(ring, from, radius, height, Vector3f.UNIT_Y, PLANKS),
+                    corner(ring, to, radius, height, Vector3f.UNIT_Y, PLANKS),
+                    corner(ring, to, inner, height, Vector3f.UNIT_Y, PLANKS));
+        }
+        if (turntable.endsBefore) {
+            addApron(ring, rails, posts, -1f, turntable.openBefore);
+        }
+        if (turntable.endsBehind) {
+            addApron(ring, rails, posts, 1f, turntable.openBehind);
+        }
+        Node fence = new Node("Fence");
+        fence.setLocalRotation(new Quaternion().fromAngles(0f, turntable.yaw, 0f));
+        add(fence, "Ring", ring, material(assets, theme, "Planks"), ShadowMode.Receive);
+        add(fence, "Posts", posts, material(assets, theme, "DarkMetal"), ShadowMode.CastAndReceive);
+        add(fence, "Rails", rails, material(assets, theme, "Bulb"), ShadowMode.Cast);
+        root.attachChild(fence);
+    }
+
+    /** The ground between the gear and the end of the road, with straight rails. */
+    private void addApron(MeshData ground, MeshData rails, MeshData posts, float end, float open) {
+        float reach = turntable.reach();
+        int steps = 12;
+        int[] last = null;
+        for (int i = 0; i <= steps; i++) {
+            float side = open * (2f * i / steps - 1f);
+            float[] along = {turntable.apronStart(side) - 0.1f, reach};
+            int[] now = new int[2];
+            for (int k = 0; k < 2; k++) {
+                now[k] = ground.vertex(new Vector3f(side, -0.05f, along[k] * end), Vector3f.UNIT_Y,
+                        0.5f + 0.5f * side / PLANKS, 0.5f + 0.5f * along[k] * end / PLANKS);
+            }
+            if (last != null) {
+                if (end > 0f) {
+                    ground.quad(last[0], last[1], now[1], now[0]);
+                } else {
+                    ground.quad(last[0], now[0], now[1], last[1]);
+                }
+            }
+            last = now;
+        }
+        float start = turntable.apronStart(open);
+        for (int s = -1; s <= 1; s += 2) {
+            float side = s * (open + 0.25f);
+            for (float height : RAILS) {
+                rails.tube(new Vector3f(side, height, start * end), new Vector3f(side, height, reach * end), 0.09f, 8, 0.5f);
+            }
+            posts.tube(new Vector3f(side, -THICKNESS, reach * end), new Vector3f(side, RAILS[0] + 0.1f, reach * end),
+                    0.13f, 8, 0.5f);
+        }
+    }
+
+    private static Vector3f onCircle(float angle, float radius, float height) {
+        return new Vector3f(FastMath.sin(angle) * radius, height, FastMath.cos(angle) * radius);
     }
 
     private static Material material(AssetManager assets, TrackDefinition.Theme theme, String name) {
@@ -62,6 +157,10 @@ final class TurntableView {
     }
 
     private Geometry add(String name, MeshData mesh, Material material, ShadowMode shadows) {
+        return add(node, name, mesh, material, shadows);
+    }
+
+    private static Geometry add(Node node, String name, MeshData mesh, Material material, ShadowMode shadows) {
         Geometry geometry = new Geometry(name, mesh.build(true));
         geometry.setMaterial(material);
         geometry.setShadowMode(shadows);

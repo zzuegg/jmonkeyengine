@@ -163,6 +163,12 @@ public float4 loadClusterLight(int index, int part) {
     return m_ClusterLights.Load(int3((index % CLUSTER_LIGHTS_PER_ROW) * 3 + part,
             index / CLUSTER_LIGHTS_PER_ROW, 0));
 }
+
+/** Reads one of the texels, which are three for each index. */
+public float4 loadClusterTexel(int texel) {
+    int columns = CLUSTER_LIGHTS_PER_ROW * 3;
+    return m_ClusterLights.Load(int3(texel % columns, texel / columns, 0));
+}
 #endif
 
 #ifdef CLUSTERED_LIGHTS
