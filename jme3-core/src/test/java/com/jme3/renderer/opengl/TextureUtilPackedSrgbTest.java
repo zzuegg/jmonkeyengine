@@ -148,6 +148,31 @@ public class TextureUtilPackedSrgbTest {
     }
 
     @Test
+    public void testMipmapsAreGeneratedWithoutSwizzle() {
+        for (boolean gles : new boolean[]{false, true}) {
+            // Red is the only component of BGR8 that differs between its swizzle and none.
+            List<String> calls = new ArrayList<>();
+            InvocationHandler handler = (proxy, method, args) -> {
+                if (method.getName().equals("glGenerateMipmapEXT")) {
+                    calls.add("generate");
+                } else if (method.getName().equals("glTexParameteri")
+                        && (Integer) args[1] == GL3.GL_TEXTURE_SWIZZLE_R) {
+                    calls.add((Integer) args[2] == GL.GL_RED ? "reset" : "swizzle");
+                }
+                return null;
+            };
+            ClassLoader loader = getClass().getClassLoader();
+            GL gl = (GL) Proxy.newProxyInstance(loader, new Class<?>[]{GL.class}, handler);
+            GLFbo fbo = (GLFbo) Proxy.newProxyInstance(loader, new Class<?>[]{GLFbo.class}, handler);
+            TextureUtil util = new TextureUtil(gl, null, null);
+            util.initialize(gles ? EnumSet.of(Caps.OpenGLES20, Caps.OpenGLES30, Caps.Srgb)
+                    : EnumSet.of(Caps.OpenGL20, Caps.Srgb));
+            util.generateMipmaps(fbo, GL.GL_TEXTURE_2D, Format.BGR8, true);
+            assertEquals(gles ? Arrays.asList("reset", "generate", "swizzle") : Arrays.asList("generate"), calls);
+        }
+    }
+
+    @Test
     public void testNativePackedBytesIgnoreBufferOrderMetadata() {
         for (Format format : PACKED_FORMATS) {
             for (ByteOrder order : new ByteOrder[]{ByteOrder.BIG_ENDIAN, ByteOrder.LITTLE_ENDIAN}) {

@@ -2742,7 +2742,8 @@ public final class GLRenderer implements Renderer {
                         gl.glTexParameteri(textureType, GL2.GL_TEXTURE_MAX_LEVEL,
                                 generatedMipMaxLevel(image.getWidth(), image.getHeight(), image.getDepth()));
                     }
-                    glfbo.glGenerateMipmapEXT(textureType);
+                    texUtil.generateMipmaps(glfbo, textureType, image.getFormat(),
+                            linearizeSrgbImages && boundFB.isSrgb());
                     image.setMipmapsGenerated(true);
                 } else if (tex != null && tex.getMinFilter().usesMipMapLevels()) {
                     logger.warning("Cannot generate mipmaps for framebuffer texture: " + tex
@@ -3445,7 +3446,8 @@ public final class GLRenderer implements Renderer {
                 && (caps.contains(Caps.FrameBuffer) || gl2 == null)
                 && img.getData(0) != null
                 && !img.isMipmapsGenerated()) {
-            glfbo.glGenerateMipmapEXT(target);
+            texUtil.generateMipmaps(glfbo, target, img.getFormat(),
+                    linearizeSrgbImages && img.getColorSpace() == ColorSpace.sRGB);
             img.setMipmapsGenerated(true);
         }
 
