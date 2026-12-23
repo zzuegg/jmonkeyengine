@@ -70,9 +70,9 @@ class TechniqueSerializationTest {
         shadows.setLampRadius(0.3f);
         shadows.setIntensity(0.9f);
 
-        RayTracedAmbientOcclusion occlusion = new RayTracedAmbientOcclusion();
-        occlusion.setRadius(2f);
-        occlusion.setIntensity(1.5f);
+        RayTracedAmbientOcclusion tracedOcclusion = new RayTracedAmbientOcclusion();
+        tracedOcclusion.setRadius(2f);
+        tracedOcclusion.setIntensity(1.5f);
 
         TemporalAntiAliasing antiAliasing = new TemporalAntiAliasing();
         antiAliasing.setFrames(8);
@@ -93,7 +93,7 @@ class TechniqueSerializationTest {
 
         FrameGraph graph = new FrameGraph(assetManager);
         graph.setTechnique(RenderSlots.SHADOWS, shadows);
-        graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, occlusion);
+        graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, tracedOcclusion, occlusion);
         graph.setTechnique(RenderSlots.EXPOSURE, autoExposure);
         graph.setTechnique(RenderSlots.ANTI_ALIASING, antiAliasing);
         graph.setTechnique(RenderSlots.BLOOM, fft, mip);
@@ -115,9 +115,9 @@ class TechniqueSerializationTest {
         assertEquals(0.3f, loadedShadows.getLampRadius());
         assertEquals(0.9f, loadedShadows.getIntensity());
         assertEquals(lamp.getPosition(), ((PointLight) loadedShadows.getLights()[1]).getPosition());
-        RayTracedAmbientOcclusion loadedOcclusion = loaded.getTechnique(RayTracedAmbientOcclusion.class);
-        assertEquals(2f, loadedOcclusion.getRadius());
-        assertEquals(1.5f, loadedOcclusion.getIntensity());
+        RayTracedAmbientOcclusion loadedTracedOcclusion = loaded.getTechnique(RayTracedAmbientOcclusion.class);
+        assertEquals(2f, loadedTracedOcclusion.getRadius());
+        assertEquals(1.5f, loadedTracedOcclusion.getIntensity());
         ToneMapping loadedToneMapping = loaded.getTechnique(ToneMapping.class);
         assertEquals(ToneMapping.Curve.NEUTRAL, loadedToneMapping.getCurve());
         assertEquals(-1f, loadedToneMapping.getExposure());

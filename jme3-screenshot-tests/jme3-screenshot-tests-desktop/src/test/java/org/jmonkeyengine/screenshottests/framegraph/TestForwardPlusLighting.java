@@ -35,6 +35,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.app.SimpleApplication;
 import com.jme3.asset.AssetManager;
+import com.jme3.light.DirectionalLight;
+import com.jme3.light.Light;
 import com.jme3.light.PointLight;
 import com.jme3.material.Material;
 import com.jme3.material.RenderState.BlendMode;
@@ -44,10 +46,12 @@ import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Caps;
 import com.jme3.renderer.framegraph.RenderSlots;
+import com.jme3.renderer.framegraph.technique.CascadedSunShadows;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
 import com.jme3.renderer.framegraph.technique.ForwardLighting;
 import com.jme3.renderer.framegraph.technique.ForwardPlusLighting;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
+import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.shape.Box;
@@ -166,7 +170,7 @@ class TestForwardPlusLighting {
     }
 
     private void compareWithForward(String language) throws Exception {
-        List<String> names = List.of("overview", "close", "orthographic", "distant", "many-lights", "low");
+        List<String> names = List.of("overview", "close", "orthographic", "distant", "many-lights", "low", "sun-shadows");
         List<Consumer<SimpleApplication>> views = List.of(
                 app -> { },
                 app -> {
@@ -192,6 +196,15 @@ class TestForwardPlusLighting {
                 app -> {
                     app.getCamera().setLocation(new Vector3f(-7f, 0.2f, 5f));
                     app.getCamera().lookAt(new Vector3f(3f, 0f, -2f), new Vector3f(0.3f, 1f, 0f));
+                },
+                app -> {
+                    TestDeferredLighting.overview(app);
+                    app.getRootNode().setShadowMode(ShadowMode.CastAndReceive);
+                    for (Light light : app.getRootNode().getLocalLightList()) {
+                        if (light instanceof DirectionalLight) {
+                            scene.graph.setTechnique(RenderSlots.SHADOWS, new CascadedSunShadows((DirectionalLight) light));
+                        }
+                    }
                 });
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         Map<Integer, Integer> drawCalls = new HashMap<>();
@@ -234,7 +247,7 @@ class TestForwardPlusLighting {
         assertTrue(next[0] == names.size() * VARIANTS);
         assertTrue(problems.length() == 0, problems.toString());
         System.out.println("Draw calls: " + drawCalls);
-        int last = drawCalls.size() - 2;
+        int last = 2 * names.indexOf("low");
         assertTrue(drawCalls.get(last + 1) < drawCalls.get(last) * 0.7, "the clusters are not used: " + drawCalls);
     }
 

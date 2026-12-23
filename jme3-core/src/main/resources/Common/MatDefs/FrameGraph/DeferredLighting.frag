@@ -1,5 +1,6 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
 #import "Common/ShaderLib/GBuffer.glsllib"
+#define CLUSTERED_LIGHTS
 #import "Common/ShaderLib/ClusteredLights.glsllib"
 
 #ifndef NB_PROBES
