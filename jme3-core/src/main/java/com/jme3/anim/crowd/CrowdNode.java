@@ -40,11 +40,14 @@ import com.jme3.export.OutputCapsule;
 import com.jme3.material.MatParamOverride;
 import com.jme3.material.Material;
 import com.jme3.material.MaterialDef;
+import com.jme3.math.Vector3f;
 import com.jme3.renderer.Caps;
 import com.jme3.renderer.Limits;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
 import com.jme3.renderer.ViewPort;
+import com.jme3.renderer.queue.RenderQueue.Bucket;
+import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.GeometryGroupNode;
 import com.jme3.scene.Mesh;
@@ -93,8 +96,11 @@ import java.util.logging.Logger;
  *
  * <p>Characters that can't be drawn this way are still attached, and drawn one
  * by one. {@link #isInstanced(Spatial)} tells. This applies to morph targets,
- * other material definitions, material parameter overrides on single characters,
- * and renderers without instancing.
+ * other material definitions, mirrored scales, lights and material parameter
+ * overrides on single characters, and renderers without instancing.
+ *
+ * <p>Models can be attached to a character and detached from it at any time, for
+ * example weapons. Those without a skeleton may use any material.
  */
 public class CrowdNode extends GeometryGroupNode {
 
@@ -121,17 +127,39 @@ public class CrowdNode extends GeometryGroupNode {
     }
 
     private static final class Character {
+        final Spatial spatial;
         final List<CrowdMember> members = new ArrayList<>();
-        final List<CrowdPart> parts = new ArrayList<>();
+        /**
+         * All geometries in scene order, including those without a part, which
+         * draw themselves.
+         */
+        final List<Geometry> geometries = new ArrayList<>();
+
+        Character(Spatial spatial) {
+            this.spatial = spatial;
+        }
     }
 
     private Map<Spatial, Character> characters = new IdentityHashMap<>();
+    /**
+     * Characters of a clone that are added as soon as the cloning is complete.
+     */
+    private List<Spatial> pendingCharacters = new ArrayList<>();
     private Map<Geometry, CrowdPart> partMap = new HashMap<>();
     private SafeArrayList<CrowdMember> members = new SafeArrayList<>(CrowdMember.class);
     private SafeArrayList<CrowdGeometry> groups = new SafeArrayList<>(CrowdGeometry.class);
+    /**
+     * How many parts use each mesh.
+     */
+    private Map<Mesh, Integer> meshUsers = new IdentityHashMap<>();
     private JointPalette palette = new JointPalette();
     private PaletteAccess paletteAccess = PaletteAccess.Auto;
     private boolean posesNeedUpdate = false;
+    /**
+     * Until the first rendering tells what the renderer supports, use what works
+     * everywhere. The crowd may cast shadows before a camera sees it.
+     */
+    private boolean textureUsed = true;
     /**
      * False once a renderer without instancing was found.
      */
@@ -197,6 +225,7 @@ public class CrowdNode extends GeometryGroupNode {
      * draws itself, because it can't be instanced
      */
     public boolean addCharacter(Spatial character) {
+        addPendingCharacters();
         if (characters.containsKey(character)) {
             return true;
         }
@@ -208,19 +237,25 @@ public class CrowdNode extends GeometryGroupNode {
         }
 
         Map<Geometry, SkinningControl> geometries = new IdentityHashMap<>();
-        List<Geometry> order = new ArrayList<>();
-        String problem = collect(character, null, geometries, order);
+        Character entry = new Character(character);
+        String problem = collect(character, null, geometries, entry.geometries);
         if (problem == null && geometries.isEmpty()) {
-            problem = "it has no geometry";
+            problem = "it has no geometry that can be instanced";
         }
         if (problem != null) {
             logger.log(Level.WARNING, "{0} is not instanced because {1}.", new Object[]{character, problem});
             return false;
         }
+        register(entry, geometries);
+        return true;
+    }
 
-        Character entry = new Character();
+    private void register(Character entry, Map<Geometry, SkinningControl> geometries) {
         Map<SkinningControl, CrowdMember> memberMap = new IdentityHashMap<>();
-        for (Geometry geometry : order) {
+        for (Geometry geometry : entry.geometries) {
+            if (!geometries.containsKey(geometry)) {
+                continue;
+            }
             SkinningControl skinning = geometries.get(geometry);
             CrowdMember member = null;
             if (skinning != null) {
@@ -236,10 +271,10 @@ public class CrowdNode extends GeometryGroupNode {
             if (member != null) {
                 member.parts.add(part);
             }
-            entry.parts.add(part);
             findGroup(geometry, member != null).add(part);
             geometry.associateWithGroupNode(this, 0);
             partMap.put(geometry, part);
+            meshUsers.merge(part.mesh, 1, Integer::sum);
         }
         for (CrowdMember member : entry.members) {
             // The character may be drawn before the next update.
@@ -248,8 +283,7 @@ public class CrowdNode extends GeometryGroupNode {
         }
         members.addAll(entry.members);
         palette.setUpdateNeeded();
-        characters.put(character, entry);
-        return true;
+        characters.put(entry.spatial, entry);
     }
 
     /**
@@ -260,20 +294,24 @@ public class CrowdNode extends GeometryGroupNode {
      * @return true if it was part of the crowd, otherwise false
      */
     public boolean removeCharacter(Spatial character) {
-        Character entry = characters.remove(character);
+        addPendingCharacters();
+        Character entry = characters.get(character);
         if (entry == null) {
             return false;
         }
-        for (CrowdPart part : entry.parts) {
-            if (part.group == null) {
-                continue; // detached from the character earlier
-            }
-            CrowdGeometry group = part.group;
-            removePart(part);
-            part.geometry.unassociateFromGroupNode();
-            if (part.member != null && isMeshShared(part.geometry, group)) {
-                // Software skinning would deform the other characters too.
-                part.geometry.setMesh(part.geometry.getMesh().cloneForAnim());
+        unregister(entry);
+        for (Geometry geometry : entry.geometries) {
+            stopSharingMesh(geometry);
+        }
+        return true;
+    }
+
+    private void unregister(Character entry) {
+        characters.remove(entry.spatial);
+        for (Geometry geometry : entry.geometries) {
+            if (partMap.containsKey(geometry)) {
+                // Calls onGeometryUnassociated().
+                geometry.unassociateFromGroupNode();
             }
         }
         for (CrowdMember member : entry.members) {
@@ -281,11 +319,96 @@ public class CrowdNode extends GeometryGroupNode {
             member.dispose();
             members.remove(member);
         }
-        return true;
     }
 
-    private boolean isMeshShared(Geometry geometry, CrowdGeometry group) {
-        return !group.isEmpty() && geometry.getMesh() == group.getMesh();
+    /**
+     * Software skinning writes to the mesh. Without a copy, that would deform
+     * the characters that still use it.
+     */
+    private void stopSharingMesh(Geometry geometry) {
+        Mesh mesh = geometry.getMesh();
+        if (mesh != null && mesh.isAnimated() && meshUsers.containsKey(mesh)) {
+            geometry.setMesh(mesh.cloneForAnim());
+        }
+    }
+
+    /**
+     * Looks for changes that no callback reports: models that were attached to
+     * a character or detached from it, and new settings.
+     */
+    private void updateCharacter(Character entry) {
+        if (checkNextGeometries(entry, entry.spatial, getShadowMode(), getQueueBucket(), 0)
+                != entry.geometries.size()) {
+            rebuild(entry);
+        }
+    }
+
+    /**
+     * Compares a branch of a character with the geometries that are known.
+     *
+     * @param next the position of the first geometry of the branch in the list
+     * @return the position after the branch, or -1 if something changed
+     */
+    private int checkNextGeometries(Character entry, Spatial spatial, ShadowMode parentShadows,
+            Bucket parentBucket, int next) {
+        if (spatial.getLocalLightList().size() > 0 || hasOverrides(spatial)) {
+            return -1;
+        }
+        ShadowMode shadows = spatial.getLocalShadowMode();
+        if (shadows == ShadowMode.Inherit) {
+            shadows = parentShadows;
+        }
+        Bucket bucket = spatial.getLocalQueueBucket();
+        if (bucket == Bucket.Inherit) {
+            bucket = parentBucket;
+        }
+        if (spatial instanceof Node) {
+            for (Spatial child : ((Node) spatial).getChildren()) {
+                next = checkNextGeometries(entry, child, shadows, bucket, next);
+                if (next < 0) {
+                    return -1;
+                }
+            }
+            return next;
+        }
+        if (!(spatial instanceof Geometry)) {
+            return next;
+        }
+        if (next >= entry.geometries.size() || entry.geometries.get(next) != spatial) {
+            return -1;
+        }
+        Geometry geometry = (Geometry) spatial;
+        CrowdPart part = partMap.get(geometry);
+        if (part != null) {
+            if (isMirrored(geometry)) {
+                return -1;
+            }
+            if (!part.group.isSameState(shadows, bucket, geometry.getLodLevel())) {
+                changeGroup(part);
+            }
+        }
+        return next + 1;
+    }
+
+    /**
+     * Registers a character again after its scene graph changed.
+     */
+    private void rebuild(Character entry) {
+        Character updated = new Character(entry.spatial);
+        Map<Geometry, SkinningControl> geometries = new IdentityHashMap<>();
+        String problem = collect(entry.spatial, null, geometries, updated.geometries);
+        unregister(entry);
+        if (problem == null && !geometries.isEmpty()) {
+            register(updated, geometries);
+        } else {
+            logger.log(Level.WARNING, "{0} is no longer instanced because {1}.",
+                    new Object[]{entry.spatial, problem == null ? "it has no geometry left" : problem});
+        }
+        for (Geometry geometry : entry.geometries) {
+            if (!partMap.containsKey(geometry)) {
+                stopSharingMesh(geometry);
+            }
+        }
     }
 
     /**
@@ -296,6 +419,7 @@ public class CrowdNode extends GeometryGroupNode {
      * was never added
      */
     public boolean isInstanced(Spatial character) {
+        addPendingCharacters();
         return characters.containsKey(character);
     }
 
@@ -303,6 +427,7 @@ public class CrowdNode extends GeometryGroupNode {
      * @return the number of characters that the crowd draws
      */
     public int getNumCharacters() {
+        addPendingCharacters();
         return characters.size();
     }
 
@@ -313,6 +438,7 @@ public class CrowdNode extends GeometryGroupNode {
      * @param character a character of this crowd
      */
     public void resetMotion(Spatial character) {
+        addPendingCharacters();
         Character entry = characters.get(character);
         if (entry != null) {
             for (CrowdMember member : entry.members) {
@@ -331,7 +457,6 @@ public class CrowdNode extends GeometryGroupNode {
             throw new IllegalArgumentException("paletteAccess cannot be null");
         }
         this.paletteAccess = paletteAccess;
-        palette.setUpdateNeeded();
     }
 
     /**
@@ -351,8 +476,12 @@ public class CrowdNode extends GeometryGroupNode {
     }
 
     /**
-     * Collects the geometries of a character in scene order.
+     * Collects the geometries of a character.
      *
+     * @param skinning the control that deforms the meshes below the spatial
+     * @param geometries stores the geometries that can be instanced, with the
+     * control that deforms them or null
+     * @param order stores all geometries in scene order
      * @return why the character can't be instanced, or null if it can
      */
     private String collect(Spatial spatial, SkinningControl skinning,
@@ -360,11 +489,11 @@ public class CrowdNode extends GeometryGroupNode {
         if (spatial.getControl(SkeletonControl.class) != null) {
             return "it uses the old animation system";
         }
-        for (MatParamOverride override : spatial.getLocalMatParamOverrides()) {
-            String name = override.getName();
-            if (!name.equals("NumberOfBones") && !name.equals("BoneMatrices")) {
-                return "it overrides the material parameter " + name;
-            }
+        if (hasOverrides(spatial)) {
+            return spatial.getName() + " overrides material parameters";
+        }
+        if (spatial.getLocalLightList().size() > 0) {
+            return spatial.getName() + " has its own lights";
         }
         SkinningControl own = spatial.getControl(SkinningControl.class);
         if (own != null) {
@@ -384,13 +513,34 @@ public class CrowdNode extends GeometryGroupNode {
             Geometry geometry = (Geometry) spatial;
             boolean skinned = geometry.getMesh() != null && geometry.getMesh().isAnimated();
             String problem = findProblem(geometry, skinned, skinning);
-            if (problem != null) {
+            order.add(geometry);
+            if (problem == null) {
+                geometries.put(geometry, skinned ? skinning : null);
+            } else if (skinned) {
                 return problem;
             }
-            geometries.put(geometry, skinned ? skinning : null);
-            order.add(geometry);
+            // Others can draw themselves, whatever the character does.
         }
         return null;
+    }
+
+    private static boolean hasOverrides(Spatial spatial) {
+        for (MatParamOverride override : spatial.getLocalMatParamOverrides().getArray()) {
+            String name = override.getName();
+            if (!name.equals("NumberOfBones") && !name.equals("BoneMatrices")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Mirrored triangles need the opposite face culling, so they can't be drawn
+     * together with others.
+     */
+    private static boolean isMirrored(Geometry geometry) {
+        Vector3f scale = geometry.getWorldScale();
+        return scale.x * scale.y * scale.z < 0f;
     }
 
     private String findProblem(Geometry geometry, boolean skinned, SkinningControl skinning) {
@@ -407,6 +557,9 @@ public class CrowdNode extends GeometryGroupNode {
         }
         if (geometry.isIgnoreTransform()) {
             return name + " ignores its transform";
+        }
+        if (isMirrored(geometry)) {
+            return name + " has a mirrored scale";
         }
         MaterialDef def = geometry.getMaterial().getMaterialDef();
         if (def.getMaterialParam("UseInstancing") == null) {
@@ -443,6 +596,7 @@ public class CrowdNode extends GeometryGroupNode {
     private void removePart(CrowdPart part) {
         CrowdGeometry group = part.group;
         partMap.remove(part.geometry);
+        meshUsers.computeIfPresent(part.mesh, (mesh, users) -> users > 1 ? users - 1 : null);
         if (part.member != null) {
             part.member.parts.remove(part);
         }
@@ -458,43 +612,70 @@ public class CrowdNode extends GeometryGroupNode {
         }
     }
 
-    private Spatial findCharacter(Geometry geometry) {
-        Spatial spatial = geometry;
-        while (spatial != null && spatial.getParent() != this) {
-            spatial = spatial.getParent();
-        }
-        return spatial;
-    }
-
     private void relocate(Geometry geometry) {
         CrowdPart part = partMap.get(geometry);
-        if (part == null) {
+        if (part == null || part.group == null) {
             return;
         }
         boolean skinned = part.member != null;
-        String problem = findProblem(geometry, skinned, skinned ? part.member.skinning : null);
-        if (problem != null || geometry.getMesh().isAnimated() != skinned) {
-            Spatial character = findCharacter(geometry);
-            logger.log(Level.WARNING, "{0} is no longer instanced because {1}.",
-                    new Object[]{character, problem == null ? "a mesh changed its type" : problem});
-            removeCharacter(character);
-            return;
+        if (geometry.getMesh() != part.mesh
+                || findProblem(geometry, skinned, skinned ? part.member.skinning : null) != null) {
+            Spatial character = geometry;
+            while (character != null && !characters.containsKey(character)) {
+                character = character.getParent();
+            }
+            if (character != null) {
+                rebuild(characters.get(character));
+            }
+        } else if (!part.group.accepts(geometry, skinned)) {
+            changeGroup(part);
         }
-        if (part.group.accepts(geometry, skinned)) {
-            return;
-        }
-        CrowdGeometry old = part.group;
-        leaveGroup(part, old);
-        findGroup(geometry, skinned).add(part);
-        if (skinned) {
+    }
+
+    private void changeGroup(CrowdPart part) {
+        leaveGroup(part, part.group);
+        findGroup(part.geometry, part.member != null).add(part);
+        if (part.member != null) {
             part.updateModelBound();
+        }
+    }
+
+    private void addPendingCharacters() {
+        if (pendingCharacters.isEmpty()) {
+            return;
+        }
+        ungroupPendingCharacters();
+        List<Spatial> pending = pendingCharacters;
+        pendingCharacters = new ArrayList<>();
+        for (Spatial character : pending) {
+            if (character.getParent() == this) {
+                addCharacter(character);
+            }
+        }
+    }
+
+    /**
+     * Cloned geometries refer to the group node, but no group draws them yet.
+     */
+    private void ungroupPendingCharacters() {
+        for (Spatial character : pendingCharacters) {
+            character.depthFirstTraversal(spatial -> {
+                if (spatial instanceof Geometry && ((Geometry) spatial).isGrouped()) {
+                    ((Geometry) spatial).unassociateFromGroupNode();
+                }
+            });
         }
     }
 
     @Override
     public void updateLogicalState(float tpf) {
+        addPendingCharacters();
         super.updateLogicalState(tpf);
         posesNeedUpdate = true;
+        // Not in updateGeometricState(), where the scene graph must not change.
+        for (Character character : characters.values().toArray(new Character[0])) {
+            updateCharacter(character);
+        }
         // Also makes sure that updateGeometricState() gets here.
         for (CrowdGeometry group : groups.getArray()) {
             group.refreshBound();
@@ -503,6 +684,8 @@ public class CrowdNode extends GeometryGroupNode {
 
     @Override
     public void updateGeometricState() {
+        // Without a logical update, they draw themselves.
+        ungroupPendingCharacters();
         if (posesNeedUpdate) {
             // All controls are done now, so the armatures have their final pose.
             posesNeedUpdate = false;
@@ -512,6 +695,11 @@ public class CrowdNode extends GeometryGroupNode {
             palette.setUpdateNeeded();
         }
         super.updateGeometricState();
+        palette.flush();
+        for (CrowdGeometry group : groups.getArray()) {
+            group.setPalette(palette, textureUsed);
+            group.beginFrame();
+        }
     }
 
     @Override
@@ -523,10 +711,9 @@ public class CrowdNode extends GeometryGroupNode {
             stopInstancing();
             return;
         }
-        boolean useTexture = isTextureUsed(renderer);
-        palette.flush(useTexture);
+        textureUsed = isTextureUsed(renderer);
         for (CrowdGeometry group : groups.getArray()) {
-            group.setPalette(palette, useTexture);
+            group.setPalette(palette, textureUsed);
             group.updateInstances(vp.getCamera());
         }
     }
@@ -556,6 +743,12 @@ public class CrowdNode extends GeometryGroupNode {
         for (Spatial character : new ArrayList<>(characters.keySet())) {
             removeCharacter(character);
         }
+        // Rendering has started already and expects an updated scene.
+        Spatial root = this;
+        while (root.getParent() != null) {
+            root = root.getParent();
+        }
+        root.updateGeometricState();
     }
 
     @Override
@@ -584,6 +777,7 @@ public class CrowdNode extends GeometryGroupNode {
      * is freed by garbage collection. Removes all characters first.
      */
     public void dispose() {
+        addPendingCharacters();
         for (Spatial character : new ArrayList<>(characters.keySet())) {
             removeCharacter(character);
         }
@@ -637,7 +831,7 @@ public class CrowdNode extends GeometryGroupNode {
      */
     @Override
     public void cloneFields(Cloner cloner, Object original) {
-        List<Spatial> originalCharacters = new ArrayList<>();
+        List<Spatial> originalCharacters = new ArrayList<>(pendingCharacters);
         for (Spatial child : children.getArray()) {
             if (characters.containsKey(child)) {
                 originalCharacters.add(child);
@@ -649,23 +843,22 @@ public class CrowdNode extends GeometryGroupNode {
         partMap = new HashMap<>();
         members = new SafeArrayList<>(CrowdMember.class);
         groups = new SafeArrayList<>(CrowdGeometry.class);
+        meshUsers = new IdentityHashMap<>();
+        pendingCharacters = new ArrayList<>();
         palette = new JointPalette();
+        posesNeedUpdate = false;
 
         super.cloneFields(cloner, original);
 
         for (Spatial character : originalCharacters) {
-            Spatial clone = cloner.clone(character);
-            clone.depthFirstTraversal(spatial -> {
-                if (spatial instanceof Geometry) {
-                    ((Geometry) spatial).unassociateFromGroupNode();
-                }
-            });
-            addCharacter(clone);
+            // It may be incomplete, for example if the cloning started there.
+            pendingCharacters.add(cloner.clone(character));
         }
     }
 
     @Override
     public void write(JmeExporter ex) throws IOException {
+        addPendingCharacters();
         SafeArrayList<Spatial> allChildren = children;
         children = getChildrenWithoutGroups();
         try {

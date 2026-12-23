@@ -39,6 +39,7 @@ import com.jme3.asset.AssetManager;
 import com.jme3.asset.DesktopAssetManager;
 import com.jme3.bounding.BoundingBox;
 import com.jme3.export.binary.BinaryExporter;
+import com.jme3.light.AmbientLight;
 import com.jme3.material.MatParamOverride;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
@@ -47,15 +48,26 @@ import com.jme3.math.Matrix4f;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
+import com.jme3.renderer.Caps;
+import com.jme3.renderer.RenderManager;
+import com.jme3.renderer.ViewPort;
+import com.jme3.renderer.queue.RenderQueue;
+import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
+import com.jme3.scene.UserData;
 import com.jme3.scene.VertexBuffer;
+import com.jme3.scene.control.AbstractControl;
 import com.jme3.scene.instancing.InstancedGeometry;
+import com.jme3.scene.shape.Box;
 import com.jme3.shader.VarType;
 import com.jme3.system.JmeSystem;
+import com.jme3.system.NullRenderer;
+import com.jme3.util.clone.Cloner;
 import java.nio.FloatBuffer;
+import java.util.EnumSet;
 import java.util.Random;
 import org.junit.jupiter.api.Test;
 
@@ -376,7 +388,7 @@ public class CrowdNodeTest {
     public void testDetachPartOfACharacter() {
         CrowdNode crowd = new CrowdNode("crowd");
         Node character = createCharacter();
-        Geometry hat = new Geometry("hat", new com.jme3.scene.shape.Box(1f, 1f, 1f));
+        Geometry hat = new Geometry("hat", new Box(1f, 1f, 1f));
         hat.setMaterial(createMaterial(ColorRGBA.Green));
         character.attachChild(hat);
         crowd.addCharacter(character);
@@ -452,5 +464,310 @@ public class CrowdNodeTest {
         update(crowd);
         assertWorkingCopy(crowd, BinaryExporter.saveAndLoad(assetManager, crowd));
         assertNotNull(findInstances(crowd, 0));
+    }
+
+    private static Geometry createSword(Material material) {
+        Geometry sword = new Geometry("sword", new Box(1f, 1f, 1f));
+        sword.setMaterial(material);
+        return sword;
+    }
+
+    @Test
+    public void testSettingsChangeAfterwards() {
+        CrowdNode crowd = new CrowdNode("crowd");
+        Node character = createCharacter();
+        crowd.addCharacter(character);
+        Node root = new Node("root");
+        root.attachChild(crowd);
+        update(root);
+        assertEquals(ShadowMode.Off, findInstances(crowd, 0).getShadowMode());
+
+        // Settings of the character, of the crowd and of its parent.
+        character.setShadowMode(ShadowMode.Cast);
+        update(root);
+        assertEquals(ShadowMode.Cast, findInstances(crowd, 0).getShadowMode());
+        character.setShadowMode(ShadowMode.Inherit);
+        crowd.setShadowMode(ShadowMode.Receive);
+        update(root);
+        assertEquals(ShadowMode.Receive, findInstances(crowd, 0).getShadowMode());
+        crowd.setShadowMode(ShadowMode.Inherit);
+        root.setShadowMode(ShadowMode.CastAndReceive);
+        root.setQueueBucket(RenderQueue.Bucket.Transparent);
+        update(root);
+        assertEquals(ShadowMode.CastAndReceive, findInstances(crowd, 0).getShadowMode());
+        assertEquals(RenderQueue.Bucket.Transparent, findInstances(crowd, 0).getQueueBucket());
+        assertNull(findInstances(crowd, 1));
+    }
+
+    @Test
+    public void testAttachAndDetachModels() {
+        CrowdNode crowd = new CrowdNode("crowd");
+        Node character = createCharacter();
+        crowd.addCharacter(character);
+        update(crowd);
+
+        Node hand = new Node("hand");
+        Geometry sword = createSword(createMaterial(ColorRGBA.Green));
+        hand.attachChild(sword);
+        character.attachChild(hand);
+        update(crowd);
+        assertTrue(sword.isGrouped());
+        assertNotNull(findInstances(crowd, 1));
+
+        // The sword has no part in this call.
+        hand.removeFromParent();
+        update(crowd);
+        assertFalse(sword.isGrouped());
+        assertNull(findInstances(crowd, 1));
+        assertTrue(crowd.isInstanced(character));
+
+        // An animated model with its own skeleton.
+        Node pet = createCharacter();
+        character.attachChild(pet);
+        update(crowd);
+        assertTrue(pet.getControl(SkinningControl.class).isExternalSkinning());
+        assertTrue(((Geometry) pet.getChild(0)).isGrouped());
+        pet.removeFromParent();
+        update(crowd);
+        assertFalse(pet.getControl(SkinningControl.class).isExternalSkinning());
+    }
+
+    @Test
+    public void testRigidModelsMayDrawThemselves() {
+        CrowdNode crowd = new CrowdNode("crowd");
+        Node character = createCharacter();
+        Geometry sword = createSword(new Material(assetManager, "Common/MatDefs/Misc/Particle.j3md"));
+        character.attachChild(sword);
+        assertTrue(crowd.addCharacter(character));
+        assertFalse(sword.isGrouped());
+        update(crowd);
+        assertTrue(crowd.isInstanced(character));
+        assertNull(findInstances(crowd, 1));
+    }
+
+    @Test
+    public void testLightsAndMirroredScales() {
+        CrowdNode crowd = new CrowdNode("crowd");
+        Node lit = createCharacter();
+        Node mirrored = createCharacter();
+        crowd.addCharacter(lit);
+        crowd.addCharacter(mirrored);
+        Node mirroredBefore = createCharacter();
+        mirroredBefore.setLocalScale(1f, 1f, -1f);
+        assertFalse(crowd.addCharacter(mirroredBefore));
+
+        lit.addLight(new AmbientLight());
+        update(crowd);
+        assertFalse(crowd.isInstanced(lit));
+        assertTrue(crowd.isInstanced(mirrored));
+        mirrored.setLocalScale(-1f, 1f, 1f);
+        update(crowd);
+        assertFalse(crowd.isInstanced(mirrored));
+    }
+
+    @Test
+    public void testMeshSharedAcrossDraws() {
+        Node model = createCharacter();
+        CrowdNode crowd = new CrowdNode("crowd");
+        Node red = (Node) CrowdNode.cloneCharacter(model);
+        Node blue = (Node) CrowdNode.cloneCharacter(model);
+        ((Geometry) blue.getChild(0)).setMaterial(createMaterial(ColorRGBA.Blue));
+        crowd.addCharacter(red);
+        crowd.addCharacter(blue);
+        assertNotNull(findInstances(crowd, 1));
+        crowd.removeCharacter(blue);
+        assertNotSame(((Geometry) red.getChild(0)).getMesh(), ((Geometry) blue.getChild(0)).getMesh());
+    }
+
+    @Test
+    public void testMeshesWithDifferentBuffers() {
+        Node model = createCharacter();
+        CrowdNode crowd = new CrowdNode("crowd");
+        Node a = (Node) model.clone();
+        Node b = (Node) model.clone();
+        ((Geometry) b.getChild(0)).getMesh().setBuffer(VertexBuffer.Type.TexCoord2, 2,
+                new float[NUM_VERTICES * 2]);
+        crowd.addCharacter(a);
+        crowd.addCharacter(b);
+        assertNotNull(findInstances(crowd, 1));
+    }
+
+    /**
+     * The shadow renderers write to the material of the first character.
+     */
+    @Test
+    public void testShadowParametersDoNotSplitTheCrowd() {
+        Node model = createCharacter();
+        Node a = (Node) model.clone();
+        Node b = (Node) model.clone();
+        CrowdNode crowd = new CrowdNode("crowd");
+        crowd.addCharacter(a);
+        Material material = findInstances(crowd, 0).getMaterial();
+        material.setFloat("ShadowMapSize", 512f);
+        material.setInt("FilterMode", 2);
+        material.setMatrix4("LightViewProjectionMatrix0", new Matrix4f());
+        assertTrue(crowd.addCharacter(b));
+        assertNotSame(material, ((Geometry) b.getChild(0)).getMaterial());
+        assertNull(findInstances(crowd, 1));
+
+        // Everything else still counts.
+        Node c = (Node) model.clone();
+        ((Geometry) c.getChild(0)).getMaterial().setFloat("AlphaDiscardThreshold", 0.5f);
+        crowd.addCharacter(c);
+        assertNotNull(findInstances(crowd, 1));
+        Node d = (Node) model.clone();
+        ((Geometry) d.getChild(0)).getMaterial().getAdditionalRenderState().setWireframe(true);
+        crowd.addCharacter(d);
+        assertNotNull(findInstances(crowd, 2));
+    }
+
+    @Test
+    public void testPhysicsIgnoresTheDraws() {
+        CrowdNode crowd = createCrowd();
+        assertEquals(Boolean.TRUE, findInstances(crowd, 0).getUserData(UserData.JME_PHYSICSIGNORE));
+    }
+
+    private static Camera createCamera(float x) {
+        Camera camera = new Camera(100, 100);
+        camera.setFrustumPerspective(45f, 1f, 0.1f, 1000f);
+        camera.setLocation(new Vector3f(x, 0f, 10f));
+        camera.lookAt(new Vector3f(x, 0f, 0f), Vector3f.UNIT_Y);
+        return camera;
+    }
+
+    private static CrowdNode createWideCrowd(Node model) {
+        CrowdNode crowd = new CrowdNode("crowd");
+        for (int i = 0; i < 3; i++) {
+            Spatial character = model.clone();
+            character.setLocalTranslation(i * 100f, 0f, 0f);
+            crowd.addCharacter(character);
+        }
+        return crowd;
+    }
+
+    /**
+     * A reflection is collected after the main view and drawn before it.
+     */
+    @Test
+    public void testSecondViewKeepsTheInstancesOfTheFirst() {
+        CrowdNode crowd = createWideCrowd(createCharacter());
+        update(crowd);
+        InstancedGeometry instances = findInstances(crowd, 0);
+        FloatBuffer transforms = (FloatBuffer) instances.getTransformUserInstanceData().getData();
+        instances.updateInstances(createCamera(200f));
+        assertEquals(1, instances.getNumVisibleInstances());
+        assertEquals(200f, transforms.get(12));
+        instances.updateInstances(createCamera(0f));
+        assertEquals(2, instances.getNumVisibleInstances());
+        assertEquals(200f, transforms.get(12));
+        assertEquals(0f, transforms.get(16 + 12));
+        assertEquals(32, transforms.limit());
+        instances.updateInstances(createCamera(200f));
+        assertEquals(2, instances.getNumVisibleInstances());
+
+        update(crowd);
+        instances.updateInstances(createCamera(0f));
+        assertEquals(1, instances.getNumVisibleInstances());
+        assertEquals(0f, transforms.get(12));
+    }
+
+    private static final class LimitedRenderer extends NullRenderer {
+        private final EnumSet<Caps> caps;
+
+        LimitedRenderer(EnumSet<Caps> caps) {
+            this.caps = caps;
+        }
+
+        @Override
+        public EnumSet<Caps> getCaps() {
+            return caps;
+        }
+    }
+
+    @Test
+    public void testShadowsOfACrowdOutsideOfTheView() {
+        CrowdNode crowd = createWideCrowd(createCharacter());
+        crowd.setShadowMode(ShadowMode.Cast);
+        update(crowd);
+        Spatial character = crowd.getChild("character");
+        crowd.removeCharacter(character);
+        crowd.addCharacter(character);
+        RenderManager renderManager = new RenderManager(new LimitedRenderer(EnumSet.of(Caps.MeshInstancing)));
+        ViewPort viewPort = renderManager.createMainView("main", createCamera(-1000f));
+        viewPort.attachScene(crowd);
+
+        update(crowd);
+        renderManager.renderScene(crowd, viewPort);
+        InstancedGeometry instances = findInstances(crowd, 0);
+        assertEquals(3, instances.getNumVisibleInstances());
+        crowd.move(0f, 5f, 0f);
+        bend(character, 1f);
+        update(crowd);
+        renderManager.renderScene(crowd, viewPort);
+        FloatBuffer transforms = (FloatBuffer) instances.getTransformUserInstanceData().getData();
+        assertEquals(5f, transforms.get(13));
+        assertPose(character, crowd.getJointPalette(), readPoses(instances, 2)[0]);
+    }
+
+    @Test
+    public void testRendererWithoutInstancing() {
+        CrowdNode crowd = createWideCrowd(createCharacter());
+        Node root = new Node("root");
+        root.attachChild(crowd);
+        RenderManager renderManager = new RenderManager(new LimitedRenderer(EnumSet.complementOf(EnumSet.of(Caps.MeshInstancing))));
+        ViewPort viewPort = renderManager.createMainView("main", createCamera(0f));
+        viewPort.attachScene(root);
+        update(root);
+        for (int frame = 0; frame < 2; frame++) {
+            renderManager.renderScene(root, viewPort);
+            assertEquals(0, crowd.getNumCharacters());
+            assertNull(findInstances(crowd, 0));
+            assertEquals(1, viewPort.getQueue().getList(RenderQueue.Bucket.Opaque).size());
+            viewPort.getQueue().clear();
+            // A second view of the same frame.
+            renderManager.renderScene(root, viewPort);
+            viewPort.getQueue().clear();
+            update(root);
+        }
+    }
+
+    private static final class Follower extends AbstractControl {
+        private Spatial target;
+
+        @Override
+        protected void controlUpdate(float tpf) {
+        }
+
+        @Override
+        protected void controlRender(RenderManager rm, ViewPort vp) {
+        }
+
+        @Override
+        public void cloneFields(Cloner cloner, Object original) {
+            // Reaches the character before its crowd.
+            target = cloner.clone(target);
+            super.cloneFields(cloner, original);
+        }
+    }
+
+    @Test
+    public void testCloneThatStartsAtACharacter() {
+        CrowdNode crowd = createCrowd();
+        Node root = new Node("root");
+        Follower follower = new Follower();
+        follower.target = crowd.getChild("character");
+        Node camera = new Node("camera");
+        camera.addControl(follower);
+        root.attachChild(camera);
+        root.attachChild(crowd);
+        update(root);
+
+        Node copy = (Node) root.clone();
+        assertEquals(2, crowd.getNumCharacters());
+        assertTrue(((Geometry) ((Node) follower.target).getChild(0)).isGrouped());
+        CrowdNode crowdCopy = (CrowdNode) copy.getChild("crowd");
+        assertSame(crowdCopy, copy.getChild("camera").getControl(Follower.class).target.getParent());
+        update(copy);
+        assertWorkingCopy(crowd, crowdCopy);
     }
 }

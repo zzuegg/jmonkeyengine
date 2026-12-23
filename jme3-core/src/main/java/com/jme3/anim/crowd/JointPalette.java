@@ -38,6 +38,7 @@ import com.jme3.texture.Texture;
 import com.jme3.texture.Texture2D;
 import com.jme3.texture.image.ColorSpace;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -197,22 +198,21 @@ public final class JointPalette {
     }
 
     /**
-     * Passes pending changes on to the buffer object or the texture, whichever
-     * the shaders use.
+     * Passes pending changes on to the buffer object and the texture. The
+     * renderer uploads only the one that the shaders use.
      */
-    void flush(boolean useTexture) {
+    void flush() {
         if (!updateNeeded) {
             return;
         }
         updateNeeded = false;
-        if (useTexture) {
-            getTexture().getImage().setUpdateNeeded();
-        } else {
-            // Upload the part in use only.
-            ByteBuffer data = bufferObject.getData();
-            data.limit(Math.max(1, size) * BYTES_PER_JOINT);
-            bufferObject.setUpdateNeeded();
+        if (texture != null) {
+            texture.getImage().setUpdateNeeded();
         }
+        // Upload the part in use only.
+        ByteBuffer data = bufferObject.getData();
+        data.limit(Math.max(1, size) * BYTES_PER_JOINT);
+        bufferObject.setUpdateNeeded();
     }
 
     /**
@@ -248,7 +248,8 @@ public final class JointPalette {
         Image image = texture.getImage();
         image.setWidth(TEXTURE_WIDTH);
         image.setHeight(capacity / JOINTS_PER_TEXTURE_ROW);
-        ByteBuffer data = bufferObject.getData();
+        // Has its own limit, because the texture is always uploaded as a whole.
+        ByteBuffer data = bufferObject.getData().duplicate().order(ByteOrder.nativeOrder());
         data.clear();
         image.setData(data);
     }

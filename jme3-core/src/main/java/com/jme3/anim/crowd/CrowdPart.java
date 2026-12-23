@@ -34,6 +34,7 @@ package com.jme3.anim.crowd;
 import com.jme3.bounding.BoundingBox;
 import com.jme3.bounding.BoundingVolume;
 import com.jme3.scene.Geometry;
+import com.jme3.scene.Mesh;
 
 /**
  * One geometry of one character.
@@ -45,17 +46,26 @@ final class CrowdPart {
      * The armature that deforms the geometry, or null for rigid geometries.
      */
     final CrowdMember member;
+    /**
+     * The mesh that is counted as in use, even if the geometry has a new one.
+     */
+    final Mesh mesh;
     CrowdGeometry group;
     /**
      * The position in the list of the group.
      */
     int index;
+    /**
+     * True if the instance data of the current frame contains this part.
+     */
+    boolean included;
     private final BoundingBox modelBound;
     private BoundingVolume worldBound;
 
     CrowdPart(Geometry geometry, CrowdMember member) {
         this.geometry = geometry;
         this.member = member;
+        this.mesh = geometry.getMesh();
         this.modelBound = member == null ? null : new BoundingBox();
     }
 

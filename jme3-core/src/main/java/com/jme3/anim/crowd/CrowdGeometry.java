@@ -33,21 +33,30 @@ package com.jme3.anim.crowd;
 
 import com.jme3.bounding.BoundingBox;
 import com.jme3.bounding.BoundingVolume;
+import com.jme3.material.MatParam;
 import com.jme3.material.MatParamOverride;
+import com.jme3.material.Material;
+import com.jme3.material.Technique;
+import com.jme3.material.TechniqueDef;
 import com.jme3.math.Matrix4f;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
+import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
+import com.jme3.scene.UserData;
 import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.instancing.InstancedGeometry;
 import com.jme3.shader.VarType;
 import com.jme3.util.BufferUtils;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Draws one mesh of all characters of a {@link CrowdNode} in one call.
@@ -56,6 +65,13 @@ class CrowdGeometry extends InstancedGeometry {
 
     private static final int TRANSFORM_SIZE = 16;
     private static final int SKIN_SIZE = 4;
+    /**
+     * Set by the subclasses of AbstractShadowRenderer, beside the shadow maps
+     * and their matrices.
+     */
+    private static final Set<String> SHADOW_PARAMS = new HashSet<>(Arrays.asList("HardwareShadows",
+            "FilterMode", "PCFEdge", "ShadowIntensity", "BackfaceShadows", "FadeInfo", "Splits",
+            "LightDir", "LightPos"));
 
     private final List<CrowdPart> parts = new ArrayList<>();
     private final float[] transform = new float[TRANSFORM_SIZE];
@@ -81,6 +97,7 @@ class CrowdGeometry extends InstancedGeometry {
         }
         setQueueBucket(first.getQueueBucket());
         setShadowMode(first.getShadowMode());
+        setUserData(UserData.JME_PHYSICSIGNORE, true);
         addMatParamOverride(new MatParamOverride(VarType.Boolean, "UseInstancing", true));
 
         if (skinned) {
@@ -112,11 +129,50 @@ class CrowdGeometry extends InstancedGeometry {
      */
     boolean accepts(Geometry geometry, boolean skinned) {
         return skinned == (jointBounds != null)
-                && geometry.getLodLevel() == getLodLevel()
-                && geometry.getQueueBucket() == getQueueBucket()
-                && geometry.getShadowMode() == getShadowMode()
+                && isSameState(geometry.getShadowMode(), geometry.getQueueBucket(), geometry.getLodLevel())
                 && isSameMesh(geometry.getMesh(), mesh)
-                && (geometry.getMaterial() == material || geometry.getMaterial().contentEquals(material));
+                && isSameMaterial(geometry.getMaterial(), material);
+    }
+
+    /**
+     * Tests the settings that can change without any notice.
+     */
+    boolean isSameState(ShadowMode shadows, Bucket bucket, int lodLevel) {
+        return shadows == getShadowMode() && bucket == getQueueBucket() && lodLevel == getLodLevel();
+    }
+
+    /**
+     * Compares two materials, except for the parameters that the shadow
+     * renderers write into the materials that they draw.
+     */
+    private static boolean isSameMaterial(Material a, Material b) {
+        if (a == b) {
+            return true;
+        }
+        return a.getMaterialDef() == b.getMaterialDef()
+                && getTechniqueName(a).equals(getTechniqueName(b))
+                && a.getAdditionalRenderState().equals(b.getAdditionalRenderState())
+                && containsParams(a, b)
+                && containsParams(b, a);
+    }
+
+    private static String getTechniqueName(Material material) {
+        Technique technique = material.getActiveTechnique();
+        return technique == null ? TechniqueDef.DEFAULT_TECHNIQUE_NAME : technique.getDef().getName();
+    }
+
+    private static boolean containsParams(Material material, Material other) {
+        for (MatParam param : other.getParams()) {
+            if (!isShadowParam(param.getName()) && !param.equals(material.getParam(param.getName()))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isShadowParam(String name) {
+        return SHADOW_PARAMS.contains(name) || name.startsWith("ShadowMap")
+                || name.startsWith("LightViewProjectionMatrix");
     }
 
     /**
@@ -127,25 +183,40 @@ class CrowdGeometry extends InstancedGeometry {
         if (a == b) {
             return true;
         }
-        VertexBuffer bindPose = a.getBuffer(VertexBuffer.Type.BindPosePosition);
-        return bindPose != null
-                && bindPose == b.getBuffer(VertexBuffer.Type.BindPosePosition)
-                && isSameBuffer(a, b, VertexBuffer.Type.Index)
-                && isSameBuffer(a, b, VertexBuffer.Type.BoneIndex)
-                && isSameBuffer(a, b, VertexBuffer.Type.BoneWeight)
-                && isSameBuffer(a, b, VertexBuffer.Type.TexCoord)
-                && isSameBuffer(a, b, VertexBuffer.Type.Color)
-                && a.getMode() == b.getMode();
+        if (a.getBuffer(VertexBuffer.Type.BindPosePosition) == null
+                || a.getMode() != b.getMode()
+                || a.getNumLodLevels() != b.getNumLodLevels()) {
+            return false;
+        }
+        for (int i = 0; i < a.getNumLodLevels(); i++) {
+            if (a.getLodLevel(i) != b.getLodLevel(i)) {
+                return false;
+            }
+        }
+        return containsBuffers(a, b) && containsBuffers(b, a);
     }
 
-    private static boolean isSameBuffer(Mesh a, Mesh b, VertexBuffer.Type type) {
-        return a.getBuffer(type) == b.getBuffer(type);
+    private static boolean containsBuffers(Mesh mesh, Mesh other) {
+        for (VertexBuffer buffer : other.getBufferList().getArray()) {
+            VertexBuffer.Type type = buffer.getBufferType();
+            if (type == VertexBuffer.Type.HWBoneIndex || type == VertexBuffer.Type.HWBoneWeight) {
+                continue; // copies of the other two bone buffers
+            }
+            boolean isDeformed = type == VertexBuffer.Type.Position
+                    || type == VertexBuffer.Type.Normal && other.getBuffer(VertexBuffer.Type.BindPoseNormal) != null
+                    || type == VertexBuffer.Type.Tangent && other.getBuffer(VertexBuffer.Type.BindPoseTangent) != null;
+            if (!isDeformed && mesh.getBuffer(type) != buffer) {
+                return false;
+            }
+        }
+        return true;
     }
 
     void add(CrowdPart part) {
         part.group = this;
         part.index = parts.size();
         parts.add(part);
+        clearInstances();
         if (parts.size() > getMaxNumInstances()) {
             setMaxNumInstances(getMaxNumInstances() * 2);
             if (skinData != null) {
@@ -163,6 +234,7 @@ class CrowdGeometry extends InstancedGeometry {
             last.index = part.index;
         }
         part.group = null;
+        clearInstances();
         setBoundRefresh();
     }
 
@@ -180,35 +252,69 @@ class CrowdGeometry extends InstancedGeometry {
         paletteMapParam.setEnabled(useTexture);
     }
 
+    /**
+     * Starts the instances of a new frame, after all transforms and poses were
+     * updated.
+     */
+    void beginFrame() {
+        clearInstances();
+        ShadowMode shadows = getShadowMode();
+        if (shadows == ShadowMode.Cast || shadows == ShadowMode.CastAndReceive) {
+            // The shadow passes draw the same instances as the views. They need
+            // those outside of the view too, even if no view shows the crowd.
+            updateInstances(null);
+        }
+    }
+
+    private void clearInstances() {
+        numVisible = 0;
+        for (CrowdPart part : parts) {
+            part.included = false;
+        }
+    }
+
+    /**
+     * Adds the instances that a camera sees to those of the current frame.
+     *
+     * <p>Several views may be collected before the first one is drawn, for
+     * example the main view and a reflection. So this never takes away or moves
+     * what an earlier camera needs.
+     *
+     * @param cam the camera, or null to add all instances
+     */
     @Override
     public void updateInstances(Camera cam) {
+        int numBefore = numVisible;
+        if (numBefore == parts.size()) {
+            return;
+        }
         FloatBuffer transforms = (FloatBuffer) getTransformUserInstanceData().getData();
         transforms.clear();
+        transforms.position(numBefore * TRANSFORM_SIZE);
         FloatBuffer skins = null;
         if (skinData != null) {
             skins = (FloatBuffer) skinData.getData();
             skins.clear();
+            skins.position(numBefore * SKIN_SIZE);
         }
 
-        // The shadow passes draw the same instances as the main view. If they
-        // cast shadows, those outside of the view can't be skipped.
-        ShadowMode shadows = getShadowMode();
-        boolean cull = cam != null && shadows != ShadowMode.Cast && shadows != ShadowMode.CastAndReceive;
-
-        numVisible = 0;
         int planeState = cam == null ? 0 : cam.getPlaneState();
         for (CrowdPart part : parts) {
+            if (part.included) {
+                continue;
+            }
             Geometry geometry = part.geometry;
             CullHint hint = geometry.getCullHint();
             if (hint == CullHint.Always) {
                 continue;
             }
-            if (cull && hint != CullHint.Never) {
+            if (cam != null && hint != CullHint.Never) {
                 cam.setPlaneState(0);
                 if (cam.contains(part.getWorldBound()) == Camera.FrustumIntersect.Outside) {
                     continue;
                 }
             }
+            part.included = true;
             writeTransform(geometry);
             transforms.put(transform);
             if (skins != null) {
@@ -224,10 +330,14 @@ class CrowdGeometry extends InstancedGeometry {
         }
 
         transforms.flip();
-        getTransformUserInstanceData().updateData(transforms);
         if (skins != null) {
             skins.flip();
-            skinData.updateData(skins);
+        }
+        if (numVisible != numBefore) {
+            getTransformUserInstanceData().updateData(transforms);
+            if (skins != null) {
+                skinData.updateData(skins);
+            }
         }
     }
 
