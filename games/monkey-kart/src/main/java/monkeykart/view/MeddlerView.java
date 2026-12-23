@@ -117,7 +117,7 @@ final class MeddlerView {
                 for (int z = -AROUND; z <= AROUND; z++) {
                     for (int y = 0; y < 2; y++) {
                         blocks.get(i++).setLocalTranslation((FastMath.floor(camera.x / BLOCK) + x) * BLOCK,
-                                (FastMath.floor((camera.y + fallen) / BLOCK) + y) * BLOCK - fallen,
+                                (FastMath.floor((camera.y + fallen) / BLOCK - 0.5f) + y) * BLOCK - fallen,
                                 (FastMath.floor(camera.z / BLOCK) + z) * BLOCK);
                     }
                 }

@@ -25,7 +25,7 @@ import monkeykart.view.Driver;
  * same amount for every frame, however long it takes to draw, so films are repeatable.
  *
  * <p>Options, as name=value: track, out (directory), size (1280x720), start (seconds into the
- * race), frames, every (saves each n-th frame), fps, view (chase, side, front, back, wide, above), seed,
+ * race), frames, every (how many frames pass from one picture to the next), fps, view (chase, side, front, back, wide, above), seed,
  * mode (race, heist, meddler or trial), card (the name of one that is played), mango=1 (the player gets it), records (directory), driver, ability=1 (uses it at the start), item (its name, and after
  * a colon the place of the kart that uses it), after (seconds from then to the first picture), at (road:fraction:side, where the kart is put), and page (title, driver,
  * track, cup, options, controls, pause, results, standings, podium) for the menus. The level goes from 0 to 1.

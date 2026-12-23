@@ -1391,7 +1391,13 @@ public final class Race {
         Projectile peel = new Projectile(ItemType.BANANA_PEEL, owner, null);
         peel.position.set(place);
         track.locate(place, distance, peel.place);
+        peel.dropped = true;
         projectiles.add(peel);
+    }
+
+    /** Takes away what is left of the peels from the sky. */
+    void removeDropped() {
+        projectiles.removeIf(projectile -> projectile.dropped);
     }
 
     boolean isComputer(Kart kart) {

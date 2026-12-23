@@ -101,12 +101,8 @@ final class MeddlerDisplay {
         settled = 0f;
     }
 
-    /** @return whether cards are shown at the top, so that other news need another place */
-    boolean isBusy() {
-        return isChoosing() || meddler.active() != null && settled < 1f;
-    }
-
-    private boolean isChoosing() {
+    /** @return whether the player has cards to choose from */
+    boolean isChoosing() {
         return meddler.chooser() == player;
     }
 
@@ -121,6 +117,8 @@ final class MeddlerDisplay {
     /** @param width the width of the page */
     void update(float tpf, float width) {
         float middle = width / 2f;
+        // Leaves room for the lantern on narrow screens.
+        float room = width < 1100f ? 0.84f : 1f;
         dealt = Math.min(1f, dealt + tpf * 3.5f);
         settled = Math.min(1f, settled + tpf / 2.4f);
         cards.values().forEach(card -> card.setCullHint(CullHint.Always));
@@ -134,7 +132,7 @@ final class MeddlerDisplay {
                 sizes[i] += ((isLit ? 1.14f : 0.88f) - sizes[i]) * (1f - FastMath.exp(-18f * tpf));
                 float come = FastMath.clamp(dealt * 2f - i * 0.4f, 0f, 1f);
                 float drop = (1f - come) * (1f - come) * 260f;
-                show(meddler.hand().get(i), middle + (i - 1) * SPACING, PAGE_HEIGHT - 124f + drop, sizes[i],
+                show(meddler.hand().get(i), middle + (i - 1) * SPACING * room, PAGE_HEIGHT - 124f + drop, sizes[i] * room,
                         isLit ? 1f : 0.55f, isLit ? 2f : 0f);
             }
             line = meddler.hand().get(meddler.pointer()).words;

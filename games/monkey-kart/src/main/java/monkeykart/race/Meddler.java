@@ -124,7 +124,7 @@ public final class Meddler {
     }
 
     /**
-     * Lets the item button play a card.
+     * Lets the item button play a card. Computers wait for their decision instead.
      *
      * @return whether the kart chooses now, and can't use its item
      */
@@ -132,7 +132,7 @@ public final class Meddler {
         if (kart != chooser) {
             return false;
         }
-        if (kart.input.useItem && age > LOCKED) {
+        if (kart.input.useItem && age > LOCKED && !race.isComputer(kart)) {
             play(hand.get(pointer()));
         }
         return true;
@@ -144,6 +144,7 @@ public final class Meddler {
         chooser = null;
         hand.clear();
         active = card;
+        race.removeDropped();
         race.emit(RaceEvent.Type.CARD_PLAYED, meddler, null, meddler.position, card.ordinal());
         if (card == Card.PEELS) {
             dropPeels(meddler);

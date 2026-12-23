@@ -15,6 +15,7 @@ import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
+import com.jme3.scene.SceneGraphVisitorAdapter;
 import com.jme3.scene.Spatial.CullHint;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.instancing.InstancedNode;
@@ -67,6 +68,12 @@ public final class TrackView {
     private float tide;
     private final Material ground;
     private Material heaven;
+    /** Null on tracks without bridges of planks. */
+    private final Material planks;
+    private final ColorRGBA dryPlanks;
+    private final float dryRoughness;
+    /** The color of the haze without rain. */
+    private final Map<Material, ColorRGBA> dry = new HashMap<>();
     private float wet;
 
     public TrackView(AssetManager assets, Track track) {
@@ -88,6 +95,10 @@ public final class TrackView {
             add(land, "Terrain", mesh, ground, ShadowMode.CastAndReceive);
         }
         node.attachChild(land);
+        Deck deck = theme.raised ? new Deck(assets, track, terrain) : null;
+        planks = deck == null ? null : deck.planks();
+        dryPlanks = planks == null ? null : planks.<ColorRGBA>getParamValue("BaseColor").clone();
+        dryRoughness = planks == null ? 0f : planks.<Float>getParamValue("Roughness");
         for (int road = 0; road <= track.sideRoadCount(); road++) {
             Node parent = node;
             if (isSwitched(road)) {
@@ -96,7 +107,7 @@ public final class TrackView {
                 bridges.put(road, new Bridge(parent, buildLamp(road)));
             }
             if (theme.raised) {
-                new Deck(assets, track, terrain).build(road, parent);
+                deck.build(road, parent);
             } else {
                 buildRoad(ground, road);
             }
@@ -140,6 +151,30 @@ public final class TrackView {
         sun.setColor(color(theme.sunColor).mult(theme.sunBrightness * (1f - 0.5f * wet)));
         ground.setFloat("Wet", wet);
         heaven.setFloat("Rain", wet);
+        if (dry.isEmpty()) {
+            node.depthFirstTraversal(new SceneGraphVisitorAdapter() {
+                @Override
+                public void visit(Geometry geometry) {
+                    Material material = geometry.getMaterial();
+                    if (material != null && material.getParam("FogColor") != null) {
+                        dry.put(material, material.<ColorRGBA>getParamValue("FogColor").clone());
+                    }
+                }
+            });
+        }
+        // The distance turns gray, like the sky.
+        dry.forEach((material, fog) -> {
+            float gray = 0.3f * fog.r + 0.55f * fog.g + 0.15f * fog.b;
+            ColorRGBA rain = new ColorRGBA(0.62f, 0.7f, 0.8f, 1f).multLocal(0.14f + 0.36f * gray);
+            material.setColor("FogColor", new ColorRGBA().interpolateLocal(fog, rain, 0.9f * wet));
+        });
+        if (water != null) {
+            water.getMaterial().setColor("SunColor", color(theme.sunColor).mult(1f - 0.85f * wet));
+        }
+        if (planks != null) {
+            planks.setColor("BaseColor", dryPlanks.mult(1f - 0.4f * wet));
+            planks.setFloat("Roughness", dryRoughness * (1f - 0.6f * wet));
+        }
     }
 
     private static ColorRGBA color(float[] c) {

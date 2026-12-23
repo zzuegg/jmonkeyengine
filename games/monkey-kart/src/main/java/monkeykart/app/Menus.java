@@ -627,11 +627,12 @@ public final class Menus extends BaseAppState {
             facts.add(label("Players you meet online, and the public servers that find them, see your internet address.",
                     "small", "wrap").css("width: 340sp"));
         }
-        facts.add(row(button("Back", this::showTitle),
+        Runnable back = mode == RaceSetup.Mode.HEIST || mode == RaceSetup.Mode.MEDDLER ? this::showSpecial : this::showTitle;
+        facts.add(row(button("Back", back),
                 button(isQuick ? "Find a race" : "Next", next).addClass("primary")));
         UiElement content = page("choice").add(label("Choose your driver", "heading"), row(grid, facts).css(
                 "gap: 22px; align-items: start; margin: 14px 0 0 0"));
-        open(content, this::showTitle, null);
+        open(content, back, null);
         look.accept(driver);
         ui.getInput().setFocus(buttons.get(driver.ordinal()), true);
     }

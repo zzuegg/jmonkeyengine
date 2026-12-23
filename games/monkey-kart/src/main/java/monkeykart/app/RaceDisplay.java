@@ -496,8 +496,8 @@ final class RaceDisplay {
             show(nextMessages.poll());
         }
         message.setCullHint(messageTime > 0f ? CullHint.Never : CullHint.Always);
-        boolean isLower = meddler != null && meddler.isBusy();
-        center(message, isLower ? 420f : heist == null ? 520f : 572f, 1f);
+        // Below the cards of a race with cards.
+        center(message, meddler != null ? 420f - 160f * (textScale - 1f) : heist == null ? 520f : 572f, 1f);
         message.setAlpha(FastMath.clamp(messageTime * 3f, 0f, 1f));
 
         countAge += tpf;
@@ -562,7 +562,9 @@ final class RaceDisplay {
                 PAGE_HEIGHT - 142f - LANTERN_HEIGHT * (grow - 1f) / 2f, 0f);
         String button = ready ? controls.nameOf(KartAction.ABILITY, "") : "";
         abilityName.setText(button.isEmpty() ? player.ability.label : button + ": " + player.ability.label);
-        abilityName.setCullHint(ready || active ? CullHint.Never : CullHint.Always);
+        // The cards need its place.
+        boolean isChoosing = meddler != null && meddler.isChoosing();
+        abilityName.setCullHint((ready || active) && !isChoosing ? CullHint.Never : CullHint.Always);
         abilityName.setLocalTranslation(lanternLeft + 2f + LANTERN_WIDTH, PAGE_HEIGHT - 66f, 0f);
     }
 
@@ -575,7 +577,7 @@ final class RaceDisplay {
             fuse.setLocalTranslation(108f, 82f, 1f);
             float grow = ticking.fuse < 6f ? 1.05f + 0.07f * FastMath.sin(clock * 14f) : 1f;
             parcel.setLocalScale(grow);
-            boolean isBesideCards = meddler != null && meddler.isBusy();
+            boolean isBesideCards = meddler != null;
             // In a heist the middle belongs to the news and the pointer.
             parcel.setLocalTranslation(heist == null && !isBesideCards ? width / 2f - 80f * grow : MARGIN,
                     PAGE_HEIGHT - (heist == null ? isBesideCards ? 290f : 116f : 390f), 0f);

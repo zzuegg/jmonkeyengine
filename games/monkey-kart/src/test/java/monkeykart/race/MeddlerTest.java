@@ -91,6 +91,22 @@ class MeddlerTest {
     }
 
     @Test
+    void aComputerWithAnItemTakesItsTime() {
+        Race race = race("LagoonLoop", 4L, 3, true);
+        runTo(race, 2.02f);
+        Kart last = race.meddler().chooser();
+        assertNotNull(last);
+        last.item = ItemType.CHILI;
+        while (race.clock() < 3.4f) {
+            last.input.useItem = true;
+            race.step();
+            assertSame(last, race.meddler().chooser());
+        }
+        runTo(race, 8f);
+        assertNull(race.meddler().chooser());
+    }
+
+    @Test
     void cardsChangeTheRace() {
         Race race = race("LagoonLoop", 5L, 2, false);
         Kart kart = race.karts().get(0);
@@ -107,6 +123,7 @@ class MeddlerTest {
         runTo(race, 3f);
         assertTrue(race.projectiles().stream().allMatch(peel -> peel.resting), "All have landed");
         race.meddler().play(Meddler.Card.MOON);
+        assertEquals(before, race.projectiles().size(), "They go with their card");
         race.moveTo(kart, 60f, 0f);
         float ground = kart.position.y;
         kart.input.drift = true;

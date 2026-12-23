@@ -22,6 +22,8 @@ public final class Projectile {
     float[] path;
     /** Whether it has settled on the road. */
     public boolean resting;
+    /** Whether it fell from the sky, and stays only as long as its card counts. */
+    boolean dropped;
 
     Projectile(ItemType type, Kart owner, Kart target) {
         this.type = type;
