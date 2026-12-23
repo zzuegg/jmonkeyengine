@@ -38,8 +38,10 @@ import com.jme3.ui.UiContext;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.font.UiFont;
 import com.jme3.ui.style.ComputedStyle;
+import com.jme3.ui.style.Paint;
 import com.jme3.ui.style.Shadow;
 import com.jme3.ui.style.Styles;
+import com.jme3.ui.style.Styles.TextDecoration;
 import com.jme3.ui.style.Styles.TextOverflow;
 import com.jme3.ui.style.Styles.WhiteSpace;
 import com.jme3.ui.text.TextLayout;
@@ -136,9 +138,17 @@ public class Label extends UiElement {
      * @param s the style
      */
     static void paintText(Painter painter, TextLayout t, float left, float top, ComputedStyle s) {
+        paintText(painter, t, left, top, s, Integer.MAX_VALUE);
+    }
+
+    /** Draws only the glyphs of the chars before a limit. */
+    static void paintText(Painter painter, TextLayout t, float left, float top, ComputedStyle s, int limit) {
         List<Shadow> shadows = s.get(Styles.TEXT_SHADOW);
         for (int i = shadows.size() - 1; i >= 0; i--) {
             for (int g = 0; g < t.getGlyphCount(); g++) {
+                if (t.getGlyphChar(g) >= limit) {
+                    continue;
+                }
                 painter.glyphShadow(t.getFont(), t.getGlyph(g), left + t.getGlyphX(g),
                         top + t.getGlyphBaseline(g), t.getSize(), shadows.get(i));
             }
@@ -147,8 +157,20 @@ public class Label extends UiElement {
         float outline = s.get(Styles.TEXT_OUTLINE_WIDTH);
         ColorRGBA outlineColor = s.get(Styles.TEXT_OUTLINE_COLOR);
         for (int g = 0; g < t.getGlyphCount(); g++) {
-            painter.glyph(t.getFont(), t.getGlyph(g), left + t.getGlyphX(g), top + t.getGlyphBaseline(g),
-                    t.getSize(), color, outline, outlineColor);
+            if (t.getGlyphChar(g) < limit) {
+                painter.glyph(t.getFont(), t.getGlyph(g), left + t.getGlyphX(g), top + t.getGlyphBaseline(g),
+                        t.getSize(), color, outline, outlineColor);
+            }
+        }
+        TextDecoration decoration = s.get(Styles.TEXT_DECORATION);
+        for (int line = 0; line < t.getLineCount() && decoration != TextDecoration.NONE; line++) {
+            float[] ranges = t.getDecorationRanges(line, limit);
+            float thick = Math.max(1, Math.round(t.getSize() / 14));
+            float y = top + line * t.getLineHeight() + t.getFirstBaseline()
+                    + Math.round(t.getSize() * (decoration == TextDecoration.UNDERLINE ? 0.13f : -0.3f));
+            for (int i = 0; i < ranges.length; i += 2) {
+                painter.rect(left + ranges[i], y, ranges[i + 1] - ranges[i], thick, Paint.color(color));
+            }
         }
     }
 }
