@@ -1,0 +1,5 @@
+Material Vein : MatDefs/Caldera/Vein.j3md {
+    MaterialParameters {
+        Color : 1.0 0.32 0.05 1.0
+    }
+}

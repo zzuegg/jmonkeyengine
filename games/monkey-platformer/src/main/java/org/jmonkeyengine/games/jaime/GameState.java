@@ -166,7 +166,7 @@ public final class GameState extends BaseAppState {
     @Override
     public void update(float tpf) {
         var cam = app.getCamera();
-        cam.setFrustumPerspective(58, (float) cam.getWidth() / cam.getHeight(), .1f, 1200);
+        cam.setFrustumPerspective(58, (float) cam.getWidth() / cam.getHeight(), .1f * camera.getScale(), 1200);
         if (paused) {
             return;
         }
@@ -184,6 +184,9 @@ public final class GameState extends BaseAppState {
         session.update(tpf, player, camera.getYaw());
         if (session.takeCameraReset()) {
             camera.placeBehind(session.getPlayer().getFacing());
+        }
+        if (session.getSight() != null) {
+            camera.keepInView(session.getSight());
         }
         Vector3f shown = session.getView().getNode().getLocalTranslation();
         camera.update(cam, session.getLevel().getWorld(), session.getPlayer(), shown, tpf);

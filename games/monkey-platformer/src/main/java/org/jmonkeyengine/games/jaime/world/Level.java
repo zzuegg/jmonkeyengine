@@ -38,6 +38,7 @@ public final class Level {
     private final List<Marker> markers = new ArrayList<>();
     private final List<Vine> vines = new ArrayList<>();
     private final List<Hook> hooks = new ArrayList<>();
+    private final List<Water> waters = new ArrayList<>();
     private final List<MovingPlatform> platforms = new ArrayList<>();
     private float seaLevel = Float.NEGATIVE_INFINITY;
     private float killHeight = -40;
@@ -103,6 +104,11 @@ public final class Level {
     /** Everything the Tail Hook can hold. World rules may add to it. */
     public List<Hook> getHooks() {
         return hooks;
+    }
+
+    /** Water apart from the sea. World rules may add to it. */
+    public List<Water> getWaters() {
+        return waters;
     }
 
     public List<Vine> getVines() {

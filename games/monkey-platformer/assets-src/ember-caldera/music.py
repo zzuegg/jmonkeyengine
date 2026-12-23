@@ -93,6 +93,17 @@ def track(name, bpm, racing):
     print(name, round(n / SR, 2), "s")
 
 
+def effects():
+    """A burst of steam, and something wet or furry that meets lava."""
+    n = int(.9 * SR)
+    t = np.linspace(0, 1, n)
+    steam = noise(.9, 700, 7000)[:n] * np.minimum(t * 25, 1) * (1 - t) ** 1.6
+    save("geyser", mix((0, steam), (0, decay(tone([90, 160, 70], .4), 7) * .8), (0, decay(noise(.5, 120, 700), 6) * .7)), .75)
+    crackle = [(float(o), decay(noise(.03, 2500, 9000), 110) * .8) for o in np.sort(rng.random(16)) * .55]
+    save("sizzle", mix((0, decay(noise(.8, 2200, 9000), 5, .01) * .6), (0, decay(tone([240, 60], .3), 11) * .6), *crackle), .7)
+
+
 if __name__ == "__main__":
+    effects()
     track("EmberCalm", 75, False)
     track("EmberRacing", 150, True)
