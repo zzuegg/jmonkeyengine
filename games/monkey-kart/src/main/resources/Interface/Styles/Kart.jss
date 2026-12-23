@@ -18,6 +18,9 @@ root {
     --chosen: #3f8f86;
     --chosen-edge: #a6efe2;
     --mine: rgba(255, 200, 61, 0.22);
+    /* The teams of a heist. */
+    --ours: #4dedda;
+    --theirs: #ff8576;
     --radius: 16px;
 
     font: "Interface/Fonts/LilitaOne-Regular.ttf";
@@ -60,9 +63,10 @@ button {
 .logo { font-size: 112px; line-height: 0.86; color: var(--accent); letter-spacing: 0;
     text-outline-width: 5; text-outline-color: #4a1d05; text-shadow: 0 9px 0 rgba(48, 18, 3, 0.85); }
 .logo.second { color: #ff7a2e; margin: 0 0 0 74px; }
-.large .logo { font-size: 96px; }
+.large .logo { font-size: 72px; }
 .choices { gap: 9px; width: 330sp; }
 .choices button { font-size: 27px; padding: 9px 24px; justify-content: start; }
+.large .choices button { padding: 6px 24px; }
 .choices .less { gap: 9px; margin: 8px 0 0 0; }
 .choices .less button { font-size: 20px; padding: 6px 16px; }
 
@@ -95,6 +99,10 @@ track-map { size: 230px 190px; }
 .line .name { flex: 1; }
 .line.player { background: var(--mine); color: var(--accent); }
 
+.large .line { padding: 3px 14px; }
+.line.ours { color: var(--ours); font-size: 28px; }
+.line.theirs { color: var(--theirs); font-size: 28px; margin: 8px 0 0 0; }
+
 .narrow .line { width: 400sp; font-size: 22px; padding: 3px 10px; }
 .narrow .wrap { width: 400sp; }
 
@@ -106,10 +114,20 @@ slider:focus-visible thumb { background: var(--accent); }
 .setting radio-group.segmented { align-self: center; border-radius: 12px; padding: 4px; gap: 4px;
     & radio { width: 82sp; font-size: 20px; padding: 6px 0; border-radius: 9px; justify-content: center; & mark { display: none; } }
     & radio:checked { background: var(--accent); color: var(--on-accent); } }
+.seats { flex-direction: row; gap: 14px; }
+.seat { width: 200sp; height: 262sp; align-items: center; gap: 6px; }
+.seat.free { opacity: 0.75; justify-content: center; }
+.seat .portrait { size: 122px 110px; }
+.special { gap: 8px; }
+.special .wrap { width: 480sp; font-size: 22px; margin: 0 0 10px 0; }
 .controls { gap: 2px; }
-.control { flex-direction: row; gap: 20px; padding: 4px 12px; border-radius: 10px; }
-.control .what { width: 280sp; }
-.control .key { width: 210sp; color: var(--accent); }
+.control { flex-direction: row; gap: 6px; align-items: center; }
+.control .what { width: 236sp; }
+.control .device { width: 326sp; font-size: 20px; opacity: 0.8; }
+.control .press { width: 160sp; padding: 3px 6px; font-size: 19px; justify-content: center; }
+.control .press:empty { opacity: 0.6; }
+.control .press:listening { background: var(--accent); color: var(--on-accent); }
+.controls .note { font-size: 20px; color: var(--accent); height: 28sp; margin: 6px 0 0 0; }
 .loading { align-items: end; justify-content: end; background: #14241a; }
 
 /* ----------------------------------------------------------------- online */

@@ -35,9 +35,11 @@ def sagging(a, b, sag, n=14):
     return np.asarray(a) * (1 - t) + np.asarray(b) * t - np.array([0, 0, 1.0]) * sag * 4 * t * (1 - t)
 
 
-def deck(radius, gaps, trunk, rng, roof=False):
-    """A round plank deck around a trunk, centred at its walking surface. gaps are the angles without railing."""
+def deck(radius, gaps, trunk, rng, roof=False, struts=None):
+    """A round plank deck around a trunk, centred at its walking surface. gaps are the angles without railing.
+    The struts below it go to the list, if there is one."""
     wood, ropes = [], []
+    struts = wood if struts is None else struts
     width = 0.36
     n = int(2 * radius / width)
     for i in range(n):
@@ -49,7 +51,7 @@ def deck(radius, gaps, trunk, rng, roof=False):
         a = k * np.pi / 4 + 0.2
         d = np.array([np.cos(a), np.sin(a), 0])
         wood.append(beam(d * trunk * 0.6 + [0, 0, -0.22], d * (radius - 0.1) + [0, 0, -0.22], 0.20, 0.20, rng, 0.03))
-        wood.append(beam(d * trunk * 0.7 + [0, 0, -2.1], d * (radius * 0.78) + [0, 0, -0.3], 0.16, 0.16, rng, 0.03))
+        struts.append(beam(d * trunk * 0.7 + [0, 0, -2.1], d * (radius * 0.78) + [0, 0, -0.3], 0.16, 0.16, rng, 0.03))
     posts = [a for a in np.arange(14) * 2 * np.pi / 14
              if all(abs((a - g + np.pi) % (2 * np.pi) - np.pi) > 0.34 for g in gaps)]
     r = radius - 0.14

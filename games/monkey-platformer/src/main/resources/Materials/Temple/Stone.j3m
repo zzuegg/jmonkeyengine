@@ -1,11 +1,11 @@
 Material Stone : MatDefs/Nature/Solid.j3md {
     MaterialParameters {
-        ColorMap : Repeat Textures/Temple/Stone_Color.png
-        SurfaceMap : Repeat Textures/Temple/Stone_Surface.png
+        ColorMap : Repeat Textures/Temple/Stone_Color.ktx2
+        SurfaceMap : Repeat Textures/Temple/Stone_Surface.ktx2
         Triplanar : true
         Tiling : .2
-        TopColor : Repeat Textures/Nature/Grass_Color.png
-        TopSurface : Repeat Textures/Nature/Grass_Surface.png
+        TopColor : Repeat Textures/Nature/Grass_Color.ktx2
+        TopSurface : Repeat Textures/Nature/Grass_Surface.ktx2
         TopTiling : 0.35
     }
 }

@@ -748,6 +748,51 @@ def items(out):
     save(out, "Echo", fade(soft(echo[::-1] * 1.3, 1.3), .05, .08), .7)
 
 
+
+def heist(out):
+    """The golden mango changes hands."""
+    def bells(notes, seconds, decay=6):
+        x = np.zeros(int(seconds * RATE))
+        for start, f, length in notes:
+            i = int(start * RATE)
+            part = bell(f, length, decay=decay)[:len(x) - i]
+            x[i:i + len(part)] += part
+        return x
+
+    save(out, "HeistTaken", fade(bells([(0, 1047, .5), (.07, 1319, .5), (.14, 1568, .7)], .9)), .6)
+    save(out, "HeistStolen", fade(bells([(0, 784, .3), (.06, 1047, .3), (.12, 1319, .3), (.18, 2093, .8)], 1.0)), .65)
+    save(out, "HeistLost", fade(bells([(0, 1047, .3), (.09, 831, .3), (.18, 622, .8)], 1.0)), .6)
+    t = times(.5)
+    thud = np.sin(2 * np.pi * sweep(170, 60, .5)) * np.exp(-14 * t) * 1.2
+    drop = bells([(.05, 1319, .3), (.17, 988, .3), (.26, 740, .4)], .7, 11) * .5
+    drop[:len(thud)] += thud
+    save(out, "HeistDropped", fade(soft(drop, 1.2)), .7)
+    point = [(0, 523, .5), (.12, 659, .5), (.24, 784, .5), (.36, 1047, 1.1), (.36, 1319, 1.1), (.36, 1568, 1.1)]
+    save(out, "HeistPoint", fade(soft(bells(point, 1.6, 4), 1.2)), .75)
+    against = [(0, 523, .5), (.14, 494, .5), (.28, 415, 1.0), (.28, 311, 1.0)]
+    save(out, "HeistAgainst", fade(soft(bells(against, 1.4, 4), 1.2)), .65)
+
+
+def cards(out):
+    """The cards of Meddler are dealt, and one is played."""
+    x = np.zeros(int(.75 * RATE))
+    for i in range(3):
+        part = noise(.09, 1500, 9000, 40 + i) * np.exp(-38 * times(.09))
+        start = int(i * .13 * RATE)
+        x[start:start + len(part)] += part
+        tone = bell((659, 784, 988)[i], .3, decay=11) * .35
+        x[start:start + len(tone)] += tone[:len(x) - start]
+    save(out, "CardsDealt", fade(x), .6)
+    x = np.zeros(int(1.5 * RATE))
+    slap = noise(.12, 200, 7000, 50) * np.exp(-32 * times(.12))
+    x[:len(slap)] += slap
+    for start, f in ((.05, 392), (.05, 494), (.05, 587), (.2, 784), (.2, 988)):
+        i = int(start * RATE)
+        part = bell(f, 1.2, decay=4) * .5
+        x[i:i + len(part)] += part[:len(x) - i]
+    save(out, "CardPlayed", fade(soft(x, 1.2)), .75)
+
+
 if __name__ == "__main__":
     only = sys.argv[2:]
     if not only or "effects" in only:
@@ -770,5 +815,9 @@ if __name__ == "__main__":
         clockwork(sys.argv[1])
     if "items" in only:
         items(sys.argv[1])
+    if "heist" in only:
+        heist(sys.argv[1])
+    if "cards" in only:
+        cards(sys.argv[1])
     if "bridges" in only:
         bridges(sys.argv[1])

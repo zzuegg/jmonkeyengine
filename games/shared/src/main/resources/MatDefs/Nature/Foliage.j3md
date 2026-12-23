@@ -29,10 +29,15 @@ MaterialDef Foliage {
         Vector4 ClusterInfo
         Texture2D SunShadowMap -LINEAR
         Vector4Array SunShadowData
+        Texture2D IlluminationMap
+        Texture2D IlluminationDistance
+        Vector4Array IlluminationData
         // For the technique MotionVectors
         Texture2D MotionDepth
         Texture2D PreviousMatrices -LINEAR
         Vector4Array MotionData
+        // Always on. Tells the shader that the technique GBuffer uses it
+        Boolean SceneSurface : true
     }
 
     Technique {
@@ -58,10 +63,35 @@ MaterialDef Foliage {
             NEAR_FADE : NearFade
             CLUSTERED_LIGHTS : ClusterLights
             SUN_SHADOWS : SunShadowMap
+            GLOBAL_ILLUMINATION : IlluminationMap
         }
 
         RenderState {
             FaceCull Off
+        }
+    }
+
+    // What bounced light sees, see ShaderLib/SceneSurface.glsllib
+    Technique GBuffer {
+        VertexShader GLSL330 GLSL300 : MatDefs/Nature/Foliage.vert
+        FragmentShader GLSL330 GLSL300 : MatDefs/Nature/Foliage.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            CameraPosition
+            WorldMatrix
+            WorldNormalMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+            Time
+        }
+
+        Defines {
+            SCENE_SURFACE : SceneSurface
+            INSTANCING : UseInstancing
+            PUSH_AWAY : PushAway
+            FADE : FadeDistance
+            NEAR_FADE : NearFade
         }
     }
 

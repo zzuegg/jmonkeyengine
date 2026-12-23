@@ -1,6 +1,6 @@
 Material Bark : MatDefs/Nature/Solid.j3md {
     MaterialParameters {
-        ColorMap : Repeat Textures/Nature/Bark_Color.png
-        SurfaceMap : Repeat Textures/Nature/Bark_Surface.png
+        ColorMap : Repeat Textures/Nature/Bark_Color.ktx2
+        SurfaceMap : Repeat Textures/Nature/Bark_Surface.ktx2
     }
 }

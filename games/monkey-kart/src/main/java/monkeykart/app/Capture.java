@@ -2,6 +2,8 @@ package monkeykart.app;
 
 import com.jme3.app.state.ScreenshotAppState;
 import com.jme3.math.Vector3f;
+import com.jme3.renderer.framegraph.FrameGraph;
+import com.jme3.renderer.framegraph.technique.ProbeGlobalIllumination;
 import com.jme3.system.AppSettings;
 import com.jme3.system.JmeContext;
 import com.jme3.system.Timer;
@@ -9,10 +11,13 @@ import java.io.File;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import monkeykart.MonkeyKart;
 import monkeykart.race.ItemType;
 import monkeykart.race.Kart;
+import monkeykart.race.Meddler;
+import monkeykart.track.TrackPosition;
 import monkeykart.view.Driver;
 
 /**
@@ -20,12 +25,15 @@ import monkeykart.view.Driver;
  * same amount for every frame, however long it takes to draw, so films are repeatable.
  *
  * <p>Options, as name=value: track, out (directory), size (1280x720), start (seconds into the
- * race), frames, every (saves each n-th frame), fps, view (chase, side, front, back, wide, above), seed,
- * mode (race or trial), records (directory), driver, ability=1 (uses it at the start), item (its name, and after
+ * race), frames, every (how many frames pass from one picture to the next), fps, view (chase, side, front, back, wide, above), seed,
+ * mode (race, heist, meddler or trial), players (how many share the screen), card (the name of one that is played), mango=1 (the player gets it), records (directory), driver, ability=1 (uses it at the start), item (its name, and after
  * a colon the place of the kart that uses it), after (seconds from then to the first picture), at (road:fraction:side, where the kart is put), and page (title, driver,
  * track, cup, options, controls, pause, results, standings, podium) for the menus. The level goes from 0 to 1.
  */
 public final class Capture {
+
+    /** How many pictures bounced light gets at most until it is complete. */
+    private static final int LONGEST_WAIT = 60;
 
     private Capture() {
     }
@@ -51,14 +59,17 @@ public final class Capture {
         Driver driver = Driver.valueOf(options.getOrDefault("driver", "JAIME"));
         float level = Float.parseFloat(options.getOrDefault("level", "0.6"));
         RaceSetup setup = "trial".equals(options.get("mode")) ? RaceSetup.timeTrial(track, driver)
-                : RaceSetup.forPlayer(track, driver, level, seed);
+                : RaceSetup.forPlayer(RaceSetup.Mode.valueOf(options.getOrDefault("mode", "race").toUpperCase(Locale.ROOT)),
+                        track, driver, level, seed);
         Path records = options.containsKey("records") ? Path.of(options.get("records")) : null;
-        RaceSetup demo = new RaceSetup(setup.mode, setup.track, setup.drivers, 0, level, seed);
+        RaceSetup demo = setup.demo(Integer.parseInt(options.getOrDefault("players", "1")), level, seed);
         String page = options.get("page");
         boolean inRace = page == null || List.of("pause", "results", "standings").contains(page);
         ScreenshotAppState camera = new ScreenshotAppState(out.getPath() + File.separator, "frame");
         MonkeyKart game = new MonkeyKart(inRace ? demo : null, records) {
             private int frame = -4;
+            private int waited;
+            private int usualDrawCalls;
 
             @Override
             public void simpleInitApp() {
@@ -88,6 +99,18 @@ public final class Capture {
                         state.race().step();
                         state.skipTo(state.race().clock());
                     }
+                    if (options.containsKey("mango")) {
+                        // The player gets it.
+                        TrackPosition mango = state.race().heist().place;
+                        state.race().moveTo(state.player(), mango.distance, mango.side);
+                        state.skipTo(state.race().clock() + Float.parseFloat(options.getOrDefault("after", "0.1")));
+                    }
+                    if (options.containsKey("card")) {
+                        state.race().meddler().play(Meddler.Card.valueOf(options.get("card")));
+                        if (options.containsKey("after")) {
+                            state.skipTo(state.race().clock() + Float.parseFloat(options.get("after")));
+                        }
+                    }
                     if (options.containsKey("item")) {
                         // The item and who uses it: the player, or whoever has a place in the race.
                         String[] item = options.get("item").split(":");
@@ -115,13 +138,36 @@ public final class Capture {
             }
 
             private void count() {
+                if (frame == -1 && isLightIncomplete()) {
+                    return;
+                }
                 frame++;
-                if (frame > 0 && (frame - 1) % every == 0) {
+                if (frame > 0 && (frame - 1) % every == 0 && (frame - 1) / every < frames) {
                     camera.takeScreenshot();
                 }
-                if (frame > frames) {
+                if (frame > (frames - 1) * every + 1) {
                     stop();
                 }
+            }
+
+            /** Bounced light looks at the surroundings bit by bit. The race waits until it knows them. */
+            private boolean isLightIncomplete() {
+                ProbeGlobalIllumination light = viewPort.getPipeline() instanceof FrameGraph graph
+                        ? graph.getTechnique(ProbeGlobalIllumination.class) : null;
+                if (light == null) {
+                    return false;
+                }
+                if (waited++ == 0) {
+                    light.setProbesPerFrame(192);
+                    return true;
+                }
+                boolean incomplete = light.getWaitingProbes(viewPort) > 0 && waited < LONGEST_WAIT;
+                if (waited == 2) {
+                    usualDrawCalls = light.getDrawCallsPerFrame();
+                }
+                light.setDrawCallsPerFrame(incomplete ? 50_000 : usualDrawCalls);
+                speed = incomplete ? 1e-6f : 1f;
+                return incomplete;
             }
 
             private void place(RaceState state) {

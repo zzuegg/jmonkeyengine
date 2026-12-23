@@ -148,11 +148,23 @@ public class LevelLoader {
             for (Spatial child : instanced.getChildren()) {
                 if (child instanceof InstancedGeometry) {
                     child.setUserData(COLLIDE, false);
+                    // All of them have the same mesh, so they are all near or all far models.
+                    Integer detail = firstInstance((InstancedGeometry) child).getUserData(InstanceCulling.DETAIL);
+                    child.setUserData(InstanceCulling.DETAIL, detail);
                 }
             }
         }
         scene.setShadowMode(ShadowMode.CastAndReceive);
         return new Level(scene, markers, colliders);
+    }
+
+    private static Geometry firstInstance(InstancedGeometry instanced) {
+        for (Geometry geometry : instanced.getGeometries()) {
+            if (geometry != null) {
+                return geometry;
+            }
+        }
+        return instanced;
     }
 
     private void attach(Node place, Node model, int detail, Node scene, Map<String, Node> areas,

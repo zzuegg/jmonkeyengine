@@ -1,7 +1,7 @@
 Material PalmBark : MatDefs/Nature/Solid.j3md {
     MaterialParameters {
-        ColorMap : Repeat Textures/Nature/PalmBark_Color.png
-        SurfaceMap : Repeat Textures/Nature/PalmBark_Surface.png
+        ColorMap : Repeat Textures/Nature/PalmBark_Color.ktx2
+        SurfaceMap : Repeat Textures/Nature/PalmBark_Surface.ktx2
         Tiling : 1.0
     }
 }

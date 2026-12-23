@@ -180,7 +180,7 @@ final class ProbeLamps {
                 return;
             }
             Vector3f position = getCapturePosition(lamps[best]);
-            batch.add(firstTile + best, position.x, position.y, position.z);
+            batch.add(firstTile + best, position.x, position.y, position.z, 0);
         }
     }
 

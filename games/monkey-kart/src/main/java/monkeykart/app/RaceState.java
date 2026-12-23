@@ -3,7 +3,13 @@ package monkeykart.app;
 import com.jme3.app.Application;
 import com.jme3.app.SimpleApplication;
 import com.jme3.app.state.BaseAppState;
+import com.jme3.material.Material;
+import com.jme3.math.ColorRGBA;
+import com.jme3.math.Vector4f;
 import com.jme3.renderer.Camera;
+import com.jme3.scene.Node;
+import com.jme3.ui.Picture;
+import java.util.ArrayList;
 import java.util.List;
 import monkeykart.online.OnlineGame;
 import monkeykart.race.Ability;
@@ -16,6 +22,7 @@ import monkeykart.view.ChaseView;
 import monkeykart.view.Driver;
 import monkeykart.view.GhostView;
 import monkeykart.view.RaceView;
+import org.jmonkeyengine.games.shared.controls.PlayerControls;
 import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
 
 /** Runs and shows one race. */
@@ -23,7 +30,8 @@ public final class RaceState extends BaseAppState {
 
     private final RaceSetup setup;
     private final Records records;
-    private final HeldControls held;
+    /** One for each player at this computer. */
+    private final List<PlayerControls<KartAction>> controls;
     /** The group whose race this is, or null. */
     private final OnlineGame online;
     /** The names of the other players, or null. */
@@ -31,13 +39,13 @@ public final class RaceState extends BaseAppState {
     private TrackScene scene;
     private Race race;
     private RaceView view;
-    private ChaseView chase;
+    /** What belongs to each player at this computer. */
+    private final List<Seat> seats = new ArrayList<>();
+    private final Node lines = new Node("Lines");
+    /** The first player. */
     private Kart player;
-    private RaceDisplay display;
     /** Null when the game runs without sound. */
     private RaceSounds sounds;
-    /** Null when the computer drives everyone. */
-    private PlayerInput input;
     private boolean paused;
     private boolean drawn;
     /** What the player does in a time trial, otherwise null. */
@@ -45,25 +53,42 @@ public final class RaceState extends BaseAppState {
     /** The trial to beat, or null. */
     private Records.Trial best;
     private GhostView ghost;
-    private boolean lapOffered;
     private boolean saved;
     private boolean newRecord;
 
-    /** @param held what the player holds already when the race begins */
-    public RaceState(RaceSetup setup, Records records, HeldControls held) {
-        this(setup, null, records, held);
+    /** A player, with a kart and a part of the screen. */
+    private static final class Seat {
+        final Kart kart;
+        final ChaseView chase;
+        final RaceDisplay display;
+        /** Null when the computer drives everyone. */
+        final PlayerInput input;
+        boolean isLapOffered;
+
+        Seat(Kart kart, ChaseView chase, RaceDisplay display, PlayerInput input) {
+            this.kart = kart;
+            this.chase = chase;
+            this.display = display;
+            this.input = input;
+        }
+    }
+
+    /** @param controls what each player does, and holds already when the race begins */
+    public RaceState(RaceSetup setup, Records records, List<PlayerControls<KartAction>> controls) {
+        this(setup, null, records, controls);
     }
 
     /** Shows the race that a group of players on several computers has begun. */
-    RaceState(OnlineGame online, Records records, HeldControls held) {
-        this(online.setup(), online, records, held);
+    RaceState(OnlineGame online, Records records, PlayerControls<KartAction> controls) {
+        this(online.setup(), online, records, List.of(controls));
     }
 
-    private RaceState(RaceSetup setup, OnlineGame online, Records records, HeldControls held) {
+    private RaceState(RaceSetup setup, OnlineGame online, Records records,
+            List<PlayerControls<KartAction>> controls) {
         this.setup = setup;
         this.online = online;
         this.records = records;
-        this.held = held;
+        this.controls = controls;
         if (online != null) {
             // The group may have gone on to another race before this one is loaded.
             race = online.race();
@@ -81,22 +106,31 @@ public final class RaceState extends BaseAppState {
         }
         List<Driver> drivers = setup.grid();
 
-        scene = new TrackScene(app, track, records.quality());
+        scene = new TrackScene(app, track, records.quality(), setup.views);
         view = new RaceView(app.getAssetManager(), race, drivers);
         scene.node().attachChild(view.node());
-        Camera camera = app.getCamera();
-        chase = new ChaseView(camera, player, track);
+        for (int i = 0; i < setup.views; i++) {
+            Kart kart = i == 0 ? player : setup.kartOf(race, i);
+            PlayerControls<KartAction> own = controls.get(Math.min(i, controls.size() - 1));
+            seats.add(new Seat(kart, new ChaseView(scene.camera(i), kart, track),
+                    new RaceDisplay(app.getAssetManager(), race, kart, drivers, setup.mode, own),
+                    setup.players > 0 ? new PlayerInput(own) : null));
+        }
+        // Under the menus, like the displays.
+        lines.setLocalTranslation(0f, 0f, -15f);
+        for (int i = 0; i < (setup.views == 1 ? 0 : setup.views == 2 ? 1 : 2); i++) {
+            Material black = new Material(app.getAssetManager(), "Common/MatDefs/Gui/Gui.j3md");
+            black.setColor("Color", ColorRGBA.Black);
+            Picture line = new Picture("Line");
+            line.setMaterial(black);
+            lines.attachChild(line);
+        }
 
-        display = new RaceDisplay(app.getAssetManager(), race, player, drivers, setup.mode);
         if (app.getAudioRenderer() != null) {
-            sounds = new RaceSounds(app.getAssetManager(), race, player, records.musicVolume(),
+            sounds = new RaceSounds(app.getAssetManager(), race, players(), app.getListener(), records.musicVolume(),
                     records.effectVolume());
             scene.node().attachChild(sounds.node());
         }
-        if (setup.players > 0) {
-            input = new PlayerInput(app.getInputManager(), held);
-        }
-
         if (online != null) {
             names = new NameTags(app.getAssetManager());
             for (Kart kart : race.karts()) {
@@ -104,7 +138,7 @@ public final class RaceState extends BaseAppState {
                     names.add(kart, online.nameOf(kart));
                 }
             }
-            display.node().attachChild(names.node());
+            seats.get(0).display.node().attachChild(names.node());
         }
         if (setup.mode == RaceSetup.Mode.TIME_TRIAL) {
             recording = new Ghost();
@@ -141,9 +175,18 @@ public final class RaceState extends BaseAppState {
         return view;
     }
 
-    /** @return the kart that the camera follows */
+    /** @return the kart of the first player at this computer */
     public Kart player() {
         return player;
+    }
+
+    /** @return the karts of all players at this computer */
+    public List<Kart> players() {
+        List<Kart> karts = new ArrayList<>();
+        for (Seat seat : seats) {
+            karts.add(seat.kart);
+        }
+        return karts;
     }
 
     @Override
@@ -170,11 +213,13 @@ public final class RaceState extends BaseAppState {
             updateDisplay(0f);
             return;
         }
-        if (input != null && !player.finished) {
-            input.apply(online == null ? player.input : online.controls(), tpf);
-            if (paused) {
-                // Only online, where the race goes on behind the menu.
-                online.controls().clear();
+        for (Seat seat : seats) {
+            if (seat.input != null && !seat.kart.finished) {
+                seat.input.apply(online == null ? seat.kart.input : online.controls(), tpf);
+                if (paused) {
+                    // Only online, where the race goes on behind the menu.
+                    online.controls().clear();
+                }
             }
         }
         float ahead;
@@ -187,26 +232,32 @@ public final class RaceState extends BaseAppState {
             if (online.race() != race) {
                 return;
             }
-            display.setWaiting(online.isWaiting() ? "WAITING FOR THE OTHERS"
+            seats.get(0).display.setWaiting(online.isWaiting() ? "WAITING FOR THE OTHERS"
                     : online.isHostSilent() ? "WAITING FOR THE HOST" : null);
             ahead = online.ahead();
             timeAhead = online.timeAhead();
         }
         for (RaceEvent event : race.events()) {
             view.handle(event);
-            display.handle(event);
             if (sounds != null) {
                 sounds.handle(event);
             }
-            if (event.kart == player) {
-                shakeCamera(event);
+            for (Seat seat : seats) {
+                seat.display.handle(event);
+                if (event.kart == seat.kart) {
+                    shakeCamera(seat, event);
+                }
             }
         }
         race.clearEvents();
-        if (player.finished && !lapOffered) {
-            lapOffered = true;
-            records.offerLap(setup.track, race.track(), player.bestLap);
-            records.save();
+        for (Seat seat : seats) {
+            if (seat.kart.finished && !seat.isLapOffered) {
+                seat.isLapOffered = true;
+                if (race.heist() == null && race.meddler() == null) {
+                    records.offerLap(setup.track, race.track(), seat.kart.bestLap);
+                    records.save();
+                }
+            }
         }
         if (recording != null) {
             updateTrial(tpf);
@@ -215,23 +266,49 @@ public final class RaceState extends BaseAppState {
         scene.view().setBeat(race.beat() + timeAhead * race.beatRate());
         scene.view().updateBridges(tpf, race.openRoads(), race.usedRoads());
         view.update(tpf, ahead, timeAhead);
-        chase.update(tpf, view.position(player));
+        for (Seat seat : seats) {
+            seat.chase.update(tpf, view.position(seat.kart));
+        }
         if (names != null) {
             Camera camera = getApplication().getCamera();
-            names.update(camera, view::position, display.scale(), records.isOn("large") ? Menus.LARGE_TEXT : 1f);
+            names.update(camera, view::position, seats.get(0).display.scale(), records.isOn("large") ? Menus.LARGE_TEXT : 1f);
         }
         updateDisplay(tpf);
+        view.surround(tpf, scene.eyes());
+        scene.view().setWet(view.wetness());
         if (sounds != null) {
             sounds.update(tpf);
-            Camera camera = getApplication().getCamera();
-            getApplication().getListener().setLocation(camera.getLocation());
-            getApplication().getListener().setRotation(camera.getRotation());
+            if (seats.size() == 1) {
+                Camera camera = getApplication().getCamera();
+                getApplication().getListener().setLocation(camera.getLocation());
+                getApplication().getListener().setRotation(camera.getRotation());
+            }
         }
     }
 
     private void updateDisplay(float tpf) {
-        display.setTextScale(records.isOn("large") ? Menus.LARGE_TEXT : 1f);
-        display.update(tpf, getApplication().getCamera().getWidth(), getApplication().getCamera().getHeight());
+        Camera window = getApplication().getCamera();
+        for (int i = 0; i < seats.size(); i++) {
+            RaceDisplay display = seats.get(i).display;
+            Vector4f part = SplitScreen.part(i, seats.size());
+            display.setTextScale(records.isOn("large") ? Menus.LARGE_TEXT : 1f);
+            display.update(tpf, part.x * window.getWidth(), part.y * window.getHeight(), part.z * window.getWidth(),
+                    part.w * window.getHeight(), window.getHeight() / 720f * SplitScreen.signSize(seats.size()));
+            if (race.heist() != null) {
+                display.point(scene.camera(i), view::position, view.goldenMango());
+            }
+        }
+        float thick = Math.max(2f, window.getHeight() / 180f);
+        for (int i = 0; i < lines.getQuantity(); i++) {
+            Picture line = (Picture) lines.getChild(i);
+            boolean isUpright = i == 1;
+            // Three players have the lower half for the last one.
+            float up = !isUpright ? thick : setup.views == 3 ? 0.5f * window.getHeight() : window.getHeight();
+            line.setWidth(isUpright ? thick : window.getWidth());
+            line.setHeight(up);
+            line.setPosition(isUpright ? (window.getWidth() - thick) / 2f : 0f,
+                    isUpright ? window.getHeight() - up : (window.getHeight() - thick) / 2f);
+        }
     }
 
     private void updateTrial(float tpf) {
@@ -265,8 +342,10 @@ public final class RaceState extends BaseAppState {
 
     /** Takes over what was pressed while the race was loading behind a page. */
     void takeHeld() {
-        if (input != null) {
-            input.takeHeld();
+        for (Seat seat : seats) {
+            if (seat.input != null) {
+                seat.input.resume();
+            }
         }
     }
 
@@ -274,6 +353,9 @@ public final class RaceState extends BaseAppState {
     String nameOf(Kart kart) {
         String name = online == null ? null : online.nameOf(kart);
         String character = view.driver(kart).label;
+        if (setup.views > 1 && players().contains(kart)) {
+            return character + " (player " + (players().indexOf(kart) + 1) + ")";
+        }
         return name == null || name.equals(character) ? character : name + " (" + character.split(" ")[0] + ")";
     }
 
@@ -290,7 +372,7 @@ public final class RaceState extends BaseAppState {
         scene.update(0f, race.stage(), race.openRoads());
         scene.view().updateBridges(0f, race.openRoads(), race.usedRoads());
         view.update(0f, 0f, 0f);
-        chase.reset();
+        seats.forEach(seat -> seat.chase.reset());
     }
 
     public boolean isPaused() {
@@ -303,14 +385,14 @@ public final class RaceState extends BaseAppState {
         }
         paused = pause;
         if (online != null) {
-            if (!pause && input != null) {
-                input.resume();
+            if (!pause) {
+                takeHeld();
             }
             return;
         }
         scene.setPaused(pause);
-        if (input != null && !pause) {
-            input.resume();
+        if (!pause) {
+            takeHeld();
         }
         if (sounds != null) {
             if (pause) {
@@ -328,30 +410,30 @@ public final class RaceState extends BaseAppState {
         }
     }
 
-    /** @return whether the player has finished and it is time for the results */
+    /** @return whether all players here have finished and it is time for the results */
     public boolean isDone() {
-        return display.isDone();
+        return seats.stream().allMatch(seat -> seat.display.isDone());
     }
 
-    private void shakeCamera(RaceEvent event) {
+    private void shakeCamera(Seat seat, RaceEvent event) {
         if (records.isOn("calm")) {
             return;
         }
         switch (event.type) {
             case ABILITY_USED:
-                chase.shake(player.ability == Ability.CHEST_DRUM ? 0.8f : 0.15f);
+                seat.chase.shake(seat.kart.ability == Ability.CHEST_DRUM ? 0.8f : 0.15f);
                 break;
             case SPIN_OUT:
-                chase.shake(1f);
+                seat.chase.shake(1f);
                 break;
             case DRUM_HIT:
-                chase.shake(0.25f);
+                seat.chase.shake(0.25f);
                 break;
             case WALL_HIT:
-                chase.shake(Math.min(1f, event.value / 14f));
+                seat.chase.shake(Math.min(1f, event.value / 14f));
                 break;
             case LAND:
-                chase.shake(Math.min(0.6f, event.value / 22f));
+                seat.chase.shake(Math.min(0.6f, event.value / 22f));
                 break;
             default:
                 break;
@@ -361,20 +443,21 @@ public final class RaceState extends BaseAppState {
     @Override
     protected void onEnable() {
         scene.show(((SimpleApplication) getApplication()).getRootNode());
-        ((SimpleApplication) getApplication()).getGuiNode().attachChild(display.node());
+        ((SimpleApplication) getApplication()).getGuiNode().attachChild(lines);
+        for (Seat seat : seats) {
+            ((SimpleApplication) getApplication()).getGuiNode().attachChild(seat.display.node());
+        }
     }
 
     @Override
     protected void onDisable() {
         scene.hide();
-        display.node().removeFromParent();
+        lines.removeFromParent();
+        seats.forEach(seat -> seat.display.node().removeFromParent());
     }
 
     @Override
     protected void cleanup(Application app) {
-        if (input != null) {
-            input.dispose();
-        }
         if (sounds != null) {
             sounds.stop();
         }

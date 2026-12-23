@@ -51,7 +51,11 @@ def libraries = [
         'lwjgl-spvc'             : ['LWJGL and SPIRV-Cross', 'https://github.com/KhronosGroup/SPIRV-Cross', ['LWJGL', 'Apache-2.0']],
         'lwjgl-vma'              : ['LWJGL and Vulkan Memory Allocator', 'https://gpuopen.com/vulkan-memory-allocator', ['LWJGL', 'VulkanMemoryAllocator']],
         'lwjgl-vulkan'           : ['LWJGL and, on macOS, MoltenVK', 'https://github.com/KhronosGroup/MoltenVK', ['LWJGL', 'Apache-2.0']],
-        'lwjgl-'                 : ['LWJGL', 'https://www.lwjgl.org', ['LWJGL', 'libffi']],
+        // One by one, because other modules contain libraries with licenses of their own.
+        'lwjgl-3'                : ['LWJGL', 'https://www.lwjgl.org', ['LWJGL', 'libffi']],
+        'lwjgl-egl'              : ['LWJGL', 'https://www.lwjgl.org', ['LWJGL', 'libffi']],
+        'lwjgl-jawt'             : ['LWJGL', 'https://www.lwjgl.org', ['LWJGL', 'libffi']],
+        'lwjgl-opengl'           : ['LWJGL', 'https://www.lwjgl.org', ['LWJGL', 'libffi']],
         'angle-natives'          : ['ANGLE', 'https://chromium.googlesource.com/angle/angle', ['ANGLE']],
         'saferalloc'             : ['Saferalloc and mimalloc', 'https://github.com/NostrGameEngine/saferalloc', ['saferalloc', 'mimalloc']],
         'native-'                : ['Native Bootstrap', 'https://github.com/jMonkeyEngine/native-bootstrap', ['native-bootstrap']],
@@ -193,18 +197,18 @@ def collectLicenses = tasks.register('collectLicenses', Sync) {
     into licenseFolder
     inputs.files(libraryFiles)
     doLast {
-        def used = new LinkedHashMap<String, Set<String>>()
+        def used = new LinkedHashMap<List, Set<String>>()
         libraryFiles.files*.name.sort().each { name ->
             def key = libraries.keySet().find { name.startsWith(it) }
             if (key == null) {
                 throw new GradleException("$name is new. Add its license to games/shared/package.gradle and packaging/licenses.")
             }
-            used.computeIfAbsent(key) { new TreeSet<String>() } << name.replaceFirst(/-natives-(windows|linux|macos).*\.jar/, '.jar')
+            used.computeIfAbsent(libraries[key]) { new TreeSet<String>() } << name.replaceFirst(/-natives-(windows|linux|macos).*\.jar/, '.jar')
         }
         def text = new StringBuilder("Libraries in this download, with their licenses in the folder libraries.\n"
                 + "The license of Java is in the folder legal of its runtime.\n")
-        used.each { key, names ->
-            def (name, home, texts) = libraries[key]
+        used.each { library, names ->
+            def (name, home, texts) = library
             texts.each {
                 if (!new File(destinationDir, "libraries/${it}.txt").isFile()) {
                     throw new GradleException("The license $it of $name is missing in games/shared/packaging/licenses.")

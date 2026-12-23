@@ -85,10 +85,12 @@ Shockwaves, coconuts, charging and ballooning karts knock them away.
 - **Cup:** four races with points against seven rivals, on three levels of difficulty. The rivals stay the same. Places give 10, 8, 6, 5, 4, 3, 2 and 1
   points, the last race decides between equal points, and the rival with the fewest points starts in front. *Done for the Mango Cup.*
 - **Time trial:** against the clock and the ghost of the best run.
-- **Mango Heist:** one golden mango, two teams. The carrier is slow and cannot use items, so the pack has to protect it. Points come
-  from bringing it over the line.
+- **Mango Heist:** one golden mango, two teams of four. The carrier is slower and cannot use items or the ability, but can throw
+  the mango to a partner. Rivals steal it by touching the carrier, and a hit makes the carrier drop it. Bringing it over the
+  line gives a point, three points win, and after four minutes the team that leads. *Done, not online yet.*
 - **Online:** a quick match without any choices besides the driver, and lobbies for friends. *Done.*
-- **Meddler:** after each lap the last driver picks how the track changes for everyone, from three cards.
+- **Meddler:** in each lap the last driver picks how the race changes for everyone, from three of seven cards. The card
+  counts until the next one is played.
 - **Split screen** for two to four players in every mode.
 
 ## Build order

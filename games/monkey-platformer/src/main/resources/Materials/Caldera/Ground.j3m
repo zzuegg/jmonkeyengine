@@ -1,13 +1,13 @@
 Material Ground : MatDefs/Nature/Ground.j3md {
     MaterialParameters {
-        GrassColor : Repeat Textures/Caldera/Ash_Color.png
-        GrassSurface : Repeat Textures/Caldera/Ash_Surface.png
-        SandColor : Repeat Textures/Caldera/Sulphur_Color.png
-        SandSurface : Repeat Textures/Caldera/Sulphur_Surface.png
-        DirtColor : Repeat Textures/Caldera/Cinder_Color.png
-        DirtSurface : Repeat Textures/Caldera/Cinder_Surface.png
-        RockColor : Repeat Textures/Caldera/Basalt_Color.png
-        RockSurface : Repeat Textures/Caldera/Basalt_Surface.png
+        GrassColor : Repeat Textures/Caldera/Ash_Color.ktx2
+        GrassSurface : Repeat Textures/Caldera/Ash_Surface.ktx2
+        SandColor : Repeat Textures/Caldera/Sulphur_Color.ktx2
+        SandSurface : Repeat Textures/Caldera/Sulphur_Surface.ktx2
+        DirtColor : Repeat Textures/Caldera/Cinder_Color.ktx2
+        DirtSurface : Repeat Textures/Caldera/Cinder_Surface.ktx2
+        RockColor : Repeat Textures/Caldera/Basalt_Color.ktx2
+        RockSurface : Repeat Textures/Caldera/Basalt_Surface.ktx2
         Tiling : 0.22 0.25 0.36 0.13
         GlowBelow : 5.0 1.4 0.3 1.0
         GlowHeight : 1.0 6.0

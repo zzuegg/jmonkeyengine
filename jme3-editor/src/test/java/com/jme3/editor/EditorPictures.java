@@ -55,6 +55,8 @@ import com.jme3.scene.Node;
 import com.jme3.scene.SceneGraphVisitorAdapter;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.control.AbstractControl;
+import com.jme3.terrain.geomipmap.TerrainQuad;
+import com.jme3.terrain.vegetation.Vegetation;
 import com.jme3.system.AppSettings;
 import com.jme3.system.JmeSystem;
 import com.jme3.texture.FrameBuffer;
@@ -80,6 +82,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Deque;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -101,7 +104,9 @@ public final class EditorPictures {
         "Models/gltf/duck/Duck.gltf", "Models/gltf/duck/Duck0.bin", "Models/gltf/duck/DuckCM.png",
         "Textures/Terrain/Pond/Pond.jpg", "Textures/Terrain/Pond/Pond_normal.png",
         "Textures/Terrain/Pond/Pond.j3m", "Textures/Terrain/BrickWall/BrickWall.jpg",
-        "Textures/Terrain/BrickWall/BrickWall.j3m"};
+        "Textures/Terrain/BrickWall/BrickWall.j3m", "Models/Tree/Tree.mesh.j3o",
+        "Models/Tree/Leaves.j3m", "Models/Tree/Leaves.png", "Models/Tree/Trunk.j3m", "Models/Tree/BarkColor.jpg",
+        "Models/Tree/BarkNormal.jpg"};
 
     private final Path pictures;
     private List<Path> assets;
@@ -110,6 +115,10 @@ public final class EditorPictures {
     private SceneEditor editor;
     private String scene;
     private int wait = 30;
+    /** The heights of the terrain around a stroke. */
+    private float[] before;
+    private float[] after;
+    private Vector2f held;
     private Throwable failure;
 
     private EditorPictures(Path pictures, List<Path> assets) {
@@ -173,6 +182,12 @@ public final class EditorPictures {
                 break;
             case "decal":
                 planDecal();
+                break;
+            case "terrain":
+                planTerrain();
+                break;
+            case "plants":
+                planPlants();
                 break;
             case "material":
                 planMaterial();
@@ -601,6 +616,183 @@ public final class EditorPictures {
         picture("d4-plain");
     }
 
+    private void planTerrain() {
+        menu("Add", "Light", "Sun");
+        menu("Add", "Terrain...");
+        picture("t1-panel");
+        step(() -> clickText("Add", 0));
+        step(() -> expect(terrain().getTotalSize() == 257, "There is no terrain"));
+        step(() -> {
+            editor.getWindow().getView().getCamera().setLocation(new Vector3f(0, 60, 110));
+            editor.getWindow().getView().lookAt(new Vector3f());
+        });
+        picture("t2-hills");
+        step(() -> clickText("Raise", 0));
+        step(() -> before = terrain().getHeightMap());
+        step(() -> hold(new Vector3f(0, height(0, 0), 0), 0));
+        step(() -> wait = 40);
+        picture("t3-raising");
+        step(this::release);
+        step(() -> expect(height(0, 0) > before[128 * 257 + 128] + 2, "The hill is " + height(0, 0)));
+        step(() -> after = terrain().getHeightMap());
+        step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL));
+        step(() -> expect(Arrays.equals(before, terrain().getHeightMap()), "Undo has left something"));
+        step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL | KeyEvent.SHIFT));
+        step(() -> expect(Arrays.equals(after, terrain().getHeightMap()), "Redo has made something else"));
+        step(() -> clickText("Flatten", 0));
+        step(() -> hold(new Vector3f(30, height(30, 0), 0), 0));
+        step(() -> wait = 40);
+        step(this::release);
+        picture("t4-flat-place");
+        // Earth on the hill, and a picture on a part of the plain.
+        step(() -> clickText("Paint", 0));
+        step(() -> hold(new Vector3f(0, height(0, 0), 0), 0));
+        step(() -> wait = 40);
+        step(this::release);
+        step(() -> clickText("3", 0));
+        step(() -> hold(new Vector3f(30, height(30, 0), 0), 0));
+        step(() -> wait = 40);
+        step(this::release);
+        picture("t4b-painted");
+        step(() -> {
+            editor.getWindow().getView().getCamera().setLocation(new Vector3f(35, 20, 40));
+            editor.getWindow().getView().lookAt(new Vector3f(25, 5, 0));
+        });
+        picture("t4b-near");
+        choosePicture("Picture", "Pond.jpg");
+        picture("t4b-pond");
+        choosePicture("Normal map", "Pond_normal.png");
+        step(() -> expect(terrain().getMaterial().getParam("NormalMap_2") != null, "There is no normal map"));
+        step(() -> key(KeyInput.KEY_ESCAPE, 0));
+        picture("t4c-pictures");
+        step(() -> key(KeyInput.KEY_ESCAPE, 0));
+        // Writing the backup must not disturb the picture.
+        step(() -> editor.getWindow().autosaveSoon());
+        step(() -> write("Scenes/Hills.j3o"));
+        step(() -> editor.getWindow().open("Scenes/Hills.j3o"));
+        step(() -> {
+            editor.getWindow().getView().getCamera().setLocation(new Vector3f(0, 60, 110));
+            editor.getWindow().getView().lookAt(new Vector3f());
+        });
+        picture("t5-opened");
+        step(() -> expectSavedUnchanged("Scenes/Hills.j3o"));
+        step(() -> key(KeyInput.KEY_F5, 0));
+        step(() -> wait = 30);
+        picture("t6-playing");
+        step(() -> key(KeyInput.KEY_F5, 0));
+        step(() -> editor.getWindow().paint(patch(), "Textures/Terrain/BrickWall/BrickWall.j3m"));
+        step(() -> clickText("Terrain", 0));
+        picture("t7-other-material");
+        step(() -> clickText("Give it layers", 0));
+        step(() -> expect(terrain().getMaterial().getParam("NormalMap_2") != null, "The layers are lost"));
+        picture("t8-layers-again");
+    }
+
+    /** Grass on the first layer, and trees that stay where nobody has painted anything else. */
+    private void planPlants() {
+        menu("Add", "Light", "Sun");
+        menu("Add", "Plants...");
+        picture("p1-no-terrain");
+        menu("Add", "Terrain...");
+        step(() -> clickText("Add", 0));
+        step(() -> clickText("Plants", 0));
+        step(() -> clickText("Add grass", 0));
+        // Without a graphics card, a whole field would take minutes.
+        step(() -> { });
+        step(() -> Plants.setDistances(plants().getTypes().get(0), new float[] {8, 40, 0}));
+        step(() -> plants().refresh());
+        step(this::lookAtMiddle);
+        step(() -> plants().loadNow());
+        picture("p2-grass");
+        step(() -> expect(plants().isFullyLoaded(), "The grass is not there"));
+        // Under the panel Terrain, earth goes where the grass is.
+        step(() -> clickText("Terrain", 0));
+        step(() -> clickText("Paint", 0));
+        step(() -> hold(new Vector3f(0, height(0, 0), 0), 0));
+        step(() -> wait = 15);
+        step(this::release);
+        step(() -> key(KeyInput.KEY_ESCAPE, 0));
+        step(() -> clickText("Plants", 0));
+        step(() -> clickText("Everywhere", 0));
+        step(() -> clickText("Layer 1", 0));
+        step(() -> plants().loadNow());
+        picture("p3-on-one-layer");
+        choosePicture("Add a model", "Tree.mesh.j3o");
+        step(() -> expect(plants().getTypes().size() == 2, "There are " + plants().getTypes().size() + " kinds of plants"));
+        step(() -> plants().loadNow());
+        picture("p4-trees");
+        step(() -> clickText("Flat pictures far away", 0));
+        step(() -> { });
+        step(() -> expect(plants().getTypes().get(1).getImpostor() != null, "There are no pictures"));
+        step(() -> {
+            editor.getWindow().getView().getCamera().setLocation(new Vector3f(0, height(0, 0) + 40, 130));
+            editor.getWindow().getView().lookAt(new Vector3f(0, height(0, 0), 0));
+        });
+        step(() -> plants().loadNow());
+        picture("p4b-flat-pictures");
+        step(() -> write("Scenes/Plants.j3o"));
+        step(() -> editor.getWindow().open("Scenes/Plants.j3o"));
+        step(this::lookAtMiddle);
+        step(() -> plants().loadNow());
+        picture("p5-opened");
+        step(() -> expectSavedUnchanged("Scenes/Plants.j3o"));
+        step(() -> key(KeyInput.KEY_F5, 0));
+        step(() -> wait = 15);
+        picture("p6-playing");
+        step(() -> key(KeyInput.KEY_F5, 0));
+        step(() -> editor.getWindow().getDocument().getSelection().set(terrain()));
+        step(() -> key(KeyInput.KEY_DELETE, 0));
+        step(() -> { });
+        step(() -> expect(editor.getWindow().getDocument().getPlants().isEmpty(), "Plants grow on nothing"));
+        step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL));
+        step(() -> { });
+        step(() -> expect(plants().getTerrain() == terrain(), "The plants are lost"));
+    }
+
+    private void lookAtMiddle() {
+        editor.getWindow().getView().getCamera().setLocation(new Vector3f(0, height(0, 0) + 12, 34));
+        editor.getWindow().getView().lookAt(new Vector3f(0, height(0, 0), 0));
+    }
+
+    private Vegetation plants() {
+        return editor.getWindow().getDocument().getPlants().get(0);
+    }
+
+    private Geometry patch() {
+        return editor.getWindow().getDocument().getTerrains().get(0).getPatches().get(36);
+    }
+
+    /** Looks for a picture in the list that a row opens. */
+    private void choosePicture(String row, String file) {
+        step(() -> click((UiElement) find(row, 0).getParent().getChildren().get(1)));
+        step(() -> clickText("Search", 0));
+        step(() -> input().text(file));
+        step(() -> wait = 5);
+        step(() -> clickText(file, 0));
+        step(() -> key(KeyInput.KEY_ESCAPE, 0));
+    }
+
+    /** Presses the button on a point of the scene. */
+    private void hold(Vector3f world, int modifiers) {
+        held = inWindow(world);
+        input().setModifiers(modifiers);
+        input().pointerMoved(held.x, held.y);
+        input().pointerButton(PointerEvent.PRIMARY, true, held.x, held.y);
+    }
+
+    private void release() {
+        input().pointerButton(PointerEvent.PRIMARY, false, held.x, held.y);
+        input().setModifiers(0);
+    }
+
+    private TerrainQuad terrain() {
+        return editor.getWindow().getDocument().getTerrains().get(0).getTerrain();
+    }
+
+    private float height(float x, float z) {
+        return terrain().getHeight(new Vector2f(x, z));
+    }
+
     /** Two pictures in one file: a round sign and an arrow. */
     private static void drawSigns(Path file) {
         BufferedImage image = new BufferedImage(512, 256, BufferedImage.TYPE_INT_ARGB);
@@ -637,12 +829,17 @@ public final class EditorPictures {
             from = from == null || next.getWorldTranslation().x < from.getWorldTranslation().x ? next : from;
         }
         expect(from != null, "There is no " + asset);
+        Vector2f end = inWindow(world);
+        Vector3f start = from.localToWorld(new Vector3f(from.getWidth() / 2, -from.getHeight() / 2, 0), null);
+        drag(new Vector2f(start.x, start.y), end.x - start.x, end.y - start.y);
+    }
+
+    private Vector2f inWindow(Vector3f world) {
         SceneView view = editor.getWindow().getView();
         Vector3f to = view.getCamera().getScreenCoordinates(world);
         float scale = view.getCamera().getWidth() / view.getWidth();
-        Vector3f start = from.localToWorld(new Vector3f(from.getWidth() / 2, -from.getHeight() / 2, 0), null);
         Vector3f end = view.localToWorld(new Vector3f(to.x / scale, to.y / scale - view.getHeight(), 0), null);
-        drag(new Vector2f(start.x, start.y), end.x - start.x, end.y - start.y);
+        return new Vector2f(end.x, end.y);
     }
 
     private void clickSwitch(String name) {

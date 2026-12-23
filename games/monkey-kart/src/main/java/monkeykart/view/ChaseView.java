@@ -13,6 +13,8 @@ public final class ChaseView {
     private static final float DISTANCE = 4.7f;
     private static final float HEIGHT = 2.15f;
     private static final float FIELD_OF_VIEW = 62f;
+    /** Width by height of the widest usual screen. */
+    private static final float WIDE = 21f / 9f;
     /** How far below the road a kart is lost. */
     private static final float FALL = 1.5f;
     /** How far down the camera follows a falling kart with its look. */
@@ -114,6 +116,19 @@ public final class ChaseView {
 
         camera.setLocation(eye);
         camera.lookAt(focus, Vector3f.UNIT_Y);
-        camera.setFov(FIELD_OF_VIEW + 11f * widening);
+        setFieldOfView(FIELD_OF_VIEW + 11f * widening);
+    }
+
+    /** @param angle from the bottom to the top of a usual screen. A very wide part of one shows less of that. */
+    private void setFieldOfView(float angle) {
+        float aspect = camera.getWidth() * (camera.getViewPortRight() - camera.getViewPortLeft())
+                / (camera.getHeight() * (camera.getViewPortTop() - camera.getViewPortBottom()));
+        float half = FastMath.tan(0.5f * angle * FastMath.DEG_TO_RAD);
+        boolean isPart = camera.getViewPortTop() - camera.getViewPortBottom() < 1f;
+        if (isPart && aspect > WIDE) {
+            half *= FastMath.sqrt(WIDE / aspect);
+        }
+        camera.setFrustumPerspective(2f * FastMath.atan(half) * FastMath.RAD_TO_DEG, aspect, camera.getFrustumNear(),
+                camera.getFrustumFar());
     }
 }

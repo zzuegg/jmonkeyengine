@@ -8,6 +8,7 @@ import com.jme3.material.RenderState.BlendMode;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
+import com.jme3.renderer.Camera;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
@@ -24,6 +25,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
+import monkeykart.race.Heist;
 import monkeykart.race.ItemType;
 import monkeykart.race.Kart;
 import monkeykart.race.Parcel;
@@ -32,11 +35,11 @@ import monkeykart.race.RaceEvent;
 import monkeykart.track.Track;
 import monkeykart.track.TrackDefinition;
 import monkeykart.view.Driver;
+import org.jmonkeyengine.games.shared.controls.PlayerControls;
 
 /** Place, laps, time, item and map on top of the race. Laid out on a page 720 units high. */
 final class RaceDisplay {
 
-    private static final float PAGE_HEIGHT = 720f;
     private static final float MARGIN = 28f;
     private static final float MAP_SIZE = 190f;
     private static final float LANTERN_WIDTH = 93f;
@@ -62,6 +65,9 @@ final class RaceDisplay {
     /** The side roads on the map, by their numbers. */
     private final Map<Integer, Material> sideLines = new HashMap<>();
     private final BitmapText message;
+    private final float messageSize;
+    /** Whether the message tells who has the golden mango, which is soon no longer true. */
+    private boolean isNews;
     private final BitmapText count;
     private final Node slot = new Node("Item");
     private final Picture icon;
@@ -69,6 +75,7 @@ final class RaceDisplay {
     private final Node lantern = new Node("Lantern");
     private final Picture lanternFull;
     private final BitmapText abilityName;
+    private final PlayerControls<KartAction> controls;
     /** What the race waits for, or null. */
     private String waiting;
     /** The times of the laps so far, in a time trial. */
@@ -76,11 +83,19 @@ final class RaceDisplay {
     /** The seconds that are left, while the player has the parcel. */
     private final Node parcel = new Node("Parcel");
     private final BitmapText fuse;
+    /** Null without a heist. */
+    private final MeddlerDisplay meddler;
+    private final HeistDisplay heist;
+    private final Picture carried;
     private final Node map = new Node("Map");
     private final List<Picture> dots = new ArrayList<>();
+    private Picture mapMango;
     /** How much larger small texts are than usual. */
     private float textScale = 1f;
+    /** The size of the page, in its own units. */
     private float width = 1280f;
+    private float height = 720f;
+    private final Vector3f page = new Vector3f();
     private float mapScale;
     private float mapX;
     private float mapZ;
@@ -96,22 +111,24 @@ final class RaceDisplay {
     private float clock;
 
     /** @param drivers the driver of each kart, by the kart's index */
-    RaceDisplay(AssetManager assets, Race race, Kart player, List<Driver> drivers, RaceSetup.Mode mode) {
+    RaceDisplay(AssetManager assets, Race race, Kart player, List<Driver> drivers, RaceSetup.Mode mode,
+            PlayerControls<KartAction> controls) {
+        this.controls = controls;
         this.assets = assets;
         this.race = race;
         this.player = player;
         this.drivers = drivers;
         node.setQueueBucket(Bucket.Gui);
         node.setCullHint(CullHint.Never);
-        // Behind the menus, which lie at zero.
-        node.setLocalTranslation(0f, 0f, -20f);
         font = assets.loadFont("Interface/Fonts/Lilita48.fnt");
         largeFont = assets.loadFont("Interface/Fonts/Lilita120.fnt");
         place = text(largeFont, 120f, GOLD);
         placeEnding = text(font, 48f, GOLD);
         lap = text(font, 38f, CREAM);
         time = text(font, 30f, CREAM);
-        message = text(font, 72f, GOLD);
+        // News come often in a heist, so they must not hide the road and the pointer.
+        messageSize = race.heist() == null ? 72f : 46f;
+        message = text(font, messageSize, GOLD);
         count = text(largeFont, 170f, GOLD);
 
         slot.attachChild(picture("Interface/Race/Slot.png", 124f, 124f));
@@ -133,6 +150,13 @@ final class RaceDisplay {
         node.attachChild(lantern);
         abilityName = text(font, 26f, GOLD);
         abilityName.setText(player.ability.label);
+        heist = race.heist() == null ? null : new HeistDisplay(assets, race, player, drivers, controls);
+        meddler = race.meddler() == null ? null
+                : new MeddlerDisplay(assets, race.meddler(), player, drivers, controls);
+        if (meddler != null) {
+            node.attachChild(meddler.node());
+        }
+        carried = heist == null ? null : heist.picture(100f);
         buildMap();
         parcel.attachChild(picture("Interface/Items/" + ItemType.TICKING_PARCEL.name() + ".png", 96f, 96f));
         fuse = text(font, 58f, GOLD);
@@ -146,6 +170,13 @@ final class RaceDisplay {
             lanternLeft = MARGIN;
         } else {
             lapTimes.setCullHint(CullHint.Always);
+        }
+        if (heist != null) {
+            place.setCullHint(CullHint.Always);
+            placeEnding.setCullHint(CullHint.Always);
+            carried.setPosition(12f, 12f);
+            slot.attachChild(carried);
+            node.attachChild(heist.node());
         }
     }
 
@@ -197,9 +228,14 @@ final class RaceDisplay {
         for (Kart kart : race.karts()) {
             float size = kart == player ? 24f : 17f;
             Picture dot = picture("Interface/Race/Dot.png", size, size);
-            dot.getMaterial().setColor("Color", drivers.get(kart.index).paint());
+            dot.getMaterial().setColor("Color", heist == null ? drivers.get(kart.index).paint()
+                    : heist.isOurs(kart) ? HeistDisplay.OURS : HeistDisplay.THEIRS);
             dots.add(dot);
             map.attachChild(dot);
+        }
+        if (heist != null) {
+            mapMango = heist.picture(34f);
+            map.attachChild(mapMango);
         }
         node.attachChild(map);
     }
@@ -275,12 +311,48 @@ final class RaceDisplay {
                 }
                 break;
             case FINISH:
-                if (event.kart == player) {
+                if (event.kart == player && heist != null) {
+                    nextMessages.clear();
+                    boolean won = race.heist().winner() == Heist.teamOf(player);
+                    announce(won ? "YOUR TEAM WINS!" : "THE RIVALS WIN!", won ? HeistDisplay.OURS : HeistDisplay.THEIRS);
+                } else if (event.kart == player) {
                     addLapTime();
                     nextMessages.clear();
                     messageTime = 0f;
                     show("FINISH!");
                 }
+                break;
+            case HEIST_TAKEN:
+                announce(event.kart == player ? "YOU HAVE THE MANGO!" : heist.isOurs(event.kart)
+                        ? "YOUR TEAM HAS IT!" : "THE RIVALS HAVE IT!", colorOf(event.kart));
+                break;
+            case HEIST_STOLEN:
+                announce(event.kart == player ? "STOLEN! IT IS YOURS!" : heist.isOurs(event.kart)
+                        ? "YOUR TEAM STOLE IT!" : "THE RIVALS STOLE IT!", colorOf(event.kart));
+                break;
+            case HEIST_DROPPED:
+                announce(event.kart == player ? "DROPPED!" : "IT IS ON THE ROAD!", GOLD);
+                break;
+            case HEIST_THROWN:
+                if (isNews) {
+                    messageTime = 0f;
+                }
+                break;
+            case HEIST_APPEARED:
+                if (messageTime <= 0f && race.clock() > 0f && race.heist().winner() < 0) {
+                    announce("A MANGO APPEARED!", GOLD);
+                }
+                break;
+            case HEIST_DELIVERED:
+                heist.scored(event.kart);
+                announce(heist.isOurs(event.kart) ? "A POINT FOR YOUR TEAM!" : "A POINT FOR THE RIVALS!",
+                        colorOf(event.kart));
+                break;
+            case CARDS_DEALT:
+                meddler.dealt();
+                break;
+            case CARD_PLAYED:
+                meddler.played();
                 break;
             case PARCEL_SENT:
                 if (event.kart == player) {
@@ -328,7 +400,21 @@ final class RaceDisplay {
             return;
         }
         message.setText(words);
+        message.setColor(GOLD);
         messageTime = 2.4f;
+        isNews = false;
+    }
+
+    /** Shows news of a heist at once, because older ones are no longer true. Other messages wait. */
+    private void announce(String words, ColorRGBA color) {
+        messageTime = 0f;
+        show(words);
+        isNews = true;
+        message.setColor(color);
+    }
+
+    private ColorRGBA colorOf(Kart kart) {
+        return heist.isOurs(kart) ? HeistDisplay.OURS : HeistDisplay.THEIRS;
     }
 
     /** @param reason why the race can't go on, or null */
@@ -363,15 +449,24 @@ final class RaceDisplay {
         time.setSize(30f * scale);
         lapTimes.setSize(26f * scale);
         abilityName.setSize(26f * scale);
-        message.setSize(72f * scale);
+        message.setSize(messageSize * scale);
     }
 
-    /** @param screenWidth the size of the window in pixels */
-    void update(float tpf, float screenWidth, float screenHeight) {
+    /**
+     * Shows it all in a part of the window.
+     *
+     * @param left where the part begins, in pixels
+     * @param across the size of the part in pixels
+     * @param scale the size of a unit of this display in pixels, where a unit is 1/720 of the height of a whole window
+     */
+    void update(float tpf, float left, float bottom, float across, float up, float scale) {
         clock += tpf;
-        float scale = screenHeight / PAGE_HEIGHT;
         node.setLocalScale(scale, scale, 1f);
-        width = screenWidth / scale;
+        // Behind the menus, which lie at zero.
+        node.setLocalTranslation(left, bottom, -20f);
+        page.set(left, bottom, scale);
+        width = across / scale;
+        height = up / scale;
 
         if (player.rank != shownPlace) {
             shownPlace = player.rank;
@@ -386,28 +481,37 @@ final class RaceDisplay {
         placeEnding.setLocalTranslation(MARGIN - 8f + place.getLineWidth() * grow, 74f, 0f);
 
         int laps = race.track().definition().laps;
-        lap.setText("LAP " + Math.max(1, Math.min(player.lap, laps)) + "/" + laps);
-        lap.setLocalTranslation(width - MARGIN - lap.getLineWidth(), PAGE_HEIGHT - 20f, 0f);
-        time.setText(formatTime(player.finished ? player.finishTime : race.clock()));
-        time.setLocalTranslation(width - MARGIN - time.getLineWidth(), PAGE_HEIGHT - 20f - 46f * textScale, 0f);
+        lap.setText(heist != null ? "FIRST TO " + Heist.GOAL : "LAP " + Math.max(1, Math.min(player.lap, laps)) + "/" + laps);
+        lap.setLocalTranslation(width - MARGIN - lap.getLineWidth(), height - 20f, 0f);
+        time.setText(heist != null ? heist.clock() : formatTime(player.finished ? player.finishTime : race.clock()));
+        time.setLocalTranslation(width - MARGIN - time.getLineWidth(), height - 20f - 46f * textScale, 0f);
 
-        lapTimes.setLocalTranslation(width - MARGIN - lapTimes.getLineWidth(), PAGE_HEIGHT - 20f - 84f * textScale, 0f);
+        lapTimes.setLocalTranslation(width - MARGIN - lapTimes.getLineWidth(), height - 20f - 84f * textScale, 0f);
         updateItem(tpf);
         updateLantern(tpf);
         updateMap();
         updateParcel();
+        if (heist != null) {
+            heist.setTextScale(textScale);
+            heist.update(tpf, width, height);
+        }
+        if (meddler != null) {
+            meddler.setTextScale(textScale);
+            meddler.update(tpf, width, height);
+        }
 
         messageTime -= tpf;
         if (messageTime <= 0f && !nextMessages.isEmpty()) {
             show(nextMessages.poll());
         }
         message.setCullHint(messageTime > 0f ? CullHint.Never : CullHint.Always);
-        center(message, 520f, 1f);
+        // Below the cards of a race with cards.
+        center(message, height - (meddler != null ? 300f + 160f * (textScale - 1f) : heist == null ? 200f : 148f), 1f);
         message.setAlpha(FastMath.clamp(messageTime * 3f, 0f, 1f));
 
         countAge += tpf;
         count.setCullHint(countAge < 0.95f ? CullHint.Never : CullHint.Always);
-        center(count, 470f, 1f + 0.8f * FastMath.pow(Math.max(0f, 1f - countAge * 5f), 2f));
+        center(count, height - 250f, 1f + 0.8f * FastMath.pow(Math.max(0f, 1f - countAge * 5f), 2f));
         count.setAlpha(FastMath.clamp((0.95f - countAge) * 5f, 0f, 1f));
 
         if (player.finished) {
@@ -422,11 +526,14 @@ final class RaceDisplay {
     }
 
     private void updateItem(float tpf) {
-        slot.setLocalTranslation(MARGIN, PAGE_HEIGHT - 124f - 20f, 0f);
+        slot.setLocalTranslation(MARGIN, height - 124f - 20f, 0f);
         ItemType shown = player.item;
         if (shown != null && player.itemRoll > 0f) {
             ItemType[] all = ItemType.values();
             shown = all[(int) (clock * 14f) % all.length];
+        }
+        if (heist != null) {
+            carried.setCullHint(race.heist().carrier() == player ? CullHint.Never : CullHint.Always);
         }
         icon.setCullHint(shown == null ? CullHint.Always : CullHint.Never);
         if (shown != null) {
@@ -461,9 +568,13 @@ final class RaceDisplay {
         float grow = ready ? 1.06f + 0.05f * FastMath.sin(clock * 7f) : 1f;
         lantern.setLocalScale(grow);
         lantern.setLocalTranslation(lanternLeft - LANTERN_WIDTH * (grow - 1f) / 2f,
-                PAGE_HEIGHT - 142f - LANTERN_HEIGHT * (grow - 1f) / 2f, 0f);
-        abilityName.setCullHint(ready || active ? CullHint.Never : CullHint.Always);
-        abilityName.setLocalTranslation(lanternLeft + 2f + LANTERN_WIDTH, PAGE_HEIGHT - 66f, 0f);
+                height - 142f - LANTERN_HEIGHT * (grow - 1f) / 2f, 0f);
+        String button = ready ? controls.nameOf(KartAction.ABILITY, "") : "";
+        abilityName.setText(button.isEmpty() ? player.ability.label : button + ": " + player.ability.label);
+        // The cards need its place.
+        boolean isChoosing = meddler != null && meddler.isChoosing();
+        abilityName.setCullHint((ready || active) && !isChoosing ? CullHint.Never : CullHint.Always);
+        abilityName.setLocalTranslation(lanternLeft + 2f + LANTERN_WIDTH, height - 66f, 0f);
     }
 
     private void updateParcel() {
@@ -475,7 +586,10 @@ final class RaceDisplay {
             fuse.setLocalTranslation(108f, 82f, 1f);
             float grow = ticking.fuse < 6f ? 1.05f + 0.07f * FastMath.sin(clock * 14f) : 1f;
             parcel.setLocalScale(grow);
-            parcel.setLocalTranslation(width / 2f - 80f * grow, PAGE_HEIGHT - 116f, 0f);
+            boolean isBesideCards = meddler != null;
+            // In a heist the middle belongs to the news and the pointer.
+            parcel.setLocalTranslation(heist == null && !isBesideCards ? width / 2f - 80f * grow : MARGIN,
+                    height - (heist == null ? isBesideCards ? 290f : 116f : 390f), 0f);
         }
     }
 
@@ -491,6 +605,16 @@ final class RaceDisplay {
             dot.setLocalTranslation(-(kart.position.x - mapX) * mapScale - size / 2f,
                     (kart.position.z - mapZ) * mapScale - size / 2f, kart == player ? 4f : 3f);
         }
+        if (heist != null) {
+            Vector3f mango = race.heist().position;
+            mapMango.setCullHint(race.heist().winner() < 0 ? CullHint.Never : CullHint.Always);
+            mapMango.setLocalTranslation(-(mango.x - mapX) * mapScale - 17f, (mango.z - mapZ) * mapScale - 17f, 5f);
+        }
+    }
+
+    /** Shows where the mango and the others are, after the camera has moved. */
+    void point(Camera camera, Function<Kart, Vector3f> positions, Vector3f mango) {
+        heist.point(camera, positions, mango, page);
     }
 
     /** @return whether it is time for the results */

@@ -44,6 +44,8 @@ import com.jme3.renderer.ViewPort;
 import com.jme3.scene.Geometry;
 import com.jme3.system.NullRenderer;
 import com.jme3.texture.FrameBuffer;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -278,6 +280,36 @@ class FilterPostProcessorTest {
         processor.postFrame(null);
         assertSame(output, filter.output);
         processor.cleanup();
+    }
+
+    /** Windows draw into a texture first, and binding it resets the viewport. */
+    @Test
+    void splitViewStaysInItsPartOfTheWindow() {
+        RecordingRenderer renderer = new RecordingRenderer() {
+            @Override
+            public void setFrameBuffer(FrameBuffer buffer) {
+                setViewPort(0, 0, buffer == null ? 640 : buffer.getWidth(), buffer == null ? 480 : buffer.getHeight());
+            }
+        };
+        List<String> drawn = new ArrayList<>();
+        RenderManager manager = new RenderManager(renderer) {
+            @Override
+            public void renderGeometry(Geometry geometry) {
+                drawn.add(renderer.viewPortX + "," + renderer.viewPortY + " "
+                        + renderer.viewPortWidth + "x" + renderer.viewPortHeight);
+            }
+        };
+        Camera camera = new Camera(640, 480);
+        camera.setViewPort(0.5f, 1f, 0f, 0.5f);
+        ViewPort view = manager.createMainView("bottom right", camera);
+        manager.notifyReshape(640, 480);
+        FilterPostProcessor processor = new FilterPostProcessor(null);
+        processor.addFilter(new OutputFilter());
+        processor.initialize(manager, view);
+        processor.preFrame(0f);
+        processor.postFrame(null);
+
+        assertEquals(List.of("320,0 320x240"), drawn);
     }
 
     private static RenderManager outputRenderManager() {

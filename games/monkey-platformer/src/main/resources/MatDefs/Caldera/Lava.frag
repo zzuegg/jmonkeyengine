@@ -1,5 +1,6 @@
+#import "ShaderLib/SceneSurfaceOutput.glsllib"
 #import "Common/ShaderLib/GLSLCompat.glsllib"
-#import "ShaderLib/AmbientShare.glsllib"
+#import "ShaderLib/SceneSurface.glsllib"
 
 uniform sampler2D m_Noise;
 uniform float m_Crust;
@@ -10,12 +11,19 @@ uniform vec3 g_CameraPosition;
 uniform float g_Time;
 varying vec3 wPosition;
 
+#ifdef SCENE_SURFACE
+    // Lava lights up what is close to it much more than its color in the picture tells, which has to stay low
+    #define LIGHT 4.0
+#else
+    #define LIGHT 1.0
+#endif
+
 // The color of hot rock, from dull red to nearly white.
 // Kept below the brightness at which tone mapping bleaches colors.
 vec3 glow(float heat){
     vec3 c = mix(vec3(0.10, 0.004, 0.0), vec3(0.62, 0.045, 0.004), smoothstep(0.05, 0.42, heat));
     c = mix(c, vec3(1.15, 0.24, 0.012), smoothstep(0.38, 0.66, heat));
-    return mix(c, vec3(1.7, 0.80, 0.12), smoothstep(0.66, 0.95, heat));
+    return mix(c, vec3(1.7, 0.80, 0.12), smoothstep(0.66, 0.95, heat)) * LIGHT;
 }
 
 void main(){
@@ -24,7 +32,7 @@ void main(){
         float slow = texture2D(m_Noise, p * vec2(0.09, 0.05)).g;
         float fast = texture2D(m_Noise, p * vec2(0.23, 0.11) + vec2(0.0, g_Time * 0.12)).g;
         float heat = 0.26 + 0.85 * slow * fast + 0.30 * (fast - 0.5);
-        gl_FragColor = vec4(glow(heat) * m_Heat, AMBIENT_SHARE_GLOW);
+        SceneSurface_writeGlow(glow(heat) * m_Heat, g_CameraPosition - wPosition);
     #else
     vec2 p = wPosition.xz;
     vec2 drift = vec2(g_Time * 0.021, g_Time * 0.013);
@@ -57,6 +65,6 @@ void main(){
 
     vec3 color = mix(glow(hot) * m_Heat, crust, solid);
     // What is left of the heat in the cracks of a full crust
-    gl_FragColor = vec4(color, AMBIENT_SHARE_GLOW);
+    SceneSurface_writeGlow(color, vec3(0.0, 1.0, 0.0));
     #endif
 }

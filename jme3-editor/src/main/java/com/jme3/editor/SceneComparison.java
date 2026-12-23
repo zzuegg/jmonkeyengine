@@ -172,6 +172,10 @@ final class SceneComparison {
                     // Every update computes it again.
                     continue;
                 }
+                if (isWind(pair.first) && field.getKey().startsWith("value")) {
+                    // Plants set it whenever they are drawn.
+                    continue;
+                }
                 if (pair.first instanceof Decal
                         && ("sequence".equals(field.getKey()) || "materialOrder".equals(field.getKey()))) {
                     // Only the order of these numbers means something, and they are new after each loading.
@@ -256,6 +260,10 @@ final class SceneComparison {
         }
         String name = ((MatParamOverride) object).getName();
         return "BoneMatrices".equals(name) || "NumberOfBones".equals(name);
+    }
+
+    private static boolean isWind(Savable object) {
+        return object instanceof MatParamOverride && ((MatParamOverride) object).getName().startsWith("Vegetation");
     }
 
     private static List<String> names(Object joints) {

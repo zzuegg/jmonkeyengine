@@ -1,3 +1,4 @@
+#import "ShaderLib/SceneSurfaceOutput.glsllib"
 #import "Common/ShaderLib/GLSLCompat.glsllib"
 
 #define ENABLE_PBRLightingUtils_getWorldPosition 1
@@ -113,13 +114,12 @@ void main(){
     surface.ao = vec3(l.ao * max(weights.a, 0.10));
     PBRLightingUtils_calculatePreLightingValues(surface);
 
-    vec3 lamps = SceneLight_add(surface);
-    vec3 sky = vec3(0.0);
-    surface.directLightContribution *= Nature_sunVisibility(weights.a) * mix(1.0, l.ao, 0.45);
-    PBRLightingUtils_computeProbesContribution(surface);
-
-    if(g_IsFirstLightPass){
-        sky = surface.envLightContribution;
-    }
-    gl_FragColor = SceneLight_finish(surface.directLightContribution, sky, lamps);
+    #ifdef SCENE_SURFACE
+        SceneSurface_write(surface, vec3(0.0));
+    #else
+        vec3 lamps = SceneLight_add(surface);
+        surface.directLightContribution *= Nature_sunVisibility(weights.a) * mix(1.0, l.ao, 0.45);
+        vec3 sky = SceneLight_getSky(surface);
+        gl_FragColor = SceneLight_finish(surface.directLightContribution, sky, lamps);
+    #endif
 }

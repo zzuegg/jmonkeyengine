@@ -44,6 +44,42 @@ the asset manager, so choose the folder that is the root of your assets, for exa
 - Shapes have white vertex colors, so that materials which multiply with them, as those of the sample games do, are not
   black. Textures stretch on scaled shapes, unless the material projects them, for example with "Triplanar".
 
+## Terrain
+
+- "Add / Terrain..." opens the panel "Terrain". Choose how many squares it has and how large they are, flat or with hills.
+- Then choose a brush: raise, lower, smooth, flatten, paint or erase. Hold the left button on the ground. `Shift` does the opposite,
+  such as lowering instead of raising. `Ctrl` and the wheel change the radius. "Flatten" makes everything as high as where you began.
+- "Paint" shows the chosen layer where you draw, such as earth on grass, and "Erase" shows what is below it. There are up
+  to four layers on each other. Each has a color or a picture, a normal map, and the size of its picture in the scene.
+- An older terrain, or one with a material from a file, gets such layers with "Give it layers". Those of `PBRTerrain`
+  stay as they are. What you have painted is saved inside of the scene. A copy of a terrain has layers of its own.
+  The brush can't paint terrains with more than four layers.
+- Each stroke is one step of undo. `Esc` puts the brush away, so that a click selects again.
+- The terrain is a `TerrainQuad` with a control that draws fewer triangles far away. All brushes also work on older ones.
+  A game that gives it a collision shape has to do that after loading the scene, and also `generateEntropy` if it uses
+  `PerspectiveLodCalculator`.
+
+## Plants
+
+- "Add / Plants..." opens the panel "Plants". "Add grass" covers the terrain with grass, "Add a model" with trees, stones or
+  anything else. A model stays a link to its file.
+- "Grows on" keeps plants to one of the painted layers. They follow the brush: paint earth on the grass, and the grass is gone.
+- Everything is placed by rules: density, sizes, the steepest slope, and groups. The same scene always gets the same plants.
+- "Flat pictures far away" makes forests fast: only the trees near the camera are models, and the others are pictures of
+  them from all sides. "Models up to" says where the pictures begin. They add about 4 MB to the scene for each plant. Make
+  them again after the model has changed.
+- Plants stand on the terrain that they were made for, and are deleted with it. The terrain can be moved and scaled, but
+  not turned. Plants don't take part in collisions, and baked light probes don't see them.
+- Plants only grow around a camera, and a file can't hold one. A game gives it to them after loading the scene:
+
+```java
+scene.depthFirstTraversal(part -> {
+    if (part instanceof Vegetation) {
+        ((Vegetation) part).setCamera(cam);
+    }
+});
+```
+
 ## Decals
 
 - Drag a picture from the assets onto a surface to put it there as a decal, such as a sign, a crack or dirt. A j3m file
@@ -102,7 +138,7 @@ that back before it saves.
 - If a part of a scene can't be read, such as a missing texture, the editor tells you, and only saves under another
   name. Such a scene keeps the names of missing textures, and is complete again when the files are back.
 - Changes to material files are checked and backed up in the same way.
-- Linked models (`AssetLinkNode`), terrains and instanced nodes can be moved, but their insides can't be changed.
+- Linked models (`AssetLinkNode`) and instanced nodes can be moved, but their insides can't be changed.
 - Changes that are not saved are kept every two minutes, and when the editor has to stop because of an error, in
   `.MyScene.j3o.autosave`. The editor offers them when you open the scene again. A backup that
   you have not decided about is never replaced: it becomes a scene such as `MyScene backup 1.j3o`.
@@ -122,6 +158,6 @@ keyboard, and saves pictures of every screen:
 
 Add `saves` to check that drawing a scene does not change what is saved, `first` to start without a folder, or `motion`
 for frames with a moving camera, `work` for links, the clipboard and backups, `play` for animations, `light` for
-lighting, `material` for material files, or `decal` for decals.
+lighting, `material` for material files, `decal` for decals, `terrain` for terrain, or `plants` for plants.
 `tour path/to/assets Scenes/MyScene.j3o`
 opens a scene of your own, saves it as `Scenes/Tour.j3o` and prints how long that takes. Use a copy of the folder.

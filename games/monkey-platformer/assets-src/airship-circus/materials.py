@@ -23,7 +23,7 @@ def main():
     solid("Gold", (.98, .60, .15), .34, .45)
     solid("Carpet", (.36, .022, .05), .95)
     solid("Cream", (.92, .74, .40), .8)
-    solid("Deck", (1.25, .80, .50), .9, 0.0, "        ColorMap : Repeat Textures/Carnival/Boards.png\n        SurfaceMap : Repeat Textures/Nature/Planks_Surface.png\n        TintVariation : 0.14\n")
+    solid("Deck", (1.25, .80, .50), .9, 0.0, "        ColorMap : Repeat Textures/Carnival/Boards.png\n        SurfaceMap : Repeat Textures/Nature/Planks_Surface.ktx2\n        TintVariation : 0.14\n")
     solid("Canvas", (.80, .60, .26), .8, 0.0, "        SecondColor : 0.30 0.025 0.16 1.0\n")
     solid("Bunting", (.10, .32, .50), .85, 0.0, "        SecondColor : 0.85 0.62 0.20 1.0\n")
     solid("Satin", (1, 1, 1), .5, 0.0, "        ColorMap : Repeat Textures/Circus/Satin.png\n        UseVertexColor : false\n")

@@ -14,6 +14,8 @@ MaterialDef Ground {
         Texture2D Detail3 -LINEAR
         // Repeats per metre of each layer.
         Vector4 Repeat : 0.2 0.2 0.2 0.2
+        // From 0 to 1, how wet it is.
+        Float Wet : 0.0
         Float Metallic : 0.0
         Float Roughness : 1.0
         Boolean UseVertexColor : true
@@ -57,6 +59,11 @@ MaterialDef Ground {
         Vector4 ClusterInfo
         Texture2D SunShadowMap -LINEAR
         Vector4Array SunShadowData
+        Texture2D IlluminationMap
+        Texture2D IlluminationDistance
+        Vector4Array IlluminationData
+        // Always on. Tells the shader that the technique GBuffer uses it
+        Boolean SceneSurface : true
     }
 
     Technique {
@@ -84,6 +91,28 @@ MaterialDef Ground {
             FOG_EXPSQ : ExpSqFog
             CLUSTERED_LIGHTS : ClusterLights
             SUN_SHADOWS : SunShadowMap
+            GLOBAL_ILLUMINATION : IlluminationMap
+        }
+    }
+
+    // What bounced light sees, see ShaderLib/SceneSurface.glsllib
+    Technique GBuffer {
+        VertexShader GLSL330 GLSL300:   Common/MatDefs/Light/PBRLighting.vert
+        FragmentShader GLSL330 GLSL300: MatDefs/Ground.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            CameraPosition
+            WorldMatrix
+            WorldNormalMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+        }
+
+        Defines {
+            SCENE_SURFACE : SceneSurface
+            VERTEX_COLOR : UseVertexColor
+            SPECULAR_AA : UseSpecularAA
         }
     }
 

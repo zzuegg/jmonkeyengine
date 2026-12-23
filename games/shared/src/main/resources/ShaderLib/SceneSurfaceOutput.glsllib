@@ -1,0 +1,6 @@
+// Import this before everything else in the shader of an opaque material, see SceneSurface.glsllib.
+#ifdef SCENE_SURFACE
+    #define CUSTOM_FRAGMENT_OUTPUTS
+    #define GBUFFER_OUTPUTS
+    #define NB_PROBES 0
+#endif

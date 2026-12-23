@@ -1,3 +1,4 @@
+#import "ShaderLib/SceneSurfaceOutput.glsllib"
 #import "Common/ShaderLib/GLSLCompat.glsllib"
 
 #define ENABLE_PBRLightingUtils_getWorldPosition 1
@@ -27,6 +28,7 @@ uniform sampler2D m_Detail2;
 uniform sampler2D m_Color3;
 uniform sampler2D m_Detail3;
 uniform vec4 m_Repeat;
+uniform float m_Wet;
 
 varying vec4 Color;
 
@@ -73,31 +75,35 @@ void main() {
     vec4 detail = detail0 * weights.x + detail1 * weights.y + detail2 * weights.z + detail3 * weights.w;
     surface.roughness = clamp(detail.b, 0.2, 1.0);
     surface.ao = vec3(0.6 + 0.4 * smoothstep(0.0, 0.5, detail.a));
+    // Water darkens the ground, and fills the low places of the road until they are smooth.
+    float puddle = m_Wet * weights.x * (1.0 - smoothstep(0.35, 0.75, detail.a)) * smoothstep(0.6, 0.95, n.y);
+    surface.albedo *= 1.0 - 0.4 * m_Wet;
+    surface.roughness = mix(surface.roughness * (1.0 - 0.35 * m_Wet), 0.12, puddle * 0.8);
+    detail.xy = mix(detail.xy, vec2(0.5), puddle);
     vec2 slope = (detail.xy * 2.0 - 1.0) * (1.0 - 0.6 * far);
     surface.normal = normalize(n + vec3(slope.x, 0.0, -slope.y));
 
     PBRLightingUtils_calculatePreLightingValues(surface);
-    vec3 lamps = SceneLight_add(surface);
-    vec3 sky = vec3(0.0);
-    PBRLightingUtils_computeProbesContribution(surface);
+    #ifdef SCENE_SURFACE
+        SceneSurface_write(surface, vec3(0.0));
+    #else
+        vec3 lamps = SceneLight_add(surface);
+        vec3 sky = SceneLight_getSky(surface);
 
-    if (g_IsFirstLightPass) {
         #ifdef SCENE_SHADOWS
             // Shadows on the ground tell how high a kart flies, so the sky lights them up only so far.
-            const vec3 weights = vec3(0.3, 0.5, 0.2);
-            float sunToSky = dot(surface.directLightContribution, weights)
-                    / max(dot(surface.envLightContribution, weights), 1e-5);
+            const vec3 brightness = vec3(0.3, 0.5, 0.2);
+            float sunToSky = dot(surface.directLightContribution, brightness) / max(dot(sky, brightness), 1e-5);
             // Slopes that face away from the sun have no shadows that could tell anything.
             float shadow = (1.0 - sceneSunlight) * smoothstep(0.0, 0.4, sunToSky);
-            surface.envLightContribution *= mix(1.0, min(1.0, DEEPEST_SHADE * (1.0 + sunToSky)), shadow);
+            sky *= mix(1.0, min(1.0, DEEPEST_SHADE * (1.0 + sunToSky)), shadow);
         #endif
-        sky = surface.envLightContribution;
-    }
-    gl_FragColor = SceneLight_finish(surface.directLightContribution, sky, lamps);
-    #ifndef SCENE_SHADOWS
-        gl_FragColor.a = 1.0;
-    #endif
-    #ifdef USE_FOG
-        gl_FragColor = MaterialFog_calculateFogColor(gl_FragColor);
+        gl_FragColor = SceneLight_finish(surface.directLightContribution, sky, lamps);
+        #ifndef SCENE_SHADOWS
+            gl_FragColor.a = 1.0;
+        #endif
+        #ifdef USE_FOG
+            gl_FragColor = MaterialFog_calculateFogColor(gl_FragColor);
+        #endif
     #endif
 }

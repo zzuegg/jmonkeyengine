@@ -33,6 +33,9 @@ MaterialDef Mist {
         Vector4 ClusterInfo
         Texture2D SunShadowMap -LINEAR
         Vector4Array SunShadowData
+        Texture2D IlluminationMap
+        Texture2D IlluminationDistance
+        Vector4Array IlluminationData
     }
 
     Technique {
@@ -61,6 +64,7 @@ MaterialDef Mist {
             FOG_EXPSQ : ExpSqFog
             CLUSTERED_LIGHTS : ClusterLights
             SUN_SHADOWS : SunShadowMap
+            GLOBAL_ILLUMINATION : IlluminationMap
         }
 
         RenderState {

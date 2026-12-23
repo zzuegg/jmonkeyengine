@@ -8,6 +8,7 @@ uniform float m_SunBrightness;
 uniform float m_CloudCover;
 uniform float m_CloudSpeed;
 uniform float m_Brightness;
+uniform float m_Rain;
 uniform float g_Time;
 
 varying vec3 direction;
@@ -16,8 +17,9 @@ float cloud(vec2 p, float lod) {
     float large = textureLod(m_CloudNoise, p * 0.035, lod).r;
     float detail = textureLod(m_CloudNoise, p * 0.16 + large * 0.05, lod).g;
     float billow = textureLod(m_CloudNoise, p * 0.09, lod).b;
+    float cover = m_CloudCover + 0.3 * m_Rain;
     float d = large * 0.72 + detail * 0.20 + billow * 0.16;
-    return smoothstep(1.0 - m_CloudCover, 1.28 - m_CloudCover, d);
+    return smoothstep(1.0 - cover, 1.28 - cover, d);
 }
 
 void main() {
@@ -51,5 +53,8 @@ void main() {
     float disc = smoothstep(0.99985, 0.99993, toSun);
     float glow = pow(toSun, 900.0) * 1.4 + pow(toSun, 60.0) * 0.22;
     color += m_SunColor.rgb * (disc * m_SunBrightness + glow);
+    // Rain clouds are gray, and hide the sun.
+    float gray = dot(min(color, vec3(1.5)), vec3(0.3, 0.55, 0.15));
+    color = mix(color, vec3(0.62, 0.7, 0.8) * (0.14 + 0.36 * gray), 0.9 * m_Rain);
     gl_FragColor = vec4(color * m_Brightness, 1.0);
 }
