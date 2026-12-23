@@ -235,7 +235,10 @@ public class KernelAdapter extends Thread
                     // If it's a reliable connection then it's slightly more
                     // concerning but this can happen all the time for a UDP endpoint.
                     log.log( Level.WARNING, "Received message from unconnected endpoint:" + p + "  message:" + m );
-                }                    
+                } else {
+                    // Nobody would ever clean up after strangers otherwise
+                    p.close();
+                }
                 return; 
             }
             messageDispatcher.messageReceived( source, m );
