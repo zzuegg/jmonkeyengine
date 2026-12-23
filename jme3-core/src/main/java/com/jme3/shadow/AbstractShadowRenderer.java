@@ -41,6 +41,8 @@ import com.jme3.light.LightFilter;
 import com.jme3.light.NullLightFilter;
 import com.jme3.material.Material;
 import com.jme3.material.RenderState;
+import com.jme3.math.Plane;
+import com.jme3.math.FastMath;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Matrix4f;
 import com.jme3.math.Vector2f;
@@ -60,6 +62,8 @@ import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.debug.WireFrustum;
+import com.jme3.scene.instancing.InstancedGeometry;
+import com.jme3.scene.instancing.InstancedNode;
 import com.jme3.texture.FrameBuffer;
 import com.jme3.texture.FrameBuffer.FrameBufferTarget;
 import com.jme3.texture.Image.Format;
@@ -73,7 +77,9 @@ import com.jme3.util.clone.JmeCloneable;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.logging.Logger;
 
 /**
@@ -135,6 +141,8 @@ public abstract class AbstractShadowRenderer implements SceneProcessor, Savable,
     protected String postTechniqueName = "PostShadow";
     // A cache of materials found on geometries in the post-shadow queue.
     protected List<Material> matCache = new ArrayList<>();
+    private Set<InstancedGeometry> instancedOccluders = new HashSet<>();
+    private Camera instanceCullingCam;
     // List of geometries that receive shadows.
     protected GeometryList lightReceivers = new GeometryList(new OpaqueComparator());
     // List of geometries that cast shadows (occluders).
@@ -465,6 +473,12 @@ public abstract class AbstractShadowRenderer implements SceneProcessor, Savable,
             renderShadowMap(shadowMapIndex);
         }
 
+        // The view shows other instances than the shadow maps.
+        for (InstancedGeometry geometry : instancedOccluders) {
+            geometry.updateInstances(viewPort.getCamera());
+        }
+        instancedOccluders.clear();
+
         if (debugfrustums) {
             debugfrustums = false;
             getSceneForDebug().updateGeometricState();
@@ -484,6 +498,7 @@ public abstract class AbstractShadowRenderer implements SceneProcessor, Savable,
         //saving light view projection matrix for this split
         lightViewProjectionsMatrices[shadowMapIndex].set(shadowCam.getViewProjectionMatrix());
         renderManager.setCamera(shadowCam, false);
+        updateInstancedOccluders(shadowCam);
 
         renderManager.getRenderer().setFrameBuffer(shadowFB[shadowMapIndex]);
         renderManager.getRenderer().clearBuffers(true, true, true);
@@ -495,6 +510,59 @@ public abstract class AbstractShadowRenderer implements SceneProcessor, Savable,
         viewPort.getQueue().renderShadowQueue(shadowMapOccluders, renderManager, shadowCam, true);
         renderManager.setLightFilter(tmpLightFilter);
         renderManager.setForcedRenderState(null);
+    }
+
+    /**
+     * An InstancedNode keeps only the instances that its view shows. Instances
+     * outside the view may cast shadows into it, so choose them again.
+     */
+    private void updateInstancedOccluders(Camera shadowCam) {
+        if (InstancedGeometry.getInstanceCullingFunction() == null) {
+            return;
+        }
+        boolean cameraReady = false;
+        for (int i = 0; i < shadowMapOccluders.size(); i++) {
+            Geometry geometry = shadowMapOccluders.get(i);
+            if (geometry instanceof InstancedGeometry && geometry.getParent() instanceof InstancedNode) {
+                if (!cameraReady) {
+                    updateInstanceCullingCam(shadowCam);
+                    cameraReady = true;
+                }
+                InstancedGeometry instancedGeometry = (InstancedGeometry) geometry;
+                instancedGeometry.updateInstances(instanceCullingCam);
+                instancedOccluders.add(instancedGeometry);
+            }
+        }
+    }
+
+    /**
+     * The shadow camera may have its own projection matrix, which its frustum
+     * planes ignore. Take the planes from the matrix.
+     */
+    private void updateInstanceCullingCam(Camera shadowCam) {
+        if (instanceCullingCam == null) {
+            instanceCullingCam = new Camera(shadowCam.getWidth(), shadowCam.getHeight());
+        }
+        instanceCullingCam.copyFrom(shadowCam);
+        Matrix4f m = shadowCam.getViewProjectionMatrix();
+        for (int i = 0; i < 6; i++) {
+            int row = i / 2;
+            float sign = i % 2 == 0 ? 1f : -1f;
+            float x = m.get(3, 0) + sign * m.get(row, 0);
+            float y = m.get(3, 1) + sign * m.get(row, 1);
+            float z = m.get(3, 2) + sign * m.get(row, 2);
+            float w = m.get(3, 3) + sign * m.get(row, 3);
+            float length = FastMath.sqrt(x * x + y * y + z * z);
+            Plane plane = instanceCullingCam.getWorldPlane(i);
+            if (length > 0f) {
+                plane.setNormal(x / length, y / length, z / length);
+                plane.setConstant(-w / length);
+            } else {
+                // A projection without extent has no usable plane, so keep everything.
+                plane.setNormal(0f, 1f, 0f);
+                plane.setConstant(Float.NEGATIVE_INFINITY);
+            }
+        }
     }
 
     /**
@@ -930,6 +998,8 @@ public abstract class AbstractShadowRenderer implements SceneProcessor, Savable,
     @Override
     public void cloneFields(final Cloner cloner, final Object original) {
         forcedRenderState = cloner.clone(forcedRenderState);
+        instancedOccluders = new HashSet<>();
+        instanceCullingCam = null;
         init(assetManager, nbShadowMaps, (int) shadowMapSize);
     }
 
