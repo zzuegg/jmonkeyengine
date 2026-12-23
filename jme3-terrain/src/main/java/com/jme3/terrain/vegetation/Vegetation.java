@@ -445,6 +445,8 @@ public class Vegetation extends Node {
             // Background threads read it, so it must not change.
             VegetationType type = original.clone();
             List<VegetationLayer> typeLayers = new ArrayList<>();
+            // Added first, so that refreshing also removes what is there when a later model can't be used.
+            layers.add(typeLayers);
             VegetationLayer previous = null;
             PlantModel previousModel = null;
             float plantHeight = 0f;
@@ -467,7 +469,6 @@ public class Vegetation extends Node {
                 typeLayers.add(previous);
                 attachChild(previous.node);
             }
-            layers.add(typeLayers);
         }
     }
 
