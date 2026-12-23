@@ -1,0 +1,13 @@
+Material FloorStone : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColorMap : Textures/Props/FloorStone.jpg
+        NormalMap : Textures/Props/FloorStoneNormal.jpg
+        NormalType : 1.0
+        Metallic : 0
+        Roughness : .85
+        EmissiveMap : Textures/Props/FloorStoneGlow.jpg
+        Emissive : 0.1 0.9 0.8 1.0
+        EmissivePower : 1.0
+        EmissiveIntensity : 0.0
+    }
+}

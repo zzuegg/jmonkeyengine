@@ -83,6 +83,8 @@ public final class TrackView {
         buildRampsAndPads();
         buildSky(light);
         scatterScenery();
+        buildRows();
+        buildLandmarks();
         buildArch();
     }
 
@@ -104,9 +106,13 @@ public final class TrackView {
     }
 
     private void fog(Material material) {
+        fog(material, definition.theme);
+    }
+
+    static void fog(Material material, TrackDefinition.Theme theme) {
         material.setBoolean("UseFog", true);
-        material.setColor("FogColor", color(definition.theme.fogColor));
-        material.setFloat("ExpSqFog", definition.theme.fogDensity);
+        material.setColor("FogColor", color(theme.fogColor));
+        material.setFloat("ExpSqFog", theme.fogDensity);
     }
 
     private Material material(String name) {
@@ -554,27 +560,9 @@ public final class TrackView {
 
         Material glowing = material("BoostPad");
         for (TrackDefinition.Pad pad : definition.boostPads) {
-            MeshData data = new MeshData();
             float start = track.at(pad.sideRoad, pad.at);
             float centre = pad.side * track.halfWidth(start);
-            Vector3f position = new Vector3f();
-            Vector3f normal = new Vector3f();
-            int steps = Math.max(2, Math.round(pad.length));
-            for (int i = 0; i <= steps; i++) {
-                float t = i / (float) steps;
-                float d = start + t * pad.length;
-                track.normal(d, centre, normal);
-                for (int k = 0; k < 2; k++) {
-                    surface(d, centre + (k - 0.5f) * pad.width, 0.025f, position);
-                    data.vertex(position, normal, k, t * pad.length / 7f);
-                }
-                if (i > 0) {
-                    int row = 2 * i;
-                    data.quad(row - 2, row - 1, row + 1, row);
-                }
-            }
-            Geometry geometry = add(node, "BoostPad", data.build(false), glowing, ShadowMode.Off);
-            geometry.setQueueBucket(Bucket.Transparent);
+            node.attachChild(TileView.pad(track, glowing, start, centre, pad.width, pad.length));
         }
     }
 
@@ -613,12 +601,64 @@ public final class TrackView {
         node.attachChild(arch);
     }
 
+    private void buildRows() {
+        Models models = new Models(assets);
+        Vector3f position = new Vector3f();
+        Vector3f direction = new Vector3f();
+        for (TrackDefinition.Row row : definition.rows) {
+            Spatial model = models.load(row.model);
+            fogAll(model);
+            Map<Long, InstancedNode> cells = new HashMap<>();
+            int count = (int) ((row.to - row.from) * track.length() / row.spacing) + 1;
+            for (int i = 0; i < count; i++) {
+                float distance = row.from * track.length() + i * row.spacing;
+                for (int side = -1; side <= 1; side += 2) {
+                    if (row.side == -side) {
+                        continue;
+                    }
+                    surface(distance, side * (track.barrier(distance) + row.beside), 0f, position);
+                    if (terrain.roadDistance(position.x, position.z) < row.beside * 0.5f) {
+                        continue;
+                    }
+                    track.direction(distance, direction);
+                    long cell = (long) Math.floor(position.x / SCENERY_CELL) * 100000L
+                            + (long) Math.floor(position.z / SCENERY_CELL);
+                    Spatial copy = model.clone(false);
+                    copy.setLocalTranslation(position);
+                    copy.setLocalScale(row.scale);
+                    // The long side of walls follows the road.
+                    copy.setLocalRotation(new Quaternion().lookAt(
+                            new Vector3f(direction.z * side, 0f, -direction.x * side), Vector3f.UNIT_Y));
+                    cells.computeIfAbsent(cell, key -> new InstancedNode("Row")).attachChild(copy);
+                }
+            }
+            addPatches(cells, true, 1000f, node);
+        }
+    }
+
+    private void buildLandmarks() {
+        Models models = new Models(assets);
+        for (TrackDefinition.Landmark landmark : definition.landmarks) {
+            Spatial model = models.load(landmark.model);
+            fogAll(model);
+            model.setLocalTranslation(landmark.x, landmark.y, landmark.z);
+            model.setLocalScale(landmark.scale);
+            model.rotate(0f, landmark.angle * FastMath.DEG_TO_RAD, 0f);
+            model.setShadowMode(ShadowMode.CastAndReceive);
+            node.attachChild(model);
+        }
+    }
+
     private void fogAll(Spatial model) {
+        fogAll(model, definition.theme);
+    }
+
+    static void fogAll(Spatial model, TrackDefinition.Theme theme) {
         model.depthFirstTraversal(spatial -> {
             if (spatial instanceof Geometry) {
                 Material material = ((Geometry) spatial).getMaterial();
                 if (material.getMaterialDef().getMaterialParam("UseFog") != null) {
-                    fog(material);
+                    fog(material, theme);
                 }
             }
         });
@@ -684,19 +724,24 @@ public final class TrackView {
                 group.attachChild(copy);
                 placed++;
             }
-            for (InstancedNode group : cells.values()) {
-                group.setShadowMode(kind.castShadow ? ShadowMode.CastAndReceive : ShadowMode.Receive);
-                group.depthFirstTraversal(spatial -> {
-                    if (spatial instanceof Geometry) {
-                        ((Geometry) spatial).getMaterial().setBoolean("UseInstancing", true);
-                    }
-                });
-                group.instance();
-                scenery.attachChild(group);
-                group.updateGeometricState();
-                patches.add(new Patch(group, kind.castShadow, kind.visibleDistance));
-            }
+            addPatches(cells, kind.castShadow, kind.visibleDistance, scenery);
         }
         node.attachChild(scenery);
+    }
+
+    /** Draws the models of each area together. */
+    private void addPatches(Map<Long, InstancedNode> cells, boolean castShadow, float visibleDistance, Node parent) {
+        for (InstancedNode group : cells.values()) {
+            group.setShadowMode(castShadow ? ShadowMode.CastAndReceive : ShadowMode.Receive);
+            group.depthFirstTraversal(spatial -> {
+                if (spatial instanceof Geometry) {
+                    ((Geometry) spatial).getMaterial().setBoolean("UseInstancing", true);
+                }
+            });
+            group.instance();
+            parent.attachChild(group);
+            group.updateGeometricState();
+            patches.add(new Patch(group, castShadow, visibleDistance));
+        }
     }
 }

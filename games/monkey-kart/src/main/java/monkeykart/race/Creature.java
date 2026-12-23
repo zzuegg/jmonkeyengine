@@ -30,6 +30,8 @@ public abstract class Creature {
                 return new Snapvine(definition, number, track);
             case "toucan":
                 return new Toucan(definition, track);
+            case "totem":
+                return new Totem(definition, number, track);
             default:
                 throw new IllegalArgumentException("Unknown creature " + definition.kind);
         }
