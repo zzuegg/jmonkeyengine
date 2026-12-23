@@ -37,6 +37,7 @@ import com.jme3.bounding.BoundingVolume;
 import com.jme3.light.Light;
 import com.jme3.light.LightList;
 import com.jme3.material.Material;
+import com.jme3.math.FastMath;
 import com.jme3.math.Matrix4f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.ViewPort;
@@ -45,6 +46,7 @@ import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
+import com.jme3.scene.instancing.InstancedGeometry;
 import com.jme3.util.SafeArrayList;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -65,6 +67,8 @@ final class ProbeScene {
     private static final int SMALL_INTERVAL = 20;
     /** How often objects with a skin are reported. Their controls do not tell when they change. */
     private static final int SKIN_INTERVAL = 30;
+    /** How many instances are compared in a frame. More take turns. */
+    private static final int INSTANCES_PER_FRAME = 4000;
 
     /** An opaque object. */
     static final class Item {
@@ -86,10 +90,26 @@ final class ProbeScene {
         private float reportedRadius;
         private long reportFrame;
         private boolean moving;
+        /** The parts of an instanced geometry, or null for all others. */
+        private Map<Geometry, Instance> instances;
+        private int nextInstance;
+        private long instancePass;
 
         Item(Geometry geometry) {
             this.geometry = geometry;
         }
+    }
+
+    /** A geometry that is drawn together with others. */
+    private static final class Instance {
+        final Matrix4f transform = new Matrix4f();
+        final Vector3f center = new Vector3f();
+        float radius;
+        final Vector3f reported = new Vector3f();
+        float reportedRadius;
+        long reportFrame;
+        boolean moving;
+        long pass;
     }
 
     /** A place where something has moved, appeared or disappeared. */
@@ -125,6 +145,7 @@ final class ProbeScene {
     /** Nodes with lights, and how many objects are below them. */
     private final List<Spatial> litNodes = new ArrayList<>();
     private final List<Integer> litCounts = new ArrayList<>();
+    private int instanceBudget;
     private long nextState = 1;
     private long frame;
 
@@ -136,6 +157,7 @@ final class ProbeScene {
         litCounts.clear();
         state = 0;
         foundCount = 0;
+        instanceBudget = INSTANCES_PER_FRAME;
         frame++;
         List<Spatial> scenes = viewPort.getScenes();
         for (int i = 0; i < scenes.size(); i++) {
@@ -230,7 +252,7 @@ final class ProbeScene {
         // The bounds of instances and animated meshes can change alone.
         boolean isChanged = isOther || !item.transform.equals(geometry.getWorldMatrix());
         isChanged |= measure(item, geometry.getWorldBound());
-        boolean hasSkin = !isChanged && geometry.getMesh().isAnimated()
+        boolean hasSkin = !isChanged && (geometry.getMesh().isAnimated() || geometry.getMesh().hasMorphTargets())
                 && (frame + item.state) % SKIN_INTERVAL == 0;
         if (isChanged || hasSkin) {
             sortNeeded |= isOther;
@@ -239,8 +261,17 @@ final class ProbeScene {
             item.transform.set(geometry.getWorldMatrix());
             item.state = nextState++;
         }
+        boolean isInstanced = geometry instanceof InstancedGeometry
+                && ((InstancedGeometry) geometry).getNumInstances() > 0;
+        if (isInstanced && updateInstances(item, (InstancedGeometry) geometry, isNew)) {
+            item.state = nextState++;
+        }
         if (isOther) {
             report(item, isNew);
+        } else if (isInstanced && !hasSkin) {
+            // Its instances report where exactly something has changed.
+            item.reported.set(item.center);
+            item.reportedRadius = item.radius;
         } else if (isChanged) {
             // Small steps are collected, so that slow objects do not keep all probes busy.
             item.moving = true;
@@ -269,6 +300,94 @@ final class ProbeScene {
         foundCount++;
     }
 
+    /**
+     * Compares the instances of a geometry with their last state, and reports each that has
+     * changed.
+     *
+     * @param isNew true if the whole geometry is reported anyway
+     * @return whether any has changed
+     */
+    private boolean updateInstances(Item item, InstancedGeometry geometry, boolean isNew) {
+        if (item.instances == null) {
+            item.instances = new IdentityHashMap<>();
+        }
+        Geometry[] parts = geometry.getGeometries();
+        boolean isChanged = false;
+        int budget = isNew ? Integer.MAX_VALUE : instanceBudget;
+        while (budget > 0 && item.nextInstance < parts.length) {
+            Geometry part = parts[item.nextInstance++];
+            if (part != null) {
+                budget--;
+                isChanged |= updateInstance(item, part, isNew);
+            }
+        }
+        if (!isNew) {
+            instanceBudget = budget;
+        }
+        if (item.nextInstance >= parts.length) {
+            // All of them were visited since the last time, so the others are gone.
+            Iterator<Instance> iterator = item.instances.values().iterator();
+            while (iterator.hasNext()) {
+                Instance instance = iterator.next();
+                if (instance.pass != item.instancePass) {
+                    changes.add(new Change(instance.reported, instance.reportedRadius));
+                    iterator.remove();
+                    isChanged = true;
+                }
+            }
+            item.nextInstance = 0;
+            item.instancePass++;
+        }
+        return isChanged;
+    }
+
+    private boolean updateInstance(Item item, Geometry part, boolean isNew) {
+        Instance instance = item.instances.get(part);
+        boolean isAdded = instance == null;
+        if (isAdded) {
+            instance = new Instance();
+            item.instances.put(part, instance);
+        }
+        instance.pass = item.instancePass;
+        boolean isChanged = isAdded || !instance.transform.equals(part.getWorldMatrix());
+        if (isChanged) {
+            instance.transform.set(part.getWorldMatrix());
+            BoundingVolume bound = part.getWorldBound();
+            instance.center.set(bound == null ? item.center : bound.getCenter());
+            instance.radius = getRadius(bound);
+        }
+        if (isNew) {
+            instance.reported.set(instance.center);
+            instance.reportedRadius = instance.radius;
+            instance.reportFrame = frame;
+            return true;
+        }
+        float step = instance.radius * SMALL_STEP;
+        boolean isLarge = isAdded || instance.center.distance(instance.reported) > step
+                || Math.abs(instance.radius - instance.reportedRadius) > step;
+        boolean hasStopped = !isChanged && instance.moving;
+        if (hasStopped || isChanged && (isLarge || frame - instance.reportFrame >= SMALL_INTERVAL)) {
+            if (!isAdded) {
+                changes.add(new Change(instance.reported, instance.reportedRadius));
+            }
+            changes.add(new Change(instance.center, instance.radius));
+            instance.reported.set(instance.center);
+            instance.reportedRadius = instance.radius;
+            instance.reportFrame = frame;
+        }
+        instance.moving = isChanged;
+        return isChanged;
+    }
+
+    private static float getRadius(BoundingVolume bound) {
+        if (bound instanceof BoundingBox) {
+            BoundingBox box = (BoundingBox) bound;
+            return FastMath.sqrt(box.getXExtent() * box.getXExtent() + box.getYExtent() * box.getYExtent()
+                    + box.getZExtent() * box.getZExtent());
+        }
+        return bound instanceof BoundingSphere ? ((BoundingSphere) bound).getRadius() : Float.POSITIVE_INFINITY;
+    }
+
     private void report(Item item, boolean isNew) {
         if (!isNew && (item.reportedRadius > item.radius || !item.center.equals(item.reported))) {
             changes.add(new Change(item.reported, item.reportedRadius));
@@ -286,16 +405,14 @@ final class ProbeScene {
         oldExtent.set(item.extent);
         item.center.set(0f, 0f, 0f);
         item.extent.set(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY);
-        item.radius = Float.POSITIVE_INFINITY;
+        item.radius = getRadius(bound);
         if (bound instanceof BoundingBox) {
             item.center.set(bound.getCenter());
             ((BoundingBox) bound).getExtent(item.extent);
-            item.radius = item.extent.length();
         } else if (bound instanceof BoundingSphere) {
             float radius = ((BoundingSphere) bound).getRadius();
             item.center.set(bound.getCenter());
             item.extent.set(radius, radius, radius);
-            item.radius = radius;
         }
         return !oldCenter.equals(item.center) || !oldExtent.equals(item.extent);
     }

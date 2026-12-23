@@ -69,14 +69,19 @@ void readLight(int index, out vec4 light0, out vec4 light1, out vec4 light2) {
 }
 
 /** The light model of the Lighting material, see SPLighting.frag. */
-vec3 computePhong(GBufferSurface surface, vec3 position, vec3 viewDirection, ClusterRange lights) {
+vec3 computePhong(GBufferSurface surface, vec3 position, vec3 fromCamera, vec3 viewDirection, ClusterRange lights) {
     vec3 color = vec3(0.0);
+    float occlusion = surface.occlusion;
+    #ifdef AMBIENT_OCCLUSION
+        occlusion *= texture2D(m_AmbientOcclusion, texCoord).r;
+    #endif
     #ifdef USE_AMBIENT_LIGHT
-        float ambient = surface.occlusion;
-        #ifdef AMBIENT_OCCLUSION
-            ambient *= texture2D(m_AmbientOcclusion, texCoord).r;
-        #endif
-        color = surface.baseColor * g_AmbientLightColor.rgb * ambient;
+        color = surface.baseColor * g_AmbientLightColor.rgb * occlusion;
+    #endif
+    #ifdef GLOBAL_ILLUMINATION
+        vec4 bounced = GlobalIllumination_sampleRelative(fromCamera, surface.normal, viewDirection);
+        // The ambient light stands for the light that the grid knows better.
+        color = mix(color, bounced.rgb * surface.baseColor * occlusion, bounced.a);
     #endif
     float shininess = GBuffer_getShininess(surface);
     for (int i = 0; i < lights.count; i++) {
@@ -121,7 +126,7 @@ void main() {
     ClusterRange lights = ClusteredLights_find(view.xyz);
     wPosition = g_CameraPosition + fromCamera;
     if (data.shadingModel == GBUFFER_MODEL_PHONG) {
-        vec4 phong = vec4(computePhong(data, wPosition, normalize(toCamera), lights), 1.0);
+        vec4 phong = vec4(computePhong(data, wPosition, fromCamera, normalize(toCamera), lights), 1.0);
         #ifdef AMBIENT_SPECULAR
             // It doesn't reflect the surroundings.
             outColor = phong;

@@ -230,10 +230,64 @@ class ProbeLevelsTest {
         root.updateGeometricState();
         scene.update(viewPort);
         assertEquals(1, scene.items.size());
-        other.setLocalTranslation(5f, 0f, 0f);
+        other.setLocalTranslation(50f, 0f, 0f);
         root.updateGeometricState();
         scene.update(viewPort);
-        assertFalse(scene.changes.isEmpty());
+        // Only the one that has moved, and not all in between.
+        assertEquals(List.of(0f, 50f), List.of(scene.changes.get(0).center.x, scene.changes.get(1).center.x));
+        assertEquals(2, scene.changes.size());
+        assertTrue(scene.changes.get(1).radius < 2f);
+        scene.update(viewPort);
+        scene.update(viewPort);
+        assertTrue(scene.changes.isEmpty());
+
+        // The first one moves between them, so that the bounds of all stay the same.
+        Geometry third = box.clone(false);
+        node.attachChild(third);
+        node.instance();
+        root.updateGeometricState();
+        scene.update(viewPort);
+        scene.update(viewPort);
+        long state = scene.state;
+        third.setLocalTranslation(20f, 0f, 0f);
+        root.updateGeometricState();
+        scene.update(viewPort);
+        assertTrue(scene.changes.stream().anyMatch(change -> change.center.x == 20f));
+        assertFalse(state == scene.state);
+
+        third.removeFromParent();
+        root.updateGeometricState();
+        scene.update(viewPort);
+        assertTrue(scene.changes.stream().anyMatch(change -> change.center.x == 20f));
+    }
+
+    /** Something always moves, and the source only gets to a part of each batch. */
+    @Test
+    void newProbesDoNotWaitForever() {
+        for (int limit : new int[]{1, 7, 32}) {
+            levels.reset();
+            root.detachAllChildren();
+            Geometry box = add(3f, 0f, 0f, 1f);
+            int frames = 0;
+            int stillNew = Integer.MAX_VALUE;
+            while (stillNew > 0) {
+                assertTrue(frames++ < 16 * 8 * 16 * 3 * 5 / limit, limit + " per frame: " + stillNew + " left");
+                box.setLocalTranslation(3f * FastMath.sin(frames * 0.1f), 0f, 0f);
+                root.updateGeometricState();
+                scene.update(viewPort);
+                levels.update(Vector3f.ZERO, Vector3f.UNIT_Z);
+                levels.updateRelevant(scene);
+                levels.markOutdated(scene.changes);
+                batch.clear(100f);
+                levels.select(batch, 0);
+                batch.limit(Math.min(limit, batch.size()));
+                levels.markCaptured(batch);
+                stillNew = 0;
+                for (int tile = 0; tile < 16 * 8 * 16 * 3; tile++) {
+                    stillNew += levels.isCaptured(tile) ? 0 : 1;
+                }
+            }
+        }
     }
 
     @Test

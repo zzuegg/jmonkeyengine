@@ -50,8 +50,6 @@ final class ProbeLevels {
 
     /** Farther away than this many times its radius, an object changes little. */
     private static final double REACH = 4.0;
-    /** The part of a frame for probes that see something move, while others are still new. */
-    private static final double OUTDATED_SHARE = 0.5;
     /** By how many probes a large change close to a probe brings it forward. */
     private static final double URGENCY = 20.0;
     /** Probes that the camera does not look at come later by this many probes. */
@@ -76,6 +74,32 @@ final class ProbeLevels {
     private static final double OFFSET_X = 0.37;
     private static final double OFFSET_Y = 0.43;
     private static final double OFFSET_Z = 0.31;
+
+    /** The probes with the lowest scores. */
+    private static final class Selection {
+        final int[] tiles;
+        final double[] scores;
+        int size;
+
+        Selection(int capacity) {
+            tiles = new int[capacity];
+            scores = new double[capacity];
+        }
+
+        void insert(int tile, double score) {
+            if (size == tiles.length && score >= scores[size - 1]) {
+                return;
+            }
+            int i = size < tiles.length ? size++ : size - 1;
+            while (i > 0 && scores[i - 1] > score) {
+                scores[i] = scores[i - 1];
+                tiles[i] = tiles[i - 1];
+                i--;
+            }
+            scores[i] = score;
+            tiles[i] = tile;
+        }
+    }
 
     final int countX;
     final int countY;
@@ -105,9 +129,8 @@ final class ProbeLevels {
     private double cameraY;
     private double cameraZ;
     private final Vector3f viewDirection = new Vector3f();
-    private final int[] selection;
-    private final double[] scores;
-    private int selected;
+    private final Selection outdated;
+    private final Selection others;
 
     ProbeLevels(int countX, int countY, int countZ, int levels, float spacing, int maxSelected) {
         this.countX = countX;
@@ -127,8 +150,8 @@ final class ProbeLevels {
         relevant = new boolean[tiles];
         captureTime = new long[tiles];
         moved = new int[tiles];
-        selection = new int[maxSelected];
-        scores = new double[maxSelected];
+        outdated = new Selection(maxSelected);
+        others = new Selection(maxSelected);
         for (int i = 0; i < data.length; i++) {
             data[i] = new Vector4f(0f, 0f, 0f, 0f);
         }
@@ -343,75 +366,75 @@ final class ProbeLevels {
     }
 
     /**
-     * Fills a batch with the most important probes.
+     * Fills a batch with the most important probes. Those that see something move take turns
+     * with those that have no contents yet, so that neither has to wait for all of the other.
+     * The source may not get to the end of the batch, so the first one changes every frame.
      *
      * @param refreshes how many probes to look at again although nothing is known to have
      *     changed
      */
     void select(ProbeBatch batch, int refreshes) {
-        int capacity = batch.getCapacity();
-        int added = select(batch, true, Math.max(1, (int) (capacity * OUTDATED_SHARE)), 0);
-        added += select(batch, false, capacity - added, refreshes);
-        if (added < capacity) {
-            // Nothing else to do.
-            select(batch, true, capacity - added, 0);
-        }
-    }
-
-    private int select(ProbeBatch batch, boolean onlyOutdated, int limit, int refreshes) {
-        selected = 0;
-        if (limit <= 0) {
-            return 0;
-        }
+        outdated.size = 0;
+        others.size = 0;
         for (int tile = 0; tile < captured.length; tile++) {
-            if (isOutdated(tile) != onlyOutdated || batch.contains(tile)) {
-                continue;
-            }
-            double s = spacing[tile / tilesPerLevel];
-            double x = (getCoordinate(tile, 0) - cameraX) / s;
-            double y = (getCoordinate(tile, 1) - cameraY) / s;
-            double z = (getCoordinate(tile, 2) - cameraZ) / s;
-            // In units of the spacing, so that the coarse levels, which cover much, come early.
-            double distance = Math.sqrt(x * x + y * y + z * z);
-            double score = distance;
-            // The ones next to the camera light what it sees too.
-            if (distance > 2 && x * viewDirection.x + y * viewDirection.y + z * viewDirection.z
-                    < distance * VIEW_CONE) {
-                score += UNSEEN;
-            }
-            if (captured[tile]) {
-                double age = time - captureTime[tile];
-                score = isOutdated(tile) ? score - URGENCY * urgency[tile] - age * 0.2 : REFRESH - age;
-            }
-            if (!relevant[tile]) {
-                score += IRRELEVANT;
-            }
-            insert(tile, score, limit);
+            (isOutdated(tile) ? outdated : others).insert(tile, getScore(tile));
         }
         int refreshed = 0;
-        int before = batch.size();
-        for (int i = 0; i < selected; i++) {
-            if (scores[i] > REFRESH / 2 && refreshed++ >= refreshes) {
-                break;
+        int nextOutdated = 0;
+        int nextOther = 0;
+        long turn = time;
+        while (batch.size() < batch.getCapacity()) {
+            boolean hasOther = nextOther < others.size
+                    && (others.scores[nextOther] < REFRESH / 2 || refreshed < refreshes);
+            boolean hasOutdated = nextOutdated < outdated.size;
+            if (!hasOther && !hasOutdated) {
+                return;
             }
-            int tile = selection[i];
+            boolean useOutdated = hasOutdated;
+            if (hasOther && hasOutdated) {
+                double difference = outdated.scores[nextOutdated] - others.scores[nextOther];
+                if (Math.abs(difference) > IRRELEVANT / 2) {
+                    // One of them only lights the air, so it has fewer turns.
+                    useOutdated = difference < 0 == (turn % 4 != 3);
+                } else {
+                    useOutdated = turn % 2 == 0;
+                }
+                turn++;
+            }
+            int tile;
+            if (useOutdated) {
+                tile = outdated.tiles[nextOutdated++];
+            } else {
+                if (others.scores[nextOther] > REFRESH / 2) {
+                    refreshed++;
+                }
+                tile = others.tiles[nextOther++];
+            }
             batch.add(tile, getCoordinate(tile, 0), getCoordinate(tile, 1), getCoordinate(tile, 2));
         }
-        return batch.size() - before;
     }
 
-    private void insert(int tile, double score, int limit) {
-        if (selected == limit && score >= scores[selected - 1]) {
-            return;
+    /** Returns how long a probe can wait. The lowest score comes first. */
+    private double getScore(int tile) {
+        double s = spacing[tile / tilesPerLevel];
+        double x = (getCoordinate(tile, 0) - cameraX) / s;
+        double y = (getCoordinate(tile, 1) - cameraY) / s;
+        double z = (getCoordinate(tile, 2) - cameraZ) / s;
+        // In units of the spacing, so that the coarse levels, which cover much, come early.
+        double distance = Math.sqrt(x * x + y * y + z * z);
+        double score = distance;
+        // The ones next to the camera light what it sees too.
+        if (distance > 2 && x * viewDirection.x + y * viewDirection.y + z * viewDirection.z
+                < distance * VIEW_CONE) {
+            score += UNSEEN;
         }
-        int i = selected < limit ? selected++ : selected - 1;
-        while (i > 0 && scores[i - 1] > score) {
-            scores[i] = scores[i - 1];
-            selection[i] = selection[i - 1];
-            i--;
+        if (captured[tile]) {
+            double age = time - captureTime[tile];
+            // Not so much that others never get their turn.
+            score = isOutdated(tile) ? score - URGENCY * urgency[tile] - Math.min(age * 0.2, IRRELEVANT / 4)
+                    : REFRESH - age;
         }
-        scores[i] = score;
-        selection[i] = tile;
+        return relevant[tile] ? score : score + IRRELEVANT;
     }
 
     void markCaptured(ProbeBatch batch) {

@@ -53,7 +53,10 @@ void main() {
                 fronts += 1.0;
                 color += surface.baseColor;
                 normal += surface.normal;
-                emission += surface.emission;
+                if (surface.shadingModel != GBUFFER_MODEL_PHONG) {
+                    // Those have their specular color there.
+                    emission += surface.emission;
+                }
             }
         }
     }
