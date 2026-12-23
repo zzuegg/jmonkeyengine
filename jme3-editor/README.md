@@ -12,7 +12,7 @@ the asset manager, so choose the folder that is the root of your assets, for exa
 ## Use
 
 - Drag models from the asset browser into the view, or double-click one to open it. Drop a j3m file on an object to
-  give it that material.
+  give it that material, and a picture to put it there as a decal.
 - `W` moves, `E` turns and `R` scales what is selected. `F` shows it, `P` selects its parent.
 - Models are added as links: the scene keeps the name of the file, and shows it as it is when the scene is loaded.
   "Make own copy" in the properties lets you change the parts, and "Add / Insert models as links" switches it off.
@@ -43,6 +43,16 @@ the asset manager, so choose the folder that is the root of your assets, for exa
   has changed it in the meantime, it is left as it is. The scene is saved all the same, and you can discard the changes.
 - Shapes have white vertex colors, so that materials which multiply with them, as those of the sample games do, are not
   black. Textures stretch on scaled shapes, unless the material projects them, for example with "Triplanar".
+
+## Decals
+
+- Drag a picture from the assets onto a surface to put it there as a decal, such as a sign, a crack or dirt. A j3m file
+  that is made for decals works in the same way. "Add / Decal" puts one without a picture in the middle of the view.
+- Decals are shown as small circles. "Size" is width, height and how deep it reaches. If the file holds several pictures
+  in columns and rows, choose one with "Picture". Where decals overlap, the one with the higher "Order" is on top.
+- `End` puts a decal flat on what it looks at, after you have moved or turned it.
+- A game only shows decals with `DecalTechnique` in its frame graph, or with a `DecalFilter`. Lighting settings that are
+  saved with the scene have it. Older ones get it with "Decals" in the panel "Lighting".
 
 ## Lighting
 
@@ -109,6 +119,6 @@ keyboard, and saves pictures of every screen:
     ./gradlew :jme3-editor:editorPictures -Ppictures="build/pictures 1600 960"
 
 Add `saves` to check that drawing a scene does not change what is saved, `first` to start without a folder, or `motion`
-for frames with a moving camera, `work` for links, the clipboard and backups, `play` for animations, `light` for lighting, or `material` for material files.
+for frames with a moving camera, `work` for links, the clipboard and backups, `play` for animations, `light` for lighting, `material` for material files, or `decal` for decals.
 `tour path/to/assets Scenes/MyScene.j3o`
 opens a scene of your own, saves it as `Scenes/Tour.j3o` and prints how long that takes. Use a copy of the folder.

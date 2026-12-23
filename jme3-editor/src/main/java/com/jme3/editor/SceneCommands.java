@@ -36,6 +36,7 @@ import com.jme3.asset.ModelKey;
 import com.jme3.bounding.BoundingBox;
 import com.jme3.collision.CollisionResult;
 import com.jme3.collision.CollisionResults;
+import com.jme3.decal.Decal;
 import com.jme3.light.Light;
 import com.jme3.light.LightProbe;
 import com.jme3.light.OrientedBoxProbeArea;
@@ -43,6 +44,7 @@ import com.jme3.material.MatParamOverride;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
+import com.jme3.math.Quaternion;
 import com.jme3.math.Ray;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
@@ -55,6 +57,7 @@ import com.jme3.scene.Spatial.CullHint;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.shape.Cylinder;
+import com.jme3.texture.Texture;
 import com.jme3.ui.editor.History;
 import com.jme3.ui.editor.SceneMover;
 import com.jme3.scene.control.Control;
@@ -157,6 +160,93 @@ final class SceneCommands {
         // For normal maps that the user can choose later.
         MikktspaceTangentGenerator.generate(geometry);
         return add(geometry, standOn(geometry, world));
+    }
+
+    /**
+     * Adds a decal.
+     *
+     * @param material a material for decals
+     * @param point where it is in the world
+     * @param normal where the surface looks in the world
+     */
+    boolean addDecal(String name, Material material, Vector3f point, Vector3f normal) {
+        float width = 1;
+        float height = 1;
+        Texture picture = material.getParamValue("ColorMap");
+        if (picture != null && picture.getImage() != null && picture.getImage().getWidth() > 0) {
+            float ratio = picture.getImage().getHeight() / (float) picture.getImage().getWidth();
+            width = Math.min(1, 1 / ratio);
+            height = Math.min(1, ratio);
+        }
+        Decal decal = new Decal(name, material, width, height, 0.3f);
+        decal.placeOn(point, normal, 0);
+        Node parent = document.nodeFor(document.getSelection().getLast());
+        if (parent == null) {
+            return false;
+        }
+        decal.setLocalTransform(localOf(decal.getLocalTransform().clone(), parent));
+        return add(decal, null);
+    }
+
+    /** Finds the closest surface that a ray hits, without anything in some parts. Its normal looks to the start. */
+    CollisionResult surfaceOn(Ray ray, List<Spatial> without) {
+        CollisionResults hits = new CollisionResults();
+        document.getRoot().collideWith(ray, hits);
+        for (CollisionResult hit : hits) {
+            Geometry geometry = hit.getGeometry();
+            if (geometry.getQueueBucket() != Bucket.Sky && geometry.getCullHint() != CullHint.Always
+                    && !isIn(geometry, without)) {
+                if (hit.getContactNormal().dot(ray.getDirection()) > 0) {
+                    hit.getContactNormal().negateLocal();
+                }
+                return hit;
+            }
+        }
+        return null;
+    }
+
+    /** Moves decals onto what they look at, and turns them flat to it. */
+    private void putOnSurface(List<Spatial> decals) {
+        List<Transform> before = new ArrayList<>();
+        List<Transform> after = new ArrayList<>();
+        List<Spatial> moved = new ArrayList<>();
+        for (Spatial item : decals) {
+            Decal decal = (Decal) item;
+            Vector3f forward = decal.getWorldRotation().mult(Vector3f.UNIT_Z).normalizeLocal();
+            // From its front side, because it can be a little below the surface.
+            float depth = decal.getSize().z * decal.getWorldScale().z / 2;
+            Vector3f start = decal.getWorldTranslation().add(forward.mult(depth));
+            CollisionResult hit = surfaceOn(new Ray(start, forward.negate()), decals);
+            if (hit == null) {
+                continue;
+            }
+            Transform world = decal.getWorldTransform().clone();
+            world.setTranslation(hit.getContactPoint());
+            world.setRotation(between(forward, hit.getContactNormal()).mult(decal.getWorldRotation()));
+            moved.add(decal);
+            before.add(decal.getLocalTransform().clone());
+            after.add(localOf(world, decal.getParent()));
+        }
+        if (!moved.isEmpty()) {
+            history().run("put on surface", () -> transform(moved, after), () -> transform(moved, before));
+        }
+    }
+
+    private static void transform(List<Spatial> items, List<Transform> places) {
+        for (int i = 0; i < items.size(); i++) {
+            items.get(i).setLocalTransform(places.get(i));
+        }
+    }
+
+    /** Returns the shortest turn from one direction to another. */
+    private static Quaternion between(Vector3f from, Vector3f to) {
+        Vector3f axis = from.cross(to);
+        float angle = FastMath.atan2(axis.length(), from.dot(to));
+        if (axis.lengthSquared() < 1e-10f) {
+            // Any axis across will do to turn around.
+            axis = Math.abs(from.y) > 0.9f ? Vector3f.UNIT_X.cross(from) : Vector3f.UNIT_Y.cross(from);
+        }
+        return new Quaternion().fromAngleAxis(angle, axis);
     }
 
     /** Returns where something has to be so that its lower side is at a point. */
@@ -384,9 +474,13 @@ final class SceneCommands {
         return true;
     }
 
-    /** Moves what is selected down onto what is below, or onto the ground at height 0. */
+    /** Moves what is selected down onto what is below, or onto the ground at height 0, and decals onto what they look at. */
     void putDown() {
         List<Spatial> items = parts();
+        List<Spatial> decals = new ArrayList<>(items);
+        decals.removeIf(item -> !(item instanceof Decal));
+        putOnSurface(decals);
+        items.removeAll(decals);
         if (items.isEmpty()) {
             return;
         }

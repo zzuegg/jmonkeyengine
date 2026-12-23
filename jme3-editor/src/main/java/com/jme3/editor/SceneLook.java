@@ -32,6 +32,8 @@
 package com.jme3.editor;
 
 import com.jme3.asset.AssetManager;
+import com.jme3.decal.Decal;
+import com.jme3.decal.DecalTechnique;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.LightProbe;
@@ -71,6 +73,8 @@ final class SceneLook {
     private final AmbientLight studioAmbient = new AmbientLight(new ColorRGBA(0.4f, 0.42f, 0.48f, 1));
     /** For scenes without a frame graph of their own. */
     private final FrameGraph usual;
+    /** Costs time even without any decals, so it is off then. */
+    private final List<DecalTechnique> usualDecals;
     /** Shows the plain colors of the materials. */
     private final FrameGraph plain;
     private FrameGraph graph;
@@ -95,6 +99,10 @@ final class SceneLook {
         viewPort.setBackgroundColor(new ColorRGBA(0.02f, 0.022f, 0.027f, 1));
         usual = create();
         plain = new FrameGraph(assetManager);
+        plain.setTechnique(RenderSlots.DECALS, new DecalTechnique());
+        usualDecals = List.of(usual.getTechnique(DecalTechnique.class), plain.getTechnique(DecalTechnique.class));
+        document.onChange(this::findDecals);
+        findDecals();
         plain.setTechnique(RenderSlots.TONE_MAPPING, new ToneMapping(ToneMapping.Curve.CLAMP));
         plain.setTechnique(RenderSlots.ANTI_ALIASING, new TemporalAntiAliasing());
         show(usual);
@@ -104,6 +112,7 @@ final class SceneLook {
     FrameGraph create() {
         FrameGraph result = new FrameGraph(assetManager);
         result.setTechnique(RenderSlots.LIGHTING, new DeferredLighting(), new ForwardLighting());
+        result.setTechnique(RenderSlots.DECALS, new DecalTechnique());
         result.setTechnique(RenderSlots.AMBIENT_OCCLUSION, new GroundTruthAmbientOcclusion());
         result.setTechnique(RenderSlots.SHADOWS, createSunShadows());
         result.addTechnique(RenderSlots.SHADOWS, new LampShadows());
@@ -121,6 +130,19 @@ final class SceneLook {
             sun.setName(NO_SUN);
         }
         return new CascadedSunShadows(sun);
+    }
+
+    private void findDecals() {
+        boolean[] found = new boolean[1];
+        document.getRoot().depthFirstTraversal(part -> found[0] |= part instanceof Decal);
+        usualDecals.forEach(technique -> technique.setEnabled(found[0]));
+    }
+
+    /** Tells whether decals can be seen. */
+    boolean showsDecals() {
+        FrameGraph own = document.getShownLighting();
+        DecalTechnique technique = own == null ? null : own.getTechnique(DecalTechnique.class);
+        return own == null || technique != null && technique.isEnabled();
     }
 
     private void show(FrameGraph next) {

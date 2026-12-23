@@ -34,6 +34,7 @@ package com.jme3.editor;
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.ModelKey;
 import com.jme3.asset.plugins.FileLocator;
+import com.jme3.decal.Decal;
 import com.jme3.effect.ParticleEmitter;
 import com.jme3.effect.ParticleMesh;
 import com.jme3.collision.CollisionResults;
@@ -532,5 +533,30 @@ public class SceneFilesTest {
         other = (Node) scene.deepClone();
         other.getChild("Box").setUserData("points", 8);
         assertNotNull(SceneComparison.compare(scene, other));
+    }
+
+    @Test
+    void decalsKeepTheirOrderAndMaterials() throws Exception {
+        Files.writeString(folder.resolve("Hole.j3m"), "Material Hole : Common/MatDefs/Decal/Decal.j3md {\n"
+                + "    MaterialParameters {\n        Roughness : 0.3\n    }\n}\n");
+        Material shared = new Material(assetManager, Decal.MATERIAL);
+        Decal old = new Decal("Old", shared, 1, 2, 0.5f);
+        Decal fresh = new Decal("Fresh", shared, 1, 1, 0.5f);
+        fresh.setAtlasTile(4, 2, 5);
+        Decal other = new Decal("Other", assetManager.loadMaterial("Hole.j3m"), 1, 1, 0.5f);
+        Node scene = scene();
+        // The one that is on top comes first.
+        scene.attachChild(fresh);
+        scene.attachChild(other);
+        scene.attachChild(old);
+        files.save(scene, folder.resolve("decals.j3o"), List.of());
+        Node read = (Node) files.open("decals.j3o").scene;
+        assertEquals("Hole.j3m", ((Decal) read.getChild("Other")).getMaterial().getAssetName());
+        expectUnchanged("decals.j3o");
+        // Which one is on top is a part of the picture.
+        Node swapped = scene.clone(false);
+        swapped.detachChildNamed("Old");
+        swapped.attachChild(new Decal("Old", ((Decal) swapped.getChild("Fresh")).getMaterial(), 1, 2, 0.5f));
+        assertNotNull(SceneComparison.compare(scene, swapped));
     }
 }

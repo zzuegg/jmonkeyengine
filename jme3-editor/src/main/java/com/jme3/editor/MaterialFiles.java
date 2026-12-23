@@ -181,12 +181,12 @@ final class MaterialFiles {
             return;
         }
         scene.depthFirstTraversal(part -> {
-            Material material = part instanceof Geometry ? ((Geometry) part).getMaterial() : null;
+            Material material = Materials.of(part);
             Edited file = material == null || material.getAssetName() == null ? null
                     : edited.get(material.getAssetName());
             // Parts of a batch can't have another one.
-            if (file != null && file.shown != material && !((Geometry) part).isGrouped()) {
-                part.setMaterial(copy ? file.shown.clone() : file.shown);
+            if (file != null && file.shown != material && !(part instanceof Geometry && ((Geometry) part).isGrouped())) {
+                Materials.set(part, copy ? file.shown.clone() : file.shown);
             }
         });
     }

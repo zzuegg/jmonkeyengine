@@ -34,6 +34,7 @@ package com.jme3.editor;
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.ModelKey;
 import com.jme3.bounding.BoundingBox;
+import com.jme3.decal.Decal;
 import com.jme3.light.AreaLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
@@ -435,5 +436,36 @@ public class SceneCommandsTest {
         }
         // A cube with cut edges is a little smaller. A hole would show here too.
         assertEquals(0.978f, volume, 0.01f);
+    }
+
+    @Test
+    void decalsLieOnWhatTheyLookAt() throws Exception {
+        Geometry wall = new Geometry("Wall", new Box(2, 2, 0.5f));
+        wall.setMaterial(new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md"));
+        wall.setLocalRotation(new Quaternion().fromAngleAxis(0.5f, Vector3f.UNIT_Y));
+        root.attachChild(wall);
+        Vector3f normal = wall.getLocalRotation().mult(Vector3f.UNIT_Z);
+        Material material = new Material(assetManager, Decal.MATERIAL);
+        // Beside something that is turned, so in its parent.
+        document.getSelection().set(((Node) root.getChild("Things")).getChild("Inner"));
+        expectUndo(() -> commands.addDecal("Sign", material, normal.mult(0.5f), normal));
+        document.getHistory().redo();
+        document.update();
+        document.updateGeometry();
+        Decal sign = (Decal) root.getChild("Sign");
+        assertEquals("Things", sign.getParent().getName());
+        assertEquals(0, sign.getWorldTranslation().distance(normal.mult(0.5f)), 1e-4f);
+        assertEquals(1, sign.getWorldRotation().mult(Vector3f.UNIT_Z).dot(normal), 1e-4f);
+
+        // In front of the wall and turned a little.
+        sign.setLocalTranslation(sign.getParent().worldToLocal(normal.mult(3), null));
+        sign.rotate(0.1f, 0.05f, 0);
+        document.getHistory().markSaved();
+        document.getSelection().set(sign);
+        expectUndo(commands::putDown);
+        document.getHistory().redo();
+        document.updateGeometry();
+        assertEquals(1, sign.getWorldRotation().mult(Vector3f.UNIT_Z).dot(normal), 1e-4f);
+        assertEquals(0.5f, sign.getWorldTranslation().dot(normal), 1e-3f);
     }
 }
