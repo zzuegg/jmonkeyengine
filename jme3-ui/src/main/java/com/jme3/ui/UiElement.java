@@ -533,6 +533,24 @@ public class UiElement extends Node implements Styleable {
         return style.get(property);
     }
 
+    /** Tells whether the parent does not show this element for now. */
+    boolean isHeldBack() {
+        UiElement p = getParentElement();
+        return p != null && !p.shows(this);
+    }
+
+    /**
+     * Tells whether an element in this one can be seen and used. It keeps its
+     * room in any case. Elements that show their content bit by bit override
+     * this, and call {@link #requestPaint()} when the answer changes.
+     *
+     * @param child the element
+     * @return false to hide it
+     */
+    protected boolean shows(UiElement child) {
+        return true;
+    }
+
     /** Tells whether the element is surely not displayed. New styles can still show it. */
     boolean isKnownHidden() {
         return !styleDirty && !isDisplayed();
@@ -1248,7 +1266,7 @@ public class UiElement extends Node implements Styleable {
      */
     void collect(PlaneBatch plane, Affine parentToPlane, float opacity, PlaneBatch.Clip outerClip) {
         // What hides the whole panel does not matter here, because it can change without notice.
-        if (!isDisplayed() || this != root && getLocalCullHint() == CullHint.Always) {
+        if (!isDisplayed() || this != root && getLocalCullHint() == CullHint.Always || isHeldBack()) {
             hideBatches();
             return;
         }
@@ -1333,7 +1351,7 @@ public class UiElement extends Node implements Styleable {
      * @return the element, or null if nothing there reacts to the pointer
      */
     UiElement pick(UiElement planeElement, float px, float py) {
-        if (!isDisplayed() || getCullHint() == CullHint.Always || this != planeElement && isTilted()
+        if (!isDisplayed() || isHeldBack() || getCullHint() == CullHint.Always || this != planeElement && isTilted()
                 || style.get(Styles.OPACITY) <= 0 || toPlane.isFlat()) {
             return null;
         }

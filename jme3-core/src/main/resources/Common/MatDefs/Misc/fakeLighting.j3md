@@ -4,6 +4,11 @@ MaterialDef FakeLighting {
     }
 
     Technique {
+        VertexShader   Slang : Common/MatDefs/Misc/fakeLighting.slang
+        FragmentShader Slang : Common/MatDefs/Misc/fakeLighting.slang
+    }
+
+    Technique {
        WorldParameters {
            WorldViewProjectionMatrix
            NormalMatrix
