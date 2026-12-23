@@ -95,7 +95,7 @@ public class UiContext {
      */
     public static void registerLoaders(AssetManager assetManager) {
         assetManager.registerLoader(StyleSheet.Loader.class, "jss");
-        assetManager.registerLoader(TrueTypeLoader.class, "ttf");
+        assetManager.registerLoader(TrueTypeLoader.class, "ttf", "otf");
     }
 
     /**

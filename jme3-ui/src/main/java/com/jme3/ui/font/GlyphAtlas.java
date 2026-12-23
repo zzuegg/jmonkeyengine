@@ -35,7 +35,6 @@ import com.jme3.texture.Image;
 import com.jme3.texture.Texture;
 import com.jme3.texture.Texture2D;
 import com.jme3.texture.image.ColorSpace;
-import com.jme3.ui.font.msdf.DistanceField;
 import com.jme3.util.BufferUtils;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -64,17 +63,13 @@ final class GlyphAtlas {
     }
 
     /**
-     * Stores a picture and describes where it is.
+     * Finds a place for a picture.
      *
-     * @param index the glyph index
-     * @param advance the pen advance in em
-     * @param field the picture
-     * @param emSize the number of texels per em
-     * @return the new glyph
+     * @param width the width of the picture in texels
+     * @param height the height of the picture in texels
+     * @return the reserved place, which is empty until something is drawn there
      */
-    Glyph add(int index, float advance, DistanceField field, float emSize) {
-        int width = field.getWidth();
-        int height = field.getHeight();
+    Place reserve(int width, int height) {
         int number = 0;
         while (number < pages.size() && !pages.get(number).reserve(width + GAP, height + GAP)) {
             number++;
@@ -86,16 +81,61 @@ final class GlyphAtlas {
             pages.add(page);
         }
         Page page = pages.get(number);
-        page.draw(field);
+        return new Place(number, page.x, page.y, width, height, page.size);
+    }
 
-        // The quad ends at the centers of the outer texels: all it needs is inside its picture.
-        float left = field.getLeft() + 0.5f;
-        float bottom = field.getBottom() + 0.5f;
-        float size = page.size;
-        return new Glyph(index, advance, number, left / emSize, bottom / emSize,
-                (left + width - 1) / emSize, (bottom + height - 1) / emSize,
-                (page.x + 0.5f) / size, (page.y + 0.5f) / size,
-                (page.x + width - 0.5f) / size, (page.y + height - 0.5f) / size);
+    void draw(Place place, byte[] picture) {
+        Page page = pages.get(place.page);
+        int stride = place.width * 4;
+        for (int row = 0; row < place.height; row++) {
+            page.pixels.position(((place.y + row) * page.size + place.x) * 4);
+            page.pixels.put(picture, row * stride, stride);
+        }
+        page.pixels.rewind();
+        page.texture.getImage().setUpdateNeeded();
+    }
+
+    byte[] read(Place place) {
+        Page page = pages.get(place.page);
+        int stride = place.width * 4;
+        byte[] picture = new byte[stride * place.height];
+        for (int row = 0; row < place.height; row++) {
+            page.pixels.position(((place.y + row) * page.size + place.x) * 4);
+            page.pixels.get(picture, row * stride, stride);
+        }
+        page.pixels.rewind();
+        return picture;
+    }
+
+    /** Where a picture is. */
+    static final class Place {
+
+        private final int page;
+        private final int x;
+        private final int y;
+        final int width;
+        final int height;
+        private final float pageSize;
+
+        private Place(int page, int x, int y, int width, int height, int pageSize) {
+            this.page = page;
+            this.x = x;
+            this.y = y;
+            this.width = width;
+            this.height = height;
+            this.pageSize = pageSize;
+        }
+
+        /**
+         * Describes the glyph that is drawn here. The quad ends at the centers of
+         * the outer texels, so all it needs is inside its picture.
+         */
+        Glyph createGlyph(int index, float advance, int left, int bottom, float emSize) {
+            return new Glyph(index, advance, page, (left + 0.5f) / emSize, (bottom + 0.5f) / emSize,
+                    (left + width - 0.5f) / emSize, (bottom + height - 0.5f) / emSize,
+                    (x + 0.5f) / pageSize, (y + 0.5f) / pageSize,
+                    (x + width - 0.5f) / pageSize, (y + height - 0.5f) / pageSize);
+        }
     }
 
     /** One texture, filled along a skyline: the height that is in use in each column. */
@@ -148,16 +188,6 @@ final class GlyphAtlas {
             y = bestY;
             Arrays.fill(skyline, x, x + width, y + height);
             return true;
-        }
-
-        void draw(DistanceField field) {
-            int stride = field.getWidth() * 4;
-            for (int row = 0; row < field.getHeight(); row++) {
-                pixels.position(((y + row) * size + x) * 4);
-                pixels.put(field.getPixels(), row * stride, stride);
-            }
-            pixels.rewind();
-            texture.getImage().setUpdateNeeded();
         }
     }
 }

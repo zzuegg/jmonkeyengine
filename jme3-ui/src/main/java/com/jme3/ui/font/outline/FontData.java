@@ -32,6 +32,7 @@
 package com.jme3.ui.font.outline;
 
 import java.io.IOException;
+import java.util.zip.CRC32;
 
 /**
  * Random access to the big-endian values of a font file. Reading outside the
@@ -47,6 +48,12 @@ final class FontData {
 
     int length() {
         return bytes.length;
+    }
+
+    long checksum() {
+        CRC32 crc = new CRC32();
+        crc.update(bytes, 0, bytes.length);
+        return crc.getValue();
     }
 
     int u8(int at) {

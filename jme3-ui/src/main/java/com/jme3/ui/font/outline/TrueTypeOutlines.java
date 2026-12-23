@@ -36,7 +36,7 @@ import java.util.Arrays;
 /**
  * Reads glyph shapes from the glyf and loca tables.
  */
-final class TrueTypeOutlines {
+final class TrueTypeOutlines implements OutlineTable {
 
     private static final int MAX_DEPTH = 8;
     /** Stops files that nest composites to grow without bound. */
@@ -71,14 +71,8 @@ final class TrueTypeOutlines {
         this.numGlyphs = numGlyphs;
     }
 
-    /**
-     * Reads a glyph.
-     *
-     * @param glyph the glyph index
-     * @param leftSideBearing where the metrics want the left edge
-     * @return the outline in font units
-     */
-    GlyphOutline read(int glyph, int leftSideBearing) {
+    @Override
+    public GlyphOutline read(int glyph, int leftSideBearing) {
         GlyphOutline outline = new GlyphOutline();
         int at = locate(glyph);
         if (at < 0) {

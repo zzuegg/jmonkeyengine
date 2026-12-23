@@ -58,47 +58,30 @@ public final class DistanceFieldGenerator {
     }
 
     /**
-     * Draws a glyph. The centers of the outer texels are at least half the
-     * distance range away from the shape, so that the ramp is never cut off.
+     * Finds the size of a glyph's picture, without drawing it yet. The centers of
+     * the outer texels are at least half the distance range away from the shape,
+     * so that the ramp is never cut off.
+     *
+     * @param outline the shape in font units
+     * @param unitsPerEm the number of font units per em
+     * @return the empty picture, or null if there is no outline
+     */
+    public DistanceField measure(GlyphOutline outline, double unitsPerEm) {
+        List<Edge> source = new ArrayList<>(outline.getNumEdges());
+        int[] contourEnds = scale(outline, emSize / unitsPerEm, source);
+        return source.isEmpty() ? null : new DistanceField(source, contourEnds, range);
+    }
+
+    /**
+     * Draws a glyph.
      *
      * @param outline the shape in font units
      * @param unitsPerEm the number of font units per em
      * @return the picture, or null if the outline encloses nothing
      */
     public DistanceField generate(GlyphOutline outline, double unitsPerEm) {
-        List<Edge> source = new ArrayList<>(outline.getNumEdges());
-        int[] contourEnds = scale(outline, emSize / unitsPerEm, source);
-        if (source.isEmpty()) {
-            return null;
-        }
-        FillTest fill = new FillTest(source);
-        List<List<Edge>> contours = new ShapeResolver(source, contourEnds).resolve(fill);
-        if (contours.isEmpty()) {
-            return null;
-        }
-        EdgeColoring.apply(contours);
-
-        List<Edge> boundary = new ArrayList<>();
-        double minX = Double.POSITIVE_INFINITY;
-        double minY = Double.POSITIVE_INFINITY;
-        double maxX = Double.NEGATIVE_INFINITY;
-        double maxY = Double.NEGATIVE_INFINITY;
-        for (List<Edge> contour : contours) {
-            for (Edge edge : contour) {
-                boundary.add(edge);
-                minX = Math.min(minX, edge.minX);
-                minY = Math.min(minY, edge.minY);
-                maxX = Math.max(maxX, edge.maxX);
-                maxY = Math.max(maxY, edge.maxY);
-            }
-        }
-        double padding = range / 2 + 0.5;
-        int left = (int) Math.floor(minX - padding);
-        int bottom = (int) Math.floor(minY - padding);
-        int width = (int) Math.ceil(maxX + padding) - left;
-        int height = (int) Math.ceil(maxY + padding) - bottom;
-        FieldBuilder builder = new FieldBuilder(boundary, fill, range, left, bottom, width, height);
-        return new DistanceField(width, height, left, bottom, builder.build());
+        DistanceField field = measure(outline, unitsPerEm);
+        return field != null && field.draw() ? field : null;
     }
 
     private static int[] scale(GlyphOutline outline, double scale, List<Edge> store) {

@@ -52,6 +52,9 @@ public final class ReferenceFont {
     public static final String INTER_REGULAR = "/Interface/Fonts/Inter/Inter-Regular.ttf";
     public static final String INTER_BOLD = "/Interface/Fonts/Inter/Inter-Bold.ttf";
 
+    /** A few letters of Inter with CFF outlines, which the full font does not have. */
+    public static final String INTER_CFF = "/Interface/Fonts/InterSubset/InterSubset.otf";
+
     private static final FontRenderContext CONTEXT = new FontRenderContext(null, true, true);
 
     public final FontFile file;

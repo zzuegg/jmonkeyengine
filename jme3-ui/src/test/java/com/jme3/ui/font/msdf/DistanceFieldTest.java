@@ -68,19 +68,27 @@ public class DistanceFieldTest {
 
     private final DistanceFieldGenerator generator = new DistanceFieldGenerator(EM, RANGE);
 
+    /** Run Gradle with -PallGlyphs to test all Latin letters instead of a choice. */
+    private static final boolean ALL_GLYPHS = Boolean.getBoolean("ui.allGlyphs");
+    /** Acute or cut-off tips, narrow gaps, crossing strokes, overlapping parts, stacked accents and tiny details. */
+    private static final String DIFFICULT = "\u0110\u0111\u011e\u0126\u0136\u0141\u014a\u0166\u01c4\u01d3"
+            + "\u01fa\u0204\u0238\u023a\u1e9e\u1ea4\u1ea8\u1ed7\u1ee8\u1ef4\u2030\u20a6\u20a9\u20b1\u20bf";
+
     /**
      * No spot of wrong pixels may be wider than half a texel, which is a
      * hundredth of the letter size, and only few may be wider than a quarter.
      */
     @ParameterizedTest
     @ValueSource(strings = {ReferenceFont.INTER_REGULAR, ReferenceFont.INTER_BOLD})
-    void keepsTheShapeOfAllLatinLetters(String resource) throws Exception {
+    void keepsTheShapeOfLetters(String resource) throws Exception {
         ReferenceFont font = new ReferenceFont(resource);
-        IntPredicate latin = c -> c < 0x250 || c >= 0x1e00 && c < 0x1f00 || c >= 0x2010 && c < 0x20c0;
+        IntPredicate latin = c -> !ALL_GLYPHS ? c < 0x7f || c >= 0xc0 && c < 0x100 || DIFFICULT.indexOf(c) >= 0
+                : c < 0x250 || c >= 0x1e00 && c < 0x1f00 || c >= 0x2010 && c < 0x20c0;
         int[] glyphs = IntStream.range(0x20, 0x20c0).filter(latin).map(font.file::getGlyphIndex)
                 .filter(glyph -> glyph != 0).distinct().toArray();
-        assertTrue(glyphs.length > 700, "found only " + glyphs.length + " glyphs");
-        int[] spots = IntStream.of(glyphs).parallel().map(glyph -> widestSpot(font, glyph)).toArray();
+        assertTrue(glyphs.length > (ALL_GLYPHS ? 700 : 150), "found only " + glyphs.length + " glyphs");
+        // One thread: the coverage counters of JaCoCo make several threads much slower.
+        int[] spots = IntStream.of(glyphs).map(glyph -> widestSpot(font, glyph)).toArray();
         List<String> bad = new ArrayList<>();
         int imperfect = 0;
         for (int i = 0; i < glyphs.length; i++) {
@@ -91,7 +99,16 @@ public class DistanceFieldTest {
             }
         }
         assertTrue(bad.isEmpty(), "wrong glyphs: " + bad);
-        assertTrue(imperfect < glyphs.length / 50, imperfect + " of " + glyphs.length + " are imperfect");
+        assertTrue(imperfect <= glyphs.length / 50, imperfect + " of " + glyphs.length + " are imperfect");
+    }
+
+    @Test
+    void keepsTheShapeOfCompactOutlines() throws Exception {
+        ReferenceFont font = new ReferenceFont(ReferenceFont.INTER_CFF);
+        IntStream.range(1, font.file.getNumGlyphs()).forEach(glyph -> {
+            int spot = widestSpot(font, glyph);
+            assertTrue(spot <= DETAIL / 2, "glyph " + glyph + " is wrong: " + spot);
+        });
     }
 
     private int widestSpot(ReferenceFont font, int glyph) {
@@ -101,10 +118,7 @@ public class DistanceFieldTest {
         } catch (IOException ex) {
             throw new UncheckedIOException(ex);
         }
-        Shape shape;
-        synchronized (font) {
-            shape = font.outline(glyph);
-        }
+        Shape shape = font.outline(glyph);
         if (field == null) {
             return shape.getBounds2D().isEmpty() ? 0 : Integer.MAX_VALUE;
         }

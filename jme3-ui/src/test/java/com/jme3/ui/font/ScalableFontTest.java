@@ -39,15 +39,22 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.asset.AssetKey;
 import com.jme3.asset.AssetManager;
+import com.jme3.asset.plugins.FileLocator;
+import com.jme3.export.binary.BinaryExporter;
 import com.jme3.system.JmeSystem;
-import com.jme3.ui.UiContext;
 import com.jme3.texture.Image;
 import com.jme3.texture.Texture2D;
+import com.jme3.ui.UiContext;
+import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Tests fonts as an application uses them.
@@ -55,6 +62,7 @@ import org.junit.jupiter.api.Test;
 public class ScalableFontTest {
 
     private static final String INTER = "Interface/Fonts/Inter/Inter-Regular.ttf";
+    private static final String SUBSET = "Interface/Fonts/InterSubset/InterSubset.otf";
 
     private AssetManager assetManager;
 
@@ -147,6 +155,92 @@ public class ScalableFontTest {
         font = assetManager.loadAsset(tiny);
         Glyph large = font.getGlyph('W');
         assertTrue(font.getPage(large.getPage()).getImage().getWidth() > 100);
+    }
+
+    @Test
+    void takesMissingCharactersFromFallbacks() {
+        // The subset only has western letters.
+        UiFontKey key = new UiFontKey(SUBSET);
+        key.setFallbacks(INTER);
+        UiFont font = assetManager.loadAsset(key);
+        UiFont inter = (UiFont) assetManager.loadAsset(INTER);
+        Glyph cyrillic = font.getGlyph(0x416);
+        assertEquals(inter.getGlyph(0x416).getIndex(), cyrillic.getIndex());
+        assertEquals(inter.getGlyph(0x416).getAdvance(), cyrillic.getAdvance());
+        assertEquals(font.getGlyph('a').getPage(), cyrillic.getPage(), "fonts share the atlas");
+        assertEquals(inter.getKerning(0x413, 0x43e), font.getKerning(0x413, 0x43e));
+        assertTrue(font.getKerning(0x413, 0x43e) < 0);
+        assertEquals(0, font.getKerning('T', 0x43e), "glyphs of two fonts have no kerning");
+        assertEquals(0, ((UiFont) assetManager.loadAsset(SUBSET)).getGlyph(0x416).getIndex());
+    }
+
+    @Test
+    void drawsInTheBackground() throws InterruptedException {
+        UiFontKey key = new UiFontKey(INTER);
+        key.setBackgroundLoading(true);
+        UiFont font = assetManager.loadAsset(key);
+        UiFont expected = (UiFont) assetManager.loadAsset(INTER);
+        Glyph glyph = font.getGlyph('&');
+        assertEquals(expected.getGlyph('&').getRight(), glyph.getRight());
+        assertEquals(expected.getGlyph('&').getTop(), glyph.getTop());
+        assertTrue(isEmpty(font.getPage(0).getImage()), "only update() may change the texture");
+        for (int i = 0; i < 1000 && isEmpty(font.getPage(0).getImage()); i++) {
+            Thread.sleep(5);
+            font.update();
+        }
+        assertEquals(expected.getPage(0).getImage().getData(0), font.getPage(0).getImage().getData(0));
+    }
+
+    @Test
+    void savesAndLoadsTheAtlas(@TempDir Path folder) throws IOException {
+        String letters = "Sphinx of black quartz, judge my vow. \u0416";
+        UiFontKey key = new UiFontKey(SUBSET);
+        key.setFallbacks(INTER);
+        ScalableFont font = (ScalableFont) assetManager.loadAsset(key);
+        font.preload(letters);
+        try (OutputStream out = Files.newOutputStream(folder.resolve("subset.atlas"))) {
+            font.saveAtlas(out);
+        }
+
+        assetManager.registerLocator(folder.toString(), FileLocator.class);
+        key = new UiFontKey(SUBSET);
+        key.setFallbacks(INTER);
+        key.setAtlasName("subset.atlas");
+        UiFont loaded = assetManager.loadAsset(key);
+        Image image = loaded.getPage(0).getImage();
+        assertEquals(font.getPage(0).getImage().getData(0), image.getData(0));
+        image.clearUpdateNeeded();
+        letters.codePoints().forEach(c -> assertEquals(font.getGlyph(c).getU1(), loaded.getGlyph(c).getU1()));
+        assertFalse(image.isUpdateNeeded(), "nothing had to be drawn");
+        assertTrue(loaded.getGlyph('X').isVisible(), "other letters still work");
+
+        // An atlas with other settings is ignored.
+        key = new UiFontKey(SUBSET);
+        key.setAtlasName("subset.atlas");
+        key.setAtlasEmSize(32);
+        assertTrue(assetManager.loadAsset(key).getGlyph('a').isVisible());
+    }
+
+    @Test
+    void savesKeys() {
+        UiFontKey key = new UiFontKey(SUBSET);
+        key.setFallbacks(INTER);
+        key.setAtlasName("some.atlas");
+        key.setBackgroundLoading(true);
+        key.setAtlasEmSize(32);
+        UiFontKey copy = BinaryExporter.saveAndLoad(assetManager, key);
+        assertEquals(key, copy);
+        assertEquals(key.hashCode(), copy.hashCode());
+    }
+
+    private static boolean isEmpty(Image image) {
+        ByteBuffer pixels = image.getData(0);
+        for (int i = 0; i < pixels.limit(); i++) {
+            if (pixels.get(i) != 0) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static int alpha(Image image, float u, float v) {

@@ -38,7 +38,8 @@ import java.io.IOException;
  * the shape of each glyph. All sizes are in font units, of which there are
  * {@link #getUnitsPerEm()} in an em.
  *
- * <p>Reads TrueType outlines (.ttf).
+ * <p>Reads TrueType outlines (.ttf) and CFF outlines (.otf). Variable fonts show
+ * their default style.
  */
 public final class FontFile {
 
@@ -52,7 +53,7 @@ public final class FontFile {
     private final int numAdvances;
     private final int hmtx;
     private final CharacterMap characters;
-    private final TrueTypeOutlines outlines;
+    private final OutlineTable outlines;
     private final PairKerning kerning;
     private final int ascent;
     private final int descent;
@@ -78,8 +79,10 @@ public final class FontFile {
             numGlyphs = data.u16(requireTable("maxp") + 4);
             numAdvances = Math.max(1, data.u16(hhea + 34));
             characters = new CharacterMap(data, requireTable("cmap"));
-            outlines = new TrueTypeOutlines(data, requireTable("glyf"), requireTable("loca"),
-                    data.u16(head + 50) != 0, numGlyphs);
+            int cff = findTable("CFF ");
+            outlines = cff != 0 ? new CompactOutlines(data, cff)
+                    : new TrueTypeOutlines(data, requireTable("glyf"), requireTable("loca"),
+                            data.u16(head + 50) != 0, numGlyphs);
             kerning = new PairKerning(data, findTable("GPOS"), findTable("kern"));
 
             int os2 = findTable("OS/2");
@@ -96,6 +99,15 @@ public final class FontFile {
         } catch (IndexOutOfBoundsException ex) {
             throw FontData.malformed("a table is cut off", ex);
         }
+    }
+
+    /**
+     * Returns a checksum by which to recognize the same file.
+     *
+     * @return the CRC-32 of the contents
+     */
+    public long getChecksum() {
+        return data.checksum();
     }
 
     private int findTable(String name) {
