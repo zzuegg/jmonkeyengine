@@ -148,6 +148,14 @@ public class GltfSceneTest {
     }
 
     /**
+     * The model must not be attached to a node that only the loader uses.
+     */
+    @Test
+    public void hasNoParent() {
+        Assertions.assertNull(load("\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{}]").getParent());
+    }
+
+    /**
      * A node can be a joint of several skins, whose meshes are at different places.
      */
     @Test
