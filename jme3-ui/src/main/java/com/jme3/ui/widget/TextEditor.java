@@ -53,6 +53,8 @@ import java.util.List;
 final class TextEditor extends UiElement {
 
     private static final int MAX_HISTORY = 200;
+    private static final int CARET_ROOM = 2;
+    private static final int LINE_FEED_WIDTH = 5;
 
     private static final class State {
         private final String text;
@@ -134,14 +136,15 @@ final class TextEditor extends UiElement {
             layoutStyle = s;
             layoutWidth = width;
         }
+        // Leaves room for a caret at the right edge.
+        layout.align(s.get(Styles.TEXT_ALIGN), width - CARET_ROOM);
         return layout;
     }
 
     @Override
     protected void measureInside(float availableWidth, float availableHeight, Vector2f store) {
         TextLayout t = layout(availableWidth);
-        // Room for the caret after the last letter.
-        store.set((float) Math.ceil(t.getWidth()) + 2, t.getHeight());
+        store.set((float) Math.ceil(t.getWidth()) + CARET_ROOM, t.getHeight());
     }
 
     @Override
@@ -179,11 +182,16 @@ final class TextEditor extends UiElement {
             for (int line = t.getCaretLine(from); line <= t.getCaretLine(to); line++) {
                 int start = Math.max(from, t.getLineStart(line));
                 int end = Math.min(to, t.getLineEnd(line));
-                float x0 = t.getCaretX(start);
-                float x1 = t.getCaretLine(end) == line ? t.getCaretX(end) : x0;
-                // A line feed that is selected shows as a short bar.
-                float extra = to > t.getLineEnd(line) ? 5 : 0;
-                painter.rect(left + x0, top + line * t.getLineHeight(), x1 - x0 + extra, t.getLineHeight(), paint);
+                float y = top + line * t.getLineHeight();
+                float[] ranges = t.getRanges(line, start, end);
+                for (int i = 0; i < ranges.length; i += 2) {
+                    painter.rect(left + ranges[i], y, ranges[i + 1] - ranges[i], t.getLineHeight(), paint);
+                }
+                if (to > t.getLineEnd(line)) {
+                    // A line feed that is selected shows as a short bar.
+                    float x = t.getCaretX(t.getLineEnd(line)) - (t.isRightToLeft(line) ? LINE_FEED_WIDTH : 0);
+                    painter.rect(left + x, y, LINE_FEED_WIDTH, t.getLineHeight(), paint);
+                }
             }
         }
         Label.paintText(painter, t, left, top, getStyle());
@@ -285,11 +293,29 @@ final class TextEditor extends UiElement {
     }
 
     private int next(int i) {
-        return i >= text.length() ? i : text.offsetByCodePoints(i, 1);
+        int to = Math.min(i + 1, text.length());
+        while (!TextLayout.isCaretStop(text, to)) {
+            to++;
+        }
+        return to;
     }
 
     private int previous(int i) {
-        return i <= 0 ? 0 : text.offsetByCodePoints(i, -1);
+        int to = Math.max(i - 1, 0);
+        while (!TextLayout.isCaretStop(text, to)) {
+            to--;
+        }
+        return to;
+    }
+
+    private void moveSideways(boolean forward, boolean word, boolean keepAnchor) {
+        if (caret != anchor && !keepAnchor) {
+            setCaret(forward ? Math.max(caret, anchor) : Math.min(caret, anchor), false);
+        } else if (forward) {
+            setCaret(word ? wordEnd(caret) : next(caret), keepAnchor);
+        } else {
+            setCaret(word ? wordStart(caret) : previous(caret), keepAnchor);
+        }
     }
 
     private boolean isWordPart(int i) {
@@ -338,12 +364,9 @@ final class TextEditor extends UiElement {
         }
         switch (e.getKeyCode()) {
             case KeyInput.KEY_LEFT:
-                setCaret(caret != anchor && !shift ? Math.min(caret, anchor) : word ? wordStart(caret)
-                        : previous(caret), shift);
-                break;
             case KeyInput.KEY_RIGHT:
-                setCaret(caret != anchor && !shift ? Math.max(caret, anchor) : word ? wordEnd(caret)
-                        : next(caret), shift);
+                boolean right = e.getKeyCode() == KeyInput.KEY_RIGHT;
+                moveSideways(right != t.isRightToLeft(t.getCaretLine(caret)), word, shift);
                 break;
             case KeyInput.KEY_UP:
             case KeyInput.KEY_DOWN:

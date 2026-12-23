@@ -143,6 +143,10 @@ public final class Styles {
 
     /** Where lines of text start. */
     public enum TextAlign {
+        /** Where lines start: at the left edge, or at the right for text that runs from right to left. */
+        START,
+        /** Where lines end, opposite to {@link #START}. */
+        END,
         /** At the left edge. */
         LEFT,
         /** In the middle. */
@@ -332,7 +336,7 @@ public final class Styles {
             Effect.LAYOUT, s -> Values.number(s.endsWith("em") ? s.substring(0, s.length() - 2) : s),
             Styles::mixNumbers);
     /** Where lines of text are placed. */
-    public static final StyleProperty<TextAlign> TEXT_ALIGN = StyleProperty.create("text-align", TextAlign.LEFT,
+    public static final StyleProperty<TextAlign> TEXT_ALIGN = StyleProperty.create("text-align", TextAlign.START,
             true, Effect.LAYOUT, s -> Values.constant(TextAlign.class, s), null);
     /** Whether long lines are broken. */
     public static final StyleProperty<WhiteSpace> WHITE_SPACE = StyleProperty.create("white-space",

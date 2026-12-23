@@ -32,6 +32,7 @@
 package com.jme3.ui.text;
 
 import com.jme3.ui.font.Glyph;
+import com.jme3.ui.font.ShapedText;
 import com.jme3.ui.font.UiFont;
 import com.jme3.ui.style.Styles.TextAlign;
 import java.util.Arrays;
@@ -43,7 +44,13 @@ import java.util.Arrays;
  */
 public final class TextLayout {
 
-    private static final int ELLIPSIS = 0x2026;
+    private static final String ELLIPSIS = "\u2026";
+    /** Characters that must not start a line in Chinese and Japanese. */
+    private static final String NOT_FIRST = "\u3001\u3002\uff0c\uff0e\uff1a\uff1b\uff01\uff1f\u300d\u300f"
+            + "\uff09\u3011\u3009\u300b\u3015\u30fc\u3005\u3041\u3043\u3045\u3047\u3049\u3063\u3083"
+            + "\u3085\u3087\u30a1\u30a3\u30a5\u30a7\u30a9\u30c3\u30e3\u30e5\u30e7";
+
+    private static final int ZERO_WIDTH_JOINER = 0x200D;
 
     private final UiFont font;
     private final float size;
@@ -55,15 +62,22 @@ public final class TextLayout {
 
     private Glyph[] glyphs = new Glyph[16];
     private float[] glyphX = new float[16];
+    private float[] glyphY = new float[16];
     private int[] glyphLine = new int[16];
     private int glyphCount;
 
-    /** The x of the caret before each char and after the last one, without alignment. */
+    /**
+     * The x of the edge where each char starts, and of the caret after the last
+     * one, without alignment. That is the right edge if the text runs to the left.
+     */
     private final float[] caretX;
+    /** The x of the edge where each char ends. */
+    private final float[] endX;
     private final int[] caretLine;
     private int[] lineStart = new int[4];
     private float[] lineWidth = new float[4];
     private float[] lineShift = new float[4];
+    private boolean[] lineRightToLeft = new boolean[4];
     private int lineCount;
     private float width;
 
@@ -92,86 +106,99 @@ public final class TextLayout {
         this.ascent = Math.round((lineHeight - glyphHeight) * 0.5f + font.getAscent() * size);
         this.ellipsis = ellipsis;
         this.caretX = new float[text.length() + 1];
+        this.endX = new float[text.length() + 1];
         this.caretLine = new int[text.length() + 1];
         layout(maxWidth, wrap && !ellipsis);
     }
 
     private void layout(float maxWidth, boolean wrap) {
-        startLine(0);
-        float x = 0;
-        int previous = -1;
-        int breakIndex = -1;
-        int breakGlyph = 0;
-        float breakWidth = 0;
-        int i = 0;
-        while (i < text.length()) {
-            int c = text.codePointAt(i);
-            int next = i + Character.charCount(c);
-            if (c == '\n') {
-                caret(i, x);
-                endLine(x);
-                startLine(next);
-                x = 0;
-                previous = -1;
-                breakIndex = -1;
-                i = next;
-                continue;
-            }
-            if (c == '\r') {
-                caret(i, x);
-                i = next;
-                continue;
-            }
-            boolean space = c == ' ' || c == '\t' || c == 0x200B;
-            Glyph glyph = font.getGlyph(c == '\t' ? ' ' : c);
-            float advance = c == 0x200B ? 0 : (c == '\t' ? 4 : 1) * glyph.getAdvance() * size + spacing;
-            float kerning = previous < 0 ? 0 : font.getKerning(previous, c) * size;
-            // Spaces may hang over the edge, because nobody sees them.
-            if (wrap && !space && x + kerning + advance - spacing > maxWidth + 0.01f && i > lineStart[lineCount - 1]) {
-                int from = breakIndex > lineStart[lineCount - 1] ? breakIndex : i;
-                if (from == i) {
-                    endLine(x);
-                } else {
-                    glyphCount = breakGlyph;
-                    endLine(breakWidth);
-                }
-                startLine(from);
-                x = 0;
-                previous = -1;
-                breakIndex = -1;
-                i = from;
-                continue;
-            }
-            caret(i, x + kerning);
-            if (next > i + 1) {
-                caret(i + 1, x + kerning);
-            }
-            if (glyph.isVisible() && !space) {
-                add(glyph, x + kerning);
-            }
-            if (space && previous != ' ' && previous != '\t') {
-                breakWidth = x;
-            }
-            x += kerning + advance;
-            if (space || c == '-' || isIdeograph(c)) {
-                breakIndex = next;
-                breakGlyph = glyphCount;
-                if (!space) {
-                    breakWidth = x;
-                }
-            }
-            previous = c;
-            i = next;
-        }
-        caret(text.length(), x);
-        endLine(x);
-        if (ellipsis && maxWidth < Float.POSITIVE_INFINITY) {
-            cut(maxWidth);
-        }
+        int start = 0;
+        int end;
+        do {
+            end = text.indexOf('\n', start);
+            end = end < 0 ? text.length() : end;
+            addParagraph(start, end, maxWidth, wrap);
+            start = end + 1;
+        } while (end < text.length());
         width = 0;
         for (int l = 0; l < lineCount; l++) {
             width = Math.max(width, lineWidth[l]);
         }
+    }
+
+    /** Adds the text between two line feeds. */
+    private void addParagraph(int start, int end, float maxWidth, boolean wrap) {
+        ShapedText whole = font.shape(text, start, end);
+        if (!wrap && !ellipsis || maxWidth == Float.POSITIVE_INFINITY) {
+            addLine(whole, start, end, end, 0);
+            return;
+        }
+        // The space that each cluster of chars takes, at its first char; -1 for the other chars.
+        float[] advances = new float[end - start];
+        Arrays.fill(advances, -1);
+        float total = -spacing;
+        for (int g = 0; g < whole.getGlyphCount(); g++) {
+            int at = whole.getCharIndex(g);
+            float advance = whole.getAdvance(g) * size;
+            if (advances[at] < 0) {
+                advances[at] = 0;
+            }
+            if (advances[at] == 0 && advance != 0) {
+                advance += spacing;
+            }
+            advances[at] += advance;
+            total += advance;
+        }
+        if (total <= maxWidth + 0.01f) {
+            addLine(whole, start, end, end, 0);
+        } else if (ellipsis) {
+            addCutLine(advances, start, end, maxWidth);
+        } else {
+            int from = start;
+            while (from < end) {
+                int to = findBreak(advances, start, from, end, maxWidth);
+                int visibleEnd = to;
+                while (visibleEnd > from && isSpace(text.charAt(visibleEnd - 1))) {
+                    visibleEnd--;
+                }
+                addLine(font.shape(text, from, to), from, to, visibleEnd, to == end ? maxWidth : 0);
+                from = to;
+            }
+        }
+    }
+
+    /** Returns the index after the last char that fits into a line. */
+    private int findBreak(float[] advances, int start, int from, int end, float maxWidth) {
+        float x = 0;
+        int best = -1;
+        int i = from;
+        while (i < end) {
+            int c = text.codePointAt(i);
+            int next = i + 1;
+            while (next < end && advances[next - start] < 0) {
+                next++;
+            }
+            float advance = Math.max(0, advances[i - start]);
+            boolean space = isSpace(c);
+            boolean ideograph = isIdeograph(c);
+            if (ideograph && i > from && NOT_FIRST.indexOf(c) < 0) {
+                best = i;
+            }
+            // Spaces may hang over the edge, because nobody sees them.
+            if (!space && i > from && x + advance - spacing > maxWidth + 0.01f) {
+                return best > from ? best : i;
+            }
+            x += advance;
+            if (space || c == '-' || ideograph && next < end && NOT_FIRST.indexOf(text.charAt(next)) < 0) {
+                best = next;
+            }
+            i = next;
+        }
+        return end;
+    }
+
+    private static boolean isSpace(int c) {
+        return c == ' ' || c == '\t' || c == 0x200B;
     }
 
     private static boolean isIdeograph(int c) {
@@ -179,77 +206,167 @@ public final class TextLayout {
                 || c >= 0x20000 && c <= 0x3FFFF || c >= 0xAC00 && c <= 0xD7AF);
     }
 
-    /** Shortens lines that are too wide and puts an ellipsis at their end. */
-    private void cut(float maxWidth) {
-        Glyph dots = font.getGlyph(ELLIPSIS);
-        float dotsWidth = dots.getAdvance() * size;
-        int kept = 0;
-        for (int line = 0, g = 0; line < lineCount; line++) {
-            boolean tooWide = lineWidth[line] > maxWidth + 0.01f;
-            float end = 0;
-            for (; g < glyphCount && glyphLine[g] == line; g++) {
-                float right = glyphX[g] + glyphs[g].getAdvance() * size;
-                if (!tooWide || right <= maxWidth - dotsWidth) {
-                    glyphs[kept] = glyphs[g];
-                    glyphX[kept] = glyphX[g];
-                    glyphLine[kept++] = line;
-                    end = right;
-                }
-            }
-            if (tooWide) {
-                if (kept == g) {
-                    // Nothing was dropped, so there is no free place for the dots.
-                    kept = Math.max(0, kept - 1);
-                }
-                glyphs[kept] = dots;
-                glyphX[kept] = end;
-                glyphLine[kept++] = line;
-                lineWidth[line] = Math.min(maxWidth, end + dotsWidth);
+    /** Adds the start of a line that is too long, and an ellipsis. */
+    private void addCutLine(float[] advances, int start, int end, float maxWidth) {
+        float x = font.shape(ELLIPSIS, 0, 1).getWidth() * size;
+        int kept = start;
+        while (kept < end && x + Math.max(0, advances[kept - start]) <= maxWidth + 0.01f) {
+            x += Math.max(0, advances[kept - start]);
+            kept++;
+            while (kept < end && advances[kept - start] < 0) {
+                kept++;
             }
         }
-        glyphCount = kept;
+        String shown = text.substring(start, kept) + ELLIPSIS;
+        addLine(font.shape(shown, 0, shown.length()), start, kept, kept, 0);
+        int line = lineCount - 1;
+        lineWidth[line] = Math.min(maxWidth, lineWidth[line]);
+        Arrays.fill(caretX, kept, end + 1, caretX[kept]);
+        Arrays.fill(endX, kept, end + 1, caretX[kept]);
+        Arrays.fill(caretLine, kept, end + 1, line);
     }
 
-    private void caret(int index, float x) {
-        caretX[index] = x;
-        caretLine[index] = lineCount - 1;
+    /**
+     * Adds a line.
+     *
+     * @param line the glyphs, which may include more chars than the line has
+     * @param from the index of the first char
+     * @param to the index after the last char
+     * @param visibleEnd the index after the last char that is not a space at
+     *     which the line was broken
+     * @param minWidth the width up to which the spaces after that count
+     */
+    private void addLine(ShapedText line, int from, int to, int visibleEnd, float minWidth) {
+        startLine(from, line.isRightToLeft());
+        int firstGlyph = glyphCount;
+        float added = 0; // letter spacing so far
+        float pen = 0;
+        float hanging = 0;
+        float dots = 0;
+        int next;
+        for (int g = 0; g < line.getGlyphCount(); g = next) {
+            int start = from + line.getCharIndex(g);
+            float advance = 0;
+            for (next = g; next < line.getGlyphCount() && from + line.getCharIndex(next) == start; next++) {
+                Glyph glyph = line.getGlyph(next);
+                if (glyph.isVisible()) {
+                    addGlyph(glyph, line.getX(next) * size + added, line.getY(next) * size);
+                }
+                advance += line.getAdvance(next) * size;
+            }
+            if (advance != 0) {
+                advance += spacing;
+                added += spacing;
+            }
+            if (start < to) {
+                placeChars(start, Math.min(to, start + line.getCharCount(g)), pen, advance, line.isRightToLeft(g));
+            } else {
+                dots = advance; // the ellipsis after the chars of the line
+            }
+            hanging += start >= visibleEnd && start < to ? advance : 0;
+            pen += advance;
+        }
+        float full = Math.max(0, pen - spacing);
+        float visible = Math.max(0, full - hanging);
+        lineWidth[lineCount - 1] = Math.max(visible, Math.min(full, minWidth));
+        caretX[to] = line.isRightToLeft() ? dots : pen - dots;
+        caretLine[to] = lineCount - 1;
+        float shift = lineWidth[lineCount - 1] - full;
+        if (line.isRightToLeft() && shift != 0) {
+            // The spaces hang over the left edge.
+            for (int g = firstGlyph; g < glyphCount; g++) {
+                glyphX[g] += shift;
+            }
+            for (int i = from; i < to; i++) {
+                caretX[i] += shift;
+                endX[i] += shift;
+            }
+            caretX[to] += shift;
+        }
     }
 
-    private void add(Glyph glyph, float x) {
+    /** Sets the edges of chars that are drawn together, such as those of a ligature. */
+    private void placeChars(int start, int end, float left, float advance, boolean rightToLeft) {
+        int parts = 1;
+        for (int i = start + 1; i < end; i++) {
+            parts += isCaretStop(text, i) ? 1 : 0;
+        }
+        float step = (rightToLeft ? -advance : advance) / parts;
+        float x = rightToLeft ? left + advance : left;
+        for (int i = start; i < end; i++) {
+            if (i > start && isCaretStop(text, i)) {
+                x += step;
+            }
+            caretX[i] = x;
+            endX[i] = x + step;
+            caretLine[i] = lineCount - 1;
+        }
+    }
+
+    /**
+     * Tells whether a caret can stand before a char. It can not inside of what
+     * readers see as one character, such as a letter and its accent.
+     *
+     * @param text the text
+     * @param index the index of the char
+     * @return true if a character starts there, or if the text ends there
+     */
+    public static boolean isCaretStop(CharSequence text, int index) {
+        if (index <= 0 || index >= text.length()) {
+            return true;
+        }
+        char c = text.charAt(index);
+        char before = text.charAt(index - 1);
+        if (c < 0x300 || before == '\n') {
+            return c != '\n' || before != '\r';
+        }
+        if (before == ZERO_WIDTH_JOINER || c == ZERO_WIDTH_JOINER
+                || Character.isLowSurrogate(c) && Character.isHighSurrogate(before)) {
+            return false;
+        }
+        int codePoint = Character.codePointAt(text, index);
+        int type = Character.getType(codePoint);
+        return type != Character.NON_SPACING_MARK && type != Character.ENCLOSING_MARK
+                && type != Character.COMBINING_SPACING_MARK
+                && (codePoint < 0x1f3fb || codePoint > 0x1f3ff); // skin tones
+    }
+
+    private void addGlyph(Glyph glyph, float x, float y) {
         if (glyphCount == glyphs.length) {
             glyphs = Arrays.copyOf(glyphs, glyphCount * 2);
             glyphX = Arrays.copyOf(glyphX, glyphCount * 2);
+            glyphY = Arrays.copyOf(glyphY, glyphCount * 2);
             glyphLine = Arrays.copyOf(glyphLine, glyphCount * 2);
         }
         glyphs[glyphCount] = glyph;
         glyphX[glyphCount] = x;
+        glyphY[glyphCount] = y;
         glyphLine[glyphCount++] = lineCount - 1;
     }
 
-    private void startLine(int index) {
+    private void startLine(int index, boolean rightToLeft) {
         if (lineCount == lineStart.length) {
             lineStart = Arrays.copyOf(lineStart, lineCount * 2);
             lineWidth = Arrays.copyOf(lineWidth, lineCount * 2);
             lineShift = Arrays.copyOf(lineShift, lineCount * 2);
+            lineRightToLeft = Arrays.copyOf(lineRightToLeft, lineCount * 2);
         }
+        lineRightToLeft[lineCount] = rightToLeft;
         lineStart[lineCount++] = index;
-    }
-
-    private void endLine(float x) {
-        lineWidth[lineCount - 1] = Math.max(0, x - spacing);
     }
 
     /**
      * Moves the lines to their side of a box.
      *
      * @param align the side
-     * @param boxWidth the width of the box
+     * @param boxWidth the width of the box, or infinity for one that just fits
      */
     public void align(TextAlign align, float boxWidth) {
+        float box = boxWidth == Float.POSITIVE_INFINITY ? width : boxWidth;
         for (int l = 0; l < lineCount; l++) {
-            float free = boxWidth - lineWidth[l];
-            lineShift[l] = align == TextAlign.LEFT ? 0
-                    : Math.round(align == TextAlign.CENTER ? free * 0.5f : free);
+            float free = box - lineWidth[l];
+            boolean left = align == TextAlign.LEFT || align == (lineRightToLeft[l] ? TextAlign.END : TextAlign.START);
+            lineShift[l] = left ? 0 : Math.round(align == TextAlign.CENTER ? free * 0.5f : free);
         }
     }
 
@@ -377,7 +494,7 @@ public final class TextLayout {
      * @return the y of its baseline
      */
     public float getGlyphBaseline(int index) {
-        return glyphLine[index] * lineHeight + ascent;
+        return glyphLine[index] * lineHeight + ascent - glyphY[index];
     }
 
     /**
@@ -410,6 +527,43 @@ public final class TextLayout {
     }
 
     /**
+     * Returns the direction of a line.
+     *
+     * @param line the line
+     * @return true if it starts at the right, as in Arabic or Hebrew
+     */
+    public boolean isRightToLeft(int line) {
+        return lineRightToLeft[line];
+    }
+
+    /**
+     * Returns the places that some chars of a line take, to mark them. That can
+     * be more than one if the text runs in both directions.
+     *
+     * @param line the line
+     * @param start the index of the first char
+     * @param end the index after the last char
+     * @return the left and the right edge of each place, one after the other
+     */
+    public float[] getRanges(int line, int start, int end) {
+        float[] ranges = new float[2];
+        int count = 0;
+        for (int i = start; i < end; i++) {
+            float left = Math.min(caretX[i], endX[i]) + lineShift[line];
+            float right = Math.max(caretX[i], endX[i]) + lineShift[line];
+            if (count > 0 && left <= ranges[count - 1] + 0.01f && right >= ranges[count - 2] - 0.01f) {
+                ranges[count - 2] = Math.min(ranges[count - 2], left);
+                ranges[count - 1] = Math.max(ranges[count - 1], right);
+            } else {
+                ranges = count == ranges.length ? Arrays.copyOf(ranges, count * 2) : ranges;
+                ranges[count++] = left;
+                ranges[count++] = right;
+            }
+        }
+        return Arrays.copyOf(ranges, count);
+    }
+
+    /**
      * Finds the caret position that is closest to a point.
      *
      * @param x the point
@@ -421,8 +575,7 @@ public final class TextLayout {
         int best = lineStart[line];
         int end = getLineEnd(line);
         for (int i = best; i <= end; i++) {
-            if (i < text.length() && Character.isLowSurrogate(text.charAt(i)) && i > 0
-                    && Character.isHighSurrogate(text.charAt(i - 1)) || caretLine[i] != line) {
+            if (caretLine[i] != line || !isCaretStop(text, i)) {
                 continue;
             }
             if (Math.abs(getCaretX(i) - x) <= Math.abs(getCaretX(best) - x)) {
