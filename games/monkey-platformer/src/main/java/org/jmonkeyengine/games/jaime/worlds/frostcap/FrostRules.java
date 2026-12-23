@@ -123,6 +123,7 @@ public final class FrostRules extends WorldRules {
     @Override
     public void step(Session session, float dt) {
         cover.step(dt);
+        imps.removeIf(FrostImp::isRemoved);
         rememberSafePlace();
         InputFrame in = session.getInput();
         vents.forEach(v -> v.measure(vents));

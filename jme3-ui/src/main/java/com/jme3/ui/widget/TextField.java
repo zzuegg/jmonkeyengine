@@ -64,6 +64,9 @@ public class TextField extends TextInput {
         on(EventType.KEY_DOWN, e -> {
             if (e.getKeyCode() == KeyInput.KEY_RETURN || e.getKeyCode() == KeyInput.KEY_NUMPADENTER) {
                 e.consume();
+                if (isWrong()) {
+                    return;
+                }
                 for (Consumer<? super String> listener : new ArrayList<>(submitListeners)) {
                     listener.accept(getValue());
                 }

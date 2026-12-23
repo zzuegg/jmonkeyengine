@@ -46,6 +46,7 @@ import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import com.jme3.post.technique.RayTracedReflections;
+import com.jme3.renderer.Camera;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
@@ -55,6 +56,7 @@ import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
+import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.instancing.InstancedNode;
 import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Quad;
@@ -63,6 +65,7 @@ import com.jme3.system.AppSettings;
 import com.jme3.texture.Texture;
 import com.jme3.util.SkyFactory;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
@@ -273,6 +276,60 @@ class TestRayTracedReflections {
         flipped.save("rt-reflections-everything-expected", 1f);
         double difference = getDifference(pictures.get(0), flipped);
         assertEquals(0, difference, 0.015, "The mirror shows something else");
+    }
+
+    /**
+     * A parallel camera in the middle of the scene, whose near plane is behind it, and an object
+     * with normals without a length, which must not spread through the picture.
+     */
+    @Test
+    void parallelCameraAndBrokenNormals() throws Exception {
+        Vector3f box = new Vector3f();
+        Vector3f mirrored = new Vector3f();
+        Vector3f emptyFloor = new Vector3f();
+        List<Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            Camera camera = app.getCamera();
+            camera.setParallelProjection(true);
+            float width = 3f * WIDTH / HEIGHT;
+            camera.setFrustum(-20f, 20f, -width, width, 3f, -3f);
+            camera.setLocation(new Vector3f(0f, 0f, 0f));
+            camera.lookAtDirection(new Vector3f(0f, -0.5f, -1f).normalizeLocal(), Vector3f.UNIT_Y);
+            Node root = app.getRootNode();
+            root.addLight(new DirectionalLight(new Vector3f(-0.3f, -1f, -0.6f).normalizeLocal(),
+                    ColorRGBA.White.mult(2f)));
+            Geometry floor = add(app, root, new Quad(40f, 40f), ColorRGBA.White, 1f, 0.1f);
+            floor.rotate(-FastMath.HALF_PI, 0f, 0f);
+            floor.setLocalTranslation(-20f, 0f, 20f);
+            Geometry red = add(app, root, new Box(1f, 1f, 1f), ColorRGBA.Red, 0f, 1f);
+            red.setLocalTranslation(0f, 1f, -1f);
+            Mesh broken = new Quad(0.5f, 0.5f);
+            broken.setBuffer(VertexBuffer.Type.Normal, 3, new float[12]);
+            add(app, root, broken, ColorRGBA.Blue, 1f, 0.2f).setLocalTranslation(3f, 1f, 1f);
+
+            FrameGraph graph = new FrameGraph(app.getAssetManager());
+            graph.setTechnique(RenderSlots.GEOMETRY, new GBufferGeometry());
+            graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
+            graph.setTechnique(RenderSlots.REFLECTIONS, new RayTracedReflections());
+            app.getViewPort().setPipeline(graph);
+            app.getRootNode().updateGeometricState();
+            camera.getScreenCoordinates(new Vector3f(0f, 1.2f, 0f), box);
+            camera.getScreenCoordinates(new Vector3f(0f, 0f, 0.8f), mirrored);
+            camera.getScreenCoordinates(new Vector3f(-4f, 0f, 0.8f), emptyFloor);
+        }, Collections.nCopies(30, app -> { }));
+        Frame last = frames.get(29);
+        last.save("rt-reflections-parallel", 1f);
+        int broken = 0;
+        for (float value : last.rgba) {
+            if (Float.isNaN(value) || Float.isInfinite(value)) {
+                broken++;
+            }
+        }
+        // The quad itself is lit with its broken normals, and nothing around it.
+        assertTrue(broken < 4 * 700, broken + " broken values");
+        float red = last.get((int) box.x, (int) box.y, 0);
+        assertTrue(red > 0.1f, "No box");
+        assertTrue(last.get((int) mirrored.x, (int) mirrored.y, 0) > 0.4f * red, "The box is not reflected");
+        assertTrue(last.get((int) emptyFloor.x, (int) emptyFloor.y, 0) < 0.1f * red, "The floor should be dark");
     }
 
     private static void addObjects(SimpleApplication app, Node root, Spatial[] model) {

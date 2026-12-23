@@ -210,6 +210,7 @@ public class RayTracedReflections extends RayTracedTechnique {
 
     private LightList updateMaterial(PassContext context, RayTracingWorld world, GBufferObjects objects) {
         updateTraceMaterial(trace, context, world);
+        trace.setFloat("DistanceShift", PreviousCamera.getDistanceShift(context.getCamera()));
         world.applySurfaces(trace);
         trace.setMatrix4("ViewProjection", context.getCamera().getViewProjectionMatrix());
         trace.setFloat("MaxRoughness", maxRoughness);
