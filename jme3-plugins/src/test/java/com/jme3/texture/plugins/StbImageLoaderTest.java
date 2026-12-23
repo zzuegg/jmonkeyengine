@@ -45,6 +45,7 @@ import java.awt.image.WritableRaster;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.ShortBuffer;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
@@ -205,6 +206,31 @@ public class StbImageLoaderTest {
         return y < 200 ? (y * 250 + x) * (channel + 1) & 0xFFFF : (x * 7919 ^ y * 104729 ^ channel * 3571) & 0xFFFF;
     }
 
+    /** A transparent color becomes an alpha channel, without rounding the others. */
+    private static void checkTransparentColor() throws IOException {
+        BufferedImage picture = new BufferedImage(4, 1, BufferedImage.TYPE_USHORT_GRAY);
+        for (int x = 0; x < 4; x++) {
+            picture.getRaster().setSample(x, 0, 0, 40000 + x);
+        }
+        ByteArrayOutputStream png = new ByteArrayOutputStream();
+        ImageIO.write(picture, "png", png);
+        byte[] bytes = png.toByteArray();
+        ByteBuffer chunk = ByteBuffer.allocate(14);
+        chunk.putInt(2).put(new byte[]{'t', 'R', 'N', 'S'}).putShort((short) 40002);
+        ByteArrayOutputStream changed = new ByteArrayOutputStream();
+        // after the signature and the header
+        changed.write(bytes, 0, 33);
+        changed.write(chunk.array());
+        changed.write(bytes, 33, bytes.length - 33);
+        Image image = new StbImageLoader().load(new ByteArrayInputStream(changed.toByteArray()), true, true);
+        Assertions.assertEquals(Image.Format.RG16, image.getFormat());
+        ShortBuffer actual = image.getData(0).asShortBuffer();
+        for (int x = 0; x < 4; x++) {
+            Assertions.assertEquals(40000 + x, actual.get(2 * x) & 0xFFFF);
+            Assertions.assertEquals(x == 2 ? 0 : 65535, actual.get(2 * x + 1) & 0xFFFF);
+        }
+    }
+
     @Test
     public void testExact16Bit() throws IOException {
         for (boolean interlaced : new boolean[]{false, true}) {
@@ -213,6 +239,7 @@ public class StbImageLoaderTest {
             checkPng16(3, interlaced, Image.Format.RGB16, Image.Format.RGB16F);
             checkPng16(4, interlaced, Image.Format.RGBA16, Image.Format.RGBA16F);
         }
+        checkTransparentColor();
         // Other images stay as they are.
         Image other = new StbImageLoader().load(new ByteArrayInputStream(makeTga(2, 2, 24)), true, true);
         Assertions.assertEquals(Image.Format.RGB8, other.getFormat());

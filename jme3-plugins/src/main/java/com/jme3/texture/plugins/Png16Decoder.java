@@ -65,6 +65,8 @@ final class Png16Decoder {
     private final int height;
     private final int numChannels;
     private final boolean interlaced;
+    /** The color that stands for transparent pixels, or null for none. */
+    private short[] transparent;
     private final List<InputStream> compressed = new ArrayList<>();
 
     private Png16Decoder(int width, int height, int numChannels, boolean interlaced) {
@@ -78,8 +80,7 @@ final class Png16Decoder {
      * Opens a file.
      *
      * @param data the content of the file (not null)
-     * @return a new decoder, or null if this isn't a PNG with 16 bits per channel, or if it has a
-     *     transparent color, which must be turned into an alpha channel
+     * @return a new decoder, or null if this isn't a PNG with 16 bits per channel
      * @throws IOException if the file is damaged
      */
     static Png16Decoder open(byte[] data) throws IOException {
@@ -122,8 +123,9 @@ final class Png16Decoder {
             if (length < 0 || length > buffer.remaining() - 4 || type == IEND) {
                 break;
             }
-            if (type == TRNS) {
-                return null;
+            if (type == TRNS && numChannels % 2 == 1 && length >= 2 * numChannels) {
+                result.transparent = new short[numChannels];
+                buffer.duplicate().asShortBuffer().get(result.transparent);
             } else if (type == IDAT) {
                 result.compressed.add(new ByteArrayInputStream(data, buffer.position(), length));
             }
@@ -140,8 +142,12 @@ final class Png16Decoder {
         return height;
     }
 
+    /**
+     * Returns the number of channels that {@link #decode(boolean)} returns. A transparent color
+     * becomes an alpha channel.
+     */
     int getNumChannels() {
-        return numChannels;
+        return transparent == null ? numChannels : numChannels + 1;
     }
 
     /**
@@ -165,6 +171,21 @@ final class Png16Decoder {
             }
         } finally {
             inflater.end();
+        }
+        return transparent == null ? result : addAlpha(result);
+    }
+
+    private short[] addAlpha(short[] pixels) {
+        int newChannels = numChannels + 1;
+        short[] result = new short[Math.multiplyExact(newChannels, width * height)];
+        for (int i = 0; i < width * height; i++) {
+            boolean same = true;
+            for (int channel = 0; channel < numChannels; channel++) {
+                short value = pixels[i * numChannels + channel];
+                result[i * newChannels + channel] = value;
+                same &= value == transparent[channel];
+            }
+            result[i * newChannels + numChannels] = (short) (same ? 0 : 0xFFFF);
         }
         return result;
     }

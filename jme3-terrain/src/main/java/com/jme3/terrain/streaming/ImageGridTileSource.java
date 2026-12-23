@@ -107,6 +107,7 @@ public class ImageGridTileSource implements TerrainTileSource {
 
     private void initialize() {
         reader = new ImageGridReader(assetManager, images, 1);
+        reader.setTileSize(tileSize);
         worldSize = getWorldSize(images, reader.getStep(), tileSize);
         numLevels = Integer.numberOfTrailingZeros(worldSize / tileSize);
         pyramid = new SamplePyramid(worldSize, numLevels, 1, this::readRow);

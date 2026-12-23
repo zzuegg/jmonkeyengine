@@ -133,17 +133,35 @@ public class AssetTileSource implements TerrainTileSource {
         int end = source.getWorldSize() / 2 / (source.getTileSize() << level);
         // Alone, because some sources prepare a whole level when it is used for the first time.
         action.run(-end, -end);
+        for (int z = -end; z < end; z++) {
+            int row = z;
+            forEach(row == -end ? 1 - end : -end, end, x -> action.run(x, row));
+        }
+    }
+
+    interface IndexAction {
+        void run(int index) throws IOException;
+    }
+
+    /**
+     * Runs an action for all numbers in a range, with several threads.
+     */
+    static void forEach(int start, int end, IndexAction action) throws IOException {
+        // Asset locators search with it, but the threads of the pool have another one.
+        ClassLoader classLoader = Thread.currentThread().getContextClassLoader();
         try {
-            for (int z = -end; z < end; z++) {
-                int row = z;
-                IntStream.range(row == -end ? 1 - end : -end, end).parallel().forEach(x -> {
-                    try {
-                        action.run(x, row);
-                    } catch (IOException exception) {
-                        throw new UncheckedIOException(exception);
-                    }
-                });
-            }
+            IntStream.range(start, end).parallel().forEach(i -> {
+                Thread thread = Thread.currentThread();
+                ClassLoader previous = thread.getContextClassLoader();
+                thread.setContextClassLoader(classLoader);
+                try {
+                    action.run(i);
+                } catch (IOException exception) {
+                    throw new UncheckedIOException(exception);
+                } finally {
+                    thread.setContextClassLoader(previous);
+                }
+            });
         } catch (UncheckedIOException exception) {
             throw exception.getCause();
         }

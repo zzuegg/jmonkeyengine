@@ -97,6 +97,8 @@ public class ImageGridWeightSource implements TerrainWeightSource {
         samplesPerCell = 1;
         for (int i = 0; i < maps.length; i++) {
             readers[i] = new ImageGridReader(heights.getAssetManager(), maps[i], 4);
+            readers[i].setTileSize(Math.max(1,
+                    heights.getTileSize() * readers[i].getStep() / heights.getCellsPerImage()));
             samplesPerCell = Math.max(samplesPerCell, readers[i].getStep() / heights.getCellsPerImage());
         }
         pyramids = new SamplePyramid[maps.length];

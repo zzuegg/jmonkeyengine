@@ -48,7 +48,6 @@ import java.nio.ByteOrder;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
-import java.util.stream.IntStream;
 
 /**
  * Reads the pixels of an {@link ImageGrid} as if it were one image. Keeps only the images that
@@ -84,6 +83,7 @@ final class ImageGridReader {
     private final Map<Integer, GridImage> images;
     /** The pixels along the edge of an image file. */
     private int imageSize;
+    private int maxImages = 1;
     /** The same without the pixels that belong to the next image, too. */
     private int step;
     /** The row of images that was last loaded as a whole. */
@@ -96,8 +96,6 @@ final class ImageGridReader {
         this.assetManager = assetManager;
         this.grid = grid;
         this.numChannels = numChannels;
-        // enough for reading along the edge between two rows
-        int maxImages = 2 * grid.getNumColumns() + 2;
         this.images = new LinkedHashMap<Integer, GridImage>(16, 0.75f, true) {
             private static final long serialVersionUID = 1L;
 
@@ -107,6 +105,20 @@ final class ImageGridReader {
             }
         };
         findSize();
+        setTileSize(step);
+    }
+
+    /**
+     * Makes room for all images that two rows of tiles need.
+     *
+     * @param tileSize the pixels along the edge of a tile
+     */
+    void setTileSize(int tileSize) {
+        // Threads can still read one row of tiles while others are in the next one.
+        int numRows = (2 * tileSize + 2) / step + 2;
+        synchronized (images) {
+            maxImages = Math.min(numRows, grid.getNumRows()) * grid.getNumColumns();
+        }
     }
 
     private void findSize() {
@@ -168,17 +180,7 @@ final class ImageGridReader {
      * Loads all images of a row at once, with several threads.
      */
     private void loadImages(int row) throws IOException {
-        IOException[] failure = new IOException[1];
-        IntStream.range(0, grid.getNumColumns()).parallel().forEach(column -> {
-            try {
-                getImage(column, row);
-            } catch (IOException exception) {
-                failure[0] = exception;
-            }
-        });
-        if (failure[0] != null) {
-            throw failure[0];
-        }
+        AssetTileSource.forEach(0, grid.getNumColumns(), column -> getImage(column, row));
     }
 
     /**
@@ -193,7 +195,8 @@ final class ImageGridReader {
     void readRow(int y, int startX, int count, int[] missing, int[] store) throws IOException {
         int row = clamp(y / step, 0, grid.getNumRows() - 1);
         int localY = clamp(y - row * step, 0, imageSize - 1);
-        if (row != lastRow && count / step >= 2) {
+        // Only the first use of the coarser levels reads whole rows, and it does so one after the other.
+        if (row != lastRow && count > grid.getNumColumns() * step) {
             loadImages(row);
             lastRow = row;
         }

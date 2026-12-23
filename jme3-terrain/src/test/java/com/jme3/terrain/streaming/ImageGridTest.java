@@ -33,6 +33,7 @@ package com.jme3.terrain.streaming;
 
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.AssetNotFoundException;
+import com.jme3.asset.plugins.ClasspathLocator;
 import com.jme3.asset.plugins.FileLocator;
 import com.jme3.export.binary.BinaryExporter;
 import com.jme3.system.JmeSystem;
@@ -43,12 +44,15 @@ import com.jme3.util.BufferUtils;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Random;
+import java.util.concurrent.atomic.AtomicInteger;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -125,13 +129,14 @@ public class ImageGridTest extends BaseAWTTest {
         // Noise has other values right next to each seam.
         int samples = imageSize % 2 == 0 ? 128 : 129;
         int[] map = createNoise(samples, samples, 16);
-        writeHeightGrid(pattern, map, samples, 32, imageSize);
+        int step = imageSize & ~1;
+        writeHeightGrid(pattern, map, samples, step, imageSize);
         float[] heights = new float[map.length];
         for (int i = 0; i < map.length; i++) {
             heights[i] = MIN + STEP * map[i];
         }
         TerrainTileSource expected = new HeightMapTileSource(heights, TILE_SIZE);
-        TerrainTileSource actual = new ImageGridTileSource(assetManager, new ImageGrid(pattern, 4, 4),
+        TerrainTileSource actual = new ImageGridTileSource(assetManager, new ImageGrid(pattern, 128 / step, 128 / step),
                 TILE_SIZE, MIN, MAX);
         Assertions.assertEquals(expected.getWorldSize(), actual.getWorldSize());
         Assertions.assertEquals(expected.getNumLevels(), actual.getNumLevels());
@@ -153,7 +158,53 @@ public class ImageGridTest extends BaseAWTTest {
         checkSameHeights("raw_%d_%d.r16", 32);
         checkSameHeights("shared_%d_%d.raw", 33);
         checkSameHeights("image_%d_%d.png", 32);
+        checkSameHeights("small_%d_%d.png", 8);
         checkSameHeights("sharedImage_%d_%d.png", 33);
+    }
+
+    /**
+     * Files may only be visible to the class loader of the thread that saves them. Each image must be
+     * loaded only once for the finest level and once for the others, also if tiles are larger.
+     */
+    @Test
+    public void testSaving() throws IOException {
+        int[] map = createNoise(128, 128, 16);
+        writeHeightGrid("save_%d_%d.r16", map, 128, 8, 8);
+        AtomicInteger numLoaded = new AtomicInteger();
+        ClassLoader loader = new URLClassLoader(new URL[]{folder.toUri().toURL()}, null) {
+            @Override
+            public URL findResource(String name) {
+                if (name.startsWith("save_")) {
+                    numLoaded.incrementAndGet();
+                }
+                return super.findResource(name);
+            }
+        };
+        AssetManager classpath = JmeSystem.newAssetManager(JmeSystem.getPlatformAssetConfigURL());
+        classpath.registerLocator("/", ClasspathLocator.class);
+        ClassLoader previous = Thread.currentThread().getContextClassLoader();
+        Thread.currentThread().setContextClassLoader(loader);
+        TerrainTileSource source;
+        try {
+            source = new ImageGridTileSource(classpath, new ImageGrid("save_%d_%d.r16", 16, 16), TILE_SIZE, MIN, MAX);
+            AssetTileSource.save(source, folder.resolve("saved").toFile(), 0.01f);
+        } finally {
+            Thread.currentThread().setContextClassLoader(previous);
+        }
+        Assertions.assertTrue(numLoaded.get() <= 2 * 256, "loaded " + numLoaded.get() + " images");
+        TerrainTileSource saved = new AssetTileSource(assetManager, "saved");
+        for (int level = 0; level < source.getNumLevels(); level++) {
+            int end = 64 / (TILE_SIZE << level);
+            for (int z = -end; z < end; z++) {
+                for (int x = -end; x < end; x++) {
+                    float[] heights = load(saved, level, x, z);
+                    if (level == 0) {
+                        int value = map[(z * 16 + 64) * 128 + x * 16 + 64];
+                        Assertions.assertEquals(MIN + STEP * value, heights[19 + 1], 0.006f);
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -202,6 +253,8 @@ public class ImageGridTest extends BaseAWTTest {
                 () -> source.loadTile(0, 1, 0, new float[19 * 19]));
         Assertions.assertTrue(exception.getMessage().contains("wrong_1_0.r16"), exception.getMessage());
         Assertions.assertThrows(IllegalArgumentException.class, () -> new ImageGrid("same.png", 2, 2));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> new ImageGrid("column_%d.png", 4, 4));
+        new ImageGrid("column_%d.png", 4, 1);
     }
 
     /**

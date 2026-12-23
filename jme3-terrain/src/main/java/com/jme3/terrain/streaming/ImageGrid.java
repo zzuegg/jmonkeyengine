@@ -77,8 +77,8 @@ public class ImageGrid implements Savable {
         this.namePattern = namePattern;
         this.numColumns = numColumns;
         this.numRows = numRows;
-        if (getAssetName(0, 0).equals(getAssetName(numColumns - 1, numRows - 1))
-                && numColumns * numRows > 1) {
+        String first = getAssetName(0, 0);
+        if (numColumns > 1 && first.equals(getAssetName(1, 0)) || numRows > 1 && first.equals(getAssetName(0, 1))) {
             throw new IllegalArgumentException("The names must contain the column and the row: " + namePattern);
         }
     }
