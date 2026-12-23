@@ -59,6 +59,13 @@ public final class Capture {
                 RaceState state = stateManager.getState(RaceState.class);
                 if (frame == -4) {
                     state.skipTo(start);
+                    if (options.containsKey("at")) {
+                        // The number of the road and the fraction of its length.
+                        String[] place = options.get("at").split(":");
+                        state.race().moveTo(state.player(), state.race().track().at(
+                                Integer.parseInt(place[0]), Float.parseFloat(place[1])), 0f);
+                        state.skipTo(state.race().clock());
+                    }
                     if (options.containsKey("ability")) {
                         state.race().useAbility(state.player());
                     }

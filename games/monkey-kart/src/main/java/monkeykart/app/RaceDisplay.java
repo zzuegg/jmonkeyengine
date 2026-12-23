@@ -28,6 +28,7 @@ import monkeykart.race.Kart;
 import monkeykart.race.Race;
 import monkeykart.race.RaceEvent;
 import monkeykart.track.Track;
+import monkeykart.track.TrackDefinition;
 import monkeykart.view.Driver;
 
 /** Place, laps, time, item and map on top of the race. Laid out on a page 720 units high. */
@@ -157,8 +158,13 @@ final class RaceDisplay {
         mapScale = MAP_SIZE / Math.max(maxX - minX, maxZ - minZ);
         mapX = (minX + maxX) / 2f;
         mapZ = (minZ + maxZ) / 2f;
-        mapLine(track, steps, 5.5f, new ColorRGBA(0.15f, 0.08f, 0.04f, 0.9f), 0f);
-        mapLine(track, steps, 3f, CREAM, 1f);
+        ColorRGBA outline = new ColorRGBA(0.15f, 0.08f, 0.04f, 0.9f);
+        for (int road = track.sideRoadCount(); road > 0; road--) {
+            mapLine(track, road, 60, 3.4f, outline, 0f);
+            mapLine(track, road, 60, 1.6f, new ColorRGBA(1f, 0.78f, 0.4f, 1f), 0.5f);
+        }
+        mapLine(track, 0, steps, 5.5f, outline, 0f);
+        mapLine(track, 0, steps, 3f, CREAM, 1f);
         for (Kart kart : race.karts()) {
             float size = kart == player ? 24f : 17f;
             Picture dot = picture("Interface/Race/Dot.png", size, size);
@@ -170,13 +176,13 @@ final class RaceDisplay {
     }
 
     /** The map looks from above with +Z up, so +X is on the left. */
-    private void mapLine(Track track, int steps, float halfWidth, ColorRGBA color, float layer) {
+    private void mapLine(Track track, int road, int steps, float halfWidth, ColorRGBA color, float layer) {
         FloatBuffer positions = BufferUtils.createFloatBuffer((steps + 1) * 6);
         ShortBuffer indices = BufferUtils.createShortBuffer(steps * 6);
         Vector3f point = new Vector3f();
         Vector3f direction = new Vector3f();
         for (int i = 0; i <= steps; i++) {
-            float d = i % steps * track.length() / steps;
+            float d = track.at(road, i / (float) steps);
             track.point(d, 0f, point);
             track.direction(d, direction);
             float x = -(point.x - mapX) * mapScale;
@@ -218,6 +224,13 @@ final class RaceDisplay {
             case LAP:
                 if (event.kart == player && event.value == race.track().definition().laps) {
                     show("FINAL LAP!");
+                }
+                break;
+            case STAGE:
+                for (TrackDefinition.SideRoad road : race.track().definition().sideRoads) {
+                    if (road.fromLap == event.value) {
+                        show(road.message);
+                    }
                 }
                 break;
             case FINISH:

@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.Random;
 import monkeykart.track.Track;
 import monkeykart.track.TrackDefinition;
+import monkeykart.track.TrackPosition;
 
 /** Everything of a track that can be seen: road, land, water, sky, plants and the sun. */
 public final class TrackView {
@@ -34,6 +35,12 @@ public final class TrackView {
     private final Node node = new Node("Track");
     private final Node sky = new Node("Sky");
     private final DirectionalLight sun = new DirectionalLight();
+    /** The fences across the side roads that are not open yet, by the number of the road. */
+    private final Map<Integer, Geometry> gates = new HashMap<>();
+    /** Null on tracks without water. */
+    private Geometry water;
+    /** How far the water has fallen. */
+    private float tide;
 
     public TrackView(AssetManager assets, Track track) {
         this.assets = assets;
@@ -54,10 +61,16 @@ public final class TrackView {
             add(land, "Terrain", mesh, ground, ShadowMode.CastAndReceive);
         }
         node.attachChild(land);
-        buildRoad(ground);
+        for (int road = 0; road <= track.sideRoadCount(); road++) {
+            buildRoad(ground, road);
+            buildKerbs(road);
+            buildBarriers(road);
+            buildColumns(road);
+            if (road > 0) {
+                buildSign(road);
+            }
+        }
         buildMarkings();
-        buildKerbs();
-        buildBarriers();
         buildRampsAndPads();
         buildSky(light);
         scatterScenery();
@@ -110,10 +123,23 @@ public final class TrackView {
         return store;
     }
 
-    private void buildRoad(Material ground) {
+    private float lengthOf(int road) {
+        return road == 0 ? track.length() : track.sideRoadLength(road - 1);
+    }
+
+    private boolean isAsphalt(int road) {
+        return road == 0 || definition.sideRoads.get(road - 1).ground.equals("asphalt");
+    }
+
+    private void buildRoad(Material ground, int number) {
         Node road = new Node("Road");
         int rowsPerPiece = 60;
-        int total = Math.round(track.length() / ROW);
+        float length = lengthOf(number);
+        int total = Math.round(length / ROW);
+        boolean isAsphalt = isAsphalt(number);
+        boolean isRock = number > 0 && definition.sideRoads.get(number - 1).ground.equals("rock");
+        TrackPosition place = new TrackPosition();
+        boolean[] hidden = new boolean[13];
         for (int start = 0; start < total; start += rowsPerPiece) {
             MeshData data = new MeshData();
             Vector3f position = new Vector3f();
@@ -121,7 +147,7 @@ public final class TrackView {
             int across = 13;
             int previous = -1;
             for (int i = start; i <= Math.min(start + rowsPerPiece, total); i++) {
-                float d = i * track.length() / total;
+                float d = track.at(number, 0f) + i * length / total;
                 boolean gap = track.isGap(d);
                 boolean edgeBefore = previous < 0 && i > start && !gap;
                 boolean edgeAfter = previous >= 0 && gap;
@@ -135,8 +161,19 @@ public final class TrackView {
                     -half, -half * 0.5f, 0f, half * 0.5f, half, half + 0.7f, barrier * 0.5f + half * 0.5f,
                     barrier + 0.6f, barrier + 2.5f};
                 int first = -1;
+                boolean[] hiddenBefore = hidden;
+                hidden = new boolean[across];
                 for (int k = 0; k < across; k++) {
                     surface(d, sides[k], k == 0 || k == across - 1 ? -1.7f : 0f, position);
+                    if (number > 0) {
+                        // Lies on the shoulder of the main road at both ends, and stops at its asphalt.
+                        track.locate(position, track.mainDistance(d), 45f, place);
+                        float beyond = Math.abs(place.side) - track.halfWidth(place.distance);
+                        hidden[k] = beyond < -0.4f;
+                        if (k > 0 && k < across - 1 && beyond < definition.sideRoads.get(number - 1).shoulder + 6f) {
+                            position.y += 0.03f;
+                        }
+                    }
                     track.normal(d, FastMath.clamp(sides[k], -half, half), normal);
                     int v = data.vertex(position, normal, sides[k], d);
                     if (k == 0) {
@@ -145,10 +182,17 @@ public final class TrackView {
                     boolean asphalt = Math.abs(sides[k]) <= half + 0.01f;
                     float grass = FastMath.clamp(0.4f + terrain.noise(position.x * 0.12f, position.z * 0.12f)
                             * 1.6f, 0f, 1f) * (Math.abs(sides[k]) > half + 1f ? 1f : 0f);
-                    data.color(asphalt ? 1f : 0f, asphalt ? 0f : 1f - grass, asphalt ? 0f : grass, 0f);
+                    if (isAsphalt || !asphalt) {
+                        data.color(asphalt ? 1f : 0f, asphalt ? 0f : 1f - grass, asphalt ? 0f : grass, 0f);
+                    } else {
+                        data.color(0f, isRock ? 0.25f : 1f, 0f, isRock ? 0.75f : 0f);
+                    }
                 }
                 if (previous >= 0) {
                     for (int k = 0; k < across - 1; k++) {
+                        if (hidden[k] && hidden[k + 1] && hiddenBefore[k] && hiddenBefore[k + 1]) {
+                            continue;
+                        }
                         // Sides grow to the right, so this order faces up.
                         data.quad(previous + k, previous + k + 1, first + k + 1, first + k);
                     }
@@ -252,20 +296,25 @@ public final class TrackView {
     }
 
     /** Raised stripes along the bends. */
-    private void buildKerbs() {
+    private void buildKerbs(int number) {
+        if (!isAsphalt(number)) {
+            return;
+        }
         MeshData data = new MeshData();
         float[][] profile = {{-0.05f, 0f}, {0.12f, 0.075f}, {0.78f, 0.075f}, {0.95f, -0.02f}};
-        int rows = Math.round(track.length() / ROW);
+        float length = lengthOf(number);
+        int rows = Math.round(length / ROW);
         Vector3f position = new Vector3f();
         Vector3f direction = new Vector3f();
         Vector3f normal = new Vector3f();
         for (int s = -1; s <= 1; s += 2) {
             int[] previous = null;
             for (int i = 0; i <= rows; i++) {
-                float d = i * track.length() / rows;
+                float d = track.at(number, 0f) + i * length / rows;
                 float bend = Math.max(Math.abs(track.curvature(d)),
                         Math.max(Math.abs(track.curvature(d - 8f)), Math.abs(track.curvature(d + 8f))));
-                if (bend < 0.009f || track.isGap(d)) {
+                surface(d, s * track.halfWidth(d), 0f, position);
+                if (bend < 0.009f || track.isGap(d) || track.otherRoadAt(position, d, 0f) >= 0) {
                     previous = null;
                     continue;
                 }
@@ -303,24 +352,43 @@ public final class TrackView {
         }
     }
 
-    private void buildBarriers() {
+    private void buildBarriers(int number) {
         Node barriers = new Node("Barriers");
         Material bamboo = material("Fence");
-        int posts = Math.round(track.length() / 3.2f);
+        float length = lengthOf(number);
+        int posts = Math.round(length / 3.2f);
+        MeshData[] closed = new MeshData[track.sideRoadCount()];
         int perPiece = 20;
         for (int start = 0; start < posts; start += perPiece) {
-            MeshData data = new MeshData();
+            MeshData fence = new MeshData();
             Vector3f a = new Vector3f();
             Vector3f b = new Vector3f();
             for (int i = start; i < Math.min(start + perPiece, posts); i++) {
-                float d = i * track.length() / posts;
-                float next = (i + 1) * track.length() / posts;
+                float d = track.at(number, 0f) + i * length / posts;
+                float next = track.at(number, 0f) + (i + 1) * length / posts;
                 if (track.isOpenEdge(d)) {
                     continue;
                 }
                 for (int s = -1; s <= 1; s += 2) {
                     float side = s * (track.barrier(d) + 0.15f);
                     float sideNext = s * (track.barrier(next) + 0.15f);
+                    surface(d, side, 0f, a);
+                    int fork = track.otherRoadAt(a, d, 0.3f);
+                    if (fork < 0) {
+                        surface(next, sideNext, 0f, a);
+                        fork = track.otherRoadAt(a, next, 0.3f);
+                    }
+                    if (number > 0 && fork == 0) {
+                        continue;
+                    }
+                    MeshData data = fence;
+                    if (fork > 0) {
+                        // This piece disappears when the side road opens.
+                        if (closed[fork - 1] == null) {
+                            closed[fork - 1] = new MeshData();
+                        }
+                        data = closed[fork - 1];
+                    }
                     surface(d, side, -0.7f, a);
                     surface(d, side, 1.25f, b);
                     data.tube(a, b, 0.13f, 10, 0.5f);
@@ -336,17 +404,98 @@ public final class TrackView {
                     }
                 }
             }
-            if (!data.isEmpty()) {
-                add(barriers, "Barrier", data.build(true), bamboo, ShadowMode.CastAndReceive);
+            if (!fence.isEmpty()) {
+                add(barriers, "Barrier", fence.build(true), bamboo, ShadowMode.CastAndReceive);
+            }
+        }
+        for (int r = 0; r < closed.length; r++) {
+            if (closed[r] != null && definition.sideRoads.get(r).fromLap > 1) {
+                gates.put(r, add(node, "Gate", closed[r].build(true), bamboo, ShadowMode.CastAndReceive));
             }
         }
         node.attachChild(barriers);
     }
 
+    /** An arrow where the fence between the main road and a side road begins. */
+    private void buildSign(int number) {
+        float side = definition.sideRoads.get(number - 1).fromSide < 0f ? 1f : -1f;
+        Vector3f position = new Vector3f();
+        for (float s = 4f; s < lengthOf(number) / 2f; s += 0.5f) {
+            float d = track.at(number, 0f) + s;
+            surface(d, side * (track.barrier(d) + 0.7f), 0f, position);
+            if (track.otherRoadAt(position, d, -0.7f) < 0) {
+                Spatial sign = new Models(assets).load("Models/Scenery/Sign.glb");
+                fogAll(sign);
+                sign.setLocalTranslation(position);
+                Vector3f back = track.direction(track.mainDistance(d), new Vector3f()).negateLocal();
+                sign.setLocalRotation(new Quaternion().lookAt(back, Vector3f.UNIT_Y));
+                // The arrow points to the left of whoever drives towards it.
+                ((Node) sign).getChild(side > 0f ? "ArrowRight" : "ArrowLeft").removeFromParent();
+                sign.setShadowMode(ShadowMode.CastAndReceive);
+                node.attachChild(sign);
+                return;
+            }
+        }
+    }
+
+    /** Models along both sides of a side road. */
+    private void buildColumns(int number) {
+        if (number == 0 || definition.sideRoads.get(number - 1).columns == null) {
+            return;
+        }
+        TrackDefinition.SideRoad road = definition.sideRoads.get(number - 1);
+        Spatial model = new Models(assets).load(road.columns);
+        fogAll(model);
+        model.setShadowMode(ShadowMode.CastAndReceive);
+        Random random = new Random(number);
+        Vector3f position = new Vector3f();
+        for (float s = 12f; s < lengthOf(number) - 12f; s += road.columnSpacing) {
+            float d = track.at(number, 0f) + s;
+            for (int k = -1; k <= 1; k += 2) {
+                surface(d, k * (track.barrier(d) + 1.1f), -0.3f, position);
+                if (track.otherRoadAt(position, d, -2f) >= 0) {
+                    continue;
+                }
+                Spatial copy = model.clone(false);
+                copy.setLocalTranslation(position);
+                copy.setLocalScale(1.3f, 1f + 0.7f * random.nextFloat(), 1.3f);
+                copy.setLocalRotation(new Quaternion().fromAngles((random.nextFloat() - 0.5f) * 0.12f,
+                        random.nextFloat() * FastMath.TWO_PI, (random.nextFloat() - 0.5f) * 0.12f));
+                node.attachChild(copy);
+            }
+        }
+    }
+
+    /**
+     * Changes what depends on the lap.
+     *
+     * @param stage the lap of the leader
+     * @param openRoads one bit for each side road that is open
+     */
+    public void update(float tpf, int stage, int openRoads) {
+        float wanted = definition.theme.tide * (stage - 1);
+        tide += FastMath.clamp(wanted - tide, -tpf * 0.25f, tpf * 0.25f);
+        if (tpf <= 0f) {
+            tide = wanted;
+        }
+        if (water != null) {
+            water.setLocalTranslation(0f, -tide, 0f);
+            water.getMaterial().setFloat("Drop", tide / 8f);
+        }
+        for (Map.Entry<Integer, Geometry> gate : gates.entrySet()) {
+            Geometry fence = gate.getValue();
+            boolean open = (openRoads >> gate.getKey() & 1) != 0;
+            float depth = fence.getLocalTranslation().y;
+            depth = tpf <= 0f ? (open ? -2.2f : 0f) : Math.max(open ? -2.2f : 0f, depth - tpf * 1.6f);
+            fence.setLocalTranslation(0f, depth, 0f);
+            fence.setCullHint(depth < -2.1f ? Spatial.CullHint.Always : Spatial.CullHint.Inherit);
+        }
+    }
+
     private void buildRampsAndPads() {
         for (TrackDefinition.Ramp ramp : definition.ramps) {
             MeshData data = new MeshData();
-            float start = ramp.at * track.length();
+            float start = track.at(ramp.sideRoad, ramp.at);
             float centre = ramp.side * track.halfWidth(start);
             float half = ramp.width / 2f;
             int steps = 14;
@@ -397,7 +546,7 @@ public final class TrackView {
         Material glowing = material("BoostPad");
         for (TrackDefinition.Pad pad : definition.boostPads) {
             MeshData data = new MeshData();
-            float start = pad.at * track.length();
+            float start = track.at(pad.sideRoad, pad.at);
             float centre = pad.side * track.halfWidth(start);
             Vector3f position = new Vector3f();
             Vector3f normal = new Vector3f();
@@ -439,8 +588,8 @@ public final class TrackView {
             water.setColor("SunColor", light);
             water.setColor("FogColor", color(theme.fogColor));
             water.setFloat("FogDensity", theme.fogDensity);
-            Geometry geometry = add(node, "Water", terrain.buildWater(), water, ShadowMode.Off);
-            geometry.setQueueBucket(Bucket.Transparent);
+            this.water = add(node, "Water", terrain.buildWater(), water, ShadowMode.Off);
+            this.water.setQueueBucket(Bucket.Transparent);
         }
     }
 

@@ -22,6 +22,9 @@ public final class ComputerDriver {
     private float itemDelay = 1f;
     private float abilityDelay = 1f;
     private float stuck;
+    /** The side road that the driver has thought about last, and the decision. */
+    private int decidedRoad;
+    private boolean takesRoad;
     private float reversing;
 
     ComputerDriver(Race race, Kart kart, float skill, long seed) {
@@ -62,7 +65,7 @@ public final class ComputerDriver {
         wander += (wanderTarget - wander) * dt;
 
         float speed = kart.speed();
-        float distance = kart.place.distance;
+        float distance = chooseRoad(track, kart.place.distance);
         float look = 5f + Math.max(0f, speed) * 0.42f;
         float ahead = distance + look;
         float bend = averageCurvature(track, ahead, 14f);
@@ -73,6 +76,7 @@ public final class ComputerDriver {
         side = FastMath.clamp(side, -0.75f, 0.75f) * half;
         side = avoid(track, side, half);
         side = aimForRamp(track, side);
+        side = aimForFork(track, side);
 
         track.point(ahead, side, target);
         float wanted = FastMath.atan2(target.x - kart.position.x, target.z - kart.position.z);
@@ -135,6 +139,26 @@ public final class ComputerDriver {
         }
     }
 
+    /** Decides at each fork which way to go. @return the place as a distance on the chosen road */
+    private float chooseRoad(Track track, float distance) {
+        if (track.roadAt(distance) > 0) {
+            return distance;
+        }
+        for (int r = 1; r <= track.sideRoadCount(); r++) {
+            float ahead = track.ahead(distance, track.at(r, 0f));
+            if (ahead < -25f || ahead > 70f || (race.openRoads() >> r - 1 & 1) == 0) {
+                continue;
+            }
+            if (decidedRoad != r) {
+                decidedRoad = r;
+                takesRoad = random.nextFloat() < 0.3f + 0.5f * skill;
+            }
+            return takesRoad ? track.at(r, 0f) - ahead : distance;
+        }
+        decidedRoad = 0;
+        return distance;
+    }
+
     private static float averageCurvature(Track track, float distance, float span) {
         float sum = 0f;
         for (int i = -2; i <= 2; i++) {
@@ -190,6 +214,20 @@ public final class ComputerDriver {
             }
         }
         return FastMath.clamp(result, -half * 0.85f, half * 0.85f);
+    }
+
+    /** Moves over to the edge at which the chosen side road leaves. */
+    private float aimForFork(Track track, float side) {
+        if (decidedRoad == 0 || !takesRoad || track.roadAt(kart.place.distance) > 0) {
+            return side;
+        }
+        float fork = track.at(decidedRoad, 0f);
+        float gap = track.ahead(kart.place.distance, fork);
+        if (gap < -4f || gap > 60f) {
+            return side;
+        }
+        float edge = track.definition().sideRoads.get(decidedRoad - 1).fromSide * track.halfWidth(fork);
+        return side + (edge - side) * FastMath.clamp((60f - gap) / 35f, 0f, 1f);
     }
 
     /** A gap can only be crossed from its ramp. */

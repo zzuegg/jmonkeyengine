@@ -15,6 +15,7 @@ public final class TrackDefinition {
     public float rescueHeight = -5f;
     public Theme theme = new Theme();
     public List<Point> road = new ArrayList<>();
+    public List<SideRoad> sideRoads = new ArrayList<>();
     public List<Pad> boostPads = new ArrayList<>();
     public List<Ramp> ramps = new ArrayList<>();
     public List<BoxRow> itemBoxes = new ArrayList<>();
@@ -38,7 +39,34 @@ public final class TrackDefinition {
         public float shoulder = 5f;
     }
 
+    /** A road that leaves the main road and joins it again. */
+    public static final class SideRoad {
+        /** Where it leaves and joins the main road, as fractions of a lap. */
+        public float from;
+        public float to;
+        /** Where on the main road, from -1 at the left edge to 1 at the right edge. */
+        public float fromSide;
+        public float toSide;
+        /** The width at both ends. */
+        public float width = 9f;
+        public float shoulder = 2f;
+        /** The lap of the leader from which on it can be used. */
+        public int fromLap = 1;
+        /** Whether it is made of asphalt, sand or rock. */
+        public String ground = "asphalt";
+        /** A model that stands on both sides, or null. */
+        public String columns;
+        /** Metres between two of them. */
+        public float columnSpacing = 14f;
+        /** Shown when it opens. */
+        public String message = "A NEW ROAD!";
+        public List<Point> road = new ArrayList<>();
+    }
+
     public static final class Pad {
+        /** 0 for the main road, otherwise the number of the side road, from 1. */
+        public int sideRoad;
+        /** A fraction of the length of that road. */
         public float at;
         /** From -1 at the left edge to 1 at the right edge. */
         public float side;
@@ -47,6 +75,7 @@ public final class TrackDefinition {
     }
 
     public static final class Ramp {
+        public int sideRoad;
         public float at;
         public float side;
         public float width = 6f;
@@ -55,12 +84,14 @@ public final class TrackDefinition {
     }
 
     public static final class BoxRow {
+        public int sideRoad;
         public float at;
         public int count = 5;
     }
 
     /** A line of mangoes, which may lead from one side of the road to the other. */
     public static final class MangoRow {
+        public int sideRoad;
         public float at;
         public int count = 5;
         /** Metres between two mangoes. */
@@ -104,6 +135,8 @@ public final class TrackDefinition {
         public float[] fogColor = {0.62f, 0.76f, 0.90f};
         public float fogDensity = 0.0021f;
         public float waterHeight = -1.4f;
+        /** How far the water falls with every lap of the leader. */
+        public float tide;
         public float hillHeight = 26f;
         public long terrainSeed = 1;
     }

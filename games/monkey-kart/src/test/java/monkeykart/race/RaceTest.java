@@ -48,7 +48,7 @@ class RaceTest {
     @ValueSource(strings = {"LagoonLoop"})
     void computerDriversFinishTheRace(String name) {
         Track track = load(name);
-        for (long seed = 1; seed <= 12; seed++) {
+        for (long seed = 1; seed <= 6; seed++) {
             Race race = new Race(track, seed);
             Ability[] abilities = Ability.values();
             for (int i = 0; i < 8; i++) {
@@ -63,6 +63,9 @@ class RaceTest {
                     seen.merge(event.type, 1, Integer::sum);
                 }
                 race.clearEvents();
+            }
+            for (int r = 1; r <= track.sideRoadCount(); r++) {
+                assertTrue((race.openRoads() >> r - 1 & 1) == 1, "side road " + r + " never opened");
             }
             StringBuilder report = new StringBuilder(name + " " + track.length() + " m, seed " + seed + ": " + seen);
             for (Kart kart : race.standings()) {

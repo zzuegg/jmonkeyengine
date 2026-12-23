@@ -413,6 +413,7 @@ public final class Kart {
         position.x += velocity.x * dt;
         position.z += velocity.z * dt;
         track.locate(position, before, place);
+        track.changeRoad(position, place, race.openRoads());
 
         collideWithBarrier(race, track);
         collideWithStep(race, track, before, sideBefore);

@@ -41,9 +41,16 @@ tasks.withType(JavaCompile).configureEach {
     options.compilerArgs << '-Xlint:all,-serial,-processing,-classfile'
 }
 
+// Windows on a Mac must be opened by the first thread.
+def jvmFlags = ['--enable-native-access=ALL-UNNAMED']
+if (System.getProperty('os.name').startsWith('Mac')) {
+    jvmFlags << '-XstartOnFirstThread'
+}
+
 application {
     mainClass = 'monkeykart.MonkeyKart'
     applicationDefaultJvmArgs = ['--enable-native-access=ALL-UNNAMED']
+    run.jvmArgs jvmFlags
 }
 
 test {
@@ -55,6 +62,6 @@ test {
 tasks.register('capture', JavaExec) {
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'monkeykart.app.Capture'
-    jvmArgs = ['--enable-native-access=ALL-UNNAMED']
+    jvmArgs = jvmFlags
     args = (project.findProperty('captureArgs') ?: '').tokenize()
 }

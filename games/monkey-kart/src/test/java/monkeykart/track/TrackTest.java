@@ -46,4 +46,56 @@ class TrackTest {
             assertTrue(radius > track.barrier(d) * 1.25f, "bend of " + radius + " m at " + d / track.length());
         }
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"LagoonLoop"})
+    void sideRoadsLeaveAndJoinTheMainRoad(String name) {
+        Track track = load(name);
+        Vector3f point = new Vector3f();
+        Vector3f main = new Vector3f();
+        TrackPosition place = new TrackPosition();
+        for (int r = 1; r <= track.sideRoadCount(); r++) {
+            float start = track.at(r, 0f);
+            float length = track.sideRoadLength(r - 1);
+            assertEquals(r, track.roadAt(start + 1f));
+            assertEquals(0, track.roadAt(track.wrap(start + length + 5f)), "runs on into the main road");
+            assertEquals(0, track.roadAt(track.wrap(start - 5f)));
+            for (float s = 1f; s < length - 1f; s += 2.3f) {
+                track.point(start + s, 1.5f, point);
+                track.locate(point, start + Math.min(s + 4f, length - 0.5f), place);
+                assertEquals(start + s, place.distance, 0.15f);
+                assertEquals(1.5f, place.side, 0.1f);
+                float radius = 1f / Math.max(1e-5f, Math.abs(track.curvature(start + s)));
+                assertTrue(radius > track.barrier(start + s) * 1.25f, "bend of " + radius + " m at " + s / length);
+                // Where both roads overlap, they have the same height.
+                track.locate(point, track.mainDistance(start + s), 60f, place);
+                if (Math.abs(place.side) < track.halfWidth(place.distance)) {
+                    main.set(point).setY(track.roadHeight(place.distance, place.side));
+                    assertEquals(main.y, point.y, 0.12f, "height at " + s);
+                }
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"LagoonLoop"})
+    void placesChangeRoadsOnlyWhereTheyAreOpen(String name) {
+        Track track = load(name);
+        Vector3f point = new Vector3f();
+        for (int r = 1; r <= track.sideRoadCount(); r++) {
+            float middle = track.at(r, 0.4f);
+            track.point(middle, 0f, point);
+            TrackPosition place = new TrackPosition();
+            track.locate(point, track.mainDistance(middle), 100f, place);
+            assertEquals(false, track.changeRoad(point, place, 0));
+            assertTrue(track.changeRoad(point, place, 1 << r - 1));
+            assertEquals(r, track.roadAt(place.distance));
+            // Back on the asphalt of the main road.
+            float join = track.mainDistance(track.at(r, 1f));
+            track.point(join, 0f, point);
+            place.distance = track.at(r, 0.995f);
+            assertTrue(track.changeRoad(point, place, 1 << r - 1));
+            assertEquals(0, track.roadAt(place.distance));
+        }
+    }
 }

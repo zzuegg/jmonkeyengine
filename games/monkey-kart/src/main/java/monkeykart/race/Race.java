@@ -40,12 +40,16 @@ public final class Race {
     private float leftover;
     private int countdownShown = 4;
     private int finishers;
+    /** The lap that the leader is in. */
+    private int stage = 1;
+    private int openRoads;
 
     public Race(Track track, long seed) {
         this.track = track;
         this.random = new Random(seed);
+        openRoads = roadsOpenIn(1);
         for (TrackDefinition.BoxRow row : track.definition().itemBoxes) {
-            float distance = row.at * track.length();
+            float distance = track.at(row.sideRoad, row.at);
             float half = track.halfWidth(distance);
             for (int i = 0; i < row.count; i++) {
                 ItemBox box = new ItemBox();
@@ -57,7 +61,7 @@ public final class Race {
         for (TrackDefinition.MangoRow row : track.definition().mangoes) {
             for (int i = 0; i < row.count; i++) {
                 float t = row.count == 1 ? 0f : i / (row.count - 1f);
-                float distance = row.at * track.length() + i * row.spacing;
+                float distance = track.at(row.sideRoad, row.at) + i * row.spacing;
                 float side = (row.from + (row.to - row.from) * t) * track.halfWidth(distance);
                 Mango mango = new Mango();
                 track.point(distance, side, mango.position);
@@ -217,6 +221,26 @@ public final class Race {
         return null;
     }
 
+    private int roadsOpenIn(int lap) {
+        int open = 0;
+        for (int i = 0; i < track.sideRoadCount(); i++) {
+            if (lap >= track.definition().sideRoads.get(i).fromLap) {
+                open |= 1 << i;
+            }
+        }
+        return open;
+    }
+
+    /** @return the lap that the leader is in, which some tracks change with */
+    public int stage() {
+        return stage;
+    }
+
+    /** @return one bit for each side road that can be entered, the lowest for the first */
+    public int openRoads() {
+        return openRoads;
+    }
+
     private void countLaps(Kart kart) {
         if (kart.finished) {
             return;
@@ -230,6 +254,11 @@ public final class Race {
         }
         kart.lapStart = clock;
         kart.lap = lap;
+        if (lap > stage && lap <= track.definition().laps) {
+            stage = lap;
+            openRoads = roadsOpenIn(stage);
+            emit(RaceEvent.Type.STAGE, null, null, kart.position, stage);
+        }
         if (lap > track.definition().laps) {
             kart.finished = true;
             kart.finishTime = clock;
@@ -541,6 +570,13 @@ public final class Race {
         }
     }
 
+    /** Puts a kart somewhere on the track, at speed, for tests and debugging. */
+    public void moveTo(Kart kart, float distance, float side) {
+        kart.progress += track.ahead(kart.place.distance, distance);
+        kart.placeAt(track, distance, side);
+        kart.forward(kart.velocity).multLocal(Kart.TOP_SPEED * 0.8f);
+    }
+
     /** Uses the ability of a kart at once, for tests and debugging. */
     public void useAbility(Kart kart) {
         kart.light(this, 1f);
@@ -714,6 +750,7 @@ public final class Race {
     private void advance(Projectile p) {
         p.position.addLocal(p.velocity.x * STEP, p.velocity.y * STEP, p.velocity.z * STEP);
         track.locate(p.position, p.place.distance, p.place);
+        track.changeRoad(p.position, p.place, openRoads);
     }
 
     /** Bounces a projectile off the barrier. @return whether it touched it */

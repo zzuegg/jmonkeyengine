@@ -49,6 +49,8 @@ COLOURS = {
     "FeatherRed": (0.80, 0.04, 0.03, 0.0, 0.6, 0),
     "FeatherBlue": (0.03, 0.20, 0.75, 0.0, 0.6, 0),
     "FeatherYellow": (0.95, 0.65, 0.04, 0.0, 0.6, 0),
+    "Ruin": (0.46, 0.43, 0.35, 0.0, 0.9, 0),
+    "SignPaint": (1.0, 0.62, 0.06, 0.0, 0.6, 0.8),
     "MangoSkin": (0.95, 0.42, 0.05, 0.0, 0.4, 0),
     "LanternPaper": (0.95, 0.60, 0.22, 0.0, 0.8, 0),
     "Wave": (1.0, 0.8, 0.4, 0.0, 1.0, 0),
@@ -807,6 +809,41 @@ def drum():
     bake_occlusion([join("Drum", parts)], .3, .5)
 
 
+def sign():
+    """A wooden arrow on two poles, once for each direction. The front faces the driver."""
+    parts = [tube([(x, .1, -.4), (x, .1, 2.6)], .07, "Bamboo", 10) for x in (-.8, .8)]
+    parts += [box((2.6, .08, .42), "Wood", (0, .03, 1.45 + .44 * k), (0, 0, 0), .02) for k in range(3)]
+    bake_occlusion([join("Board", parts)], .4, .5)
+    for name, s in (("ArrowLeft", 1), ("ArrowRight", -1)):
+        # Seen from the front, +X is on the right.
+        outline = [(-1.05, 0), (-.25, .56), (-.25, .24), (1.0, .24), (1.0, -.24), (-.25, -.24), (-.25, -.56)]
+        v = [(x * s, -.03, 1.89 + z) for x, z in outline]
+        faces = [(0, 6, 5, 2), (0, 2, 1), (5, 4, 3, 2)]
+        if s < 0:
+            faces = [tuple(reversed(f)) for f in faces]
+        arrow = mesh_object(name, v, [tuple(reversed(f)) for f in faces], "SignPaint", smooth=False)
+        apply(arrow, "SOLIDIFY", thickness=.03, offset=1)
+
+
+def column():
+    """A weathered column of the sunken ruin, with moss on its top."""
+    random.seed(12)
+    parts = [box((1.25, 1.25, .35), "Ruin", (0, 0, .17), round_edges=.05)]
+    z = .35
+    for k in range(5):
+        height = .62
+        drum = place(lathe([(0, z), (.44, z), (.47, z + .04), (.47, z + height - .04), (.44, z + height), (0, z + height)],
+                           "Ruin", 18), turn=(0, -90, 0))
+        drum.data.flip_normals()
+        parts.append(place(drum, (random.uniform(-.03, .03), random.uniform(-.03, .03), 0),
+                           (0, 0, random.uniform(0, 60))))
+        z += height
+    parts.append(box((1.15, 1.15, .28), "Ruin", (0, 0, z + .14), (0, 0, 8), .05))
+    parts.append(ball(.52, "LeafLight", (.08, .05, z + .27), scale=(1, .9, .18), segments=14, rings=8))
+    parts.append(ball(.2, "LeafLight", (-.42, -.3, z + .05), scale=(1, 1, .9), segments=10, rings=8))
+    bake_occlusion([join("Column", parts)], .5, .4)
+
+
 def mango():
     """The fruit that fills the lantern."""
     fruit = ball(.27, "MangoSkin", (0, 0, 0), (0, 32, 0), (.80, .72, 1.28), 24, 16)
@@ -911,6 +948,8 @@ MODELS = {
     "Scenery/Rock": rock,
     "Scenery/Tree": tree,
     "Scenery/Arch": arch,
+    "Scenery/Column": column,
+    "Scenery/Sign": sign,
     "Items/BananaPeel": peel,
     "Items/Coconut": coconut,
     "Items/Parrot": parrot,
