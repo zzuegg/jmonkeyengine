@@ -45,7 +45,7 @@ class RaceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"LagoonLoop", "DrumTemple"})
+    @ValueSource(strings = {"LagoonLoop", "DrumTemple", "CanopySwitchyard"})
     void computerDriversFinishTheRace(String name) {
         Track track = load(name);
         for (long seed = 1; seed <= 6; seed++) {
@@ -57,15 +57,17 @@ class RaceTest {
             }
             Map<RaceEvent.Type, Integer> seen = new EnumMap<>(RaceEvent.Type.class);
             float limit = track.definition().laps * track.length() / 13f;
+            int opened = 0;
             while (!race.isOver() && race.clock() < limit) {
                 race.step();
+                opened |= race.openRoads();
                 for (RaceEvent event : race.events()) {
                     seen.merge(event.type, 1, Integer::sum);
                 }
                 race.clearEvents();
             }
             for (int r = 1; r <= track.sideRoadCount(); r++) {
-                assertTrue((race.openRoads() >> r - 1 & 1) == 1, "side road " + r + " never opened");
+                assertTrue((opened >> r - 1 & 1) == 1, "side road " + r + " never opened");
             }
             StringBuilder report = new StringBuilder(name + " " + track.length() + " m, seed " + seed + ": " + seen);
             for (Kart kart : race.standings()) {
@@ -77,16 +79,17 @@ class RaceTest {
         }
     }
 
-    @Test
-    void sameSeedGivesTheSameRace() {
+    @ParameterizedTest
+    @ValueSource(strings = {"LagoonLoop", "CanopySwitchyard"})
+    void sameSeedGivesTheSameRace(String name) {
         String[] ends = new String[2];
         for (int run = 0; run < 2; run++) {
-            Race race = new Race(load("LagoonLoop"), 42);
+            Race race = new Race(load(name), 42);
             Ability[] abilities = Ability.values();
             for (int i = 0; i < 8; i++) {
                 race.addComputer(race.addKart(KartStats.BALANCED, abilities[i]), 0.3f + 0.08f * i);
             }
-            // Into the third lap, when the side road is open.
+            // Into the third lap, when all side roads were open.
             run(race, 90f);
             assertEquals(3, race.stage());
             StringBuilder end = new StringBuilder();

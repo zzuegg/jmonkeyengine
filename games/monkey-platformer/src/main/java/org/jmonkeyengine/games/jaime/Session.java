@@ -7,6 +7,7 @@ import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
 import com.jme3.scene.Node;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Random;
@@ -110,10 +111,12 @@ public final class Session implements PlayerListener {
     private String offerText;
     private Runnable offer;
     private World travel;
+    private boolean won;
     private boolean idle;
     private float cameraYaw;
     private float pause;
     private boolean cameraReset = true;
+    private final Vector3f cameraShift = new Vector3f();
     private Vector3f sight;
 
     /** Visits a level for the first time with all abilities, and does not remember anything. */
@@ -160,6 +163,10 @@ public final class Session implements PlayerListener {
         quests.add(MANY_MANGOES, false);
         int number = 0;
         for (Level.Marker m : level.getMarkers()) {
+            if (!rules.wants(m)) {
+                lanternsInLevel += m.kind().equals("lantern") ? 1 : 0;
+                continue;
+            }
             switch (m.kind()) {
                 case "mango" -> add(new Mango(this, m.position()));
                 case "lantern" -> {
@@ -390,6 +397,15 @@ public final class Session implements PlayerListener {
         return travel;
     }
 
+    /** The last enemy is beaten, and the end of the game can be shown. */
+    public void win() {
+        won = true;
+    }
+
+    public boolean isWon() {
+        return won;
+    }
+
     private void changeMask(int by) {
         List<Ability> known = new ArrayList<>(player.getAbilities());
         player.wear(known.get(Math.floorMod(known.indexOf(player.getAbility()) + by, known.size())));
@@ -593,6 +609,28 @@ public final class Session implements PlayerListener {
         return r;
     }
 
+    /**
+     * Takes Jaime out of one place and throws him out of another in the same moment, as the hats of the circus do.
+     *
+     * @param to where his feet are then
+     * @param speed how he flies from there
+     * @param behind true if the camera should look where he flies, false to keep its direction
+     */
+    public void passThrough(Vector3f to, Vector3f speed, boolean behind) {
+        cameraShift.addLocal(to).subtractLocal(player.getPosition());
+        player.launch(speed);
+        player.getPosition().set(to);
+        previous.set(to);
+        cameraReset |= behind;
+    }
+
+    /** How far the camera has to jump because Jaime did, once. */
+    public Vector3f takeCameraShift() {
+        Vector3f shift = cameraShift.clone();
+        cameraShift.set(0, 0, 0);
+        return shift;
+    }
+
     /** Asks the camera to show a place next to Jaime. Has to be repeated in every step in which it matters. */
     public void keepInView(Vector3f place) {
         sight = place;
@@ -691,6 +729,13 @@ public final class Session implements PlayerListener {
 
     public PlayerView getView() {
         return view;
+    }
+
+    /** Lights the torch nearest to him, for a fight that he should not have to walk to again. */
+    public void lightNearestTorch() {
+        entities.stream().filter(Checkpoint.class::isInstance).map(Checkpoint.class::cast)
+                .min(Comparator.comparingDouble(c -> c.getPosition().distanceSquared(player.getPosition())))
+                .filter(c -> c != checkpoint).ifPresent(c -> c.light(this));
     }
 
     public Checkpoint getCheckpoint() {

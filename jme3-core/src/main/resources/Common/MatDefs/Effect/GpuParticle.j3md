@@ -62,6 +62,11 @@ MaterialDef GPU Particle {
         Texture2D ShadowMax -LINEAR
         Texture2D ShadowMap -LINEAR
         Texture2D ShadowMap2 -LINEAR
+        // set by CascadedSunShadows, see SunShadows.glsllib and SunLightMap.glsllib
+        Texture2D SunShadowMap -LINEAR
+        Vector4Array SunShadowData
+        Texture2D SunLightMap -LINEAR
+        Vector4Array SunLightMapData
     }
 
     Technique {
@@ -70,7 +75,9 @@ MaterialDef GPU Particle {
 
         WorldParameters {
             WorldViewMatrix
+            ViewMatrix
             ProjectionMatrix
+            DepthToDistance
             Resolution
         }
 
@@ -89,6 +96,8 @@ MaterialDef GPU Particle {
             LIT : Ambient
             NUM_LIGHTS : NumLights
             SHADOW : ShadowMap
+            SUN_SHADOWS : SunShadowMap
+            SUN_LIGHT_MAP : SunLightMap
         }
 
         RenderState {

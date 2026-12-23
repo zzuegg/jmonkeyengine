@@ -125,6 +125,6 @@ final class HarborLantern extends Entity {
         float flicker = 1 + .05f * FastMath.sin(time * 7) + .03f * FastMath.sin(time * 17);
         light.setPosition(p.addLocal(0, .1f, 0));
         light.setColor(FIRE.mult((moth == null ? 9 : 3.5f) * flicker));
-        light.setRadius(Math.max(6, field.reach * 1.5f));
+        light.setRadius(FastMath.clamp(field.reach * 1.5f, 6, 15));
     }
 }

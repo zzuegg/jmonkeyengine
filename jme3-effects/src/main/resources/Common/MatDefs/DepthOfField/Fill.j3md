@@ -1,0 +1,21 @@
+MaterialDef Depth Of Field Fill {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Back
+        Texture2D Near
+        Texture2D Tiles
+        Float TileSize
+        Int Rings
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/DepthOfField/Fill.frag
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            RINGS : Rings
+        }
+    }
+}

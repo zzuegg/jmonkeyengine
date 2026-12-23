@@ -68,6 +68,8 @@ import org.lwjgl.vulkan.VkShaderModuleCreateInfo;
 import static org.lwjgl.system.MemoryStack.stackPush;
 import static org.lwjgl.util.spvc.Spv.*;
 import static org.lwjgl.util.spvc.Spvc.*;
+import static org.lwjgl.vulkan.EXTMeshShader.VK_SHADER_STAGE_MESH_BIT_EXT;
+import static org.lwjgl.vulkan.EXTMeshShader.VK_SHADER_STAGE_TASK_BIT_EXT;
 import static org.lwjgl.vulkan.KHRAccelerationStructure.VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
 import static org.lwjgl.vulkan.KHRRayTracingPipeline.*;
 import static org.lwjgl.vulkan.VK13.*;
@@ -277,6 +279,8 @@ final class VulkanProgram {
     final List<Input> inputs = new ArrayList<>();
     final boolean compute;
     final boolean rayTracing;
+    /** True if a mesh shader takes the place of the vertex shader. */
+    final boolean mesh;
     boolean writesStorage;
     /** True if a buffer object is bound, which another shader may write. */
     boolean usesBuffers;
@@ -306,6 +310,7 @@ final class VulkanProgram {
         this.device = device;
         this.stages = stageList.toArray(new Stage[0]);
         this.compute = stages.length == 1 && stages[0].flag == VK_SHADER_STAGE_COMPUTE_BIT;
+        this.mesh = Arrays.stream(stages).anyMatch(stage -> stage.type == ShaderType.Mesh);
         this.rayTracing = Arrays.stream(stages).anyMatch(stage -> stage.type == ShaderType.RayGeneration);
         try {
             link();
@@ -340,6 +345,10 @@ final class VulkanProgram {
                 return VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT;
             case Compute:
                 return VK_SHADER_STAGE_COMPUTE_BIT;
+            case Task:
+                return VK_SHADER_STAGE_TASK_BIT_EXT;
+            case Mesh:
+                return VK_SHADER_STAGE_MESH_BIT_EXT;
             case RayGeneration:
                 return VK_SHADER_STAGE_RAYGEN_BIT_KHR;
             case AnyHit:
@@ -413,7 +422,8 @@ final class VulkanProgram {
                                         stage.flag != VK_SHADER_STAGE_FRAGMENT_BIT));
                     }
                     previousOutputs = reflection.readVaryings(SPVC_RESOURCE_TYPE_STAGE_OUTPUT,
-                            stage.flag == VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT);
+                            stage.flag == VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT
+                                    || stage.flag == VK_SHADER_STAGE_MESH_BIT_EXT);
                     previous = stage;
                     if (stage.flag == VK_SHADER_STAGE_FRAGMENT_BIT) {
                         for (Varying output : previousOutputs.values()) {

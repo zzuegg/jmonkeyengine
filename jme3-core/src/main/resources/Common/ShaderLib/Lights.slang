@@ -182,6 +182,20 @@ public struct LightRange {
     internal int first;
 #endif
 
+#ifdef CLUSTERED_LIGHTS
+    /**
+     * Returns where loadClusterLight() finds a light, or -1 if it is not a clustered light.
+     *
+     * @param index 0 to count - 1
+     */
+    public int getClusterIndex(int index) {
+        int i = index - batchCount;
+        // Lights that reach most clusters come first and are not listed.
+        int globalCount = int(m_ClusterInfo.z);
+        return i < 0 ? -1 : i < globalCount ? i : readClusterIndex(first + i - globalCount);
+    }
+#endif
+
     /**
      * Returns a light in the space that the light mode uses, see
      * {@link getLightData}.
@@ -191,12 +205,7 @@ public struct LightRange {
     internal LightData getData(int index, bool isView) {
 #ifdef CLUSTERED_LIGHTS
         if (index >= batchCount) {
-            int i = index - batchCount;
-            // Lights that reach most clusters come first and are not listed.
-            int globalCount = int(m_ClusterInfo.z);
-            if (i >= globalCount) {
-                i = readClusterIndex(first + i - globalCount);
-            }
+            int i = getClusterIndex(index);
             LightData light;
             light.colorAndType = loadClusterLight(i, 0);
             light.position = loadClusterLight(i, 1);
@@ -204,6 +213,11 @@ public struct LightRange {
             // Hundreds of the type hold the number of the shadow map.
             light.shadowMap = int(floor(light.colorAndType.w * 0.01));
             light.colorAndType.w -= float(light.shadowMap) * 100.0;
+            if (light.colorAndType.w == 5.0) {
+                // Lights with a size need AreaLights.slang.
+                light.colorAndType = float4(0.0, 0.0, 0.0, 1.0);
+                light.shadowMap = 0;
+            }
             if (isView) {
                 light.position.xyz = mul(g_ViewMatrix, float4(light.position.xyz, 1)).xyz;
                 light.spot.xyz = mul(g_ViewMatrix, float4(light.spot.xyz, 0)).xyz;

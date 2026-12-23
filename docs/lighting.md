@@ -1,0 +1,292 @@
+# Frame graph and lighting
+
+A frame graph draws a view port in steps, and each step has a slot. You choose which technique goes into a slot:
+another kind of lighting, another bloom, or one of your own. Techniques find what they need from each other, so
+changing one is a single line.
+
+It is optional. A view port without a graph works as before, and a new graph without techniques draws the same
+picture.
+
+Most techniques are in the module `jme3-effects`. The example takes its light probe from `jme3-testdata`. Use one of
+your own instead.
+
+## A scene with modern lighting
+
+```java
+public class LightingGame extends SimpleApplication {
+
+    public static void main(String[] args) {
+        new LightingGame().start();
+    }
+
+    @Override
+    public void simpleInitApp() {
+        DirectionalLight sun = new DirectionalLight(
+                new Vector3f(-1f, -0.8f, -0.6f).normalizeLocal(), new ColorRGBA(4f, 3.6f, 3f, 1f));
+        rootNode.addLight(sun);
+        LightProbe probe = (LightProbe) assetManager.loadAsset("Scenes/LightProbes/quarry_Probe.j3o");
+        probe.getArea().setRadius(1000f);
+        rootNode.addLight(probe);
+
+        add(new Box(20f, 0.1f, 20f), ColorRGBA.LightGray, 0f, -0.1f, 0f);
+        add(new Sphere(32, 32, 1f), ColorRGBA.Orange, -1.2f, 1f, 0f);
+        add(new Box(1f, 1f, 1f), ColorRGBA.Cyan, 1.2f, 1f, 0f);
+        rootNode.setShadowMode(RenderQueue.ShadowMode.CastAndReceive);
+        cam.setLocation(new Vector3f(0f, 3f, 8f));
+        cam.lookAt(new Vector3f(0f, 1f, 0f), Vector3f.UNIT_Y);
+
+        FrameGraph graph = new FrameGraph(assetManager);
+        graph.setTechnique(RenderSlots.SHADOWS, new CascadedSunShadows(sun));
+        graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, new GroundTruthAmbientOcclusion());
+        graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting(), new ForwardLighting());
+        graph.setTechnique(RenderSlots.ANTI_ALIASING, new TemporalAntiAliasing());
+        graph.setTechnique(RenderSlots.BLOOM, new MipBloom());
+        graph.setTechnique(RenderSlots.TONE_MAPPING, new ToneMapping());
+        viewPort.setPipeline(graph);
+    }
+
+    private void add(Mesh mesh, ColorRGBA color, float x, float y, float z) {
+        Material material = new Material(assetManager, "Common/MatDefs/Light/PBRLighting.j3md");
+        material.setColor("BaseColor", color);
+        material.setFloat("Metallic", 0f);
+        material.setFloat("Roughness", 0.6f);
+        Geometry geometry = new Geometry("Object", mesh);
+        geometry.setMaterial(material);
+        geometry.setLocalTranslation(x, y, z);
+        rootNode.attachChild(geometry);
+    }
+}
+```
+
+Give `setTechnique` alternatives after the first technique, like `ForwardLighting` here. The graph uses the first one
+that the computer supports. If it supports none, the slot stays empty. Only the `LIGHTING` slot then gets
+`ForwardLighting`, which works everywhere.
+
+The slots have a fixed order, whatever the order of your calls is. Techniques within one slot run in the order in which
+you added them. You can change the graph while the game runs:
+
+<!-- given: FrameGraph graph, DirectionalLight lamp -->
+```java
+graph.setTechnique(RenderSlots.BLOOM, new FftBloom(), new MipBloom()); // replace
+graph.setTechnique(RenderSlots.BLOOM, null);                          // empty the slot
+graph.addTechnique(RenderSlots.SHADOWS, new CascadedSunShadows(lamp)); // one more in this slot
+graph.getTechnique(ToneMapping.class).setExposure(0.5f);              // change a setting
+System.out.println(graph.describe(viewPort));                         // after the first frame: all steps
+```
+
+## Which technique for what
+
+| Slot | Techniques |
+|---|---|
+| `GEOMETRY` | `GBufferGeometry`, or `VisibilityBuffer` for scenes with very many objects and triangles. That one needs the [Slang compiler](slang-materials.md#turn-it-on), so name `GBufferGeometry` as the alternative. With Vulkan, `setMeshShaders(true)` draws with mesh shaders if the graphics card has them. The picture is the same, so measure which one is faster. The slot can stay empty for `DeferredLighting`, which then fills it by itself |
+| `SHADOWS` | `CascadedSunShadows` for one light such as the sun, up to 200 units away (`setDistance`), `LampShadows` for point and spot lights, `RayTracedShadows` |
+| `GLOBAL_ILLUMINATION` | `ProbeGlobalIllumination`: light that surfaces reflect onto each other |
+| `AMBIENT_OCCLUSION` | `GroundTruthAmbientOcclusion`, `RayTracedAmbientOcclusion` |
+| `LIGHTING` | `ForwardLighting` (the default), `ForwardPlusLighting`, `DeferredLighting` |
+| `REFLECTIONS` | `ScreenSpaceReflections`, `RayTracedReflections` |
+| `VOLUMETRICS` | `VolumetricLight`: fog with beams of light |
+| `ANTI_ALIASING` | `TemporalAntiAliasing` |
+| `EXPOSURE` | `AutoExposure`: adapts to dark and bright places, like eyes do |
+| `BLOOM` | `MipBloom` (fast), `FftBloom` (with the streaks of a lens) |
+| `TONE_MAPPING` | `ToneMapping`, with the curves AGX, ACES, NEUTRAL and CLAMP |
+
+[Worlds and effects](worlds.md) has the techniques for air, clouds, water, particles and decals.
+
+### Many lights
+
+`ForwardPlusLighting` and `DeferredLighting` both allow hundreds of point and spot lights. **Give each light a
+radius**, because a light without one is computed for every pixel.
+
+* `DeferredLighting` lights each pixel once. Screen space reflections, contact shadows and the best ambient
+  occlusion need it.
+* `ForwardPlusLighting` needs less memory and works with all features of the materials.
+
+Attach lights to the root node if you can. Deferred lighting works for the largest group of objects that have the same
+lights and light probes. All others are drawn with their own shaders, without reflections, contact shadows and decals.
+
+`jme3test.light.TestDeferredLighting` switches between them, with 300 lights.
+
+Shadows for these lights are one more line. The maps are kept until a lamp or an object near it moves, so hundreds of
+lamps are possible. Objects need the shadow mode `Cast` or `CastAndReceive`:
+
+<!-- given: FrameGraph graph -->
+```java
+graph.addTechnique(RenderSlots.SHADOWS, new LampShadows());
+```
+
+### Lights with a size
+
+An `AreaLight` is a rectangle, a disk, a ball or a tube. Its reflections have its shape, and light near it is soft. Use it
+for windows, screens, ceiling panels and neon tubes, with `DeferredLighting` or `ForwardPlusLighting`:
+
+<!-- given: Node rootNode -->
+```java
+AreaLight window = new AreaLight(AreaLight.Shape.Rectangle, 2f, 1.5f);
+window.setPosition(new Vector3f(0f, 2f, -3f));
+window.setDirection(Vector3f.UNIT_Z, Vector3f.UNIT_Y);
+window.setColor(ColorRGBA.White.mult(4f)); // the brightness of the area
+rootNode.addLight(window);
+```
+
+The light itself is invisible. Add a mesh with the material `Unshaded` and the same color if players can see it. Area
+lights have no shadows. `jme3test.light.TestAreaLights` shows all shapes.
+
+### Reflections
+
+<!-- given: FrameGraph graph -->
+```java
+graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting(), new ForwardLighting());
+graph.setTechnique(RenderSlots.REFLECTIONS, new RayTracedReflections(), new ScreenSpaceReflections());
+```
+
+Only objects that `DeferredLighting` lights itself show these reflections. Screen space reflections can only show
+what is in the picture. Light probes fill in the rest, so they should look like the surroundings.
+
+### Bounced light
+
+<!-- given: FrameGraph graph -->
+```java
+graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting(), new ForwardLighting());
+graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, new ProbeGlobalIllumination());
+```
+
+Light reflected by walls and floors, light of glowing objects and light of the sky, without anything to prepare. Lights
+and objects can move, and no ray tracing is needed. Only objects that `DeferredLighting` lights itself receive it. Walls
+should be at least a fifth as thick as the distance between probes (`setSpacing`), or light comes through.
+
+### Fog
+
+<!-- given: FrameGraph graph -->
+```java
+VolumetricLight fog = new VolumetricLight();
+fog.setDensity(0.02f);
+graph.setTechnique(RenderSlots.VOLUMETRICS, fog);
+
+FogVolume mist = new FogVolume("Mist", FogVolume.Shape.Box, new Vector3f(10f, 1f, 10f));
+mist.setDensity(0.2f);
+rootNode.attachChild(mist);
+```
+
+With `CascadedSunShadows` in the graph, the sun throws beams through windows and trees. `LampShadows` do the same for
+lamps, and `CloudShadowTechnique` for gaps between clouds. The fog ends 100 units from the
+camera, which `setDistance` changes. If there is an [ocean](worlds.md#ocean), call `fog.setSeaLevel(0f)`.
+
+### Ray tracing
+
+Ray traced techniques need the [Vulkan renderer](vulkan.md), the [Slang compiler](slang-materials.md#turn-it-on) and a
+graphics card that supports ray tracing, so always name an alternative. To see the picture that other players get, start with
+`-Djme.vulkan.rayTracing=false`.
+
+## Filters and shadow renderers that you already use
+
+A `FilterPostProcessor` and other scene processors of the view port still work, and run after the graph. That is too
+late if the graph does the tone mapping. Put a filter or a shadow renderer into a slot instead, and don't add it to a
+processor or the view port as well:
+
+<!-- import com.jme3.post.Filter; given: FrameGraph graph, Filter waterFilter, SpotLightShadowRenderer lampShadows -->
+```java
+graph.setTechnique(RenderSlots.WATER, new FilterTechnique(waterFilter));
+graph.addTechnique(RenderSlots.SHADOWS, new ProcessorTechnique(lampShadows)); // beside other shadows
+```
+
+Shadow renderers darken the lit picture, so in the `SHADOWS` slot, `ProcessorTechnique` waits for the lighting by itself.
+It can also be the alternative for `RayTracedShadows`.
+
+## Your own technique
+
+A technique describes its steps, called passes, and the textures that they read and write. The graph creates the
+textures and shares their memory. This one makes the corners of the picture darker:
+
+```java
+import com.jme3.asset.AssetManager;
+import com.jme3.material.Material;
+import com.jme3.renderer.RenderManager;
+import com.jme3.renderer.framegraph.*;
+
+public class Vignette extends RenderTechnique {
+
+    private Material material;
+
+    @Override
+    protected void initialize(AssetManager assetManager, RenderManager renderManager) {
+        material = new Material(assetManager, "MatDefs/Vignette.j3md");
+    }
+
+    @Override
+    protected void build(FrameGraphBuilder builder) {
+        FrameTexture result = builder.createTexture("Vignette", TextureDesc.screen(builder.getColorFormat()));
+        builder.addPass("Vignette").write(result).fullscreen(material)
+                .texture("Texture", builder.get(FrameKeys.SCENE_COLOR))
+                .param("Strength", 0.6f);
+        builder.publish(FrameKeys.SCENE_COLOR, result);
+    }
+}
+```
+
+This is `MatDefs/Vignette.j3md`:
+
+```
+MaterialDef Vignette {
+    MaterialParameters {
+        Texture2D Texture
+        Float Strength
+    }
+
+    Technique {
+        VertexShader   GLSL310 GLSL300 GLSL150 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL310 GLSL300 GLSL150 : MatDefs/Vignette.frag
+    }
+}
+```
+
+And this is `MatDefs/Vignette.frag`:
+
+```
+#import "Common/ShaderLib/GLSLCompat.glsllib"
+
+uniform sampler2D m_Texture;
+uniform float m_Strength;
+varying vec2 texCoord;
+
+void main() {
+    vec2 fromCenter = texCoord - 0.5;
+    gl_FragColor = texture2D(m_Texture, texCoord);
+    gl_FragColor.rgb *= 1.0 - m_Strength * 2.0 * dot(fromCenter, fromCenter);
+}
+```
+
+Use it like the others, with `graph.setTechnique(RenderSlots.FINISHING, new Vignette())`.
+
+What to know:
+
+* `build` runs when the graph changes, not in every frame. Call `invalidate()` after changing which passes there are.
+  Values that change in every frame belong into `prepare` of a pass.
+* Never write into a texture that another technique has published. Write a new one and publish that, as above.
+* `FrameKeys` lists what techniques exchange. The scene is linear, and can be brighter than 1, until tone mapping.
+* `addSlotBefore` and `addSlotAfter` add slots of your own.
+
+## Your own materials
+
+`PBRLighting`, `Lighting` and the PBR terrain work with all lighting techniques. Other materials are always drawn, but take
+part in fewer techniques:
+
+* Without a technique named `GBuffer`, deferred lighting draws an object with its own shader and lights.
+* If your vertex shader moves vertices, add a technique named `MotionVectors`. Otherwise temporal anti-aliasing blurs
+  them. `Common/ShaderLib/MotionVectors.glsllib` tells how.
+
+## Limits
+
+* If the view port has a scene processor, the translucent bucket is drawn after the whole graph, also after the tone
+  mapping, and looks too bright. `AtmosphereState` and a `FilterPostProcessor` are such processors. Use the transparent
+  bucket instead.
+* With two `CascadedSunShadows` for two lights, objects that are drawn with their own shaders only show the shadows of
+  the last one.
+* Rays don't know the shape of a `StreamingTerrain`, and don't see `Vegetation`. Use `CascadedSunShadows` and
+  `ScreenSpaceReflections` in such worlds.
+* Area lights have no shadows, and only light objects with the materials `PBRLighting` and `Lighting`.
+* Multisampling has no effect once the graph has techniques that need the scene as a texture, such as bloom. Use
+  `TemporalAntiAliasing`.
+* Transparent objects get no `VolumetricLight` fog yet. They also show no reflections of these techniques, and can
+  leave short trails with temporal anti-aliasing.
+* `ToneMapping` needs gamma correction, which is on by default in the application settings.
+* A graph must only be changed on the render thread.

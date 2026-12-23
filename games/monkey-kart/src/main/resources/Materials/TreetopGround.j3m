@@ -1,0 +1,13 @@
+Material TreetopGround : MatDefs/Ground.j3md {
+    MaterialParameters {
+        Color0 : Repeat Textures/Ground/Asphalt.jpg
+        Detail0 : Repeat Textures/Ground/AsphaltDetail.png
+        Color1 : Repeat Textures/Ground/Grass.jpg
+        Detail1 : Repeat Textures/Ground/GrassDetail.png
+        Color2 : Repeat Textures/Ground/Grass.jpg
+        Detail2 : Repeat Textures/Ground/GrassDetail.png
+        Color3 : Repeat Textures/Ground/Rock.jpg
+        Detail3 : Repeat Textures/Ground/RockDetail.png
+        Repeat : 0.5 0.11 0.08 0.06
+    }
+}

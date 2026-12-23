@@ -182,7 +182,8 @@ final class GraphInstance {
         Set<FrameHistory> usedHistories = new HashSet<>();
         List<FramePass> live = cull(all, color, depth, usedHistories);
 
-        if (!renderDirectly(live, color, depth, t, builder.getClearColor())) {
+        // The output has ordinary depth, and maybe not enough bits.
+        if (graph.usesReversedDepth() || !renderDirectly(live, color, depth, t, builder.getClearColor())) {
             live.add(createPresentPass(builder, color, depth, t));
         }
         assignHistories(builder, usedHistories);
@@ -208,8 +209,10 @@ final class GraphInstance {
             for (Access access : pass.accesses) {
                 boolean needsContents = access.load == null || access.load == LoadOp.LOAD;
                 Kind kind = access.texture.kind;
-                if (needsContents && !written.contains(access.texture)
-                        && (kind == Kind.TRANSIENT || kind == Kind.HISTORY_CURRENT)) {
+                // A persistent texture still has what an earlier frame has written.
+                boolean startsEmpty = kind == Kind.TRANSIENT
+                        || kind == Kind.HISTORY_CURRENT && access.texture.history.previous != null;
+                if (needsContents && startsEmpty && !written.contains(access.texture)) {
                     throw pass.error("uses '" + access.texture + "', which no earlier pass has written");
                 }
                 if (access.usage == Usage.COLOR_TARGET) {
@@ -233,6 +236,13 @@ final class GraphInstance {
                                 + "', which does not keep its contents");
                     }
                     written.add(access.texture);
+                }
+            }
+        }
+        for (FramePass pass : all) {
+            for (Access access : pass.accesses) {
+                if (access.texture.kind == Kind.HISTORY_CURRENT && !written.contains(access.texture)) {
+                    throw pass.error("uses '" + access.texture + "', which no pass writes");
                 }
             }
         }
@@ -381,6 +391,7 @@ final class GraphInstance {
             state.setDepthFunc(RenderState.TestFunction.Always);
             if (depth != null) {
                 material.setTexture("DepthTexture", ctx.getTexture(depth));
+                material.setBoolean("ReversedDepth", graph.usesReversedDepth());
             } else {
                 material.clearParam("DepthTexture");
             }
@@ -503,6 +514,10 @@ final class GraphInstance {
         Renderer renderer = rm.getRenderer();
         AppProfiler profiler = rm.getProfiler();
         int parity = (int) (frame & 1);
+        boolean reversed = graph.usesReversedDepth();
+        // A view port can be rendered while rendering another one.
+        boolean outerReversed = rm.isReversedDepth();
+        boolean outerReversedTexture = rm.isReversedDepthTexture();
         boolean outputCleared = false;
         for (int i = 0; i < liveHistories.size(); i++) {
             liveHistories.get(i).storage.checkContents();
@@ -517,6 +532,8 @@ final class GraphInstance {
             }
             renderer.pushDebugGroup(pass.name);
             try {
+                rm.setReversedDepthTexture(reversed);
+                rm.setReversedDepth(reversed && pass.drawsWithSceneDepth());
                 if (pass.rendersToOutput) {
                     bindOutput(rm, vp, pass, !outputCleared);
                     outputCleared = true;
@@ -528,6 +545,8 @@ final class GraphInstance {
                 pass.executor.execute(context);
             } finally {
                 pass.removeSceneBindings(context);
+                rm.setReversedDepth(outerReversed);
+                rm.setReversedDepthTexture(outerReversedTexture);
                 renderer.popDebugGroup();
             }
         }

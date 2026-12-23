@@ -31,6 +31,7 @@
  */
 package com.jme3.renderer.framegraph.technique;
 
+import com.jme3.light.AreaLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
 import com.jme3.light.PointLight;
@@ -60,6 +61,7 @@ final class LightClusters {
     static final int COLUMNS = 16;
     static final int ROWS = 9;
     static final int SLICES = 24;
+    private static final int AREA_TYPE = Light.Type.Area.getId();
     private static final int LIGHTS_PER_ROW = 256;
     private static final int INDICES_PER_ROW = 2048;
     /** The index texture starts with the first index and the number of lights of each cluster. */
@@ -85,11 +87,12 @@ final class LightClusters {
     private int[] pairs = new int[1024];
     private int pairCount;
     private int globalCount;
+    private boolean hasAreas;
+    private final Vector3f direction = new Vector3f();
     private int lightCount;
 
     private final Vector3f center = new Vector3f();
     private final Vector3f viewCenter = new Vector3f();
-    private final Matrix4f clipToView = new Matrix4f();
     private final Matrix4f viewToWorld = new Matrix4f();
     /** From the space of the camera to columns and rows times w, the distance, and w. */
     final Matrix4f viewToCluster = new Matrix4f();
@@ -121,7 +124,6 @@ final class LightClusters {
      * @param lampShadows the shadow maps of point and spot lights, or null
      */
     void update(Camera camera, List<Light> lights, Light[] shadowLights, LampShadowMaps lampShadows) {
-        camera.getProjectionMatrix().invert(clipToView);
         camera.getViewMatrix().invert(viewToWorld);
         updateSlices(camera);
         Matrix4f p = camera.getProjectionMatrix();
@@ -144,7 +146,7 @@ final class LightClusters {
                     local.add(light);
                 }
             } else if (light instanceof DirectionalLight || light instanceof PointLight
-                    || light instanceof SpotLight) {
+                    || light instanceof SpotLight || light instanceof AreaLight) {
                 addLight(light, shadowLights);
             }
         }
@@ -168,7 +170,9 @@ final class LightClusters {
             indexTexture.data[starts[pairs[i * 2]]++] = pairs[i * 2 + 1];
         }
         int shadowCount = lampShadows == null ? 0 : addShadows(lampShadows);
-        lightTexture.upload((lightCount + shadowCount) * 12);
+        int areaCount = addAreas(lightCount + shadowCount);
+        hasAreas = areaCount > 0;
+        lightTexture.upload((lightCount + shadowCount + areaCount) * 12);
         written.clear();
         indexTexture.upload(GRID_SIZE + pairCount);
 
@@ -190,13 +194,17 @@ final class LightClusters {
         material.setTexture("ClusterIndices", indexTexture.texture);
         material.setMatrix4("ClusterMatrix", viewToCluster);
         material.setVector4("ClusterInfo", info);
-        material.setMatrix4("ClipToView", clipToView);
         material.setParam("ViewToWorld", viewToWorld.toRotationMatrix());
     }
 
     void dispose() {
         lightTexture.dispose();
         indexTexture.dispose();
+    }
+
+    /** Tells whether there are lights with a size, for which materials need a table. */
+    boolean hasAreaLights() {
+        return hasAreas;
     }
 
     int getGlobalCount() {
@@ -259,6 +267,9 @@ final class LightClusters {
         if (light instanceof PointLight) {
             return ((PointLight) light).getRadius();
         }
+        if (light instanceof AreaLight) {
+            return ((AreaLight) light).getRange();
+        }
         return light instanceof SpotLight ? ((SpotLight) light).getSpotRange() : 0f;
     }
 
@@ -271,6 +282,10 @@ final class LightClusters {
         cone = null;
         if (light instanceof PointLight) {
             center.set(((PointLight) light).getPosition());
+            return range;
+        }
+        if (light instanceof AreaLight) {
+            center.set(((AreaLight) light).getPosition());
             return range;
         }
         SpotLight spot = (SpotLight) light;
@@ -486,6 +501,26 @@ final class LightClusters {
         return count;
     }
 
+    /** Writes what area lights need in addition behind the others, in the same way as shadows. */
+    private int addAreas(int first) {
+        int count = 0;
+        for (int i = 0; i < lightCount; i++) {
+            if (written.get(i) instanceof AreaLight) {
+                int position = first + count;
+                count++;
+                lightTexture.reserve((position + 1) * 12);
+                float[] data = lightTexture.data;
+                Vector3f up = ((AreaLight) written.get(i)).getHalfHeight(direction);
+                data[position * 12] = up.x;
+                data[position * 12 + 1] = up.y;
+                data[position * 12 + 2] = up.z;
+                Arrays.fill(data, position * 12 + 3, position * 12 + 12, 0f);
+                data[i * 12 + 3] = AREA_TYPE + 100 * (position + 1);
+            }
+        }
+        return count;
+    }
+
     /** Writes a light in the layout of SinglePassAndImageBasedLightingLogic. */
     private void addLight(Light light, Light[] shadowLights) {
         lightTexture.reserve((lightCount + 1) * 12);
@@ -508,6 +543,12 @@ final class LightClusters {
         } else if (light instanceof PointLight) {
             position = ((PointLight) light).getPosition();
             w = ((PointLight) light).getInvRadius();
+        } else if (light instanceof AreaLight) {
+            AreaLight area = (AreaLight) light;
+            position = area.getPosition();
+            w = area.getRange() > 0f ? 1f / area.getRange() : 0f;
+            direction = area.getHalfWidth(this.direction);
+            angles = 2 * area.getShape().ordinal() + (area.isTwoSided() ? 1 : 0);
         } else {
             SpotLight spot = (SpotLight) light;
             position = spot.getPosition();

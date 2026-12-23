@@ -59,6 +59,8 @@ public final class FrameTexture {
     // Assigned by the compiler. Index 1 is used on odd frames.
     final Texture2D[] physical = new Texture2D[2];
     boolean rendersToOutput;
+    /** Holds the depth of the scene, which can be reversed. */
+    boolean sceneDepth;
     int firstUse;
     int lastUse;
 

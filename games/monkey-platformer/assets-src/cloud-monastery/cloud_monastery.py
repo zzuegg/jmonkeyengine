@@ -135,6 +135,7 @@ def paint(v, pos, normal):
     bare = smoothstep(-0.7, 0.4, rim + 0.5 * n1)                # the rim is worn down to the rock
     ao = v.occlusion(pos, normal, rays=16, reach=12.0)
     indoors = (np.abs(x) < 12.8) & (z < -10.6) & (z > -25.2)
+    indoors |= (x < -5.8) & (x > -11.1) & (z < -90.9) & (z > -99.3)    # the tea house behind the bamboo
     way = np.maximum(way, indoors)
     sand = gravel * (1 - way)
     dirt = way
@@ -386,6 +387,7 @@ def bamboo_way(level, rng):
     level.marker("glowflower", *s(11.6, 0, 47))
     level.marker("checkpoint", *s(4, 0, 46))
     level.marker("hint", *s(9, 0, 52), radius=5.0, says="Too narrow for me, but not for the wind.|If only I were as small as Pip!")
+    level.marker("light", *s(8.4, 5.6, 81), radius=7.0, r=9.0, g=5.0, b=2.2)
     level.lantern("bamboo", "Through the Bamboo", s(8.4, 3.4, 83))
     level.air([s(10, 2.6, z) for z in np.arange(60, 77, 3.4)])
 
@@ -538,7 +540,7 @@ def scenery(level, rng):
     for name, x, z, scale in trees:
         p("Monastery/" + name, x, y(x, z) - 0.06, z, rng.uniform(0, 6.28), scale, clear=1.3)
     # keep the ways and the puzzles open
-    level.full += [*[(*BAMBOO(a, 0, b)[::2], 1.6) for a, b in ((6, 48), (7.5, 50), (9, 52), (10, 54), (11.6, 44), (11.6, 46), (11.6, 48))], (0, 0, 13.5), (GATE.at[0], -18, 8), *[(n["translation"][0], n["translation"][2], 1.1) for n in level.g.nodes
+    level.full += [*[(*BAMBOO(a, 0, b)[::2], 1.6) for a, b in ((6, 48), (7.5, 50), (9, 52), (10, 54), (11.6, 44), (11.6, 46), (11.6, 48))], (0, 0, 13.5), (GATE.at[0], -18, 8), (-8.4, -93, 3.2), (-8.4, -97, 3.2), *[(n["translation"][0], n["translation"][2], 1.1) for n in level.g.nodes
                                                        if n.get("extras", {}).get("kind") in ("glowflower", "checkpoint", "lantern", "travel", "spawn", "mango", "chime")]]
     counts = {}
     for kinds, count, spacing, scale, options in ((("RockSmall", "RockMedium"), 60, 1.2, (0.35, 0.8), {}), (("BushGreen", "BushRed", "Fern", "Fern"), 90, 1.0, (0.55, 0.95), dict(collide=False)),

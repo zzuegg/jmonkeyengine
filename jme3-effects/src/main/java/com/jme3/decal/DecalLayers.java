@@ -56,7 +56,8 @@ import com.jme3.util.SafeArrayList;
  *
  * <p>The choice for a node applies to everything below it that has none of its own, and is
  * saved with the scene. It works for materials with a technique named {@value #TECHNIQUE}, such
- * as those of PBRLighting, Lighting and Unshaded. Other objects receive all decals.</p>
+ * as those of PBRLighting, Lighting, Unshaded, PBRTerrain, AdvancedPBRTerrain and plants. Other
+ * objects receive all decals.</p>
  */
 public final class DecalLayers {
 

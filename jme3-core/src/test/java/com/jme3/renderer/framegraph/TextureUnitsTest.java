@@ -32,6 +32,8 @@
 package com.jme3.renderer.framegraph;
 
 import com.jme3.asset.DesktopAssetManager;
+import com.jme3.light.AmbientLight;
+import com.jme3.light.LightList;
 import com.jme3.light.LightProbe;
 import com.jme3.light.PointLight;
 import com.jme3.material.MatParamOverride;
@@ -49,6 +51,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Checks {@link TextureUnits}.
@@ -122,5 +126,19 @@ class TextureUnitsTest {
             node.updateGeometricState();
             assertUsed(count);
         }
+    }
+
+    @Test
+    void countsTexturesOfFullscreenPasses() {
+        material.setTexture("BaseColorMap", texture);
+        material.setTexture("NormalMap", texture);
+        material.setFloat("Roughness", 0.5f);
+        LightList lights = new LightList(geometry);
+        lights.add(new LightProbe());
+        lights.add(new AmbientLight());
+        renderManager.getRenderer().getLimits().put(Limits.FragmentTextureUnits, 3);
+        assertTrue(TextureUnits.fit(material, lights, renderManager));
+        lights.add(new LightProbe());
+        assertFalse(TextureUnits.fit(material, lights, renderManager));
     }
 }

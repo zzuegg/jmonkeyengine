@@ -12,11 +12,16 @@ import org.jmonkeyengine.games.shared.world.FogBankFilter;
  */
 final class LightField implements FogBankFilter.Source {
 
-    /** One light. Its reach grows and shrinks over time. */
+    /** One light. Its reach grows and shrinks over time. With a length it is a beam, as wide as twice its reach. */
     static final class Light {
         final Vector3f at = new Vector3f();
         float reach;
         float wanted;
+        /** Where a beam goes, as a heading. */
+        float heading;
+        float length;
+        private float drawnHeading;
+        private float drawnLength;
         private float drawnX;
         private float drawnZ;
         private float drawnReach;
@@ -41,7 +46,10 @@ final class LightField implements FogBankFilter.Source {
         for (Light l : lights) {
             float speed = Math.max(4, Math.abs(l.wanted - l.reach) * GROW) * dt;
             l.reach += FastMath.clamp(l.wanted - l.reach, -speed, speed);
-            if (Math.abs(l.at.x - l.drawnX) + Math.abs(l.at.z - l.drawnZ) + Math.abs(l.reach - l.drawnReach) > .02f) {
+            if (Math.abs(l.at.x - l.drawnX) + Math.abs(l.at.z - l.drawnZ) + Math.abs(l.reach - l.drawnReach)
+                    + Math.abs(l.heading - l.drawnHeading) + Math.abs(l.length - l.drawnLength) > .02f) {
+                l.drawnHeading = l.heading;
+                l.drawnLength = l.length;
                 l.drawnX = l.at.x;
                 l.drawnZ = l.at.z;
                 l.drawnReach = l.reach;
@@ -92,6 +100,13 @@ final class LightField implements FogBankFilter.Source {
         }
         float dx = x - l.at.x;
         float dz = z - l.at.z;
+        if (l.length > 0) {                                    // measured from the nearest point of the beam
+            float sin = FastMath.sin(l.heading);
+            float cos = FastMath.cos(l.heading);
+            float along = FastMath.clamp(dx * sin + dz * cos, 0, l.length);
+            dx -= sin * along;
+            dz -= cos * along;
+        }
         float d2 = dx * dx + dz * dz;
         if (d2 > l.reach * l.reach * to * to) {
             return 0;

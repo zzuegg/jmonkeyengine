@@ -148,6 +148,31 @@ public interface Renderer {
     public void setDepthRange(float start, float end);
 
     /**
+     * Makes everything that follows work with a depth buffer that is 1 at the near
+     * plane and 0 at the far plane. Together with a floating point depth buffer this
+     * is far more precise in the distance.
+     * <p>
+     * While this is on, shaders must write clip coordinates with a z of w at the near
+     * plane and 0 at the far plane. Everything else is converted: depth functions,
+     * polygon offsets, the depth range and the value that clears the depth buffer are
+     * still given as for an ordinary depth buffer. The stored depth is 1 minus the
+     * ordinary one.
+     * <p>
+     * Applications use {@link com.jme3.renderer.framegraph.FrameGraph#setReversedDepth(boolean)},
+     * or {@link RenderManager#setReversedDepth(boolean)}, which also takes care of the
+     * matrices.
+     *
+     * @param reversed true for a reversed depth buffer (default is false)
+     * @throws UnsupportedOperationException if this is turned on without
+     *     {@link Caps#ReversedDepth}
+     */
+    public default void setReversedDepth(boolean reversed) {
+        if (reversed) {
+            throw new UnsupportedOperationException("This renderer does not support a reversed depth buffer");
+        }
+    }
+
+    /**
      * Called when a new frame has been rendered.
      *
      * Currently, this will simply delete any OpenGL objects from the GPU
@@ -715,6 +740,25 @@ public interface Renderer {
      */
     public default void drawIndirect(Mesh.Mode mode, BufferObject indices, BufferObject arguments, int offset) {
         throw new RendererException("Indirect drawing is not supported by this renderer");
+    }
+
+    /**
+     * Draws with the current render state and shader, which must have a mesh
+     * shader in place of the vertex shader. The number of work groups is taken
+     * from a buffer, where an earlier shader can write it.
+     * <p>
+     * The buffer holds three integers, the number of work groups along each
+     * axis. No axis can have more than 65535, and all together not more than
+     * 2<sup>22</sup>. If the shader has a task shader, this is the number of its
+     * work groups.
+     * <p>
+     * Requires {@link Caps#MeshShader}.
+     *
+     * @param arguments the buffer that holds the arguments (not null)
+     * @param offset where they start in the buffer, in bytes, a multiple of 4
+     */
+    public default void drawMeshTasksIndirect(BufferObject arguments, int offset) {
+        throw new RendererException("Mesh shaders are not supported by this renderer");
     }
 
     /**

@@ -1,0 +1,8 @@
+Material Mushroom : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 0.72 0.46 0.26 1.0
+        Metallic : 0
+        Roughness : 0.8
+        UseVertexColor : true
+    }
+}

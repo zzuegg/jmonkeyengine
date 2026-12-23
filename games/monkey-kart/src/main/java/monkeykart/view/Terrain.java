@@ -119,6 +119,9 @@ final class Terrain {
                         ? Math.min(lowest, heightSum / weightSum) : heightSum / weightSum;
                 float wild = wild(px, pz, best);
                 float blend = smooth(1f, 42f, best);
+                if (theme.raised) {
+                    blend = 1f;
+                }
                 float height = (beside - CLEARANCE) * (1f - blend) + wild * blend;
                 if (gapDistance < 16f) {
                     float bed = theme.waterHeight - 3.5f;
@@ -246,6 +249,19 @@ final class Terrain {
                 }
             }
         }
+        return data.build(false);
+    }
+
+    /** Builds a flat square over all of the land. */
+    Mesh buildLayer(float height) {
+        MeshData data = new MeshData();
+        float maxX = minX + (columns - 1) * CELL;
+        float maxZ = minZ + (rows - 1) * CELL;
+        data.vertex(new Vector3f(minX, height, minZ), Vector3f.UNIT_Y, 0f, 0f);
+        data.vertex(new Vector3f(minX, height, maxZ), Vector3f.UNIT_Y, 0f, 1f);
+        data.vertex(new Vector3f(maxX, height, maxZ), Vector3f.UNIT_Y, 1f, 1f);
+        data.vertex(new Vector3f(maxX, height, minZ), Vector3f.UNIT_Y, 1f, 0f);
+        data.quad(0, 1, 2, 3);
         return data.build(false);
     }
 

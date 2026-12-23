@@ -76,6 +76,7 @@ import java.nio.IntBuffer;
 import java.nio.LongBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -114,6 +115,7 @@ import org.lwjgl.vulkan.VkWriteDescriptorSetAccelerationStructureKHR;
 import static org.lwjgl.system.MemoryStack.stackPush;
 import static org.lwjgl.util.spvc.Spvc.SPVC_BASETYPE_INT32;
 import static org.lwjgl.util.spvc.Spvc.SPVC_BASETYPE_UINT32;
+import static org.lwjgl.vulkan.EXTMeshShader.vkCmdDrawMeshTasksIndirectEXT;
 import static org.lwjgl.vulkan.EXTDebugUtils.vkCmdBeginDebugUtilsLabelEXT;
 import static org.lwjgl.vulkan.EXTDebugUtils.vkCmdEndDebugUtilsLabelEXT;
 import static org.lwjgl.vulkan.KHRRayTracingPipeline.VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR;
@@ -232,6 +234,7 @@ public final class VulkanRenderer implements Renderer {
     private int viewportHeight;
     private float depthRangeStart;
     private float depthRangeEnd = 1f;
+    private boolean reversedDepth;
     private boolean clipEnabled;
     private int clipX;
     private int clipY;
@@ -370,7 +373,7 @@ public final class VulkanRenderer implements Renderer {
                 Caps.IntegerIndexBuffer, Caps.Srgb, Caps.SeamlessCubemap, Caps.UniformBufferObject,
                 Caps.ShaderStorageBufferObject, Caps.UnpackRowLength, Caps.TextureLevelStreaming));
         caps.addAll(EnumSet.of(Caps.HalfFloatTexture, Caps.HalfFloatTextureFilter, Caps.TextureShadowCompare,
-                Caps.Rgba8, Caps.Depth32, Caps.SrgbWriteControl,
+                Caps.Rgba8, Caps.Depth32, Caps.ReversedDepth, Caps.SrgbWriteControl,
                 Caps.FloatColorBufferR, Caps.FloatColorBufferRG, Caps.FloatColorBufferRGB,
                 Caps.FloatColorBufferRGBA, Caps.HalfFloatColorBufferR, Caps.HalfFloatColorBufferRG,
                 Caps.HalfFloatColorBufferRGB, Caps.HalfFloatColorBufferRGBA));
@@ -399,6 +402,9 @@ public final class VulkanRenderer implements Renderer {
         }
         if (device.rayQuery) {
             caps.add(Caps.RayQuery);
+        }
+        if (device.meshShader) {
+            caps.add(Caps.MeshShader);
         }
         if (device.rayTracingPipeline) {
             caps.add(Caps.RayTracingPipeline);
@@ -472,6 +478,8 @@ public final class VulkanRenderer implements Renderer {
         depthTest = false;
         depthWrite = true;
         depthCompare = VK_COMPARE_OP_LESS;
+        reversedDepth = false;
+        pipelineKey.reversedDepth = false;
         cullMode = VK_CULL_MODE_NONE;
         polyOffset = false;
         lineWidth = 1f;
@@ -609,6 +617,16 @@ public final class VulkanRenderer implements Renderer {
     @Override
     public void setBackgroundColor(ColorRGBA color) {
         backgroundColor.set(color);
+    }
+
+    @Override
+    public void setReversedDepth(boolean reversed) {
+        if (reversed != reversedDepth) {
+            reversedDepth = reversed;
+            pipelineKey.reversedDepth = reversed;
+            pipelineDirty = true;
+            dynamicStateDirty = true;
+        }
     }
 
     @Override
@@ -770,6 +788,21 @@ public final class VulkanRenderer implements Renderer {
         }
     }
 
+    private static int mirror(int compareOp) {
+        switch (compareOp) {
+            case VK_COMPARE_OP_LESS:
+                return VK_COMPARE_OP_GREATER;
+            case VK_COMPARE_OP_LESS_OR_EQUAL:
+                return VK_COMPARE_OP_GREATER_OR_EQUAL;
+            case VK_COMPARE_OP_GREATER:
+                return VK_COMPARE_OP_LESS;
+            case VK_COMPARE_OP_GREATER_OR_EQUAL:
+                return VK_COMPARE_OP_LESS_OR_EQUAL;
+            default:
+                return compareOp;
+        }
+    }
+
     private void recordDynamicState(VkCommandBuffer cmd) {
         if (!dynamicStateDirty) {
             return;
@@ -779,7 +812,8 @@ public final class VulkanRenderer implements Renderer {
             vkCmdSetViewport(cmd, 0, VkViewport.calloc(1, stack)
                     .x(viewportX).y(viewportY).width(Math.max(1, viewportWidth))
                     .height(Math.max(1, viewportHeight))
-                    .minDepth(depthRangeStart).maxDepth(depthRangeEnd));
+                    .minDepth(reversedDepth ? 1f - depthRangeEnd : depthRangeStart)
+                    .maxDepth(reversedDepth ? 1f - depthRangeStart : depthRangeEnd));
             VkRect2D.Buffer scissor = VkRect2D.calloc(1, stack);
             fillClipRect(scissor.get(0));
             vkCmdSetScissor(cmd, 0, scissor);
@@ -788,9 +822,10 @@ public final class VulkanRenderer implements Renderer {
         vkCmdSetLineWidth(cmd, device.wideLines ? FastMath.clamp(lineWidth, 1f, device.maxLineWidth) : 1f);
         vkCmdSetDepthTestEnable(cmd, depthTest);
         vkCmdSetDepthWriteEnable(cmd, depthWrite);
-        vkCmdSetDepthCompareOp(cmd, depthCompare);
+        vkCmdSetDepthCompareOp(cmd, reversedDepth ? mirror(depthCompare) : depthCompare);
         vkCmdSetDepthBiasEnable(cmd, polyOffset);
-        vkCmdSetDepthBias(cmd, polyOffset ? polyOffsetUnits : 0f, 0f, polyOffset ? polyOffsetFactor : 0f);
+        float bias = !polyOffset ? 0f : reversedDepth ? -1f : 1f;
+        vkCmdSetDepthBias(cmd, bias * polyOffsetUnits, 0f, bias * polyOffsetFactor);
         vkCmdSetStencilTestEnable(cmd, stencilTest);
         for (int i = 0; i < 2; i++) {
             int face = i == 0 ? VK_STENCIL_FACE_FRONT_BIT : VK_STENCIL_FACE_BACK_BIT;
@@ -845,7 +880,10 @@ public final class VulkanRenderer implements Renderer {
                 t.clearValue[2] = backgroundColor.b;
                 t.clearValue[3] = backgroundColor.a;
             }
-            t.clearDepth |= depth;
+            if (depth) {
+                t.clearDepth = true;
+                t.clearDepthValue = reversedDepth ? 0f : 1f;
+            }
             t.clearStencil |= stencilBuffer;
             return;
         }
@@ -867,7 +905,8 @@ public final class VulkanRenderer implements Renderer {
                         backgroundColor.r, backgroundColor.g, backgroundColor.b, backgroundColor.a);
             }
             if (depthAspect != 0) {
-                clears.get(colorCount).aspectMask(depthAspect).clearValue().depthStencil().set(1f, 0);
+                clears.get(colorCount).aspectMask(depthAspect).clearValue().depthStencil()
+                        .set(reversedDepth ? 0f : 1f, 0);
             }
             vkCmdClearAttachments(commands.main(), clears, rect);
         }
@@ -1012,7 +1051,7 @@ public final class VulkanRenderer implements Renderer {
                 .loadOp(clear ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD)
                 .storeOp(use == VulkanImage.Use.DepthReadOnly
                         ? VK_ATTACHMENT_STORE_OP_NONE : VK_ATTACHMENT_STORE_OP_STORE);
-        info.clearValue().depthStencil().set(1f, 0);
+        info.clearValue().depthStencil().set(t.clearDepthValue, 0);
         return info;
     }
 
@@ -2583,6 +2622,8 @@ public final class VulkanRenderer implements Renderer {
             if (source.getType() == ShaderType.Geometry || source.getType() == ShaderType.TessellationEvaluation
                     && lastVertexStage != ShaderType.Geometry) {
                 lastVertexStage = source.getType();
+            } else if (source.getType() == ShaderType.Mesh) {
+                lastVertexStage = ShaderType.Mesh;
             }
         }
         List<VulkanProgram.Stage> stages = new ArrayList<>();
@@ -2605,7 +2646,9 @@ public final class VulkanRenderer implements Renderer {
                     bytes != null));
             source.clearUpdateNeeded();
         }
-        stages.sort((a, b) -> Integer.compare(a.flag, b.flag));
+        // In the order in which they run. The flags have that order too, apart from mesh shaders.
+        stages.sort(Comparator.comparing((VulkanProgram.Stage stage) -> stage.type == ShaderType.Fragment)
+                .thenComparing(stage -> stage.flag));
 
         VulkanProgram created = new VulkanProgram(device, stages, shader.toString());
         defaults.forEach(created::setDefault);
@@ -2669,6 +2712,9 @@ public final class VulkanRenderer implements Renderer {
         if (program == null) {
             throw new IllegalStateException("Cannot render mesh without shader bound");
         }
+        if (program.mesh) {
+            throw new RendererException("A mesh shader can't read vertices: " + boundShader);
+        }
         int instances = Math.max(mesh.getInstanceCount(), count);
         statistics.onMeshDrawn(mesh, lod, instances);
 
@@ -2707,29 +2753,13 @@ public final class VulkanRenderer implements Renderer {
 
     @Override
     public void drawIndirect(Mesh.Mode mode, BufferObject indices, BufferObject arguments, int offset) {
-        if (program == null) {
-            throw new IllegalStateException("Cannot draw without shader bound");
-        }
         if (mode == Mesh.Mode.Hybrid || mode == Mesh.Mode.LineLoop || mode == Mesh.Mode.Patch) {
             throw new IllegalArgumentException("Indirect drawing doesn't support the mode " + mode);
-        }
-        if (arguments.isUpdateNeeded()) {
-            updateBufferObject(arguments);
         }
         if (indices != null && indices.isUpdateNeeded()) {
             updateBufferObject(indices);
         }
-        gatherVertexBuffers(NO_ATTRIBUTES, null);
-        prepareResources();
-        if (storageWritten || program.writesStorage && buffersReadBefore) {
-            endRendering();
-        }
-        beginRendering(depthTest && depthWrite || stencilTest);
-        buffersRead = true;
-
-        VkCommandBuffer cmd = commands.main();
-        recordDynamicState(cmd);
-        recordVertexBuffers(cmd);
+        VkCommandBuffer cmd = beginIndirect(arguments, false);
         bindPipeline(cmd, topology(mode), 0);
         bindDescriptors(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS);
         long argumentBuffer = usedBuffer(arguments).handle;
@@ -2740,6 +2770,38 @@ public final class VulkanRenderer implements Renderer {
             recordedIndexBuffer = 0L;
             vkCmdDrawIndexedIndirect(cmd, argumentBuffer, offset, 1, 0);
         }
+    }
+
+    @Override
+    public void drawMeshTasksIndirect(BufferObject arguments, int offset) {
+        VkCommandBuffer cmd = beginIndirect(arguments, true);
+        bindPipeline(cmd, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, 0);
+        bindDescriptors(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS);
+        vkCmdDrawMeshTasksIndirectEXT(cmd, usedBuffer(arguments).handle, offset, 1, 0);
+    }
+
+    /** Prepares everything but the pipeline for an indirect draw without vertex buffers. */
+    private VkCommandBuffer beginIndirect(BufferObject arguments, boolean mesh) {
+        if (program == null) {
+            throw new IllegalStateException("Cannot draw without shader bound");
+        }
+        if (program.mesh != mesh) {
+            throw new RendererException("The shader has " + (mesh ? "no" : "a") + " mesh shader: " + boundShader);
+        }
+        if (arguments.isUpdateNeeded()) {
+            updateBufferObject(arguments);
+        }
+        gatherVertexBuffers(NO_ATTRIBUTES, null);
+        prepareResources();
+        if (storageWritten || program.writesStorage && buffersReadBefore) {
+            endRendering();
+        }
+        beginRendering(depthTest && depthWrite || stencilTest);
+        buffersRead = true;
+        VkCommandBuffer cmd = commands.main();
+        recordDynamicState(cmd);
+        recordVertexBuffers(cmd);
+        return cmd;
     }
 
     private static int topology(Mesh.Mode mode) {
@@ -2977,7 +3039,9 @@ public final class VulkanRenderer implements Renderer {
                 recordedPipeline = pipeline;
             }
         }
-        if (topology != recordedTopology) {
+        if (program.mesh) {
+            recordedTopology = -1; // the pipeline has none, so the next one needs it again
+        } else if (topology != recordedTopology) {
             vkCmdSetPrimitiveTopology(cmd, topology);
             recordedTopology = topology;
         }

@@ -1,0 +1,11 @@
+Material BarkInside : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 1.15 0.92 0.68 1.0
+        Metallic : 0
+        Roughness : 0.9
+        UseVertexColor : true
+        BaseColorMap : Repeat Textures/Props/Wood.jpg
+        NormalMap : Repeat Textures/Props/WoodNormal.jpg
+        NormalType : 1.0
+    }
+}

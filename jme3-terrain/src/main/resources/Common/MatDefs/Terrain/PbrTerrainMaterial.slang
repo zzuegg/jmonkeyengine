@@ -101,6 +101,23 @@ float getSunExposure(SurfaceInput input) {
     return exposure;
 }
 
+bool isHole(LayerWeights weights) {
+#if defined(USE_FIRST_LAYER_AS_TRANSPARENCY) && defined(ALBEDOMAP_0)
+    return weights.get(0) > 0.01;
+#else
+    return false;
+#endif
+}
+
+/**
+ * Tests whether the material leaves out a point, like evaluateSurface() does.
+ *
+ * @param texCoord the coordinates of the alpha maps
+ */
+public bool isHole(TextureCoord texCoord) {
+    return isHole(LayerWeights(texCoord));
+}
+
 /**
  * Finds the properties of the material at a point.
  *
@@ -126,15 +143,12 @@ public bool evaluateSurface(SurfaceInput input, out PbrSurface surface, out floa
     Affliction affliction = readAffliction(worldCoord, input.texCoord);
 #endif
     alpha = 1;
-    bool isVisible = true;
+    bool isVisible = !isHole(weights);
 
     // Each layer covers those before it.
 #for i=0..12 (#ifdef ALBEDOMAP_$i $0 #endif)
     {
         float weight = weights.get($i);
-#ifdef USE_FIRST_LAYER_AS_TRANSPARENCY
-        isVisible = isVisible && ($i != 0 || weight <= 0.01);
-#endif
         LayerCoord coord = LayerCoord(input.texCoord, fromSides, IS_TRI_PLANAR_$i,
                 m_AlbedoMap_$i_scale, weight);
 

@@ -1,5 +1,6 @@
 #define CUSTOM_FRAGMENT_OUTPUTS
 #import "Common/ShaderLib/GLSLCompat.glsllib"
+#import "Common/ShaderLib/Depth.glsllib"
 
 uniform sampler2D m_Texture;
 uniform sampler2D m_Depth;
@@ -75,8 +76,8 @@ void main() {
     vec3 largest = vec3(-1e10);
     float smallestScale = 1.0;
     float largestScale = 0.0;
-    float closest = 2.0;
-    ivec2 closestPixel = pixel;
+    float closest = texelFetch(m_Depth, clamp(pixel - 1, ivec2(0), last), 0).r;
+    ivec2 closestPixel = clamp(pixel - 1, ivec2(0), last);
     for (int y = -1; y <= 1; y++) {
         for (int x = -1; x <= 1; x++) {
             ivec2 p = clamp(pixel + ivec2(x, y), ivec2(0), last);
@@ -100,7 +101,7 @@ void main() {
             smallest = min(smallest, color);
             largest = max(largest, color);
             float depth = texelFetch(m_Depth, p, 0).r;
-            if (depth < closest) {
+            if (Depth_isNearer(depth, closest)) {
                 closest = depth;
                 closestPixel = p;
             }

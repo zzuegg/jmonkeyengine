@@ -493,13 +493,16 @@ public class TestGpuParticleSimulation {
             world.camera.setLocation(new Vector3f(0f, 1f, 8f));
             world.camera.lookAt(new Vector3f(0f, 0f, 0f), Vector3f.UNIT_Y);
 
-            for (float softness : new float[]{0.5f, 0f}) {
+            for (int variant = 0; variant < 4; variant++) {
+                float softness = variant % 2 == 0 ? 0.5f : 0f;
+                boolean reversedDepth = variant >= 2;
                 int[][] images = new int[3][];
                 int[] resting = new int[2];
                 for (int mode = 0; mode < 3; mode++) {
                     world.viewPort.clearProcessors();
                     world.viewPort.setPipeline(null);
                     FrameGraph graph = new FrameGraph(world.assets);
+                    graph.setReversedDepth(reversedDepth);
                     if (mode == 0) {
                         FilterPostProcessor processor = new FilterPostProcessor(world.assets);
                         processor.setFrameBufferFormat(Image.Format.RGBA16F);

@@ -47,15 +47,18 @@ import com.jme3.renderer.framegraph.FrameKeys;
 import com.jme3.renderer.framegraph.FramePass;
 import com.jme3.renderer.framegraph.FrameTexture;
 import com.jme3.renderer.framegraph.GBufferObjects;
+import com.jme3.renderer.framegraph.IlluminationGrid;
 import com.jme3.renderer.framegraph.LampShadowMaps;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.framegraph.SunShadows;
 import com.jme3.renderer.framegraph.TextureDesc;
+import com.jme3.renderer.framegraph.TextureUnits;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Geometry;
 import com.jme3.texture.Image.Format;
+import com.jme3.texture.Texture;
 import java.util.List;
 
 /**
@@ -93,6 +96,7 @@ public class DeferredLighting extends RenderTechnique {
     private boolean usesOwnObjects;
     private GBufferObjects objects;
     private LightClusters clusters;
+    private Texture areaLightTable;
     /** For objects that are not in the G-buffer. */
     private ClusteredLights forwardLights;
     private Material material;
@@ -109,7 +113,8 @@ public class DeferredLighting extends RenderTechnique {
         this.renderManager = renderManager;
         material = new Material(assetManager, "Common/MatDefs/FrameGraph/DeferredLighting.j3md");
         clusters = new LightClusters();
-        forwardLights = new ClusteredLights();
+        areaLightTable = ClusteredLights.loadAreaLightTable(assetManager);
+        forwardLights = new ClusteredLights(assetManager);
     }
 
     @Override
@@ -168,6 +173,10 @@ public class DeferredLighting extends RenderTechnique {
         if (occlusion != null) {
             pass.texture("AmbientOcclusion", occlusion);
         }
+        IlluminationGrid illumination = builder.find(FrameKeys.GLOBAL_ILLUMINATION);
+        if (illumination != null) {
+            illumination.bind(pass);
+        }
         FrameTexture bentNormals = builder.find(FrameKeys.BENT_NORMALS);
         if (bentNormals != null) {
             pass.texture("BentNormals", bentNormals);
@@ -206,6 +215,11 @@ public class DeferredLighting extends RenderTechnique {
         Camera camera = context.getCamera();
         clusters.update(camera, lights, shadowLights, lampShadows);
         clusters.apply(material);
+        if (clusters.hasAreaLights()) {
+            material.setTexture(ClusteredLights.AREA_TABLE_PARAM, areaLightTable);
+        } else {
+            material.clearParam(ClusteredLights.AREA_TABLE_PARAM);
+        }
 
         // Ambient light and probes use the same code as in forward lighting.
         indirectLights.clear();
@@ -217,6 +231,11 @@ public class DeferredLighting extends RenderTechnique {
         List<LightProbe> probes = objects.getLightProbes();
         for (int i = 0; i < probes.size(); i++) {
             indirectLights.add(probes.get(i));
+        }
+        if (material.getTextureParam("BentNormals") != null
+                && !TextureUnits.fit(material, indirectLights, context.getRenderManager())) {
+            // Everything at once is too much for some hardware, and this is missed the least.
+            material.clearParam("BentNormals");
         }
         return indirectLights;
     }

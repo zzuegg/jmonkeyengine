@@ -81,6 +81,24 @@ public final class TextureUnits {
         return count(material, own, forced, names) + countProbes(geometry.getWorldLightList()) <= free;
     }
 
+    /**
+     * Tests whether the fragment shader of a fullscreen pass can read all textures of its
+     * material and the light probes.
+     *
+     * @param material the material, without overrides (not null)
+     * @param lights the lights that the pass draws with (not null)
+     * @param renderManager the render manager (not null)
+     * @return true if they fit
+     */
+    public static boolean fit(Material material, LightList lights, RenderManager renderManager) {
+        Integer limit = renderManager.getRenderer().getLimits().get(Limits.FragmentTextureUnits);
+        int count = countProbes(lights);
+        for (MatParam param : material.getParams()) {
+            count += isTexture(param) ? 1 : 0;
+        }
+        return count <= (limit == null ? GUARANTEED : limit);
+    }
+
     private static int count(Material material, SafeArrayList<MatParamOverride> own,
             SafeArrayList<MatParamOverride> forced, String[] except) {
         int count = 0;

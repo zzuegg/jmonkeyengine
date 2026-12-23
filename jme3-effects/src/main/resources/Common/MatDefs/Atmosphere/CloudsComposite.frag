@@ -1,5 +1,6 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
 #import "Common/ShaderLib/MultiSample.glsllib"
+#import "Common/ShaderLib/Depth.glsllib"
 #import "Common/MatDefs/Atmosphere/AerialPerspective.glsllib"
 
 uniform COLORTEXTURE m_Texture;
@@ -9,15 +10,13 @@ uniform sampler2D m_CloudDistance;
 uniform vec3 m_RayCorner;
 uniform vec3 m_RayRight;
 uniform vec3 m_RayUp;
-// View depth = (x + y * depth) / (z + w * depth)
-uniform vec4 m_DepthToView;
 uniform float m_UnitsPerKilometer;
 varying vec2 texCoord;
 
 vec3 addClouds(vec3 color, float depth, float rayLength, vec4 cloud, vec2 distances, vec4 air) {
     float visible = 1.0;
-    if (depth < 1.0) {
-        float viewDepth = (m_DepthToView.x + m_DepthToView.y * depth) / (m_DepthToView.z + m_DepthToView.w * depth);
+    if (!Depth_isBackground(depth)) {
+        float viewDepth = Depth_toDistance(depth);
         // The part of the cloud in front of the surface, if it extends as far behind its average depth as in front
         float surface = rayLength * viewDepth / m_UnitsPerKilometer;
         visible = clamp((surface - distances.x) / max(2.0 * (distances.y - distances.x), 1.0e-3), 0.0, 1.0);

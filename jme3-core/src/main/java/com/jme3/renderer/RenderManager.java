@@ -42,6 +42,7 @@ import com.jme3.material.Technique;
 import com.jme3.material.TechniqueDef;
 import com.jme3.math.FastMath;
 import com.jme3.math.Matrix4f;
+import com.jme3.math.Vector4f;
 import com.jme3.post.SceneProcessor;
 import com.jme3.profile.AppProfiler;
 import com.jme3.profile.AppStep;
@@ -124,6 +125,10 @@ public class RenderManager {
     private final SafeArrayList<MatParamOverride> forcedOverrides = new SafeArrayList<>(MatParamOverride.class);
 
     private final Matrix4f orthoMatrix = new Matrix4f();
+    private Camera projectionCam;
+    private boolean projectionOrtho;
+    private boolean reversedDepth;
+    private boolean reversedDepthTexture;
     private final LightList filteredLightList = new LightList(null);
     private boolean handleTranslucentBucket = true;
     private AppProfiler prof;
@@ -1361,11 +1366,77 @@ public class RenderManager {
     }
 
     private void setViewProjection(Camera cam, boolean ortho) {
+        projectionCam = cam;
+        projectionOrtho = ortho;
         if (ortho) {
             uniformBindingManager.setCamera(cam, Matrix4f.IDENTITY, orthoMatrix, orthoMatrix);
         } else {
             uniformBindingManager.setCamera(cam, cam.getViewMatrix(), cam.getProjectionMatrix(),
                     cam.getViewProjectionMatrix());
+        }
+    }
+
+    /**
+     * Draws with a depth buffer that is 1 at the near plane and 0 at the far plane.
+     * With a floating point depth buffer, this is far more precise in the distance.
+     * The projection matrices of the shaders change with it, but not those of the
+     * camera. See {@link Renderer#setReversedDepth(boolean)} for the details.
+     * <p>
+     * The {@link com.jme3.renderer.framegraph.FrameGraph} calls this for the passes that
+     * need it.
+     *
+     * @param reversed true to draw with reversed depth, which requires
+     *     {@link Caps#ReversedDepth} (default is false)
+     */
+    public void setReversedDepth(boolean reversed) {
+        if (reversed != reversedDepth) {
+            renderer.setReversedDepth(reversed);
+            reversedDepth = reversed;
+            updateReversedDepth();
+        }
+    }
+
+    public boolean isReversedDepth() {
+        return reversedDepth;
+    }
+
+    /**
+     * Tells shaders that the depth texture of the scene was rendered with reversed depth.
+     * This is independent of {@link #setReversedDepth(boolean)}, because effects that
+     * cover the whole screen read the depth, but do not draw with it. Shaders use
+     * Common/ShaderLib/Depth.glsllib to read the texture.
+     *
+     * @param reversed true if the depth texture is reversed (default is false)
+     */
+    public void setReversedDepthTexture(boolean reversed) {
+        if (reversed != reversedDepthTexture) {
+            reversedDepthTexture = reversed;
+            updateReversedDepth();
+        }
+    }
+
+    public boolean isReversedDepthTexture() {
+        return reversedDepthTexture;
+    }
+
+    /**
+     * Calculates how to turn a value d of the depth texture of the scene into the distance
+     * to the camera, measured along its direction: (X + Y * d) / (Z + W * d). Materials
+     * get this from the world parameter DepthToDistance, unless they are drawn with
+     * another camera.
+     *
+     * @param camera the camera that has rendered the depth texture (not null)
+     * @param store storage for the result (not null, modified)
+     * @return store
+     */
+    public Vector4f getDepthToDistance(Camera camera, Vector4f store) {
+        return UniformBindingManager.getDepthToDistance(camera, reversedDepthTexture, store);
+    }
+
+    private void updateReversedDepth() {
+        uniformBindingManager.setReversedDepth(reversedDepth, reversedDepthTexture);
+        if (projectionCam != null) {
+            setViewProjection(projectionCam, projectionOrtho);
         }
     }
 
@@ -1481,7 +1552,17 @@ public class RenderManager {
             pipeline.startRenderFrame(this);
         }
 
-        pipeline.pipelineRender(this, context, vp, tpf);
+        // A pass with reversed depth can render another view port, which must not inherit that.
+        boolean outerReversed = reversedDepth;
+        boolean outerReversedTexture = reversedDepthTexture;
+        setReversedDepth(false);
+        setReversedDepthTexture(false);
+        try {
+            pipeline.pipelineRender(this, context, vp, tpf);
+        } finally {
+            setReversedDepth(outerReversed);
+            setReversedDepthTexture(outerReversedTexture);
+        }
         context.endViewPortRender(this, vp);
     }
 

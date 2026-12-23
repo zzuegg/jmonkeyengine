@@ -15,7 +15,8 @@ import org.jmonkeyengine.games.jaime.player.PlayerBody;
  * "ride x z" rolls it from there, and "off x z" jumps off. "throw Kind" hits the nearest imp or porcupine with a small
  * ball. "stack" puts the ball in his hands onto the big one, "up x z" lets the snow monkey throw him to a place, and
  * "rise y x z" waits in the steam until he is so high and leaves it. "until thing" waits until a quest is
- * done, "race" goes down the mountain against Dash ("race slow" without the stripes), "melt .8" until the ball is that small, and "hunt thing" rolls the ball over imps until the quest is done.
+ * done, "race" goes down the mountain against Dash ("race slow" without the
+ * stripes, "race hop" over every ball, "race bump" into every ball), "melt .8" until the ball is that small, and "hunt thing" rolls the ball over imps until the quest is done.
  */
 final class FrostWords {
 
@@ -119,7 +120,7 @@ final class FrostWords {
                 TrayRace race = rules.getRace();
                 boolean over = race.isOver() && n > 120;
                 if (!over) {
-                    race.play(session, in, w.length < 2);
+                    race.play(session, in, w.length < 2 ? "" : w[1]);
                 }
                 yield over;
             }

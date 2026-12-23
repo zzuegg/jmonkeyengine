@@ -1,0 +1,33 @@
+MaterialDef Probe Light {
+
+    MaterialParameters {
+        // What the probes see. See ProbeBatch.
+        Texture2D SurfaceColor
+        Texture2D SurfaceNormal
+        Texture2D SurfaceEmission
+        Texture2D SurfaceDistance
+
+        Texture2D IlluminationMap
+        Texture2D IlluminationDistance
+        Vector4Array IlluminationData
+
+        Int SkyMode
+        Vector3 SkyColor
+        Texture2D SkyMap
+        Vector3Array SkyCoefficients
+
+        Vector3 SunDirection
+        Vector3 SunColor
+        Texture2D SunShadowMap
+        Vector4Array SunShadowAxes
+        Vector3 SunShadowTiles
+
+        Texture2D LampTexture -LINEAR
+        Int LampCount
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/FrameGraph/ProbeTile.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/ProbeLight.frag
+    }
+}

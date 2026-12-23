@@ -40,7 +40,10 @@ MaterialDef GPU Particle Simulation {
         Texture2D DepthTexture -LINEAR
         Int NumSamplesDepth
         Matrix4 SimToClip
-        Matrix4 ClipToSim
+        Matrix4 ViewToSim
+        Matrix4 DepthProjection
+        // See Common/ShaderLib/Depth.glsllib
+        Vector4 DepthToDistance
         Vector3 SimCamera
         // radius, bounce, friction, thickness
         Vector4 Collision
