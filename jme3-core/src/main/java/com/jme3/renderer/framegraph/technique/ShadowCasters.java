@@ -31,14 +31,9 @@
  */
 package com.jme3.renderer.framegraph.technique;
 
-import com.jme3.anim.MorphControl;
-import com.jme3.anim.SkinningControl;
-import com.jme3.animation.SkeletonControl;
 import com.jme3.bounding.BoundingBox;
 import com.jme3.bounding.BoundingSphere;
 import com.jme3.bounding.BoundingVolume;
-import com.jme3.material.Material;
-import com.jme3.math.Matrix4f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
@@ -47,18 +42,11 @@ import com.jme3.renderer.queue.GeometryList;
 import com.jme3.renderer.queue.OpaqueComparator;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
-import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
-import com.jme3.scene.VertexBuffer;
-import com.jme3.scene.control.Control;
-import com.jme3.scene.instancing.InstancedGeometry;
 import com.jme3.util.SafeArrayList;
 import com.jme3.util.TempVars;
-import java.util.IdentityHashMap;
-import java.util.Iterator;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Finds the objects that cast shadows into each cascade of {@link CascadedSunShadows}, and
@@ -69,18 +57,6 @@ final class ShadowCasters {
     /** How many frames an object must stay the same to count as static. */
     static final int STILL_FRAMES = 20;
 
-    /** What an object looked like in the previous frame. */
-    private static final class History {
-        final Matrix4f transform = new Matrix4f();
-        Mesh mesh;
-        Material material;
-        int lod;
-        int stillFrames;
-        /** Different for each object and each of its states. */
-        long state;
-        long seen;
-    }
-
     /** Objects that move, or all objects if none are cached. */
     final GeometryList[] moving = new GeometryList[SunShadows.MAX_CASCADES];
     final GeometryList[] still = new GeometryList[SunShadows.MAX_CASCADES];
@@ -89,9 +65,7 @@ final class ShadowCasters {
     /** The depth of the object closest to the sun. */
     double nearest;
 
-    private final Map<Geometry, History> histories = new IdentityHashMap<>();
-    private long nextState = 1;
-    private long frame;
+    private final CasterHistory history = new CasterHistory(1);
     private ShadowCascades cascades;
     private boolean findStill;
     private RenderManager renderManager;
@@ -123,20 +97,15 @@ final class ShadowCasters {
         this.findStill = findStill;
         clear();
         nearest = Double.POSITIVE_INFINITY;
-        frame++;
+        history.beginFrame();
         List<Spatial> scenes = viewPort.getScenes();
         for (int i = 0; i < scenes.size(); i++) {
             collect(scenes.get(i));
         }
-        if (!findStill) {
-            histories.clear();
+        if (findStill) {
+            history.endFrame();
         } else {
-            Iterator<History> iterator = histories.values().iterator();
-            while (iterator.hasNext()) {
-                if (iterator.next().seen != frame) {
-                    iterator.remove();
-                }
-            }
+            history.clear();
         }
         this.viewPort = null;
     }
@@ -156,7 +125,7 @@ final class ShadowCasters {
      * Makes all objects count as changed.
      */
     void forgetHistory() {
-        histories.clear();
+        history.clear();
     }
 
     private void collect(Spatial spatial) {
@@ -185,7 +154,7 @@ final class ShadowCasters {
 
     private void add(Geometry geometry, boolean bounded) {
         boolean used = false;
-        History history = null;
+        CasterHistory.Entry entry = null;
         for (int i = 0; i < cascades.count; i++) {
             // Something smaller than half a texel only causes flicker.
             if (bounded && (!touches(i) || Math.max(extentX, extentY) < cascades.texelSize[i] * 0.25)) {
@@ -193,89 +162,21 @@ final class ShadowCasters {
             }
             if (!used) {
                 used = true;
-                updateDeformation(geometry);
+                CasterHistory.updateDeformation(geometry, renderManager, viewPort);
                 if (findStill) {
-                    history = updateHistory(geometry);
+                    entry = history.update(geometry);
                 }
                 if (bounded) {
                     nearest = Math.min(nearest, z - extentZ);
                 }
             }
-            if (history != null && history.stillFrames >= STILL_FRAMES) {
+            if (entry != null && entry.stillFrames >= STILL_FRAMES) {
                 still[i].add(geometry);
-                stillState[i] += scramble(history.state);
+                stillState[i] += CasterHistory.scramble(entry.state);
             } else {
                 moving[i].add(geometry);
             }
         }
-    }
-
-    /** Spreads the bits, so that sums of different sets differ. */
-    private static long scramble(long value) {
-        value = (value ^ value >>> 30) * 0xbf58476d1ce4e5b9L;
-        value = (value ^ value >>> 27) * 0x94d049bb133111ebL;
-        return value ^ value >>> 31;
-    }
-
-    /**
-     * The controls that deform a mesh wait until a view shows it. This also runs them for
-     * models outside of the view.
-     */
-    private void updateDeformation(Geometry geometry) {
-        for (Spatial s = geometry; s != null; s = s.getParent()) {
-            for (int i = 0; i < s.getNumControls(); i++) {
-                Control control = s.getControl(i);
-                if (control instanceof SkinningControl || control instanceof MorphControl
-                        || control instanceof SkeletonControl) {
-                    control.render(renderManager, viewPort);
-                }
-            }
-        }
-    }
-
-    private History updateHistory(Geometry geometry) {
-        if (!canBeStill(geometry)) {
-            return null;
-        }
-        History history = histories.get(geometry);
-        if (history == null) {
-            history = new History();
-            histories.put(geometry, history);
-        }
-        Matrix4f transform = geometry.getWorldMatrix();
-        if (history.seen != frame - 1 || history.mesh != geometry.getMesh()
-                || history.material != geometry.getMaterial() || history.lod != geometry.getLodLevel()
-                || !history.transform.equals(transform) || hasNewData(geometry.getMesh())) {
-            history.mesh = geometry.getMesh();
-            history.material = geometry.getMaterial();
-            history.lod = geometry.getLodLevel();
-            history.transform.set(transform);
-            history.stillFrames = 0;
-            history.state = nextState++;
-        } else {
-            history.stillFrames++;
-        }
-        history.seen = frame;
-        return history;
-    }
-
-    private static boolean canBeStill(Geometry geometry) {
-        Mesh mesh = geometry.getMesh();
-        if (geometry instanceof InstancedGeometry || mesh.isAnimated() || mesh.hasMorphTargets()
-                || geometry.getWorldMatParamOverrides().size() > 0) {
-            return false;
-        }
-        VertexBuffer position = mesh.getBuffer(VertexBuffer.Type.Position);
-        return position != null && position.getUsage() != VertexBuffer.Usage.Stream;
-    }
-
-    private static boolean hasNewData(Mesh mesh) {
-        for (VertexBuffer buffer : mesh.getBufferList().getArray()) {
-            if (buffer.isUpdateNeeded()) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /**

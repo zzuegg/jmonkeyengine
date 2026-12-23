@@ -26,6 +26,9 @@ uniform mat4 g_ViewProjectionMatrix;
 
 #ifdef CLUSTERED_LIGHTS
     #import "Common/ShaderLib/ClusteredLights.glsllib"
+    #ifdef LAMP_SHADOWS
+        #import "Common/ShaderLib/LampShadows.glsllib"
+    #endif
 #endif
 
 #ifdef USE_FOG
@@ -67,7 +70,18 @@ void main(){
                 vec4 lightData0;
                 vec4 lightData1;
                 vec4 lightData2;
-                ClusteredLights_read(ClusteredLights_getIndex(lights, i), lightData0, lightData1, lightData2);
+                int shadowMap;
+                ClusteredLights_read(ClusteredLights_getIndex(lights, i), lightData0, lightData1, lightData2,
+                        shadowMap);
+                #ifdef LAMP_SHADOWS
+                    vec3 fromLight = wpos - lightData1.xyz;
+                    if (shadowMap > 0) {
+                        if (dot(fromLight, surface.normal) >= 0.0 || length(fromLight) * lightData1.w >= 1.0) {
+                            continue;
+                        }
+                        lightData0.rgb *= LampShadows_getLight(shadowMap, fromLight, surface.geometryNormal, 0.0);
+                    }
+                #endif
                 PBRLightingUtils_computeDirectLightContribution(lightData0, lightData1, lightData2, surface);
             }
         }

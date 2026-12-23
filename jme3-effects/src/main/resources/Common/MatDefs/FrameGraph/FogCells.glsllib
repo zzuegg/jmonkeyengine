@@ -65,17 +65,22 @@ vec3 FogCells_getPosition(vec3 position) {
         return inside;
     }
 
-    /** Tests whether a lamp near a position in view space has moved or changed since the last frame. */
-    bool FogCells_isChanging(vec3 position) {
+    /**
+     * Tests whether a lamp near a position in view space has changed since the last frame.
+     * Returns 0 if not, 1 if only the shadows of lamps have, and 2 if a lamp itself has.
+     */
+    int FogCells_getChange(vec3 position) {
+        int change = 0;
         #ifdef CHANGES
             for (int i = 0; i < CHANGES; i++) {
                 vec3 toCenter = position - m_Changes[i].xyz;
                 if (dot(toCenter, toCenter) < m_Changes[i].w * m_Changes[i].w) {
-                    return true;
+                    // Negative radii are for shadows.
+                    change = max(change, m_Changes[i].w < 0.0 ? 1 : 2);
                 }
             }
         #endif
-        return false;
+        return change;
     }
 #endif
 
