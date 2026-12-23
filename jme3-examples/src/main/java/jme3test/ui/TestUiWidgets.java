@@ -182,7 +182,8 @@ public class TestUiWidgets extends SimpleApplication {
         ColorPicker picker = new ColorPicker(new ColorRGBA(0.3f, 0.7f, 0.4f, 1));
         return new UiElement().css("flex-direction: row; gap: 16px; padding: 16px; align-items: start")
                 .add(choices, text, new UiElement().css("gap: 16px")
-                        .add(card("Color", picker), card("Date and time", new DateTimeField(LocalDateTime.now()))));
+                        .add(card("Color", picker).css("flex: none"),
+                                card("Date and time", new DateTimeField(LocalDateTime.now())).css("flex: none")));
     }
 
     // --------------------------------------------------------------- lists
