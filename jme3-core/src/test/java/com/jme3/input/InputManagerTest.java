@@ -204,6 +204,57 @@ public class InputManagerTest {
     }
 
     @Test
+    public void consumedKeyReleaseStillReleasesTheMapping() {
+        inputManager.addMapping("Walk", new KeyTrigger(KeyInput.KEY_W));
+        inputManager.addListener(recordAction, "Walk");
+        inputManager.addListener(recordAnalog, "Walk");
+        keyAt(0, true);
+        frame(10);
+
+        ConsumeAll ui = new ConsumeAll();
+        inputManager.addRawInputListener(ui);
+        keyAt(0, false);
+        frame(10);
+        analogSum = 0;
+        frame(10);
+
+        assertEquals(Arrays.asList("Walk+", "Walk-"), actions);
+        assertEquals(0f, analogSum, TOLERANCE);
+    }
+
+    @Test
+    public void consumedKeyPressAndReleaseStayHidden() {
+        inputManager.addMapping("Walk", new KeyTrigger(KeyInput.KEY_W));
+        inputManager.addListener(recordAction, "Walk");
+        inputManager.addRawInputListener(new ConsumeAll());
+
+        keyAt(0, true);
+        frame(10);
+        keyAt(0, false);
+        frame(10);
+
+        assertEquals(Collections.emptyList(), actions);
+    }
+
+    @Test
+    public void consumedAxisEventReturnsTheMappingToNeutral() {
+        inputManager.addMapping("Move", new JoyAxisTrigger(0, 0, false));
+        inputManager.addListener(recordAction, "Move");
+        inputManager.addListener(recordAnalog, "Move");
+        axis(1f);
+        frame(10);
+
+        inputManager.addRawInputListener(new ConsumeAll());
+        axis(0.9f);
+        frame(10);
+        analogSum = 0;
+        frame(10);
+
+        assertEquals(Arrays.asList("Move+", "Move-"), actions);
+        assertEquals(0f, analogSum, TOLERANCE);
+    }
+
+    @Test
     public void listenersMayRemoveMappingsWhileBeingCalled() {
         KeyTrigger w = new KeyTrigger(KeyInput.KEY_W);
         String[] names = {"A", "B", "C", "D"};

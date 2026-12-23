@@ -292,6 +292,16 @@ public class InputManager implements RawInputListener {
     }
 
     /**
+     * Releases a button which a binding still sees as pressed.
+     */
+    private void releaseButton(int hash, long time) {
+        if (pressedButtons.containsKey(hash)) {
+            invokeActions(hash, false);
+            invokeTimedActions(hash, time, false);
+        }
+    }
+
+    /**
      * Releases a joystick axis direction which a binding still sees as pressed.
      */
     private void releaseAxis(int hash) {
@@ -871,6 +881,35 @@ public class InputManager implements RawInputListener {
         }
     }
 
+    /**
+     * Keeps bindings from getting stuck if a raw listener consumes the release
+     * of something that the bindings saw pressed.
+     */
+    private void releaseConsumed(InputEvent event) {
+        if (event instanceof KeyInputEvent) {
+            KeyInputEvent evt = (KeyInputEvent) event;
+            if (evt.isReleased()) {
+                releaseButton(KeyTrigger.keyHash(evt.getKeyCode()), evt.getTime());
+            }
+        } else if (event instanceof MouseButtonEvent) {
+            MouseButtonEvent evt = (MouseButtonEvent) event;
+            if (evt.isReleased()) {
+                releaseButton(MouseButtonTrigger.mouseButtonHash(evt.getButtonIndex()), evt.getTime());
+            }
+        } else if (event instanceof JoyButtonEvent) {
+            JoyButtonEvent evt = (JoyButtonEvent) event;
+            if (!evt.isPressed()) {
+                releaseButton(JoyButtonTrigger.joyButtonHash(evt.getJoyIndex(), evt.getButtonIndex()),
+                        evt.getTime());
+            }
+        } else if (event instanceof JoyAxisEvent) {
+            // Whoever consumed the event took over the axis.
+            JoyAxisEvent evt = (JoyAxisEvent) event;
+            releaseAxis(JoyAxisTrigger.joyAxisHash(evt.getJoyIndex(), evt.getAxisIndex(), true));
+            releaseAxis(JoyAxisTrigger.joyAxisHash(evt.getJoyIndex(), evt.getAxisIndex(), false));
+        }
+    }
+
     private void processQueue() {
         int queueSize = inputQueue.size();
         RawInputListener[] array = rawListeners.getArray(); 
@@ -907,6 +946,7 @@ public class InputManager implements RawInputListener {
         for (int i = 0; i < queueSize; i++) {
             InputEvent event = inputQueue.get(i);
             if (event.isConsumed()) {
+                releaseConsumed(event);
                 continue;
             }
 
