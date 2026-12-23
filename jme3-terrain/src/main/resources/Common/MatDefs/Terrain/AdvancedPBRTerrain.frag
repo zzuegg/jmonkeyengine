@@ -25,6 +25,10 @@ uniform vec3 g_CameraPosition;
     uniform int m_DebugValuesMode;
 #endif
 
+#ifdef DISCARD_ALPHA
+    uniform float m_AlphaDiscardThreshold;
+#endif
+
 #ifdef USE_FOG
     #import "Common/ShaderLib/MaterialFog.glsllib"
 #endif

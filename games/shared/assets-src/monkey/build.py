@@ -8,6 +8,7 @@ import json
 import multiprocessing
 import os
 import numpy as np
+import abilities
 import textures
 from rig import INDEX, NAMES, PARENT, flipped
 from sdf import mesh, occlusion, tight_box
@@ -147,7 +148,7 @@ class Export:
 
     def animations(self):
         g, m, out = self.g, self.m, []
-        for name, clip in {**CLIPS, **m.clips()}.items():
+        for name, clip in {**CLIPS, **m.clips(), **abilities.clips(m.name)}.items():
             posture = None if name in m.own_posture() or name.startswith("Kart_") else m.posture()
             times, rot, hip = track(clip, m.rig, posture, m.kart_scale * m.size, m.size)
             full = g.add(f4(times), "SCALAR", None, True)

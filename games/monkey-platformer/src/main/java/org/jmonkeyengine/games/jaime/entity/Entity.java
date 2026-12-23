@@ -23,6 +23,20 @@ public abstract class Entity {
         // most things do not care
     }
 
+    /**
+     * Something heavy flew into it, such as a bowled shell. Returns true if it was hit.
+     *
+     * @param push the speed that it gives to what it hits
+     */
+    public boolean hit(Session session, Vector3f push) {
+        return false;
+    }
+
+    /** The place that has to be hit. */
+    public Vector3f getMiddle() {
+        return node.getLocalTranslation();
+    }
+
     public void remove() {
         removed = true;
         node.removeFromParent();

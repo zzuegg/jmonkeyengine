@@ -1,0 +1,69 @@
+// Shape of the cloud layer. Lengths are in kilometers.
+#ifndef __CLOUDS_GLSLLIB__
+#define __CLOUDS_GLSLLIB__
+
+uniform sampler3D m_ShapeNoise;
+uniform sampler3D m_DetailNoise;
+uniform sampler2D m_WeatherMap;
+// x: altitude of the base, y: thickness
+uniform vec2 m_CloudLayer;
+// x: coverage, y: flat 0 to towering 1, z: extinction per kilometer, w: strength of the fine detail
+uniform vec4 m_CloudShape;
+// Position of the camera within the tiling noise, which drifts with the wind
+uniform vec3 m_CloudOrigin;
+// Tiles per kilometer. x: weather, y: shape, z: detail
+uniform vec3 m_CloudFrequency;
+
+float Clouds_remap(float value, float low, float high) {
+    return clamp((value - low) / max(high - low, 1.0e-4), 0.0, 1.0);
+}
+
+// Extinction per kilometer at a position relative to the camera.
+// lod: level of the noise textures, which also fades out the detail. Below 0, close clouds get finer detail.
+float Clouds_extinction(vec3 offset, float altitude, float lod) {
+    float height = (altitude - m_CloudLayer.x) / m_CloudLayer.y;
+    if (height <= 0.0 || height >= 1.0) {
+        return 0.0;
+    }
+    vec3 position = vec3(m_CloudOrigin.x + offset.x, altitude, m_CloudOrigin.z + offset.z);
+    vec2 weather = textureLod(m_WeatherMap, position.xz * m_CloudFrequency.x, 0.0).xy;
+    // A coverage of 1 closes the sky and 0 clears it.
+    float coverage = clamp((weather.x - 1.0 + m_CloudShape.x * 1.25) * 2.5, 0.0, 1.0);
+    if (coverage <= 0.0) {
+        return 0.0;
+    }
+
+    // Flat bases and round tops. Thin cover does not grow tall.
+    float top = mix(0.2, 1.0, m_CloudShape.y * mix(0.4, 1.0, weather.y)) * mix(0.45, 1.0, coverage);
+    float relative = height / top;
+    float profile = smoothstep(0.0, 0.12, relative) * (1.0 - smoothstep(0.35, 1.0, relative));
+    if (profile <= 0.0) {
+        return 0.0;
+    }
+
+    float shape = textureLod(m_ShapeNoise, position * m_CloudFrequency.y, max(lod, 0.0)).r;
+    float density = Clouds_remap(shape * mix(0.6, 1.0, profile) * step(1.0e-3, profile), 1.0 - 0.72 * coverage * profile, 1.0);
+    if (density <= 0.0) {
+        return 0.0;
+    }
+    float detailWeight = m_CloudShape.w * clamp(1.0 - 0.5 * lod, 0.0, 1.0);
+    float fineWeight = clamp(-1.0 - lod, 0.0, 1.0);
+    if (detailWeight > 0.0) {
+        float detail = textureLod(m_DetailNoise, position * m_CloudFrequency.z, max(lod, 0.0)).r;
+        if (fineWeight > 0.0) {
+            // An offset, so that the two copies of the noise do not line up
+            float fine = textureLod(m_DetailNoise, position * m_CloudFrequency.z * 4.0 + 0.37, 0.0).r;
+            detail = clamp(detail + (fine - 0.5) * 0.6 * fineWeight, 0.0, 1.0);
+        }
+        // Wisps at the base turn into billows further up.
+        detail = mix(1.0 - detail, detail, clamp(relative * 5.0, 0.0, 1.0));
+        density = Clouds_remap(density, (1.0 - detail) * detailWeight, 1.0);
+    }
+    // Clouds have clear outlines, because droplets evaporate quickly in dry air.
+    density = 1.0 - (1.0 - density) * (1.0 - density);
+    density *= density * (3.0 - 2.0 * density);
+    // Droplets grow with the altitude above the base.
+    return density * m_CloudShape.z * mix(0.4, 1.4, clamp(relative, 0.0, 1.0));
+}
+
+#endif

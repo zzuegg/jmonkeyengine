@@ -4,9 +4,6 @@ import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
-import com.jme3.renderer.queue.RenderQueue.ShadowMode;
-import com.jme3.scene.Node;
-import com.jme3.scene.Spatial;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.Sounds;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
@@ -35,13 +32,9 @@ public final class Crab extends Entity {
     private float moodTime;
     private float walked;
     private boolean squashed;
+    private Vector3f beatenAt;
 
-    private final Spatial body;
-    private final Spatial[] legs = new Spatial[6];
-    private final Spatial[] claws = new Spatial[2];
-    private final Spatial[] jaws = new Spatial[2];
-    private final Spatial[] eyes = new Spatial[2];
-    private final Vector3f bodyRest;
+    private final CrabPuppet puppet;
     private final Quaternion q = new Quaternion();
 
     public Crab(Session session, Vector3f at, float range) {
@@ -49,20 +42,8 @@ public final class Crab extends Entity {
         position = at.clone();
         previous.set(at);
         this.range = range;
-        Node model = (Node) session.getAssets().loadModel("Models/Crab/Crab.gltf");
-        model.setShadowMode(ShadowMode.CastAndReceive);
-        node.attachChild(model);
-        body = model.getChild("Body");
-        bodyRest = body.getLocalTranslation().clone();
-        for (int s = 0; s < 2; s++) {
-            String side = s == 0 ? "L" : "R";
-            claws[s] = model.getChild("Claw" + side);
-            jaws[s] = model.getChild("Claw" + side + "Jaw");
-            eyes[s] = model.getChild("Eye" + side);
-            for (int i = 0; i < 3; i++) {
-                legs[s * 3 + i] = model.getChild("Leg" + side + i);
-            }
-        }
+        puppet = new CrabPuppet(session.getAssets());
+        node.attachChild(puppet.getModel());
         facing = session.random() * FastMath.TWO_PI;
         chooseGoal(session);
     }
@@ -96,7 +77,9 @@ public final class Crab extends Entity {
                 position.addLocal(velocity.x * dt, velocity.y * dt, velocity.z * dt);
                 if (moodTime > (squashed ? .45f : .8f)) {
                     session.getEffects().dust(position.add(0, .3f, 0), 10, 1.6f, new ColorRGBA(.95f, .9f, .8f, .9f));
-                    session.dropMangoes(position.add(0, .5f, 0), 3);
+                    // the crab itself falls out of the world, but not what it leaves
+                    session.dropMangoes(beatenAt.add(0, .5f, 0), 3);
+                    session.add(new Shell(session, beatenAt.add(0, .1f, 0), false));
                     remove();
                 }
                 return;
@@ -216,8 +199,19 @@ public final class Crab extends Entity {
         }
     }
 
+    @Override
+    public boolean hit(Session session, Vector3f push) {
+        if (mood == Mood.BEATEN) {
+            return false;
+        }
+        beat(session);
+        velocity.set(push);
+        return true;
+    }
+
     private void beat(Session session) {
         set(Mood.BEATEN);
+        beatenAt = position.clone();
         session.getEffects().sparks(position.add(0, .6f, 0), 10, 4, new ColorRGBA(1, .9f, .5f, 1));
         session.getSounds().play(Sounds.Id.BONK, position);
     }
@@ -226,26 +220,13 @@ public final class Crab extends Entity {
     public void show(Session session, float alpha, float tpf) {
         node.setLocalTranslation(new Vector3f().interpolateLocal(previous, position, alpha));
         node.setLocalRotation(q.fromAngleAxis(facing, Vector3f.UNIT_Y));
-        float t = session.getTime();
-        boolean angry = mood == Mood.RUSH || mood == Mood.STARTLED;
-        float pace = walked * (mood == Mood.RUSH ? 5 : 9);
-        for (int i = 0; i < 6; i++) {
-            float ph = pace + i * 2.1f;
-            float side = i < 3 ? 1 : -1;
-            legs[i].setLocalRotation(new Quaternion().fromAngles(0, .35f * FastMath.sin(ph), side * .28f * Math.max(0, FastMath.cos(ph))));
-        }
-        float bob = mood == Mood.TIRED ? .02f * FastMath.sin(t * 9) - .06f : .025f * FastMath.sin(pace * 2);
-        body.setLocalTranslation(bodyRest.x, bodyRest.y + bob, bodyRest.z);
-        body.setLocalRotation(new Quaternion().fromAngles(mood == Mood.RUSH ? -.16f : 0, 0, .06f * FastMath.sin(pace)));
-        for (int s = 0; s < 2; s++) {
-            float side = s == 0 ? 1 : -1;
-            float raise = angry ? -.75f + .2f * FastMath.sin(t * 14 + s) : mood == Mood.TIRED ? .25f : -.1f + .07f * FastMath.sin(t * 2 + s);
-            claws[s].setLocalRotation(new Quaternion().fromAngles(raise, side * -.25f, 0));
-            float snap = angry ? .35f + .35f * FastMath.sin(t * 22 + s * 2) : .12f;
-            jaws[s].setLocalRotation(new Quaternion().fromAngles(snap, 0, 0));
-            eyes[s].setLocalRotation(new Quaternion().fromAngles(.08f * FastMath.sin(t * 1.7f + s), 0,
-                    side * (mood == Mood.TIRED ? -.35f : -.05f + .06f * FastMath.sin(t * 2.3f + s))));
-        }
+        CrabPuppet.Mood shown = switch (mood) {
+            case RUSH -> CrabPuppet.Mood.RUSHING;
+            case STARTLED -> CrabPuppet.Mood.ANGRY;
+            case TIRED -> CrabPuppet.Mood.TIRED;
+            default -> CrabPuppet.Mood.CALM;
+        };
+        puppet.show(shown, walked, session.getTime());
         if (mood == Mood.BEATEN) {
             if (squashed) {
                 float k = FastMath.clamp(moodTime / .08f, 0, 1);

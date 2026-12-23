@@ -23,6 +23,7 @@ import javax.imageio.ImageIO;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageOutputStream;
+import org.jmonkeyengine.games.jaime.ui.GameUi;
 
 /**
  * Lets a script play and saves what it sees, at a fixed frame rate no matter how slow the computer is.
@@ -58,7 +59,7 @@ public final class Film extends SimpleApplication {
         this.fps = fps;
         this.out = out;
         Script script = new Script(plan);
-        state = new GameState(level, in -> script.play(state().getSession(), state().getCamera().getYaw(), in));
+        state = GameState.script(level, in -> script.play(state().getSession(), in));
     }
 
     private GameState state() {
@@ -107,6 +108,7 @@ public final class Film extends SimpleApplication {
         setDisplayFps(false);
         setDisplayStatView(false);
         flyCam.setEnabled(false);
+        stateManager.attach(new GameUi());
         stateManager.attach(state);
         pixels = BufferUtils.createByteBuffer(cam.getWidth() * cam.getHeight() * 4);
         // The default framebuffer holds linear colors that are only converted on their way to the window.

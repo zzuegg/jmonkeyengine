@@ -6,31 +6,31 @@ import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.world.CollisionWorld;
 
 /** The feet of a creature: walks over the ground, along walls, and never off an edge. */
-final class Walker {
+public final class Walker {
 
     private static final Vector3f DOWN = new Vector3f(0, -1, 0);
 
-    final Vector3f position;
-    final Vector3f previous = new Vector3f();
-    float facing;
-    float fall;
+    public final Vector3f position;
+    public final Vector3f previous = new Vector3f();
+    public float facing;
+    public float fall;
     private final float size;
     private boolean stopped;
 
-    Walker(Vector3f at, float size) {
+    public Walker(Vector3f at, float size) {
         position = at.clone();
         previous.set(at);
         this.size = size;
     }
 
     /** Turns towards a direction. Returns how far it still is, in radians. */
-    float turn(float x, float z, float rate, float dt) {
+    public float turn(float x, float z, float rate, float dt) {
         float diff = FastMath.normalize(FastMath.atan2(x, z) - facing, -FastMath.PI, FastMath.PI);
         facing += FastMath.clamp(diff, -rate * dt, rate * dt);
         return Math.abs(diff);
     }
 
-    void walk(Session session, float speed, float dt) {
+    public void walk(Session session, float speed, float dt) {
         previous.set(position);
         stopped = false;
         CollisionWorld world = session.getLevel().getWorld();
@@ -52,11 +52,11 @@ final class Walker {
     }
 
     /** True if a wall or an edge was in the way of the last step. */
-    boolean isStopped() {
+    public boolean isStopped() {
         return stopped;
     }
 
-    boolean isOnGround() {
+    public boolean isOnGround() {
         return fall == 0;
     }
 }

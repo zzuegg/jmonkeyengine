@@ -392,6 +392,7 @@ public class AnimationGraphControl extends AbstractControl implements ParallelCo
         Spatial armatureSpatial = skinningControl == null ? spatial : skinningControl.getSpatial();
         boolean moving = applyingRootMotion && rootMotionJoint != null;
         context.setPlacement(spatial, armatureSpatial, moving);
+        context.setFrameTime(tpf);
         root.update(context, tpf * speed, 1f);
         root.evaluate(context, pose);
         context.getLayout().apply(pose);

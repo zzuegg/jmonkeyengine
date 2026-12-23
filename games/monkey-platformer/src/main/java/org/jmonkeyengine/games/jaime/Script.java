@@ -7,6 +7,7 @@ import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.player.Ability;
 import org.jmonkeyengine.games.jaime.player.Move;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
+import org.jmonkeyengine.games.jaime.world.Level;
 
 /**
  * Plays instead of a person: goes through a list of places and moves, separated by semicolons. Works with and without
@@ -18,7 +19,6 @@ public final class Script {
     private int at;
     private float wait;
     private int presses;
-    private float yaw;
     private boolean failed;
 
     /** @param plan for example "go 0 6; jump 4 8; wait .5" */
@@ -27,9 +27,8 @@ public final class Script {
     }
 
     /** Fills in what the player does in the next step. */
-    public void play(Session session, float cameraYaw, InputFrame in) {
+    public void play(Session session, InputFrame in) {
         in.clear();
-        yaw = cameraYaw;
         PlayerBody body = session.getPlayer();
         wait += Session.STEP;
         if (at >= plan.length) {
@@ -38,20 +37,20 @@ public final class Script {
         String[] w = plan[at].split("\\s+");
         boolean done = switch (w[0]) {
             case "wait" -> wait >= f(w, 1);
-            case "go" -> go(in, body, f(w, 1), f(w, 2), 1);
-            case "walk" -> go(in, body, f(w, 1), f(w, 2), .35f);
+            case "go" -> steer(session, in, f(w, 1), f(w, 2), 1);
+            case "walk" -> steer(session, in, f(w, 1), f(w, 2), .35f);
             case "jump", "hop" -> {                              // jump x z: jumps towards a place until he lands
                 in.jump = presses == 0;
                 in.jumpHeld = w[0].equals("jump");
                 presses++;
-                go(in, body, f(w, 1), f(w, 2), 1);
+                steer(session, in, f(w, 1), f(w, 2), 1);
                 yield presses > 5 && body.isGrounded();
             }
             case "long" -> {
                 in.crouchHeld = presses < 4;
                 in.jump = presses == 1;
                 presses++;
-                go(in, body, f(w, 1), f(w, 2), 1);
+                steer(session, in, f(w, 1), f(w, 2), 1);
                 yield presses > 5 && body.isGrounded();
             }
             case "flip" -> {
@@ -60,7 +59,7 @@ public final class Script {
                 in.jumpHeld = true;
                 presses++;
                 if (presses > 14) {
-                    go(in, body, f(w, 1), f(w, 2), 1);
+                    steer(session, in, f(w, 1), f(w, 2), 1);
                 }
                 yield presses > 14 && body.isGrounded();
             }
@@ -79,6 +78,31 @@ public final class Script {
                 in.jump = body.getVelocity().length() < 7;
                 yield flat < 1 || body.isGrounded();
             }
+            case "at" -> {                                       // at x y z: puts him somewhere
+                body.place(new Vector3f(f(w, 1), f(w, 2), f(w, 3)), body.getFacing());
+                yield true;
+            }
+            case "rings" -> {                                    // rings group: flies through all rings of a group in order
+                body.wear(Ability.LANTERN_WINGS);
+                Level.Marker next = null;
+                for (Level.Marker m : session.getLevel().getMarkers()) {
+                    if (m.kind().equals("ring") && m.text("group", "").equals(w[1])
+                            && (int) m.number("order", 0) == session.getQuests().getDone(w[1]) + 1) {
+                        next = m;
+                    }
+                }
+                if (next == null) {
+                    yield true;
+                }
+                wait = 0;
+                Vector3f d = next.position().subtract(body.getPosition()).subtractLocal(0, .5f, 0);
+                float turn = FastMath.normalize(FastMath.atan2(d.x, d.z) - body.getFacing(), -FastMath.PI, FastMath.PI);
+                float climb = FastMath.atan2(d.y, FastMath.sqrt(d.x * d.x + d.z * d.z));
+                in.moveX = FastMath.clamp(-turn * 2.5f, -1, 1);
+                in.moveY = FastMath.clamp((-.09f - climb) / .9f, -1, 1);
+                in.jump = presses++ % 30 == 29 && body.getGlow() > .15f && body.getVelocity().length() < 11 && climb > -.12f;
+                yield body.isGrounded() && presses > 90;
+            }
             case "chase" -> {                                    // chase Kind: runs after the nearest one and hits it
                 Entity prey = null;
                 for (Entity e : session.getEntities()) {
@@ -90,7 +114,7 @@ public final class Script {
                     yield true;
                 }
                 Vector3f there = prey.getNode().getLocalTranslation();
-                go(in, body, there.x, there.z, 1);
+                steer(session, in, there.x, there.z, 1);
                 in.attack = distance(prey, body) < 1.6f && presses++ % 20 == 0;
                 yield false;
             }
@@ -104,14 +128,14 @@ public final class Script {
             case "swing" -> {                                    // swing x z: catches a hook and jumps off towards a place
                 body.wear(Ability.TAIL_HOOK);
                 if (body.getMove() == Move.HOOKED) {
-                    go(in, body, f(w, 1), f(w, 2), 1);
+                    steer(session, in, f(w, 1), f(w, 2), 1);
                     float dx = f(w, 1) - body.getPosition().x;
                     float dz = f(w, 2) - body.getPosition().z;
                     Vector3f v = body.getVelocity();
                     in.jump = body.getMoveTime() > .5f && v.y > 2.5f && v.x * dx + v.z * dz > 0;
                     yield in.jump;
                 }
-                go(in, body, f(w, 1), f(w, 2), 1);
+                steer(session, in, f(w, 1), f(w, 2), 1);
                 in.ability = presses++ % 4 == 1;
                 yield false;
             }
@@ -126,12 +150,12 @@ public final class Script {
             case "hold" -> {                                     // hold x z seconds: uses the ability while moving
                 in.ability = presses++ == 0;
                 in.abilityHeld = true;
-                yield go(in, body, f(w, 1), f(w, 2), 1) || wait >= f(w, 3);
+                yield steer(session, in, f(w, 1), f(w, 2), 1) || wait >= f(w, 3);
             }
             case "hover" -> {                                    // hover x z: jumps and keeps the button down
                 in.jump = presses++ == 0;
                 in.jumpHeld = true;
-                go(in, body, f(w, 1), f(w, 2), 1);
+                steer(session, in, f(w, 1), f(w, 2), 1);
                 yield presses > 5 && body.isGrounded();
             }
             case "pound" -> {
@@ -157,7 +181,7 @@ public final class Script {
                 }
                 in.jump = body.isGrounded() && presses++ > 3;
                 in.jumpHeld = true;
-                go(in, body, f(w, 1), f(w, 2), 1);
+                steer(session, in, f(w, 1), f(w, 2), 1);
                 yield false;
             }
             default -> session.getRules().follow(session, w, in);
@@ -181,7 +205,10 @@ public final class Script {
         return Float.parseFloat(w[i]);
     }
 
-    private boolean go(InputFrame in, PlayerBody body, float x, float z, float effort) {
+    /** Holds the stick towards a place, less when he is close. Returns true, and does nothing, once he is there. */
+    public static boolean steer(Session session, InputFrame in, float x, float z, float effort) {
+        PlayerBody body = session.getPlayer();
+        float yaw = session.getCameraYaw();
         float dx = x - body.getPosition().x;
         float dz = z - body.getPosition().z;
         float d = FastMath.sqrt(dx * dx + dz * dz);

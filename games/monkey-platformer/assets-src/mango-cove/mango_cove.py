@@ -4,7 +4,9 @@ Usage: python mango_cove.py <resources directory of the platformer>
 Coordinates are Blender's (X east, Y north, Z up, metres). The writer turns them into Y up, so north is -Z in the game.
 
 Gameplay nodes carry glTF extras. "kind" is one of spawn, mango, lantern (id, name), crab (radius), platform (x, y, z,
-period), vine (length), checkpoint, sea (height), killzone (height) and light (radius, r, g, b).
+period), vine (length), checkpoint, sea (height), killzone (height), light (radius, r, g, b), splash (radius), glowflower,
+ring (group, order, radius), totem (group, order, height), chime (note), bandit (radius), toucan, snapvine,
+hook, shell, bell (group), tower (group, shells), bowler and magpie. A lantern with a group appears when that group is done.
 """
 import sys
 import time
@@ -44,7 +46,8 @@ TRAILS = [
 ]
 TREES = [dict(at=(28.0, -29.0), deck=5.6, scale=0.86, turn=0.4), dict(at=(37.0, -19.0), deck=7.2, scale=0.95, turn=2.1),
          dict(at=(44.0, -7.0), deck=9.4, scale=1.0, turn=3.9), dict(at=(40.5, 7.0), deck=11.6, scale=1.12, turn=5.0)]
-SKY_ISLANDS = [(24.5, 22.5, 25.0, 3.6), (30.0, 31.8, 26.3, 3.2), (46.0, 40.0, 29.0, 8.2)]
+SKY_ISLANDS = [(24.5, 22.5, 25.0, 3.6), (30.0, 31.8, 26.3, 3.2), (47.0, 41.3, 29.0, 9.6)]
+RUINS = (46.0, 40.0)
 STACK = [(10.0, -54.5, 1.2, 1.5), (14.2, -60.0, 1.5, 1.4), (19.0, -64.5, 2.6, 2.4), (22.0, -67.0, 6.3, 2.7)]
 
 _shore, _roll, _rough, _edge = waves(1), waves(2), waves(3), waves(4)
@@ -85,7 +88,7 @@ def height(x, y):
 
     slit, _ = polyline_distance(x, y, CANYON)
     s = np.clip((4.5 - x) / 14.0, 0, 1)
-    floor = 4.2 + 5.3 * smoothstep(0.80, 0.83, s)
+    floor = 2.95 + 0.7 * smoothstep(0.35, 0.8, s) + 5.85 * smoothstep(0.80, 0.83, s)  # level enough for a rolling shell
     h = h + (np.minimum(floor, h) - h) * smoothstep(1.95, 1.35, slit)
 
     d_ledge, z_ledge = polyline_distance(x, y, LEDGE)
@@ -207,7 +210,7 @@ class Level:
         return 0.0 if z is None else z
 
     def marker(self, kind, label, pos, turn=None, **extras):
-        if kind in ("mango", "lantern") and self.v.sample(np.array([pos], float))[0] < 0.25:
+        if kind in ("mango", "lantern", "ring", "chime", "hook") and self.v.sample(np.array([pos], float))[0] < 0.25:
             raise ValueError(f"{label} is inside the ground at {pos}")
         self.g.node(label, pos=pos, rot=turn, extras={"kind": kind, **extras})
 
@@ -326,6 +329,100 @@ def seabed(level):
 
 def between(value, low, high):
     return (value > low) & (value < high)
+
+
+# The flight around the island: x, y and height of the middle of every ring. Seen from above it runs against the clock:
+# the south beach, the village coast, up to the ruins, the north coast, and down to the waterfall.
+RINGS = [(8, -48, 6.5), (27, -48, 8.5), (45, -37, 11.5), (58, -21, 14.5), (64, -2, 18), (65, 18, 24), (60, 37, 31),
+         (45.5, 46.2, 32.3), (28, 51, 28.5), (8, 52, 24), (-13, 51, 20), (-34, 42, 15.5), (-43, 25, 11), (-35, 9, 7),
+         (-20, 7.2, 5)]
+
+
+def flight(level):
+    """Glow flowers, the ring course, totems, wind chimes, bandits and hooks."""
+    g = level.ground
+    for x, y in ((-10.5, -43.0), (4.6, 5.4), (50.6, 45.2)):
+        level.marker("glowflower", "glow flower", (x, y, g(x, y)))
+        level.keep_clear(x, y, 2.5)
+    points = np.array([(-10.5, -43.0, 5.0), *RINGS, (-9, 5, 4)], float)
+    for i, p in enumerate(points[1:-1]):
+        ahead = points[i + 2] - points[i]
+        level.marker("ring", f"ring {i + 1}", p, turn=np.arctan2(ahead[0], -ahead[1]), group="flight", order=i + 1, radius=2.2)
+    for p in ((-31, 8.5), (-26, 7.5), (-20, 7), (-14, 6), (-9, 5)):
+        level.keep_clear(*p, 3.5)
+    x, y = -10.5, 4.5
+    level.marker("lantern", "lantern flight", (x, y, g(x, y) + 0.95), id="flight", name="Wings over Mango Cove", group="flight")
+    level.prop("Cove/Arch", (45.5, 46.2, g(45.5, 46.2) - 0.15), np.arctan2(46.2 - 42, 45.5 - 57) + np.pi / 2, 1.9)
+    level.keep_clear(45.5, 46.2, 3)
+
+    # Three stone faces around the ruins. The order goes criss-cross, so that it has to be found by listening.
+    cx, cy = RUINS
+    for order, x, y in ((2, 40.2, 38.4), (1, 45.6, 33.4), (3, 52.4, 37.4)):
+        level.marker("totem", f"totem {order}", (x, y, g(x, y)), turn=np.arctan2(cx - x, -(cy - y)), group="echo", order=order,
+                     height=2.5)
+        level.keep_clear(x, y, 1.8)
+    level.marker("lantern", "lantern echo", (40.6, 43.0, g(40.6, 43.0) + 0.95), id="echo", name="The Echo of the Ruins", group="echo")
+    level.keep_clear(40.6, 43.0, 1.5)
+
+    # Chimes sound before they are seen: under the first tree house, in the canyon, behind the wreck, behind a rock on
+    # the north beach and in the darkest corner of the cave.
+    level.prop("Nature/RockLarge", (15.0, 42.6, g(15.0, 42.6) - 0.5), 1.0, 1.0)
+    level.keep_clear(15.0, 43.5, 3)
+    for note, (x, y, below) in enumerate(((31.6, -31.4, 5), (3.4, 28.8, 9), (-43.4, -31.2, 9), (15.2, 46.2, 9), (-23.0, 28.8, 5)), 1):
+        level.marker("chime", f"chime {note}", (x, y, max(g(x, y, below), -0.6) + 1.2), note=note)
+        level.keep_clear(x, y, 1.2)
+
+    for x, y in ((-45, -12), (-46.5, -4.2), (-47, 3.8), (-46.5, 11.8), (-45, 19.6)):  # over the mouth of the lagoon
+        level.marker("hook", "hook", (x, y, max(g(x, y), 0) + 6.5))
+
+
+def shells(level):
+    """The puzzles with crab shells: ring the bell at the end of the canyon, and build a tower of five."""
+    g = level.ground
+    a, b = np.array(CANYON[1], float), np.array(CANYON[2], float)
+    x, y = a + (b - a) * 0.58
+    top = g(x, y) + 1.75
+    level.prop("Cove/BellBeam", (x, y, top + 0.11), np.arctan2(b[1] - a[1], b[0] - a[0]) + np.pi / 2)
+    level.marker("bell", "bell", (x, y, top), turn=np.arctan2(b[0] - a[0], a[1] - b[1]), group="bell")
+
+    x, y = 20.0, -43.0
+    level.prop("Cove/TowerPost", (x, y, g(x, y)), 0.0)
+    level.marker("tower", "shell tower", (x, y, g(x, y) + 0.12), group="tower", shells=5)
+    level.keep_clear(x, y, 3.5)
+    level.marker("lantern", "lantern tower", (23.4, -42.0, g(23.4, -42.0) + 0.95), id="tower", name="The Tallest Tower", group="tower")
+    ring(level, (x, y), 2.7, 8)
+    for x, y in ((14.5, -44.5), (16.0, -40.0), (13.5, -41.0), (26.5, -41.0), (17.5, -45.4), (22.0, -39.0),  # for the tower
+                 (6.6, 27.2),  # at the canyon
+                 (8.5, -49.5), (-44, -3.5)):  # to ride over the water
+        level.marker("shell", "shell", (x, y, max(g(x, y), 0) + 0.02))
+        level.keep_clear(x, y, 1.0)
+
+
+def enemies(level):
+    """Everyone who gets in the way. The crabs on the beaches are placed with the mangoes."""
+    g = level.ground
+    for x, y in ((8.5, 30.0), (7.0, 33.0), (10.5, 33.5)):  # guards at the way into the canyon
+        level.marker("crab", "canyon guard", (x, y, g(x, y)), radius=2.0)
+        level.keep_clear(x, y, 1.6)
+    # A grove, and the two who think that it is theirs
+    for x, y, turn, scale in ((7.0, -29.5, 0.3, 1.0), (13.5, -34.0, 2.2, 0.9), (14.0, -28.0, 4.0, 1.05)):
+        level.prop("Nature/MangoTree", (x, y, g(x, y) - 0.1), turn, scale)
+        level.keep_clear(x, y, 2.4)
+    for x, y, radius in ((9.5, -33.5, 10.0), (16.5, -31.0, 10.0), (4, 47, 10.0)):
+        level.marker("bandit", "bandit", (x, y, g(x, y)), radius=radius)
+        level.keep_clear(x, y, 1.5)
+    level.marker("bowler", "bowler crab", (-36.5, -11.5, g(-36.5, -11.5)), turn=np.pi * 0.75)
+    for x, y in ((-34.5, -12.8), (-37.5, -9.0)):  # what it bowls
+        level.marker("shell", "shell", (x, y, g(x, y) + 0.02))
+    level.keep_clear(-36.5, -11.5, 6.0)
+    for x, y, turn in ((28.0, -40.6, -np.pi / 2), (11.0, -42.0, np.pi / 2)):  # near the shell tower
+        level.marker("magpie", "magpie crab", (x, y, g(x, y)), turn=turn)
+        level.keep_clear(x, y, 1.5)
+    for x, y in ((-7, -24), (-18, 27)):
+        level.marker("toucan", "toucan", (x, y, g(x, y) + 5))
+    for x, y in ((19.0, -23.2), (31.6, -4.5), (-19.4, -11.0), (26.8, 22.6)):  # beside the trails
+        level.marker("snapvine", "snapvine", (x, y, g(x, y)))
+        level.keep_clear(x, y, 2.0)
 
 
 def plants(level, rng):
@@ -457,7 +554,8 @@ def gameplay(level, rng):
 
     # Wall jump canyon
     end = (-8.7, 32.3)
-    level.marker("lantern", "lantern canyon", (*end, g(*end) + 0.95), id="canyon", name="Canyon Kick")
+    level.marker("lantern", "lantern canyon", (*end, g(*end) + 0.95), id="canyon", name="The Canyon Bell",
+                 group="bell")
     line(level, (2, 29.2), (-4, 30.8), 4)
     for z in (6.2, 7.8, 9.4):
         level.marker("mango", "mango", (-5.5, 31.3, z))
@@ -469,7 +567,7 @@ def gameplay(level, rng):
     level.prop("Cove/Wreck", (*at, z), turn)
     level.keep_clear(*at, 6)
     inside = np.array([*at, z]) + rot_z(turn) @ np.array([0.8, 0.9, 1.25])
-    level.marker("lantern", "lantern wreck", inside, id="wreck", name="The Captain's Secret")
+    level.marker("lantern", "lantern wreck", inside, id="wreck", name="The Captain's Chimes", group="chimes")
     for dx, dy, kind in ((-6.5, 4.0, "Barrel"), (-7.4, 3.2, "Barrel"), (-7.9, 5.0, "Crate"), (3, 5.4, "Crate"), (4.2, 5.8, "Barrel")):
         x, y = at[0] + dx, at[1] + dy
         level.prop("Cove/" + kind, (x, y, g(x, y) - 0.05), rng.uniform(0, 6))
@@ -478,14 +576,17 @@ def gameplay(level, rng):
     # Castaway rock
     x, y, z, _ = STACK[3]
     level.prop("Nature/PalmMedium", (x + 1.2, y - 0.8, g(x + 1.2, y - 0.8) - 0.15), 1.0, 0.8)
-    level.marker("lantern", "lantern castaway", (x - 0.5, y + 0.4, g(x - 0.5, y + 0.4) + 0.95), id="castaway", name="Castaway Rock")
+    ring(level, (x - 0.5, y + 0.4), 1.1, 6)
+    level.marker("lantern", "lantern mangoes", (-7.4, -40.2, g(-7.4, -40.2) + 0.95), id="mangoes", name="A Hundred Mangoes",
+                 group="mangoes")
+    level.keep_clear(-7.4, -40.2, 1.5)
     for x, y, z, _ in STACK[:3]:
         level.marker("mango", "mango", (x, y, g(x, y) + 0.9))
 
     # Floating ruins
-    x, y, z, r = SKY_ISLANDS[2]
+    x, y = RUINS
+    z = SKY_ISLANDS[2][2]
     level.prop("Cove/Temple", (x, y, z - 0.12), 0.35)
-    level.marker("lantern", "lantern ruins", (x, y, z + 2.35), id="ruins", name="Ruins in the Sky")
     ring(level, (x, y), 2.4, 8, lift=1.4)
     level.marker("checkpoint", "checkpoint ruins", (24.5, 22.5, g(24.5, 22.5)))
     x, y, z, r = SKY_ISLANDS[1]
@@ -529,6 +630,9 @@ def main():
     water(level)
     village(level, rng)
     gameplay(level, rng)
+    flight(level)
+    shells(level)
+    enemies(level)
     plants(level, rng)
     kinds = {}
     for n in level.g.nodes:

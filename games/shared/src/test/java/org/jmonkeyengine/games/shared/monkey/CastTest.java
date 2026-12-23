@@ -1,6 +1,7 @@
 package org.jmonkeyengine.games.shared.monkey;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -65,12 +66,70 @@ class CastTest {
     void everybodyHasJaimesJointsAndClips() {
         Spatial jaime = Cast.load(assets).get("Jaime").loadModel(assets);
         assertEquals(9, Cast.load(assets).size());
-        assertEquals(38, clips(jaime).size());
+        Set<String> shared = clips(jaime);
+        shared.removeIf(c -> c.contains("Ability_"));
+        assertEquals(40, shared.size());
         for (Cast.Member m : Cast.load(assets).values()) {
             Spatial model = m.loadModel(assets);
             assertEquals(joints(jaime), joints(model), m.getName());
-            assertEquals(clips(jaime), clips(model), m.getName());
+            Set<String> clips = clips(model);
+            clips.removeIf(c -> c.contains("Ability_"));
+            assertEquals(shared, clips, m.getName());
             assertTrue(m.getHeight() > .5f && m.getHeight() < 2, m.getName());
+        }
+    }
+
+    @Test
+    void jaimeCanBorrowEveryAbility() {
+        Set<String> jaime = clips(Cast.load(assets).get("Jaime").loadModel(assets));
+        for (Cast.Member m : Cast.load(assets).values()) {
+            Set<String> own = clips(m.loadModel(assets));
+            assertTrue(own.stream().anyMatch(c -> c.startsWith("Kart_Ability_")), m.getName());
+            own.removeIf(c -> !c.startsWith("Ability_"));
+            assertFalse(own.isEmpty(), m.getName());
+            assertTrue(jaime.containsAll(own), m.getName());
+        }
+    }
+
+    @Test
+    void propsFitTheirPlaces() {
+        for (Prop p : Prop.load(assets).values()) {
+            Spatial alone = p.loadModel(assets);
+            assertTrue(alone.getTriangleCount() > 0, p.getName());
+            for (Cast.Member m : Cast.load(assets).values()) {
+                for (String place : p.getPlaces(m.getName())) {
+                    Spatial model = m.loadModel(assets);
+                    int before = geometries(model).size();
+                    long hidden = hidden(model);
+                    Spatial prop = p.attach(assets, model, m.getName(), place);
+                    assertTrue(geometries(model).size() > before, p.getName());
+                    assertEquals(0, hidden(prop), p.getName());
+                    p.detach(prop, model);
+                    assertEquals(before, geometries(model).size(), p.getName());
+                    assertEquals(hidden, hidden(model), p.getName());
+                }
+            }
+        }
+        Spatial baron = Cast.load(assets).get("BaronMandrill").loadModel(assets);
+        Prop.load(assets).get("TopHat").attach(assets, baron, "BaronMandrill", "held");
+        assertTrue(hidden(baron) >= 2);
+    }
+
+    private static long hidden(Spatial model) {
+        return geometries(model).stream().filter(g -> g.getCullHint() == Spatial.CullHint.Always).count();
+    }
+
+    @Test
+    void theVineRunsThroughTheHands() {
+        for (Cast.Member m : Cast.load(assets).values()) {
+            Spatial model = m.loadModel(assets);
+            for (float t = 0; t < 1; t += .1f) {
+                Vector3f left = at(model, "Climb", t, "hand_L");
+                Vector3f right = at(model, "Climb", t, "hand_R");
+                float nearest = Math.min(Math.abs(left.x) + Math.abs(left.z - m.getVineDistance()),
+                        Math.abs(right.x) + Math.abs(right.z - m.getVineDistance()));
+                assertTrue(nearest < .16f, m.getName() + " " + t + " " + left + " " + right);
+            }
         }
     }
 

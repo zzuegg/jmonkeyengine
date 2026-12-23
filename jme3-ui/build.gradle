@@ -1,0 +1,10 @@
+dependencies {
+    api project(':jme3-core')
+
+    testImplementation project(':jme3-desktop')
+}
+
+test {
+    // -PallGlyphs compares every Latin letter of the bundled fonts with its outline.
+    systemProperty 'ui.allGlyphs', project.hasProperty('allGlyphs')
+}

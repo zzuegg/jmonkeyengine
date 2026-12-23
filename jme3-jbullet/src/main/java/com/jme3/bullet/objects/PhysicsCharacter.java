@@ -244,6 +244,17 @@ public class PhysicsCharacter extends PhysicsCollisionObject {
         return physicsLocation.getTranslation();
     }
 
+    /**
+     * Read the location at which to draw this character.
+     *
+     * @param trans storage for the result (modified if not null)
+     * @return a location vector (in physics-space coordinates, either trans or
+     * a new vector)
+     */
+    protected Vector3f getDrawLocation(Vector3f trans) {
+        return getPhysicsLocation(trans);
+    }
+
     public void setCcdSweptSphereRadius(float radius) {
         gObject.setCcdSweptSphereRadius(radius);
     }

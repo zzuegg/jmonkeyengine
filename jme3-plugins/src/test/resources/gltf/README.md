@@ -16,6 +16,10 @@ Used in `com.jme3.scene.plugins.gltf.GltfLoaderTest`
   from the file.
 
 
+- `basisu/basisu.gltf` is a triangle whose texture `colors.ktx2` uses the
+  `KHR_texture_basisu` extension. The colors are generated, and the texture was
+  encoded as ETC1S with the Khronos command `ktx create`.
+
 - `meshopt/MeshoptCubeTest.bin`, `meshopt/MeshoptCubeTestFallback.bin` and `meshopt/bufferViews.json`
   are the buffers and buffer views of the Khronos sample asset `MeshoptCubeTest` (CC0-1.0), with
   compressed and uncompressed data for each buffer view.

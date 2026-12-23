@@ -1,0 +1,82 @@
+package org.jmonkeyengine.games.jaime.save;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
+
+/** Everything one player has reached. Kept in a file, so new fields need a sensible value when they are missing. */
+public final class Progress {
+
+    /** What was found in one world. */
+    public static final class World {
+        private Set<String> lanterns = new TreeSet<>();
+        private int lanternsInWorld;
+        private int mostMangoes;
+
+        /** The ids of the lanterns that were found. */
+        public Set<String> getLanterns() {
+            return lanterns;
+        }
+
+        /** How many lanterns there are, or 0 before the first visit. */
+        public int getLanternsInWorld() {
+            return lanternsInWorld;
+        }
+
+        public void setLanternsInWorld(int count) {
+            lanternsInWorld = count;
+        }
+
+        public int getMostMangoes() {
+            return mostMangoes;
+        }
+
+        /** Remembers the number if it is a new record. */
+        public void setMangoes(int count) {
+            mostMangoes = Math.max(mostMangoes, count);
+        }
+    }
+
+    private Map<String, World> worlds = new LinkedHashMap<>();
+    private String lastWorld;
+    private double seconds;
+
+    /** Fills in what an edited file, or one from another version, leaves empty. */
+    void check() {
+        worlds = worlds == null ? new LinkedHashMap<>() : new LinkedHashMap<>(worlds);
+        worlds.values().removeIf(Objects::isNull);
+        for (World world : worlds.values()) {
+            world.lanterns = world.lanterns == null ? new TreeSet<>() : new TreeSet<>(world.lanterns);
+        }
+    }
+
+    /** What was found in a world, never null. */
+    public World getWorld(String level) {
+        return worlds.computeIfAbsent(level, k -> new World());
+    }
+
+    /** All lanterns of all worlds. */
+    public int getLanternCount() {
+        return worlds.values().stream().mapToInt(w -> w.lanterns.size()).sum();
+    }
+
+    /** The level that was visited last, or null. */
+    public String getLastWorld() {
+        return lastWorld;
+    }
+
+    public void setLastWorld(String level) {
+        lastWorld = level;
+    }
+
+    /** How long this player has played. */
+    public double getSeconds() {
+        return seconds;
+    }
+
+    public void addSeconds(double more) {
+        seconds += more;
+    }
+}

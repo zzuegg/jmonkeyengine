@@ -26,10 +26,13 @@ import com.jme3.scene.instancing.InstancedGeometry;
 import com.jme3.scene.shape.Box;
 import com.jme3.texture.Image;
 import com.jme3.water.WaterFilter;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.function.BiFunction;
 
 /**
- * The look of a warm late morning by the sea: sun, sky, ambient light from the sky, shadows, sea and post effects.
+ * The light and air of a level: sun, sky, ambient light from the sky, shadows, sea and post effects. Without any changes
+ * it looks like a warm late morning by the sea.
  *
  * <p>Attach it to any application and everything under the root node is lit. All parts can be adjusted or switched off
  * for slower machines through {@link Quality} and the getters.
@@ -85,14 +88,20 @@ public class DaylightState extends BaseAppState {
         }
     }
 
-    /** More lights than this on one geometry need a second pass, which SunShadowFilter can't tell from the first. */
-    private static final int LIGHTS_PER_PASS = 8;
+    /** The most lights that may reach one object. More need a second pass, which breaks the shadows of the sun. */
+    public static final int LIGHTS_PER_PASS = 8;
     private static final float AMBIENT_BOOST = 1.25f;
     private static final float SHADOW_REACH = 25f;
 
     private final Quality quality;
     private final Vector3f sunDirection = new Vector3f(-0.52f, -0.74f, -0.43f).normalizeLocal();
     private final ColorRGBA sunColor = new ColorRGBA(4.7f, 4.15f, 3.35f, 1f);
+    private final Map<String, ColorRGBA> skyColors = new HashMap<>();
+    private final ColorRGBA seaColor = new ColorRGBA(0.01f, 0.23f, 0.27f, 1f);
+    private final ColorRGBA deepSeaColor = new ColorRGBA(0.003f, 0.045f, 0.12f, 1f);
+    private final ColorRGBA seaLight = new ColorRGBA(1f, 0.95f, 0.85f, 1f);
+    private float cloudCoverage = -1f;
+    private float exposure;
     private float seaHeight;
     private boolean seaEnabled = true;
 
@@ -150,6 +159,67 @@ public class DaylightState extends BaseAppState {
     }
 
     /**
+     * Sets the light of the sun, for other times of the day. Has to be called before the state is attached.
+     *
+     * @param direction the direction that sunlight travels, of any length
+     * @param color its color and strength; around 4.5 at noon
+     */
+    public void setSun(Vector3f direction, ColorRGBA color) {
+        sunDirection.set(direction).normalizeLocal();
+        sunColor.set(color);
+        float strongest = Math.max(Math.max(color.r, color.g), Math.max(color.b, 1e-4f));
+        skyColors.put("SunColor", new ColorRGBA(color.r / strongest, color.g / strongest, color.b / strongest, 1f));
+    }
+
+    /**
+     * Sets the colors of the sky, which also decide the ambient light. Has to be called before the state is attached.
+     *
+     * @param zenith the color straight above
+     * @param horizon the color at the horizon, which also colors distant clouds
+     * @param sea the color below the horizon
+     */
+    public void setSkyColors(ColorRGBA zenith, ColorRGBA horizon, ColorRGBA sea) {
+        skyColors.put("Zenith", zenith.clone());
+        skyColors.put("Horizon", horizon.clone());
+        skyColors.put("Sea", sea.clone());
+    }
+
+    /**
+     * Sets the look of the clouds. Has to be called before the state is attached.
+     *
+     * @param lit the color where the sun reaches them
+     * @param shaded the color on their dark side
+     * @param coverage how much of the sky they cover, from 0 to 1; 0.46 is usual
+     */
+    public void setClouds(ColorRGBA lit, ColorRGBA shaded, float coverage) {
+        skyColors.put("CloudLight", lit.clone());
+        skyColors.put("CloudShade", shaded.clone());
+        cloudCoverage = coverage;
+    }
+
+    /**
+     * Sets the colors of the water. Has to be called before the state is attached.
+     *
+     * @param shallow the color of shallow water
+     * @param deep the color of deep water
+     * @param light the color of the sunlight on the waves
+     */
+    public void setSeaColors(ColorRGBA shallow, ColorRGBA deep, ColorRGBA light) {
+        seaColor.set(shallow);
+        deepSeaColor.set(deep);
+        seaLight.set(light);
+    }
+
+    /**
+     * Makes the whole picture brighter or darker. Has to be called before the state is attached.
+     *
+     * @param stops how much; each step up doubles the light, 0 is usual
+     */
+    public void setExposure(float stops) {
+        exposure = stops;
+    }
+
+    /**
      * Returns the post processor, to add more filters.
      *
      * @return the processor, or null before initialization
@@ -183,6 +253,10 @@ public class DaylightState extends BaseAppState {
 
         Material skyMaterial = assets.loadMaterial("Materials/Nature/Sky.j3m");
         skyMaterial.setVector3("SunDirection", sunDirection);
+        skyColors.forEach(skyMaterial::setColor);
+        if (cloudCoverage >= 0f) {
+            skyMaterial.setFloat("Coverage", cloudCoverage);
+        }
         skyMaterial.setFloat("SunDisc", 0f);
         skyMaterial.setFloat("Brightness", AMBIENT_BOOST);
         sky = new Geometry("sky", new Box(1, 1, 1));
@@ -220,7 +294,7 @@ public class DaylightState extends BaseAppState {
         bloom.setGlowFactor(0.035f);
         post.addFilter(bloom);
         toneMap = new KHRToneMapFilter();
-        toneMap.setExposure(new Vector3f(0f, 0f, 0f));
+        toneMap.setExposure(new Vector3f(exposure, exposure, exposure));
         post.addFilter(toneMap);
         post.addFilter(new FXAAFilter());
     }
@@ -228,9 +302,9 @@ public class DaylightState extends BaseAppState {
     private WaterFilter createSea() {
         WaterFilter filter = new WaterFilter(((SimpleApplication) getApplication()).getRootNode(), sunDirection);
         filter.setWaterHeight(seaHeight);
-        filter.setLightColor(new ColorRGBA(1f, 0.95f, 0.85f, 1f));
-        filter.setWaterColor(new ColorRGBA(0.01f, 0.23f, 0.27f, 1f));
-        filter.setDeepWaterColor(new ColorRGBA(0.003f, 0.045f, 0.12f, 1f));
+        filter.setLightColor(seaLight);
+        filter.setWaterColor(seaColor);
+        filter.setDeepWaterColor(deepSeaColor);
         filter.setColorExtinction(new Vector3f(5f, 11f, 16f));
         filter.setWaterTransparency(0.22f);
         filter.setMaxAmplitude(0.35f);

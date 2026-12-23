@@ -37,6 +37,7 @@ public final class Sounds {
     private float musicTime;
     private float volume = 1;
     private float musicVolume = .5f;
+    private float musicFade = 1;
 
     public Sounds(AssetManager assets, boolean silent) {
         this.assets = assets;
@@ -103,8 +104,23 @@ public final class Sounds {
             music.setTimeOffset(second);
             music.setPositional(false);
             music.setLooping(true);
-            music.setVolume(musicVolume);
+            music.setVolume(musicVolume * musicFade);
             music.play();
+        }
+    }
+
+    /** Sets how loud everything is, from 0 to 1. */
+    public void setVolumes(float effects, float music) {
+        volume = effects;
+        musicVolume = music;
+        fadeMusic(musicFade);
+    }
+
+    /** Makes the music quieter for a while, for example behind a menu. 1 is as loud as the player wants it. */
+    public void fadeMusic(float share) {
+        musicFade = share;
+        if (music != null) {
+            music.setVolume(musicVolume * share);
         }
     }
 
