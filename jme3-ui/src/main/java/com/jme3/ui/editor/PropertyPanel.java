@@ -83,7 +83,9 @@ import java.util.logging.Logger;
 /**
  * Shows the properties of something and lets the user change them. The values
  * are read in every frame, so changes from elsewhere show at once. If a setter
- * throws an exception, it is logged, and the old value shows again. Style sheets
+ * throws an exception, it is logged, and the old value shows again, in a text
+ * field once it loses the keyboard. An undo step whose setter throws counts as
+ * undone. Style sheets
  * call it "property-panel", and what is in it "property-section",
  * "section-title" and "property".
  */
@@ -136,6 +138,13 @@ public class PropertyPanel extends UiElement {
             }
         }
 
+        /** Undoes or redoes, which is a change of its own. */
+        void undo(List<Object> states) {
+            failed = false;
+            restore(states);
+            failed = false;
+        }
+
         void setAll(T value) {
             setters.forEach(setter -> set(setter, value));
         }
@@ -179,6 +188,11 @@ public class PropertyPanel extends UiElement {
             @Override
             public int hashCode() {
                 return angles.hashCode();
+            }
+
+            @Override
+            public String toString() {
+                return angles + " degrees";
             }
         }
 
@@ -299,7 +313,8 @@ public class PropertyPanel extends UiElement {
         if (assets == null) {
             throw new IllegalStateException("The panel needs a library to choose assets from");
         }
-        return row(name, bind(name, AssetField.class, () -> new AssetField(assets, kind, getter.get()), getter, setter));
+        return row(name, bind(name, AssetField.class, () -> new AssetField(assets, kind, getter.get()), getter,
+                setter));
     }
 
     /**
@@ -482,7 +497,7 @@ public class PropertyPanel extends UiElement {
             action.run();
             if (h != null) {
                 // The setter can have refused the value.
-                h.changed(name, widget, before, property.save(), property::restore);
+                h.changed(name, widget, before, property.save(), property::undo);
             }
         };
         Runnable finish = () -> {
@@ -879,19 +894,23 @@ public class PropertyPanel extends UiElement {
                 v -> call(o, set, v)));
     }
 
-    /** Turns "SpotRange" into "Spot range". */
     /** Makes a text from an enum constant: CAST_AND_RECEIVE and CastAndReceive become "Cast and receive". */
     static String textOf(Object constant) {
         String text = String.valueOf(constant);
         if (!(constant instanceof Enum) || !text.equals(((Enum<?>) constant).name())) {
             return text;
         }
+        if (Character.isLowerCase(text.charAt(0))) {
+            // A name with a spelling of its own, such as sRGB.
+            return text;
+        }
         if (!text.equals(text.toUpperCase(Locale.ROOT))) {
-            return words(text);
+            return words(text).replace("_ ", " ").replace('_', ' ');
         }
         return text.charAt(0) + text.substring(1).toLowerCase(Locale.ROOT).replace('_', ' ');
     }
 
+    /** Turns "SpotRange" into "Spot range". */
     static String words(String name) {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < name.length(); i++) {
