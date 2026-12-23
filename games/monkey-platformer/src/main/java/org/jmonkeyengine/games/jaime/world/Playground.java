@@ -104,6 +104,16 @@ public final class Playground {
         Node second = marker(new Node("Lantern"), "lantern", 15, 6, 14);
         second.setUserData("id", "tower");
         second.setUserData("name", "Three jumps high");
+        Node friend = marker(new Node("Friend"), "friend", -10, 0, 20);
+        friend.setUserData("who", "Gogo");
+        friend.setUserData("says", "Oo! You woke me from the best dream.|There was a banana in it. As big as a boat.|Here, take my mask. Beat your chest, and the whole island will hear you!");
+        friend.setUserData("teaches", "CHEST_DRUM");
+        friend.setLocalRotation(new Quaternion().fromAngleAxis(FastMath.PI, Vector3f.UNIT_Y));
+        for (int i = 0; i < 2; i++) {
+            Node travel = marker(new Node("Travel"), "travel", -4 + i * 7, 0, 32);
+            travel.setUserData("world", i == 0 ? "MangoCove" : "CloudMonastery");
+            travel.setLocalRotation(new Quaternion().fromAngleAxis(FastMath.PI, Vector3f.UNIT_Y));
+        }
         for (int i = 0; i < 3; i++) {
             Node crab = marker(new Node("Crab"), "crab", -6 + i * 6, 0, -6);
             crab.setUserData("radius", 3f);

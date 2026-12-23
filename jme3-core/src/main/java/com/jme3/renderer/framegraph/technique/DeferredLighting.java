@@ -90,6 +90,8 @@ public class DeferredLighting extends RenderTechnique {
     private final GBufferObjects ownObjects = new GBufferObjects();
     private boolean usesOwnObjects;
     private LightClusters clusters;
+    /** For objects that are not in the G-buffer. */
+    private ClusteredLights forwardLights;
     private Material material;
     private final LightList indirectLights = new LightList(new Geometry("Deferred lighting"));
     private RenderManager renderManager;
@@ -104,6 +106,7 @@ public class DeferredLighting extends RenderTechnique {
         this.renderManager = renderManager;
         material = new Material(assetManager, "Common/MatDefs/FrameGraph/DeferredLighting.j3md");
         clusters = new LightClusters();
+        forwardLights = new ClusteredLights();
     }
 
     @Override
@@ -111,6 +114,7 @@ public class DeferredLighting extends RenderTechnique {
         if (usesOwnObjects) {
             ownObjects.update(viewPort, renderManager);
         }
+        forwardLights.update(viewPort, renderManager);
     }
 
     @Override
@@ -159,7 +163,9 @@ public class DeferredLighting extends RenderTechnique {
         pass.lights(context -> prepareLights(context, objects, shadowLights));
 
         FramePass forward = builder.addPass("Forward objects").modify(color).modify(depth)
-                .execute(context -> context.renderQueue(Bucket.Opaque, objects.negate()));
+                .execute(context -> forwardLights.render(context,
+                        c -> c.renderQueue(Bucket.Opaque, objects.negate())));
+        builder.publish(FrameKeys.CLUSTERED_LIGHTS, forwardLights);
         SunShadows shadows = builder.find(FrameKeys.SUN_SHADOWS);
         if (shadows != null) {
             shadows.bindToScene(forward);
@@ -191,6 +197,8 @@ public class DeferredLighting extends RenderTechnique {
     protected void cleanup(RenderManager renderManager) {
         clusters.dispose();
         clusters = null;
+        forwardLights.cleanup();
+        forwardLights = null;
         material = null;
     }
 }

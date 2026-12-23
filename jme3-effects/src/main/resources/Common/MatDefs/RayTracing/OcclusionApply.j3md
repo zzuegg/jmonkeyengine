@@ -1,0 +1,19 @@
+MaterialDef Ray Traced Ambient Occlusion Apply {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Color
+        Texture2D Occlusion
+        Float Intensity
+    }
+
+    Technique {
+        VertexShader   Slang : Common/ShaderLib/Fullscreen.slang
+        FragmentShader Slang : Common/MatDefs/RayTracing/OcclusionApply.slang
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            HAS_COLOR : Color
+        }
+    }
+}

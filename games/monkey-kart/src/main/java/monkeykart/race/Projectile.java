@@ -6,9 +6,10 @@ import monkeykart.track.TrackPosition;
 /** An item on the loose: a peel, a coconut or a parrot. */
 public final class Projectile {
     public final ItemType type;
-    public final Kart owner;
+    /** Whoever threw it last. */
+    public Kart owner;
     /** The kart a parrot flies to, or null. */
-    public final Kart target;
+    public Kart target;
     public final Vector3f position = new Vector3f();
     public final Vector3f velocity = new Vector3f();
     public final TrackPosition place = new TrackPosition();

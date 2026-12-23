@@ -6,6 +6,7 @@ import com.jme3.system.AppSettings;
 import com.jme3.system.JmeContext;
 import com.jme3.system.Timer;
 import java.io.File;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 import monkeykart.MonkeyKart;
@@ -16,7 +17,9 @@ import monkeykart.view.Driver;
  * same amount for every frame, however long it takes to draw, so films are repeatable.
  *
  * <p>Options, as name=value: track, out (directory), size (1280x720), start (seconds into the
- * race), frames, every (saves each n-th frame), fps, view (chase, side, front, above, still), seed.
+ * race), frames, every (saves each n-th frame), fps, view (chase, side, front, back, wide, above), seed,
+ * mode (race or trial), records (directory), driver, ability=1 (uses it at the start), at (road:fraction, where the kart is put), and page (title,
+ * driver, track, options, pause, results) for the menus.
  */
 public final class Capture {
 
@@ -40,10 +43,16 @@ public final class Capture {
             throw new IllegalStateException("Cannot create " + out);
         }
 
-        RaceSetup setup = RaceSetup.forPlayer(options.getOrDefault("track", "LagoonLoop"), Driver.JAIME, 0.6f, seed);
-        RaceSetup demo = new RaceSetup(setup.track, setup.drivers, 0, 0.6f, seed);
+        String track = options.getOrDefault("track", "LagoonLoop");
+        Driver driver = Driver.valueOf(options.getOrDefault("driver", "JAIME"));
+        RaceSetup setup = "trial".equals(options.get("mode")) ? RaceSetup.timeTrial(track, driver)
+                : RaceSetup.forPlayer(track, driver, 0.6f, seed);
+        Path records = options.containsKey("records") ? Path.of(options.get("records")) : null;
+        RaceSetup demo = new RaceSetup(setup.mode, setup.track, setup.drivers, 0, 0.6f, seed);
+        String page = options.get("page");
+        boolean inRace = page == null || page.equals("pause") || page.equals("results");
         ScreenshotAppState camera = new ScreenshotAppState(out.getPath() + File.separator, "frame");
-        MonkeyKart game = new MonkeyKart(demo) {
+        MonkeyKart game = new MonkeyKart(inRace ? demo : null, records) {
             private int frame = -4;
 
             @Override
@@ -55,12 +64,43 @@ public final class Capture {
 
             @Override
             public void simpleUpdate(float tpf) {
-                RaceState state = stateManager.getState(RaceState.class);
+                if (!menus().isReady()) {
+                    return;
+                }
+                if (page != null) {
+                    updatePage();
+                    return;
+                }
+                RaceState state = menus().race();
                 if (frame == -4) {
                     state.skipTo(start);
+                    if (options.containsKey("at")) {
+                        // The number of the road and the fraction of its length.
+                        String[] place = options.get("at").split(":");
+                        state.race().moveTo(state.player(), state.race().track().at(
+                                Integer.parseInt(place[0]), Float.parseFloat(place[1])), 0f);
+                        state.skipTo(state.race().clock());
+                    }
+                    if (options.containsKey("ability")) {
+                        state.race().useAbility(state.player());
+                    }
                 }
-                frame++;
                 place(state);
+                count();
+            }
+
+            private void updatePage() {
+                if (frame == -4) {
+                    if (inRace) {
+                        menus().race().skipTo(start);
+                    }
+                    menus().showForCapture(page);
+                }
+                count();
+            }
+
+            private void count() {
+                frame++;
                 if (frame > 0 && (frame - 1) % every == 0) {
                     camera.takeScreenshot();
                 }
@@ -79,6 +119,12 @@ public final class Capture {
                         break;
                     case "front":
                         look(kart.add(forward.mult(3.6f)).addLocal(right.mult(1.3f)).addLocal(0f, 1.3f, 0f), kart);
+                        break;
+                    case "back":
+                        look(kart.add(forward.mult(-3.4f)).addLocal(right.mult(1.4f)).addLocal(0f, 1.6f, 0f), kart);
+                        break;
+                    case "wide":
+                        look(kart.add(forward.mult(-9f)).addLocal(right.mult(6f)).addLocal(0f, 5f, 0f), kart);
                         break;
                     case "above":
                         look(kart.add(-60f, 95f, -90f), kart);
@@ -100,7 +146,8 @@ public final class Capture {
         settings.setAudioRenderer(null);
         game.setSettings(settings);
         game.setShowSettings(false);
-        game.start(JmeContext.Type.OffscreenSurface);
+        // Offscreen surfaces do not apply gamma correction, so a window has to open.
+        game.start(JmeContext.Type.Display);
     }
 
     /** Advances by one frame at a time instead of following the clock. */

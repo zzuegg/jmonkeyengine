@@ -37,6 +37,7 @@ import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameKeys;
 import com.jme3.renderer.framegraph.FramePass;
+import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.framegraph.SunShadows;
@@ -101,23 +102,27 @@ public class ForwardTransparency extends RenderTechnique {
         if (copy) {
             opaqueScene.build(builder);
         }
+        ClusteredLights lights = builder.find(FrameKeys.CLUSTERED_LIGHTS);
         FramePass pass = builder.addPass("Transparent")
                 .modify(builder.get(FrameKeys.SCENE_COLOR))
                 .modify(builder.get(FrameKeys.SCENE_DEPTH))
-                .execute(context -> {
-                    context.renderQueue(Bucket.Transparent);
-                    // With scene processors, the graph renders this bucket after them.
-                    if (context.getRenderManager().isHandleTranslucentBucket()
-                            && context.getViewPort().getProcessors().isEmpty()) {
-                        context.renderQueue(Bucket.Translucent);
-                    }
-                });
+                .execute(lights == null ? ForwardTransparency::draw
+                        : context -> lights.render(context, ForwardTransparency::draw));
         SunShadows shadows = builder.find(FrameKeys.SUN_SHADOWS);
         if (shadows != null) {
             shadows.bindToScene(pass);
         }
         if (copy) {
             opaqueScene.bind(pass);
+        }
+    }
+
+    private static void draw(PassContext context) {
+        context.renderQueue(Bucket.Transparent);
+        // With scene processors, the graph renders this bucket after them.
+        if (context.getRenderManager().isHandleTranslucentBucket()
+                && context.getViewPort().getProcessors().isEmpty()) {
+            context.renderQueue(Bucket.Translucent);
         }
     }
 }

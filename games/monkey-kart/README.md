@@ -9,7 +9,9 @@ From the `games` directory:
 
     ../gradlew :monkey-kart:run
     ../gradlew :monkey-kart:distZip          # a package that can be released
-    ../gradlew -PjmeVersion=3.10.0-stable :monkey-kart:run   # with published engine jars
+    ../gradlew -PjmeVersion=<version> :monkey-kart:run   # with published engine jars
+
+Published jars have to include `jme3-ui`, which 3.10.0 does not have yet.
 
 ## Controls
 
@@ -19,11 +21,23 @@ From the `games` directory:
 | Accelerate | up or W | A or right trigger |
 | Brake, reverse | down or S | B or left trigger |
 | Hop, drift (hold while steering) | space or shift | right shoulder |
-| Use item (with look back: the other way) | E, Ctrl or Enter | X or left shoulder |
+| Use item (with look back: the other way) | E, Ctrl or Enter | left shoulder |
+| Use the driver's ability, when the lantern is full | F or right shift | X |
 | Look back | Q or C | Y |
-| Pause | P | Start |
+| Pause | P or Escape | Start |
+
+Menus work with the mouse, with the arrow keys, Enter and Escape, and with a controller.
+
+## Modes
+
+- Race: eight karts, three laps, three levels of difficulty.
+- Time trial: alone, without item boxes, against the ghost of the best drive on this computer.
+
+Records and options are kept in the folder `CanopyKart` of the user's application data.
 
 A long drift earns a boost: green, then gold, then pink sparks.
+Drifts, mangoes, close calls and jumps fill the lantern on the kart. A full lantern gives one use of the
+ability that only this driver has; see `DESIGN.md`.
 
 ## How it is built
 
@@ -31,7 +45,8 @@ A long drift earns a boost: green, then gold, then pink sparks.
   widths and slopes that gives every place a height and a surface.
 - `race`: the rules. They run in fixed steps without graphics, and the same seed gives the same race.
 - `view`: shows a race and only reads it.
-- `app`: input, sound, race display and the game itself.
+- `app`: menus, input, sound, race display, records and the game itself. The menus use the engine's
+  `jme3-ui` module with the style sheet `Interface/Styles/Kart.jss`.
 
 `asset-source` holds the scripts that make every model, texture and sound; see `CREDITS.md`.
 
@@ -39,3 +54,7 @@ To review pictures and motion without playing, `monkeykart.app.Capture` films a 
 the computer drives, for example:
 
     ../gradlew :monkey-kart:capture -PcaptureArgs="start=12 frames=60 fps=30 view=chase"
+    ../gradlew :monkey-kart:capture -PcaptureArgs="page=driver"
+
+It opens a window, because an offscreen surface does not apply gamma correction. On a computer without a
+screen, run it with `xvfb-run`.

@@ -18,13 +18,10 @@ MaterialDef Deferred Lighting {
         Vector4Array IlluminationData
 
         // Written by LightClusters
-        Texture2D LightTexture -LINEAR
-        Texture2D ClusterTexture -LINEAR
-        Texture2D LightIndexTexture -LINEAR
-        Int GlobalLightCount
-        Vector3 ClusterCount
-        Vector2 ClusterDepth
-        Boolean LinearClusters
+        Texture2D ClusterLights -LINEAR
+        Texture2D ClusterIndices -LINEAR
+        Matrix4 ClusterMatrix
+        Vector4 ClusterInfo
 
         Matrix4 ClipToView
         Matrix3 ViewToWorld
@@ -46,7 +43,6 @@ MaterialDef Deferred Lighting {
             BENT_NORMALS : BentNormals
             SHADOW_MASK : ShadowMask
             GLOBAL_ILLUMINATION : IlluminationMap
-            LINEAR_CLUSTERS : LinearClusters
         }
     }
 }

@@ -32,11 +32,15 @@
 package jme3test.ui;
 
 import com.jme3.app.SimpleApplication;
-import com.jme3.collision.CollisionResults;
+import com.jme3.bounding.BoundingBox;
+import com.jme3.bounding.BoundingVolume;
+import com.jme3.export.binary.BinaryExporter;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.FastMath;
+import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
@@ -45,28 +49,52 @@ import com.jme3.scene.Spatial;
 import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Sphere;
 import com.jme3.scene.shape.Torus;
+import com.jme3.ui.UiElement;
 import com.jme3.ui.UiRoot;
 import com.jme3.ui.UiState;
 import com.jme3.ui.chart.PerformancePanel;
-import com.jme3.ui.editor.DockPane;
+import com.jme3.ui.editor.Asset;
+import com.jme3.ui.editor.AssetBrowser;
+import com.jme3.ui.editor.AssetLibrary;
+import com.jme3.ui.editor.Curve;
+import com.jme3.ui.editor.CurveEditor;
 import com.jme3.ui.editor.DockPane.Side;
+import com.jme3.ui.editor.DockPane;
 import com.jme3.ui.editor.History;
-import com.jme3.ui.editor.NodeGraph;
 import com.jme3.ui.editor.NodeGraph.GraphNode;
 import com.jme3.ui.editor.NodeGraph.Port;
+import com.jme3.ui.editor.NodeGraph;
 import com.jme3.ui.editor.PropertyPanel;
+import com.jme3.ui.editor.SceneMover;
+import com.jme3.ui.editor.SceneSelector;
 import com.jme3.ui.editor.SceneView;
-import com.jme3.ui.editor.TransformGizmo;
+import com.jme3.ui.editor.Selection;
+import com.jme3.ui.editor.Timeline;
 import com.jme3.ui.editor.TransformGizmo.Mode;
+import com.jme3.ui.editor.TransformGizmo;
 import com.jme3.ui.editor.ViewGizmo;
+import com.jme3.ui.event.EventType;
 import com.jme3.ui.event.UiAction;
+import com.jme3.ui.widget.FileDialog;
+import com.jme3.ui.widget.Label;
 import com.jme3.ui.widget.Menu;
 import com.jme3.ui.widget.MenuBar;
+import com.jme3.ui.widget.MessageBox;
+import com.jme3.ui.widget.MessageKind;
+import com.jme3.ui.widget.Notifications;
 import com.jme3.ui.widget.RadioGroup;
+import com.jme3.ui.widget.StatusBar;
 import com.jme3.ui.widget.TabPane.Tab;
+import com.jme3.ui.widget.Toolbar;
 import com.jme3.ui.widget.TreeView;
+import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.nio.file.FileSystems;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * A small scene editor: panels that can be docked anywhere, a 3D view with
@@ -78,10 +106,13 @@ public class TestUiEditor extends SimpleApplication {
 
     private final Node level = new Node("Level");
     private final History history = new History();
+    private final Selection<Spatial> selection = new Selection<>();
     private TransformGizmo gizmo;
     private PropertyPanel properties;
     private TreeView<Spatial> tree;
     private DockPane dock;
+    private final StatusBar status = new StatusBar();
+    private final Notifications messages = new Notifications();
 
     /**
      * Starts the example.
@@ -147,8 +178,10 @@ public class TestUiEditor extends SimpleApplication {
         SceneView view = makeView();
         tree = new TreeView<Spatial>(s -> s instanceof Node ? ((Node) s).getChildren() : List.of(), Spatial::getName);
         tree.setIcons(s -> s instanceof Node ? "folder" : "cube").setRoots(List.of(level));
-        tree.onSelect(items -> select(items.isEmpty() ? null : items.get(0)));
-        properties = new PropertyPanel().setHistory(history);
+        tree.setMover(new SceneMover(history)).onSelect(selection::set);
+        tree.getList().setMultiple(true);
+        AssetLibrary library = new AssetLibrary(assetManager, renderManager, assetFolder());
+        properties = new PropertyPanel().setHistory(history).setAssets(library);
 
         dock = new DockPane();
         dock.css("flex: 1; padding: 4px");
@@ -156,6 +189,8 @@ public class TestUiEditor extends SimpleApplication {
         Tab graph = dock.dock("Material graph", makeGraph(), Side.BOTTOM, 0.34f);
         dock.dock(new Tab("Performance", new PerformancePanel(this).css("padding: 12px")), graph.getPane(),
                 Side.RIGHT, 0.42f);
+        dock.dock(new Tab("Assets", new AssetBrowser(library)), graph.getPane(), Side.CENTER, 1);
+        addAnimation(graph);
         dock.dock("Hierarchy", tree, Side.LEFT, 0.17f);
         dock.dock("Properties", properties.scrolling(), Side.RIGHT, 0.26f);
 
@@ -165,12 +200,72 @@ public class TestUiEditor extends SimpleApplication {
         UiAction redo = history.getRedoAction();
         ui.getInput().addAction(undo);
         ui.getInput().addAction(redo);
+        UiAction save = new UiAction("Save a copy", () -> save(screen)).shortcut("ctrl+s").icon("save");
+        ui.getInput().addAction(save);
         MenuBar menus = new MenuBar()
-                .addMenu("File", new Menu().add("Quit", this::stop))
+                .addMenu("File", new Menu().add(save).addSeparator().add("Quit", () -> quit(screen)))
                 .addMenu("Edit", new Menu().add(undo).add(redo))
                 .addMenu("View", new Menu().add("Reset layout", () -> resetLayout(layout)));
-        screen.add(menus, dock);
-        select(level.getChild("Crate"));
+        Toolbar tools = new Toolbar().add(save).addSeparator().add(undo).add(redo);
+        Label count = new Label("");
+        selection.onChange(items -> count.setText(items.isEmpty() ? "" : items.size() + " selected"));
+        screen.add(menus, tools, dock, status.add(count), messages);
+        status.setText("Drag the title of a panel to move it. Click objects to select them.");
+        selection.onChange(this::showSelection);
+        selection.set(level.getChild("Crate"));
+    }
+
+    /** Adds a timeline that moves things of the level, and the curves of the same movement. */
+    private void addAnimation(Tab beside) {
+        Spatial ball = level.getChild("Ball");
+        Spatial ring = level.getChild("Ring");
+        Curve height = new Curve(0, 0.8f, 0.8f, 2.6f, 1.6f, 0.8f, 2.4f, 2, 3.2f, 0.8f, 6, 0.8f);
+        Curve turn = new Curve(0, 0, 3, 180, 6, 360);
+        ColorRGBA blue = new ColorRGBA(0.35f, 0.6f, 1, 1);
+        ColorRGBA green = new ColorRGBA(0.4f, 0.8f, 0.45f, 1);
+        Timeline timeline = new Timeline().setDuration(6).setHistory(history);
+        timeline.add(new Timeline.Track("Ball height", blue, height));
+        timeline.add(new Timeline.Track("Ring turn", green, turn));
+        timeline.add(new Timeline.Track("Sound", new ColorRGBA(0.95f, 0.7f, 0.3f, 1), null)
+                .add(new Timeline.Clip("bounce.ogg", 1.4f, 0.6f)).add(new Timeline.Clip("bounce.ogg", 3, 0.6f)));
+        CurveEditor heights = new CurveEditor().add(height, blue).setHistory(history).setSnap(1 / 30f, 0.1f);
+        CurveEditor turns = new CurveEditor().add(turn, green).setHistory(history).setSnap(1 / 30f, 5);
+        Runnable show = () -> {
+            float time = timeline.getTime();
+            Vector3f place = ball.getLocalTranslation().clone();
+            ball.setLocalTranslation(place.setY(height.evaluate(time)));
+            ring.setLocalRotation(new Quaternion().fromAngleAxis(turn.evaluate(time) * FastMath.DEG_TO_RAD,
+                    Vector3f.UNIT_Y));
+            heights.setTime(time);
+            turns.setTime(time);
+        };
+        timeline.onTime(time -> show.run()).onChange(show);
+        heights.onChange(show);
+        turns.onChange(show);
+        dock.dock(new Tab("Timeline", timeline), beside.getPane(), Side.CENTER, 1);
+        dock.dock(new Tab("Curves", new UiElement("curves").css("flex-direction: row; gap: 4px")
+                .add(heights.css("flex: 1"), turns.css("flex: 1"))), beside.getPane(), Side.CENTER, 1);
+    }
+
+    private void save(UiRoot screen) {
+        new FileDialog(FileDialog.Mode.SAVE, null).filter("Models", "j3o").setFileName("Level.j3o").onChoose(files -> {
+            try {
+                BinaryExporter.getInstance().save(level, files.get(0).toFile());
+                history.markSaved();
+                messages.show(MessageKind.SUCCESS, "Level saved", files.get(0).toString());
+            } catch (IOException ex) {
+                messages.show(MessageKind.ERROR, "The level can't be saved", ex.toString());
+            }
+        }).openModal(screen);
+    }
+
+    private void quit(UiRoot screen) {
+        if (!history.isModified()) {
+            stop();
+        } else {
+            new MessageBox(MessageKind.QUESTION, "Quit without saving?", "The level has changes that are not saved.")
+                    .option("Quit", this::stop).dangerous().cancel("Cancel").openModal(screen);
+        }
     }
 
     private void resetLayout(String layout) {
@@ -188,25 +283,60 @@ public class TestUiEditor extends SimpleApplication {
         modes.option(Mode.MOVE, "Move").option(Mode.ROTATE, "Rotate").option(Mode.SCALE, "Scale");
         modes.addClass("segmented").css("position: absolute; left: 10px; top: 10px");
         modes.onChange(gizmo::setMode);
-        view.add(gizmo, new ViewGizmo(view), modes);
-        view.onClick(e -> {
-            CollisionResults hits = new CollisionResults();
-            level.collideWith(view.getRay(e), hits);
-            select(hits.size() == 0 ? null : hits.getClosestCollision().getGeometry());
+        view.on(EventType.DRAG_OVER, e -> {
+            if (isModel(e.getDragData())) {
+                e.consume();
+            }
         });
+        view.on(EventType.DROP, e -> {
+            if (isModel(e.getDragData())) {
+                e.consume();
+                addModel((Asset) e.getDragData(), view.pickPoint(e));
+            }
+        });
+        view.add(new SceneSelector(view, selection), gizmo, new ViewGizmo(view), modes);
         return view;
     }
 
-    private void select(Spatial spatial) {
-        gizmo.setTarget(spatial);
-        properties.clear();
-        if (spatial == null) {
-            tree.setSelection(List.of());
-        } else {
-            properties.spatial(spatial);
-            tree.reveal(spatial);
-            tree.setSelection(List.of(spatial));
+    private static boolean isModel(Object data) {
+        return data instanceof Asset && ((Asset) data).getKind() == Asset.Kind.MODEL;
+    }
+
+    private void addModel(Asset asset, Vector3f place) {
+        Spatial model = assetManager.loadModel(asset.getName());
+        BoundingVolume bound = model.getWorldBound();
+        if (bound instanceof BoundingBox) {
+            // The models of the examples have very different sizes.
+            model.setLocalScale(1.5f / ((BoundingBox) bound).getExtent(null).length());
         }
+        model.setLocalTranslation(place == null ? Vector3f.ZERO : place);
+        history.run("add model", () -> level.attachChild(model), model::removeFromParent);
+        selection.set(model);
+        tree.refresh();
+    }
+
+    /** Finds the folder or the archive with the assets of the examples. */
+    private static Path assetFolder() {
+        try {
+            String known = "Textures/Terrain/splat/grass.jpg";
+            URI uri = TestUiEditor.class.getResource("/" + known).toURI();
+            if ("jar".equals(uri.getScheme())) {
+                return FileSystems.newFileSystem(uri, Map.of()).getPath("/");
+            }
+            return Path.of(uri).resolve("../../../..").normalize();
+        } catch (IOException | URISyntaxException ex) {
+            throw new IllegalStateException("Cannot find the assets of the examples", ex);
+        }
+    }
+
+    private void showSelection(List<Spatial> items) {
+        gizmo.setTargets(items);
+        properties.clear();
+        properties.spatials(items);
+        if (!items.isEmpty()) {
+            tree.reveal(selection.getLast());
+        }
+        tree.setSelection(items);
     }
 
     private NodeGraph makeGraph() {
