@@ -36,8 +36,12 @@ import com.jme3.anim.AnimTrack;
 import com.jme3.anim.Armature;
 import com.jme3.anim.Joint;
 import com.jme3.anim.MorphTrack;
+import com.jme3.anim.PropertyTrack;
 import com.jme3.anim.TransformTrack;
 import com.jme3.anim.interpolator.KeyframeInterpolation;
+import com.jme3.anim.property.LightProperty;
+import com.jme3.anim.property.VisibilityProperty;
+import com.jme3.light.PointLight;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Transform;
@@ -382,5 +386,24 @@ public class ClipToolsTest {
         assertArrayEquals(new float[]{0f, 2f, 5f}, morph.getTimes());
         assertArrayEquals(new float[]{0f, 1f, 0.5f, 0f, 0.5f, 0f}, morph.getWeights());
         assertEquals(0, new KeyframeReducer().reduce(clip), Arrays.toString(track.getTimes()));
+    }
+
+    @Test
+    public void testReduceProperties() {
+        PropertyTrack color = new PropertyTrack(new LightProperty(new PointLight(), LightProperty.Type.Color),
+                new float[]{0f, 1f, 2f, 3f},
+                new float[]{0f, 0f, 0f, 50.1f, 0f, 10f, 100f, 0f, 20f, 100f, 40f, 20f});
+        PropertyTrack constant = new PropertyTrack(new LightProperty(new PointLight(), LightProperty.Type.Range),
+                new float[]{0f, 1f, 2f}, new float[]{7f, 7f, 7f});
+        PropertyTrack visible = new PropertyTrack(new VisibilityProperty(new Geometry()),
+                new float[]{0f, 1f, 2f}, new float[]{1f, 1f, 1f});
+        AnimClip clip = new AnimClip("clip");
+        clip.setTracks(new AnimTrack[]{color, constant, visible});
+
+        assertEquals(1 + 1, new KeyframeReducer().reduce(clip));
+        assertArrayEquals(new float[]{0f, 2f, 3f}, color.getTimes());
+        assertArrayEquals(new float[]{0f, 0f, 0f, 100f, 0f, 20f, 100f, 40f, 20f}, color.getValues());
+        assertArrayEquals(new float[]{0f, 2f}, constant.getTimes());
+        assertEquals(3, visible.getTimes().length);
     }
 }

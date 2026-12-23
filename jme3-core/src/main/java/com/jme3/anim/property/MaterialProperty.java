@@ -167,6 +167,24 @@ public class MaterialProperty implements AnimatedProperty {
     }
 
     @Override
+    public boolean isSameProperty(AnimatedProperty other) {
+        if (!(other instanceof MaterialProperty)) {
+            return false;
+        }
+        MaterialProperty property = (MaterialProperty) other;
+        if (property.componentCount != componentCount || property.materials.length != materials.length
+                || !property.parameter.equals(parameter)) {
+            return false;
+        }
+        for (int i = 0; i < materials.length; ++i) {
+            if (property.materials[i] != materials[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    @Override
     public MaterialProperty jmeClone() {
         try {
             return (MaterialProperty) super.clone();

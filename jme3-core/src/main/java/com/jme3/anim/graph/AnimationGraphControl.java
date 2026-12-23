@@ -100,10 +100,12 @@ public class AnimationGraphControl extends AbstractControl implements ParallelCo
     private List<AnimationEventListener> listeners = new CopyOnWriteArrayList<>();
     private Transform rootMotion = new Transform();
     /**
-     * how animated spatials and morph targets were before the first update
+     * how animated spatials, morph targets and properties were before the first
+     * update
      */
     private Map<HasLocalTransform, Transform> restSpatials = new IdentityHashMap<>();
     private Map<Geometry, float[]> restWeights = new IdentityHashMap<>();
+    private List<PoseLayout.RestProperty> restProperties = new ArrayList<>();
 
     /**
      * null until the graph is bound to the model
@@ -320,7 +322,8 @@ public class AnimationGraphControl extends AbstractControl implements ParallelCo
         for (AnimClip clip : clips.values()) {
             clipActions.add(new ClipAction(clip));
         }
-        PoseLayout layout = new PoseLayout(armature, clips.values(), restSpatials, restWeights);
+        PoseLayout layout = new PoseLayout(
+                armature, clips.values(), restSpatials, restWeights, restProperties);
 
         AnimationContext.RootMotionSettings settings = null;
         if (rootMotionJoint != null) {
@@ -461,6 +464,11 @@ public class AnimationGraphControl extends AbstractControl implements ParallelCo
         restWeights = new IdentityHashMap<>();
         for (Map.Entry<Geometry, float[]> entry : originalWeights.entrySet()) {
             restWeights.put(cloner.clone(entry.getKey()), entry.getValue().clone());
+        }
+        List<PoseLayout.RestProperty> originalProperties = restProperties;
+        restProperties = new ArrayList<>();
+        for (PoseLayout.RestProperty rest : originalProperties) {
+            restProperties.add(new PoseLayout.RestProperty(cloner.clone(rest.property), rest.value.clone()));
         }
     }
 

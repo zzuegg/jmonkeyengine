@@ -166,6 +166,16 @@ public class VisibilityProperty implements AnimatedProperty {
     }
 
     @Override
+    public boolean isLinear() {
+        return false;
+    }
+
+    @Override
+    public boolean isSameProperty(AnimatedProperty other) {
+        return other instanceof VisibilityProperty && ((VisibilityProperty) other).spatial == spatial;
+    }
+
+    @Override
     public VisibilityProperty jmeClone() {
         try {
             return (VisibilityProperty) super.clone();

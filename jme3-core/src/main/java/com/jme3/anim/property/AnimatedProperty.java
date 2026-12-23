@@ -77,4 +77,26 @@ public interface AnimatedProperty extends Savable, JmeCloneable {
             store[i] += (other[i] - store[i]) * weight;
         }
     }
+
+    /**
+     * Tests whether values can be added and scaled, as numbers and colors can.
+     * If not, animations that go on top of others leave this property alone.
+     *
+     * @return true if the value is linear (default), false if it switches
+     */
+    default boolean isLinear() {
+        return true;
+    }
+
+    /**
+     * Tests whether another instance changes the same thing. Each clip of a
+     * model may have its own instance.
+     *
+     * @param other the instance to compare with (not null)
+     * @return true if both have the same value at any time. The default only
+     * recognizes this instance.
+     */
+    default boolean isSameProperty(AnimatedProperty other) {
+        return this == other;
+    }
 }

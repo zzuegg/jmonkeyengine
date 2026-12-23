@@ -35,6 +35,7 @@ import com.jme3.anim.AnimClip;
 import com.jme3.anim.AnimTrack;
 import com.jme3.anim.Joint;
 import com.jme3.anim.MorphTrack;
+import com.jme3.anim.PropertyTrack;
 import com.jme3.anim.TransformTrack;
 import com.jme3.anim.interpolator.KeyframeInterpolation;
 import com.jme3.math.FastMath;
@@ -91,19 +92,21 @@ public class KeyframeReducer {
     }
 
     /**
-     * Changes how precise the weights of morph targets must be.
+     * Changes how precise the weights of morph targets and the values of
+     * properties must be.
      *
-     * @param difference the largest difference of a weight (&ge;0,
-     * default=0.002)
+     * @param difference the largest difference of a weight, or of a property as
+     * a fraction of the range that it covers in the clip (&ge;0, default=0.002)
      */
     public void setWeightTolerance(float difference) {
         this.weightTolerance = difference;
     }
 
     /**
-     * Removes keyframes from the tracks of joints and morph targets. Tracks of
-     * spatials, whose size isn't known here, and tracks with steps, splines or
-     * their own interpolator are left alone.
+     * Removes keyframes from the tracks of joints, morph targets and
+     * properties such as colors. Tracks of spatials, whose size isn't known
+     * here, tracks with steps, splines or their own interpolator, and tracks of
+     * properties that switch are left alone.
      *
      * @param clip the clip to change (not null, modified)
      * @return how many keyframes were removed
@@ -136,6 +139,9 @@ public class KeyframeReducer {
             }
             if (track instanceof MorphTrack) {
                 removed += reduce((MorphTrack) track);
+            }
+            if (track instanceof PropertyTrack) {
+                removed += reduce((PropertyTrack) track);
             }
         }
         return removed;
@@ -191,21 +197,48 @@ public class KeyframeReducer {
                 || track.getInterpolation() != KeyframeInterpolation.Linear) {
             return 0;
         }
-        boolean[] kept = findNeeded(times, (start, end, index, blend) -> {
-            for (int i = 0; i < numTargets; ++i) {
-                float a = weights[start * numTargets + i];
-                float b = weights[end * numTargets + i];
-                if (Math.abs(a + (b - a) * blend - weights[index * numTargets + i]) > weightTolerance) {
-                    return false;
-                }
-            }
-            return true;
-        });
+        boolean[] kept = findNeeded(times, weights, numTargets, weightTolerance);
         int count = count(kept);
         if (count < times.length) {
             track.setKeyframes(select(times, kept, 1), select(weights, kept, numTargets));
         }
         return times.length - count;
+    }
+
+    private int reduce(PropertyTrack track) {
+        float[] times = track.getTimes();
+        float[] values = track.getValues();
+        int size = track.getTarget().getComponentCount();
+        if (times.length < 2 || !track.getTarget().isLinear()
+                || track.getInterpolation() != KeyframeInterpolation.Linear) {
+            return 0;
+        }
+        // The components of a color share the range, so that its hue stays.
+        float min = values[0];
+        float max = values[0];
+        for (float value : values) {
+            min = Math.min(min, value);
+            max = Math.max(max, value);
+        }
+        boolean[] kept = findNeeded(times, values, size, weightTolerance * (max - min));
+        int count = count(kept);
+        if (count < times.length) {
+            track.setKeyframes(select(times, kept, 1), select(values, kept, size));
+        }
+        return times.length - count;
+    }
+
+    private static boolean[] findNeeded(float[] times, float[] values, int size, float largestError) {
+        return findNeeded(times, (start, end, index, blend) -> {
+            for (int i = 0; i < size; ++i) {
+                float a = values[start * size + i];
+                float b = values[end * size + i];
+                if (Math.abs(a + (b - a) * blend - values[index * size + i]) > largestError) {
+                    return false;
+                }
+            }
+            return true;
+        });
     }
 
     /**
