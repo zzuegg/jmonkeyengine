@@ -428,7 +428,7 @@ def main():
     middle(v)
     workshop(v)
     ring(v)
-    v.marker("lantern", (2.4, 1.0, -1.5), id="mangoes", name="A Hundred Mangoes", group="mangoes")
+    v.marker("lantern", (2.4, 1.0, -1.5), id="mangoes", name="A Hundred Flying Mangoes", group="mangoes")
     print("mangoes", sum(n.get("extras", {}).get("kind") == "mango" for n in v.g.nodes))
     v.g.write(resources / "Levels" / "AirshipCircus" / "AirshipCircus.gltf")
 

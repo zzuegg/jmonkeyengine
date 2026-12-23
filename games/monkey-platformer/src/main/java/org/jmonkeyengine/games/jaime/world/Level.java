@@ -1,5 +1,6 @@
 package org.jmonkeyengine.games.jaime.world;
 
+import com.jme3.bounding.BoundingBox;
 import com.jme3.math.FastMath;
 import com.jme3.math.Matrix4f;
 import com.jme3.math.Quaternion;
@@ -36,6 +37,7 @@ public final class Level {
     private final Node scene;
     private final CollisionWorld world = new CollisionWorld();
     private final CollisionMesh fixed;
+    private final BoundingBox land;
     private final List<Marker> markers = new ArrayList<>();
     private final List<Vine> vines = new ArrayList<>();
     private final List<Hook> hooks = new ArrayList<>();
@@ -76,6 +78,7 @@ public final class Level {
             s.setUserData("collide", false);                   // it is not part of the fixed scenery
         }
         fixed = CollisionMesh.of(scene, Matrix4f.IDENTITY);
+        land = fixed.getBounds();
         world.add(fixed);
         for (MovingPlatform p : platforms) {
             world.add(p.getCollision());
@@ -93,6 +96,18 @@ public final class Level {
 
     public Node getScene() {
         return scene;
+    }
+
+    /**
+     * How far a place is beyond the scenery and some space around it, as a way back on the ground. It is zero for a
+     * place that is not too far away.
+     */
+    public Vector3f wayBack(Vector3f place, float space) {
+        float x = place.x - land.getCenter().x;
+        float z = place.z - land.getCenter().z;
+        float wide = land.getXExtent() + space;
+        float deep = land.getZExtent() + space;
+        return new Vector3f(FastMath.clamp(x, -wide, wide) - x, 0, FastMath.clamp(z, -deep, deep) - z);
     }
 
     /** True for the scenery that never moves, and false for platforms, things of a world's rules, and null. */

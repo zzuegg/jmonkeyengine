@@ -5,21 +5,22 @@ import com.jme3.asset.ModelKey;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
+import org.jmonkeyengine.games.jaime.save.Progress;
 
 /** The worlds of the game, in the order in which they open. */
 public enum World {
     LANTERN_HARBOR("LanternHarbor", "Lantern Harbor", "Every light brings a piece of home back", 0, 10),
     MANGO_COVE("MangoCove", "Mango Cove", "Shells and sky", 0, 9),
     CANOPY_CITY("CanopyCity", "Canopy City", "One city, two sizes", 4, 9),
-    BIG_PINCH("BigPinch", "Big Pinch's Beach", "He has the biggest shell of all", 12, 1),
-    SUNKEN_TEMPLE("SunkenTemple", "Sunken Temple", "Water hangs on the walls", 14, 9),
-    EMBER_CALDERA("EmberCaldera", "Ember Caldera", "The mountain has a heartbeat", 22, 9),
-    MOON_STAGE("MoonStage", "The Moonlit Bowl", "Dance back what he plays", 30, 1),
-    FROSTCAP_SPRINGS("FrostcapSprings", "Frostcap Springs", "It starts with one snowball", 32, 9),
-    CLOCKWORK_CARNIVAL("ClockworkCarnival", "Clockwork Carnival", "You are your own best partner", 42, 9),
-    SHIFTING_DUNES("ShiftingDunes", "Shifting Dunes", "Walk where the shadows fall", 52, 9),
-    CLOUD_MONASTERY("CloudMonastery", "Cloud Monastery", "Paint the wind and ride it", 60, 9),
-    AIRSHIP_CIRCUS("AirshipCircus", "Airship Circus", "Every hat leads to another hat", 68, 6);
+    BIG_PINCH("BigPinch", "Big Pinch's Beach", "He has the biggest shell of all", 11, 1),
+    SUNKEN_TEMPLE("SunkenTemple", "Sunken Temple", "Water hangs on the walls", 13, 9),
+    EMBER_CALDERA("EmberCaldera", "Ember Caldera", "The mountain has a heartbeat", 19, 9),
+    MOON_STAGE("MoonStage", "The Moonlit Bowl", "Dance back what he plays", 25, 1),
+    FROSTCAP_SPRINGS("FrostcapSprings", "Frostcap Springs", "It starts with one snowball", 27, 9),
+    CLOCKWORK_CARNIVAL("ClockworkCarnival", "Clockwork Carnival", "You are your own best partner", 33, 9),
+    SHIFTING_DUNES("ShiftingDunes", "Shifting Dunes", "Walk where the shadows fall", 39, 9),
+    CLOUD_MONASTERY("CloudMonastery", "Cloud Monastery", "Paint the wind and ride it", 45, 9),
+    AIRSHIP_CIRCUS("AirshipCircus", "Airship Circus", "Every hat leads to another hat", 52, 6);
 
     private final String level;
     private final String title;
@@ -69,6 +70,22 @@ public enum World {
             }
         }
         return all == 0 ? lanterns : lanterns * there / all;
+    }
+
+    /**
+     * True if the player can choose it from the menu. Whoever has never been in the harbor, where all ways meet, has to go
+     * there first to reach a new world.
+     *
+     * @param existing the worlds that this version of the game contains
+     */
+    public boolean isOnMap(Progress progress, Collection<World> existing) {
+        return this == MANGO_COVE || this == LANTERN_HARBOR || !existing.contains(LANTERN_HARBOR)
+                || LANTERN_HARBOR.wasVisited(progress) || wasVisited(progress);
+    }
+
+    /** True if the player has been there. */
+    public boolean wasVisited(Progress progress) {
+        return progress.getWorld(level).getLanternsInWorld() > 0;
     }
 
     /** The worlds that this version of the game contains. */

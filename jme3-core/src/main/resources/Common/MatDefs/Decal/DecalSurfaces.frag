@@ -44,6 +44,8 @@ void main() {
             // Paint lets less light through.
             material.xz *= 1.0 - decalMaterial.a;
         } else {
+            // Metal has no diffuse color, so it also stops light that shines through leaves. Other
+            // paint gives its color to that light.
             material.x = material.x * (1.0 - decalMaterial.a) + decalMaterial.y;
             // The square root of 0.04, which is the reflectance of most materials
             material.z = mix(material.z, 0.2, decalMaterial.a);

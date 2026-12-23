@@ -20,7 +20,7 @@ class MonasteryTestLevelTest {
             go 4 0; wait 3.6
             """;
     private static final String BAMBOO = """
-            wait .3; rise 11.6 47; paint 11.7 3 56; paint 11.7 2.8 62; paint 11.7 4 72; paint 11.8 5 79; paint 18 8 84;
+            wait .3; rise 11.6 47; paint 11.7 2.6 56; paint 11.7 2.2 62; paint 11.7 3.6 72; paint 11.8 5 79; paint 18 8 84;
             paint 24 7 74; paint 20 5 58; paint 12 3 47; paint 6 1.5 48; furl; land; wear ACORN_COPTER; press; go 10 53;
             go 10 58; catch 10 61; surf 10 4 81 3; go 8.4 83; wait 3.6
             """;
@@ -90,7 +90,7 @@ class MonasteryTestLevelTest {
     @Test
     void kitesFollowTheWindIntoEachOther() {
         player.place(new Vector3f(-4, 0, 272), 0);
-        run.play("wait .3; rise -4 274; paint -10 9 280; paint -6 8 292; paint 4 9 290; paint 8 9 280; paint -2 10 276; furl; land; wait 4", 40);
+        run.play("wait .3; rise -4 274; paint -12 8 280; paint -9 8 286; paint 5 8 289; paint 8 8 280; paint -2 10 276; furl; land; wait 4", 40);
         assertTrue(run.getSession().getQuests().isComplete("kites"));
     }
 

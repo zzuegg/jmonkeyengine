@@ -32,6 +32,7 @@ public final class CollisionMesh {
     private final Vector3f velocity = new Vector3f();
     private boolean enabled = true;
     private boolean hidingView = true;
+    private boolean solid = true;
 
     private final float[] vertices;      // 9 floats per triangle
     private float[] bounds = new float[6 * 64];
@@ -62,6 +63,15 @@ public final class CollisionMesh {
 
     boolean isHidingView() {
         return hidingView;
+    }
+
+    /** False for something that only keeps the camera out, while everybody else goes through it. */
+    public void setSolid(boolean solid) {
+        this.solid = solid;
+    }
+
+    boolean isSolid() {
+        return solid;
     }
 
     /** Collects every geometry below a spatial, except those marked with the user data "collide" = false. */

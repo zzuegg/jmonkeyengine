@@ -1,5 +1,8 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
 #import "MatDefs/Monastery/CloudSea.glsllib"
+#ifdef SUN_SHADOWS
+    #import "Common/ShaderLib/SunShadows.glsllib"
+#endif
 
 uniform vec3 g_CameraPosition;
 uniform vec4 m_Light;
@@ -9,6 +12,9 @@ uniform vec3 m_SunDirection;
 uniform vec2 m_Fade;
 
 varying vec3 wPosition;
+
+// How much of the light a shadow takes away
+#define DEEPEST_SHADOW 0.156
 
 void main(){
     vec2 p = wPosition.xz;
@@ -39,7 +45,17 @@ void main(){
     float haze = smoothstep(m_Fade.x, m_Fade.y, far);
     haze = max(haze, 1.0 - exp(-far * 0.0024));
     color = mix(color, m_Horizon.rgb, haze);
-    // The shadow filter reads the alpha: 0.9 is light from everywhere only. Islands throw soft shadows on the
-    // sea, and far ones none, because their shadows would have edges as hard as on stone.
-    gl_FragColor = vec4(color, mix(0.76, 0.9, smoothstep(25.0, 95.0, far)));
+    // Islands throw soft shadows on the sea, and far ones none, because their shadows would have edges as hard as on
+    // stone.
+    float open = smoothstep(25.0, 95.0, far);
+    #ifdef SUN_SHADOWS
+        if(open < 1.0){
+            float sunlight = SunShadows_getLight(wPosition - m_SunShadowData[9].xyz, vec3(0.0, 1.0, 0.0), 0.0);
+            color *= 1.0 - DEEPEST_SHADOW * (1.0 - open) * (1.0 - sunlight);
+        }
+        gl_FragColor = vec4(color, 0.0);
+    #else
+        // The shadow filter reads the alpha: 0.9 is light from everywhere only.
+        gl_FragColor = vec4(color, 0.9 * (1.0 - DEEPEST_SHADOW * (1.0 - open)));
+    #endif
 }

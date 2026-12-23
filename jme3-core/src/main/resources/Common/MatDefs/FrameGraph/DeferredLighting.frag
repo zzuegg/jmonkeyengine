@@ -28,6 +28,13 @@ vec3 wNormal;
     vec3 bentNormal;
     #define PROBE_DIFFUSE_NORMAL bentNormal
 #endif
+#import "Common/ShaderLib/LeafLight.glsllib"
+bool isLeaf = false;
+// The light that shines through a white leaf.
+vec3 leafLight = vec3(0.0);
+#define addLeafLight(light, surface) if (isLeaf) { \
+        leafLight += light.color.rgb * (light.fallOff \
+        * LeafLight_getTransmitted(surface.normal, light.dir, surface.viewDir)); }
 #ifdef SUBSURFACE
     #import "Common/ShaderLib/Subsurface.glsllib"
     // Without the color of the surface, which the light gets when it leaves it.
@@ -37,8 +44,11 @@ vec3 wNormal;
     // The way of the light through the object, or 0 if none gets through.
     float wayThrough = 0.0;
     #define PBRLightingUtils_onDirectLight(light, surface, diffuse) \
+            addLeafLight(light, surface) \
             subsurfaceLight += light.fallOff * (diffuse * (1.0 - transmittance) + transmittance * light.color.rgb \
             * (Subsurface_getLightFromBehind(dot(surface.normal, light.dir)) / PI))
+#else
+    #define PBRLightingUtils_onDirectLight(light, surface, diffuse) addLeafLight(light, surface)
 #endif
 #define ENABLE_PBRLightingUtils_computeDirectLightContribution 1
 #define ENABLE_PBRLightingUtils_computeProbesContribution 1
@@ -113,8 +123,9 @@ void readLight(int index, vec3 normal, out vec4 light0, out vec4 light1, out vec
                     return;
                 }
             #endif
-            // The light does not reach surfaces that are turned away or too far.
-            light0.rgb *= dot(fromLight, normal) >= 0.0 || length(fromLight) * light1.w >= 1.0 ? 0.0
+            // The light does not reach surfaces that are turned away or too far. Leaves are lit
+            // from both sides.
+            light0.rgb *= !isLeaf && dot(fromLight, normal) >= 0.0 || length(fromLight) * light1.w >= 1.0 ? 0.0
                     : LampShadows_getLight(shadowMap, fromLight, meshNormal, positionError);
         }
     #endif
@@ -231,6 +242,7 @@ void main() {
         return;
     }
 
+    isLeaf = data.shadingModel == GBUFFER_MODEL_LEAF;
     wNormal = data.normal;
     PBRSurface surface = PBRLightingUtils_createPBRSurface(normalize(toCamera));
     surface.albedo = data.baseColor;
@@ -277,6 +289,11 @@ void main() {
                 vec3 areaLight = AreaLights_shade(area, wPosition, surface.normal, surface.viewDir,
                         surface.diffuseColor, surface.fZero, surface.roughness);
                 surface.directLightContribution += areaLight;
+                if (isLeaf) {
+                    // As much as from a small light right behind the leaf.
+                    leafLight += 0.8 * AreaLights_shade(area, wPosition, -surface.normal, surface.viewDir,
+                            vec3(1.0), vec3(0.0), 0.0, surface.roughness);
+                }
                 #ifdef SUBSURFACE
                     if (scatters) {
                         // The diffuse light is what a white surface adds to the reflections.
@@ -295,6 +312,9 @@ void main() {
         readLight(ClusteredLights_getIndex(lights, i), surface.normal, light0, light1, light2);
         PBRLightingUtils_computeDirectLightContribution(light0, light1, light2, surface);
     }
+
+    // Before anything changes the diffuse color.
+    surface.directLightContribution += surface.diffuseColor * data.transmission * leafLight;
 
     #ifdef GLOBAL_ILLUMINATION
         vec4 bounced = GlobalIllumination_sampleRelative(fromCamera, surface.normal, surface.viewDir);

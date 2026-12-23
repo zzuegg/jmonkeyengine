@@ -9,17 +9,26 @@ import com.jme3.environment.EnvironmentProbeControl;
 import com.jme3.light.DirectionalLight;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.FastMath;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.post.Filter;
 import com.jme3.post.FilterPostProcessor;
+import com.jme3.post.FilterTechnique;
 import com.jme3.post.filters.FXAAFilter;
 import com.jme3.post.filters.KHRToneMapFilter;
 import com.jme3.post.filters.SoftBloomFilter;
 import com.jme3.post.filters.TranslucentBucketFilter;
 import com.jme3.post.ssao.SSAOFilter;
+import com.jme3.post.technique.GroundTruthAmbientOcclusion;
+import com.jme3.post.technique.MipBloom;
+import com.jme3.post.technique.ToneMapping;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
+import com.jme3.renderer.Renderer;
+import com.jme3.renderer.framegraph.FrameGraph;
+import com.jme3.renderer.framegraph.RenderSlots;
+import com.jme3.renderer.framegraph.technique.CascadedSunShadows;
 import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
@@ -36,6 +45,11 @@ import java.util.function.BiFunction;
  * The light and air of a level: sun, sky, ambient light from the sky, shadows, sea and post effects. Without any changes
  * it looks like a warm late morning by the sea.
  *
+ * <p>With medium and high quality a {@link FrameGraph} draws the picture: any number of lamps, soft shadows, ambient
+ * occlusion that leaves sunlight alone, sea and air in the full range of brightness, and edges smoothed over time. Low
+ * quality, and hardware that can't do this, uses the plain path of the engine with a {@link FilterPostProcessor}.
+ * Materials need a few parameters for both, see ShaderLib/SceneLight.glsllib.
+ *
  * <p>Attach it to any application and everything under the root node is lit. All parts can be adjusted or switched off
  * for slower machines through {@link Quality} and the getters.
  */
@@ -45,14 +59,15 @@ public class DaylightState extends BaseAppState {
     public enum Quality {
         /** Two shadow maps of 1024, no ambient occlusion, light models and little grass. */
         LOW(14f, 9f, 22f, 1),
-        /** Three shadow maps of 2048. */
+        /** The frame graph with two shadow maps of 2048 and two thirds of the pixels each way, scaled up over time. */
         MEDIUM(24f, 14f, 34f, 1),
-        /** Four shadow maps of 2048, multisampling, finer sea reflections, grass far into the distance. */
+        /** Four shadow maps of 2048, finer occlusion and sea reflections, grass far into the distance. */
         HIGH(38f, 20f, 46f, 4);
 
         private final float detailDistance;
         private final float grassDetailDistance;
         private final float grassDistance;
+        /** Without a frame graph. */
         private final int samples;
 
         Quality(float detailDistance, float grassDetailDistance, float grassDistance, int samples) {
@@ -90,12 +105,17 @@ public class DaylightState extends BaseAppState {
         }
     }
 
-    /** The most lights that may reach one object. More need a second pass, which breaks the shadows of the sun. */
+    /**
+     * The most lights that may reach one object with low quality. More need a second pass, which breaks the shadows of
+     * the sun.
+     */
     public static final int LIGHTS_PER_PASS = 8;
     private static final float AMBIENT_BOOST = 1.25f;
-    private static final float SHADOW_REACH = 25f;
     private static final float SHADOW_DISTANCE = 140f;
-    private static final float OCCLUSION_RADIUS = 1.1f;
+    private static final float SHADOW_FADE = 25f;
+    private static final float SHADOW_LAMBDA = 0.72f;
+    private static final float GLOW = 0.035f;
+    private static final float PLAIN_OCCLUSION_RADIUS = 1.1f;
 
     private final Quality quality;
     private final Vector3f sunDirection = new Vector3f(-0.52f, -0.74f, -0.43f).normalizeLocal();
@@ -107,18 +127,21 @@ public class DaylightState extends BaseAppState {
     private final ColorRGBA shadeColor = new ColorRGBA(1f, 1f, 1f, 1f);
     private float cloudCoverage = -1f;
     private float exposure;
+    private float shadowStrength = 1f;
     private float seaHeight;
     private boolean seaEnabled = true;
 
     private DirectionalLight sun;
+    /** The part of the sun that shines through pale shadows in the frame graph. */
+    private DirectionalLight paleSun;
     private Geometry sky;
     private EnvironmentProbeControl probe;
+    private FrameGraph graph;
     private FilterPostProcessor post;
     private SunShadowFilter shadows;
     private SSAOFilter occlusion;
     private WaterFilter sea;
     private Filter air;
-    private KHRToneMapFilter toneMap;
     private int framesUntilSun = 2;
     private int previousBatchSize = 1;
     private BiFunction<Camera, Geometry, Boolean> previousCulling;
@@ -178,8 +201,7 @@ public class DaylightState extends BaseAppState {
         float strongest = Math.max(Math.max(color.r, color.g), Math.max(color.b, 1e-4f));
         skyColors.put("SunColor", new ColorRGBA(color.r / strongest, color.g / strongest, color.b / strongest, 1f));
         if (sun != null) {
-            sun.setDirection(sunDirection);
-            sun.setColor(sunColor);
+            applySun();
             sky.getMaterial().setVector3("SunDirection", sunDirection);
             applySkyColors();
         }
@@ -189,7 +211,35 @@ public class DaylightState extends BaseAppState {
     }
 
     /**
-     * Sets the color that the shadows of the sun take on. Has to be called before the state is attached.
+     * Sets how dark the shadows of the sun are, as often as once per picture.
+     *
+     * @param strength 1 for shadows without any sunlight, less for pale ones
+     */
+    public void setShadowStrength(float strength) {
+        shadowStrength = FastMath.clamp(strength, 0f, 1f);
+        applySun();
+    }
+
+    private void applySun() {
+        if (sun == null) {
+            return;
+        }
+        sun.setDirection(sunDirection);
+        if (graph == null) {
+            sun.setColor(sunColor);
+            shadows.getRenderer().setShadowIntensity(shadowStrength);
+        } else {
+            sun.setColor(sunColor.mult(shadowStrength));
+            paleSun.setColor(sunColor.mult(1f - shadowStrength));
+            // A light with the direction of the sun would have the same shadows.
+            paleSun.setDirection(sunDirection.add(0.004f, 0f, -0.004f).normalizeLocal());
+            paleSun.setEnabled(shadowStrength < 1f);
+        }
+    }
+
+    /**
+     * Sets the color that the shadows of the sun take on with low quality, where they only darken the finished picture.
+     * With the others, shade has the color of the sky by itself. Has to be called before the state is attached.
      *
      * @param color the color, multiplied with that of the surface; white is usual
      */
@@ -278,31 +328,35 @@ public class DaylightState extends BaseAppState {
      * @param scale 1 for a person, less when everything is seen from nearer
      */
     public void setViewScale(float scale) {
+        if (graph != null) {
+            graph.getTechnique(CascadedSunShadows.class).setDistance(SHADOW_DISTANCE * scale);
+            graph.getTechnique(GroundTruthAmbientOcclusion.class).setRadius(WorldGraph.OCCLUSION_RADIUS * scale);
+        }
         if (shadows != null) {
             shadows.getRenderer().setShadowZExtend(SHADOW_DISTANCE * scale);
-            shadows.getRenderer().setShadowZFadeLength(SHADOW_DISTANCE * scale * .18f);
+            shadows.getRenderer().setShadowZFadeLength(SHADOW_FADE * scale);
         }
         if (occlusion != null) {
-            occlusion.setSampleRadius(OCCLUSION_RADIUS * scale);
+            occlusion.setSampleRadius(PLAIN_OCCLUSION_RADIUS * scale);
         }
+    }
+
+    /**
+     * Returns the frame graph, to change techniques.
+     *
+     * @return the graph, or null before initialization, with low quality, or if the hardware can't use it
+     */
+    public FrameGraph getFrameGraph() {
+        return graph;
     }
 
     /**
      * Returns the post processor, to add more filters.
      *
-     * @return the processor, or null before initialization
+     * @return the processor, or null before initialization or with a frame graph
      */
     public FilterPostProcessor getPostProcessor() {
         return post;
-    }
-
-    /**
-     * Returns the sun shadows.
-     *
-     * @return the filter, or null before initialization
-     */
-    public SunShadowFilter getShadows() {
-        return shadows;
     }
 
     /**
@@ -317,6 +371,7 @@ public class DaylightState extends BaseAppState {
     @Override
     protected void initialize(Application app) {
         AssetManager assets = app.getAssetManager();
+        framesUntilSun = 2;
         sun = new DirectionalLight(sunDirection, sunColor);
 
         Material skyMaterial = assets.loadMaterial("Materials/Nature/Sky.j3m");
@@ -339,13 +394,45 @@ public class DaylightState extends BaseAppState {
         // The sky changes after the bake. If the display restarts, the first result is used again.
         probe.setRequiredSavableResults(true);
 
+        if (seaEnabled) {
+            sea = createSea();
+        }
+        graph = quality == Quality.LOW ? null : createGraph(assets, app.getRenderer());
+        if (graph == null) {
+            createPost(assets);
+        }
+        applySun();
+    }
+
+    /** Returns null if the hardware can't do it. */
+    private FrameGraph createGraph(AssetManager assets, Renderer renderer) {
+        FrameGraph result = WorldGraph.create(assets, renderer, sun, quality);
+        if (result == null) {
+            return null;
+        }
+        CascadedSunShadows sunShadows = result.getTechnique(CascadedSunShadows.class);
+        sunShadows.setDistance(SHADOW_DISTANCE);
+        sunShadows.setSplitLambda(SHADOW_LAMBDA);
+        if (seaEnabled) {
+            result.setTechnique(RenderSlots.WATER, new FilterTechnique(sea));
+        }
+        if (air != null) {
+            result.setTechnique(WorldGraph.AIR, new FilterTechnique(air));
+        }
+        result.getTechnique(MipBloom.class).setIntensity(GLOW);
+        result.getTechnique(ToneMapping.class).setExposure(exposure);
+        paleSun = new DirectionalLight();
+        return result;
+    }
+
+    private void createPost(AssetManager assets) {
         int shadowSize = quality == Quality.LOW ? 1024 : 2048;
         shadows = new SunShadowFilter(assets, shadowSize, quality.ordinal() + 2);
         shadows.setLight(sun);
         shadows.setShadeColor(shadeColor);
-        shadows.getRenderer().setLambda(0.72f);
+        shadows.getRenderer().setLambda(SHADOW_LAMBDA);
         shadows.getRenderer().setShadowZExtend(SHADOW_DISTANCE);
-        shadows.getRenderer().setShadowZFadeLength(25f);
+        shadows.getRenderer().setShadowZFadeLength(SHADOW_FADE);
         shadows.getRenderer().setEdgesThickness(3);
 
         post = new FilterPostProcessor(assets);
@@ -353,12 +440,11 @@ public class DaylightState extends BaseAppState {
         post.setFrameBufferFormat(Image.Format.RGBA16F); // alpha carries the share of ambient light
         post.addFilter(shadows);
         if (quality != Quality.LOW) {
-            occlusion = new SSAOFilter(OCCLUSION_RADIUS, 2.0f, 0.35f, 0.12f);
+            occlusion = new SSAOFilter(PLAIN_OCCLUSION_RADIUS, 2.0f, 0.35f, 0.12f);
             occlusion.setApproximateNormals(true); // saves drawing the whole scene once more
             post.addFilter(occlusion);
         }
         if (seaEnabled) {
-            sea = createSea();
             post.addFilter(sea);
         }
         if (air != null) {
@@ -367,9 +453,9 @@ public class DaylightState extends BaseAppState {
         // Dust, spray and mist come after the sea, which would paint over them.
         post.addFilter(new TranslucentBucketFilter());
         SoftBloomFilter bloom = new SoftBloomFilter();
-        bloom.setGlowFactor(0.035f);
+        bloom.setGlowFactor(GLOW);
         post.addFilter(bloom);
-        toneMap = new KHRToneMapFilter();
+        KHRToneMapFilter toneMap = new KHRToneMapFilter();
         toneMap.setExposure(new Vector3f(exposure, exposure, exposure));
         post.addFilter(toneMap);
         post.addFilter(new FXAAFilter());
@@ -386,7 +472,8 @@ public class DaylightState extends BaseAppState {
         filter.setMaxAmplitude(0.35f);
         filter.setWaveScale(0.012f);
         filter.setSpeed(0.55f);
-        filter.setFoamExistence(new Vector3f(0.25f, 0.9f, 0.6f));
+        // only at the edge of the water: with more, a swimmer just below the surface turns white
+        filter.setFoamExistence(new Vector3f(0.05f, 0.32f, 0.6f));
         filter.setFoamIntensity(0.32f);
         filter.setShoreHardness(0.8f);
         filter.setRefractionStrength(0.05f);
@@ -402,7 +489,15 @@ public class DaylightState extends BaseAppState {
 
     @Override
     protected void cleanup(Application app) {
+        sun = null;
+        paleSun = null;
+        sky = null;
+        probe = null;
+        sea = null;
+        shadows = null;
+        occlusion = null;
         post = null;
+        graph = null;
     }
 
     @Override
@@ -413,11 +508,16 @@ public class DaylightState extends BaseAppState {
         renderManager.setSinglePassLightBatchSize(LIGHTS_PER_PASS);
         previousCulling = InstancedGeometry.getInstanceCullingFunction();
         InstancedGeometry.setInstanceCullingFunction(new InstanceCulling(
-                getApplication().getCamera(), sunDirection, SHADOW_REACH, quality.getDetailDistance()));
+                getApplication().getCamera(), quality.getDetailDistance()));
         root.addLight(sun);
         root.attachChild(sky);
         root.addControl(probe);
-        getApplication().getViewPort().addProcessor(post);
+        if (graph == null) {
+            getApplication().getViewPort().addProcessor(post);
+        } else {
+            root.addLight(paleSun);
+            getApplication().getViewPort().setPipeline(graph);
+        }
     }
 
     @Override
@@ -425,7 +525,13 @@ public class DaylightState extends BaseAppState {
         Node root = ((SimpleApplication) getApplication()).getRootNode();
         getApplication().getRenderManager().setSinglePassLightBatchSize(previousBatchSize);
         InstancedGeometry.setInstanceCullingFunction(previousCulling);
-        getApplication().getViewPort().removeProcessor(post);
+        if (graph == null) {
+            getApplication().getViewPort().removeProcessor(post);
+        } else {
+            root.removeLight(paleSun);
+            getApplication().getViewPort().setPipeline(null);
+            graph.cleanup(getApplication().getRenderManager());
+        }
         root.removeControl(probe);
         root.removeLight(probe);
         sky.removeFromParent();
