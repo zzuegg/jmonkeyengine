@@ -221,6 +221,19 @@ class OnlineRaceTest {
         }
     }
 
+    /** The network may tell of a greeting before it tells of the connection. */
+    @Test
+    void aFastGreetingIsNotForgotten() throws Exception {
+        try (OnlineTable table = new OnlineTable("LagoonLoop")) {
+            OnlineTable.Seat guest = table.join("Fast", Driver.PIP, NetworkConditions.PERFECT);
+            assertTrue(table.play(5, () -> table.host.players().size() == 2));
+            table.host.connectionArrived(table.host.lastConnection());
+            table.play(11);
+            assertNull(guest.game.failure());
+            assertEquals(2, table.host.players().size());
+        }
+    }
+
     /** Whatever a guest sends, the host goes on. */
     @Test
     void aBrokenGuestDoesNotStopTheHost() throws Exception {

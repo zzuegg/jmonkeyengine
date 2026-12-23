@@ -127,7 +127,7 @@ public final class RaceHost extends OnlineGame {
         server.addConnectionListener(new ConnectionListener() {
             @Override
             public void connectionAdded(Server from, HostedConnection connection) {
-                arrived.add(() -> silent.put(connection, 0f));
+                arrived.add(() -> connectionArrived(connection));
             }
 
             @Override
@@ -236,6 +236,18 @@ public final class RaceHost extends OnlineGame {
             }
         }
         return null;
+    }
+
+    void connectionArrived(HostedConnection connection) {
+        // Its greeting can be faster than this news.
+        if (memberOf(connection) == null && !dismissed.contains(connection)) {
+            silent.put(connection, 0f);
+        }
+    }
+
+    /** @return the connection of the player who came last, for tests */
+    HostedConnection lastConnection() {
+        return members.get(members.size() - 1).connection;
     }
 
     /** Runs on a thread of the network. */
