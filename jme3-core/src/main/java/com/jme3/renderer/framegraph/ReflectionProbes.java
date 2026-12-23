@@ -31,10 +31,14 @@
  */
 package com.jme3.renderer.framegraph;
 
+import com.jme3.light.Light;
+import com.jme3.light.LightList;
 import com.jme3.light.LightProbe;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * The light probes of the scene in one texture, published as
@@ -52,6 +56,7 @@ public final class ReflectionProbes {
     private final FrameTexture map;
     private final List<LightProbe> probes;
     private final List<float[]> records;
+    private final Set<LightProbe> available = Collections.newSetFromMap(new IdentityHashMap<>());
     private float blendDistance;
 
     /**
@@ -95,6 +100,53 @@ public final class ReflectionProbes {
      */
     public List<float[]> getRecords() {
         return records;
+    }
+
+    /**
+     * Sets which probes belong to the scene, including those for which there is no place in
+     * this frame.
+     *
+     * @param probes the probes (not null, unaffected)
+     */
+    public void setAvailable(List<LightProbe> probes) {
+        available.clear();
+        available.addAll(probes);
+    }
+
+    /**
+     * Tests whether the probes of an object are those of the scene. Other objects, which have
+     * more or less of them, have to use their own.
+     *
+     * @param lights the lights of the object (not null, unaffected)
+     * @return true if {@link #getProbes()} is right for the object
+     */
+    public boolean isRightFor(LightList lights) {
+        if (probes.isEmpty()) {
+            return false;
+        }
+        int count = 0;
+        for (int i = 0; i < lights.size(); i++) {
+            Light light = lights.get(i);
+            if (light instanceof LightProbe && light.isEnabled() && ((LightProbe) light).isReady()) {
+                if (!available.contains(light)) {
+                    return false;
+                }
+                count++;
+            }
+        }
+        return count == available.size();
+    }
+
+    /**
+     * Declares that a pass draws objects that read the texture, for
+     * {@link com.jme3.renderer.framegraph.technique.ClusteredLights#render(PassContext,
+     * LampShadowMaps, ReflectionProbes, PassExecutor)}.
+     *
+     * @param pass the pass (not null)
+     * @return the pass
+     */
+    public FramePass read(FramePass pass) {
+        return pass.read(map);
     }
 
     public float getBlendDistance() {

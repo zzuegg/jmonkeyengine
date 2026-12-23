@@ -36,6 +36,7 @@ import com.jme3.asset.TextureKey;
 import com.jme3.light.AreaLight;
 import com.jme3.light.DefaultLightFilter;
 import com.jme3.light.Light;
+import com.jme3.light.LightProbe;
 import com.jme3.light.LightFilter;
 import com.jme3.light.LightList;
 import com.jme3.light.PointLight;
@@ -52,6 +53,7 @@ import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.LampShadowMaps;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.PassExecutor;
+import com.jme3.renderer.framegraph.ReflectionProbes;
 import com.jme3.renderer.framegraph.TextureUnits;
 import com.jme3.renderer.queue.GeometryList;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
@@ -125,6 +127,9 @@ public final class ClusteredLights {
         /** The lights that are not in clusters, or null if not known yet. */
         LightList others;
         boolean sort;
+        /** The same without light probes, or null if the object has to use its own. */
+        LightList withoutProbes;
+        boolean checkedProbes;
 
         Owner(Spatial spatial) {
             this.spatial = spatial;
@@ -154,10 +159,17 @@ public final class ClusteredLights {
         public void filterLights(Geometry geometry, LightList filteredLightList) {
             // Otherwise it would count as one of the textures of this object.
             areaOverride.setEnabled(false);
+            for (MatParamOverride override : reflectionOverrides) {
+                override.setEnabled(false);
+            }
             Owner owner = owners.get(findLightOwner(geometry));
             LightList lights = owner == null || owner.root != common.root || !isSupported(geometry)
                     ? null : getOthers(owner);
             boolean clustered = lights != null;
+            boolean local = clustered && canUseReflections(geometry, owner);
+            for (MatParamOverride override : reflectionOverrides) {
+                override.setEnabled(local);
+            }
             for (int i = 0; i < overrides.length; i++) {
                 overrides[i].setEnabled(clustered);
             }
@@ -166,7 +178,9 @@ public final class ClusteredLights {
                 lights = geometry.getWorldLightList();
             } else {
                 uploadClusters();
-                if (owner.sort) {
+                if (local) {
+                    lights = owner.withoutProbes;
+                } else if (owner.sort) {
                     // The filter relies on it to find the closest probes.
                     lights.setOwner(geometry);
                     lights.sort(true);
@@ -192,6 +206,9 @@ public final class ClusteredLights {
             new MatParamOverride(VarType.Texture2D, TEXTURE_PARAMS[1], clusters.indexTexture.texture),
             new MatParamOverride(VarType.Matrix4, "ClusterMatrix", clusters.viewToCluster),
             new MatParamOverride(VarType.Vector4, "ClusterInfo", clusters.info)};
+    private final MatParamOverride[] reflectionOverrides = {
+            new MatParamOverride(VarType.Texture2D, ReflectionProbes.MAP_PARAM, null),
+            new MatParamOverride(VarType.Vector4, "LocalReflectionInfo", clusters.probeInfo)};
     private final Map<Spatial, Owner> owners = new IdentityHashMap<>();
     /** The lights in the clusters, which are lights of {@link #common}. */
     private final List<Light> lights = new ArrayList<>();
@@ -203,6 +220,7 @@ public final class ClusteredLights {
     /** The camera of the running pass. */
     private Camera camera;
     private LampShadowMaps shadows;
+    private ReflectionProbes reflections;
     private boolean uploaded;
     private boolean hasAreaLights;
     private Texture areaLightTable;
@@ -399,18 +417,43 @@ public final class ClusteredLights {
      * @param executor draws the objects (not null)
      */
     public void render(PassContext context, LampShadowMaps shadows, PassExecutor executor) {
+        render(context, shadows, null, executor);
+    }
+
+    /**
+     * Like {@link #render(PassContext, LampShadowMaps, PassExecutor)}, and lets objects find
+     * their light probes for each pixel too. The pass has to {@link ReflectionProbes#read} them.
+     * All passes of a frame must use the same ones.
+     *
+     * @param context the context of the pass (not null)
+     * @param shadows the shadow maps, or null for none
+     * @param reflections the light probes, or null to use the closest ones of each object
+     * @param executor draws the objects (not null)
+     */
+    public void render(PassContext context, LampShadowMaps shadows, ReflectionProbes reflections,
+            PassExecutor executor) {
         RenderManager manager = context.getRenderManager();
         LightFilter original = manager.getLightFilter();
         if (viewPort != context.getViewPort()) {
             // Another view port was rendered in the middle of this one.
             update(context.getViewPort(), manager, opaqueFilter);
         }
-        if (lights.isEmpty() || original != null && !(original instanceof DefaultLightFilter)) {
+        boolean hasProbes = reflections != null && !reflections.getProbes().isEmpty();
+        if (common == null || lights.isEmpty() && !hasProbes
+                || original != null && !(original instanceof DefaultLightFilter)) {
             executor.execute(context);
             return;
         }
         camera = context.getCamera();
         this.shadows = shadows;
+        this.reflections = hasProbes ? reflections : null;
+        if (hasProbes) {
+            reflectionOverrides[0].setValue(context.getTexture(reflections.getMap()));
+            for (MatParamOverride override : reflectionOverrides) {
+                override.setEnabled(false);
+                manager.addForcedMatParam(override);
+            }
+        }
         filter.original = original;
         for (MatParamOverride override : overrides) {
             override.setEnabled(false);
@@ -433,16 +476,42 @@ public final class ClusteredLights {
                 manager.removeForcedMatParam(override);
             }
             manager.removeForcedMatParam(areaOverride);
+            for (MatParamOverride override : reflectionOverrides) {
+                manager.removeForcedMatParam(override);
+            }
             filter.original = null;
             camera = null;
             this.shadows = null;
+            this.reflections = null;
         }
+    }
+
+    /** Only with room for the texture, which takes the place of those of the light probes. */
+    private boolean canUseReflections(Geometry geometry, Owner owner) {
+        if (reflections == null
+                || geometry.getMaterial().getMaterialDef().getMaterialParam(ReflectionProbes.MAP_PARAM) == null
+                || geometry.getMaterial().getActiveTechnique().getDef()
+                .getShaderParamDefine(ReflectionProbes.MAP_PARAM) == null) {
+            return false;
+        }
+        if (!owner.checkedProbes) {
+            owner.checkedProbes = true;
+            if (reflections.isRightFor(owner.others)) {
+                owner.withoutProbes = new LightList(null);
+                for (int i = 0; i < owner.others.size(); i++) {
+                    if (!(owner.others.get(i) instanceof LightProbe)) {
+                        owner.withoutProbes.add(owner.others.get(i));
+                    }
+                }
+            }
+        }
+        return owner.withoutProbes != null;
     }
 
     /** Only when an object needs them. */
     private void uploadClusters() {
         if (!uploaded) {
-            clusters.update(camera, lights, null, shadows);
+            clusters.update(camera, lights, null, shadows, reflections);
             uploaded = true;
         }
     }

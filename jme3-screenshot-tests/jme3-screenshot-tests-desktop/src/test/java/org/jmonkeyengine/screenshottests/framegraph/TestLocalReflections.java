@@ -50,10 +50,12 @@ import com.jme3.math.Vector3f;
 import com.jme3.post.technique.GroundTruthAmbientOcclusion;
 import com.jme3.post.technique.ScreenSpaceReflections;
 import com.jme3.post.technique.SubsurfaceScattering;
+import com.jme3.renderer.Caps;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
+import com.jme3.renderer.framegraph.technique.ForwardPlusLighting;
 import com.jme3.renderer.framegraph.technique.GBufferGeometry;
 import com.jme3.renderer.framegraph.technique.LampShadows;
 import com.jme3.renderer.framegraph.technique.LocalReflections;
@@ -187,6 +189,11 @@ class TestLocalReflections {
         return reflections;
     }
 
+    private static void makeTransparent(Geometry geometry) {
+        geometry.setQueueBucket(RenderQueue.Bucket.Transparent);
+        geometry.getMaterial().getAdditionalRenderState().setBlendMode(RenderState.BlendMode.Alpha);
+    }
+
     private static void look(SimpleApplication app, Vector3f from, Vector3f to) {
         app.getCamera().setFrustumPerspective(65f, (float) WIDTH / HEIGHT, 0.05f, 100f);
         app.getCamera().setLocation(from);
@@ -280,9 +287,10 @@ class TestLocalReflections {
             float x = -2f + 4f * i / (count - 1);
             steps.add(app -> look(app, new Vector3f(x, 1.6f, 0.1f), new Vector3f(x + 3f, 0.4f, 0f)));
         }
-        double[][] changes = new double[2][];
-        for (int variant = 0; variant < 2; variant++) {
-            boolean local = variant == 0;
+        double[][] changes = new double[3][];
+        for (int variant = 0; variant < 3; variant++) {
+            boolean local = variant != 1;
+            boolean forward = variant == 2;
             List<Frame> frames = HdrRenderer.render(WIDTH / 2, HEIGHT / 2, app -> {
                 setUp(app, true);
                 look(app, new Vector3f(-2f, 1.6f, 0.1f), new Vector3f(1f, 0.4f, 0f));
@@ -291,24 +299,35 @@ class TestLocalReflections {
                     things.setCullHint(Node.CullHint.Always);
                 }
                 setPipeline(app, local);
+                if (forward) {
+                    FrameGraph graph = (FrameGraph) app.getViewPort().getPipeline();
+                    graph.setTechnique(RenderSlots.GEOMETRY, null);
+                    graph.setTechnique(RenderSlots.LIGHTING, new ForwardPlusLighting());
+                    add(app, things, new Box(4f, 0.02f, 0.5f), ColorRGBA.LightGray, null, 1f, 0.2f)
+                            .setLocalTranslation(0f, 0.3f, 0.6f);
+                    makeTransparent((Geometry) things.getChild(things.getQuantity() - 1));
+                }
             }, steps);
             changes[variant] = new double[count - 1];
             for (int i = 1; i < count; i++) {
                 changes[variant][i - 1] = getDifference(frames.get(i + 2), frames.get(i + 3));
             }
             for (int i = 0; local && i < 4; i++) {
-                frames.get(3 + 53 * i).save("local-door-" + i, 1f);
+                frames.get(3 + 53 * i).save("local-door-" + variant + i, 1f);
             }
         }
         // A jump is a change that is much larger than those before and after it.
         double jump = 0;
+        double forwardJump = 0;
         double wallJump = 0;
         for (int i = 2; i < count - 3; i++) {
             jump = Math.max(jump, getJump(changes[0], i));
             wallJump = Math.max(wallJump, getJump(changes[1], i));
+            forwardJump = Math.max(forwardJump, getJump(changes[2], i));
         }
-        System.out.println("jumps in the door " + jump + ", walls alone " + wallJump);
+        System.out.println("jumps in the door " + jump + ", with Forward+ " + forwardJump + ", walls alone " + wallJump);
         assertTrue(jump < 0.003, "Something jumps: " + jump);
+        assertTrue(forwardJump < 0.003, "Something jumps with Forward+: " + forwardJump);
     }
 
     private static double getJump(double[] changes, int i) {
@@ -411,6 +430,58 @@ class TestLocalReflections {
             double difference = getDifference(pictures.get(0).get(i), pictures.get(1).get(i));
             System.out.println("difference to the visibility buffer " + difference);
             assertEquals(0.0, difference, 0.002);
+        }
+    }
+
+    /** Forward+ and transparent objects must look the same as with deferred lighting. */
+    @Test
+    void forwardObjectsLookTheSame() throws Exception {
+        boolean[] slang = {true, false};
+        for (boolean useSlang : slang) {
+            for (int scene = 0; scene < 2; scene++) {
+                boolean allTechniques = scene == 1;
+                List<Frame> pictures = new ArrayList<>();
+                for (int i = 0; i < 4; i++) {
+                    int variant = i;
+                    List<Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+                        if (!useSlang) {
+                            app.getRenderer().getCaps().remove(Caps.Slang);
+                        }
+                        setUp(app, true);
+                        for (int j = 0; j < 4; j++) {
+                            // Rough enough to not be changed by the filter of the G-buffer
+                            add(app, things, new Sphere(48, 48, 0.4f), ColorRGBA.LightGray, null, j % 2, 0.3f + 0.2f * j)
+                                    .setLocalTranslation(-3f + j * 1.4f, 0.6f, -0.6f + 0.2f * j);
+                        }
+                        look(app, new Vector3f(-5.8f, 2.2f, 0.4f), new Vector3f(0f, 0.6f, 0f));
+                        setPipeline(app, variant != 3);
+                        FrameGraph graph = (FrameGraph) app.getViewPort().getPipeline();
+                        if (allTechniques) {
+                            app.getRootNode().addLight(new PointLight(new Vector3f(-3f, 2.5f, 1f), ColorRGBA.White, 6f));
+                            graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, new ProbeGlobalIllumination());
+                        }
+                        if (variant == 1 || variant == 3) {
+                            graph.setTechnique(RenderSlots.GEOMETRY, null);
+                            graph.setTechnique(RenderSlots.LIGHTING, new ForwardPlusLighting());
+                        } else if (variant == 2) {
+                            for (int j = 0; j < things.getQuantity(); j++) {
+                                makeTransparent((Geometry) things.getChild(j));
+                            }
+                        }
+                    }, wait(allTechniques ? 40 : 3));
+                    pictures.add(frames.get(frames.size() - 1));
+                    pictures.get(i).save("local-forward-" + useSlang + scene + i, 1f);
+                }
+                double forward = getDifference(pictures.get(0), pictures.get(1));
+                double transparent = getDifference(pictures.get(0), pictures.get(2));
+                double without = getDifference(pictures.get(0), pictures.get(3));
+                String values = "Forward+ " + forward + ", transparent " + transparent + ", without " + without;
+                System.out.println("difference to deferred lighting, Slang " + useSlang + ", all " + allTechniques
+                        + ": " + values);
+                assertTrue(without > 0.05, "The test shows nothing: " + values);
+                assertTrue(forward < 0.005, "Forward+ differs: " + values);
+                assertTrue(transparent < 0.005, "Transparent objects differ: " + values);
+            }
         }
     }
 

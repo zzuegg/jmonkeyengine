@@ -11,9 +11,13 @@
 void BouncedLight_computeContribution(inout PBRSurface surface) {
     vec4 bounced = GlobalIllumination_sample(surface.position, surface.normal, surface.viewDir);
     float probeShare = 1.0;
-    #if NB_PROBES >= 1
+    #if NB_PROBES >= 1 || defined(LOCAL_REFLECTIONS)
         // Where less light arrives than at the light probe, there is less to reflect too.
-        vec3 probeLight = sphericalHarmonics(surface.normal, g_ShCoeffs);
+        #ifdef LOCAL_REFLECTIONS
+            vec3 probeLight = localProbeLight.diffuse;
+        #else
+            vec3 probeLight = sphericalHarmonics(surface.normal, g_ShCoeffs);
+        #endif
         #ifdef USE_AMBIENT_LIGHT
             probeLight *= g_AmbientLightColor.rgb;
         #endif

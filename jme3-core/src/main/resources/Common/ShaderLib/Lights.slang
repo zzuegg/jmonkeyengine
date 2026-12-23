@@ -151,7 +151,7 @@ uniform float4x4 m_ClusterMatrix;
  */
 uniform float4 m_ClusterInfo;
 
-int readClusterIndex(int i) {
+public int readClusterIndex(int i) {
     return int(m_ClusterIndices.Load(int3(i % CLUSTER_INDICES_PER_ROW,
             i / CLUSTER_INDICES_PER_ROW, 0)).r + 0.5);
 }
@@ -168,6 +168,20 @@ public float4 loadClusterLight(int index, int part) {
 public float4 loadClusterTexel(int texel) {
     int columns = CLUSTER_LIGHTS_PER_ROW * 3;
     return m_ClusterLights.Load(int3(texel % columns, texel / columns, 0));
+}
+#endif
+
+#ifdef CLUSTERED_LIGHTS
+/**
+ * Returns the number of the cluster of a point relative to the camera.
+ */
+public int getCluster(float3 viewPosition) {
+    float4 position = mul(m_ClusterMatrix, float4(viewPosition, 1));
+    float depth = m_ClusterInfo.w > 0.5 ? position.z : log2(max(position.z, 1e-6));
+    float3 cell = float3(position.xy / max(position.w, 1e-6),
+            depth * m_ClusterInfo.x + m_ClusterInfo.y);
+    int3 cluster = int3(clamp(cell, 0.0, float3(CLUSTER_COUNT) - 0.5));
+    return cluster.x + CLUSTER_COUNT.x * (cluster.y + CLUSTER_COUNT.y * cluster.z);
 }
 #endif
 
@@ -259,12 +273,7 @@ public LightRange findViewLights(float3 viewPosition) {
     result.batchCount = result.count;
     result.first = 0;
     if (g_IsFirstLightPass) {
-        float4 position = mul(m_ClusterMatrix, float4(viewPosition, 1));
-        float depth = m_ClusterInfo.w > 0.5 ? position.z : log2(max(position.z, 1e-6));
-        float3 cell = float3(position.xy / max(position.w, 1e-6),
-                depth * m_ClusterInfo.x + m_ClusterInfo.y);
-        int3 cluster = int3(clamp(cell, 0.0, float3(CLUSTER_COUNT) - 0.5));
-        int index = cluster.x + CLUSTER_COUNT.x * (cluster.y + CLUSTER_COUNT.y * cluster.z);
+        int index = getCluster(viewPosition);
         result.first = readClusterIndex(index * 2);
         result.count += readClusterIndex(index * 2 + 1) + int(m_ClusterInfo.z);
     }
