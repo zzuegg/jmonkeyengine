@@ -86,7 +86,8 @@ public class DaylightState extends BaseAppState {
     }
 
     /** More lights than this on one geometry need a second pass, which SunShadowFilter can't tell from the first. */
-    private static final int LIGHTS_PER_PASS = 8;
+    /** The most lights that may reach one object. More need a second pass, which breaks the shadows of the sun. */
+    public static final int LIGHTS_PER_PASS = 8;
     private static final float AMBIENT_BOOST = 1.25f;
     private static final float SHADOW_REACH = 25f;
 

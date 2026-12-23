@@ -151,5 +151,6 @@ def music():
     print("music", round(total, 1), "s")
 
 
-effects()
-music()
+if __name__ == "__main__":
+    effects()
+    music()

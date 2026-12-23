@@ -49,6 +49,7 @@ import com.jme3.texture.TextureArray;
 import com.jme3.texture.image.ColorSpace;
 import com.jme3.ui.Picture;
 import com.jme3.util.BufferUtils;
+import com.jme3.util.NativeObject;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
@@ -69,7 +70,15 @@ public class OceanWaveTextures {
      * Cascades of waves shorter than this don't form foam of their own.
      */
     private static final float SHORTEST_FOAMING_LENGTH = 10f;
-    private static final float FOAM_GAIN = 4f;
+    /**
+     * How long a wave keeps breaking at one place (in seconds)
+     */
+    private static final float BREAKING_TIME = 1.5f;
+    /**
+     * How quickly foam gets dense beyond the threshold, relative to the usual
+     * variation of the surface area
+     */
+    private static final float FOAM_GAIN = 1.2f;
 
     private final AssetManager assetManager;
     private final OceanWaves waves;
@@ -82,6 +91,7 @@ public class OceanWaveTextures {
     private float foamAmount = 1f;
     private float foamLifetime = 6f;
     private float[] foamThresholds;
+    private float[] foamGains;
 
     private Texture2D amplitudes;
     private Texture2D cycles;
@@ -153,8 +163,10 @@ public class OceanWaveTextures {
         if (!(foamAmount >= 0f)) {
             throw new IllegalArgumentException("foamAmount cannot be negative: " + foamAmount);
         }
-        this.foamAmount = foamAmount;
-        foamThresholds = null;
+        if (foamAmount != this.foamAmount) {
+            this.foamAmount = foamAmount;
+            foamThresholds = null;
+        }
     }
 
     /**
@@ -173,7 +185,10 @@ public class OceanWaveTextures {
         if (!(seconds > 0f)) {
             throw new IllegalArgumentException("The lifetime must be positive: " + seconds);
         }
-        foamLifetime = seconds;
+        if (seconds != foamLifetime) {
+            foamLifetime = seconds;
+            foamThresholds = null;
+        }
     }
 
     /**
@@ -220,9 +235,13 @@ public class OceanWaveTextures {
             foamThresholds = null;
         }
         if (foamThresholds == null) {
-            foamThresholds = calculateFoamThresholds();
+            calculateFoamThresholds();
         }
 
+        if (displacement.getImage().getId() == NativeObject.INVALID_ID) {
+            // The foam doesn't exist yet, or was lost with the graphics context.
+            lastTime = Double.NaN;
+        }
         double time = waves.getTime();
         float elapsed = (float) (time - lastTime);
         if (!(elapsed >= 0f)) {
@@ -248,6 +267,7 @@ public class OceanWaveTextures {
         for (int c = 0; c < cascadeCount; c++) {
             assemble.setInt("Cascade", c);
             assemble.setFloat("FoamThreshold", foamThresholds[c]);
+            assemble.setFloat("FoamGain", foamGains[c]);
             draw(renderManager, assemble, outputBuffers[current][c]);
         }
     }
@@ -284,23 +304,26 @@ public class OceanWaveTextures {
      * Finds how far the surface has to be compressed to break, so that the
      * share of the sea that breaks matches observations.
      */
-    private float[] calculateFoamThresholds() {
+    private void calculateFoamThresholds() {
         OceanCascade[] cascades = waves.getCascades();
         OceanSpectrum spectrum = waves.getSpectrum();
         // Monahan and O'Muircheartaigh (1980)
         double coverage = 3.84e-6 * Math.pow(spectrum.getWindSpeed(), 3.41) * foamAmount;
-        coverage = Math.min(coverage, 0.5);
-        float[] result = new float[cascades.length];
-        for (int c = 0; c < result.length; c++) {
+        // Most of the foam that is observed is left over from earlier waves.
+        coverage = Math.min(coverage, 0.5) * BREAKING_TIME / (BREAKING_TIME + foamLifetime);
+        foamThresholds = new float[cascades.length];
+        foamGains = new float[cascades.length];
+        for (int c = 0; c < cascades.length; c++) {
             if (coverage <= 0.0 || cascades[c].length < SHORTEST_FOAMING_LENGTH) {
-                result[c] = Float.NEGATIVE_INFINITY;
+                // The area can't get this small.
+                foamThresholds[c] = -1000f;
             } else {
                 // The compression is close to normally distributed.
                 double deviation = Math.sqrt(cascades[c].slopeVariance) * spectrum.getChoppiness();
-                result[c] = (float) (1.0 - deviation * upperTailQuantile(coverage));
+                foamThresholds[c] = (float) (1.0 - deviation * upperTailQuantile(coverage));
+                foamGains[c] = FOAM_GAIN / (float) Math.max(deviation, 1e-3);
             }
         }
-        return result;
     }
 
     /**
@@ -359,7 +382,6 @@ public class OceanWaveTextures {
         fft.setInt("Size", size);
         assemble = new Material(assetManager, "Common/MatDefs/Water/Ocean/OceanAssemble.j3md");
         assemble.setInt("Size", size);
-        assemble.setFloat("FoamGain", FOAM_GAIN);
         lastTime = Double.NaN;
         current = 0;
     }

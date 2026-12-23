@@ -138,6 +138,21 @@ public class AssetKey<T> implements Savable, Cloneable {
     }
 
     /**
+     * Tests whether requests made with
+     * {@link AssetManager#loadAssetAsync(com.jme3.asset.AssetKey, float)} for the
+     * same asset at the same time share one load.
+     * <p>
+     * An asset without a cache is not shared by default, because all requests would get
+     * the same object. Override this if that is fine for the asset, for example because
+     * it is never modified. Nothing is kept once the load has ended.
+     *
+     * @return true to share the load (default=true if there is a cache)
+     */
+    public boolean isLoadShared() {
+        return getCacheType() != null;
+    }
+
+    /**
      * Removes all relative elements of a path (A/B/../C.png and A/./C.png).
      * @param path The path containing relative elements
      * @return A path without relative elements

@@ -21,8 +21,11 @@ import org.jmonkeyengine.games.jaime.entity.Lantern;
 import org.jmonkeyengine.games.jaime.entity.Mango;
 import org.jmonkeyengine.games.jaime.entity.MetalCrate;
 import org.jmonkeyengine.games.jaime.entity.Scrap;
+import org.jmonkeyengine.games.jaime.entity.Shell;
 import org.jmonkeyengine.games.jaime.entity.SkyRing;
+import org.jmonkeyengine.games.jaime.entity.Snapvine;
 import org.jmonkeyengine.games.jaime.entity.Totem;
+import org.jmonkeyengine.games.jaime.entity.Toucan;
 import org.jmonkeyengine.games.jaime.entity.VineView;
 import org.jmonkeyengine.games.jaime.entity.WindChime;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
@@ -84,6 +87,7 @@ public final class Session implements PlayerListener {
     private float mangoChainTime;
     private Checkpoint checkpoint;
     private Lantern found;
+    private Shell held;
     private float cameraYaw;
     private float pause;
     private boolean cameraReset = true;
@@ -133,6 +137,9 @@ public final class Session implements PlayerListener {
                     scraps.add(m.position());
                     add(new Scrap(this, m));
                 }
+                case "shell" -> add(new Shell(this, m.position(), true));
+                case "toucan" -> add(new Toucan(this, m));
+                case "snapvine" -> add(new Snapvine(this, m));
                 case "metal" -> add(new MetalCrate(this, m));
                 case "crab" -> add(new Crab(this, m.position(), m.number("radius", 3)));
                 case "checkpoint" -> add(new Checkpoint(this, m.position(), m.yaw()));
@@ -156,6 +163,7 @@ public final class Session implements PlayerListener {
     /** Runs as many steps as the time needs, and then shows the moment in between. */
     public void update(float tpf, java.util.function.Consumer<InputFrame> source, float cameraYaw) {
         accumulator = Math.min(accumulator + tpf, .1f);
+        this.cameraYaw = cameraYaw;
         while (accumulator >= STEP) {
             accumulator -= STEP;
             source.accept(input);
@@ -165,6 +173,8 @@ public final class Session implements PlayerListener {
         for (Level.MovingPlatform p : level.getPlatforms()) {
             p.show(alpha);
         }
+        view.setCarrying(held != null);
+        view.setRiding(isRiding());
         view.update(player, previous, previousFacing, alpha, tpf);
         for (Entity e : entities) {
             e.show(this, alpha, tpf);
@@ -189,6 +199,7 @@ public final class Session implements PlayerListener {
             effects.sparks(player.getPosition().add(0, .3f, 0), 1, 1, FIREFLIES);
         }
         level.step(STEP);
+        held = Shell.handle(this, held, input);
         rules.step(this, STEP);
         player.step(input, cameraYaw, STEP);
         for (Entity e : entities) {
@@ -394,17 +405,36 @@ public final class Session implements PlayerListener {
         return rules;
     }
 
+    private boolean isRiding() {
+        for (Entity e : entities) {
+            if (e instanceof Shell s && s.isSliding() && s.isRidden(player)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public Quests getQuests() {
         return quests;
     }
 
-    public boolean isJumpHeld() {
-        return input.jumpHeld;
+    /** The shell he carries, or null. */
+    public Shell getHeldShell() {
+        return held;
     }
 
     /** What the player wants in the current step. */
     public InputFrame getInput() {
         return input;
+    }
+
+    /** Where the camera looks; 0 is +Z. */
+    public float getCameraYaw() {
+        return cameraYaw;
+    }
+
+    public boolean isJumpHeld() {
+        return input.jumpHeld;
     }
 
     public float random() {
@@ -414,11 +444,6 @@ public final class Session implements PlayerListener {
     /** True with the given chance. */
     public boolean random(float chance) {
         return random.nextFloat() < chance;
-    }
-
-    /** Where the camera looks; the stick is relative to it. */
-    public float getCameraYaw() {
-        return cameraYaw;
     }
 
     public float getTime() {

@@ -31,6 +31,7 @@
  */
 package com.jme3.renderer.framegraph;
 
+import com.jme3.light.LightList;
 import com.jme3.material.Material;
 import com.jme3.material.RenderState;
 import com.jme3.math.ColorRGBA;
@@ -39,6 +40,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 
 /**
  * One step of a frame. A pass declares which textures it reads and writes, and the
@@ -142,6 +144,7 @@ public final class FramePass {
     BooleanSupplier condition;
 
     private Material material;
+    private Function<PassContext, LightList> lights;
     private FrameGraph.BoundTextures boundTextures;
     private final List<TextureBinding> textureBindings = new ArrayList<>(4);
     private final List<ParamBinding> paramBindings = new ArrayList<>(4);
@@ -278,7 +281,11 @@ public final class FramePass {
         disableDepth(material);
         return execute(context -> {
             applyBindings(context);
-            context.drawFullscreen(material);
+            if (lights == null) {
+                context.drawFullscreen(material);
+            } else {
+                context.drawFullscreen(material, lights.apply(context));
+            }
         });
     }
 
@@ -314,6 +321,20 @@ public final class FramePass {
     public FramePass param(String param, Object value) {
         requireMaterialParam(param);
         paramBindings.add(new ParamBinding(param, Objects.requireNonNull(value, param)));
+        return this;
+    }
+
+    /**
+     * Provides lights to the material given to {@link #fullscreen(Material)}, for a
+     * technique with a light mode. Can also be used to update the material right
+     * before it is drawn.
+     *
+     * @param lights called each time this pass runs. Rendering may remove lights from
+     *     the list it returns. (not null)
+     * @return this pass
+     */
+    public FramePass lights(Function<PassContext, LightList> lights) {
+        this.lights = Objects.requireNonNull(lights, "lights");
         return this;
     }
 

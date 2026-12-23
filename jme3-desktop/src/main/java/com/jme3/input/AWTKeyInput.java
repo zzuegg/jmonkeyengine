@@ -31,6 +31,7 @@
  */
 package com.jme3.input;
 
+import com.jme3.input.awt.AwtClipboard;
 import com.jme3.input.event.KeyInputEvent;
 import java.awt.Component;
 import java.awt.event.KeyEvent;
@@ -162,7 +163,7 @@ public class AWTKeyInput extends AWTInput implements KeyInput, KeyListener{
         KEY_CODE_TO_JME.put(KeyEvent.VK_INSERT, KEY_INSERT);
         KEY_CODE_TO_JME.put(KeyEvent.VK_DELETE, KEY_DELETE);
         KEY_CODE_TO_JME.put(KeyEvent.VK_ALT, KEY_LMENU);
-        KEY_CODE_TO_JME.put(KeyEvent.VK_META, KEY_RCONTROL);
+        KEY_CODE_TO_JME.put(KeyEvent.VK_META, KEY_LMETA);
     }
 
     private final Deque<KeyInputEvent> keyInputEvents;
@@ -188,7 +189,7 @@ public class AWTKeyInput extends AWTInput implements KeyInput, KeyListener{
 
     private void onKeyEvent(KeyEvent keyEvent, boolean pressed) {
 
-        int code = convertKeyCode(keyEvent.getID());
+        int code = convertKeyCode(keyEvent.getKeyCode());
         char keyChar = keyEvent.getKeyChar();
 
         final KeyInputEvent event = new KeyInputEvent(code, keyChar, pressed, false);
@@ -218,19 +219,16 @@ public class AWTKeyInput extends AWTInput implements KeyInput, KeyListener{
 
     @Override
     public void keyTyped(KeyEvent e) {
-      System.out.println("Key typed "+e.getKeyChar());
       //onKeyEvent(e, false);
     }
 
     @Override
     public void keyPressed(KeyEvent e) {
-      System.out.println("Key pressed "+e.getKeyChar());
       onKeyEvent(e, true);
     }
 
     @Override
     public void keyReleased(KeyEvent e) {
-      System.out.println("Key released "+e.getKeyChar());
       onKeyEvent(e, false);
     }
 
@@ -238,4 +236,14 @@ public class AWTKeyInput extends AWTInput implements KeyInput, KeyListener{
     public String getKeyName(int key){
       throw new UnsupportedOperationException("getKeyName is not implemented in AWTKeyInput");
     }
+    @Override
+    public String getClipboardText() {
+        return AwtClipboard.getText();
+    }
+
+    @Override
+    public boolean setClipboardText(String text) {
+        return AwtClipboard.setText(text);
+    }
+
 }

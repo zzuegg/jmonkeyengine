@@ -41,6 +41,7 @@ public final class PlayerBody {
     private static final float FLAP_COST = .10f;
     private static final float GLIDE_COST = .015f;             // per second
     private static final float SMALL = .4f;                     // his size with the Acorn Copter
+    private static final float HOVER_LIFT = .55f;
     private static final float COPTER_COST = .16f;             // per second
     private static final float BALLOON_COST = .14f;            // per second
     private static final float RUSH_COST = .40f;               // per second
@@ -97,6 +98,8 @@ public final class PlayerBody {
     private Hook hook;
     private float rope;
     private float size = 1;
+    private float hoverLift;
+    private boolean hoverDone;
     private boolean rushing;                                    // stays true during jumps, so that he lands running
     private boolean onWall;
     private boolean onWater;
@@ -324,7 +327,8 @@ public final class PlayerBody {
             hover(in, dt);
             return;
         }
-        if (size < 1 && in.jumpHeld && velocity.y < 0 && glow > .02f && airTime > COYOTE && move != Move.HURT && move != Move.POUND_START) {
+        if (size < 1 && in.jumpHeld && velocity.y < 0 && glow > .02f && airTime > COYOTE && !hoverDone && move != Move.HURT
+                && move != Move.POUND_START && move != Move.POUND_FALL) {
             set(Move.COPTER);
             return;
         }
@@ -339,7 +343,7 @@ public final class PlayerBody {
         }
         if (launched && velocity.y < 7) {
             launched = false;
-            if (abilities.contains(Ability.LANTERN_WINGS) && move == Move.TRIPLE_JUMP) {
+            if (abilities.contains(Ability.LANTERN_WINGS) && move == Move.TRIPLE_JUMP && grow()) {
                 ability = Ability.LANTERN_WINGS;
                 openWings();
                 return;
@@ -484,7 +488,12 @@ public final class PlayerBody {
                     return false;
                 }
                 chain = 0;
-                velocity.y = grounded ? 1.5f : Math.max(velocity.y, -6);
+                if (move == Move.SWIM) {
+                    position.y = Math.max(position.y, seaLevel - SWIM_DEPTH + .05f);
+                    velocity.y = 2.5f;
+                } else {
+                    velocity.y = grounded ? 1.5f : Math.max(velocity.y, -6);
+                }
                 leaveGround();
                 set(Move.BALLOON);
                 listener.onPlayer(Event.INFLATE, 1);
@@ -566,10 +575,13 @@ public final class PlayerBody {
     private void hover(InputFrame in, float dt) {
         glow = Math.max(0, glow - COPTER_COST * dt);
         if (!in.jumpHeld || glow <= 0 || in.crouch) {
+            hoverDone = in.crouch;                             // crouching means down
+            hoverLift = 0;
             set(Move.FALL);
             return;
         }
-        float target = moveTime < .55f ? 2.4f : -1.2f;
+        hoverLift -= dt;                                       // only once in every jump
+        float target = hoverLift > 0 ? 2.4f : -1.2f;
         velocity.y += (target - velocity.y) * Math.min(1, 7 * dt);
         steerInAir(dt);
     }
@@ -647,6 +659,12 @@ public final class PlayerBody {
         if (jumpBuffer > 0 && (grounded || onWater)) {
             jump(Move.JUMP, 11.9f, speed);
             return;
+        }
+        if (grounded && position.y < seaLevel) {
+            leaveGround();                                     // from the beach onto the water
+            position.y = seaLevel;
+            velocity.y = 0;
+            onWater = true;
         }
         turnToWish(grounded || onWater ? 3.6f : 1.5f, dt);
         velocity.x = FastMath.sin(facing) * speed;
@@ -1180,6 +1198,8 @@ public final class PlayerBody {
         velocity.y = 0;
         landedTime = 0;
         airSpinUsed = false;
+        hoverLift = HOVER_LIFT;
+        hoverDone = false;
         launched = false;
         switch (move) {
             case WINGS -> {
@@ -1235,6 +1255,8 @@ public final class PlayerBody {
         }
         health--;
         safeTime = 1.8f;
+        rushing = false;
+        onWall = false;
         float dx = position.x - from.x;
         float dz = position.z - from.z;
         float len = Math.max(.01f, FastMath.sqrt(dx * dx + dz * dz));
@@ -1365,6 +1387,11 @@ public final class PlayerBody {
 
     public boolean isGrounded() {
         return grounded;
+    }
+
+    /** What he stands on, or null. */
+    public CollisionMesh getGround() {
+        return grounded ? ground : null;
     }
 
     public int getHealth() {

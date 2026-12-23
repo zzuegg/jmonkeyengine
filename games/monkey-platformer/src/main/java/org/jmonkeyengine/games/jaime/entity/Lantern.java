@@ -35,8 +35,10 @@ public final class Lantern extends Entity {
         node.attachChild(model);
         node.setLocalTranslation(at);
         light = new PointLight(at, LIGHT, 7);
-        session.getScene().addLight(light);
         hidden = group != null;
+        if (!hidden) {
+            session.getScene().addLight(light);
+        }
     }
 
     @Override
@@ -47,6 +49,7 @@ public final class Lantern extends Entity {
                 return;
             }
             hidden = false;
+            session.getScene().addLight(light);           // not before, because every light costs time
             time = 0;
             session.getSounds().play(Sounds.Id.CHECKPOINT, session.getPlayer().getPosition());
             session.getEffects().sparks(home, 40, 5, new ColorRGBA(1, .7f, .3f, 1));
@@ -84,7 +87,6 @@ public final class Lantern extends Entity {
             spin += takenTime * 3;
         }
         node.setCullHint(hidden ? Spatial.CullHint.Always : Spatial.CullHint.Inherit);
-        light.setColor(hidden ? ColorRGBA.Black : LIGHT);
         node.setLocalTranslation(at);
         node.setLocalRotation(new Quaternion().fromAngleAxis(spin, Vector3f.UNIT_Y));
         node.setLocalScale(scale);

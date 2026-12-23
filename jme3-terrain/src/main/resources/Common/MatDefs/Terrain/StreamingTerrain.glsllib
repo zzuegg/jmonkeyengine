@@ -1,0 +1,153 @@
+// Vertex functions for com.jme3.terrain.streaming.StreamingTerrain. The mesh is a flat grid,
+// and its heights come from a texture that contains the tiles around the camera.
+
+#ifdef STREAMING_TERRAIN
+
+// heights with full precision, one tile next to the other
+uniform highp sampler2D m_TerrainHeights;
+// position of the patch (xy), distance between its vertices (z), and cells along its edge (w)
+uniform vec4 m_TerrainPatch;
+// texel of the first vertex at this level of detail (xy) and at the next coarser one (zw)
+uniform vec4 m_TerrainAtlas;
+// distance at which the morph to the next coarser level begins (x), and 1 / its length (y)
+uniform vec4 m_TerrainMorph;
+// position of the camera (xy), its altitude above the highest mountain (z), and the distance at
+// which an endless terrain ends, or 0 (w)
+uniform vec4 m_TerrainCenter;
+// scale (x) and offset (yz) of texture coordinates
+uniform vec4 m_TerrainTexCoord;
+// what to add to vertex positions to get positions relative to the terrain
+uniform vec4 m_TerrainOrigin;
+
+float StreamingTerrain_Height(ivec2 texel) {
+    return texelFetch(m_TerrainHeights, texel, 0).r;
+}
+
+vec2 StreamingTerrain_Slope(ivec2 texel, float cellWidth) {
+    return vec2(StreamingTerrain_Height(texel + ivec2(1, 0))
+                - StreamingTerrain_Height(texel - ivec2(1, 0)),
+                StreamingTerrain_Height(texel + ivec2(0, 1))
+                - StreamingTerrain_Height(texel - ivec2(0, 1))) / (2.0 * cellWidth);
+}
+
+// How far the vertex has turned into a vertex of the next coarser level. Patches on both sides
+// of an edge must agree on this, so it depends only on the position.
+float StreamingTerrain_Morph(vec2 position) {
+    float dist = length(vec3(position - m_TerrainCenter.xy, m_TerrainCenter.z));
+    return clamp((dist - m_TerrainMorph.x) * m_TerrainMorph.y, 0.0, 1.0);
+}
+
+// How much is left of the shape of the ground near the end of an endless terrain.
+float StreamingTerrain_Rim(vec2 position) {
+    if (m_TerrainCenter.w == 0.0) {
+        return 1.0;
+    }
+    float dist = length(vec3(position - m_TerrainCenter.xy, m_TerrainCenter.z));
+    return 1.0 - smoothstep(0.85, 1.0, dist / m_TerrainCenter.w);
+}
+
+// Finds the two texels of the next coarser level whose average is the height of its surface at
+// this vertex. They are the same for a vertex that also exists there.
+void StreamingTerrain_CoarseTexels(ivec2 vertex, out ivec2 texelA, out ivec2 texelB) {
+    texelA = ivec2(m_TerrainAtlas.zw) + (vertex >> 1);
+    texelB = texelA + (vertex & 1);
+}
+
+vec3 StreamingTerrain_Position(vec2 gridVertex) {
+    ivec2 vertex = ivec2(gridVertex);
+    vec2 position = m_TerrainPatch.xy + gridVertex * m_TerrainPatch.z;
+    float height = StreamingTerrain_Height(ivec2(m_TerrainAtlas.xy) + vertex);
+
+    float morph = StreamingTerrain_Morph(position);
+    if (morph > 0.0) {
+        ivec2 texelA;
+        ivec2 texelB;
+        StreamingTerrain_CoarseTexels(vertex, texelA, texelB);
+        float heightA = StreamingTerrain_Height(texelA);
+        ivec2 odd = vertex & 1;
+        ivec2 size = ivec2(m_TerrainPatch.w);
+        if (morph == 1.0 && (vertex.x == 0 || vertex.y == 0 || vertex.x == size.x || vertex.y == size.y)) {
+            // The neighbor may be coarser and lack this vertex, so merge it with one that exists.
+            // Otherwise pixels could shine through where rounding differs.
+            position -= vec2(odd) * m_TerrainPatch.z;
+            height = heightA;
+        } else {
+            float coarseHeight = 0.5 * (heightA + StreamingTerrain_Height(texelB));
+            // Not mix(), which may be inexact at 1.
+            height = height * (1.0 - morph) + coarseHeight * morph;
+        }
+    }
+
+    // An endless terrain levels off and ends on a circle. Otherwise, whole patches would appear
+    // at once when the camera moves.
+    float rim = StreamingTerrain_Rim(position);
+    if (rim < 1.0) {
+        height *= rim;
+        vec2 fromCenter = position - m_TerrainCenter.xy;
+        float radius = sqrt(max(m_TerrainCenter.w * m_TerrainCenter.w
+                - m_TerrainCenter.z * m_TerrainCenter.z, 0.0));
+        position = m_TerrainCenter.xy
+                + fromCenter * min(1.0, radius / max(length(fromCenter), 1.0));
+    }
+    return vec3(position.x, height, position.y);
+}
+
+vec3 StreamingTerrain_Normal(vec2 gridVertex) {
+    ivec2 vertex = ivec2(gridVertex);
+    vec2 slope = StreamingTerrain_Slope(ivec2(m_TerrainAtlas.xy) + vertex, m_TerrainPatch.z);
+
+    vec2 position = m_TerrainPatch.xy + gridVertex * m_TerrainPatch.z;
+    float morph = StreamingTerrain_Morph(position);
+    if (morph > 0.0) {
+        ivec2 texelA;
+        ivec2 texelB;
+        StreamingTerrain_CoarseTexels(vertex, texelA, texelB);
+        float cellWidth = 2.0 * m_TerrainPatch.z;
+        vec2 coarseSlope = 0.5 * (StreamingTerrain_Slope(texelA, cellWidth)
+                + StreamingTerrain_Slope(texelB, cellWidth));
+        slope = mix(slope, coarseSlope, morph);
+    }
+    slope *= StreamingTerrain_Rim(position);
+    return normalize(vec3(-slope.x, 1.0, -slope.y));
+}
+
+// The V axis is flipped, as for other terrain.
+vec2 StreamingTerrain_TexCoord(vec3 position) {
+    return m_TerrainTexCoord.yz + vec2(position.x, -position.z) * m_TerrainTexCoord.x;
+}
+
+#endif
+
+// Replaces the vertex attributes on streaming terrain, and leaves them alone on any other.
+void StreamingTerrain_Compute(inout vec3 position, inout vec3 normal, inout vec4 tangent,
+        inout vec2 texCoord) {
+    #ifdef STREAMING_TERRAIN
+        vec2 gridVertex = position.xz;
+        position = StreamingTerrain_Position(gridVertex);
+        normal = StreamingTerrain_Normal(gridVertex);
+        tangent = vec4(normalize(vec3(normal.y, -normal.x, 0.0)), 1.0);
+        texCoord = StreamingTerrain_TexCoord(position);
+    #endif
+}
+
+void StreamingTerrain_Compute(inout vec3 position, inout vec3 normal) {
+    #ifdef STREAMING_TERRAIN
+        vec2 gridVertex = position.xz;
+        position = StreamingTerrain_Position(gridVertex);
+        normal = StreamingTerrain_Normal(gridVertex);
+    #endif
+}
+
+void StreamingTerrain_Compute(inout vec3 position) {
+    #ifdef STREAMING_TERRAIN
+        position = StreamingTerrain_Position(position.xz);
+    #endif
+}
+
+// Converts a vertex position to one relative to the terrain, for textures that are projected.
+vec3 StreamingTerrain_LocalPosition(vec3 position) {
+    #ifdef STREAMING_TERRAIN
+        position += m_TerrainOrigin.xyz;
+    #endif
+    return position;
+}

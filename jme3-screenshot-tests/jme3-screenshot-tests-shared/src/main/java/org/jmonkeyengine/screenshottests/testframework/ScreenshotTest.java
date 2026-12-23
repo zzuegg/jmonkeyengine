@@ -128,6 +128,11 @@ public class ScreenshotTest{
      */
     public static final String ANGLE_REFERENCE_IMAGE_SUFFIX = "_angle";
 
+    /**
+     * The same for the Vulkan renderer.
+     */
+    public static final String VULKAN_REFERENCE_IMAGE_SUFFIX = "_vulkan";
+
 
     private static final Logger logger = Logger.getLogger(ScreenshotTest.class.getName());
 
@@ -248,7 +253,10 @@ public class ScreenshotTest{
      * OpenGL reference set.
      */
     public static String referenceImageSuffix(String renderer){
-        return AppSettings.ANGLE_GLES3.equals(renderer) ? ANGLE_REFERENCE_IMAGE_SUFFIX : "";
+        if (AppSettings.ANGLE_GLES3.equals(renderer)) {
+            return ANGLE_REFERENCE_IMAGE_SUFFIX;
+        }
+        return AppSettings.LWJGL_VULKAN.equals(renderer) ? VULKAN_REFERENCE_IMAGE_SUFFIX : "";
     }
 
     /**

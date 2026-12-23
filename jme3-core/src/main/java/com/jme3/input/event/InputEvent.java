@@ -32,6 +32,7 @@
 package com.jme3.input.event;
 
 import com.jme3.input.Input;
+import com.jme3.input.KeyModifiers;
 
 /**
  * An abstract input event.
@@ -39,6 +40,11 @@ import com.jme3.input.Input;
 public abstract class InputEvent {
 
     protected long time;
+
+    private int modifiers;
+
+    /** Whether it was consumed by consuming a navigation event that it caused. */
+    boolean consumedByNavigation;
 
     
     protected boolean consumed = false;
@@ -60,6 +66,25 @@ public abstract class InputEvent {
      */
     public void setTime(long time){
         this.time = time;
+    }
+
+    /**
+     * Returns the modifier keys that were held when the event occurred.
+     *
+     * @return a combination of the bits in {@link KeyModifiers}
+     */
+    public int getModifiers() {
+        return modifiers;
+    }
+
+    /**
+     * Sets the modifier keys. Called by the input manager for all events that
+     * it receives.
+     *
+     * @param modifiers a combination of the bits in {@link KeyModifiers}
+     */
+    public void setModifiers(int modifiers) {
+        this.modifiers = modifiers;
     }
 
     /**
