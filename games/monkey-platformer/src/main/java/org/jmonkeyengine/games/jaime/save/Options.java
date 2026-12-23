@@ -5,6 +5,8 @@ import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
 /** What the player likes. Belongs to the computer and not to a saved game. */
 public final class Options {
 
+    public static final float LARGEST_TEXT = 1.25f;
+
     public float cameraSpeed = 1;
     public boolean invertY;
     /** The camera turns behind Jaime by itself. */
@@ -14,6 +16,11 @@ public final class Options {
     public Quality quality = Quality.HIGH;
     public boolean fullscreen;
     public boolean verticalSync = true;
+    /** How much larger all texts are. */
+    public float textScale = 1;
+    public boolean highContrast;
+    /** Menus and messages appear at once, without moving. */
+    public boolean reducedMotion;
     /** Enemies and falls cost nothing, and the glow for abilities lasts longer. */
     public boolean gentle;
 
@@ -22,6 +29,7 @@ public final class Options {
         cameraSpeed = clamp(cameraSpeed, .25f, 3, 1);
         soundVolume = clamp(soundVolume, 0, 1, .9f);
         musicVolume = clamp(musicVolume, 0, 1, .6f);
+        textScale = clamp(textScale, 1, LARGEST_TEXT, 1);
         if (quality == null) {
             quality = Quality.HIGH;
         }
