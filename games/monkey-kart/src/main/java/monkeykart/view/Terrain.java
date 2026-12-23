@@ -119,6 +119,9 @@ final class Terrain {
                         ? Math.min(lowest, heightSum / weightSum) : heightSum / weightSum;
                 float wild = wild(px, pz, best);
                 float blend = smooth(1f, 42f, best);
+                if (theme.raised) {
+                    blend = 1f;
+                }
                 float height = (beside - CLEARANCE) * (1f - blend) + wild * blend;
                 if (gapDistance < 16f) {
                     float bed = theme.waterHeight - 3.5f;

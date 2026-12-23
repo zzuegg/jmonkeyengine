@@ -1,0 +1,593 @@
+{
+ "name": "Canopy Switchyard",
+ "idea": "A gong swings the bridges. Whoever drives through one decides which short cut is open for everybody behind.",
+ "laps": 3,
+ "rescueHeight": -3,
+ "theme": {
+  "groundMaterial": "Materials/TreetopGround.j3m",
+  "skyMaterial": "Materials/MistSky.j3m",
+  "waterMaterial": null,
+  "music": "Sounds/Music/CanopySwitchyard.ogg",
+  "sunDirection": [
+   -0.42,
+   -0.62,
+   0.55
+  ],
+  "sunColor": [
+   1.0,
+   0.93,
+   0.74
+  ],
+  "sunBrightness": 3.0,
+  "fogColor": [
+   0.5,
+   0.7,
+   0.64
+  ],
+  "fogDensity": 0.0062,
+  "waterHeight": -9,
+  "hillHeight": 9,
+  "rimHeight": 30,
+  "raised": true,
+  "terrainSeed": 31
+ },
+ "road": [
+  {
+   "x": 0,
+   "y": 18,
+   "z": -60,
+   "width": 16,
+   "shoulder": 3,
+   "bank": 0
+  },
+  {
+   "x": 0,
+   "y": 18,
+   "z": 10,
+   "width": 16,
+   "shoulder": 3,
+   "bank": 0
+  },
+  {
+   "x": 2,
+   "y": 18.5,
+   "z": 80,
+   "width": 16,
+   "shoulder": 4,
+   "bank": 0
+  },
+  {
+   "x": 18,
+   "y": 20.5,
+   "z": 140,
+   "width": 16,
+   "shoulder": 4,
+   "bank": 8
+  },
+  {
+   "x": 66,
+   "y": 23.5,
+   "z": 182,
+   "width": 15,
+   "shoulder": 4,
+   "bank": 8
+  },
+  {
+   "x": 126,
+   "y": 25.5,
+   "z": 182,
+   "width": 15,
+   "shoulder": 4,
+   "bank": 7
+  },
+  {
+   "x": 172,
+   "y": 25,
+   "z": 142,
+   "width": 16,
+   "shoulder": 4,
+   "bank": 8
+  },
+  {
+   "x": 186,
+   "y": 23,
+   "z": 86,
+   "width": 16,
+   "shoulder": 3,
+   "bank": 0
+  },
+  {
+   "x": 204,
+   "y": 21,
+   "z": 34,
+   "width": 15,
+   "shoulder": 3,
+   "bank": -3
+  },
+  {
+   "x": 196,
+   "y": 19.5,
+   "z": -24,
+   "width": 15,
+   "shoulder": 3,
+   "bank": 5
+  },
+  {
+   "x": 168,
+   "y": 19,
+   "z": -66,
+   "width": 15,
+   "shoulder": 3,
+   "bank": -3
+  },
+  {
+   "x": 166,
+   "y": 17,
+   "z": -118,
+   "width": 16,
+   "shoulder": 4,
+   "bank": -2
+  },
+  {
+   "x": 180,
+   "y": 12,
+   "z": -168,
+   "width": 15,
+   "shoulder": 4,
+   "bank": 3
+  },
+  {
+   "x": 162,
+   "y": 7,
+   "z": -214,
+   "width": 15,
+   "shoulder": 4,
+   "bank": 9
+  },
+  {
+   "x": 106,
+   "y": 4.5,
+   "z": -234,
+   "width": 15,
+   "shoulder": 4,
+   "bank": 8
+  },
+  {
+   "x": 48,
+   "y": 6,
+   "z": -220,
+   "width": 15,
+   "shoulder": 4,
+   "bank": 7
+  },
+  {
+   "x": 10,
+   "y": 11,
+   "z": -178,
+   "width": 15,
+   "shoulder": 4,
+   "bank": 6
+  },
+  {
+   "x": 0,
+   "y": 16.5,
+   "z": -120,
+   "width": 16,
+   "shoulder": 3,
+   "bank": 0
+  }
+ ],
+ "sideRoads": [
+  {
+   "from": 0.09,
+   "to": 0.4,
+   "fromSide": -0.9,
+   "toSide": -0.9,
+   "width": 10,
+   "shoulder": 2,
+   "message": "",
+   "ground": "asphalt",
+   "road": [
+    {
+     "x": 20,
+     "y": 18.8,
+     "z": 84,
+     "width": 10,
+     "shoulder": 2,
+     "bank": 0
+    },
+    {
+     "x": 39,
+     "y": 19.6,
+     "z": 109,
+     "width": 10,
+     "shoulder": 2,
+     "bank": 0
+    },
+    {
+     "x": 68,
+     "y": 21,
+     "z": 122,
+     "width": 10,
+     "shoulder": 2,
+     "bank": 0
+    },
+    {
+     "x": 104,
+     "y": 22,
+     "z": 125,
+     "width": 10,
+     "shoulder": 2,
+     "bank": 0
+    },
+    {
+     "x": 142,
+     "y": 23,
+     "z": 117,
+     "width": 10,
+     "shoulder": 2,
+     "bank": 0
+    }
+   ]
+  },
+  {
+   "from": 0.17,
+   "to": 0.365,
+   "fromSide": -0.9,
+   "toSide": -0.9,
+   "width": 10,
+   "shoulder": 2,
+   "message": "",
+   "ground": "asphalt",
+   "road": [
+    {
+     "x": 56,
+     "y": 21.5,
+     "z": 148,
+     "width": 10,
+     "shoulder": 2,
+     "bank": 0
+    },
+    {
+     "x": 92,
+     "y": 23.5,
+     "z": 155,
+     "width": 10,
+     "shoulder": 2,
+     "bank": 0
+    },
+    {
+     "x": 128,
+     "y": 24.5,
+     "z": 151,
+     "width": 10,
+     "shoulder": 2,
+     "bank": 0
+    }
+   ]
+  },
+  {
+   "from": 0.545,
+   "to": 0.955,
+   "fromSide": -0.9,
+   "toSide": -0.9,
+   "width": 10,
+   "shoulder": 2,
+   "message": "",
+   "ground": "asphalt",
+   "road": [
+    {
+     "x": 158,
+     "y": 18,
+     "z": -86,
+     "width": 10,
+     "shoulder": 2,
+     "bank": 0
+    },
+    {
+     "x": 147,
+     "y": 17,
+     "z": -116,
+     "width": 10,
+     "shoulder": 2,
+     "bank": 0
+    },
+    {
+     "x": 126,
+     "y": 16.5,
+     "z": -137,
+     "width": 10,
+     "shoulder": 2,
+     "bank": 0
+    },
+    {
+     "x": 96,
+     "y": 16.5,
+     "z": -144,
+     "width": 10,
+     "shoulder": 2,
+     "bank": 0
+    },
+    {
+     "x": 62,
+     "y": 16.5,
+     "z": -139,
+     "width": 10,
+     "shoulder": 2,
+     "bank": 0
+    },
+    {
+     "x": 31,
+     "y": 17,
+     "z": -123,
+     "width": 10,
+     "shoulder": 2,
+     "bank": 0
+    },
+    {
+     "x": 12,
+     "y": 17,
+     "z": -100,
+     "width": 10,
+     "shoulder": 2,
+     "bank": 0
+    }
+   ]
+  },
+  {
+   "from": 0.605,
+   "to": 0.925,
+   "fromSide": -0.9,
+   "toSide": -0.9,
+   "width": 10,
+   "shoulder": 2,
+   "message": "",
+   "ground": "asphalt",
+   "road": [
+    {
+     "x": 157,
+     "y": 15,
+     "z": -141,
+     "width": 10,
+     "shoulder": 2,
+     "bank": 0
+    },
+    {
+     "x": 145,
+     "y": 13,
+     "z": -168,
+     "width": 10,
+     "shoulder": 2,
+     "bank": 0
+    },
+    {
+     "x": 121,
+     "y": 11.5,
+     "z": -187,
+     "width": 10,
+     "shoulder": 2,
+     "bank": 0
+    },
+    {
+     "x": 90,
+     "y": 11.5,
+     "z": -192,
+     "width": 10,
+     "shoulder": 2,
+     "bank": 0
+    },
+    {
+     "x": 60,
+     "y": 11.5,
+     "z": -186,
+     "width": 10,
+     "shoulder": 2,
+     "bank": 0
+    },
+    {
+     "x": 36,
+     "y": 12,
+     "z": -171,
+     "width": 10,
+     "shoulder": 2,
+     "bank": 0
+    },
+    {
+     "x": 18,
+     "y": 13,
+     "z": -150,
+     "width": 10,
+     "shoulder": 2,
+     "bank": 0
+    }
+   ]
+  }
+ ],
+ "switches": [
+  {
+   "first": 1,
+   "second": 2,
+   "gongs": [
+    {
+     "sideRoad": 1,
+     "at": 0.55,
+     "side": 0.45
+    },
+    {
+     "sideRoad": 2,
+     "at": 0.5,
+     "side": -0.45
+    },
+    {
+     "at": 0.24,
+     "side": -0.5
+    }
+   ]
+  },
+  {
+   "first": 4,
+   "second": 3,
+   "gongs": [
+    {
+     "sideRoad": 3,
+     "at": 0.45,
+     "side": -0.45
+    },
+    {
+     "sideRoad": 4,
+     "at": 0.6,
+     "side": 0.45
+    },
+    {
+     "at": 0.74,
+     "side": -0.5
+    }
+   ]
+  }
+ ],
+ "boostPads": [
+  {
+   "at": 0.03,
+   "side": 0,
+   "width": 5,
+   "length": 7
+  },
+  {
+   "sideRoad": 2,
+   "at": 0.3,
+   "side": 0,
+   "width": 4,
+   "length": 7
+  },
+  {
+   "at": 0.27,
+   "side": 0.4,
+   "width": 4,
+   "length": 7
+  },
+  {
+   "sideRoad": 4,
+   "at": 0.72,
+   "side": 0,
+   "width": 4,
+   "length": 7
+  },
+  {
+   "at": 0.8,
+   "side": -0.4,
+   "width": 4,
+   "length": 7
+  },
+  {
+   "at": 0.47,
+   "side": 0,
+   "width": 5,
+   "length": 7
+  }
+ ],
+ "openEdges": [
+  {
+   "from": 0.42,
+   "to": 0.455
+  }
+ ],
+ "itemBoxes": [
+  {
+   "at": 0.075,
+   "count": 5
+  },
+  {
+   "at": 0.4,
+   "count": 5
+  },
+  {
+   "at": 0.535,
+   "count": 5
+  },
+  {
+   "at": 0.76,
+   "count": 4
+  }
+ ],
+ "mangoes": [
+  {
+   "at": 0.95,
+   "count": 6,
+   "from": -0.5,
+   "to": 0.5
+  },
+  {
+   "sideRoad": 1,
+   "at": 0.2,
+   "count": 6,
+   "from": -0.4,
+   "to": -0.4
+  },
+  {
+   "sideRoad": 2,
+   "at": 0.62,
+   "count": 5,
+   "from": 0,
+   "to": 0.5
+  },
+  {
+   "sideRoad": 3,
+   "at": 0.6,
+   "count": 7,
+   "from": 0.4,
+   "to": -0.4
+  },
+  {
+   "sideRoad": 4,
+   "at": 0.25,
+   "count": 5,
+   "from": -0.4,
+   "to": 0.2
+  },
+  {
+   "at": 0.19,
+   "count": 8,
+   "from": -0.7,
+   "to": 0
+  },
+  {
+   "at": 0.67,
+   "count": 8,
+   "from": 0.6,
+   "to": -0.3
+  },
+  {
+   "at": 0.43,
+   "count": 6,
+   "from": 0.75,
+   "to": 0.75
+  },
+  {
+   "at": 0.5,
+   "count": 6,
+   "from": -0.6,
+   "to": 0.4
+  }
+ ],
+ "creatures": [
+  {
+   "kind": "toucan",
+   "at": 0.45,
+   "range": 80
+  },
+  {
+   "kind": "crab",
+   "at": 0.7,
+   "count": 2,
+   "spacing": 20,
+   "range": 0.8
+  },
+  {
+   "kind": "snapvine",
+   "at": 0.29,
+   "side": -1.15
+  }
+ ],
+ "rows": [],
+ "scenery": []
+}

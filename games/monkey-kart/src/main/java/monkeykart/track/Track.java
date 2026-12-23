@@ -126,7 +126,9 @@ public final class Track {
             point.set(road.x[i], 0f, road.z[i]);
             locateOn(main, point, near, 60f, place);
             float beyond = Math.abs(place.side) - barrier(place.distance) - edge;
-            float t = FastMath.clamp(beyond / JOIN, 0f, 1f);
+            // Far from its ends a side road may run close to the main road at another height.
+            float t = Math.max(FastMath.clamp(beyond / JOIN, 0f, 1f),
+                    FastMath.clamp((end - 2f * JOIN) / (2f * JOIN), 0f, 1f));
             float own = t * t * (3f - 2f * t);
             road.y[i] = mix((heights[0] + heights[1]) / 2f, road.y[i], own);
             road.slope[i] = mix((heights[1] - heights[0]) / (2f * edge), road.slope[i], own);
@@ -649,6 +651,12 @@ public final class Track {
                     hash = 31 * hash + Math.round(point.z * 4f);
                     hash = 31 * hash + surface(distance, side).ordinal();
                 }
+            }
+        }
+        for (TrackDefinition.Switch pair : definition.switches) {
+            hash = 31 * hash + Objects.hash(pair.first, pair.second);
+            for (TrackDefinition.Gong gong : pair.gongs) {
+                hash = 31 * hash + Objects.hash(gong.sideRoad, gong.at, gong.side);
             }
         }
         for (TrackDefinition.Creatures group : definition.creatures) {

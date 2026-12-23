@@ -48,6 +48,9 @@ public final class Race {
     /** The lap that the leader is in. */
     private int stage = 1;
     private int openRoads;
+    /** Whether the second road of each switch is open instead of the first. */
+    private final boolean[] turned;
+    private final List<Gong> gongs = new ArrayList<>();
 
     public Race(Track track, long seed) {
         this(track, seed, true);
@@ -57,6 +60,12 @@ public final class Race {
     public Race(Track track, long seed, boolean withItems) {
         this.track = track;
         this.random = new Random(seed);
+        turned = new boolean[track.definition().switches.size()];
+        for (int i = 0; i < turned.length; i++) {
+            for (TrackDefinition.Gong gong : track.definition().switches.get(i).gongs) {
+                gongs.add(new Gong(gong, i, track));
+            }
+        }
         openRoads = roadsOpenIn(1);
         for (TrackDefinition.BoxRow row : withItems ? track.definition().itemBoxes
                 : List.<TrackDefinition.BoxRow>of()) {
@@ -251,6 +260,9 @@ public final class Race {
         stepGadgets();
         stepProjectiles();
         stepCreatures();
+        for (Gong gong : gongs) {
+            gong.step(this, STEP);
+        }
         rank();
     }
 
@@ -293,7 +305,34 @@ public final class Race {
                 open |= 1 << i;
             }
         }
+        for (int i = 0; i < turned.length; i++) {
+            TrackDefinition.Switch pair = track.definition().switches.get(i);
+            open &= ~(1 << (turned[i] ? pair.first : pair.second) - 1);
+        }
         return open;
+    }
+
+    /** Opens the other road of a switch. Who is on the closed one may finish it. */
+    void turn(int number) {
+        turned[number] = !turned[number];
+        openRoads = roadsOpenIn(stage);
+    }
+
+    public List<Gong> gongs() {
+        return Collections.unmodifiableList(gongs);
+    }
+
+    /** @return whether a kart is on a side road or about to be */
+    public boolean isInUse(int road) {
+        if ((openRoads >> road - 1 & 1) != 0) {
+            return true;
+        }
+        for (Kart kart : karts) {
+            if (track.roadAt(kart.place.distance) == road) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** @return the lap that the leader is in, which some tracks change with */

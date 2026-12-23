@@ -424,11 +424,15 @@ public final class TrackView {
             }
         }
         for (int r = 0; r < closed.length; r++) {
-            if (closed[r] != null && definition.sideRoads.get(r).fromLap > 1) {
+            if (closed[r] != null && (definition.sideRoads.get(r).fromLap > 1 || isSwitched(r + 1))) {
                 gates.put(r, add(node, "Gate", closed[r].build(true), bamboo, ShadowMode.CastAndReceive));
             }
         }
         node.attachChild(barriers);
+    }
+
+    private boolean isSwitched(int road) {
+        return definition.switches.stream().anyMatch(pair -> pair.first == road || pair.second == road);
     }
 
     /** An arrow where the fence between the main road and a side road begins. */
