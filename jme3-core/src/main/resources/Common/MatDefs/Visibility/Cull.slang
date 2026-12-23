@@ -104,11 +104,9 @@ float4 getWorldSphere(Instance instance, float4 rows[3], uint pose, Meshlet mesh
             uint bone = m_VisibilityGeometry[list + 1 + i];
             float4 moved = bindSphere;
             if (bone != NO_BONE) {
-                float4 boneRows[3];
-                boneRows[0] = m_VisibilityPoses[pose + bone * 3];
-                boneRows[1] = m_VisibilityPoses[pose + bone * 3 + 1];
-                boneRows[2] = m_VisibilityPoses[pose + bone * 3 + 2];
-                moved = float4(transformPoint(boneRows, bindSphere.xyz), bindSphere.w * largestBoneScale(boneRows));
+                Rows boneRows = loadBone(instance, pose, bone);
+                moved = float4(transformPoint(boneRows.values, bindSphere.xyz),
+                        bindSphere.w * largestBoneScale(boneRows.values));
             }
             sphere = i == 0 ? moved : mergeSpheres(sphere, moved);
         }
