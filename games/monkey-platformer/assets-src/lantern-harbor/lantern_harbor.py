@@ -5,7 +5,7 @@ Coordinates are Blender's (X east, Y north, Z up, metres). North is -Z in the ga
 
 Kinds that only the harbor has: beacon (height, reach), stand (id, radius, lantern, rack), timber, fogstone, mistray (x, y, z,
 period), hushling, wickmoth, house (lights its windows), dweller (who), mirror (id of its stand, turn, reach), lamp (height,
-reach, group), keeper, musician (who, place, turn), conductor (group), home (who, world, says).
+reach, group), keeper, musician (who, place, turn), conductor (group), home (who, world, says), toychest (world).
 """
 import sys
 from pathlib import Path
@@ -111,6 +111,7 @@ def square(t):
     t.marker("lantern", "lantern jetty", (22.5, -8, 0.95), id="jetty", name="The First Light Home")
     t.prop("Harbor/Rowboat", (17.0, -13.0, SEA + 0.35), 0.5)
     t.prop("Harbor/Keeper", (3.9, 4.4, 0), 2.4, kind="keeper", moves=True)
+    t.prop("Harbor/ToyChest", (8.3, 4.4, 0), -0.53, kind="toychest", moves=True, world="ToyBox")
     ends = []
     for k in range(8):
         a = np.pi / 8 + k * np.pi / 4

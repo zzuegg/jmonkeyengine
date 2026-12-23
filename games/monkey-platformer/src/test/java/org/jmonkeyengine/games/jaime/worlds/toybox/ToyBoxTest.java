@@ -1,14 +1,18 @@
 package org.jmonkeyengine.games.jaime.worlds.toybox;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Set;
 import org.jmonkeyengine.games.jaime.HeadlessRun;
 import org.jmonkeyengine.games.jaime.Session;
+import org.jmonkeyengine.games.jaime.player.Ability;
 import org.jmonkeyengine.games.jaime.player.Move;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
+import org.jmonkeyengine.games.jaime.save.Progress;
+import org.jmonkeyengine.games.jaime.worlds.World;
 import org.junit.jupiter.api.Test;
 
 /** Plays the level that was built with the scene editor from its start to the last torch. */
@@ -31,6 +35,33 @@ class ToyBoxTest {
         assertTrue(player.getPosition().y > 10.9f && player.getPosition().z < 12.5f, () -> "at " + player.getPosition());
         assertEquals(PlayerBody.MAX_HEALTH, player.getHealth());
         assertEquals(1, run.getMessages().size(), "the last torch says one closing sentence");
+    }
+
+    @Test
+    void theChestInTheHarborLeadsThereAndBack() {
+        Progress progress = new Progress();
+        for (int i = 0; i < 7; i++) {
+            progress.getWorld("MangoCove").getLanterns().add("test " + i);
+        }
+        assertFalse(leapIntoTheChest(progress), "it opens with eight lanterns");
+        progress.getWorld("MangoCove").getLanterns().add("test 7");
+        assertTrue(leapIntoTheChest(progress));
+
+        HeadlessRun toys = new HeadlessRun(World.TOY_BOX.getLevel(), progress);
+        for (String plan : new String[] {BLOCKS, TRAIN, ROPE, HOOKS}) {
+            assertTrue(toys.play(plan, 40), () -> "stuck at " + toys.getSession().getPlayer().getPosition());
+        }
+        assertTrue(toys.getMessages().get(0).contains("lends you his hook"), () -> toys.getMessages().toString());
+        assertFalse(progress.getAbilities().contains(Ability.TAIL_HOOK), "it is only lent");
+        toys.play("use; wait .1", 1);
+        assertEquals(World.LANTERN_HARBOR, toys.getSession().getTravel());
+        assertEquals(8, progress.getLanternCount());
+    }
+
+    private static boolean leapIntoTheChest(Progress progress) {
+        HeadlessRun harbor = new HeadlessRun(World.LANTERN_HARBOR.getLevel(), progress);
+        harbor.play("at 7.3 .1 -2.6; wait .3; use; wait 2", 4);
+        return harbor.getSession().getTravel() == World.TOY_BOX;
     }
 
     @Test

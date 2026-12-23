@@ -50,6 +50,7 @@ Jaime frees his friends, and each lends him their festival mask. He can change m
 | 1 | Mango Cove | **Shells and sky**: crab shells are bowled, stacked and ridden; the first flight circles the whole island | 9 | start |
 | 2 | Canopy City | **Two sizes**: every place is played big and small. A tree house is a room, then a landscape | 9 | 4 |
 | - | *Boss: Big Pinch* | Bowl his own shells back at him, then fight under his cracked shell at Pip's size | 1 | 11 |
+| - | *Secret: Toy Box* | A toy shelf on which Jaime is as small as a toy. In no menu: the toy chest of the harbor leads there | 0 | 8 |
 | 3 | Sunken Temple | **Water that hangs**: gongs turn the water, so that pools stand on walls and ceilings. Swim up a wall, drop out of it | 9 | 13 |
 | 4 | Ember Caldera | **The volcano has a heartbeat**: lava, rocks and enemies move on the beat of the music, and the Chest Drum changes the beat | 9 | 19 |
 | - | *Boss: Maestro Howl* | A duel of rhythms: answer his phrases with jumps, pounds and drums | 1 | 25 |

@@ -55,7 +55,7 @@ public class WorldRules {
             case "MangoCove" -> new MangoCoveRules();
             case "ShiftingDunes" -> new DunesRules(false);
             case "dunes" -> new DunesRules(true);
-            case "toy-box" -> new ToyBoxRules();
+            case "ToyBox", "toy-box" -> new ToyBoxRules();
             default -> NONE;
         };
     }

@@ -469,7 +469,12 @@ public final class Session implements PlayerListener {
         }
         for (World world : World.available(assets)) {
             int missing = getNeeded(world) - count;
-            if (missing == 0) {
+            if (missing == 0 && world == World.TOY_BOX) {
+                hint("Something rattles in the toy chest by the great light of the harbor!");
+                return;
+            } else if (world.isSecret()) {
+                continue;
+            } else if (missing == 0) {
                 hint(world.getTitle() + " is open! " + (world == World.BIG_PINCH ? "The boat" : "Its great lantern")
                         + " waits in the harbor, or pause and choose \"Other worlds\".");
                 return;

@@ -5,6 +5,8 @@ import com.jme3.math.FastMath;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.style.Styles;
 import com.jme3.ui.widget.Label;
+import java.util.EnumMap;
+import java.util.Map;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.input.Action;
 import org.jmonkeyengine.games.jaime.input.Controls;
@@ -23,9 +25,13 @@ public final class Hud implements Session.Messages {
     private final UiElement[] glow = new UiElement[FIREFLIES];
     private final UiElement mask = new UiElement().addClass("mask");
     private final Label maskName = new Label("");
+    private final UiElement belt = new UiElement().addClass("belt");
+    private final Map<Ability, UiElement> masks = new EnumMap<>(Ability.class);
+    private final UiElement worn = new UiElement().addClass("worn");
     private final UiElement mangoIcon = new UiElement().addClass("icon", "mango");
     private final Label mangoes = new Label("0");
     private final Label lanterns = new Label("0");
+    private final UiElement lanternCounter = new UiElement();
     private final UiElement message = new UiElement().addClass("message");
     private final Label title = new Label("");
     private final Label subtitle = new Label("");
@@ -62,10 +68,18 @@ public final class Hud implements Session.Messages {
             glow[i].set(Styles.OPACITY, 0f);
             face.add(glow[i]);
         }
-        mask.add(maskName);
+        for (Ability a : Ability.values()) {
+            UiElement icon = new UiElement().addClass("choice");
+            icon.set(Styles.BACKGROUND_IMAGE, pictureOf(a));
+            masks.put(a, icon);
+            belt.add(icon);
+        }
+        mask.add(belt, maskName);
+        worn.setShown(false);
+        face.add(worn);
         UiElement counters = new UiElement().addClass("counters").add(
                 new UiElement().addClass("counter").add(mangoIcon, mangoes),
-                new UiElement().addClass("counter").add(new UiElement().addClass("icon", "lantern"), lanterns));
+                lanternCounter.addClass("counter").add(new UiElement().addClass("icon", "lantern"), lanterns));
         title.addClass("big");
         subtitle.addClass("small");
         message.add(title, subtitle);
@@ -114,6 +128,10 @@ public final class Hud implements Session.Messages {
         messageLength = seconds;
     }
 
+    private static String pictureOf(Ability ability) {
+        return "Interface/Masks/" + ability + ".png";
+    }
+
     /** The name of an ability as it is written on the screen. */
     static String nameOf(Ability ability) {
         StringBuilder name = new StringBuilder();
@@ -137,6 +155,7 @@ public final class Hud implements Session.Messages {
         if (session.getLanternCount() != shownLanterns) {
             shownLanterns = session.getLanternCount();
             lanterns.setText(shownLanterns + "/" + session.getLanternsInLevel());
+            lanternCounter.setShown(session.getLanternsInLevel() > 0);
         }
         PlayerBody player = session.getPlayer();
         int parts = Math.max(1, player.getHealth());
@@ -167,6 +186,17 @@ public final class Hud implements Session.Messages {
             maskTime = shownMask == null ? 0 : 2.2f;
             shownMask = player.getAbility();
             maskName.setText(shownMask == null ? "" : nameOf(shownMask));
+            worn.setShown(shownMask != null);
+            if (shownMask != null) {
+                worn.set(Styles.BACKGROUND_IMAGE, pictureOf(shownMask));
+            }
+            masks.forEach((a, icon) -> {
+                icon.setShown(player.getAbilities().contains(a));
+                icon.removeClass("chosen");
+                if (a == shownMask) {
+                    icon.addClass("chosen");
+                }
+            });
         }
         maskTime -= tpf;
         show(mask, reducedMotion ? maskTime > 0 ? 1 : 0 : FastMath.clamp(maskTime * 3, 0, 1));

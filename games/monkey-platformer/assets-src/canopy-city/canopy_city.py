@@ -512,9 +512,10 @@ def arena(v, gaps):
     for k in range(n):
         a = k * 2 * np.pi / n                                      # 0 looks along +X
         px, pz = np.cos(a) * r, np.sin(a) * r
-        gate = pz > 0 and abs(px) < 0.24
+        gate = pz > 0 and abs(px) < 0.40                          # as high as a tiny monkey, but easy to walk through
         niche = pz < 0 and abs(px) < 0.52
-        for low, high in ((0.42, height),) if gate else ((0.0, 2.0), (2.62, height)) if niche else ((0.0, height + rng.uniform(0, 0.25)),):
+        top = height if niche or pz > 0 and abs(px) < 0.1 else height + rng.uniform(0, 0.25)
+        for low, high in ((0.42, top),) if gate else ((0.0, 2.0), (2.62, height)) if niche else ((0.0, top),):
             logs.append(tube([up(px, low - (0.02 if low == 0 else 0), pz), up(px * 1.004, high, pz)], 0.185, 9, (1, 0.7)))
     for k in range(16):
         q = -r + 0.25 + k * 0.45

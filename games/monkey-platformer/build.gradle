@@ -92,6 +92,14 @@ tasks.register('menuReview', JavaExec) {
     args = (project.findProperty('menus') ?: '').tokenize()
 }
 
+// Draws the icons of the masks. Run it after a mask or the leaf wings changed.
+tasks.register('maskIcons', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'org.jmonkeyengine.games.jaime.MaskIcons'
+    jvmArgs = ['--enable-native-access=ALL-UNNAMED']
+    args = ['src/main/resources/Interface/Masks']
+}
+
 // Downloads that need nothing installed: ../gradlew :monkey-platformer:packages
 ext.packageTitle = 'Jaime and the Lost Lanterns'
 apply from: rootProject.file('shared/package.gradle')

@@ -23,6 +23,7 @@ import javax.imageio.ImageIO;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageOutputStream;
+import org.jmonkeyengine.games.jaime.save.Options;
 import org.jmonkeyengine.games.jaime.save.Progress;
 import org.jmonkeyengine.games.jaime.save.Storage;
 import org.jmonkeyengine.games.jaime.ui.GameUi;
@@ -31,7 +32,9 @@ import org.jmonkeyengine.games.jaime.worlds.World;
 /**
  * Lets a script play and saves what it sees, at a fixed frame rate no matter how slow the computer is.
  * Arguments: script name, seconds, width, height, frames per second, output directory. For a quick look at a long
- * script, -Devery=40 draws only one frame of 40, and -Dskip=60 begins with the second 60.
+ * script, -Devery=40 draws only one frame of 40, -Dskip=60 begins with the second 60, and
+ * -Dfinished=true plays a level after all other lanterns were found.
+ * -Dtext=1.25 and -Dcontrast=true show the options for texts.
  */
 public final class Film extends SimpleApplication {
 
@@ -76,7 +79,8 @@ public final class Film extends SimpleApplication {
         Script script = new Script(plan);
         opening = level.equals(OPENING);
         flow = opening || level.equals(ENDING) ? new GameFlow(new Storage(out.toPath().resolve("game")), null, options -> { }) : null;
-        state = flow != null ? null : GameState.script(level, in -> script.play(state().getSession(), in));
+        state = flow != null ? null : GameState.script(level, in -> script.play(state().getSession(), in),
+                Boolean.getBoolean("finished") ? finished() : Progress.withAllAbilities());
     }
 
     private GameState state() {
@@ -155,6 +159,12 @@ public final class Film extends SimpleApplication {
 
     @Override
     public void simpleUpdate(float tpf) {
+        if (frame == -WARM_UP) {
+            Options look = new Options();
+            look.textScale = Float.parseFloat(System.getProperty("text", "1"));
+            look.highContrast = Boolean.getBoolean("contrast");
+            stateManager.getState(GameUi.class).setOptions(look);
+        }
         if (flow != null && !telling) {
             telling = true;
             flow.showStory(opening ? new Progress() : finished(), opening);
