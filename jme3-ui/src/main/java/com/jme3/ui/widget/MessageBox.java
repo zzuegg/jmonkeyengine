@@ -107,7 +107,8 @@ public class MessageBox extends Window {
     }
 
     /**
-     * Shows the last added option as one that destroys something.
+     * Shows the last added option as one that destroys something. The enter key
+     * then chooses another one, if there is one.
      *
      * @return this box
      */
@@ -162,6 +163,8 @@ public class MessageBox extends Window {
         super.openModal(root);
         // Elements can only get the focus once their style is known.
         root.update(0);
-        root.getContext().getInput().setFocus(buttons.getElements().get(0), false);
+        List<UiElement> all = buttons.getElements();
+        UiElement first = all.stream().filter(b -> !b.hasStyleClass("danger")).findFirst().orElse(all.get(0));
+        root.getContext().getInput().setFocus(first, false);
     }
 }

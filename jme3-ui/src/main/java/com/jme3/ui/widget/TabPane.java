@@ -31,6 +31,7 @@
  */
 package com.jme3.ui.widget;
 
+import com.jme3.scene.Spatial;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.event.EventType;
 import com.jme3.ui.event.PointerEvent;
@@ -55,6 +56,7 @@ public class TabPane extends UiElement {
         private final UiElement content;
         private final UiElement button = new UiElement("tab");
         private boolean closable;
+        private UiElement close;
         private TabPane pane;
 
         /**
@@ -69,7 +71,7 @@ public class TabPane extends UiElement {
             button.getInteraction().setFocusable(true);
             button.add(new Label(title));
             button.on(EventType.POINTER_DOWN, e -> {
-                if (e.getButton() == PointerEvent.PRIMARY) {
+                if (e.getButton() == PointerEvent.PRIMARY && !isInClose(e.getTarget())) {
                     pane.choose(this);
                 }
             });
@@ -77,6 +79,14 @@ public class TabPane extends UiElement {
                 e.consume();
                 pane.choose(this);
             });
+        }
+
+        private boolean isInClose(Spatial target) {
+            Spatial s = target;
+            while (s != null && s != close) {
+                s = s.getParent();
+            }
+            return s != null;
         }
 
         /**
@@ -87,7 +97,7 @@ public class TabPane extends UiElement {
         public Tab closable() {
             if (!closable) {
                 closable = true;
-                UiElement close = new UiElement("tab-close").add(new Icon("close"));
+                close = new UiElement("tab-close").add(new Icon("close"));
                 close.onClick(e -> {
                     e.consume();
                     pane.close(this);

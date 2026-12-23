@@ -34,6 +34,7 @@ package com.jme3.ui.widget;
 import com.jme3.math.ColorRGBA;
 import com.jme3.ui.Painter;
 import com.jme3.ui.UiElement;
+import com.jme3.ui.event.EventType;
 import com.jme3.ui.style.Paint;
 import com.jme3.ui.style.Styles;
 
@@ -46,6 +47,7 @@ public class ColorField extends ValueElement<ColorRGBA> {
     private final Popup popup = new Popup();
     private final ColorPicker picker;
     private final UiElement swatch;
+    private boolean own;
 
     /**
      * Creates a color field.
@@ -70,7 +72,16 @@ public class ColorField extends ValueElement<ColorRGBA> {
             }
         };
         picker = new ColorPicker(color);
-        picker.onChange(this::edit);
+        picker.onChange(c -> {
+            own = true;
+            edit(c);
+            own = false;
+        });
+        // What happens in the popup does not reach this element by itself.
+        picker.onFinish(this::finishEdit);
+        picker.onCancel(this::revert);
+        popup.on(EventType.POINTER_UP, e -> finishEdit());
+        popup.on(EventType.BLUR, e -> finishEdit());
         popup.add(picker);
         add(swatch);
         getInteraction().setFocusable(true);
@@ -80,6 +91,7 @@ public class ColorField extends ValueElement<ColorRGBA> {
                 popup.close();
             } else {
                 picker.setValue(getValue());
+                picker.setMixed(isMixed());
                 popup.open(this, Popup.Side.BELOW);
             }
         });
@@ -106,6 +118,16 @@ public class ColorField extends ValueElement<ColorRGBA> {
     @Override
     protected void onValueChanged() {
         swatch.requestPaint();
+        if (!own && popup.isOpen()) {
+            // For example after undoing. A bound color comes back a bit different, which is no reason.
+            picker.setMixed(isMixed());
+            ColorRGBA a = getValue();
+            ColorRGBA b = picker.getValue();
+            if (Math.max(Math.max(Math.abs(a.r - b.r), Math.abs(a.g - b.g)),
+                    Math.max(Math.abs(a.b - b.b), Math.abs(a.a - b.a))) > 2e-3f) {
+                picker.setValue(a);
+            }
+        }
     }
 
     @Override

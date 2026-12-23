@@ -106,6 +106,7 @@ public class AssetBrowser extends UiElement {
         tree = new TreeView<>(this::foldersIn, asset -> asset == ROOT ? "Assets" : asset.getFileName());
         tree.setIcons(asset -> "folder").setRoots(List.of(ROOT));
         tree.setExpanded(ROOT, true);
+        tree.setParents(AssetBrowser::parentOf);
         tree.onSelect(items -> {
             if (!items.isEmpty()) {
                 setFolder(items.get(0));
@@ -129,6 +130,16 @@ public class AssetBrowser extends UiElement {
         status.addClass("asset-status");
         add(new SplitPane(false, 0.22f, tree, right).css("flex: 1"));
         setFolder(ROOT);
+    }
+
+    /** The folder around a folder, or null for the outermost one. */
+    private static Asset parentOf(Asset asset) {
+        String name = asset.getName();
+        if (name.isEmpty()) {
+            return null;
+        }
+        String around = name.substring(0, name.lastIndexOf('/', name.length() - 2) + 1);
+        return around.isEmpty() ? ROOT : new Asset(around);
     }
 
     private List<Asset> foldersIn(Asset parent) {
@@ -167,14 +178,11 @@ public class AssetBrowser extends UiElement {
         folder = next;
         search.setValue("");
         path.detachAllChildren();
-        List<Asset> parents = new ArrayList<>();
-        String name = next.getName();
-        while (!name.isEmpty()) {
-            parents.add(0, new Asset(name));
-            name = name.substring(0, name.lastIndexOf('/', name.length() - 2) + 1);
+        List<Asset> way = new ArrayList<>();
+        for (Asset asset = next.getName().isEmpty() ? ROOT : next; asset != null; asset = parentOf(asset)) {
+            way.add(0, asset);
         }
-        parents.add(0, ROOT);
-        for (Asset parent : parents) {
+        for (Asset parent : way) {
             if (parent != ROOT) {
                 path.add(new Icon("chevron-right"));
             }
@@ -210,6 +218,15 @@ public class AssetBrowser extends UiElement {
         setFolder(new Asset(asset.getName().substring(0, asset.getName().lastIndexOf('/') + 1)));
         tiles.setSelection(List.of(asset));
         tiles.reveal(asset);
+    }
+
+    /**
+     * Selects assets of the folder that is shown. Listeners are not told.
+     *
+     * @param assets the assets
+     */
+    public void setSelection(List<Asset> assets) {
+        tiles.setSelection(assets);
     }
 
     private void showFolder() {

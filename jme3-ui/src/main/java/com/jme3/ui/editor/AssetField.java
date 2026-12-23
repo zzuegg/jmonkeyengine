@@ -38,6 +38,7 @@ import com.jme3.ui.widget.Icon;
 import com.jme3.ui.widget.Label;
 import com.jme3.ui.widget.Popup;
 import com.jme3.ui.widget.ValueElement;
+import java.util.List;
 
 /**
  * Holds the name of an asset. The user drops an asset on it, or clicks it to
@@ -70,7 +71,7 @@ public class AssetField extends ValueElement<String> {
         clear.addClass("quiet");
         clear.onClick(e -> {
             e.consume();
-            edit("");
+            choose("");
         });
         popup.addClass("asset-popup");
         add(preview, label.css("flex: 1"), clear);
@@ -91,7 +92,7 @@ public class AssetField extends ValueElement<String> {
         on(EventType.DROP, e -> {
             if (isPossible(e)) {
                 e.consume();
-                edit(((Asset) e.getDragData()).getName());
+                choose(((Asset) e.getDragData()).getName());
             }
         });
         setValue(name);
@@ -105,13 +106,18 @@ public class AssetField extends ValueElement<String> {
         return asset.getKind() != Asset.Kind.FOLDER && (kind == null || asset.getKind() == kind);
     }
 
+    private void choose(String name) {
+        edit(name);
+        finishEdit();
+    }
+
     private void open() {
         if (browser == null) {
             browser = new AssetBrowser(library);
             browser.setFilter(this::isPossible);
             browser.onSelect(items -> {
                 if (items.size() == 1 && isPossible(items.get(0))) {
-                    edit(items.get(0).getName());
+                    choose(items.get(0).getName());
                 }
             });
             browser.onOpen(asset -> popup.close());
@@ -120,6 +126,8 @@ public class AssetField extends ValueElement<String> {
         popup.open(this, Popup.Side.BELOW);
         if (!getValue().isEmpty() && !isMixed()) {
             browser.reveal(new Asset(getValue()));
+        } else {
+            browser.setSelection(List.of());
         }
     }
 
@@ -136,6 +144,10 @@ public class AssetField extends ValueElement<String> {
         preview.setShown(asset != null);
         clear.setShown(!empty || isMixed());
         setState("empty", empty && !isMixed());
+        if (browser != null && asset == null) {
+            // Or the user could not choose the same one again.
+            browser.setSelection(List.of());
+        }
         label.setText(isMixed() ? "\u2014" : empty ? "None" : asset.getFileName());
     }
 

@@ -49,6 +49,8 @@ public class Toolbar extends UiElement {
         private final UiElement element;
         private final UiAction action;
         private float width;
+        /** It is hidden because there is no room, and not by the application. */
+        private boolean folded;
 
         Entry(UiElement element, UiAction action) {
             this.element = element;
@@ -136,7 +138,7 @@ public class Toolbar extends UiElement {
     private void openMenu() {
         Menu menu = new Menu();
         for (Entry entry : entries) {
-            if (!entry.element.isShown() && entry.action != null) {
+            if (entry.folded && entry.action != null) {
                 menu.add(entry.action);
             }
         }
@@ -150,8 +152,14 @@ public class Toolbar extends UiElement {
         float needed = 0;
         float gap = 0;
         Entry before = null;
+        int count = 0;
         for (Entry entry : entries) {
             UiElement e = entry.element;
+            entry.folded &= !e.isShown();
+            if (!e.isShown() && !entry.folded) {
+                continue;
+            }
+            count++;
             if (e.isShown()) {
                 entry.width = e.isStyleType("space") ? 0 : e.getWidth() + e.getHorizontalMargin(getWidth());
                 if (before != null && before.element.isShown()) {
@@ -162,15 +170,19 @@ public class Toolbar extends UiElement {
             before = entry;
         }
         gap = Math.min(gap, 16);
-        needed += gap * (entries.size() - 1);
+        needed += gap * Math.max(0, count - 1);
         float room = getContentWidth();
         boolean tooMany = needed > room + 0.5f;
         float moreWidth = 34;
         float used = 0;
         for (Entry entry : entries) {
+            if (!entry.element.isShown() && !entry.folded) {
+                continue;
+            }
             used += entry.width + gap;
             // Only actions can go into the menu.
             boolean shown = !tooMany || used + moreWidth <= room || entry.action == null && entry.width > 12;
+            entry.folded = !shown;
             if (entry.element.isShown() != shown) {
                 entry.element.setShown(shown);
             }

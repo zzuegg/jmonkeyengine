@@ -74,6 +74,8 @@ import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
 import java.util.function.DoubleSupplier;
 import java.util.function.Supplier;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * Shows the properties of something and lets the user change them. The values
@@ -121,6 +123,8 @@ public class PropertyPanel extends UiElement {
         }
     }
 
+    private static final Logger LOGGER = Logger.getLogger(PropertyPanel.class.getName());
+
     private History history;
     private AssetLibrary assets;
     private UiElement section;
@@ -128,6 +132,8 @@ public class PropertyPanel extends UiElement {
     private Map<String, Shared<?>> shared;
     private List<Shared<?>> pending = new ArrayList<>();
     private String sectionTitle = "";
+    /** How often each name was used for the current object, because two lights can have the same one. */
+    private final Map<String, Integer> used = new HashMap<>();
     private int pass;
 
     /**
@@ -192,7 +198,7 @@ public class PropertyPanel extends UiElement {
      * @return this panel
      */
     public PropertyPanel section(String title) {
-        sectionTitle = title;
+        sectionTitle = unique(title);
         if (pass > 0) {
             return this;
         }
@@ -230,8 +236,9 @@ public class PropertyPanel extends UiElement {
         }
         if (shared != null && properties.isEmpty()) {
             // Nothing is known about an element of the application, so it can only be for one object.
-            shared.put(sectionTitle + '/' + name + "/element", new Shared<>());
-            shared.get(sectionTitle + '/' + name + "/element").row = row;
+            Shared<?> element = new Shared<>();
+            element.row = row;
+            shared.put(unique(sectionTitle + '/' + name + "/element"), element);
         }
         (section == null ? this : section).add(row);
         return this;
@@ -257,6 +264,8 @@ public class PropertyPanel extends UiElement {
         shared = new LinkedHashMap<>();
         try {
             for (O object : objects) {
+                sectionTitle = "";
+                used.clear();
                 describe.accept(object);
                 pass++;
             }
@@ -280,12 +289,16 @@ public class PropertyPanel extends UiElement {
         return this;
     }
 
+    private String unique(String name) {
+        return shared == null ? name : name + '#' + used.merge(name, 1, Integer::sum);
+    }
+
     /** Collects the property if there are several objects. */
     @SuppressWarnings("unchecked")
     private <T> Shared<T> share(String name, ValueElement<T> widget, Supplier<T> getter, Consumer<T> setter) {
         Shared<T> property = null;
         if (shared != null) {
-            String key = sectionTitle + '/' + name + '/' + pending.size();
+            String key = unique(sectionTitle + '/' + name + '/' + pending.size());
             if (pass == 0) {
                 property = new Shared<>();
                 shared.put(key, property);
@@ -320,22 +333,38 @@ public class PropertyPanel extends UiElement {
             widget.setMixed(property.isMixed());
             return property.get();
         };
-        if (h == null) {
-            widget.bind(source, value -> property.setAll(Collections.nCopies(property.setters.size(), value)));
-        } else {
-            widget.bind(source, value -> {
-                List<T> before = property.getAll();
-                List<T> after = Collections.nCopies(before.size(), value);
-                property.setAll(after);
-                h.changed(name, widget, before, after, property::setAll);
-                if (atOnce) {
-                    h.finish();
-                }
-            });
-            widget.on(EventType.POINTER_CANCEL, e -> h.finish());
-            widget.on(EventType.POINTER_UP, e -> h.finish());
-            widget.on(EventType.BLUR, e -> h.finish());
-        }
+        // What the objects had before the change that is not finished yet.
+        AtomicReference<List<T>> first = new AtomicReference<>();
+        Consumer<List<T>> change = values -> {
+            List<T> before = property.getAll();
+            first.compareAndSet(null, before);
+            property.setAll(values);
+            if (h != null) {
+                // The setter can have refused the value.
+                h.changed(name, widget, before, property.getAll(), property::setAll);
+            }
+        };
+        Runnable finish = () -> {
+            first.set(null);
+            if (h != null) {
+                h.finish();
+            }
+        };
+        widget.bind(source, value -> {
+            change.accept(Collections.nCopies(property.setters.size(), value));
+            if (atOnce) {
+                finish.run();
+            }
+        });
+        widget.onFinish(finish);
+        widget.onCancel(() -> {
+            if (first.get() != null) {
+                change.accept(first.get());
+            }
+        });
+        widget.on(EventType.POINTER_CANCEL, e -> finish.run());
+        widget.on(EventType.POINTER_UP, e -> finish.run());
+        widget.on(EventType.BLUR, e -> finish.run());
         return widget;
     }
 
@@ -550,6 +579,8 @@ public class PropertyPanel extends UiElement {
     private void texture(Material material, String name) {
         // Textures inside of models can't be loaded again, so all that were used are kept.
         Map<String, Texture> known = new HashMap<>();
+        // The coordinates of a model fit to textures that were loaded the same way.
+        boolean[] flipped = {true};
         asset(words(name), Asset.Kind.IMAGE, () -> {
             Texture texture = material.getParamValue(name);
             if (texture == null) {
@@ -557,6 +588,9 @@ public class PropertyPanel extends UiElement {
             }
             String key = texture.getKey() == null ? words(name) + " (no file)" : texture.getKey().getName();
             known.put(key, texture);
+            if (texture.getKey() instanceof TextureKey) {
+                flipped[0] = ((TextureKey) texture.getKey()).isFlipY();
+            }
             return key;
         }, asset -> {
             if (asset.isEmpty()) {
@@ -565,7 +599,13 @@ public class PropertyPanel extends UiElement {
             }
             Texture texture = known.get(asset);
             if (texture == null) {
-                texture = assets.getAssetManager().loadTexture(new TextureKey(asset, true));
+                try {
+                    texture = assets.getAssetManager().loadTexture(new TextureKey(asset, flipped[0]));
+                } catch (RuntimeException ex) {
+                    // A damaged file must not stop the editor. The field shows the old one again.
+                    LOGGER.log(Level.WARNING, "Cannot use the texture " + asset, ex);
+                    return;
+                }
                 texture.setWrap(Texture.WrapMode.Repeat);
             }
             material.setTexture(name, texture);

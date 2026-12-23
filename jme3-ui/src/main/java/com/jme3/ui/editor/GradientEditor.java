@@ -64,6 +64,7 @@ public class GradientEditor extends ValueElement<Gradient> {
     private final ColorPicker picker = new ColorPicker(ColorRGBA.White);
     private final NumberField position = new NumberField(0);
     private int selected;
+    private int selectedBefore;
     private boolean held;
     private boolean picking;
     /** The gradient without the stop that is dragged, while one is. */
@@ -111,7 +112,11 @@ public class GradientEditor extends ValueElement<Gradient> {
         bar.on(EventType.POINTER_DOWN, this::press);
         bar.on(EventType.POINTER_MOVE, this::move);
         bar.on(EventType.POINTER_UP, e -> release());
-        bar.on(EventType.POINTER_CANCEL, e -> release());
+        bar.on(EventType.POINTER_CANCEL, e -> {
+            release();
+            selected = selectedBefore;
+            revert();
+        });
         bar.on(EventType.DRAG, PointerEvent::consume);
         bar.getInteraction().setFocusable(true);
         bar.on(EventType.KEY_DOWN, this::key);
@@ -237,7 +242,9 @@ public class GradientEditor extends ValueElement<Gradient> {
         List<Gradient.Stop> stops = new ArrayList<>(getValue().getStops());
         if (stops.size() > 1) {
             stops.remove(selected);
+            finishEdit();
             edit(new Gradient(stops));
+            finishEdit();
         }
     }
 
@@ -251,6 +258,8 @@ public class GradientEditor extends ValueElement<Gradient> {
             return;
         }
         e.consume();
+        finishEdit();
+        selectedBefore = selected;
         List<Gradient.Stop> stops = getValue().getStops();
         int best = -1;
         float closest = 9;

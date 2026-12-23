@@ -65,13 +65,15 @@ public final class Curve {
      * A point that the curve runs through.
      */
     public static final class Key {
+        private final Curve curve;
         float time;
         float value;
         Shape shape = Shape.SMOOTH;
         float slopeIn;
         float slopeOut;
 
-        private Key(float time, float value) {
+        private Key(Curve curve, float time, float value) {
+            this.curve = curve;
             this.time = time;
             this.value = value;
         }
@@ -111,6 +113,7 @@ public final class Curve {
          */
         public Key setShape(Shape shape) {
             this.shape = shape;
+            curve.version++;
             return this;
         }
 
@@ -125,11 +128,13 @@ public final class Curve {
             shape = Shape.FREE;
             slopeIn = in;
             slopeOut = out;
+            curve.version++;
             return this;
         }
     }
 
     private final List<Key> keys = new ArrayList<>();
+    private int version;
 
     /**
      * Creates a curve without keys, which is 0 everywhere.
@@ -156,7 +161,7 @@ public final class Curve {
      * @return the new key
      */
     public Key add(float time, float value) {
-        Key key = new Key(time, value);
+        Key key = new Key(this, time, value);
         keys.add(key);
         sort();
         return key;
@@ -169,6 +174,7 @@ public final class Curve {
      */
     public void remove(Key key) {
         keys.remove(key);
+        version++;
     }
 
     /**
@@ -186,6 +192,12 @@ public final class Curve {
 
     private void sort() {
         keys.sort(Comparator.comparingDouble(key -> key.time));
+        version++;
+    }
+
+    /** Returns a number that grows with every change, for the editors that show this curve. */
+    int getVersion() {
+        return version;
     }
 
     /**
@@ -266,8 +278,17 @@ public final class Curve {
         return numbers;
     }
 
+    private static int keptCount(Key[] kept) {
+        int count = 0;
+        for (Key key : kept) {
+            count += key == null ? 0 : 1;
+        }
+        return count;
+    }
+
     /**
-     * Replaces all keys.
+     * Replaces all keys. Those at a time that had one already stay the same
+     * objects, so that they stay selected in editors.
      *
      * @param numbers what {@link #save()} has returned
      */
@@ -275,9 +296,28 @@ public final class Curve {
         if (numbers.size() % NUMBERS != 0) {
             throw new IllegalArgumentException("These are not the numbers of a curve");
         }
+        List<Key> old = new ArrayList<>(keys);
         keys.clear();
+        Key[] kept = new Key[numbers.size() / NUMBERS];
+        for (int i = 0; i < kept.length; i++) {
+            float time = numbers.get(i * NUMBERS);
+            int at = 0;
+            while (at < old.size() && old.get(at).time < time) {
+                at++;
+            }
+            if (at < old.size() && old.get(at).time == time) {
+                kept[i] = old.remove(at);
+            }
+        }
+        boolean moved = old.size() + keptCount(kept) == kept.length;
         for (int i = 0; i < numbers.size(); i += NUMBERS) {
-            Key key = new Key(numbers.get(i), numbers.get(i + 1));
+            Key key = kept[i / NUMBERS];
+            if (key == null) {
+                // With as many keys as before, those without a match were moved.
+                key = moved ? old.remove(0) : new Key(this, 0, 0);
+            }
+            key.time = numbers.get(i);
+            key.value = numbers.get(i + 1);
             key.shape = Shape.values()[Math.round(numbers.get(i + 2))];
             key.slopeIn = numbers.get(i + 3);
             key.slopeOut = numbers.get(i + 4);

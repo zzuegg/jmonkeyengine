@@ -512,7 +512,8 @@ public class TransformGizmo extends UiElement implements UiRoot.Updating {
 
     /** The angle of the pointer around the middle, counted against the clock as seen on the screen. */
     private float angleAt(Vector2f p) {
-        Vector2f c = project(origin);
+        // The middle of a group can move while it turns.
+        Vector2f c = project(startOrigin);
         return FastMath.atan2(-(p.y - c.y), p.x - c.x);
     }
 

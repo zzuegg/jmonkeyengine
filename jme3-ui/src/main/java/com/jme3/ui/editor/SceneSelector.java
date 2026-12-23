@@ -39,10 +39,11 @@ import com.jme3.math.Matrix4f;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
+import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
-import com.jme3.scene.Spatial;
 import com.jme3.scene.Spatial.CullHint;
+import com.jme3.scene.Spatial;
 import com.jme3.ui.Painter;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.UiRoot;
@@ -191,7 +192,7 @@ public class SceneSelector extends UiElement implements UiRoot.Updating {
             for (Spatial child : ((Node) s).getChildren()) {
                 collect(child, inside);
             }
-        } else if (s instanceof Geometry && s.getWorldBound() != null) {
+        } else if (s instanceof Geometry && s.getWorldBound() != null && s.getQueueBucket() != Bucket.Sky) {
             Vector3f middle = s.getWorldBound().getCenter();
             Vector2f p = SceneView.project(view.getCamera(), middle, getWidth(), getHeight());
             boolean in = depth(middle) > 0 && p.x >= Math.min(from.x, to.x) && p.x <= Math.max(from.x, to.x)

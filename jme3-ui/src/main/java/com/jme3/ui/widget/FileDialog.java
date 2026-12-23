@@ -157,6 +157,8 @@ public class FileDialog extends Window {
     private final List<Consumer<? super List<Path>>> listeners = new ArrayList<>();
     private Filter filter = new Filter("All files", List.of());
     private Path folder;
+    /** The field for the name says how many files are selected. */
+    private boolean several;
 
     /**
      * Creates a dialog.
@@ -184,6 +186,10 @@ public class FileDialog extends Window {
             if (entry.folder) {
                 setFolder(entry.path);
             } else {
+                if (table.getList().getSelection().size() < 2) {
+                    // Not what was typed since it was selected.
+                    name.setValue(entry.name);
+                }
                 choose();
             }
         });
@@ -327,6 +333,10 @@ public class FileDialog extends Window {
         }
         folder = absolute;
         place.setValue(absolute.toString());
+        if (several) {
+            name.setValue("");
+            several = false;
+        }
         table.getList().setSelection(List.of());
         table.setRows(found);
         table.getList().jumpTo(0, 0);
@@ -391,6 +401,7 @@ public class FileDialog extends Window {
     private void select(List<Entry> entries) {
         List<String> names = new ArrayList<>();
         entries.stream().filter(entry -> !entry.folder).forEach(entry -> names.add(entry.name));
+        several = names.size() > 1;
         if (names.size() == 1) {
             name.setValue(names.get(0));
         } else if (names.size() > 1) {
