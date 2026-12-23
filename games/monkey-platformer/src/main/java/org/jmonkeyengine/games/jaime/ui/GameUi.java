@@ -13,7 +13,8 @@ public final class GameUi extends UiState {
 
     private static final String CONTRAST_STYLE = "Interface/jaime-contrast.jss";
     private static final float HEIGHT = 720;
-    private static final float MIN_WIDTH = 1000;
+    /** The menu with all worlds needs it. */
+    private static final float MIN_WIDTH = 1210;
     private static final String FONTS = "Interface/Fonts/";
     /** Twice the usual one, because outlines can't be thicker than half of it. */
     private static final int OUTLINE_RANGE = 16;
