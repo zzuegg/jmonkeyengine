@@ -169,6 +169,19 @@ public class SyncNetworkTest {
         float predicted = POSITION.get(sync.getPrediction().getValues(), null).x;
         assertEquals(x, predicted, 20);
 
+        // starting again on the same connection
+        HostedConnection connection = kart.getOwner();
+        RemoteObject old = sync.getObjects().get(0);
+        serverSync.stopHostingOnConnection(connection);
+        serverSync.startHostingOnConnection(connection);
+        for (int i = 0; i < 500 && (sync.getObjects().isEmpty() || sync.getObjects().get(0) == old); i++) {
+            serverSync.update(++tick);
+            sync.update();
+            Thread.sleep(5);
+        }
+        assertEquals(1, sync.getObjects().size());
+        assertNotSame(old, sync.getObjects().get(0));
+
         kart.remove();
         for (int i = 0; i < 500 && !sync.getObjects().isEmpty(); i++) {
             serverSync.update(++tick);

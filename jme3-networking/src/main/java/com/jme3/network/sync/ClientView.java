@@ -126,6 +126,7 @@ final class ClientView {
 
     final HostedConnection connection;
     private final SyncProtocol protocol;
+    private final byte session;
     private final Sender sender;
     private final ArrayBlockingQueue<Received> received = new ArrayBlockingQueue<>(256);
 
@@ -152,9 +153,10 @@ final class ClientView {
     private int reportMargin;
     private boolean report;
 
-    ClientView(HostedConnection connection, SyncProtocol protocol, Sender sender) {
+    ClientView(HostedConnection connection, SyncProtocol protocol, byte session, Sender sender) {
         this.connection = connection;
         this.protocol = protocol;
+        this.session = session;
         this.sender = sender;
         for (int i = 0; i < PACKETS; i++) {
             packets[i] = new Packet();
@@ -187,6 +189,9 @@ final class ClientView {
     }
 
     private void read(BitReader in, int nextTick) {
+        if ((byte) in.bits(8) != session) {
+            return;
+        }
         if (in.bit()) {
             int newest = in.bits(32);
             long mask = in.bits(32) & 0xffffffffL | (long) in.bits(32) << 32;
@@ -404,6 +409,7 @@ final class ClientView {
                 && sequence - confirmedSequence < PACKETS ? confirmedSequence : 0;
 
         out.clear();
+        out.bits(session, 8);
         out.bits(sequence, 32);
         out.bits(tick, 32);
         out.bits(base == 0 ? 0 : sequence - base, BASE_BITS);

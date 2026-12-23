@@ -83,10 +83,14 @@ public class SyncClientService extends AbstractClientService
     private static final class Received {
         final byte[] data;
         final double time;
+        final int sequence;
 
         Received(byte[] data, double time) {
             this.data = data;
             this.time = time;
+            BitReader in = new BitReader(data);
+            in.bits(8);
+            this.sequence = in.bits(32);
         }
     }
 
@@ -103,9 +107,9 @@ public class SyncClientService extends AbstractClientService
     private final int rate;
     private final List<SyncListener> listeners = new CopyOnWriteArrayList<>();
     private final ArrayBlockingQueue<Received> received = new ArrayBlockingQueue<>(QUEUE);
-    private volatile Boolean compatible;
+    private volatile SyncSetupMessage setup;
+    private SyncSetupMessage answered;
     private ClientView.Sender sender;
-    private boolean answered;
 
     private final Map<Integer, RemoteObject> known = new HashMap<>();
     private final List<RemoteObject> all = new ArrayList<>();
@@ -170,7 +174,7 @@ public class SyncClientService extends AbstractClientService
     @Override
     public void messageReceived(Client source, Message message) {
         if (message instanceof SyncSetupMessage) {
-            setup(((SyncSetupMessage) message).getFingerprint());
+            setup((SyncSetupMessage) message);
         } else if (message instanceof SyncDataMessage) {
             receive(((SyncDataMessage) message).getData(), System.nanoTime() * 1e-9);
         }
@@ -180,23 +184,36 @@ public class SyncClientService extends AbstractClientService
      * Tells the server that it can start. Before, this side may not know the
      * classes of the messages yet, as unreliable ones can overtake others.
      */
-    private void answer() {
+    private void answer(SyncSetupMessage message) {
         Client client = getClient();
         if (client != null && client.isConnected()) {
             try {
-                client.send(new SyncSetupMessage(protocol.fingerprint()));
+                client.send(new SyncSetupMessage(protocol.fingerprint(), message.getSession()));
             } catch (ConnectorException | IllegalStateException e) {
                 log.log(Level.FINE, "Can't send", e);
             }
         }
     }
 
-    void setup(long fingerprint) {
-        compatible = fingerprint == protocol.fingerprint();
+    void setup(SyncSetupMessage message) {
+        setup = message;
+    }
+
+    /** Forgets everything, because the server starts again. */
+    private void reset() {
+        for (RemoteObject object : known.values()) {
+            object.removed = true;
+            object.removedTick = Integer.MIN_VALUE;
+        }
+        known.clear();
+        newestSequence = 0;
+        confirm = false;
+        delays.clear();
+        viewing = false;
     }
 
     void receive(byte[] data, double time) {
-        if (data != null) {
+        if (data != null && data.length > 4) {
             // If the game doesn't call update, newer ones are dropped. As they
             // aren't confirmed, the server sends their content again.
             received.offer(new Received(data, time));
@@ -346,19 +363,24 @@ public class SyncClientService extends AbstractClientService
     }
 
     void update(double time) {
-        if (Boolean.FALSE.equals(compatible)) {
+        SyncSetupMessage message = setup;
+        if (message != null && message.getFingerprint() != protocol.fingerprint()) {
             throw new IllegalStateException("The server uses a different SyncProtocol. "
                     + "Both sides need the same schemas in the same order.");
         }
-        if (compatible != null && !answered) {
-            answered = true;
-            answer();
+        if (message != answered) {
+            answered = message;
+            reset();
+            answer(message);
         }
         double seconds = Double.isNaN(lastTime) ? 0 : Math.max(0, time - lastTime);
         lastTime = time;
-        if (compatible != null) {
-            Received packet;
-            while ((packet = received.poll()) != null) {
+        if (answered != null) {
+            // Packets that overtook each other can only be used in their order.
+            List<Received> packets = new ArrayList<>();
+            received.drainTo(packets);
+            packets.sort((a, b) -> Integer.compare(a.sequence, b.sequence));
+            for (Received packet : packets) {
                 try {
                     read(new BitReader(packet.data), packet.time);
                 } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
@@ -366,11 +388,13 @@ public class SyncClientService extends AbstractClientService
                 }
             }
         }
+        if (newestSequence != 0) {
+            updateViewTick(time, seconds);
+        }
+        updateObjects(seconds);
         if (newestSequence == 0) {
             return;
         }
-        updateViewTick(time, seconds);
-        updateObjects(seconds);
         if (prediction != null) {
             prediction.update(time, seconds, newestTick + (time - newestTickTime) * rate);
         }
@@ -378,6 +402,9 @@ public class SyncClientService extends AbstractClientService
     }
 
     private void read(BitReader in, double time) {
+        if ((byte) in.bits(8) != answered.getSession()) {
+            return;
+        }
         int sequence = in.bits(32);
         if (sequence <= newestSequence) {
             // Something newer is already here. The server relies on this.
@@ -555,6 +582,7 @@ public class SyncClientService extends AbstractClientService
             return;
         }
         out.clear();
+        out.bits(answered.getSession(), 8);
         out.bit(confirm);
         if (confirm) {
             out.bits(newestSequence, 32);

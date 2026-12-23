@@ -82,13 +82,13 @@ final class VirtualGame {
         Runnable frame = () -> { };
         final double frameTime;
         double nextFrame;
+        byte session;
         final List<RemoteObject> added = new ArrayList<>();
         final List<RemoteObject> removed = new ArrayList<>();
 
         Player(double framesPerSecond) {
             frameTime = 1 / framesPerSecond;
             nextFrame = time + random.nextDouble() * frameTime;
-            sync.setup(protocol.fingerprint());
             sync.setSender(data -> transfer(up, data, () -> server.receive(connection, data)));
             sync.addListener(new SyncListener() {
                 @Override
@@ -101,7 +101,15 @@ final class VirtualGame {
                     removed.add(object);
                 }
             });
-            server.addClient(connection, data -> transfer(down, data, () -> sync.receive(data, time)));
+            start();
+        }
+
+        /** Starts from the beginning, while old packets are still on the way. */
+        void start() {
+            session++;
+            sync.setup(new SyncSetupMessage(protocol.fingerprint(), session));
+            server.addClient(connection, session,
+                    data -> transfer(down, data, () -> sync.receive(data, time)));
         }
 
         void link(double delay, double jitter, double loss) {

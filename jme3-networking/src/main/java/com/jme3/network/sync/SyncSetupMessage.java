@@ -42,6 +42,7 @@ import com.jme3.network.serializing.Serializable;
 public class SyncSetupMessage extends AbstractMessage {
 
     private long fingerprint;
+    private byte session;
 
     /**
      * Used by the serializer.
@@ -49,11 +50,17 @@ public class SyncSetupMessage extends AbstractMessage {
     public SyncSetupMessage() {
     }
 
-    SyncSetupMessage(long fingerprint) {
+    SyncSetupMessage(long fingerprint, byte session) {
         this.fingerprint = fingerprint;
+        this.session = session;
     }
 
     long getFingerprint() {
         return fingerprint;
+    }
+
+    /** Tells late messages from before a new start from those after it. */
+    byte getSession() {
+        return session;
     }
 }

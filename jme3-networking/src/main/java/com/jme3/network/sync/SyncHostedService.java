@@ -41,8 +41,8 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -74,7 +74,8 @@ public class SyncHostedService extends AbstractHostedConnectionService {
     private final SyncProtocol protocol;
     private final Map<HostedConnection, ClientView> clients = new ConcurrentHashMap<>();
     /** Those that haven't answered yet. */
-    private final Set<HostedConnection> connecting = ConcurrentHashMap.newKeySet();
+    private final Map<HostedConnection, Byte> connecting = new ConcurrentHashMap<>();
+    private final AtomicInteger sessions = new AtomicInteger();
     private final Map<Integer, HostedObject> objects = new LinkedHashMap<>();
     private final Collection<HostedObject> view = Collections.unmodifiableCollection(objects.values());
     private final Receiver receiver = new Receiver();
@@ -119,14 +120,16 @@ public class SyncHostedService extends AbstractHostedConnectionService {
      */
     @Override
     public void startHostingOnConnection(HostedConnection client) {
-        connecting.add(client);
-        client.send(new SyncSetupMessage(protocol.fingerprint()));
+        byte session = (byte) sessions.incrementAndGet();
+        connecting.put(client, session);
+        client.send(new SyncSetupMessage(protocol.fingerprint(), session));
     }
 
-    private void clientReady(HostedConnection client, long fingerprint) {
+    private void clientReady(HostedConnection client, SyncSetupMessage answer) {
         // a client with another protocol finds that out by itself
-        if (fingerprint == protocol.fingerprint() && connecting.remove(client)) {
-            addClient(client, data -> client.send(new SyncDataMessage(data)));
+        byte session = answer.getSession();
+        if (answer.getFingerprint() == protocol.fingerprint() && connecting.remove(client, session)) {
+            addClient(client, session, data -> client.send(new SyncDataMessage(data)));
         }
     }
 
@@ -141,8 +144,8 @@ public class SyncHostedService extends AbstractHostedConnectionService {
         clients.remove(client);
     }
 
-    void addClient(HostedConnection client, ClientView.Sender sender) {
-        clients.put(client, new ClientView(client, protocol, sender));
+    void addClient(HostedConnection client, byte session, ClientView.Sender sender) {
+        clients.put(client, new ClientView(client, protocol, session, sender));
     }
 
     void receive(HostedConnection client, byte[] data) {
@@ -331,7 +334,7 @@ public class SyncHostedService extends AbstractHostedConnectionService {
             if (message instanceof SyncDataMessage) {
                 receive(source, ((SyncDataMessage) message).getData());
             } else if (message instanceof SyncSetupMessage) {
-                clientReady(source, ((SyncSetupMessage) message).getFingerprint());
+                clientReady(source, (SyncSetupMessage) message);
             }
         }
     }

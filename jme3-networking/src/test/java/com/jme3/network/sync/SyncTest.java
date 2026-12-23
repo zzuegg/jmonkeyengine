@@ -168,7 +168,7 @@ public class SyncTest {
         assertEquals(200, player.sync.getObjects().size());
         player.down.maxPacket = 0;
         game.run(2);
-        assertTrue(player.down.maxPacket <= 10, "bytes: " + player.down.maxPacket);
+        assertTrue(player.down.maxPacket <= 11, "bytes: " + player.down.maxPacket);
     }
 
     @Test
@@ -342,7 +342,7 @@ public class SyncTest {
         assertEquals(1000, player.sync.getObjects().size());
         player.down.maxPacket = 0;
         fast.run(1);
-        assertTrue(player.down.maxPacket <= 12, "still sends " + player.down.maxPacket);
+        assertTrue(player.down.maxPacket <= 13, "still sends " + player.down.maxPacket);
 
         // removing many doesn't stop the others
         fast.step = tick -> moveTo(objects.get(999), tick);
@@ -574,6 +574,25 @@ public class SyncTest {
     }
 
     @Test
+    public void testStartingAgain() {
+        VirtualGame.Player player = game.join(60);
+        player.link(0.1, 0.02, 0.05);
+        drive(player, new Driver());
+        game.server.create(THING);
+        for (int i = 1; i < 10; i++) {
+            game.run(2);
+            assertEquals(2, player.sync.getObjects().size());
+            assertEquals(2 * i, player.added.size());
+            assertEquals(2 * i - 2, player.removed.size());
+            inputs = 0;
+            realInputs = 0;
+            game.run(1);
+            assertTrue(realInputs > inputs * 0.9, realInputs + " of " + inputs);
+            player.start();
+        }
+    }
+
+    @Test
     public void testPredictionSurvivesAnOutage() {
         VirtualGame.Player player = game.join(60);
         player.link(0.05, 0.01, 0);
@@ -652,7 +671,7 @@ public class SyncTest {
     @Test
     public void testDifferentProtocolsAreFound() {
         VirtualGame.Player player = game.join(60);
-        player.sync.setup(new SyncProtocol(60, 2).add(THING).fingerprint());
+        player.sync.setup(new SyncSetupMessage(new SyncProtocol(60, 2).add(THING).fingerprint(), (byte) 2));
         assertThrows(IllegalStateException.class, () -> player.sync.update(1));
     }
 
