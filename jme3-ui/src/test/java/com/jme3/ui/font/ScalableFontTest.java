@@ -44,7 +44,7 @@ import com.jme3.export.binary.BinaryExporter;
 import com.jme3.system.JmeSystem;
 import com.jme3.texture.Image;
 import com.jme3.texture.Texture2D;
-import com.jme3.ui.font.plugins.TrueTypeLoader;
+import com.jme3.ui.UiContext;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
@@ -69,7 +69,7 @@ public class ScalableFontTest {
     @BeforeEach
     void createAssetManager() {
         assetManager = JmeSystem.newAssetManager(JmeSystem.getPlatformAssetConfigURL());
-        assetManager.registerLoader(TrueTypeLoader.class, "ttf", "otf");
+        UiContext.registerLoaders(assetManager);
     }
 
     @Test
