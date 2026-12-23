@@ -171,7 +171,7 @@ class LightClustersTest {
         Matrix4f rotation = new Matrix4f();
         rotation.fromAngleAxis(1f, Vector3f.UNIT_Z);
         camera.setProjectionMatrix(rotation.mult(camera.getProjectionMatrix()));
-        clusters.update(camera, List.of(new PointLight(camera.getDirection().mult(5f), ColorRGBA.White, 1f)), null);
+        clusters.update(camera, List.of(new PointLight(camera.getDirection().mult(5f), ColorRGBA.White, 1f)), null, null);
         assertEquals(1, clusters.getGlobalCount());
     }
 
@@ -184,7 +184,7 @@ class LightClustersTest {
         for (int i = 0; i < 8000; i++) {
             lights.add(new PointLight(camera.getDirection().mult(5f), ColorRGBA.White, 3.2f));
         }
-        clusters.update(camera, lights, null);
+        clusters.update(camera, lights, null, null);
         int listed = clusters.getLights(LightClusters.COLUMNS / 2, LightClusters.ROWS / 2, clusters.getSlice(5f)).length;
         assertTrue(clusters.getGlobalCount() > 0);
         assertEquals(8000, listed + clusters.getGlobalCount());
