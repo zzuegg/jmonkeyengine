@@ -207,7 +207,10 @@ final class PublicAddress implements UdpSideChannel.Receiver {
      * null. Others, for example of a VPN, are nobody's business.
      */
     InetSocketAddress getLocal() {
-        for (InetSocketAddress server : servers) {
+        List<InetSocketAddress> targets = new ArrayList<>(servers);
+        // One that belongs to nobody. Nothing is sent, so that doesn't matter.
+        targets.add(new InetSocketAddress("192.0.2.1", 9));
+        for (InetSocketAddress server : targets) {
             try (DatagramSocket socket = new DatagramSocket()) {
                 // doesn't send anything, but chooses the network
                 socket.connect(server);
@@ -276,13 +279,13 @@ final class PublicAddress implements UdpSideChannel.Receiver {
      *
      * @param texts the addresses
      * @param neighbors true to allow addresses in the local network, if the
-     * stranger seems to be behind the same router
+     * stranger seems to be in the same one
      * @return a few addresses, the first ones first
      * @throws IllegalArgumentException if one is not an address
      */
     Set<InetSocketAddress> choose(List<Object> texts, boolean neighbors) {
         List<InetSocketAddress> all = new ArrayList<>();
-        boolean neighbor = false;
+        boolean neighbor = !hasPublicAddress();
         for (Object text : texts) {
             if (all.size() < 2 * MAX_CHOSEN) {
                 InetSocketAddress address = parse(Json.string(text));
@@ -303,12 +306,25 @@ final class PublicAddress implements UdpSideChannel.Receiver {
         return result;
     }
 
+    /**
+     * Returns whether the own address on the internet is known. In a closed
+     * network with its own STUN server, there is none.
+     */
+    boolean hasPublicAddress() {
+        for (InetSocketAddress own : answers.values()) {
+            if (isPublic(own.getAddress())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static boolean isPublic(InetAddress ip) {
         byte[] bytes = ip.getAddress();
         boolean uniqueLocal = bytes.length == 16 && (bytes[0] & 0xfe) == 0xfc;
         boolean broadcast = bytes.length == 4 && (bytes[0] & 0xff) >= 240;
         return !uniqueLocal && !broadcast && !ip.isAnyLocalAddress() && !ip.isMulticastAddress()
-                && !ip.isLoopbackAddress() && !ip.isLinkLocalAddress() && !ip.isSiteLocalAddress();
+                && !PortMapping.isShared(ip) && !ip.isLoopbackAddress() && !ip.isLinkLocalAddress() && !ip.isSiteLocalAddress();
     }
 
     /** Returns whether the internet sees this computer with the same address. */

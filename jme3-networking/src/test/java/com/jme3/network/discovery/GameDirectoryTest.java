@@ -481,6 +481,43 @@ public class GameDirectoryTest {
     }
 
     @Test
+    public void testRelayAllowsFewSubscriptions() throws Exception {
+        relay.maxSubscriptions = 2;
+        HostedGame first = directory(internet()).host(server(), new GameInfo("First", 1, 8), Visibility.PRIVATE);
+        GameDirectory both = directory(internet());
+        HostedGame second = both.host(server(), new GameInfo("Second", 1, 8), Visibility.PUBLIC);
+        both.startSearch();
+        waitFor(() -> first.isListed() && second.isListed());
+        // the third one is refused, which must not disturb the others
+        JoinAttempt attempt = both.join(first.getCode());
+        for (int i = 0; i < 100; i++) {
+            assertTrue(second.isListed() && both.isOnline());
+            Thread.sleep(10);
+        }
+        both.stopSearch();
+        attempt.getClient();
+        assertEquals(2, relay.countSessions());
+    }
+
+    @Test
+    public void testWithoutStunServer() throws Exception {
+        DirectorySettings settings = new DirectorySettings(GAME, 7).addRelay(relay.getAddress()).setLocalPort(0)
+                .setPortMapping(false);
+        Server server = server();
+        HostedGame hosted = directory(settings).host(server, new GameInfo("Race", 1, 8), Visibility.PUBLIC);
+        waitFor(hosted::isListed);
+        GameDirectory player = directory(settings);
+        player.startSearch();
+        JoinAttempt attempt = player.join(waitForGame(player));
+        // only works if this computer is in a local network
+        try {
+            play(attempt.getClient(), server);
+        } catch (JoinException e) {
+            assertEquals(JoinException.Reason.UNREACHABLE, e.getReason());
+        }
+    }
+
+    @Test
     public void testSameCodeTwiceAtOnce() throws Exception {
         String longText = String.join("", Collections.nCopies(64, "\u7334"));
         GameInfo info = new GameInfo(longText, 1, 8);
@@ -536,12 +573,13 @@ public class GameDirectoryTest {
         HostedGame known = directory(nearby()).host(server(), new GameInfo("Known", 1, 8), Visibility.LOCAL);
         waitFor(() -> secret.getCode() != null);
         NostrKey key = new NostrKey();
-        String content = "{\"port\":9,\"key\":\"AAAA\",\"info\":" + Json.write(new GameInfo("Fake", 1, 8).toMap()) + "}";
+        String content = "{\"port\":9,\"key\":\"AAAA\",\"info\":" + Json.write(new GameInfo("Fake", 1, 8).toMap())
+                + ",\"nonce\":\"";
         // it answers sooner than the real ones, and knows everything that is said nearby
         LocalNetwork pretender = LocalNetwork.host(localPort, question -> {
             Object topic = question.get("room") != null ? question.get("room") : question.get("topic");
             Map<String, Object> answer = new LinkedHashMap<>(NostrEvent.create(key, 1, GameDirectory.LOCAL_ANSWER,
-                    Collections.singletonList(java.util.Arrays.asList("t", (String) topic)), content).toMap());
+                    Collections.singletonList(java.util.Arrays.asList("t", (String) topic)), content + question.get("nonce") + "\"}").toMap());
             if (question.get("room") == null) {
                 answer.put("pubkey", known.getId());
             }

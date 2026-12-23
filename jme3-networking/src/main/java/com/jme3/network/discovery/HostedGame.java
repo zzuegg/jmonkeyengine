@@ -35,12 +35,14 @@ import com.jme3.network.Server;
 import com.jme3.network.transport.UdpNetwork;
 import com.jme3.network.transport.UdpSideChannel;
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -68,9 +70,12 @@ public final class HostedGame implements AutoCloseable {
     private static final int MIN_UPDATE_INTERVAL = 3000;
     private static final int STUN_SECONDS = 15;
     private static final int STARTING_TIME = 8000;
-    private static final int OPENING_INTERVAL = 100;
+    private static final int OPENING_INTERVAL = 200;
     private static final int OPENING_TIME = 10_000;
+    private static final int MAX_LOCAL_ANSWERS = 64;
     private static final int MAX_OPENING = 32;
+    private static final int MAX_OPEN_ADDRESSES = 48;
+    private static final int MAX_PORTS_PER_ADDRESS = 6;
     private static final int MAX_ADDRESSES = 8;
     private static final int MAX_SIGNAL_AGE = 60;
 
@@ -126,7 +131,8 @@ public final class HostedGame implements AutoCloseable {
     private boolean publishPlanned;
     /** The ways that are being opened, by the key of the player. */
     private final Map<String, Opening> opening = new LinkedHashMap<>();
-    private NostrEvent localAnswer;
+    /** What each searching player gets, because signing takes a while. */
+    private final Map<String, NostrEvent> localAnswers = new HashMap<>();
     private GameInfo localInfo;
 
     private static final class Opening {
@@ -260,9 +266,9 @@ public final class HostedGame implements AutoCloseable {
         }
     }
 
-    /** Returns true if both use the same port of the router. */
+    /** Returns true if the other one also needs this port of the router. */
     boolean sharesPort(HostedGame other) {
-        return other != this && other.port == port;
+        return other != this && other.port == port && other.mapping != null;
     }
 
     boolean needsMapping() {
@@ -423,7 +429,8 @@ public final class HostedGame implements AutoCloseable {
         } else {
             List<Object> texts = Json.list(offer.get("addresses"));
             Set<InetSocketAddress> addresses = publicAddress.choose(texts, false);
-            boolean neighbor = false;
+            // Without any address on the internet, the one in the local network is all there is
+            boolean neighbor = mapped == null && !publicAddress.hasPublicAddress();
             for (InetSocketAddress address : addresses) {
                 neighbor |= publicAddress.isOwn(address.getAddress());
             }
@@ -483,8 +490,17 @@ public final class HostedGame implements AutoCloseable {
         Set<InetSocketAddress> addresses = new LinkedHashSet<>();
         synchronized (opening) {
             opening.values().removeIf(way -> way.until - now < 0);
-            for (Opening way : opening.values()) {
-                addresses.addAll(way.addresses);
+            List<Opening> ways = new ArrayList<>(opening.values());
+            Collections.reverse(ways);
+            Map<InetAddress, Integer> counts = new HashMap<>();
+            for (Opening way : ways) {
+                for (InetSocketAddress address : way.addresses) {
+                    // Nobody may use this to flood others
+                    if (addresses.size() < MAX_OPEN_ADDRESSES
+                            && counts.merge(address.getAddress(), 1, Integer::sum) <= MAX_PORTS_PER_ADDRESS) {
+                        addresses.add(address);
+                    }
+                }
             }
         }
         for (InetSocketAddress address : addresses) {
@@ -503,25 +519,33 @@ public final class HostedGame implements AutoCloseable {
                 || visibility != Visibility.PRIVATE && question.get("room") != null) {
             return null;
         }
-        return createLocalAnswer().toMap();
+        Object nonce = question.get("nonce");
+        return nonce instanceof String && ((String) nonce).length() <= 64 ? createLocalAnswer((String) nonce).toMap()
+                : null;
     }
 
     /** Only called by the thread for the local network. */
-    private NostrEvent createLocalAnswer() {
+    private NostrEvent createLocalAnswer(String nonce) {
         GameInfo current = info;
-        if (current != localInfo) {
-            Map<String, Object> content = new LinkedHashMap<>();
-            content.put("port", port);
-            content.put("key", serverKey);
-            content.put("info", current.toMap());
-            // signed, and for a private game encrypted, so that nobody nearby can pretend to be the host
-            String text = Json.write(content);
-            localAnswer = NostrEvent.create(key, System.currentTimeMillis() / 1000, GameDirectory.LOCAL_ANSWER,
-                    Collections.singletonList(Arrays.asList("t", getTopic())),
-                    code == null ? text : Nip44.encrypt(code.key, text));
+        if (current != localInfo || localAnswers.size() > MAX_LOCAL_ANSWERS) {
+            localAnswers.clear();
             localInfo = current;
         }
-        return localAnswer;
+        return localAnswers.computeIfAbsent(nonce, value -> signLocalAnswer(value, current));
+    }
+
+    private NostrEvent signLocalAnswer(String nonce, GameInfo current) {
+        Map<String, Object> content = new LinkedHashMap<>();
+        // proves that the answer isn't an old one
+        content.put("nonce", nonce);
+        content.put("port", port);
+        content.put("key", serverKey);
+        content.put("info", current.toMap());
+        // signed, and for a private game encrypted, so that nobody nearby can pretend to be the host
+        String text = Json.write(content);
+        return NostrEvent.create(key, System.currentTimeMillis() / 1000, GameDirectory.LOCAL_ANSWER,
+                Collections.singletonList(Arrays.asList("t", getTopic())),
+                code == null ? text : Nip44.encrypt(code.key, text));
     }
 
     /**

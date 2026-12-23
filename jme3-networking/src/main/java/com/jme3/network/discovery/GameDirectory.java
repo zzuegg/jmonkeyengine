@@ -37,6 +37,7 @@ import com.jme3.network.transport.UdpClientSocket;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.SocketTimeoutException;
+import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
@@ -140,6 +141,7 @@ public final class GameDirectory implements AutoCloseable {
     private LocalNetwork localSearch;
     private ScheduledFuture<?> searchTask;
     private String searchId;
+    private volatile String searchNonce;
     private final AtomicInteger subscriptionCount = new AtomicInteger();
     /** Genuine answers from the local network, because checking them takes a while. */
     private final Set<String> checked = Collections.newSetFromMap(new LinkedHashMap<String, Boolean>() {
@@ -235,7 +237,7 @@ public final class GameDirectory implements AutoCloseable {
     }
 
     /** Ends what belongs to stopped servers, and keeps the router open for the others. */
-    private void checkServers() {
+    private synchronized void checkServers() {
         for (HostedGame game : hosted) {
             if (!game.getServer().isRunning()) {
                 game.close();
@@ -253,11 +255,9 @@ public final class GameDirectory implements AutoCloseable {
                 }
             }
         }
-        synchronized (this) {
-            if (closed && leaving.isEmpty()) {
-                executor.shutdown();
-                slowTasks.shutdown();
-            }
+        if (closed && leaving.isEmpty()) {
+            executor.shutdown();
+            slowTasks.shutdown();
         }
     }
 
@@ -360,6 +360,7 @@ public final class GameDirectory implements AutoCloseable {
             }
             if (localSearch == null) {
                 try {
+                    searchNonce = createNonce();
                     localSearch = LocalNetwork.search(this::addLocal);
                 } catch (IOException e) {
                     logger.log(Level.FINE, "Can't search in the local network", e);
@@ -368,11 +369,18 @@ public final class GameDirectory implements AutoCloseable {
             }
             search = localSearch;
         }
-        search.ask(localQuestion(null), settings.getLocalPort());
+        search.ask(localQuestion(null, searchNonce), settings.getLocalPort());
     }
 
-    private Map<String, Object> localQuestion(String room) {
+    private static String createNonce() {
+        byte[] bytes = new byte[16];
+        new SecureRandom().nextBytes(bytes);
+        return NostrEvent.toHex(bytes);
+    }
+
+    private Map<String, Object> localQuestion(String room, String nonce) {
         Map<String, Object> question = new LinkedHashMap<>();
+        question.put("nonce", nonce);
         question.put("topic", settings.getTopic());
         if (room != null) {
             question.put("room", room);
@@ -381,7 +389,7 @@ public final class GameDirectory implements AutoCloseable {
     }
 
     private void addLocal(Map<String, Object> answer, InetSocketAddress source) {
-        GameListing listing = readLocal(answer, source, null);
+        GameListing listing = readLocal(answer, source, null, searchNonce);
         synchronized (found) {
             Found entry = found.get(listing.getId());
             if (entry == null) {
@@ -391,16 +399,22 @@ public final class GameDirectory implements AutoCloseable {
                 entry = new Found();
                 found.put(listing.getId(), entry);
             }
-            entry.local = listing;
-            entry.localSeen = System.nanoTime();
+            // Somebody may repeat the answers of a host, so the first address counts while it answers
+            if (entry.local == null || entry.local.address.equals(listing.address)
+                    || System.nanoTime() - entry.localSeen > LOCAL_LIFETIME * 1_000_000) {
+                entry.local = listing;
+                entry.localSeen = System.nanoTime();
+            }
         }
     }
 
     /**
      * @param code the code of the game that is searched, or null
+     * @param nonce the random text of the question
      * @throws IllegalArgumentException if it isn't a genuine answer
      */
-    private GameListing readLocal(Map<String, Object> answer, InetSocketAddress source, GameCode code) {
+    private GameListing readLocal(Map<String, Object> answer, InetSocketAddress source, GameCode code,
+            String nonce) {
         NostrEvent event = NostrEvent.parse(answer);
         String topic = code == null ? settings.getTopic() : code.room;
         if (event.kind != LOCAL_ANSWER || !topic.equals(event.getTag("t"))) {
@@ -418,6 +432,9 @@ public final class GameDirectory implements AutoCloseable {
         }
         Map<String, Object> content = Json.parseObject(
                 code == null ? event.content : Nip44.decrypt(code.key, event.content));
+        if (!nonce.equals(content.get("nonce"))) {
+            throw new IllegalArgumentException("An old answer");
+        }
         long port = Json.number(content.get("port"));
         if (port < 1 || port > 65535) {
             throw new IllegalArgumentException("Not a port: " + port);
@@ -527,11 +544,12 @@ public final class GameDirectory implements AutoCloseable {
         BlockingQueue<GameListing> results = new LinkedBlockingQueue<>();
         LocalNetwork local = null;
         Nostr internet = getNostr();
+        String nonce = createNonce();
         String subscription = "code-" + subscriptionCount.incrementAndGet();
         try {
             if (settings.getLocalPort() != 0) {
                 try {
-                    local = LocalNetwork.search((answer, source) -> results.add(readLocal(answer, source, code)));
+                    local = LocalNetwork.search((answer, source) -> results.add(readLocal(answer, source, code, nonce)));
                 } catch (IOException e) {
                     logger.log(Level.FINE, "Can't search in the local network", e);
                 }
@@ -554,7 +572,7 @@ public final class GameDirectory implements AutoCloseable {
             GameListing remote = null;
             while (System.nanoTime() - end < 0) {
                 if (local != null) {
-                    local.ask(localQuestion(code.room), settings.getLocalPort());
+                    local.ask(localQuestion(code.room, nonce), settings.getLocalPort());
                 }
                 GameListing result = results.poll(remote == null ? 1000 : 300, TimeUnit.MILLISECONDS);
                 if (result != null && result.isLocal()) {

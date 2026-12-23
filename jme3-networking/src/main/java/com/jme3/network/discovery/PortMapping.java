@@ -147,7 +147,7 @@ final class PortMapping {
     }
 
     /** Addresses that providers use when many customers share one, RFC 6598. */
-    private static boolean isShared(InetAddress ip) {
+    static boolean isShared(InetAddress ip) {
         byte[] bytes = ip.getAddress();
         return bytes.length == 4 && bytes[0] == 100 && (bytes[1] & 0xc0) == 64;
     }

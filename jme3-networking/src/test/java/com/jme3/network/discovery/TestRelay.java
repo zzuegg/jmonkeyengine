@@ -65,6 +65,8 @@ final class TestRelay implements AutoCloseable {
     volatile String refusal;
     /** Why nobody may ask for events, or null. */
     volatile String silence;
+    /** How many subscriptions each connection may have. */
+    volatile int maxSubscriptions = 100;
     /** Sends each event several times. */
     volatile int copies = 1;
     /** Changes events, or forges them. */
@@ -242,6 +244,10 @@ final class TestRelay implements AutoCloseable {
                 case "REQ":
                     if (silence != null) {
                         send(Arrays.asList("CLOSED", message.get(1), silence));
+                        break;
+                    }
+                    if (filters.size() >= maxSubscriptions && !filters.containsKey(message.get(1))) {
+                        send(Arrays.asList("CLOSED", message.get(1), "too many"));
                         break;
                     }
                     filters.put(Json.string(message.get(1)), Json.object(message.get(2)));

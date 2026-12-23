@@ -218,8 +218,13 @@ final class Nostr implements NostrRelay.Listener {
     }
 
     @Override
-    public boolean isSubscribed(String subscription) {
-        return subscriptions.containsKey(subscription);
+    public void retry(NostrRelay relay, Set<String> ids) {
+        for (String id : ids) {
+            Subscription subscription = subscriptions.get(id);
+            if (subscription != null) {
+                relay.subscribe(id, subscription.filter.apply(time()));
+            }
+        }
     }
 
     @Override
