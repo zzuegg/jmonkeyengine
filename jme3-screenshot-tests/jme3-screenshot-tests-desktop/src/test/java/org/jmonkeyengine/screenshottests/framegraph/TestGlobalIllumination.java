@@ -39,7 +39,10 @@ import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.framegraph.FrameGraph;
+import com.jme3.renderer.framegraph.FrameGraphBuilder;
+import com.jme3.renderer.framegraph.FrameKeys;
 import com.jme3.renderer.framegraph.RenderSlots;
+import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
 import com.jme3.renderer.framegraph.technique.GBufferGeometry;
 import com.jme3.renderer.framegraph.technique.ProbeGlobalIllumination;
@@ -192,9 +195,8 @@ class TestGlobalIllumination {
     }
 
     /** A dark room next to a bright yard. Only the wall between them keeps the light out. */
-    @Test
-    void wallsKeepLightOut() throws Exception {
-        PathTracedBoxes scene = new PathTracedBoxes()
+    private static PathTracedBoxes createClosedRoom() {
+        return new PathTracedBoxes()
                 .add(-20, -0.5, -20, 20, 0, 20, WHITE)
                 .add(-3.2, 0, -3.2, -3, 3.2, 3.2, WHITE)
                 .add(3, 0, -3.2, 3.2, 3.2, 3.2, WHITE)
@@ -203,6 +205,11 @@ class TestGlobalIllumination {
                 .add(-3, 3, -3, 3, 3.2, 3, WHITE)
                 .sun(new DirectionalLight(new Vector3f(-0.35f, -1f, -0.45f).normalizeLocal(), new ColorRGBA(12f, 11f, 9f, 1f)))
                 .sky(new ColorRGBA(0.3f, 0.45f, 0.8f, 1f));
+    }
+
+    @Test
+    void wallsKeepLightOut() throws Exception {
+        PathTracedBoxes scene = createClosedRoom();
         List<HdrRenderer.Frame> inside = render(scene, new Vector3f(2.2f, 1.6f, 2.3f), new Vector3f(-1f, 1.2f, -1f));
         HdrRenderer.Frame leaked = subtract(inside.get(1), inside.get(0));
         leaked.save("gi-leak", 1.5f);
@@ -215,6 +222,55 @@ class TestGlobalIllumination {
         // The ground outside reflects about 2.5.
         System.out.printf("leak: mean %.4f, largest %.4f%n", mean, largest);
         assertTrue(mean < 0.01 && largest < 0.05, "light leaks: " + mean + ", " + largest);
+    }
+
+    /** Shows only what surfaces reflect from light probes. */
+    private static final class ShowReflections extends RenderTechnique {
+        @Override
+        protected void declare(Requirements requirements) {
+            requirements.needs(FrameKeys.AMBIENT_SPECULAR);
+        }
+
+        @Override
+        protected void build(FrameGraphBuilder builder) {
+            builder.publish(FrameKeys.SCENE_COLOR, builder.get(FrameKeys.AMBIENT_SPECULAR));
+        }
+    }
+
+    /** The light probe of the sky lights a closed room, unless the grid knows better. */
+    @Test
+    void dimsLightProbesInClosedRooms() throws Exception {
+        PathTracedBoxes scene = createClosedRoom();
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        steps.add(app -> { });
+        steps.add(app -> graph.setTechnique(RenderSlots.REFLECTIONS, new ShowReflections()));
+        steps.add(app -> graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, illumination));
+        for (int i = 0; i < SETTLE; i++) {
+            steps.add(app -> { });
+        }
+        steps.add(app -> graph.setTechnique(RenderSlots.REFLECTIONS, null));
+        List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            setUp(app, scene, new Vector3f(2.2f, 1.6f, 2.3f), new Vector3f(-1f, 1.2f, -1f));
+            Node probe = (Node) app.getAssetManager().loadModel("Scenes/defaultProbe.j3o");
+            app.getRootNode().addLight(probe.getLocalLightList().get(0));
+        }, steps);
+        double lightBefore = getBrightness(frames.get(0));
+        double reflectedBefore = getBrightness(frames.get(1));
+        double reflected = getBrightness(frames.get(frames.size() - 2));
+        double light = getBrightness(frames.get(frames.size() - 1));
+        System.out.printf("light probe: %.4f instead of %.4f, reflections %.4f instead of %.4f%n",
+                light, lightBefore, reflected, reflectedBefore);
+        assertTrue(reflectedBefore > 0.005 && lightBefore > reflectedBefore, "the light probe has no effect");
+        assertTrue(light < lightBefore * 0.02, "the room is not dark: " + light);
+        assertTrue(reflected < reflectedBefore * 0.02, "the walls reflect the sky: " + reflected);
+    }
+
+    private static double getBrightness(HdrRenderer.Frame frame) {
+        double sum = 0;
+        for (int i = 0; i < frame.rgba.length; i += 4) {
+            sum += frame.rgba[i + 1];
+        }
+        return sum / (frame.width * frame.height);
     }
 
     /** Time that does not depend on the speed of the computer. */
