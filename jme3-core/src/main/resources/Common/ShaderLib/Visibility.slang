@@ -91,7 +91,7 @@ public float3 inverseTransformPoint(float4 rows[3], float3 position) {
     return (x * p.x + y * p.y + z * p.z) / dot(rows[0].xyz, x);
 }
 
-/** Returns the largest factor by which a matrix scales any direction, or a bit more. */
+/** Returns the largest factor by which a matrix scales any direction. It must not skew, as in Transform. */
 public float largestScale(float4 rows[3]) {
     float3 x = float3(rows[0].x, rows[1].x, rows[2].x);
     float3 y = float3(rows[0].y, rows[1].y, rows[2].y);

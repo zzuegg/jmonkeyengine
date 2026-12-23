@@ -47,14 +47,17 @@ public final class TextureDesc {
     private final int height;
     private final boolean linearFilter;
     private final boolean repeat;
+    private final boolean mipMaps;
 
-    private TextureDesc(Format format, float scale, int width, int height, boolean linearFilter, boolean repeat) {
+    private TextureDesc(Format format, float scale, int width, int height, boolean linearFilter, boolean repeat,
+            boolean mipMaps) {
         this.format = Objects.requireNonNull(format, "format");
         this.scale = scale;
         this.width = width;
         this.height = height;
         this.linearFilter = linearFilter;
         this.repeat = repeat;
+        this.mipMaps = mipMaps;
     }
 
     /**
@@ -79,7 +82,7 @@ public final class TextureDesc {
         if (!(scale > 0f)) {
             throw new IllegalArgumentException("scale must be greater than 0: " + scale);
         }
-        return new TextureDesc(format, scale, 0, 0, !format.isDepthFormat(), false);
+        return new TextureDesc(format, scale, 0, 0, !format.isDepthFormat(), false, false);
     }
 
     /**
@@ -94,11 +97,11 @@ public final class TextureDesc {
         if (width < 1 || height < 1) {
             throw new IllegalArgumentException("size must be at least 1x1: " + width + "x" + height);
         }
-        return new TextureDesc(format, 0f, width, height, !format.isDepthFormat(), false);
+        return new TextureDesc(format, 0f, width, height, !format.isDepthFormat(), false, false);
     }
 
     public TextureDesc withFormat(Format format) {
-        return new TextureDesc(format, scale, width, height, linearFilter, repeat);
+        return new TextureDesc(format, scale, width, height, linearFilter, repeat, mipMaps);
     }
 
     /**
@@ -109,7 +112,7 @@ public final class TextureDesc {
      * @return a new description
      */
     public TextureDesc withLinearFilter(boolean linearFilter) {
-        return new TextureDesc(format, scale, width, height, linearFilter, repeat);
+        return new TextureDesc(format, scale, width, height, linearFilter, repeat, mipMaps);
     }
 
     /**
@@ -119,7 +122,21 @@ public final class TextureDesc {
      * @return a new description
      */
     public TextureDesc withRepeat(boolean repeat) {
-        return new TextureDesc(format, scale, width, height, linearFilter, repeat);
+        return new TextureDesc(format, scale, width, height, linearFilter, repeat, mipMaps);
+    }
+
+    /**
+     * Sets whether the texture has smaller versions of itself. They are updated after
+     * each pass that writes to the texture. Only for color textures with a linear filter.
+     *
+     * @param mipMaps true for mip maps (default is false)
+     * @return a new description
+     */
+    public TextureDesc withMipMaps(boolean mipMaps) {
+        if (mipMaps && format.isDepthFormat()) {
+            throw new IllegalArgumentException("Depth textures have no mip maps");
+        }
+        return new TextureDesc(format, scale, width, height, linearFilter, repeat, mipMaps);
     }
 
     public Format getFormat() {
@@ -134,6 +151,10 @@ public final class TextureDesc {
         return repeat;
     }
 
+    public boolean hasMipMaps() {
+        return mipMaps;
+    }
+
     /**
      * Turns a relative size into pixels.
      */
@@ -142,7 +163,7 @@ public final class TextureDesc {
             return this;
         }
         return new TextureDesc(format, 0f, Math.max(1, Math.round(screenWidth * scale)),
-                Math.max(1, Math.round(screenHeight * scale)), linearFilter, repeat);
+                Math.max(1, Math.round(screenHeight * scale)), linearFilter, repeat, mipMaps);
     }
 
     /**
@@ -164,7 +185,7 @@ public final class TextureDesc {
     }
 
     void applySampler(Texture texture) {
-        texture.setMinFilter(linearFilter
+        texture.setMinFilter(mipMaps ? Texture.MinFilter.Trilinear : linearFilter
                 ? Texture.MinFilter.BilinearNoMipMaps : Texture.MinFilter.NearestNoMipMaps);
         texture.setMagFilter(linearFilter ? Texture.MagFilter.Bilinear : Texture.MagFilter.Nearest);
         texture.setWrap(repeat ? Texture.WrapMode.Repeat : Texture.WrapMode.EdgeClamp);
@@ -177,12 +198,12 @@ public final class TextureDesc {
         }
         TextureDesc d = (TextureDesc) o;
         return format == d.format && scale == d.scale && width == d.width && height == d.height
-                && linearFilter == d.linearFilter && repeat == d.repeat;
+                && linearFilter == d.linearFilter && repeat == d.repeat && mipMaps == d.mipMaps;
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(format, scale, width, height, linearFilter, repeat);
+        return Objects.hash(format, scale, width, height, linearFilter, repeat, mipMaps);
     }
 
     @Override

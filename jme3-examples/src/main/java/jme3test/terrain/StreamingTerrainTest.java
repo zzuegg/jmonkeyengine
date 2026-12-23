@@ -136,6 +136,7 @@ public class StreamingTerrainTest extends SimpleApplication {
     private Material createMaterial(float[] heightMap) {
         Material material = new Material(assetManager, "Common/MatDefs/Terrain/PBRTerrain.j3md");
         material.setBoolean("useTriPlanarMapping", true);
+        material.setBoolean("HideTiling", true);
         material.setTexture("AlphaMap", createSplatMap(heightMap));
         setLayer(material, 0, "PBR/Ground037_1K_Color.png", "PBR/Ground037_1K_Normal.png",
                 1f / 12f, 1f);

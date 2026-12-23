@@ -64,9 +64,19 @@ public class AerialPerspective {
      * @param atmosphere the atmosphere to use (not null, alias created)
      */
     public AerialPerspective(AssetManager assetManager, Atmosphere atmosphere) {
+        this(assetManager, atmosphere, false);
+    }
+
+    /**
+     * @param sunlightOnly true to leave out light that was scattered more than once
+     */
+    AerialPerspective(AssetManager assetManager, Atmosphere atmosphere, boolean sunlightOnly) {
         this.atmosphere = atmosphere;
         volume = new LutPass(assetManager, "AerialPerspective", SLICE_SIZE * SLICE_COUNT, SLICE_SIZE);
         volume.getMaterial().setVector2("LutSize", new Vector2f(SLICE_SIZE, SLICE_COUNT));
+        if (sunlightOnly) {
+            volume.getMaterial().setBoolean("SunlightOnly", true);
+        }
         atmosphere.applyTablesTo(volume.getMaterial());
     }
 

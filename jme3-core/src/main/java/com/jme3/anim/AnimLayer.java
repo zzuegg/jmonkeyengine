@@ -33,6 +33,7 @@ package com.jme3.anim;
 
 import com.jme3.anim.tween.action.Action;
 import com.jme3.anim.tween.action.BlendableAction;
+import com.jme3.anim.tween.action.ClipAction;
 import com.jme3.export.InputCapsule;
 import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
@@ -69,6 +70,11 @@ public class AnimLayer implements JmeCloneable, Savable {
      * Counts the calls that set the current Action.
      */
     private int startCount;
+    /**
+     * The latest tracks that {@link #movesOnlyJoints(AnimClip)} looked at.
+     */
+    private transient AnimTrack<?>[] checkedTracks;
+    private transient boolean onlyJoints;
     
     /**
      * Limits the portion of the model animated by this layer. If null, this
@@ -277,8 +283,9 @@ public class AnimLayer implements JmeCloneable, Savable {
      * @param appDeltaTimeInSeconds the amount application time to advance the
      *     current Action, in seconds
      * @param globalSpeed the global speed applied to all layers.
+     * @param clipsApplied false to leave the joints alone while a clip runs
      */
-    void update(float appDeltaTimeInSeconds, float globalSpeed) {
+    void update(float appDeltaTimeInSeconds, float globalSpeed, boolean clipsApplied) {
         Action action = currentAction;
         if (action == null) {
             return;
@@ -297,7 +304,15 @@ public class AnimLayer implements JmeCloneable, Savable {
         // update the current Action, filtered by this layer's mask:
         action.setMask(mask);
         int startCountBefore = startCount;
-        boolean running = action.interpolate(time);
+        boolean running;
+        if (clipsApplied || action.getClass() != ClipAction.class) {
+            running = action.interpolate(time);
+        } else if (movesOnlyJoints(((ClipAction) action).getAnimClip())) {
+            running = time < action.getLength();
+        } else {
+            action.setMask(new NoJointsMask(mask));
+            running = action.interpolate(time);
+        }
         action.setMask(null);
 
         if (startCount != startCountBefore) {
@@ -363,5 +378,36 @@ public class AnimLayer implements JmeCloneable, Savable {
         InputCapsule ic = im.getCapsule(this);
         name = ic.readString("name", null);
         mask = (AnimationMask) ic.readSavable("mask", null);
+    }
+
+    private boolean movesOnlyJoints(AnimClip clip) {
+        AnimTrack<?>[] tracks = clip.getTracks();
+        if (tracks != checkedTracks) {
+            checkedTracks = tracks;
+            onlyJoints = true;
+            for (AnimTrack<?> track : tracks) {
+                if (!(track instanceof TransformTrack) || !(((TransformTrack) track).getTarget() instanceof Joint)) {
+                    onlyJoints = false;
+                }
+            }
+        }
+        return onlyJoints;
+    }
+
+    /**
+     * Excludes all joints, and what another mask excludes.
+     */
+    private static final class NoJointsMask implements AnimationMask {
+
+        private final AnimationMask mask;
+
+        NoJointsMask(AnimationMask mask) {
+            this.mask = mask;
+        }
+
+        @Override
+        public boolean contains(Object target) {
+            return !(target instanceof Joint) && (mask == null || mask.contains(target));
+        }
     }
 }

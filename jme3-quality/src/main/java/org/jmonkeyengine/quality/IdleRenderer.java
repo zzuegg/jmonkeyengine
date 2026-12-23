@@ -66,7 +66,9 @@ final class IdleRenderer implements Renderer {
 
     IdleRenderer() {
         // A desktop driver: the mobile variants would select other shaders.
+        // There is no Slang compiler here, and older versions don't know Slang.
         caps.removeIf(cap -> cap.name().startsWith("OpenGLES")
+                || cap.name().equals("Slang")
                 || cap == Caps.GLSL300 || cap == Caps.GLSL310 || cap == Caps.GLSL320);
         for (Limits limit : Limits.values()) {
             limits.put(limit, 16384);
