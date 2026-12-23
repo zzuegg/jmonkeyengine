@@ -1,2 +1,4 @@
 # API changes that were made on purpose, one class, method or field per line, with the reason.
 # Format: package.Class, package.Class#method(argument.Type) or package.Class#field
+# Only the package can use it, because the class around it is not public.
+com.jme3.asset.ImplHandler$ImplThreadLocal
