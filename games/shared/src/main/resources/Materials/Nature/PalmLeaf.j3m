@@ -1,0 +1,9 @@
+Material PalmLeaf : MatDefs/Nature/Foliage.j3md {
+    MaterialParameters {
+        BaseColor : 0.030 0.105 0.014 1.0
+        TipColor : 0.095 0.215 0.026 1.0
+        Transmission : 1.0 1.05 0.45 1.0
+        Roughness : 0.45
+        Wind : 0.40 1.0 0.20
+    }
+}

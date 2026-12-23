@@ -33,6 +33,8 @@ package com.jme3.post.filters;
 
 import com.jme3.asset.AssetManager;
 import com.jme3.effect.ParticleEmitter;
+import com.jme3.effect.gpu.GpuParticleEmitter;
+import com.jme3.effect.gpu.ParticleDepthProvider;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.post.Filter;
@@ -45,6 +47,8 @@ import com.jme3.scene.Spatial;
 import com.jme3.texture.FrameBuffer;
 import com.jme3.texture.Texture;
 import com.jme3.texture.Texture2D;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -53,13 +57,14 @@ import java.util.logging.Logger;
  * just create a TranslucentBucketFilter and add it to the Filter list of a FilterPostProcessor
  * @author Nehon
  */
-public final class TranslucentBucketFilter extends Filter {
+public final class TranslucentBucketFilter extends Filter implements ParticleDepthProvider {
 
     private final static Logger logger = Logger.getLogger(TranslucentBucketFilter.class.getName());
     private RenderManager renderManager;
     private boolean enabledSoftParticles = false;
     private Texture depthTexture;
     private ViewPort viewPort;
+    private final List<GpuParticleEmitter> gpuEmitters = new ArrayList<>();
 
     public TranslucentBucketFilter() {
         super("TranslucentBucketFilter");
@@ -120,8 +125,26 @@ public final class TranslucentBucketFilter extends Filter {
         return enabledSoftParticles;
     }
 
+    /**
+     * Collects the GPU particle emitters of the current frame. Unlike CPU
+     * emitters, they may be added to the scene at any time.
+     */
+    @Override
+    public boolean acceptParticles(GpuParticleEmitter emitter) {
+        if (!enabledSoftParticles || depthTexture == null) {
+            return false;
+        }
+        gpuEmitters.add(emitter);
+        return true;
+    }
+
     @Override
     protected void postFrame(RenderManager renderManager, ViewPort viewPort, FrameBuffer prevFilterBuffer, FrameBuffer sceneBuffer) {
+        // The depth is complete now, and nothing has been drawn since that needs it as a target.
+        for (GpuParticleEmitter emitter : gpuEmitters) {
+            emitter.prepare(renderManager, viewPort, depthTexture, depthTexture.getImage().getMultiSamples());
+        }
+        gpuEmitters.clear();
         renderManager.setCamera(viewPort.getCamera(), false);
         if (prevFilterBuffer != sceneBuffer) {
             renderManager.getRenderer().copyFrameBuffer(prevFilterBuffer, sceneBuffer, true, false);

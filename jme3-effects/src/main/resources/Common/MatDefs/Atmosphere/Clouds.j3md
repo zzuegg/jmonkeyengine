@@ -1,0 +1,66 @@
+MaterialDef Clouds {
+    MaterialParameters {
+        // Properties of the air, in kilometers. See AtmosphereParameters.
+        Vector3 RayleighScattering
+        Vector3 MieScattering
+        Vector3 MieExtinction
+        Vector3 OzoneAbsorption
+        Vector3 GroundAlbedo
+        Vector2 PlanetSize
+        Vector4 DensityProfile
+        Float MieAnisotropy
+        Float SunAngularRadius
+
+        // Shape of the layer. See Clouds.glsllib.
+        Texture3D ShapeNoise -LINEAR
+        Texture3D DetailNoise -LINEAR
+        Texture2D WeatherMap -LINEAR
+        Vector2 CloudLayer
+        Vector4 CloudShape
+        Vector3 CloudOrigin
+        Vector3 CloudFrequency
+
+        Texture2D TransmittanceLut -LINEAR
+        Float CameraAltitude
+        Vector3 SunDirection
+        Vector3 SkyLight
+        Vector3 GroundLight
+        Vector3 RayCorner
+        Vector3 RayRight
+        Vector3 RayUp
+        Vector2 Jitter
+        Float FrameOffset
+        Vector2 TargetSize
+        Float MaxDistance
+
+        // Only for Resolve
+        Texture2D CurrentColor -LINEAR
+        Texture2D CurrentDistance -LINEAR
+        Texture2D HistoryColor -LINEAR
+        Texture2D HistoryDistance -LINEAR
+        Matrix4 Reprojection
+        Float Blend
+    }
+
+    Technique March {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Post/Post.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Atmosphere/Clouds.frag
+
+        RenderState {
+            DepthTest Off
+            DepthWrite Off
+            FaceCull Off
+        }
+    }
+
+    Technique Resolve {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Post/Post.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Atmosphere/CloudsResolve.frag
+
+        RenderState {
+            DepthTest Off
+            DepthWrite Off
+            FaceCull Off
+        }
+    }
+}
