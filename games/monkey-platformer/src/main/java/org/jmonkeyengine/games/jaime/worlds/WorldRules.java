@@ -12,6 +12,7 @@ import org.jmonkeyengine.games.jaime.worlds.harbor.HarborRules;
 import org.jmonkeyengine.games.jaime.worlds.canopy.CanopyRules;
 import org.jmonkeyengine.games.jaime.worlds.mangocove.MangoCoveRules;
 import org.jmonkeyengine.games.jaime.worlds.clockwork.CarnivalRules;
+import org.jmonkeyengine.games.jaime.worlds.monastery.MonasteryRules;
 import org.jmonkeyengine.games.jaime.worlds.pinch.PinchRules;
 import org.jmonkeyengine.games.jaime.worlds.temple.TempleRules;
 import org.jmonkeyengine.games.shared.world.DaylightState;
@@ -38,6 +39,8 @@ public class WorldRules {
             case "pinch-test" -> new PinchRules(true);
             case "SunkenTemple" -> new TempleRules(false);
             case "temple-test" -> new TempleRules(true);
+            case "CloudMonastery" -> new MonasteryRules(false);
+            case "monastery-test" -> new MonasteryRules(true);
             case "MangoCove" -> new MangoCoveRules();
             default -> NONE;
         };

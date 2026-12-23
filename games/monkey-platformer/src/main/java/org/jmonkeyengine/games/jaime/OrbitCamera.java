@@ -111,7 +111,7 @@ public final class OrbitCamera {
         focus.z += (target.z - focus.z) * k;
         float dy = target.y - focus.y;
         boolean settled = flying || body.isGrounded() || body.getMove() == Move.CLIMB || body.getMove() == Move.SWIM
-                || body.getMove() == Move.FLOAT;
+                || body.getMove() == Move.FLOAT || body.getMove() == Move.WIND;
         float slack = settled ? 0 : 1.1f * tiny;
         float drop = -.4f * tiny;
         float excess = dy > slack ? dy - slack : dy < drop ? dy - drop : settled ? dy : 0;
