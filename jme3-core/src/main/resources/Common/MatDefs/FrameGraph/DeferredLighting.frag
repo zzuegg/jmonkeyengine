@@ -383,8 +383,8 @@ void main() {
                             if (data.translucency > 0.0) {
                                 subsurfaceLight += transmittance
                                         * getAreaShadowBehind(area, surface.normal, wayThrough)
-                                        * AreaLights_shade(area, wPosition, -surface.normal, surface.viewDir, vec3(1.0), vec3(0.0), 0.0,
-                                        surface.roughness);
+                                        * AreaLights_shade(area, wPosition, -surface.normal, surface.viewDir, vec3(1.0),
+                                        vec3(0.0), 0.0, surface.roughness);
                             }
                         #endif
                         continue;
