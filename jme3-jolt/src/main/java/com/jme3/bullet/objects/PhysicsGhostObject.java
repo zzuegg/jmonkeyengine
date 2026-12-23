@@ -252,13 +252,13 @@ public class PhysicsGhostObject extends PhysicsCollisionObject {
      * @return With how many other CollisionObjects this GhostNode is currently overlapping.
      */
     public int getOverlappingCount() {
-        JoltWorld world = body.getWorld();
-        return world == null ? 0 : world.getQueries().findOverlaps(body).size();
+        return getOverlappingObjects().size();
     }
 
     /**
-     * @param index The index of the overlapping Node to retrieve, in the list
-     * that the latest call to {@link #getOverlappingObjects()} returned.
+     * @param index The index of the overlapping Node to retrieve, as of
+     * the latest call to {@link #getOverlappingCount()} or
+     * {@link #getOverlappingObjects()}
      * @return The Overlapping CollisionObject at the given index.
      */
     public PhysicsCollisionObject getOverlapping(int index) {

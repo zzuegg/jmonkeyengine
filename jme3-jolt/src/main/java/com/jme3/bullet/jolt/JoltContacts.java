@@ -47,7 +47,9 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 /**
  * Collects the contacts of a step for the collision listeners, and lets the
@@ -139,23 +141,20 @@ final class JoltContacts extends CustomContactListener {
     }
 
     /**
-     * What a thread knows about the pair of bodies that it is working on.
+     * Where two parts touch, before the solver knows about it.
      */
-    private static final class PairState {
+    private static final class Touch {
 
-        long body1;
-        long body2;
-        int part1;
-        int part2;
         float depth;
         final Vector3f point1 = new Vector3f();
         final Vector3f point2 = new Vector3f();
-        CollisionEstimationResult estimate;
     }
 
     private final JoltWorld world;
     private final Map<Key, ContactPoint> knownContacts = new ConcurrentHashMap<>();
-    private final ThreadLocal<PairState> pairStates = ThreadLocal.withInitial(PairState::new);
+    private final Map<Key, Touch> touches = new ConcurrentHashMap<>();
+    // Not thread-local, since native threads get a new Java thread per callback.
+    private final Queue<CollisionEstimationResult> estimates = new ConcurrentLinkedQueue<>();
     private final Object filterLock = new Object();
     private List<Contact> contacts = new ArrayList<>();
     private Filter filter;
@@ -190,6 +189,7 @@ final class JoltContacts extends CustomContactListener {
         List<Contact> result = contacts;
         contacts = new ArrayList<>();
         Collections.sort(result);
+        touches.clear();
         return result;
     }
 
@@ -213,19 +213,25 @@ final class JoltContacts extends CustomContactListener {
             return ValidateResult.AcceptAllContactsForThisBodyPair.ordinal();
         }
 
-        // The manifold doesn't reveal the points of contact, so remember the
-        // deepest one of the pair until the manifold arrives.
+        // The manifold doesn't reveal the points of contact. It has the ids of
+        // the parts that touch the deepest, so remember the points by them.
         CollideShapeResult result = new CollideShapeResult(collisionResultVa);
-        PairState state = pairStates.get();
+        int id1 = new Body(body1Va).getId();
+        int id2 = new Body(body2Va).getId();
+        boolean ordered = id1 <= id2;
+        Key key = ordered
+                ? new Key(id1, id2, result.getSubShapeId1(), result.getSubShapeId2())
+                : new Key(id2, id1, result.getSubShapeId2(), result.getSubShapeId1());
         float depth = result.getPenetrationDepth();
-        if (state.body1 != body1Va || state.body2 != body2Va || depth > state.depth) {
-            state.body1 = body1Va;
-            state.body2 = body2Va;
-            state.part1 = result.getSubShapeId1();
-            state.part2 = result.getSubShapeId2();
-            state.depth = depth;
-            set(state.point1, baseOffsetX, baseOffsetY, baseOffsetZ, result.getContactPointOn1());
-            set(state.point2, baseOffsetX, baseOffsetY, baseOffsetZ, result.getContactPointOn2());
+        Touch known = touches.get(key);
+        if (known == null || depth > known.depth) {
+            Touch touch = new Touch();
+            touch.depth = depth;
+            set(ordered ? touch.point1 : touch.point2,
+                    baseOffsetX, baseOffsetY, baseOffsetZ, result.getContactPointOn1());
+            set(ordered ? touch.point2 : touch.point1,
+                    baseOffsetX, baseOffsetY, baseOffsetZ, result.getContactPointOn2());
+            touches.put(key, touch);
         }
         return ValidateResult.AcceptContact.ordinal();
     }
@@ -266,16 +272,14 @@ final class JoltContacts extends CustomContactListener {
         }
         ContactManifold manifold = new ContactManifold(manifoldVa);
         ContactSettings settings = new ContactSettings(settingsVa);
-        PairState state = pairStates.get();
 
         Key key = new Key(body1.id, body2.id, manifold.getSubShapeId1(), manifold.getSubShapeId2());
         ContactPoint known = knownContacts.get(key);
         ContactPoint point = new ContactPoint();
-        boolean same = state.body1 == body1Va && state.body2 == body2Va;
-        boolean swapped = state.body1 == body2Va && state.body2 == body1Va;
-        if (same || swapped) {
-            point.positionWorldOnA.set(same ? state.point1 : state.point2);
-            point.positionWorldOnB.set(same ? state.point2 : state.point1);
+        Touch touch = touches.get(key);
+        if (touch != null) {
+            point.positionWorldOnA.set(touch.point1);
+            point.positionWorldOnB.set(touch.point2);
             toLocal(body1, point.positionWorldOnA, point.localPointA);
             toLocal(body2, point.positionWorldOnB, point.localPointB);
         } else if (known != null) { // neither body has moved much
@@ -300,19 +304,19 @@ final class JoltContacts extends CustomContactListener {
         point.combinedRestitution = settings.getCombinedRestitution();
         point.lifeTime = known == null ? 1 : known.lifeTime + 1;
         if (!settings.getIsSensor() && (body1.isDynamic() || body2.isDynamic())) {
-            if (state.estimate == null) {
-                state.estimate = new CollisionEstimationResult();
+            CollisionEstimationResult estimate = estimates.poll();
+            if (estimate == null) {
+                estimate = new CollisionEstimationResult();
             }
-            MiscUtil.estimateCollisionResponse(native1, native2, manifold, state.estimate, settings);
+            MiscUtil.estimateCollisionResponse(native1, native2, manifold, estimate, settings);
             float sum = 0f;
-            for (float impulse : state.estimate.getContactImpulses()) {
+            for (float impulse : estimate.getContactImpulses()) {
                 sum += impulse;
             }
             point.appliedImpulse = sum;
+            estimates.add(estimate);
         }
         knownContacts.put(key, point);
-        state.body1 = 0L;
-        state.body2 = 0L;
 
         Contact contact = new Contact(key, body1, body2, point);
         synchronized (this) {

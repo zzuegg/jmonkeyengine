@@ -72,6 +72,7 @@ public class SixDofJoint extends PhysicsJoint {
     private final Vector3f linearUpperLimit = new Vector3f(Vector3f.POSITIVE_INFINITY);
     private final Vector3f linearLowerLimit = new Vector3f(Vector3f.NEGATIVE_INFINITY);
     private boolean motorsChanged;
+    private boolean inFrameA;
 
     /**
      * No-argument constructor needed by SavableClassUtil. Do not invoke
@@ -190,11 +191,28 @@ public class SixDofJoint extends PhysicsJoint {
         }
     }
 
+    /**
+     * Tests whether it matters which body the linear axes belong to. The native
+     * engine is more stable with those of A, which is usually the heavier body.
+     */
+    private boolean isFrameRelevant() {
+        Vector3f lower = translationalMotor.getLowerLimit();
+        Vector3f upper = translationalMotor.getUpperLimit();
+        boolean locked = lower.equals(Vector3f.ZERO) && upper.equals(Vector3f.ZERO);
+        boolean free = lower.x > upper.x && lower.y > upper.y && lower.z > upper.z;
+        boolean canTurn = false;
+        for (RotationalLimitMotor motor : rotationalMotors) {
+            canTurn = canTurn || motor.getLoLimit() != 0f || motor.getHiLimit() != 0f;
+        }
+        return canTurn && !locked && !free;
+    }
+
     @Override
     protected TwoBodyConstraint createConstraint(Body nativeA, Body nativeB) {
         // The linear axes belong to the first native body.
         SixDofConstraintSettings settings;
-        if (useLinearReferenceFrameA) {
+        inFrameA = useLinearReferenceFrameA || !isFrameRelevant();
+        if (inFrameA) {
             settings = JointFrames.sixDof(nativeA, pivotA, rotA, nativeB, pivotB, rotB, ESwingType.Pyramid);
         } else {
             settings = JointFrames.sixDof(nativeB, pivotB, rotB, nativeA, pivotA, rotA, ESwingType.Pyramid);
@@ -208,7 +226,7 @@ public class SixDofJoint extends PhysicsJoint {
             float high = upper.get(i);
             float loAngle = rotationalMotors[i].getLoLimit();
             float hiAngle = rotationalMotors[i].getHiLimit();
-            if (useLinearReferenceFrameA) {
+            if (inFrameA) {
                 JointFrames.limitTranslation(settings, JointFrames.TRANSLATIONS[i], low, high);
                 JointFrames.limitRotation(settings, JointFrames.ROTATIONS[i], -hiAngle, -loAngle);
             } else {
@@ -217,7 +235,7 @@ public class SixDofJoint extends PhysicsJoint {
             }
         }
         motorsChanged = true;
-        return useLinearReferenceFrameA
+        return inFrameA
                 ? settings.create(nativeA, nativeB) : settings.create(nativeB, nativeA);
     }
 
@@ -228,13 +246,14 @@ public class SixDofJoint extends PhysicsJoint {
         }
         motorsChanged = false;
         SixDofConstraint sixDof = (SixDofConstraint) constraint;
-        float sign = useLinearReferenceFrameA ? -1f : 1f;
+        float sign = inFrameA ? -1f : 1f;
         sixDof.setTargetAngularVelocityCs(sign * rotationalMotors[0].getTargetVelocity(),
                 sign * rotationalMotors[1].getTargetVelocity(), sign * rotationalMotors[2].getTargetVelocity());
         for (int i = 0; i < 3; ++i) {
             RotationalLimitMotor motor = rotationalMotors[i];
             if (motor.isEnableMotor()) {
-                sixDof.getMotorSettings(JointFrames.ROTATIONS[i]).setTorqueLimit(motor.getMaxMotorForce());
+                sixDof.getMotorSettings(JointFrames.ROTATIONS[i])
+                        .setTorqueLimit(JointFrames.MOTOR_STRENGTH * motor.getMaxMotorForce());
                 sixDof.setMotorState(JointFrames.ROTATIONS[i], EMotorState.Velocity);
                 nodeA.activate();
                 nodeB.activate();

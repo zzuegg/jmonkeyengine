@@ -165,7 +165,7 @@ public class HeightfieldCollisionShape extends CollisionShape {
         settings.setBlockSize(BLOCK_SIZE);
         float maxError = 1e-3f * Math.max(1f, 1e-2f * (maxHeight - minHeight));
         settings.setBitsPerSample(Math.max(1, settings.calculateBitsPerSampleForError(maxError)));
-        Quat turn = new Quat(0f, SQRT_HALF, 0f, SQRT_HALF);
+        Quat turn = new Quat(0f, -SQRT_HALF, 0f, SQRT_HALF);
         return new RotatedTranslatedShape(new Vec3(), turn, build(settings)).toRefC();
     }
 

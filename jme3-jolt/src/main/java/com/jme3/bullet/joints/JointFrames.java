@@ -51,6 +51,12 @@ final class JointFrames {
     static final EAxis[] TRANSLATIONS = {EAxis.TranslationX, EAxis.TranslationY, EAxis.TranslationZ};
     static final EAxis[] ROTATIONS = {EAxis.RotationX, EAxis.RotationY, EAxis.RotationZ};
 
+    /**
+     * Bullet's hinge and six-dof motors apply their maximum impulse once per
+     * iteration of its solver, 10 times per step. Games are tuned to that.
+     */
+    static final float MOTOR_STRENGTH = 10f;
+
     private JointFrames() {
     }
 

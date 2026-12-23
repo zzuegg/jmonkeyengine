@@ -246,7 +246,8 @@ public class HingeJoint extends PhysicsJoint {
             motorChanged = false;
             HingeConstraint hinge = (HingeConstraint) constraint;
             // Bullet limits the impulse per step rather than the torque.
-            hinge.getMotorSettings().setTorqueLimit(maxMotorImpulse / timeStep);
+            hinge.getMotorSettings().setTorqueLimit(
+                    JointFrames.MOTOR_STRENGTH * maxMotorImpulse / timeStep);
             hinge.setTargetAngularVelocity(-motorTargetVelocity);
             hinge.setMotorState(motorEnabled ? EMotorState.Velocity : EMotorState.Off);
             if (motorEnabled) {

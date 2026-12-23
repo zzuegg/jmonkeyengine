@@ -144,7 +144,8 @@ public final class JoltWorld {
     private float[] angularArray = new float[0];
 
     private float fixedTimeStep = 1f / 60f;
-    private float unusedTime;
+    // As in Bullet, the first update always makes a step.
+    private float unusedTime = fixedTimeStep;
     private long stepCount;
     private int remainingSteps;
     private boolean inTick;
@@ -169,6 +170,11 @@ public final class JoltWorld {
         system.setGravity(gravity.x, gravity.y, gravity.z);
         system.setCombineFriction(CombineFunction.product(true));
         system.setCombineRestitution(CombineFunction.product(false));
+        PhysicsSettings settings = system.getPhysicsSettings();
+        // Let bodies sink in less than by default, since Bullet allows almost
+        // nothing and players see it.
+        settings.setPenetrationSlop(0.005f);
+        system.setPhysicsSettings(settings);
         bodies = system.getBodyInterface();
         tempAllocator = new TempAllocatorImplWithMallocFallback(TEMP_MEMORY);
         activeIds = new BodyIdVector();
