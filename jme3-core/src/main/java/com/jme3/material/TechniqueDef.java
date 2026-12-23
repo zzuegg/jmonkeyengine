@@ -35,6 +35,7 @@ import com.jme3.asset.AssetManager;
 import com.jme3.export.*;
 import com.jme3.material.logic.TechniqueDefLogic;
 import com.jme3.renderer.Caps;
+import com.jme3.renderer.Renderer;
 import com.jme3.shader.*;
 import com.jme3.shader.Shader.ShaderType;
 
@@ -527,6 +528,111 @@ public class TechniqueDef implements Savable, Cloneable {
           }
           return shader;
      }
+
+    /**
+     * Tests whether the shaders of this technique are made from any of the given
+     * files.
+     */
+    boolean usesShaderFile(Set<String> assetNames) {
+        for (String shaderName : shaderNames.values()) {
+            if (shaderName != null && assetNames.contains(shaderName)) {
+                return true;
+            }
+        }
+        if (shaderNodes != null) {
+            for (ShaderNode node : shaderNodes) {
+                for (String path : node.getDefinition().getShadersPath()) {
+                    if (assetNames.contains(path)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Compiles new shaders for all defines that were in use so far.
+     *
+     * @param previous the technique whose defines are used (not null, can be
+     * this technique)
+     * @param changedDefaults the parameters whose default value has changed (not
+     * null)
+     * @return the shaders by their defines, for {@link #setShaders(java.util.Map)}
+     * @throws RuntimeException if a shader doesn't work
+     */
+    Map<DefineList, Shader> compileShaders(TechniqueDef previous, Collection<MatParam> changedDefaults,
+            AssetManager assetManager, Renderer renderer) {
+        Map<DefineList, Shader> shaders = new HashMap<>();
+        EnumSet<Caps> caps = renderer.getCaps();
+        if (!caps.containsAll(requiredCaps)) {
+            return shaders;
+        }
+        for (DefineList oldDefines : previous.definesToShaderMap.keySet()) {
+            // The numbers of the defines can be different, the names count.
+            DefineList defines = createDefineList();
+            for (int oldId = 0; oldId < previous.defineNames.size(); oldId++) {
+                int id = defineNames.indexOf(previous.defineNames.get(oldId));
+                if (id >= 0 && oldDefines.isSet(oldId)
+                        && defineTypes.get(id) == previous.defineTypes.get(oldId)) {
+                    defines.set(id, oldDefines.getInt(oldId));
+                }
+            }
+            addShader(shaders, defines, assetManager, renderer);
+            if (!changedDefaults.isEmpty()) {
+                // The shader that materials with default values will use
+                defines = defines.deepClone();
+                for (MatParam param : changedDefaults) {
+                    Integer id = paramToDefineId.get(param.getName());
+                    if (id != null) {
+                        defines.set(id, param.getVarType(), param.getValue());
+                    }
+                }
+                addShader(shaders, defines, assetManager, renderer);
+            }
+        }
+        return shaders;
+    }
+
+    private void addShader(Map<DefineList, Shader> shaders, DefineList defines,
+            AssetManager assetManager, Renderer renderer) {
+        if (!shaders.containsKey(defines)) {
+            Shader shader = loadShader(assetManager, renderer.getCaps(), defines);
+            renderer.setShader(shader);
+            shaders.put(defines, shader);
+        }
+    }
+
+    /**
+     * Compiles the shaders that a material with the given parameters will use.
+     * They are kept if all of them work.
+     *
+     * @throws RuntimeException if a shader doesn't work
+     */
+    void prepareShaders(Collection<MatParam> params, AssetManager assetManager, Renderer renderer) {
+        Map<DefineList, Shader> shaders = new HashMap<>(definesToShaderMap);
+        for (DefineList usedDefines : definesToShaderMap.keySet()) {
+            // Some defines don't belong to a parameter. They depend on the
+            // lights, for example, and stay as they are.
+            DefineList defines = usedDefines.deepClone();
+            for (int id : paramToDefineId.values()) {
+                defines.unset(id);
+            }
+            for (MatParam param : params) {
+                Integer id = paramToDefineId.get(param.getName());
+                if (id != null) {
+                    defines.set(id, param.getVarType(), param.getValue());
+                }
+            }
+            addShader(shaders, defines, assetManager, renderer);
+        }
+        setShaders(shaders);
+    }
+
+    void setShaders(Map<DefineList, Shader> shaders) {
+        definesToShaderMap.clear();
+        definesToShaderMap.putAll(shaders);
+    }
 
     /**
      * Sets the shaders that this technique definition will use.

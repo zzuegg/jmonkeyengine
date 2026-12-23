@@ -181,6 +181,8 @@ public class GLSLLoader implements AssetLoader {
             // and needs data as InputStream
             return reader;
         } else {
+            // Not empty if the previous shader has failed to load
+            dependCache.clear();
             ShaderDependencyNode rootNode = loadNode(reader, "[main]");
             StringBuilder extensions = new StringBuilder();
             if (injectDependencies) {
