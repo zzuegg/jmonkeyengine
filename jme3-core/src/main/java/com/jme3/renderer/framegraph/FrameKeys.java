@@ -31,6 +31,9 @@
  */
 package com.jme3.renderer.framegraph;
 
+import com.jme3.light.Light;
+import com.jme3.texture.Image.Format;
+
 /**
  * The keys that the built-in techniques use to exchange their results.
  */
@@ -46,17 +49,53 @@ public final class FrameKeys {
      */
     public static final FrameKey<FrameTexture> SCENE_DEPTH = FrameKey.texture("SceneDepth");
     /**
-     * World space normals.
+     * World space normals of the opaque scene. {@link Format#RG16F}, packed with
+     * {@code GBuffer_packNormal} of {@code Common/ShaderLib/GBuffer.glsllib}. Holds
+     * only {@link #GBUFFER_OBJECTS}.
      */
     public static final FrameKey<FrameTexture> NORMALS = FrameKey.texture("Normals");
     /**
-     * Screen space motion since the previous frame, in texture coordinates.
+     * Screen space motion since the previous frame, in texture coordinates:
+     * where something is now, minus where it was, without jitter. Values above 1 mean that
+     * it was not visible. Usually made with
+     * {@link com.jme3.renderer.framegraph.technique.MotionVectors}.
      */
     public static final FrameKey<FrameTexture> VELOCITY = FrameKey.texture("Velocity");
     /**
      * Ambient occlusion in the red channel. 1 means not occluded.
      */
     public static final FrameKey<FrameTexture> AMBIENT_OCCLUSION = FrameKey.texture("AmbientOcclusion");
+
+    /**
+     * The color of the surfaces, and in alpha how much light of the environment
+     * reaches them. {@link Format#RGBA8}. All parts of the G-buffer are written and
+     * read with {@code Common/ShaderLib/GBuffer.glsllib}.
+     */
+    public static final FrameKey<FrameTexture> GBUFFER_COLOR = FrameKey.texture("GBufferColor");
+    /**
+     * Metallic, roughness, reflectance and shading model. {@link Format#RGBA8}.
+     */
+    public static final FrameKey<FrameTexture> GBUFFER_MATERIAL = FrameKey.texture("GBufferMaterial");
+    /**
+     * Light that does not depend on the lights of the scene, from glowing surfaces
+     * and light maps. {@link Format#RGB111110F}.
+     */
+    public static final FrameKey<FrameTexture> GBUFFER_EMISSIVE = FrameKey.texture("GBufferEmissive");
+    /**
+     * Tells which objects are in the G-buffer. A lighting technique that uses the
+     * G-buffer draws the others with their own materials.
+     */
+    public static final FrameKey<GBufferObjects> GBUFFER_OBJECTS =
+            FrameKey.of("GBufferObjects", GBufferObjects.class);
+    /**
+     * How much of the light of up to four lights reaches the surfaces, one light per
+     * channel. 1 means fully lit. {@link #SHADOW_LIGHTS} names the lights.
+     */
+    public static final FrameKey<FrameTexture> SHADOW_MASK = FrameKey.texture("ShadowMask");
+    /**
+     * The lights of the channels of {@link #SHADOW_MASK}, in order.
+     */
+    public static final FrameKey<Light[]> SHADOW_LIGHTS = FrameKey.of("ShadowLights", Light[].class);
 
     private FrameKeys() {
     }

@@ -33,6 +33,7 @@ package com.jme3.renderer.framegraph;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -42,23 +43,29 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.DesktopAssetManager;
 import com.jme3.export.binary.BinaryExporter;
+import com.jme3.material.MatParamOverride;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.post.Filter;
 import com.jme3.post.FilterPostProcessor;
 import com.jme3.renderer.Camera;
+import com.jme3.renderer.Caps;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.technique.BucketSky;
 import com.jme3.renderer.framegraph.technique.ForwardLighting;
 import com.jme3.renderer.framegraph.technique.ProcessorTechnique;
+import com.jme3.scene.Geometry;
+import com.jme3.scene.shape.Quad;
+import com.jme3.shader.VarType;
 import com.jme3.system.NullRenderer;
 import com.jme3.texture.FrameBuffer;
 import com.jme3.texture.Image.Format;
 import com.jme3.texture.Texture2D;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.BeforeEach;
@@ -78,6 +85,12 @@ class FrameGraphTest {
     private static final class RecordingRenderer extends NullRenderer {
         private FrameBuffer bound;
         private final List<int[]> viewPorts = new ArrayList<>();
+
+        @Override
+        public EnumSet<Caps> getCaps() {
+            // There is no Slang compiler here.
+            return EnumSet.complementOf(EnumSet.of(Caps.Slang));
+        }
 
         @Override
         public void setFrameBuffer(FrameBuffer fb) {
@@ -539,6 +552,85 @@ class FrameGraphTest {
         technique.invalidate();
         render();
         assertNull(material.getParam("DepthTexture"));
+    }
+
+    /** Draws the scene with a texture and a number for its materials. */
+    private TestTechnique sceneParams(Consumer<PassContext> check) {
+        return new TestTechnique(b -> {
+            FrameTexture color = b.get(FrameKeys.SCENE_COLOR);
+            FrameTexture table = b.createTexture("Table", COLOR);
+            b.addPass("Table").write(table).execute(ctx -> { });
+            b.addPass("Objects").modify(color).modify(b.get(FrameKeys.SCENE_DEPTH))
+                    .sceneTexture("ColorMap", table)
+                    .sceneParam("AlphaDiscardThreshold", VarType.Float, 0.5f)
+                    .execute(ctx -> {
+                        assertEquals(ctx.getTexture(table), forced("ColorMap"));
+                        check.accept(ctx);
+                    });
+        });
+    }
+
+    private Object forced(String name) {
+        Object value = null;
+        for (MatParamOverride override : renderManager.getForcedMatParams()) {
+            if (override.getName().equals(name)) {
+                value = override.getValue();
+            }
+        }
+        return value;
+    }
+
+    @Test
+    void sceneParametersOnlyExistDuringThePass() {
+        List<Object> thresholds = new ArrayList<>();
+        List<MatParamOverride> before = new ArrayList<>(renderManager.getForcedMatParams());
+        graph.setTechnique(RenderSlots.EFFECTS, sceneParams(ctx -> thresholds.add(forced("AlphaDiscardThreshold"))));
+        render();
+        assertEquals(before, renderManager.getForcedMatParams());
+
+        // An equal parameter of the application stays the same object.
+        MatParamOverride own = new MatParamOverride(VarType.Float, "AlphaDiscardThreshold", 0.5f);
+        renderManager.addForcedMatParam(own);
+        render();
+        assertEquals(before.size() + 1, renderManager.getForcedMatParams().size());
+        assertSame(own, renderManager.getForcedMatParams().get(before.size()));
+        // Another value of the application is used.
+        own.setValue(0.25f);
+        render();
+        assertEquals(Arrays.asList(0.5f, 0.5f, 0.25f), thresholds);
+    }
+
+    @Test
+    void sceneParametersAreRemovedWhenAPassFails() {
+        List<MatParamOverride> before = new ArrayList<>(renderManager.getForcedMatParams());
+        graph.setTechnique(RenderSlots.EFFECTS, sceneParams(ctx -> {
+            throw new IllegalStateException();
+        }));
+        assertThrows(IllegalStateException.class, this::render);
+        assertEquals(before, renderManager.getForcedMatParams());
+    }
+
+    @Test
+    void sceneParametersOnlyAffectMaterialsThatHaveThem() {
+        Geometry[] objects = new Geometry[2];
+        String[] materials = {"Common/MatDefs/Misc/Unshaded.j3md", "Common/MatDefs/Misc/ShowNormals.j3md"};
+        for (int i = 0; i < 2; i++) {
+            objects[i] = new Geometry(materials[i], new Quad(1f, 1f));
+            objects[i].setMaterial(new Material(assetManager, materials[i]));
+            objects[i].updateGeometricState();
+        }
+        List<String> defines = new ArrayList<>();
+        Runnable draw = () -> {
+            for (Geometry object : objects) {
+                renderManager.renderGeometry(object);
+                defines.add(object.getMaterial().getActiveTechnique().getDynamicDefines().toString());
+            }
+        };
+        graph.setTechnique(RenderSlots.EFFECTS, sceneParams(ctx -> draw.run()));
+        draw.run();
+        render();
+        assertNotEquals(defines.get(0), defines.get(2));
+        assertEquals(defines.get(1), defines.get(3));
     }
 
     @Test
