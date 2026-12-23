@@ -7,24 +7,26 @@
  */
 module Parallax;
 
+import Common.ShaderLib.TextureCoord;
+
 /**
  * Moves the coordinates once, by the height at their old place.
  */
-public float2 parallaxOffset(Sampler2D heightMap, constexpr int channel, float3 viewDirection,
-        float2 texCoord, float scale) {
+public TextureCoord parallaxOffset(Sampler2D heightMap, constexpr int channel,
+        float3 viewDirection, TextureCoord texCoord, float scale) {
     float3 view = normalize(viewDirection);
-    float height = heightMap.Sample(texCoord)[channel];
-    return texCoord + (height - 0.6) * scale * view.z * view.xy;
+    float height = texCoord.sample(heightMap)[channel];
+    return texCoord.moveTo(texCoord.uv + (height - 0.6) * scale * view.z * view.xy);
 }
 
 /**
  * Follows the view ray through the height map until it hits the surface.
  */
-public float2 steepParallaxOffset(Sampler2D heightMap, constexpr int channel,
-        float3 viewDirection, float2 texCoord, float scale) {
+public TextureCoord steepParallaxOffset(Sampler2D heightMap, constexpr int channel,
+        float3 viewDirection, TextureCoord texCoord, float scale) {
     // The loop needs derivatives from outside of it.
-    float2 dx = ddx(texCoord);
-    float2 dy = ddy(texCoord);
+    float2 dx = texCoord.getDx();
+    float2 dy = texCoord.getDy();
 
     float3 view = normalize(viewDirection);
     scale *= 0.3;
@@ -33,7 +35,7 @@ public float2 steepParallaxOffset(Sampler2D heightMap, constexpr int channel,
     float stepSize = 1.0 / stepCount;
     float2 stepOffset = stepSize * maxOffset;
 
-    float2 current = texCoord;
+    float2 current = texCoord.uv;
     float height = 0.0;
     float previousHeight = 1.0;
     float bound = 1.0;
@@ -48,5 +50,5 @@ public float2 steepParallaxOffset(Sampler2D heightMap, constexpr int channel,
     float before = bound + stepSize - previousHeight;
     float after = bound - height;
     float amount = (bound * before - (bound + stepSize) * after) / (before - after);
-    return texCoord - maxOffset * (1.0 - amount);
+    return texCoord.moveTo(texCoord.uv - maxOffset * (1.0 - amount));
 }
