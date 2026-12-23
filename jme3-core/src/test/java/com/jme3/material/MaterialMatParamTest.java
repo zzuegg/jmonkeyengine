@@ -356,6 +356,26 @@ public class MaterialMatParamTest {
     }
 
     @Test
+    public void testAddedTextureOverrideUsesLastUnit() {
+        material("Common/MatDefs/Light/Lighting.j3md");
+        Texture2D diffuse = new Texture2D(128, 128, Format.RGBA8);
+        Texture2D glow = new Texture2D(128, 128, Format.RGBA8);
+        Texture2D otherDiffuse = new Texture2D(128, 128, Format.RGBA8);
+
+        inputMp(mpoTexture2D("DiffuseMap", diffuse));
+        inputMpo(mpoTexture2D("GlowMap", glow));
+        evaluateTechniqueDef();
+        outTextures(diffuse, glow);
+
+        reset();
+        geometry.clearMatParamOverrides();
+        root.updateGeometricState();
+        inputMpo(mpoTexture2D("DiffuseMap", otherDiffuse), mpoTexture2D("GlowMap", glow));
+        evaluateTechniqueDef();
+        outTextures(otherDiffuse, glow);
+    }
+
+    @Test
     public void testRemoveTexture() {
         material("Common/MatDefs/Light/Lighting.j3md");
         Texture2D tex = new Texture2D(128, 128, Format.RGBA8);

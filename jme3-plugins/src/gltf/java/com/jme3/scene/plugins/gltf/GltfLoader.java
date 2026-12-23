@@ -65,12 +65,20 @@ import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import com.jme3.anim.AnimClip;
 import com.jme3.anim.AnimComposer;
@@ -79,6 +87,8 @@ import com.jme3.anim.Armature;
 import com.jme3.anim.Joint;
 import com.jme3.anim.MorphControl;
 import com.jme3.anim.MorphTrack;
+import com.jme3.anim.PropertyTrack;
+import com.jme3.anim.property.VisibilityProperty;
 import com.jme3.anim.SkinningControl;
 import com.jme3.anim.TransformTrack;
 import com.jme3.anim.interpolator.KeyframeInterpolation;
@@ -105,14 +115,17 @@ import com.jme3.scene.CameraNode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
+import com.jme3.scene.SceneGraphVisitor;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.VertexBuffer.Usage;
 import com.jme3.scene.control.CameraControl;
 import com.jme3.scene.mesh.IndexBuffer;
 import com.jme3.scene.mesh.MorphTarget;
+import com.jme3.texture.Image;
 import com.jme3.texture.Texture;
 import com.jme3.texture.Texture2D;
+import com.jme3.texture.image.ColorSpace;
 import com.jme3.util.BufferInputStream;
 import com.jme3.util.BufferUtils;
 import com.jme3.util.IntMap;
@@ -130,6 +143,10 @@ public class GltfLoader implements AssetLoader {
     private final Map<String, Object[]> dataCache = new HashMap<>();
     // Buffer views that don't exist in the JSON. Their indices follow those of the JSON.
     private final List<BufferViewData> generatedBufferViews = new ArrayList<>();
+    // The color space of the first use of each image, and copies for uses with the other color space
+    private final Map<Image, ColorSpace> imageColorSpaces = new IdentityHashMap<>();
+    private final Map<Image, Image> convertedImages = new IdentityHashMap<>();
+    private final Map<Texture2D, Texture2D> convertedTextures = new IdentityHashMap<>();
     private JsonArray scenes;
     private JsonArray nodes;
     private JsonArray meshes;
@@ -157,8 +174,17 @@ public class GltfLoader implements AssetLoader {
     private final CustomContentManager customContentManager = new CustomContentManager();
     private boolean useNormalsFlag = false;
 
-    Map<SkinData, List<Spatial>> skinnedSpatials = new HashMap<>();
+    // Skins that differ, in the order of the file
+    private final List<SkinData> skinDataList = new ArrayList<>();
+    private final Map<Integer, List<Material>> materialInstances = new HashMap<>();
+    // The geometries that are no longer below their node, by the index of the node
+    private final Map<Integer, Spatial> movedGeometries = new HashMap<>();
+    private final List<AnimationData> animationDataList = new ArrayList<>();
+    // The index of the parent of each node, or -1
+    private int[] nodeParents;
     private final IntMap<SkinBuffers> skinBuffers = new IntMap<>();
+
+    private static final Pattern NODE_PROPERTY = Pattern.compile("/nodes/(\\d+)/(translation|rotation|scale|weights)");
 
     private static SafeArrayList<GltfMaterialFactory> materialFactoryList = new SafeArrayList<>(GltfMaterialFactory.class);
 
@@ -179,7 +205,10 @@ public class GltfLoader implements AssetLoader {
     protected Object loadFromStream(AssetInfo assetInfo, InputStream stream) throws IOException {
         try {
             info = assetInfo;
-            skinnedSpatials.clear();
+            skinDataList.clear();
+            materialInstances.clear();
+            movedGeometries.clear();
+            animationDataList.clear();
             rootNode = new Node();
 
             if (defaultMat == null) {
@@ -232,13 +261,14 @@ public class GltfLoader implements AssetLoader {
                 }
             }
 
-            setupControls();
+            setupSkins();
 
             // only one scene, let's not return the root.
             if (rootNode.getChildren().size() == 1) {
                 Node child = (Node) rootNode.getChild(0);
                 // Migrate lights that were in the parent to the child.
                 rootNode.getLocalLightList().forEach(child::addLight);
+                child.removeFromParent();
                 rootNode = child;
             }
             // no name for the scene... let's set the file name.
@@ -252,8 +282,15 @@ public class GltfLoader implements AssetLoader {
             stream.close();
             dataCache.clear();
             generatedBufferViews.clear();
+            imageColorSpaces.clear();
+            convertedImages.clear();
+            convertedTextures.clear();
             skinBuffers.clear();
-            skinnedSpatials.clear();
+            skinDataList.clear();
+            materialInstances.clear();
+            movedGeometries.clear();
+            animationDataList.clear();
+            nodeParents = null;
             info = null;
             docRoot = null;
             rootNode = null;
@@ -291,31 +328,45 @@ public class GltfLoader implements AssetLoader {
             throw new AssetLoadException("Gltf files with no scene is not yet supported");
         }
 
-        for (JsonElement scene : scenes) {
-            Node sceneNode = new Node();
-            // Specs say that only the default scene should be rendered.
-            // If there are several scenes, they are attached to the rootScene, but they are culled.
-            sceneNode.setCullHint(Spatial.CullHint.Always);
-
-            sceneNode.setName(getAsString(scene.getAsJsonObject(), "name"));
+        int defaultSceneIndex = defaultScene != null ? defaultScene.getAsInt() : 0;
+        // If scenes share nodes, the first one gets the nodes and the others get copies. Only the original nodes get
+        // skeletons, animations and lights, so the default scene has to be first.
+        List<Integer> order = new ArrayList<>();
+        for (int i = 0; i < scenes.size(); i++) {
+            order.add(i == defaultSceneIndex ? 0 : order.size(), i);
+        }
+        Node[] sceneNodes = new Node[scenes.size()];
+        for (int i : order) {
+            JsonElement scene = scenes.get(i);
             // If the scene is empty, ignore it.
             if (!scene.getAsJsonObject().has("nodes")) {
                 continue;
             }
-            JsonArray sceneNodes = scene.getAsJsonObject().getAsJsonArray("nodes");
+            Node sceneNode = new Node();
+            // Specs say that only the default scene should be rendered.
+            // If there are several scenes, they are attached to the rootScene, but they are culled.
+            sceneNode.setCullHint(Spatial.CullHint.Always);
+            sceneNode.setName(getAsString(scene.getAsJsonObject(), "name"));
             sceneNode = customContentManager.readExtensionAndExtras("scene", scene, sceneNode);
-            rootNode.attachChild(sceneNode);
-            for (JsonElement node : sceneNodes) {
+            sceneNodes[i] = sceneNode;
+            for (JsonElement node : scene.getAsJsonObject().getAsJsonArray("nodes")) {
                 readChild(sceneNode, node);
+            }
+        }
+        Spatial activeScene = null;
+        for (int i = 0; i < sceneNodes.length; i++) {
+            if (sceneNodes[i] != null) {
+                rootNode.attachChild(sceneNodes[i]);
+                if (activeScene == null || i == defaultSceneIndex) {
+                    activeScene = sceneNodes[i];
+                }
             }
         }
 
         // Setting the default scene cul hint to inherit.
-        int activeChild = 0;
-        if (defaultScene != null) {
-            activeChild = defaultScene.getAsInt();
+        if (activeScene != null) {
+            activeScene.setCullHint(Spatial.CullHint.Inherit);
         }
-        rootNode.getChild(activeChild).setCullHint(Spatial.CullHint.Inherit);
     }
 
     public Object readNode(int nodeIndex) throws IOException {
@@ -370,9 +421,7 @@ public class GltfLoader implements AssetLoader {
         if (skinIndex != null) {
             SkinData skinData = fetchFromCache("skins", skinIndex, SkinData.class);
             if (skinData != null) {
-                List<Spatial> spatials = skinnedSpatials.get(skinData);
-                spatials.add(spatial);
-                skinData.used = true;
+                skinData.meshNodes.put(nodeIndex, (Node) spatial);
             }
         }
 
@@ -400,15 +449,8 @@ public class GltfLoader implements AssetLoader {
                     readChild(spatial, child);
                 }
             }
-        } else if (loaded instanceof JointWrapper) {
-            // parent is the Armature Node, we have to apply its transforms to the root bone's animation data
-            JointWrapper bw = (JointWrapper) loaded;
-            bw.isRoot = true;
-            SkinData skinData = fetchFromCache("skins", bw.skinIndex, SkinData.class);
-            if (skinData == null) {
-                return;
-            }
-            skinData.parent = parent;
+        } else if (loaded instanceof JointWrapper && ((JointWrapper) loaded).parent == null) {
+            ((JointWrapper) loaded).parent = parent;
         }
     }
 
@@ -537,7 +579,12 @@ public class GltfLoader implements AssetLoader {
 
                 // Read mesh extras
                 mesh = customContentManager.readExtensionAndExtras("primitive", meshObject, mesh);
+                if (mesh.getBuffer(VertexBuffer.Type.Normal) == null && !isUnlit(meshObject)) {
+                    GltfUtils.generateFlatNormals(mesh);
+                }
                 Geometry geom = new Geometry(null, mesh);
+                // Materials can transform the texture coordinates of the mesh, so variants need the original.
+                Mesh variantMesh = hasVariants(meshObject) ? GltfUtils.copyTextureCoordinates(mesh) : null;
 
                 Integer materialIndex = getAsInteger(meshObject, "material");
                 if (materialIndex == null) {
@@ -547,8 +594,7 @@ public class GltfLoader implements AssetLoader {
                     geom.setMaterial(material);
 
                 } else {
-                    useNormalsFlag = false;
-                    Material material = readMaterial(materialIndex, useVertexColors);
+                    Material material = readMaterial(geom, materialIndex, useVertexColors);
                     geom.setMaterial(material);
                     BlendMode blendMode = material.getAdditionalRenderState().getBlendMode();
                     if (blendMode == BlendMode.Alpha || blendMode == BlendMode.AlphaAdditive) {
@@ -556,12 +602,8 @@ public class GltfLoader implements AssetLoader {
                         // transparent bucket.
                         geom.setQueueBucket(RenderQueue.Bucket.Transparent);
                     }
-                    if (useNormalsFlag && mesh.getBuffer(VertexBuffer.Type.Tangent) == null) {
-                        // No tangent buffer, but there is a normal map, we have to generate them using
-                        // MikktSpace
-                        MikktspaceTangentGenerator.generate(geom);
-                    }
                 }
+                customContentManager.readMaterialVariants(meshObject, geom, variantMesh, useVertexColors);
 
                 geom.setName(name + "_" + index);
 
@@ -580,6 +622,21 @@ public class GltfLoader implements AssetLoader {
             geoms[i] = geomArray[i].clone(false);
         }
         return geoms;
+    }
+
+    private static boolean hasVariants(JsonObject primitive) {
+        JsonObject extensions = primitive.getAsJsonObject("extensions");
+        return extensions != null && extensions.has(MaterialVariantsExtensionLoader.EXTENSION_NAME);
+    }
+
+    private boolean isUnlit(JsonObject primitive) {
+        Integer materialIndex = getAsInteger(primitive, "material");
+        if (materialIndex == null || materials == null || hasVariants(primitive)) {
+            // A variant may be lit.
+            return false;
+        }
+        JsonObject extensions = materials.get(materialIndex).getAsJsonObject().getAsJsonObject("extensions");
+        return extensions != null && extensions.has(UnlitExtensionLoader.EXTENSION_NAME);
     }
 
     SkinBuffers getSkinBuffers(String bufferType) {
@@ -665,6 +722,14 @@ public class GltfLoader implements AssetLoader {
         R data = populator.populate(bufferViewIndex, componentType, type, count, byteOffset, normalized);
         data = customContentManager.readExtensionAndExtras("accessor", accessor, data);
         return data;
+    }
+
+    Vector3f[] readVectors(int accessorIndex) throws IOException {
+        return readAccessorData(accessorIndex, vector3fArrayPopulator);
+    }
+
+    Quaternion[] readRotations(int accessorIndex) throws IOException {
+        return readAccessorData(accessorIndex, quaternionArrayPopulator);
     }
 
     public Object readBuffer(Integer bufferViewIndex, int byteOffset, int count, Object store,
@@ -916,6 +981,28 @@ public class GltfLoader implements AssetLoader {
         return data;
     }
 
+    /**
+     * Reads a material for a geometry, and generates tangents for the geometry if the material needs them.
+     */
+    Material readMaterial(Geometry geom, int materialIndex, boolean usesVertexColors) throws IOException {
+        useNormalsFlag = false;
+        Material material = readMaterial(materialIndex, usesVertexColors);
+        materialInstances.computeIfAbsent(materialIndex, index -> new ArrayList<>()).add(material);
+        if (useNormalsFlag && geom.getMesh().getBuffer(VertexBuffer.Type.Tangent) == null) {
+            // No tangent buffer, but there is a normal map, we have to generate them using
+            // MikktSpace
+            MikktspaceTangentGenerator.generate(geom);
+        }
+        return material;
+    }
+
+    /**
+     * Requests tangents for the mesh whose material is being read.
+     */
+    void requireTangents() {
+        useNormalsFlag = true;
+    }
+
     public Material readMaterial(int materialIndex, boolean usesVertexColors) throws IOException {
         // Fallback to the old material adapter system, if the legacy flag is set.
         if (GltfUtils.isMaterialAdaptersEnabled(info)) {
@@ -938,26 +1025,26 @@ public class GltfLoader implements AssetLoader {
         JsonObject pbrMetallicRoughnessJson = materialJson.getAsJsonObject("pbrMetallicRoughness");
         if (pbrMetallicRoughnessJson != null) {
             gltfMaterialData.setGltfParam(BASE_COLOR_PARAM, getAsColor(pbrMetallicRoughnessJson, "baseColorFactor"));
-            gltfMaterialData.setGltfParam(BASE_COLOR_TEXTURE_PARAM, getAsTexture2D(pbrMetallicRoughnessJson, "baseColorTexture"));
+            gltfMaterialData.setGltfParam(BASE_COLOR_TEXTURE_PARAM, readTexture(pbrMetallicRoughnessJson.getAsJsonObject("baseColorTexture"), ColorSpace.sRGB));
             gltfMaterialData.setGltfParam(METALLIC_FACTOR_PARAM, getAsFloat(pbrMetallicRoughnessJson, "metallicFactor"));
             gltfMaterialData.setGltfParam(ROUGHNESS_FACTOR_PARAM, getAsFloat(pbrMetallicRoughnessJson, "roughnessFactor"));
-            gltfMaterialData.setGltfParam(METALLIC_ROUGHNESS_TEXTURE_PARAM, getAsTexture2D(pbrMetallicRoughnessJson, "metallicRoughnessTexture"));
+            gltfMaterialData.setGltfParam(METALLIC_ROUGHNESS_TEXTURE_PARAM, readTexture(pbrMetallicRoughnessJson.getAsJsonObject("metallicRoughnessTexture"), ColorSpace.Linear));
         }
 
         JsonObject normalTextureJson = materialJson.getAsJsonObject("normalTexture");
         if (normalTextureJson != null) {
-            gltfMaterialData.setGltfParam(NORMAL_TEXTURE_PARAM, readTexture(normalTextureJson));
+            gltfMaterialData.setGltfParam(NORMAL_TEXTURE_PARAM, readTexture(normalTextureJson, ColorSpace.Linear));
             gltfMaterialData.setGltfParam(NORMAL_SCALE_PARAM, getAsFloat(normalTextureJson, "scale"));
             useNormalsFlag = true;
         }
 
         JsonObject occlusionTextureJson = materialJson.getAsJsonObject("occlusionTexture");
         if (occlusionTextureJson != null) {
-            gltfMaterialData.setGltfParam(OCCLUSION_TEXTURE_PARAM, readTexture(occlusionTextureJson));
+            gltfMaterialData.setGltfParam(OCCLUSION_TEXTURE_PARAM, readTexture(occlusionTextureJson, ColorSpace.Linear));
             gltfMaterialData.setGltfParam(OCCLUSION_TEXTURE_STRENGTH_PARAM, getAsFloat(occlusionTextureJson, "strength"));
         }
 
-        gltfMaterialData.setGltfParam(EMISSIVE_TEXTURE_PARAM, getAsTexture2D(materialJson, "emissiveTexture"));
+        gltfMaterialData.setGltfParam(EMISSIVE_TEXTURE_PARAM, readTexture(materialJson.getAsJsonObject("emissiveTexture"), ColorSpace.sRGB));
         gltfMaterialData.setGltfParam(EMISSIVE_COLOR_PARAM, getAsColor(materialJson, "emissiveFactor"));
 
         String alphaMode = getAsString(materialJson, "alphaMode");
@@ -1106,6 +1193,50 @@ public class GltfLoader implements AssetLoader {
         }
     }
 
+    /**
+     * Reads a texture that contains colors (sRGB) or other data (linear). If the file uses the same image for both,
+     * the second use gets a copy, because an image can only have one color space. Colors also get a copy if the format
+     * of the image can't store them in sRGB.
+     */
+    Texture2D readTexture(JsonObject textureInfo, ColorSpace colorSpace) throws IOException {
+        Texture2D texture = readTexture(textureInfo);
+        if (texture == null || texture.getImage() == null) {
+            return texture;
+        }
+        Image image = texture.getImage();
+        boolean convert = colorSpace == ColorSpace.sRGB && !GltfUtils.supportsSrgb(image.getFormat());
+        if (!convert) {
+            ColorSpace firstColorSpace = imageColorSpaces.putIfAbsent(image, colorSpace);
+            if (firstColorSpace == null) {
+                image.setColorSpace(colorSpace);
+            }
+            if (firstColorSpace == null || firstColorSpace == colorSpace) {
+                return texture;
+            }
+        }
+        // All copies of an image have the same color space, because the original is used for the other one.
+        Texture2D copy = convertedTextures.get(texture);
+        if (copy == null) {
+            Image imageCopy = convertedImages.get(image);
+            if (imageCopy == null) {
+                if (convert) {
+                    imageCopy = GltfUtils.convertSrgbImage(image);
+                } else {
+                    imageCopy = image.clone();
+                    imageCopy.setColorSpace(colorSpace);
+                }
+                convertedImages.put(image, imageCopy);
+            }
+            copy = (Texture2D) texture.clone();
+            copy.setImage(imageCopy);
+            // Without a key, the copy is saved with the model. Otherwise the original would be loaded instead.
+            copy.setName(texture.getName());
+            copy.setKey(null);
+            convertedTextures.put(texture, copy);
+        }
+        return copy;
+    }
+
     protected Texture2D getAsTexture2D(JsonObject jsonObject, String textureName) throws IOException {
         return readTexture(jsonObject.getAsJsonObject(textureName));
     }
@@ -1169,7 +1300,7 @@ public class GltfLoader implements AssetLoader {
                     VertexBuffer.Format.Byte);
 
             String extension = mimeType.split("/")[1];
-            TextureKey key = new TextureKey("image" + sourceIndex + "." + extension, flip);
+            TextureKey key = createTextureKey("image" + sourceIndex + "." + extension, flip);
             try (BufferedInputStream bis = new BufferedInputStream(new BufferInputStream(data))) {
                 result = (Texture2D) info.getManager().loadAssetFromStream(key, bis);
             }
@@ -1179,18 +1310,25 @@ public class GltfLoader implements AssetLoader {
             ByteBuffer data = BufferUtils.createByteBuffer(Base64.getDecoder().decode(uriInfo[1]));
             String headerInfo = uriInfo[0].split(";")[0];
             String extension = headerInfo.split("/")[1];
-            TextureKey key = new TextureKey("image" + sourceIndex + "." + extension, flip);
+            TextureKey key = createTextureKey("image" + sourceIndex + "." + extension, flip);
             try (BufferedInputStream bis = new BufferedInputStream(new BufferInputStream(data))) {
                 result = (Texture2D) info.getManager().loadAssetFromStream(key, bis);
             }
         } else {
             // external file image
             String decoded = decodeUri(uri);
-            TextureKey key = new TextureKey(info.getKey().getFolder() + decoded, flip);
+            TextureKey key = createTextureKey(info.getKey().getFolder() + decoded, flip);
             Texture tex = info.getManager().loadTexture(key);
             result = (Texture2D) tex;
         }
         return result;
+    }
+
+    private static TextureKey createTextureKey(String name, boolean flip) {
+        TextureKey key = new TextureKey(name, flip);
+        // Renderers can't create missing mipmaps for compressed textures, but the loader can.
+        key.setGenerateMips("ktx2".equalsIgnoreCase(key.getExtension()));
+        return key;
     }
 
     public void readAnimation(int animationIndex) throws IOException {
@@ -1204,12 +1342,25 @@ public class GltfLoader implements AssetLoader {
         // temp data storage of track data
         TrackData[] tracks = new TrackData[nodes.size()];
         boolean hasMorphTrack = false;
+        List<AnimationPointerExtensionLoader.Channel> pointerChannels = new ArrayList<>();
 
         for (JsonElement channel : channels) {
             JsonObject target = channel.getAsJsonObject().getAsJsonObject("target");
 
             Integer targetNode = getAsInteger(target, "node");
             String targetPath = getAsString(target, "path");
+            String pointer = AnimationPointerExtensionLoader.getPointer(target);
+            if (pointer != null) {
+                Matcher nodeProperty = NODE_PROPERTY.matcher(pointer);
+                if (nodeProperty.matches()) {
+                    // Another way to write a normal channel
+                    targetNode = Integer.valueOf(nodeProperty.group(1));
+                    targetPath = nodeProperty.group(2);
+                } else {
+                    pointerChannels.add(readPointerChannel(channel.getAsJsonObject(), samplers, pointer));
+                    continue;
+                }
+            }
             if (targetNode == null) {
                 // no target node for the channel, specs say to ignore the channel.
                 continue;
@@ -1237,24 +1388,12 @@ public class GltfLoader implements AssetLoader {
             Integer dataIndex = getAsInteger(sampler, "output");
             assertNotNull(dataIndex, "No output accessor Provided for animation sampler");
 
-            String interpolation = getAsString(sampler, "interpolation");
-            KeyframeInterpolation mode = KeyframeInterpolation.Linear;
-            if ("STEP".equals(interpolation)) {
-                mode = KeyframeInterpolation.Step;
-            } else if ("CUBICSPLINE".equals(interpolation)) {
-                mode = KeyframeInterpolation.CubicSpline;
-            } else if (interpolation != null && !interpolation.equals("LINEAR")) {
-                logger.log(Level.WARNING, "Unknown animation interpolation {0}, using LINEAR instead", interpolation);
-            }
+            KeyframeInterpolation mode = readInterpolation(sampler);
             boolean cubicSpline = mode == KeyframeInterpolation.CubicSpline;
 
             trackData = customContentManager.readExtensionAndExtras("animation.sampler", sampler, trackData);
 
-            float[] times = fetchFromCache("accessors", timeIndex, float[].class);
-            if (times == null) {
-                times = readAccessorData(timeIndex, floatArrayPopulator);
-                addToCache("accessors", timeIndex, times, accessors.size());
-            }
+            float[] times = readTimes(timeIndex);
 
             if (targetPath.equals("translation")) {
                 trackData.timeArrays.add(new TrackData.TimeData(times, TrackData.Type.Translation, mode));
@@ -1301,117 +1440,174 @@ public class GltfLoader implements AssetLoader {
             name = "anim_" + animationIndex;
         }
 
-        List<Spatial> spatials = new ArrayList<>();
-        AnimClip anim = new AnimClip(name);
-        List<AnimTrack> aTracks = new ArrayList<>();
-        int skinIndex = -1;
+        for (TrackData trackData : tracks) {
+            if (trackData != null && !trackData.timeArrays.isEmpty()) {
+                trackData.update();
+            }
+        }
+        AnimationData data = new AnimationData(animation, name, tracks, hasMorphTrack);
+        customContentManager.readAnimationPointers(pointerChannels, data.propertyTracks, data.propertyNodes);
+        animationDataList.add(data);
+    }
 
-        List<Joint> usedJoints = new ArrayList<>();
-        for (int i = 0; i < tracks.length; i++) {
-            TrackData trackData = tracks[i];
-            if (trackData == null || trackData.timeArrays.isEmpty()) {
+    private KeyframeInterpolation readInterpolation(JsonObject sampler) {
+        String interpolation = getAsString(sampler, "interpolation");
+        if ("STEP".equals(interpolation)) {
+            return KeyframeInterpolation.Step;
+        } else if ("CUBICSPLINE".equals(interpolation)) {
+            return KeyframeInterpolation.CubicSpline;
+        } else if (interpolation != null && !interpolation.equals("LINEAR")) {
+            logger.log(Level.WARNING, "Unknown animation interpolation {0}, using LINEAR instead", interpolation);
+        }
+        return KeyframeInterpolation.Linear;
+    }
+
+    private float[] readTimes(int accessorIndex) throws IOException {
+        float[] times = fetchFromCache("accessors", accessorIndex, float[].class);
+        if (times == null) {
+            times = readAccessorData(accessorIndex, floatArrayPopulator);
+            addToCache("accessors", accessorIndex, times, accessors.size());
+        }
+        return times;
+    }
+
+    private AnimationPointerExtensionLoader.Channel readPointerChannel(JsonObject channel, JsonArray samplers, String pointer)
+            throws IOException {
+        Integer samplerIndex = getAsInteger(channel, "sampler");
+        assertNotNull(samplerIndex, "No animation sampler provided for channel");
+        JsonObject sampler = samplers.get(samplerIndex).getAsJsonObject();
+        Integer timeIndex = getAsInteger(sampler, "input");
+        assertNotNull(timeIndex, "No input accessor Provided for animation sampler");
+        Integer dataIndex = getAsInteger(sampler, "output");
+        assertNotNull(dataIndex, "No output accessor Provided for animation sampler");
+
+        AnimationPointerExtensionLoader.Channel result = new AnimationPointerExtensionLoader.Channel(pointer, readTimes(timeIndex), readInterpolation(sampler));
+        float[] values = readAccessorData(dataIndex, floatArrayPopulator);
+        if (result.interpolation == KeyframeInterpolation.CubicSpline) {
+            result.inTangents = getCubicSplinePart(values, result.times.length, 0);
+            result.outTangents = getCubicSplinePart(values, result.times.length, 2);
+            values = getCubicSplinePart(values, result.times.length, 1);
+        }
+        result.values = values;
+        return result;
+    }
+
+    /**
+     * Returns the materials that were created for a material of the file. Each mesh primitive gets its own.
+     */
+    List<Material> getMaterialInstances(int materialIndex) {
+        return materialInstances.getOrDefault(materialIndex, Collections.emptyList());
+    }
+
+    /**
+     * Returns the spatials that contain everything below a node of the file, except for joints.
+     */
+    List<Spatial> getSpatials(int nodeIndex) {
+        Object node = fetchFromCache("nodes", nodeIndex, Object.class);
+        if (node instanceof JointWrapper) {
+            return ((JointWrapper) node).attachedSpatials;
+        }
+        return node == null ? Collections.emptyList() : Collections.singletonList((Spatial) node);
+    }
+
+    /**
+     * Creates the clip of an animation.
+     *
+     * @param data the animation
+     * @param animatedSkins the skins that are affected by the animation
+     */
+    private AnimClip createClip(AnimationData data, Collection<SkinData> animatedSkins) throws IOException {
+        List<AnimTrack> clipTracks = new ArrayList<>();
+        for (int i = 0; i < data.tracks.length; i++) {
+            TrackData trackData = data.tracks[i];
+            if (!data.isAnimated(i)) {
                 continue;
             }
-            trackData.update();
-            Object node = fetchFromCache("nodes", i, Object.class);
-            if (node instanceof Spatial) {
-                Spatial s = (Spatial) node;
-                spatials.add(s);
-                if (trackData.rotations != null || trackData.translations != null
-                        || trackData.scales != null) {
-                    aTracks.add(toTransformTrack(trackData, s));
+            Spatial spatial = fetchFromCache("nodes", i, Spatial.class);
+            if (spatial != null) {
+                if (data.isTransformed(i)) {
+                    clipTracks.add(toTransformTrack(trackData, spatial));
                 }
                 if (trackData.weights != null) {
-                    if (s instanceof Node) {
-                        s.depthFirstTraversal((Spatial spatial) -> {
-                            if (spatial instanceof Geometry) {
-                                aTracks.add(toMorphTrack(trackData, spatial));
-                            }
-                        });
-                    } else if (s instanceof Geometry) {
-                        aTracks.add(toMorphTrack(trackData, s));
+                    SceneGraphVisitor visitor = part -> {
+                        if (part instanceof Geometry) {
+                            clipTracks.add(toMorphTrack(trackData, part));
+                        }
+                    };
+                    spatial.depthFirstTraversal(visitor);
+                    Spatial geometries = movedGeometries.get(i);
+                    if (geometries != null) {
+                        geometries.depthFirstTraversal(visitor);
                     }
                 }
-            } else if (node instanceof JointWrapper) {
-                JointWrapper jw = (JointWrapper) node;
-                usedJoints.add(jw.joint);
-
-                if (skinIndex == -1) {
-                    skinIndex = jw.skinIndex;
-                } else {
-                    // Check if all joints affected by this animation are from the same skin,
-                    // the track will be skipped.
-                    if (skinIndex != jw.skinIndex) {
-                        logger.log(Level.WARNING, "Animation " + animationIndex + " (" + name
-                                + ") applies to joints that are not from the same skin: skin " + skinIndex
-                                + ", joint " + jw.joint.getName() + " from skin " + jw.skinIndex);
-                        continue;
-                    }
-                }
-
-                aTracks.add(toTransformTrack(trackData, jw.joint));
             }
-        }
-
-        // Check each bone to see if its local pose is different from its bind pose.
-        // If it is, we ensure that the bone has an animation track,
-        // else the JME way of applying anim transforms will apply the bind pose to those bones,
-        // instead of the local pose that is supposed to be the default
-        if (skinIndex != -1) {
-            SkinData skin = fetchFromCache("skins", skinIndex, SkinData.class);
-            for (Joint joint : skin.joints) {
-                if (!usedJoints.contains(joint)) {
-                    // create a track
-                    float[] times = new float[] { 0 };
-
-                    Vector3f[] translations = new Vector3f[] { joint.getLocalTranslation() };
-                    Quaternion[] rotations = new Quaternion[] { joint.getLocalRotation() };
-                    Vector3f[] scales = new Vector3f[] { joint.getLocalScale() };
-                    TransformTrack track = new TransformTrack(joint, times, translations, rotations, scales);
-                    aTracks.add(track);
+            if (data.isTransformed(i)) {
+                for (SkinData skinData : animatedSkins) {
+                    Joint joint = skinData.joints.get(i);
+                    if (joint != null) {
+                        clipTracks.add(toTransformTrack(trackData, joint));
+                    }
                 }
             }
         }
-
-        anim.setTracks(aTracks.toArray(new AnimTrack[aTracks.size()]));
-        anim = customContentManager.readExtensionAndExtras("animations", animation, anim);
-
-        if (skinIndex != -1) {
-            // we have an armature animation.
-            SkinData skin = fetchFromCache("skins", skinIndex, SkinData.class);
-            skin.animComposer.addAnimClip(anim);
-        }
-
-        if (!spatials.isEmpty()) {
-            if (skinIndex != -1) {
-                // there are some spatial or morph tracks in this bone animation... or the other way around.
-                // Let's add the spatials to the skinnedSpatials.
-                SkinData skin = fetchFromCache("skins", skinIndex, SkinData.class);
-                List<Spatial> spat = skinnedSpatials.get(skin);
-                spat.addAll(spatials);
-                // the animControl will be added in the setupControls();
-                if (hasMorphTrack && skin.morphControl == null) {
-                    skin.morphControl = new MorphControl();
+        // The other joints also need a track. Otherwise they would get the bind pose instead of the pose of the file.
+        for (SkinData skinData : animatedSkins) {
+            for (Map.Entry<Integer, Joint> entry : skinData.joints.entrySet()) {
+                if (!data.isTransformed(entry.getKey())) {
+                    Joint joint = entry.getValue();
+                    clipTracks.add(new TransformTrack(joint, new float[] {0},
+                            new Vector3f[] {joint.getLocalTranslation()},
+                            new Quaternion[] {joint.getLocalRotation()}, new Vector3f[] {joint.getLocalScale()}));
                 }
+            }
+        }
+        clipTracks.addAll(data.propertyTracks);
+        AnimClip clip = new AnimClip(data.name);
+        clip.setTracks(clipTracks.toArray(new AnimTrack[0]));
+        return customContentManager.readExtensionAndExtras("animations", data.json, clip);
+    }
+
+    /**
+     * Adds the clip of an animation that only affects spatials.
+     */
+    private void addSpatialAnimation(AnimationData data) throws IOException {
+        List<Spatial> spatials = new ArrayList<>();
+        for (int i = 0; i < data.tracks.length; i++) {
+            Spatial spatial = fetchFromCache("nodes", i, Spatial.class);
+            if (data.isAnimated(i) && spatial != null) {
+                spatials.add(spatial);
+            }
+        }
+        if (!spatials.isEmpty() || !data.propertyTracks.isEmpty()) {
+            Spatial spatial;
+            if (!data.propertyTracks.isEmpty()) {
+                spatial = findCommonNode(findAnimatedParents(data));
             } else {
-                // Spatial animation
-                Spatial spatial = null;
-                if (spatials.size() == 1) {
-                    spatial = spatials.get(0);
-                } else {
-                    spatial = findCommonAncestor(spatials);
-                }
-
-                AnimComposer composer = spatial.getControl(AnimComposer.class);
-                if (composer == null) {
-                    composer = new AnimComposer();
-                    spatial.addControl(composer);
-                }
-                composer.addAnimClip(anim);
-                if (hasMorphTrack && spatial.getControl(MorphControl.class) == null) {
-                    spatial.addControl(new MorphControl());
-                }
+                spatial = spatials.size() == 1 ? spatials.get(0) : findCommonAncestor(spatials);
             }
+            addClip(spatial != null ? spatial : rootNode, createClip(data, Collections.emptyList()), data.hasMorphTrack);
+        }
+    }
+
+    private static void addClip(Spatial spatial, AnimClip clip, boolean hasMorphTrack) {
+        AnimComposer composer = spatial.getControl(AnimComposer.class);
+        if (composer == null) {
+            composer = new AnimComposer();
+            spatial.addControl(composer);
+        }
+        if (composer.getAnimClip(clip.getName()) != null) {
+            // Names don't have to be unique in the file, but the composer needs different ones.
+            int number = 1;
+            while (composer.getAnimClip(clip.getName() + "_" + number) != null) {
+                number++;
+            }
+            AnimClip renamed = new AnimClip(clip.getName() + "_" + number);
+            renamed.setTracks(clip.getTracks());
+            clip = renamed;
+        }
+        composer.addAnimClip(clip);
+        if (hasMorphTrack && spatial.getControl(MorphControl.class) == null) {
+            spatial.addControl(new MorphControl());
         }
     }
 
@@ -1440,11 +1636,19 @@ public class GltfLoader implements AssetLoader {
     }
 
     public void readSkins() throws IOException {
+        nodeParents = new int[nodes == null ? 0 : nodes.size()];
+        Arrays.fill(nodeParents, -1);
+        for (int i = 0; i < nodeParents.length; i++) {
+            JsonArray children = nodes.get(i).getAsJsonObject().getAsJsonArray("children");
+            for (int c = 0; children != null && c < children.size(); c++) {
+                nodeParents[children.get(c).getAsInt()] = i;
+            }
+        }
         if (skins == null) {
             // no skins, no bone animation.
             return;
         }
-        List<JsonArray> allJoints = new ArrayList<>();
+        Map<List<Integer>, SkinData> differentSkins = new HashMap<>();
         for (int index = 0; index < skins.size(); index++) {
             JsonObject skin = skins.get(index).getAsJsonObject();
 
@@ -1455,158 +1659,462 @@ public class GltfLoader implements AssetLoader {
 
             JsonArray jsonJoints = skin.getAsJsonArray("joints");
             assertNotNull(jsonJoints, "No joints defined for skin");
-            int idx = allJoints.indexOf(jsonJoints);
-            if (idx >= 0) {
-                // skin already exists let's just set it in the cache
-                SkinData sd = fetchFromCache("skins", idx, SkinData.class);
-                addToCache("skins", index, sd, nodes.size());
-                continue;
-            } else {
-                allJoints.add(jsonJoints);
-            }
-
-            // These inverse bind matrices, once inverted again,
-            // will give us the real bind pose of the bones (in model space),
-            // since the skeleton is not guaranteed to be exported in bind pose.
             Integer matricesIndex = getAsInteger(skin, "inverseBindMatrices");
-            Matrix4f[] inverseBindMatrices = null;
-            if (matricesIndex != null) {
-                inverseBindMatrices = readAccessorData(matricesIndex, matrix4fArrayPopulator);
-            } else {
-                inverseBindMatrices = new Matrix4f[jsonJoints.size()];
-                for (int i = 0; i < inverseBindMatrices.length; i++) {
-                    inverseBindMatrices[i] = new Matrix4f();
+            // Exporters often write the same skin once for each mesh.
+            List<Integer> skinKey = new ArrayList<>();
+            skinKey.add(matricesIndex);
+            for (JsonElement joint : jsonJoints) {
+                skinKey.add(joint.getAsInt());
+            }
+            SkinData skinData = differentSkins.get(skinKey);
+            if (skinData == null) {
+                skinData = new SkinData(skin);
+                differentSkins.put(skinKey, skinData);
+                skinDataList.add(skinData);
+
+                // These inverse bind matrices, once inverted again,
+                // will give us the real bind pose of the bones (in model space),
+                // since the skeleton is not guaranteed to be exported in bind pose.
+                Matrix4f[] inverseBindMatrices = matricesIndex == null ? null
+                        : readAccessorData(matricesIndex, matrix4fArrayPopulator);
+                for (int i = 0; i < jsonJoints.size(); i++) {
+                    Matrix4f matrix = inverseBindMatrices == null ? new Matrix4f() : inverseBindMatrices[i];
+                    int nodeIndex = jsonJoints.get(i).getAsInt();
+                    skinData.joints.put(nodeIndex, readNodeAsBone(nodeIndex, i, index, matrix));
                 }
             }
+            addToCache("skins", index, skinData, skins.size());
+        }
 
-            Joint[] joints = new Joint[jsonJoints.size()];
-            for (int i = 0; i < jsonJoints.size(); i++) {
-                int boneIndex = jsonJoints.get(i).getAsInt();
-                Matrix4f inverseModelBindMatrix = inverseBindMatrices[i];
-                joints[i] = readNodeAsBone(boneIndex, i, index, inverseModelBindMatrix);
+        // Nodes below joints can use any skin, so they are read after all skins.
+        for (int i = 0; i < nodes.size(); i++) {
+            JointWrapper wrapper = fetchFromCache("nodes", i, JointWrapper.class);
+            JsonArray children = nodes.get(i).getAsJsonObject().getAsJsonArray("children");
+            if (wrapper == null || children == null) {
+                continue;
             }
-
-            for (int i = 0; i < jsonJoints.size(); i++) {
-                findChildren(jsonJoints.get(i).getAsInt());
+            for (JsonElement child : children) {
+                if (fetchFromCache("nodes", child.getAsInt(), JointWrapper.class) == null) {
+                    // Creating a dummy node to read the subgraph
+                    Node parent = new Node();
+                    readChild(parent, child);
+                    // It will be attached to the attachment node of the bone.
+                    Spatial attached = parent.getChild(0);
+                    attached.removeFromParent();
+                    wrapper.attachedSpatials.add(attached);
+                }
             }
-
-            Armature armature = new Armature(joints);
-            armature = customContentManager.readExtensionAndExtras("skin", skin, armature);
-            SkinData skinData = new SkinData();
-            skinData.joints = joints;
-            skinData.skinningControl = new SkinningControl(armature);
-            skinData.animComposer = new AnimComposer();
-            addToCache("skins", index, skinData, nodes.size());
-            skinnedSpatials.put(skinData, new ArrayList<Spatial>());
-
-            armature.update();
-            armature.saveInitialPose();
         }
     }
 
+    /**
+     * Creates a joint for a node. A node that is used by several skins becomes a different joint in each of them.
+     */
     public Joint readNodeAsBone(int nodeIndex, int jointIndex, int skinIndex, Matrix4f inverseModelBindMatrix)
             throws IOException {
-        JointWrapper jointWrapper = fetchFromCache("nodes", nodeIndex, JointWrapper.class);
-        if (jointWrapper != null) {
-            return jointWrapper.joint;
+        if (fetchFromCache("nodes", nodeIndex, JointWrapper.class) == null) {
+            addToCache("nodes", nodeIndex, new JointWrapper(), nodes.size());
         }
+        return createJoint(nodeIndex, inverseModelBindMatrix);
+    }
+
+    private Joint createJoint(int nodeIndex, Matrix4f inverseModelBindMatrix) {
         JsonObject nodeData = nodes.get(nodeIndex).getAsJsonObject();
         String name = getAsString(nodeData, "name");
-        if (name == null) {
-            name = "Joint_" + nodeIndex;
-        }
-        Joint joint = new Joint(name);
-        Transform boneTransforms = null;
-        boneTransforms = readTransforms(nodeData);
-        joint.setLocalTransform(boneTransforms);
+        Joint joint = new Joint(name != null ? name : "Joint_" + nodeIndex);
+        joint.setLocalTransform(readTransforms(nodeData));
         joint.setInverseModelBindMatrix(inverseModelBindMatrix);
-
-        addToCache("nodes", nodeIndex, new JointWrapper(joint, jointIndex, skinIndex), nodes.size());
-
         return joint;
     }
 
-    private void findChildren(int nodeIndex) throws IOException {
-        JointWrapper jw = fetchFromCache("nodes", nodeIndex, JointWrapper.class);
-        if (jw == null) {
-            logger.log(Level.WARNING, "No JointWrapper found for nodeIndex={0}.", nodeIndex);
-            return;
+    /**
+     * Creates the controls for skins and animations. A skinned mesh is placed only by its joints, and not by the node
+     * that contains it. In the engine, the transforms of the joints start at the spatial of the SkinningControl, and
+     * the mesh is placed like any other. So the meshes of a skin get the world transform of the spatial, and all nodes
+     * between the spatial and the joints become joints too.
+     */
+    private void setupSkins() throws IOException {
+        List<SkinData> usedSkins = new ArrayList<>();
+        for (SkinData skinData : skinDataList) {
+            if (isUsed(skinData)) {
+                skinData.spatial = findSpatial(skinData);
+                usedSkins.add(skinData);
+            }
         }
-
-        JsonObject nodeData = nodes.get(nodeIndex).getAsJsonObject();
-        JsonArray children = nodeData.getAsJsonArray("children");
-
-        if (children != null) {
-            for (JsonElement child : children) {
-                int childIndex = child.getAsInt();
-                if (jw.children.contains(childIndex)) {
-                    // bone already has the child in its children
+        for (SkinData skinData : usedSkins) {
+            raiseSpatialToAnimatedNodes(skinData, usedSkins);
+            createArmature(skinData);
+            placeMeshes(skinData);
+        }
+        setupAnimations(usedSkins);
+        for (SkinData skinData : usedSkins) {
+            addSkinningControl(skinData, usedSkins);
+        }
+        for (int i = 0; i < nodeParents.length; i++) {
+            JointWrapper wrapper = fetchFromCache("nodes", i, JointWrapper.class);
+            if (wrapper != null && !wrapper.attachedSpatials.isEmpty()) {
+                SkinData skinData = findSkin(i);
+                if (skinData.skinningControl == null) {
                     continue;
                 }
-                JointWrapper cjw = fetchFromCache("nodes", childIndex, JointWrapper.class);
-                if (cjw != null) {
-                    jw.joint.addChild(cjw.joint);
-                    jw.children.add(childIndex);
-                } else {
-                    // The child might be a Node
-                    // Creating a dummy node to read the subgraph
-                    Node n = new Node();
-                    readChild(n, child);
-                    Spatial s = n.getChild(0);
-                    // removing the spatial from the dummy node,
-                    // it will be attached to the attachment node of the bone
-                    s.removeFromParent();
-                    jw.attachedSpatials.add(s);
+                Node attachments = skinData.skinningControl.getAttachmentsNode(skinData.joints.get(i).getName());
+                for (Spatial attached : wrapper.attachedSpatials) {
+                    attachments.attachChild(attached);
                 }
             }
         }
     }
 
-    private void setupControls() {
-        for (SkinData skinData : skinnedSpatials.keySet()) {
-            List<Spatial> spatials = skinnedSpatials.get(skinData);
-            if (spatials.isEmpty()) {
+    /**
+     * Finds the skin that moves everything that is attached to a joint.
+     */
+    private SkinData findSkin(int jointNode) {
+        SkinData result = null;
+        for (SkinData skinData : skinDataList) {
+            if (skinData.joints.containsKey(jointNode)) {
+                if (!skinData.meshNodes.isEmpty()) {
+                    return skinData;
+                }
+                result = result == null ? skinData : result;
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Skins without meshes are only needed for nodes attached to their joints, and for their animations.
+     */
+    private boolean isUsed(SkinData skinData) {
+        if (findSpatial(skinData) == null) {
+            return false;
+        }
+        if (!skinData.meshNodes.isEmpty()) {
+            return true;
+        }
+        for (int jointNode : skinData.joints.keySet()) {
+            if (findSkin(jointNode) == skinData && (isTransformed(jointNode)
+                    || !fetchFromCache("nodes", jointNode, JointWrapper.class).attachedSpatials.isEmpty())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isTransformed(int nodeIndex) {
+        for (AnimationData animation : animationDataList) {
+            if (animation.isTransformed(nodeIndex)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Finds the lowest node which contains all meshes and joints of a skin, or null if none of them is in a scene.
+     */
+    private Node findSpatial(SkinData skinData) {
+        List<Node> parents = new ArrayList<>();
+        for (int meshNode : skinData.meshNodes.keySet()) {
+            parents.add(findParent(meshNode));
+        }
+        for (int jointNode : skinData.joints.keySet()) {
+            parents.add(findParent(jointNode));
+        }
+        return findCommonNode(parents);
+    }
+
+    /**
+     * Finds the parent of a node. For joints and everything below them, it is the parent of the skeleton.
+     *
+     * @return the parent, or null if the node is not part of a scene
+     */
+    private Node findParent(int nodeIndex) {
+        int rootJoint = -1;
+        for (int i = nodeIndex; i >= 0; i = nodeParents[i]) {
+            if (fetchFromCache("nodes", i, JointWrapper.class) != null) {
+                rootJoint = i;
+            }
+        }
+        if (rootJoint >= 0) {
+            return (Node) fetchFromCache("nodes", rootJoint, JointWrapper.class).parent;
+        }
+        Spatial spatial = fetchFromCache("nodes", nodeIndex, Spatial.class);
+        return spatial == null ? null : spatial.getParent();
+    }
+
+    /**
+     * Finds the lowest node that is equal to or above all given nodes. Ignores those that are not part of a scene, and
+     * returns null if there are no others.
+     */
+    private Node findCommonNode(List<Node> candidates) {
+        List<Node> common = null;
+        for (Node candidate : candidates) {
+            List<Node> path = new ArrayList<>();
+            for (Node node = candidate; node != null; node = node.getParent()) {
+                path.add(node);
+            }
+            if (!path.contains(rootNode)) {
                 continue;
             }
-            Spatial spatial = skinData.parent;
+            if (common == null) {
+                common = path;
+            } else {
+                common.retainAll(path);
+            }
+        }
+        return common == null ? null : common.get(0);
+    }
 
-            if (spatials.size() >= 1) {
-                spatial = findCommonAncestor(spatials);
+    /**
+     * If an animation moves one skin together with other nodes, all of its controls belong to the same spatial.
+     */
+    private void raiseSpatialToAnimatedNodes(SkinData skinData, List<SkinData> usedSkins) {
+        List<Node> parents = new ArrayList<>();
+        parents.add(skinData.spatial);
+        for (AnimationData animation : animationDataList) {
+            boolean animatesSkin = false;
+            boolean animatesOther = false;
+            for (SkinData other : usedSkins) {
+                if (animatesSkeleton(animation, other)) {
+                    animatesSkin |= other == skinData;
+                    animatesOther |= other != skinData;
+                }
             }
-            // if (spatial != skinData.parent) {
-            // skinData.rootBoneTransformOffset = spatial.getWorldTransform().invert();
-            // if (skinData.parent != null) {
-            // skinData.rootBoneTransformOffset.combineWithParent(skinData.parent.getWorldTransform());
-            // }
-            // }
-            if (skinData.animComposer != null && skinData.animComposer.getSpatial() == null) {
-                spatial.addControl(skinData.animComposer);
+            if (animatesSkin && !animatesOther) {
+                parents.addAll(findAnimatedParents(animation));
             }
-            spatial.addControl(skinData.skinningControl);
-            if (skinData.morphControl != null) {
-                spatial.addControl(skinData.morphControl);
+        }
+        skinData.spatial = findCommonNode(parents);
+    }
+
+    private boolean animatesSkeleton(AnimationData animation, SkinData skinData) {
+        for (int jointNode : skinData.joints.keySet()) {
+            for (int i = jointNode; i >= 0 && !isNode(i, skinData.spatial); i = nodeParents[i]) {
+                if (animation.isTransformed(i)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean isNode(int nodeIndex, Spatial spatial) {
+        return fetchFromCache("nodes", nodeIndex, Object.class) == spatial;
+    }
+
+    /**
+     * Finds the parents of the nodes in an animation.
+     */
+    private List<Node> findAnimatedParents(AnimationData animation) {
+        List<Node> parents = new ArrayList<>();
+        for (int i = 0; i < animation.tracks.length; i++) {
+            if (animation.isAnimated(i)) {
+                parents.add(findParent(i));
+            }
+        }
+        for (int nodeIndex : animation.propertyNodes) {
+            parents.add(findParent(nodeIndex));
+        }
+        return parents;
+    }
+
+    private void createArmature(SkinData skinData) throws IOException {
+        for (int jointNode : new ArrayList<>(skinData.joints.keySet())) {
+            connectToParent(skinData, jointNode);
+        }
+        // The added joints are the last ones, so the joint indices of the meshes stay valid.
+        Armature armature = new Armature(skinData.joints.values().toArray(new Joint[0]));
+        armature = customContentManager.readExtensionAndExtras("skin", skinData.json, armature);
+        armature.update();
+        armature.saveInitialPose();
+        skinData.skinningControl = new SkinningControl(armature);
+    }
+
+    /**
+     * Connects a joint to the next joint above it. Other nodes in between become joints if they matter.
+     */
+    private void connectToParent(SkinData skinData, int jointNode) {
+        Joint joint = skinData.joints.get(jointNode);
+        for (int i = nodeParents[jointNode]; i >= 0 && !isNode(i, skinData.spatial); i = nodeParents[i]) {
+            Joint parent = skinData.joints.get(i);
+            if (parent != null) {
+                parent.addChild(joint);
+                return;
+            }
+            if (isTransformed(i) || !isIdentity(readTransforms(nodes.get(i).getAsJsonObject()))) {
+                parent = createJoint(i, new Matrix4f());
+                skinData.joints.put(i, parent);
+                parent.addChild(joint);
+                connectToParent(skinData, i);
+                return;
+            }
+        }
+    }
+
+    private void placeMeshes(SkinData skinData) {
+        for (Map.Entry<Integer, Node> entry : skinData.meshNodes.entrySet()) {
+            Node meshNode = entry.getValue();
+            if (meshNode.getQuantity() == 0) {
+                continue;
+            }
+            // The loader puts the geometries of the mesh into a node of their own.
+            Spatial geometries = meshNode.getChild(0);
+            skinData.geometries.add(geometries);
+            boolean moves = !meshNode.hasAncestor(skinData.spatial);
+            boolean hidden = false;
+            for (int i = entry.getKey(); i >= 0 && !isNode(i, skinData.spatial); i = nodeParents[i]) {
+                moves |= isTransformed(i);
+                Spatial spatial = fetchFromCache("nodes", i, Spatial.class);
+                hidden |= spatial != null && spatial.getLocalCullHint() == Spatial.CullHint.Always;
+            }
+            if (!moves) {
+                Transform target = skinData.spatial.getWorldTransform();
+                Transform offset = target.clone();
+                offset.combineWithParent(meshNode.getWorldTransform().invert());
+                if (!isIdentity(offset)) {
+                    geometries.setLocalTransform(offset);
+                }
+                // Not every transform can be inverted, for example if it contains a mirrored scale.
+                moves = !isSimilar(geometries.getWorldTransform(), target);
+            }
+            if (moves) {
+                geometries.setLocalTransform(new Transform());
+                skinData.spatial.attachChild(geometries);
+                movedGeometries.put(entry.getKey(), geometries);
+                if (hidden) {
+                    geometries.setCullHint(Spatial.CullHint.Always);
+                }
+                for (AnimationData animation : animationDataList) {
+                    for (PropertyTrack track : animation.propertyTracks) {
+                        if (track.getTarget() instanceof VisibilityProperty) {
+                            ((VisibilityProperty) track.getTarget()).addFollower(meshNode, geometries);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static boolean isSimilar(Transform first, Transform second) {
+        float size = Math.max(1f, Math.max(second.getTranslation().length(), second.getScale().length()));
+        float epsilon = size * 1e-4f;
+        Quaternion rotation = first.getRotation();
+        return first.getTranslation().isSimilar(second.getTranslation(), epsilon)
+                && first.getScale().isSimilar(second.getScale(), epsilon)
+                && Math.abs(rotation.dot(second.getRotation())) > 1f - 1e-4f;
+    }
+
+    /**
+     * Adds a composer for each group of skins that are animated together, and one for each other animation.
+     */
+    private void setupAnimations(List<SkinData> usedSkins) throws IOException {
+        Map<SkinData, Set<SkinData>> groups = new LinkedHashMap<>();
+        for (SkinData skinData : usedSkins) {
+            Set<SkinData> group = new LinkedHashSet<>();
+            group.add(skinData);
+            groups.put(skinData, group);
+        }
+        Map<AnimationData, Set<SkinData>> animatedSkins = new LinkedHashMap<>();
+        for (AnimationData animation : animationDataList) {
+            Set<SkinData> skinsOfAnimation = findAnimatedSkins(animation, usedSkins);
+            animatedSkins.put(animation, skinsOfAnimation);
+            Set<SkinData> group = new LinkedHashSet<>();
+            for (SkinData skinData : skinsOfAnimation) {
+                group.addAll(groups.get(skinData));
+            }
+            for (SkinData skinData : group) {
+                groups.put(skinData, group);
             }
         }
 
-        for (int i = 0; i < nodes.size(); i++) {
-            JointWrapper bw = fetchFromCache("nodes", i, JointWrapper.class);
-            if (bw == null || bw.attachedSpatials.isEmpty()) {
+        Map<Set<SkinData>, Node> spatials = new IdentityHashMap<>();
+        for (Set<SkinData> group : groups.values()) {
+            if (spatials.containsKey(group)) {
                 continue;
             }
-            String jointName = bw.joint.getName();
-            SkinData skinData = fetchFromCache("skins", bw.skinIndex, SkinData.class);
-            SkinningControl skinControl = skinData.skinningControl;
-            if (skinControl.getSpatial() == null) {
-                logger.log(Level.WARNING,
-                        "No skinned Spatial for joint \"{0}\" -- will skin the model's root node!",
-                        jointName);
-                rootNode.addControl(skinControl);
+            List<Node> parents = new ArrayList<>();
+            for (SkinData skinData : group) {
+                parents.add(skinData.spatial);
             }
-            Node attachmentNode = skinControl.getAttachmentsNode(jointName);
-            for (Spatial attachedSpatial : bw.attachedSpatials) {
-                attachmentNode.attachChild(attachedSpatial);
+            animatedSkins.forEach((animation, skinsOfAnimation) -> {
+                if (!Collections.disjoint(skinsOfAnimation, group)) {
+                    parents.addAll(findAnimatedParents(animation));
+                }
+            });
+            Node spatial = findCommonNode(parents);
+            spatials.put(group, spatial);
+            if (spatial.getControl(AnimComposer.class) == null) {
+                spatial.addControl(new AnimComposer());
             }
         }
+        for (AnimationData animation : animationDataList) {
+            Set<SkinData> skinsOfAnimation = animatedSkins.get(animation);
+            if (skinsOfAnimation.isEmpty()) {
+                addSpatialAnimation(animation);
+            } else {
+                Node spatial = spatials.get(groups.get(skinsOfAnimation.iterator().next()));
+                addClip(spatial, createClip(animation, skinsOfAnimation), animation.hasMorphTrack);
+            }
+        }
+    }
+
+    /**
+     * Finds the skins that an animation moves, or that have an animated node attached to a joint.
+     */
+    private Set<SkinData> findAnimatedSkins(AnimationData animation, List<SkinData> usedSkins) {
+        Set<SkinData> result = new LinkedHashSet<>();
+        for (int i = 0; i < animation.tracks.length; i++) {
+            if (!animation.isAnimated(i)) {
+                continue;
+            }
+            for (SkinData skinData : usedSkins) {
+                if (animation.isTransformed(i) && skinData.joints.containsKey(i)) {
+                    result.add(skinData);
+                }
+            }
+            if (fetchFromCache("nodes", i, Spatial.class) != null) {
+                for (int parent = nodeParents[i]; parent >= 0; parent = nodeParents[parent]) {
+                    if (fetchFromCache("nodes", parent, JointWrapper.class) != null) {
+                        SkinData skinData = findSkin(parent);
+                        if (usedSkins.contains(skinData)) {
+                            result.add(skinData);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
+    private void addSkinningControl(SkinData skinData, List<SkinData> usedSkins) {
+        // A SkinningControl applies to all skinned meshes below its spatial.
+        boolean containsOtherSkin = false;
+        for (SkinData other : usedSkins) {
+            for (Spatial geometries : other.geometries) {
+                containsOtherSkin |= other != skinData && geometries.hasAncestor(skinData.spatial);
+            }
+        }
+        if (!containsOtherSkin) {
+            skinData.spatial.addControl(skinData.skinningControl);
+        } else if (skinData.geometries.isEmpty()) {
+            Node node = new Node("Skeleton");
+            skinData.spatial.attachChild(node);
+            node.addControl(skinData.skinningControl);
+        } else {
+            // The meshes have the same world transform as the spatial.
+            SkinningControl control = skinData.skinningControl;
+            for (Spatial geometries : skinData.geometries) {
+                geometries.addControl(control);
+                control = new SkinningControl(control.getArmature());
+            }
+        }
+    }
+
+    private static boolean isIdentity(Transform transform) {
+        return transform.getTranslation().isSimilar(Vector3f.ZERO, 1e-5f)
+                && Math.abs(transform.getRotation().dot(Quaternion.IDENTITY)) > 1 - 1e-7f
+                && transform.getScale().isSimilar(Vector3f.UNIT_XYZ, 1e-5f);
     }
 
     private String readMeshName(int meshIndex) {
@@ -1741,30 +2249,57 @@ public class GltfLoader implements AssetLoader {
         }
     }
 
-    private class JointWrapper {
-        Joint joint;
-        int jointIndex;
-        int skinIndex;
-        boolean isRoot = false;
-        List<Spatial> attachedSpatials = new ArrayList<>();
-        List<Integer> children = new ArrayList<>();
+    /**
+     * A node that is a joint of at least one skin.
+     */
+    private static class JointWrapper {
+        // The parent if it is not a joint itself
+        Spatial parent;
+        final List<Spatial> attachedSpatials = new ArrayList<>();
+    }
 
-        public JointWrapper(Joint joint, int jointIndex, int skinIndex) {
-            this.joint = joint;
-            this.jointIndex = jointIndex;
-            this.skinIndex = skinIndex;
+    private static class SkinData {
+        final JsonObject json;
+        // The joints by the index of their node
+        final Map<Integer, Joint> joints = new LinkedHashMap<>();
+        // The nodes whose meshes use this skin, by their index
+        final Map<Integer, Node> meshNodes = new LinkedHashMap<>();
+        // The part of each mesh node that contains the geometries
+        final List<Spatial> geometries = new ArrayList<>();
+        // The spatial that the transforms of the joints are relative to
+        Node spatial;
+        SkinningControl skinningControl;
+
+        SkinData(JsonObject json) {
+            this.json = json;
         }
     }
 
-    private class SkinData {
-        SkinningControl skinningControl;
-        MorphControl morphControl;
-        AnimComposer animComposer;
-        Spatial spatial;
-        Spatial parent;
-        Transform rootBoneTransformOffset;
-        Joint[] joints;
-        boolean used = false;
+    private static class AnimationData {
+        final JsonObject json;
+        final String name;
+        // The tracks by the index of their node
+        final TrackData[] tracks;
+        final boolean hasMorphTrack;
+        final List<PropertyTrack> propertyTracks = new ArrayList<>();
+        // The nodes that are affected by the property tracks
+        final Set<Integer> propertyNodes = new LinkedHashSet<>();
+
+        AnimationData(JsonObject json, String name, TrackData[] tracks, boolean hasMorphTrack) {
+            this.json = json;
+            this.name = name;
+            this.tracks = tracks;
+            this.hasMorphTrack = hasMorphTrack;
+        }
+
+        boolean isAnimated(int node) {
+            return tracks[node] != null && !tracks[node].timeArrays.isEmpty();
+        }
+
+        boolean isTransformed(int node) {
+            return isAnimated(node) && (tracks[node].translations != null || tracks[node].rotations != null
+                    || tracks[node].scales != null);
+        }
     }
 
     /**

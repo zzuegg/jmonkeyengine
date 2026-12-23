@@ -39,14 +39,18 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import com.jme3.anim.PropertyTrack;
 import com.jme3.asset.AssetLoadException;
 import com.jme3.plugins.json.JsonArray;
 import com.jme3.plugins.json.JsonElement;
 import com.jme3.plugins.json.JsonObject;
+import com.jme3.scene.Geometry;
+import com.jme3.scene.Mesh;
 
 /**
  * Created by Nehon on 20/08/2017.
@@ -75,9 +79,19 @@ public class CustomContentManager {
         defaultExtensionLoaders.put("KHR_materials_emissive_strength", PBREmissiveStrengthExtensionLoader.class);
         defaultExtensionLoaders.put("KHR_draco_mesh_compression", DracoMeshCompressionExtensionLoader.class);
         defaultExtensionLoaders.put("EXT_texture_webp", TextureWebpExtensionLoader.class);
+        defaultExtensionLoaders.put("KHR_texture_basisu", TextureBasisuExtensionLoader.class);
         defaultExtensionLoaders.put("EXT_meshopt_compression", MeshoptCompressionExtensionLoader.class);
         defaultExtensionLoaders.put("KHR_meshopt_compression", MeshoptCompressionExtensionLoader.class);
         defaultExtensionLoaders.put("KHR_mesh_quantization", MeshQuantizationExtensionLoader.class);
+        defaultExtensionLoaders.put("EXT_mesh_gpu_instancing", MeshGpuInstancingExtensionLoader.class);
+        defaultExtensionLoaders.put("KHR_node_visibility", NodeVisibilityExtensionLoader.class);
+        defaultExtensionLoaders.put(AnimationPointerExtensionLoader.EXTENSION_NAME,
+                AnimationPointerExtensionLoader.class);
+        defaultExtensionLoaders.put(MaterialVariantsExtensionLoader.EXTENSION_NAME,
+                MaterialVariantsExtensionLoader.class);
+        for (String name : PBRMaterialExtensionLoader.getExtensionNames()) {
+            defaultExtensionLoaders.put(name, PBRMaterialExtensionLoader.class);
+        }
     }
     
     /**
@@ -257,6 +271,61 @@ public class CustomContentManager {
     }
 
     /**
+     * Reads the material variants of a mesh primitive, if it has any.
+     *
+     * @param primitive
+     *            The mesh primitive
+     * @param geometry
+     *            The geometry of the primitive, which already has its default material
+     * @param useVertexColors
+     *            Whether the materials should use vertex colors
+     * @throws IOException
+     *             If a material can't be read
+     */
+    void readMaterialVariants(JsonObject primitive, Geometry geometry, Mesh originalMesh, boolean useVertexColors)
+            throws IOException {
+        JsonObject extensions = primitive.getAsJsonObject("extensions");
+        JsonObject extension = extensions == null ? null
+                : extensions.getAsJsonObject(MaterialVariantsExtensionLoader.EXTENSION_NAME);
+        if (extension == null) {
+            return;
+        }
+        MaterialVariantsExtensionLoader loader = findExtensionLoader(MaterialVariantsExtensionLoader.EXTENSION_NAME,
+                MaterialVariantsExtensionLoader.class);
+        if (loader != null) {
+            loader.readVariants(gltfLoader, primitive, extension, geometry,
+                    originalMesh, useVertexColors);
+        }
+    }
+
+    /**
+     * Creates the tracks for animations of anything but the transforms and weights of nodes.
+     *
+     * @param channels
+     *            The animation channels
+     * @param tracks
+     *            Storage for the tracks
+     * @param nodes
+     *            Storage for the indices of the nodes that are affected by the tracks
+     */
+    void readAnimationPointers(List<AnimationPointerExtensionLoader.Channel> channels, List<PropertyTrack> tracks,
+            Set<Integer> nodes) {
+        AnimationPointerExtensionLoader loader = findExtensionLoader(AnimationPointerExtensionLoader.EXTENSION_NAME,
+                AnimationPointerExtensionLoader.class);
+        if (loader != null && !channels.isEmpty()) {
+            loader.readTracks(gltfLoader, this, channels, tracks, nodes);
+        }
+    }
+
+    /**
+     * Returns the loader of an extension if it has the given type, or null if there is none or a custom one.
+     */
+    <T extends ExtensionLoader> T findExtensionLoader(String extensionName, Class<T> type) {
+        ExtensionLoader loader = findExtensionLoader(extensionName);
+        return type.isInstance(loader) ? type.cast(loader) : null;
+    }
+
+    /**
      * Returns the <code>ExtensionLoader</code> for the given glTF extension name.
      * 
      * The extension name is a name like <code>KHR_texture_transform</code>. This method will first try to
@@ -285,6 +354,9 @@ public class CustomContentManager {
             Class<? extends ExtensionLoader> clz = defaultExtensionLoaders.get(extensionName);
             if (clz != null) {
                 loader = clz.getDeclaredConstructor().newInstance();
+                if (loader instanceof PBRMaterialExtensionLoader) {
+                    ((PBRMaterialExtensionLoader) loader).setExtensionName(extensionName);
+                }
                 loadedExtensionLoaders.put(extensionName, loader);
             }
         } catch (InstantiationException | IllegalAccessException | IllegalArgumentException

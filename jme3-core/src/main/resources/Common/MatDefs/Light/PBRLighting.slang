@@ -1,0 +1,126 @@
+import Common.ShaderLib.World;
+import Common.ShaderLib.VertexTransform;
+import Common.ShaderLib.PbrLighting;
+import Common.ShaderLib.TextureCoord;
+import Common.ShaderLib.Fog;
+import Common.MatDefs.Light.PbrMaterial;
+
+uniform float4 m_BaseColor;
+uniform float4 m_FogColor;
+uniform float2 m_LinearFog;
+uniform float m_ExpFog;
+uniform float m_ExpSqFog;
+uniform int m_DebugValuesMode;
+
+struct VertexInput {
+    float3 inPosition;
+    float3 inNormal;
+    float4 inTangent;
+    float2 inTexCoord;
+#ifdef SEPARATE_TEXCOORD
+    float2 inTexCoord2;
+#endif
+#if defined(VERTEX_COLOR) || defined(USE_VERTEX_COLORS_AS_SUN_INTENSITY)
+    float4 inColor;
+#endif
+};
+
+struct Varyings {
+    float3 position;
+    float3 normal;
+    float4 tangent;
+    float2 texCoord;
+#ifdef SEPARATE_TEXCOORD
+    float2 texCoord2;
+#endif
+    float4 color;
+#ifdef USE_VERTEX_COLORS_AS_SUN_INTENSITY
+    float sunIntensity;
+#endif
+};
+
+struct VertexOutput {
+    float4 position : SV_Position;
+    Varyings varyings;
+};
+
+[shader("vertex")]
+VertexOutput vertexMain(VertexInput input, VertexTransform transform) {
+    float3 position = input.inPosition;
+    float3 normal = input.inNormal;
+    float3 tangent = input.inTangent.xyz;
+    transform.deform(position, normal, tangent);
+
+    VertexOutput output;
+    output.position = transform.toClip(position);
+    output.varyings.position = transform.toWorld(position);
+    output.varyings.normal = transform.normalToWorld(normal);
+    output.varyings.tangent = float4(transform.normalToWorld(tangent), input.inTangent.w);
+    output.varyings.texCoord = input.inTexCoord;
+#ifdef SEPARATE_TEXCOORD
+    output.varyings.texCoord2 = input.inTexCoord2;
+#endif
+    output.varyings.color = m_BaseColor;
+#ifdef VERTEX_COLOR
+    output.varyings.color *= input.inColor;
+#endif
+#ifdef USE_VERTEX_COLORS_AS_SUN_INTENSITY
+    output.varyings.sunIntensity = input.inColor.r;
+#endif
+    return output;
+}
+
+float3 debugColor(PbrSurface surface, float alpha, float3 color) {
+    switch (m_DebugValuesMode) {
+        case 0: return surface.albedo;
+        case 1: return surface.normal;
+        case 2: return surface.roughness;
+        case 3: return surface.metallic;
+        case 4: return surface.occlusion;
+        case 5: return surface.emission;
+        case 6: return surface.sunExposure;
+        case 7: return alpha;
+        case 8: return surface.geometryNormal;
+        default: return color;
+    }
+}
+
+[shader("fragment")]
+float4 fragmentMain(Varyings input) : SV_Target {
+    SurfaceInput point;
+    point.position = input.position;
+    point.normal = input.normal;
+    point.tangent = input.tangent;
+    point.texCoord = TextureCoord(input.texCoord);
+#ifdef SEPARATE_TEXCOORD
+    point.texCoord2 = TextureCoord(input.texCoord2);
+#endif
+    point.color = input.color;
+#ifdef USE_VERTEX_COLORS_AS_SUN_INTENSITY
+    point.sunIntensity = input.sunIntensity;
+#endif
+
+    PbrSurface surface;
+    float alpha;
+    if (!evaluateSurface(point, surface, alpha)) {
+        discard;
+    }
+    float4 color = float4(shade(surface), alpha);
+#ifdef USE_FOG
+    float fogDistance = distance(g_CameraPosition, input.position);
+#ifdef FOG_LINEAR
+    color = fogLinear(color, m_FogColor, m_LinearFog.x, m_LinearFog.y, fogDistance);
+#endif
+#ifdef FOG_EXP
+    color = fogExponential(color, m_FogColor, m_ExpFog, fogDistance);
+#endif
+#ifdef FOG_EXPSQ
+    color = fogExponentialSquared(color, m_FogColor, m_ExpSqFog, fogDistance);
+#endif
+#endif
+#ifdef DEBUG_VALUES_MODE
+    color = float4(debugColor(surface, alpha, color.rgb),
+            m_DebugValuesMode >= 0 ? 1.0 : color.a);
+#endif
+    return color;
+}

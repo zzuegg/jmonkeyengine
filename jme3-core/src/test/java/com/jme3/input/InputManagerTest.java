@@ -36,12 +36,14 @@ import com.jme3.input.controls.AnalogListener;
 import com.jme3.input.controls.JoyAxisTrigger;
 import com.jme3.input.controls.JoyButtonTrigger;
 import com.jme3.input.controls.KeyTrigger;
+import com.jme3.input.controls.MouseAxisTrigger;
 import com.jme3.input.dummy.DummyKeyInput;
 import com.jme3.input.dummy.DummyMouseInput;
 import com.jme3.input.event.InputEvent;
 import com.jme3.input.event.JoyAxisEvent;
 import com.jme3.input.event.JoyButtonEvent;
 import com.jme3.input.event.KeyInputEvent;
+import com.jme3.input.event.MouseMotionEvent;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -65,6 +67,7 @@ public class InputManagerTest {
     private final ScriptedKeyInput keys = new ScriptedKeyInput();
     private final ScriptedJoyInput joy = new ScriptedJoyInput();
     private final List<String> actions = new ArrayList<>();
+    private final Queue<MouseMotionEvent> wheelEvents = new ArrayDeque<>();
     private InputManager inputManager;
     private TestJoystick stick;
     private float analogSum;
@@ -74,7 +77,14 @@ public class InputManagerTest {
 
     @BeforeEach
     public void setUp() {
-        MouseInput mouse = new DummyMouseInput();
+        MouseInput mouse = new DummyMouseInput() {
+            @Override
+            public void update() {
+                while (!wheelEvents.isEmpty()) {
+                    inputManager.onMouseMotionEvent(wheelEvents.remove());
+                }
+            }
+        };
         mouse.initialize();
         keys.initialize();
         inputManager = new InputManager(mouse, keys, joy, null);
@@ -96,6 +106,21 @@ public class InputManagerTest {
 
         // Sum of value * tpf over the ten frames.
         assertEquals(10 * 0.01f * 0.545f, analogSum, TOLERANCE);
+    }
+
+    @Test
+    public void slowScrollingCausesActions() {
+        inputManager.addMapping("Scroll", new MouseAxisTrigger(MouseInput.AXIS_WHEEL, false));
+        inputManager.addListener(recordAction, "Scroll");
+        inputManager.addListener(recordAnalog, "Scroll");
+
+        for (int i = 0; i < 4; i++) {
+            wheelEvents.add(new MouseMotionEvent(0, 0, 0, 0, 0, 3));
+        }
+        frame(10);
+
+        assertEquals(Arrays.asList("Scroll+", "Scroll+"), actions);
+        assertEquals(0.12f, analogSum, TOLERANCE);
     }
 
     @Test
