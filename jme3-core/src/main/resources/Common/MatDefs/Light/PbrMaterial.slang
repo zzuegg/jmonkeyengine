@@ -427,7 +427,7 @@ public bool evaluateSurface(SurfaceInput input, out PbrSurface surface, out floa
         tangent = -tangent;
     }
 #endif
-    surface = PbrSurface(input.position, normal, g_CameraPosition);
+    surface = PbrSurface(input.position, normal, getDirectionToCamera(input.position));
 #ifdef EXPLICIT_GRADIENTS
     surface.normalDx = input.normalDx;
     surface.normalDy = input.normalDy;

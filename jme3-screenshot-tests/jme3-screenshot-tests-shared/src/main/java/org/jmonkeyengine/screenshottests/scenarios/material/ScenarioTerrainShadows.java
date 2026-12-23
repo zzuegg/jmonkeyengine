@@ -143,12 +143,35 @@ public class ScenarioTerrainShadows {
 
         private Material createMaterial() {
             Material material = new Material(assetManager, definition);
-            material.setTexture("AlphaMap", load("splat/alphamap.png"));
             String[] names = {"grass", "dirt", "road"};
             for (int i = 0; i < names.length; i++) {
-                material.setTexture("AlbedoMap_" + i, load("splat/" + names[i] + ".jpg"));
-                material.setFloat("AlbedoMap_" + i + "_scale", 16);
-                material.setFloat("Metallic_" + i, 0);
+                Texture layer = load("splat/" + names[i] + ".jpg");
+                if (definition.contains("PBR")) {
+                    material.setTexture("AlbedoMap_" + i, layer);
+                    material.setFloat("AlbedoMap_" + i + "_scale", 16);
+                    material.setFloat("Metallic_" + i, 0);
+                } else if (definition.contains("Lighting")) {
+                    material.setTexture(i == 0 ? "DiffuseMap" : "DiffuseMap_" + i, layer);
+                    material.setFloat("DiffuseMap_" + i + "_scale", 16);
+                } else if (definition.contains("HeightBased")) {
+                    // The middle of each region is as high as the end of the one before.
+                    material.setTexture("region" + (i + 1) + "ColorMap", layer);
+                    material.setVector3("region" + (i + 1), new Vector3f(5 * i - 10, 5 * i - 5, 8));
+                    material.setTexture("region4ColorMap", layer);
+                    material.setVector3("region4", new Vector3f(5, 10, 8));
+                } else {
+                    material.setTexture("Tex" + (i + 1), layer);
+                    material.setFloat("Tex" + (i + 1) + "Scale", 16);
+                }
+            }
+            if (definition.contains("HeightBased")) {
+                material.setFloat("terrainSize", SIZE);
+                material.setTexture("slopeColorMap", load("Rock2/rock.jpg"));
+                material.setFloat("slopeTileFactor", 8);
+            } else {
+                String name = definition.contains("Lighting") || definition.contains("PBR")
+                        ? "AlphaMap" : "Alpha";
+                material.setTexture(name, load("splat/alphamap.png"));
             }
             return material;
         }

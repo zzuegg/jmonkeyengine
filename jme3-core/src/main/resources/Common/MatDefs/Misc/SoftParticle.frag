@@ -28,7 +28,7 @@ void main(){
     if (color.a <= 0.01)
         discard;
 
-    vec4 c = vec4(1.0,1.0,1.0,1.0);//color;
+    vec4 c = color;
     #ifdef USE_TEXTURE
         #ifdef POINT_SPRITE
             vec2 uv = mix(texCoord.xy, texCoord.zw, gl_PointCoord.xy);
