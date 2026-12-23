@@ -191,6 +191,10 @@ public class Menu extends Popup {
             arrived();
             Runnable enter = () -> {
                 waiting = null;
+                if (item.getRoot() == null) {
+                    // The program has taken it out while it was waiting.
+                    return;
+                }
                 input().setFocus(item, false);
                 action.run();
             };
@@ -207,10 +211,10 @@ public class Menu extends Popup {
         });
     }
 
-    /** The pointer is in this menu, so the one around it has nothing to wait for. */
+    /** The pointer is in this menu, so those around it have nothing to wait for. */
     private void arrived() {
-        if (parentMenu != null) {
-            parentMenu.waiting = null;
+        for (Menu around = parentMenu; around != null; around = around.parentMenu) {
+            around.waiting = null;
         }
     }
 
@@ -291,10 +295,29 @@ public class Menu extends Popup {
         }
     }
 
+    private static boolean isForMenus(int keyCode) {
+        switch (keyCode) {
+            case KeyInput.KEY_UP:
+            case KeyInput.KEY_DOWN:
+            case KeyInput.KEY_LEFT:
+            case KeyInput.KEY_RIGHT:
+            case KeyInput.KEY_TAB:
+            case KeyInput.KEY_RETURN:
+            case KeyInput.KEY_NUMPADENTER:
+            case KeyInput.KEY_SPACE:
+            case KeyInput.KEY_ESCAPE:
+                return true;
+            default:
+                return false;
+        }
+    }
+
     private void key(KeyEvent e) {
-        // The keyboard decides now, and not where the pointer was going.
-        waiting = null;
-        arrived();
+        if (isForMenus(e.getKeyCode())) {
+            // The keyboard decides now, and not where the pointer was going.
+            waiting = null;
+            arrived();
+        }
         if (e.getKeyCode() == KeyInput.KEY_LEFT && parentMenu != null) {
             e.consume();
             close();

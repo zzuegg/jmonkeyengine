@@ -197,4 +197,49 @@ public class SubmenuTest {
         panel.update(40);
         assertTrue(light.isOpen(), "The mouse must not take over again");
     }
+
+    @Test
+    public void testOtherKeysChangeNothing() {
+        glide(item(menu, 1), 0.7f, 3);
+        panel.key(KeyInput.KEY_LCONTROL);
+        panel.update(20);
+        assertTrue(item(menu, 1).hasState("focus"));
+        assertFalse(light.isOpen());
+    }
+
+    @Test
+    public void testJumpOverTheSecondMenu() {
+        menu.close();
+        Menu third = new Menu().add("One", () -> { }).add("Two", () -> { }).add("Three", () -> { });
+        Menu second = new Menu().addMenu("More", third);
+        menu = new Menu().addMenu("First", second).add("Below the first one", () -> { });
+        menu.openAt(panel.getRoot().getElements().get(0), 20, 60);
+        panel.update(2);
+        go(item(menu, 0), 0.5f);
+        panel.update(2);
+        glide(item(second, 0), 0.5f, 3);
+        panel.update(2);
+        glide(item(menu, 0), 0.5f, 3);
+        glide(item(menu, 1), 0.8f, 3);
+        assertTrue(third.isOpen());
+        go(item(third, 2), 0.2f);
+        panel.update(40);
+        assertTrue(second.isOpen() && third.isOpen(), "The mouse is in the third menu");
+    }
+
+    @Test
+    public void testItemTakenOutWhileItWaits() {
+        menu.close();
+        menu = new Menu().addMenu("Light", light).addMenu("Shape with a long name", shape);
+        menu.openAt(panel.getRoot().getElements().get(0), 100, 100);
+        panel.update(2);
+        go(item(menu, 0), 0.5f);
+        panel.update(2);
+        glide(item(menu, 1), 0.7f, 3);
+        assertTrue(light.isOpen());
+        item(menu, 1).removeFromParent();
+        panel.update(30);
+        assertFalse(shape.isOpen());
+        assertTrue(menu.isOpen());
+    }
 }
