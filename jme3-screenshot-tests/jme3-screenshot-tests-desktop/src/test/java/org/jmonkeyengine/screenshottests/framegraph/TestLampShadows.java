@@ -87,6 +87,8 @@ class TestLampShadows {
     private static final int WIDTH = 640;
     private static final int HEIGHT = 360;
     private static final String PHONG = "Common/MatDefs/Light/Lighting.j3md";
+    /** After this many frames without a change, all parts of the maps are there. */
+    private static final int SETTLE = 60;
     private static final String PBR = "Common/MatDefs/Light/PBRLighting.j3md";
 
     private FrameGraph graph;
@@ -94,6 +96,11 @@ class TestLampShadows {
     private Camera camera;
     private Node root;
     private String matDef = PBR;
+    /** The middle of the places on the ground that are watched. */
+    private float middle;
+    /** Whether to wait until the visible parts of the maps are finer. */
+    private boolean tiled;
+    private boolean reversedDepth;
 
     private Geometry add(SimpleApplication app, Mesh mesh, ColorRGBA color, float x, float y, float z) {
         Material material = new Material(app.getAssetManager(), matDef);
@@ -213,7 +220,7 @@ class TestLampShadows {
         // Nothing is in its light, so reading its map by mistake would look like light.
         SpotLight important = new SpotLight(new Vector3f(0f, 50f, 0f), Vector3f.UNIT_Y, 500f, ColorRGBA.Black, 0.4f,
                 0.5f);
-        int perView = change == null ? 2 : 3;
+        int perView = (change == null ? 2 : 3) + (tiled ? SETTLE : 0);
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         List<Vector3f[]> views = new ArrayList<>();
         for (int i = 0; i < 6; i++) {
@@ -233,6 +240,9 @@ class TestLampShadows {
                     change.accept(false);
                 }
             });
+            for (int j = 0; tiled && j < SETTLE; j++) {
+                steps.add(app -> { });
+            }
             if (change != null) {
                 steps.add(app -> {
                     change.accept(true);
@@ -241,12 +251,19 @@ class TestLampShadows {
                 });
             }
         }
-        List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+        List<HdrRenderer.Frame> frames = new ArrayList<>();
+        int[] next = {0};
+        HdrRenderer.render(WIDTH, HEIGHT, app -> {
             if (!slang) {
                 withoutSlang(app);
             }
             setUp(app, lighting);
             shadows.setLampRadius(0f);
+            // For edges that are as sharp as those of the rays.
+            shadows.setDetail(tiled ? 4f : 1f);
+            // Lamps only get finer parts if their whole maps are too coarse.
+            shadows.setMaxFaceSize(tiled ? 128 : 1024);
+            graph.setReversedDepth(reversedDepth);
             addRoom(app);
             if (change != null) {
                 shadows.setFacesPerFrame(1);
@@ -254,15 +271,23 @@ class TestLampShadows {
                 root.addLight(important);
             }
             root.addLight(light);
-        }, steps);
+        }, steps, frame -> {
+            int index = next[0]++ % perView;
+            if (index == 0) {
+                frames.add(frame);
+            } else if (index == perView - 1) {
+                frames.add(frame);
+                assertTrue(!tiled || shadows.getTileCount() > 20, "tiles: " + shadows.getTileCount());
+            }
+        });
         int dark = 0;
         int lit = 0;
         int wrong = 0;
         int corners = 0;
         double cornerLight = 0;
         for (int i = 0; i < views.size(); i++) {
-            HdrRenderer.Frame full = frames.get(i * perView);
-            HdrRenderer.Frame frame = frames.get((i + 1) * perView - 1);
+            HdrRenderer.Frame full = frames.get(i * 2);
+            HdrRenderer.Frame frame = frames.get(i * 2 + 1);
             HdrRenderer.Frame errors = new HdrRenderer.Frame(WIDTH, HEIGHT);
             Vector3f eye = views.get(i)[0];
             look(eye.x, eye.y, eye.z, views.get(i)[1].x, views.get(i)[1].y, views.get(i)[1].z);
@@ -334,6 +359,24 @@ class TestLampShadows {
         assertTrue(wrong < (dark + lit) * 0.0002, "wrong pixels: " + wrong);
     }
 
+    /** The finer parts of the maps must show the same as whole maps. */
+    @Test
+    void finerPartsAreInTheRightPlace() throws Exception {
+        tiled = true;
+        ColorRGBA color = ColorRGBA.White.mult(20f);
+        Vector3f down = new Vector3f(0.3f, -1f, 0.2f).normalizeLocal();
+        for (boolean slang : new boolean[]{true, false}) {
+            String name = slang ? "-slang" : "";
+            comparePlaces("tiles-point" + name, new ForwardPlusLighting(), slang, new PointLight(POSITION, color, 30f),
+                    POSITION);
+            comparePlaces("tiles-spot" + name, new ForwardPlusLighting(), slang,
+                    new SpotLight(POSITION, down, 30f, color, 0.6f, 0.7f), POSITION);
+        }
+        comparePlaces("tiles-deferred", new DeferredLighting(), true, new PointLight(POSITION, color, 30f), POSITION);
+        reversedDepth = true;
+        comparePlaces("tiles-reversed", new DeferredLighting(), true, new PointLight(POSITION, color, 30f), POSITION);
+    }
+
     private static final Vector3f POSITION = new Vector3f(0.1f, 0.2f, -0.1f);
 
     @Test
@@ -369,7 +412,6 @@ class TestLampShadows {
         }
     }
 
-    /** Several lamps in a hall with columns. */
     /**
      * A lamp has moved, but its map is rendered later. Until then its shadows must be those
      * of the old place, without places where surfaces shadow themselves.
@@ -590,11 +632,13 @@ class TestLampShadows {
     /**
      * Follows the light at places on the ground.
      *
+     * @param begin the first frame that counts
      * @return the average unsteady change at the edges of shadows, and the largest change
      *     between two frames, how much more frames with new maps change, and how many
      *     these are
      */
-    private double[] measureMotion(String name, int frames, float reach, Consumer<Integer> motion) throws Exception {
+    private double[] measureMotion(String name, int begin, int frames, float reach, Consumer<Integer> motion)
+            throws Exception {
         int size = 200;
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         for (int i = 0; i < frames; i++) {
@@ -608,15 +652,18 @@ class TestLampShadows {
             if (index % 20 == 0) {
                 frame.saveUnchecked("lamp-shadows-" + name + "-" + index, 1f);
             }
-            faces[index] = shadows.getRenderedFaces();
+            faces[index] = shadows.getRenderedFaces() + shadows.getRenderedTiles();
             float[] values = new float[size * size];
             for (int i = 0; i < values.length; i++) {
-                Vector3f screen = camera.getScreenCoordinates(new Vector3f((i % size / (float) size - 0.5f) * reach,
+                Vector3f screen = camera.getScreenCoordinates(new Vector3f((i % size / (float) size - 0.5f) * reach + middle,
                         0f, (i / size / (float) size - 0.5f) * reach));
                 float x = screen.x - 0.5f;
                 float y = screen.y - 0.5f;
                 int left = (int) x;
                 int bottom = (int) y;
+                if (index < begin && !(x >= 0f && y >= 0f && x < WIDTH - 1 && y < HEIGHT - 1)) {
+                    continue;
+                }
                 float low = FastMath.interpolateLinear(x - left, frame.get(left, bottom, 1),
                         frame.get(left + 1, bottom, 1));
                 float high = FastMath.interpolateLinear(x - left, frame.get(left, bottom + 1, 1),
@@ -635,7 +682,7 @@ class TestLampShadows {
             samples.add(averages);
         });
         float brightest = 0f;
-        for (float v : samples.get(0)) {
+        for (float v : samples.get(begin)) {
             brightest = Math.max(brightest, v);
         }
         double flicker = 0;
@@ -647,11 +694,11 @@ class TestLampShadows {
             double sum = 0;
             float min = Float.MAX_VALUE;
             float max = 0f;
-            for (int f = 0; f < frames; f++) {
+            for (int f = begin; f < frames; f++) {
                 float v = samples.get(f)[i] / brightest;
                 min = Math.min(min, v);
                 max = Math.max(max, v);
-                if (f > 0) {
+                if (f > begin) {
                     double change = Math.abs(v - samples.get(f - 1)[i] / brightest);
                     sum += change;
                     perFrame[f] += change;
@@ -663,7 +710,7 @@ class TestLampShadows {
             }
             if (max - min > 0.02f) {
                 edges++;
-                flicker += sum - Math.abs(samples.get(frames - 1)[i] - samples.get(0)[i]) / brightest;
+                flicker += sum - Math.abs(samples.get(frames - 1)[i] - samples.get(begin)[i]) / brightest;
             }
         }
         flicker /= edges;
@@ -671,7 +718,7 @@ class TestLampShadows {
         StringBuilder redrawn = new StringBuilder();
         int count = 0;
         double worst = 0;
-        for (int f = 2; f < frames - 1; f++) {
+        for (int f = begin + 2; f < frames - 1; f++) {
             if (faces[f] > 0) {
                 count++;
                 worst = Math.max(worst, perFrame[f] / (perFrame[f - 1] + perFrame[f + 1]) * 2);
@@ -687,7 +734,15 @@ class TestLampShadows {
     /** The resolution changes several times on the way. */
     @Test
     void shadowsDoNotPopWhenTheCameraComesCloser() throws Exception {
-        double[] result = measureMotion("closer", 160, 3f, frame -> {
+        comeCloser(false);
+        comeCloser(true);
+    }
+
+    private void comeCloser(boolean tiled) throws Exception {
+        double[] result = measureMotion(tiled ? "closer-tiles" : "closer", 0, 160, 3f, frame -> {
+            shadows.setTiled(tiled);
+            shadows.setMaxFaceSize(tiled ? 256 : 1024);
+            shadows.setDetail(tiled ? 2f : 1f);
             float distance = 28f * FastMath.pow(0.988f, frame);
             look(0f, distance * 0.8f, distance * 0.6f, 0f, 0f, 0f);
             ((PointLight) root.getLocalLightList().get(0)).setRadius(8f);
@@ -697,9 +752,96 @@ class TestLampShadows {
         assertTrue(result[2] < 2.0, "a new resolution is visible: " + result[2]);
     }
 
+    /** New ground comes into view all the time, and finds its parts of the maps in time. */
+    @Test
+    void shadowsStayCalmWhenTheCameraPasses() throws Exception {
+        // The edge of the shadow of a ball.
+        middle = 1.65f;
+        double[] result = measureMotion("passing", SETTLE, 260, 0.7f, frame -> {
+            shadows.setMaxFaceSize(256);
+            float x = 1.85f - 0.002f * Math.max(0, frame - SETTLE);
+            look(x, 1f, 0.8f, x, 0f, 0f);
+        });
+        assertTrue(result[1] < 0.03, "largest change " + result[1]);
+        assertTrue(result[2] < 1.5, "new parts are visible: " + result[2]);
+        assertTrue(result[3] >= 5, "no new parts: " + result[3]);
+    }
+
+    /** Finer parts of a place that comes into view must not pop in, if the lamp has others already. */
+    @Test
+    void shadowsStayCalmAfterTheCameraTurns() throws Exception {
+        middle = 1.65f;
+        int turned = SETTLE + 8;
+        int[] before = {0};
+        double[] result = measureMotion("turning", turned, turned + 60, 0.7f, frame -> {
+            shadows.setMaxFaceSize(256);
+            float angle = FastMath.HALF_PI * Math.max(0f, 1f - Math.max(0, frame - SETTLE) / 8f);
+            before[0] = frame == SETTLE ? shadows.getTileCount() : before[0];
+            look(1.65f, 1f, 0.8f, 1.65f - 1.28f * FastMath.sin(angle), 0f, 0.8f - 0.8f * FastMath.cos(angle));
+        });
+        assertTrue(before[0] > 5, "no parts before: " + before[0]);
+        assertTrue(result[3] >= 1, "no new parts: " + result[3]);
+        assertTrue(result[1] < 0.03, "largest change " + result[1]);
+    }
+
+    /** Close to the ground, whole maps are much too coarse for a lamp. */
+    @Test
+    void finerPartsMakeShadowsSharper() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        steps.add(app -> {
+            // Hard shadows, because parts are not needed for those that are very soft.
+            shadows.setLampRadius(0f);
+            look(1.3f, 0.15f, 0.65f, 1.3f, 0f, 0.4f);
+            shadows.setTiled(false);
+            shadows.setMapSize(16384);
+            shadows.setMaxFaceSize(4096);
+            shadows.setDetail(4f);
+        });
+        steps.add(app -> {
+            shadows.setMapSize(4096);
+            shadows.setMaxFaceSize(1024);
+            shadows.setDetail(1f);
+        });
+        steps.add(app -> shadows.setTiled(true));
+        for (int i = 0; i < 160; i++) {
+            steps.add(app -> { });
+        }
+        steps.add(app -> {
+            shadows.setFacesPerFrame(10000);
+            shadows.refresh();
+        });
+        List<HdrRenderer.Frame> frames = new ArrayList<>();
+        int[] next = {0};
+        int[] rendered = {0};
+        HdrRenderer.render(WIDTH, HEIGHT, this::setUpLamp, steps, frame -> {
+            int index = next[0]++;
+            if (index < 2 || index >= steps.size() - 20) {
+                frames.add(frame);
+                rendered[0] += index > 2 && index < steps.size() - 1 ? shadows.getRenderedTiles() : 0;
+            }
+        });
+        HdrRenderer.Frame last = frames.get(frames.size() - 2);
+        frames.get(0).save("lamp-shadows-parts-reference", 1f);
+        frames.get(1).save("lamp-shadows-parts-none", 1f);
+        last.save("lamp-shadows-parts", 1f);
+        double before = getDifference(frames.get(1), frames.get(0));
+        double after = getDifference(last, frames.get(0));
+        double change = 0;
+        for (int i = 3; i < frames.size() - 1; i++) {
+            for (int j = 1; j < last.rgba.length; j += 4) {
+                change = Math.max(change, Math.abs(frames.get(i).rgba[j] - frames.get(i - 1).rgba[j]));
+            }
+        }
+        System.out.printf("measure finer parts: difference %.5f, without %.5f, change of a still picture %.4f, "
+                + "%d parts, %d rendered again%n", after, before, change, shadows.getTileCount(), rendered[0]);
+        assertTrue(after < before * 0.5, "difference " + after + ", without finer parts " + before);
+        assertTrue(change < 0.01, "a still picture changes: " + change);
+        assertArrayEquals(frames.get(frames.size() - 1).rgba, last.rgba, "kept parts differ from new ones");
+    }
+
     @Test
     void shadowsMoveSteadilyWithTheLamp() throws Exception {
-        double[] result = measureMotion("moving-lamp", 40, 3f, frame -> {
+        double[] result = measureMotion("moving-lamp", 0, 40, 3f, frame -> {
             look(0f, 4f, 3f, 0f, 0f, 0f);
             ((PointLight) root.getLocalLightList().get(0)).setPosition(
                     new Vector3f(frame * 0.0005f, 3f, frame * 0.0003f));
@@ -710,12 +852,20 @@ class TestLampShadows {
 
     @Test
     void shadowsMoveSteadilyWithObjects() throws Exception {
-        double[] result = measureMotion("moving-object", 40, 3f, frame -> {
-            look(0f, 4f, 3f, 0f, 0f, 0f);
-            root.getChild(1).move(0.0007f, 0f, 0.0004f);
-        });
-        assertTrue(result[0] < 0.03, "flicker " + result[0]);
-        assertTrue(result[1] < 0.15, "largest change " + result[1]);
+        for (boolean close : new boolean[]{false, true}) {
+            middle = close ? 1.25f : 0f;
+            String name = "moving-object" + (close ? "-close" : "");
+            double[] result = measureMotion(name, 0, 120, close ? 1f : 3f, frame -> {
+                if (close) {
+                    look(middle, 1f, 0.8f, middle, 0f, 0f);
+                } else {
+                    look(0f, 4f, 3f, 0f, 0f, 0f);
+                }
+                root.getChild(1).move(0.0007f, 0f, 0.0004f);
+            });
+            assertTrue(result[0] < 0.03, "flicker " + result[0]);
+            assertTrue(result[1] < 0.15, "largest change " + result[1]);
+        }
     }
 
     /** Maps that are kept must give exactly the same picture as new ones. */
@@ -848,7 +998,7 @@ class TestLampShadows {
             });
         }
         // Then all catch up.
-        for (int i = 0; i < 40; i++) {
+        for (int i = 0; i < 160; i++) {
             steps.add(app -> { });
         }
         steps.add(app -> {
@@ -861,7 +1011,7 @@ class TestLampShadows {
         int[] next = {0};
         HdrRenderer.render(WIDTH, HEIGHT, this::setUpManyLamps, steps, frame -> {
             int index = next[0]++;
-            if (index == 0 || index == 25 || index >= 65) {
+            if (index == 0 || index == 25 || index >= 185) {
                 frame.saveUnchecked("lamp-shadows-hundred-" + index, 1f);
                 kept.add(frame);
             }

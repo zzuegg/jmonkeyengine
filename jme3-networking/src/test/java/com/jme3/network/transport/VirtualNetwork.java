@@ -194,7 +194,7 @@ final class VirtualNetwork {
     /** A server that records what it hears. */
     static final class TestServer implements ServerCore.Listener {
 
-        final InetSocketAddress address = address(1, 5000);
+        final InetSocketAddress address;
         final List<TransportConnection> connections = new ArrayList<>();
         final List<String> reasons = new ArrayList<>();
         final Map<Integer, List<byte[]>> messages = new HashMap<>();
@@ -206,6 +206,11 @@ final class VirtualNetwork {
         private final List<Runnable> tasks = new ArrayList<>();
 
         TestServer(VirtualNetwork network, TransportSettings settings) {
+            this(network, settings, 1);
+        }
+
+        TestServer(VirtualNetwork network, TransportSettings settings, int host) {
+            this.address = address(host, 5000);
             this.network = network;
             this.settings = settings;
             this.core = new ServerCore(settings, this);
@@ -290,9 +295,10 @@ final class VirtualNetwork {
         private final VirtualNetwork network;
 
         TestClient(VirtualNetwork network, TransportSettings settings, InetSocketAddress address,
-                InetSocketAddress server) {
+                InetSocketAddress... servers) {
             this.network = network;
-            this.core = new ClientCore(settings, server, this);
+            this.core = new ClientCore(settings, this);
+            core.connect(java.util.Arrays.asList(servers));
             this.node = network.add(address, core);
         }
 

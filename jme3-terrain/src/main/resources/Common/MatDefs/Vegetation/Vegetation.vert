@@ -1,3 +1,4 @@
+// VisibilityBuffer places plants with a copy of this in Common/ShaderLib/Visibility.slang. Change both.
 #import "Common/ShaderLib/GLSLCompat.glsllib"
 // Plants are always instanced.
 #ifndef INSTANCING

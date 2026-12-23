@@ -32,9 +32,12 @@
 package com.jme3.renderer.framegraph;
 
 import com.jme3.light.Light;
+import java.util.Collections;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * The shadow maps of point and spot lights, published as {@link FrameKeys#LAMP_SHADOWS}.
@@ -51,6 +54,9 @@ public final class LampShadowMaps {
     private final FrameTexture map;
     private final Map<Light, float[]> records;
     private final Set<Light> changed;
+    private Map<Light, float[]> tiles = Collections.emptyMap();
+    private Supplier<float[]> tileTable = () -> null;
+    private Consumer<FrameGraphBuilder> observer;
 
     /**
      * Describes shadow maps.
@@ -98,6 +104,53 @@ public final class LampShadowMaps {
      */
     public boolean isChanged(Light light) {
         return changed.contains(light);
+    }
+
+    /**
+     * Adds finer maps for parts of the faces, in the layout of LampShadows.glsllib.
+     *
+     * @param tiles a multiple of {@value #RECORD_LENGTH} values for lights that have such
+     *     parts, updated together with the records (not null, alias created)
+     * @param tileTable returns the finer parts of each part, or null if there are none (not
+     *     null, alias created)
+     * @param observer adds passes to a graph that find out which parts are visible, once the
+     *     depth of the scene is known (not null, alias created)
+     */
+    public void setTiles(Map<Light, float[]> tiles, Supplier<float[]> tileTable, Consumer<FrameGraphBuilder> observer) {
+        this.tiles = Objects.requireNonNull(tiles, "tiles");
+        this.tileTable = Objects.requireNonNull(tileTable, "tile table");
+        this.observer = Objects.requireNonNull(observer, "observer");
+    }
+
+    /**
+     * Returns what shaders need to find the finer parts of the maps of a light.
+     *
+     * @param light the light (not null)
+     * @return a multiple of {@value #RECORD_LENGTH} values (do not modify), or null
+     */
+    public float[] getTiles(Light light) {
+        return tiles.get(light);
+    }
+
+    /**
+     * Returns the table of all finer parts.
+     *
+     * @return four values for each part (do not modify), or null if there are none
+     */
+    public float[] getTileTable() {
+        return tileTable.get();
+    }
+
+    /**
+     * Finds out which parts of the maps are visible. Techniques that light the scene call this
+     * after they have published {@link FrameKeys#SCENE_DEPTH}.
+     *
+     * @param builder the builder of the technique (not null)
+     */
+    public void observe(FrameGraphBuilder builder) {
+        if (observer != null) {
+            observer.accept(builder);
+        }
     }
 
     /**
