@@ -34,7 +34,9 @@ package com.jme3.texture;
 import com.jme3.anim.crowd.JointBounds;
 import com.jme3.bounding.BoundingVolume;
 import com.jme3.material.MatParamOverride;
+import com.jme3.material.Material;
 import com.jme3.math.FastMath;
+import com.jme3.math.Matrix3f;
 import com.jme3.math.Matrix4f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
@@ -152,6 +154,25 @@ final class TextureDetail {
             }
         }
         return Float.POSITIVE_INFINITY;
+    }
+
+    /**
+     * Calculates how much a material enlarges the texture coordinates of one of its
+     * textures.
+     *
+     * @param name the name of the parameter with the texture
+     * @return the factor, or 1 if the material doesn't transform the texture
+     */
+    static float getScale(Material material, String name) {
+        if (!Boolean.TRUE.equals(material.getParamValue("UseTextureTransforms"))) {
+            return 1f;
+        }
+        Object value = material.getParamValue(name + "Transform");
+        if (!(value instanceof Matrix3f)) {
+            return 1f;
+        }
+        Matrix3f matrix = (Matrix3f) value;
+        return FastMath.sqrt(Math.abs(matrix.get(0, 0) * matrix.get(1, 1) - matrix.get(0, 1) * matrix.get(1, 0)));
     }
 
     private static float getMaxScale(Geometry geometry) {

@@ -220,6 +220,7 @@ public final class ReflectionResolver {
         temporal.setVector3("PreviousForward", previous.direction.clone());
         temporal.setBoolean("HistoryValid", valid);
         temporal.setVector2("JitterChange", previous.getJitterChange(camera, original));
+        earlier.setFloat("DistanceShift", PreviousCamera.getDistanceShift(camera));
         earlier.setBoolean("HistoryValid", valid);
         earlier.setVector2("JitterChange", previous.getJitterChange(camera, original));
         previous.set(camera, original, context.getFrame());

@@ -44,6 +44,7 @@ import com.jme3.material.MatParamOverride;
 import com.jme3.material.Material;
 import com.jme3.material.MaterialDef;
 import com.jme3.math.FastMath;
+import com.jme3.math.Matrix3f;
 import com.jme3.math.Matrix4f;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
@@ -654,6 +655,15 @@ public class TextureStreamerTest {
         Quad repeated = new Quad(1f, 1f);
         repeated.scaleTextureCoordinates(new Vector2f(4f, 4f));
         assertEquals(4f, TextureDetail.getTexCoordsPerUnit(repeated), 0.0001f);
+
+        Material material = geometry.getMaterial();
+        material.getMaterialDef().addMaterialParam(VarType.Boolean, "UseTextureTransforms", null);
+        material.getMaterialDef().addMaterialParam(VarType.Matrix3, "MapTransform", null);
+        material.setParam("MapTransform", new Matrix3f(0f, 0.5f, 3f, -0.5f, 0f, 1f, 0f, 0f, 1f));
+        assertEquals(1f, TextureDetail.getScale(material, "Map"));
+        material.setBoolean("UseTextureTransforms", true);
+        assertEquals(0.5f, TextureDetail.getScale(material, "Map"), 0.0001f);
+        assertEquals(1f, TextureDetail.getScale(material, "OtherMap"));
 
         camera.setParallelProjection(true);
         camera.setFrustum(1f, 100f, -5f, 5f, 5f, -5f);
