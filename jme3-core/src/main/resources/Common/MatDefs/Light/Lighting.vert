@@ -9,6 +9,12 @@
     #import "Common/ShaderLib/BlinnPhongLighting.glsllib"    
 #endif
 
+// The fragment shader turns the normal map into view space, because some vertices may have no tangents.
+// Old hardware has too few varyings for that. Must be the same in Lighting.frag.
+#if defined(NORMALMAP) && !defined(VERTEX_LIGHTING) && defined(MESH_VARYINGS) && __VERSION__ >= 130
+    #define LIGHT_IN_VIEW_SPACE
+#endif
+
 // fog - jayfella
 #ifdef USE_FOG
     varying float fogDistance;
@@ -47,12 +53,11 @@ varying vec3 lightVec;
 #ifndef VERTEX_LIGHTING
   attribute vec4 inTangent;
 
-  #ifndef NORMALMAP
+  #if !defined(NORMALMAP) || defined(LIGHT_IN_VIEW_SPACE)
     varying vec3 vNormal;
   #endif  
-  #if defined(NORMALMAP) && defined(MESH_VARYINGS)
-    // The normal in view space and 1 if there are no tangents, else 0.
-    varying vec4 vMeshNormal;
+  #ifdef LIGHT_IN_VIEW_SPACE
+    varying vec4 vTangent;
   #endif
   varying vec3 vViewDir;
   varying vec4 vLightDir;
@@ -161,23 +166,23 @@ void main(){
         side = 1.0;
      }
      mat3 tbnMat = mat3(wvTangent, cross(tbnNormal, wvTangent) * side, tbnNormal);
-     #if defined(NORMALMAP) && defined(MESH_VARYINGS)
-        vMeshNormal = vec4(0.0);
-        if (!hasTangents) {
-            // The lighting stays in view space and uses the normal of the mesh.
-            vMeshNormal = vec4(wvNormal, 1.0);
-            tbnMat = mat3(1.0);
-        }
-     #endif
    #endif
  
    #if defined(NORMALMAP) && !defined(VERTEX_LIGHTING)
-     vViewDir  = toCamera * tbnMat;    
+     #ifdef LIGHT_IN_VIEW_SPACE
+         vNormal = wvNormal;
+         vTangent = vec4(TransformNormal(modelSpaceTan), inTangent.w);
+         vViewDir = toCamera;
+     #else
+         vViewDir = toCamera * tbnMat;
+     #endif
      #if (defined(PARALLAXMAP) || (defined(NORMALMAP_PARALLAX) && defined(NORMALMAP))) 
-         vViewDirPrlx = hasTangents ? vViewDir : vec3(0.0, 0.0, 1.0);
+         vViewDirPrlx = hasTangents ? toCamera * tbnMat : vec3(0.0, 0.0, 1.0);
      #endif
      lightComputeDir(wvPosition, lightColor.w, wvLightPos, vLightDir, lightVec);
-     vLightDir.xyz = (vLightDir.xyz * tbnMat).xyz;
+     #ifndef LIGHT_IN_VIEW_SPACE
+         vLightDir.xyz = (vLightDir.xyz * tbnMat).xyz;
+     #endif
    #elif !defined(VERTEX_LIGHTING)
      vNormal = wvNormal;
      vViewDir = viewDir;

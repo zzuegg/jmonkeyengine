@@ -21,6 +21,12 @@
     uniform vec3 m_HSVOffset;
 #endif
 
+// Definitions of games may use this file with a vertex shader of their own, without MESH_VARYINGS.
+// Must be the same in Lighting.vert.
+#if defined(NORMALMAP) && !defined(VERTEX_LIGHTING) && defined(MESH_VARYINGS) && __VERSION__ >= 130
+    #define LIGHT_IN_VIEW_SPACE
+#endif
+
 varying vec2 texCoord;
 #ifdef SEPARATE_TEXCOORD
   varying vec2 texCoord2;
@@ -62,9 +68,9 @@ varying vec3 SpecularSum;
   
 #ifdef NORMALMAP
   uniform sampler2D m_NormalMap;   
-  // Definitions of games may use this file with a vertex shader of their own, without the define.
-  #if defined(MESH_VARYINGS) && !defined(VERTEX_LIGHTING)
-    varying vec4 vMeshNormal;
+  #ifdef LIGHT_IN_VIEW_SPACE
+    varying vec3 vNormal;
+    varying vec4 vTangent;
   #endif
 #else
   varying vec3 vNormal;
@@ -162,9 +168,16 @@ void main(){
       #ifdef LATC
         normal.z = sqrt(1.0 - (normal.x * normal.x) - (normal.y * normal.y));
       #endif      
-      #ifdef MESH_VARYINGS
-        if (vMeshNormal.w > 0.5) {
-            normal = normalize(vMeshNormal.xyz);
+      #ifdef LIGHT_IN_VIEW_SPACE
+        vec3 meshNormal = normalize(vNormal);
+        vec3 tangent = vTangent.xyz - meshNormal * dot(vTangent.xyz, meshNormal);
+        // Large objects have short tangents.
+        float tangentLength = length(tangent);
+        if (tangentLength > 0.0001 * length(vTangent.xyz)) {
+            tangent /= tangentLength;
+            normal = mat3(tangent, cross(meshNormal, tangent) * vTangent.w, meshNormal) * normal;
+        } else {
+            normal = meshNormal;
         }
       #endif
     #elif !defined(VERTEX_LIGHTING)
