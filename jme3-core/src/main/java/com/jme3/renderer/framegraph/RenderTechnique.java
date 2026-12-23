@@ -133,6 +133,8 @@ public abstract class RenderTechnique implements Savable {
 
     private boolean enabled = true;
     FrameGraph graph;
+    /** The graph this was removed from, until that graph has cleaned it up. */
+    FrameGraph cleanupOwner;
     boolean initialized;
 
     /**

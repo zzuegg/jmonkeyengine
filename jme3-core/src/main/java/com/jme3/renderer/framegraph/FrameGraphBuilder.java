@@ -146,7 +146,7 @@ public final class FrameGraphBuilder {
      * @return the new pass
      */
     public FramePass addPass(String name) {
-        FramePass pass = new FramePass(name, owner);
+        FramePass pass = new FramePass(name, owner, graph);
         passes.add(pass);
         return pass;
     }
@@ -304,6 +304,11 @@ public final class FrameGraphBuilder {
      * Returns the color the image of the scene should start with: the background
      * color of the view port, or transparent if the view port is drawn on top of
      * another one.
+     * <p>
+     * In the second case the finished image is blended over the output by its alpha.
+     * Objects that are transparent themselves let more of the other view port through
+     * than with the default pipeline, and materials that write an alpha below 1
+     * become see-through.
      *
      * @return the color, which follows later changes (not null)
      */

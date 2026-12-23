@@ -135,12 +135,14 @@ public final class FramePass {
 
     final String name;
     final String owner;
+    private final FrameGraph graph;
     final List<Access> accesses = new ArrayList<>(4);
     PassExecutor executor;
     boolean keep;
     BooleanSupplier condition;
 
     private Material material;
+    private FrameGraph.BoundTextures boundTextures;
     private final List<TextureBinding> textureBindings = new ArrayList<>(4);
     private final List<ParamBinding> paramBindings = new ArrayList<>(4);
 
@@ -148,9 +150,10 @@ public final class FramePass {
     boolean rendersToOutput;
     final FrameBuffer[] frameBuffers = new FrameBuffer[2];
 
-    FramePass(String name, String owner) {
+    FramePass(String name, String owner, FrameGraph graph) {
         this.name = Objects.requireNonNull(name, "name");
         this.owner = owner;
+        this.graph = graph;
     }
 
     public String getName() {
@@ -192,7 +195,8 @@ public final class FramePass {
      *
      * @param texture the texture to render to (not null)
      * @param clearColor the color to start with. Later changes to this instance are
-     *     picked up. (not null, alias created)
+     *     picked up. Use {@link FrameGraphBuilder#getClearColor()} for the image of
+     *     the scene. (not null, alias created)
      * @return this pass
      */
     public FramePass write(FrameTexture texture, ColorRGBA clearColor) {
@@ -270,6 +274,7 @@ public final class FramePass {
      */
     public FramePass fullscreen(Material material) {
         this.material = Objects.requireNonNull(material, "material");
+        boundTextures = graph.getBoundTextures(material);
         disableDepth(material);
         return execute(context -> {
             applyBindings(context);
@@ -279,7 +284,8 @@ public final class FramePass {
 
     /**
      * Reads a texture through a parameter of the material given to
-     * {@link #fullscreen(Material)}.
+     * {@link #fullscreen(Material)}. In passes that share the material and do not
+     * bind the parameter, it is not set.
      *
      * @param param the name of the material parameter (not null)
      * @param texture the texture to read (not null)
@@ -289,12 +295,17 @@ public final class FramePass {
         requireMaterialParam(param);
         read(texture);
         textureBindings.add(new TextureBinding(param, texture));
+        if (!boundTextures.params.contains(param)) {
+            boundTextures.params.add(param);
+        }
         return this;
     }
 
     /**
      * Sets a parameter of the material given to {@link #fullscreen(Material)} each
-     * time this pass runs. This allows several passes to share a material.
+     * time this pass runs. This allows several passes to share a material. All of
+     * them should then set the parameter, because the value stays until it is set
+     * again.
      *
      * @param param the name of the material parameter (not null)
      * @param value the value (not null, alias created)
@@ -325,7 +336,22 @@ public final class FramePass {
         }
     }
 
+    private boolean bindsTexture(String param) {
+        for (int i = 0; i < textureBindings.size(); i++) {
+            if (textureBindings.get(i).param.equals(param)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void applyBindings(PassContext context) {
+        for (int i = 0; i < boundTextures.params.size(); i++) {
+            String param = boundTextures.params.get(i);
+            if (!bindsTexture(param) && material.getParam(param) != null) {
+                material.clearParam(param);
+            }
+        }
         for (int i = 0; i < textureBindings.size(); i++) {
             TextureBinding binding = textureBindings.get(i);
             material.setTexture(binding.param, context.getTexture(binding.texture));

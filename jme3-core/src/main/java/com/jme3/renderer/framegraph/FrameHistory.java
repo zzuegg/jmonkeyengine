@@ -58,11 +58,24 @@ public final class FrameHistory {
         final TextureDesc desc;
         final Texture2D[] textures = new Texture2D[2];
         long lastWritten = -2;
+        private boolean uploaded;
 
         Storage(TextureDesc desc, boolean swaps) {
             this.desc = desc;
             textures[0] = TransientPool.createTexture(desc);
             textures[1] = swaps ? TransientPool.createTexture(desc) : textures[0];
+        }
+
+        /**
+         * Notices when the renderer has lost its textures, for example because the
+         * display was restarted.
+         */
+        void checkContents() {
+            boolean exists = textures[0].getImage().getId() != -1;
+            if (uploaded && !exists) {
+                lastWritten = -2;
+            }
+            uploaded = exists;
         }
 
         boolean swaps() {

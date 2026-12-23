@@ -61,6 +61,7 @@ import com.jme3.util.SafeArrayList;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -79,7 +80,8 @@ import java.util.WeakHashMap;
  * {@link com.jme3.post.FilterPostProcessor}, and run after the last slot.
  * <p>
  * One graph can be used by several view ports. It must only be changed on the render
- * thread.
+ * thread. When a graph is no longer used, call {@link #cleanup(RenderManager)} to free
+ * its textures.
  *
  * @see RenderSlots
  * @see RenderTechnique
@@ -88,6 +90,14 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
 
     /** After this many frames without rendering a view port, its textures are freed. */
     private static final int MAX_IDLE_FRAMES = 120;
+
+    /**
+     * The texture parameters that passes have bound to a material. A pass clears the
+     * ones it does not bind itself, so that it never sees a texture of another pass.
+     */
+    static final class BoundTextures {
+        final List<String> params = new ArrayList<>(4);
+    }
 
     private static final class Slot {
         final RenderSlot slot;
@@ -106,8 +116,10 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
     private Format colorFormat = Format.RGBA16F;
     private Format depthFormat = Format.Depth;
     private float renderScale = 1f;
+    private boolean depthOutput;
 
-    private final Map<ViewPort, GraphInstance> instances = new WeakHashMap<>();
+    private final Map<ViewPort, GraphInstance> instances = new IdentityHashMap<>();
+    private final Map<Material, BoundTextures> boundTextures = new WeakHashMap<>();
     /** One pool for each level of view ports that are rendered while rendering another. */
     private final List<TransientPool> pools = new ArrayList<>(1);
     private final List<RenderTechnique> removed = new ArrayList<>();
@@ -317,7 +329,11 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
         }
         for (RenderTechnique t : choice) {
             t.graph = this;
-            removed.remove(t);
+            if (t.cleanupOwner != null) {
+                // Still initialized, so there is nothing to clean up after all.
+                t.cleanupOwner.removed.remove(t);
+                t.cleanupOwner = null;
+            }
         }
         return choice;
     }
@@ -326,6 +342,7 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
         technique.graph = null;
         if (technique.initialized && !removed.contains(technique)) {
             removed.add(technique);
+            technique.cleanupOwner = this;
         }
     }
 
@@ -388,6 +405,23 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
 
     public float getRenderScale() {
         return renderScale;
+    }
+
+    /**
+     * Makes the depth of the scene available in the output of the view port, for
+     * another view port that draws over this one without clearing the depth. Costs
+     * a copy when effects are active. View ports with scene processors always do
+     * this.
+     *
+     * @param depthOutput true to write the depth (default is false)
+     */
+    public void setDepthOutput(boolean depthOutput) {
+        this.depthOutput = depthOutput;
+        invalidate();
+    }
+
+    public boolean isDepthOutput() {
+        return depthOutput;
     }
 
     int getRenderWidth(int outputWidth) {
@@ -473,12 +507,21 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
         }
     }
 
-    private void updateTechniques(RenderManager rm) {
+    BoundTextures getBoundTextures(Material material) {
+        return boundTextures.computeIfAbsent(material, m -> new BoundTextures());
+    }
+
+    private void cleanupRemoved(RenderManager rm) {
         for (RenderTechnique t : removed) {
             t.initialized = false;
+            t.cleanupOwner = null;
             t.cleanup(rm);
         }
         removed.clear();
+    }
+
+    private void updateTechniques(RenderManager rm) {
+        cleanupRemoved(rm);
         if (!choicesChanged) {
             return;
         }
@@ -498,6 +541,8 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
             }
         }
         choicesChanged = false;
+        // The choices can have changed after this frame was built.
+        invalidate();
     }
 
     void updateCamera(Camera camera, int width, int height, long frame) {
@@ -688,11 +733,7 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
                 }
             }
         }
-        for (RenderTechnique t : removed) {
-            t.initialized = false;
-            t.cleanup(rm);
-        }
-        removed.clear();
+        cleanupRemoved(rm);
         presentMaterial = null;
         choicesChanged = true;
     }
@@ -721,6 +762,7 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
         oc.write(colorFormat, "colorFormat", Format.RGBA16F);
         oc.write(depthFormat, "depthFormat", Format.Depth);
         oc.write(renderScale, "renderScale", 1f);
+        oc.write(depthOutput, "depthOutput", false);
         String[] names = new String[slots.size()];
         for (int i = 0; i < names.length; i++) {
             Slot s = slots.get(i);
@@ -740,6 +782,7 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
         colorFormat = ic.readEnum("colorFormat", Format.class, Format.RGBA16F);
         depthFormat = ic.readEnum("depthFormat", Format.class, Format.Depth);
         renderScale = ic.readFloat("renderScale", 1f);
+        depthOutput = ic.readBoolean("depthOutput", false);
         String[] names = ic.readStringArray("slots", new String[0]);
         slots.clear();
         for (int i = 0; i < names.length; i++) {

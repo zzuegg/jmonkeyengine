@@ -46,6 +46,7 @@ import com.jme3.renderer.framegraph.FramePass.Usage;
 import com.jme3.renderer.framegraph.FrameTexture.Kind;
 import com.jme3.texture.FrameBuffer;
 import com.jme3.texture.FrameBuffer.FrameBufferTarget;
+import com.jme3.texture.Image.Format;
 import com.jme3.texture.Texture2D;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -83,7 +84,7 @@ final class GraphInstance {
         boolean clearColor;
         boolean keepDepth;
 
-        void set(ViewPort vp, FrameBuffer output) {
+        void set(ViewPort vp, FrameBuffer output, boolean depthOutput) {
             Camera cam = vp.getCamera();
             int w = vp.getRenderTargetWidth();
             int h = vp.getRenderTargetHeight();
@@ -93,7 +94,7 @@ final class GraphInstance {
             hasDepth = output == null || output.getDepthTarget() != null;
             clearColor = vp.isClearColor();
             // Scene processors and overlays may depth test against the scene.
-            keepDepth = hasDepth && !vp.getProcessors().isEmpty();
+            keepDepth = hasDepth && (depthOutput || !vp.getProcessors().isEmpty());
         }
 
         boolean matches(Target t) {
@@ -140,16 +141,18 @@ final class GraphInstance {
      */
     void update(ViewPort vp) {
         idleFrames = 0;
-        newTarget.set(vp, vp.getOutputFrameBuffer());
+        newTarget.set(vp, vp.getOutputFrameBuffer(), graph.isDepthOutput());
         if (target != null && compiledVersion == graph.getVersion() && target.matches(newTarget)) {
             return;
         }
+        // Techniques may invalidate the graph again while it is built.
+        long version = graph.getVersion();
         FrameGraphBuilder builder = graph.build(vp, newTarget.areaWidth, newTarget.areaHeight);
 
         TransientPool.Plan oldPlan = plan;
         releasePasses();
         Target t = new Target();
-        t.set(vp, vp.getOutputFrameBuffer());
+        t.set(vp, vp.getOutputFrameBuffer(), graph.isDepthOutput());
         try {
             compile(builder, t);
         } catch (RuntimeException e) {
@@ -166,7 +169,7 @@ final class GraphInstance {
         target = t;
         renderWidth = graph.getRenderWidth(t.areaWidth);
         renderHeight = graph.getRenderHeight(t.areaHeight);
-        compiledVersion = graph.getVersion();
+        compiledVersion = version;
     }
 
     private void compile(FrameGraphBuilder builder, Target t) {
@@ -179,7 +182,7 @@ final class GraphInstance {
         Set<FrameHistory> usedHistories = new HashSet<>();
         List<FramePass> live = cull(all, color, depth, usedHistories);
 
-        if (!renderDirectly(live, color, depth, t)) {
+        if (!renderDirectly(live, color, depth, t, builder.getClearColor())) {
             live.add(createPresentPass(builder, color, depth, t));
         }
         assignHistories(builder, usedHistories);
@@ -267,7 +270,7 @@ final class GraphInstance {
                 }
                 live.add(pass);
                 for (Access access : pass.accesses) {
-                    if (access.isTarget() && access.load != LoadOp.LOAD) {
+                    if (access.isTarget() && access.load != LoadOp.LOAD && pass.condition == null) {
                         needed.remove(access.texture);
                     }
                 }
@@ -295,7 +298,7 @@ final class GraphInstance {
      * @return false if the image has to be copied to the output
      */
     private static boolean renderDirectly(List<FramePass> live, FrameTexture color, FrameTexture keptDepth,
-            Target t) {
+            Target t, ColorRGBA viewPortColor) {
         if (color.kind != Kind.TRANSIENT
                 || color.getWidth() != t.areaWidth || color.getHeight() != t.areaHeight) {
             return false;
@@ -323,9 +326,13 @@ final class GraphInstance {
                     || depthAccess == null && !pass.isFullscreen()) {
                 return false;
             }
-            if (direct.isEmpty() && !t.clearColor && colorAccess.load != LoadOp.CLEAR) {
-                // Has to be blended with what is already in the output.
-                return false;
+            if (direct.isEmpty()) {
+                // The output is cleared as the view port asks, so the pass must want the same.
+                boolean sameClear = colorAccess.load == LoadOp.CLEAR
+                        ? colorAccess.clearColor == viewPortColor : t.clearColor;
+                if (!sameClear) {
+                    return false;
+                }
             }
             if (depthAccess != null) {
                 if (!t.hasDepth || depthAccess.texture.kind != Kind.TRANSIENT
@@ -359,7 +366,7 @@ final class GraphInstance {
     private FramePass createPresentPass(FrameGraphBuilder builder, FrameTexture color, FrameTexture depth,
             Target t) {
         Material material = graph.getPresentMaterial();
-        FramePass pass = new FramePass("Present", "the frame graph");
+        FramePass pass = new FramePass("Present", "the frame graph", graph);
         pass.rendersToOutput = true;
         pass.read(color);
         if (depth != null) {
@@ -497,6 +504,9 @@ final class GraphInstance {
         AppProfiler profiler = rm.getProfiler();
         int parity = (int) (frame & 1);
         boolean outputCleared = false;
+        for (int i = 0; i < liveHistories.size(); i++) {
+            liveHistories.get(i).storage.checkContents();
+        }
         for (int i = 0; i < passes.size(); i++) {
             FramePass pass = passes.get(i);
             if (pass.condition != null && !pass.condition.getAsBoolean() && hasContents(pass)) {
@@ -552,8 +562,13 @@ final class GraphInstance {
         context.height = frameBuffer.getHeight();
         renderer.setFrameBuffer(frameBuffer);
         rm.setCamera(renderCamera, false, context.width, context.height);
+        clear(renderer, pass);
+    }
+
+    private static void clear(Renderer renderer, FramePass pass) {
         boolean clearColor = false;
         boolean clearDepth = false;
+        boolean clearStencil = false;
         for (int i = 0; i < pass.accesses.size(); i++) {
             Access access = pass.accesses.get(i);
             if (access.load == LoadOp.CLEAR) {
@@ -562,11 +577,12 @@ final class GraphInstance {
                     clearColor = true;
                 } else {
                     clearDepth = true;
+                    clearStencil = access.texture.desc.getFormat() == Format.Depth24Stencil8;
                 }
             }
         }
         if (clearColor || clearDepth) {
-            renderer.clearBuffers(clearColor, clearDepth, false);
+            renderer.clearBuffers(clearColor, clearDepth, clearStencil);
         }
     }
 
@@ -589,22 +605,7 @@ final class GraphInstance {
             }
             return;
         }
-        boolean clearColor = false;
-        boolean clearDepth = false;
-        for (int i = 0; i < pass.accesses.size(); i++) {
-            Access access = pass.accesses.get(i);
-            if (access.load == LoadOp.CLEAR) {
-                if (access.usage == Usage.COLOR_TARGET) {
-                    renderer.setBackgroundColor(access.clearColor);
-                    clearColor = true;
-                } else {
-                    clearDepth = true;
-                }
-            }
-        }
-        if (clearColor || clearDepth) {
-            renderer.clearBuffers(clearColor, clearDepth, false);
-        }
+        clear(renderer, pass);
     }
 
     // ------------------------------------------------------------------ dispose

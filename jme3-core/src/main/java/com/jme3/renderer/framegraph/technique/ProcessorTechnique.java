@@ -45,11 +45,12 @@ import com.jme3.renderer.framegraph.FrameKeys;
 import com.jme3.renderer.framegraph.FrameTexture;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
+import com.jme3.texture.FrameBuffer;
 import java.io.IOException;
 import java.util.Objects;
 
 /**
- * Runs an existing scene processor inside a slot, instead of after the whole graph.
+ * Runs an existing scene processor that draws over the scene inside a slot, instead of after the whole graph.
  * This is the way to use the shadow renderers of the engine together with bloom or
  * tone mapping, because the shadows are then applied before those effects:
  * <pre>
@@ -60,7 +61,9 @@ import java.util.Objects;
  * Use {@link RenderSlots#REFLECTIONS} or a custom slot after
  * {@link RenderSlots#LIGHTING}, since the processor draws over the lit scene. The
  * processor must not be added to the view port as well. It belongs to one view port,
- * so the graph cannot be shared between view ports.
+ * so the graph cannot be shared between view ports. Processors that replace the output
+ * of the view port, such as {@link com.jme3.post.FilterPostProcessor}, are not
+ * supported here.
  */
 public class ProcessorTechnique extends RenderTechnique {
 
@@ -102,6 +105,7 @@ public class ProcessorTechnique extends RenderTechnique {
         }
         int w = vp.getRenderTargetWidth();
         int h = vp.getRenderTargetHeight();
+        FrameBuffer output = vp.getOutputFrameBuffer();
         if (!processor.isInitialized()) {
             processor.initialize(renderManager, vp);
         } else if (w != width || h != height) {
@@ -112,6 +116,10 @@ public class ProcessorTechnique extends RenderTechnique {
         height = h;
         processor.setProfiler(renderManager.getProfiler());
         processor.preFrame(tpf);
+        if (vp.getOutputFrameBuffer() != output) {
+            throw new IllegalStateException(processor.getClass().getSimpleName() + " renders the scene to its"
+                    + " own frame buffer, so it cannot run in a slot. Add it to the view port instead.");
+        }
     }
 
     @Override

@@ -44,12 +44,15 @@ import com.jme3.asset.DesktopAssetManager;
 import com.jme3.export.binary.BinaryExporter;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
+import com.jme3.post.Filter;
+import com.jme3.post.FilterPostProcessor;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.technique.BucketSky;
 import com.jme3.renderer.framegraph.technique.ForwardLighting;
+import com.jme3.renderer.framegraph.technique.ProcessorTechnique;
 import com.jme3.system.NullRenderer;
 import com.jme3.texture.FrameBuffer;
 import com.jme3.texture.Image.Format;
@@ -498,5 +501,134 @@ class FrameGraphTest {
                 .write(b.createTexture("B", COLOR), ColorRGBA.Blue)
                 .execute(ctx -> { })));
         assertMessage("different colors");
+    }
+
+    @Test
+    void techniqueSwappedDuringAFrameIsUsedInTheNextOne() {
+        TestTechnique second = effect("Second");
+        TestTechnique first = new TestTechnique(effect("First")::build) {
+            @Override
+            protected void preFrame(ViewPort viewPort, float tpf) {
+                graph.setTechnique(RenderSlots.BLOOM, second);
+            }
+        };
+        graph.setTechnique(RenderSlots.BLOOM, first);
+        render();
+        render();
+        assertEquals(Arrays.asList("First", "Second"), log);
+        assertEquals(1, first.cleaned);
+    }
+
+    @Test
+    void passesThatShareAMaterialDoNotSeeEachOthersTextures() {
+        Material material = new Material(assetManager, "Common/MatDefs/FrameGraph/Present.j3md");
+        boolean[] bindDepth = {true};
+        TestTechnique technique = new TestTechnique(b -> {
+            FrameTexture out = b.createTexture("Out", COLOR);
+            FramePass pass = b.addPass("P").write(out).fullscreen(material)
+                    .texture("Texture", b.get(FrameKeys.SCENE_COLOR));
+            if (bindDepth[0]) {
+                pass.texture("DepthTexture", b.get(FrameKeys.SCENE_DEPTH));
+            }
+            b.publish(FrameKeys.SCENE_COLOR, out);
+        });
+        graph.setTechnique(RenderSlots.EFFECTS, technique);
+        render();
+        assertTrue(material.getParam("DepthTexture") != null);
+        bindDepth[0] = false;
+        technique.invalidate();
+        render();
+        assertNull(material.getParam("DepthTexture"));
+    }
+
+    @Test
+    void keptTexturesAreRenderedAgainAfterADisplayRestart() {
+        FrameTexture[] table = new FrameTexture[1];
+        graph.setTechnique(RenderSlots.EFFECTS, new TestTechnique(b -> {
+            table[0] = b.createPersistentTexture("Table", TextureDesc.fixed(Format.RGBA16F, 64, 16));
+            b.addPass("Table").write(table[0]).keep().onlyIf(() -> false).execute(ctx -> log.add("Table"));
+        }));
+        render();
+        table[0].physical[0].getImage().setId(7);
+        render();
+        assertEquals(1, log.size());
+        table[0].physical[0].getImage().resetObject();
+        render();
+        render();
+        assertEquals(2, log.size());
+    }
+
+    @Test
+    void conditionalPassDoesNotMakeAnEarlierOneUnused() {
+        graph.setTechnique(RenderSlots.EFFECTS, new TestTechnique(b -> {
+            FrameTexture table = b.createPersistentTexture("Table", TextureDesc.fixed(Format.RGBA16F, 64, 16));
+            FrameTexture out = b.createTexture("Out", COLOR);
+            b.addPass("Day").write(table).execute(ctx -> log.add("Day"));
+            b.addPass("Night").write(table).onlyIf(() -> false).execute(ctx -> log.add("Night"));
+            b.addPass("Use").read(table).write(out).execute(ctx -> log.add("Use"));
+            b.publish(FrameKeys.SCENE_COLOR, out);
+        }));
+        render();
+        render();
+        assertEquals(Arrays.asList("Day", "Night", "Use", "Day", "Use"), log);
+    }
+
+    @Test
+    void ownClearColorIsNotReplacedByTheOneOfTheViewPort() {
+        graph.setTechnique(RenderSlots.SKY, null);
+        graph.setTechnique(RenderSlots.TRANSPARENCY, null);
+        graph.setTechnique(RenderSlots.LIGHTING, new TestTechnique(b -> {
+            FrameTexture out = b.createTexture("Out", COLOR);
+            FrameTexture depth = b.createTexture("Depth", TextureDesc.screen(Format.Depth));
+            b.addPass("P").write(out, ColorRGBA.Red).clearDepth(depth).execute(ctx -> { });
+            b.publish(FrameKeys.SCENE_COLOR, out);
+        }));
+        render();
+        assertEquals(Arrays.asList("P", "Present"), passNames());
+    }
+
+    @Test
+    void depthOutputIsCopiedOnRequest() {
+        graph.setTechnique(RenderSlots.EFFECTS, effect("E"));
+        render();
+        FramePass present = graph.findInstance(viewPort).getPasses().get(4);
+        assertEquals(1, present.getAccesses().size());
+        graph.setDepthOutput(true);
+        render();
+        present = graph.findInstance(viewPort).getPasses().get(4);
+        assertEquals(2, present.getAccesses().size());
+    }
+
+    @Test
+    void techniqueCanMoveToAnotherGraph() {
+        TestTechnique technique = effect("E");
+        graph.setTechnique(RenderSlots.EFFECTS, technique);
+        render();
+        FrameGraph other = new FrameGraph(assetManager);
+        graph.removeTechnique(technique);
+        other.setTechnique(RenderSlots.EFFECTS, technique);
+        render();
+        assertEquals(0, technique.cleaned);
+        assertEquals(1, technique.initialized);
+    }
+
+    @Test
+    void filterPostProcessorIsRejectedInASlot() {
+        FilterPostProcessor fpp = new FilterPostProcessor(assetManager);
+        fpp.addFilter(new ComposeLikeFilter());
+        graph.setTechnique(RenderSlots.EFFECTS, new ProcessorTechnique(fpp));
+        String message = assertThrows(IllegalStateException.class, this::render).getMessage();
+        assertTrue(message.contains("Add it to the view port instead"), message);
+    }
+
+    private static class ComposeLikeFilter extends Filter {
+        @Override
+        protected void initFilter(AssetManager manager, RenderManager rm, ViewPort vp, int w, int h) {
+        }
+
+        @Override
+        protected Material getMaterial() {
+            return null;
+        }
     }
 }
