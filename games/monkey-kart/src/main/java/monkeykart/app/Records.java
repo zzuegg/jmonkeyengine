@@ -70,6 +70,14 @@ public final class Records {
         values.setProperty(name, Float.toString(value));
     }
 
+    public String text(String name, String otherwise) {
+        return values.getProperty(name, otherwise);
+    }
+
+    public void setText(String name, String text) {
+        values.setProperty(name, text);
+    }
+
     public float musicVolume() {
         return number("music", 0f, 1f, 0.7f);
     }

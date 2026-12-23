@@ -304,6 +304,17 @@ public class SyncClientService extends AbstractClientService
     }
 
     /**
+     * Returns how long ago the last news from the server came. More than half a
+     * second means that the server stands still or the connection has trouble.
+     *
+     * @return the time in seconds at the last call of {@link #update()}, or 0
+     *     before the first news
+     */
+    public double getSilence() {
+        return newestSequence == 0 ? 0 : Math.max(0, lastTime - newestTickTime);
+    }
+
+    /**
      * Returns the part of the updates that got lost lately.
      *
      * @return the part, from 0 to 1

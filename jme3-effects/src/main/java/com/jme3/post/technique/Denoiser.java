@@ -72,6 +72,7 @@ public final class Denoiser {
 
     private final String name;
     private final int maxFrames;
+    private final boolean hasLargeValues;
     private final MotionVectors motion = new MotionVectors();
     private Material temporal;
     private Material filter;
@@ -85,11 +86,26 @@ public final class Denoiser {
      *     longer to follow slow changes. (at least 1)
      */
     public Denoiser(String name, int maxFrames) {
+        this(name, maxFrames, false);
+    }
+
+    /**
+     * Creates a denoiser for values that may be larger than 1. Only their average has to be
+     * between 0 and 1. This happens if few samples stand for many, and count more to make up
+     * for that.
+     *
+     * @param name the beginning of the names of its passes and textures, unique within the
+     *     technique (not null)
+     * @param maxFrames how many frames are averaged at most (at least 1)
+     * @param hasLargeValues true if values can be larger than 1. This needs more memory.
+     */
+    public Denoiser(String name, int maxFrames, boolean hasLargeValues) {
         if (maxFrames < 1) {
             throw new IllegalArgumentException("maxFrames must be at least 1: " + maxFrames);
         }
         this.name = name;
         this.maxFrames = maxFrames;
+        this.hasLargeValues = hasLargeValues;
     }
 
     /**
@@ -124,9 +140,10 @@ public final class Denoiser {
      * @return the smooth values (not null)
      */
     public FrameTexture build(FrameGraphBuilder builder, FrameTexture noisy, FrameHistory surface) {
+        Format format = hasLargeValues ? Format.RGBA16F : Format.RGBA8;
         FrameHistory average = builder.createHistory(name + " average", TextureDesc.screen(Format.RGBA16F));
-        FrameHistory length = builder.createHistory(name + " length", TextureDesc.screen(Format.R16F));
-        FrameHistory recent = builder.createHistory(name + " recent", TextureDesc.screen(Format.RGBA8));
+        FrameHistory length = builder.createHistory(name + " length", TextureDesc.screen(hasLargeValues ? Format.RG16F : Format.R16F));
+        FrameHistory recent = builder.createHistory(name + " recent", TextureDesc.screen(format));
         PreviousCamera previous = new PreviousCamera();
         builder.addPass(name + " settings").keep().execute(context -> update(context, previous,
                 context.isHistoryValid(average) && context.isHistoryValid(surface)));
@@ -146,7 +163,7 @@ public final class Denoiser {
 
         FrameTexture result = average.current();
         for (int i = 0; i < FILTER_PASSES; i++) {
-            FrameTexture smoother = builder.createTexture(name + " filter " + i, TextureDesc.screen(Format.RGBA8));
+            FrameTexture smoother = builder.createTexture(name + " filter " + i, TextureDesc.screen(format));
             builder.addPass(name + " filter " + i).write(smoother).fullscreen(filter)
                     .texture("Signal", result)
                     .texture("Length", length.current())

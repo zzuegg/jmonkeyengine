@@ -82,7 +82,10 @@ import java.util.logging.Logger;
 
 /**
  * Shows the properties of something and lets the user change them. The values
- * are read in every frame, so changes from elsewhere show at once. Style sheets
+ * are read in every frame, so changes from elsewhere show at once. If a setter
+ * throws an exception, it is logged, and the old value shows again, in a text
+ * field once it loses the keyboard. An undo step whose setter throws counts as
+ * undone. Style sheets
  * call it "property-panel", and what is in it "property-section",
  * "section-title" and "property".
  */
@@ -101,6 +104,13 @@ public class PropertyPanel extends UiElement {
         private Class<?> widget;
         /** The row that shows it. */
         private UiElement row;
+        private final String name;
+        /** Whether a setter has failed in this change, because a drag would fill the log. */
+        private boolean failed;
+
+        Shared(String name) {
+            this.name = name;
+        }
 
         T get() {
             return getters.get(getters.size() - 1).get();
@@ -124,7 +134,30 @@ public class PropertyPanel extends UiElement {
 
         void restore(List<Object> states) {
             for (int i = 0; i < restorers.size(); i++) {
-                restorers.get(i).accept(states.get(i));
+                set(restorers.get(i), states.get(i));
+            }
+        }
+
+        /** Undoes or redoes, which is a change of its own. */
+        void undo(List<Object> states) {
+            failed = false;
+            restore(states);
+            failed = false;
+        }
+
+        void setAll(T value) {
+            setters.forEach(setter -> set(setter, value));
+        }
+
+        /** Many setters throw if they don't like a value. This must not stop the application, or skip other objects. */
+        private <V> void set(Consumer<V> setter, V value) {
+            try {
+                setter.accept(value);
+            } catch (RuntimeException ex) {
+                if (!failed) {
+                    failed = true;
+                    LOGGER.log(Level.WARNING, "Cannot set \"" + name + "\" to " + value, ex);
+                }
             }
         }
     }
@@ -155,6 +188,11 @@ public class PropertyPanel extends UiElement {
             @Override
             public int hashCode() {
                 return angles.hashCode();
+            }
+
+            @Override
+            public String toString() {
+                return angles + " degrees";
             }
         }
 
@@ -275,7 +313,8 @@ public class PropertyPanel extends UiElement {
         if (assets == null) {
             throw new IllegalStateException("The panel needs a library to choose assets from");
         }
-        return row(name, bind(name, AssetField.class, () -> new AssetField(assets, kind, getter.get()), getter, setter));
+        return row(name, bind(name, AssetField.class, () -> new AssetField(assets, kind, getter.get()), getter,
+                setter));
     }
 
     /**
@@ -339,7 +378,7 @@ public class PropertyPanel extends UiElement {
         }
         if (shared != null && properties.isEmpty()) {
             // Nothing is known about an element of the application, so it can only be for one object.
-            Shared<?> element = new Shared<>();
+            Shared<?> element = new Shared<>(name);
             element.row = row;
             shared.put(unique(sectionTitle + '/' + name + "/element"), element);
         }
@@ -405,18 +444,18 @@ public class PropertyPanel extends UiElement {
         if (shared != null) {
             String key = unique(sectionTitle + '/' + name + '/' + pending.size());
             if (pass == 0) {
-                property = new Shared<>();
+                property = new Shared<>(name);
                 shared.put(key, property);
             } else {
                 property = (Shared<T>) shared.get(key);
                 if (property == null || property.getters.size() != pass || property.widget != type) {
                     // Another object before does not have it.
-                    property = new Shared<>();
+                    property = new Shared<>(name);
                 }
             }
         }
         if (property == null) {
-            property = new Shared<>();
+            property = new Shared<>(name);
         }
         property.widget = type;
         property.getters.add(getter);
@@ -458,17 +497,18 @@ public class PropertyPanel extends UiElement {
             action.run();
             if (h != null) {
                 // The setter can have refused the value.
-                h.changed(name, widget, before, property.save(), property::restore);
+                h.changed(name, widget, before, property.save(), property::undo);
             }
         };
         Runnable finish = () -> {
             first.set(null);
+            property.failed = false;
             if (h != null) {
                 h.finish();
             }
         };
         widget.bind(source, value -> {
-            change.accept(() -> property.setters.forEach(set -> set.accept(value)));
+            change.accept(() -> property.setAll(value));
             if (atOnce) {
                 finish.run();
             }
@@ -526,7 +566,8 @@ public class PropertyPanel extends UiElement {
     }
 
     /**
-     * Adds a choice between the constants of an enum.
+     * Adds a choice between the constants of an enum. MEDIUM shows as "Medium",
+     * unless the enum has a toString method of its own.
      *
      * @param <E> the enum
      * @param name the name
@@ -535,7 +576,11 @@ public class PropertyPanel extends UiElement {
      * @return this panel
      */
     public <E extends Enum<E>> PropertyPanel choice(String name, Supplier<E> getter, Consumer<E> setter) {
-        return row(name, this.<E, Dropdown<E>>bind(name, Dropdown.class, () -> Dropdown.of(getter.get()), getter, setter));
+        return row(name, this.<E, Dropdown<E>>bind(name, Dropdown.class, () -> {
+            E value = getter.get();
+            return new Dropdown<>(Arrays.asList(value.getDeclaringClass().getEnumConstants()), value,
+                    PropertyPanel::textOf);
+        }, getter, setter));
     }
 
     /**
@@ -845,8 +890,24 @@ public class PropertyPanel extends UiElement {
     private void enumeration(Object o, String name, Method get, Method set) {
         List<Object> options = Arrays.asList(get.getReturnType().getEnumConstants());
         row(name, this.<Object, Dropdown<Object>>bind(name, Dropdown.class,
-                () -> new Dropdown<>(options, call(o, get), Object::toString), () -> call(o, get),
+                () -> new Dropdown<>(options, call(o, get), PropertyPanel::textOf), () -> call(o, get),
                 v -> call(o, set, v)));
+    }
+
+    /** Makes a text from an enum constant: CAST_AND_RECEIVE and CastAndReceive become "Cast and receive". */
+    static String textOf(Object constant) {
+        String text = String.valueOf(constant);
+        if (!(constant instanceof Enum) || !text.equals(((Enum<?>) constant).name())) {
+            return text;
+        }
+        if (Character.isLowerCase(text.charAt(0))) {
+            // A name with a spelling of its own, such as sRGB.
+            return text;
+        }
+        if (!text.equals(text.toUpperCase(Locale.ROOT))) {
+            return words(text).replace("_ ", " ").replace('_', ' ');
+        }
+        return text.charAt(0) + text.substring(1).toLowerCase(Locale.ROOT).replace('_', ' ');
     }
 
     /** Turns "SpotRange" into "Spot range". */

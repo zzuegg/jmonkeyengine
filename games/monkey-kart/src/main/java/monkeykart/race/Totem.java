@@ -149,4 +149,28 @@ public final class Totem extends Creature {
         position.y = track.roadHeight(distance, side);
         race.emit(RaceEvent.Type.CREATURE_KNOCKED, null, null, position, 1f);
     }
+
+    @Override
+    public void save(CreatureState state) {
+        super.save(state);
+        state.mood = away ? 2 : down >= 0f ? 1 : 0;
+        state.a = Math.max(0f, down);
+    }
+
+    @Override
+    public void load(CreatureState state) {
+        away = state.mood == 2;
+        down = state.mood == 1 ? state.a : -1f;
+        if (down >= 0f) {
+            super.load(state);
+        }
+    }
+
+    @Override
+    void follow(Race race) {
+        if (!away && down < 0f) {
+            hop = (int) FastMath.floor(race.beat() / BEATS);
+            place(race.beat());
+        }
+    }
 }

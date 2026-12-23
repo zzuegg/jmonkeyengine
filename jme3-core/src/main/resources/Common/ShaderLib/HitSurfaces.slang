@@ -27,8 +27,10 @@ public static const uint UNSHADED = 1;
 public static const uint PHONG = 2;
 static const uint PACKED = 4;
 static const uint VERTEX_COLOR = 8;
-/** The back looks like the front. */
+/** The back can be seen too. */
 public static const uint TWO_SIDED = 16;
+/** The back has a normal of its own. Otherwise it is lit as if it was the front. */
+static const uint TWO_NORMALS = 32;
 
 struct HitObject {
     /** Where the vertex numbers of the triangles start in m_HitGeometry. */
@@ -177,6 +179,11 @@ public struct HitSurface {
     /** What is reflected from the front where not metallic (F0). */
     public float reflectance;
     public float3 emission;
+
+    /** Tells whether the back is lit as if it was the front, as many materials do it. */
+    public bool isBackLitAsFront() {
+        return (flags & (TWO_SIDED | TWO_NORMALS)) == TWO_SIDED;
+    }
 }
 
 /**

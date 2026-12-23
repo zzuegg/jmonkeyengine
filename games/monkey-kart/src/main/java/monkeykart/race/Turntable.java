@@ -88,11 +88,28 @@ public final class Turntable {
         return rateIn(race.stage()) > 0f ? 1 : -1;
     }
 
-    void step(Race race, float dt) {
-        float wanted = rateIn(race.stage());
-        rate += FastMath.clamp(wanted - rate, -INERTIA * dt, INERTIA * dt);
+    /**
+     * Turns it to where it is at a time. It only depends on when the laps began, so that everybody gets the same.
+     *
+     * @param stage the lap that the leader is in
+     * @param stageStart when each lap began, from index 1
+     */
+    void turnTo(float clock, int stage, float[] stageStart) {
+        double turned = phase;
+        double speed = firstRate;
+        for (int lap = 1; lap <= stage && stageStart[lap] <= clock; lap++) {
+            float end = lap < stage ? Math.min(clock, stageStart[lap + 1]) : clock;
+            double time = end - stageStart[lap];
+            double missing = rateIn(lap) - speed;
+            double change = Math.signum(missing) * INERTIA;
+            double changing = Math.min(time, Math.abs(missing) / INERTIA);
+            turned += speed * changing + 0.5 * change * changing * changing;
+            speed += change * changing;
+            turned += speed * (time - changing);
+        }
+        rate = (float) speed;
         // Without a limit the number would lose its precision.
-        angle = FastMath.normalize(angle + rate * dt, -FastMath.PI, FastMath.PI);
+        angle = (float) (turned - Math.rint(turned / (2 * Math.PI)) * 2 * Math.PI);
     }
 
     /** @return whether there is something of it to stand on at a place of the road */

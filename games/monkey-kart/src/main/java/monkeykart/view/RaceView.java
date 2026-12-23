@@ -229,10 +229,12 @@ public final class RaceView {
         bursts.put(emitter, 0.8f);
     }
 
-    /** @param progress how far the time is into the next step of the race, from 0 to 1 */
-    public void update(float tpf, float progress) {
+    /**
+     * @param ahead the seconds since the last step of the race, by which everything moves on
+     * @param timeAhead the same for what follows the time or the music
+     */
+    public void update(float tpf, float ahead, float timeAhead) {
         time += tpf;
-        float ahead = progress * Race.STEP;
         for (KartView kart : karts) {
             Kart hooked = kart.kart().hooked;
             kart.update(tpf, ahead, hooked == null ? null : position(hooked));
@@ -252,13 +254,13 @@ public final class RaceView {
         updateBridges(tpf);
         updateMangoes();
         for (CreatureView creature : creatures) {
-            creature.update(race, tpf, time, ahead);
+            creature.update(race, tpf, time, ahead, timeAhead);
         }
         for (TileView tile : tiles) {
-            tile.update(race.beat() + ahead * race.beatRate());
+            tile.update(race.beat() + timeAhead * race.beatRate());
         }
         for (TurntableView turntable : turntables) {
-            turntable.update(ahead);
+            turntable.update(timeAhead);
         }
         for (GongView gong : gongs) {
             gong.update(tpf);
