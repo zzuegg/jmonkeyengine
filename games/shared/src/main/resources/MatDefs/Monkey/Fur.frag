@@ -32,11 +32,13 @@ varying float cover;
 #endif
 
 void main() {
-    // A hair is there as long as it is higher than this layer. The edge is as wide as the change of the height within
-    // a pixel, so hairs thinner than a pixel turn into even fuzz instead of flickering.
+    // A hair is there as long as it is higher than this layer. Its edge gets softer the more of the strand map falls
+    // into one pixel, so hairs thinner than a pixel turn into even fuzz instead of flickering. The width comes from the
+    // map's scale on the screen: the change of the height itself would jump from one pixel to the next.
     vec2 uv = texCoord * m_StrandScale;
     float height = texture2D(m_StrandMap, uv).r;
-    float soft = clamp(fwidth(height), 0.10, 0.60);
+    vec2 texels = fwidth(uv) * vec2(textureSize(m_StrandMap, 0));
+    float soft = 0.12 + 0.30 * log2(max(max(texels.x, texels.y), 1.0));
     float alpha = clamp((height - layer) / soft + 0.5, 0.0, 1.0) * cover;
     if (alpha < 0.02) {
         discard;

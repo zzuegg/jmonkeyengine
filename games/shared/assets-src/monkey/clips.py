@@ -98,18 +98,27 @@ def wall_slide(u, t):
 
 
 def climb(u, t):
-    """On a vine in front of the chest: arms and legs alternate."""
+    """On a vine in front of the chest: arms and legs alternate. He leans back so that the vine clears his face."""
     w = sin(2 * pi * u)
-    return dict(air=1, hy=.012 * cos(4 * pi * u), hp=-4, hr=5 * w, sp=2, sr=-9 * w, np=-16, nw=-6 * w,
-                aLs=140 + 26 * w, aRs=140 - 26 * w, aLo=12, aRo=12, shL=14 + 10 * w, shR=14 - 10 * w, aLe=52 - 32 * w, aRe=52 + 32 * w, aLt=30, aRt=30, fL=.9, fR=.9,
-                lLy=.13 - .055 * w, lRy=.13 + .055 * w, lLz=.125, lRz=.125, lLx=-.065, lRx=-.065, lLk=46, lRk=46, lLp=20, lRp=20,
-                lLw=-18, lRw=-18, tp=8, tc=9, twa=7, tph=u, brow=.5, jaw=3, scarf=-6 * w)
+    p = dict(air=1, grip=1, hy=.012 * cos(4 * pi * u), hz=-.045, hp=-10, hr=4 * w, sp=-12, sr=-7 * w, sw=8 * w, np=2, nw=-6 * w,
+             shL=16 + 12 * w, shR=16 - 12 * w, fL=.9, fR=.9,
+             lLy=.13 - .055 * w, lRy=.13 + .055 * w, lLz=.150, lRz=.150, lLx=-.065, lRx=-.065, lLk=46, lRk=46, lLp=20, lRp=20,
+             lLw=-18, lRw=-18, tp=8, tc=9, twa=7, tph=u, brow=.5, jaw=3, scarf=-6 * w)
+    for s, o in (("L", .25), ("R", .75)):
+        v = (u + o) % 1
+        if v < .62:                                    # holds on while the body rises
+            y, out = .56 - .76 * ease(v / .62) ** .9, 0
+        else:                                          # reaches up again, around the face
+            k = (v - .62) / .38
+            y, out = -.20 + .76 * ease(k), sin(pi * k)
+        p.update({"g%sy" % s: y, "g%sx" % s: .10 * out, "f" + s: .9 - .7 * out})
+    return p
 
 
 def climb_idle(u, t):
-    p = climb(.05, 0)
+    p = climb(.12, 0)
     b = sin(2 * pi * u)
-    p.update(hy=.004 * b, nw=28 * b, np=-6, tph=u, twa=12, lid=blink(t, .7))
+    p.update(hy=.004 * b, nw=28 * b, np=-2, tph=u, twa=12, lid=blink(t, .7), gLx=0, gRx=0, fL=.9, fR=.9, gLy=.34, gRy=-.10)
     return p
 
 
