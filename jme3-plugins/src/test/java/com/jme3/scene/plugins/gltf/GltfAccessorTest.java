@@ -45,6 +45,7 @@ import java.io.ByteArrayInputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
+import java.nio.ShortBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -116,6 +117,26 @@ public class GltfAccessorTest {
         Assertions.assertArrayEquals(new Vector3f[]{new Vector3f(), new Vector3f()}, track.getTranslations());
     }
 
+    /**
+     * Joint indices are unsigned, also if bytes and shorts are combined.
+     */
+    @Test
+    public void readsJointIndicesAsUnsigned() {
+        Spatial scene = load("\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,"
+                + "\"JOINTS_0\":1,\"WEIGHTS_0\":2,\"JOINTS_1\":3,\"WEIGHTS_1\":4}}]}]",
+                POSITION_ACCESSOR + "," + accessor(1, 5121, 3, "VEC4") + "," + accessor(2, 5126, 3, "VEC4")
+                + "," + accessor(3, 5123, 3, "VEC4") + "," + accessor(4, 5126, 3, "VEC4"),
+                POSITIONS,
+                bytes(200, 1, 2, 3, 200, 1, 2, 3, 200, 1, 2, 3),
+                floats(0.7f, 0, 0, 0, 0.7f, 0, 0, 0, 0.7f, 0, 0, 0),
+                shorts(300, 0, 0, 0, 300, 0, 0, 0, 300, 0, 0, 0),
+                floats(0.3f, 0, 0, 0, 0.3f, 0, 0, 0, 0.3f, 0, 0, 0));
+        VertexBuffer joints = getMeshes(scene).get(0).getBuffer(VertexBuffer.Type.BoneIndex);
+        ShortBuffer data = (ShortBuffer) joints.getData();
+        Assertions.assertEquals(200, data.get(0));
+        Assertions.assertEquals(300, data.get(1));
+    }
+
     private static String accessor(int bufferView, int componentType, int count, String type) {
         return "{\"bufferView\":" + bufferView + ",\"componentType\":" + componentType + ",\"count\":" + count
                 + ",\"type\":\"" + type + "\"}";
@@ -127,6 +148,22 @@ public class GltfAccessorTest {
             buffer.putFloat(value);
         }
         return buffer.array();
+    }
+
+    private static byte[] shorts(int... values) {
+        ByteBuffer buffer = ByteBuffer.allocate(values.length * 2).order(ByteOrder.LITTLE_ENDIAN);
+        for (int value : values) {
+            buffer.putShort((short) value);
+        }
+        return buffer.array();
+    }
+
+    private static byte[] bytes(int... values) {
+        byte[] result = new byte[values.length];
+        for (int i = 0; i < values.length; i++) {
+            result[i] = (byte) values[i];
+        }
+        return result;
     }
 
     /**

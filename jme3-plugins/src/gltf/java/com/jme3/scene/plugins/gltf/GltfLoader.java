@@ -1798,9 +1798,9 @@ public class GltfLoader implements AssetLoader {
             int numComponents = getNumberOfComponents(type);
 
             // can be bytes or shorts.
-            VertexBuffer.Format format = VertexBuffer.Format.Byte;
+            VertexBuffer.Format format = VertexBuffer.Format.UnsignedByte;
             if (componentType == 5123) {
-                format = VertexBuffer.Format.Short;
+                format = VertexBuffer.Format.UnsignedShort;
             }
 
             int dataSize = numComponents * count;

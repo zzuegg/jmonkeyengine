@@ -508,7 +508,8 @@ public class GltfUtils {
                 if (componentSize == 2) {
                     array[arrayIndex] = source.getShort();
                 } else {
-                    array[arrayIndex] = source.get();
+                    byte value = source.get();
+                    array[arrayIndex] = format == VertexBuffer.Format.UnsignedByte ? (short) (value & 0xff) : value;
                 }
                 arrayIndex++;
             }
