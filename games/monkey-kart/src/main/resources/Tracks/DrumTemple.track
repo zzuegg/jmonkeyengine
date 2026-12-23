@@ -10,9 +10,9 @@
     "waterMaterial": "Materials/TempleWater.j3m",
     "music": "Sounds/Music/DrumTemple.ogg",
     "sunDirection": [0.75, -0.36, 0.45],
-    "sunColor": [1.0, 0.72, 0.46],
+    "sunColor": [1.0, 0.62, 0.34],
     "sunBrightness": 3.6,
-    "fogColor": [0.86, 0.56, 0.42],
+    "fogColor": [0.80, 0.42, 0.28],
     "fogDensity": 0.0026,
     "waterHeight": -5,
     "hillHeight": 34,
@@ -102,5 +102,19 @@
     {"model": "Models/Scenery/Bush.glb", "visibleDistance": 130, "count": 300, "minDistance": 1.6, "maxDistance": 34, "minScale": 0.7, "maxScale": 1.6, "seed": 5},
     {"model": "Models/Scenery/Column.glb", "count": 60, "minDistance": 3, "maxDistance": 26, "minScale": 1.0, "maxScale": 2.2, "seed": 14},
     {"model": "Models/Scenery/Rock.glb", "visibleDistance": 260, "count": 60, "minDistance": 2.5, "maxDistance": 45, "minScale": 0.5, "maxScale": 2.0, "seed": 7}
+  ],
+  "rows": [
+    {"model": "Models/Scenery/TempleWall.glb", "from": 0.462, "to": 0.498, "spacing": 8, "beside": 2.2},
+    {"model": "Models/Scenery/TempleWall.glb", "from": 0.573, "to": 0.592, "spacing": 8, "beside": 2.2},
+    {"model": "Models/Scenery/Brazier.glb", "from": 0.02, "to": 0.10, "spacing": 18, "beside": 1.4},
+    {"model": "Models/Scenery/Brazier.glb", "from": 0.205, "to": 0.268, "spacing": 21, "beside": 1.4},
+    {"model": "Models/Scenery/Brazier.glb", "from": 0.35, "to": 0.45, "spacing": 27, "beside": 1.4},
+    {"model": "Models/Scenery/Brazier.glb", "from": 0.60, "to": 0.76, "spacing": 27, "beside": 1.4},
+    {"model": "Models/Scenery/Brazier.glb", "from": 0.795, "to": 0.815, "spacing": 27, "beside": 1.4},
+    {"model": "Models/Scenery/Brazier.glb", "from": 0.835, "to": 0.855, "spacing": 27, "beside": 1.4},
+    {"model": "Models/Scenery/Brazier.glb", "from": 0.89, "to": 0.99, "spacing": 27, "beside": 1.4}
+  ],
+  "landmarks": [
+    {"model": "Models/Scenery/Pyramid.glb", "x": 160, "y": 5, "z": -88, "angle": 90}
   ]
 }

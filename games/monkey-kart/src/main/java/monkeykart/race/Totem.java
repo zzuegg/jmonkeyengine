@@ -29,6 +29,7 @@ public final class Totem extends Creature {
     public float down = -1f;
     /** Where it lands next, on the ground. */
     public final Vector3f mark = new Vector3f();
+    public final Vector3f markNormal = new Vector3f();
     private final Track track;
     private final float distance;
     private final float range;
@@ -62,6 +63,7 @@ public final class Totem extends Creature {
         position.y = track.roadHeight(distance, side) + HOP_HEIGHT * 4f * t * (1f - t);
         track.point(distance, to, mark);
         mark.y = track.roadHeight(distance, to);
+        track.normal(distance, to, markNormal);
         // Whoever sees it now arrives after it has moved on, except at the end of a jump.
         danger.side = phase > 0.35f ? to : from;
         dangerReach = SHOCK_REACH;

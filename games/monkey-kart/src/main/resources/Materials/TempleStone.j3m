@@ -1,0 +1,9 @@
+Material TempleStone : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 0.95 0.86 0.76 1.0
+        BaseColorMap : Repeat Textures/Ground/Paving.jpg
+        Metallic : 0
+        Roughness : .9
+        UseVertexColor : true
+    }
+}

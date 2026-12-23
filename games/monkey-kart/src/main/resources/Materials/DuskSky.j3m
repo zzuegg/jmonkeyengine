@@ -1,0 +1,8 @@
+Material DuskSky : MatDefs/CloudySky.j3md {
+    MaterialParameters {
+        SkyMap : Textures/Sky/Dusk.hdr
+        CloudNoise : Repeat Textures/Sky/CloudNoise.png
+        CloudCover : 0.55
+        Brightness : 0.8
+    }
+}

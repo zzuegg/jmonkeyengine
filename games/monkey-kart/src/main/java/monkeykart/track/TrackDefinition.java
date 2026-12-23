@@ -32,6 +32,8 @@ public final class TrackDefinition {
     public List<Tiles> tiles = new ArrayList<>();
     public List<Creatures> creatures = new ArrayList<>();
     public List<Scenery> scenery = new ArrayList<>();
+    public List<Row> rows = new ArrayList<>();
+    public List<Landmark> landmarks = new ArrayList<>();
 
     /** A control point of the closed curve along the middle of the road. */
     public static final class Point {
@@ -165,6 +167,30 @@ public final class TrackDefinition {
         public boolean castShadow = true;
         /** Metres from the camera beyond which it is not drawn. */
         public float visibleDistance = 1000f;
+    }
+
+    /** Equal models at equal distances along the main road. */
+    public static final class Row {
+        public String model;
+        public float from;
+        public float to;
+        /** Metres between two of them. */
+        public float spacing = 10f;
+        /** Metres from the barrier outwards. */
+        public float beside = 1.5f;
+        /** 1 for the right side of the road, -1 for the left side, 0 for both. */
+        public int side;
+        public float scale = 1f;
+    }
+
+    /** One large model. */
+    public static final class Landmark {
+        public String model;
+        public float x;
+        public float y;
+        public float z;
+        public float angle;
+        public float scale = 1f;
     }
 
     public static final class Theme {

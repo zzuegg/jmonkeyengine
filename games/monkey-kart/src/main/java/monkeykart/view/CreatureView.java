@@ -17,6 +17,7 @@ import monkeykart.race.Crab;
 import monkeykart.race.Creature;
 import monkeykart.race.Race;
 import monkeykart.race.Snapvine;
+import monkeykart.race.Totem;
 import monkeykart.race.Toucan;
 
 /** Shows a creature on the track and moves its parts. The models are those of the platformer, but larger. */
@@ -39,6 +40,9 @@ abstract class CreatureView {
         }
         if (creature instanceof Snapvine) {
             return new SnapvineView(assets, (Snapvine) creature);
+        }
+        if (creature instanceof Totem) {
+            return new TotemView(assets, (Totem) creature);
         }
         return new ToucanView(assets, (Toucan) creature);
     }
@@ -183,6 +187,79 @@ abstract class CreatureView {
         }
     }
 
+    /** A warning on the road. */
+    static Geometry ring(AssetManager assets) {
+        Geometry ring = new Geometry("Mark", new Torus(28, 5, 0.09f, 1f));
+        Material material = new Material(assets, "Common/MatDefs/Misc/Unshaded.j3md");
+        material.setColor("Color", new ColorRGBA(1f, 0.28f, 0.02f, 1f));
+        material.getAdditionalRenderState().setFaceCullMode(FaceCullMode.Off);
+        ring.setMaterial(material);
+        ring.setShadowMode(ShadowMode.Off);
+        return ring;
+    }
+
+    /** Lays a ring flat on the road. */
+    static void lay(Spatial ring, Vector3f place, Vector3f normal) {
+        ring.setLocalTranslation(place.x, place.y + 0.08f, place.z);
+        Quaternion tilt = new Quaternion();
+        Vector3f axis = Vector3f.UNIT_Y.cross(normal);
+        if (axis.lengthSquared() > 1e-6f) {
+            tilt.fromAngleAxis(FastMath.acos(FastMath.clamp(normal.y, -1f, 1f)), axis);
+        }
+        ring.setLocalRotation(tilt.mult(new Quaternion().fromAngles(-FastMath.HALF_PI, 0f, 0f)));
+    }
+
+    private static final class TotemView extends CreatureView {
+        private static final float SIZE = 1.7f;
+
+        private final Totem totem;
+        private final Geometry ring;
+        private float squash;
+        private float fallen;
+
+        TotemView(AssetManager assets, Totem totem) {
+            super(assets, "Totem/Totem", SIZE);
+            this.totem = totem;
+            // Weathered stone would be too bright beside a road in the evening sun.
+            Models.own(model, "Totem0").setColor("BaseColor", new ColorRGBA(0.42f, 0.33f, 0.27f, 1f));
+            Material eyes = Models.own(model, "Totem1");
+            eyes.setColor("BaseColor", ColorRGBA.Black);
+            eyes.setColor("Emissive", new ColorRGBA(1f, 0.3f, 0.02f, 1f));
+            eyes.setFloat("EmissiveIntensity", 1.6f);
+            ring = ring(assets);
+            node.attachChild(ring);
+        }
+
+        @Override
+        void update(Race race, float tpf, float time, float ahead) {
+            node.setCullHint(totem.isOut(race) ? CullHint.Inherit : CullHint.Always);
+            boolean down = totem.down >= 0f;
+            float t = totem.phase / Totem.STANDING;
+            // Crouches before the jump, stretches in the air and gives way at the landing.
+            float wanted = 0f;
+            if (!down && t < 1f) {
+                wanted = t < 0.3f ? -0.28f * FastMath.sin(t / 0.3f * FastMath.PI)
+                        : -0.22f * FastMath.clamp((t - 0.6f) / 0.4f, 0f, 1f);
+            } else if (!down) {
+                wanted = 0.12f;
+            }
+            squash += (wanted - squash) * Math.min(1f, tpf * 28f);
+            fallen += ((down ? 1f : 0f) - fallen) * Math.min(1f, tpf * (down ? 7f : 12f));
+            model.setLocalTranslation(totem.position);
+            float wide = 1f - squash * 0.5f;
+            model.setLocalScale(SIZE * wide, SIZE * (1f + squash), SIZE * wide);
+            float sway = totem.isHopping() ? 0.10f * FastMath.sin((t - 1f) * FastMath.TWO_PI) : 0f;
+            model.setLocalRotation(turn.fromAngles(-1.45f * fallen, totem.yaw, sway));
+            boolean warns = !down && totem.phase > 0.3f;
+            ring.setCullHint(warns ? CullHint.Inherit : CullHint.Always);
+            if (warns) {
+                float size = Totem.SHOCK_REACH * (1.3f - 0.3f * (totem.phase - 0.3f) / 0.7f);
+                ring.setLocalScale(size, size, size);
+                lay(ring, totem.mark, totem.markNormal);
+            }
+        }
+    }
+
     private static final class ToucanView extends CreatureView {
         private static final float SIZE = 2.4f;
 
@@ -206,12 +283,7 @@ abstract class CreatureView {
             gourd = assets.loadModel("Models/Creatures/Toucan/Gourd.gltf");
             gourd.setShadowMode(ShadowMode.Cast);
             gourd.setLocalScale(SIZE);
-            ring = new Geometry("Mark", new Torus(28, 5, 0.09f, 1f));
-            Material material = new Material(assets, "Common/MatDefs/Misc/Unshaded.j3md");
-            material.setColor("Color", new ColorRGBA(1f, 0.28f, 0.02f, 1f));
-            material.getAdditionalRenderState().setFaceCullMode(FaceCullMode.Off);
-            ring.setMaterial(material);
-            ring.setShadowMode(ShadowMode.Off);
+            ring = ring(assets);
             node.attachChild(gourd);
             node.attachChild(ring);
         }
@@ -242,15 +314,8 @@ abstract class CreatureView {
                 // Closes in while the gourd comes down.
                 float size = Toucan.GOURD_REACH * (1.5f - 0.5f * Math.min(1f, toucan.falling));
                 ring.setLocalScale(size, size, size);
-                ring.setLocalTranslation(toucan.mark.x, toucan.mark.y + 0.08f, toucan.mark.z);
-                Vector3f normal = race.track().normal(toucan.markPlace().distance, toucan.markPlace().side, new Vector3f());
-                ring.setLocalRotation(new Quaternion().fromAngles(-FastMath.HALF_PI, 0f, 0f));
-                Quaternion tilt = new Quaternion();
-                Vector3f axis = Vector3f.UNIT_Y.cross(normal);
-                if (axis.lengthSquared() > 1e-6f) {
-                    tilt.fromAngleAxis(FastMath.acos(FastMath.clamp(normal.y, -1f, 1f)), axis);
-                }
-                ring.setLocalRotation(tilt.mult(ring.getLocalRotation()));
+                lay(ring, toucan.mark,
+                        race.track().normal(toucan.markPlace().distance, toucan.markPlace().side, new Vector3f()));
             }
         }
     }
