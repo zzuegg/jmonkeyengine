@@ -35,10 +35,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.app.SimpleApplication;
+import com.jme3.bounding.BoundingBox;
 import com.jme3.environment.FastLightProbeFactory;
 import com.jme3.light.AreaLight;
 import com.jme3.light.LightProbe;
-import com.jme3.light.OrientedBoxProbeArea;
 import com.jme3.light.PointLight;
 import com.jme3.material.Material;
 import com.jme3.material.RenderState;
@@ -82,7 +82,6 @@ class TestLocalReflections {
 
     private static final int WIDTH = 480;
     private static final int HEIGHT = 270;
-    private static final Vector3f EXTENT = new Vector3f(2.95f, 1.5f, 3f);
     private static final ColorRGBA[] WARM = {new ColorRGBA(0.9f, 0.1f, 0.05f, 1f), new ColorRGBA(0.8f, 0.4f, 0.05f, 1f)};
     private static final ColorRGBA[] COLD = {new ColorRGBA(0.05f, 0.1f, 0.9f, 1f), new ColorRGBA(0.05f, 0.6f, 0.7f, 1f)};
 
@@ -133,12 +132,8 @@ class TestLocalReflections {
     }
 
     private LightProbe bake(SimpleApplication app, float centerX) {
-        Vector3f center = new Vector3f(centerX, 1.5f, 0f);
-        LightProbe probe = FastLightProbeFactory.makeProbe(app.getRenderManager(), app.getAssetManager(), 256,
-                center, 0.05f, 50f, walls);
-        probe.setAreaType(LightProbe.AreaType.OrientedBox);
-        ((OrientedBoxProbeArea) probe.getArea()).setExtent(EXTENT);
-        return probe;
+        return LocalReflections.createRoomProbe(app.getRenderManager(), app.getAssetManager(),
+                new BoundingBox(new Vector3f(centerX, 1.5f, 0f), 2.95f, 1.5f, 3f), walls);
     }
 
     private void setUp(SimpleApplication app, boolean floors) {
@@ -387,6 +382,22 @@ class TestLocalReflections {
         }
         System.out.println("difference new probe " + sums[0] + " " + sums[1] + " " + sums[2]);
         assertTrue(sums[0] > 1000 && sums[0] > 3 * sums[1], "The new light probe is not used");
+    }
+
+    /** Phones can lose everything that is on the graphics card. */
+    @Test
+    void survivesLostContext() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>(wait(4));
+        steps.add(app -> app.getRenderer().resetGLObjects());
+        steps.addAll(wait(2));
+        List<Frame> frames = HdrRenderer.render(WIDTH / 2, HEIGHT / 2, app -> {
+            setUp(app, true);
+            look(app, new Vector3f(-5.8f, 2.2f, 0.4f), new Vector3f(0f, 0.6f, 0f));
+            setPipeline(app, true);
+        }, steps);
+        double difference = getDifference(frames.get(3), frames.get(6));
+        System.out.println("difference after a lost context " + difference);
+        assertEquals(0.0, difference, 1e-4);
     }
 
     /** All techniques of deferred lighting together must fit into the 16 textures of most hardware. */

@@ -32,6 +32,8 @@
 package com.jme3.renderer.framegraph.technique;
 
 import com.jme3.asset.AssetManager;
+import com.jme3.bounding.BoundingBox;
+import com.jme3.environment.FastLightProbeFactory;
 import com.jme3.export.InputCapsule;
 import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
@@ -54,6 +56,7 @@ import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.ReflectionProbes;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
+import com.jme3.scene.Spatial;
 import com.jme3.texture.FrameBuffer;
 import com.jme3.texture.Image;
 import com.jme3.texture.Image.Format;
@@ -75,9 +78,9 @@ import java.util.Map;
  * <pre>
  * graph.setTechnique(RenderSlots.LOCAL_REFLECTIONS, new LocalReflections());
  * </pre>
- * It uses the {@link LightProbe}s of the scene. Give the probe of a room an area with the
- * size of the room, in the middle of which it was made. {@link LightProbe.AreaType#OrientedBox}
- * fits most rooms. One more probe with a large area is for everything outside.
+ * It uses the {@link LightProbe}s of the scene. {@link #createRoomProbe} makes one
+ * for a room. Others need an area with the size of the room, in the middle of which they were
+ * made. One more probe with a large area is for everything outside.
  * <p>
  * Without this technique, an object is lit by the three closest probes at most, and all of
  * it by the same. With it there can be many probes, and each pixel uses those whose area it
@@ -144,6 +147,28 @@ public class LocalReflections extends RenderTechnique {
     private final List<float[]> records = new ArrayList<>();
     private int maxTextureSize;
     private long frame;
+
+    /**
+     * Takes the picture that a room reflects, which means to draw the scene from its middle.
+     * Add the result to the lights of the scene. Call this on the render thread, when the
+     * scene is complete, and again if the room has changed a lot.
+     *
+     * @param renderManager the render manager (not null)
+     * @param assetManager the asset manager (not null)
+     * @param room the space between the walls, floor and ceiling (not null, unaffected)
+     * @param scene what the room can see, usually the root node (not null)
+     * @return a new light probe with the area of the room
+     */
+    public static LightProbe createRoomProbe(RenderManager renderManager, AssetManager assetManager,
+            BoundingBox room, Spatial scene) {
+        Vector3f extent = room.getExtent(null);
+        float near = Math.max(0.01f, 0.02f * Math.min(extent.x, Math.min(extent.y, extent.z)));
+        LightProbe probe = FastLightProbeFactory.makeProbe(renderManager, assetManager, 256, room.getCenter().clone(),
+                near, near * 20000f, scene);
+        probe.setAreaType(LightProbe.AreaType.OrientedBox);
+        ((OrientedBoxProbeArea) probe.getArea()).setExtent(extent);
+        return probe;
+    }
 
     public float getBlendDistance() {
         return blendDistance;
