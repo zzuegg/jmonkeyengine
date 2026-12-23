@@ -1,0 +1,20 @@
+MaterialDef FftPad {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Texture
+        Vector2 AreaSize
+    }
+
+    Technique {
+        VertexShader   GLSL310 GLSL300 GLSL150 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL310 GLSL300 GLSL150 : Common/MatDefs/FrameGraph/FftPad.frag
+
+        WorldParameters {
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+        }
+    }
+}
