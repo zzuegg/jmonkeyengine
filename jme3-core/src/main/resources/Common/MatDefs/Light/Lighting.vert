@@ -130,10 +130,12 @@ void main(){
    #if (defined(NORMALMAP) || defined(PARALLAXMAP)) && !defined(VERTEX_LIGHTING)
      vec3 tbnNormal = normalize(wvNormal);
      vec3 wvTangent = TransformNormal(modelSpaceTan);
+     // Large objects have short tangents.
+     float shortestTangent = 0.0001 * length(wvTangent);
      wvTangent = wvTangent - tbnNormal * dot(wvTangent, tbnNormal);
      // Without tangents, no direction leans to a side of the texture.
      float tangentLength = length(wvTangent);
-     wvTangent = tangentLength > 0.0001 ? wvTangent / tangentLength : vec3(0.0);
+     wvTangent = tangentLength > shortestTangent ? wvTangent / tangentLength : vec3(0.0);
      vec3 wvBinormal = cross(tbnNormal, wvTangent) * inTangent.w;
      mat3 tbnMat = mat3(wvTangent, wvBinormal, tbnNormal);
    #endif
