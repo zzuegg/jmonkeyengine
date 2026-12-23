@@ -38,6 +38,7 @@ import com.jme3.material.MatParamTexture;
 import com.jme3.material.Material;
 import com.jme3.material.RenderState;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.FastMath;
 import com.jme3.math.Matrix3f;
 import com.jme3.math.Vector3f;
 import com.jme3.math.Vector4f;
@@ -46,6 +47,7 @@ import com.jme3.scene.Mesh;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.VertexBuffer;
 import com.jme3.texture.Texture;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -270,14 +272,42 @@ final class PlantModel {
         float[] moved = new float[2 * texCoords.getNumElements()];
         Vector3f texCoord = new Vector3f();
         for (int i = 0; i < texCoords.getNumElements(); i++) {
-            texCoord.set(((Number) texCoords.getElementComponent(i, 0)).floatValue(),
-                    ((Number) texCoords.getElementComponent(i, 1)).floatValue(), 1f);
+            texCoord.set(read(texCoords, i, 0), read(texCoords, i, 1), 1f);
             matrix.mult(texCoord, texCoord);
             moved[2 * i] = texCoord.x;
             moved[2 * i + 1] = texCoord.y;
         }
         mesh.clearBuffer(VertexBuffer.Type.TexCoord);
         mesh.setBuffer(VertexBuffer.Type.TexCoord, 2, moved);
+    }
+
+    private static float read(VertexBuffer source, int vertex, int component) {
+        if (source.getFormat() == VertexBuffer.Format.Half) {
+            ByteBuffer data = (ByteBuffer) source.getDataReadOnly();
+            return FastMath.convertHalfToFloat(
+                    data.getShort((vertex * source.getNumComponents() + component) * 2));
+        }
+        float value = ((Number) source.getElementComponent(vertex, component)).floatValue();
+        float largest;
+        switch (source.getFormat()) {
+            case UnsignedByte:
+                value = (int) value & 0xff;
+                largest = 255f;
+                break;
+            case UnsignedShort:
+                value = (int) value & 0xffff;
+                largest = 65535f;
+                break;
+            case Byte:
+                largest = 127f;
+                break;
+            case Short:
+                largest = 32767f;
+                break;
+            default:
+                return value;
+        }
+        return source.isNormalized() ? Math.max(-1f, value / largest) : value;
     }
 
     private static boolean usesSecondSet(Material material, String map) {

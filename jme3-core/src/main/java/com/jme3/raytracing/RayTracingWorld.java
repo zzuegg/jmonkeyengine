@@ -36,6 +36,7 @@ import com.jme3.asset.AssetManager;
 import com.jme3.material.MatParam;
 import com.jme3.material.MatParamOverride;
 import com.jme3.material.Material;
+import com.jme3.material.RenderState;
 import com.jme3.math.Matrix4f;
 import com.jme3.renderer.Caps;
 import com.jme3.renderer.RenderManager;
@@ -317,12 +318,19 @@ public class RayTracingWorld {
             return 0;
         }
         // Leaves are often in the transparent bucket for smooth edges, but still mostly opaque.
-        if (hasHoles(geometry) ? !bindless : bucket == Bucket.Transparent) {
+        if (hasHoles(geometry) ? !bindless : bucket == Bucket.Transparent && !isOpaque(geometry)) {
             return 0;
         }
         ShadowMode shadows = geometry.getShadowMode();
         return shadows == ShadowMode.Cast || shadows == ShadowMode.CastAndReceive
                 ? CASTS_SHADOW | VISIBLE : VISIBLE;
+    }
+
+    private static boolean isOpaque(Geometry geometry) {
+        Material material = geometry.getMaterial();
+        MatParam ignoreAlpha = material == null ? null : material.getParam("IgnoreAlpha");
+        return ignoreAlpha != null && Boolean.TRUE.equals(ignoreAlpha.getValue())
+                && material.getAdditionalRenderState().getBlendMode() == RenderState.BlendMode.Off;
     }
 
     private static boolean hasHoles(Geometry geometry) {
