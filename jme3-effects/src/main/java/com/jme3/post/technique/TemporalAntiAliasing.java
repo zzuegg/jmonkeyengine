@@ -48,6 +48,7 @@ import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameHistory;
+import com.jme3.renderer.framegraph.FrameKey;
 import com.jme3.renderer.framegraph.FrameKeys;
 import com.jme3.renderer.framegraph.FramePass;
 import com.jme3.renderer.framegraph.FrameTexture;
@@ -80,13 +81,16 @@ import java.util.WeakHashMap;
  * Movement that {@link MotionVectors} does not cover, such as that of transparent objects, can
  * leave short trails. Objects in the translucent bucket are drawn after this technique if
  * the view port has scene processors. Their edges at solid objects can then tremble a
- * little, so use the transparent bucket for them.
+ * little, so use the transparent bucket for them. Small and fast transparent objects such as
+ * sparks stay bright if they are drawn in the slots from TRANSPARENCY to PARTICLES.
  */
 public class TemporalAntiAliasing extends RenderTechnique {
 
     private static final int JITTER_COUNT = 16;
     /** For how many frames transparent objects are still watched after the last one was visible. */
     private static final int KEEP_FRAMES = 60;
+    private static final FrameKey<FrameTexture> BRIGHTNESS = FrameKey.texture("BrightnessWithoutTransparentObjects");
+    private static final FrameKey<FrameTexture> CHANGES = FrameKey.texture("TransparentChanges");
 
     private int frames = 16;
     private MotionVectors motionVectors;
@@ -96,8 +100,6 @@ public class TemporalAntiAliasing extends RenderTechnique {
     private Format brightnessFormat;
     /** For how many frames each view port still watches transparent objects. */
     private final Map<ViewPort, Integer> views = new WeakHashMap<>();
-    private FrameTexture brightnessBefore;
-    private FrameTexture layer;
     /** More than 1 if the result is larger than the scene. */
     private float pixelsPerSample = 1f;
     private final Matrix4f projection = new Matrix4f();
@@ -199,31 +201,31 @@ public class TemporalAntiAliasing extends RenderTechnique {
     }
 
     private void rememberBrightness(FrameGraphBuilder builder) {
-        brightnessBefore = null;
-        layer = null;
         if (views.getOrDefault(builder.getViewPort(), 0) == 0 && !builder.isUsed(RenderSlots.PARTICLES)) {
             return;
         }
-        brightnessBefore = builder.createTexture("Brightness without transparent objects",
+        FrameTexture result = builder.createTexture("Brightness without transparent objects",
                 TextureDesc.screen(brightnessFormat).withLinearFilter(false));
-        builder.addPass("Brightness without transparent objects").write(brightnessBefore).fullscreen(brightness)
+        builder.addPass("Brightness without transparent objects").write(result).fullscreen(brightness)
                 .texture("Texture", builder.get(FrameKeys.SCENE_COLOR));
+        builder.publish(BRIGHTNESS, result);
     }
 
     /** Transparent objects have no motion vectors, so this finds out where they change the picture. */
     private void findChanges(FrameGraphBuilder builder) {
-        if (brightnessBefore == null) {
+        FrameTexture before = builder.find(BRIGHTNESS);
+        if (before == null) {
             return;
         }
         FrameTexture velocity = motionVectors.build(builder);
         FrameHistory history = builder.createHistory("Transparent changes", TextureDesc.screen(Format.RGBA16F));
         builder.addPass("Transparent changes").write(history.current()).fullscreen(changes)
                 .texture("Texture", builder.get(FrameKeys.SCENE_COLOR))
-                .texture("Before", brightnessBefore)
+                .texture("Before", before)
                 .texture("Velocity", velocity)
                 .texture("History", history.previous())
                 .prepare(context -> changes.setBoolean("HistoryValid", context.isHistoryValid(history)));
-        layer = history.current();
+        builder.publish(CHANGES, history.current());
     }
 
     @Override
@@ -254,8 +256,9 @@ public class TemporalAntiAliasing extends RenderTechnique {
                 .texture("History", color.previous())
                 .texture("HistoryLength", length.previous())
                 .prepare(context -> prepare(context, color, sceneSize, size));
-        if (layer != null) {
-            pass.texture("Changes", layer);
+        FrameTexture transparentChanges = builder.find(CHANGES);
+        if (transparentChanges != null) {
+            pass.texture("Changes", transparentChanges);
         }
         builder.publish(FrameKeys.SCENE_COLOR, result);
     }

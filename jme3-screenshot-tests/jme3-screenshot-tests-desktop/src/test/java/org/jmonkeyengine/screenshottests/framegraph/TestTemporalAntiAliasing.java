@@ -387,11 +387,19 @@ class TestTemporalAntiAliasing {
     @Test
     void transparentObjects() throws Exception {
         for (float scale : new float[]{1f, 0.5f}) {
-            transparentObjects(scale);
+            transparentObjects(scale, false);
         }
     }
 
-    private void transparentObjects(float scale) throws Exception {
+    /** Many sparks hit the same pixels again and again. */
+    @Test
+    void denseSparks() throws Exception {
+        for (float scale : new float[]{1f, 0.5f}) {
+            transparentObjects(scale, true);
+        }
+    }
+
+    private void transparentObjects(float scale, boolean isDense) throws Exception {
         Geometry[] sparks = new Geometry[8];
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         for (int i = 0; i < 120; i++) {
@@ -402,7 +410,9 @@ class TestTemporalAntiAliasing {
                     graph.setTechnique(RenderSlots.ANTI_ALIASING, now == 40 ? null : new TemporalAntiAliasing());
                 }
                 for (int j = 0; j < sparks.length; j++) {
-                    sparks[j].setLocalTranslation(-2.5f + (now * 0.11f + j * 0.63f) % 5f, 0.5f + j * 0.2f, 1f);
+                    float start = isDense ? j * 1.25f : j * 0.63f;
+                    float y = isDense ? 0.5f + j / 4 * 0.8f : 0.5f + j * 0.2f;
+                    sparks[j].setLocalTranslation(-2.5f + (now * 0.11f + start) % 5f, y, 1f);
                     sparks[j].setCullHint(now < 80 ? Spatial.CullHint.Never : Spatial.CullHint.Always);
                 }
             });
@@ -426,7 +436,7 @@ class TestTemporalAntiAliasing {
             wire.setQueueBucket(RenderQueue.Bucket.Transparent);
             wire.rotate(0f, 0f, 0.3f);
         }, steps);
-        String name = scale < 1f ? "-half" : "";
+        String name = (isDense ? "-dense" : "") + (scale < 1f ? "-half" : "");
         frames.get(39).save("taa-sparks-on" + name, 0.7f);
         frames.get(79).save("taa-sparks-off" + name, 0.7f);
         frames.get(119).save("taa-no-sparks" + name, 0.7f);
@@ -437,7 +447,9 @@ class TestTemporalAntiAliasing {
         }
         System.out.printf("sparks%s: %.0f pixels with and %.0f without anti-aliasing, difference between frames %.4f%n",
                 name, light[0], light[1], flicker);
-        assertTrue(light[0] > light[1] * 0.6, "the sparks are too faint: " + light[0] + " instead of " + light[1]);
+        // With few pixels, a part of each spark is where the one before it was.
+        double part = isDense && scale < 1f ? 0.35 : 0.6;
+        assertTrue(light[0] > light[1] * part, "the sparks are too faint: " + light[0] + " instead of " + light[1]);
         assertTrue(flicker < 0.003, "transparent objects flicker: " + flicker);
     }
 
