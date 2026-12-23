@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 import org.jmonkeyengine.games.jaime.HeadlessRun;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
+import org.jmonkeyengine.games.jaime.save.Progress;
 import org.jmonkeyengine.games.jaime.world.Level;
 import org.junit.jupiter.api.Test;
 
@@ -59,6 +60,15 @@ class FrostcapSpringsTest {
         player.place(new Vector3f(0, 5.1f, 30), 0);
         run.play(BALL + "push 0 21", 14);
         assertFalse(rules.getIces().get(0).isRemoved());
+    }
+
+    @Test
+    void theWallOfIceBurstsIntoShardsThatVanish() {
+        play(0, 5.1f, 40, BALL + "grow 1.15 -8 34 8 48; push 0 30; push 0 21");
+        assertTrue(rules.getIces().get(0).isRemoved());
+        assertTrue(run.getSession().getEntities().stream().anyMatch(Shards.class::isInstance));
+        run.play("wait 3", 4);
+        assertFalse(run.getSession().getEntities().stream().anyMatch(Shards.class::isInstance));
     }
 
     @Test
@@ -124,6 +134,36 @@ class FrostcapSpringsTest {
         play(-7, 34.1f, -67, "race slow; go -8 78");
         assertFalse(rules.getRace().isWon());
         assertFalse(has("race"));
+    }
+
+    @Test
+    void aHopAtNormalSpeedClearsEveryBall() {
+        play(-7, 34.1f, -67, "race bump");
+        assertTrue(rules.getRace().getHits() >= 5, () -> "he aims badly, only " + rules.getRace().getHits() + " hits");
+        play(-7, 34.1f, -67, "wait 1; race hop");
+        assertEquals(0, rules.getRace().getHits());
+    }
+
+    @Test
+    void whoReturnsToTheCheckpointLeavesTheRace() {
+        player.place(new Vector3f(-7, 34.1f, -67), 0);
+        run.play("race", 8);
+        assertTrue(rules.getRace().isRunning());
+        run.getSession().returnToCheckpoint();
+        Vector3f woken = player.getPosition().clone();
+        run.play("wait 1", 2);
+        assertFalse(rules.getRace().isRunning());
+        assertTrue(player.getPosition().distance(woken) < 1, () -> "dragged to " + player.getPosition());
+        play(-7, 34.1f, -67, "wait .5; race");
+        assertTrue(rules.getRace().isWon());
+    }
+
+    @Test
+    void theExplanationOfStripeRushStaysOnTheScreen() {
+        HeadlessRun first = new HeadlessRun("FrostcapSprings", new Progress());
+        first.getSession().getPlayer().place(new Vector3f(-7, 34.1f, -67), 0);
+        assertTrue(first.play("race; wait 2", 80));
+        assertEquals("STRIPE_RUSH", first.getMessages().get(first.getMessages().size() - 1));
     }
 
     @Test

@@ -121,6 +121,7 @@ public class VisibilityBuffer extends RenderTechnique {
 
     private float maxPixelError = 1f;
     private boolean occlusionCulling = true;
+    private boolean meshShaders;
 
     private final GBufferObjects objects = new GBufferObjects();
     /** The objects of the G-buffer that are drawn as usual. */
@@ -129,6 +130,7 @@ public class VisibilityBuffer extends RenderTechnique {
     /** The number of rows that the passes have, as far as it is known. */
     private final Map<ViewPort, Integer> heights = new WeakHashMap<>();
     private RenderManager renderManager;
+    private AssetManager assetManager;
     private VisibilityScene scene;
     private Material materialDepth;
     private final RenderState materialState = new RenderState();
@@ -203,6 +205,29 @@ public class VisibilityBuffer extends RenderTechnique {
         return occlusionCulling;
     }
 
+    /**
+     * Uses mesh shaders to draw what is visible, if the renderer has
+     * {@link Caps#MeshShader}. Otherwise this has no effect.
+     * <p>
+     * The picture is the same. Without mesh shaders, a compute shader first
+     * writes a list of all visible triangles, which takes memory and time. How
+     * much they gain depends on the graphics card.
+     *
+     * @param meshShaders true to use them (default=false)
+     */
+    public void setMeshShaders(boolean meshShaders) {
+        this.meshShaders = meshShaders;
+    }
+
+    /**
+     * Returns whether mesh shaders are used if the renderer has them.
+     *
+     * @return true if they are
+     */
+    public boolean isMeshShaders() {
+        return meshShaders;
+    }
+
     @Override
     public boolean isSupported(Renderer renderer) {
         EnumSet<Caps> caps = renderer.getCaps();
@@ -215,9 +240,15 @@ public class VisibilityBuffer extends RenderTechnique {
     @Override
     protected void initialize(AssetManager assetManager, RenderManager renderManager) {
         this.renderManager = renderManager;
-        scene = new VisibilityScene(assetManager);
+        createScene(assetManager);
         materialDepth = new Material(assetManager, "Common/MatDefs/Visibility/Visibility.j3md");
         materialDepth.selectTechnique("MaterialDepth", renderManager);
+    }
+
+    private void createScene(AssetManager assetManager) {
+        this.assetManager = assetManager;
+        scene = new VisibilityScene(assetManager, meshShaders
+                && renderManager.getRenderer().getCaps().contains(Caps.MeshShader));
     }
 
     @Override
@@ -228,6 +259,11 @@ public class VisibilityBuffer extends RenderTechnique {
 
     @Override
     protected void postQueue(ViewPort viewPort) {
+        if (scene.usesMeshShaders() != (meshShaders
+                && renderManager.getRenderer().getCaps().contains(Caps.MeshShader))) {
+            scene.dispose();
+            createScene(assetManager);
+        }
         objects.update(viewPort, renderManager);
         others.clear();
         Predicate<Geometry> filter = renderManager.getRenderFilter();
@@ -453,6 +489,7 @@ public class VisibilityBuffer extends RenderTechnique {
         OutputCapsule capsule = ex.getCapsule(this);
         capsule.write(maxPixelError, "maxPixelError", 1f);
         capsule.write(occlusionCulling, "occlusionCulling", true);
+        capsule.write(meshShaders, "meshShaders", false);
     }
 
     @Override
@@ -461,5 +498,6 @@ public class VisibilityBuffer extends RenderTechnique {
         InputCapsule capsule = im.getCapsule(this);
         maxPixelError = capsule.readFloat("maxPixelError", 1f);
         occlusionCulling = capsule.readBoolean("occlusionCulling", true);
+        meshShaders = capsule.readBoolean("meshShaders", false);
     }
 }

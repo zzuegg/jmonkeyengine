@@ -117,9 +117,17 @@ final class VisibilityScene {
     private static final int ARGS_TRIANGLES = 12;
     private static final int ARGS_DRAW = 36;
     private static final int ARGS_DRAW_MASKED = 88;
-    private static final int ARGS_SIZE = 128;
+    private static final int ARGS_MESH = 128;
+    private static final int FIRST_MASKED_MESHLET = 184;
+    private static final int ARGS_SIZE = 192;
     /** Three indices for each have to fit in a buffer with a 32-bit size. */
     private static final int MAX_TRIANGLES = 1 << 27;
+    /** The number of a triangle has 7 bits for the triangle of the meshlet. */
+    private static final int MAX_MESHLETS = 1 << 25;
+    /** The most work groups that mesh shaders can draw at once on any graphics card. */
+    private static final int MAX_MESH_SHADER_MESHLETS = 1 << 22;
+    /** What the list of triangles contains if there is none. */
+    private static final int NO_LIST = -1;
     /** Materials are told apart by a depth, which is exact for this many. */
     static final int MAX_MATERIALS = 65535;
 
@@ -194,6 +202,7 @@ final class VisibilityScene {
     private final BufferObject visibleMeshlets = createBuffer("Visible meshlets");
     private final BufferObject hiddenMeshlets = createBuffer("Hidden meshlets");
     private final BufferObject triangleIndices = createBuffer("Visible triangles");
+    private final BufferObject noTriangles = createBuffer("No visible triangles");
     private final BufferObject materialArguments = createBuffer("Material arguments");
     private final BufferObject materialTiles = createBuffer("Material tiles");
     private final BufferObject masks = createBuffer("Visibility masks");
@@ -215,6 +224,9 @@ final class VisibilityScene {
     private int batchCount;
     /** The most triangles without holes, whose indices come first. */
     private int solidTriangles;
+    /** The same for the meshlets. */
+    private int solidMeshlets;
+    private final boolean meshShaders;
     /** For each instance, the error of its detail that is certainly small enough. */
     private float[] detailErrors = new float[256];
     private final Vector3f eye = new Vector3f();
@@ -231,8 +243,13 @@ final class VisibilityScene {
     private final Matrix4f pyramidViewProjection = new Matrix4f();
     private boolean pyramidValid;
 
-    VisibilityScene(AssetManager assetManager) {
+    /**
+     * @param meshShaders true to draw the meshlets with mesh shaders, which must
+     *     be supported, or false to make a list of their triangles first
+     */
+    VisibilityScene(AssetManager assetManager, boolean meshShaders) {
         this.assetManager = assetManager;
+        this.meshShaders = meshShaders;
         first = new Round(assetManager, false);
         second = new Round(assetManager, true);
         countTiles = new Material(assetManager, DEFINITION);
@@ -241,6 +258,19 @@ final class VisibilityScene {
         writeTiles = new Material(assetManager, DEFINITION);
         writeTiles.setBoolean("Write", true);
         arguments.initializeEmpty(ARGS_SIZE);
+        if (meshShaders) {
+            for (Round round : new Round[]{first, second}) {
+                round.cull.setBoolean("MeshShaders", true);
+                round.arguments.setBoolean("MeshShaders", true);
+            }
+            noTriangles.initializeEmpty(16);
+            noTriangles.getData().putInt(0, NO_LIST);
+            noTriangles.setUpdateNeeded();
+        }
+    }
+
+    boolean usesMeshShaders() {
+        return meshShaders;
     }
 
     private static BufferObject createBuffer(String name) {
@@ -404,6 +434,7 @@ final class VisibilityScene {
         long meshletCount = 0;
         long triangleCount = 0;
         solidTriangles = 0;
+        solidMeshlets = 0;
         hasMasks = false;
         int instanceCount = 0;
         int mostBatches = 0;
@@ -429,7 +460,8 @@ final class VisibilityScene {
                 addedMeshlets += entry.getMeshletCount(detail);
                 addedTriangles += entry.getTriangleCount(detail);
             }
-            if (triangleCount + addedTriangles > MAX_TRIANGLES) {
+            if (triangleCount + addedTriangles > MAX_TRIANGLES
+                    || meshletCount + addedMeshlets > (meshShaders ? MAX_MESH_SHADER_MESHLETS : MAX_MESHLETS)) {
                 unsupported.add(geometry);
                 continue;
             }
@@ -446,6 +478,7 @@ final class VisibilityScene {
                 hasMasks = true;
             } else {
                 solidTriangles += addedTriangles;
+                solidMeshlets += addedMeshlets;
             }
         }
 
@@ -471,7 +504,9 @@ final class VisibilityScene {
         }
         reserve(visibleMeshlets, meshletCount * 8);
         reserve(hiddenMeshlets, meshletCount * 8);
-        reserve(triangleIndices, triangleCount * 12);
+        if (!meshShaders) {
+            reserve(triangleIndices, triangleCount * 12);
+        }
     }
 
     private static int getInstanceCount(Geometry geometry) {
@@ -693,8 +728,9 @@ final class VisibilityScene {
         return visibleMeshlets;
     }
 
+    /** Returns the corners of the triangles, or a buffer that tells that there is no list of them. */
     BufferObject getTriangleIndices() {
-        return triangleIndices;
+        return meshShaders ? noTriangles : triangleIndices;
     }
 
     BufferObject getMaterialTiles() {
@@ -723,7 +759,7 @@ final class VisibilityScene {
             } else {
                 material.setShaderStorageBufferObject("Instances", instances);
                 material.setShaderStorageBufferObject("VisibleMeshlets", visibleMeshlets);
-                material.setShaderStorageBufferObject("TriangleIndices", triangleIndices);
+                material.setShaderStorageBufferObject("TriangleIndices", getTriangleIndices());
                 material.setShaderStorageBufferObject("Tiles", materialTiles);
                 material.setTexture("Visibility", visibility);
                 material.setTexture("Depth", depth);
@@ -769,6 +805,7 @@ final class VisibilityScene {
         data.putInt(ARGS_DRAW_MASKED + 4, 1);
         data.putInt(ARGS_DRAW_MASKED + 8, solidTriangles * 3);
         data.putInt(ARGS_DRAW_MASKED + 24, 1);
+        data.putInt(FIRST_MASKED_MESHLET, solidMeshlets);
         arguments.setUpdateNeeded();
 
         Material cull = first.cull;
@@ -809,6 +846,12 @@ final class VisibilityScene {
         round.arguments.setShaderStorageBufferObject("Arguments", arguments);
         round.arguments.selectTechnique("Arguments", renderManager);
         round.arguments.dispatchCompute(renderManager, 1, 1, 1);
+        if (meshShaders) {
+            Vector2f size = new Vector2f(width, height);
+            round.raster.setVector2("ViewportSize", size);
+            round.maskedRaster.setVector2("ViewportSize", size);
+            return;
+        }
 
         Material triangles = round.triangles;
         triangles.setShaderStorageBufferObject("VisibilityGeometry", pool.getBuffer());
@@ -824,13 +867,14 @@ final class VisibilityScene {
 
     void draw(RenderManager renderManager, boolean secondRound) {
         Round round = secondRound ? second : first;
-        int offset = secondRound ? 20 : 0;
-        draw(renderManager, round.raster, ARGS_DRAW + offset);
+        int offset = secondRound ? meshShaders ? 24 : 20 : 0;
+        draw(renderManager, round.raster, (meshShaders ? ARGS_MESH : ARGS_DRAW) + offset);
         if (hasMasks) {
             // Afterwards, because the GPU can't skip hidden pixels as early here.
             round.maskedRaster.setShaderStorageBufferObject("Masks", masks);
             round.maskedRaster.setParam("Textures", VarType.TextureTable, maskTextures);
-            draw(renderManager, round.maskedRaster, ARGS_DRAW_MASKED + offset);
+            draw(renderManager, round.maskedRaster,
+                    (meshShaders ? ARGS_MESH + 12 : ARGS_DRAW_MASKED) + offset);
         }
     }
 
@@ -840,6 +884,11 @@ final class VisibilityScene {
         raster.setShaderStorageBufferObject("Instances", instances);
         raster.setShaderStorageBufferObject("VisibleMeshlets", visibleMeshlets);
         raster.setShaderStorageBufferObject("Arguments", arguments);
+        if (meshShaders) {
+            raster.selectTechnique("RasterMeshlets", renderManager);
+            raster.drawMeshTasksIndirect(renderManager, arguments, offset);
+            return;
+        }
         raster.selectTechnique("Raster", renderManager);
         raster.drawIndirect(renderManager, Mesh.Mode.Triangles, triangleIndices, arguments, offset);
     }
@@ -929,7 +978,7 @@ final class VisibilityScene {
         disposePyramid();
         pool.dispose();
         BufferObject[] buffers = {instances, batches, arguments, visibleMeshlets, hiddenMeshlets,
-            triangleIndices, materialArguments, materialTiles, masks, poseData};
+            triangleIndices, noTriangles, materialArguments, materialTiles, masks, poseData};
         for (BufferObject buffer : buffers) {
             buffer.dispose();
         }

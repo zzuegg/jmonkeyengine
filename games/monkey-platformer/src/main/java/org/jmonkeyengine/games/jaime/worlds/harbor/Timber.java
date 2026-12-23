@@ -27,6 +27,7 @@ final class Timber extends Entity {
     private float before;
     private float dark = STAYS;
     private boolean risen;
+    private boolean started;
 
     Timber(Session session, Level.Marker marker, LightField field) {
         this.field = field;
@@ -49,6 +50,11 @@ final class Timber extends Entity {
     @Override
     public void step(Session session, float dt) {
         dark = field.isLit(awake) ? 0 : dark + dt;
+        if (!started) {                                        // what was awake when he left is awake when he comes back
+            started = true;
+            up = dark == 0 ? 1 : 0;
+            risen = up == 1;
+        }
         before = up;
         up = FastMath.clamp(up + (dark < STAYS ? 2.6f : -1.5f) * dt, 0, 1);
         previous.set(position);
@@ -65,6 +71,7 @@ final class Timber extends Entity {
 
     @Override
     public void show(Session session, float alpha, float tpf) {
+        node.setCullHint(up == 0 && before == 0 ? Spatial.CullHint.Always : Spatial.CullHint.Inherit);
         node.setLocalTranslation(new Vector3f().interpolateLocal(previous, position, alpha));
         float tilt = 1 - FastMath.interpolateLinear(alpha, before, up);
         node.setLocalRotation(new Quaternion().fromAngles(lean * .5f * tilt, 0, (1 - lean) * .4f * tilt));

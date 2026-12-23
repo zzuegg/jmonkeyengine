@@ -36,6 +36,11 @@ public final class Checkpoint extends Entity {
         if (session.getPlayer().getPosition().distanceSquared(at) > 2.2f * 2.2f || session.getCheckpoint() == this) {
             return;
         }
+        light(session);
+    }
+
+    /** From now on he wakes up here. */
+    public void light(Session session) {
         session.setCheckpoint(this);
         if (flame == null) {
             Vector3f top = at.add(0, 1.30f, 0);
@@ -53,6 +58,10 @@ public final class Checkpoint extends Entity {
             float flicker = 1 + .10f * FastMath.sin(time * 9) + .06f * FastMath.sin(time * 23);
             light.setColor(new ColorRGBA(1, .5f, .18f, 1).multLocal(4 * flicker));
         }
+    }
+
+    public Vector3f getPosition() {
+        return at;
     }
 
     /** Where to stand when waking up: in front of the torch. */

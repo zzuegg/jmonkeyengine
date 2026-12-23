@@ -1,0 +1,7 @@
+Material Felt : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.022 0.016 0.034 1.0
+        Roughness : 0.82
+        Metallic : 0.0
+    }
+}

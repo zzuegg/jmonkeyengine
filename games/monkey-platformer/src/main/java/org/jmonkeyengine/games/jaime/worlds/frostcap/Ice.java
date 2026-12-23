@@ -94,7 +94,7 @@ final class Ice extends Entity {
             shake = 1;
             return false;
         }
-        shatter(session);
+        shatter(session, ball.getVelocity());
         ball.getVelocity().multLocal(.85f);
         return true;
     }
@@ -108,7 +108,7 @@ final class Ice extends Entity {
                         1, 1.5f, new ColorRGBA(1, 1, 1, .5f));
             }
             if (left <= 0) {
-                shatter(session);
+                shatter(session, Vector3f.ZERO);
             }
         }
     }
@@ -121,7 +121,7 @@ final class Ice extends Entity {
         return FastMath.sqrt(dx * dx + dy * dy + dz * dz);
     }
 
-    private void shatter(Session session) {
+    private void shatter(Session session, Vector3f push) {
         session.getLevel().getWorld().remove(collision);
         session.getSounds().pitch(Sounds.Id.POUND_HIT, middle, 1.8f);
         session.getSounds().pitch(Sounds.Id.CHIME, middle, .7f);
@@ -130,6 +130,7 @@ final class Ice extends Entity {
                     (session.random() * 2 - 1) * extent.z);
             session.getEffects().dust(at, 4, 2.5f, SPLINTERS);
         }
+        session.add(new Shards(session.getAssets(), middle, extent, push));
         if (group != null) {
             session.getQuests().advance(group, 0);
         }

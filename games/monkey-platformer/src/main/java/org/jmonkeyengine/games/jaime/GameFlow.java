@@ -172,6 +172,23 @@ public final class GameFlow extends BaseAppState {
         });
     }
 
+    /** Shows the end of the game. After it the player is back in the harbor, and can look for what is missing. */
+    public void ending() {
+        save();
+        change("", "", 0, () -> {
+            titleShown = true;
+            replace(GameState.ending(progress), World.LANTERN_HARBOR.getLevel());
+            menus.ending(() -> visit(World.LANTERN_HARBOR));
+        });
+    }
+
+    /** Shows the end of a game that was not played, without saving it. */
+    void showEnding(Progress finished) {
+        progress = finished;
+        slot = -1;
+        ending();
+    }
+
     public void pause() {
         if (paused || titleShown || next != null || darkness > 0 || state.getSession() == null) {
             return;
@@ -281,6 +298,9 @@ public final class GameFlow extends BaseAppState {
 
     @Override
     public void update(float tpf) {
+        if (state != null && state.getFestival() != null) {
+            menus.tell(state.getFestival());
+        }
         fade(Math.min(tpf, .2f));                          // the frame after loading is a long one
         if (input != null) {
             input.setCursorVisible(menus.isOpen() && !controls.isGamepad());
@@ -295,6 +315,10 @@ public final class GameFlow extends BaseAppState {
             World to = state.getSession() == null ? null : state.getSession().getTravel();
             if (to != null && worlds.contains(to)) {
                 visit(to);
+                return;
+            }
+            if (state.getSession() != null && state.getSession().isWon() && worlds.contains(World.LANTERN_HARBOR)) {
+                ending();
                 return;
             }
             if (progress.getLanternCount() != savedLanterns) {

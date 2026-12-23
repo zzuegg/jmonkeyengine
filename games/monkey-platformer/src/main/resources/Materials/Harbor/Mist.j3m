@@ -1,0 +1,7 @@
+Material Mist : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.42 0.52 0.68 1.0
+        Roughness : 1.0
+        Emissive : 0.07 0.11 0.19 1.0
+    }
+}

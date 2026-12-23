@@ -12,6 +12,9 @@ uniform sampler2D m_Texture;
 const float NEWEST = 0.07;
 // The same where the light of a lamp changes.
 const float NEWEST_CHANGING = 0.6;
+// The same where only the shadows change. Animated objects do that all the time, and noise
+// would be easier to see than shadows that are a little late.
+const float NEWEST_CHANGING_SHADOWS = 0.35;
 // How far the history can be from the newest frame, relative to how much the cells around vary.
 const float CLAMP_DEVIATIONS = 1.25;
 const float CLAMP_MIN = 0.03;
@@ -44,7 +47,9 @@ void main() {
                 history = color;
             }
             history = clamp(history, mean - range, mean + range);
-            color = mix(history, color, FogCells_isChanging(position) ? NEWEST_CHANGING : NEWEST);
+            int change = FogCells_getChange(position);
+            color = mix(history, color,
+                    change == 2 ? NEWEST_CHANGING : change == 1 ? NEWEST_CHANGING_SHADOWS : NEWEST);
         }
     #endif
     gl_FragColor = color;
