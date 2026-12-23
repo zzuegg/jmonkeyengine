@@ -266,7 +266,10 @@ def village(level, rng):
     out = gaps[3][0] + 2.6
     d = np.array([np.cos(out), np.sin(out), 0])
     at = np.array([x, y, nest]) + d * 2.0
-    level.meshes("crow's nest", props.deck(1.7, [out + np.pi, out + 1.2, out - 1.2], 0.3, rng), at)
+    # Without a trunk in the middle, the struts are a funnel that nobody gets out of, so they are only for the eye.
+    struts = []
+    level.meshes("crow's nest", props.deck(1.7, [out + np.pi, out + 1.2, out - 1.2], 0.3, rng, struts=struts), at)
+    level.meshes("crow's nest struts", props.finish([(props.WOOD, struts)]), at, collide=False)
     level.marker("lantern", "lantern canopy", at + [0, 0, 0.95], id="canopy", name="Crown of the Canopy")
     hang = at + d * 1.95 + [0, 0, 0.4]
     climb(level, hang, nest + 0.4 - z - 0.8, "village")

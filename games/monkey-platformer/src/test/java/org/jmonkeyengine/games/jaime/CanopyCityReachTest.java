@@ -13,7 +13,9 @@ import org.junit.jupiter.api.Test;
 class CanopyCityReachTest {
 
     /** What nobody gets at big size alone. Other lanterns appear when their puzzle is solved, or are under the lid. */
-    private static final Set<String> ONLY_SMALL = Set.of("shelf", "ants", "armour", "chimney");
+    private static final Set<String> ONLY_SMALL = Set.of("shelf", "ants", "armour");
+    /** Made for the hook. Someone who is very good at wall kicks may get up there without it, but nobody has to. */
+    private static final String FOR_EXPERTS = "chimney";
 
     /** With more lights an object is drawn in a second pass, which the shadows of the sun do not support. */
     @Test
@@ -33,7 +35,8 @@ class CanopyCityReachTest {
         explorer.run(40_000_000);
         Set<String> tooEasy = lanterns.stream().filter(g -> g.reached).map(g -> g.marker.text("id", "")).filter(ONLY_SMALL::contains).collect(Collectors.toSet());
         assertTrue(tooEasy.isEmpty(), () -> "Found without shrinking: " + lanterns);
-        List<?> missed = explorer.getGoals().stream().filter(g -> !g.reached).filter(g -> !ONLY_SMALL.contains(g.marker.text("id", ""))).toList();
+        List<?> missed = explorer.getGoals().stream().filter(g -> !g.reached).filter(g -> !ONLY_SMALL.contains(g.marker.text("id", "")))
+                .filter(g -> !g.marker.text("id", "").equals(FOR_EXPERTS)).toList();
         long mangoes = explorer.getGoals().stream().filter(g -> g.reached && g.marker.kind().equals("mango")).count();
         System.out.println("mangoes for big Jaime: " + mangoes + ", out of reach: " + missed);
         // the search counts a fall between the bridges as a hole, but here that is only the way into the fog
