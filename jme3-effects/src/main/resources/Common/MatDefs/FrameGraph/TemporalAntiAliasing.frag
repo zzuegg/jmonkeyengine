@@ -18,6 +18,9 @@ uniform vec2 m_Resolution; // of the result
     #define SCENE_RESOLUTION m_Resolution
 #endif
 uniform float m_MaxLength;
+#ifdef CHANGES
+    uniform sampler2D m_Changes;
+#endif
 
 in vec2 texCoord;
 
@@ -197,6 +200,12 @@ void main() {
             between *= 4.0 * (1.0 - between);
             historyLength = min(lengthAndAlpha.r,
                     mix(m_MaxLength, min(m_MaxLength, 5.0), max(between.x, between.y)));
+
+            #ifdef CHANGES
+                float kept = 1.0 - texelFetch(m_Changes, pixel, 0).a;
+                historyLength *= kept;
+                oldLength.b *= kept;
+            #endif
 
             // Colors that the neighborhood does not have come from something that is no
             // longer here. Thin lines are missing in some frames because of the jitter,

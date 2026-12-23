@@ -37,6 +37,7 @@ import com.jme3.app.SimpleApplication;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.material.Material;
+import com.jme3.material.RenderState;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Matrix4f;
@@ -53,6 +54,7 @@ import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
+import com.jme3.scene.Spatial;
 import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Sphere;
 import com.jme3.util.SkyFactory;
@@ -376,6 +378,75 @@ class TestTemporalAntiAliasing {
         assertTrue(smallest > largest * 0.75, "the wire flickers: " + smallest + " to " + largest);
         assertTrue(light[102] < largest * 0.05, "the spark stays: " + light[102]);
         assertTrue(light[144] < largest * 0.05, "the removed wire stays: " + light[144]);
+    }
+
+    /**
+     * Sparks that fly in front of leaves must be as bright as without anti-aliasing, and leave
+     * nothing behind. Glass and a thin transparent wire that stand still must be calm.
+     */
+    @Test
+    void transparentObjects() throws Exception {
+        for (float scale : new float[]{1f, 0.5f}) {
+            transparentObjects(scale);
+        }
+    }
+
+    private void transparentObjects(float scale) throws Exception {
+        Geometry[] sparks = new Geometry[8];
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (int i = 0; i < 120; i++) {
+            int now = i;
+            steps.add(app -> {
+                if (now == 40 || now == 80) {
+                    // Without anti-aliasing, then without sparks.
+                    graph.setTechnique(RenderSlots.ANTI_ALIASING, now == 40 ? null : new TemporalAntiAliasing());
+                }
+                for (int j = 0; j < sparks.length; j++) {
+                    sparks[j].setLocalTranslation(-2.5f + (now * 0.11f + j * 0.63f) % 5f, 0.5f + j * 0.2f, 1f);
+                    sparks[j].setCullHint(now < 80 ? Spatial.CullHint.Never : Spatial.CullHint.Always);
+                }
+            });
+        }
+        List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            setUp(app);
+            graph.setRenderScale(scale);
+            graph.setTechnique(RenderSlots.ANTI_ALIASING, new TemporalAntiAliasing());
+            Material bright = new Material(app.getAssetManager(), "Common/MatDefs/Misc/Unshaded.j3md");
+            bright.setColor("Color", new ColorRGBA(8f, 4f, 1f, 1f));
+            for (int i = 0; i < sparks.length; i++) {
+                sparks[i] = add(app.getRootNode(), bright, new Box(0.04f, 0.04f, 0.01f), 0f, 0f, 0f);
+                sparks[i].setQueueBucket(RenderQueue.Bucket.Transparent);
+            }
+            Material glass = new Material(app.getAssetManager(), "Common/MatDefs/Misc/Unshaded.j3md");
+            glass.setColor("Color", new ColorRGBA(0.2f, 0.6f, 0.3f, 0.5f));
+            glass.getAdditionalRenderState().setBlendMode(RenderState.BlendMode.Alpha);
+            add(app.getRootNode(), glass, new Box(0.5f, 0.4f, 0.01f), 1.2f, 0.5f, 1.5f)
+                    .setQueueBucket(RenderQueue.Bucket.Transparent);
+            Geometry wire = add(app.getRootNode(), glass, new Box(0.01f, 0.6f, 0.01f), -0.6f, 0.6f, 1.5f);
+            wire.setQueueBucket(RenderQueue.Bucket.Transparent);
+            wire.rotate(0f, 0f, 0.3f);
+        }, steps);
+        String name = scale < 1f ? "-half" : "";
+        frames.get(39).save("taa-sparks-on" + name, 0.7f);
+        frames.get(79).save("taa-sparks-off" + name, 0.7f);
+        frames.get(119).save("taa-no-sparks" + name, 0.7f);
+        double[] light = {countSparks(frames.get(39), frames.get(119)), countSparks(frames.get(79), frames.get(119))};
+        double flicker = 0;
+        for (int i = 110; i < 119; i++) {
+            flicker = Math.max(flicker, difference(frames.get(i), frames.get(i + 1)));
+        }
+        System.out.printf("sparks%s: %.0f pixels with and %.0f without anti-aliasing, difference between frames %.4f%n",
+                name, light[0], light[1], flicker);
+        assertTrue(light[0] > light[1] * 0.6, "the sparks are too faint: " + light[0] + " instead of " + light[1]);
+        assertTrue(flicker < 0.003, "transparent objects flicker: " + flicker);
+    }
+
+    private static double countSparks(HdrRenderer.Frame frame, HdrRenderer.Frame background) {
+        double count = 0;
+        for (int i = 0; i < frame.rgba.length; i += 4) {
+            count += frame.rgba[i] > background.rgba[i] + 2f ? 1 : 0;
+        }
+        return count;
     }
 
     @Test

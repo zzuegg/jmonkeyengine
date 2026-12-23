@@ -1,0 +1,22 @@
+MaterialDef Transparent Changes {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Texture
+        // The brightness without transparent objects
+        Texture2D Before
+        Texture2D Velocity
+        Texture2D History
+        Boolean HistoryValid
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/TransparentChanges.frag
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            HISTORY_VALID : HistoryValid
+        }
+    }
+}

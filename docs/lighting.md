@@ -349,8 +349,7 @@ part in fewer techniques:
 * Area lights have no shadows, and only light objects with the materials `PBRLighting` and `Lighting`.
 * Multisampling has no effect once the graph has techniques that need the scene as a texture, such as bloom. Use
   `TemporalAntiAliasing`.
-* Transparent objects get no `VolumetricLight` fog yet. They also show no reflections of these techniques, and can
-  leave short trails with temporal anti-aliasing.
+* Transparent objects show no reflections of these techniques, and can leave short trails with temporal anti-aliasing.
 * Depth of field and motion blur treat a transparent object like what is behind it. Where two things move in very
   different directions close to each other, motion blur leaves out a part of the slower one.
 * `ToneMapping` needs gamma correction, which is on by default in the application settings.
