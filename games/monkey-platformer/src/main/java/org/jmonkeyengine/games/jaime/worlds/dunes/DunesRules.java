@@ -272,7 +272,8 @@ public final class DunesRules extends WorldRules {
 
     /**
      * Script words: "turn 0.6" holds the nearest dial and turns it there; "await 0.6" waits for the light to get there;
-     * "place x y z" puts him somewhere. */
+     * "place x y z" puts him somewhere.
+     */
     @Override
     public boolean follow(Session session, String[] words, InputFrame in) {
         float to = Float.parseFloat(words[1]);
