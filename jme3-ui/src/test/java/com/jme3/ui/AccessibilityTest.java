@@ -42,6 +42,7 @@ import com.jme3.ui.widget.Button;
 import com.jme3.ui.widget.Label;
 import com.jme3.ui.widget.ListView;
 import com.jme3.ui.widget.NumberField;
+import com.jme3.ui.widget.RadioGroup;
 import com.jme3.ui.widget.Table;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -144,6 +145,19 @@ public class AccessibilityTest {
         table.restoreColumns(layout);
         panel.update(3);
         assertEquals(150, panel.find("table-title", 0).getWidth(), 0.5f);
+    }
+
+    @Test
+    public void testPartOfAPixelDoesNotBreakALine() {
+        for (int i = 10; i <= 20; i++) {
+            context.setTextScale(i / 10f);
+            RadioGroup<Integer> group = show(new RadioGroup<>(1).option(1, "Low").option(2, "Medium").option(3, "High"));
+            float size = size(group);
+            for (UiElement radio : group.getElements()) {
+                assertTrue(radio.getElements().get(1).getHeight() < size * 1.5f, "Two lines at " + context.getTextScale());
+            }
+            group.removeFromParent();
+        }
     }
 
     @Test

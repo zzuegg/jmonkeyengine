@@ -93,6 +93,7 @@ calendar-title:hover, calendar-arrow:hover { background: var(--pointed); }
 
 /* ---------------------------------------------------------- menus and lists */
 
+scroll-bar { & thumb { background: #b0b0b0; } &:hover thumb, &:dragging thumb { background: var(--accent); } }
 popup, drag-label, tooltip, chart-tip, window, notification, graph-node { background: #000000; border-color: var(--line); }
 menu separator { background: var(--line); }
 menu-item:disabled { color: var(--off); }
