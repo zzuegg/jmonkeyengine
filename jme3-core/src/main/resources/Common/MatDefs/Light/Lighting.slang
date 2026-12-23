@@ -9,6 +9,7 @@ import Common.ShaderLib.World;
 import Common.ShaderLib.VertexTransform;
 import Common.ShaderLib.BlinnPhong;
 import Common.ShaderLib.Fog;
+import Common.ShaderLib.FogGrid;
 import Common.ShaderLib.Lights;
 #ifndef SINGLE_PASS_LIGHTING
 import Common.ShaderLib.PassLight;
@@ -191,7 +192,11 @@ float3 applyFog(float3 color, float distance) {
 }
 
 [shader("fragment")]
-float4 fragmentMain(Varyings input, bool isFrontFace : SV_IsFrontFace) : SV_Target {
+float4 fragmentMain(Varyings input, bool isFrontFace : SV_IsFrontFace
+#ifdef FOG_GRID
+        , float4 pixel : SV_Position
+#endif
+        ) : SV_Target {
     SurfaceInput point;
     point.position = input.position;
     point.texCoord = TextureCoord(input.texCoord);
@@ -219,5 +224,9 @@ float4 fragmentMain(Varyings input, bool isFrontFace : SV_IsFrontFace) : SV_Targ
     if (!evaluateSurface(point, surface, alpha)) {
         discard;
     }
-    return float4(applyFog(lightSurface(input, surface), length(input.position)), alpha);
+    float4 color = float4(applyFog(lightSurface(input, surface), length(input.position)), alpha);
+#ifdef FOG_GRID
+    color = applyFogGrid(color, pixel.xyz, g_IsFirstLightPass, true);
+#endif
+    return color;
 }

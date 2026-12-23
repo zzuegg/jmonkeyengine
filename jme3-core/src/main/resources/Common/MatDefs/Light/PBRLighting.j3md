@@ -149,6 +149,18 @@ MaterialDef PBR Lighting {
         Texture2D OpaqueDepthMap
         Vector3 OpaqueSceneInfo
 
+        // Light that enters the object and leaves it nearby, as in skin or wax. Setting
+        // Subsurface turns it on. Needs a frame graph with deferred lighting and the
+        // technique SubsurfaceScattering, and is ignored without them.
+        // From 0 to 1, how far the light gets compared to the profile
+        Float Subsurface
+        // Which profile of the technique, 0 to 7. The default is skin.
+        Int SubsurfaceProfile
+        // From 0 for thick parts to 1 for very thin ones that light shines through
+        Float SubsurfaceTranslucency
+        // red: strength, green: translucency
+        Texture2D SubsurfaceMap -LINEAR
+
         // Specular-AA
         Boolean UseSpecularAA : true
         // screen space variance,Use the slider to set the strength of the geometric specular anti-aliasing effect between 0 and 1. Higher values produce a blurrier result with less aliasing.
@@ -224,6 +236,8 @@ MaterialDef PBR Lighting {
         Int TransmissionMapTexCoord
         Matrix3 ThicknessMapTransform
         Int ThicknessMapTexCoord
+        Matrix3 SubsurfaceMapTransform
+        Int SubsurfaceMapTexCoord
         Matrix3 LightMapTransform
 
         // Set to Use Lightmap
@@ -346,6 +360,10 @@ MaterialDef PBR Lighting {
         // The light of the sun that gets through the clouds, see SunLightMap.glsllib
         Texture2D SunLightMap -LINEAR
         Vector4Array SunLightMapData
+
+        // Fog in front of transparent objects, set by the frame graph
+        Texture2D FogGrid
+        Vector4Array FogGridData
     }
 
     Technique {
@@ -435,6 +453,7 @@ MaterialDef PBR Lighting {
             LAMP_SHADOWS : LampShadowMap
             AREA_LIGHTS : AreaLightTable
             SUN_LIGHT_MAP : SunLightMap
+            FOG_GRID : FogGrid
             IGNORE_ALPHA : IgnoreAlpha
             TEXTURE_TRANSFORMS : UseTextureTransforms
         }
@@ -510,6 +529,7 @@ MaterialDef PBR Lighting {
             LAMP_SHADOWS : LampShadowMap
             AREA_LIGHTS : AreaLightTable
             SUN_LIGHT_MAP : SunLightMap
+            FOG_GRID : FogGrid
         }
     }
 
@@ -557,6 +577,8 @@ MaterialDef PBR Lighting {
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
             HSV_OFFSET : HSVOffset
+            SUBSURFACE : isSet(Subsurface)
+            SUBSURFACE_MAP : SubsurfaceMap
             TWO_SIDED : TwoSidedLighting
 
             // Materials that use one of these do not go into the G-buffer.
@@ -635,6 +657,8 @@ MaterialDef PBR Lighting {
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
             HSV_OFFSET : HSVOffset
+            SUBSURFACE : isSet(Subsurface)
+            SUBSURFACE_MAP : SubsurfaceMap
             TWO_SIDED : TwoSidedLighting
 
             // Materials that use one of these do not go into the G-buffer.
@@ -693,6 +717,8 @@ MaterialDef PBR Lighting {
             AO_PACKED_IN_MR_MAP : AoPackedInMRMap
             AO_STRENGTH : AoStrength
             HSV_OFFSET : HSVOffset
+            SUBSURFACE : isSet(Subsurface)
+            SUBSURFACE_MAP : SubsurfaceMap
             TWO_SIDED : TwoSidedLighting
             EXCLUDED_DECAL_LAYERS : ExcludedDecalLayers
             EXPLICIT_GRADIENTS : VisibilityTexture

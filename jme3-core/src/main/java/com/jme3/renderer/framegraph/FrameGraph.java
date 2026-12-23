@@ -545,6 +545,15 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
         return builder;
     }
 
+    boolean isUsed(RenderSlot slot) {
+        for (RenderTechnique technique : findSlot(slot).active) {
+            if (technique.running) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static void buildExtraSteps(FrameGraphBuilder builder, RenderSlot slot, boolean before,
             List<ExtraStep> steps, List<RenderTechnique> owners) {
         for (int i = 0; i < steps.size(); i++) {

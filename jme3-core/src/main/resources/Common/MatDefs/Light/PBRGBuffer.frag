@@ -20,6 +20,14 @@ uniform mat4 g_ViewMatrix;
 uniform mat4 g_ViewProjectionMatrix;
 #import "Common/ShaderLib/ViewDirection.glsllib"
 #import "Common/ShaderLib/PBRGBuffer.glsllib"
+#ifdef SUBSURFACE
+    uniform float m_Subsurface;
+    uniform float m_SubsurfaceTranslucency;
+    uniform int m_SubsurfaceProfile;
+    #ifdef SUBSURFACE_MAP
+        uniform sampler2D m_SubsurfaceMap;
+    #endif
+#endif
 
 void main() {
     vec3 viewDirection = ViewDirection_get(PBRLightingUtils_getWorldPosition(), g_CameraPosition,
@@ -31,6 +39,16 @@ void main() {
     GBufferSurface result = PBRGBuffer_fromSurface(surface);
     #ifdef SPECGLOSSPIPELINE
         GBuffer_setDiffuseAndSpecular(result, surface.diffuseColor, surface.fZero);
+    #endif
+    #ifdef SUBSURFACE
+        result.subsurface = clamp(m_Subsurface, 0.0, 1.0);
+        result.translucency = clamp(m_SubsurfaceTranslucency, 0.0, 1.0);
+        result.subsurfaceProfile = float(m_SubsurfaceProfile);
+        #ifdef SUBSURFACE_MAP
+            vec2 subsurface = texture2D(m_SubsurfaceMap, newTexCoord).rg;
+            result.subsurface *= subsurface.r;
+            result.translucency *= subsurface.g;
+        #endif
     #endif
     GBuffer_write(result);
 }

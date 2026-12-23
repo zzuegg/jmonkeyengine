@@ -6,7 +6,7 @@
 uniform sampler2D m_Distances;
 
 in vec2 texel;
-// The tile, and the distance between probes. 0 to clear the tile.
+// The tile, and the largest distance. 0 to clear the tile.
 flat in vec4 tileValue;
 
 const float INNER = 14.0;
@@ -19,8 +19,7 @@ void main() {
     }
     vec3 direction = Octahedron_decode(Octahedron_wrap((floor(texel) - 0.5) / INNER));
     ivec2 corner = ivec2(tileValue.xy) * TILE_SIZE;
-    // Farther than any place that reads it.
-    float limit = tileValue.w * 2.6;
+    float limit = tileValue.w;
     vec2 sum = vec2(0.0);
     float weights = 0.0;
     float backs = 0.0;

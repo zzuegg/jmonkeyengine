@@ -91,6 +91,7 @@ public class GBufferObjects implements Predicate<Geometry> {
      */
     public static final String FORWARD_ONLY = "FORWARD_ONLY";
 
+    private static final String SUBSURFACE_PARAM = "Subsurface";
     private static final String[] NO_PARAMS = new String[0];
 
     private static final int MAX_PROBES = 3;
@@ -133,6 +134,7 @@ public class GBufferObjects implements Predicate<Geometry> {
     /** What the renderer could do when forwardParams was filled. */
     private EnumSet<Caps> caps = EnumSet.noneOf(Caps.class);
     private int size;
+    private boolean scatteringLight;
 
     /**
      * Sorts the visible objects of a view port. Call it once per frame before the
@@ -154,6 +156,7 @@ public class GBufferObjects implements Predicate<Geometry> {
         lights.clear();
         probes.clear();
         size = 0;
+        scatteringLight = false;
         boolean forced = renderManager.getForcedMaterial() != null || renderManager.getForcedTechnique() != null;
         GeometryList opaque = viewPort.getQueue().getList(Bucket.Opaque);
         TempVars vars = TempVars.get();
@@ -181,6 +184,9 @@ public class GBufferObjects implements Predicate<Geometry> {
             Group group = groupOfObject.get(i);
             if (group == null || group != largest && group != largest.owner.withoutProbes) {
                 others.add(opaque.get(i));
+            } else if (!scatteringLight) {
+                Object strength = getValue(opaque.get(i), SUBSURFACE_PARAM);
+                scatteringLight = strength instanceof Float && (Float) strength > 0f;
             }
         }
         if (largest != null) {
@@ -412,5 +418,14 @@ public class GBufferObjects implements Predicate<Geometry> {
      */
     public int size() {
         return size;
+    }
+
+    /**
+     * Tests whether light gets into any object in the G-buffer and leaves it elsewhere.
+     *
+     * @return true if an object in this frame has the material parameter Subsurface
+     */
+    public boolean isScatteringLight() {
+        return scatteringLight;
     }
 }
