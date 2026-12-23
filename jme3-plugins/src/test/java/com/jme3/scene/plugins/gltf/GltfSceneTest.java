@@ -35,10 +35,13 @@ import com.jme3.anim.AnimComposer;
 import com.jme3.anim.SkinningControl;
 import com.jme3.asset.AssetManager;
 import com.jme3.light.Light;
+import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
+import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.system.JmeSystem;
+import com.jme3.texture.image.ColorSpace;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -111,6 +114,35 @@ public class GltfSceneTest {
         Assertions.assertEquals(2, composer[0].getAnimClip("move").getTracks().length);
         Assertions.assertNotNull(composer[0].getSpatial().getControl(SkinningControl.class));
         Assertions.assertNotNull(scene.getChild("attached"));
+    }
+
+    /**
+     * Colors are in sRGB and other textures are linear, also if they use the same image.
+     */
+    @Test
+    public void readsTexturesInTheRightColorSpace() {
+        String image = "data:image/png;base64,"
+                + "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+        Spatial scene = load("\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}],"
+                + "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"material\":0},"
+                + "{\"attributes\":{\"POSITION\":0},\"material\":0}]}],"
+                + "\"images\":[{\"uri\":\"" + image + "\"},{\"uri\":\"" + image + "\"}],"
+                + "\"textures\":[{\"source\":0},{\"source\":1}],"
+                + "\"materials\":[{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0},"
+                + "\"metallicRoughnessTexture\":{\"index\":0}},\"occlusionTexture\":{\"index\":1}}],"
+                + "\"accessors\":[{\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"}]");
+        scene.depthFirstTraversal(spatial -> {
+            if (spatial instanceof Geometry) {
+                Material material = ((Geometry) spatial).getMaterial();
+                Assertions.assertEquals(ColorSpace.sRGB, getColorSpace(material, "BaseColorMap"));
+                Assertions.assertEquals(ColorSpace.Linear, getColorSpace(material, "MetallicRoughnessMap"));
+                Assertions.assertEquals(ColorSpace.Linear, getColorSpace(material, "LightMap"));
+            }
+        });
+    }
+
+    private static ColorSpace getColorSpace(Material material, String name) {
+        return material.getTextureParam(name).getTextureValue().getImage().getColorSpace();
     }
 
     private static String lightScene(String color) {
