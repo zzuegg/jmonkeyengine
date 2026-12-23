@@ -1,0 +1,23 @@
+MaterialDef Rune {
+
+    // A six-sided ring of light on the floor. Texture coordinates run from 0 to 1.
+    MaterialParameters {
+        Color Color : 1.0 0.34 0.05 1.0
+        Float Strength : 1.0
+    }
+
+    Technique {
+        VertexShader GLSL300 GLSL150 : MatDefs/Caldera/Rune.vert
+        FragmentShader GLSL300 GLSL150 : MatDefs/Caldera/Rune.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+        }
+
+        RenderState {
+            Blend AlphaAdditive
+            DepthWrite Off
+            FaceCull Off
+        }
+    }
+}

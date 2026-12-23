@@ -9,9 +9,12 @@ BSD-3-Clause.
 | `Effects/*` | `effects.py` |
 | `Levels/MangoCove/*`, `Models/Cove/*` | `mango-cove/mango_cove.py` and `mango-cove/cove_props.py` |
 | `Materials/Cove/*` | written by hand |
+| `Levels/EmberCaldera/*`, `Models/Caldera/*`, `Textures/Caldera/*` | `ember-caldera/ember_caldera.py`, `caldera_models.py` and `caldera_textures.py` |
+| `Materials/Caldera/*` | written by hand |
+| `Sounds/Ember*`, `Sounds/geyser.ogg`, `Sounds/sizzle.ogg` | `ember-caldera/music.py` |
 | `Interface/*.png` | `interface.py` |
 | `Interface/jaime.jss` | written by hand |
-| `Sounds/*`, music included | `sounds.py` |
+| all other `Sounds/*`, music included | `sounds.py` |
 
 The fonts and Jaime come from `games/shared`.
 
