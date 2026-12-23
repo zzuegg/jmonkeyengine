@@ -1,0 +1,261 @@
+/*
+ * Copyright (c) 2026 jMonkeyEngine
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are
+ * met:
+ *
+ * * Redistributions of source code must retain the above copyright
+ *   notice, this list of conditions and the following disclaimer.
+ *
+ * * Redistributions in binary form must reproduce the above copyright
+ *   notice, this list of conditions and the following disclaimer in the
+ *   documentation and/or other materials provided with the distribution.
+ *
+ * * Neither the name of 'jMonkeyEngine' nor the names of its contributors
+ *   may be used to endorse or promote products derived from this software
+ *   without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+ * TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+ * LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+ * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+package com.jme3.editor;
+
+import com.jme3.asset.AssetManager;
+import com.jme3.asset.plugins.FileLocator;
+import com.jme3.atmosphere.AerialPerspectiveTechnique;
+import com.jme3.atmosphere.Atmosphere;
+import com.jme3.atmosphere.CloudShadowTechnique;
+import com.jme3.atmosphere.CloudsTechnique;
+import com.jme3.light.DirectionalLight;
+import com.jme3.light.LightProbe;
+import com.jme3.math.ColorRGBA;
+import com.jme3.math.Vector3f;
+import com.jme3.renderer.Camera;
+import com.jme3.renderer.RenderManager;
+import com.jme3.renderer.ViewPort;
+import com.jme3.renderer.framegraph.FrameGraph;
+import com.jme3.renderer.framegraph.RenderTechnique;
+import com.jme3.renderer.framegraph.technique.CascadedSunShadows;
+import com.jme3.scene.Node;
+import com.jme3.scene.Spatial;
+import com.jme3.system.JmeSystem;
+import com.jme3.system.NullRenderer;
+import com.jme3.ui.UiContext;
+import com.jme3.ui.UiElement;
+import com.jme3.ui.UiRoot;
+import com.jme3.ui.widget.Label;
+import com.jme3.ui.widget.ValueElement;
+import java.lang.reflect.Method;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** Changes the sky without a window. */
+class SceneSkyTest {
+
+    @TempDir
+    private Path folder;
+    private AssetManager assetManager;
+    private SceneDocument document;
+    private SceneLook look;
+    private SkyPanel panel;
+    private UiRoot screen;
+    private Node root;
+
+    @BeforeEach
+    void setUp() {
+        assetManager = JmeSystem.newAssetManager(JmeSystem.getPlatformAssetConfigURL());
+        assetManager.registerLocator(folder.toString(), FileLocator.class);
+        root = new Node("Scene");
+        document = new SceneDocument();
+        document.open(root, null, List.of(), null);
+        look = new SceneLook(document, new ViewPort("View", new Camera(8, 8)), new RenderManager(new NullRenderer()),
+                assetManager, LightProbe::new, sky -> new LightProbe());
+        panel = new SkyPanel(document, look, assetManager, new NullRenderer());
+        screen = new UiRoot(new UiContext(assetManager), 800, 1600);
+        screen.add(panel.getPanel());
+        frame();
+    }
+
+    private void frame() {
+        document.update();
+        look.update();
+        panel.update();
+        screen.update(0.02f);
+    }
+
+    /** Finds the widget behind a name. */
+    private static UiElement find(UiElement in, String name) {
+        List<UiElement> elements = in.getElements();
+        for (int i = 0; i < elements.size(); i++) {
+            if (i > 0 && elements.get(i - 1) instanceof Label && ((Label) elements.get(i - 1)).getText().equals(name)) {
+                return elements.get(i);
+            }
+            UiElement found = find(elements.get(i), name);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    private void set(String name, Object value) throws Exception {
+        UiElement field = find(panel.getPanel(), name);
+        assertNotNull(field, name);
+        Method edit = ValueElement.class.getDeclaredMethod("edit", Object.class);
+        edit.setAccessible(true);
+        edit.invoke(field, value);
+        Method finish = ValueElement.class.getDeclaredMethod("finishEdit");
+        finish.setAccessible(true);
+        finish.invoke(field);
+        frame();
+    }
+
+    private void undo() {
+        document.getHistory().undo();
+        frame();
+    }
+
+    private String state() {
+        DirectionalLight sun = document.getSun();
+        Atmosphere sky = SceneSky.of(document);
+        FrameGraph graph = SceneDocument.lightingOf(root);
+        return (sun == null ? "" : sun.getDirection() + " " + sun.getColor()) + (sky == null ? ""
+                : " " + SceneSky.getPlace(document) + sky.getSunIlluminance(null) + SceneSky.getDust(sky.getParameters()))
+                + (graph == null ? "" : new TechniqueChoices(graph).getWanted());
+    }
+
+    @Test
+    void sunFollowsTheClock() {
+        for (float turn : new float[] {0, 70, -200}) {
+            for (float noon : new float[] {20, 60, 120}) {
+                panel.add();
+                SceneSky.setTurn(document, turn);
+                SceneSky.setNoon(document, noon);
+                for (float hours = 0; hours < 24; hours += 0.75f) {
+                    SceneSky.setTime(document, hours);
+                    assertEquals(hours, SceneSky.getTime(document), 0.01f);
+                    assertEquals(noon, SceneSky.getNoon(document), 0.01f);
+                    boolean day = hours > 6 && hours < 18;
+                    assertEquals(day, document.getSun().getDirection().y < -1e-5f, "at " + hours);
+                }
+            }
+        }
+        SceneSky.setTime(document, 12);
+        assertEquals(Math.sin(Math.toRadians(60)), -document.getSun().getDirection().y, 1e-4f);
+    }
+
+    @Test
+    void sunThatWasThereStays() {
+        DirectionalLight sun = new DirectionalLight(new Vector3f(0.7f, -1, -0.3f).normalizeLocal(), ColorRGBA.Blue);
+        root.addLight(sun);
+        frame();
+        Vector3f direction = sun.getDirection().clone();
+        panel.add();
+        frame();
+        assertSame(sun, document.getSun());
+        assertEquals(direction, sun.getDirection());
+        // The same clock leads back to the same place.
+        float hours = SceneSky.getTime(document);
+        SceneSky.setTime(document, 9);
+        SceneSky.setTime(document, hours);
+        assertTrue(direction.distance(sun.getDirection()) < 1e-3f, sun.getDirection() + " and not " + direction);
+        assertTrue(sun.getColor().r > sun.getColor().b);
+        undo();
+        assertEquals(ColorRGBA.Blue, sun.getColor());
+        assertNull(SceneSky.of(document));
+    }
+
+    @Test
+    void everythingCanBeUndone() throws Exception {
+        List<String> states = new ArrayList<>(List.of(state()));
+        panel.add();
+        frame();
+        states.add(state());
+        Object[][] changes = {{"Time of day", 17.5f}, {"Sun at noon", 45.0}, {"Turned by", 33.0}, {"Time of day", 3f},
+            {"Brightness", 7.0}, {"Haze", 3.3}, {"Clouds", true}, {"Their shadows", true}, {"Haze far away", true},
+            {"Clouds", false}, {"Time of day", 12f}};
+        for (Object[] change : changes) {
+            set((String) change[0], change[1]);
+            states.add(state());
+        }
+        SceneSky.remove(document);
+        frame();
+        states.add(state());
+        for (int i = states.size() - 2; i >= 0; i--) {
+            undo();
+            assertEquals(states.get(i), state(), "Step " + i);
+        }
+        for (int i = 1; i < states.size(); i++) {
+            document.getHistory().redo();
+            frame();
+            assertEquals(states.get(i), state(), "Step " + i);
+        }
+    }
+
+    @Test
+    void cloudsCastShadowsBeforeTheSun() throws Exception {
+        panel.add();
+        frame();
+        set("Clouds", true);
+        set("Their shadows", true);
+        List<RenderTechnique> all = new TechniqueChoices(SceneDocument.lightingOf(root)).getWanted();
+        int shadows = -1;
+        int sun = -1;
+        for (int i = 0; i < all.size(); i++) {
+            shadows = all.get(i) instanceof CloudShadowTechnique ? i : shadows;
+            sun = all.get(i) instanceof CascadedSunShadows ? i : sun;
+        }
+        assertTrue(shadows >= 0 && shadows < sun, all.toString());
+        set("Clouds", false);
+        assertNull(SceneDocument.lightingOf(root).getTechnique(CloudShadowTechnique.class));
+    }
+
+    @Test
+    void skyIsSaved() throws Exception {
+        panel.add();
+        frame();
+        set("Time of day", 8f);
+        set("Haze", 4.0);
+        set("Clouds", true);
+        set("Covered", 0.7);
+        set("Their shadows", true);
+        set("Haze far away", true);
+        look.release();
+        SceneFiles files = new SceneFiles(assetManager);
+        files.save(root, folder.resolve("Sky.j3o"), List.of());
+        Spatial read = files.open("Sky.j3o").scene;
+        assertNull(SceneComparison.compare(root, read));
+        // A game finds everything, and all of it belongs together.
+        Atmosphere sky = assetManager.loadModel("Sky.j3o").getUserData("Atmosphere");
+        FrameGraph graph = assetManager.loadModel("Sky.j3o").getUserData("FrameGraph");
+        CloudsTechnique clouds = graph.getTechnique(CloudsTechnique.class);
+        assertSame(sky, clouds.getAtmosphere());
+        assertSame(sky, graph.getTechnique(AerialPerspectiveTechnique.class).getAtmosphere());
+        assertSame(clouds, graph.getTechnique(CloudShadowTechnique.class).getClouds());
+        assertEquals(0.7f, clouds.getParameters().getCoverage());
+        assertEquals(4, SceneSky.getHaze(sky.getParameters()), 1e-4f);
+        document.open(read, "Sky.j3o", List.of(), null);
+        assertEquals(8, SceneSky.getTime(document), 0.01f);
+    }
+}

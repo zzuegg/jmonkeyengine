@@ -41,6 +41,7 @@ import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
+import com.jme3.scene.Spatial;
 import com.jme3.scene.Spatial.CullHint;
 import com.jme3.scene.VertexBuffer.Type;
 import com.jme3.scene.shape.Sphere;
@@ -84,9 +85,15 @@ final class StudioSky {
         sky.setCullHint(CullHint.Never);
         Node world = new Node("World");
         world.attachChild(sky);
-        LightProbe probe = FastLightProbeFactory.makeProbe(renderManager, assetManager, SIZE, new Vector3f(), 1,
-                RADIUS * 2, world);
+        LightProbe probe = see(world, renderManager, assetManager);
         probe.setName("Studio sky");
+        return probe;
+    }
+
+    /** Creates a light probe that lights everything with what can be seen of a sky. */
+    static LightProbe see(Spatial sky, RenderManager renderManager, AssetManager assetManager) {
+        LightProbe probe = FastLightProbeFactory.makeProbe(renderManager, assetManager, SIZE, new Vector3f(), 1,
+                RADIUS * 2, sky);
         probe.getArea().setRadius(1e5f);
         return probe;
     }

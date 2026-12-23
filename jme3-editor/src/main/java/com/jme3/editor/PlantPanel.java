@@ -42,9 +42,7 @@ import com.jme3.ui.UiElement;
 import com.jme3.ui.editor.Asset;
 import com.jme3.ui.editor.AssetField;
 import com.jme3.ui.editor.AssetLibrary;
-import com.jme3.ui.editor.History;
 import com.jme3.ui.editor.PropertyPanel;
-import com.jme3.ui.event.EventType;
 import com.jme3.ui.widget.Button;
 import com.jme3.ui.widget.Dropdown;
 import com.jme3.ui.widget.Label;
@@ -52,7 +50,6 @@ import com.jme3.ui.widget.NumberField;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
 import java.util.function.DoubleSupplier;
@@ -312,53 +309,26 @@ final class PlantPanel {
     /** Adds a row for a distance that others depend on. Undoing brings back all of them, exactly as they were. */
     private void distance(Vegetation plants, VegetationType type, String name, DoubleSupplier getter, double most,
             Stretch stretch) {
-        NumberField field = new NumberField(getter.getAsDouble());
-        History history = document.getHistory();
-        AtomicReference<List<Float>> first = new AtomicReference<>();
-        Consumer<List<Float>> setter = distances -> {
-            float[] values = new float[distances.size()];
-            for (int i = 0; i < values.length; i++) {
-                values[i] = distances.get(i);
-            }
-            Plants.setDistances(type, values);
-            plants.refresh();
-        };
-        Consumer<List<Float>> change = next -> {
-            List<Float> before = distances(type);
-            first.compareAndSet(null, before);
-            setter.accept(next);
-            history.changed(name, field, before, distances(type), setter);
-        };
-        field.bind(getter::getAsDouble, value -> {
-            float[] next = Plants.getDistances(type);
-            stretch.apply(next, value / getter.getAsDouble());
-            change.accept(list(next));
-        });
-        Runnable finish = () -> {
-            first.set(null);
-            history.finish();
-        };
-        field.onFinish(finish);
-        field.onCancel(() -> {
-            if (first.get() != null) {
-                change.accept(first.get());
-            }
-        });
-        field.on(EventType.POINTER_CANCEL, e -> finish.run());
-        field.on(EventType.POINTER_UP, e -> finish.run());
-        field.on(EventType.BLUR, e -> finish.run());
-        field.setRange(5, most);
-        panel.row(name, field);
-    }
-
-    private static List<Float> distances(VegetationType type) {
-        return list(Plants.getDistances(type));
+        panel.row(name, StateRow.bind(document.getHistory(), name, new NumberField(getter.getAsDouble()),
+                getter::getAsDouble, value -> {
+                    float[] next = Plants.getDistances(type);
+                    stretch.apply(next, value / getter.getAsDouble());
+                    Plants.setDistances(type, next);
+                    plants.refresh();
+                }, () -> distances(type), distances -> {
+                    float[] values = new float[distances.size()];
+                    for (int i = 0; i < values.length; i++) {
+                        values[i] = distances.get(i);
+                    }
+                    Plants.setDistances(type, values);
+                    plants.refresh();
+                }).setRange(5, most));
     }
 
     /** Unlike arrays, lists with the same values are equal. */
-    private static List<Float> list(float[] values) {
+    private static List<Float> distances(VegetationType type) {
         List<Float> result = new ArrayList<>();
-        for (float value : values) {
+        for (float value : Plants.getDistances(type)) {
             result.add(value);
         }
         return result;
