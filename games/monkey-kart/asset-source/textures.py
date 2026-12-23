@@ -151,6 +151,59 @@ def grounds(out):
     ground(out, "Rock", colour, height, .88 - .1 * rough, 5.0)
 
 
+def frost(out):
+    """The Frostcap Run: fresh and pressed snow, rock with snow in its cracks, and the ice of the lake."""
+    soft = spectrum(2, 22, 1.4, seed=61)
+    grain = spectrum(120, 500, .2, seed=62)
+    drift = spectrum(3, 30, 1.2, stretch=(1, 2.6), seed=63)
+    height = np.clip(.55 * drift + .3 * soft + .15 * grain, 0, 1)
+    colour = mix((.74, .80, .90), (.92, .94, .97), np.clip(height * 1.5 - .25, 0, 1)) * (.96 + .08 * grain)[..., None]
+    ground(out, "Snow", colour, height, .80 - .15 * grain, 2.0)
+
+    # Lumps of a ball that was rolled from wet snow.
+    lumps = np.clip(.6 * spectrum(5, 40, 1.0, seed=76) + .4 * spectrum(30, 200, .6, seed=77), 0, 1)
+    colour = mix((.66, .73, .84), (.93, .95, .98), np.clip(lumps * 1.6 - .3, 0, 1))
+    surface(out, "SnowLumps", colour, lumps, 6.0)
+
+    # Pressed snow with the prints of tyres. The way along the road goes up in this picture.
+    y, x = np.mgrid[0:SIZE, 0:SIZE] / SIZE
+    rough = spectrum(5, 120, 1.0, seed=65)
+    long = spectrum(4, 90, 1.0, stretch=(1, 9), seed=64)
+    bend = (spectrum(2, 9, 1.4, seed=78) - .5) * .05
+    prints = np.zeros((SIZE, SIZE))
+    for lane, shift in enumerate((0, .37, .71)):
+        # Each tyre leaves a band of arrows.
+        across = ((x + bend + shift + .08 * np.sin(2 * np.pi * (y + shift))) % 1 - .5) / .085
+        arrows = .5 + .5 * np.sin(2 * np.pi * (y * 26 + np.abs(across) * .9))
+        prints = np.maximum(prints, smooth(1, .85, np.abs(across)) * smooth(.35, .65, arrows) * smooth(.36, .5, rough + .12 * (lane == 1)))
+    height = np.clip(.30 + .30 * rough + .35 * long + .10 * grain - .28 * prints, 0, 1)
+    colour = mix((.50, .60, .73), (.78, .85, .93), np.clip(height * 1.7 - .25, 0, 1))
+    ground(out, "PackedSnow", colour, height, .50 + .2 * rough, 1.6)
+
+    near, second, which = cells(60, 66)
+    edge = second - near
+    tilt = np.random.default_rng(67).uniform(.4, 1, 60)[which]
+    rough = spectrum(4, 300, 1.15, seed=68)
+    layers = spectrum(2, 60, 1.0, stretch=(1, 6), seed=69)
+    height = np.clip(tilt * .3 + rough * .5 + layers * .3 - .3 * smooth(.10, 0, edge), 0, 1)
+    colour = mix((.17, .19, .24), (.42, .44, .50), np.clip(height * 1.2 + (rough - .5) * .4, 0, 1))
+    ledges = smooth(.50, .60, layers * .6 + spectrum(3, 40, 1.1, seed=70) * .4)
+    colour = mix(colour, (.86, .90, .96), ledges)
+    ground(out, "FrostRock", colour, np.clip(height + .2 * ledges, 0, 1), .85 - .1 * rough, 4.0)
+
+    # Ice: long cracks, short ones between them, and clouds of air. The alpha channel is where snow lies.
+    lines = np.zeros((SIZE, SIZE))
+    for count, seed, width, strength in ((14, 71, .012, 1), (60, 72, .014, .6), (300, 73, .02, .25)):
+        near, second, _ = cells(count, seed)
+        bend = spectrum(3, 40, 1.0, seed=seed + 10)
+        lines = np.maximum(lines, strength * smooth(width * (1 + 3 * np.clip(bend - .4, 0, 1)), 0, second - near))
+    halo = ndimage.gaussian_filter(lines, 7, mode="wrap")
+    air = smooth(.45, .8, spectrum(3, 40, 1.1, seed=74))
+    white = np.clip(lines + 1.3 * halo + .35 * air, 0, 1)
+    snow = spectrum(2, 60, 1.25, stretch=(1, 2), seed=75)
+    save(f"{out}/Textures/Water/LakeIce.png", np.dstack([white, white, white, snow]))
+
+
 def temple(out):
     """The Drum Temple: paving, the stone of the moving floor and the skin of the giant drums."""
     # Paving: stones in shifted rows, each a little different, with moss in the joints.
@@ -609,6 +662,8 @@ if __name__ == "__main__":
         grounds(out)
     if not only or "temple" in only:
         temple(out)
+    if not only or "frost" in only:
+        frost(out)
     if not only or "treetops" in only:
         treetops(out)
     if not only or "carnival" in only:
@@ -631,3 +686,5 @@ if __name__ == "__main__":
         sky(out, "Dusk", (.75, -.15, .45), haze=2.5, tint=(1.25, .70, .62))
     if not only or "sky" in only or "mist" in only:
         sky(out, "Mist", (-.42, -.40, .55), haze=3.5, tint=(.80, 1.02, .86))
+    if not only or "sky" in only or "frostsky" in only:
+        sky(out, "Frost", (.62, -.36, .55), air=1.3, haze=1.6, tint=(1.16, .94, .98))

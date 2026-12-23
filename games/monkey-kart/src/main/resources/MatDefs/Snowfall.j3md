@@ -1,0 +1,27 @@
+MaterialDef Snowfall {
+
+    // Flakes that turn to the camera. The texture coordinates are the corners of each, from -1 to 1.
+    MaterialParameters {
+        Color Color : 1.0 1.0 1.0 0.9
+        Float Size : 0.03
+    }
+
+    Technique {
+        VertexShader GLSL300 GLSL150:   MatDefs/Snowfall.vert
+        FragmentShader GLSL300 GLSL150: MatDefs/Snowfall.frag
+
+        WorldParameters {
+            WorldMatrix
+            ViewMatrix
+            ProjectionMatrix
+            CameraPosition
+            Time
+        }
+
+        RenderState {
+            Blend Alpha
+            DepthWrite Off
+            FaceCull Off
+        }
+    }
+}

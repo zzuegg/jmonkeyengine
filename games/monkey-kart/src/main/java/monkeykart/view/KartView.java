@@ -16,6 +16,7 @@ import com.jme3.scene.Spatial;
 import com.jme3.util.TempVars;
 import monkeykart.race.Ability;
 import monkeykart.race.Kart;
+import monkeykart.race.Snow;
 import monkeykart.race.RaceEvent;
 import monkeykart.track.Surface;
 import org.jmonkeyengine.games.shared.monkey.Cast;
@@ -41,6 +42,8 @@ final class KartView {
     private final AnimComposer animations;
     private final LinearBlendSpace steeringBlend = new LinearBlendSpace(-1f, 1f);
     private final ParticleEmitter dust;
+    /** Null on tracks without snow. */
+    private Snow snow;
     private final ParticleEmitter sparks;
     private final ParticleEmitter flames;
     private final ParticleEmitter stars;
@@ -286,6 +289,11 @@ final class KartView {
         }
     }
 
+    /** @param snow the snow on the road, or null */
+    void setSnow(Snow snow) {
+        this.snow = snow;
+    }
+
     private void effects(TempVars vars, float speed) {
         Quaternion rotation = node.getLocalRotation();
         Vector3f rear = rotation.mult(vars.vect3.set(0f, 0.08f, -WHEEL_BASE * 0.5f), vars.vect3)
@@ -294,8 +302,16 @@ final class KartView {
         boolean onDirt = kart.surface == Surface.SHOULDER;
         boolean windy = kart.uses(Ability.ACORN_COPTER);
         boolean moving = kart.grounded && Math.abs(speed) > 5f;
-        dust.setParticlesPerSec(moving && onDirt ? 46f : moving && kart.driftDirection != 0 || windy ? 26f : 0f);
-        if (onDirt) {
+        boolean inSnow = snow != null;
+        // Fresh snow flies, ice does not.
+        float powder = !inSnow ? 0f : (onDirt ? 1f : 1f - snow.below(kart))
+                * Math.min(1f, Math.abs(speed) / 14f);
+        dust.setParticlesPerSec(moving && inSnow ? 8f + 64f * powder + (kart.driftDirection != 0 ? 24f : 0f)
+                : moving && onDirt ? 46f : moving && kart.driftDirection != 0 || windy ? 26f : 0f);
+        if (inSnow) {
+            dust.setStartColor(new ColorRGBA(0.86f, 0.90f, 0.98f, 0.62f));
+            dust.setEndColor(new ColorRGBA(0.92f, 0.95f, 1f, 0f));
+        } else if (onDirt) {
             dust.setStartColor(new ColorRGBA(0.62f, 0.50f, 0.33f, 0.55f));
             dust.setEndColor(new ColorRGBA(0.70f, 0.60f, 0.44f, 0f));
         } else {

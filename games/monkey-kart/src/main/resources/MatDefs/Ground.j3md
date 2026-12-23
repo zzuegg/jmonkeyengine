@@ -16,6 +16,12 @@ MaterialDef Ground {
         Vector4 Repeat : 0.2 0.2 0.2 0.2
         // From 0 to 1, how wet it is.
         Float Wet : 0.0
+        // How far karts have pressed the snow on a road down. The first texture coordinate is in metres to the right.
+        Texture2D SnowMap -LINEAR
+        // Metres from the left to the right edge of that map, and along it.
+        Vector2 SnowSize
+        // A road of ice from one snowy road to another: where it begins along its length, and how long it is
+        Vector2 Icy
         Float Metallic : 0.0
         Float Roughness : 1.0
         Boolean UseVertexColor : true
@@ -85,6 +91,8 @@ MaterialDef Ground {
             BOUND_DRAW_BUFFER: BoundDrawBuffer
             VERTEX_COLOR : UseVertexColor
             SPECULAR_AA : UseSpecularAA
+            SNOW_MAP : SnowMap
+            ICY : Icy
             USE_FOG : UseFog
             FOG_LINEAR : LinearFog
             FOG_EXP : ExpFog
@@ -113,6 +121,8 @@ MaterialDef Ground {
             SCENE_SURFACE : SceneSurface
             VERTEX_COLOR : UseVertexColor
             SPECULAR_AA : UseSpecularAA
+            SNOW_MAP : SnowMap
+            ICY : Icy
         }
     }
 

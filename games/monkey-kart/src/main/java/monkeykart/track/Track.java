@@ -713,6 +713,14 @@ public final class Track {
             hash = 31 * hash + Objects.hash(group.kind, group.sideRoad, group.at, group.count, group.spacing,
                     group.offset, group.side, group.width, group.length, group.pattern, group.shift);
         }
+        if (definition.snow) {
+            for (TrackDefinition.Range range : definition.ice) {
+                hash = 31 * hash + Objects.hash(range.from, range.to);
+            }
+            for (TrackDefinition.SideRoad road : definition.sideRoads) {
+                hash = 31 * hash + road.ground.hashCode();
+            }
+        }
         return hash;
     }
 

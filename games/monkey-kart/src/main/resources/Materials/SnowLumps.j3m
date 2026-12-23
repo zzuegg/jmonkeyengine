@@ -1,0 +1,11 @@
+Material SnowLumps : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 1.0 1.0 1.0 1.0
+        Metallic : 0
+        Roughness : .72
+        UseVertexColor : true
+        BaseColorMap : Repeat Textures/Props/SnowLumps.jpg
+        NormalMap : Repeat Textures/Props/SnowLumpsNormal.jpg
+        NormalType : 1.0
+    }
+}

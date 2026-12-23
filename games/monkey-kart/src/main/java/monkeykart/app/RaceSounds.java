@@ -62,7 +62,7 @@ final class RaceSounds {
             engines.add(engine);
         }
         drift = loop("Drift", false);
-        gravel = loop("Gravel", false);
+        gravel = loop(race.snow() == null ? "Gravel" : "Snow", false);
         gears = race.turntables().isEmpty() ? null : loop("Gears", false);
         String song = race.track().definition().theme.music;
         music = song == null ? null : new AudioNode(assets, song, DataType.Buffer);
@@ -230,7 +230,10 @@ final class RaceSounds {
                 }
                 break;
             case CREATURE_KNOCKED:
-                play("Clack", 0.9f, event);
+                play(race.snow() == null ? "Clack" : "SnowBurst", 0.9f, event);
+                break;
+            case SNOWBALL_PUSHED:
+                play("SnowPush", 0.8f, event);
                 break;
             case SNAPVINE_AIMS:
                 play("VineAims", 0.6f, event);
@@ -354,7 +357,14 @@ final class RaceSounds {
         }
         fadeTo(drift, anyone(kart -> isRolling(kart) && kart.driftDirection != 0 && kart.surface != Surface.SHOULDER)
                 ? 0.28f : 0f, tpf);
-        fadeTo(gravel, anyone(kart -> isRolling(kart) && kart.surface == Surface.SHOULDER) ? 0.5f : 0f, tpf);
+        float loose = 0f;
+        for (Kart kart : players) {
+            if (isRolling(kart)) {
+                loose = Math.max(loose, kart.surface == Surface.SHOULDER ? 1f
+                        : race.snow() == null ? 0f : 1f - race.snow().below(kart));
+            }
+        }
+        fadeTo(gravel, 0.5f * loose, tpf);
         if (gears != null) {
             fadeTo(gears, anyone(kart -> kart.turnRate != 0f) ? 0.7f : 0f, tpf);
         }

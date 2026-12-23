@@ -110,6 +110,7 @@ switch { padding: 4px 10px; border-radius: 10px; &:focus-visible { background: v
 slider:focus-visible thumb { background: var(--accent); }
 .setting { flex-direction: row; align-items: center; gap: 20px; }
 .setting label { width: 150sp; }
+.setting radio label { width: auto; }
 .setting slider { width: 260px; }
 .setting radio-group.segmented { align-self: center; border-radius: 12px; padding: 4px; gap: 4px;
     & radio { width: 82sp; font-size: 20px; padding: 6px 0; border-radius: 9px; justify-content: center; & mark { display: none; } }

@@ -34,6 +34,7 @@ import org.jmonkeyengine.games.shared.monkey.Cast;
 public final class RaceView {
 
     private final Race race;
+    private final AssetManager assets;
     private final Node node = new Node("Race");
     private final Models models;
     private final Effects effects;
@@ -57,12 +58,15 @@ public final class RaceView {
     private final HeistView heist;
     /** Null without cards. */
     private final MeddlerView meddler;
+    /** Null on tracks without snow. */
+    private SnowView snow;
     private final List<GumView> gums = new ArrayList<>();
     /** One kart of the pair that each strand is between, or null. */
     private final List<Kart> gumOwners = new ArrayList<>();
     private float time;
 
     public RaceView(AssetManager assets, Race race, List<Driver> drivers) {
+        this.assets = assets;
         this.race = race;
         this.models = new Models(assets);
         this.effects = new Effects(assets);
@@ -116,6 +120,7 @@ public final class RaceView {
         gadgetModel.setShadowMode(ShadowMode.CastAndReceive);
         parcel = new ParcelView(models, node);
         heist = race.heist() == null ? null : new HeistView(models, node, race.heist());
+        karts.forEach(kart -> kart.setSnow(race.snow()));
         meddler = race.meddler() == null ? null : new MeddlerView(assets, node, race.meddler(), karts);
         for (int i = 0; i < race.karts().size() / 2; i++) {
             GumView gum = new GumView(models);
@@ -185,6 +190,12 @@ public final class RaceView {
                 burst(event.position, 0.8f, new ColorRGBA(0.55f, 0.12f, 0.9f, 1f));
                 break;
             case CREATURE_KNOCKED:
+                if (race.snow() != null) {
+                    for (int i = 0; i < 3; i++) {
+                        burst(event.position, event.value * (0.3f + 0.6f * i), new ColorRGBA(0.85f, 0.92f, 1f, 1f));
+                    }
+                    break;
+                }
                 burst(event.position, 0.6f, new ColorRGBA(1f, 0.85f, 0.35f, 1f));
                 break;
             case BITTEN:
@@ -323,8 +334,18 @@ public final class RaceView {
         }
     }
 
+    /** Shows the ruts in the snow on the road of a track that has some, and lets it snow. */
+    public void showSnow(TrackView track) {
+        if (race.snow() != null) {
+            snow = new SnowView(assets, node, race.snow(), track);
+        }
+    }
+
     /** Moves what surrounds the cameras, once it is known where they are. */
     public void surround(float tpf, List<Vector3f> cameras) {
+        if (snow != null) {
+            snow.update(tpf, cameras);
+        }
         if (meddler != null) {
             meddler.update(tpf, cameras);
         }

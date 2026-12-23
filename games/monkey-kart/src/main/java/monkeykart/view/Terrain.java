@@ -128,6 +128,14 @@ final class Terrain {
                     float bank = smooth(3f, 16f, gapDistance);
                     height = Math.min(height, bed + (height - bed) * bank);
                 }
+                for (TrackDefinition.Lake lake : theme.lakes) {
+                    float ex = px - lake.x;
+                    float ez = pz - lake.z;
+                    // An uneven shore.
+                    float out = FastMath.sqrt(ex * ex + ez * ez) + 9f * noise(px * 0.035f, pz * 0.035f) - lake.radius;
+                    float bed = theme.waterHeight - 2.5f;
+                    height = Math.min(height, bed + (height - bed) * smooth(-22f, 24f, out));
+                }
                 heights[r * columns + c] = height;
                 distances[r * columns + c] = best;
             }

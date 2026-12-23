@@ -20,6 +20,7 @@ import com.jme3.scene.Spatial.CullHint;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.instancing.InstancedNode;
 import com.jme3.scene.shape.Box;
+import com.jme3.texture.Texture;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -67,6 +68,9 @@ public final class TrackView {
     private Material fire;
     private float tide;
     private final Material ground;
+    /** The main road where snow lies on it, otherwise the same as the ground. */
+    private final Material snowyGround;
+    private final List<Material> icyGrounds = new ArrayList<>();
     private Material heaven;
     /** Null on tracks without bridges of planks. */
     private final Material planks;
@@ -90,6 +94,7 @@ public final class TrackView {
 
         ground = Blending.load(assets, theme.groundMaterial);
         fog(ground);
+        snowyGround = definition.snow ? ground.clone() : ground;
         Node land = new Node("Land");
         for (Mesh mesh : terrain.buildMeshes()) {
             add(land, "Terrain", mesh, ground, ShadowMode.CastAndReceive);
@@ -109,7 +114,7 @@ public final class TrackView {
             if (theme.raised) {
                 deck.build(road, parent);
             } else {
-                buildRoad(ground, road);
+                buildRoad(road == 0 ? snowyGround : isIce(road) ? icyGround(road) : ground, road);
             }
             buildKerbs(road, parent);
             buildBarriers(road, parent);
@@ -150,6 +155,8 @@ public final class TrackView {
         TrackDefinition.Theme theme = definition.theme;
         sun.setColor(color(theme.sunColor).mult(theme.sunBrightness * (1f - 0.5f * wet)));
         ground.setFloat("Wet", wet);
+        snowyGround.setFloat("Wet", wet);
+        icyGrounds.forEach(ice -> ice.setFloat("Wet", wet));
         heaven.setFloat("Rain", wet);
         if (dry.isEmpty()) {
             node.depthFirstTraversal(new SceneGraphVisitorAdapter() {
@@ -220,6 +227,28 @@ public final class TrackView {
 
     private boolean isAsphalt(int road) {
         return road == 0 || definition.sideRoads.get(road - 1).ground.equals("asphalt");
+    }
+
+    private Material icyGround(int road) {
+        Material ice = ground.clone();
+        ice.setVector2("Icy", new Vector2f(track.at(road, 0f), lengthOf(road)));
+        icyGrounds.add(ice);
+        return ice;
+    }
+
+    private boolean isIce(int road) {
+        return road > 0 && definition.sideRoads.get(road - 1).ground.equals("ice");
+    }
+
+    /**
+     * Shows how far the snow on the main road is pressed down.
+     *
+     * @param map the way along the road from bottom to top, and to the right from left to right
+     * @param width metres from the left to the right edge of the map
+     */
+    void showSnow(Texture map, float width) {
+        snowyGround.setTexture("SnowMap", map);
+        snowyGround.setVector2("SnowSize", new Vector2f(width, track.length()));
     }
 
     private void buildRoad(Material ground, int number) {
@@ -294,7 +323,8 @@ public final class TrackView {
                 previous = gap ? -1 : first;
             }
             if (!data.isEmpty()) {
-                add(road, "Road", data.build(false), ground, ShadowMode.CastAndReceive);
+                // Its low edge on the snow must not look like a step.
+                add(road, "Road", data.build(false), ground, isIce(number) ? ShadowMode.Receive : ShadowMode.CastAndReceive);
             }
         }
         node.attachChild(road);
@@ -333,7 +363,7 @@ public final class TrackView {
         for (int i = 0; i < rows; i++) {
             float d = i * track.length() / rows;
             float next = (i + 1) * track.length() / rows;
-            if (track.isGap(d) || track.isGap(next)) {
+            if (definition.snow || track.isGap(d) || track.isGap(next)) {
                 continue;
             }
             float half = track.halfWidth(d);

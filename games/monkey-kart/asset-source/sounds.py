@@ -3,6 +3,7 @@
 Usage: python sounds.py <resources directory> [effects|abilities|creatures|music]
 Needs: pip install numpy scipy, and ffmpeg with libvorbis
 """
+import math
 import os
 import subprocess
 import sys
@@ -717,6 +718,122 @@ def clockwork(out):
     save(out, "Clang", fade(bell(196, 1.3, ((1, 1, 1), (2.4, .7, 1.3), (3.9, .5, 1.9), (6.1, .3, 3)), 4), .001, .2), .85)
 
 
+def celesta(f, seconds):
+    """Small steel plates with a soft hammer."""
+    t = times(max(seconds, .9))
+    x = np.sin(2 * np.pi * f * t) * np.exp(-3.4 * t) + .30 * np.sin(2 * np.pi * 4.02 * f * t) * np.exp(-11 * t)
+    x += .12 * np.sin(2 * np.pi * 2 * f * t) * np.exp(-5 * t)
+    return fade(x, .002, .12)
+
+
+def sleigh(seconds=.16, strength=1.0):
+    """A handful of small bells that are shaken once."""
+    t = times(seconds)
+    x = sum(np.sin(2 * np.pi * f * t + k) for k, f in enumerate((4310, 5230, 5890, 6710, 7430, 8650)))
+    return fade((x * .10 + noise(seconds, 5000, 12000, 90) * .18) * np.exp(-19 * t) * strength, .003, .03)
+
+
+def strings(f, seconds):
+    """A few bows that play together, slightly out of tune."""
+    t = times(seconds + .15)
+    x = np.zeros(len(t))
+    for i, detune in enumerate((.996, 1, 1.0045)):
+        p = f * detune * t + .002 * np.sin(2 * np.pi * 5.1 * t + i)
+        x += sum(np.sin(2 * np.pi * k * p) / k ** 1.5 for k in range(1, 7))
+    return fade(x * .2, .06, .14)
+
+
+def frost(out):
+    """The music of the Frostcap Run: a sleigh ride in G for celesta, strings and bells, 32 bars in swung quavers."""
+    song = Song(128, 164)
+    chords = {"G": ("G2", ["D4", "G4", "B4"]), "C": ("C3", ["E4", "G4", "C5"]), "D7": ("D2", ["F#4", "A4", "C5"]),
+              "Em": ("E2", ["E4", "G4", "B4"]), "Am": ("A2", ["E4", "A4", "C5"]), "B7": ("B2", ["D#4", "F#4", "A4"]),
+              "Cm": ("C3", ["Eb4", "G4", "C5"]), "Eb": ("Eb2", ["Eb4", "G4", "Bb4"]), "F": ("F2", ["F4", "A4", "C5"])}
+    a = ["G", "Em", "C", "D7", "G", "B7", "Em", "D7"]
+    a2 = ["G", "Em", "C", "Cm", "G", "D7", "G", "G"]
+    b = ["Eb", "Eb", "F", "F", "G", "Em", "Am", "D7"]
+    c = ["C", "Cm", "G", "Em", "Am", "D7", "B7", "D7"]
+    swing = lambda beat: math.floor(beat) + (2 / 3 if beat % 1 == .5 else beat % 1)
+    for bar, name in enumerate(a + a2 + b + c):
+        root, notes = chords[name]
+        at = bar * 4
+        f = hz(root)
+        for beat, k in ((0, 1), (1, 1.5), (2, 2), (3, 1.5)):
+            song.add(bass(f * k, .5 * song.beat), at + beat, .36)
+        for beat in (.5, 1.5, 2.5, 3.5):
+            for k, note in enumerate(notes):
+                song.add(pluck(hz(note), .26), at + swing(beat) + .01 * k, .17, .4)
+        for beat in range(4):
+            song.add(sleigh(strength=1.0 if beat % 2 else .7), at + beat, .34, -.35)
+            song.add(sleigh(.1, .5), at + swing(beat + .5), .26, .35)
+        song.add(kick(), at, .42)
+        song.add(kick(), at + 2, .36)
+        for beat in (1, 3):
+            song.add(log_drum(720, .09), at + beat, .16, .2)
+        if bar >= 16:
+            for k, note in enumerate(notes):
+                song.add(strings(hz(note), 3.8 * song.beat), at, .055, -.5 + .5 * k)
+        if bar % 8 == 7:
+            for i, note in enumerate(notes + notes):
+                song.add(bell(hz(note) * (4 if i > 2 else 2), 1.0), at + 1 + i / 2, .07, -.5 + .2 * i)
+    tune = [(0, "D5", .5), (.5, "G5", .5), (1, "B5", 1), (2, "A5", .5), (2.5, "G5", .5), (3, "B5", 1), (4, "E5", .5),
+            (4.5, "G5", .5), (5, "B5", 1), (6, "D6", 1.5), (7.5, "B5", .5), (8, "C6", 1), (9, "E6", .5), (9.5, "C6", .5),
+            (10, "A5", 1), (11, "G5", 1), (12, "F#5", .5), (12.5, "A5", .5), (13, "D6", 2.5), (16, "D5", .5), (16.5, "G5", .5),
+            (17, "B5", 1), (18, "D6", 1), (19, "G6", 1), (20, "F#6", 1), (21, "D#6", .5), (21.5, "B5", .5), (22, "F#5", 1),
+            (23, "A5", 1), (24, "G5", .5), (24.5, "B5", .5), (25, "E6", 1), (26, "D6", .5), (26.5, "B5", .5), (27, "G5", 1),
+            (28, "A5", 1), (29, "F#5", .5), (29.5, "A5", .5), (30, "D6", 1), (31, "C6", 1)]
+    end = [n for n in tune if n[0] < 12] + [(12, "Eb6", 1), (13, "C6", .5), (13.5, "G5", .5), (14, "Eb5", 1), (15, "G5", 1),
+            (16, "D6", 1), (17, "B5", .5), (17.5, "G5", .5), (18, "B5", 1), (19, "D6", 1), (20, "C6", .5), (20.5, "A5", .5),
+            (21, "F#5", 1), (22, "A5", 1), (23, "F#5", 1), (24, "G5", 1.5), (25.5, "D5", .5), (26, "G5", 2), (29, "G6", 1)]
+    middle = [(0, "Bb5", 2), (2, "G5", 1), (3, "Bb5", 1), (4, "Eb6", 3), (7, "D6", 1), (8, "C6", 2), (10, "A5", 1), (11, "C6", 1),
+              (12, "F6", 3), (15, "Eb6", 1), (16, "D6", 2), (18, "B5", 1), (19, "G5", 1), (20, "B5", 2), (22, "E6", 2),
+              (24, "C6", 1.5), (25.5, "A5", .5), (26, "E5", 1), (27, "A5", 1), (28, "F#5", 1), (29, "A5", 1), (30, "C6", 1),
+              (31, "D6", 1)]
+    last = [(0, "E6", 1.5), (1.5, "C6", .5), (2, "G5", 1), (3, "C6", 1), (4, "Eb6", 1.5), (5.5, "C6", .5), (6, "G5", 1), (7, "C6", 1),
+            (8, "D6", 1.5), (9.5, "B5", .5), (10, "G5", 1), (11, "B5", 1), (12, "E6", 2), (14, "B5", 2), (16, "C6", 1), (17, "E6", 1),
+            (18, "A6", 1), (19, "G6", 1), (20, "F#6", 1), (21, "D6", 1), (22, "A5", 1), (23, "C6", 1), (24, "B5", 1),
+            (25, "D#6", 1), (26, "F#6", 1), (27, "A6", 1), (28, "F#6", 1.5), (29.5, "D6", .5), (30, "C6", 1), (31, "A5", 1)]
+    for start, melody, voice in ((0, tune, 0), (32, end, 0), (64, middle, 1), (96, last, 2)):
+        for at, note, length in melody:
+            at = start + swing(at)
+            seconds = length * song.beat * .92
+            if voice != 1:
+                song.add(celesta(hz(note), seconds), at, .30, -.1)
+                song.add(celesta(hz(note) * 2, seconds), at, .09, .25)
+            if voice:
+                song.add(flute(hz(note), seconds), at, .19, .15)
+                song.add(strings(hz(note) / 2, seconds), at, .10, -.2)
+    # Snow that glitters: broken chords high above the slow middle part.
+    for bar, name in enumerate(b):
+        notes = chords[name][1]
+        for i in range(8):
+            song.add(celesta(hz(notes[(i * 2 + bar) % 3]) * 4, .5), 64 + bar * 4 + swing(i / 2), .055, .55 if i % 2 else -.55)
+    song.room(.22, 1.5)
+    save(out, "Music/FrostcapRun", soft(song.sides / np.abs(song.sides).max() * 1.5, 1.15), .8, 5)
+
+
+def snow(out):
+    """Tyres in fresh snow, a ball of snow that breaks, one that is pushed, and one that rolls."""
+    seconds = 1.6
+    x = noise(seconds + .2, 300, 3800, 91) * .35
+    source = np.random.default_rng(92)
+    for i in range(150):
+        start = int(source.uniform(0, seconds) * RATE)
+        crunch = noise(.03, 900, 5200, 200 + i) * np.exp(-110 * times(.03)) * source.uniform(.4, 1.1)
+        x[start:start + len(crunch)] += crunch[:len(x) - start]
+    save(out, "Snow", looped(x, .2), .5)
+    t = times(.8)
+    x = noise(.8, 80, 900, 93) * np.exp(-9 * t) * 1.3 + noise(.8, 900, 7000, 94) * np.exp(-6 * t) * .6
+    for i in range(24):
+        start = int(source.uniform(.03, .5) * RATE)
+        piece = noise(.05, 300, 2600, 400 + i) * np.exp(-70 * times(.05)) * source.uniform(.3, .9)
+        x[start:start + len(piece)] += piece[:len(x) - start]
+    save(out, "SnowBurst", fade(soft(x, 1.4), .001, .2), .85)
+    t = times(.35)
+    x = noise(.35, 150, 1500, 95) * np.exp(-17 * t) + .6 * np.sin(2 * np.pi * sweep(170, 80, .35, .4)) * np.exp(-14 * t)
+    save(out, "SnowPush", fade(x, .001, .08), .7)
+
+
 def items(out):
     """The parcel, the gum and the echo."""
     def at(parts, seconds):
@@ -811,6 +928,10 @@ if __name__ == "__main__":
         switchyard(sys.argv[1])
     if "carnival" in only or not only or "music" in only:
         carnival(sys.argv[1])
+    if "frost" in only or not only or "music" in only:
+        frost(sys.argv[1])
+    if "snow" in only:
+        snow(sys.argv[1])
     if "clockwork" in only:
         clockwork(sys.argv[1])
     if "items" in only:

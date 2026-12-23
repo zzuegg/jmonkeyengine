@@ -32,6 +32,24 @@ uniform float m_Wet;
 
 varying vec4 Color;
 
+#if defined(SNOW_MAP) || defined(ICY)
+    varying vec2 texCoord;
+#endif
+#ifdef ICY
+    uniform vec2 m_Icy;
+#endif
+#ifdef SNOW_MAP
+    uniform sampler2D m_SnowMap;
+    uniform vec2 m_SnowSize;
+
+    // How deep the snow is that karts press down, in metres
+    #define SNOW_DEPTH 0.2
+
+    float pressedAt(vec2 st) {
+        return texture2D(m_SnowMap, vec2(st.x / m_SnowSize.x + 0.5, st.y / m_SnowSize.y)).r;
+    }
+#endif
+
 // Seen from above, x runs along u and -z along v.
 vec2 planar(vec3 p) {
     return vec2(p.x, -p.z);
@@ -54,7 +72,13 @@ void main() {
 
     vec3 color0, color1, color2, color3;
     vec4 detail0, detail1, detail2, detail3;
-    layer(m_Color0, m_Detail0, uv * m_Repeat.x, far, color0, detail0);
+    #if defined(SNOW_MAP) || defined(ICY)
+        // The prints of tyres follow the road.
+        color0 = texture2D(m_Color0, texCoord * m_Repeat.x).rgb;
+        detail0 = texture2D(m_Detail0, texCoord * m_Repeat.x);
+    #else
+        layer(m_Color0, m_Detail0, uv * m_Repeat.x, far, color0, detail0);
+    #endif
     layer(m_Color1, m_Detail1, uv * m_Repeat.y, far, color1, detail1);
     layer(m_Color2, m_Detail2, uv * m_Repeat.z, far, color2, detail2);
 
@@ -75,6 +99,47 @@ void main() {
     vec4 detail = detail0 * weights.x + detail1 * weights.y + detail2 * weights.z + detail3 * weights.w;
     surface.roughness = clamp(detail.b, 0.2, 1.0);
     surface.ao = vec3(0.6 + 0.4 * smoothstep(0.0, 0.5, detail.a));
+    #if defined(SNOW_MAP) || defined(ICY)
+        vec2 dent = vec2(0.0);
+        vec3 dentSlope = vec3(0.0);
+        #ifdef ICY
+            // The same numbers as in the class Snow.
+            float along = texCoord.y - m_Icy.x;
+            float pressed = smoothstep(9.0, 30.0, min(along, m_Icy.y - along));
+        #else
+            float pressed;
+        #endif
+        #ifdef SNOW_MAP
+            // The directions to the right and along the road.
+            vec3 px = dFdx(position);
+            vec3 py = dFdy(position);
+            vec2 sx = dFdx(texCoord);
+            vec2 sy = dFdy(texCoord);
+            float area = sx.x * sy.y - sy.x * sx.y;
+            area = abs(area) < 1e-9 ? 1e-9 : area;
+            vec3 right = normalize((px * sy.y - py * sx.y) / area);
+            vec3 along = normalize((py * sx.x - px * sy.x) / area);
+            // Ruts lie below the snow around them, so they move against the view.
+            vec3 view = normalize(toCamera);
+            vec2 st = texCoord - vec2(dot(view, right), dot(view, along)) / max(view.y, 0.25) * SNOW_DEPTH * 0.5;
+            pressed = pressedAt(st);
+            dent = vec2(pressedAt(st + vec2(0.16, 0.0)) - pressedAt(st - vec2(0.16, 0.0)),
+                    (pressedAt(st + vec2(0.0, 0.3)) - pressedAt(st - vec2(0.0, 0.3))) * 0.53) / 0.32 * SNOW_DEPTH;
+            dentSlope = right * dent.x + along * dent.y;
+        #endif
+        // Crumbs of snow lie in the ruts, and the edges are ragged.
+        float crumbs = clamp(pressed + (detail0.a - 0.5) * 1.1 * pressed * (1.0 - pressed) + (detail1.a - 0.5) * 0.5
+                * pressed * (1.0 - pressed), 0.0, 1.0);
+        float packed = smoothstep(0.12, 0.62, crumbs);
+        float ice = smoothstep(0.80, 0.97, crumbs);
+        surface.albedo = mix(color1, color0, packed);
+        surface.albedo = mix(surface.albedo, vec3(0.24, 0.44, 0.58) * (0.6 + 0.8 * detail0.a), ice * 0.8);
+        surface.albedo *= 1.0 - min(0.35, length(dent) * 0.5);
+        detail = mix(detail1, detail0, packed);
+        detail.xy = mix(detail.xy, vec2(0.5), ice * 0.85);
+        surface.roughness = mix(clamp(detail.b, 0.2, 1.0), 0.14 + 0.25 * far, ice);
+        surface.ao = vec3((0.6 + 0.4 * smoothstep(0.0, 0.5, detail.a)) * (1.0 - min(0.4, length(dent) * 0.6)));
+    #endif
     // Water darkens the ground, and fills the low places of the road until they are smooth.
     float puddle = m_Wet * weights.x * (1.0 - smoothstep(0.35, 0.75, detail.a)) * smoothstep(0.6, 0.95, n.y);
     surface.albedo *= 1.0 - 0.4 * m_Wet;
@@ -82,6 +147,9 @@ void main() {
     detail.xy = mix(detail.xy, vec2(0.5), puddle);
     vec2 slope = (detail.xy * 2.0 - 1.0) * (1.0 - 0.6 * far);
     surface.normal = normalize(n + vec3(slope.x, 0.0, -slope.y));
+    #ifdef SNOW_MAP
+        surface.normal = normalize(surface.normal + dentSlope * (1.0 - 0.5 * far));
+    #endif
 
     PBRLightingUtils_calculatePreLightingValues(surface);
     #ifdef SCENE_SURFACE

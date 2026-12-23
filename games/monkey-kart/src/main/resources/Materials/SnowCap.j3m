@@ -1,0 +1,11 @@
+Material SnowCap : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 0.80 0.85 0.93 1.0
+        Metallic : 0
+        Roughness : 0.7
+        UseVertexColor : true
+    }
+    AdditionalRenderState {
+        FaceCull Off
+    }
+}

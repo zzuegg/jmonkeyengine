@@ -68,6 +68,7 @@ final class Backdrop {
         }
         race = next;
         view = new RaceView(app.getAssetManager(), race, drivers);
+        view.showSnow(scene.view());
         scene.node().attachChild(view.node());
         time = 0f;
         shot = 0;
@@ -145,6 +146,7 @@ final class Backdrop {
         if (drawn) {
             scene.light();
         }
+        view.surround(tpf, scene.eyes());
         time += tpf;
         if (trophy != null) {
             trophy.rotate(0f, tpf * 0.7f, 0f);

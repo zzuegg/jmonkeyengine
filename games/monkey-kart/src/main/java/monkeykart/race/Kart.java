@@ -533,6 +533,10 @@ public final class Kart {
         if (grounded && race.meddler() != null) {
             grip *= race.meddler().grip();
         }
+        boolean inSnow = race.snow() != null && grounded && !isHovering();
+        if (inSnow) {
+            grip *= race.snow().grip(this);
+        }
         if (driving) {
             float top = TOP_SPEED * stats.speed * race.speedFactor(this);
             if (chargeTime > 0f) {
@@ -542,6 +546,9 @@ public final class Kart {
                     top *= 1.32f;
                 } else {
                     top *= isHovering() ? 1f : surface.speed();
+                    if (inSnow) {
+                        top *= race.snow().speed(this);
+                    }
                 }
                 if (slowTime > 0f) {
                     top *= 0.6f;
