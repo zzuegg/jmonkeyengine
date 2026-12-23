@@ -95,6 +95,8 @@ final class VulkanImage {
     }
 
     private final VulkanDevice device;
+    /** The mipmap level of the texture that is stored in level 0. Larger levels are not in memory. */
+    int firstLevel;
     final VulkanFormat format;
     /**
      * The format of the image itself, which decides if copies that scale or
