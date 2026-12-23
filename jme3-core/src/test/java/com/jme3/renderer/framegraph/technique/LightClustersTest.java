@@ -41,6 +41,7 @@ import com.jme3.light.PointLight;
 import com.jme3.light.SpotLight;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
+import com.jme3.math.Matrix4f;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
@@ -85,6 +86,11 @@ class LightClustersTest {
         if (i % 2 == 0) {
             return new PointLight(position, ColorRGBA.White, between(0.2f, 12f));
         }
+        if (i % 10 == 1) {
+            // Wider than it says, because the angles are the same.
+            float angle = between(0.01f, 0.1f);
+            return new SpotLight(position, direction(), 200f, ColorRGBA.White, angle, angle);
+        }
         float outer = between(0.1f, FastMath.HALF_PI);
         return new SpotLight(position, direction(), between(0.2f, 20f), ColorRGBA.White, outer * 0.5f, outer);
     }
@@ -97,7 +103,7 @@ class LightClustersTest {
         SpotLight spot = (SpotLight) light;
         Vector3f toPoint = point.subtract(spot.getPosition());
         return toPoint.length() < spot.getSpotRange()
-                && toPoint.normalize().dot(spot.getDirection()) > FastMath.cos(spot.getSpotOuterAngle());
+                && toPoint.normalize().dot(spot.getDirection()) > spot.getPackedAngleCos() % 1f;
     }
 
     @Test
@@ -110,6 +116,11 @@ class LightClustersTest {
             List<Light> lights = new ArrayList<>();
             for (int i = 0; i < 150; i++) {
                 lights.add(randomLight(i));
+            }
+            if (view % 5 == 4) {
+                Matrix4f mirrored = new Matrix4f();
+                mirrored.m00 = -1f;
+                camera.setProjectionMatrix(mirrored.mult(camera.getProjectionMatrix()));
             }
             clusters.update(camera, lights, null);
             // Only lights that reach most of the view are not listed.
@@ -150,6 +161,33 @@ class LightClustersTest {
         assertTrue(reached > 1000, "only " + reached + " points are lit");
         // The lists should not hold many more lights than needed.
         assertTrue(listed < reached * 2, listed + " lights are listed for " + reached);
+    }
+
+    @Test
+    void rotatedPicturesUseAllLights() {
+        LightClusters clusters = new LightClusters();
+        Camera camera = new Camera(640, 360);
+        camera.setFrustumPerspective(45f, 16f / 9f, 0.1f, 100f);
+        Matrix4f rotation = new Matrix4f();
+        rotation.fromAngleAxis(1f, Vector3f.UNIT_Z);
+        camera.setProjectionMatrix(rotation.mult(camera.getProjectionMatrix()));
+        clusters.update(camera, List.of(new PointLight(camera.getDirection().mult(5f), ColorRGBA.White, 1f)), null);
+        assertEquals(1, clusters.getGlobalCount());
+    }
+
+    @Test
+    void lightsThatDoNotFitIntoTheListsAreGlobal() {
+        LightClusters clusters = new LightClusters();
+        Camera camera = new Camera(640, 360);
+        camera.setFrustumPerspective(60f, 16f / 9f, 0.1f, 100f);
+        List<Light> lights = new ArrayList<>();
+        for (int i = 0; i < 8000; i++) {
+            lights.add(new PointLight(camera.getDirection().mult(5f), ColorRGBA.White, 3.2f));
+        }
+        clusters.update(camera, lights, null);
+        int listed = clusters.getLights(LightClusters.COLUMNS / 2, LightClusters.ROWS / 2, clusters.getSlice(5f)).length;
+        assertTrue(clusters.getGlobalCount() > 0);
+        assertEquals(8000, listed + clusters.getGlobalCount());
     }
 
     @Test

@@ -1,0 +1,62 @@
+// Where a point is found in the shadow maps. Works in vertex and fragment shaders.
+uniform mat4 m_LightViewProjectionMatrix0;
+uniform mat4 m_LightViewProjectionMatrix1;
+uniform mat4 m_LightViewProjectionMatrix2;
+uniform mat4 m_LightViewProjectionMatrix3;
+#ifdef POINTLIGHT
+    uniform mat4 m_LightViewProjectionMatrix4;
+    uniform mat4 m_LightViewProjectionMatrix5;
+    uniform vec3 m_LightPos;
+#else
+    uniform vec3 m_LightDir;
+    #ifndef PSSM
+        uniform vec3 m_LightPos;
+    #endif
+#endif
+
+// Flat images know their shape only in the fragment shader.
+#if defined(IMPOSTOR) && defined(FRAGMENT_SHADER)
+    #define SHADOW_VARYING
+#else
+    #define SHADOW_VARYING varying
+#endif
+
+SHADOW_VARYING vec4 projCoord0;
+SHADOW_VARYING vec4 projCoord1;
+SHADOW_VARYING vec4 projCoord2;
+SHADOW_VARYING vec4 projCoord3;
+#ifdef POINTLIGHT
+    SHADOW_VARYING vec4 projCoord4;
+    SHADOW_VARYING vec4 projCoord5;
+    SHADOW_VARYING vec4 worldPos;
+#elif !defined(PSSM)
+    SHADOW_VARYING float lightDot;
+#endif
+SHADOW_VARYING float nDotL;
+SHADOW_VARYING float shadowPosition;
+
+#if defined(VERTEX_SHADER) || defined(IMPOSTOR)
+    const mat4 biasMat = mat4(0.5, 0.0, 0.0, 0.0,
+                              0.0, 0.5, 0.0, 0.0,
+                              0.0, 0.0, 0.5, 0.0,
+                              0.5, 0.5, 0.5, 1.0);
+
+    void Shadow_setCoordinates(vec4 position, vec3 normal, float depth) {
+        shadowPosition = depth;
+        projCoord0 = biasMat * m_LightViewProjectionMatrix0 * position;
+        projCoord1 = biasMat * m_LightViewProjectionMatrix1 * position;
+        projCoord2 = biasMat * m_LightViewProjectionMatrix2 * position;
+        projCoord3 = biasMat * m_LightViewProjectionMatrix3 * position;
+        #ifdef POINTLIGHT
+            projCoord4 = biasMat * m_LightViewProjectionMatrix4 * position;
+            projCoord5 = biasMat * m_LightViewProjectionMatrix5 * position;
+            worldPos = position;
+            nDotL = dot(normal, position.xyz - m_LightPos);
+        #else
+            #ifndef PSSM
+                lightDot = dot(m_LightDir, position.xyz - m_LightPos);
+            #endif
+            nDotL = dot(normal, m_LightDir);
+        #endif
+    }
+#endif

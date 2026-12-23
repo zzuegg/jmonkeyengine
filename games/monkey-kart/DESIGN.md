@@ -35,7 +35,7 @@ The abilities are the same as in the platformer, seen from the driver's seat.
 | Kiki | Tail Hook | Hooks the kart ahead, up to 40 m away, and slings past it | Needs somebody in front |
 | Lulu | Nose Balloon | 4 s of being big and bouncy: throws back whatever hits, and floats over drops | Slower in bends |
 | Dash | Stripe Rush | 3 s of sprint that can also run along the barriers | Everyone behind gets the slipstream |
-| Baron Mandrill | Hat Trick | Trades places with the kart ahead, up to 45 m away | Also trades speed and direction |
+| Baron Mandrill | Hat Trick | Trades places with the kart ahead, up to 36 m away | Also trades speed and direction |
 | Bandit | Snatch | Takes the item of the nearest kart within 20 m | Useless when nobody holds one |
 
 ## Items
@@ -66,8 +66,15 @@ Each track has one idea that no other track uses, and it changes the race from l
 
 Tracks 1 to 4 are the Mango Cup, 5 to 8 the Mandrill Cup.
 
-Creatures from the platformer live on the tracks: coconut crabs cross the road sideways, drum totems stomp in rhythm, toucan bombers
-drop gourds, snapvines reach over the shoulder, and bandit macaques steal mangoes from anyone who drives past slowly.
+Creatures from the platformer live on the tracks, and each asks for a decision:
+
+- **Coconut crabs** cross the road sideways and stop at odd moments. A hit spins the kart out, but passing closely fills the lantern.
+- **Snapvines** guard the inside of bends. They bite where a kart is going to be, so braking or swerving makes them miss. They eat
+  the item of their victim, and are harmless for a moment after each bite, which helps whoever follows.
+- **A toucan** flies ahead of the first kart in its part of the track and drops gourds. A ring on the road shows where.
+- Drum totems stomp in rhythm (Drum Temple), and bandit macaques steal mangoes from anyone who drives past slowly. *Planned.*
+
+Shockwaves, coconuts, charging and ballooning karts knock them away.
 
 ## Modes
 

@@ -35,9 +35,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.app.SimpleApplication;
 import com.jme3.asset.AssetManager;
+import com.jme3.light.BasicProbeBlendingStrategy;
+import com.jme3.light.DefaultLightFilter;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
+import com.jme3.light.LightProbe;
 import com.jme3.light.PointLight;
+import com.jme3.light.SpotLight;
+import com.jme3.material.MatParamOverride;
 import com.jme3.material.Material;
 import com.jme3.material.RenderState.BlendMode;
 import com.jme3.material.TechniqueDef.LightMode;
@@ -55,6 +60,7 @@ import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.shape.Box;
+import com.jme3.shader.VarType;
 import com.jme3.texture.Texture;
 import com.jme3.util.mikktspace.MikktspaceTangentGenerator;
 import java.util.ArrayList;
@@ -156,6 +162,41 @@ class TestForwardPlusLighting {
         app.getViewPort().attachScene(other);
     }
 
+    private static void addSpecialLights(SimpleApplication app) {
+        Node root = app.getRootNode();
+        // Shines on one object twice.
+        PointLight twice = new PointLight(new Vector3f(1.5f, 2f, 4.5f), new ColorRGBA(8f, 1f, 1f, 1f), 4f);
+        root.addLight(twice);
+        root.getChild("Ball").addLight(twice);
+        // Belongs to a node, but reaches the whole scene.
+        root.getChild("Floor").addLight(new PointLight(new Vector3f(-2f, 1f, 5f), new ColorRGBA(1f, 1f, 9f, 1f), 3f, true));
+        // Wider than its angle says.
+        Vector3f direction = new Vector3f(-1f, -0.15f, 0f).normalizeLocal();
+        root.addLight(new SpotLight(new Vector3f(9f, 1.5f, 3.4f), direction, 200f,
+                new ColorRGBA(400f, 400f, 100f, 1f), 0.02f, 0.02f));
+        // Takes the first light probe, so their order matters.
+        LightProbe first = null;
+        for (Light light : root.getLocalLightList()) {
+            if (light instanceof LightProbe && first == null) {
+                first = (LightProbe) light;
+            }
+        }
+        LightProbe dark = new LightProbe();
+        dark.setPrefilteredMap(first.getPrefilteredEnvMap());
+        dark.setNbMipMaps(first.getNbMipMaps());
+        Vector3f[] coefficients = new Vector3f[9];
+        for (int i = 0; i < 9; i++) {
+            coefficients[i] = first.getShCoeffs()[i].mult(0.2f);
+        }
+        dark.setShCoeffs(coefficients);
+        dark.setReady(true);
+        dark.setPosition(new Vector3f(-4f, 1f, 2f));
+        dark.getArea().setRadius(2f);
+        root.addLight(dark);
+        app.getRenderManager().setLightFilter(new DefaultLightFilter(new BasicProbeBlendingStrategy()));
+        app.getRenderManager().addForcedMatParam(new MatParamOverride(VarType.Boolean, "VertexLighting", true));
+    }
+
     /** Remembers how many objects were drawn. */
     private static int countDrawCalls(SimpleApplication app) {
         String[] labels = app.getRenderer().getStatistics().getLabels();
@@ -170,7 +211,7 @@ class TestForwardPlusLighting {
     }
 
     private void compareWithForward(String language) throws Exception {
-        List<String> names = List.of("overview", "close", "orthographic", "distant", "many-lights", "low", "sun-shadows");
+        List<String> names = List.of("overview", "close", "orthographic", "distant", "many-lights", "low", "sun-shadows", "special-lights");
         List<Consumer<SimpleApplication>> views = List.of(
                 app -> { },
                 app -> {
@@ -205,7 +246,8 @@ class TestForwardPlusLighting {
                             scene.graph.setTechnique(RenderSlots.SHADOWS, new CascadedSunShadows((DirectionalLight) light));
                         }
                     }
-                });
+                },
+                TestForwardPlusLighting::addSpecialLights);
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         Map<Integer, Integer> drawCalls = new HashMap<>();
         for (Consumer<SimpleApplication> view : views) {
@@ -241,7 +283,10 @@ class TestForwardPlusLighting {
                 frame.saveUnchecked("lighting-" + name, 0.6f);
                 TestDeferredLighting.compare(name, forward[0], frame, 0.0005, problems);
             } else {
-                TestDeferredLighting.compare(name + "-deferred", forward[0], frame, 0.005, problems);
+                // It does not choose light probes for each object.
+                if (!name.endsWith("special-lights")) {
+                    TestDeferredLighting.compare(name + "-deferred", forward[0], frame, 0.005, problems);
+                }
             }
         });
         assertTrue(next[0] == names.size() * VARIANTS);

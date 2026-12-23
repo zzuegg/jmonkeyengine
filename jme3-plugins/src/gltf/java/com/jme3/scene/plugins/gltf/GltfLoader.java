@@ -597,8 +597,9 @@ public class GltfLoader implements AssetLoader {
                     Material material = readMaterial(geom, materialIndex, useVertexColors);
                     geom.setMaterial(material);
                     BlendMode blendMode = material.getAdditionalRenderState().getBlendMode();
-                    if (blendMode == BlendMode.Alpha || blendMode == BlendMode.AlphaAdditive) {
-                        // Alpha blending is enabled for this material. Let's place the geom in the
+                    if (blendMode == BlendMode.Alpha || blendMode == BlendMode.AlphaAdditive
+                            || blendMode == BlendMode.PremultAlpha) {
+                        // Blending is enabled for this material. Let's place the geom in the
                         // transparent bucket.
                         geom.setQueueBucket(RenderQueue.Bucket.Transparent);
                     }

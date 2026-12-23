@@ -12,9 +12,9 @@ RWStructuredBuffer<uint> m_TriangleIndices;
 uniform float2 m_ViewportSize;
 
 #ifdef RETEST
-static const uint DRAW = ARGS_DRAW + DRAW_SIZE;
+static const uint ROUND = DRAW_SIZE;
 #else
-static const uint DRAW = ARGS_DRAW;
+static const uint ROUND = 0;
 #endif
 
 groupshared float4 positions[64];
@@ -88,12 +88,13 @@ void main(uint3 group : SV_GroupID, uint thread : SV_GroupIndex) {
     GroupMemoryBarrierWithGroupSync();
 
     if (thread == 0) {
+        uint draw = ((instance.flags & MASKED) != 0 ? ARGS_DRAW_MASKED : ARGS_DRAW) + ROUND;
         uint total = countbits(kept[0]) + countbits(kept[1]) + countbits(kept[2]) + countbits(kept[3]);
         uint first = 0;
         if (total > 0) {
-            InterlockedAdd(m_Arguments[DRAW + DRAW_INDEX_COUNT], total * 3, first);
+            InterlockedAdd(m_Arguments[draw + DRAW_INDEX_COUNT], total * 3, first);
         }
-        firstIndex = m_Arguments[DRAW + DRAW_FIRST_INDEX] + first;
+        firstIndex = m_Arguments[draw + DRAW_FIRST_INDEX] + first;
     }
     GroupMemoryBarrierWithGroupSync();
 

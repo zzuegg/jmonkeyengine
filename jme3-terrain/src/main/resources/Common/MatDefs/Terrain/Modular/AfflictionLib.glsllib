@@ -160,7 +160,7 @@
                 adjustedVar = mix(0.02, 0.53, afflictionVar);
             }
             else{
-                adjustedVar = 0;
+                adjustedVar = 0.0;
             }
 
         return adjustedVar;
@@ -334,10 +334,10 @@
 
                 vec3 locInTile = (wPosition - m_TileLocation);
 
-                 locInTile += vec3(m_TileWidth/2, 0, m_TileWidth/2);
+                 locInTile += vec3(m_TileWidth / 2.0, 0.0, m_TileWidth / 2.0);
 
                  xPos = (locInTile.x / m_TileWidth);
-                 zPos = 1 - (locInTile.z / m_TileWidth);
+                 zPos = 1.0 - (locInTile.z / m_TileWidth);
 
                 tileCoords = vec2(xPos, zPos);
 
@@ -362,15 +362,24 @@
             vec4 afflictionAlbedo;    
             
             float newAfflictionScale = float(m_AfflictionSplatScale);
-            vec2 newScaledCoords;
+            #ifdef TRI_PLANAR_MAPPING
+                newAfflictionScale = newAfflictionScale / 256.0;
+            #endif
+            // The coordinates jump back at the edges of the textures, so their own change from
+            // pixel to pixel can't tell which mip map to use.
+            vec2 splatCoords = wPosition.xz / float(m_AfflictionSplatScale);
+            vec2 newScaledCoords = mod(splatCoords, 0.985);
+            #if __VERSION__ >= 130
+                #define sampleSplat(map) textureGrad(map, newScaledCoords, dFdx(splatCoords), dFdy(splatCoords))
+            #else
+                #define sampleSplat(map) texture2D(map, newScaledCoords)
+            #endif
             
             #ifdef AFFLICTIONALBEDOMAP
                 #ifdef TRI_PLANAR_MAPPING
-                    newAfflictionScale = newAfflictionScale / 256;
                     afflictionAlbedo = getTriPlanarBlend(lPosition, m_SplatAlbedoMap , newAfflictionScale);
                 #else
-                    newScaledCoords = mod(wPosition.xz / float(m_AfflictionSplatScale), 0.985);
-                    afflictionAlbedo = texture2D(m_SplatAlbedoMap , newScaledCoords);
+                    afflictionAlbedo = sampleSplat(m_SplatAlbedoMap);
                 #endif
 
             #else
@@ -384,7 +393,7 @@
                     afflictionNormal = getTriPlanarBlend(lPosition, m_SplatNormalMap , newAfflictionScale).rgb;
 
                 #else
-                    afflictionNormal = texture2D(m_SplatNormalMap , newScaledCoords).rgb;
+                    afflictionNormal = sampleSplat(m_SplatNormalMap).rgb;
                 #endif
                 afflictionNormal = normalize((afflictionNormal * vec3(2.0,2.0, 2.0) - vec3(1.0, 1.0, 1.0)));
                 
@@ -403,12 +412,7 @@
             float afflictionEmissiveIntensity = m_AfflictionEmissiveValue;
 
             #ifdef AFFLICTIONROUGHNESSMETALLICMAP    
-                vec4 metallicRoughnessAoEiVec;
-                #ifdef TRI_PLANAR_MAPPING
-                    metallicRoughnessAoEiVec = texture2D(m_SplatRoughnessMetallicMap, newScaledCoords);
-                #else
-                    metallicRoughnessAoEiVec = getTriPlanarBlend(lPosition, m_SplatRoughnessMetallicMap, newAfflictionScale);
-                #endif
+                vec4 metallicRoughnessAoEiVec = getTriPlanarBlend(lPosition, m_SplatRoughnessMetallicMap, newAfflictionScale);
 
                 afflictionRoughness *= metallicRoughnessAoEiVec.g;
                 afflictionMetallic *= metallicRoughnessAoEiVec.b;
@@ -418,12 +422,7 @@
             #endif
 
             #ifdef AFFLICTIONEMISSIVEMAP
-                vec4 emissiveMapColor;
-                #ifdef TRI_PLANAR_MAPPING
-                    emissiveMapColor = texture2D(m_SplatEmissiveMap, newScaledCoords);
-                #else
-                    emissiveMapColor = getTriPlanarBlend(lPosition, m_SplatEmissiveMap, newAfflictionScale);
-                #endif
+                vec4 emissiveMapColor = getTriPlanarBlend(lPosition, m_SplatEmissiveMap, newAfflictionScale);
                 afflictionEmissive *= emissiveMapColor;
             #endif
 

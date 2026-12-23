@@ -60,7 +60,7 @@ import java.util.EnumSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * Lets objects that are drawn with their own materials find their point and spot lights
@@ -69,20 +69,25 @@ import java.util.Set;
  * <p>
  * A lighting technique calls {@link #update} in {@code postQueue()} and publishes this
  * object as {@link com.jme3.renderer.framegraph.FrameKeys#CLUSTERED_LIGHTS}. Passes draw
- * through {@link #render}. The picture is the same as without it.
+ * through {@link #render}. The picture is the same as without it, with one exception: if
+ * more lights reach an object than fit into one pass, its other lights are added with
+ * {@link com.jme3.material.RenderState.BlendMode#AlphaAdditive} without clusters, which is
+ * too dark if the object is not opaque. With clusters there is only one pass.
  * <p>
  * A material takes part if its technique has a define for the parameter
  * {@value #LIGHTS_PARAM}. {@code Common/ShaderLib/ClusteredLights.glsllib} and
  * {@code Common/ShaderLib/Lights.slang} tell how to write one. These objects get their
  * lights as usual:
  * <ul>
- * <li>Objects with other materials, and objects of Lighting.j3md with vertex lighting, a
- * color ramp or an environment map.</li>
- * <li>Objects in other parts of the scene than most objects, if the two parts share no
- * lights. Lights that belong to only some objects are also passed on as usual.</li>
+ * <li>Objects with other materials, and objects whose material has VertexLighting,
+ * ColorRamp or EnvMap, which exist in Lighting.j3md.</li>
+ * <li>Lights that belong to a node which does not contain all visible objects.</li>
+ * <li>If a view port shows several scenes, the objects of all but the largest one.</li>
  * <li>All objects, if the render manager has a {@link LightFilter} other than
  * {@link DefaultLightFilter}, a forced material or a forced technique.</li>
  * </ul>
+ * The two textures need two free texture units in the materials that take part. Made for
+ * up to about a thousand lights: more work, but finding their clusters takes long.
  */
 public final class ClusteredLights {
 
@@ -97,22 +102,28 @@ public final class ClusteredLights {
      */
     private static final String[] EXCLUDED_PARAMS = {"VertexLighting", "ColorRamp", "EnvMap"};
     private static final Bucket[] BUCKETS = {Bucket.Opaque, Bucket.Transparent, Bucket.Translucent};
-    /** The light filter passes on this many light probes, the closest ones first. */
-    private static final int MAX_PROBES = 3;
 
     /** All objects with the same lights. */
     private static final class Owner {
-        /** The highest node with lights above these objects. */
-        final Spatial top;
-        final LightList lights;
+        /** The root, or an object with lights of its own. */
+        final Spatial spatial;
+        final Spatial root;
+        final int depth;
         int size;
-        /** The lights that are not in clusters, or null if none are for these objects. */
+        /** The lights that are not in clusters, or null if not known yet. */
         LightList others;
         boolean sort;
 
-        Owner(Spatial top, LightList lights) {
-            this.top = top;
-            this.lights = lights;
+        Owner(Spatial spatial) {
+            this.spatial = spatial;
+            Spatial top = spatial;
+            int steps = 0;
+            while (top.getParent() != null) {
+                top = top.getParent();
+                steps++;
+            }
+            root = top;
+            depth = steps;
         }
     }
 
@@ -130,7 +141,8 @@ public final class ClusteredLights {
         @Override
         public void filterLights(Geometry geometry, LightList filteredLightList) {
             Owner owner = owners.get(findLightOwner(geometry));
-            LightList lights = owner == null || !isSupported(geometry) ? null : owner.others;
+            LightList lights = owner == null || owner.root != common.root || !isSupported(geometry)
+                    ? null : getOthers(owner);
             boolean clustered = lights != null;
             for (int i = 0; i < overrides.length; i++) {
                 overrides[i].setEnabled(clustered);
@@ -163,8 +175,13 @@ public final class ClusteredLights {
             new MatParamOverride(VarType.Matrix4, "ClusterMatrix", clusters.viewToCluster),
             new MatParamOverride(VarType.Vector4, "ClusterInfo", clusters.info)};
     private final Map<Spatial, Owner> owners = new IdentityHashMap<>();
+    /** The lights in the clusters, which are lights of {@link #common}. */
     private final List<Light> lights = new ArrayList<>();
+    /** The closest one that contains all others of the same scene. */
+    private Owner common;
     private RenderManager renderManager;
+    private ViewPort viewPort;
+    private Predicate<Geometry> opaqueFilter;
     /** The camera of the running pass. */
     private Camera camera;
     private boolean uploaded;
@@ -188,72 +205,129 @@ public final class ClusteredLights {
      * @param renderManager the render manager (not null)
      */
     public void update(ViewPort viewPort, RenderManager renderManager) {
+        update(viewPort, renderManager, null);
+    }
+
+    /**
+     * Like {@link #update(ViewPort, RenderManager)}, if not all objects will be drawn
+     * through {@link #render}.
+     *
+     * @param viewPort the view port, after its objects were added to the queue (not null)
+     * @param renderManager the render manager (not null)
+     * @param opaqueFilter returns true for the opaque objects that will be drawn, or null
+     *     for all
+     */
+    public void update(ViewPort viewPort, RenderManager renderManager, Predicate<Geometry> opaqueFilter) {
+        this.viewPort = viewPort;
         this.renderManager = renderManager;
+        this.opaqueFilter = opaqueFilter;
         owners.clear();
         lights.clear();
+        common = null;
         uploaded = false;
         for (Bucket bucket : BUCKETS) {
             GeometryList objects = viewPort.getQueue().getList(bucket);
             for (int i = 0; i < objects.size(); i++) {
                 Geometry geometry = objects.get(i);
-                Spatial spatial = findLightOwner(geometry);
-                if (spatial != null && isSupported(geometry)) {
-                    owners.computeIfAbsent(spatial, s -> new Owner(findTop(s), geometry.getWorldLightList())).size++;
-                }
-            }
-        }
-
-        Spatial top = findLargestPart();
-        Set<Light> common = null;
-        for (Owner owner : owners.values()) {
-            if (owner.top == top) {
-                Set<Light> found = Collections.newSetFromMap(new IdentityHashMap<>());
-                for (int i = 0; i < owner.lights.size(); i++) {
-                    Light light = owner.lights.get(i);
-                    if (light.isEnabled() && (light instanceof PointLight || light instanceof SpotLight)
-                            && (common == null || common.contains(light))) {
-                        found.add(light);
+                if (geometry.getWorldLightList().size() > 0
+                        && (bucket != Bucket.Opaque || opaqueFilter == null || opaqueFilter.test(geometry))
+                        && isSupported(geometry)) {
+                    Spatial spatial = findLightOwner(geometry);
+                    Owner owner = owners.get(spatial);
+                    if (owner == null) {
+                        owner = new Owner(spatial);
+                        owners.put(spatial, owner);
                     }
+                    owner.size++;
                 }
-                common = found;
             }
         }
-        if (common == null || common.isEmpty()) {
+        if (owners.isEmpty()) {
             return;
         }
+
+        Spatial root = findLargestScene();
         for (Owner owner : owners.values()) {
-            if (owner.top != top) {
+            if (owner.root == root) {
+                common = common == null ? owner : findCommon(common, owner);
+            }
+        }
+        // The nodes of a scene add to the lights of their parent.
+        LightList all = common.spatial.getWorldLightList();
+        common.others = new LightList(null);
+        for (int i = 0; i < all.size(); i++) {
+            Light light = all.get(i);
+            if (!light.isEnabled()) {
                 continue;
             }
-            owner.others = new LightList(null);
-            int probes = 0;
-            for (int i = 0; i < owner.lights.size(); i++) {
-                Light light = owner.lights.get(i);
-                if (!common.contains(light)) {
-                    owner.others.add(light);
-                    probes += light.getType() == Light.Type.Probe ? 1 : 0;
-                } else if (lights.size() < common.size()) {
-                    // In the order of the first list.
-                    lights.add(light);
-                }
+            if (light instanceof PointLight || light instanceof SpotLight) {
+                lights.add(light);
+            } else {
+                common.others.add(light);
             }
-            owner.sort = probes > MAX_PROBES;
         }
+        common.sort = hasSeveralProbes(common.others);
     }
 
-    /** Returns the highest node with lights of the part of the scene with most objects. */
-    private Spatial findLargestPart() {
+    /** Returns the root of the scene with most objects. */
+    private Spatial findLargestScene() {
         Map<Spatial, Integer> sizes = new IdentityHashMap<>();
         Spatial largest = null;
         int largestSize = 0;
         for (Owner owner : owners.values()) {
-            int size = sizes.merge(owner.top, owner.size, Integer::sum);
+            int size = sizes.merge(owner.root, owner.size, Integer::sum);
             if (size > largestSize) {
                 largestSize = size;
-                largest = owner.top;
+                largest = owner.root;
             }
         }
         return largest;
+    }
+
+    /** Finds the closest object with lights above or at two others of the same scene. */
+    private static Owner findCommon(Owner a, Owner b) {
+        Spatial s = a.spatial;
+        Spatial t = b.spatial;
+        for (int i = a.depth; i > b.depth; i--) {
+            s = s.getParent();
+        }
+        for (int i = b.depth; i > a.depth; i--) {
+            t = t.getParent();
+        }
+        while (s != t) {
+            s = s.getParent();
+            t = t.getParent();
+        }
+        s = findLightOwner(s);
+        return s == a.spatial ? a : s == b.spatial ? b : new Owner(s);
+    }
+
+    /** Returns the lights of an owner that are not in the clusters. */
+    private LightList getOthers(Owner owner) {
+        if (owner.others == null) {
+            owner.others = new LightList(null);
+            for (int i = 0; i < common.others.size(); i++) {
+                owner.others.add(common.others.get(i));
+            }
+            for (Spatial spatial = owner.spatial; spatial != common.spatial; spatial = spatial.getParent()) {
+                LightList local = spatial.getLocalLightList();
+                for (int i = 0; i < local.size(); i++) {
+                    if (!local.get(i).isGlobal()) {
+                        owner.others.add(local.get(i));
+                    }
+                }
+            }
+            owner.sort = hasSeveralProbes(owner.others);
+        }
+        return owner.others;
+    }
+
+    private static boolean hasSeveralProbes(LightList list) {
+        int probes = 0;
+        for (int i = 0; i < list.size(); i++) {
+            probes += list.get(i).getType() == Light.Type.Probe ? 1 : 0;
+        }
+        return probes > 1;
     }
 
     /**
@@ -275,8 +349,11 @@ public final class ClusteredLights {
     public void render(PassContext context, PassExecutor executor) {
         RenderManager manager = context.getRenderManager();
         LightFilter original = manager.getLightFilter();
-        if (lights.isEmpty() || original != null && !(original instanceof DefaultLightFilter)
-                || manager.getForcedMaterial() != null || manager.getForcedTechnique() != null) {
+        if (viewPort != context.getViewPort()) {
+            // Another view port was rendered in the middle of this one.
+            update(context.getViewPort(), manager, opaqueFilter);
+        }
+        if (lights.isEmpty() || original != null && !(original instanceof DefaultLightFilter)) {
             executor.execute(context);
             return;
         }
@@ -333,11 +410,17 @@ public final class ClusteredLights {
         clusters.dispose();
         owners.clear();
         lights.clear();
+        common = null;
         renderManager = null;
+        viewPort = null;
+        opaqueFilter = null;
         uploaded = false;
     }
 
     private boolean isSupported(Geometry geometry) {
+        if (renderManager.getForcedMaterial() != null || renderManager.getForcedTechnique() != null) {
+            return false;
+        }
         Material material = geometry.getMaterial();
         if (material.getMaterialDef().getMaterialParam(LIGHTS_PARAM) == null) {
             return false;
@@ -358,36 +441,37 @@ public final class ClusteredLights {
         return true;
     }
 
-    private static Object getValue(Geometry geometry, String name) {
+    private Object getValue(Geometry geometry, String name) {
         MatParam param = geometry.getMaterial().getParam(name);
-        SafeArrayList<MatParamOverride> overrides = geometry.getWorldMatParamOverrides();
+        param = findOverride(geometry.getWorldMatParamOverrides(), name, param);
+        param = findOverride(renderManager.getForcedMatParams(), name, param);
+        return param == null ? null : param.getValue();
+    }
+
+    private static MatParam findOverride(SafeArrayList<MatParamOverride> overrides, String name, MatParam param) {
         for (int i = 0; i < overrides.size(); i++) {
             MatParamOverride override = overrides.get(i);
             if (override.isEnabled() && override.getName().equals(name)) {
                 param = override;
             }
         }
-        return param == null ? null : param.getValue();
+        return param;
     }
 
     /**
-     * Finds the closest object with lights of its own. Everything with the same one has
-     * the same lights.
+     * Finds the closest object with lights of its own, or the root. Everything with the
+     * same one has the same lights. Global lights are at the root, wherever they are added.
      */
     private static Spatial findLightOwner(Spatial spatial) {
-        while (spatial != null && spatial.getLocalLightList().size() == 0) {
+        while (spatial.getParent() != null) {
+            LightList local = spatial.getLocalLightList();
+            for (int i = 0; i < local.size(); i++) {
+                if (!local.get(i).isGlobal()) {
+                    return spatial;
+                }
+            }
             spatial = spatial.getParent();
         }
         return spatial;
-    }
-
-    private static Spatial findTop(Spatial spatial) {
-        Spatial top = spatial;
-        for (Spatial s = spatial; s != null; s = s.getParent()) {
-            if (s.getLocalLightList().size() > 0) {
-                top = s;
-            }
-        }
-        return top;
     }
 }

@@ -49,8 +49,8 @@ import com.jme3.renderer.framegraph.FrameKeys;
  * less memory, works with multisampling and all features of the materials, but computes
  * the lighting of hidden surfaces too.
  * <p>
- * It looks the same as forward lighting. {@link ClusteredLights} describes which materials
- * take part; all others work as before. Give point and spot lights a radius. Lights
+ * It looks the same as forward lighting. {@link ClusteredLights} describes the exceptions,
+ * and which materials take part; all others work as before. Give point and spot lights a radius. Lights
  * without one are computed for all pixels.
  */
 public class ForwardPlusLighting extends ForwardLighting {

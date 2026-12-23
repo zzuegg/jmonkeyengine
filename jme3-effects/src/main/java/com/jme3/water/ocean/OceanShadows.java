@@ -84,6 +84,10 @@ class OceanShadows {
      * moves the edges of the shadows a little.
      */
     private static final float HEIGHT_STEPS = 8f;
+    /**
+     * Bounds that are larger than this don't tell where an object is.
+     */
+    private static final double MAX_HEIGHT = 1e7;
     private static final LightFilter NO_LIGHTS = new LightFilter() {
         @Override
         public void setCamera(Camera camera) {
@@ -277,7 +281,10 @@ class OceanShadows {
             }
         }
         if (used && isLimited(bound)) {
-            nearest = Math.max(nearest, dot(bound.getCenter(), toSun) + extent(bound, toSun));
+            double end = dot(bound.getCenter(), toSun) + extent(bound, toSun);
+            if (end < MAX_HEIGHT) {
+                nearest = Math.max(nearest, end);
+            }
         }
     }
 
@@ -295,9 +302,12 @@ class OceanShadows {
             return true;
         }
         Vector3f center = bound.getCenter();
-        return center.y + extent(bound, Vector3f.UNIT_Y) > lowest
-                && Math.abs(dot(center, across) - centerAcross[i]) < halfWidths[i] + extent(bound, across)
-                && Math.abs(dot(center, up) - centerUp[i]) < halfHeights[i] + extent(bound, up);
+        boolean outside = center.y + extent(bound, Vector3f.UNIT_Y) < lowest
+                || Math.abs(dot(center, across) - centerAcross[i]) > halfWidths[i] + extent(bound, across)
+                || Math.abs(dot(center, up) - centerUp[i]) > halfHeights[i] + extent(bound, up);
+        // Some bounds are infinite, for example that of a sky, and so are those of
+        // its parents. That can turn numbers into NaN, which is never outside.
+        return !outside;
     }
 
     private static boolean isLimited(BoundingVolume bound) {
