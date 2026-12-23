@@ -75,6 +75,7 @@ import java.nio.IntBuffer;
 import java.nio.LongBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -111,6 +112,7 @@ import org.lwjgl.vulkan.VkWriteDescriptorSetAccelerationStructureKHR;
 import static org.lwjgl.system.MemoryStack.stackPush;
 import static org.lwjgl.util.spvc.Spvc.SPVC_BASETYPE_INT32;
 import static org.lwjgl.util.spvc.Spvc.SPVC_BASETYPE_UINT32;
+import static org.lwjgl.vulkan.EXTMeshShader.vkCmdDrawMeshTasksIndirectEXT;
 import static org.lwjgl.vulkan.EXTDebugUtils.vkCmdBeginDebugUtilsLabelEXT;
 import static org.lwjgl.vulkan.EXTDebugUtils.vkCmdEndDebugUtilsLabelEXT;
 import static org.lwjgl.vulkan.KHRRayTracingPipeline.VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR;
@@ -394,6 +396,9 @@ public final class VulkanRenderer implements Renderer {
         }
         if (device.rayQuery) {
             caps.add(Caps.RayQuery);
+        }
+        if (device.meshShader) {
+            caps.add(Caps.MeshShader);
         }
         if (device.rayTracingPipeline) {
             caps.add(Caps.RayTracingPipeline);
@@ -2514,6 +2519,8 @@ public final class VulkanRenderer implements Renderer {
             if (source.getType() == ShaderType.Geometry || source.getType() == ShaderType.TessellationEvaluation
                     && lastVertexStage != ShaderType.Geometry) {
                 lastVertexStage = source.getType();
+            } else if (source.getType() == ShaderType.Mesh) {
+                lastVertexStage = ShaderType.Mesh;
             }
         }
         List<VulkanProgram.Stage> stages = new ArrayList<>();
@@ -2536,7 +2543,9 @@ public final class VulkanRenderer implements Renderer {
                     bytes != null));
             source.clearUpdateNeeded();
         }
-        stages.sort((a, b) -> Integer.compare(a.flag, b.flag));
+        // In the order in which they run. The flags have that order too, apart from mesh shaders.
+        stages.sort(Comparator.comparing((VulkanProgram.Stage stage) -> stage.type == ShaderType.Fragment)
+                .thenComparing(stage -> stage.flag));
 
         VulkanProgram created = new VulkanProgram(device, stages, shader.toString());
         defaults.forEach(created::setDefault);
@@ -2600,6 +2609,9 @@ public final class VulkanRenderer implements Renderer {
         if (program == null) {
             throw new IllegalStateException("Cannot render mesh without shader bound");
         }
+        if (program.mesh) {
+            throw new RendererException("A mesh shader can't read vertices: " + boundShader);
+        }
         int instances = Math.max(mesh.getInstanceCount(), count);
         statistics.onMeshDrawn(mesh, lod, instances);
 
@@ -2638,29 +2650,13 @@ public final class VulkanRenderer implements Renderer {
 
     @Override
     public void drawIndirect(Mesh.Mode mode, BufferObject indices, BufferObject arguments, int offset) {
-        if (program == null) {
-            throw new IllegalStateException("Cannot draw without shader bound");
-        }
         if (mode == Mesh.Mode.Hybrid || mode == Mesh.Mode.LineLoop || mode == Mesh.Mode.Patch) {
             throw new IllegalArgumentException("Indirect drawing doesn't support the mode " + mode);
-        }
-        if (arguments.isUpdateNeeded()) {
-            updateBufferObject(arguments);
         }
         if (indices != null && indices.isUpdateNeeded()) {
             updateBufferObject(indices);
         }
-        gatherVertexBuffers(NO_ATTRIBUTES, null);
-        prepareResources();
-        if (storageWritten || program.writesStorage && buffersReadBefore) {
-            endRendering();
-        }
-        beginRendering(depthTest && depthWrite || stencilTest);
-        buffersRead = true;
-
-        VkCommandBuffer cmd = commands.main();
-        recordDynamicState(cmd);
-        recordVertexBuffers(cmd);
+        VkCommandBuffer cmd = beginIndirect(arguments, false);
         bindPipeline(cmd, topology(mode), 0);
         bindDescriptors(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS);
         long argumentBuffer = usedBuffer(arguments).handle;
@@ -2671,6 +2667,38 @@ public final class VulkanRenderer implements Renderer {
             recordedIndexBuffer = 0L;
             vkCmdDrawIndexedIndirect(cmd, argumentBuffer, offset, 1, 0);
         }
+    }
+
+    @Override
+    public void drawMeshTasksIndirect(BufferObject arguments, int offset) {
+        VkCommandBuffer cmd = beginIndirect(arguments, true);
+        bindPipeline(cmd, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, 0);
+        bindDescriptors(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS);
+        vkCmdDrawMeshTasksIndirectEXT(cmd, usedBuffer(arguments).handle, offset, 1, 0);
+    }
+
+    /** Prepares everything but the pipeline for an indirect draw without vertex buffers. */
+    private VkCommandBuffer beginIndirect(BufferObject arguments, boolean mesh) {
+        if (program == null) {
+            throw new IllegalStateException("Cannot draw without shader bound");
+        }
+        if (program.mesh != mesh) {
+            throw new RendererException("The shader has " + (mesh ? "no" : "a") + " mesh shader: " + boundShader);
+        }
+        if (arguments.isUpdateNeeded()) {
+            updateBufferObject(arguments);
+        }
+        gatherVertexBuffers(NO_ATTRIBUTES, null);
+        prepareResources();
+        if (storageWritten || program.writesStorage && buffersReadBefore) {
+            endRendering();
+        }
+        beginRendering(depthTest && depthWrite || stencilTest);
+        buffersRead = true;
+        VkCommandBuffer cmd = commands.main();
+        recordDynamicState(cmd);
+        recordVertexBuffers(cmd);
+        return cmd;
     }
 
     private static int topology(Mesh.Mode mode) {
@@ -2908,7 +2936,9 @@ public final class VulkanRenderer implements Renderer {
                 recordedPipeline = pipeline;
             }
         }
-        if (topology != recordedTopology) {
+        if (program.mesh) {
+            recordedTopology = -1; // the pipeline has none, so the next one needs it again
+        } else if (topology != recordedTopology) {
             vkCmdSetPrimitiveTopology(cmd, topology);
             recordedTopology = topology;
         }

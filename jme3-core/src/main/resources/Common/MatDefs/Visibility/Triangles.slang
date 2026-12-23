@@ -21,29 +21,6 @@ groupshared float4 positions[64];
 groupshared uint kept[4];
 groupshared uint firstIndex;
 
-bool isVisible(uint3 corners, uint flags) {
-    float4 a = positions[corners.x];
-    float4 b = positions[corners.y];
-    float4 c = positions[corners.z];
-    if ((flags & CULL_BACK_FACES) != 0) {
-        float facing = determinant(float3x3(a.xyw, b.xyw, c.xyw));
-        if (((flags & MIRRORED) != 0 ? -facing : facing) <= 0) {
-            return false;
-        }
-    }
-    if (a.w <= 0 || b.w <= 0 || c.w <= 0) {
-        return true; // crosses the plane of the camera
-    }
-    // Pixel centers are at integers here.
-    float2 pa = (a.xy / a.w * 0.5 + 0.5) * m_ViewportSize - 0.5;
-    float2 pb = (b.xy / b.w * 0.5 + 0.5) * m_ViewportSize - 0.5;
-    float2 pc = (c.xy / c.w * 0.5 + 0.5) * m_ViewportSize - 0.5;
-    // Rasterizers move vertices by up to half of 1/256 of a pixel.
-    float2 low = min(pa, min(pb, pc)) - 1.0 / 256;
-    float2 high = max(pa, max(pb, pc)) + 1.0 / 256;
-    return all(high >= 0) && all(low <= m_ViewportSize - 1) && all(ceil(low) <= floor(high));
-}
-
 [shader("compute")]
 [numthreads(64, 1, 1)]
 void main(uint3 group : SV_GroupID, uint thread : SV_GroupIndex) {
@@ -79,7 +56,8 @@ void main(uint3 group : SV_GroupID, uint thread : SV_GroupIndex) {
         keep[i] = false;
         if (triangle < triangleCount) {
             corners[i] = meshlet.triangle(triangle);
-            keep[i] = isVisible(corners[i], instance.flags);
+            keep[i] = isTriangleVisible(positions[corners[i].x], positions[corners[i].y],
+                    positions[corners[i].z], instance.flags, m_ViewportSize);
             if (keep[i]) {
                 InterlockedOr(kept[triangle >> 5], 1u << (triangle & 31));
             }
