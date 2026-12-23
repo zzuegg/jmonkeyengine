@@ -42,10 +42,10 @@ import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
  * Motion changes a pixel steadily, while flicker makes it jump there and back. So a pixel counts as noisy when it is
  * far from the average of its neighbours in time. The program ends with an error if any film is too noisy.
  * Arguments: width, height, output directory, quality, and the names of the sights, or all of them. The system property
- * "level" names the level, or else it is Mango Cove. Other levels are shown with everything that lives in them. Levels
- * without sights of their own are seen from the player's place at the start ("spawn") and at the checkpoints
- * ("checkpoint1" and so on). The system property "warmUp" is the number of pictures before the first film, which
- * effects that build up over several frames need.
+ * "level" names the level, or else it is Mango Cove, and "place" can hold another sight, as x,y,z,x,y,z. Other levels
+ * are shown with everything that lives in them. Levels without sights of their own are seen from the player's place at
+ * the start ("spawn") and at the checkpoints ("checkpoint1" and so on). The system property "warmUp" is the number of
+ * pictures before the first film, which effects that build up over several frames need.
  */
 public final class FlyThrough extends SimpleApplication {
 
@@ -196,6 +196,9 @@ public final class FlyThrough extends SimpleApplication {
 
     private static final String LEVEL = System.getProperty("level", "MangoCove");
 
+    /** A sight of its own: where the camera is and what it looks at, as six numbers. */
+    private static final String PLACE = System.getProperty("place");
+    /** How many pictures bounced light gets at most until it is complete. */
     private static final int LONGEST_WAIT = 60;
     private static final List<String> WITHOUT = Arrays.asList(System.getProperty("without", "").split(","));
 
@@ -271,6 +274,13 @@ public final class FlyThrough extends SimpleApplication {
             case "AirshipCircus" -> choose(Arrays.asList(CIRCUS));
             default -> null;
         };
+        if (PLACE != null) {
+            float[] n = new float[6];
+            for (int i = 0; i < 6; i++) {
+                n[i] = Float.parseFloat(PLACE.split(",")[i]);
+            }
+            sights = List.of(new Sight("place", new float[] {n[0], n[1], n[2]}, new float[] {n[3], n[4], n[5]}));
+        }
         if (LEVEL.equals("MangoCove")) {
             rootNode.attachChild(IslandScenery.load(assetManager, LEVEL, quality, cam));
             stateManager.attach(IslandScenery.daylight(0, quality));
