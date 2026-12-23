@@ -10,7 +10,7 @@
  * Defines: those of Lights and LightProbes, SPECULAR_AA,
  * SPECULAR_AA_SCREEN_SPACE_VARIANCE, SPECULAR_AA_THRESHOLD, EXPOSUREMAP,
  * STATIC_SUN_INTENSITY, USE_VERTEX_COLORS_AS_SUN_INTENSITY,
- * BRIGHTEN_INDOOR_SHADOWS, SUN_SHADOWS, LAMP_SHADOWS and EXPLICIT_GRADIENTS, see TextureCoord.
+ * BRIGHTEN_INDOOR_SHADOWS, SUN_SHADOWS, LAMP_SHADOWS, GLOBAL_ILLUMINATION and EXPLICIT_GRADIENTS, see TextureCoord.
  * Terrain says EXPOSURE instead of INTENSITY. For the
  * optional parts of a surface: CLEARCOAT, SHEEN, ANISOTROPY, IRIDESCENCE,
  * DIFFUSE_TRANSMISSION, RETROREFLECTION and TRANSMISSION, for which see also
@@ -21,6 +21,7 @@ module PbrLighting;
 import Common.ShaderLib.PBR;
 import Common.ShaderLib.Lights;
 import Common.ShaderLib.AreaLights;
+import Common.ShaderLib.GlobalIllumination;
 import Common.ShaderLib.LightProbes;
 import Common.ShaderLib.LampShadows;
 import Common.ShaderLib.SunShadows;
@@ -449,19 +450,33 @@ struct Shading {
     }
 #endif
 
-    Layers shadeEnvironment() {
+    /**
+     * Computes the reflection of the light from light probes, and of bounced
+     * light where it is known.
+     *
+     * @param probeStrength how much of the light of the light probes arrives
+     */
+    Layers shadeEnvironment(float probeStrength) {
         Environment environment = Environment(surface.position, surface.geometryNormal);
         float3 normal = surface.normal;
         float3 view = surface.viewDirection;
         float occlusion = saturate(surface.occlusion);
 
         Layers result;
-        result.diffuse = environment.getDiffuse(normal) * diffuseColor;
+        float3 probeLight = environment.getDiffuse(normal);
+        float4 bounced = getBouncedLight(surface.position, normal, view);
+        result.diffuse = lerp(probeLight * probeStrength, bounced.rgb, bounced.a) * diffuseColor;
 #ifdef DIFFUSE_TRANSMISSION
+        float4 bouncedBehind = getBouncedLight(surface.position, -normal, view);
+        float3 lightBehind = lerp(environment.getDiffuse(-normal) * probeStrength, bouncedBehind.rgb,
+                bouncedBehind.a);
         result.diffuse = lerp(result.diffuse, surface.getDiffuseColor(
-                surface.diffuseTransmissionColor) * environment.getDiffuse(-normal),
-                surface.diffuseTransmission);
+                surface.diffuseTransmissionColor) * lightBehind, surface.diffuseTransmission);
 #endif
+        // Where less light arrives than at the light probe, there is less to reflect too.
+        static const float3 LUMINANCE = float3(0.2126, 0.7152, 0.0722);
+        float share = dot(bounced.rgb, LUMINANCE) / max(dot(probeLight, LUMINANCE), 1e-4);
+        float reflectionStrength = probeStrength * lerp(1.0, saturate(share), bounced.a);
         result.diffuse *= occlusion;
 
         float3 mirrorNormal = normal;
@@ -479,16 +494,16 @@ struct Shading {
         mirrored = lerp(mirrored, environment.getLightFrom(view, surface.roughness),
                 surface.retroreflection);
 #endif
-        result.specular = mirrored * specularOcclusion(occlusion, surface.roughness, normalDotView)
+        result.specular = mirrored * reflectionStrength * specularOcclusion(occlusion, surface.roughness, normalDotView)
                 * environmentBrdf(specularColor, surface.roughness, normalDotView, grazingColor);
 #ifdef SHEEN
         result.belowSheen = getBelowSheen(sheenAlbedoOfView);
-        result.sheen = surface.sheenColor * sheenAlbedoOfView * occlusion
+        result.sheen = surface.sheenColor * sheenAlbedoOfView * occlusion * reflectionStrength
                 * environment.getReflection(view, normal, surface.sheenRoughness);
 #endif
 #ifdef CLEARCOAT
         float roughness = surface.clearcoatRoughness;
-        result.clearcoat = surface.clearcoat
+        result.clearcoat = surface.clearcoat * reflectionStrength
                 * environment.getReflection(view, surface.clearcoatNormal, roughness)
                 * specularOcclusion(occlusion, roughness, clearcoatNormalDotView)
                 * environmentBrdf(CLEARCOAT_F0, roughness, clearcoatNormalDotView);
@@ -566,16 +581,17 @@ public float3 shade(PbrSurface surface, out LightFromBehind behind) {
         return result;
     }
 
-    Layers environmentLayers = shading.shadeEnvironment();
-    float3 environment = environmentLayers.combine(shading.belowClearcoat);
+    float probeStrength = 1.0;
 #ifdef SUN_EXPOSURE
 #ifdef BRIGHTEN_INDOOR_SHADOWS
     float darkest = 0.0833;
 #else
     float darkest = 0.0533;
 #endif
-    environment *= max(max(surface.sunExposure, strongestLocalLight), darkest);
+    probeStrength = max(max(surface.sunExposure, strongestLocalLight), darkest);
 #endif
+    Layers environmentLayers = shading.shadeEnvironment(probeStrength);
+    float3 environment = environmentLayers.combine(shading.belowClearcoat);
     float3 baked = shading.diffuseColor * surface.bakedLight;
 #ifdef DIFFUSE_TRANSMISSION
     baked *= 1.0 - surface.diffuseTransmission;

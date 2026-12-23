@@ -313,6 +313,10 @@ MaterialDef PBR Lighting {
         Texture2D LampShadowMap -LINEAR
         // Set if there are area lights, see AreaLights.glsllib
         Texture2D AreaLightTable
+        // Bounced light, set by the frame graph, see GlobalIllumination.glsllib
+        Texture2D IlluminationMap
+        Texture2D IlluminationDistance
+        Vector4Array IlluminationData
 
          // debug the final value of the selected layer as a color output            
         Int DebugValuesMode
@@ -438,6 +442,7 @@ MaterialDef PBR Lighting {
             SUN_SHADOWS : SunShadowMap
             LAMP_SHADOWS : LampShadowMap
             AREA_LIGHTS : AreaLightTable
+            GLOBAL_ILLUMINATION : IlluminationMap
             SUN_LIGHT_MAP : SunLightMap
             FOG_GRID : FogGrid
             IGNORE_ALPHA : IgnoreAlpha
@@ -514,6 +519,7 @@ MaterialDef PBR Lighting {
             SUN_SHADOWS : SunShadowMap
             LAMP_SHADOWS : LampShadowMap
             AREA_LIGHTS : AreaLightTable
+            GLOBAL_ILLUMINATION : IlluminationMap
             SUN_LIGHT_MAP : SunLightMap
             FOG_GRID : FogGrid
         }

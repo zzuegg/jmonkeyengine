@@ -43,6 +43,7 @@ import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameKeys;
 import com.jme3.renderer.framegraph.FramePass;
+import com.jme3.renderer.framegraph.IlluminationGrid;
 import com.jme3.renderer.framegraph.LampShadowMaps;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.PassExecutor;
@@ -153,13 +154,18 @@ public class ForwardTransparency extends RenderTechnique {
         LampShadowMaps lampShadows = lights == null ? null : builder.find(FrameKeys.LAMP_SHADOWS);
         PassExecutor draw = lights == null ? this::draw
                 : context -> lights.render(context, lampShadows, this::draw);
+        IlluminationGrid illumination = builder.find(FrameKeys.GLOBAL_ILLUMINATION);
+        PassExecutor lit = illumination == null ? draw : context -> illumination.render(context, draw);
         FogGrid fog = builder.find(FrameKeys.FOG_GRID);
         FramePass pass = builder.addPass("Transparent")
                 .modify(builder.get(FrameKeys.SCENE_COLOR))
                 .modify(builder.get(FrameKeys.SCENE_DEPTH))
-                .execute(fog == null ? draw : context -> fog.render(context, draw));
+                .execute(fog == null ? lit : context -> fog.render(context, lit));
         if (fog != null) {
             pass.read(fog.getTexture());
+        }
+        if (illumination != null) {
+            illumination.read(pass);
         }
         SunShadows shadows = builder.find(FrameKeys.SUN_SHADOWS);
         if (shadows != null) {
