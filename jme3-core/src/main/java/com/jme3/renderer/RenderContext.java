@@ -39,6 +39,7 @@ import com.jme3.shader.bufferobject.BufferObject;
 import com.jme3.texture.FrameBuffer;
 import com.jme3.texture.Image;
 import java.lang.ref.WeakReference;
+import java.util.Arrays;
 
 /**
  * Represents the current state of the graphics library. This class is used
@@ -280,6 +281,15 @@ public class RenderContext {
      */
     public final WeakReference<BufferObject>[] boundBO = newWeakReferenceArray(maxBufferObjectUnits);
 
+    /**
+     * The OpenGL buffers that hold the plain uniforms of the current shader, for
+     * each of its uniform blocks. They use other binding points than
+     * {@link #boundBO}.
+     *
+     * @see com.jme3.shader.Shader#getUniformBlocks()
+     */
+    public final int[] boundUniformBlocks = new int[maxBufferObjectUnits];
+
     /** Shader-storage indexed bindings, independent of uniform-buffer bindings. */
     public final WeakReference<BufferObject>[] boundSsbo = newWeakReferenceArray(maxBufferObjectUnits);
 
@@ -467,6 +477,7 @@ public class RenderContext {
 
         textureIndexList.reset();
 
+        Arrays.fill(boundUniformBlocks, 0);
         for (int i = 0; i < boundBO.length; i++) {
             boundBO[i] = null;
             boundSsbo[i] = null;

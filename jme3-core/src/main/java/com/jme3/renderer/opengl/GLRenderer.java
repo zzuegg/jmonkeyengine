@@ -53,6 +53,7 @@ import com.jme3.shader.ShaderBufferBlock.BufferType;
 import com.jme3.shader.bufferobject.BufferObject;
 import com.jme3.shader.bufferobject.BufferRegion;
 import com.jme3.shader.bufferobject.DirtyRegionsIterator;
+import com.jme3.shader.slang.SlangKey;
 import com.jme3.texture.FrameBuffer;
 import com.jme3.texture.FrameBuffer.RenderBuffer;
 import com.jme3.texture.Image;
@@ -195,6 +196,13 @@ public final class GLRenderer implements Renderer {
     private int clipX, clipY, clipW, clipH;
     private int defaultAnisotropicFilter = 1;
     private boolean linearizeSrgbImages;
+
+    /**
+     * The number of uniform buffer binding points. OpenGL ES 3.0 has the
+     * smallest minimum. Blocks of plain uniforms use the points from the last
+     * down, and buffers of the application use them from 0 up.
+     */
+    private int uniformBindingPointCount = 24;
     private boolean mainFrameBufferSrgb;
     private HashSet<String> extensions;
     private boolean generateMipmapsForFramebuffers = true;
@@ -828,6 +836,8 @@ public final class GLRenderer implements Renderer {
                 || caps.contains(Caps.WebGL)
                 || (caps.contains(Caps.OpenGLES30) && JmeSystem.getPlatform().getOs() != Platform.Os.iOS)) {
             caps.add(Caps.UniformBufferObject);
+            uniformBindingPointCount = Math.max(uniformBindingPointCount,
+                    getInteger(GL3.GL_MAX_UNIFORM_BUFFER_BINDINGS));
             limits.put(Limits.UniformBufferObjectMaxBlockSize,
                     getInteger(GL3.GL_MAX_UNIFORM_BLOCK_SIZE));
             if (caps.contains(Caps.GeometryShader)) {
@@ -895,6 +905,9 @@ public final class GLRenderer implements Renderer {
             loadCapabilitiesES();
         }
         loadCapabilitiesCommon();
+        if (SlangKey.isSupported(caps)) {
+            caps.add(Caps.Slang);
+        }
     }
 
     private int getInteger(int en) {
@@ -1827,7 +1840,58 @@ public final class GLRenderer implements Renderer {
         bufferBlock.clearUpdateNeeded();
     }
 
+    /**
+     * Updates the uniform blocks that hold the plain uniforms of a shader.
+     *
+     * @param shader the shader (not null)
+     * @param blocks the blocks of the shader (not null)
+     */
+    private void updateUniformBlocks(Shader shader, UniformBlock[] blocks) {
+        ListMap<String, Uniform> uniforms = shader.getUniformMap();
+        for (int i = 0; i < uniforms.size(); i++) {
+            Uniform uniform = uniforms.getValue(i);
+            if (!uniform.isUpdateNeeded()) {
+                continue;
+            }
+            boolean found = false;
+            for (UniformBlock block : blocks) {
+                found |= block.put(uniform);
+            }
+            if (found) {
+                uniform.clearUpdateNeeded();
+                statistics.onUniformSet();
+            } else {
+                updateUniform(shader, uniform); // a sampler, or not declared
+            }
+        }
+
+        for (int i = 0; i < blocks.length; i++) {
+            BufferObject buffer = blocks[i].getBufferObject();
+            int bindingPoint = uniformBindingPointCount - 1 - i;
+            if (buffer.isUpdateNeeded()) {
+                updateUniformBufferObjectData(buffer);
+            }
+            if (context.boundUniformBlocks[i] != buffer.getId()) {
+                bindUniformBufferBase(bindingPoint, buffer.getId());
+                context.boundUniformBlocks[i] = buffer.getId();
+            }
+            if (blocks[i].getBindingPoint() != bindingPoint) {
+                blocks[i].setBindingPoint(bindingPoint);
+                int index = getUniformBlockIndex(shader.getId(), blocks[i].getLayout().getName());
+                if (index != NativeObject.INVALID_ID) {
+                    bindUniformBlock(shader.getId(), index, bindingPoint);
+                }
+            }
+        }
+    }
+
     protected void updateShaderUniforms(Shader shader) {
+        UniformBlock[] blocks = shader.getUniformBlocks();
+        if (blocks.length > 0) {
+            updateUniformBlocks(shader, blocks);
+            return;
+        }
+
         ListMap<String, Uniform> uniforms = shader.getUniformMap();
         for (int i = 0; i < uniforms.size(); i++) {
             Uniform uniform = uniforms.getValue(i);
@@ -3826,6 +3890,11 @@ public final class GLRenderer implements Renderer {
         if (context.boundPixelPackPBO == bufferId) {
             context.boundPixelPackPBO = 0;
         }
+        for (int i = 0; i < context.boundUniformBlocks.length; i++) {
+            if (context.boundUniformBlocks[i] == bufferId) {
+                context.boundUniformBlocks[i] = 0;
+            }
+        }
         for (int i = 0; i < context.boundBO.length; i++) {
             WeakReference<BufferObject> uniform = context.boundBO[i];
             BufferObject uniformBuffer = uniform == null ? null : uniform.get();
@@ -4264,6 +4333,11 @@ public final class GLRenderer implements Renderer {
     public void setLinearizeSrgbImages(boolean linearize) {
         if (caps.contains(Caps.Srgb)) {
             linearizeSrgbImages = linearize;
+            if (linearize) {
+                caps.add(Caps.LinearizedTextures);
+            } else {
+                caps.remove(Caps.LinearizedTextures);
+            }
         }
     }
 
