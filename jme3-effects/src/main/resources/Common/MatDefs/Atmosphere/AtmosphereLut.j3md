@@ -20,6 +20,7 @@ MaterialDef Atmosphere Lookup Tables {
         Vector3 RayRight
         Vector3 RayUp
         Vector2 SliceRange
+        Boolean SunlightOnly
     }
 
     Technique Transmittance {
@@ -63,6 +64,10 @@ MaterialDef Atmosphere Lookup Tables {
             DepthTest Off
             DepthWrite Off
             FaceCull Off
+        }
+
+        Defines {
+            SUNLIGHT_ONLY : SunlightOnly
         }
     }
 }

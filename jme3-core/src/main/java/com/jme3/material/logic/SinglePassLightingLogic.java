@@ -109,6 +109,8 @@ public final class SinglePassLightingLogic extends DefaultTechniqueDefLogic {
         lightData.setVector4Length(numLights * 3);//8 lights * max 3
         Uniform lightCount = shader.getUniform("g_LightCount");
         Uniform ambientColor = shader.getUniform("g_AmbientLightColor");
+        // Fog belongs to the first pass only.
+        shader.getUniform("g_IsFirstLightPass").setValue(VarType.Boolean, startIndex == 0);
 
         if (startIndex != 0) {
             // apply additive blending for 2nd and future passes

@@ -63,7 +63,15 @@ class TechniqueSerializationTest {
         TemporalAntiAliasing antiAliasing = new TemporalAntiAliasing();
         antiAliasing.setFrames(8);
 
+        AutoExposure autoExposure = new AutoExposure();
+        autoExposure.setLimits(-2f, 3f);
+        autoExposure.setStrength(0.9f);
+        autoExposure.setAdaptationTime(0.1f, 0.2f);
+        autoExposure.setIgnoredParts(0.3f, 0.4f);
+        autoExposure.setCenterWeight(0.6f);
+
         FrameGraph graph = new FrameGraph(assetManager);
+        graph.setTechnique(RenderSlots.EXPOSURE, autoExposure);
         graph.setTechnique(RenderSlots.ANTI_ALIASING, antiAliasing);
         graph.setTechnique(RenderSlots.BLOOM, fft, mip);
         graph.setTechnique(RenderSlots.TONE_MAPPING, toneMapping);
@@ -83,6 +91,15 @@ class TechniqueSerializationTest {
         assertEquals(ToneMapping.Curve.NEUTRAL, loadedToneMapping.getCurve());
         assertEquals(-1f, loadedToneMapping.getExposure());
         assertFalse(loadedToneMapping.isDithered());
+        AutoExposure loadedExposure = loaded.getTechnique(AutoExposure.class);
+        assertEquals(-2f, loadedExposure.getMinExposure());
+        assertEquals(3f, loadedExposure.getMaxExposure());
+        assertEquals(0.9f, loadedExposure.getStrength());
+        assertEquals(0.1f, loadedExposure.getDarkeningTime());
+        assertEquals(0.2f, loadedExposure.getBrighteningTime());
+        assertEquals(0.3f, loadedExposure.getDarkestPart());
+        assertEquals(0.4f, loadedExposure.getBrightestPart());
+        assertEquals(0.6f, loadedExposure.getCenterWeight());
         assertEquals(8, loaded.getTechnique(TemporalAntiAliasing.class).getFrames());
     }
 }

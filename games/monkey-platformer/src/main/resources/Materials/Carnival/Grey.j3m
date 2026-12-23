@@ -1,0 +1,7 @@
+Material Grey : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.34 0.35 0.37 1.0
+        Roughness : 0.9
+        Metallic : 0.0
+    }
+}

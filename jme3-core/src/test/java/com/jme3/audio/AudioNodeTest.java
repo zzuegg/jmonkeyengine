@@ -45,4 +45,16 @@ public class AudioNodeTest {
         Assertions.assertNotSame(audio.getReverbFilter(), clone.getReverbFilter());
     }
 
+    @Test
+    public void cloneOfAPlayingNodeIsStopped() {
+        AudioNode audio = new AudioNode();
+        audio.setChannel(5);
+        audio.setStatus(AudioSource.Status.Playing);
+
+        AudioNode clone = audio.clone();
+
+        Assertions.assertEquals(AudioSource.Status.Stopped, clone.getStatus());
+        Assertions.assertEquals(-1, clone.getChannel());
+        Assertions.assertEquals(5, audio.getChannel());
+    }
 }
