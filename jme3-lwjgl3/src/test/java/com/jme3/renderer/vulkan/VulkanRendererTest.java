@@ -1,0 +1,417 @@
+/*
+ * Copyright (c) 2026 jMonkeyEngine
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ *
+ * * Redistributions of source code must retain the above copyright
+ *   notice, this list of conditions and the following disclaimer.
+ *
+ * * Redistributions in binary form must reproduce the above copyright
+ *   notice, this list of conditions and the following disclaimer in the
+ *   documentation and/or other materials provided with the distribution.
+ *
+ * * Neither the name of 'jMonkeyEngine' nor the names of its contributors
+ *   may be used to endorse or promote products derived from this software
+ *   without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+ * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+ * OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+ * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+ * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+ * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+ * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+ * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+package com.jme3.renderer.vulkan;
+
+import com.jme3.material.RenderState;
+import com.jme3.math.ColorRGBA;
+import com.jme3.renderer.Caps;
+import com.jme3.renderer.TextureUnitException;
+import com.jme3.scene.Mesh;
+import com.jme3.scene.VertexBuffer;
+import com.jme3.scene.VertexBuffer.Type;
+import com.jme3.shader.Shader;
+import com.jme3.shader.Shader.ShaderType;
+import com.jme3.shader.VarType;
+import com.jme3.shader.bufferobject.BufferObject;
+import com.jme3.texture.FrameBuffer;
+import com.jme3.texture.FrameBuffer.FrameBufferTarget;
+import com.jme3.texture.Image;
+import com.jme3.texture.Image.Format;
+import com.jme3.texture.Texture;
+import com.jme3.texture.Texture2D;
+import com.jme3.texture.Texture3D;
+import com.jme3.texture.TextureImage;
+import com.jme3.texture.image.ColorSpace;
+import com.jme3.util.BufferUtils;
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Draws without a window. The tests are skipped on computers without Vulkan 1.3.
+ * If the Khronos validation layer is installed, its errors fail the tests.
+ */
+public class VulkanRendererTest {
+
+    private static final int SIZE = 64;
+    private static final String VERTEX = "in vec3 inPosition;\nout vec2 texCoord;\n"
+            + "void main() { texCoord = inPosition.xy * 0.5 + 0.5; gl_Position = vec4(inPosition, 1.0); }";
+
+    private static final Logger deviceLogger = Logger.getLogger(VulkanDevice.class.getName());
+    private static final List<String> errors = new ArrayList<>();
+    private static final Handler errorCollector = new Handler() {
+        @Override
+        public void publish(LogRecord record) {
+            if (record.getLevel() == Level.SEVERE) {
+                errors.add(String.valueOf(record.getParameters()[0]));
+            }
+        }
+
+        @Override
+        public void flush() {
+        }
+
+        @Override
+        public void close() {
+        }
+    };
+    private static VulkanRenderer renderer;
+
+    @BeforeAll
+    public static void createRenderer() {
+        VulkanRenderer created = new VulkanRenderer(VulkanSurface.headless(SIZE, SIZE));
+        created.setDebugEnabled(true);
+        try {
+            created.initialize();
+        } catch (RuntimeException | LinkageError exception) {
+            Assumptions.abort("Vulkan is not available: " + exception.getMessage());
+        }
+        deviceLogger.addHandler(errorCollector);
+        renderer = created;
+    }
+
+    @AfterAll
+    public static void destroyRenderer() {
+        if (renderer != null) {
+            renderer.cleanup();
+            deviceLogger.removeHandler(errorCollector);
+            assertEquals(List.of(), errors);
+        }
+    }
+
+    @AfterEach
+    public void endFrame() {
+        renderer.invalidateState();
+        renderer.present();
+        renderer.postFrame();
+        List<String> found = new ArrayList<>(errors);
+        errors.clear();
+        assertEquals(List.of(), found);
+    }
+
+    @Test
+    public void copiesKeepColorValues() {
+        FrameBuffer source = frameBuffer(Format.RGBA8, 1);
+        clear(source, new ColorRGBA(0.5f, 0.5f, 0.5f, 1f));
+        useMainFrameBuffer();
+        renderer.copyFrameBuffer(source, null, true, false);
+        assertPixel(0x80, 0x80, 0x80, null);
+
+        FrameBuffer multisampled = frameBuffer(Format.RGBA8, 4);
+        clear(multisampled, new ColorRGBA(0.25f, 0.5f, 0.75f, 1f));
+        renderer.copyFrameBuffer(multisampled, source, true, false);
+        assertPixel(0x40, 0x80, 0xbf, source);
+        useMainFrameBuffer();
+        renderer.copyFrameBuffer(multisampled, null, true, false);
+        assertPixel(0x40, 0x80, 0xbf, null);
+    }
+
+    @Test
+    public void copiesToSrgbFrameBuffersEncodeColors() {
+        FrameBuffer source = frameBuffer(Format.RGBA8, 1);
+        clear(source, new ColorRGBA(0.5f, 0.5f, 0.5f, 1f));
+        FrameBuffer target = new FrameBuffer(SIZE, SIZE, 1);
+        target.setSrgb(true);
+        target.addColorTarget(FrameBufferTarget.newTarget(Format.RGBA8));
+        renderer.copyFrameBuffer(source, target, true, false);
+        assertPixel(0xbc, 0xbc, 0xbc, target);
+    }
+
+    @Test
+    public void mainFrameBufferIsReadAsTheScreenShowsIt() {
+        FrameBuffer linear = frameBuffer(Format.RGBA16F, 1);
+        clear(linear, new ColorRGBA(0.5f, 0.25f, 2f, 1f));
+        renderer.setMainFrameBufferOverride(linear);
+        renderer.setLinearizeSrgbImages(true);
+        try {
+            assertPixel(0xbc, 0x89, 0xff, null);
+            assertPixel(0x80, 0x40, 0xff, linear);
+        } finally {
+            renderer.setLinearizeSrgbImages(false);
+            renderer.setMainFrameBufferOverride(null);
+        }
+    }
+
+    @Test
+    public void slicesOf3dTexturesCanBeRenderedTo() {
+        ArrayList<ByteBuffer> data = new ArrayList<>();
+        data.add(null);
+        Texture3D texture = new Texture3D(new Image(Format.RGBA8, 16, 16, 4, data, null, ColorSpace.Linear));
+        FrameBuffer[] slices = new FrameBuffer[2];
+        for (int i = 0; i < slices.length; i++) {
+            slices[i] = new FrameBuffer(16, 16, 1);
+            slices[i].addColorTarget(FrameBufferTarget.newTarget(texture).layer(1 + i));
+            clear(slices[i], i == 0 ? ColorRGBA.Red : ColorRGBA.Green);
+        }
+        assertPixel(0xff, 0, 0, slices[0]);
+        assertPixel(0, 0xff, 0, slices[1]);
+        renderer.copyFrameBuffer(slices[0], slices[1], true, false);
+        assertPixel(0xff, 0, 0, slices[1]);
+    }
+
+    @Test
+    public void uniformsKeepTheirInitialValue() {
+        Shader shader = shader(ShaderType.Vertex, VERTEX, ShaderType.Fragment,
+                "uniform float m_Red = 1.0;\nuniform vec2 m_Others = vec2(0.0, 0.5); // = 1\nout vec4 color;\n"
+                + "void main() { color = vec4(m_Red, m_Others, 1.0); }");
+        drawToMain(shader, triangle());
+        assertPixel(0xff, 0, 0x80, null);
+        shader.getUniform("m_Red").setValue(VarType.Float, 0f);
+        drawToMain(shader, triangle());
+        assertPixel(0, 0, 0x80, null);
+    }
+
+    @Test
+    public void integerAttributesCanBeReadAsIntegersAndFloats() {
+        Mesh ints = triangle();
+        ints.setBuffer(Type.BoneIndex, 4, new int[]{0, 200, 0, 1, 0, 200, 0, 1, 0, 200, 0, 1});
+        Mesh bytes = triangle();
+        VertexBuffer indices = new VertexBuffer(Type.BoneIndex);
+        byte value = (byte) 200;
+        indices.setupData(VertexBuffer.Usage.Static, 4, VertexBuffer.Format.UnsignedByte,
+                BufferUtils.createByteBuffer(new byte[]{0, value, 0, 1, 0, value, 0, 1, 0, value, 0, 1}));
+        bytes.setBuffer(indices);
+        String fragment = "flat in vec4 value;\nout vec4 color;\nvoid main() { color = value; }";
+        for (String type : new String[]{"ivec4", "uvec4", "vec4"}) {
+            Shader shader = shader(ShaderType.Vertex, "in vec3 inPosition;\nin " + type + " inBoneIndex;\n"
+                    + "flat out vec4 value;\nvoid main() { value = vec4(inBoneIndex) / 255.0;"
+                    + " gl_Position = vec4(inPosition, 1.0); }", ShaderType.Fragment, fragment);
+            drawToMain(shader, ints);
+            assertPixel(0, 200, 0, null);
+            drawToMain(shader, bytes);
+            assertPixel(0, 200, 0, null);
+        }
+    }
+
+    @Test
+    public void textureCanBeSampledAndWrittenByOneShader() throws TextureUnitException {
+        Texture2D texture = new Texture2D(SIZE, SIZE, Format.RGBA8);
+        texture.setMinFilter(Texture.MinFilter.Trilinear);
+        texture.getImage().setMipMapSizes(new int[]{SIZE * SIZE * 4, SIZE * SIZE});
+        FrameBuffer[] levels = new FrameBuffer[2];
+        for (int i = 0; i < levels.length; i++) {
+            levels[i] = new FrameBuffer(SIZE >> i, SIZE >> i, 1);
+            levels[i].setMipMapsGenerationHint(false);
+            levels[i].addColorTarget(FrameBufferTarget.newTarget(texture).level(i));
+        }
+        clear(levels[0], ColorRGBA.Red);
+        Shader shader = shader(ShaderType.Compute, "layout(local_size_x = 8, local_size_y = 8) in;\n"
+                + "uniform sampler2D m_Source;\nlayout(rgba8) uniform writeonly image2D m_Target;\nvoid main() {"
+                + " vec4 c = texelFetch(m_Source, ivec2(gl_GlobalInvocationID.xy) * 2, 0);"
+                + " imageStore(m_Target, ivec2(gl_GlobalInvocationID.xy), c.grba); }");
+        shader.getUniform("m_Source").setValue(VarType.Int, 0);
+        shader.getUniform("m_Target").setValue(VarType.Int, 1);
+        for (int i = 0; i < 2; i++) {
+            renderer.setTexture(0, texture);
+            renderer.setTextureImage(1, new TextureImage(texture, 1, -1, TextureImage.Access.WriteOnly));
+            renderer.dispatchCompute(shader, SIZE / 16, SIZE / 16, 1);
+        }
+        assertPixel(0, 0xff, 0, levels[1]);
+    }
+
+    @Test
+    public void computeResultsReachDraws() {
+        BufferObject buffer = new BufferObject();
+        buffer.initializeEmpty(16);
+        Shader compute = shader(ShaderType.Compute, "layout(local_size_x = 1) in;\n"
+                + "layout(std430, binding = 0) buffer Values { vec4 value; };\n"
+                + "void main() { value += vec4(0.2, 0.0, 0.0, 1.0); }");
+        Shader draw = shader(ShaderType.Vertex, VERTEX, ShaderType.Fragment,
+                "layout(std430, binding = 0) readonly buffer Values { vec4 value; };\nout vec4 color;\n"
+                + "void main() { color = value; }");
+        for (int i = 1; i <= 5; i++) {
+            renderer.setShaderStorageBufferObject(0, buffer);
+            renderer.dispatchCompute(compute, 1, 1, 1);
+            drawToMain(draw, triangle());
+            assertPixel(0x33 * i, 0, 0, null);
+            renderer.setShaderStorageBufferObject(0, buffer);
+            drawToMain(draw, triangle());
+            renderer.postFrame();
+        }
+    }
+
+    @Test
+    public void verticesOfPatchesShareVaryingLocations() {
+        Assumptions.assumeTrue(renderer.getCaps().contains(Caps.TesselationShader));
+        StringBuilder[] parts = new StringBuilder[6];
+        for (int i = 0; i < parts.length; i++) {
+            parts[i] = new StringBuilder();
+        }
+        for (int i = 0; i < 10; i++) {
+            parts[0].append("out vec4 a").append(i).append(";\n");
+            parts[1].append("a").append(i).append(" = vec4(0.1);\n");
+            parts[2].append("in vec4 a").append(i).append("[]; out vec4 b").append(i).append("[4];\n");
+            parts[3].append("b").append(i).append("[gl_InvocationID] = a").append(i).append("[gl_InvocationID];\n");
+            parts[4].append("in vec4 b").append(i).append("[];\n");
+            parts[5].append("sum += b").append(i).append("[0];\n");
+        }
+        Shader shader = shader(ShaderType.Vertex, "in vec3 inPosition;\n" + parts[0] + "void main() {" + parts[1]
+                + "gl_Position = vec4(inPosition, 1.0); }",
+                ShaderType.TessellationControl, "layout(vertices = 4) out;\n" + parts[2] + "void main() {" + parts[3]
+                + "gl_out[gl_InvocationID].gl_Position = gl_in[gl_InvocationID].gl_Position;"
+                + "for (int i = 0; i < 4; i++) gl_TessLevelOuter[i] = 1.0;"
+                + "gl_TessLevelInner[0] = gl_TessLevelInner[1] = 1.0; }",
+                ShaderType.TessellationEvaluation, "layout(quads) in;\nout vec4 total;\n" + parts[4]
+                + "void main() { vec4 sum = vec4(0.0);" + parts[5] + "total = sum;"
+                + "gl_Position = vec4(gl_TessCoord.xy * 2.0 - 1.0, 0.0, 1.0); }",
+                ShaderType.Fragment, "in vec4 total;\nout vec4 color;\nvoid main() { color = total; }");
+        Mesh mesh = new Mesh();
+        mesh.setMode(Mesh.Mode.Patch);
+        mesh.setPatchVertexCount(4);
+        mesh.setBuffer(Type.Position, 3, new float[12]);
+        mesh.updateCounts();
+        drawToMain(shader, mesh);
+        assertPixel(0xff, 0xff, 0xff, null);
+    }
+
+    @Test
+    public void deletingTheBoundFrameBufferSelectsTheMainOne() {
+        FrameBuffer deleted = frameBuffer(Format.RGBA8, 1);
+        renderer.setFrameBuffer(deleted);
+        renderer.deleteFrameBuffer(deleted);
+        renderer.setBackgroundColor(ColorRGBA.Green);
+        renderer.clearBuffers(true, false, false);
+        assertPixel(0, 0xff, 0, null);
+    }
+
+    @Test
+    public void replacedImagesStayAttached() throws TextureUnitException {
+        Texture2D texture = new Texture2D(SIZE, SIZE, Format.RGBA8);
+        FrameBuffer target = new FrameBuffer(SIZE, SIZE, 1);
+        target.addColorTarget(FrameBufferTarget.newTarget(texture));
+        clear(target, ColorRGBA.Red);
+        // Using it as a storage image for the first time needs another image.
+        renderer.setTextureImage(0, new TextureImage(texture));
+        renderer.setBackgroundColor(ColorRGBA.Blue);
+        renderer.clearBuffers(true, false, false);
+        assertPixel(0, 0, 0xff, target);
+    }
+
+    @Test
+    public void grayscaleTexturesCanBeModified() {
+        renderer.setLinearizeSrgbImages(true);
+        Image image = new Image(Format.Luminance8, 4, 4, BufferUtils.createByteBuffer(16), ColorSpace.sRGB);
+        Image change = new Image(Format.Luminance8, 2, 2, BufferUtils.createByteBuffer(4), ColorSpace.sRGB);
+        renderer.modifyTexture(new Texture2D(image), change, 1, 1);
+        renderer.setLinearizeSrgbImages(false);
+    }
+
+    @Test
+    public void mixedMultisampledTargetsAgreeOnTheSampleCount() {
+        FrameBuffer target = new FrameBuffer(SIZE, SIZE, 4);
+        target.addColorTarget(FrameBufferTarget.newTarget(Format.RGBA32F));
+        target.addColorTarget(FrameBufferTarget.newTarget(Format.RGBA8UI));
+        target.setDepthTarget(FrameBufferTarget.newTarget(Format.Depth));
+        target.setMultiTarget(true);
+        renderer.setFrameBuffer(target);
+        renderer.clearBuffers(true, true, false);
+    }
+
+    @Test
+    public void profilingTasksDoNotRunOut() {
+        for (int i = 0; i < 6; i++) {
+            int[] tasks = renderer.generateProfilingTasks(100);
+            renderer.startProfiling(tasks[99]);
+            renderer.stopProfiling();
+            renderer.postFrame();
+            renderer.postFrame();
+            renderer.postFrame();
+            assertTrue(renderer.isTaskResultAvailable(tasks[99]));
+        }
+    }
+
+    private static Shader shader(Object... stages) {
+        Shader shader = new Shader();
+        for (int i = 0; i < stages.length; i += 2) {
+            shader.addSource((ShaderType) stages[i], "test " + stages[i], (String) stages[i + 1], "", "GLSL450");
+        }
+        return shader;
+    }
+
+    private static Mesh triangle() {
+        Mesh mesh = new Mesh();
+        mesh.setBuffer(Type.Position, 3, new float[]{-1, -1, 0, 3, -1, 0, -1, 3, 0});
+        mesh.updateCounts();
+        return mesh;
+    }
+
+    private static FrameBuffer frameBuffer(Format format, int samples) {
+        FrameBuffer result = new FrameBuffer(SIZE, SIZE, samples);
+        result.addColorTarget(FrameBufferTarget.newTarget(format));
+        return result;
+    }
+
+    private static void clear(FrameBuffer frameBuffer, ColorRGBA color) {
+        renderer.setFrameBuffer(frameBuffer);
+        renderer.setBackgroundColor(color);
+        renderer.clearBuffers(true, false, false);
+    }
+
+    private static void useMainFrameBuffer() {
+        renderer.setFrameBuffer(null);
+        renderer.setViewPort(0, 0, SIZE, SIZE);
+    }
+
+    private static void drawToMain(Shader shader, Mesh mesh) {
+        useMainFrameBuffer();
+        RenderState state = new RenderState();
+        state.setDepthTest(false);
+        state.setDepthWrite(false);
+        state.setFaceCullMode(RenderState.FaceCullMode.Off);
+        renderer.applyRenderState(state);
+        renderer.setShader(shader);
+        renderer.renderMesh(mesh, 0, 1, null);
+    }
+
+    private static void assertPixel(int red, int green, int blue, FrameBuffer frameBuffer) {
+        renderer.setFrameBuffer(frameBuffer);
+        renderer.setViewPort(1, 1, 1, 1);
+        ByteBuffer pixel = BufferUtils.createByteBuffer(4);
+        renderer.readFrameBuffer(frameBuffer, pixel);
+        int[] expected = {red, green, blue};
+        for (int i = 0; i < 3; i++) {
+            assertEquals(expected[i], pixel.get(i) & 0xff, 1.5, "color channel " + i);
+        }
+    }
+}

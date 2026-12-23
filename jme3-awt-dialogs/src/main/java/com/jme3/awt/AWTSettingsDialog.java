@@ -829,7 +829,8 @@ public final class AWTSettingsDialog extends JFrame {
                 AppSettings.LWJGL_OPENGL42,
                 AppSettings.LWJGL_OPENGL43,
                 AppSettings.LWJGL_OPENGL44,
-                AppSettings.LWJGL_OPENGL45
+                AppSettings.LWJGL_OPENGL45,
+                AppSettings.LWJGL_VULKAN
         ));
         String currentRenderer = source.getRenderer();
         if (currentRenderer != null) {

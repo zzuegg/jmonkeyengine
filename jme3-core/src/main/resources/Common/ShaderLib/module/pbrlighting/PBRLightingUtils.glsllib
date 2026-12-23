@@ -771,7 +771,7 @@
         }
 
         if(debugValuesMode >= 0){
-            gl_FragColor.a = 1.0;
+            outputColorForLayer.a = 1.0;
         }
 
         return outputColorForLayer;
