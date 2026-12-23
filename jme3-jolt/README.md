@@ -10,6 +10,22 @@ implementation "org.jmonkeyengine:jme3-jolt:$jmeVersion" // instead of jme3-jbul
 
 To try it, run the examples with `./gradlew :jme3-examples:run -Pphysics=jolt`.
 
+### Android
+
+The module includes the native libraries for Linux, Windows and macOS. The one for Android is a separate
+dependency, which needs Android 13 (API level 33) or newer. Leave out the others to keep the app small:
+
+```
+implementation("org.jmonkeyengine:jme3-jolt:$jmeVersion") {
+    ['Linux_ARM64', 'Windows64', 'Windows_ARM64', 'MacOSX64', 'MacOSX_ARM64'].each {
+        exclude group: 'com.github.stephengold', module: "jolt-jni-$it"
+    }
+}
+implementation "com.github.stephengold:jolt-jni-Android:8.0.0:SpRelease@aar"
+```
+
+This has not been tried on a device yet. Please report what you find.
+
 ## What is better
 
 * It is several times faster, and uses all processors.
