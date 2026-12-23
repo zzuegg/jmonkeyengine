@@ -43,6 +43,7 @@ import com.github.stephengold.joltjni.ShapeFilter;
 import com.github.stephengold.joltjni.Vec3;
 import com.github.stephengold.joltjni.enumerate.EGroundState;
 import com.jme3.bullet.collision.PhysicsCollisionObject;
+import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 
 /**
@@ -63,6 +64,10 @@ public final class JoltCharacter {
     private float jumpSpeed = 10f;
     private float maxSlope = 0.25f * (float) Math.PI;
     private float verticalSpeed;
+    /**
+     * the way that the character has moved in the latest step
+     */
+    private final Vector3f latestMove = new Vector3f();
     private boolean onGround;
 
     private CharacterVirtual character;
@@ -156,7 +161,34 @@ public final class JoltCharacter {
         } else if (verticalSpeed > 0f && risen < 0.1f * verticalSpeed * timeStep) { // hit the ceiling
             verticalSpeed = 0f;
         }
-        body.setLocation(new Vector3f((float) position.xx(), (float) position.yy(), (float) position.zz()));
+        Vector3f newLocation = new Vector3f((float) position.xx(), (float) position.yy(), (float) position.zz());
+        newLocation.subtract(location, latestMove);
+        body.setLocation(newLocation);
+    }
+
+    /**
+     * Determines where to draw the character.
+     *
+     * @param storeResult storage for the result (not null, modified)
+     * @return storeResult
+     */
+    public Vector3f getDrawLocation(Vector3f storeResult) {
+        storeResult.set(body.location);
+        JoltWorld world = body.world;
+        if (world == null || world.getMotionSmoothing() == MotionSmoothing.None) {
+            return storeResult;
+        }
+        if (world.getMotionSmoothing() == MotionSmoothing.Interpolate) {
+            return storeResult.scaleAdd(world.drawFraction - 1f, latestMove, storeResult);
+        }
+        storeResult.scaleAdd(world.drawFraction, latestMove, storeResult);
+        if (onGround) { // don't go on climbing after a stair
+            float climbed = latestMove.dot(up);
+            float walked = FastMath.sqrt(Math.max(0f, latestMove.lengthSquared() - climbed * climbed));
+            float excess = climbed - FastMath.clamp(climbed, -walked, walked);
+            storeResult.scaleAdd(-excess * world.drawFraction, up, storeResult);
+        }
+        return storeResult;
     }
 
     /**
@@ -165,6 +197,7 @@ public final class JoltCharacter {
      * @param location the new location (not null, unaffected)
      */
     public void warp(Vector3f location) {
+        latestMove.zero();
         body.setLocation(location);
         if (character != null) {
             character.setPosition(new RVec3(location.x, location.y, location.z));

@@ -313,6 +313,22 @@ public class PhysicsCharacter extends PhysicsCollisionObject {
     }
 
     /**
+     * Read the location at which to draw this character. It lies between 2 steps
+     * of the simulation, so that the character moves smoothly at any frame rate.
+     * See {@link com.jme3.bullet.PhysicsSpace#setMotionSmoothing(com.jme3.bullet.jolt.MotionSmoothing)}.
+     *
+     * @param trans storage for the result (modified if not null)
+     * @return a location vector (in physics-space coordinates, either trans or
+     * a new vector)
+     */
+    protected Vector3f getDrawLocation(Vector3f trans) {
+        if (trans == null) {
+            trans = new Vector3f();
+        }
+        return character.getDrawLocation(trans);
+    }
+
+    /**
      * Stores the swept-sphere radius, which has no effect on characters because
      * they never pass through walls.
      *

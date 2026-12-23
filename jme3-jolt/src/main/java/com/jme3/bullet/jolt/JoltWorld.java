@@ -146,6 +146,10 @@ public final class JoltWorld {
     private float fixedTimeStep = 1f / 60f;
     // As in Bullet, the first update always makes a step.
     private float unusedTime = fixedTimeStep;
+    /**
+     * the time since the latest step, as a fraction of the time between steps
+     */
+    float drawFraction;
     private long stepCount;
     private int remainingSteps;
     private boolean inTick;
@@ -651,6 +655,7 @@ public final class JoltWorld {
         if (maxSteps == 0 && smoothing == MotionSmoothing.Interpolate) {
             fraction = 1f;
         }
+        drawFraction = fraction;
         for (JoltBody body : activeBodies) {
             body.publish(smoothing, fraction, timeStep, publishBuffer);
         }
