@@ -325,7 +325,7 @@ class TestVolumetricLight {
         List<Double> values = new ArrayList<>();
         for (int y = 0; y < exact.height; y++) {
             for (int x = 0; x < exact.width; x++) {
-                values.add(Math.abs(frame.get(x * GAP, y * GAP, 0) / (double) exact.get(x, y, 0) - 1));
+                values.add(Math.abs(frame.get(x * GAP, y * GAP, 0) / Math.max((double) exact.get(x, y, 0), 1e-6) - 1));
             }
         }
         values.sort(null);
