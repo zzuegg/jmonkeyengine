@@ -226,6 +226,7 @@ def mergedJavadocSubprojects = [
         ":jme3-niftygui",
         ":jme3-plugins",
         ":jme3-terrain",
+        ":jme3-ui",
 ]
 tasks.register('mergedJavadoc', Javadoc) {
     description = 'Creates Javadoc from all the projects.'

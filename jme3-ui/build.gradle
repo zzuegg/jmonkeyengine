@@ -1,0 +1,5 @@
+dependencies {
+    api project(':jme3-core')
+
+    testImplementation project(':jme3-desktop')
+}
