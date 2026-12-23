@@ -92,8 +92,8 @@ public class ScenarioOpenWorld {
         FLIGHT(new Vector3f(-1500f, 1100f, 6500f), -12f, -8f, 45f, 230f, 0.5f),
         /** From above the clouds. */
         HIGH(new Vector3f(-2000f, 6000f, 9000f), -12f, -25f, 30f, 60f, 0.6f),
-        /** On a slope, towards the setting sun. */
-        SUNSET(new Vector3f(700f, 700f, 3500f), 20f, 0f, 5f, 0f, 0.45f);
+        /** Along the shaded side of the mountains, with the setting sun behind them. */
+        SUNSET(new Vector3f(-2200f, 500f, 6500f), 12f, 3f, 7f, 14f, 0.45f);
 
         final Vector3f location;
         final float yaw;
@@ -122,7 +122,7 @@ public class ScenarioOpenWorld {
         return new ScreenshotTest(createState(view))
                 .setTestResolution(new TestResolution(640, 360))
                 .setBaseImageFileName("org.jmonkeyengine.screenshottests.terrain.TestOpenWorld." + view)
-                .setFramesToTakeScreenshotsOn(20);
+                .setFramesToTakeScreenshotsOn(10);
     }
 
     private static BaseAppState createState(View view) {
@@ -152,6 +152,7 @@ public class ScenarioOpenWorld {
 
                 Ocean ocean = new Ocean();
                 ocean.setAtmosphere(sky.getAtmosphere());
+                ocean.setShadowDistance(10000f);
                 ocean.setWaterType(WaterType.Tropical);
                 ocean.getWaves().getSpectrum().setWindSpeed(8f);
                 Spatial boat = assetManager.loadModel("Models/Boat/boat.j3o");
@@ -328,6 +329,7 @@ public class ScenarioOpenWorld {
         smoke.setLit(true);
         smoke.setTranslucency(0.4f);
         smoke.setParticlesPerSec(40f);
+        smoke.setWarmUp(100f);
         return smoke;
     }
 }
