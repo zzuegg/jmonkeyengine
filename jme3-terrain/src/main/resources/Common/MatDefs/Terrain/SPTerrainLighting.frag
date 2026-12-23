@@ -691,7 +691,7 @@ void main(){
 
         vec2 light = computeLighting(normal, viewDir, lightDir.xyz, lightDir.w  * spotFallOff, finalShininessValue);       
         gl_FragColor.rgb += DiffuseSum.rgb * lightColor.rgb * diffuseColor.rgb  * vec3(light.x) +
-                            SpecularSum.rgb * specularColor.rgb * vec3(light.y);
+                            SpecularSum.rgb * lightColor.rgb * specularColor.rgb * vec3(light.y);
     }
 
 }
