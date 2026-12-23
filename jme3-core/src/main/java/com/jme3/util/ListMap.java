@@ -216,7 +216,7 @@ public final class ListMap<K, V> extends AbstractMap<K, V> implements Cloneable,
             // expand list as necessary
             if (size == entries.length){
                 ListMapEntry<K, V>[] tmpEntries = entries;
-                entries = new ListMapEntry[size * 2];
+                entries = new ListMapEntry[Math.max(4, size * 2)];
                 System.arraycopy(tmpEntries, 0, entries, 0, size);
             }
             entries[size] = new ListMapEntry<K, V>(key, value);
