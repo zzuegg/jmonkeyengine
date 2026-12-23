@@ -431,6 +431,9 @@ final class Explorer {
             }
         }
         Vector3f p = body.getPosition();
+        if (sea && Math.max(Math.abs(p.x), Math.abs(p.z)) > BORDER - 3) {
+            return null;                                       // no room to turn around before the border
+        }
         float size = sea ? SEA_CELL : CELL;
         Cell cell = new Cell(Math.round(p.x / size), sea ? 0 : Math.round(p.y), Math.round(p.z / size), sea);
         Place place = places.get(cell);

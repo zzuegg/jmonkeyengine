@@ -123,7 +123,7 @@ def sculpt():
     cave = capsule(x, y, z, (-19.8, 13.0, 2.7), (-19.0, 20.0, 3.0), 1.65)
     hall = (np.sqrt(((x + 18.5) / 6.6) ** 2 + ((y - 27) / 6.0) ** 2 + ((z - 3.6) / 4.6) ** 2) - 1) * 4.6
     cave = smooth_min(cave, hall, 1.2)
-    cave = smooth_min(cave, capsule(x, y, z, (-19, 32, 3.2), (-21.5, 47, 3.4), 1.6), 1.0)
+    cave = smooth_min(cave, capsule(x, y, z, (-19, 32, 3.2), (-21.5, 47, 3.4), 1.9), 1.0)
     cave = np.maximum(cave + 0.42 * big + 0.20 * small, 1.45 - z + 0.06 * small)
     d = np.maximum(d, -cave)
 
@@ -207,6 +207,8 @@ class Level:
         return 0.0 if z is None else z
 
     def marker(self, kind, label, pos, turn=None, **extras):
+        if kind in ("mango", "lantern") and self.v.sample(np.array([pos], float))[0] < 0.25:
+            raise ValueError(f"{label} is inside the ground at {pos}")
         self.g.node(label, pos=pos, rot=turn, extras={"kind": kind, **extras})
 
     def prop(self, asset, pos, turn=0.0, scale=1.0, **extras):
@@ -450,7 +452,8 @@ def gameplay(level, rng):
         level.marker("light", "crystal light", (x + (-18.5 - x) * 0.2, y + (27 - y) * 0.1, g(x, y, 5) + 1.6), radius=11.0, r=2.0, g=9.0, b=14.0)
     ring(level, hall, 2.7, 6, below=6)
     for y in (17.5, 20.5, 36.5, 40.0):
-        level.marker("mango", "mango", (-19.4 - 0.1 * (y - 20), y, g(-19.4 - 0.1 * (y - 20), y, 4.5) + 0.9))
+        x = np.interp(y, [20, 32, 47], [-19, -19, -21.5])  # along the passage
+        level.marker("mango", "mango", (x, y, g(x, y, 4.5) + 0.9))
 
     # Wall jump canyon
     end = (-8.7, 32.3)
