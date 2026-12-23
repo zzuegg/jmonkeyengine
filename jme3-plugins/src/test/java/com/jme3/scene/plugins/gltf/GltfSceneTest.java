@@ -45,7 +45,9 @@ import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.VertexBuffer;
 import com.jme3.system.JmeSystem;
+import com.jme3.texture.Image;
 import com.jme3.texture.image.ColorSpace;
+import com.jme3.texture.image.ImageRaster;
 import com.jme3.util.BufferUtils;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -266,6 +268,44 @@ public class GltfSceneTest {
                 Assertions.assertEquals(ColorSpace.Linear, getColorSpace(material, "LightMap"));
             }
         });
+    }
+
+    /**
+     * Gray images and images with 16 bits per channel also contain sRGB colors.
+     */
+    @Test
+    public void readsColorsInUnusualFormats() {
+        Image gray = loadBaseColor("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNo"
+                + "AAAAggCBd81ytgAAAABJRU5ErkJggg==");
+        Assertions.assertEquals(ColorSpace.sRGB, gray.getColorSpace());
+        Assertions.assertEquals(Image.Format.RGB8, gray.getFormat());
+        for (int i = 0; i < 3; i++) {
+            Assertions.assertEquals((byte) 128, gray.getData(0).get(i));
+        }
+
+        Image deep = loadBaseColor("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABEAYAAABPhRjKAAAAC0lEQVR4nGNo"
+                + "gAIAEgkEAbbL+QwAAAAASUVORK5CYII=");
+        Assertions.assertEquals(ColorSpace.Linear, deep.getColorSpace());
+        ColorRGBA color = ImageRaster.create(deep).getPixel(0, 0);
+        Assertions.assertEquals(0.216f, color.r, 0.001f);
+        Assertions.assertEquals(0.216f, color.b, 0.001f);
+        Assertions.assertEquals(0.502f, color.a, 0.001f);
+    }
+
+    private Image loadBaseColor(String png) {
+        Image[] result = new Image[1];
+        load("\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}],"
+                + "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"material\":0}]}],"
+                + "\"images\":[{\"uri\":\"data:image/png;base64," + png + "\"}],\"textures\":[{\"source\":0}],"
+                + "\"materials\":[{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0}}}],"
+                + "\"accessors\":[{\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"}]")
+                .depthFirstTraversal(spatial -> {
+                    if (spatial instanceof Geometry) {
+                        result[0] = ((Geometry) spatial).getMaterial().getTextureParam("BaseColorMap")
+                                .getTextureValue().getImage();
+                    }
+                });
+        return result[0];
     }
 
     private static ColorSpace getColorSpace(Material material, String name) {
