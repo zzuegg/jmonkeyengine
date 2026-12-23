@@ -13,6 +13,8 @@ MaterialDef Lava {
         // The way that sunlight travels, and its color
         Vector3 SunDirection : -0.5 -0.7 -0.4
         Color SunColor : 2.6 1.7 1.2 1.0
+        // Set by the frame graph, see ShaderLib/AmbientShare.glsllib
+        Texture2D SunShadowMap -LINEAR
     }
 
     Technique {
@@ -28,6 +30,7 @@ MaterialDef Lava {
 
         Defines {
             FALLING : Falling
+            SUN_SHADOWS : SunShadowMap
         }
     }
 }

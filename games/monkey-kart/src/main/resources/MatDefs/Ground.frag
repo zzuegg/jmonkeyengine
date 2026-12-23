@@ -4,12 +4,15 @@
 #define ENABLE_PBRLightingUtils_getWorldNormal 1
 #define ENABLE_PBRLightingUtils_computeDirectLightContribution 1
 #define ENABLE_PBRLightingUtils_computeProbesContribution 1
+#define SCENE_LIGHT_SOLID 1
+#import "ShaderLib/SceneShadow.glsllib"
 #import "Common/ShaderLib/module/pbrlighting/PBRLightingUtils.glsllib"
+#import "ShaderLib/SceneLight.glsllib"
 
-uniform vec4 g_LightData[NB_LIGHTS];
-uniform int g_LightCount;
-uniform bool g_IsFirstLightPass;
 uniform vec3 g_CameraPosition;
+
+// How bright the ground stays in shade, compared with its brightness in the sun
+#define DEEPEST_SHADE 0.4
 
 #ifdef USE_FOG
     #import "Common/ShaderLib/MaterialFog.glsllib"
@@ -74,20 +77,26 @@ void main() {
     surface.normal = normalize(n + vec3(slope.x, 0.0, -slope.y));
 
     PBRLightingUtils_calculatePreLightingValues(surface);
-    for (int i = 0; i < NB_LIGHTS; i += 3) {
-        if (i >= g_LightCount * 3) {
-            break;
-        }
-        PBRLightingUtils_computeDirectLightContribution(
-                g_LightData[i], g_LightData[i + 1], g_LightData[i + 2], surface);
-    }
+    vec3 lamps = SceneLight_add(surface);
+    vec3 sky = vec3(0.0);
     PBRLightingUtils_computeProbesContribution(surface);
 
-    gl_FragColor.rgb = surface.directLightContribution;
     if (g_IsFirstLightPass) {
-        gl_FragColor.rgb += surface.envLightContribution;
+        #ifdef SCENE_SHADOWS
+            // Shadows on the ground tell how high a kart flies, so the sky lights them up only so far.
+            const vec3 weights = vec3(0.3, 0.5, 0.2);
+            float sunToSky = dot(surface.directLightContribution, weights)
+                    / max(dot(surface.envLightContribution, weights), 1e-5);
+            // Slopes that face away from the sun have no shadows that could tell anything.
+            float shadow = (1.0 - sceneSunlight) * smoothstep(0.0, 0.4, sunToSky);
+            surface.envLightContribution *= mix(1.0, min(1.0, DEEPEST_SHADE * (1.0 + sunToSky)), shadow);
+        #endif
+        sky = surface.envLightContribution;
     }
-    gl_FragColor.a = 1.0;
+    gl_FragColor = SceneLight_finish(surface.directLightContribution, sky, lamps);
+    #ifndef SCENE_SHADOWS
+        gl_FragColor.a = 1.0;
+    #endif
     #ifdef USE_FOG
         gl_FragColor = MaterialFog_calculateFogColor(gl_FragColor);
     #endif

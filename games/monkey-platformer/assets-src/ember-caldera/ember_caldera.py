@@ -283,6 +283,7 @@ def lava(level, _):
 def outer_slope(level, rng):
     g = level.ground
     level.marker("spawn", 0, g(0, 92) + 0.02, 92, turn=np.pi)
+    level.marker("travel", 5, 1.8, 89.5, turn=-1.57, world="LanternHarbor")
     # They appear beside the place where he arrived, once he has found what they ask for
     level.marker("lantern", -5, g(-5, 93) + 1.0, 93, id="mangoes", name="A Hundred Embers of Gold", group="mangoes")
     level.marker("lantern", 5, g(5, 93) + 1.0, 93, id="chimes", name="Chimes of the Chimney", group="chimes")

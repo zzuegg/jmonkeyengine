@@ -95,6 +95,17 @@ class OrbitCameraTest {
     }
 
     @Test
+    void getsPastAWallThoughTheSightIsRightAboveHim() {
+        buildShaft(1);
+        for (int i = 0; i < 180; i++) {
+            camera.keepInView(new Vector3f(0, 2.3f, .4f));
+            camera.update(cam, world, body, Vector3f.ZERO, TPF);
+        }
+        assertTrue(cam.getLocation().distance(new Vector3f(0, .95f, 0)) > 1.5f, "squeezed at " + cam.getLocation());
+        assertTrue(cam.getLocation().z > -.7f, "in the wall at " + cam.getLocation());
+    }
+
+    @Test
     void showsATalkFromTheSideUnlessThereIsNoRoom() {
         Vector3f friend = new Vector3f(0, 0, 2);
         for (int i = 0; i < 90; i++) {

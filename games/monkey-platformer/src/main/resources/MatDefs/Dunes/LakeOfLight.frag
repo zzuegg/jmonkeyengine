@@ -1,4 +1,5 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
+#import "ShaderLib/AmbientShare.glsllib"
 
 uniform vec4 m_Color;
 uniform vec4 m_Veins;
@@ -35,5 +36,5 @@ void main(){
     vec3 color = m_Color.rgb * (0.82 + 0.30 * soft);
     color = mix(color, m_Veins.rgb, v * m_Contrast);
     color = mix(color, m_Veins.rgb, rim * 0.35);
-    gl_FragColor = vec4(color * m_Tint.rgb, 0.9);  // all of it is light of its own, see AmbientShare.glsllib
+    gl_FragColor = vec4(color * m_Tint.rgb, AMBIENT_SHARE_GLOW);
 }
