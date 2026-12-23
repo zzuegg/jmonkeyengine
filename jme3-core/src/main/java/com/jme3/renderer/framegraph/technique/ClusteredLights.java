@@ -417,7 +417,20 @@ public final class ClusteredLights {
      *     and light probes are ignored. (not null)
      */
     public void apply(Material material, Camera camera, List<Light> lights) {
-        clusters.update(camera, lights, null, null);
+        apply(material, camera, lights, null);
+    }
+
+    /**
+     * Like {@link #apply(Material, Camera, List)}, for a shader that also reads the shadows of
+     * point and spot lights with {@code Common/ShaderLib/LampShadows.glsllib}.
+     *
+     * @param material the material (not null)
+     * @param camera the camera (not null)
+     * @param lights the lights (not null)
+     * @param lampShadows the shadow maps, which the pass has to bind, or null
+     */
+    public void apply(Material material, Camera camera, List<Light> lights, LampShadowMaps lampShadows) {
+        clusters.update(camera, lights, null, lampShadows);
         material.setTexture(LIGHTS_PARAM, clusters.lightTexture.texture);
         material.setTexture("ClusterIndices", clusters.indexTexture.texture);
         material.setMatrix4("ClusterMatrix", clusters.viewToCluster);
