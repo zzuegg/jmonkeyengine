@@ -59,6 +59,7 @@ import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
+import com.jme3.scene.Spatial;
 import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.instancing.InstancedNode;
 import com.jme3.scene.shape.Box;
@@ -75,6 +76,7 @@ import com.jme3.texture.image.ColorSpace;
 import com.jme3.util.BufferUtils;
 import com.jme3.util.TangentBinormalGenerator;
 import java.nio.ByteBuffer;
+import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -251,9 +253,18 @@ class TestSunShadows {
 
     @Test
     void surfacesDoNotShadowThemselves() throws Exception {
+        measureSelfShadows("", 6, new Vector3f());
+    }
+
+    /** Numbers with 32 bits are only exact to millimeters there. */
+    @Test
+    void surfacesFarFromTheOriginDoNotShadowThemselves() throws Exception {
+        measureSelfShadows("far ", 3, new Vector3f(20000f, 100f, -15000f));
+    }
+
+    private void measureSelfShadows(String place, int directions, Vector3f origin) throws Exception {
         matDef = PBR;
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
-        int directions = 6;
         float[] angle = {0f};
         for (int i = 0; i < directions; i++) {
             steps.add(app -> {
@@ -272,7 +283,11 @@ class TestSunShadows {
             steps.add(app -> graph.setTechnique(RenderSlots.SHADOWS, shadows));
             steps.add(app -> graph.setTechnique(RenderSlots.LIGHTING, new ForwardLighting()));
         }
-        List<HdrRenderer.Frame> frames = HdrRenderer.render(960, 540, this::setUpSeparateObjects, steps);
+        List<HdrRenderer.Frame> frames = HdrRenderer.render(960, 540, app -> {
+            setUpSeparateObjects(app);
+            root.setLocalTranslation(origin);
+            camera.setLocation(camera.getLocation().add(origin));
+        }, steps);
         for (int i = 0; i < frames.size(); i++) {
             HdrRenderer.Frame expected = frames.get(i / 3 * 3);
             HdrRenderer.Frame frame = frames.get(i);
@@ -291,7 +306,7 @@ class TestSunShadows {
                 picture.rgba[k - 1] = difference * 4f;
                 picture.rgba[k] = frame.rgba[k] * 0.3f;
             }
-            String name = (i % 3 == 1 ? "deferred" : "forward") + " " + i / 3;
+            String name = place + (i % 3 == 1 ? "deferred" : "forward") + " " + i / 3;
             picture.save("sun-shadows-self-" + name.replace(' ', '-'), 1f);
             System.out.printf("measure self-shadows %s: part of the light %.5f, dark pixels %d%n", name,
                     missing / light, dark);
@@ -578,6 +593,62 @@ class TestSunShadows {
         assertArrayEquals(kept.get(1).rgba, kept.get(2).rgba, "shadows after 30 more frames");
         assertArrayEquals(kept.get(4).rgba, kept.get(3).rgba, "shadows of removed objects");
         assertTrue(getDifference(kept.get(2), kept.get(3)) > 0.005, "removing objects changed nothing");
+    }
+
+    /** While the light is off, nobody notices changes of cached objects. */
+    @Test
+    void cachedObjectsCanChangeWhileTheLightIsOff() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (int i = 0; i < 30; i++) {
+            steps.add(app -> { });
+        }
+        steps.add(app -> sun.setEnabled(false));
+        steps.add(app -> {
+            Geometry geometry = (Geometry) root.getChild(7);
+            VertexBuffer positions = geometry.getMesh().getBuffer(VertexBuffer.Type.Position);
+            FloatBuffer data = (FloatBuffer) positions.getData();
+            for (int i = 0; i < data.limit(); i++) {
+                data.put(i, data.get(i) * 2f);
+            }
+            positions.updateData(data);
+            // Another view port would upload it now.
+            app.getRenderer().updateBufferData(positions);
+            positions.clearUpdateNeeded();
+        });
+        steps.add(app -> sun.setEnabled(true));
+        steps.add(app -> shadows.refreshStaticObjects());
+        List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            setUpHighObjects(app);
+            shadows.setCachingStaticObjects(true);
+        }, steps);
+        assertArrayEquals(frames.get(33).rgba, frames.get(32).rgba, "old shadow of a changed object");
+        assertTrue(getDifference(frames.get(29), frames.get(32)) > 0.001, "the change is not visible");
+    }
+
+    /** DirectionalLight accepts directions with a length that is not exactly 1. */
+    @Test
+    void roundedDirectionsHaveShadows() throws Exception {
+        Vector3f direction = new Vector3f(-0.577f, -0.577f, -0.577f);
+        float[] distance = new float[2];
+        List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            setUpHighObjects(app);
+            sun.setDirection(direction);
+            Spatial ground = root.getChild(0);
+            app.getRenderManager().setRenderFilter(geometry -> {
+                if (geometry == ground && ground.queueDistance != Float.NEGATIVE_INFINITY) {
+                    distance[1] = ground.queueDistance;
+                }
+                return true;
+            });
+        }, List.of(app -> { }, app -> {
+            distance[0] = root.getChild(0).getWorldBound().getCenter().subtract(camera.getLocation())
+                    .dot(camera.getDirection());
+            sun.setDirection(direction.normalize());
+        }, app -> graph.setTechnique(RenderSlots.SHADOWS, null)));
+        assertTrue(getDifference(frames.get(0), frames.get(2)) > 0.02, "no shadows");
+        assertTrue(getDifference(frames.get(0), frames.get(1)) < 0.002, "other shadows");
+        // The shadow maps must not decide the order in which the view draws the objects.
+        assertEquals(distance[0], distance[1], 0.01f, "distance for sorting");
     }
 
     private static double getDifference(HdrRenderer.Frame a, HdrRenderer.Frame b) {

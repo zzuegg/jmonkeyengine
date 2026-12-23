@@ -179,7 +179,8 @@ public float getSunLight(float3 fromCamera, float3 normal, float error) {
     receiver.depth = receiver.position.z * m_SunShadowData[1].w + m_SunShadowData[2].w;
     receiver.slope = lightNormal.xy / (lightNormal.z < 0.0 ? max(-lightNormal.z, 1e-3) : min(-lightNormal.z, -1e-3));
     receiver.slope *= min(1.0, 40.0 / max(length(receiver.slope), 1e-6));
-    receiver.bias = cameraDistance * 2e-4 + error;
+    receiver.bias = cameraDistance * 2e-4 + error
+            + m_SunShadowData[9].w * (1.0 + min(length(receiver.slope), 8.0));
     // Surfaces seen from the side have more detail in a pixel.
     float facing = abs(dot(normal, fromCamera)) / max(cameraDistance, 1e-6);
     float pixelSize = (cameraDistance * m_SunShadowData[8].y + m_SunShadowData[8].z) * rsqrt(max(facing, 0.06));
@@ -225,8 +226,8 @@ public float getSunLightInAir(float3 fromCamera) {
  * @param direction the direction of a directional light in the world
  */
 public bool isSun(float3 direction) {
-    float3 difference = direction - m_SunShadowData[2].xyz;
-    return dot(difference, difference) < 1e-7;
+    float3 difference = normalize(direction) - m_SunShadowData[2].xyz;
+    return dot(difference, difference) < 1e-6;
 }
 
 /**

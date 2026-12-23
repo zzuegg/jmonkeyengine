@@ -196,7 +196,10 @@ final class ShadowCascades {
             data[4 + i].set((float) scale, (float) ((x - centerX[i]) * scale + 0.5),
                     (float) ((y - centerY[i]) * scale + 0.5), (float) texelSize[i]);
         }
-        data[9].set(location.x, location.y, location.z, 0f);
+        // Rounding of 32 bit numbers, far from the origin and in a long range of depths.
+        double largest = Math.max(Math.abs(location.x), Math.max(Math.abs(location.y), Math.abs(location.z)));
+        data[9].set(location.x, location.y, location.z,
+                (float) (largest * 6e-7 + (farDepth - nearDepth) * 1.2e-7));
     }
 
     /**

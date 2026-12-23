@@ -30,7 +30,7 @@ uniform sampler2D m_SunShadowMap;
  * 4 to 7: a cascade: scale and offset to its texture coordinates, size of a texel in
  *    the world
  * 8: largest radius of a soft edge, size of a pixel per distance, plus a constant
- * 9: position of the camera
+ * 9: position of the camera, how far positions can be wrong in this place of the world
  */
 uniform vec4 m_SunShadowData[10];
 
@@ -200,7 +200,8 @@ float SunShadows_getLight(vec3 fromCamera, vec3 normal, float error) {
     receiver.depth = receiver.position.z * m_SunShadowData[1].w + m_SunShadowData[2].w;
     receiver.slope = lightNormal.xy / (lightNormal.z < 0.0 ? max(-lightNormal.z, 1e-3) : min(-lightNormal.z, -1e-3));
     receiver.slope *= min(1.0, 40.0 / max(length(receiver.slope), 1e-6));
-    receiver.bias = distance * 2e-4 + error;
+    receiver.bias = distance * 2e-4 + error
+            + m_SunShadowData[9].w * (1.0 + min(length(receiver.slope), 8.0));
     // Surfaces seen from the side have more detail in a pixel.
     float facing = abs(dot(normal, fromCamera)) / max(distance, 1e-6);
     float pixelSize = (distance * m_SunShadowData[8].y + m_SunShadowData[8].z) * inversesqrt(max(facing, 0.06));
@@ -246,8 +247,8 @@ float SunShadows_getLightInAir(vec3 fromCamera) {
  * @param direction the direction of a directional light in the world
  */
 bool SunShadows_isSun(vec3 direction) {
-    vec3 difference = direction - m_SunShadowData[2].xyz;
-    return dot(difference, difference) < 1e-7;
+    vec3 difference = normalize(direction) - m_SunShadowData[2].xyz;
+    return dot(difference, difference) < 1e-6;
 }
 
 /**

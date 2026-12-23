@@ -93,6 +93,18 @@ import java.util.function.Predicate;
  * objects with the materials Lighting, PBRLighting and the terrains read while they are
  * drawn. If there is a G-buffer, it also publishes {@link FrameKeys#SHADOW_MASK}, with
  * contact shadows for details that are too small for the shadow maps.
+ * <p>
+ * Things to know:
+ * <ul>
+ * <li>Only one light can have {@link FrameKeys#SUN_SHADOWS}. With a second instance for
+ * another light, both are in the shadow mask, but objects that are drawn forward only
+ * have the shadows of the last one.</li>
+ * <li>A frame graph that was saved on its own has its own copy of the light when it is
+ * loaded. Call {@link #setLight(DirectionalLight)} with the light of the scene.</li>
+ * <li>Materials that are drawn forward need a free texture unit. A terrain with
+ * TerrainLighting that already uses 16 textures does not work on hardware with 16 texture
+ * units.</li>
+ * </ul>
  */
 public class CascadedSunShadows extends RenderTechnique {
 
@@ -106,6 +118,8 @@ public class CascadedSunShadows extends RenderTechnique {
         final Tiles stillTiles = new Tiles();
         final Tiles tiles = new Tiles();
         final boolean[] hadMoving = new boolean[SunShadows.MAX_CASCADES];
+        /** The number of rows that are rendered. */
+        int height = 1;
 
         View() {
             for (int i = 0; i < data.length; i++) {
@@ -212,6 +226,11 @@ public class CascadedSunShadows extends RenderTechnique {
 
     /**
      * Sets the resolution of each cascade.
+     * <p>
+     * All cascades are in one texture with 4 bytes per texel. Four cascades of 2048 take
+     * 64 MB for each view port, and twice as much with
+     * {@link #setCachingStaticObjects(boolean)}. With more than one cascade, the graphics
+     * hardware must support textures of twice this size.
      *
      * @param mapSize the width and height in pixels, 256 to 8192 (default=2048)
      */
@@ -339,7 +358,8 @@ public class CascadedSunShadows extends RenderTechnique {
      * for a while. Animated and instanced objects never do. Objects that are only moved by
      * their vertex shader are not recognized, so do not use this with them. If you change the
      * parameters of a material that decide its shape, such as its alpha map, call
-     * {@link #refreshStaticObjects()}.
+     * {@link #refreshStaticObjects()}. Also call it after changing the vertices of a mesh
+     * that several view ports show, or while the view port of these shadows was off.
      *
      * @param caching true to keep them (default=false)
      */
@@ -399,6 +419,9 @@ public class CascadedSunShadows extends RenderTechnique {
         Vector4f[] data = view.data;
         if (!light.isEnabled()) {
             data[3].x = 0f;
+            view.casters.clear();
+            // Changes of the objects are not seen in the meantime.
+            view.casters.forgetHistory();
             return;
         }
         Camera camera = viewPort.getCamera();
@@ -412,8 +435,7 @@ public class CascadedSunShadows extends RenderTechnique {
         float end = Math.min(distance, camera.getFrustumFar());
         data[0].w = FastMath.tan(sunAngle * 0.5f * FastMath.DEG_TO_RAD);
         data[3].set(cascadeCount, end, 10f / end, mapSize);
-        float pixelSize = (camera.getFrustumTop() - camera.getFrustumBottom())
-                / (camera.getHeight() * (camera.getViewPortTop() - camera.getViewPortBottom()));
+        float pixelSize = (camera.getFrustumTop() - camera.getFrustumBottom()) / view.height;
         if (camera.isParallelProjection()) {
             data[8].set(maxSoftness, 0f, pixelSize, 0f);
         } else {
@@ -446,6 +468,7 @@ public class CascadedSunShadows extends RenderTechnique {
     @Override
     protected void build(FrameGraphBuilder builder) {
         View view = views.computeIfAbsent(builder.getViewPort(), key -> new View());
+        view.height = builder.getHeight();
         Format format = renderManager.getRenderer().getCaps().contains(Caps.FloatDepthBuffer)
                 ? Format.Depth32F : Format.Depth24;
         TextureDesc desc = TextureDesc.fixed(format, mapSize * ShadowCascades.getColumns(cascadeCount),
@@ -557,8 +580,11 @@ public class CascadedSunShadows extends RenderTechnique {
      */
     private void renderCasters(GeometryList casters, Camera camera) {
         updateInstances(casters, camera);
+        resetDistances(casters);
         casters.setCamera(camera);
         casters.sort();
+        // The queues of the view sort by the distance to its own camera.
+        resetDistances(casters);
         Predicate<Geometry> filter = renderManager.getRenderFilter();
         for (int i = 0; i < casters.size(); i++) {
             Geometry geometry = casters.get(i);
@@ -576,18 +602,26 @@ public class CascadedSunShadows extends RenderTechnique {
             Technique active = material.getActiveTechnique();
             String previous = active == null ? TechniqueDef.DEFAULT_TECHNIQUE_NAME : active.getDef().getName();
             material.selectTechnique(CASTER_TECHNIQUE, renderManager);
-            material.render(geometry, noLights, renderManager);
-            material.selectTechnique(previous, renderManager);
+            try {
+                material.render(geometry, noLights, renderManager);
+            } finally {
+                material.selectTechnique(previous, renderManager);
+            }
+        }
+    }
+
+    private static void resetDistances(GeometryList list) {
+        for (int i = 0; i < list.size(); i++) {
+            list.get(i).queueDistance = Float.NEGATIVE_INFINITY;
         }
     }
 
     /**
      * An InstancedNode keeps only the instances that a camera shows, so choose them again.
+     * Without a culling function they still have to be updated if the view does not show
+     * the node.
      */
     private void updateInstances(GeometryList casters, Camera camera) {
-        if (InstancedGeometry.getInstanceCullingFunction() == null) {
-            return;
-        }
         for (int i = 0; i < casters.size(); i++) {
             Geometry geometry = casters.get(i);
             if (geometry instanceof InstancedGeometry && geometry.getParent() instanceof InstancedNode) {
@@ -595,6 +629,13 @@ public class CascadedSunShadows extends RenderTechnique {
                 instances.add((InstancedGeometry) geometry);
             }
         }
+    }
+
+    @Override
+    public void setEnabled(boolean enabled) {
+        super.setEnabled(enabled);
+        // While it was off, changes of the objects were not seen.
+        refreshStaticObjects();
     }
 
     @Override
