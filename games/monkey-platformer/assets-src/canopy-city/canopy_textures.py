@@ -48,6 +48,20 @@ def comb(rng):
     return c, h, 0.62 - 0.42 * wall * full, 5.0
 
 
+def honey(rng):
+    """Thick honey: slow swirls that are light where it is thin and dark where it is deep, and a few bubbles."""
+    streaks = 1 - np.abs(2 * noise(rng, 2, 9, 0.4) - 1)        # thin lines of light, as if it had flowed there
+    swirl = np.clip(0.75 * noise(rng, 1, 4) + 0.45 * smoothstep(0.80, 1.0, streaks) - 0.05, 0, 1)
+    swirl = blur(swirl, 5)
+    d1, d2, i = cells(rng, 46)
+    size = rng.random(4096)[i % 4096]
+    bubble = np.clip(1 - (d1 / (0.06 + 0.12 * size)) ** 2, 0, 1) * (size > 0.6) * smoothstep(0.0, 0.05, d2 - d1)
+    h = 0.55 * swirl + 0.35 * np.sqrt(bubble)
+    c = ramp(0.15 + 0.7 * swirl, "8f3f05", "cf7408", "f0a21c")
+    c = mix(c, rgb("ffd070"), smoothstep(0.0, 0.5, bubble) * (1 - smoothstep(0.6, 1.0, bubble)) * 0.7)
+    return np.clip(c, 0, 1), h, 0.10 + 0.10 * swirl, 1.6
+
+
 def rug(rng):
     """A woven rug with stripes and diamonds. V goes along the threads."""
     x, y = grid()
@@ -66,7 +80,7 @@ if __name__ == "__main__":
     out = Path(sys.argv[1]) / "Textures" / "Canopy"
     out.mkdir(parents=True, exist_ok=True)
     SURFACES.clear()
-    SURFACES.update(Moss=moss, Comb=comb, Rug=rug)
+    SURFACES.update(Moss=moss, Comb=comb, Rug=rug, Honey=honey)
     RESOLUTION.update(Comb=512, Rug=512)
     for name in SURFACES:
         print(build((name, out)))

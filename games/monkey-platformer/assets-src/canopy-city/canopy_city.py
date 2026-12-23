@@ -44,9 +44,22 @@ class Level:
         self.g = Gltf()
         self.rng = np.random.default_rng(30)
         self.mangoes = 0
+        self.still = {}
 
     def meshes(self, name, parts, at=(0, 0, 0), turn=None, **extras):
-        self.g.node(name, self.g.mesh(name, parts), pos=up(*at), rot=turn, extras=extras or None)
+        """Something that never moves. What is close together and made of the same material becomes one object, see write."""
+        for material, part in parts:
+            part = part.moved(up(*at), None if turn is None else rot_z(turn))
+            x, z, y = part.pos.mean(0) * [1, -1, 1]
+            place = min(REGIONS, key=lambda k: np.linalg.norm(np.array(REGIONS[k]) - (x, y, z)))
+            if np.hypot(x, z) > 60:
+                place = f"{name} {len(self.still)}"                # each on its own, or every lamp of the city would reach it
+            self.still.setdefault((place, material, tuple(sorted(extras.items()))), []).append(part)
+
+    def write(self, path):
+        for (place, material, extras), parts in self.still.items():
+            self.g.node(place, self.g.mesh(place, [(material, join(parts))]), extras=dict(extras) or None)
+        self.g.write(path)
 
     def marker(self, kind, at, turn=None, parts=None, **extras):
         mesh = self.g.mesh(kind, parts) if parts else None
@@ -233,10 +246,9 @@ def far_trees(v):
         x, y = np.cos(a) * dist, np.sin(a) * dist
         r = rng.uniform(2.6, 4.6)
         height = rng.uniform(28, 46)
-        # each on its own, because one big object would be reached by every lamp of the city
         trunk = tube([(x, y, -36), (x, y, -12), (x + rng.normal(0, 1), y, height * 0.5), (x + rng.normal(0, 2), y + rng.normal(0, 2), height)],
                      [r * 1.7, r * 1.1, r * 0.85, r * 0.6], 14, (9, 0.42), cap=False)
-        v.meshes("far trunk", [(BARK, trunk)], collide=False)
+        v.meshes("far trunk", [(BARK, trunk)], collide=False, shadow=False)
         v.prop("Canopy/LeafCloudA", (x, height + 1.5, -y), None, 2.0, collide=False, shadow=False)
         for _ in range(5):
             b, q = rng.uniform(0, 6.28), rng.uniform(2, 11)
@@ -264,6 +276,8 @@ def small_tree(v, x, z, y0, out, r=1.35):
 START_DECK, LIBRARY, BEES, DEW, OWL, ARENA = (0, 0, -31), (28, 3, -16), (31, 6, 14), (4, 4, 33), (-30, 2, 14), (-27, 1, -17)
 SIZES = {START_DECK: 7.5, LIBRARY: 8.5, BEES: 8.5, DEW: 8.5, OWL: 9.5, ARENA: 7.8}
 PLAZA, MARKET = 15.0, 10.5
+REGIONS = dict(root=(0, -9, 0), plaza=(0, 0, 0), nest=(0, 1, -5), market=(0, 12, 0), crown=(0, 24, 0), start=START_DECK, library=LIBRARY, bees=BEES, dew=DEW, owl=OWL,
+               arena=ARENA)
 
 
 def platform(v, name, at, gaps, allowed=None, tree=True, moss=None):
@@ -540,6 +554,9 @@ def owl(v, gaps):
     rng = v.rng
     pit = [block((0.2, 1.9, 2.0), (s * 0.9, -1.9, 0)) for s in (-1, 1)] + [block((2.0, 1.9, 0.2), (0, -1.9, s * 0.9)) for s in (-1, 1)]
     v.meshes("pit", finish([(BARK, pit + [block((2.0, 0.2, 2.0), (0, -1.9, 0))])], None, 1.0, 14), OWL)
+    # the camera looks through the nearest wall, and sees the dark earth behind it instead of the fog
+    behind = box((3.4, 3.4, 2.6), up(0, -1.5, 0), 0)
+    v.meshes("pit earth", [(BARK, Part(behind.pos, behind.tri[:, ::-1], behind.uv, -behind.normal, behind.color * [0.35, 1, 1, 1]))], OWL, collide=False, shadow=False)
     v.meshes("pit moss", [(MOSS, block((1.6, 0.04, 1.6), (0, -1.70, 0), 0))], OWL)
     lid = [block((0.36, 0.07, 1.56), (-0.6 + 0.4 * k, -0.075, 0), 0.02) for k in range(4)]
     v.marker("lid", (x, y + 0.0, z), parts=[(BARK, join(lid)), (BRASS, lathe([(0.30, -0.004), (0.32, 0.002), (0.24, 0.002), (0.22, -0.004)], 28))], radius=0.9)
@@ -785,7 +802,7 @@ def main():
         k = n.get("extras", {}).get("kind")
         kinds[k] = kinds.get(k, 0) + 1
     print("markers", kinds)
-    v.g.write(resources / "Levels" / "CanopyCity" / "CanopyCity.gltf")
+    v.write(resources / "Levels" / "CanopyCity" / "CanopyCity.gltf")
     print(f"done in {time.time() - START:.0f} s")
 
 

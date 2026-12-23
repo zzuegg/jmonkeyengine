@@ -6,6 +6,7 @@ import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
+import com.jme3.scene.Spatial.CullHint;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.Sounds;
 import org.jmonkeyengine.games.jaime.entity.Entity;
@@ -205,6 +206,9 @@ final class Owl extends Entity {
         marker.node().setLocalTranslation(new Vector3f().interpolateLocal(before, at, alpha));
         Quaternion turn = new Quaternion().fromAngleAxis(yaw, Vector3f.UNIT_Y);
         marker.node().setLocalRotation(turn.multLocal(new Quaternion().fromAngleAxis(pitch, Vector3f.UNIT_X)));
+        // when she dives past the camera, nobody wants to see her from inside
+        boolean around = marker.node().getLocalTranslation().add(0, .6f, 0).distance(session.getCamera().getLocation()) < 1.5f;
+        marker.node().setCullHint(around ? CullHint.Always : CullHint.Inherit);
         if (head == null) {
             return;                                            // the grey owl of the test level has no parts
         }

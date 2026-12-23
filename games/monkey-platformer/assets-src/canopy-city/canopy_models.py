@@ -214,7 +214,7 @@ def mushroom(rng, height=0.24, cap=0.13):
         z = np.interp(r / cap, [0, 0.3, 0.66, 0.94], [0.68, 0.64, 0.48, 0.18]) * cap
         p = np.array([np.cos(a) * r, np.sin(a) * r, z])
         d = cap * rng.uniform(0.09, 0.15)
-        dots.append(lathe([(d, -d * 0.1), (d * 0.94, d * 0.12), (d * 0.55, d * 0.32), (0, d * 0.4)], 14).moved(p + [*lean, height], basis(p + [0, 0, cap * 0.3])))
+        dots.append(lathe([(d, -d * 0.1), (d * 0.8, d * 0.22), (0, d * 0.4)], 11).moved(p + [*lean, height], basis(p + [0, 0, cap * 0.3])))
     return [(STEM, stem), (CAP, top), (GLOW, join(dots))]
 
 

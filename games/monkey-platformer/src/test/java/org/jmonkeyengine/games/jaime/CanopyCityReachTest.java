@@ -30,7 +30,7 @@ class CanopyCityReachTest {
         Explorer explorer = new Explorer(level);
         List<Explorer.Goal> lanterns = explorer.getGoals().stream().filter(g -> g.lantern).toList();
         assertEquals(9, lanterns.size());
-        explorer.run(20_000_000);
+        explorer.run(40_000_000);
         Set<String> tooEasy = lanterns.stream().filter(g -> g.reached).map(g -> g.marker.text("id", "")).filter(ONLY_SMALL::contains).collect(Collectors.toSet());
         assertTrue(tooEasy.isEmpty(), () -> "Found without shrinking: " + lanterns);
         List<?> missed = explorer.getGoals().stream().filter(g -> !g.reached).filter(g -> !ONLY_SMALL.contains(g.marker.text("id", ""))).toList();

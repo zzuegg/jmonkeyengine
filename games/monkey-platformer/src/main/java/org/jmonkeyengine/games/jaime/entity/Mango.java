@@ -12,6 +12,9 @@ import org.jmonkeyengine.games.jaime.world.CollisionWorld;
 /** The common treasure. Heals a little, and a hundred of them earn a lantern. */
 public final class Mango extends Entity {
 
+    private static final float SEEN = 90;
+    private static final float SHADOW = 35;
+
     private final Vector3f home;
     private final Vector3f velocity = new Vector3f();
     private final Spatial model;
@@ -84,6 +87,10 @@ public final class Mango extends Entity {
         node.setLocalRotation(new Quaternion().fromAngles(0, time * 2.4f, .22f));
         node.setLocalScale(taken ? .7f : 1.05f);
         boolean visible = !loose || time < 6.5f || time % .2f < .12f;
+        // far away it is only a few pixels, and its shadow long before that; a world has more than a hundred of them
+        float distance = home.distanceSquared(session.getCamera().getLocation());
+        visible &= distance < SEEN * SEEN;
+        model.setShadowMode(distance < SHADOW * SHADOW ? ShadowMode.Cast : ShadowMode.Off);
         model.setCullHint(visible ? Spatial.CullHint.Inherit : Spatial.CullHint.Always);
     }
 

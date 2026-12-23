@@ -210,9 +210,11 @@ public final class FlyThrough extends SimpleApplication {
         Vector3f to = new Vector3f(sight.to[0], sight.to[1], sight.to[2]);
         Vector3f ahead = to.subtract(from).normalizeLocal();
         Vector3f side = ahead.cross(Vector3f.UNIT_Y).normalizeLocal();
+        // for the eyes of tiny Jaime a meter is five times as long
+        float speed = sight.name.equals("moss") ? .06f : .3f;
         // Creeps at 0.3 m/s and turns by 1.5 degrees per second. That is less than a pixel per frame, so what jumps
         // is an edge or a highlight that flickers, and not a leaf that passes by.
-        cam.setLocation(from.add(ahead.mult(moved * STEP * .3f)));
+        cam.setLocation(from.add(ahead.mult(moved * STEP * speed)));
         cam.lookAt(cam.getLocation().add(ahead).addLocal(side.mult(FastMath.tan(moved * STEP * 1.5f * FastMath.DEG_TO_RAD))), Vector3f.UNIT_Y);
     }
 
