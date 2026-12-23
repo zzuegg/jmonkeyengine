@@ -1,0 +1,7 @@
+Material Wool : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : .80 .78 .76 1.0
+        SecondColor : .045 .045 .06 1.0
+        Roughness : 1.0
+    }
+}

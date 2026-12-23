@@ -1,0 +1,10 @@
+Material StormCloud : MatDefs/Monastery/Cloud.j3md {
+    MaterialParameters {
+        BaseColor : .105 .11 .19 1.0
+        Lining : .55 .50 .85 1.0
+        Softness : 0.36
+    }
+    AdditionalRenderState {
+        Blend Alpha
+    }
+}

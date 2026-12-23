@@ -1,0 +1,6 @@
+Material Blush : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : .85 .30 .34 1.0
+        Roughness : .9
+    }
+}
