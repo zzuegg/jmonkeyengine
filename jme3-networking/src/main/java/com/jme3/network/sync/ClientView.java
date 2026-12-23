@@ -208,8 +208,13 @@ final class ClientView {
         }
         int tick = in.bits(32);
         int count = in.bits(7);
-        // no honest client is that early, and it would overwrite what is needed
         if (tick - nextTick > INPUTS / 2) {
+            // It would overwrite what is needed. The client has to know, or it stays that early.
+            if (!report) {
+                report = true;
+                reportTick = tick;
+                reportMargin = tick - nextTick;
+            }
             return;
         }
         int[] input = schema.quantizedDefaults();
