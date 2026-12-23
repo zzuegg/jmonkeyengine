@@ -1,0 +1,8 @@
+Material Stripes : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.88 0.80 0.64 1.0
+        Roughness : 0.85
+        Metallic : 0.0
+        SecondColor : 0.62 0.03 0.035 1.0
+    }
+}

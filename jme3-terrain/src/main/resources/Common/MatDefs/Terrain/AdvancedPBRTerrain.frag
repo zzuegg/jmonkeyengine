@@ -20,6 +20,9 @@
 uniform vec4 g_LightData[NB_LIGHTS];
 uniform int g_LightCount;
 uniform vec3 g_CameraPosition;
+uniform mat4 g_ViewMatrix;
+uniform mat4 g_ViewProjectionMatrix;
+#import "Common/ShaderLib/ViewDirection.glsllib"
 
 #ifdef DEBUG_VALUES_MODE
     uniform int m_DebugValuesMode;
@@ -42,7 +45,7 @@ uniform bool g_IsFirstLightPass;
 
 void main(){       
     vec3 wpos = PBRLightingUtils_getWorldPosition();
-    vec3 worldViewDir = normalize(g_CameraPosition - wpos);
+    vec3 worldViewDir = ViewDirection_get(wpos, g_CameraPosition, g_ViewMatrix, g_ViewProjectionMatrix);
     
     // Create a blank PBRSurface.
     PBRSurface surface = PBRLightingUtils_createPBRSurface(worldViewDir);

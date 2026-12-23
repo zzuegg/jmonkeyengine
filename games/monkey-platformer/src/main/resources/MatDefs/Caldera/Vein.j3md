@@ -1,0 +1,25 @@
+MaterialDef Vein {
+
+    // Edges and joints that glow with the heart of the volcano.
+    MaterialParameters {
+        Color Color : 1.0 0.32 0.05 1.0
+        Float Heat : 0.6
+        Boolean UseInstancing
+        Boolean UseVertexColor : true
+    }
+
+    Technique {
+        VertexShader GLSL300 GLSL150 : MatDefs/Caldera/Vein.vert
+        FragmentShader GLSL300 GLSL150 : MatDefs/Caldera/Vein.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+        }
+
+        Defines {
+            INSTANCING : UseInstancing
+        }
+    }
+}

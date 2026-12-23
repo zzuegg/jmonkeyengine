@@ -18,7 +18,7 @@ struct VertexOutput {
 
 [shader("vertex")]
 VertexOutput vertexMain(VertexInput input, VertexTransform transform) {
-    float3 fromCamera = normalize(transform.toWorld(input.inPosition) - g_CameraPosition);
+    float3 fromCamera = -getDirectionToCamera(transform.toWorld(input.inPosition));
     float3 normal = transform.normalToWorld(input.inNormal);
     return { transform.toClip(input.inPosition), reflect(fromCamera, normal) };
 }

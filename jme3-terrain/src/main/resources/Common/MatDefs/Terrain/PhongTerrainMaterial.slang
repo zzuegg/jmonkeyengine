@@ -182,7 +182,7 @@ public float3 shadeAmbient(PhongTerrainSurface surface) {
  */
 public float3 shade(PhongTerrainSurface surface, LightData light) {
     float4 direction = getLightDirection(light.colorAndType.w, light.position, surface.position);
-    float2 amount = getBlinnPhong(surface.normal, normalize(-surface.position), direction.xyz,
+    float2 amount = getBlinnPhong(surface.normal, getViewDirectionToCamera(surface.position), direction.xyz,
             surface.shininess) * direction.w * getSpotFalloff(light.spot, direction.xyz);
 #ifdef SUN_SHADOWS
     // Vectors times the matrix turn from the view back to the world.

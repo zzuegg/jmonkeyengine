@@ -1,0 +1,7 @@
+Material Teal : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.02 0.30 0.32 1.0
+        Roughness : 0.42
+        Metallic : 0.0
+    }
+}

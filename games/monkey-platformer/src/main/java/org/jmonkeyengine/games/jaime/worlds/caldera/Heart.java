@@ -45,6 +45,11 @@ public final class Heart {
         return (float) step / length();
     }
 
+    /** How long this beat lasts. */
+    public float getSeconds() {
+        return length() / 60f;
+    }
+
     /** The place in the bar, as musicians count: 1 to just under 5. */
     public float getCount() {
         return beat % BAR + 1 + (float) (step - 1) / length();
@@ -62,6 +67,21 @@ public final class Heart {
     /** The next beat's tempo, which is what the drum asked for. */
     public boolean willRace() {
         return wanted;
+    }
+
+    /**
+     * How bright the glow of the volcano is, from 0 to 1. It jumps on every beat, higher each time, and is out while
+     * everything is stone, so the bar can be read without sound.
+     */
+    public float getSwell() {
+        int inBar = beat % BAR;
+        float phase = getPhase();
+        if (inBar == BAR - 1) {
+            return 0;
+        }
+        float rest = .12f + .16f * inBar;
+        float peak = .45f + .27f * inBar;
+        return rest + (peak - rest) * (float) Math.exp(-3.2 * phase);
     }
 
     /** Seconds until the start of the given beat, at the tempo of now. */

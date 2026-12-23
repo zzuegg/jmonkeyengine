@@ -2,7 +2,7 @@
  * Lights physically based surfaces with the lights and light probes of the
  * scene. A material fills in a PbrSurface and calls shade():
  *
- *     PbrSurface surface = PbrSurface(position, normal, cameraPosition);
+ *     PbrSurface surface = PbrSurface(position, normal, getDirectionToCamera(position));
  *     surface.albedo = m_ColorMap.Sample(texCoord).rgb;
  *     surface.roughness = 0.4;
  *     return float4(shade(surface), 1);
@@ -114,7 +114,7 @@ public struct PbrSurface {
     public Volume volume;
 #endif
 
-    public __init(float3 position, float3 normal, float3 cameraPosition) {
+    public __init(float3 position, float3 normal, float3 viewDirection) {
         this.position = position;
         this.geometryNormal = normalize(normal);
         this.normal = geometryNormal;
@@ -122,7 +122,7 @@ public struct PbrSurface {
         normalDx = 0.0;
         normalDy = 0.0;
 #endif
-        this.viewDirection = normalize(cameraPosition - position);
+        this.viewDirection = viewDirection;
         albedo = 1.0;
         metallic = 0.0;
         dielectricSpecular = 0.04;

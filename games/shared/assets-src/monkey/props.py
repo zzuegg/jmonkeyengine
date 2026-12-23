@@ -297,6 +297,16 @@ def top_hat():
     return p
 
 
+def cane():
+    """The Baron's walking stick: black lacquer, a golden mandrill for a knob. The palm is at the origin, the tip on the ground."""
+    p = Prop()
+    p.add("Stick", "Lacquer", lambda q: cone((0, .02, 0), (0, -.375, 0), .0125, .0085)(q) - .0006 * sin(q[:, 1] * 160), "#241a2b", None, .0030, 700)
+    p.add("Tip", "Metal", smooth(.002, cylinder((0, -.393, 0), (0, -.360, 0), .0115, .0105, .003), ring((0, .022, 0), (0, 1, 0), .0125, .0055)), "#e8c25a", None, .0026, 500)
+    head = smooth(.006, ellipsoid((0, .052, 0), (.026, .028, .027)), ellipsoid((0, .044, .030), (.015, .012, .022)), both(ellipsoid((.012, .062, .020), (.012, .005, .010))), both(ellipsoid((.027, .054, -.004), (.006, .012, .008))))
+    p.add("Knob", "Metal", cut(head, both(sphere((.0095, .053, .0285), .0045)), k=.002), "#e8b84a", None, .0022, 1600)
+    return p
+
+
 def sack():
     """Slung over the right shoulder, in chest space; the neck of the sack is at the hand."""
     p = Prop()
@@ -422,7 +432,7 @@ def mask(name):
 
 MASKS = [n for n in CAST if n != "Jaime"]
 PROPS = {"LeafWings": leaf_wings, "AcornRotor": acorn_rotor, "AcornCap": acorn_cap, "NoseBalloon": nose_balloon, "Hammer": hammer, "Wrench": wrench, "Hook": hook, "Rope": rope,
-         "TopHat": top_hat, "Sack": sack, "Spring": spring, "Fan": fan, "Magnet": magnet, "KartLantern": kart_lantern, **{"Mask" + n: mask(n) for n in MASKS}}
+         "TopHat": top_hat, "Cane": cane, "Sack": sack, "Spring": spring, "Fan": fan, "Magnet": magnet, "KartLantern": kart_lantern, **{"Mask" + n: mask(n) for n in MASKS}}
 
 
 # --- where props go -----------------------------------------------------------------------------------
@@ -431,7 +441,8 @@ def place(joint, position, rotation=STILL, scale=1.0):
 
 
 def posed(m, clip, t):
-    pose = adjusted(abilities.clips(m.name)[clip][1](t), {} if clip.startswith("Kart_") else m.posture())
+    own = m.clips()
+    pose = own[clip][1](t) if clip in own else adjusted(abilities.clips(m.name)[clip][1](t), {} if clip.startswith("Kart_") else m.posture())
     q, hips = solve(pose, m.rig, m.kart_scale * m.size)
     return world(dict(zip(NAMES, q)), hips, m.rig)
 
@@ -484,6 +495,7 @@ def places():
         out["TopHat"][n] = dict(worn=worn, held=like(c[n], worn, "R", "Ability_HatTrick_Vanish", .14))
     b = c["BaronMandrill"]
     out["TopHat"]["BaronMandrill"]["kart"] = like(b, on_head(b), "R", "Kart_Ability_HatTrick", .18)
+    out["Cane"]["BaronMandrill"] = dict(held=held(b, "L", "Cane_Idle", 0))
     for n in ("Jaime", "Bandit"):
         m = c[n]
         out["Sack"][n] = dict(worn=place("chest", (m.rig.trunk((0, .595, 0)) - m.rig.pos["chest"]) * m.size, scale=m.size))

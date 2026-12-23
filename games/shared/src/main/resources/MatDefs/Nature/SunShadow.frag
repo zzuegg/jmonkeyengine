@@ -7,6 +7,7 @@ uniform COLORTEXTURE m_Texture;
 uniform DEPTHTEXTURE m_DepthTexture;
 uniform mat4 m_ViewProjectionMatrixInverse;
 uniform vec4 m_ViewProjectionMatrixRow2;
+uniform vec4 m_ShadeColor;
 
 uniform mat4 m_LightViewProjectionMatrix0;
 uniform mat4 m_LightViewProjectionMatrix1;
@@ -45,7 +46,10 @@ vec3 shade(int numSample){
         #endif
         shadow = mix(1.0, shadow, m_ShadowIntensity);
     #endif
-    return color.rgb * mix(AmbientShare_decode(color.a), 1.0, shadow);
+    // the more of its light a pixel owes to the sun, the more of the sun's color it loses
+    float share = AmbientShare_decode(color.a);
+    vec3 shaded = share * mix(m_ShadeColor.rgb, vec3(1.0), share);
+    return color.rgb * mix(shaded, vec3(1.0), shadow);
 }
 
 void main(){

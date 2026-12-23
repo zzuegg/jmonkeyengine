@@ -84,8 +84,10 @@ public final class Lantern extends Entity {
         Vector3f p = session.getPlayer().getPosition();
         float dx = p.x - home.x;
         float dz = p.z - home.z;
-        float dy = p.y + .6f - home.y;
-        if (session.isPlaying() && dx * dx + dz * dz < 1 && Math.abs(dy) < 1.15f) {
+        boolean tiny = session.getPlayer().isTiny();
+        float dy = p.y + (tiny ? .1f : .6f) - home.y;
+        float reach = tiny ? .45f : 1;
+        if (session.isPlaying() && dx * dx + dz * dz < reach * reach && Math.abs(dy) < (tiny ? .7f : 1.15f)) {
             takenTime = 0;
             session.collectLantern(this);
         }
@@ -101,11 +103,13 @@ public final class Lantern extends Entity {
             Vector3f p = session.getPlayer().getPosition();
             float t = FastMath.clamp(takenTime / .5f, 0, 1);
             t = t * t * (3 - 2 * t);
-            at.interpolateLocal(new Vector3f(p.x, p.y + 1.95f, p.z), t);
+            float size = session.getPlayer().isTiny() ? session.getPlayer().getSize() : 1;
+            at.interpolateLocal(new Vector3f(p.x, p.y + 1.95f * size, p.z), t);
+            scale = 1 + (Math.min(1, size * 1.5f) - 1) * t;
             if (takenTime > 2.1f) {
                 float up = takenTime - 2.1f;
                 at.y += up * up * 5;
-                scale = Math.max(.01f, 1 - up * .5f);
+                scale *= Math.max(.01f, 1 - up * .5f);
             }
             spin += takenTime * 3;
         }

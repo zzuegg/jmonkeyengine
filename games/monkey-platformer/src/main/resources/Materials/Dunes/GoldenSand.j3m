@@ -1,0 +1,7 @@
+Material GoldenSand : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.95 0.62 0.22 1.0
+        Roughness : 0.9
+        Emissive : 0.9 0.5 0.12 0.35
+    }
+}

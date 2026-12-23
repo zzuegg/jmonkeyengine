@@ -14,6 +14,12 @@ public struct Instance {
     public uint attributes;
     public uint material;
     public uint flags;
+    /** Where the matrices of the bones start in m_VisibilityPoses, for SKINNED. */
+    public uint pose;
+    public uint previousPose;
+    /** Where the bones and weights of the vertices start in m_VisibilityGeometry. */
+    public uint skin;
+    uint unused;
 };
 
 /** Drop the triangles that face away from the camera. */
@@ -22,6 +28,8 @@ public static const uint CULL_BACK_FACES = 1;
 public static const uint MIRRORED = 2;
 /** The material has holes where its opacity is low. */
 public static const uint MASKED = 4;
+/** Bones move the vertices. */
+public static const uint SKINNED = 8;
 
 /** What decides where a material has holes. */
 public struct Mask {
@@ -50,6 +58,9 @@ public static const uint VERTEX_BITS = 6;
 /** Everything about all meshes, in units of 4 bytes. */
 public StructuredBuffer<uint> m_VisibilityGeometry;
 
+/** The matrices of the bones of all objects, with three rows for each. */
+public StructuredBuffer<float4> m_VisibilityPoses;
+
 public float3 loadFloat3(uint address) {
     return asfloat(uint3(m_VisibilityGeometry[address], m_VisibilityGeometry[address + 1], m_VisibilityGeometry[address + 2]));
 }
@@ -75,6 +86,9 @@ public struct Meshlet {
     public float lodError() { return asfloat(m_VisibilityGeometry[address + 20]); }
     public float parentLodError() { return asfloat(m_VisibilityGeometry[address + 21]); }
 
+    /** Returns where the list of the bones that move the meshlet is, starting with their number. */
+    public uint bones() { return m_VisibilityGeometry[address + 22]; }
+
     /** Returns the vertex of the mesh that a vertex of the meshlet refers to. */
     public uint vertex(uint index) { return m_VisibilityGeometry[m_VisibilityGeometry[address] + index]; }
 
@@ -85,10 +99,6 @@ public struct Meshlet {
     }
 };
 
-public float3 loadPosition(Instance instance, uint vertex) {
-    return loadFloat3(instance.positions + vertex * 3);
-}
-
 public float3 transformPoint(float4 rows[3], float3 position) {
     float4 p = float4(position, 1);
     return float3(dot(rows[0], p), dot(rows[1], p), dot(rows[2], p));
@@ -96,6 +106,62 @@ public float3 transformPoint(float4 rows[3], float3 position) {
 
 public float3 transformVector(float4 rows[3], float3 vector) {
     return float3(dot(rows[0].xyz, vector), dot(rows[1].xyz, vector), dot(rows[2].xyz, vector));
+}
+
+/** Where the bones have moved a vertex. */
+public struct VertexPose {
+    float4 rows[3];
+    /** Vertices can have no bones. */
+    bool isMoved;
+
+    /**
+     * @param pose the first matrix, instance.pose or instance.previousPose
+     */
+    public __init(Instance instance, uint pose, uint vertex) {
+        isMoved = false;
+        rows[0] = 0;
+        rows[1] = 0;
+        rows[2] = 0;
+        if ((instance.flags & SKINNED) == 0) {
+            return;
+        }
+        // Four numbers with 16 bits each for the bones, then the same for their weights.
+        uint address = instance.skin + vertex * 4;
+        float sum = 0;
+        [ForceUnroll]
+        for (int i = 0; i < 4; i++) {
+            uint shift = (i & 1) * 16;
+            float weight = m_VisibilityGeometry[address + 2 + (i >> 1)] >> shift & 0xffff;
+            if (weight == 0) {
+                if (i == 0) {
+                    return;
+                }
+                continue;
+            }
+            uint bone = pose + (m_VisibilityGeometry[address + (i >> 1)] >> shift & 0xffff) * 3;
+            rows[0] += m_VisibilityPoses[bone] * weight;
+            rows[1] += m_VisibilityPoses[bone + 1] * weight;
+            rows[2] += m_VisibilityPoses[bone + 2] * weight;
+            sum += weight;
+        }
+        rows[0] /= sum;
+        rows[1] /= sum;
+        rows[2] /= sum;
+        isMoved = true;
+    }
+
+    public float3 movePoint(float3 position) {
+        return isMoved ? transformPoint(rows, position) : position;
+    }
+
+    public float3 moveVector(float3 vector) {
+        return isMoved ? transformVector(rows, vector) : vector;
+    }
+};
+
+/** Returns the position of a vertex in mesh space, after its bones have moved it. */
+public float3 loadPosition(Instance instance, uint vertex) {
+    return VertexPose(instance, instance.pose, vertex).movePoint(loadFloat3(instance.positions + vertex * 3));
 }
 
 /** Returns a position in mesh space, for a matrix that has an inverse. */

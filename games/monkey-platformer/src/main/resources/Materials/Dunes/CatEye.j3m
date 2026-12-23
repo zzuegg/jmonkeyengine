@@ -1,0 +1,7 @@
+Material CatEye : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 1.0 0.8 0.2 1.0
+        Roughness : 0.2
+        Emissive : 1.0 0.78 0.16 2.0
+    }
+}

@@ -1,0 +1,7 @@
+Material Star : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.7 0.8 1.0 1.0
+        Roughness : 0.4
+        Emissive : 0.55 0.75 1.0 2.4
+    }
+}

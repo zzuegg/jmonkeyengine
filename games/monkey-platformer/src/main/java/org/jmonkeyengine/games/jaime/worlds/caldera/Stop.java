@@ -1,10 +1,9 @@
 package org.jmonkeyengine.games.jaime.worlds.caldera;
 
 import com.jme3.material.Material;
-import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Geometry;
-import com.jme3.scene.shape.Box;
+import com.jme3.scene.shape.Cylinder;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.Sounds;
 import org.jmonkeyengine.games.jaime.entity.Entity;
@@ -19,11 +18,6 @@ import org.jmonkeyengine.games.jaime.world.Level;
  */
 final class Stop extends Entity implements Beating {
 
-    private static final ColorRGBA DARK = new ColorRGBA(.05f, .05f, .06f, 1);
-    private static final ColorRGBA LIT = new ColorRGBA(.9f, .35f, .05f, 1);
-    private static final ColorRGBA FLASH = new ColorRGBA(1, .95f, .7f, 1);
-    private static final ColorRGBA RIGHT = new ColorRGBA(.15f, .8f, .35f, 1);
-
     private final Vector3f at;
     private final String group;
     private final int order;
@@ -36,10 +30,11 @@ final class Stop extends Entity implements Beating {
         group = marker.text("group", "geysers");
         order = (int) marker.number("order", 1);
         for (int i = 0; i < lights.length; i++) {
-            lights[i] = new Geometry("Light", new Box(.16f, .16f, .05f));
+            lights[i] = new Geometry("Light", new Cylinder(2, 6, .17f, .12f, true));
             // read from left to right by someone who looks along +Z
             lights[i].setLocalTranslation((1.5f - i) * .42f, 1.1f, .95f);
-            lights[i].setMaterial(new Material(session.getAssets(), "Common/MatDefs/Misc/Unshaded.j3md"));
+            lights[i].setMaterial(new Material(session.getAssets(), "MatDefs/Caldera/Vein.j3md"));
+            lights[i].getMaterial().setBoolean("UseVertexColor", false);
             node.attachChild(lights[i]);
         }
         node.setLocalTranslation(at);
@@ -76,8 +71,9 @@ final class Stop extends Entity implements Beating {
         int beat = rules.geyser(group, order).getBeat();
         boolean solved = session.getQuests().isComplete(group);
         for (int i = 0; i < lights.length; i++) {
-            ColorRGBA c = i + 1 == beat ? new ColorRGBA().interpolateLocal(solved ? RIGHT : LIT, FLASH, flash) : DARK;
-            lights[i].getMaterial().setColor("Color", c);
+            boolean its = i + 1 == beat;
+            lights[i].getMaterial().setColor("Color", solved ? Glow.RIGHT : Glow.EMBER);
+            lights[i].getMaterial().setFloat("Heat", its ? .8f + 1.2f * flash : .04f);
         }
     }
 }
