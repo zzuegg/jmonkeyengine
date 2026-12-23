@@ -623,6 +623,9 @@ public final class Track {
                 }
             }
         }
+        for (TrackDefinition.Creatures group : definition.creatures) {
+            hash = 31 * hash + group.kind.hashCode() + group.count + Math.round(group.at * 1000f);
+        }
         return hash;
     }
 
