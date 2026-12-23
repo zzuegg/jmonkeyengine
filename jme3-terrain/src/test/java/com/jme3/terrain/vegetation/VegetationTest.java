@@ -48,12 +48,14 @@ import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
+import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.shape.Box;
 import com.jme3.shader.VarType;
 import com.jme3.system.NullRenderer;
 import com.jme3.scene.VertexBuffer;
+import com.jme3.scene.mesh.IndexBuffer;
 import com.jme3.terrain.collision.BaseAWTTest;
 import com.jme3.terrain.geomipmap.TerrainGrid;
 import com.jme3.terrain.geomipmap.TerrainQuad;
@@ -857,5 +859,71 @@ public class VegetationTest extends BaseAWTTest {
             plants.updateLogicalState(0.1f);
             Assertions.assertTrue(countShown(plants, 0) > 100);
         }
+    }
+
+    @Test
+    public void testMaskOfTerrainQuad() {
+        TerrainQuad terrain = new TerrainQuad("terrain", 17, 65, new float[65 * 65]);
+        terrain.setLocalScale(2f, 1f, 2f);
+        terrain.setLocalTranslation(100f, 0f, 0f);
+        Material material = new Material(getAssetManager(), "Common/MatDefs/Terrain/PBRTerrain.j3md");
+        ByteBuffer data = BufferUtils.createByteBuffer(64 * 64 * 4);
+        for (int i = 0; i < 64 * 64; i++) {
+            // Green on the side with the greatest Z, blue on the side with the greatest X.
+            data.put(4 * i + 1, (byte) (i / 64 < 32 ? 255 : 0));
+            data.put(4 * i + 2, (byte) (i % 64 < 32 ? 0 : 255));
+        }
+        Texture2D white = new Texture2D(new Image(Image.Format.RGBA8, 1, 1,
+                BufferUtils.createByteBuffer(4), ColorSpace.Linear));
+        material.setTexture("AlbedoMap_0", white);
+        material.setTexture("AlbedoMap_1", white);
+        terrain.setMaterial(material);
+        // Without an alpha map, there is only the first layer.
+        Assertions.assertEquals(1f, new TerrainLayerMask(terrain, 0).getDensity(100f, 0f));
+        Assertions.assertEquals(0f, new TerrainLayerMask(terrain, 1).getDensity(100f, 0f));
+        material.setTexture("AlphaMap",
+                new Texture2D(new Image(Image.Format.RGBA8, 64, 64, data, ColorSpace.Linear)));
+        TerrainLayerMask mask = new TerrainLayerMask(terrain, 1);
+        Assertions.assertEquals(1f, mask.getDensity(100f, 30f));
+        Assertions.assertEquals(0f, mask.getDensity(100f, -30f));
+        Assertions.assertEquals(0f, mask.getDensity(0f, 30f));
+        // The material doesn't show the third layer yet.
+        Assertions.assertEquals(0f, new TerrainLayerMask(terrain, 2).getDensity(130f, 0f));
+        material.setTexture("AlbedoMap_2", white);
+        Assertions.assertEquals(1f, new TerrainLayerMask(terrain, 2).getDensity(130f, 0f));
+
+        VegetationType type = createType(1f);
+        type.addModel(createBox("box", 1f), 20f);
+        type.addMask(mask, false);
+        Node scene = new Node("scene");
+        scene.attachChild(terrain);
+        Vegetation vegetation = new Vegetation("vegetation", getAssetManager(), terrain);
+        vegetation.addType(type);
+        scene.attachChild(vegetation);
+        Node saved = BinaryExporter.saveAndLoad(getAssetManager(), scene);
+        for (Node copy : List.of(saved, (Node) scene.clone())) {
+            VegetationType copied = ((Vegetation) copy.getChild("vegetation")).getTypes().get(0);
+            TerrainLayerMask other = (TerrainLayerMask) copied.getMask(0);
+            Assertions.assertSame(copy.getChild("terrain"), other.getTerrain());
+            Assertions.assertEquals(1, other.getLayer());
+            copy.updateGeometricState();
+            Assertions.assertEquals(1f, other.getDensity(100f, 30f));
+        }
+    }
+
+    @Test
+    public void testModelWithoutIndex() {
+        Mesh mesh = new Mesh();
+        mesh.setBuffer(VertexBuffer.Type.Position, 3, new float[]{0, 0, 0, 1, 0, 0, 0, 1, 0});
+        mesh.updateCounts();
+        Geometry triangle = new Geometry("triangle", mesh);
+        triangle.setMaterial(new Material(getAssetManager(), "Common/MatDefs/Light/PBRLighting.j3md"));
+        PlantModel model = PlantModel.create(getAssetManager(), triangle, 0);
+        IndexBuffer indices = model.parts.get(0).getMesh().getIndexBuffer();
+        Assertions.assertEquals(3, indices.size());
+        for (int i = 0; i < 3; i++) {
+            Assertions.assertEquals(i, indices.get(i));
+        }
+        Assertions.assertNull(mesh.getBuffer(VertexBuffer.Type.Index));
     }
 }

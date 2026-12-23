@@ -309,6 +309,7 @@ final class TerrainLayers {
                 image.getData(0).put(i * 4 + layer, (byte) 0);
             }
             image.setUpdateNeeded();
+            Plants.refresh(ground, document);
         };
         Runnable back = () -> {
             for (int i = 0; i < before.length; i++) {
@@ -318,6 +319,7 @@ final class TerrainLayers {
             List.of(picture(layer), normals(layer), scale(layer), roughness(layer), "Metallic_" + layer)
                     .forEach(material::clearParam);
             values.forEach(value -> set(material, value));
+            Plants.refresh(ground, document);
         };
         document.getHistory().run(add ? "add a layer" : "remove a layer", () -> {
             clear.run();
@@ -559,10 +561,14 @@ final class TerrainLayers {
         List<Material> before = new ArrayList<>();
         patches.forEach(patch -> before.add(patch.getMaterial()));
         document.getHistory().run("give " + terrain.getName() + " layers",
-                () -> patches.forEach(patch -> patch.setMaterial(material)), () -> {
+                () -> {
+                    patches.forEach(patch -> patch.setMaterial(material));
+                    Plants.refresh(ground, document);
+                }, () -> {
                     for (int i = 0; i < before.size(); i++) {
                         patches.get(i).setMaterial(before.get(i));
                     }
+                    Plants.refresh(ground, document);
                 });
     }
 }
