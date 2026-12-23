@@ -8,7 +8,9 @@
 // SunShadowData, the world parameter ViewMatrix, and the defines
 //     CLUSTERED_LIGHTS : ClusterLights
 //     SUN_SHADOWS : SunShadowMap
-// Solid.j3md and Solid.frag are an example.
+// For bounced light it also needs IlluminationMap, IlluminationDistance, IlluminationData, the define
+//     GLOBAL_ILLUMINATION : IlluminationMap
+// and a technique "GBuffer", see SceneSurface.glsllib. Solid.j3md and Solid.frag are an example.
 //
 // A material through which the sun does not shine, and which adds no sunlight of its own, can define SCENE_LIGHT_SOLID
 // before the imports. That is faster.
@@ -18,14 +20,19 @@
 //     #import "ShaderLib/SceneLight.glsllib"
 //     ...
 //     vec3 lamps = SceneLight_add(surface);      // the sun is in surface.directLightContribution
-//     vec3 sky = vec3(0.0);
-//     PBRLightingUtils_computeProbesContribution(surface);
-//     if (g_IsFirstLightPass) sky = surface.envLightContribution;      // and add what glows by itself to the lamps
+//     vec3 sky = SceneLight_getSky(surface);
+//     if (g_IsFirstLightPass) lamps += glow;     // what shines by itself
 //     gl_FragColor = SceneLight_finish(surface.directLightContribution, sky, lamps);
 #ifndef __SCENE_LIGHT_GLSLLIB__
 #define __SCENE_LIGHT_GLSLLIB__
 
+#import "ShaderLib/SceneSurface.glsllib"
+#ifndef SCENE_SURFACE
+
 #import "ShaderLib/AmbientShare.glsllib"
+#ifdef GLOBAL_ILLUMINATION
+    #import "Common/ShaderLib/module/pbrlighting/BouncedLight.glsllib"
+#endif
 #ifdef CLUSTERED_LIGHTS
     #import "Common/ShaderLib/ClusteredLights.glsllib"
     uniform mat4 g_ViewMatrix;
@@ -40,6 +47,9 @@ uniform bool g_IsFirstLightPass;
 
 // How much of the sun reaches this pixel, set by SceneLight_add
 float sceneSunlight = 1.0;
+
+// How much the light from other surfaces is known here, set by SceneLight_getSky. The rest has to be guessed.
+float sceneBounced = 0.0;
 
 /**
  * Adds all lights. That of the sun ends up in surface.directLightContribution, as if nothing were in its way.
@@ -92,6 +102,19 @@ vec3 SceneLight_add(inout PBRSurface surface){
 }
 
 /**
+ * Returns the light from everywhere: that of the sky, and with bounced light also that of all surfaces around.
+ */
+vec3 SceneLight_getSky(inout PBRSurface surface){
+    if(!g_IsFirstLightPass) return vec3(0.0);
+    #ifdef GLOBAL_ILLUMINATION
+        sceneBounced = BouncedLight_computeContribution(surface);
+    #else
+        PBRLightingUtils_computeProbesContribution(surface);
+    #endif
+    return surface.envLightContribution;
+}
+
+/**
  * Puts the light together.
  *
  * @param sun the light of the sun without shadows
@@ -104,7 +127,7 @@ vec4 SceneLight_finish(vec3 sun, vec3 sky, vec3 lamps){
         // Sunlit ground lights up the shade around it. Without that, shade has only the blue of the sky.
         vec3 open = sun + sky;
         vec3 bounced = open * dot(sky, weights) / max(dot(open, weights), 0.00001);
-        vec3 color = sun * sceneSunlight + mix(sky, bounced, SHADE_WARMTH * (1.0 - sceneSunlight)) + lamps;
+        vec3 color = sun * sceneSunlight + mix(sky, bounced, SHADE_WARMTH * (1.0 - sceneBounced) * (1.0 - sceneSunlight)) + lamps;
         // An alpha of 1 means that the material does not know its share.
         float share = clamp(dot(sky, weights) / max(dot(color, weights), 0.00001), 0.0, 0.98);
         // the engine multiplies the light of further passes with their alpha
@@ -114,4 +137,5 @@ vec4 SceneLight_finish(vec3 sun, vec3 sky, vec3 lamps){
     #endif
 }
 
+#endif
 #endif

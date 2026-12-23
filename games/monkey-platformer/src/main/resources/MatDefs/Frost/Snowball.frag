@@ -1,3 +1,4 @@
+#import "ShaderLib/SceneSurfaceOutput.glsllib"
 #import "Common/ShaderLib/GLSLCompat.glsllib"
 
 #define ENABLE_PBRLightingUtils_getWorldPosition 1
@@ -42,6 +43,7 @@ float pebbles(vec3 q){
 
 void main(){
     // A round window with a pattern of holes that stays on the screen, for a ball that stands in front of Jaime
+    #ifndef SCENE_SURFACE
     if(m_Hidden > 0.01){
         vec3 way = normalize(m_Behind - g_CameraPosition);
         float hidden = m_Hidden * smoothstep(1.45, 0.75, length(cross(PBRLightingUtils_getWorldPosition() - g_CameraPosition, way)));
@@ -49,6 +51,7 @@ void main(){
         int order = ((s.x ^ s.y) & 1) * 8 + (s.y & 1) * 4 + (((s.x ^ s.y) >> 1) & 1) * 2 + ((s.y >> 1) & 1);
         if(float(order) + 0.5 < hidden * 16.0) discard;
     }
+    #endif
     vec3 p = PBRLightingUtils_getWorldPosition();
     vec3 n = PBRLightingUtils_getWorldNormal();
     vec3 o = normalize(at);
@@ -75,13 +78,12 @@ void main(){
     surface.ao = vec3(l.ao * (0.72 + 0.28 * n.y));
     PBRLightingUtils_calculatePreLightingValues(surface);
 
-    vec3 lamps = SceneLight_add(surface);
-    vec3 sky = vec3(0.0);
-    surface.directLightContribution *= mix(1.0, l.ao, 0.45);
-    PBRLightingUtils_computeProbesContribution(surface);
-
-    if(g_IsFirstLightPass){
-        sky = surface.envLightContribution;
-    }
-    gl_FragColor = SceneLight_finish(surface.directLightContribution, sky, lamps);
+    #ifdef SCENE_SURFACE
+        SceneSurface_write(surface, vec3(0.0));
+    #else
+        vec3 lamps = SceneLight_add(surface);
+        surface.directLightContribution *= mix(1.0, l.ao, 0.45);
+        vec3 sky = SceneLight_getSky(surface);
+        gl_FragColor = SceneLight_finish(surface.directLightContribution, sky, lamps);
+    #endif
 }

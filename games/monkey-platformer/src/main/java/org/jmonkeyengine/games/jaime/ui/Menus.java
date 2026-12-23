@@ -295,7 +295,8 @@ public final class Menus {
 
     private static UiElement choice(Quality value, Consumer<Quality> to) {
         RadioGroup<Quality> group = new RadioGroup<>(value);
-        group.option(Quality.LOW, "Fast").option(Quality.MEDIUM, "Good").option(Quality.HIGH, "Best");
+        group.option(Quality.LOW, "Fast").option(Quality.MEDIUM, "Good").option(Quality.HIGH, "Best")
+                .option(Quality.ULTRA, "Ultra");
         group.onChange(to);
         return group.addClass("segmented");
     }

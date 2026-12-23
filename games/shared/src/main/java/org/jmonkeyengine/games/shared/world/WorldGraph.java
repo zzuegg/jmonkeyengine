@@ -14,6 +14,7 @@ import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.technique.CascadedSunShadows;
 import com.jme3.renderer.framegraph.technique.ForwardPlusLighting;
 import com.jme3.renderer.framegraph.technique.ForwardTransparency;
+import com.jme3.renderer.framegraph.technique.ProbeGlobalIllumination;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
 
@@ -51,7 +52,7 @@ public final class WorldGraph {
      * @param assets loads the shaders
      * @param renderer tells what the hardware can do
      * @param sun the light that casts shadows
-     * @param quality medium or high; low is meant for the plain path of the engine
+     * @param quality medium or better; low is meant for the plain path of the engine
      * @return the graph, or null if the hardware can't do it
      */
     public static FrameGraph create(AssetManager assets, Renderer renderer, DirectionalLight sun, Quality quality) {
@@ -65,7 +66,8 @@ public final class WorldGraph {
         }
         FrameGraph graph = new FrameGraph(assets);
         shadows.setMapSize(2048);
-        if (quality == Quality.HIGH) {
+        boolean detailed = quality.compareTo(Quality.HIGH) >= 0;
+        if (detailed) {
             shadows.setCascadeCount(4);
         } else {
             shadows.setCascadeCount(2);
@@ -74,12 +76,26 @@ public final class WorldGraph {
         }
         graph.setTechnique(RenderSlots.SHADOWS, shadows);
         graph.setTechnique(RenderSlots.LIGHTING, lighting);
+        if (quality == Quality.ULTRA) {
+            ProbeGlobalIllumination bouncedLight = new ProbeGlobalIllumination();
+            bouncedLight.setSpacing(2f);
+            bouncedLight.setLevels(3);
+            // Shade under trees is a little brighter than in reality, as in the other settings.
+            bouncedLight.setIntensity(1.4f);
+            bouncedLight.setSmallestObject(4.5f);
+            bouncedLight.setDrawCallsPerFrame(1000);
+            // The models for far away are enough.
+            bouncedLight.setFilter(geometry -> !Integer.valueOf(InstanceCulling.NEAR).equals(
+                    geometry.getUserData(InstanceCulling.DETAIL)));
+            // Left out if the hardware can't do it.
+            graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, bouncedLight);
+        }
 
         GroundTruthAmbientOcclusion occlusion = new GroundTruthAmbientOcclusion();
         occlusion.setAmbientShareInAlpha(true);
         occlusion.setUnknownAmbientShare(UNKNOWN_AMBIENT_SHARE);
         occlusion.setRadius(OCCLUSION_RADIUS);
-        occlusion.setQuality(quality == Quality.HIGH ? GroundTruthAmbientOcclusion.Quality.HIGH
+        occlusion.setQuality(detailed ? GroundTruthAmbientOcclusion.Quality.HIGH
                 : GroundTruthAmbientOcclusion.Quality.LOW);
         graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, occlusion);
 
