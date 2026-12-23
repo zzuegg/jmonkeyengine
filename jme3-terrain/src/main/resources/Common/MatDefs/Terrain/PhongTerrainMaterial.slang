@@ -151,7 +151,7 @@ public PhongTerrainSurface evaluateSurface(SurfaceInput input, out float alpha) 
 #ifdef SPECULARMAP
     float3 specularMap = input.texCoord.sample(m_SpecularMap).rgb;
 #ifdef USE_SPECULARMAP_AS_SHININESS
-    surface.shininess = specularMap.r;
+    surface.shininess *= specularMap.r;
 #else
     surface.specular = specularMap;
 #endif
