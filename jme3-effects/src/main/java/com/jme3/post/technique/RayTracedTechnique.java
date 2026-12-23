@@ -130,7 +130,7 @@ public abstract class RayTracedTechnique extends RenderTechnique {
         return builder.find(FrameKeys.SCENE_DEPTH) == null ? null : builder.find(FrameKeys.NORMALS);
     }
 
-    private static Texture loadBlueNoise(AssetManager assetManager) {
+    static Texture loadBlueNoise(AssetManager assetManager) {
         Texture noise = assetManager.loadTexture(new TextureKey("Common/Textures/BlueNoise128.png", false));
         noise.getImage().setColorSpace(ColorSpace.Linear);
         noise.setMinFilter(Texture.MinFilter.NearestNoMipMaps);
