@@ -10,7 +10,7 @@ BSD-3-Clause.
 | `Levels/MangoCove/*`, `Models/Cove/*` | `mango-cove/mango_cove.py` and `mango-cove/cove_props.py` |
 | `Materials/Cove/*` | written by hand |
 | `Levels/ClockworkCarnival/*`, `Models/Carnival/*` | `clockwork-carnival/carnival.py` and `clockwork-carnival/carnival_props.py` |
-| `Textures/Carnival/*` | `clockwork-carnival/glass.py` |
+| `Textures/Carnival/*` | `clockwork-carnival/textures.py` |
 | `Materials/Carnival/*` | written by hand |
 | `Sounds/ClockworkCarnival.ogg`, `Sounds/wind.ogg` | `clockwork-carnival/music.py` |
 | `Levels/EmberCaldera/*`, `Models/Caldera/*`, `Textures/Caldera/*` | `ember-caldera/ember_caldera.py`, `caldera_models.py` and `caldera_textures.py` |

@@ -1,5 +1,6 @@
 package org.jmonkeyengine.games.jaime.worlds.clockwork;
 
+import com.jme3.light.PointLight;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
 import java.util.ArrayList;
@@ -49,6 +50,8 @@ public final class CarnivalRules extends WorldRules {
     private final Set<String> forGood = new HashSet<>();
     private final ScriptWords script = new ScriptWords();
     private final HallOfMirrors hall = new HallOfMirrors();
+    /** Shines on Jaime alone, from beside the camera, so that he never becomes a black shape before the sunset. */
+    private final PointLight follow = new PointLight(new Vector3f(), new ColorRGBA(17, 15, 18, 1), 9);
     private Dial dial;
     private Pose pose;
     private int wound;
@@ -93,11 +96,12 @@ public final class CarnivalRules extends WorldRules {
     /** The sun has just gone down behind the big wheel, and the lamps are on. */
     @Override
     public void light(DaylightState d) {
-        d.setSun(new Vector3f(-.80f, -.30f, -.50f), new ColorRGBA(2.9f, 1.15f, .48f, 1));
-        d.setSkyColors(new ColorRGBA(.020f, .045f, .21f, 1), new ColorRGBA(.52f, .20f, .10f, 1), new ColorRGBA(.03f, .05f, .11f, 1));
-        d.setClouds(new ColorRGBA(.90f, .36f, .20f, 1), new ColorRGBA(.10f, .08f, .20f, 1), .42f);
-        d.setSeaColors(new ColorRGBA(.015f, .08f, .14f, 1), new ColorRGBA(.003f, .014f, .05f, 1), new ColorRGBA(1, .55f, .35f, 1));
-        d.setExposure(.35f);
+        d.setSun(new Vector3f(-.80f, -.30f, -.50f), new ColorRGBA(4.4f, 1.75f, .36f, 1));
+        d.setShadeColor(new ColorRGBA(.62f, .85f, 1.75f, 1));
+        d.setSkyColors(new ColorRGBA(.040f, .100f, .50f, 1), new ColorRGBA(.27f, .19f, .40f, 1), new ColorRGBA(.07f, .09f, .24f, 1));
+        d.setClouds(new ColorRGBA(.85f, .40f, .34f, 1), new ColorRGBA(.11f, .13f, .40f, 1), .38f);
+        d.setSeaColors(new ColorRGBA(.02f, .10f, .18f, 1), new ColorRGBA(.004f, .018f, .075f, 1), new ColorRGBA(1, .55f, .35f, 1));
+        d.setExposure(.65f);
     }
 
     @Override
@@ -108,6 +112,7 @@ public final class CarnivalRules extends WorldRules {
     @Override
     public void start(Session session) {
         pose = new Pose(session.getView().getNode());
+        session.getView().getNode().addLight(follow);
     }
 
     @Override
@@ -184,6 +189,9 @@ public final class CarnivalRules extends WorldRules {
     public void show(Session session, float alpha, float tpf) {
         tape.setPose(pose.read());
         hall.show(tape, alpha);
+        Vector3f jaime = session.getView().getNode().getLocalTranslation().add(0, .6f, 0);
+        Vector3f toCamera = session.getCamera().getLocation().subtract(jaime).normalizeLocal();
+        follow.setPosition(jaime.addLocal(toCamera.multLocal(2.4f)).addLocal(0, .9f, 0));
         if (dial != null) {
             dial.show(doubles);
         }

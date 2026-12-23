@@ -1,0 +1,11 @@
+Material Halo : MatDefs/Carnival/Halo.j3md {
+    MaterialParameters {
+        Color : 1.0 0.36 0.07 1.0
+        Strength : 0.9
+    }
+    AdditionalRenderState {
+        Blend Additive
+        DepthWrite Off
+        FaceCull Off
+    }
+}
