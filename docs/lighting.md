@@ -237,9 +237,9 @@ part in fewer techniques:
 
 ## Limits
 
-* If the view port has a scene processor, the translucent bucket is drawn after the whole graph, also after the tone
-  mapping, and looks too bright. `AtmosphereState` and a `FilterPostProcessor` are such processors. Use the transparent
-  bucket instead.
+* If the view port has a `FilterPostProcessor` or a shadow renderer, the translucent bucket is drawn after the whole
+  graph, also after the tone mapping, and looks too bright. Use the transparent bucket, or `FilterTechnique` and
+  `ProcessorTechnique` instead.
 * With two `CascadedSunShadows` for two lights, objects that are drawn with their own shaders only show the shadows of
   the last one.
 * Rays don't know the shape of a `StreamingTerrain`, and don't see `Vegetation`. Use `CascadedSunShadows` and
