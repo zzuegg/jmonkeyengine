@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.sdl.SDLEvents.SDL_EVENT_MOUSE_BUTTON_DOWN;
 import static org.lwjgl.sdl.SDLEvents.SDL_EVENT_MOUSE_BUTTON_UP;
 import static org.lwjgl.sdl.SDLEvents.SDL_EVENT_MOUSE_MOTION;
+import static org.lwjgl.sdl.SDLEvents.SDL_EVENT_MOUSE_WHEEL;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -256,6 +257,38 @@ public class SdlMouseInputTest {
         }
 
         assertEquals(Arrays.asList("move 10", "press 10", "move 50", "release 50", "move 90"), received);
+    }
+
+    @Test
+    public void shouldCountPartsOfAWheelNotchOnce() {
+        LwjglWindow context = mockRenderableContext(800, 600);
+        when(context.getWindowId()).thenReturn(7);
+        List<Integer> received = new ArrayList<>();
+
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            SdlMouseInput mouseInput = new SdlMouseInput(context);
+            mouseInput.setInputListener(new RawInputListenerAdapter() {
+                @Override
+                public void onMouseMotionEvent(MouseMotionEvent evt) {
+                    received.add(evt.getDeltaWheel());
+                }
+            });
+
+            // A notch in four parts, which SDL reports as a whole one with the last part.
+            for (int i = 0; i < 4; i++) {
+                sendWheel(mouseInput, stack, 0f, 0.25f, i == 3 ? 1 : 0);
+            }
+            mouseInput.update();
+        }
+
+        assertEquals(Arrays.asList(30, 30, 30, 30), received);
+    }
+
+    private static void sendWheel(SdlMouseInput mouseInput, MemoryStack stack, float x, float y, int wholeY) {
+        SDL_Event event = SDL_Event.calloc(stack);
+        event.type(SDL_EVENT_MOUSE_WHEEL);
+        event.wheel().windowID(7).x(x).y(y).integer_y(wholeY);
+        mouseInput.onSDLEvent(event);
     }
 
     private static void sendMotion(SdlMouseInput mouseInput, SDL_Event event, float x) {

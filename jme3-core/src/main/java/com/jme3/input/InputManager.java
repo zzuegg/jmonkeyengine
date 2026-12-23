@@ -109,6 +109,8 @@ public class InputManager implements RawInputListener {
     private final SafeArrayList<JoystickConnectionListener> joystickConnectionListeners
             = new SafeArrayList<>(JoystickConnectionListener.class);
     private int[] hashScratch = new int[16];
+    // How far the mouse wheel was turned since the last action.
+    private float wheelTravel;
 
     // What to dispatch to the listeners of a trigger.
     private static final int ACTION = 1;
@@ -427,8 +429,15 @@ public class InputManager implements RawInputListener {
             invokeRelativeAxis(MouseAxisTrigger.mouseAxisHash(MouseInput.AXIS_Y, evt.getDY() < 0), val);
         }
         if (evt.getDeltaWheel() != 0) {
-            float val = Math.abs(evt.getDeltaWheel()) / 100f;
-            invokeRelativeAxis(MouseAxisTrigger.mouseAxisHash(MouseInput.AXIS_WHEEL, evt.getDeltaWheel() < 0), val);
+            float delta = evt.getDeltaWheel() / 100f;
+            // Slow scrolling with a precise wheel has to reach the dead zone too.
+            wheelTravel = delta * wheelTravel < 0 ? delta : wheelTravel + delta;
+            boolean moved = Math.abs(wheelTravel) >= globalAxisDeadZone;
+            if (moved) {
+                wheelTravel = 0;
+            }
+            dispatch(MouseAxisTrigger.mouseAxisHash(MouseInput.AXIS_WHEEL, delta < 0),
+                    moved ? ACTION | ANALOG : ANALOG, true, Math.abs(delta), null);
         }
     }
 
