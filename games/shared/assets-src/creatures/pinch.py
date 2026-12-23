@@ -291,6 +291,28 @@ def clips(c):
     fling = pose(body_p=-30, body_Z=-.10, body_Y=.05, claw_R_Y=.30, claw_R_Z=-.10, claw_R_X=.06, claw_R_p=-100, claw_L_Y=.20, claw_L_X=.06, claw_L_p=-60, jaw_p=26, lid_S_p=-50, brow_S_r=-18, stalk_S_p=-24, shell_p=-6, flesh_q=-.08)
     c.clip("Free", keys((0, stuck(0)), (.10, dict(stuck(.3))), (.22, fling), (.36, dict(fling, body_p=-24)), (.55, pose(body_p=8, body_Y=-.045, flesh_q=.10, claw_S_Y=-.06, shell_p=6, lid_S_p=-14)), (.80, stand)))
 
+    # On the tips of his legs, with room for somebody small under his belly. He can hear him, but not see him.
+    def tall(t):
+        u = t / 2.4
+        a, b = sin(2 * pi * u), sin(4 * pi * u)
+        look = np.tanh(3 * sin(2 * pi * u))
+        return pose(body_Y=.138 + .004 * b, body_y=6 * look, body_r=-2.5 * look, body_p=2, shell_r=1.5 * sin(2 * pi * u - .7), shell_p=1.0 * b, claw_S_X=.02, claw_L_Y=.17 + .02 * a, claw_R_Y=.15 - .02 * a, claw_S_Z=-.11, claw_L_p=-58 + 8 * a, claw_R_p=-54 - 8 * a, claw_S_y=8, pincer_S_p=14 + 10 * max(0, b),
+                    stalk_S_p=20 + 6 * b, stalk_L_r=-6 + 10 * look, stalk_R_r=-6 - 10 * look, eye_S_p=20, eye_L_y=30 * look, eye_R_y=30 * look, lid_S_p=-44 + 56 * blink(t, .62, 1.85), lidLow_S_p=30, brow_L_r=8 - 14 * look, brow_R_r=8 + 14 * look, jaw_p=4 + 2 * b, tie_r=5 * a)
+    c.clip("Tall", (2.4, tall), True)
+    high = tall(0)
+
+    def up(q, **kw):
+        return dict(high, **{k: v for k, v in q.items() if not k.startswith(("body_", "hip", "knee", "foot"))}, **sides(**kw))
+    above = up(lifted, body_Y=.150, body_p=-7, body_y=-12)
+    down = up(struck, body_Y=.118, body_p=9, body_y=10, body_Z=.045)
+    c.clip("TallSlam", keys((0, high), (.42, above), (.62, dict(above, body_p=-10, claw_R_p=-98)), (.70, dict(above, body_p=0, claw_R_Y=.26, claw_R_Z=.10, claw_R_p=-40)), (.80, down), (.88, dict(down, claw_R_Y=-.060, flesh_q=.10, shell_p=9)), (1.04, dict(down, claw_R_Y=-.045, shell_p=-2)), (1.24, up({}, body_p=-4, body_Y=.146, claw_R_Y=.20, claw_R_p=-70, shell_p=-3)), (1.5, high)))
+
+    def dangle(i, m):
+        return dict(X=-.10, Y=-.01 - .02 * i)
+    giggle = dict(lid_S_p=-10, lidLow_S_p=0, brow_S_r=-12, brow_S_Y=.02, stalk_S_p=-8, eye_S_p=0, eye_S_y=0)
+    fly = lambda k: up({}, **giggle, body_Y=.150, body_p=-4, body_y=0, body_r=5 * k, flesh_q=-.08 + .05 * k, claw_S_X=.03, claw_L_Y=.25 + .03 * k, claw_R_Y=.25 - .03 * k, claw_S_p=-86, pincer_S_p=20 + 10 * k, jaw_p=24 + 5 * k, shell_p=-5, tie_r=14 * k)
+    c.clip("Hop", keys((0, high), (.07, up({}, **giggle, body_Y=.095, flesh_q=.10, claw_S_Y=.06, jaw_p=12, shell_p=4)), (.18, dict(fly(1), flesh_q=-.14)), (.30, dict(fly(-1), **at_feet(dangle))), (.42, dict(fly(1), **at_feet(dangle))), (.54, dict(fly(-1), **at_feet(dangle))), (.66, dict(fly(0), body_r=0)), (.72, up({}, **giggle, body_Y=.120, flesh_q=.10, jaw_p=14, shell_p=5)), (.80, high)))
+
     # the whole hut turns like a top, with the claws out
     def spin(t):
         u = t / .70

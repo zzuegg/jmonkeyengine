@@ -1,0 +1,11 @@
+Material Glass : Common/MatDefs/Misc/Unshaded.j3md {
+    MaterialParameters {
+        ColorMap : Textures/Carnival/Glass.png
+        // alpha 0: the alpha channel of the picture tells the shadow filter how much light comes from the sun
+        Color : 0.19 0.28 0.35 0.0
+    }
+    AdditionalRenderState {
+        Blend Additive
+        DepthWrite Off
+    }
+}

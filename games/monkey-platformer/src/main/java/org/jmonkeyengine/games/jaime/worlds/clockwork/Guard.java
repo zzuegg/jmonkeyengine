@@ -6,6 +6,7 @@ import com.jme3.math.Vector3f;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.Sounds;
 import org.jmonkeyengine.games.jaime.entity.Entity;
+import org.jmonkeyengine.games.jaime.player.Move;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
 import org.jmonkeyengine.games.jaime.world.CollisionWorld;
 import org.jmonkeyengine.games.jaime.world.Level;
@@ -33,6 +34,7 @@ final class Guard extends Entity {
     private Actor target;
     private float unseen;
     private float dazed;
+    private boolean guest;                                     // Jaime found a lantern here, and may stay until he leaves
 
     Guard(Level.Marker m) {
         marker = m;
@@ -55,6 +57,11 @@ final class Guard extends Entity {
         before.set(at);
         yawBefore = yaw;
         dazed -= dt;
+        if (!session.isPlaying() && session.getPlayer().getMove() == Move.CELEBRATE) {
+            guest = at.distance(session.getPlayer().getPosition()) < leash;
+        } else if (guest && post.distance(session.getPlayer().getPosition()) > leash) {
+            guest = false;
+        }
         if (dazed > 0) {
             return;
         }
@@ -85,7 +92,7 @@ final class Guard extends Entity {
         }
         PlayerBody jaime = session.getPlayer();
         Vector3f p = jaime.getPosition();
-        if (session.isPlaying() && Math.abs(p.y - at.y) < 1.8f && FastMath.sqr(p.x - at.x) + FastMath.sqr(p.z - at.z) < REACH * REACH) {
+        if (!guest && session.isPlaying() && Math.abs(p.y - at.y) < 1.8f && FastMath.sqr(p.x - at.x) + FastMath.sqr(p.z - at.z) < REACH * REACH) {
             showOut(session, jaime);
         }
     }
@@ -93,7 +100,7 @@ final class Guard extends Entity {
     /** Picks whom to follow: whoever it follows already, or else the nearest it can see. */
     private void look(Session session, CarnivalRules rules, float dt) {
         if (target != null) {
-            unseen = rules.getActors().contains(target) && sees(session, target, sight * 1.3f, -.3f) ? 0 : unseen + dt;
+            unseen = isWanted(rules, target) && sees(session, target, sight * 1.3f, -.3f) ? 0 : unseen + dt;
             if (unseen < .7f) {
                 return;
             }
@@ -102,7 +109,7 @@ final class Guard extends Entity {
         float best = sight;
         for (Actor a : rules.getActors()) {
             float d = a.now().position().distance(at);
-            if (d < best && sees(session, a, sight, VIEW) && a.now().position().distance(post) < leash) {
+            if (d < best && isWanted(rules, a) && sees(session, a, sight, VIEW) && a.now().position().distance(post) < leash) {
                 best = d;
                 target = a;
                 unseen = 0;
@@ -111,6 +118,10 @@ final class Guard extends Entity {
         if (target != null) {
             session.getSounds().pitch(Sounds.Id.CRAB, at, 1.3f);
         }
+    }
+
+    private boolean isWanted(CarnivalRules rules, Actor a) {
+        return rules.getActors().contains(a) && (a.isDouble() || !guest);
     }
 
     private boolean sees(Session session, Actor a, float reach, float view) {

@@ -1,0 +1,62 @@
+// Mist with the shape of a model: thin layers from inside the surface to outside, so that it has no edge.
+// See org.jmonkeyengine.games.shared.monkey.Mist, which prepares a model for it.
+MaterialDef Mist {
+
+    MaterialParameters {
+        Color BaseColor : 1.0 1.0 1.0 1.0
+        // How thick the mist is; 0 is gone
+        Float Density : 1.0
+        // How far the mist reaches inside and outside of the model, in metres
+        Float Inside : 0.05
+        Float Outside : 0.09
+        // Size of the billows, per metre
+        Float Billows : 7.0
+        // Speed at which they rise
+        Float Rise : 0.12
+        // Draws no mist but only the depth of its thick middle, for shadows, haze and whatever stands behind
+        Boolean Core
+
+        Int BoundDrawBuffer
+        Int NumberOfBones
+        Matrix4Array BoneMatrices
+
+        Boolean UseFog
+        Color FogColor
+        Vector2 LinearFog
+        Float ExpFog
+        Float ExpSqFog
+    }
+
+    Technique {
+        LightMode SinglePassAndImageBased
+
+        VertexShader   GLSL300 GLSL150 : MatDefs/Creatures/Mist.vert
+        FragmentShader GLSL300 GLSL150 : MatDefs/Creatures/Mist.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            CameraPosition
+            WorldMatrix
+            Time
+            WorldNormalMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+        }
+
+        Defines {
+            CORE : Core
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            NUM_BONES : NumberOfBones
+            USE_FOG : UseFog
+            FOG_LINEAR : LinearFog
+            FOG_EXP : ExpFog
+            FOG_EXPSQ : ExpSqFog
+        }
+
+        RenderState {
+            Blend Alpha
+            DepthWrite Off
+            FaceCull Back
+        }
+    }
+}
