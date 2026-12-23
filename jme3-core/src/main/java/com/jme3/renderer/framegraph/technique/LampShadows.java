@@ -108,8 +108,9 @@ import java.util.function.Predicate;
  * {@link ClusteredLights} passes on as usual have no shadows on objects that are drawn
  * forward. These are lights that belong to only some of the objects, and all lights of
  * materials without clustered lights, such as terrains.</li>
- * <li>Animated and instanced objects count as changed in every frame.</li>
- * <li>Objects that are only moved by their vertex shader are not recognized. Neither are
+ * <li>Animated and instanced objects count as changed in every frame. So do objects that are
+ * moved by their vertex shader, if their material definition has a technique named
+ * {@value MotionVectors#TECHNIQUE}. Without it they are not recognized. Neither are
  * changes of material parameters that decide the shape, such as an alpha map. Call
  * {@link #refresh()} after that.</li>
  * </ul>

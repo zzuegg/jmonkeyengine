@@ -69,10 +69,18 @@ class SunShadowTilesTest {
     private final Geometry box = new Geometry("box", new Box(1f, 1f, 1f));
     private final Vector3f boxPlace = new Vector3f(0f, 1f, -10f);
     private long boxState;
+    /** More objects, which move in every frame. */
+    private final List<Geometry> movers = new ArrayList<>();
+    private long moverState = 1000;
+    /** Where the camera looks. */
+    private float turn;
+    private int frame;
     private final ShadowCasterRenderer renderer = Mockito.mock(ShadowCasterRenderer.class);
     /** The places of the tiles that were rendered in the last frame, and those with the box. */
     private final List<Camera> rendered = new ArrayList<>();
     private int withBox;
+    /** The last camera for each place in the map. */
+    private final Camera[] cameras = new Camera[1024];
 
     SunShadowTilesTest() {
         view.setFrustumPerspective(60f, 16f / 9f, 0.1f, 5000f);
@@ -80,7 +88,9 @@ class SunShadowTilesTest {
         // As if it was on the GPU already.
         map.getImage().setId(1);
         Mockito.doAnswer(call -> {
-            rendered.add(((Camera) call.getArgument(0)).clone());
+            Camera camera = ((Camera) call.getArgument(0)).clone();
+            rendered.add(camera);
+            cameras[(int) (camera.getViewPortLeft() * 32f) + (int) (camera.getViewPortBottom() * 32f) * 32] = camera;
             withBox += ((GeometryList) call.getArgument(1)).size();
             return null;
         }).when(renderer).render(ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.any());
@@ -89,12 +99,21 @@ class SunShadowTilesTest {
     /** Points on the ground, more of them far away, as on a screen. */
     private Vector3f randomPoint() {
         float distance = 4f / (random.nextFloat() + 0.005f);
-        float angle = (random.nextFloat() - 0.5f) * FastMath.HALF_PI;
+        float angle = (random.nextFloat() - 0.5f) * FastMath.HALF_PI + turn;
         return new Vector3f(FastMath.sin(angle) * distance, 0f, -FastMath.cos(angle) * distance)
                 .addLocal(view.getLocation().x, 0f, view.getLocation().z);
     }
 
+    private void addCaster(Geometry geometry, Vector3f place, float extent, long state) {
+        double x = ShadowCascades.dot(cascades.right, place.x, place.y, place.z);
+        double y = ShadowCascades.dot(cascades.up, place.x, place.y, place.z);
+        double z = ShadowCascades.dot(cascades.direction, place.x, place.y, place.z);
+        tiles.addCaster(geometry, x, y, z - extent, extent, extent, state);
+    }
+
     private void renderFrame() {
+        // The same places again and again, as for a camera that stands still.
+        random.setSeed(frame++ % 16);
         VisiblePoints.Reader reader = Mockito.mock(VisiblePoints.Reader.class,
                 Mockito.withSettings().stubOnly().defaultAnswer(call -> {
                     if (call.getMethod().getName().equals("getPoint")) {
@@ -106,8 +125,10 @@ class SunShadowTilesTest {
         cascades.update(view, sun, 4, 2048, DISTANCE, 0.85f, false);
         tiles.beginFrame(view, cascades, PIXEL_SLOPE, 0f, DISTANCE);
         tiles.require(reader);
-        tiles.addCaster(box, ShadowCascades.dot(cascades.right, boxPlace.x, boxPlace.y, boxPlace.z),
-                ShadowCascades.dot(cascades.up, boxPlace.x, boxPlace.y, boxPlace.z), 2f, 2f, boxState);
+        addCaster(box, boxPlace, 2f, boxState);
+        for (int i = 0; i < movers.size(); i++) {
+            addCaster(movers.get(i), new Vector3f(i % 10 * 2f - 9f, 0.5f, -5f - i / 10 * 2f), 0.5f, moverState++);
+        }
         cascades.setDepthRange(Double.POSITIVE_INFINITY);
         tiles.endFrame();
         rendered.clear();
@@ -140,49 +161,45 @@ class SunShadowTilesTest {
             }
             column = (column + (int) data.z + 64) % 64;
             row = (row + (int) data.w + 64) % 64;
-            int place = (int) tiles.table.data[column + (row + level * 64) * 64] - 1;
+            float value = tiles.table.data[column + (row + level * 64) * 64];
+            int place = (int) Math.abs(value) - 1;
             if (place >= 0) {
                 return new float[]{place % 32 * 128 + (u - FastMath.floor(u)) * 106f + 11f,
-                    place / 32 * 128 + (v - FastMath.floor(v)) * 106f + 11f, level};
+                    place / 32 * 128 + (v - FastMath.floor(v)) * 106f + 11f, level, value};
             }
         }
         return null;
     }
 
-    /** The cameras must draw objects where the shader looks for them, also far from the origin. */
+    /** The cameras must draw objects where the shader looks for them. */
+    private void checkCameras(float tolerance) {
+        int found = 0;
+        for (int i = 0; i < 500; i++) {
+            Vector3f point = randomPoint();
+            float[] texel = findTexel(point);
+            if (texel == null) {
+                continue;
+            }
+            found++;
+            Camera camera = cameras[(int) (texel[0] / 128f) + (int) (texel[1] / 128f) * 32];
+            Vector3f screen = camera.getScreenCoordinates(point);
+            float inTexels = 0.05f + tolerance / FastMath.pow(2f, texel[2] - 10f);
+            assertEquals(texel[0], screen.x, inTexels, "x of " + point);
+            assertEquals(texel[1], screen.y, inTexels, "y of " + point);
+            Vector4f range = tiles.data[texel[3] < 0f ? 17 : 16];
+            assertEquals(cascades.direction.dot(point.subtract(view.getLocation())) * range.z + range.y, screen.z,
+                    1e-5f + tolerance * range.z, "depth of " + point);
+        }
+        assertTrue(found > 400, "only " + found + " points have tiles");
+    }
+
     @Test
     void camerasMatchTheShader() {
         for (float away : new float[]{0f, 3000f}) {
             view.setLocation(new Vector3f(away, 3f, -away * 0.7f));
-            List<Camera> cameras = new ArrayList<>();
-            for (int i = 0; i < 90; i++) {
-                renderFrame();
-                cameras.addAll(rendered);
-            }
-            int found = 0;
-            for (int i = 0; i < 500; i++) {
-                Vector3f point = randomPoint();
-                float[] texel = findTexel(point);
-                if (texel == null) {
-                    continue;
-                }
-                found++;
-                Camera last = null;
-                for (Camera camera : cameras) {
-                    if ((int) (camera.getViewPortLeft() * 32f) == (int) (texel[0] / 128f)
-                            && (int) (camera.getViewPortBottom() * 32f) == (int) (texel[1] / 128f)) {
-                        last = camera;
-                    }
-                }
-                assertTrue(last != null, "never rendered");
-                Vector3f screen = last.getScreenCoordinates(point);
-                // Numbers of the camera have a limited precision far away.
-                float tolerance = 0.05f + away * 1e-6f / FastMath.pow(2f, texel[2] - 10f);
-                assertEquals(texel[0], screen.x, tolerance, "x of " + point);
-                assertEquals(texel[1], screen.y, tolerance, "y of " + point);
-                assertTrue(screen.z > 0f && screen.z < 1f, "depth " + screen.z);
-            }
-            assertTrue(found > 400, "only " + found + " points have tiles");
+            renderFrames(90);
+            // Numbers of the camera have a limited precision far away.
+            checkCameras(away * 1e-6f);
         }
     }
 
@@ -195,8 +212,7 @@ class SunShadowTilesTest {
             renderFrame();
             count += rendered.size();
         }
-        // Points are random, so a few places are seen for the first time.
-        assertTrue(count < 50, "still rendering: " + count);
+        assertEquals(0, count, "still rendering");
     }
 
     /** Only the tiles around an object change with it. */
@@ -209,6 +225,83 @@ class SunShadowTilesTest {
         renderFrame();
         assertTrue(withBox > 0, "the box is missing");
         assertTrue(rendered.size() < all / 2, "rendered " + rendered.size() + " of " + all);
+    }
+
+    /** Counts tiles that appear, and those that shaders use less than in the frame before. */
+    private int[] countChanges(int frames) {
+        int appeared = 0;
+        int faded = 0;
+        float[] last = tiles.table.data.clone();
+        for (int i = 0; i < frames; i++) {
+            renderFrame();
+            for (int k = 0; k < last.length; k++) {
+                float before = Math.abs(last[k]);
+                float now = Math.abs(tiles.table.data[k]);
+                appeared += before == 0f && now > 0f ? 1 : 0;
+                faded += now % 1f < before % 1f - 0.01f ? 1 : 0;
+            }
+            last = tiles.table.data.clone();
+        }
+        return new int[]{appeared, faded};
+    }
+
+    /** The most important tiles stay, and the others stay away as long as the objects move. */
+    @Test
+    void tilesDoNotPulseAroundObjectsThatMove() {
+        renderFrames(100);
+        int all = tiles.getPlacedCount();
+        for (int i = 0; i < 60; i++) {
+            movers.add(new Geometry("mover " + i, box.getMesh()));
+        }
+        renderFrame();
+        assertTrue(rendered.size() > 60, "only " + rendered.size() + " tiles change");
+        renderFrames(60);
+        for (int i = 0; i < 4; i++) {
+            int[] changes = countChanges(30);
+            assertEquals(0, changes[0], "tiles come back");
+            assertEquals(0, changes[1], "tiles fade");
+            assertEquals(32, rendered.size());
+        }
+        movers.clear();
+        renderFrames(100);
+        assertTrue(tiles.getPlacedCount() > all * 0.95f, "tiles: " + tiles.getPlacedCount() + " of " + all);
+    }
+
+    /** Depths must not change with the direction of the camera, or all tiles would be lost at once. */
+    @Test
+    void turningTheCameraKeepsTilesWithALowSun() {
+        sun.set(-0.8f, -0.5f, -0.3f).normalizeLocal();
+        renderFrames(100);
+        for (int i = 0; i < 6; i++) {
+            turn = FastMath.PI - turn;
+            view.lookAtDirection(new Vector3f(FastMath.sin(turn), -0.1f, -FastMath.cos(turn)), Vector3f.UNIT_Y);
+            for (int k = 0; k < 30; k++) {
+                renderFrame();
+                // Only those that come into view. More would mean that all others are outdated.
+                assertTrue(rendered.size() <= 48, "rendered after turn " + i + ": " + rendered.size());
+            }
+        }
+    }
+
+    /** A new range of depths must not take away the tiles that wait for it. */
+    @Test
+    void tilesStayWhileTheRangeOfDepthsChanges() {
+        renderFrames(100);
+        int all = tiles.getPlacedCount();
+        for (int i = 0; i < 2; i++) {
+            // Something high above, closer to the sun than all before.
+            boxPlace.set(sun.mult(-6000f * (i + 1)));
+            boxState++;
+            int count = 0;
+            for (int k = 0; k < 30; k++) {
+                int[] changes = countChanges(1);
+                assertEquals(0, changes[1], "tiles fade in frame " + k);
+                count += rendered.size();
+            }
+            assertTrue(count >= all, "rendered " + count + " of " + all);
+            assertEquals(0, rendered.size());
+        }
+        checkCameras(0.002f);
     }
 
     /** All tiles must be there at once after a step, and none while the sun moves all the time. */

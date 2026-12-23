@@ -140,8 +140,9 @@ final class ShadowCasters {
             return;
         }
         boolean bounded = measure(bound);
+        boolean inReach = tiles != null && (!bounded || tiles.isInReach(x, y, z, extentX, extentY, extentZ));
         // The largest cascade contains the others.
-        if (bounded && !touches(cascades.count - 1)) {
+        if (bounded && !inReach && !touches(cascades.count - 1)) {
             return;
         }
         if (spatial instanceof Node) {
@@ -153,37 +154,32 @@ final class ShadowCasters {
             Geometry geometry = (Geometry) spatial;
             ShadowMode mode = geometry.getShadowMode();
             if ((mode == ShadowMode.Cast || mode == ShadowMode.CastAndReceive) && !geometry.isGrouped()) {
-                add(geometry, bounded);
+                add(geometry, bounded, inReach);
             }
         }
     }
 
-    private void add(Geometry geometry, boolean bounded) {
+    private void add(Geometry geometry, boolean bounded, boolean inReach) {
         boolean used = false;
         CasterHistory.Entry entry = null;
+        if (inReach) {
+            used = true;
+            entry = observe(geometry);
+            tiles.addCaster(geometry, x, y, bounded ? z - extentZ : Double.POSITIVE_INFINITY,
+                    bounded ? extentX : Double.POSITIVE_INFINITY, bounded ? extentY : Double.POSITIVE_INFINITY,
+                    entry == null ? history.createState() : entry.state);
+        }
         for (int i = 0; i < cascades.count; i++) {
             // Something smaller than half a texel only causes flicker.
-            boolean casts = !bounded || touches(i) && Math.max(extentX, extentY) >= cascades.texelSize[i] * 0.25;
-            if (!casts && tiles == null) {
+            if (bounded && !(touches(i) && Math.max(extentX, extentY) >= cascades.texelSize[i] * 0.25)) {
                 continue;
             }
             if (!used) {
                 used = true;
-                CasterHistory.updateDeformation(geometry, renderManager, viewPort);
-                if (findStill || tiles != null) {
-                    entry = history.update(geometry);
-                }
-                if (bounded) {
-                    nearest = Math.min(nearest, z - extentZ);
-                }
-                if (tiles != null) {
-                    tiles.addCaster(geometry, x, y, bounded ? extentX : Double.POSITIVE_INFINITY,
-                            bounded ? extentY : Double.POSITIVE_INFINITY,
-                            entry == null ? history.createState() : entry.state);
-                }
+                entry = observe(geometry);
             }
-            if (!casts) {
-                continue;
+            if (bounded) {
+                nearest = Math.min(nearest, z - extentZ);
             }
             if (findStill && entry != null && entry.stillFrames >= STILL_FRAMES) {
                 still[i].add(geometry);
@@ -192,6 +188,12 @@ final class ShadowCasters {
                 moving[i].add(geometry);
             }
         }
+    }
+
+    /** Returns what is known about an object, or null if it can change without notice. */
+    private CasterHistory.Entry observe(Geometry geometry) {
+        CasterHistory.updateDeformation(geometry, renderManager, viewPort);
+        return findStill || tiles != null ? history.update(geometry) : null;
     }
 
     /**

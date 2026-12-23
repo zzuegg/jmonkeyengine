@@ -33,7 +33,13 @@ package com.jme3.renderer.framegraph.technique;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
+import com.jme3.asset.DesktopAssetManager;
+import com.jme3.material.Material;
+import com.jme3.material.MaterialDef;
+import com.jme3.material.TechniqueDef;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.VertexBuffer;
@@ -97,5 +103,17 @@ public class CasterHistoryTest {
         mesh.clearBuffer(VertexBuffer.Type.Position);
         mesh.setBuffer(copy);
         assertNotEquals(state, update(first, geometry));
+    }
+
+    /** Such as leaves in the wind. */
+    @Test
+    void objectsThatTheirShaderMovesAlwaysChange() {
+        MaterialDef definition = new MaterialDef(new DesktopAssetManager(), "test");
+        geometry.setMaterial(new Material(definition));
+        first.beginFrame();
+        assertNotNull(first.update(geometry));
+        definition.addTechniqueDef(new TechniqueDef(MotionVectors.TECHNIQUE, 1));
+        first.beginFrame();
+        assertNull(first.update(geometry));
     }
 }

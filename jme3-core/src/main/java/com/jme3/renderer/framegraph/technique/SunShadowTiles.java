@@ -43,7 +43,6 @@ import com.jme3.texture.Texture;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -77,6 +76,8 @@ final class SunShadowTiles {
 
     /** Tiles stay for this many frames after a point has needed them. */
     private static final int KEPT_FRAMES = 70;
+    /** How many of the last pictures to look at again in a frame, after the sun has turned. */
+    private static final int REPLAY = 4;
     /** All visible points of a still picture come within this many frames. */
     private static final int SEARCH_FRAMES = 20;
     /** Tiles are made this much before they are needed, and requested even earlier. */
@@ -107,6 +108,8 @@ final class SunShadowTiles {
         float ratio;
         long ratioFrame;
         long neededFrame;
+        /** Which of the two depth ranges it was rendered with. */
+        int range;
         boolean outdated;
         /** From 0 to 1, how much of the resolution shaders use. */
         float weight;
@@ -118,6 +121,8 @@ final class SunShadowTiles {
         /** Whether it is one of the few busy tiles that are rendered anyway. */
         boolean selected;
         boolean planned;
+        /** Whether another tile has taken its place in the grid, or nobody needs it. */
+        boolean forgotten;
 
         Tile(int level, long x, long y) {
             this.level = level;
@@ -141,12 +146,18 @@ final class SunShadowTiles {
         long seen;
     }
 
-    /** For each level: where the camera is in its tile, and the place of this tile in the table. */
-    final Vector4f[] data = new Vector4f[LEVELS + 1];
+    /**
+     * For each level: where the camera is in its tile, and the place of this tile in the table.
+     * Then the two depth ranges.
+     */
+    final Vector4f[] data = new Vector4f[LEVELS + 2];
     final DataTexture table = new DataTexture(Format.R32F, 1, WINDOW);
     Texture texture;
 
-    private final Map<Long, Tile> tiles = new HashMap<>();
+    /** All that were needed lately, also those that have no place. */
+    private final List<Tile> tiles = new ArrayList<>();
+    /** The same in the order of the table, for each level. */
+    private final Tile[][] grid = new Tile[LEVELS][WINDOW * WINDOW];
     private final List<Tile> placed = new ArrayList<>();
     private final int[] freePlaces = new int[COLUMNS * COLUMNS];
     private int freeCount;
@@ -155,6 +166,9 @@ final class SunShadowTiles {
     private final Vector3f[][] points = new Vector3f[SEARCH_FRAMES][VisiblePoints.COLUMNS * VisiblePoints.ROWS];
     private final int[] pointCounts = new int[SEARCH_FRAMES];
     private int nextPoints;
+    /** The next of the last pictures to look at again, and how many are left. */
+    private int nextReplay;
+    private int replayCount;
     private final Vector3f right = new Vector3f();
     private final Vector3f up = new Vector3f();
     private final Vector3f direction = new Vector3f();
@@ -165,8 +179,18 @@ final class SunShadowTiles {
     private final GeometryList tileCasters = new GeometryList(new OpaqueComparator());
     private final float[] lastTable = new float[WINDOW * WINDOW * LEVELS];
     private float[] ratios = new float[256];
-    private double nearDepth;
-    private double farDepth;
+    /**
+     * When the range of depths has to change, tiles keep the old one until their turn comes to
+     * be rendered again.
+     */
+    private final double[] nearDepth = new double[2];
+    private final double[] farDepth = new double[2];
+    private int range;
+    /** The camera as seen from the light, and the object closest to the sun. */
+    private double viewX;
+    private double viewY;
+    private double viewDepth;
+    private double nearest;
     private float detail = 1f;
     private float pixelSlope;
     private float pixelSize;
@@ -197,12 +221,19 @@ final class SunShadowTiles {
         return placed.size();
     }
 
+    private static int getSlot(long x, long y) {
+        return Math.floorMod(x, WINDOW) + Math.floorMod(y, WINDOW) * WINDOW;
+    }
+
     private static double getTexelSize(int level) {
         return Math.scalb(1.0, level + FINEST);
     }
 
     /** Removes all tiles. */
     private void clear() {
+        for (Tile tile : tiles) {
+            grid[tile.level][getSlot(tile.x, tile.y)] = null;
+        }
         tiles.clear();
         placed.clear();
         freeCount = freePlaces.length;
@@ -217,6 +248,7 @@ final class SunShadowTiles {
         clear();
         casters.clear();
         Arrays.fill(pointCounts, 0);
+        replayCount = 0;
     }
 
     /**
@@ -255,19 +287,30 @@ final class SunShadowTiles {
         } else if (frame - turnedFrame >= STILL_FRAMES) {
             moving = false;
         }
+        viewX = ShadowCascades.dot(right, location.x, location.y, location.z);
+        viewY = ShadowCascades.dot(up, location.x, location.y, location.z);
+        viewDepth = ShadowCascades.dot(direction, location.x, location.y, location.z);
+        nearest = Double.POSITIVE_INFINITY;
         for (int i = 0; i < LEVELS; i++) {
             double size = getTexelSize(i) * INNER;
-            double x = ShadowCascades.dot(right, location.x, location.y, location.z) / size;
-            double y = ShadowCascades.dot(up, location.x, location.y, location.z) / size;
+            double x = viewX / size;
+            double y = viewY / size;
             cameraX[i] = Math.floor(x);
             cameraY[i] = Math.floor(y);
             data[i].set((float) (x - cameraX[i]), (float) (y - cameraY[i]),
                     Math.floorMod((long) cameraX[i], WINDOW), Math.floorMod((long) cameraY[i], WINDOW));
         }
-        if (turned && !moving) {
-            for (int i = 0; i < SEARCH_FRAMES; i++) {
-                require(points[i], pointCounts[i]);
-            }
+        if (turned) {
+            replayCount = SEARCH_FRAMES;
+            nextReplay = nextPoints;
+        }
+        if (moving) {
+            replayCount = 0;
+        }
+        for (int i = 0; i < REPLAY && replayCount > 0; i++, replayCount--) {
+            // The newest one first.
+            nextReplay = (nextReplay + SEARCH_FRAMES - 1) % SEARCH_FRAMES;
+            require(points[nextReplay], pointCounts[nextReplay]);
         }
     }
 
@@ -322,11 +365,16 @@ final class SunShadowTiles {
             if (!isInWindow(level, tileX, tileY)) {
                 continue;
             }
-            long key = (tileX & 0xfffffffL) << 32 | (tileY & 0xfffffffL) << 4 | level;
-            Tile tile = tiles.get(key);
-            if (tile == null) {
+            int slot = getSlot(tileX, tileY);
+            Tile tile = grid[level][slot];
+            if (tile == null || tile.x != tileX || tile.y != tileY) {
+                if (tile != null) {
+                    // The camera has moved away from it.
+                    forget(tile);
+                }
                 tile = new Tile(level, tileX, tileY);
-                tiles.put(key, tile);
+                grid[level][slot] = tile;
+                tiles.add(tile);
             }
             tile.neededFrame = frame;
             float ratio = (float) (2.0 * texelSize / pixel);
@@ -358,16 +406,30 @@ final class SunShadowTiles {
     }
 
     /**
-     * Tells what an object looks like in this frame. All objects that can cast shadows must be
+     * Tests whether an object can cast shadows on something that is close enough to the camera.
+     * This does not depend on where the camera looks, so that tiles stay the same when it turns.
+     *
+     * @param x the center of the bounds as seen from the light
+     */
+    boolean isInReach(double x, double y, double z, double extentX, double extentY, double extentZ) {
+        return !moving && Math.abs(x - viewX) - extentX < distance && Math.abs(y - viewY) - extentY < distance
+                && z - extentZ < viewDepth + distance;
+    }
+
+    /**
+     * Tells what an object looks like in this frame. All objects that {@link #isInReach} must be
      * told in each frame, between {@link #beginFrame} and {@link #endFrame}.
      *
      * @param x the center of the bounds as seen from the light
+     * @param front the smallest depth of the bounds
      * @param state a different number for each object and each of its states
      */
-    void addCaster(Geometry geometry, double x, double y, double extentX, double extentY, long state) {
+    void addCaster(Geometry geometry, double x, double y, double front, double extentX, double extentY,
+            long state) {
         if (moving) {
             return;
         }
+        nearest = Math.min(nearest, front);
         Caster caster = casters.get(geometry);
         boolean isNew = caster == null;
         if (isNew) {
@@ -387,18 +449,57 @@ final class SunShadowTiles {
         }
     }
 
+    /** Marks the tiles that an object casts shadows into. */
     private void markChanged(Caster caster) {
-        for (int i = 0; i < placed.size(); i++) {
-            Tile tile = placed.get(i);
-            tile.changed |= touches(caster, tile);
+        int count = 0;
+        for (int level = LEVELS - 1; level >= 0 && count <= tiles.size(); level--) {
+            count += Math.max(0, getLast(caster.x, caster.extentX, cameraX, level)
+                    - getFirst(caster.x, caster.extentX, cameraX, level) + 1)
+                    * Math.max(0, getLast(caster.y, caster.extentY, cameraY, level)
+                    - getFirst(caster.y, caster.extentY, cameraY, level) + 1);
         }
+        if (count > tiles.size()) {
+            // Large objects cover more places than there are tiles.
+            for (int i = 0; i < tiles.size(); i++) {
+                Tile tile = tiles.get(i);
+                tile.changed |= touches(caster, tile);
+            }
+            return;
+        }
+        for (int level = 0; level < LEVELS; level++) {
+            int lastX = getLast(caster.x, caster.extentX, cameraX, level);
+            int lastY = getLast(caster.y, caster.extentY, cameraY, level);
+            for (int y = getFirst(caster.y, caster.extentY, cameraY, level); y <= lastY; y++) {
+                for (int x = getFirst(caster.x, caster.extentX, cameraX, level); x <= lastX; x++) {
+                    long tileX = (long) cameraX[level] + x;
+                    long tileY = (long) cameraY[level] + y;
+                    Tile tile = grid[level][getSlot(tileX, tileY)];
+                    if (tile != null && tile.x == tileX && tile.y == tileY) {
+                        tile.changed = true;
+                    }
+                }
+            }
+        }
+    }
+
+    /** Returns the first tile that bounds overlap, counted from the camera and inside of the window. */
+    private static int getFirst(double center, double extent, double[] camera, int level) {
+        double texelSize = getTexelSize(level);
+        double first = Math.floor((center - extent - texelSize * BORDER) / (texelSize * INNER)) - camera[level];
+        return (int) Math.max(first, 1 - WINDOW / 2);
+    }
+
+    private static int getLast(double center, double extent, double[] camera, int level) {
+        double texelSize = getTexelSize(level);
+        double last = Math.floor((center + extent + texelSize * BORDER) / (texelSize * INNER)) - camera[level];
+        return (int) Math.min(last, WINDOW / 2 - 1);
     }
 
     private static boolean touches(Caster caster, Tile tile) {
         double texelSize = getTexelSize(tile.level);
         double half = texelSize * SIZE / 2.0;
-        return Math.abs(caster.x - (tile.x + 0.5) * texelSize * INNER) < half + caster.extentX
-                && Math.abs(caster.y - (tile.y + 0.5) * texelSize * INNER) < half + caster.extentY;
+        return Math.abs(caster.x - (tile.x + 0.5) * texelSize * INNER) <= half + caster.extentX
+                && Math.abs(caster.y - (tile.y + 0.5) * texelSize * INNER) <= half + caster.extentY;
     }
 
     /** Decides what to render, after all objects are known. */
@@ -415,54 +516,107 @@ final class SunShadowTiles {
             updateTable();
             return;
         }
-        updateDepthRange();
         forgetUnneeded();
+        int limit = updateDepthRange() ? TURNED_TILES : OUTDATED_TILES;
         updateDetail();
         boolean turned = turnedFrame == frame;
         selectBusy();
         List<Tile> outdated = new ArrayList<>();
         for (Tile tile : placed) {
             tile.outdated |= tile.changed;
-            tile.changed = false;
             if (tile.outdated) {
                 outdated.add(tile);
             }
         }
+        for (Tile tile : tiles) {
+            tile.changed = false;
+        }
         sort(outdated);
         for (int i = 0; i < outdated.size(); i++) {
-            if (i < OUTDATED_TILES) {
+            if (i < limit) {
                 plan(outdated.get(i));
             } else {
                 // It blends in again later.
                 outdated.get(i).weight = 0f;
             }
         }
+        // A few in any case, or it would never end next to objects that move.
+        renewDepthRange(Math.max(limit - outdated.size(), BUSY_TILES));
         placeMissing(turned ? TURNED_TILES : NEW_TILES, turned ? 1f : 1f / BLEND_FRAMES);
         updateTable();
     }
 
-    /** Depths have a wide range that is kept, because all tiles have to be rendered again after a change. */
-    private void updateDepthRange() {
-        double length = cascades.farDepth - cascades.nearDepth;
-        if (cascades.nearDepth < nearDepth || cascades.farDepth > farDepth || farDepth - nearDepth > length * 4.0) {
-            nearDepth = cascades.nearDepth - length * 0.5;
-            farDepth = cascades.farDepth + length * 0.5;
-            for (Tile tile : placed) {
+    /**
+     * Depths have a wide range that is kept, because all tiles have to be rendered again after a
+     * change. It does not depend on where the camera looks.
+     *
+     * @return true if tiles became outdated
+     */
+    private boolean updateDepthRange() {
+        double near = Math.min(nearest, viewDepth - distance);
+        double far = viewDepth + distance;
+        double length = far - near;
+        double oldNear = nearDepth[range];
+        double oldFar = farDepth[range];
+        if (near >= oldNear && far <= oldFar && oldFar - oldNear <= length * 4.0) {
+            return false;
+        }
+        double newNear = near < oldNear ? near - length * 0.5 : oldNear;
+        double newFar = far > oldFar ? far + length * 0.5 : oldFar;
+        if (newFar - newNear > length * 4.0) {
+            newNear = near - length * 0.5;
+            newFar = far + length * 0.5;
+        }
+        // Tiles with the last but one range are lost. So are those that end before what is visible.
+        boolean lost = false;
+        for (Tile tile : placed) {
+            if (tile.range != range || far > oldFar + length * 0.1) {
                 tile.outdated = true;
+                lost = true;
             }
+        }
+        range = 1 - range;
+        nearDepth[range] = newNear;
+        farDepth[range] = newFar;
+        return lost;
+    }
+
+    /** Renders tiles that still have the old depth range. What they show is right until then. */
+    private void renewDepthRange(int limit) {
+        List<Tile> old = new ArrayList<>();
+        for (Tile tile : placed) {
+            if (tile.range != range && !tile.planned && !tile.outdated) {
+                old.add(tile);
+            }
+        }
+        sort(old);
+        for (int i = 0; i < old.size() && i < limit; i++) {
+            plan(old.get(i));
         }
     }
 
     private void forgetUnneeded() {
-        tiles.values().removeIf(tile -> {
-            if (frame - tile.neededFrame <= KEPT_FRAMES && isInWindow(tile.level, tile.x, tile.y)) {
-                return false;
+        for (int i = 0; i < tiles.size(); i++) {
+            Tile tile = tiles.get(i);
+            if (!tile.forgotten && (frame - tile.neededFrame > KEPT_FRAMES
+                    || !isInWindow(tile.level, tile.x, tile.y))) {
+                forget(tile);
             }
-            if (tile.place >= 0) {
-                release(tile);
-            }
-            return true;
-        });
+        }
+        tiles.removeIf(tile -> tile.forgotten);
+    }
+
+    private void forget(Tile tile) {
+        if (tile.place >= 0) {
+            release(tile);
+        }
+        tile.forgotten = true;
+        grid[tile.level][getSlot(tile.x, tile.y)] = null;
+    }
+
+    /** Tests whether the screen needs the resolution of a tile. */
+    private boolean isWanted(Tile tile) {
+        return tile.ratio * detail * EARLY > 1f && frame - tile.neededFrame <= SEARCH_FRAMES;
     }
 
     /** Lowers the resolution until all needed tiles fit into the texture. */
@@ -471,7 +625,7 @@ final class SunShadowTiles {
         if (ratios.length < tiles.size()) {
             ratios = new float[tiles.size() * 2];
         }
-        for (Tile tile : tiles.values()) {
+        for (Tile tile : tiles) {
             if (frame - tile.neededFrame <= SEARCH_FRAMES) {
                 ratios[count++] = tile.ratio;
             }
@@ -489,18 +643,19 @@ final class SunShadowTiles {
     /** Decides which of the tiles that change all the time stay, and blends tiles in and out. */
     private void selectBusy() {
         List<Tile> candidates = new ArrayList<>();
-        for (Tile tile : placed) {
+        // Those without a place too. Otherwise they would come back and leave again and again.
+        for (Tile tile : tiles) {
             tile.changes = tile.changed ? Math.min(tile.changes + CALM_FRAMES / BUSY_FRAMES, CALM_FRAMES)
                     : Math.max(tile.changes - 1, 0);
             tile.busy = tile.changes == CALM_FRAMES || tile.busy && tile.changes > 0;
-            if (tile.busy) {
+            if (tile.busy && (tile.place >= 0 || isWanted(tile))) {
                 candidates.add(tile);
             } else {
                 tile.selected = false;
             }
         }
         // The factor keeps tiles from taking turns.
-        candidates.sort(Comparator.comparingDouble(tile -> -tile.getPriority(frame) * (tile.selected ? 1.5f : 1f)));
+        candidates.sort(Comparator.comparingDouble(tile -> -tile.ratio * (tile.selected ? 1.5f : 1f)));
         for (int i = 0; i < candidates.size(); i++) {
             candidates.get(i).selected = i < BUSY_TILES;
         }
@@ -524,6 +679,7 @@ final class SunShadowTiles {
     private void plan(Tile tile) {
         tile.outdated = false;
         tile.planned = true;
+        tile.range = range;
         planned++;
     }
 
@@ -538,16 +694,9 @@ final class SunShadowTiles {
     /** Finds places for the most important tiles that have none yet. */
     private void placeMissing(int limit, float weight) {
         List<Tile> missing = new ArrayList<>();
-        for (Tile tile : tiles.values()) {
-            if (tile.place < 0) {
-                if (tile.changes > 0) {
-                    // Without a place nobody sees its changes, so this is only a pause.
-                    tile.changes--;
-                    tile.busy &= tile.changes > 0;
-                }
-                if (!tile.busy && tile.ratio * detail * EARLY > 1f && frame - tile.neededFrame <= SEARCH_FRAMES) {
-                    missing.add(tile);
-                }
+        for (Tile tile : tiles) {
+            if (tile.place < 0 && (!tile.busy || tile.selected) && isWanted(tile)) {
+                missing.add(tile);
             }
         }
         if (missing.isEmpty()) {
@@ -583,8 +732,9 @@ final class SunShadowTiles {
             if (tile.weight > 0f) {
                 int column = Math.floorMod(tile.x, WINDOW);
                 int row = Math.floorMod(tile.y, WINDOW) + tile.level * WINDOW;
-                // The fraction is the weight.
-                table.data[column + row * WINDOW] = tile.place + 1f + tile.weight * 0.99f;
+                // The fraction is the weight, the sign the depth range.
+                float value = tile.place + 1f + tile.weight * 0.99f;
+                table.data[column + row * WINDOW] = tile.range == 0 ? value : -value;
             }
         }
         if (!uploaded || !Arrays.equals(table.data, lastTable)) {
@@ -592,10 +742,12 @@ final class SunShadowTiles {
             System.arraycopy(table.data, 0, lastTable, 0, lastTable.length);
             uploaded = true;
         }
-        double depthScale = 1.0 / Math.max(farDepth - nearDepth, 1e-6);
-        double depth = ShadowCascades.dot(direction, location.x, location.y, location.z);
-        data[LEVELS].set(placed.isEmpty() ? 0f : 1f / detail, (float) ((depth - nearDepth) * depthScale),
-                (float) depthScale, (float) ((farDepth - nearDepth) * 1.2e-7));
+        for (int i = 0; i < 2; i++) {
+            double depthScale = 1.0 / Math.max(farDepth[i] - nearDepth[i], 1e-6);
+            data[LEVELS + i].set(placed.isEmpty() ? 0f : 1f / detail,
+                    (float) ((viewDepth - nearDepth[i]) * depthScale), (float) depthScale,
+                    (float) ((farDepth[i] - nearDepth[i]) * 1.2e-7));
+        }
     }
 
     /** Renders the tiles that are outdated. */
@@ -630,12 +782,12 @@ final class SunShadowTiles {
         float bottom = (float) (tile.place / COLUMNS) / COLUMNS;
         camera.setViewPort(left, left + 1f / COLUMNS, bottom, bottom + 1f / COLUMNS);
         float half = (float) (texelSize * SIZE / 2.0);
-        camera.setFrustum(0f, (float) (farDepth - nearDepth), -half, half, half, -half);
+        camera.setFrustum(0f, (float) (farDepth[tile.range] - nearDepth[tile.range]), -half, half, half, -half);
         camera.setRotation(cascades.cameras[0].getRotation());
         camera.setLocation(new Vector3f(
-                (float) (right.x * x + up.x * y + direction.x * nearDepth),
-                (float) (right.y * x + up.y * y + direction.y * nearDepth),
-                (float) (right.z * x + up.z * y + direction.z * nearDepth)));
+                (float) (right.x * x + up.x * y + direction.x * nearDepth[tile.range]),
+                (float) (right.y * x + up.y * y + direction.y * nearDepth[tile.range]),
+                (float) (right.z * x + up.z * y + direction.z * nearDepth[tile.range])));
     }
 
     void dispose() {

@@ -348,8 +348,9 @@ public class CascadedSunShadows extends RenderTechnique {
      * the shadow maps a little coarser.
      * <p>
      * An object counts as static when its transform, mesh and material have been the same
-     * for a while. Animated and instanced objects never do. Objects that are only moved by
-     * their vertex shader are not recognized, so do not use this with them. If you change the
+     * for a while. Animated and instanced objects never do. Objects that are moved by
+     * their vertex shader neither, if their material definition has a technique named
+     * {@value MotionVectors#TECHNIQUE}. Without it they are not recognized. If you change the
      * parameters of a material that decide its shape, such as its alpha map, call
      * {@link #refreshStaticObjects()}. Also call it after changing the vertices of a mesh
      * that several view ports show, or while the view port of these shadows was off.
@@ -399,6 +400,12 @@ public class CascadedSunShadows extends RenderTechnique {
      * step, all of these parts are rendered again. While the sun moves all the time, there are
      * only the coarser maps. The same holds for objects that change in every frame, except for
      * the most important ones.
+     * <p>
+     * What an object looks like is kept, as with {@link #setCachingStaticObjects}. So the same
+     * rules apply: objects that are moved by their vertex shader need a technique named
+     * {@value MotionVectors#TECHNIQUE} in their material definition, and after a change of a
+     * material parameter that decides the shape, such as an alpha map, call
+     * {@link #refreshStaticObjects()}.
      * <p>
      * It takes another texture of 64 MB for each view port, and some more time per pixel. Only
      * what is in {@link FrameKeys#SHADOW_MASK} gets finer, so it needs deferred lighting. It also
@@ -547,6 +554,9 @@ public class CascadedSunShadows extends RenderTechnique {
         if (view.finer != null) {
             view.finer.dispose();
             view.finer = null;
+        }
+        if (view.reader != null) {
+            view.reader.close();
         }
     }
 

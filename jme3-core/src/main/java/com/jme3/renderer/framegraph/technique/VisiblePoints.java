@@ -80,6 +80,14 @@ final class VisiblePoints {
             return true;
         }
 
+        /** Gives the buffers back. The next {@link #observe} creates new ones. */
+        void close() {
+            if (pixels != null) {
+                readers.remove(this);
+                dispose();
+            }
+        }
+
         private void dispose() {
             pixels.dispose();
             pixels = null;

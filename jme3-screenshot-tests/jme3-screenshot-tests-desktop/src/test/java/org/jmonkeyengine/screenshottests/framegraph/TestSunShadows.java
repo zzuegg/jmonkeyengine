@@ -745,6 +745,51 @@ class TestSunShadows {
         assertEquals(0.0, getDifference(frames.get(2), frames.get(3)), "kept parts differ from new ones");
     }
 
+    /** With a low sun, both the objects and the depths differ a lot between the two views. */
+    @Test
+    void finerPartsStayWhenTheCameraTurnsBack() throws Exception {
+        int pause = 20;
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        int[] most = {0};
+        for (int i = 0; i < SETTLE + 6 * pause; i++) {
+            int turn = Math.max(0, i - SETTLE) / pause;
+            boolean known = i > SETTLE + 3 * pause;
+            steps.add(app -> {
+                camera.setRotation(new Quaternion().fromAngles(0.35f, turn % 2 == 0 ? FastMath.PI : 0f, 0f));
+                if (known) {
+                    most[0] = Math.max(most[0], shadows.getRenderedTiles());
+                }
+            });
+        }
+        List<HdrRenderer.Frame> frames = new ArrayList<>();
+        int[] next = {0};
+        HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            setUpHighObjects(app);
+            sun.setDirection(new Vector3f(-0.3f, -0.55f, -0.8f).normalizeLocal());
+            for (int i = 0; i < 40; i++) {
+                // Around the camera, also where only one of the views has shadows.
+                add(app, new Box(1f, 6f, 1f), ColorRGBA.White, FastMath.sin(i) * (20f + i * 4f), 6f,
+                        FastMath.cos(i) * (20f + i * 4f));
+            }
+            graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
+            shadows.setTiled(true);
+        }, steps, frame -> {
+            int index = next[0]++ - SETTLE - 4 * pause;
+            // The first ones after the camera is back, and the last one before it turns away again.
+            if (index >= 0 && index < 4 || index == pause - 1) {
+                frames.add(frame);
+            }
+        });
+        System.out.printf("measure turning back: at most %d parts rendered%n", most[0]);
+        assertTrue(most[0] <= 48, "all parts were rendered again: " + most[0]);
+        HdrRenderer.Frame settled = frames.get(frames.size() - 1);
+        for (int i = 0; i < frames.size() - 1; i++) {
+            double difference = getDifference(frames.get(i), settled);
+            System.out.printf("measure turning back: frame %d differs by %.6f%n", i, difference);
+            assertTrue(difference < 1e-4, "shadows change after turning back: " + difference);
+        }
+    }
+
     /** Static objects from the cache must give exactly the same picture as drawing them. */
     @Test
     void cachedObjectsHaveTheSameShadows() throws Exception {

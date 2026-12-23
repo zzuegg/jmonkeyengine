@@ -13,16 +13,18 @@
 uniform sampler2D m_SunTileMap;
 /*
  * For each level a square of 64x64 texels, one for each tile near the camera, on top of each
- * other. The number of its place in the map plus 1, or 0. The fraction is its weight.
+ * other. The number of its place in the map plus 1, or 0. The fraction is its weight. It is
+ * negative if the tile has the second range of depths.
  */
 uniform sampler2D m_SunTileTable;
 /*
  * 0 to 15: for each level, where the camera is in its tile, from 0 to 1, and the texel of
  *    this tile in the table
- * 16: how many times larger than a pixel texels can be, or 0 if there are no tiles, depth
- *    at the camera, depth per world unit, how far depths can be wrong in world units
+ * 16, 17: how many times larger than a pixel texels can be, or 0 if there are no tiles. Then for
+ *    each range of depths: depth at the camera, depth per world unit, how far depths can be
+ *    wrong in world units
  */
-uniform vec4 m_SunTileData[17];
+uniform vec4 m_SunTileData[18];
 
 // These must match SunShadowTiles.java.
 const int SUN_TILE_SIZE = 128;
@@ -112,6 +114,7 @@ struct SunShadowTiles_Tiles {
     int first;                    // the finest level
     vec2 position;                // of the point from the camera, as seen from the light
     int places[SUN_TILE_CHAIN];   // or -1
+    int ranges[SUN_TILE_CHAIN];   // of the depths
     int cascade;
 };
 
@@ -133,9 +136,10 @@ SunShadowTiles_Map SunShadowTiles_getFinest(SunShadowTiles_Tiles tiles, SunShado
             map.center = fract(tiles.position / (texelSize * SUN_TILE_INNER) + m_SunTileData[level].xy)
                     * SUN_TILE_INNER + SUN_TILE_BORDER;
             map.texelSize = texelSize;
-            map.depth = receiver.position.z * m_SunTileData[SUN_TILE_LEVELS].z + m_SunTileData[SUN_TILE_LEVELS].y;
-            map.depthScale = m_SunTileData[SUN_TILE_LEVELS].z;
-            map.bias = receiver.bias + texelSize * slope + m_SunTileData[SUN_TILE_LEVELS].w;
+            vec4 range = m_SunTileData[SUN_TILE_LEVELS + tiles.ranges[i]];
+            map.depth = receiver.position.z * range.z + range.y;
+            map.depthScale = range.z;
+            map.bias = receiver.bias + texelSize * slope + range.w;
             return map;
         }
     }
@@ -182,6 +186,7 @@ float SunShadowTiles_getLight(vec3 fromCamera, vec3 normal, float error) {
     bool found = false;
     for (int i = SUN_TILE_CHAIN - 1; i >= 0; i--) {
         tiles.places[i] = -1;
+        tiles.ranges[i] = 0;
         int level = tiles.first + i;
         float texelSize = exp2(float(level + SUN_TILE_FINEST));
         float gain = cascadeTexelSize / texelSize;
@@ -194,6 +199,10 @@ float SunShadowTiles_getLight(vec3 fromCamera, vec3 normal, float error) {
         }
         tile = (tile + ivec2(m_SunTileData[level].zw) + SUN_TILE_WINDOW) % SUN_TILE_WINDOW;
         float value = texelFetch(m_SunTileTable, tile + ivec2(0, level * SUN_TILE_WINDOW), 0).r;
+        if (value < 0.0) {
+            tiles.ranges[i] = 1;
+            value = -value;
+        }
         if (value >= 1.0) {
             float weight = min(fract(value) / 0.98, 1.0) * min((gain - SUN_TILE_MIN_GAIN) * 2.5, 1.0);
             tiles.places[i] = int(value) - 1;

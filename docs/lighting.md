@@ -139,6 +139,10 @@ where the screen shows something. It is meant for a sun that stands still or mov
 apart. While the sun moves all the time, you get the same shadows as without it. It needs `DeferredLighting` and 64 MB
 more memory for each view port.
 
+The parts are kept as long as nothing in them changes. Materials that move vertices in their shader, such as leaves in
+the wind, need a technique named `MotionVectors`, or their shadows stand still. After you change the alpha map of a
+material, call `shadows.refreshStaticObjects()`.
+
 ### Lights with a size
 
 An `AreaLight` is a rectangle, a disk, a ball or a tube. Its reflections have its shape, and light near it is soft. Use it
