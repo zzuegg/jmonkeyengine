@@ -11,12 +11,19 @@ uniform vec3 g_CameraPosition;
 uniform float g_Time;
 varying vec3 wPosition;
 
+#ifdef SCENE_SURFACE
+    // Lava lights up what is close to it much more than its color in the picture tells, which has to stay low
+    #define LIGHT 4.0
+#else
+    #define LIGHT 1.0
+#endif
+
 // The color of hot rock, from dull red to nearly white.
 // Kept below the brightness at which tone mapping bleaches colors.
 vec3 glow(float heat){
     vec3 c = mix(vec3(0.10, 0.004, 0.0), vec3(0.62, 0.045, 0.004), smoothstep(0.05, 0.42, heat));
     c = mix(c, vec3(1.15, 0.24, 0.012), smoothstep(0.38, 0.66, heat));
-    return mix(c, vec3(1.7, 0.80, 0.12), smoothstep(0.66, 0.95, heat));
+    return mix(c, vec3(1.7, 0.80, 0.12), smoothstep(0.66, 0.95, heat)) * LIGHT;
 }
 
 void main(){
