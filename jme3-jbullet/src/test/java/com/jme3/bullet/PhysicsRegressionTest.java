@@ -33,6 +33,7 @@ package com.jme3.bullet;
 
 import com.jme3.asset.DesktopAssetManager;
 import com.jme3.bullet.collision.shapes.BoxCollisionShape;
+import com.jme3.bullet.collision.shapes.SphereCollisionShape;
 import com.jme3.bullet.joints.PhysicsJoint;
 import com.jme3.bullet.joints.Point2PointJoint;
 import com.jme3.bullet.joints.SixDofJoint;
@@ -165,6 +166,18 @@ public class PhysicsRegressionTest {
 
         joint.setCollisionBetweenLinkedBodys(false);
         Assertions.assertFalse(copy(joint).isCollisionBetweenLinkedBodys());
+    }
+
+    /**
+     * Rigid bodies used to become solid again when loaded.
+     */
+    @Test
+    public void testContactResponse() {
+        PhysicsRigidBody body = new PhysicsRigidBody(new SphereCollisionShape(1f), 1f);
+        Assertions.assertTrue(copy(body).isContactResponse());
+
+        body.setContactResponse(false);
+        Assertions.assertFalse(copy(body).isContactResponse());
     }
 
     /**

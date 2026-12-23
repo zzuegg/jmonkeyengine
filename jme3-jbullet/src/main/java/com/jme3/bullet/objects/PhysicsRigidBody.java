@@ -689,6 +689,7 @@ public class PhysicsRigidBody extends PhysicsCollisionObject {
         capsule.write(getRestitution(), "restitution", 0);
         capsule.write(getAngularFactor(), "angularFactor", 1);
         capsule.write(kinematic, "kinematic", false);
+        capsule.write(isContactResponse(), "contactResponse", true);
 
         capsule.write(constructionInfo.linearDamping, "linearDamping", 0);
         capsule.write(constructionInfo.angularDamping, "angularDamping", 0);
