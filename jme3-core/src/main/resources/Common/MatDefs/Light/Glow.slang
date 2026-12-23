@@ -54,7 +54,7 @@ VertexOutput vertexMain(VertexInput input, VertexTransform transform) {
     output.pointSize = m_PointSize;
 #endif
 #ifdef HAS_GLOWMAP
-    output.varyings.texCoord = input.inTexCoord;
+    output.varyings.texCoord = transform.getTexCoord(position, input.inTexCoord);
 #endif
     return output;
 }
