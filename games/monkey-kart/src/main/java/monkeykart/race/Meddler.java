@@ -1,0 +1,196 @@
+package monkeykart.race;
+
+import com.jme3.math.Vector3f;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Random;
+import monkeykart.track.Surface;
+import monkeykart.track.Track;
+
+/**
+ * A race that its last driver changes. Shortly after the start, and each time that the leader begins a lap, whoever is last
+ * gets three cards. A light moves over them, and the item button takes the one it is on. The card then counts for everybody
+ * until the next one is played.
+ */
+public final class Meddler {
+
+    /** What can happen to the race. */
+    public enum Card {
+        RAIN("Rain", "Slippery road, and drifts charge faster"),
+        MOON("Moon jumps", "Everybody is as light as on the moon"),
+        PEELS("Banana rain", "Peels fall from the sky"),
+        BUMPERS("Bumpers", "Karts bounce off each other"),
+        HOT_ROAD("Hot road", "Every boost lasts twice as long"),
+        LANTERNS("Bright lanterns", "Lanterns fill three times as fast"),
+        TOPSY("Upside down", "The leader gets the best items");
+
+        public final String label;
+        public final String words;
+
+        Card(String label, String words) {
+            this.label = label;
+            this.words = words;
+        }
+    }
+
+    /** How many cards there are to choose from. */
+    public static final int HAND = 3;
+    /** The first cards come so long after the start. */
+    private static final float FIRST = 2f;
+    /** How long the light stays on a card. */
+    private static final float TURN = 0.9f;
+    /** After this time the card counts that the light is on. */
+    public static final float PATIENCE = 7f;
+    /** An item that is used just now must not play a card. */
+    private static final float LOCKED = 0.4f;
+    private static final float PEEL_SPACING = 45f;
+
+    static final float RAIN_GRIP = 0.42f;
+    static final float RAIN_CHARGE = 1.45f;
+    static final float MOON_WEIGHT = 0.55f;
+    static final float HOT_BOOST = 2f;
+    static final float BRIGHT_LIGHT = 3f;
+
+    private final Race race;
+    private final Random random;
+    private final List<Card> hand = new ArrayList<>();
+    private Kart chooser;
+    private Card active;
+    private float age;
+    /** When a computer driver takes a card. */
+    private float decision;
+    private int stage;
+
+    Meddler(Race race, long seed) {
+        this.race = race;
+        random = new Random(seed);
+    }
+
+    /** @return who chooses now, or null */
+    public Kart chooser() {
+        return chooser;
+    }
+
+    /** @return the cards to choose from, or none */
+    public List<Card> hand() {
+        return Collections.unmodifiableList(hand);
+    }
+
+    /** @return the number of the card that the light is on */
+    public int pointer() {
+        return (int) (age / TURN) % HAND;
+    }
+
+    /** @return seconds until the card counts by itself */
+    public float timeLeft() {
+        return Math.max(0f, PATIENCE - age);
+    }
+
+    /** @return the card that counts now, or null */
+    public Card active() {
+        return active;
+    }
+
+    void step(float dt) {
+        if (chooser == null) {
+            if (stage < race.stage() && race.clock() > FIRST && !race.isOver()) {
+                deal();
+            }
+            return;
+        }
+        age += dt;
+        if (age >= PATIENCE || race.isComputer(chooser) && age >= decision) {
+            play(hand.get(Math.min(HAND - 1, pointer())));
+        }
+    }
+
+    private void deal() {
+        stage = race.stage();
+        for (int i = race.karts().size() - 1; i >= 0 && chooser == null; i--) {
+            Kart kart = race.standings().get(i);
+            chooser = kart.finished ? null : kart;
+        }
+        if (chooser == null) {
+            return;
+        }
+        List<Card> cards = new ArrayList<>(List.of(Card.values()));
+        cards.remove(active);
+        Collections.shuffle(cards, random);
+        hand.addAll(cards.subList(0, HAND));
+        age = 0f;
+        decision = 1.5f + 4f * random.nextFloat();
+        race.emit(RaceEvent.Type.CARDS_DEALT, chooser, null, chooser.position, HAND);
+    }
+
+    /**
+     * Lets the item button play a card.
+     *
+     * @return whether the kart chooses now, and can't use its item
+     */
+    boolean control(Kart kart) {
+        if (kart != chooser) {
+            return false;
+        }
+        if (kart.input.useItem && age > LOCKED) {
+            play(hand.get(pointer()));
+        }
+        return true;
+    }
+
+    /** Makes a card count from now on. */
+    public void play(Card card) {
+        Kart meddler = chooser == null ? race.standings().get(race.standings().size() - 1) : chooser;
+        chooser = null;
+        hand.clear();
+        active = card;
+        race.emit(RaceEvent.Type.CARD_PLAYED, meddler, null, meddler.position, card.ordinal());
+        if (card == Card.PEELS) {
+            dropPeels(meddler);
+        }
+    }
+
+    /** Ends what counts now, and the choice. */
+    void playNothing() {
+        chooser = null;
+        hand.clear();
+        active = null;
+    }
+
+    private void dropPeels(Kart owner) {
+        Track track = race.track();
+        for (float distance = PEEL_SPACING; distance < track.length() - 20f; distance += PEEL_SPACING) {
+            float side = (random.nextFloat() * 2f - 1f) * (track.halfWidth(distance) - 1.2f);
+            if (!track.isGap(distance) && track.tileAt(distance, side) == null
+                    && race.surface(distance, side, Float.MAX_VALUE) != Surface.NONE) {
+                Vector3f place = new Vector3f();
+                track.point(distance, side, place);
+                place.y = track.roadHeight(distance, side) + 14f + 8f * random.nextFloat();
+                race.drop(owner, place, distance);
+            }
+        }
+    }
+
+    /** @return the share of the grip that is left */
+    float grip() {
+        return active == Card.RAIN ? RAIN_GRIP : 1f;
+    }
+
+    /** @return how strongly everything falls */
+    float weight() {
+        return active == Card.MOON ? MOON_WEIGHT : 1f;
+    }
+
+    /** @return how fast drifts charge */
+    float charge() {
+        return active == Card.RAIN ? RAIN_CHARGE : 1f;
+    }
+
+    float boost() {
+        return active == Card.HOT_ROAD ? HOT_BOOST : 1f;
+    }
+
+    float light() {
+        return active == Card.LANTERNS ? BRIGHT_LIGHT : 1f;
+    }
+}
