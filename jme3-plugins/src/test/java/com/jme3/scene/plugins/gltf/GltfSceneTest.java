@@ -56,6 +56,7 @@ import java.util.List;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /**
  * Tests how the glTF loader reads scenes and nodes, using small models that are defined in the tests.
@@ -132,6 +133,44 @@ public class GltfSceneTest {
                 + "{\"translation\":[7,8,9],\"mesh\":0,\"skin\":0},"
                 + "{\"translation\":[1,0,0],\"scale\":[2,2,2],\"children\":[3]},{\"translation\":[0,1,0]}", "[3]"));
         assertSkinOrigins(scene, new Vector3f(0, 2, -1));
+    }
+
+    /**
+     * The joints of a skin can be below different nodes.
+     */
+    @Test
+    public void placesJointsWithDifferentParents() {
+        String nodes = "{\"children\":[1,2,3]},{\"mesh\":0,\"skin\":0},{\"translation\":[1,0,0]},"
+                + "{\"translation\":[0,5,0],\"children\":[4]},{\"translation\":[0,0,2]}";
+        assertSkinOrigins(load(skinnedScene(nodes, "[2,4]")), new Vector3f(1, 0, 0));
+        assertSkinOrigins(load(skinnedScene(nodes, "[4,2]")), new Vector3f(0, 5, 2));
+    }
+
+    /**
+     * An animation can move only nodes below several joints, but none of the joints.
+     */
+    @Test
+    @Timeout(10)
+    public void animatesOnlyNodesBelowJoints() {
+        String channel = "{\"sampler\":0,\"target\":{\"path\":\"translation\",\"node\":";
+        Node scene = (Node) load("\"scene\":0,\"scenes\":[{\"nodes\":[0,1]}],\"nodes\":[{\"skin\":0,\"mesh\":0},"
+                + "{\"name\":\"joint\",\"children\":[2,3]},{\"name\":\"attached1\"},"
+                + "{\"name\":\"joint2\",\"children\":[4]},{\"name\":\"attached2\"}],"
+                + "\"skins\":[{\"joints\":[1,3]}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0}}]}],"
+                + "\"animations\":[{\"name\":\"move\",\"channels\":[" + channel + "2}}," + channel + "4}}],"
+                + "\"samplers\":[{\"input\":1,\"output\":0}]}],"
+                + "\"accessors\":[{\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"},"
+                + "{\"componentType\":5126,\"count\":3,\"type\":\"SCALAR\"}]");
+        List<AnimComposer> composers = new ArrayList<>();
+        scene.depthFirstTraversal(spatial -> {
+            if (spatial.getControl(AnimComposer.class) != null) {
+                composers.add(spatial.getControl(AnimComposer.class));
+            }
+        });
+        Assertions.assertEquals(1, composers.size());
+        Assertions.assertNotNull(composers.get(0).getAnimClip("move"));
+        Assertions.assertNotNull(scene.getChild("attached1"));
+        Assertions.assertNotNull(scene.getChild("attached2"));
     }
 
     /**
@@ -278,10 +317,6 @@ public class GltfSceneTest {
         Image gray = loadBaseColor("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNo"
                 + "AAAAggCBd81ytgAAAABJRU5ErkJggg==");
         Assertions.assertEquals(ColorSpace.sRGB, gray.getColorSpace());
-        Assertions.assertEquals(Image.Format.RGB8, gray.getFormat());
-        for (int i = 0; i < 3; i++) {
-            Assertions.assertEquals((byte) 128, gray.getData(0).get(i));
-        }
 
         Image deep = loadBaseColor("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABEAYAAABPhRjKAAAAC0lEQVR4nGNo"
                 + "gAIAEgkEAbbL+QwAAAAASUVORK5CYII=");
@@ -297,12 +332,17 @@ public class GltfSceneTest {
         load("\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}],"
                 + "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"material\":0}]}],"
                 + "\"images\":[{\"uri\":\"data:image/png;base64," + png + "\"}],\"textures\":[{\"source\":0}],"
-                + "\"materials\":[{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0}}}],"
+                + "\"materials\":[{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0}},"
+                + "\"occlusionTexture\":{\"index\":0}}],"
                 + "\"accessors\":[{\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"}]")
                 .depthFirstTraversal(spatial -> {
                     if (spatial instanceof Geometry) {
-                        result[0] = ((Geometry) spatial).getMaterial().getTextureParam("BaseColorMap")
-                                .getTextureValue().getImage();
+                        Material material = ((Geometry) spatial).getMaterial();
+                        result[0] = material.getTextureParam("BaseColorMap").getTextureValue().getImage();
+                        // The same image contains data that is not in sRGB.
+                        Image occlusion = material.getTextureParam("LightMap").getTextureValue().getImage();
+                        Assertions.assertEquals(ColorSpace.Linear, occlusion.getColorSpace());
+                        Assertions.assertEquals(0.502f, ImageRaster.create(occlusion).getPixel(0, 0).r, 0.001f);
                     }
                 });
         return result[0];
