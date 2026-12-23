@@ -123,13 +123,29 @@ public class Joint implements Savable, JmeCloneable, HasLocalTransform {
      */
     public final void updateModelTransforms() {
         jointModelTransform.updateModelTransform(localTransform, parent);
-        updateAttachNode();
+        if (attachedNode != null) {
+            updateAttachments(getModelTransform());
+        }
     }
 
     /**
-     * Update the local transform of the attachments node.
+     * Tests whether this joint has an attachments node.
+     *
+     * @return true if there is one, otherwise false
+     * @see SkinningControl#getAttachmentsNode(String)
      */
-    private void updateAttachNode() {
+    public boolean hasAttachments() {
+        return attachedNode != null;
+    }
+
+    /**
+     * Moves the attachments node, if there is one, to where it belongs for a
+     * model transform that something else computed. This joint keeps its own.
+     *
+     * @param modelTransform the transform of the joint in the space of the
+     * armature (not null, unaffected)
+     */
+    public void updateAttachments(Transform modelTransform) {
         if (attachedNode == null) {
             return;
         }
@@ -141,11 +157,11 @@ public class Joint implements Savable, JmeCloneable, HasLocalTransform {
              * The animated meshes are in the same coordinate system as the
              * attachments node: no further transforms are needed.
              */
-            attachedNode.setLocalTransform(getModelTransform());
+            attachedNode.setLocalTransform(modelTransform);
 
         } else {
             Spatial loopSpatial = targetGeometry;
-            Transform combined = getModelTransform().clone();
+            Transform combined = modelTransform.clone();
             /*
              * Climb the scene graph applying local transforms until the
              * attachments node's parent is reached.

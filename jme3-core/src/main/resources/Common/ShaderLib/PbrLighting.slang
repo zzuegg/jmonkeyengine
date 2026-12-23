@@ -22,9 +22,6 @@ import Common.ShaderLib.LightProbes;
 #define SUN_EXPOSURE
 #endif
 
-// Lights that do not fit into one pass are added in more passes. Emission and
-// indirect light belong to the first one.
-uniform bool g_IsFirstLightPass;
 #ifdef SPECULAR_AA_SCREEN_SPACE_VARIANCE
 uniform float m_SpecularAASigma;
 #endif
