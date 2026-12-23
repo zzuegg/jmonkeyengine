@@ -37,6 +37,7 @@ import com.jme3.light.Light;
 import com.jme3.light.LightList;
 import com.jme3.light.LightProbe;
 import com.jme3.material.Material;
+import com.jme3.math.ColorRGBA;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
@@ -54,6 +55,7 @@ import com.jme3.renderer.framegraph.SunShadows;
 import com.jme3.renderer.framegraph.TextureDesc;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Geometry;
+import com.jme3.texture.Image.Format;
 import java.util.List;
 
 /**
@@ -89,6 +91,7 @@ public class DeferredLighting extends RenderTechnique {
     /** Used if no other technique fills a G-buffer. */
     private final GBufferObjects ownObjects = new GBufferObjects();
     private boolean usesOwnObjects;
+    private GBufferObjects objects;
     private LightClusters clusters;
     /** For objects that are not in the G-buffer. */
     private ClusteredLights forwardLights;
@@ -114,7 +117,8 @@ public class DeferredLighting extends RenderTechnique {
         if (usesOwnObjects) {
             ownObjects.update(viewPort, renderManager);
         }
-        forwardLights.update(viewPort, renderManager);
+        // Not known before the graph was built. Then all objects are looked at.
+        forwardLights.update(viewPort, renderManager, objects == null ? null : objects.negate());
     }
 
     @Override
@@ -131,6 +135,7 @@ public class DeferredLighting extends RenderTechnique {
     @Override
     protected void build(FrameGraphBuilder builder) {
         GBufferObjects objects = builder.get(FrameKeys.GBUFFER_OBJECTS);
+        this.objects = objects;
         FrameTexture depth = builder.get(FrameKeys.SCENE_DEPTH);
         FrameTexture color = builder.createTexture("SceneColor",
                 TextureDesc.screen(builder.getColorFormat()));
@@ -138,6 +143,7 @@ public class DeferredLighting extends RenderTechnique {
         FramePass pass = builder.addPass("Deferred lighting")
                 .write(color, builder.getClearColor())
                 .fullscreen(material)
+                .param("AmbientSpecular", builder.isNeeded(FrameKeys.AMBIENT_SPECULAR))
                 .texture("GBufferColor", builder.get(FrameKeys.GBUFFER_COLOR))
                 .texture("Normals", builder.get(FrameKeys.NORMALS))
                 .texture("GBufferMaterial", builder.get(FrameKeys.GBUFFER_MATERIAL))
@@ -155,6 +161,12 @@ public class DeferredLighting extends RenderTechnique {
         Light[] shadowLights = shadowMask == null ? null : builder.get(FrameKeys.SHADOW_LIGHTS);
         if (shadowMask != null) {
             pass.texture("ShadowMask", shadowMask);
+        }
+        if (builder.isNeeded(FrameKeys.AMBIENT_SPECULAR)) {
+            FrameTexture specular = builder.createTexture("AmbientSpecular",
+                    TextureDesc.screen(Format.RGBA16F).withLinearFilter(false));
+            pass.write(specular, new ColorRGBA(0f, 0f, 0f, 0f));
+            builder.publish(FrameKeys.AMBIENT_SPECULAR, specular);
         }
         LampShadowMaps lampShadows = builder.find(FrameKeys.LAMP_SHADOWS);
         if (lampShadows != null) {
@@ -203,6 +215,7 @@ public class DeferredLighting extends RenderTechnique {
         clusters = null;
         forwardLights.cleanup();
         forwardLights = null;
+        objects = null;
         material = null;
     }
 }

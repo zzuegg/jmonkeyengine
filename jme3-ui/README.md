@@ -21,7 +21,8 @@ ui.getScreen().add(new Label("Hello").addClass("title"), start);
 | `com.jme3.ui.event` | Events, `Interaction` for any spatial, `UiAction` with shortcuts |
 | `com.jme3.ui.style` | Style sheets and properties |
 | `com.jme3.ui.widget` | Buttons, text fields, lists, trees, tables, menus, windows, tabs... |
-| `com.jme3.ui.chart` | Charts and a performance panel |
+| `com.jme3.ui.game` | Radial menu, inventory, markers over the world, map, subtitles, key settings |
+| `com.jme3.ui.chart` | Charts, heat maps and frame profiles |
 | `com.jme3.ui.editor` | Docking, properties, assets, timelines, node graphs, undo, 3D views and gizmos |
 | `com.jme3.ui.font` | Fonts from `.ttf` and `.otf` files, sharp at any size |
 
@@ -72,16 +73,36 @@ Interaction.of(door)
   text fields, for games whose keys must keep working.
 * `UiInput.setPointerRay` replaces the mouse with a ray, for example of a VR controller.
 
+## Games
+
+| To do this | Use |
+|---|---|
+| Choose one of a few things quickly, also with a stick | `RadialMenu` |
+| Carry and sort things | `ItemGrid` |
+| Show names and goals above things in the world | `WorldMarkers` |
+| Show where the player is | `Minimap` |
+| Show what is said | `Subtitles` |
+| Let the player change keys | `KeyField`, and `KeyCap` to show one |
+| Type with a gamepad | `OnScreenKeyboard` |
+
 ## Editors
 
 | To do this | Use |
 |---|---|
 | Panels that the user arranges, also in windows | `DockPane`, whose layout is saved as text |
 | Show and change a scene | `SceneView`, `SceneSelector`, `TransformGizmo`, `ViewGizmo` |
+| Fly through a scene | `SceneView`: hold the right button and use W A S D, Q and E |
+| Try the game's own 3D panels and clickable objects | `SceneView.setInput`, with the input of their `UiContext` |
+| Edit scripts and shaders | `CodeEditor` with a `Syntax`; `mark` shows messages of a compiler |
+| Take only sensible values | `TextInput.setCheck`, `NumberField` (which also calculates), `RangeSlider`, `TagField`, `Dropdown.setSearchable` |
 | Share what is selected | `Selection` |
 | Show and reorder the scene graph | `TreeView` with a `SceneMover` |
 | Change properties of one or several objects | `PropertyPanel` |
 | Choose assets | `AssetLibrary`, `AssetBrowser`, `AssetField` |
+| Edit many things of the same kind | `Table`, whose columns can be moved, hidden, pinned and edited |
+| Connect things | `NodeGraph` |
+| Show numbers | `Chart`, `PieChart`, `HeatMap` |
+| Find out why a frame is slow | `PerformancePanel`, `ProfilePanel` |
 | Animate | `Timeline`, `Curve` with `CurveEditor`, `Gradient` with `GradientField` |
 | Undo | `History`, which all of these take |
 | Ask, tell and choose files | `MessageBox`, `Notifications`, `StatusBar`, `FileDialog` |

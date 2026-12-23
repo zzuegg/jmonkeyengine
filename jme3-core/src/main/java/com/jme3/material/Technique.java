@@ -106,7 +106,10 @@ public final class Technique {
         paramDefines.clear();
         for (int i = 0; i < paramMap.size(); i++) {
             MatParam param = paramMap.getValue(i);
-            notifyParamChanged(param.getName(), param.getVarType(), param.getValue());
+            int defineId = def.getShaderParamDefineId(param);
+            if (defineId != TechniqueDef.NO_DEFINE) {
+                def.setParamDefine(paramDefines, defineId, param.getVarType(), param.getValue());
+            }
         }
     }
 
@@ -115,8 +118,8 @@ public final class Technique {
             if (!override.isEnabled()) {
                 continue;
             }
-            Integer defineId = def.getShaderParamDefineId(override.name);
-            if (defineId != null) {
+            int defineId = def.getShaderParamDefineId(override);
+            if (defineId != TechniqueDef.NO_DEFINE) {
                 if (def.getDefineIdType(defineId) == override.type) {
                     def.setParamDefine(defineList, defineId, override.type, override.value);
                 }

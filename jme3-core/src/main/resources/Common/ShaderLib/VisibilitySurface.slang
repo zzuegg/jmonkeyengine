@@ -11,6 +11,12 @@
  * VisibilityMaterial (Int). The technique defines EXPLICIT_GRADIENTS by
  * VisibilityTexture. It names defines RASTER_ONLY_... for parameters that it
  * doesn't support, and objects that use one are drawn as usual.
+ *
+ * Holes are already cut out where the technique runs. They are where the alpha
+ * of the parameters BaseColor and BaseColorMap, and of the vertices with
+ * UseVertexColor, is less than AlphaDiscardThreshold. If a material calculates
+ * its opacity in another way, it needs the define RASTER_ONLY_ALPHA for
+ * AlphaDiscardThreshold.
  */
 module VisibilitySurface;
 

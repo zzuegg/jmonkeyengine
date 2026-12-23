@@ -32,6 +32,7 @@
 package com.jme3.ui;
 
 import com.jme3.asset.AssetManager;
+import com.jme3.asset.DesktopAssetManager;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.ViewPort;
@@ -47,6 +48,12 @@ import java.util.List;
  * person: with a mouse and a keyboard, but without a window.
  */
 public class TestPanel {
+
+    /**
+     * For all tests that don't add own files. The engine keeps every asset
+     * manager until its thread ends, so one for each test fills the memory.
+     */
+    public static final AssetManager ASSETS = new DesktopAssetManager(true);
 
     private final int height;
     private final UiRoot root;

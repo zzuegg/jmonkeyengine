@@ -13,6 +13,8 @@ MaterialDef Deferred Lighting {
         Texture2D BentNormals
         Texture2D ShadowMask
         Texture2D LampShadowMap -LINEAR
+        // Also writes the light that is reflected from light probes
+        Boolean AmbientSpecular
 
         // Written by LightClusters
         Texture2D ClusterLights -LINEAR
@@ -40,6 +42,7 @@ MaterialDef Deferred Lighting {
             BENT_NORMALS : BentNormals
             SHADOW_MASK : ShadowMask
             LAMP_SHADOWS : LampShadowMap
+            AMBIENT_SPECULAR : AmbientSpecular
         }
     }
 }

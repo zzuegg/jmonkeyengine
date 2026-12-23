@@ -8,6 +8,12 @@ public final class RaceEvent {
         COUNTDOWN, GO, HOP, LAND, DRIFT_LEVEL, BOOST, WALL_HIT, KART_HIT, SPIN_OUT, SHIELD_BROKEN,
         BOX_TAKEN, ITEM_READY, ITEM_USED, BOUNCE, FELL, RESCUED, LAP, FINISH, SLOWED,
         MANGO_TAKEN, CLOSE_CALL, ABILITY_READY, ABILITY_USED, ABILITY_ENDED, ABILITY_REFUSED, GADGET_USED, ROBBED,
+        /** A crab flies off, or another creature is stunned. */
+        CREATURE_KNOCKED,
+        SNAPVINE_AIMS,
+        /** By a snapvine, which ate the item if there is one. */
+        BITTEN,
+        GOURD_DROPPED, GOURD_BURST,
         /** The leader began a lap, which changes some tracks. */
         STAGE
     }

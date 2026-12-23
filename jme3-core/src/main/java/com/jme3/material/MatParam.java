@@ -47,6 +47,7 @@ import com.jme3.math.Quaternion;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.math.Vector4f;
+import com.jme3.shader.UniformName;
 import com.jme3.shader.VarType;
 import com.jme3.texture.Texture;
 import com.jme3.texture.Texture.WrapMode;
@@ -64,6 +65,7 @@ public class MatParam implements Savable, Cloneable {
     protected String prefixedName;
     protected Object value;
     protected boolean typeCheck = true;
+    private UniformName uniformName;
 
     /**
      * Create a new material parameter. For internal use only.
@@ -142,10 +144,23 @@ public class MatParam implements Savable, Cloneable {
     }
 
     /**
+     * Returns the prefixed name in the form that is fast to look up.
+     *
+     * @return the pre-existing instance (not null)
+     */
+    UniformName getUniformName() {
+        if (uniformName == null) {
+            uniformName = UniformName.of(prefixedName);
+        }
+        return uniformName;
+    }
+
+    /**
      * Used internally
      * @param name
      */
     void setName(String name) {
+        this.uniformName = null;
         this.name = name;
         this.prefixedName = "m_" + name;
     }

@@ -9,6 +9,8 @@
 layout(location = 0) out vec4 outSignal;
 /** How many frames the signal was averaged over. */
 layout(location = 1) out vec4 outLength;
+/** What the surroundings looked like in the last few frames. */
+layout(location = 2) out vec4 outRecent;
 
 in vec2 texCoord;
 
@@ -17,20 +19,27 @@ uniform sampler2D m_Surface;
 uniform sampler2D m_PreviousSurface;
 uniform sampler2D m_PreviousSignal;
 uniform sampler2D m_PreviousLength;
+uniform sampler2D m_PreviousRecent;
 uniform sampler2D m_Depth;
-#ifdef HAS_VELOCITY
 uniform sampler2D m_Velocity;
-#endif
 uniform mat4 m_InverseViewProjection;
-uniform mat4 m_PreviousViewProjection;
 uniform vec3 m_PreviousLocation;
 uniform vec3 m_PreviousForward;
 uniform bool m_HistoryValid;
+/** Shift of the previous picture minus that of this one. */
+uniform vec2 m_JitterChange;
 uniform float m_MaxLength;
 
 const int RADIUS = 3;
-/** By how many standard deviations the surroundings may change before the history is dropped. */
-const float NOISE_LIMIT = 1.5;
+/*
+ * By how many standard deviations the surroundings may change before the history starts to count
+ * less, and when it is dropped. If these are close together, neighbors decide differently, which
+ * leaves streaks behind moving objects.
+ */
+const vec2 SUDDEN_LIMIT = vec2(2.0, 3.5);
+const vec2 RECENT_LIMIT = vec2(1.0, 4.0);
+/** How much the newest frame counts in the recent average. */
+const float RECENT = 0.4;
 
 /**
  * Reads the history with a Catmull-Rom filter. Reading it with a linear one would blur it a
@@ -60,12 +69,13 @@ vec4 readSharp(vec2 place, vec2 size) {
 
 /** Reads the history between four pixels, leaving out those that show another surface. */
 bool readHistory(vec2 place, ivec2 size, float expectedDistance, vec3 normal, out vec4 signal,
-        out float frames) {
+        out float frames, out vec4 recent) {
     vec2 corner = place * vec2(size) - 0.5;
     ivec2 base = ivec2(floor(corner));
     vec2 blend = corner - vec2(base);
     signal = vec4(0.0);
     frames = 0.0;
+    recent = vec4(0.0);
     float sum = 0.0;
     for (int i = 0; i < 4; i++) {
         ivec2 offset = ivec2(i & 1, i >> 1);
@@ -82,6 +92,7 @@ bool readHistory(vec2 place, ivec2 size, float expectedDistance, vec3 normal, ou
         float weight = w.x * w.y;
         signal += weight * texelFetch(m_PreviousSignal, q, 0);
         frames += weight * texelFetch(m_PreviousLength, q, 0).r;
+        recent += weight * texelFetch(m_PreviousRecent, q, 0);
         sum += weight;
     }
     if (sum < 0.01) {
@@ -89,10 +100,27 @@ bool readHistory(vec2 place, ivec2 size, float expectedDistance, vec3 normal, ou
     }
     signal /= sum;
     frames /= sum;
+    recent /= sum;
     if (sum > 0.999) {
         signal = readSharp(place, vec2(size));
     }
     return true;
+}
+
+/**
+ * Compares two averages.
+ *
+ * @param variance how much noise the first one still has, compared with a single value
+ * @param limits the numbers of standard deviations that give 0 and 1
+ * @return 0 if only noise makes them different, 1 if something has changed for sure
+ */
+float findChange(vec4 now, vec4 before, float variance, vec2 limits) {
+    // Values between 0 and 1 vary the most if all of them are 0 or 1, so the mean gives a
+    // limit. Even if all of them agree, a few in a hundred may still be different.
+    vec4 middle = clamp(0.5 * (now + before), 0.0, 1.0);
+    vec4 noise = sqrt((middle * (1.0 - middle) + 0.005) * variance);
+    vec4 excess = clamp((abs(now - before) / noise - limits.x) / (limits.y - limits.x), 0.0, 1.0);
+    return max(max(excess.x, excess.y), max(excess.z, excess.w));
 }
 
 void main() {
@@ -102,6 +130,7 @@ void main() {
     vec4 surface = texelFetch(m_Surface, pixel, 0);
     outSignal = current;
     outLength = vec4(0.0);
+    outRecent = current;
     if (surface.x <= 0.0) {
         return;
     }
@@ -111,12 +140,7 @@ void main() {
     vec4 world = m_InverseViewProjection * vec4(texCoord * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
     world.xyz /= world.w;
     float expectedDistance = dot(world.xyz - m_PreviousLocation, m_PreviousForward);
-#ifdef HAS_VELOCITY
-    vec2 place = texCoord - texelFetch(m_Velocity, pixel, 0).rg;
-#else
-    vec4 clip = m_PreviousViewProjection * vec4(world.xyz, 1.0);
-    vec2 place = clip.xy / clip.w * 0.5 + 0.5;
-#endif
+    vec2 place = texCoord - texelFetch(m_Velocity, pixel, 0).rg + m_JitterChange;
 
     // What the surroundings look like now, and what they looked like in the history. Both
     // cover the same surface, so they differ only by noise unless something has changed.
@@ -139,16 +163,19 @@ void main() {
 
     vec4 history;
     float frames;
+    vec4 recent;
+    outRecent = mean;
     if (m_HistoryValid && expectedDistance > 0.0
-            && readHistory(place, size, expectedDistance, normal, history, frames)) {
-        // Values between 0 and 1 vary the most if all of them are 0 or 1, so the mean gives a
-        // limit. Even if all of them agree, a few in a hundred may still be different.
-        vec4 middle = clamp(0.5 * (mean + oldMean), 0.0, 1.0);
-        vec4 noise = sqrt((middle * (1.0 - middle) + 0.25 / count) / count);
-        vec4 excess = clamp(abs(mean - oldMean) / (NOISE_LIMIT * noise) - 1.0, 0.0, 1.0);
-        float stale = max(max(excess.x, excess.y), max(excess.z, excess.w));
-        vec4 margin = sqrt(max(mean * (1.0 - mean), 0.0)) + 2.0 / (count + 2.0);
-        history = clamp(history, mean - margin, mean + margin);
+            && readHistory(place, size, expectedDistance, normal, history, frames, recent)) {
+        // A large change shows at once, and a small one after a few frames. One frame alone
+        // would often look like a small change by chance.
+        float sudden = findChange(mean, oldMean, 1.0 / count, SUDDEN_LIMIT);
+        float newest = max(max(RECENT, 1.0 / (frames + 1.0)), sudden);
+        recent = mix(recent, mean, newest);
+        outRecent = recent;
+        float stale = max(sudden, findChange(recent, oldMean, newest / (2.0 - newest) / count, RECENT_LIMIT));
+        vec4 margin = sqrt(max(recent * (1.0 - recent), 0.0)) + 2.0 / (count + 2.0);
+        history = clamp(history, recent - margin, recent + margin);
         // What has changed needs new values soon.
         frames = min(frames, m_MaxLength) * (1.0 - stale) + 1.0;
         outLength = vec4(frames);

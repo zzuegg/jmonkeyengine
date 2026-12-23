@@ -16,6 +16,9 @@
 #import "Common/ShaderLib/module/pbrlighting/PBRLightingUtils.glsllib"
 
 uniform vec3 g_CameraPosition;
+#ifdef EXCLUDED_DECAL_LAYERS
+    uniform int m_ExcludedDecalLayers;
+#endif
 
 void main() {
     vec3 viewDirection = normalize(g_CameraPosition - PBRLightingUtils_getWorldPosition());
@@ -48,5 +51,8 @@ void main() {
         alpha = Specular_Anti_Aliasing(surface.normal, surface.normal, alpha, sigma, kappa);
     #endif
     result.roughness = sqrt(clamp(alpha, 0.0, 1.0));
+    #ifdef EXCLUDED_DECAL_LAYERS
+        result.excludedDecalLayers = float(m_ExcludedDecalLayers);
+    #endif
     GBuffer_write(result);
 }

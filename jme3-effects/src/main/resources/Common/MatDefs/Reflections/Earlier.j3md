@@ -1,0 +1,22 @@
+MaterialDef Earlier Reflections {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Color
+        Texture2D AmbientSpecular
+        Texture2D PreviousChange
+        Texture2D PreviousSurface
+        Texture2D Velocity
+        Boolean HistoryValid
+        Vector2 JitterChange
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Reflections/Earlier.frag
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+        }
+    }
+}

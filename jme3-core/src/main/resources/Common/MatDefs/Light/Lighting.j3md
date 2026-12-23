@@ -3,6 +3,9 @@ MaterialDef Phong Lighting {
     MaterialParameters {
         Int BoundDrawBuffer
 
+        // The layers of decals that do not reach the object, one bit each. Set by DecalLayers.
+        Int ExcludedDecalLayers
+
         // Compute vertex lighting in the shader
         // For better performance
         Boolean VertexLighting
@@ -355,6 +358,38 @@ MaterialDef Phong Lighting {
             FOG_EXPSQ : ExpSqFog
 
             SUN_SHADOWS : SunShadowMap
+        }
+    }
+
+    // Draws which layers of decals the object does not receive.
+    Technique DecalMask {
+
+        VertexShader   GLSL310 GLSL300 GLSL150 : Common/MatDefs/Decal/DecalMask.vert
+        FragmentShader GLSL310 GLSL300 GLSL150 : Common/MatDefs/Decal/DecalMask.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldViewMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            EXCLUDED_DECAL_LAYERS : ExcludedDecalLayers
+            DIFFUSEMAP : DiffuseMap
+            DISCARD_ALPHA : AlphaDiscardThreshold
+            VERTEX_COLOR : UseVertexColor
+            MATERIAL_COLORS : UseMaterialColors
+            ALPHAMAP : AlphaMap
+            NUM_BONES : NumberOfBones
+            INSTANCING : UseInstancing
+            JOINT_PALETTE : JointPalette
+            JOINT_PALETTE_MAP : JointPaletteMap
+            BAKED_JOINTS : BakedJoints
+            BAKED_JOINTS_MAP : BakedJointsMap
+            NUM_MORPH_TARGETS : NumberOfMorphTargets
+            NUM_TARGETS_BUFFERS : NumberOfTargetsBuffers
         }
     }
 

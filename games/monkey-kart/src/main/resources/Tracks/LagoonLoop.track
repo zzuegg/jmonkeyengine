@@ -81,6 +81,14 @@
     {"at": 0.79, "count": 6, "from": -0.75, "to": -0.4},
     {"at": 0.92, "count": 6, "from": 0.4, "to": -0.6}
   ],
+  "creatures": [
+    {"kind": "crab", "sideRoad": 1, "at": 0.3, "count": 3, "spacing": 22, "range": 0.85, "fromLap": 2},
+    {"kind": "crab", "at": 0.68, "count": 2, "spacing": 16, "range": 0.8},
+    {"kind": "snapvine", "at": 0.262, "side": -1.12},
+    {"kind": "snapvine", "at": 0.838, "side": 1.12},
+    {"kind": "snapvine", "sideRoad": 2, "at": 0.7, "side": -1.2, "fromLap": 3},
+    {"kind": "toucan", "at": 0.93, "range": 75}
+  ],
   "scenery": [
     {"model": "Models/Scenery/Tree.glb", "count": 90, "minDistance": 9, "maxDistance": 75, "minScale": 0.8, "maxScale": 1.5, "seed": 9},
     {"model": "Models/Scenery/Palm.glb", "count": 170, "minDistance": 3.5, "maxDistance": 50, "minScale": 0.8, "maxScale": 1.35, "seed": 3},
