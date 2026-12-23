@@ -70,14 +70,12 @@ final class FieldBuilder {
         field = new float[width * height * 4];
     }
 
-    byte[] build() {
+    void build(byte[] pixels) {
         measure();
         correct();
-        byte[] pixels = new byte[field.length];
         for (int i = 0; i < pixels.length; i++) {
             pixels[i] = (byte) (field[i] * 255 + 0.5f);
         }
-        return pixels;
     }
 
     private float encode(double distance) {

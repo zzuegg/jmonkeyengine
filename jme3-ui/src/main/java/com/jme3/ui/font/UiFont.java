@@ -111,4 +111,10 @@ public interface UiFont {
      * @return the texture (linear color space, bilinear filter, no mipmaps)
      */
     Texture2D getPage(int page);
+
+    /**
+     * Puts glyphs that were drawn in the background into the atlas. Call this
+     * once per frame from the render thread. It costs nothing when there are none.
+     */
+    void update();
 }

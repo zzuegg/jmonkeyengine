@@ -31,10 +31,16 @@
  */
 package com.jme3.ui.font.msdf;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * The picture of a glyph as a multi-channel signed distance field. Rows run
  * from the bottom to the top. Red, green and blue hold the median-coded shape,
  * and alpha holds the plain signed distance.
+ *
+ * <p>Size and position are known at once. The texels are empty until
+ * {@link #draw()} is called, which takes longer and may happen on any thread.
  */
 public final class DistanceField {
 
@@ -43,13 +49,53 @@ public final class DistanceField {
     private final int left;
     private final int bottom;
     private final byte[] pixels;
+    private final double range;
+    private List<Edge> source;
+    private int[] contourEnds;
 
-    DistanceField(int width, int height, int left, int bottom, byte[] pixels) {
-        this.width = width;
-        this.height = height;
-        this.left = left;
-        this.bottom = bottom;
-        this.pixels = pixels;
+    DistanceField(List<Edge> source, int[] contourEnds, double range) {
+        this.source = source;
+        this.contourEnds = contourEnds;
+        this.range = range;
+        double minX = Double.POSITIVE_INFINITY;
+        double minY = Double.POSITIVE_INFINITY;
+        double maxX = Double.NEGATIVE_INFINITY;
+        double maxY = Double.NEGATIVE_INFINITY;
+        for (Edge edge : source) {
+            minX = Math.min(minX, edge.minX);
+            minY = Math.min(minY, edge.minY);
+            maxX = Math.max(maxX, edge.maxX);
+            maxY = Math.max(maxY, edge.maxY);
+        }
+        double padding = range / 2 + 0.5;
+        left = (int) Math.floor(minX - padding);
+        bottom = (int) Math.floor(minY - padding);
+        width = (int) Math.ceil(maxX + padding) - left;
+        height = (int) Math.ceil(maxY + padding) - bottom;
+        pixels = new byte[width * height * 4];
+    }
+
+    /**
+     * Fills in the texels, if that has not been done yet.
+     *
+     * @return false if the outline encloses nothing, so that the picture stays empty
+     */
+    public boolean draw() {
+        if (source == null) {
+            return true;
+        }
+        FillTest fill = new FillTest(source);
+        List<List<Edge>> contours = new ShapeResolver(source, contourEnds).resolve(fill);
+        source = null;
+        contourEnds = null;
+        if (contours.isEmpty()) {
+            return false;
+        }
+        EdgeColoring.apply(contours);
+        List<Edge> boundary = new ArrayList<>();
+        contours.forEach(boundary::addAll);
+        new FieldBuilder(boundary, fill, range, left, bottom, width, height).build(pixels);
+        return true;
     }
 
     /**

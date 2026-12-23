@@ -37,6 +37,8 @@ import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
 import java.io.IOException;
+import java.util.Arrays;
+import java.util.Objects;
 
 /**
  * Loads a {@link UiFont} with other atlas settings than the usual ones:
@@ -58,6 +60,9 @@ public class UiFontKey extends AssetKey<UiFont> {
     private int atlasEmSize = DEFAULT_EM_SIZE;
     private int distanceRange = DEFAULT_RANGE;
     private int pageSize = DEFAULT_PAGE_SIZE;
+    private String[] fallbacks = {};
+    private String atlasName;
+    private boolean backgroundLoading;
 
     /**
      * Creates a key for a font file.
@@ -141,18 +146,82 @@ public class UiFontKey extends AssetKey<UiFont> {
         this.pageSize = pageSize;
     }
 
+    /**
+     * Returns the fonts that provide the characters that the main font lacks.
+     *
+     * @return a copy of the asset paths
+     */
+    public String[] getFallbacks() {
+        return fallbacks.clone();
+    }
+
+    /**
+     * Sets the fonts that provide the characters that the main font lacks. The
+     * first one that has a character is used. Their glyphs share the atlas of the
+     * main font, and the main font alone decides the line height.
+     *
+     * @param fallbacks the asset paths of the fonts, in order (default=none)
+     */
+    public void setFallbacks(String... fallbacks) {
+        this.fallbacks = fallbacks.clone();
+    }
+
+    /**
+     * Returns the asset with glyphs that are already drawn.
+     *
+     * @return the asset path, or null if there is none
+     */
+    public String getAtlasName() {
+        return atlasName;
+    }
+
+    /**
+     * Sets an asset with glyphs that are already drawn, as written by
+     * {@link ScalableFont#saveAtlas(java.io.OutputStream)}. It saves time at
+     * startup. Glyphs that are not in it are drawn as usual, and it is ignored if
+     * it is missing or was made with other settings.
+     *
+     * @param atlasName the asset path, or null for none (default=null)
+     */
+    public void setAtlasName(String atlasName) {
+        this.atlasName = atlasName;
+    }
+
+    /**
+     * Tells whether new glyphs are drawn by other threads.
+     *
+     * @return true if they are
+     */
+    public boolean isBackgroundLoading() {
+        return backgroundLoading;
+    }
+
+    /**
+     * Sets whether new glyphs are drawn by other threads. Their size is known at
+     * once, but they appear some frames later, so that text with many new
+     * characters does not hold up a frame. This needs {@link UiFont#update()}.
+     *
+     * @param backgroundLoading true to use other threads (default=false)
+     */
+    public void setBackgroundLoading(boolean backgroundLoading) {
+        this.backgroundLoading = backgroundLoading;
+    }
+
     @Override
     public boolean equals(Object other) {
         if (!(other instanceof UiFontKey) || !super.equals(other)) {
             return false;
         }
         UiFontKey key = (UiFontKey) other;
-        return atlasEmSize == key.atlasEmSize && distanceRange == key.distanceRange && pageSize == key.pageSize;
+        return atlasEmSize == key.atlasEmSize && distanceRange == key.distanceRange && pageSize == key.pageSize
+                && backgroundLoading == key.backgroundLoading && Arrays.equals(fallbacks, key.fallbacks)
+                && Objects.equals(atlasName, key.atlasName);
     }
 
     @Override
     public int hashCode() {
-        return ((super.hashCode() * 31 + atlasEmSize) * 31 + distanceRange) * 31 + pageSize;
+        return Objects.hash(super.hashCode(), atlasEmSize, distanceRange, pageSize, backgroundLoading,
+                Arrays.hashCode(fallbacks), atlasName);
     }
 
     @Override
@@ -162,6 +231,9 @@ public class UiFontKey extends AssetKey<UiFont> {
         capsule.write(atlasEmSize, "atlasEmSize", DEFAULT_EM_SIZE);
         capsule.write(distanceRange, "distanceRange", DEFAULT_RANGE);
         capsule.write(pageSize, "pageSize", DEFAULT_PAGE_SIZE);
+        capsule.write(fallbacks, "fallbacks", new String[0]);
+        capsule.write(atlasName, "atlasName", null);
+        capsule.write(backgroundLoading, "backgroundLoading", false);
     }
 
     @Override
@@ -171,5 +243,8 @@ public class UiFontKey extends AssetKey<UiFont> {
         atlasEmSize = capsule.readInt("atlasEmSize", DEFAULT_EM_SIZE);
         distanceRange = capsule.readInt("distanceRange", DEFAULT_RANGE);
         pageSize = capsule.readInt("pageSize", DEFAULT_PAGE_SIZE);
+        fallbacks = capsule.readStringArray("fallbacks", new String[0]);
+        atlasName = capsule.readString("atlasName", null);
+        backgroundLoading = capsule.readBoolean("backgroundLoading", false);
     }
 }

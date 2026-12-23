@@ -34,24 +34,55 @@ package com.jme3.ui.font.plugins;
 import com.jme3.asset.AssetInfo;
 import com.jme3.asset.AssetKey;
 import com.jme3.asset.AssetLoader;
+import com.jme3.asset.AssetManager;
 import com.jme3.ui.font.ScalableFont;
 import com.jme3.ui.font.UiFontKey;
 import com.jme3.ui.font.outline.FontFile;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
- * Loads TrueType fonts (.ttf) as {@link com.jme3.ui.font.UiFont}.
+ * Loads TrueType and OpenType fonts (.ttf, .otf) as {@link com.jme3.ui.font.UiFont}.
  */
 public class TrueTypeLoader implements AssetLoader {
+
+    private static final Logger logger = Logger.getLogger(TrueTypeLoader.class.getName());
 
     @Override
     public Object load(AssetInfo assetInfo) throws IOException {
         AssetKey<?> key = assetInfo.getKey();
         UiFontKey fontKey = key instanceof UiFontKey ? (UiFontKey) key : new UiFontKey(key.getName());
+        FontFile file;
         try (InputStream in = assetInfo.openStream()) {
-            return new ScalableFont(fontKey, new FontFile(readAll(in)));
+            file = new FontFile(readAll(in));
+        }
+        AssetManager manager = assetInfo.getManager();
+        String[] names = fontKey.getFallbacks();
+        FontFile[] fallbacks = new FontFile[names.length];
+        for (int i = 0; i < names.length; i++) {
+            fallbacks[i] = ((ScalableFont) manager.loadAsset(new UiFontKey(names[i]))).getFile();
+        }
+        ScalableFont font = new ScalableFont(fontKey, file, fallbacks);
+        if (fontKey.getAtlasName() != null) {
+            loadAtlas(font, manager, fontKey.getAtlasName());
+        }
+        return font;
+    }
+
+    /** The atlas only saves time, so a font also works if there is something wrong with it. */
+    private static void loadAtlas(ScalableFont font, AssetManager manager, String name) {
+        AssetInfo info = manager.locateAsset(new AssetKey<>(name));
+        if (info == null) {
+            logger.log(Level.WARNING, "Cannot find font atlas {0}", name);
+            return;
+        }
+        try (InputStream in = info.openStream()) {
+            font.loadAtlas(in);
+        } catch (IOException ex) {
+            logger.log(Level.WARNING, "Cannot use font atlas " + name, ex);
         }
     }
 
