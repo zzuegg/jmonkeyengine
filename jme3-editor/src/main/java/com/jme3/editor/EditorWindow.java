@@ -55,6 +55,7 @@ import com.jme3.scene.Spatial;
 import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Cylinder;
 import com.jme3.scene.shape.Sphere;
+import com.jme3.ui.UiElement;
 import com.jme3.ui.UiRoot;
 import com.jme3.ui.UiState;
 import com.jme3.ui.editor.Asset;
@@ -151,6 +152,11 @@ final class EditorWindow {
     private final List<UiAction> needSelection = new ArrayList<>();
     private final GameClasses gameClasses = new GameClasses(getClass().getClassLoader());
     private final AssetFolders folders;
+    private final ScenePlayer player;
+    private final AnimationPanel animation;
+    private final SceneSelector selector;
+    private final Label playNote = new Label("This is a copy that moves. F5 goes back to the scene.");
+    private final List<UiAction> needPlaying = new ArrayList<>();
     /** The file that is open, or null if it was never saved. */
     private Path file;
     private long autosaved = System.nanoTime();
@@ -167,6 +173,7 @@ final class EditorWindow {
         assetManager = app.getAssetManager();
         files = new SceneFiles(assetManager);
         folders = new AssetFolders(assetManager);
+        player = new ScenePlayer(document, files);
         commands = new SceneCommands(document, assetManager);
         RenderManager renderManager = app.getRenderManager();
         library = new AssetLibrary(assetManager, renderManager, folders::list);
@@ -179,6 +186,8 @@ final class EditorWindow {
         gizmo = new TransformGizmo(view.getCamera());
         gizmo.setHistory(document.getHistory());
         markers = new WorldMarkers(view.getCamera());
+        animation = new AnimationPanel(player, this::stopPlaying, this::fail);
+        selector = new SceneSelector(view, document.getSelection());
         fillView();
 
         tree = new TreeView<>(document::childrenOf, item -> item.getName() == null ? "(no name)" : item.getName());
@@ -189,7 +198,9 @@ final class EditorWindow {
 
         dock.css("flex: 1; padding: 4px");
         dock.dock("Scene", view, Side.CENTER, 1);
-        dock.dock("Assets", browser, Side.BOTTOM, 0.27f);
+        Tab assets = dock.dock("Assets", browser, Side.BOTTOM, 0.27f);
+        dock.dock(new Tab("Animation", animation), assets.getPane(), Side.CENTER, 1);
+        assets.getPane().choose(assets);
         dock.dock("Hierarchy", tree, Side.LEFT, 0.17f);
         dock.dock("Properties", properties.getPanel().scrolling(), Side.RIGHT, 0.24f);
         screen.css("background: var(--background)");
@@ -209,14 +220,15 @@ final class EditorWindow {
         modes.option(Mode.MOVE, "Move").option(Mode.ROTATE, "Rotate").option(Mode.SCALE, "Scale");
         modes.addClass("segmented").css("position: absolute; left: 10px; top: 10px");
         studioNote.addClass("studio-note");
+        playNote.addClass("play-note").setShown(false);
         view.on(EventType.DRAG_OVER, e -> {
             if (canDrop(e.getDragData())) {
                 e.consume();
             }
         });
         view.on(EventType.DROP, this::drop);
-        view.add(new SceneSelector(view, document.getSelection()).setResolver(document::selectable), markers, gizmo,
-                new ViewGizmo(view), modes, studioNote);
+        view.add(selector.setResolver(document::selectable), markers, gizmo,
+                new ViewGizmo(view), modes, studioNote, playNote);
     }
 
     private static String iconOf(Spatial item) {
@@ -233,12 +245,19 @@ final class EditorWindow {
     private void addActions(UiState ui, MenuBar menus, Toolbar tools) {
         UiAction create = action(ui, "New scene", "file", "ctrl+n", () -> unlessModified(this::startScene));
         UiAction open = action(ui, "Open...", "folder", "ctrl+o", () -> unlessModified(this::chooseScene));
-        UiAction save = action(ui, "Save", "save", "ctrl+s", () -> save(() -> { }));
+        UiAction save = freeAction(ui, "Save", "save", "ctrl+s", () -> save(() -> { }));
         UiAction saveAs = action(ui, "Save as...", null, "ctrl+shift+s", () -> saveAs(() -> { }));
         UiAction undo = document.getHistory().getUndoAction();
         UiAction redo = document.getHistory().getRedoAction();
         ui.getInput().addAction(undo);
         ui.getInput().addAction(redo);
+        // Or else nobody could see what is undone.
+        undo.addListener(this::stopPlaying);
+        UiAction playAction = freeAction(ui, "Play the scene", "play", "f5", this::togglePlaying);
+        UiAction pause = freeAction(ui, "Pause", "pause", "f6", () -> player.setPaused(!player.isPaused()));
+        UiAction stop = freeAction(ui, "Stop playing", "stop", "shift+f5", this::stopPlaying);
+        needPlaying.addAll(List.of(pause, stop));
+        needPlaying.forEach(action -> action.setEnabled(false));
         UiAction copy = forSelection(action(ui, "Duplicate", "copy", "ctrl+d", commands::duplicate));
         UiAction delete = forSelection(action(ui, "Delete", "trash", "delete", commands::delete));
         UiAction toClipboard = forSelection(action(ui, "Copy", null, "ctrl+c", commands::copy));
@@ -250,7 +269,7 @@ final class EditorWindow {
         UiAction putDown = forSelection(action(ui, "Put on what is below", null, "end", commands::putDown));
         UiAction group = forSelection(action(ui, "Group", null, "ctrl+g", () -> check(commands.group())));
         UiAction parent = forSelection(action(ui, "Select parent", null, "p", this::selectParent));
-        UiAction focus = action(ui, "Show selection", "search", "f", this::focus);
+        UiAction focus = freeAction(ui, "Show selection", "search", "f", this::focus);
         UiAction move = action(ui, "Move", null, "w", () -> modes.setValue(Mode.MOVE));
         UiAction rotate = action(ui, "Rotate", null, "e", () -> modes.setValue(Mode.ROTATE));
         UiAction scale = action(ui, "Scale", null, "r", () -> modes.setValue(Mode.SCALE));
@@ -287,14 +306,22 @@ final class EditorWindow {
         local.addListener(() -> gizmo.setLocal(local.isChecked()));
         showEmpty.addListener(this::showMarkers);
         String layout = dock.save();
-        menus.addMenu("View", new Menu().add(focus).addSeparator().add(modern).add(studio).add(grid).add(showEmpty)
+        menus.addMenu("View", new Menu().add(focus).addSeparator().add(playAction).add(pause).add(stop).addSeparator().add(modern).add(studio).add(grid).add(showEmpty)
                 .add(local)
                 .addSeparator().add("Reset panels", () -> resetLayout(layout)));
         tools.add(open).add(save).addSeparator().add(undo).add(redo).addSeparator().add(copy).add(delete)
-                .addSeparator().add(focus);
+                .addSeparator().add(focus).addSeparator().add(playAction).add(pause).add(stop);
     }
 
-    private static UiAction action(UiState ui, String text, String icon, String keys, Runnable command) {
+    /** Creates an action that works on the scene itself, so it ends playing. */
+    private UiAction action(UiState ui, String text, String icon, String keys, Runnable command) {
+        return freeAction(ui, text, icon, keys, () -> {
+            stopPlaying();
+            command.run();
+        });
+    }
+
+    private static UiAction freeAction(UiState ui, String text, String icon, String keys, Runnable command) {
         UiAction action = new UiAction(text, command).shortcut(keys);
         if (icon != null) {
             action.icon(icon);
@@ -378,6 +405,7 @@ final class EditorWindow {
     }
 
     void paint(Geometry target, String name) {
+        stopPlaying();
         try {
             Material before = target.getMaterial();
             Material after = assetManager.loadMaterial(name);
@@ -390,6 +418,7 @@ final class EditorWindow {
 
     /** Adds a model to the scene, as a link to its file or as a copy. */
     void insert(String name, Vector3f point) {
+        stopPlaying();
         try {
             Spatial model;
             if (asLinks.isChecked()) {
@@ -422,6 +451,7 @@ final class EditorWindow {
         List<Spatial> items = document.getSelection().getItems();
         needSelection.forEach(action -> action.setEnabled(!items.isEmpty()));
         gizmo.setTargets(items);
+        animation.show(document.getSelection().getLast());
         if (!items.isEmpty()) {
             tree.reveal(document.getSelection().getLast());
         }
@@ -592,6 +622,7 @@ final class EditorWindow {
     }
 
     void newScene() {
+        stopPlaying();
         Node scene = new Node("Scene");
         scene.setShadowMode(ShadowMode.CastAndReceive);
         document.open(scene, null, List.of(), null);
@@ -657,6 +688,7 @@ final class EditorWindow {
     }
 
     private void show(Spatial scene, List<String> losses, String name, Path from, FileTime time) {
+        stopPlaying();
         document.open(scene, name, losses, time);
         file = from;
         ownBackup = null;
@@ -850,7 +882,7 @@ final class EditorWindow {
         }
     }
 
-    private void fail(String what, Exception ex) {
+    private void fail(String what, Throwable ex) {
         LOGGER.log(Level.WARNING, what, ex);
         new MessageBox(MessageKind.ERROR, what, String.valueOf(ex.getMessage())).option("OK", () -> { })
                 .openModal(screen);
@@ -867,9 +899,57 @@ final class EditorWindow {
         unlessModified(app::stop);
     }
 
+    // -------------------------------------------------------------- playing
+
+    private void togglePlaying() {
+        if (player.isRunning()) {
+            stopPlaying();
+            return;
+        }
+        try {
+            document.syncLights();
+            player.playScene();
+        } catch (IOException | RuntimeException | LinkageError ex) {
+            stopPlaying();
+            fail("The scene can't be played", ex);
+        }
+    }
+
+    void stopPlaying() {
+        player.stop();
+        showPlaying();
+    }
+
+    /** While a copy moves, nothing that would change the scene can be clicked. */
+    private void showPlaying() {
+        boolean playing = player.isRunning();
+        if (playing == playNote.isShown()) {
+            return;
+        }
+        playNote.setShown(playing);
+        needPlaying.forEach(action -> action.setEnabled(playing));
+        for (UiElement tool : List.of(selector, markers, gizmo, modes)) {
+            tool.setShown(!playing);
+        }
+        tree.setEnabled(!playing);
+        properties.getPanel().setEnabled(!playing);
+    }
+
+    private void play(float tpf) {
+        try {
+            player.update(tpf);
+        } catch (RuntimeException | LinkageError | StackOverflowError ex) {
+            stopPlaying();
+            fail("Playing has stopped, because a part of the scene has failed", ex);
+        }
+        showPlaying();
+        animation.refresh();
+    }
+
     // --------------------------------------------------------------- frames
 
-    void update() {
+    void update(float tpf) {
+        play(tpf);
         document.update();
         look.update();
         // A light has no size to scale.

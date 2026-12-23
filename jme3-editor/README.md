@@ -20,6 +20,10 @@ the asset manager, so choose the folder that is the root of your assets, for exa
 - Hold `Ctrl` while you drag a handle to move in steps. `End` puts what is selected on what is below it.
 - Nodes without anything in them, which games use to mark places, are shown as small squares. Click one to select it.
 - "User data" holds the values that games read, such as what a marker is for. Extras of glTF files are kept there.
+- Select a model and open the panel "Animation" to play its clips, also those of old models.
+- `F5` plays the scene: all controls, animations and particles run as in a game. What moves is a copy, so nothing of it
+  gets into the scene. `F5` again goes back to it. Controls that need more of the game than the scene stop playing with
+  a message.
 - `Ctrl+Z` undoes and `Ctrl+Shift+Z` does it again. `Ctrl+D` duplicates, `Ctrl+G` groups, `Delete` deletes.
 - Hold the right mouse button and drag to look around, or fly with `W`, `A`, `S`, `D`. The middle button pans, and the
   wheel comes closer.
@@ -30,9 +34,9 @@ the asset manager, so choose the folder that is the root of your assets, for exa
 
 Scenes with controls or other classes of a game need these classes. Add the jar with
 "File / Add classes of the game...", or start with `--classes path/to/game.jar`. Without them the scene is not opened,
-because the unknown parts would be missing after the next save. Controls are not updated in the editor, so nothing
-moves. Those that turn something to the camera while it is drawn still do, and the editor takes that back before it
-saves.
+because the unknown parts would be missing after the next save. Controls only run
+while the scene is played. Those that turn something to the camera while it is drawn still do, and the editor takes
+that back before it saves.
 
 ## How it protects scenes
 
@@ -61,5 +65,5 @@ keyboard, and saves pictures of every screen:
     ./gradlew :jme3-editor:editorPictures -Ppictures="build/pictures 1600 960"
 
 Add `saves` to check that drawing a scene does not change what is saved, `first` to start without a folder, or `motion`
-for frames with a moving camera, or `work` for links, the clipboard and backups. `tour path/to/assets Scenes/MyScene.j3o`
+for frames with a moving camera, `work` for links, the clipboard and backups, or `play` for animations. `tour path/to/assets Scenes/MyScene.j3o`
 opens a scene of your own, saves it as `Scenes/Tour.j3o` and prints how long that takes. Use a copy of the folder.

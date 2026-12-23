@@ -37,11 +37,14 @@ import com.jme3.math.Quaternion;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
+import com.jme3.renderer.RenderManager;
+import com.jme3.renderer.ViewPort;
 import com.jme3.scene.AssetLinkNode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.SceneGraphVisitorAdapter;
 import com.jme3.scene.Spatial;
+import com.jme3.scene.control.AbstractControl;
 import com.jme3.system.AppSettings;
 import com.jme3.system.JmeSystem;
 import com.jme3.texture.FrameBuffer;
@@ -100,7 +103,7 @@ public final class EditorPictures {
      * Runs all steps.
      *
      * @param args the folder for the pictures, the width, the height, and what to do:
-     *     screens, saves, first, work or motion. Or tour, a folder with assets and a scene, for a look at your own
+     *     screens, saves, first, work, play or motion. Or tour, a folder with assets and a scene, for a look at your own
      */
     public static void main(String[] args) throws IOException, InterruptedException {
         Path pictures = Path.of(args[0]);
@@ -143,6 +146,9 @@ public final class EditorPictures {
                 break;
             case "work":
                 planWork();
+                break;
+            case "play":
+                planPlay();
                 break;
             case "motion":
                 planMotion();
@@ -365,6 +371,65 @@ public final class EditorPictures {
         step(() -> key(KeyInput.KEY_ESCAPE, 0));
         menu("Edit");
         picture("w5-edit-menu");
+    }
+
+    /** Plays clips and the scene, and looks for changes of the scene. */
+    private void planPlay() {
+        step(() -> editor.getWindow().open("Models/Oto/Oto.j3o"));
+        step(() -> editor.getWindow().getDocument().getSelection()
+                .set(editor.getWindow().getDocument().getRoot()));
+        step(() -> clickText("Animation", 0));
+        picture("a1-clips");
+        step(() -> clickText("Play", 0));
+        picture("a2-playing");
+        step(() -> clickText("Pause", 0));
+        picture("a3-paused");
+        step(() -> clickText("Stop", 0));
+        picture("a4-stopped");
+        step(() -> expectSavedUnchanged("Models/Oto/Oto.j3o"));
+        step(() -> editor.getWindow().newScene());
+        menu("Add", "Shape", "Floor");
+        menu("Add", "Light", "Sun");
+        step(() -> editor.getWindow().insert("Models/Oto/Oto.j3o", new Vector3f(0, 0, 0)));
+        step(() -> part("Floor").addControl(new RotateControl()));
+        step(() -> key(KeyInput.KEY_F5, 0));
+        picture("a5-play-mode");
+        step(() -> key(KeyInput.KEY_F5, 0));
+        step(() -> expect(part("Floor").getLocalRotation().isIdentity(), "Playing has changed the scene"));
+        picture("a6-back");
+        step(() -> clickText("Play", 0));
+        picture("a7-linked-model");
+        step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL));
+        step(() -> expect(find("F5", 0) == null && part("Oto") == null, "Undo did not end playing"));
+        step(() -> part("Floor").addControl(new FailingControl()));
+        step(() -> key(KeyInput.KEY_F5, 0));
+        picture("a8-failed");
+    }
+
+    /** Turns something, as a game could do. */
+    public static final class RotateControl extends AbstractControl {
+        @Override
+        protected void controlUpdate(float tpf) {
+            spatial.rotate(0, tpf, 0);
+        }
+
+        @Override
+        protected void controlRender(RenderManager rm, ViewPort vp) {
+            // It only turns.
+        }
+    }
+
+    /** A control that needs the game that it is made for. */
+    public static final class FailingControl extends AbstractControl {
+        @Override
+        protected void controlUpdate(float tpf) {
+            throw new IllegalStateException("There is no game");
+        }
+
+        @Override
+        protected void controlRender(RenderManager rm, ViewPort vp) {
+            // It never gets here.
+        }
     }
 
     /** Opens a scene of a game, and saves it under another name. */

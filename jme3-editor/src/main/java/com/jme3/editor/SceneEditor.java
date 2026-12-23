@@ -175,7 +175,7 @@ public class SceneEditor extends SimpleApplication {
     @Override
     public void simpleUpdate(float tpf) {
         if (window != null) {
-            window.update();
+            window.update(tpf);
         }
     }
 

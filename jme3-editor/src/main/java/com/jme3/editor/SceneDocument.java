@@ -70,6 +70,9 @@ final class SceneDocument {
     private final Map<Light, LightHandle> handles = new IdentityHashMap<>();
     /** All handles since the scene was opened, because undoing can bring back a light, and then moves its handle. */
     private boolean unsaved;
+    /** What is shown in the place of the scene, or null. */
+    private Spatial shown;
+    private final List<Light> shownLights = new ArrayList<>();
     private final Map<Light, LightHandle> allHandles = new IdentityHashMap<>();
     private final List<Light> lights = new ArrayList<>();
     private final Map<Spatial, Transform> undrawn = new IdentityHashMap<>();
@@ -103,6 +106,7 @@ final class SceneDocument {
         accepted.addAll(missing);
         allHandles.clear();
         undrawn.clear();
+        shown = null;
         fileTime = time;
         unsaved = false;
         stage.attachChild(scene);
@@ -189,7 +193,7 @@ final class SceneDocument {
 
     /** Returns all lights, also those inside of linked models. */
     List<Light> getLights() {
-        return lights;
+        return shown == null ? lights : shownLights;
     }
 
     /**
@@ -200,6 +204,7 @@ final class SceneDocument {
         long now = shapeOf(root, 17);
         if (now != shape) {
             shape = now;
+            poseSkins(root);
             findHandles();
             // What was undone or deleted can't stay selected.
             List<Spatial> left = new ArrayList<>(selection.getItems());
@@ -212,11 +217,49 @@ final class SceneDocument {
         syncLights();
     }
 
+    /**
+     * Shows something else in the place of the scene, which stays as it is.
+     *
+     * @param other what to show, or null to show the scene again
+     */
+    void setShown(Spatial other) {
+        if (shown != null) {
+            shown.removeFromParent();
+        }
+        shown = other;
+        shownLights.clear();
+        if (other != null) {
+            other.depthFirstTraversal(part -> part.getLocalLightList().forEach(shownLights::add));
+        }
+        if (other == null) {
+            stage.attachChild(root);
+        } else {
+            poseSkins(other);
+            root.removeFromParent();
+            stage.attachChild(other);
+        }
+    }
+
+    /** Animated models that were just read are drawn at the wrong place until their joints were updated once. */
+    private static void poseSkins(Spatial scene) {
+        scene.depthFirstTraversal(part -> {
+            for (int i = 0; i < part.getNumControls(); i++) {
+                Control control = part.getControl(i);
+                if (control instanceof SkinningControl || control instanceof SkeletonControl) {
+                    control.update(0);
+                }
+            }
+        });
+    }
+
     /** Makes everything ready to be drawn. Nothing may change the scene after this in the same frame. */
     void updateGeometry() {
         stage.updateGeometricState();
         handleNode.updateGeometricState();
         undrawn.clear();
+        if (shown != null) {
+            return;
+        }
         root.depthFirstTraversal(s -> {
             for (int i = 0; i < s.getNumControls(); i++) {
                 Control control = s.getControl(i);

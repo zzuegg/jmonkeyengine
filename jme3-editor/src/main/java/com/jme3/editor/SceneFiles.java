@@ -386,6 +386,13 @@ final class SceneFiles {
         return keys;
     }
 
+    /** Copies a scene in the way a game gets it, so that the copy shares nothing with the scene. */
+    Spatial duplicate(Spatial scene) throws IOException {
+        BinaryImporter importer = BinaryImporter.getInstance();
+        importer.setAssetManager(assetManager);
+        return (Spatial) importer.load(new ByteArrayInputStream(write(scene)));
+    }
+
     /** Writes what is there now, without any check. */
     static void autosave(Spatial scene, Path backup) throws IOException {
         replace(backup, write(scene), false);
