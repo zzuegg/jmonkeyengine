@@ -137,6 +137,7 @@ public class VegetationTest extends SimpleApplication {
         normals.setWrap(Texture.WrapMode.Repeat);
         normals.setAnisotropicFilter(8);
         material.setTexture("NormalMap_0", normals);
+        material.setBoolean("HideTiling", true);
         material.setFloat("Roughness_0", 1f);
         material.setFloat("Metallic_0", 0f);
         return material;
