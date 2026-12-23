@@ -121,5 +121,9 @@ void main(){
             #endif
         #endif
         nDotL = dot(normal, lightDir);
+        #ifdef TWO_SIDED
+            // A mirrored scale swaps the front and back of triangles, see PostShadowPBR.frag.
+            nDotL *= sign(dot(axisX, crossYZ));
+        #endif
     #endif
 }

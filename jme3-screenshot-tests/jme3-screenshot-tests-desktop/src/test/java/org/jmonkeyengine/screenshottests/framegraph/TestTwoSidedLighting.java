@@ -43,10 +43,14 @@ import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
 import com.jme3.renderer.visibility.VisibilityBuffer;
+import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.shape.CenterQuad;
+import com.jme3.scene.shape.Sphere;
+import com.jme3.shadow.DirectionalLightShadowRenderer;
 import java.util.List;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -71,7 +75,35 @@ class TestTwoSidedLighting {
     @ParameterizedTest
     @EnumSource(Path.class)
     void backLooksLikeFront(Path path) throws Exception {
-        List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> setUp(app, path),
+        compareSides("two-sided-" + path, app -> setUp(app, path));
+    }
+
+    /** Without shadows on faces that are turned away from the light, the lit back still needs them. */
+    @ParameterizedTest
+    @EnumSource(value = Path.class, names = {"SLANG", "GLSL"})
+    void backHasShadows(Path path) throws Exception {
+        compareSides("two-sided-shadow-" + path, app -> {
+            setUp(app, path);
+            Node root = app.getRootNode();
+            root.setShadowMode(ShadowMode.Receive);
+            for (int i = 0; i < 3; i++) {
+                Geometry ball = new Geometry("Ball", new Sphere(16, 16, 0.3f));
+                ball.setMaterial(new Material(app.getAssetManager(), "Common/MatDefs/Misc/Unshaded.j3md"));
+                ball.setLocalTranslation(i * 2.5f - 2f, 0.5f, 2f);
+                ball.setShadowMode(ShadowMode.Cast);
+                root.attachChild(ball);
+            }
+            DirectionalLightShadowRenderer shadows
+                    = new DirectionalLightShadowRenderer(app.getAssetManager(), 512, 1);
+            shadows.setLight((DirectionalLight) root.getLocalLightList().get(0));
+            shadows.setShadowIntensity(1f);
+            shadows.setRenderBackFacesShadows(false);
+            app.getViewPort().addProcessor(shadows);
+        });
+    }
+
+    private static void compareSides(String name, Consumer<SimpleApplication> setUp) throws Exception {
+        List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, setUp,
                 List.of(app -> { }, app -> {
                     Node root = app.getRootNode();
                     // Shows the back of the first sheet, and that of a mirrored one.
@@ -81,14 +113,14 @@ class TestTwoSidedLighting {
                     // Its front, but a negative scale swaps the order of the vertices.
                     root.getChild("Sheet 2").setLocalScale(-1f, 1f, 1f);
                 }));
-        frames.get(0).save("two-sided-" + path + "-expected", 1f);
-        frames.get(1).save("two-sided-" + path, 1f);
+        frames.get(0).save(name + "-expected", 1f);
+        frames.get(1).save(name, 1f);
 
         StringBuilder problems = new StringBuilder();
-        TestDeferredLighting.compare("two-sided-" + path, frames.get(0), frames.get(1), 0.002, problems);
+        TestDeferredLighting.compare(name, frames.get(0), frames.get(1), 0.002, problems);
         assertTrue(problems.length() == 0, problems.toString());
-        // The light comes from the camera.
-        assertTrue(frames.get(1).get(WIDTH / 2, HEIGHT / 2, 0) > 0.1f, "The back is dark.");
+        // A point next to the middle of the sheet, which has no shadow. The light comes from the camera.
+        assertTrue(frames.get(1).get(WIDTH / 2 - 25, HEIGHT / 2, 0) > 0.1f, "The back is dark.");
     }
 
     private static void setUp(SimpleApplication app, Path path) {

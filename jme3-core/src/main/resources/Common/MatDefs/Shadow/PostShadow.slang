@@ -43,16 +43,29 @@ VertexOutput vertexMain(VertexInput input, VertexTransform transform, CutoutVert
 #ifndef BACKFACE_SHADOWS
     output.varyings.facing = dot(transform.normalToWorld(normal),
             getShadowLightDirection(output.varyings.worldPosition));
+#ifdef TWO_SIDED
+    // A mirrored scale swaps the front and back of triangles, see below.
+    output.varyings.facing *= transform.isMirrored() ? -1 : 1;
+#endif
 #endif
     output.varyings.cutout = cutout.interpolate();
     return output;
 }
 
 [shader("fragment")]
-float4 fragmentMain(Varyings input, float4 pixel : SV_Position) : SV_Target {
+float4 fragmentMain(Varyings input, float4 pixel : SV_Position
+#ifdef TWO_SIDED
+        , bool isFrontFace : SV_IsFrontFace
+#endif
+        ) : SV_Target {
     input.cutout.discardNotAbove();
 #ifndef BACKFACE_SHADOWS
-    if (input.facing > 0) {
+    float facing = input.facing;
+#ifdef TWO_SIDED
+    // The light on the back is that of a surface that faces the other way.
+    facing *= isFrontFace ? 1 : -1;
+#endif
+    if (facing > 0) {
         discard;
     }
 #endif

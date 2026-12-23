@@ -843,6 +843,7 @@ MaterialDef PBR Lighting {
             BACKFACE_SHADOWS: BackfaceShadows
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
+            TWO_SIDED : TwoSidedLighting
             BASECOLORMAP : BaseColorMap
             TEXTURE_TRANSFORMS : UseTextureTransforms
             IGNORE_ALPHA : IgnoreAlpha
@@ -885,6 +886,7 @@ MaterialDef PBR Lighting {
             BACKFACE_SHADOWS: BackfaceShadows
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
+            TWO_SIDED : TwoSidedLighting
         }
 
         ForcedRenderState {

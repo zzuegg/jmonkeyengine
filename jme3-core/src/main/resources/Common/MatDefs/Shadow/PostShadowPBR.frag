@@ -52,7 +52,12 @@ void main(){
     #endif
 
     #ifndef BACKFACE_SHADOWS
-        if(nDotL > 0.0){
+        float facing = nDotL;
+        #ifdef TWO_SIDED
+            // The light on the back is that of a surface that faces the other way.
+            facing *= gl_FrontFacing ? 1.0 : -1.0;
+        #endif
+        if(facing > 0.0){
             discard;
         }
     #endif
