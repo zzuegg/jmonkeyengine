@@ -21,6 +21,9 @@ import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
 /** All menus of the game. One page is open at a time, and gets all input. Mouse, keys and gamepads all work. */
 public final class Menus {
 
+    /** How many worlds stand side by side in the menu. */
+    private static final int IN_A_ROW = 4;
+
     private final GameUi ui;
     private final GameFlow flow;
     private final Controls controls;
@@ -82,7 +85,9 @@ public final class Menus {
 
     /** @param back what to do when the player chooses no world */
     public void worlds(Progress progress, Runnable back) {
-        UiElement cards = new UiElement().addClass("cards");
+        UiElement map = new UiElement().addClass("map");
+        UiElement cards = null;
+        int count = 0;
         UiElement first = null;
         for (World world : flow.getWorlds()) {
             Progress.World found = progress.getWorld(world.getLevel());
@@ -92,13 +97,17 @@ public final class Menus {
                 int all = found.getLanternsInWorld();
                 card.add(lanterns(found.getLanterns().size() + (all > 0 ? "/" + all : "")), new Label(world.getMotto()).addClass("motto"));
             } else {
-                card.add(lanterns(Integer.toString(world.getLanterns(flow.getWorlds()))), new Label("Opens with this many lanterns").addClass("motto"));
+                card.add(lanterns(Integer.toString(world.getLanterns(flow.getWorlds()))), new Label("to open it").addClass("motto"));
                 card.setEnabled(false);
+            }
+            if (count++ % IN_A_ROW == 0) {
+                cards = new UiElement().addClass("cards");
+                map.add(cards);
             }
             cards.add(card);
             first = first == null || world.getLevel().equals(progress.getLastWorld()) ? card : first;
         }
-        open("shaded", back, first, panel("Where to?", cards, button("Back", back)), keys());
+        open("shaded", back, first, panel("Where to?", map, button("Back", back)), keys());
     }
 
     public void pause() {

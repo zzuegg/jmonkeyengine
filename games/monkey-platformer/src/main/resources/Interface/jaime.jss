@@ -132,6 +132,13 @@ button {
 .card .row { font: "Interface/Fonts/JaimeTitle/JaimeTitle-Regular.ttf"; font-size: 32px; }
 .card .row .lantern { size: 42px; image-fit: contain; }
 .card .motto { font-size: 18px; color: var(--text-dim); text-align: center; }
+.map { gap: 12px; }
+.map .cards { gap: 14px; }
+.map .card { width: 270px; height: 126px; padding: 11px 12px; gap: 2px; border-radius: 20px; }
+.map .card .name { font-size: 23px; }
+.map .card .row { font-size: 27px; }
+.map .card .row .lantern { size: 34px; }
+.map .card .motto { font-size: 16px; }
 
 /* options */
 .options { width: 640px; gap: 11px; }
