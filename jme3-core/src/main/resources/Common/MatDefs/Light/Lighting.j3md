@@ -227,6 +227,7 @@ MaterialDef Phong Lighting {
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
             NORMAL_TYPE: NormalType
+            HSV_OFFSET : HSVOffset
 
             // fog - jayfella
             USE_FOG : UseFog
