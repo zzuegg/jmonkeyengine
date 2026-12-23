@@ -646,7 +646,7 @@ void main(){
         vec3 normal = calculateNormal(texCoord);
       #endif
     #else
-      vec3 normal = vNormal;
+      vec3 normal = normalize(vNormal);
     #endif
 
     //-----------------------
@@ -669,7 +669,7 @@ void main(){
     vec4 lightDir = vLightDir;
     lightDir.xyz = normalize(lightDir.xyz);
 
-    vec2 light = computeLighting(normal, vViewDir.xyz, lightDir.xyz,lightDir.w*spotFallOff,finalShininessValue);
+    vec2 light = computeLighting(normal, normalize(vViewDir), lightDir.xyz,lightDir.w*spotFallOff,finalShininessValue);
 
     //--------------------------
     // final color calculations
