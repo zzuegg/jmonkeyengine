@@ -121,6 +121,7 @@ public class RenderManager {
     private Material forcedMaterial = null;
     private String forcedTechnique = null;
     private RenderState forcedRenderState = null;
+    private final RenderState techniqueRenderState = new RenderState();
     private final SafeArrayList<MatParamOverride> forcedOverrides = new SafeArrayList<>(MatParamOverride.class);
 
     private final Matrix4f orthoMatrix = new Matrix4f();
@@ -897,7 +898,8 @@ public class RenderManager {
                 RenderState tmpRs = forcedRenderState;
                 if (geom.getMaterial().getActiveTechnique().getDef().getForcedRenderState() != null) {
                     //forcing forced technique renderState
-                    forcedRenderState = geom.getMaterial().getActiveTechnique().getDef().getForcedRenderState();
+                    forcedRenderState = getVisibleSides(material,
+                            material.getActiveTechnique().getDef().getForcedRenderState());
                 }
                 
                 // use geometry's material
@@ -931,6 +933,29 @@ public class RenderManager {
             maybeResizeLightBatch(geom.getMaterial().getActiveTechnique().getDef(), lightList.size());
         }
         this.renderer.popDebugGroup();
+    }
+
+    /**
+     * If the state that a technique forces doesn't say which sides of the triangles to draw,
+     * draws those that the material draws. For example, leaves get shadows on their back.
+     *
+     * @param material the material of the object
+     * @param forcedState the state that the technique forces (not modified)
+     * @return the state to use
+     */
+    private RenderState getVisibleSides(Material material, RenderState forcedState) {
+        RenderState materialState = material.getAdditionalRenderState();
+        if (forcedState.isApplyCullMode() || !materialState.isApplyCullMode()
+                || materialState.getFaceCullMode() == forcedState.getFaceCullMode()) {
+            return forcedState;
+        }
+        if (materialState.isApplyDepthWrite() && !materialState.isDepthWrite()) {
+            // Nothing hides the far side of the object, so a pass that blends would count twice.
+            return forcedState;
+        }
+        techniqueRenderState.copyFrom(forcedState);
+        techniqueRenderState.setFaceCullMode(materialState.getFaceCullMode());
+        return techniqueRenderState;
     }
 
     /**

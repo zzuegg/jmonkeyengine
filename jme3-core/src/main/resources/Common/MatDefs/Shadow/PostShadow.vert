@@ -39,6 +39,7 @@ attribute vec3 inPosition;
 #ifndef BACKFACE_SHADOWS
     attribute vec3 inNormal;
     varying float nDotL;
+    varying float vMirrored;
 #endif
 
 #ifdef DISCARD_ALPHA
@@ -121,9 +122,7 @@ void main(){
             #endif
         #endif
         nDotL = dot(normal, lightDir);
-        #ifdef TWO_SIDED
-            // A mirrored scale swaps the front and back of triangles, see PostShadowPBR.frag.
-            nDotL *= sign(dot(axisX, crossYZ));
-        #endif
+        // A mirrored scale swaps the front and back of triangles.
+        vMirrored = sign(dot(axisX, crossYZ));
     #endif
 }

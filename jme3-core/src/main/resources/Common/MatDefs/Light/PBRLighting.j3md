@@ -822,7 +822,7 @@ MaterialDef PBR Lighting {
 
     Technique PostShadow {
         VertexShader   Slang : Common/MatDefs/Shadow/PostShadow.slang
-        FragmentShader Slang : Common/MatDefs/Shadow/PostShadow.slang
+        FragmentShader Slang : Common/MatDefs/Shadow/PostShadow.slang#pbrFragmentMain
 
         Defines {
             BOUND_DRAW_BUFFER: BoundDrawBuffer
@@ -847,6 +847,8 @@ MaterialDef PBR Lighting {
             BASECOLORMAP : BaseColorMap
             TEXTURE_TRANSFORMS : UseTextureTransforms
             IGNORE_ALPHA : IgnoreAlpha
+            TRANSMISSION : isSet(Transmission)
+            DIFFUSE_TRANSMISSION : isSet(DiffuseTransmission)
         }
 
         ForcedRenderState {

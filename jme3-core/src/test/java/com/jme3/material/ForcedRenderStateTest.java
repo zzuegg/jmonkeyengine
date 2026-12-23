@@ -83,6 +83,14 @@ public class ForcedRenderStateTest {
         assertEquals(FaceCullMode.Front, render("PostShadow"));
     }
 
+    /** The far side of glass is not hidden by the near side, and would get the shadow twice. */
+    @Test
+    public void surfacesWithoutDepthGetShadowsOnce() {
+        geometry.getMaterial().getAdditionalRenderState().setFaceCullMode(FaceCullMode.Off);
+        geometry.getMaterial().getAdditionalRenderState().setDepthWrite(false);
+        assertEquals(FaceCullMode.Back, render("PostShadow"));
+    }
+
     @Test
     public void techniqueDecidesWhichSidesAreDrawn() {
         geometry.getMaterial().getAdditionalRenderState().setFaceCullMode(FaceCullMode.Front);

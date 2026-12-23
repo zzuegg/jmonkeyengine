@@ -1408,11 +1408,6 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
         RenderState finalRenderState;
         if (renderManager.getForcedRenderState() != null) {
             finalRenderState = mergedRenderState.copyFrom(renderManager.getForcedRenderState());
-            if (!finalRenderState.isApplyCullMode() && additionalState != null
-                    && additionalState.isApplyCullMode()) {
-                // The forced state doesn't say which sides to draw, so draw the visible ones.
-                finalRenderState.setFaceCullMode(additionalState.getFaceCullMode());
-            }
         } else if (techniqueDef.getRenderState() != null) {
             finalRenderState = mergedRenderState.copyFrom(RenderState.DEFAULT);
             finalRenderState = techniqueDef.getRenderState().copyMergedTo(additionalState, finalRenderState);

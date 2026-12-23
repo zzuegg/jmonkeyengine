@@ -84,22 +84,41 @@ class TestTwoSidedLighting {
     void backHasShadows(Path path) throws Exception {
         compareSides("two-sided-shadow-" + path, app -> {
             setUp(app, path);
-            Node root = app.getRootNode();
-            root.setShadowMode(ShadowMode.Receive);
-            for (int i = 0; i < 3; i++) {
-                Geometry ball = new Geometry("Ball", new Sphere(16, 16, 0.3f));
-                ball.setMaterial(new Material(app.getAssetManager(), "Common/MatDefs/Misc/Unshaded.j3md"));
-                ball.setLocalTranslation(i * 2.5f - 2f, 0.5f, 2f);
-                ball.setShadowMode(ShadowMode.Cast);
-                root.attachChild(ball);
-            }
-            DirectionalLightShadowRenderer shadows
-                    = new DirectionalLightShadowRenderer(app.getAssetManager(), 512, 1);
-            shadows.setLight((DirectionalLight) root.getLocalLightList().get(0));
-            shadows.setShadowIntensity(1f);
-            shadows.setRenderBackFacesShadows(false);
-            app.getViewPort().addProcessor(shadows);
+            addShadows(app);
         });
+    }
+
+    /** Lighting always lights both sides. */
+    @ParameterizedTest
+    @EnumSource(value = Path.class, names = {"SLANG", "GLSL"})
+    void backOfLightingHasShadows(Path path) throws Exception {
+        compareSides("two-sided-lighting-" + path, app -> {
+            setUp(app, path);
+            for (int i = 0; i < 3; i++) {
+                Material material = new Material(app.getAssetManager(), "Common/MatDefs/Light/Lighting.j3md");
+                material.getAdditionalRenderState().setFaceCullMode(FaceCullMode.Off);
+                app.getRootNode().getChild("Sheet " + i).setMaterial(material);
+            }
+            addShadows(app);
+        });
+    }
+
+    private static void addShadows(SimpleApplication app) {
+        Node root = app.getRootNode();
+        root.setShadowMode(ShadowMode.Receive);
+        for (int i = 0; i < 3; i++) {
+            Geometry ball = new Geometry("Ball", new Sphere(16, 16, 0.3f));
+            ball.setMaterial(new Material(app.getAssetManager(), "Common/MatDefs/Misc/Unshaded.j3md"));
+            ball.setLocalTranslation(i * 2.5f - 2f, 0.5f, 2f);
+            ball.setShadowMode(ShadowMode.Cast);
+            root.attachChild(ball);
+        }
+        DirectionalLightShadowRenderer shadows
+                = new DirectionalLightShadowRenderer(app.getAssetManager(), 512, 1);
+        shadows.setLight((DirectionalLight) root.getLocalLightList().get(0));
+        shadows.setShadowIntensity(1f);
+        shadows.setRenderBackFacesShadows(false);
+        app.getViewPort().addProcessor(shadows);
     }
 
     private static void compareSides(String name, Consumer<SimpleApplication> setUp) throws Exception {
