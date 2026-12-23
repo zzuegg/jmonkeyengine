@@ -49,7 +49,6 @@ import com.jme3.material.TechniqueDef.LightMode;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
-import com.jme3.renderer.Caps;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.technique.CascadedSunShadows;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
@@ -69,6 +68,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import org.jmonkeyengine.screenshottests.testframework.ShaderLanguage;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -309,9 +309,9 @@ class TestForwardPlusLighting {
         int[] next = new int[1];
         HdrRenderer.render(WIDTH, HEIGHT, app -> {
             if (language.equals("glsl")) {
-                app.getRenderer().getCaps().remove(Caps.Slang);
+                ShaderLanguage.useGlsl(app);
             } else {
-                Assumptions.assumeTrue(app.getRenderer().getCaps().contains(Caps.Slang));
+                Assumptions.assumeTrue(ShaderLanguage.hasSlang(app));
             }
             app.getRenderer().getStatistics().setEnabled(true);
             setUp(app);

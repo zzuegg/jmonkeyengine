@@ -130,6 +130,7 @@ MaterialDef Vegetation {
             ProjectionMatrix
             CameraPosition
             Resolution
+            DepthToDistance
         }
 
         Defines {
@@ -223,6 +224,7 @@ MaterialDef Vegetation {
             ProjectionMatrix
             CameraPosition
             Resolution
+            DepthToDistance
         }
 
         Defines {
@@ -248,6 +250,7 @@ MaterialDef Vegetation {
             ProjectionMatrix
             CameraPosition
             Resolution
+            DepthToDistance
         }
 
         Defines {
@@ -280,6 +283,7 @@ MaterialDef Vegetation {
             ProjectionMatrix
             CameraPosition
             Resolution
+            DepthToDistance
         }
 
         Defines {
@@ -319,6 +323,7 @@ MaterialDef Vegetation {
             ProjectionMatrix
             CameraPosition
             Resolution
+            DepthToDistance
         }
 
         Defines {
@@ -372,6 +377,7 @@ MaterialDef Vegetation {
             ProjectionMatrix
             CameraPosition
             Resolution
+            DepthToDistance
         }
 
         Defines {

@@ -38,12 +38,6 @@ vec4 particleTraits(int slot, float lifetime) {
     return particleRandom(uvec4(uint(slot), floatBitsToUint(lifetime), 0x9E37u, 0x79B9u));
 }
 
-// View space z of a depth buffer value, for perspective and parallel projection
-float particleDepthToViewZ(float depth, mat4 projection) {
-    float ndc = depth * 2.0 - 1.0;
-    return (projection[3][2] - ndc * projection[3][3]) / (ndc * projection[2][3] - projection[2][2]);
-}
-
 #if defined(SHADOW) || defined(SHADOW_BOUNDS) || defined(SHADOW_MAP)
 // Particles as seen from the light that they hide from each other.
 // 1 / size of the emitter, distance of its center, 1 for parallel light, strength

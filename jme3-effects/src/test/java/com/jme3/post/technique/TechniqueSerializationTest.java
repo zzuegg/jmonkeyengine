@@ -42,6 +42,7 @@ import com.jme3.export.binary.BinaryExporter;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.PointLight;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
@@ -113,7 +114,18 @@ class TechniqueSerializationTest {
         fog.setSeaLevel(-2f);
         fog.setQuality(VolumetricLight.Quality.HIGH);
 
+        DepthOfField depthOfField = new DepthOfField();
+        depthOfField.setFocusDistance(3f);
+        depthOfField.setFocusPoint(0.2f, 0.7f);
+        depthOfField.setFocusTime(0.6f);
+        depthOfField.setFStop(2f);
+        depthOfField.setUnitsPerMeter(10f);
+        depthOfField.setMaxRadius(0.05f);
+        depthOfField.setBlades(6, 0.3f);
+        depthOfField.setQuality(DepthOfField.Quality.HIGH);
+
         FrameGraph graph = new FrameGraph(assetManager);
+        graph.setTechnique(RenderSlots.DEPTH_OF_FIELD, depthOfField);
         graph.setTechnique(RenderSlots.VOLUMETRICS, fog);
         graph.setTechnique(RenderSlots.SHADOWS, shadows);
         graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, tracedOcclusion, occlusion);
@@ -182,6 +194,17 @@ class TechniqueSerializationTest {
         assertEquals(-2f, loadedFog.getSeaLevel());
         assertEquals(VolumetricLight.Quality.HIGH, loadedFog.getQuality());
         assertEquals(8, loaded.getTechnique(TemporalAntiAliasing.class).getFrames());
+        DepthOfField loadedDepthOfField = loaded.getTechnique(DepthOfField.class);
+        assertFalse(loadedDepthOfField.isAutoFocus());
+        assertEquals(3f, loadedDepthOfField.getFocusDistance());
+        assertEquals(new Vector2f(0.2f, 0.7f), loadedDepthOfField.getFocusPoint());
+        assertEquals(0.6f, loadedDepthOfField.getFocusTime());
+        assertEquals(2f, loadedDepthOfField.getFStop());
+        assertEquals(10f, loadedDepthOfField.getUnitsPerMeter());
+        assertEquals(0.05f, loadedDepthOfField.getMaxRadius());
+        assertEquals(6, loadedDepthOfField.getBladeCount());
+        assertEquals(0.3f, loadedDepthOfField.getBladeRotation());
+        assertEquals(DepthOfField.Quality.HIGH, loadedDepthOfField.getQuality());
     }
 
     @Test

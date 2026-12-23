@@ -11,9 +11,7 @@ MaterialDef Sun Shadow Mask {
         Texture2D SunLightMap -LINEAR
         Vector4Array SunLightMapData
 
-        Matrix4 ClipToView
         Matrix4 ViewToWorld
-        Matrix4 ViewToClip
         // In world units, 0 for none
         Float ContactShadowLength
 
@@ -27,6 +25,8 @@ MaterialDef Sun Shadow Mask {
         FragmentShader GLSL330 GLSL300 GLSL150 : Common/MatDefs/FrameGraph/SunShadowMask.frag
 
         WorldParameters {
+            ProjectionMatrix
+            DepthToDistance
         }
 
         Defines {

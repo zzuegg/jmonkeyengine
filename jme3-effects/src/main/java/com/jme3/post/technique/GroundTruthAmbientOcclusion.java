@@ -153,7 +153,6 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
     private FrameTexture result;
 
     private final CameraState current = new CameraState();
-    private final Matrix4f clipToView = new Matrix4f();
     private final Matrix4f viewToPreviousView = new Matrix4f();
     private final Matrix3f rotation = new Matrix3f();
     private final Matrix3f viewToWorld = new Matrix3f();
@@ -445,7 +444,6 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
         // All four pixels in turn, diagonal ones first.
         int texel = temporal ? (int) (context.getFrame() & 3) : 0;
         texelOffset.set(texel & 1, (texel & 1) ^ (texel >> 1));
-        material.setMatrix4("ClipToView", projection.invert(clipToView));
         material.setVector4("ViewScaleOffset", current.viewScaleOffset);
         material.setVector2("TexelOffset", texelOffset);
         material.setBoolean("Orthographic", orthographic);

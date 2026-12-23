@@ -257,6 +257,24 @@ final class VulkanCommands {
         }
     }
 
+    /** Returns the number for {@link #isCompleted(long)} of what is recorded now. */
+    long completionValue() {
+        return submitted + 1;
+    }
+
+    /**
+     * Tests whether the GPU has completed commands. Never waits.
+     *
+     * @param value the {@link #completionValue()} when they were recorded
+     */
+    boolean isCompleted(long value) {
+        try (MemoryStack stack = stackPush()) {
+            LongBuffer lp = stack.mallocLong(1);
+            VulkanDevice.check(vkGetSemaphoreCounterValue(device.device, timeline, lp), "ask for the progress");
+            return lp.get(0) >= value;
+        }
+    }
+
     /** Ends the frame and makes the resources of the oldest one available again. */
     void nextFrame() {
         submit(0L, 0L);

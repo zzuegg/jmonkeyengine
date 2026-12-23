@@ -1,0 +1,26 @@
+// Shared by the passes that blur. All lengths are in pixels of the half size picture.
+
+uniform sampler2D m_Back;
+uniform sampler2D m_Near;
+uniform sampler2D m_Tiles;
+uniform float m_TileSize;
+
+// Disks that are smaller than this look the same as the sharp picture.
+const float SMALLEST = 0.25;
+
+/** How far disks of close objects can reach over a pixel. */
+float Lens_nearRadius(ivec2 pixel, float own) {
+    // Between the tiles, so that their borders are not visible.
+    vec2 uv = (vec2(pixel) + 0.5) / (m_TileSize * vec2(textureSize(m_Tiles, 0)));
+    return max(own, textureLod(m_Tiles, uv, 0.0).r);
+}
+
+/** How many rings of samples a disk needs. */
+int Lens_rings(float radius) {
+    return clamp(int(ceil(radius / 2.5 - 0.5)), 1, RINGS);
+}
+
+/** The distance between the rings. The center covers half of it. */
+float Lens_spacing(float radius) {
+    return radius / (float(Lens_rings(radius)) + 0.5);
+}

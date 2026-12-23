@@ -23,7 +23,9 @@ void main() {
         #ifdef DECAL_MASK
             // The offset of the render state has no effect here. Without one, rounding hides
             // some pixels behind what the main technique has drawn.
-            gl_FragDepth = max(gl_FragDepth - 5e-7, 0.0);
+            // Rounding is relative to the value, and reversed depth has tiny ones far away.
+            gl_FragDepth = Impostor_isDepthReversed() ? min(gl_FragDepth * 1.00001 + 6e-8, 1.0)
+                    : max(gl_FragDepth - 5e-7, 0.0);
         #endif
     #endif
     #ifdef VEGETATION_HAS_ALPHA

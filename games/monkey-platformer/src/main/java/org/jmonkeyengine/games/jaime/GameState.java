@@ -103,6 +103,7 @@ public final class GameState extends BaseAppState {
         camera.setFollows(options.cameraFollows);
         sounds.setVolumes(options.soundVolume, options.musicVolume);
         session.getPlayer().setGentle(options.gentle);
+        hud.setReducedMotion(options.reducedMotion);
         if (daylight != null && options.quality != shownQuality) {
             getStateManager().detach(daylight);
             light();

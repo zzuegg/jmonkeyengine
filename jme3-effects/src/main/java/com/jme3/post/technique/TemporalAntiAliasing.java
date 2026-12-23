@@ -37,6 +37,7 @@ import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
 import com.jme3.material.Material;
+import com.jme3.math.FastMath;
 import com.jme3.math.Matrix4f;
 import com.jme3.math.Vector2f;
 import com.jme3.renderer.Camera;
@@ -60,6 +61,15 @@ import java.io.IOException;
  * where a pixel was before. Goes into
  * {@link com.jme3.renderer.framegraph.RenderSlots#ANTI_ALIASING}.
  * <p>
+ * If the graph renders the scene with fewer pixels than the output has, this technique makes
+ * the full resolution from several frames. That saves most of the time of all techniques
+ * before it:
+ * <pre>
+ * graph.setRenderScale(0.67f);
+ * graph.setTechnique(RenderSlots.ANTI_ALIASING, new TemporalAntiAliasing());
+ * </pre>
+ * Techniques in later slots work with the full resolution. Values below 0.5 lose details.
+ * <p>
  * Transparent objects and other movement that {@link MotionVectors} does not cover can
  * leave short trails. Objects in the translucent bucket are drawn after this technique if
  * the view port has scene processors. Their edges at solid objects can then tremble a
@@ -72,6 +82,8 @@ public class TemporalAntiAliasing extends RenderTechnique {
     private int frames = 16;
     private MotionVectors motionVectors;
     private Material material;
+    /** More than 1 if the result is larger than the scene. */
+    private float pixelsPerSample = 1f;
     private final Matrix4f projection = new Matrix4f();
     private final Vector2f jitter = new Vector2f();
 
@@ -95,13 +107,6 @@ public class TemporalAntiAliasing extends RenderTechnique {
             throw new IllegalArgumentException("frames must be between 2 and 64: " + frames);
         }
         this.frames = frames;
-        updateMaterial();
-    }
-
-    private void updateMaterial() {
-        if (material != null) {
-            material.setFloat("MaxLength", frames - 1f);
-        }
     }
 
     @Override
@@ -115,7 +120,6 @@ public class TemporalAntiAliasing extends RenderTechnique {
         motionVectors = new MotionVectors();
         motionVectors.initialize(assetManager);
         material = new Material(assetManager, "Common/MatDefs/FrameGraph/TemporalAntiAliasing.j3md");
-        updateMaterial();
     }
 
     @Override
@@ -137,7 +141,7 @@ public class TemporalAntiAliasing extends RenderTechnique {
     }
 
     private void findJitter(long frame) {
-        int index = (int) (frame % JITTER_COUNT) + 1;
+        int index = (int) (frame % getJitterCount()) + 1;
         jitter.set(halton(index, 2) - 0.5f, halton(index, 3) - 0.5f);
     }
 
@@ -155,26 +159,51 @@ public class TemporalAntiAliasing extends RenderTechnique {
 
     @Override
     protected void build(FrameGraphBuilder builder) {
+        FrameTexture velocity = motionVectors.build(builder);
+        FrameTexture scene = builder.get(FrameKeys.SCENE_COLOR);
+        FrameTexture depth = builder.get(FrameKeys.SCENE_DEPTH);
+        int width = builder.getWidth();
+        int height = builder.getHeight();
+        if (width < builder.getOutputWidth() || height < builder.getOutputHeight()) {
+            // The details of textures that fit to the full resolution
+            builder.setTextureLodBias(Math.max(-2f,
+                    FastMath.log((float) width / Math.max(width, builder.getOutputWidth()), 2f)));
+            builder.setResolution(Math.max(width, builder.getOutputWidth()), Math.max(height, builder.getOutputHeight()));
+        }
+        Vector2f sceneSize = new Vector2f(width, height);
+        Vector2f size = new Vector2f(builder.getWidth(), builder.getHeight());
+        pixelsPerSample = size.x * size.y / (sceneSize.x * sceneSize.y);
         FrameTexture result = builder.createTexture("SmoothColor", TextureDesc.screen(Format.RGBA16F));
         FrameHistory color = builder.createHistory("Color", TextureDesc.screen(Format.RGBA16F));
-        FrameHistory length = builder.createHistory("Length", TextureDesc.screen(Format.RG16F));
-        FrameTexture velocity = motionVectors.build(builder);
+        FrameHistory length = builder.createHistory("Length", TextureDesc.screen(Format.RGBA16F));
         builder.addPass("Temporal anti-aliasing")
                 .write(result).write(color.current()).write(length.current())
                 .fullscreen(material)
                 .texture("Velocity", velocity)
-                .texture("Texture", builder.get(FrameKeys.SCENE_COLOR))
-                .texture("Depth", builder.get(FrameKeys.SCENE_DEPTH))
+                .texture("Texture", scene)
+                .texture("Depth", depth)
                 .texture("History", color.previous())
                 .texture("HistoryLength", length.previous())
-                .prepare(context -> prepare(context, color));
+                .prepare(context -> prepare(context, color, sceneSize, size));
         builder.publish(FrameKeys.SCENE_COLOR, result);
     }
 
-    private void prepare(PassContext context, FrameHistory history) {
+    private int getJitterCount() {
+        return JITTER_COUNT * Math.max(1, Math.round(pixelsPerSample));
+    }
+
+    private void prepare(PassContext context, FrameHistory history, Vector2f sceneSize, Vector2f size) {
         findJitter(context.getFrame());
         material.setVector2("Jitter", jitter);
-        material.setVector2("Resolution", new Vector2f(context.getWidth(), context.getHeight()));
+        material.setVector2("Resolution", size);
+        if (sceneSize.equals(size)) {
+            material.clearParam("SceneResolution");
+        } else {
+            material.setVector2("SceneResolution", sceneSize);
+            material.setFloat("LineFade", 2f / getJitterCount());
+        }
+        // With fewer samples in each frame, it takes more frames for the same quality.
+        material.setFloat("MaxLength", (frames - 1f) * Math.min(1f, 1.6f / pixelsPerSample));
         material.setBoolean("HistoryValid", context.isHistoryValid(history));
     }
 

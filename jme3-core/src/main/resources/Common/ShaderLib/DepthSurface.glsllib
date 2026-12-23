@@ -4,27 +4,29 @@
 /*
  * Finds the position and the real normal of the surfaces in a depth buffer, for shaders
  * that need the shape of the mesh instead of the normal map. The material definition
- * needs these parameters:
+ * needs the parameter
  *
  *   Texture2D Depth
- *   Matrix4 ClipToView
+ *
+ * and the world parameters ProjectionMatrix and DepthToDistance. The depth can be reversed.
  */
 
+#import "Common/ShaderLib/Depth.glsllib"
+
 uniform sampler2D m_Depth;
-uniform mat4 m_ClipToView;
+uniform mat4 g_ProjectionMatrix;
 
 float DepthSurface_getDepth(ivec2 pixel) {
     return texelFetch(m_Depth, clamp(pixel, ivec2(0), textureSize(m_Depth, 0) - 1), 0).r;
 }
 
 bool DepthSurface_isBackground(float depth) {
-    return depth == 1.0;
+    return Depth_isBackground(depth);
 }
 
 /** Returns a position relative to the camera, with the axes of the view. */
 vec3 DepthSurface_getViewPosition(vec2 coord, float depth) {
-    vec4 view = m_ClipToView * vec4(vec3(coord, depth) * 2.0 - 1.0, 1.0);
-    return view.xyz / view.w;
+    return Depth_toViewPosition(depth, coord, g_ProjectionMatrix);
 }
 
 vec3 DepthSurface_getViewPosition(ivec2 pixel) {
@@ -59,7 +61,7 @@ vec3 DepthSurface_getChange(vec3 position, float depth, ivec2 pixel, ivec2 offse
     }
     float step = abs(DepthSurface_getDepth(pixel + offset) - depth);
     // Rounding also looks like bending.
-    curve = max(min(next, previous) - 2.4e-7, 0.0) / max(step, 1e-10);
+    curve = max(min(next, previous) - 4.0 * abs(Depth_next(depth) - depth), 0.0) / max(step, 1e-10);
     vec3 change = DepthSurface_getViewPosition(pixel + offset) - position;
     return next < previous ? change : -change;
 }
@@ -83,9 +85,9 @@ vec3 DepthSurface_getNormal(ivec2 pixel, float depth, vec3 view, float pixelSize
     // Not normalize(), because the values can be very small.
     normal /= max(max(abs(normal.x), abs(normal.y)), max(abs(normal.z), 1e-30));
     normal = toWorld * normalize(normal);
-    // One step of a depth buffer with 24 bits.
+    // One step of the depth buffer.
     vec2 coord = (vec2(pixel) + 0.5) / vec2(textureSize(m_Depth, 0));
-    error = abs(DepthSurface_getViewPosition(coord, depth + 1.0 / 16777216.0).z - view.z);
+    error = abs(DepthSurface_getViewPosition(coord, Depth_next(depth)).z - view.z);
     // Far away, steps in the depth buffer are too large to find the normal. Normal maps have
     // little detail there, so the mapped normal is as good. It is also better at the outline
     // of round objects.
