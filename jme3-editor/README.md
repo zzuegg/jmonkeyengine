@@ -47,8 +47,12 @@ the asset manager, so choose the folder that is the root of your assets, for exa
 ## Terrain
 
 - "Add / Terrain..." opens the panel "Terrain". Choose how many squares it has and how large they are, flat or with hills.
-- Then choose a brush: raise, lower, smooth or flatten. Hold the left button on the ground. `Shift` changes between raising
-  and lowering, `Ctrl` and the wheel change the radius. "Flatten" makes everything as high as where you began.
+- Then choose a brush: raise, lower, smooth, flatten, paint or erase. Hold the left button on the ground. `Shift` does the opposite,
+  such as lowering instead of raising. `Ctrl` and the wheel change the radius. "Flatten" makes everything as high as where you began.
+- "Paint" shows the chosen layer where you draw, such as earth on grass, and "Erase" shows what is below it. There are up
+  to four layers on each other. Each has a color or a picture, a normal map, and the size of its picture in the scene.
+- An older terrain, or one with a material from a file, gets such layers with "Give it layers". Those of `PBRTerrain`
+  stay as they are. What you have painted is saved inside of the scene. A copy of a terrain has layers of its own.
 - Each stroke is one step of undo. `Esc` puts the brush away, so that a click selects again.
 - The terrain is a `TerrainQuad` with a control that draws fewer triangles far away. All brushes also work on older ones.
   A game that gives it a collision shape has to do that after loading the scene, and also `generateEntropy` if it uses
