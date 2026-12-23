@@ -71,7 +71,6 @@ import com.jme3.util.NativeObject;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -318,11 +317,12 @@ public class LocalReflections extends RenderTechnique {
         // The texture is drawn to with a frame buffer of its own, because it can grow.
         builder.addPass("Local reflections").keep().execute(context -> {
             result.setBlendDistance(blendDistance);
-            List<LightProbe> all = objects == null ? Collections.emptyList() : objects.getLightProbes();
-            if (all.isEmpty()) {
-                // Transparent objects need them too.
-                all = findProbes(context.getViewPort());
+            if (!result.isUsed()) {
+                return;
             }
+            // Those of the objects in the G-buffer go first. Without any, all other objects need them too.
+            List<LightProbe> all = objects == null || objects.size() == 0
+                    ? findProbes(context.getViewPort()) : objects.getLightProbes();
             result.setAvailable(all);
             update(context, view, all);
         });

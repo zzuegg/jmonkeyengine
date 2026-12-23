@@ -21,8 +21,8 @@ Sampler2D m_LocalReflectionMap;
  */
 uniform float4 m_LocalReflectionInfo;
 
-/** The most probes that are mixed at a point. */
-static const int MAX_MIXED = 4;
+/** The most probes that are mixed at a point. The least important ones are left out. */
+static const int MAX_MIXED = 8;
 
 float4 loadProbe(int probe, int texel) {
     // Four lights take the place of a probe.
@@ -200,10 +200,6 @@ public LocalProbes findLocalProbes(float3 position, float3 normal) {
     for (int i = 0; i <= listed; i++) {
         bool isLast = i == listed;
         int probe = isLast ? last : readClusterIndex(first + i);
-        // The last probe always needs a place.
-        if (!isLast && result.count == MAX_MIXED - 1) {
-            continue;
-        }
         float weight = getProbeWeight(probe, position, normal);
         if (weight <= 0.0 && !isLast) {
             continue;
@@ -224,11 +220,29 @@ public LocalProbes findLocalProbes(float3 position, float3 normal) {
         }
         layer = probeLayer;
         // Squared, so that less light gets through thin walls.
-        result.indices[result.count] = probe;
-        result.weights[result.count] = weight * weight;
-        result.count++;
+        float share = weight * weight;
+        int place = result.count;
+        // The last probe always needs a place.
+        if (!isLast && place == MAX_MIXED - 1) {
+            float smallest = share;
+            for (int j = layerStart; j < result.count; j++) {
+                if (result.weights[j] < smallest) {
+                    smallest = result.weights[j];
+                    place = j;
+                }
+            }
+            if (place == result.count) {
+                continue;
+            }
+            covered -= sqrt(smallest);
+            shares -= smallest;
+        } else {
+            result.count++;
+        }
+        result.indices[place] = probe;
+        result.weights[place] = share;
         covered += weight;
-        shares += weight * weight;
+        shares += share;
         if (isLast) {
             // It is used everywhere.
             float open = rest * (1.0 - min(covered, 1.0));

@@ -24,8 +24,8 @@ void LocalProbeLight_find(vec3 viewPosition, PBRSurface surface, float roughness
     #else
         vec3 diffuseNormal = surface.normal;
     #endif
-    localProbeLight = LocalReflections_getLight(viewPosition, surface.position, surface.normal, diffuseNormal,
-            surface.viewDir, roughness);
+    localProbeLight = LocalReflections_getLight(viewPosition, surface.position, surface.geometryNormal,
+            surface.normal, diffuseNormal, surface.viewDir, roughness);
 }
 
 /** Returns what the surface reflects of it, the same as renderProbe() of PBR.glsllib. */

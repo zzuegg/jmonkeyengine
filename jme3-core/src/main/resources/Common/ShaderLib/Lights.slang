@@ -183,6 +183,22 @@ public int getCluster(float3 viewPosition) {
     int3 cluster = int3(clamp(cell, 0.0, float3(CLUSTER_COUNT) - 0.5));
     return cluster.x + CLUSTER_COUNT.x * (cluster.y + CLUSTER_COUNT.y * cluster.z);
 }
+
+/**
+ * Reads a light in world space.
+ *
+ * @param index a result of LightRange.getClusterIndex()
+ */
+public LightData readClusterLight(int index) {
+    LightData light;
+    light.colorAndType = loadClusterLight(index, 0);
+    light.position = loadClusterLight(index, 1);
+    light.spot = loadClusterLight(index, 2);
+    // Hundreds of the type hold the number of the shadow map.
+    light.shadowMap = int(floor(light.colorAndType.w * 0.01));
+    light.colorAndType.w -= float(light.shadowMap) * 100.0;
+    return light;
+}
 #endif
 
 /**
@@ -221,12 +237,7 @@ public struct LightRange {
         if (index >= batchCount) {
             int i = getClusterIndex(index);
             LightData light;
-            light.colorAndType = loadClusterLight(i, 0);
-            light.position = loadClusterLight(i, 1);
-            light.spot = loadClusterLight(i, 2);
-            // Hundreds of the type hold the number of the shadow map.
-            light.shadowMap = int(floor(light.colorAndType.w * 0.01));
-            light.colorAndType.w -= float(light.shadowMap) * 100.0;
+            light = readClusterLight(i);
             if (light.colorAndType.w == 5.0) {
                 // Lights with a size need AreaLights.slang.
                 light.colorAndType = float4(0.0, 0.0, 0.0, 1.0);

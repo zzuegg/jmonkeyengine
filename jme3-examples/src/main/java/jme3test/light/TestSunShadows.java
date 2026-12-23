@@ -113,7 +113,8 @@ public class TestSunShadows extends SimpleApplication implements ActionListener 
         inputManager.addMapping("cache", new KeyTrigger(KeyInput.KEY_2));
         inputManager.addMapping("size", new KeyTrigger(KeyInput.KEY_3));
         inputManager.addMapping("sun", new KeyTrigger(KeyInput.KEY_4));
-        inputManager.addListener(this, "lighting", "shadows", "cache", "size", "sun");
+        inputManager.addMapping("tiles", new KeyTrigger(KeyInput.KEY_5));
+        inputManager.addListener(this, "lighting", "shadows", "cache", "size", "sun", "tiles");
         updateText();
     }
 
@@ -161,6 +162,11 @@ public class TestSunShadows extends SimpleApplication implements ActionListener 
             case "size":
                 shadows.setSunAngle(shadows.getSunAngle() > 1f ? 0.53f : 3f);
                 break;
+            case "tiles":
+                // Finer parts are for a sun that stands still, and for views that reach far.
+                shadows.setTiled(!shadows.isTiled());
+                shadows.setDistance(shadows.isTiled() ? 1000f : 200f);
+                break;
             default:
                 sunMoves = !sunMoves;
         }
@@ -172,6 +178,7 @@ public class TestSunShadows extends SimpleApplication implements ActionListener 
                 + "\n1: shadows " + (shadows.isEnabled() ? "on" : "off")
                 + "\n2: keep static objects " + (shadows.isCachingStaticObjects() ? "on" : "off")
                 + "\n3: size of the sun " + shadows.getSunAngle() + " degrees"
-                + "\n4: sun " + (sunMoves ? "moves" : "stands still"));
+                + "\n4: sun " + (sunMoves ? "moves" : "stands still")
+                + "\n5: finer parts and a distance of 1000 " + (shadows.isTiled() ? "on" : "off"));
     }
 }

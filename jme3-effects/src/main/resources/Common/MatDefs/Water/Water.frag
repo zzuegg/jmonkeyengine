@@ -366,12 +366,24 @@ vec4 main_multiSample(int sampleNum){
     #endif
 
     vec3 refraction = color2;
+    // how much water is in front of what is seen through the surface
+    float refractionDepth = depth;
+    float refractionDepth2 = depth2;
     #ifdef ENABLE_REFRACTION
        // texC = texCoord.xy+ m_ReflectionDisplace * normal.x;
         texC = texCoord.xy;
         texC += sin(m_Time*1.8 + 3.0 * abs(position.y))* (refractionScale * min(depth2, 1.0));
         texC = clamp(texC,vec2(0.0),vec2(0.999));
-        refraction = fetchTextureSample(m_Texture, texC, sampleNum).rgb;
+        // The shifted point can lie on another object, so its own depth counts. Otherwise a bright sea bed
+        // shows up at the edges of everything just below the surface.
+        float refractedSceneDepth = fetchTextureSample(m_DepthTexture, texC, sampleNum).r;
+        vec3 refractedPosition = getPosition(refractedSceneDepth, texC);
+        float refractedAtFarPlane = step(0.99998, refractedSceneDepth);
+        if(refractedAtFarPlane > 0.5 || refractedPosition.y <= level){
+            refraction = fetchTextureSample(m_Texture, texC, sampleNum).rgb;
+            refractionDepth = length(refractedPosition - surfacePoint) + refractedAtFarPlane * 100.0;
+            refractionDepth2 = surfacePoint.y - refractedPosition.y + refractedAtFarPlane * 100.0;
+        }
     #endif
     vec3 waterPosition = surfacePoint.xyz;
     waterPosition.y -= (level - m_WaterHeight);
@@ -386,10 +398,10 @@ vec4 main_multiSample(int sampleNum){
 
     float fresnel = fresnelTerm(normal, eyeVecNorm);
 
-    float depthN = depth * m_WaterTransparency;
+    float depthN = refractionDepth * m_WaterTransparency;
     float waterCol = saturate(length(m_LightColor.rgb) / m_SunScale);
     refraction = mix(mix(refraction, m_WaterColor.rgb * waterCol, saturate(depthN / visibility)),
-        m_DeepWaterColor.rgb * waterCol, saturate(depth2 / m_ColorExtinction));
+        m_DeepWaterColor.rgb * waterCol, saturate(refractionDepth2 / m_ColorExtinction));
 
 
     vec3 foam = vec3(0.0);

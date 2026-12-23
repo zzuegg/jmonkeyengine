@@ -9,6 +9,7 @@
 varying vec2 texCoord;
 
 uniform sampler2D m_Signal;
+/** The number of frames in the average, and how much more it varies than values from 0 to 1. */
 uniform sampler2D m_Length;
 uniform sampler2D m_Surface;
 uniform int m_Step;
@@ -26,7 +27,8 @@ void main() {
     }
     vec3 normal = GBuffer_unpackNormal(surface.yz);
     // Longer averages have less noise. The first frames start from 7x7 pixels.
-    float samples = max(texelFetch(m_Length, pixel, 0).r, 8.0);
+    vec2 history = texelFetch(m_Length, pixel, 0).rg;
+    float samples = max(history.r, 8.0);
 
     // The value of one pixel can't tell how noisy its surroundings are.
     vec4 mean = vec4(0.0);
@@ -34,7 +36,7 @@ void main() {
         ivec2 q = clamp(pixel + ivec2(i % 3 - 1, i / 3 - 1), ivec2(0), size - 1);
         mean += texelFetch(m_Signal, q, 0) / 9.0;
     }
-    vec4 deviation = sqrt(max(mean * (1.0 - mean), 0.0) / samples);
+    vec4 deviation = sqrt((max(mean * (1.0 - mean), 0.0) + history.g) / samples);
     vec4 scale = 1.0 / (deviation * (4.0 / float(m_Step)) + 0.005);
 
     vec4 sum = center * 0.25;

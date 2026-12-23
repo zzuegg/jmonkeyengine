@@ -15,6 +15,11 @@ MaterialDef Sun Shadow Mask {
         Texture2D GBufferMaterial -LINEAR
         Vector4Array SubsurfaceData
 
+        // Optional, finer parts of the shadow maps, see SunShadowTiles.glsllib
+        Texture2D SunTileMap -LINEAR
+        Texture2D SunTileTable -LINEAR
+        Vector4Array SunTileData
+
         Matrix4 ViewToWorld
         // In world units, 0 for none
         Float ContactShadowLength
@@ -38,6 +43,7 @@ MaterialDef Sun Shadow Mask {
             PREVIOUS_MASK : PreviousMask
             SUN_LIGHT_MAP : SunLightMap
             SUBSURFACE : SubsurfaceData
+            SUN_SHADOW_TILES : SunTileMap
         }
     }
 }

@@ -158,10 +158,12 @@ final class CasterHistory {
         }
     }
 
+    /** Objects that are moved by their shader have a technique that tells how. */
     private static boolean canBeStill(Geometry geometry) {
         Mesh mesh = geometry.getMesh();
         if (geometry instanceof InstancedGeometry || mesh.isAnimated() || mesh.hasMorphTargets()
-                || geometry.getWorldMatParamOverrides().size() > 0) {
+                || geometry.getWorldMatParamOverrides().size() > 0 || geometry.getMaterial() != null
+                && geometry.getMaterial().getMaterialDef().getTechniqueDefs(MotionVectors.TECHNIQUE) != null) {
             return false;
         }
         VertexBuffer position = mesh.getBuffer(VertexBuffer.Type.Position);

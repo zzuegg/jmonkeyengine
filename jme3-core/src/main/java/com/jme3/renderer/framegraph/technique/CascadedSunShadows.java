@@ -65,6 +65,7 @@ import java.io.IOException;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.WeakHashMap;
 
 /**
@@ -115,6 +116,9 @@ public class CascadedSunShadows extends RenderTechnique {
         final boolean[] hadMoving = new boolean[SunShadows.MAX_CASCADES];
         /** The number of rows that are rendered. */
         int height = 1;
+        /** Finer parts of the maps where the screen shows something, or null. */
+        SunShadowTiles finer;
+        VisiblePoints.Reader reader;
 
         View() {
             for (int i = 0; i < data.length; i++) {
@@ -166,12 +170,16 @@ public class CascadedSunShadows extends RenderTechnique {
     private float contactShadowLength = 0.2f;
     private boolean cachingStaticObjects;
     private boolean creatingMask = true;
+    private boolean tiled;
 
     private final Map<ViewPort, View> views = new WeakHashMap<>();
     private final LightList noLights = new LightList(new Geometry("Sun shadows"));
     private final Matrix4f viewToWorld = new Matrix4f();
     private ShadowCasterRenderer casterRenderer;
     private Material maskMaterial;
+    private VisiblePoints points;
+    private int renderedTiles;
+    private int tileCount;
     private RenderManager renderManager;
 
     /**
@@ -340,8 +348,9 @@ public class CascadedSunShadows extends RenderTechnique {
      * the shadow maps a little coarser.
      * <p>
      * An object counts as static when its transform, mesh and material have been the same
-     * for a while. Animated and instanced objects never do. Objects that are only moved by
-     * their vertex shader are not recognized, so do not use this with them. If you change the
+     * for a while. Animated and instanced objects never do. Objects that are moved by
+     * their vertex shader neither, if their material definition has a technique named
+     * {@value MotionVectors#TECHNIQUE}. Without it they are not recognized. If you change the
      * parameters of a material that decide its shape, such as its alpha map, call
      * {@link #refreshStaticObjects()}. Also call it after changing the vertices of a mesh
      * that several view ports show, or while the view port of these shadows was off.
@@ -378,6 +387,56 @@ public class CascadedSunShadows extends RenderTechnique {
         invalidate();
     }
 
+    public boolean isTiled() {
+        return tiled;
+    }
+
+    /**
+     * Renders finer maps for the parts that the screen shows. Shadows are much sharper close to
+     * the camera then, and can reach far without getting blurry. Use it for views far across a
+     * landscape, together with a large {@link #setDistance distance}.
+     * <p>
+     * The sun should stand still, or move in steps that are more than a second apart. After each
+     * step, all of these parts are rendered again. While the sun moves all the time, there are
+     * only the coarser maps. The same holds for objects that change in every frame, except for
+     * the most important ones.
+     * <p>
+     * What an object looks like is kept, as with {@link #setCachingStaticObjects}. So the same
+     * rules apply: objects that are moved by their vertex shader need a technique named
+     * {@value MotionVectors#TECHNIQUE} in their material definition, and after a change of a
+     * material parameter that decides the shape, such as an alpha map, call
+     * {@link #refreshStaticObjects()}.
+     * <p>
+     * It takes another texture of 64 MB for each view port, and some more time per pixel. Only
+     * what is in {@link FrameKeys#SHADOW_MASK} gets finer, so it needs deferred lighting. It also
+     * needs a renderer with a {@link com.jme3.renderer.PixelReader}, and is ignored otherwise.
+     *
+     * @param tiled true for finer parts (default=false)
+     */
+    public void setTiled(boolean tiled) {
+        this.tiled = tiled;
+        invalidate();
+    }
+
+    /**
+     * Returns how many finer parts were drawn, for finding out what costs time.
+     *
+     * @return the number of parts of 128x128 texels that were rendered in the last frame, for
+     *     the view port that was drawn last
+     */
+    public int getRenderedTiles() {
+        return renderedTiles;
+    }
+
+    /**
+     * Returns how many finer parts are kept.
+     *
+     * @return the number of parts for the view port that was drawn last
+     */
+    public int getTileCount() {
+        return tileCount;
+    }
+
     @Override
     public boolean isSupported(Renderer renderer) {
         return renderer.getCaps().contains(Caps.GLSL150) || renderer.getCaps().contains(Caps.OpenGLES30);
@@ -389,6 +448,7 @@ public class CascadedSunShadows extends RenderTechnique {
         casterRenderer = new ShadowCasterRenderer(assetManager);
         maskMaterial = new Material(assetManager, "Common/MatDefs/FrameGraph/SunShadowMask.j3md");
         maskMaterial.setMatrix4("ViewToWorld", viewToWorld);
+        points = new VisiblePoints(assetManager, renderManager.getRenderer());
     }
 
     @Override
@@ -400,25 +460,41 @@ public class CascadedSunShadows extends RenderTechnique {
             view.casters.clear();
             // Changes of the objects are not seen in the meantime.
             view.casters.forgetHistory();
+            if (view.finer != null) {
+                view.finer.reset();
+            }
             return;
         }
         Camera camera = viewPort.getCamera();
         ShadowCascades cascades = view.cascades;
         cascades.update(camera, light.getDirection(), cascadeCount, mapSize, distance, splitLambda,
                 cachingStaticObjects);
-        view.casters.update(viewPort, renderManager, cascades, cachingStaticObjects);
-        cascades.setDepthRange(view.casters.nearest);
-        cascades.write(data);
-
         float end = Math.min(distance, camera.getFrustumFar());
-        data[0].w = FastMath.tan(sunAngle * 0.5f * FastMath.DEG_TO_RAD);
-        data[3].set(cascadeCount, end, 10f / end, mapSize);
         float pixelSize = (camera.getFrustumTop() - camera.getFrustumBottom()) / view.height;
         if (camera.isParallelProjection()) {
             data[8].set(maxSoftness, 0f, pixelSize, 0f);
         } else {
             data[8].set(maxSoftness, pixelSize / camera.getFrustumNear(), 0f, 0f);
         }
+        SunShadowTiles finer = view.finer;
+        if (finer != null) {
+            view.reader.use();
+            finer.beginFrame(camera, cascades, data[8].y, data[8].z, end);
+            while (view.reader.poll()) {
+                finer.require(view.reader);
+            }
+        }
+        view.casters.update(viewPort, renderManager, cascades, cachingStaticObjects, finer);
+        cascades.setDepthRange(view.casters.nearest);
+        cascades.write(data);
+        if (finer != null) {
+            finer.endFrame();
+        }
+        renderedTiles = finer == null ? 0 : finer.getPlannedCount();
+        tileCount = finer == null ? 0 : finer.getPlacedCount();
+
+        data[0].w = FastMath.tan(sunAngle * 0.5f * FastMath.DEG_TO_RAD);
+        data[3].set(cascadeCount, end, 10f / end, mapSize);
         findOutdatedTiles(view);
     }
 
@@ -447,9 +523,7 @@ public class CascadedSunShadows extends RenderTechnique {
     protected void build(FrameGraphBuilder builder) {
         View view = views.computeIfAbsent(builder.getViewPort(), key -> new View());
         view.height = builder.getHeight();
-        Format format = renderManager.getRenderer().getCaps().contains(Caps.FloatDepthBuffer)
-                ? Format.Depth32F : Format.Depth24;
-        TextureDesc desc = TextureDesc.fixed(format, mapSize * ShadowCascades.getColumns(cascadeCount),
+        TextureDesc desc = TextureDesc.fixed(getDepthFormat(), mapSize * ShadowCascades.getColumns(cascadeCount),
                 mapSize * ShadowCascades.getRows(cascadeCount));
         FrameTexture map = builder.createPersistentTexture("Sun shadow maps", desc);
         FrameTexture still = null;
@@ -470,18 +544,72 @@ public class CascadedSunShadows extends RenderTechnique {
                 builder.find(FrameKeys.SUN_LIGHT_MAP));
         builder.publish(FrameKeys.SUN_SHADOWS, shadows);
         if (creatingMask && builder.find(FrameKeys.GBUFFER_OBJECTS) != null) {
-            buildMask(builder, shadows);
+            buildMask(builder, shadows, view);
+        } else {
+            removeFinerParts(view);
         }
     }
 
-    private void buildMask(FrameGraphBuilder builder, SunShadows shadows) {
+    private void removeFinerParts(View view) {
+        if (view.finer != null) {
+            view.finer.dispose();
+            view.finer = null;
+        }
+        if (view.reader != null) {
+            view.reader.close();
+        }
+    }
+
+    /**
+     * Renders finer parts, and finds out which ones the next frames need.
+     *
+     * @return the map with the parts, or null
+     */
+    private FrameTexture addFinerParts(FrameGraphBuilder builder, View view) {
+        Set<Caps> caps = renderManager.getRenderer().getCaps();
+        if (tiled && caps.contains(Caps.FloatTexture) && caps.contains(Caps.FloatColorBufferRGBA)) {
+            if (view.reader == null) {
+                view.reader = points.new Reader();
+            }
+            view.reader.observe(builder);
+        }
+        if (!tiled || view.reader == null || !view.reader.isReading()) {
+            removeFinerParts(view);
+            return null;
+        }
+        if (view.finer == null) {
+            view.finer = new SunShadowTiles();
+        }
+        SunShadowTiles finer = view.finer;
+        FrameTexture map = builder.createPersistentTexture("Finer sun shadow maps",
+                TextureDesc.fixed(getDepthFormat(), SunShadowTiles.MAP_SIZE, SunShadowTiles.MAP_SIZE));
+        builder.addPass("Finer sun shadow maps").write(map).onlyIf(() -> finer.getPlannedCount() > 0)
+                .execute(context -> {
+                    casterRenderer.begin(context);
+                    try {
+                        finer.render(context.getFrameBuffer().getDepthTarget().getTexture(), casterRenderer);
+                    } finally {
+                        casterRenderer.end();
+                    }
+                });
+        return map;
+    }
+
+    private Format getDepthFormat() {
+        return renderManager.getRenderer().getCaps().contains(Caps.FloatDepthBuffer)
+                ? Format.Depth32F : Format.Depth24;
+    }
+
+    private void buildMask(FrameGraphBuilder builder, SunShadows shadows, View view) {
         FrameTexture previous = builder.find(FrameKeys.SHADOW_MASK);
         Light[] previousLights = previous == null ? new Light[0] : builder.get(FrameKeys.SHADOW_LIGHTS);
         int channel = previousLights.length;
         if (channel > 3) {
             // All channels are taken.
+            removeFinerParts(view);
             return;
         }
+        FrameTexture finerMap = addFinerParts(builder, view);
         FrameTexture mask = builder.createTexture("Sun shadow mask",
                 TextureDesc.screen(Format.RGBA8).withLinearFilter(false));
         FramePass pass = builder.addPass("Sun shadow mask").write(mask).fullscreen(maskMaterial)
@@ -490,6 +618,13 @@ public class CascadedSunShadows extends RenderTechnique {
                 .param("Channel", channel)
                 .lights(this::updateMaskMaterial);
         shadows.bind(pass);
+        if (finerMap != null) {
+            SunShadowTiles finer = view.finer;
+            pass.texture("SunTileMap", finerMap).param("SunTileData", finer.data)
+                    .prepare(context -> maskMaterial.setTexture("SunTileTable", finer.table.texture));
+        } else {
+            maskMaterial.clearParam("SunTileMap");
+        }
         if (previous != null) {
             pass.texture("PreviousMask", previous);
         }
@@ -549,7 +684,9 @@ public class CascadedSunShadows extends RenderTechnique {
 
     @Override
     protected void cleanup(RenderManager renderManager) {
+        views.values().forEach(this::removeFinerParts);
         views.clear();
+        points.dispose();
         casterRenderer = null;
         maskMaterial = null;
     }
@@ -568,6 +705,7 @@ public class CascadedSunShadows extends RenderTechnique {
         oc.write(contactShadowLength, "contactShadowLength", 0.2f);
         oc.write(cachingStaticObjects, "cachingStaticObjects", false);
         oc.write(creatingMask, "creatingMask", true);
+        oc.write(tiled, "tiled", false);
     }
 
     @Override
@@ -584,5 +722,6 @@ public class CascadedSunShadows extends RenderTechnique {
         contactShadowLength = ic.readFloat("contactShadowLength", 0.2f);
         cachingStaticObjects = ic.readBoolean("cachingStaticObjects", false);
         creatingMask = ic.readBoolean("creatingMask", true);
+        tiled = ic.readBoolean("tiled", false);
     }
 }

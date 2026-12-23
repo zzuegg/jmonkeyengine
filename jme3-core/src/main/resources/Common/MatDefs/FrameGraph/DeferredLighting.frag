@@ -77,14 +77,33 @@ uniform sampler2D m_GBufferEmissive;
     #import "Common/ShaderLib/GlobalIllumination.glsllib"
 #endif
 
+in vec2 texCoord;
+
+#ifdef LAMP_VISIBILITY
+    uniform sampler2D m_LampVisibility;
+    /** Whether the light that was read last is one of those that the texture is for. */
+    bool isLamp;
+    // The light of these, as if nothing was in its way.
+    vec3 lampDiffuse = vec3(0.0);
+    vec3 lampSpecular = vec3(0.0);
+    #ifdef SUBSURFACE
+        /** The part of it that scatters below the surface, without the color of that. */
+        vec3 lampSubsurface = vec3(0.0);
+    #endif
+
+    /** Returns the light of all lamps that arrives. */
+    vec3 getLampLight() {
+        vec4 visibility = clamp(texture2D(m_LampVisibility, texCoord), 0.0, 1.0);
+        return lampDiffuse * visibility.rgb + lampSpecular * visibility.a;
+    }
+#endif
+
 #ifdef LOCAL_REFLECTIONS
     #import "Common/ShaderLib/module/pbrlighting/LocalProbeLight.glsllib"
 #endif
 
 uniform mat3 m_ViewToWorld;
 uniform vec3 g_CameraPosition;
-
-in vec2 texCoord;
 
 #ifdef CUSTOM_FRAGMENT_OUTPUTS
     layout(location = 0) out vec4 outColor;
@@ -109,6 +128,9 @@ void readLight(int index, vec3 normal, out vec4 light0, out vec4 light1, out vec
     // Tens hold the channel of the shadow mask plus one, the rest is the type.
     float shadowChannel = floor(light0.w * 0.1);
     light0.w -= shadowChannel * 10.0;
+    #ifdef LAMP_VISIBILITY
+        isLamp = shadowChannel == 0.0 && light0.w > 0.5;
+    #endif
     #ifdef SHADOW_MASK
         if (shadowChannel > 0.0) {
             light0.rgb *= shadowMask[int(shadowChannel) - 1];
@@ -157,8 +179,16 @@ vec3 computePhong(GBufferSurface surface, vec3 position, vec3 fromCamera, vec3 v
         #ifdef AREA_LIGHTS
             AreaLight area;
             if (AreaLights_read(ClusteredLights_getIndex(lights, i), area)) {
-                color += AreaLights_shade(area, position, surface.normal, viewDirection, surface.baseColor,
-                        surface.emission, 0.0, surface.roughness);
+                vec3 areaDiffuse;
+                vec3 areaSpecular;
+                AreaLights_shade(area, position, surface.normal, viewDirection, surface.baseColor,
+                        surface.emission, 0.0, surface.roughness, areaDiffuse, areaSpecular);
+                #ifdef LAMP_VISIBILITY
+                    lampDiffuse += areaDiffuse;
+                    lampSpecular += areaSpecular;
+                #else
+                    color += areaDiffuse + areaSpecular;
+                #endif
                 continue;
             }
         #endif
@@ -175,8 +205,18 @@ vec3 computePhong(GBufferSurface surface, vec3 position, vec3 fromCamera, vec3 v
         // Without a shininess, the specular color is black.
         vec2 light = computeLighting(surface.normal, viewDirection, lightDirection.xyz, lightDirection.w,
                 max(shininess, 1.0001));
+        #ifdef LAMP_VISIBILITY
+            if (isLamp) {
+                lampDiffuse += light0.rgb * surface.baseColor * light.x;
+                lampSpecular += light0.rgb * surface.emission * light.y;
+                continue;
+            }
+        #endif
         color += light0.rgb * (surface.baseColor * light.x + surface.emission * light.y);
     }
+    #ifdef LAMP_VISIBILITY
+        color += getLampLight();
+    #endif
     return color;
 }
 
@@ -292,34 +332,76 @@ void main() {
         #ifdef AREA_LIGHTS
             AreaLight area;
             if (AreaLights_read(ClusteredLights_getIndex(lights, i), area)) {
-                vec3 areaLight = AreaLights_shade(area, wPosition, surface.normal, surface.viewDir,
-                        surface.diffuseColor, surface.fZero, surface.roughness);
-                surface.directLightContribution += areaLight;
-                if (isLeaf) {
-                    // As much as from a small light right behind the leaf.
-                    leafLight += 0.8 * AreaLights_shade(area, wPosition, -surface.normal, surface.viewDir,
-                            vec3(1.0), vec3(0.0), 0.0, surface.roughness);
-                }
+                vec3 areaDiffuse;
+                vec3 areaSpecular;
                 #ifdef SUBSURFACE
                     if (scatters) {
-                        // The diffuse light is what a white surface adds to the reflections.
-                        subsurfaceLight += (1.0 - transmittance) * (AreaLights_shade(area, wPosition,
-                                surface.normal, surface.viewDir, vec3(1.0), surface.fZero, surface.roughness)
-                                - areaLight);
-                        if (data.translucency > 0.0) {
-                            subsurfaceLight += transmittance * AreaLights_shade(area, wPosition,
-                                    -surface.normal, surface.viewDir, vec3(1.0), vec3(0.0), 0.0, surface.roughness);
-                        }
+                        // Without the color of the surface, as for all light that is spread later.
+                        AreaLights_shade(area, wPosition, surface.normal, surface.viewDir, vec3(1.0),
+                                surface.fZero, 1.0, surface.roughness, areaDiffuse, areaSpecular);
+                        areaDiffuse *= 1.0 - transmittance;
+                        #ifdef LAMP_VISIBILITY
+                            lampSubsurface += areaDiffuse;
+                            lampSpecular += areaSpecular;
+                        #else
+                            subsurfaceLight += areaDiffuse;
+                            surface.directLightContribution += areaSpecular;
+                            if (data.translucency > 0.0) {
+                                subsurfaceLight += transmittance * AreaLights_shade(area, wPosition,
+                                        -surface.normal, surface.viewDir, vec3(1.0), vec3(0.0), 0.0,
+                                        surface.roughness);
+                            }
+                        #endif
+                        continue;
+                    }
+                #endif
+                AreaLights_shade(area, wPosition, surface.normal, surface.viewDir, surface.diffuseColor,
+                        surface.fZero, 1.0, surface.roughness, areaDiffuse, areaSpecular);
+                #ifdef LAMP_VISIBILITY
+                    lampDiffuse += areaDiffuse;
+                    lampSpecular += areaSpecular;
+                #else
+                    surface.directLightContribution += areaDiffuse + areaSpecular;
+                    if (isLeaf) {
+                        // As much as from a small light right behind the leaf.
+                        leafLight += 0.8 * AreaLights_shade(area, wPosition, -surface.normal, surface.viewDir,
+                                vec3(1.0), vec3(0.0), 0.0, surface.roughness);
                     }
                 #endif
                 continue;
             }
         #endif
         readLight(ClusteredLights_getIndex(lights, i), surface.normal, light0, light1, light2);
+        #ifdef LAMP_VISIBILITY
+            if (isLamp) {
+                Light lamp = PBRLightingUtils_newLight(vec4(light0.rgb, 1.0), light1.xyz, light0.w, light1.w, light2.w,
+                        light2.xyz);
+                PBRLightingUtils_computeLightInWorldSpace(surface.position, surface.normal, surface.viewDir, lamp);
+                vec3 directDiffuse;
+                vec3 directSpecular;
+                float hdotv;
+                PBRLightingUtils_computeDirectLight(lamp, surface, directDiffuse, directSpecular, hdotv);
+                lampDiffuse += surface.diffuseColor * directDiffuse * lamp.fallOff;
+                lampSpecular += directSpecular * lamp.fallOff;
+                // Nobody knows whether light from behind gets here, so it is left out.
+                #ifdef SUBSURFACE
+                    lampSubsurface += directDiffuse * lamp.fallOff * (1.0 - transmittance);
+                #endif
+                continue;
+            }
+        #endif
         PBRLightingUtils_computeDirectLightContribution(light0, light1, light2, surface);
     }
+    #ifdef LAMP_VISIBILITY
+        surface.directLightContribution += getLampLight();
+        #ifdef SUBSURFACE
+            subsurfaceLight += lampSubsurface * clamp(texture2D(m_LampVisibility, texCoord).rgb, 0.0, 1.0);
+        #endif
+    #endif
 
     #ifdef LOCAL_REFLECTIONS
+        // The G-buffer does not know the normal of the mesh.
+        surface.geometryNormal = surface.normal;
         // Mirrors are smoother than what the lights can use.
         LocalProbeLight_find(view, surface, data.roughness);
     #endif

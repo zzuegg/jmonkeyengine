@@ -39,6 +39,7 @@ import com.jme3.light.AmbientLight;
 import com.jme3.light.AreaLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
+import com.jme3.light.LightProbe;
 import com.jme3.light.PointLight;
 import com.jme3.light.SpotLight;
 import com.jme3.material.Material;
@@ -157,6 +158,8 @@ final class EditorWindow {
     private final ScenePlayer player;
     private final UiInput input;
     private final AnimationPanel animation;
+    private final LightingPanel lighting;
+    private final ProbeBaker baker;
     private final SceneSelector selector;
     private final Label playNote = new Label("This is a copy that moves. F5 goes back to the scene.");
     private final List<UiAction> needPlaying = new ArrayList<>();
@@ -186,7 +189,10 @@ final class EditorWindow {
         properties = new ObjectProperties(document, library, commands);
 
         view = new SceneView(renderManager, document.getStage(), 1);
-        look = new SceneLook(document, view.getViewPort(), assetManager);
+        look = new SceneLook(document, view.getViewPort(), renderManager, assetManager);
+        lighting = new LightingPanel(document, look, app.getRenderer());
+        baker = new ProbeBaker(document, files, renderManager, assetManager);
+        properties.setBaker(this::bake);
         gizmo = new TransformGizmo(view.getCamera());
         gizmo.setHistory(document.getHistory());
         markers = new WorldMarkers(view.getCamera());
@@ -206,7 +212,9 @@ final class EditorWindow {
         dock.dock(new Tab("Animation", animation), assets.getPane(), Side.CENTER, 1);
         assets.getPane().choose(assets);
         dock.dock("Hierarchy", tree, Side.LEFT, 0.17f);
-        dock.dock("Properties", properties.getPanel().scrolling(), Side.RIGHT, 0.24f);
+        Tab details = dock.dock("Properties", properties.getPanel().scrolling(), Side.RIGHT, 0.24f);
+        dock.dock(new Tab("Lighting", lighting.getPanel().scrolling()), details.getPane(), Side.CENTER, 1);
+        details.getPane().choose(details);
         screen.css("background: var(--background)");
         MenuBar menus = new MenuBar();
         Toolbar tools = new Toolbar();
@@ -298,7 +306,9 @@ final class EditorWindow {
                         .add("Spot", () -> commands.addLight(spot()))
                         .add("Area", () -> commands.addLight(area()))
                         .add("Ambient", () -> commands.addLight(
-                                new AmbientLight(new ColorRGBA(0.3f, 0.32f, 0.36f, 1)))))
+                                new AmbientLight(new ColorRGBA(0.3f, 0.32f, 0.36f, 1))))
+                        .add("Light probe", this::addProbe)
+                        .addSeparator().add("Bake all light probes", this::bakeAll))
                 .addSeparator().add(asLinks));
 
         UiAction modern = new UiAction("Modern lighting", () -> look.setModern(!look.isModern())).checkable(true);
@@ -363,6 +373,40 @@ final class EditorWindow {
     /** Where new parts go: on the point that the camera turns around. */
     private Vector3f place() {
         return view.getCenter();
+    }
+
+    private void bakeAll() {
+        stopPlaying();
+        List<LightProbe> probes = new ArrayList<>();
+        for (LightHandle handle : document.getHandles()) {
+            if (handle.getLight() instanceof LightProbe) {
+                probes.add((LightProbe) handle.getLight());
+            }
+        }
+        if (probes.isEmpty()) {
+            messages.show(MessageKind.INFO, "Light probes", "The scene has none.");
+        } else {
+            bake(probes);
+        }
+    }
+
+    private void bake(List<LightProbe> probes) {
+        try {
+            finishTyping();
+            baker.bake(probes);
+        } catch (IOException | RuntimeException | Error ex) {
+            fail("The light probes can't be baked", ex);
+        }
+    }
+
+    private void addProbe() {
+        stopPlaying();
+        try {
+            finishTyping();
+            commands.addLight(baker.create(above(), 10));
+        } catch (IOException | RuntimeException | Error ex) {
+            fail("The light probe can't be baked", ex);
+        }
     }
 
     private Vector3f above() {
@@ -790,7 +834,7 @@ final class EditorWindow {
     void autosaveNow() {
         autosaved = System.nanoTime();
         try {
-            document.syncLights();
+            prepareToWrite();
             Path backup = backupOf(file);
             if (!backup.equals(ownBackup) && Files.exists(backup)) {
                 keepOlder(backup);
@@ -890,7 +934,7 @@ final class EditorWindow {
             return;
         }
         try {
-            document.syncLights();
+            prepareToWrite();
             files.save(document.getRoot(), target, document.getAccepted());
             deleteAutosave();
             document.saved(name, AssetFolders.timeOf(target));
@@ -949,7 +993,13 @@ final class EditorWindow {
     /** What is being typed now belongs to the scene too. */
     private void finishTyping() {
         input.setFocus(null, false);
+        prepareToWrite();
+    }
+
+    /** Takes everything out of the scene that belongs to the editor, and puts everything in that belongs to it. */
+    private void prepareToWrite() {
         document.syncLights();
+        look.release();
     }
 
     void stopPlaying() {
@@ -976,6 +1026,7 @@ final class EditorWindow {
         }
         tree.setEnabled(!playing);
         properties.getPanel().setEnabled(!playing);
+        lighting.getPanel().setEnabled(!playing);
     }
 
     private void play(float tpf) {
@@ -1002,6 +1053,7 @@ final class EditorWindow {
             gizmo.setMode(mode);
         }
         properties.update();
+        lighting.update();
         document.updateGeometry();
         autosave();
         if (studioNote.isShown() != look.isStudioShown()) {

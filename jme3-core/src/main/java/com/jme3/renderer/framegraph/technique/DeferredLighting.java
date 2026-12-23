@@ -61,7 +61,6 @@ import com.jme3.renderer.framegraph.TextureUnits;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Geometry;
 import com.jme3.texture.Image.Format;
-import com.jme3.texture.Texture;
 import java.util.List;
 
 /**
@@ -99,7 +98,6 @@ public class DeferredLighting extends RenderTechnique {
     private boolean usesOwnObjects;
     private GBufferObjects objects;
     private LightClusters clusters;
-    private Texture areaLightTable;
     /** For objects that are not in the G-buffer. */
     private ClusteredLights forwardLights;
     private Material material;
@@ -115,8 +113,7 @@ public class DeferredLighting extends RenderTechnique {
     protected void initialize(AssetManager assetManager, RenderManager renderManager) {
         this.renderManager = renderManager;
         material = new Material(assetManager, "Common/MatDefs/FrameGraph/DeferredLighting.j3md");
-        clusters = new LightClusters();
-        areaLightTable = ClusteredLights.loadAreaLightTable(assetManager);
+        clusters = new LightClusters(assetManager);
         forwardLights = new ClusteredLights(assetManager);
     }
 
@@ -213,14 +210,18 @@ public class DeferredLighting extends RenderTechnique {
             pass.texture("ShadowMask", shadowMask);
         }
         LampShadowMaps lampShadows = builder.find(FrameKeys.LAMP_SHADOWS);
-        if (lampShadows != null) {
+        FrameTexture lampVisibility = builder.find(FrameKeys.LAMP_VISIBILITY);
+        if (lampVisibility != null) {
+            pass.texture("LampVisibility", lampVisibility);
+        } else if (lampShadows != null) {
             lampShadows.bind(pass);
         }
+        LampShadowMaps ownShadows = lampVisibility == null ? lampShadows : null;
         ReflectionProbes probes = builder.find(FrameKeys.LOCAL_REFLECTIONS);
         if (probes != null) {
             probes.bind(pass);
         }
-        pass.lights(context -> prepareLights(context, objects, shadowLights, lampShadows, probes));
+        pass.lights(context -> prepareLights(context, objects, shadowLights, ownShadows, probes));
 
         PassExecutor draw = context -> forwardLights.render(context, lampShadows, probes,
                 c -> c.renderQueue(Bucket.Opaque, objects.negate()));
@@ -252,11 +253,6 @@ public class DeferredLighting extends RenderTechnique {
         Camera camera = context.getCamera();
         clusters.update(camera, lights, shadowLights, lampShadows, localProbes);
         clusters.apply(material);
-        if (clusters.hasAreaLights()) {
-            material.setTexture(ClusteredLights.AREA_TABLE_PARAM, areaLightTable);
-        } else {
-            material.clearParam(ClusteredLights.AREA_TABLE_PARAM);
-        }
 
         // Ambient light and probes use the same code as in forward lighting.
         indirectLights.clear();

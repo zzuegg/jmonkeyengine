@@ -88,7 +88,6 @@ nifty-examples         = { module = "com.github.nifty-gui:nifty-examples",      
 nifty-style-black      = { module = "com.github.nifty-gui:nifty-style-black",      version.ref = "nifty" }
 
 recast4j-detour = { module = "org.recast4j:detour", version.ref = "recast4j" }
-recast4j-detour-crowd = { module = "org.recast4j:detour-crowd", version.ref = "recast4j" }
 recast4j-recast = { module = "org.recast4j:recast", version.ref = "recast4j" }
 
 spotbugs-gradle-plugin = "com.github.spotbugs.snom:spotbugs-gradle-plugin:6.5.13"

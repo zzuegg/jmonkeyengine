@@ -41,7 +41,6 @@ import com.jme3.light.DirectionalLight;
 import com.jme3.material.Material;
 import com.jme3.material.RenderState;
 import com.jme3.math.ColorRGBA;
-import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import com.jme3.post.technique.RayTracedProbeSource;
 import com.jme3.renderer.framegraph.FrameGraph;
@@ -101,6 +100,15 @@ class TestRayTracedProbes extends TestGlobalIllumination {
     }
 
     /**
+     * Not a test here. It compares how materials read the probes, which is the same for all
+     * sources, and relies on probes that keep their light because few of them are drawn. Rays
+     * ignore that limit, and need Slang.
+     */
+    @Override
+    void lightsForwardObjects(boolean slang, boolean isPhong, boolean hasLightProbe) {
+    }
+
+    /**
      * Compares rays with drawing in a scene with many kinds of objects. Most of them are behind
      * the camera, which looks at the walls that they light.
      */
@@ -138,13 +146,15 @@ class TestRayTracedProbes extends TestGlobalIllumination {
         Material bricks = createMaterial(assets, ColorRGBA.White);
         bricks.setTexture("BaseColorMap", assets.loadTexture("Textures/Terrain/BrickWall/BrickWall.jpg"));
         add(root, new Box(new Vector3f(-4f, 0f, 6f), new Vector3f(-1.5f, 4f, 6.2f)), bricks);
-        // Two sheets, one with holes. PBRLighting would light their back as if it was the front.
+        // Two sheets, one with holes. The sun shines on the back of both. Only the second one is
+        // lit there, because the first one has the normal of its front on both sides.
         Material sheet = createMaterial(assets, ColorRGBA.Red);
         sheet.getAdditionalRenderState().setFaceCullMode(RenderState.FaceCullMode.Off);
         addSheet(root, sheet, 1.1f, 5f);
         Material leaves = createMaterial(assets, ColorRGBA.White);
         leaves.setTexture("BaseColorMap", assets.loadTexture("Models/Tree/Leaves.png"));
         leaves.setFloat("AlphaDiscardThreshold", 0.5f);
+        leaves.setBoolean("TwoSidedLighting", true);
         leaves.getAdditionalRenderState().setFaceCullMode(RenderState.FaceCullMode.Off);
         addSheet(root, leaves, 3.8f, 4.5f);
         // Older materials
@@ -186,10 +196,9 @@ class TestRayTracedProbes extends TestGlobalIllumination {
         app.getViewPort().setPipeline(graph);
     }
 
-    /** Adds a sheet that faces the sun. */
+    /** Adds a sheet with its back to the sun. */
     private static void addSheet(Node parent, Material material, float x, float z) {
         Geometry sheet = add(parent, new Quad(2.5f, 3f), material);
-        sheet.rotate(0f, FastMath.PI, 0f);
         sheet.setLocalTranslation(x, 0f, z);
     }
 

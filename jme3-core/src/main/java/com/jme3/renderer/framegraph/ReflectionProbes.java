@@ -58,6 +58,7 @@ public final class ReflectionProbes {
     private final List<float[]> records;
     private final Set<LightProbe> available = Collections.newSetFromMap(new IdentityHashMap<>());
     private float blendDistance;
+    private boolean used;
 
     /**
      * Describes light probes. The technique updates the lists before the lighting of each
@@ -146,7 +147,17 @@ public final class ReflectionProbes {
      * @return the pass
      */
     public FramePass read(FramePass pass) {
+        used = true;
         return pass.read(map);
+    }
+
+    /**
+     * Tests whether a pass of the frame reads the texture.
+     *
+     * @return false if it does not have to be made
+     */
+    public boolean isUsed() {
+        return used;
     }
 
     public float getBlendDistance() {
@@ -169,6 +180,7 @@ public final class ReflectionProbes {
      * @return the pass
      */
     public FramePass bind(FramePass pass) {
+        used = true;
         return pass.texture(MAP_PARAM, map);
     }
 }

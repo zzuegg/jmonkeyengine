@@ -40,6 +40,7 @@ import com.jme3.bounding.BoundingBox;
 import com.jme3.environment.FastLightProbeFactory;
 import com.jme3.light.AreaLight;
 import com.jme3.light.LightProbe;
+import com.jme3.light.OrientedBoxProbeArea;
 import com.jme3.light.PointLight;
 import com.jme3.material.Material;
 import com.jme3.material.RenderState;
@@ -483,6 +484,57 @@ class TestLocalReflections {
                 assertTrue(transparent < 0.005, "Transparent objects differ: " + values);
             }
         }
+    }
+
+    /**
+     * A corner where four rooms and the area outside meet. The largest room is the last one of
+     * them in the lists, and must still get its own light.
+     */
+    @Test
+    void cornerOfFourRooms() throws Exception {
+        List<Frame> pictures = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            int variant = i;
+            List<Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+                if (variant == 1) {
+                    app.getRenderer().getCaps().remove(Caps.Slang);
+                }
+                setUp(app, true);
+                walls.detachAllChildren();
+                Node root = app.getRootNode();
+                root.removeLight(warm);
+                root.removeLight(cold);
+                for (int j = 0; j < 4; j++) {
+                    // The walls are 0.1 thick. The rooms get a little larger from one to the next.
+                    float size = 2f + 0.1f * j;
+                    LightProbe probe = new LightProbe();
+                    LightProbe source = j == 3 ? warm : cold;
+                    probe.setPrefilteredMap(source.getPrefilteredEnvMap());
+                    probe.setNbMipMaps(source.getNbMipMaps());
+                    probe.setShCoeffs(source.getShCoeffs());
+                    probe.setAreaType(LightProbe.AreaType.OrientedBox);
+                    ((OrientedBoxProbeArea) probe.getArea()).setExtent(new Vector3f(size, 1.5f, size));
+                    probe.setPosition(new Vector3f((j % 2 == 0 ? -1f : 1f) * (size + 0.05f), 1.5f,
+                            (j < 2 ? -1f : 1f) * (size + 0.05f)));
+                    probe.setReady(true);
+                    root.addLight(probe);
+                }
+                look(app, new Vector3f(0.8f, 1.2f, 1.2f), new Vector3f(0f, 0f, 0f));
+                setPipeline(app, true);
+                if (variant < 2) {
+                    FrameGraph graph = (FrameGraph) app.getViewPort().getPipeline();
+                    graph.setTechnique(RenderSlots.GEOMETRY, null);
+                    graph.setTechnique(RenderSlots.LIGHTING, new ForwardPlusLighting());
+                }
+            }, wait(3));
+            pictures.add(frames.get(2));
+            frames.get(2).save("local-corner-" + i, 1f);
+        }
+        double languages = getDifference(pictures.get(0), pictures.get(1));
+        double deferred = getDifference(pictures.get(0), pictures.get(2));
+        System.out.println("difference in the corner, GLSL " + languages + ", deferred " + deferred);
+        assertTrue(languages < 0.001, "Slang and GLSL differ: " + languages);
+        assertTrue(deferred < 0.005, "Forward+ and deferred lighting differ: " + deferred);
     }
 
     /** View ports with different probes share a graph, and must not take the texture from each other. */

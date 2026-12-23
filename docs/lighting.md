@@ -79,7 +79,7 @@ System.out.println(graph.describe(viewPort));                         // after t
 | Slot | Techniques |
 |---|---|
 | `GEOMETRY` | `GBufferGeometry`, or `VisibilityBuffer` for scenes with very many objects and triangles. That one needs the [Slang compiler](slang-materials.md#turn-it-on), so name `GBufferGeometry` as the alternative. With Vulkan, `setMeshShaders(true)` draws with mesh shaders if the graphics card has them. The picture is the same, so measure which one is faster. The slot can stay empty for `DeferredLighting`, which then fills it by itself |
-| `SHADOWS` | `CascadedSunShadows` for one light such as the sun, up to 200 units away (`setDistance`), `LampShadows` for point and spot lights, `RayTracedShadows` |
+| `SHADOWS` | `CascadedSunShadows` for one light such as the sun, up to 200 units away (`setDistance`), `LampShadows` for point and spot lights, `RayTracedShadows` for up to four lights, `RayTracedLampShadows` for all lamps |
 | `GLOBAL_ILLUMINATION` | `ProbeGlobalIllumination`: light that surfaces reflect onto each other |
 | `LOCAL_REFLECTIONS` | `LocalReflections`: rooms reflect themselves, with one light probe for each |
 | `AMBIENT_OCCLUSION` | `GroundTruthAmbientOcclusion`, `RayTracedAmbientOcclusion` |
@@ -124,6 +124,25 @@ Where the map of a lamp is much too coarse, the parts of it that the screen show
 of a large lamp stays sharp close to the camera. That costs some time per pixel, and `setTiled(false)` turns it off.
 Small lamps and lamps that move all the time only have the coarser maps.
 
+### Shadows of the sun across a landscape
+
+<!-- given: FrameGraph graph, DirectionalLight sun -->
+```java
+CascadedSunShadows shadows = new CascadedSunShadows(sun);
+shadows.setDistance(1000f);
+shadows.setTiled(true);
+graph.setTechnique(RenderSlots.SHADOWS, shadows);
+```
+
+The further shadows reach, the blurrier they get close to the camera. `setTiled(true)` renders finer parts of the maps
+where the screen shows something. It is meant for a sun that stands still or moves in steps that are more than a second
+apart. While the sun moves all the time, you get the same shadows as without it. It needs `DeferredLighting` and 64 MB
+more memory for each view port.
+
+The parts are kept as long as nothing in them changes. Materials that move vertices in their shader, such as leaves in
+the wind, need a technique named `MotionVectors`, or their shadows stand still. After you change the alpha map of a
+material, call `shadows.refreshStaticObjects()`.
+
 ### Lights with a size
 
 An `AreaLight` is a rectangle, a disk, a ball or a tube. Its reflections have its shape, and light near it is soft. Use it
@@ -139,7 +158,7 @@ rootNode.addLight(window);
 ```
 
 The light itself is invisible. Add a mesh with the material `Unshaded` and the same color if players can see it. Area
-lights have no shadows. `jme3test.light.TestAreaLights` shows all shapes.
+lights only have shadows with [ray tracing](#ray-tracing). `jme3test.light.TestAreaLights` shows all shapes.
 
 ### Reflections
 
@@ -278,6 +297,18 @@ graph.setTechnique(RenderSlots.FINISHING, look);
 Ray traced techniques need the [Vulkan renderer](vulkan.md), the [Slang compiler](slang-materials.md#turn-it-on) and a
 graphics card that supports ray tracing, so always name an alternative. To see the picture that other players get, start with
 `-Djme.vulkan.rayTracing=false`.
+
+<!-- given: FrameGraph graph, DirectionalLight sun, ProbeGlobalIllumination illumination -->
+```java
+graph.setTechnique(RenderSlots.SHADOWS, new RayTracedShadows(sun), new CascadedSunShadows(sun));
+graph.addTechnique(RenderSlots.SHADOWS, new RayTracedLampShadows(), new LampShadows());
+illumination.setSource(new RayTracedProbeSource()); // draws the surroundings of probes without ray tracing
+```
+
+`RayTracedLampShadows` gives soft shadows to all point, spot and area lights on objects that `DeferredLighting` lights
+itself. The number of rays does not depend on the number of lamps, and all of them can move. A mesh around a lamp, such as
+a light bulb, needs the shadow mode `Off`, or it blocks the light. With it, no lamps shine through ears and leaves from
+behind, as they do with `LampShadows`.
 
 ### More frames per second with upscaling
 
