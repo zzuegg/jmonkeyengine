@@ -2200,7 +2200,8 @@ public final class VulkanRenderer implements Renderer {
                         .compareOp((key & 3) == 2 ? VK_COMPARE_OP_GREATER_OR_EQUAL : VK_COMPARE_OP_LESS_OR_EQUAL)
                         .minLod((float) (key >> 17 & 127) / LOD_STEPS)
                         // The shift to the left and back keeps the sign.
-                        .mipLodBias((float) (key << 1 >> 25) / LOD_STEPS)
+                        .mipLodBias(FastMath.clamp((float) (key << 1 >> 25) / LOD_STEPS,
+                                -device.maxSamplerLodBias, device.maxSamplerLodBias))
                         // A quarter selects the first level, but still allows different min and mag filters.
                         .maxLod((key & 32) != 0 ? VK_LOD_CLAMP_NONE : 0.25f);
                 LongBuffer lp = stack.mallocLong(1);

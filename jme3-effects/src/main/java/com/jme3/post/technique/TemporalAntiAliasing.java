@@ -166,7 +166,8 @@ public class TemporalAntiAliasing extends RenderTechnique {
         int height = builder.getHeight();
         if (width < builder.getOutputWidth() || height < builder.getOutputHeight()) {
             // The details of textures that fit to the full resolution
-            builder.setTextureLodBias(FastMath.log((float) width / Math.max(width, builder.getOutputWidth()), 2f));
+            builder.setTextureLodBias(Math.max(-2f,
+                    FastMath.log((float) width / Math.max(width, builder.getOutputWidth()), 2f)));
             builder.setResolution(Math.max(width, builder.getOutputWidth()), Math.max(height, builder.getOutputHeight()));
         }
         Vector2f sceneSize = new Vector2f(width, height);
@@ -199,7 +200,7 @@ public class TemporalAntiAliasing extends RenderTechnique {
             material.clearParam("SceneResolution");
         } else {
             material.setVector2("SceneResolution", sceneSize);
-            material.setFloat("LineFade", 1f / getJitterCount());
+            material.setFloat("LineFade", 2f / getJitterCount());
         }
         // With fewer samples in each frame, it takes more frames for the same quality.
         material.setFloat("MaxLength", (frames - 1f) * Math.min(1f, 1.6f / pixelsPerSample));

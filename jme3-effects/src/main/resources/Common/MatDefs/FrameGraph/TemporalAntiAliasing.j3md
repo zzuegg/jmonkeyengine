@@ -13,7 +13,7 @@ MaterialDef Temporal Anti Aliasing {
         Vector2 Resolution
         // Only if the result has more pixels than the scene
         Vector2 SceneResolution
-        // Thin lines are kept for one divided by this many frames
+        // How fast thin lines are forgotten in each frame that does not see them
         Float LineFade
         Float MaxLength
     }

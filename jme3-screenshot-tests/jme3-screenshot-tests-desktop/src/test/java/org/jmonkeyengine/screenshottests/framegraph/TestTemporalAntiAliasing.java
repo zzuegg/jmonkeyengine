@@ -49,6 +49,7 @@ import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
+import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
@@ -310,6 +311,71 @@ class TestTemporalAntiAliasing {
     void upscalingWhileMoving() throws Exception {
         run("moving-two-thirds", 40, 1f, 2f / 3f, 1.05, 1.0);
         run("moving-half", 40, 1f, 0.5f, 1.05, 1.0);
+    }
+
+    /**
+     * A bright wire must keep its light, although many frames have no sample of it. A thin
+     * transparent spark that flies past, and a wire that disappears, must not stay visible.
+     */
+    @Test
+    void upscalingThinLines() throws Exception {
+        Geometry[] lines = new Geometry[2];
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (int i = 0; i < 150; i++) {
+            int now = i;
+            steps.add(app -> {
+                if (now == 60) {
+                    lines[1] = add(app.getRootNode(), lines[0].getMaterial().clone(), new Box(0.01f, 0.5f, 0.01f),
+                            0f, 0f, 0f);
+                    lines[1].setQueueBucket(RenderQueue.Bucket.Transparent);
+                }
+                if (now >= 60 && now < 90) {
+                    lines[1].setLocalTranslation((now - 60) * 0.05f + 0.3f, 0f, 0f);
+                } else if (now == 90) {
+                    lines[1].removeFromParent();
+                } else if (now == 120) {
+                    lines[0].removeFromParent();
+                }
+            });
+        }
+        double[] light = new double[150];
+        HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            app.getViewPort().setBackgroundColor(new ColorRGBA(0.05f, 0.05f, 0.05f, 1f));
+            Material bright = new Material(app.getAssetManager(), "Common/MatDefs/Misc/Unshaded.j3md");
+            bright.setColor("Color", new ColorRGBA(4f, 4f, 4f, 1f));
+            lines[0] = add(app.getRootNode(), bright, new Box(0.006f, 1f, 0.006f), -1f, 0f, 0f);
+            app.getCamera().setLocation(new Vector3f(0f, 0f, 5f));
+            graph = new FrameGraph(app.getAssetManager());
+            graph.setRenderScale(0.5f);
+            graph.setTechnique(RenderSlots.ANTI_ALIASING, new TemporalAntiAliasing());
+            app.getViewPort().setPipeline(graph);
+        }, steps, new Consumer<HdrRenderer.Frame>() {
+            private int step;
+
+            @Override
+            public void accept(HdrRenderer.Frame frame) {
+                // The wire is on the left side, the spark on the right one.
+                boolean right = step >= 60 && step < 120;
+                for (int y = HEIGHT / 2 - 40; y < HEIGHT / 2 + 40; y++) {
+                    for (int x = right ? WIDTH / 2 : 0; x < (right ? WIDTH : WIDTH / 2); x++) {
+                        light[step] += frame.rgba[(y * WIDTH + x) * 4] - 0.05;
+                    }
+                }
+                step++;
+            }
+        });
+        double smallest = Double.MAX_VALUE;
+        double largest = 0;
+        for (int i = 40; i < 60; i++) {
+            smallest = Math.min(smallest, light[i]);
+            largest = Math.max(largest, light[i]);
+        }
+        System.out.printf("thin lines: light of the wire %.1f to %.1f, of the spark %.1f, then %.1f, %.1f after 4 and "
+                + "12 frames, of the removed wire %.1f, %.1f, %.1f after 4, 12 and 24 frames%n", smallest, largest,
+                light[80], light[94], light[102], light[124], light[132], light[144]);
+        assertTrue(smallest > largest * 0.75, "the wire flickers: " + smallest + " to " + largest);
+        assertTrue(light[102] < largest * 0.05, "the spark stays: " + light[102]);
+        assertTrue(light[144] < largest * 0.05, "the removed wire stays: " + light[144]);
     }
 
     @Test

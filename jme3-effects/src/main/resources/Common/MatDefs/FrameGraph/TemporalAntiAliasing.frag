@@ -72,6 +72,9 @@ vec4 sampleHistory(vec2 uv) {
 }
 
 #ifdef UPSCALING
+    const float LINE_RISE = 0.35;
+    const float LINE_KNOWN = 0.5;
+
     float brightness(ivec2 pixel, ivec2 last) {
         return 1.0 - compress(texelFetch(m_Texture, clamp(pixel, ivec2(0), last), 0).rgb).a;
     }
@@ -98,11 +101,12 @@ vec4 sampleHistory(vec2 uv) {
 #endif
 
 void main() {
+    ivec2 last = ivec2(SCENE_RESOLUTION) - 1;
     #ifdef UPSCALING
         // The pixel with the closest sample
         vec2 place = texCoord * m_SceneResolution + m_Jitter;
-        ivec2 pixel = ivec2(place);
-        vec2 toSample = floor(place) + 0.5 - place;
+        ivec2 pixel = clamp(ivec2(floor(place)), ivec2(0), last);
+        vec2 toSample = vec2(pixel) + 0.5 - place;
         vec2 ratio = m_Resolution / m_SceneResolution;
         vec4 closeSum = vec4(0.0);
         float closeWeights = 0.0;
@@ -110,7 +114,6 @@ void main() {
         ivec2 pixel = ivec2(texCoord * m_Resolution);
         vec2 toSample = -m_Jitter;
     #endif
-    ivec2 last = ivec2(SCENE_RESOLUTION) - 1;
 
     vec4 sum = vec4(0.0);
     float alpha = 0.0;
@@ -163,10 +166,12 @@ void main() {
     vec4 current = sum / weights;
     alpha /= weights;
     float historyLength = 0.0;
-    float line = 0.0; // 1 while there is a thin line, then less in each frame
+    // Rises to 1 in the frames that see a thin line, and falls in the others
+    float line = 0.0;
     #ifdef UPSCALING
-        if (isThinLine(pixel, last)) {
-            line = 1.0;
+        bool lineVisible = isThinLine(pixel, last);
+        if (lineVisible) {
+            line = LINE_RISE;
         }
     #endif
     float amount = 1.0;
@@ -212,10 +217,13 @@ void main() {
             vec3 units = abs(difference / max((high - low) * 0.5, vec3(1e-5)));
             float distance = max(units.x, max(units.y, units.z));
             #ifdef UPSCALING
-                if (line == 0.0 && speed < 0.25) {
-                    line = max(oldLength.b - m_LineFade, 0.0);
-                    if (line > 0.0) {
+                if (speed < 0.25) {
+                    line = clamp(oldLength.b + line - m_LineFade, 0.0, 1.0);
+                    // Sparks and rain are seen only once at the same place, and must not stay.
+                    if (!lineVisible && line > LINE_KNOWN) {
                         distance = 0.0;
+                        smallestScale = min(smallestScale, history.a);
+                        largestScale = max(largestScale, history.a);
                     }
                 }
             #endif
