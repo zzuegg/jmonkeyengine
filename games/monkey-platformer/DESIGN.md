@@ -79,8 +79,8 @@ needs an ability from a later world.
   of mirrors in which one reflection is wrong.
 - **Shifting Dunes:** make a bridge from the shadow of a statue; hide a door in shadow to open it; cross a hall with a lamp as the
   only sun. Odd one: a sand glider regatta between dunes that move.
-- **Cloud Monastery:** draw a spiral to raise a sunken island; ring four bells with one stroke; lead the storm around the garden. Odd
-  one: hide and seek with a cloud.
+- **Cloud Monastery:** draw a spiral to raise a sunken island; ring four bells with one stroke; lead the storm around the garden;
+  let a gust turn the goat so that it breaks the old gate. Odd one: hide and seek with a cloud.
 
 ## Creatures
 

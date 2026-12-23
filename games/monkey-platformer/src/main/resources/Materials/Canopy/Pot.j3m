@@ -1,0 +1,6 @@
+Material Pot : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.52 0.20 0.10 1.0
+        Roughness : 0.7
+    }
+}

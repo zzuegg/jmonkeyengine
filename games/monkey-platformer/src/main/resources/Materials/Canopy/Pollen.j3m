@@ -1,0 +1,6 @@
+Material Pollen : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.95 0.52 0.04 1.0
+        Roughness : 0.85
+    }
+}

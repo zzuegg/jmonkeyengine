@@ -1,0 +1,9 @@
+Material PetalBlue : MatDefs/Nature/Foliage.j3md {
+    MaterialParameters {
+        BaseColor : 0.03 0.13 0.62 1.0
+        TipColor : 0.10 0.32 1.0 1.0
+        Transmission : 0.10 0.32 1.0 1.0
+        Veins : 0.25
+        Wind : 0.0 1.0 0.0
+    }
+}

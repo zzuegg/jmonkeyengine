@@ -27,6 +27,7 @@ final class AntTrail extends Entity {
             super(session, body);
             this.trail = trail;
             this.offset = offset;
+            solid().setHidingView(false);
             go(0);
         }
 
@@ -113,6 +114,15 @@ final class AntTrail extends Entity {
 
     /** Where the ants are now. */
     List<Vector3f> getPlaces() {
-        return workers.stream().map(Mover::place).toList();
+        return getPlaces(0);
+    }
+
+    /** Where the ants will be after some seconds. */
+    List<Vector3f> getPlaces(float seconds) {
+        return workers.stream().map(w -> {
+            Vector3f place = new Vector3f();
+            at(w.offset + walked + speed * seconds, place);
+            return place;
+        }).toList();
     }
 }
