@@ -785,10 +785,10 @@ public class SyncTest {
             player.frame = () -> most[0] = Math.max(most[0], player.sync.getPrediction().getTick() - game.tick);
             int corrections = player.sync.getPrediction().getCorrections();
             stall[0] = length;
-            game.run(length + 2);
+            game.run(length + 3);
             // what the player did meanwhile still counts
             assertTrue(player.sync.getPrediction().getCorrections() - corrections <= 1, "after " + length + " s");
-            assertTrue(most[0] < usual + 85, length + " s: " + most[0] + " ticks ahead");
+            assertTrue(most[0] < usual + 130, length + " s: " + most[0] + " ticks ahead");
             inputs = 0;
             realInputs = 0;
             int before = player.sync.getPrediction().getCorrections();
@@ -797,6 +797,43 @@ public class SyncTest {
             assertEquals(usual, ahead, 8, "after " + length + " s");
             assertTrue(realInputs > inputs * 0.99, "after " + length + " s: " + realInputs + " of " + inputs);
             assertTrue(player.sync.getPrediction().getCorrections() - before <= 1);
+        }
+    }
+
+    /** Packets that are only held up for a while look like a standstill at first. */
+    @Test
+    public void testNetworkStandsStill() {
+        for (boolean slow : new boolean[]{false, true}) {
+            VirtualGame game = new VirtualGame(new SyncProtocol(120, slow ? 90 : 4).add(THING).setInput(INPUT));
+            HostedObject other = game.server.create(THING);
+            VirtualGame.Player player = game.join(60);
+            HostedObject own = game.server.create(THING);
+            own.setOwner(player.connection);
+            Driver driver = new Driver();
+            game.step = tick -> moveTo(other, tick);
+            player.link(0.03, 0, 0);
+            game.run(2);
+            RemoteObject kart = player.sync.getObject(own.getId());
+            player.sync.predict(kart, driver);
+            game.run(slow ? 12 : 4);
+            double usualView = game.tick - player.sync.getViewTick();
+            double usualLead = player.sync.getPrediction().getTick() - game.tick;
+            for (double length : slow ? new double[]{0} : new double[]{0.25, 0.5, 0.9}) {
+                // everything arrives at the end, spread over some frames
+                double end = game.time + length;
+                player.frame = () -> {
+                    double left = end - game.time;
+                    player.down.delay = Math.max(0.03, 0.03 + left + 0.05 * game.random.nextDouble());
+                };
+                game.run(length + 0.6);
+                for (int i = 0; i < 300; i++) {
+                    game.run(1 / 60.0);
+                    double lead = player.sync.getPrediction().getTick() - game.tick;
+                    assertEquals(usualLead, lead, 5, length + " s, frame " + i);
+                }
+                // it was careful for some seconds, but not longer
+                assertEquals(usualView, game.tick - player.sync.getViewTick(), 6, "after " + length + " s");
+            }
         }
     }
 

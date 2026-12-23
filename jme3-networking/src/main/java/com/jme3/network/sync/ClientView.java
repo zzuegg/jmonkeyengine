@@ -208,18 +208,19 @@ final class ClientView {
         }
         int tick = in.bits(32);
         int count = in.bits(7);
-        if (tick - nextTick > INPUTS / 2) {
+        int last = tick + count - 1;
+        if (last - nextTick >= INPUTS - Math.min(INPUTS / 2, protocol.getTicksPerSecond() / 2)) {
             // It would overwrite what is needed. The client has to know, or it stays that early.
             if (!report) {
                 report = true;
-                reportTick = tick;
-                reportMargin = tick - nextTick;
+                // the others may have been made long ago
+                reportTick = last;
+                reportMargin = last - nextTick;
             }
             return;
         }
         int[] input = schema.quantizedDefaults();
         boolean first = true;
-        int last = tick + count - 1;
         for (int i = 0; i < count; i++, tick++) {
             if (in.bit()) {
                 input = schema.read(in, input, true);

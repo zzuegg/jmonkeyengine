@@ -44,7 +44,7 @@ package com.jme3.network.sync;
 public final class ClientPrediction {
 
     /** How long to go on without news from the server, in seconds. */
-    private static final double LONGEST_SILENCE = 0.5;
+    private static final double LONGEST_SILENCE = 1;
 
     private static final int DELAYS = 64;
 
@@ -67,6 +67,7 @@ public final class ClientPrediction {
     /** The current time in ticks, usually between two of them. */
     private double now;
     private final Delays delays = new Delays(DELAYS);
+    private int newReports;
 
     private int confirmedTick;
     private final SyncValues confirmed;
@@ -175,12 +176,20 @@ public final class ClientPrediction {
             // the step that the server was about to do when the input arrived,
             // relative to the time when the input was made
             delays.add(inputTick - margin - times[slot(inputTick)] * rate);
+            newReports++;
         }
     }
 
-    /** Called when the server goes on after all its ticks were delayed. */
-    void serverStoodStill(double ticks) {
-        delays.shift(-ticks, 0);
+    /**
+     * Called when the server goes on after all its ticks were delayed, and again
+     * when it turns out that they were less late.
+     */
+    void serverStoodStill(double ticks, boolean first) {
+        if (first) {
+            newReports = 0;
+        }
+        // those that were made since then are right
+        delays.shift(-ticks, newReports);
     }
 
     void inputConfirmed(int inputTick) {
@@ -230,9 +239,10 @@ public final class ClientPrediction {
                 : time * rate + delays.get() + 1;
         // Without news, the server may stand still. The further this goes on, the
         // longer the player's input takes to have an effect afterwards.
-        boolean waits = silence > LONGEST_SILENCE;
+        double longest = Math.max(LONGEST_SILENCE, 4 * protocol.getTicksPerUpdate() / rate);
+        boolean waits = silence > longest;
         if (waits) {
-            target -= (silence - LONGEST_SILENCE) * rate;
+            target -= (silence - longest) * rate;
         }
         double before = started ? now : target;
         if (!started) {

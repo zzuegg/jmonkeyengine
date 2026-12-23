@@ -77,7 +77,7 @@ public class SyncClientService extends AbstractClientService
     static final int VIEW_BITS = 4;
 
     /** So long without news, in seconds, means more than a late packet. */
-    private static final double STANDSTILL = 0.2;
+    private static final double SILENCE = 0.2;
     private static final Logger log = Logger.getLogger(SyncClientService.class.getName());
     private static final int QUEUE = 1024;
     private static final double MIN_SEND_INTERVAL = 0.014;
@@ -130,7 +130,11 @@ public class SyncClientService extends AbstractClientService
     private double lastSend = Double.NEGATIVE_INFINITY;
     private double viewTick;
     private boolean viewing;
-    /** How many were added in this frame. */
+    /** For how many ticks the server seems to have stood still lately. */
+    private double standstill;
+    private double standstillEnd;
+    private double delayBefore;
+    /** How many delays were added in this frame, or since the standstill was noticed. */
     private int newDelays;
     private double maxExtrapolation = 0.1;
     private ClientPrediction prediction;
@@ -213,6 +217,7 @@ public class SyncClientService extends AbstractClientService
         newestSequence = 0;
         confirm = false;
         delays.clear();
+        standstill = 0;
         viewing = false;
     }
 
@@ -387,7 +392,9 @@ public class SyncClientService extends AbstractClientService
             boolean running = newestSequence != 0;
             double lastNews = newestTickTime;
             double usualDelay = running ? delays.get() : 0;
-            newDelays = 0;
+            if (standstill == 0) {
+                newDelays = 0;
+            }
             for (Received packet : packets) {
                 try {
                     read(new BitReader(packet.data), packet.time);
@@ -395,7 +402,7 @@ public class SyncClientService extends AbstractClientService
                     log.log(Level.WARNING, "Ignored a broken update", e);
                 }
             }
-            if (running && newDelays > 0) {
+            if (running && newestTickTime > lastNews) {
                 noticeStandstill(lastNews, usualDelay);
             }
         }
@@ -417,13 +424,32 @@ public class SyncClientService extends AbstractClientService
      * something. Afterwards all its ticks are later than before, for good.
      */
     private void noticeStandstill(double lastNews, double usualDelay) {
-        double late = newestTickTime * rate - newestTick - usualDelay;
-        // If only the network was interrupted, the ticks went on
-        if (newestTickTime - lastNews > STANDSTILL && late > STANDSTILL / 2 * rate) {
-            delays.shift(late, newDelays);
-            if (prediction != null) {
-                prediction.serverStoodStill(late);
+        double interval = protocol.getTicksPerUpdate() / rate;
+        double late = newestTickTime * rate - newestTick;
+        if (standstill > 0) {
+            // It may have been only the network, or the server catches up
+            double real = Math.max(0, late - delayBefore);
+            if (real < standstill) {
+                changeDelays(real - standstill);
+                standstill = real;
             }
+            if (newestTickTime > standstillEnd) {
+                standstill = 0;
+            }
+        } else if (newestTickTime - lastNews > Math.max(SILENCE, 3 * interval)
+                && late - usualDelay > SILENCE / 2 * rate) {
+            // If only packets got lost, the ticks went on
+            standstill = late - usualDelay;
+            standstillEnd = newestTickTime + Math.max(1, 3 * interval);
+            delayBefore = usualDelay;
+            changeDelays(standstill);
+        }
+    }
+
+    private void changeDelays(double difference) {
+        delays.shift(difference, newDelays);
+        if (prediction != null) {
+            prediction.serverStoodStill(difference, difference == standstill);
         }
     }
 
