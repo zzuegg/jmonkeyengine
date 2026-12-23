@@ -40,10 +40,13 @@ import com.jme3.export.Savable;
 import com.jme3.light.DirectionalLight;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
+import com.jme3.scene.Geometry;
 import com.jme3.scene.Spatial;
 import com.jme3.texture.Texture;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Set;
 import java.util.WeakHashMap;
 
@@ -76,6 +79,7 @@ public class Ocean implements Savable {
     private int shadowMapSize = 1024;
     private Texture foamTexture;
 
+    private final List<Geometry> dryVolumes = new ArrayList<>();
     private DirectionalLight sun;
     private Spatial reflectionScene;
     private final Set<Object> viewsThisFrame = Collections.newSetFromMap(new WeakHashMap<>());
@@ -439,6 +443,43 @@ public class Ocean implements Savable {
                     "shadowMapSize must be a power of two between 64 and 4096: " + size);
         }
         shadowMapSize = size;
+    }
+
+    /**
+     * Keeps the water out of a volume, for example the inside of a boat.
+     * {@link HullVolume#attachTo(com.jme3.scene.Node)} finds that of a model.
+     * <p>
+     * The volume moves with the scene graph, and has an effect while it is part
+     * of a scene that is shown together with the ocean. It isn't saved with the
+     * ocean.
+     *
+     * @param volume a closed mesh whose triangles face outward. It doesn't have
+     * to be visible. (not null, alias created)
+     */
+    public void addDryVolume(Geometry volume) {
+        if (volume == null) {
+            throw new IllegalArgumentException("volume cannot be null.");
+        }
+        if (!dryVolumes.contains(volume)) {
+            dryVolumes.add(volume);
+        }
+    }
+
+    /**
+     * Lets the water into a volume again.
+     *
+     * @param volume the volume to remove
+     * @return true if it was there
+     */
+    public boolean removeDryVolume(Geometry volume) {
+        return dryVolumes.remove(volume);
+    }
+
+    /**
+     * @return the volumes that the water is kept out of (an unmodifiable view)
+     */
+    public List<Geometry> getDryVolumes() {
+        return Collections.unmodifiableList(dryVolumes);
     }
 
     /**
