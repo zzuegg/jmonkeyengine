@@ -11,6 +11,11 @@ import Common.ShaderLib.TextureCoord;
 import Common.ShaderLib.TangentFrame;
 import Common.ShaderLib.ColorAdjust;
 import Common.ShaderLib.Parallax;
+// PbrMaterial.slang and PBRLighting.slang have the same condition.
+#if defined(TWO_SIDED) || defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
+#define HAS_TWO_SIDES
+#endif
+
 #ifdef TRANSMISSION
 import Common.ShaderLib.Refraction;
 #endif
@@ -184,7 +189,7 @@ public struct SurfaceInput {
     /** The size of the object in the world, relative to that of its mesh. */
     public float scale;
 #endif
-#if defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
+#ifdef HAS_TWO_SIDES
     /** False if the camera sees the back of the mesh. */
     public bool isFrontFace;
 #endif
@@ -434,10 +439,10 @@ float3 getEmission(MapCoord texCoord) {
 public bool evaluateSurface(SurfaceInput input, out PbrSurface surface, out float alpha) {
     float3 normal = input.normal;
     float4 tangent = input.tangent;
-#if defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
+#ifdef HAS_TWO_SIDES
     if (!input.isFrontFace) {
-        // Turns the whole tangent frame around, so light comes from behind if
-        // the camera is on the other side.
+        // Turns the whole tangent frame around, so the light on the back is
+        // that of a surface that faces the other way.
         normal = -normal;
         tangent = -tangent;
     }

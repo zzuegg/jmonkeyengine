@@ -117,6 +117,11 @@ public final class RenderSlots {
      */
     public static final RenderSlot DEPTH_OF_FIELD = new RenderSlot("DepthOfField");
     /**
+     * Blurs what moves while the shutter of the camera is open. The image can be larger
+     * than the depth buffer, like in {@link #DEPTH_OF_FIELD}.
+     */
+    public static final RenderSlot MOTION_BLUR = new RenderSlot("MotionBlur");
+    /**
      * Measures how bright the scene is, and publishes {@link FrameKeys#EXPOSURE}.
      */
     public static final RenderSlot EXPOSURE = new RenderSlot("Exposure");
@@ -125,18 +130,23 @@ public final class RenderSlots {
      */
     public static final RenderSlot BLOOM = new RenderSlot("Bloom");
     /**
+     * Changes the colors of the HDR image. {@link FrameKeys#EXPOSURE} is not applied yet.
+     */
+    public static final RenderSlot COLOR_GRADING = new RenderSlot("ColorGrading");
+    /**
      * Converts the HDR image to the range of the display.
      */
     public static final RenderSlot TONE_MAPPING = new RenderSlot("ToneMapping");
     /**
-     * Effects on the display-ready image, such as color grading and film grain.
+     * Effects on the display-ready image, such as color lookup tables and film grain.
      */
     public static final RenderSlot FINISHING = new RenderSlot("Finishing");
 
     static final List<RenderSlot> STANDARD = Collections.unmodifiableList(Arrays.asList(
             GEOMETRY, DECALS, SHADOWS, AMBIENT_OCCLUSION, GLOBAL_ILLUMINATION, LIGHTING,
             SUBSURFACE_SCATTERING, SKY, REFLECTIONS, ATMOSPHERE, CLOUDS, WATER, TRANSPARENCY,
-            PARTICLES, VOLUMETRICS, EFFECTS, ANTI_ALIASING, DEPTH_OF_FIELD, EXPOSURE, BLOOM,
+            PARTICLES, VOLUMETRICS, EFFECTS, ANTI_ALIASING, DEPTH_OF_FIELD, MOTION_BLUR,
+            EXPOSURE, BLOOM, COLOR_GRADING,
             TONE_MAPPING, FINISHING));
 
     private RenderSlots() {

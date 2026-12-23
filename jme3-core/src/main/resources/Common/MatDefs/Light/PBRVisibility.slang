@@ -28,6 +28,9 @@ GBufferOutput fragmentMain(float4 pixel : SV_Position) {
     input.normalDy = visible.normalDy;
     input.tangent = visible.tangent;
     input.texCoord = TextureCoord(visible.texCoord, visible.texCoordDx, visible.texCoordDy);
+#ifdef TWO_SIDED
+    input.isFrontFace = visible.isFrontFace;
+#endif
     input.color = m_BaseColor;
 #ifdef VERTEX_COLOR
     input.color *= visible.color;

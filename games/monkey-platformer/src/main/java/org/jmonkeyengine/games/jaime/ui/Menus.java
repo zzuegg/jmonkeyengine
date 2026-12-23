@@ -25,6 +25,7 @@ public final class Menus {
 
     /** How many worlds stand side by side in the menu. */
     private static final int IN_A_ROW = 4;
+    private static final float LARGE_TEXT = 1.12f;
 
     private final GameUi ui;
     private final GameFlow flow;
@@ -112,7 +113,7 @@ public final class Menus {
             cards.add(card);
             first = first == null || world.getLevel().equals(progress.getLastWorld()) ? card : first;
         }
-        open("shaded", back, first, panel("Where to?", map, button("Back", back)), keys());
+        open("shaded", back, first, panel("Where to?", map, button("Back", back).addClass("short")), keys());
     }
 
     public void pause() {
@@ -164,22 +165,46 @@ public final class Menus {
 
     private void options(Runnable back) {
         Options o = flow.getOptions();
-        Runnable done = () -> {
-            flow.keepOptions();
-            back.run();
-        };
+        Runnable done = keeping(back);
         Slider sound = slider(o.soundVolume, 0, 1, .05f, v -> o.soundVolume = v);
         UiElement list = new UiElement().addClass("options").add(
                 option("Sounds", sound),
                 option("Music", slider(o.musicVolume, 0, 1, .05f, v -> o.musicVolume = v)),
                 option("Camera speed", slider(o.cameraSpeed, .3f, 2.5f, .1f, v -> o.cameraSpeed = v)),
                 option("Camera up and down reversed", toggle(o.invertY, v -> o.invertY = v)),
-                option("Camera follows Jaime", toggle(o.cameraFollows, v -> o.cameraFollows = v)),
-                option("Gentle mode: hits cost nothing", toggle(o.gentle, v -> o.gentle = v)),
                 option("Picture", choice(o.quality, v -> o.quality = v)),
                 option("Whole screen", toggle(o.fullscreen, v -> o.fullscreen = v)),
                 option("Wait for the screen (no tearing)", toggle(o.verticalSync, v -> o.verticalSync = v)));
-        open("shaded", done, sound, panel("Options", list, button("Done", done)), keys());
+        UiElement pair = new UiElement().addClass("pair").add(
+                button("Easier to see and play", () -> help(() -> options(back))), button("Done", done));
+        open("shaded", done, sound, panel("Options", list, pair), keys());
+    }
+
+    /** Options for players who see, react or feel motion differently. */
+    private void help(Runnable back) {
+        Options o = flow.getOptions();
+        Runnable done = keeping(back);
+        RadioGroup<Float> texts = new RadioGroup<>(o.textScale);
+        texts.option(1f, "Normal").option(LARGE_TEXT, "Large").option(Options.LARGEST_TEXT, "Largest");
+        texts.onChange(v -> {
+            o.textScale = v;
+            flow.applyOptions();
+        });
+        UiElement list = new UiElement().addClass("options").add(
+                option("Texts", texts.addClass("segmented")),
+                option("Strong contrast", toggle(o.highContrast, v -> o.highContrast = v)),
+                option("Less motion in menus", toggle(o.reducedMotion, v -> o.reducedMotion = v)),
+                option("Camera follows Jaime", toggle(o.cameraFollows, v -> o.cameraFollows = v)),
+                option("Gentle mode: hits cost nothing", toggle(o.gentle, v -> o.gentle = v)));
+        Button close = button("Done", done).asPrimary();
+        open("shaded", done, close, panel("Easier to see and play", list, close), keys());
+    }
+
+    private Runnable keeping(Runnable back) {
+        return () -> {
+            flow.keepOptions();
+            back.run();
+        };
     }
 
     private void controls(Runnable back) {

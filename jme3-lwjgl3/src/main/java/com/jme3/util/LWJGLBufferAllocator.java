@@ -8,6 +8,7 @@ import java.nio.*;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -38,6 +39,15 @@ public class LWJGLBufferAllocator implements BufferAllocator {
     private static final Map<Long, Deallocator> DEALLOCATORS = new ConcurrentHashMap<>();
 
     /**
+     * With more bytes than this in buffers, a garbage collection looks for unused ones. Java has
+     * the same limit for its own direct buffers.
+     */
+    private static final long GARBAGE_COLLECTION_LIMIT = Runtime.getRuntime().maxMemory();
+
+    private static final AtomicLong ALLOCATED_BYTES = new AtomicLong();
+    private static volatile long nextGarbageCollection = GARBAGE_COLLECTION_LIMIT;
+
+    /**
      * Deprecated compatibility alias for {@link LWJGLBufferAllocator}.
      *
      * @author JavaSaBr
@@ -56,11 +66,13 @@ public class LWJGLBufferAllocator implements BufferAllocator {
          * The address of LWJGL byte buffer.
          */
         final long address;
+        final long size;
         final AtomicBoolean freed = new AtomicBoolean(false);
 
         Deallocator(final ByteBuffer referent, final ReferenceQueue<? super ByteBuffer> queue, final long address) {
             super(referent, queue);
             this.address = address;
+            this.size = referent.capacity();
         }
 
         /**
@@ -74,6 +86,7 @@ public class LWJGLBufferAllocator implements BufferAllocator {
             }
             DEALLOCATORS.remove(address, this);
             clear();
+            countFreedBytes(size);
             return true;
         }
 
@@ -86,6 +99,7 @@ public class LWJGLBufferAllocator implements BufferAllocator {
             }
             DEALLOCATORS.remove(address, this);
             clear();
+            countFreedBytes(size);
             MemoryUtil.nmemFree(address);
         }
     }
@@ -162,11 +176,47 @@ public class LWJGLBufferAllocator implements BufferAllocator {
         return -1;
     }
 
+    /**
+     * The garbage collector only sees the small objects of buffers, not their memory. Without
+     * help, a program that drops large buffers runs out of memory before it frees any of them.
+     */
+    private static void countAllocatedBytes(final long size) {
+        if (ALLOCATED_BYTES.addAndGet(size) <= nextGarbageCollection) {
+            return;
+        }
+        synchronized (ALLOCATED_BYTES) {
+            final long allocated = ALLOCATED_BYTES.get();
+            if (allocated <= nextGarbageCollection) {
+                return;
+            }
+            // So that a program that really needs this much doesn't collect garbage all the time.
+            nextGarbageCollection = allocated + GARBAGE_COLLECTION_LIMIT / 2;
+        }
+        System.gc();
+    }
+
+    /**
+     * Returns the size of all buffers that aren't freed yet.
+     */
+    static long getAllocatedBytes() {
+        return ALLOCATED_BYTES.get();
+    }
+
+    private static void countFreedBytes(final long size) {
+        final long next = ALLOCATED_BYTES.addAndGet(-size) + GARBAGE_COLLECTION_LIMIT / 2;
+        if (next < nextGarbageCollection) {
+            synchronized (ALLOCATED_BYTES) {
+                nextGarbageCollection = Math.max(GARBAGE_COLLECTION_LIMIT, Math.min(next, nextGarbageCollection));
+            }
+        }
+    }
+
     @Override
     public ByteBuffer allocate(final int size) {
         final long address = MemoryUtil.nmemCallocChecked(size, 1);
         final ByteBuffer byteBuffer = MemoryUtil.memByteBuffer(address, size);
         DEALLOCATORS.put(address, createDeallocator(address, byteBuffer));
+        countAllocatedBytes(size);
         return byteBuffer;
     }
 

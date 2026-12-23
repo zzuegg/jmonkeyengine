@@ -1,5 +1,6 @@
 import Common.ShaderLib.VertexTransform;
 import Common.ShaderLib.ColorAdjust;
+import Common.ShaderLib.FogGrid;
 
 uniform float4 m_Color;
 uniform float3 m_HSVOffset;
@@ -64,7 +65,11 @@ VertexOutput vertexMain(VertexInput input, VertexTransform transform) {
 }
 
 [shader("fragment")]
-float4 fragmentMain(Varyings input) : SV_Target {
+float4 fragmentMain(Varyings input
+#ifdef FOG_GRID
+        , float4 pixel : SV_Position
+#endif
+        ) : SV_Target {
     float4 color = 1;
 #ifdef HAS_COLORMAP
     color *= m_ColorMap.Sample(input.texCoord);
@@ -92,6 +97,9 @@ float4 fragmentMain(Varyings input) : SV_Target {
 #endif
 #ifdef DESATURATION
     color.rgb = desaturate(color.rgb, m_DesaturationValue);
+#endif
+#ifdef FOG_GRID
+    color = applyFogGrid(color, pixel.xyz, true, true);
 #endif
     return color;
 }
