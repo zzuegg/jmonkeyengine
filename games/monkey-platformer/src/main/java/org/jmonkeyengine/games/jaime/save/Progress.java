@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import org.jmonkeyengine.games.jaime.player.Ability;
 
@@ -14,6 +15,7 @@ public final class Progress {
     /** What was found in one world. */
     public static final class World {
         private Set<String> lanterns = new TreeSet<>();
+        private Map<String, String> notes = new TreeMap<>();
         private int lanternsInWorld;
         private int mostMangoes;
 
@@ -29,6 +31,11 @@ public final class Progress {
 
         public void setLanternsInWorld(int count) {
             lanternsInWorld = count;
+        }
+
+        /** Anything else that the world wants to remember. Saved with the next lantern, on a pause and on leaving. */
+        public Map<String, String> getNotes() {
+            return notes;
         }
 
         public int getMostMangoes() {
@@ -64,6 +71,7 @@ public final class Progress {
         abilities = known;
         for (World world : worlds.values()) {
             world.lanterns = world.lanterns == null ? new TreeSet<>() : new TreeSet<>(world.lanterns);
+            world.notes = world.notes == null ? new TreeMap<>() : new TreeMap<>(world.notes);
         }
     }
 

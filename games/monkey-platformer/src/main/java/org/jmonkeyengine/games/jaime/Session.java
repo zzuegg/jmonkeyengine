@@ -296,7 +296,8 @@ public final class Session implements PlayerListener {
      * @param action what happens on the button, or null to show the words only
      */
     public void offer(String what, Runnable action) {
-        if (partner == null && held == null) {
+        boolean better = action != null || offer == null;      // words alone never hide something to do
+        if (partner == null && held == null && better) {
             offerText = what;
             offer = action;
         }
@@ -321,6 +322,16 @@ public final class Session implements PlayerListener {
 
     public boolean isTalkingTo(Friend friend) {
         return partner == friend;
+    }
+
+    /** Everything the player has reached in all worlds. */
+    public Progress getGame() {
+        return game;
+    }
+
+    /** What the player has reached in this world. */
+    public Progress.World getProgress() {
+        return progress;
     }
 
     /** The friend he talks to, or null. */
@@ -381,7 +392,8 @@ public final class Session implements PlayerListener {
 
     /** Takes him back to the last torch he lit, for a player who is stuck. */
     public void returnToCheckpoint() {
-        if (isPlaying()) {
+        if (isPlaying() && !idle) {
+            partner = null;
             wakeUp(true);
         }
     }

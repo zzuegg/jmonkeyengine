@@ -3,6 +3,9 @@ package org.jmonkeyengine.games.jaime;
 import com.jme3.app.Application;
 import com.jme3.app.state.BaseAppState;
 import com.jme3.input.InputManager;
+import com.jme3.input.JoystickButton;
+import com.jme3.input.RawInputListenerAdapter;
+import com.jme3.input.event.JoyButtonEvent;
 import com.jme3.math.FastMath;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.style.Styles;
@@ -25,11 +28,14 @@ public final class GameFlow extends BaseAppState {
 
     private static final float FADE = .35f;
     private static final float NAME_TIME = 1.6f;
+    /** The user interface has 100. */
+    private static final int BEFORE_MENUS = 200;
 
     private final Storage storage;
     private final String testLevel;
     private final Consumer<Options> display;
     private final Controls controls = new Controls();
+    private final StartButton startButton = new StartButton();
     private final UiElement cover = new UiElement().id("cover");
     private final Label coverTitle = new Label("");
     private final Label coverMotto = new Label("");
@@ -75,7 +81,7 @@ public final class GameFlow extends BaseAppState {
             progress = Progress.withAllAbilities();
             enter(testLevel, "", "");
         } else {
-            title();
+            showTitle();
         }
     }
 
@@ -83,6 +89,7 @@ public final class GameFlow extends BaseAppState {
     protected void onEnable() {
         if (input != null) {
             input.addRawInputListener(controls);
+            input.addRawInputListener(startButton, BEFORE_MENUS);
         }
     }
 
@@ -90,6 +97,7 @@ public final class GameFlow extends BaseAppState {
     protected void onDisable() {
         if (input != null) {
             input.removeRawInputListener(controls);
+            input.removeRawInputListener(startButton);
             input.setCursorVisible(true);
         }
     }
@@ -108,7 +116,15 @@ public final class GameFlow extends BaseAppState {
 
     /** Saves and shows the title. */
     public void title() {
-        save();
+        if (!save()) {
+            menus.unsaved();
+            return;
+        }
+        showTitle();
+    }
+
+    /** Shows the title without saving. */
+    public void showTitle() {
         progress = null;
         slot = -1;
         Progress latest = null;
@@ -129,7 +145,7 @@ public final class GameFlow extends BaseAppState {
         slot = chosen;
         progress = storage.loadProgress(chosen);
         if (progress == null) {
-            progress = Progress.withAllAbilities();            // until the friends in the worlds teach them
+            progress = new Progress();
         }
         savedLanterns = progress.getLanternCount();
         if (progress.getLastWorld() == null || worlds.size() == 1) {
@@ -222,10 +238,23 @@ public final class GameFlow extends BaseAppState {
 
     // ------------------------------------------------------------- inside
 
-    private void save() {
-        if (slot >= 0 && progress != null) {
-            savedLanterns = progress.getLanternCount();
-            storage.save(slot, progress);
+    /** @return false if there was something to save and it did not work */
+    private boolean save() {
+        if (slot < 0 || progress == null) {
+            return true;
+        }
+        savedLanterns = progress.getLanternCount();
+        return storage.save(slot, progress);
+    }
+
+    /** Start closes the pause menu, too. While a menu is open, the user interface keeps such presses for itself. */
+    private final class StartButton extends RawInputListenerAdapter {
+        @Override
+        public void onJoyButtonEvent(JoyButtonEvent evt) {
+            if (paused && evt.isPressed() && JoystickButton.BUTTON_XBOX_START.equals(evt.getButton().getLogicalId())) {
+                evt.setConsumed();
+                getApplication().enqueue(GameFlow.this::resume);
+            }
         }
     }
 
@@ -264,12 +293,14 @@ public final class GameFlow extends BaseAppState {
         } else if (progress != null) {
             progress.addSeconds(tpf);
             World to = state.getSession() == null ? null : state.getSession().getTravel();
-            if (to != null) {
+            if (to != null && worlds.contains(to)) {
                 visit(to);
                 return;
             }
             if (progress.getLanternCount() != savedLanterns) {
-                save();
+                if (!save()) {
+                    state.getHud().hint("The game can't be saved. Is the disk full?");
+                }
             }
         }
     }

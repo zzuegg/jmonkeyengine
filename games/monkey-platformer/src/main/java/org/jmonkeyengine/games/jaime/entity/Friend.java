@@ -22,6 +22,7 @@ public final class Friend extends Entity {
 
     private static final float NEAR = 2.4f;
     private static final float GREETS = 7;
+    private static final float HOP_TIME = .35f;
 
     private final Puppet puppet;
     private final Vector3f place;
@@ -34,6 +35,9 @@ public final class Friend extends Entity {
     private boolean asleep;
     private boolean greeted;
     private float snore;
+    private float gesture;                                    // seconds that a wave or a cheer still takes
+    private int shaken;
+    private float hop = -1;
 
     public Friend(Session session, Level.Marker marker) {
         place = marker.position().clone();
@@ -70,6 +74,8 @@ public final class Friend extends Entity {
     @Override
     public void step(Session session, float dt) {
         previousFacing = facing;
+        gesture -= dt;
+        hop = hop < 0 || hop > HOP_TIME ? -1 : hop + dt;
         if (asleep) {
             sleep(session, dt);
             return;
@@ -84,11 +90,11 @@ public final class Friend extends Entity {
             puppet.playFirst(.2f, "IdleScratch", "Idle");
         } else if (distance < GREETS && !greeted) {
             greeted = true;
-            puppet.play("Wave", .2f);
+            gesture("Wave", 1.8f);
         } else if (distance > GREETS * 1.5f) {
             greeted = false;
         }
-        if (!talking && puppet.isFinished() || distance < NEAR && !talking) {
+        if (!talking && gesture <= 0) {
             puppet.play("Idle", .25f);
         }
         if (!talking && distance < NEAR && session.isPlaying() && session.getPlayer().isGrounded()) {
@@ -96,7 +102,17 @@ public final class Friend extends Entity {
         }
     }
 
+    private void gesture(String clip, float seconds) {
+        puppet.play(clip, .2f);
+        gesture = seconds;
+    }
+
     private void sleep(Session session, float dt) {
+        int done = session.getQuests().getDone(group);
+        if (done != shaken) {
+            shaken = done;
+            hop = 0;                                           // something moved him, but he sleeps on
+        }
         snore -= dt;
         if (snore < 0) {
             snore = 1.6f;
@@ -104,7 +120,7 @@ public final class Friend extends Entity {
         }
         if (session.getQuests().isComplete(group)) {
             asleep = false;
-            puppet.play("Victory", .3f);
+            gesture("Victory", 2.2f);
             session.getSounds().play(Sounds.Id.CHECKPOINT, place);
             session.getEffects().sparks(place.add(0, 1, 0), 24, 4, new ColorRGBA(1, .8f, .3f, 1));
         }
@@ -121,10 +137,11 @@ public final class Friend extends Entity {
 
     /** The end of a talk. */
     public void bye(Session session) {
-        puppet.play("Wave", .2f);
         if (teaches != null && !session.getPlayer().getAbilities().contains(teaches)) {
-            puppet.play("Victory", .2f);
+            gesture("Victory", 2.2f);
             session.teach(teaches);
+        } else {
+            gesture("Wave", 1.8f);
         }
     }
 
@@ -132,5 +149,7 @@ public final class Friend extends Entity {
     public void show(Session session, float alpha, float tpf) {
         float turn = FastMath.normalize(facing - previousFacing, -FastMath.PI, FastMath.PI);
         node.setLocalRotation(new Quaternion().fromAngleAxis(previousFacing + turn * alpha, Vector3f.UNIT_Y));
+        float t = hop < 0 ? 0 : Math.min(1, hop / HOP_TIME);
+        node.setLocalTranslation(place.x, place.y + 4 * .35f * t * (1 - t), place.z);
     }
 }
