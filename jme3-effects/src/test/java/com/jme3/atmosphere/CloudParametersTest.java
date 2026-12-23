@@ -76,4 +76,33 @@ public class CloudParametersTest {
         assertThrows(IllegalArgumentException.class, () -> parameters.setThickness(0f));
         assertThrows(IllegalArgumentException.class, () -> parameters.setWind(new Vector2f(Float.NaN, 0f)));
     }
+
+    @Test
+    public void testViewsShareTheWind() {
+        CloudParameters parameters = new CloudParameters();
+        parameters.setWind(new Vector2f(10f, 0f));
+        double first = Double.NaN;
+        for (int i = 0; i < 100; i++) {
+            first = parameters.advance(first, 0.1f);
+        }
+        assertEquals(0.1, parameters.getDriftX(), 1e-6);
+
+        // A second view joins, in turns with the first one.
+        double second = Double.NaN;
+        for (int i = 0; i < 100; i++) {
+            first = parameters.advance(first, 0.1f);
+            second = parameters.advance(second, 0.1f);
+        }
+        assertEquals(0.2, parameters.getDriftX(), 1e-6);
+
+        // The first view pauses, comes back, and stays alone.
+        for (int i = 0; i < 100; i++) {
+            second = parameters.advance(second, 0.1f);
+        }
+        assertEquals(0.3, parameters.getDriftX(), 1e-6);
+        for (int i = 0; i < 101; i++) {
+            first = parameters.advance(first, 0.1f);
+        }
+        assertEquals(0.4, parameters.getDriftX(), 1e-6);
+    }
 }

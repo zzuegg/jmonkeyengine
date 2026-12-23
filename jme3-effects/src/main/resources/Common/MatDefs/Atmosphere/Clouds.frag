@@ -29,7 +29,10 @@ layout(location = 0) out vec4 outColor;
 // distances are multiplied by the opacity, so that filters ignore clear sky.
 layout(location = 1) out vec4 outDistance;
 
-const int MAX_STEPS = 128;
+const int MAX_STEPS = 256;
+// Steps grow with the distance, as the size of a pixel does: by this share of the distance plus START
+const float STEP_GROWTH = 0.012;
+const float STEP_START = 3.3;
 const int SUN_STEPS = 6;
 
 float henyeyGreenstein(float cosTheta, float g) {
@@ -112,9 +115,11 @@ void main() {
     float weightedDistance = 0.0;
     float weights = 0.0;
     float t = range.x;
+    // Always reaches the far end, with longer steps if need be
+    float growth = max(STEP_GROWTH,
+            pow((range.y + STEP_START) / (range.x + STEP_START), 1.0 / float(MAX_STEPS)) - 1.0);
     for (int i = 0; i < MAX_STEPS && t < range.y; i++) {
-        // Steps grow with the distance, as the size of a pixel does.
-        float dt = min(0.04 + 0.012 * t, range.y - t);
+        float dt = min(growth * (STEP_START + t), range.y - t);
         float s = t + noise * dt;
         t += dt;
         float altitude = Atmosphere_altitudeAt(m_CameraAltitude, direction.y, s);

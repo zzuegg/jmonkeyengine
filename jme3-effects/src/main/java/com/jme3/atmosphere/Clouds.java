@@ -93,8 +93,9 @@ public class Clouds {
 
     private int frame;
     private boolean hasHistory;
-    private double driftX;
-    private double driftZ;
+    private double time = Double.NaN;
+    private double previousDriftX;
+    private double previousDriftZ;
     private final Vector3f previousLocation = new Vector3f();
     private final Matrix4f previousViewProjection = new Matrix4f();
     private final ViewRays rays = new ViewRays();
@@ -141,7 +142,7 @@ public class Clouds {
      */
     public static boolean isSupported(Renderer renderer) {
         Collection<Caps> caps = renderer.getCaps();
-        return caps.contains(Caps.HalfFloatColorBufferRGBA) && caps.contains(Caps.FrameBufferMRT)
+        return Atmosphere.isSupported(renderer) && caps.contains(Caps.FrameBufferMRT)
                 && (caps.contains(Caps.GLSL330) || caps.contains(Caps.OpenGLES30));
     }
 
@@ -210,9 +211,9 @@ public class Clouds {
         }
 
         float unitsPerKilometer = atmosphere.getUnitsPerKilometer();
-        Vector2f wind = parameters.getWind(null).multLocal(tpf / 1000f);
-        driftX += wind.x;
-        driftZ += wind.y;
+        time = parameters.advance(time, tpf);
+        double driftX = parameters.getDriftX();
+        double driftZ = parameters.getDriftZ();
         rays.set(camera);
         Vector3f location = camera.getLocation();
 
@@ -233,7 +234,7 @@ public class Clouds {
         view.setTranslation(0f, 0f, 0f);
         Matrix4f viewProjection = camera.getProjectionMatrix().mult(view);
         Vector3f movement = location.subtract(previousLocation).divideLocal(unitsPerKilometer);
-        movement.subtractLocal(wind.x, 0f, wind.y);
+        movement.subtractLocal((float) (driftX - previousDriftX), 0f, (float) (driftZ - previousDriftZ));
         Matrix4f translation = new Matrix4f();
         translation.setTranslation(movement);
 
@@ -251,6 +252,8 @@ public class Clouds {
         resolve.render(renderManager, history[written].frameBuffer);
 
         hasHistory = true;
+        previousDriftX = driftX;
+        previousDriftZ = driftZ;
         previousLocation.set(location);
         previousViewProjection.set(viewProjection);
     }
@@ -297,8 +300,8 @@ public class Clouds {
         double scale = parameters.getScale();
         // Wrapping in double precision keeps the noise sharp far away from the origin.
         double tile = WEATHER_TILE * scale;
-        float x = (float) ((location.x / (double) unitsPerKilometer - driftX) % tile);
-        float z = (float) ((location.z / (double) unitsPerKilometer - driftZ) % tile);
+        float x = (float) ((location.x / (double) unitsPerKilometer - parameters.getDriftX()) % tile);
+        float z = (float) ((location.z / (double) unitsPerKilometer - parameters.getDriftZ()) % tile);
         material.setVector3("CloudOrigin", new Vector3f(x, 0f, z));
         material.setVector3("CloudFrequency", new Vector3f((float) (1.0 / tile),
                 (float) (1.0 / (SHAPE_TILE * scale)), (float) (1.0 / (DETAIL_TILE * scale))));

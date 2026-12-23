@@ -39,6 +39,7 @@ import com.jme3.export.OutputCapsule;
 import com.jme3.material.Material;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
+import com.jme3.renderer.Renderer;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameKeys;
@@ -91,6 +92,16 @@ public class AerialPerspectiveTechnique extends RenderTechnique {
     }
 
     /**
+     * Returns the atmosphere. To connect a loaded effect to the sky, pass it to
+     * {@link AtmosphereState#AtmosphereState(AssetManager, com.jme3.light.DirectionalLight, Atmosphere)}.
+     *
+     * @return the pre-existing instance (not null)
+     */
+    public Atmosphere getAtmosphere() {
+        return atmosphere;
+    }
+
+    /**
      * Returns the distance after which the air gets no denser.
      *
      * @return the distance (in kilometers)
@@ -109,6 +120,11 @@ public class AerialPerspectiveTechnique extends RenderTechnique {
             throw new IllegalArgumentException("The distance must be positive: " + distance);
         }
         this.maxDistance = distance;
+    }
+
+    @Override
+    public boolean isSupported(Renderer renderer) {
+        return Atmosphere.isSupported(renderer);
     }
 
     @Override

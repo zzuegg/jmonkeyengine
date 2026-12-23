@@ -79,6 +79,16 @@ public class AerialPerspectiveFilter extends Filter {
     }
 
     /**
+     * Returns the atmosphere. To connect a loaded effect to the sky, pass it to
+     * {@link AtmosphereState#AtmosphereState(AssetManager, com.jme3.light.DirectionalLight, Atmosphere)}.
+     *
+     * @return the pre-existing instance (not null)
+     */
+    public Atmosphere getAtmosphere() {
+        return atmosphere;
+    }
+
+    /**
      * Returns the distance after which the air gets no denser.
      *
      * @return the distance (in kilometers)

@@ -96,6 +96,16 @@ public class CloudsFilter extends Filter {
     }
 
     /**
+     * Returns the atmosphere. To connect a loaded effect to the sky, pass it to
+     * {@link AtmosphereState#AtmosphereState(AssetManager, com.jme3.light.DirectionalLight, Atmosphere)}.
+     *
+     * @return the pre-existing instance (not null)
+     */
+    public Atmosphere getAtmosphere() {
+        return atmosphere;
+    }
+
+    /**
      * Returns the description of the clouds. Changes to it take effect in the
      * next frame.
      *
@@ -126,6 +136,14 @@ public class CloudsFilter extends Filter {
         if (clouds != null) {
             clouds.resetHistory();
         }
+    }
+
+    @Override
+    public void setEnabled(boolean enabled) {
+        if (enabled && !isEnabled()) {
+            resetHistory();
+        }
+        super.setEnabled(enabled);
     }
 
     @Override

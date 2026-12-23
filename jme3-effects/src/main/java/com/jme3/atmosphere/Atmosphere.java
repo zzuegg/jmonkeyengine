@@ -41,8 +41,11 @@ import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
+import com.jme3.renderer.Caps;
 import com.jme3.renderer.RenderManager;
+import com.jme3.renderer.Renderer;
 import java.io.IOException;
+import java.util.Collection;
 
 /**
  * Renders the lookup tables of a physically based sky and passes them to
@@ -107,6 +110,19 @@ public class Atmosphere implements Savable {
         multiScattering.getMaterial().setTexture("TransmittanceLut", transmittance.getTexture());
         skyView = new LutPass(assetManager, "SkyView", 256, 144);
         applyTablesTo(skyView.getMaterial());
+    }
+
+    /**
+     * Tests whether a renderer can draw an atmosphere. It takes OpenGL 3.2, or
+     * OpenGL ES 3.0 with floating-point color buffers.
+     *
+     * @param renderer the renderer to test (not null)
+     * @return true if it can, otherwise false
+     */
+    public static boolean isSupported(Renderer renderer) {
+        Collection<Caps> caps = renderer.getCaps();
+        return caps.contains(Caps.HalfFloatColorBufferRGBA)
+                && (caps.contains(Caps.GLSL150) || caps.contains(Caps.OpenGLES30));
     }
 
     /**

@@ -53,6 +53,11 @@ public class CloudParameters implements Savable, Cloneable {
     private float thickness = 3f;
     private float scale = 1f;
     private Vector2f wind = new Vector2f(8f, 3f);
+    /** How far the wind has moved the clouds, in kilometers. */
+    private double driftX;
+    private double driftZ;
+    /** The time for which the drift was calculated, in seconds. */
+    private double time;
 
     /**
      * Creates the clouds of a fair day.
@@ -216,6 +221,40 @@ public class CloudParameters implements Savable, Cloneable {
         this.wind.set(wind);
     }
 
+    /**
+     * Moves the clouds with the wind. All views that share these parameters
+     * see the same clouds: only the first one in a frame moves them.
+     *
+     * @param viewTime the result of the view's previous call, or NaN for its first
+     * @param tpf the time since the last frame (in seconds)
+     * @return the time of this frame
+     */
+    double advance(double viewTime, float tpf) {
+        double now = viewTime + tpf;
+        // Views that are new or were paused join the others.
+        if (!(time - now <= 0.5 * tpf)) {
+            boolean alone = Double.isNaN(now) && time == 0.0;
+            return alone ? moveTo(tpf) : time;
+        }
+        return now > time ? moveTo(now) : now;
+    }
+
+    private double moveTo(double now) {
+        double kilometers = (now - time) / 1000.0;
+        driftX += wind.x * kilometers;
+        driftZ += wind.y * kilometers;
+        time = now;
+        return now;
+    }
+
+    double getDriftX() {
+        return driftX;
+    }
+
+    double getDriftZ() {
+        return driftZ;
+    }
+
     @Override
     public CloudParameters clone() {
         try {
@@ -239,6 +278,8 @@ public class CloudParameters implements Savable, Cloneable {
         oc.write(thickness, "thickness", -1f);
         oc.write(scale, "scale", -1f);
         oc.write(wind, "wind", null);
+        oc.write(driftX, "driftX", 0.0);
+        oc.write(driftZ, "driftZ", 0.0);
     }
 
     @Override
@@ -252,6 +293,8 @@ public class CloudParameters implements Savable, Cloneable {
         thickness = ic.readFloat("thickness", thickness);
         scale = ic.readFloat("scale", scale);
         wind = (Vector2f) ic.readSavable("wind", wind);
+        driftX = ic.readDouble("driftX", 0.0);
+        driftZ = ic.readDouble("driftZ", 0.0);
     }
 
     private static void checkRange(float value, float max, String name) {

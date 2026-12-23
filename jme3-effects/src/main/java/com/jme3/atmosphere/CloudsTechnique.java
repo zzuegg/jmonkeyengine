@@ -58,6 +58,13 @@ import java.io.IOException;
  * <pre>
  * graph.setTechnique(RenderSlots.CLOUDS, new CloudsTechnique(sky.getAtmosphere()));
  * </pre>
+ *
+ * <p>In this slot, transparent objects and water are drawn over the clouds. That
+ * is right for a camera below the clouds. If the camera flies above them, use
+ * {@link com.jme3.renderer.framegraph.RenderSlots#VOLUMETRICS} instead, which
+ * draws the clouds over everything that is not in front of them. The depth of
+ * transparent objects is not known there, so clouds may cover those that are
+ * closer.</p>
  */
 public class CloudsTechnique extends RenderTechnique {
 
@@ -72,6 +79,7 @@ public class CloudsTechnique extends RenderTechnique {
         private Clouds clouds;
         private AerialPerspective aerialPerspective;
         private Material material;
+        private long lastFrame = -1;
     }
 
     /**
@@ -103,6 +111,16 @@ public class CloudsTechnique extends RenderTechnique {
      * For serialization only. Do not use.
      */
     protected CloudsTechnique() {
+    }
+
+    /**
+     * Returns the atmosphere. To connect a loaded effect to the sky, pass it to
+     * {@link AtmosphereState#AtmosphereState(AssetManager, com.jme3.light.DirectionalLight, Atmosphere)}.
+     *
+     * @return the pre-existing instance (not null)
+     */
+    public Atmosphere getAtmosphere() {
+        return atmosphere;
     }
 
     /**
@@ -180,6 +198,11 @@ public class CloudsTechnique extends RenderTechnique {
         // Not the camera of the pass: the clouds have their own sub-pixel jitter.
         Camera camera = context.getViewPort().getCamera();
         RenderManager renderManager = context.getRenderManager();
+        if (context.getFrame() != view.lastFrame + 1) {
+            // The clouds were turned off for a while.
+            view.clouds.resetHistory();
+        }
+        view.lastFrame = context.getFrame();
         view.clouds.setResolutionScale(resolutionScale);
         view.clouds.update(renderManager, camera, context.getWidth(), context.getHeight(), context.getTpf());
         view.clouds.applyTo(view.material);
