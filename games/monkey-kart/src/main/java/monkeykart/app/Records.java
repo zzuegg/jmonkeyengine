@@ -18,6 +18,7 @@ import java.util.logging.Logger;
 import monkeykart.race.Ghost;
 import monkeykart.track.Track;
 import monkeykart.view.Driver;
+import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
 
 /** Best times, ghosts and options, kept in a folder of the player's. */
 public final class Records {
@@ -75,6 +76,19 @@ public final class Records {
 
     public float effectVolume() {
         return number("effects", 0f, 1f, 1f);
+    }
+
+    /** @return how much work goes into the picture */
+    public Quality quality() {
+        try {
+            return Quality.valueOf(values.getProperty("picture", Quality.HIGH.name()));
+        } catch (IllegalArgumentException e) {
+            return Quality.HIGH;
+        }
+    }
+
+    public void setQuality(Quality quality) {
+        values.setProperty("picture", quality.name());
     }
 
     /** Times on a track that has changed since are not compared. */

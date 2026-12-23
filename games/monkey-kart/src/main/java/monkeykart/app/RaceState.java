@@ -65,7 +65,7 @@ public final class RaceState extends BaseAppState {
         }
         player = karts.get(karts.size() - 1);
 
-        scene = new TrackScene(app, track);
+        scene = new TrackScene(app, track, records.quality());
         view = new RaceView(app.getAssetManager(), race, drivers);
         scene.node().attachChild(view.node());
         Camera camera = app.getCamera();
@@ -91,6 +91,11 @@ public final class RaceState extends BaseAppState {
                 scene.node().attachChild(ghost.node());
             }
         }
+    }
+
+    /** Draws the race with the quality from the options. */
+    void updateQuality() {
+        scene.setQuality(records.quality());
     }
 
     public Race race() {

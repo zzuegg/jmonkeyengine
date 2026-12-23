@@ -11,6 +11,7 @@ import com.jme3.ui.event.EventType;
 import com.jme3.ui.widget.Button;
 import com.jme3.ui.widget.Label;
 import com.jme3.ui.widget.ProgressBar;
+import com.jme3.ui.widget.RadioGroup;
 import com.jme3.ui.widget.Slider;
 import java.util.ArrayList;
 import java.util.List;
@@ -20,6 +21,7 @@ import monkeykart.race.Kart;
 import monkeykart.race.KartStats;
 import monkeykart.track.Track;
 import monkeykart.view.Driver;
+import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
 
 /** The menus, and the way through the game: title, choices, race and results. */
 public final class Menus extends BaseAppState {
@@ -275,7 +277,7 @@ public final class Menus extends BaseAppState {
             leaveRace();
             // The old race is only gone in the next frame.
             work = () -> {
-                backdrop = new Backdrop(getApplication(), load(tracks.get(0)));
+                backdrop = new Backdrop(getApplication(), load(tracks.get(0)), records.quality());
                 if (music != null) {
                     music.play();
                 }
@@ -313,6 +315,18 @@ public final class Menus extends BaseAppState {
             setVolumes();
             play(move);
         });
+        RadioGroup<Quality> picture = new RadioGroup<>(records.quality());
+        picture.option(Quality.LOW, "Fast").option(Quality.MEDIUM, "Good").option(Quality.HIGH, "Best");
+        picture.onChange(value -> {
+            records.setQuality(value);
+            if (race != null) {
+                race.updateQuality();
+            }
+            if (backdrop != null) {
+                backdrop.setQuality(value);
+            }
+        });
+        picture.addClass("segmented");
         Runnable done = () -> {
             records.save();
             back.run();
@@ -320,6 +334,7 @@ public final class Menus extends BaseAppState {
         UiElement content = panel().add(label("Options", "heading"),
                 new UiElement().addClass("setting").add(label("Music"), musicVolume),
                 new UiElement().addClass("setting").add(label("Sounds"), effectVolume),
+                new UiElement().addClass("setting").add(label("Picture"), picture),
                 button("Back", done));
         open(page("shade").add(content), done, musicVolume);
     }
