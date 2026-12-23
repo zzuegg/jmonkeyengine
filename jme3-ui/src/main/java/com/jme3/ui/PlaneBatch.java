@@ -458,8 +458,7 @@ final class PlaneBatch {
         mesh.updateCounts();
         // The same bound for every part keeps them in order when they are sorted by distance.
         BoundingBox bound = new BoundingBox(new Vector3f(minX, -maxY, 0), new Vector3f(maxX, -minY, 0));
-        mesh.setBound(bound);
-        p.geometry.updateModelBound();
+        p.geometry.setModelBound(bound);
     }
 
     private static void floats(Mesh mesh, Type type, int components, float[] source, int first, int count) {
