@@ -217,6 +217,7 @@ public class Mesh implements Savable, Cloneable, JmeCloneable {
             clone.buffers = buffers.clone();
             clone.buffersList = new SafeArrayList<>(VertexBuffer.class, buffersList);
             clone.vertexArrayID = DEFAULT_VERTEX_ARRAY_ID;
+            clone.morphTargets = copyMorphTargetList();
             if (elementLengths != null) {
                 clone.elementLengths = elementLengths.clone();
             }
@@ -264,6 +265,7 @@ public class Mesh implements Savable, Cloneable, JmeCloneable {
 
             clone.elementLengths = elementLengths != null ? elementLengths.clone() : null;
             clone.modeStart = modeStart != null ? modeStart.clone() : null;
+            clone.morphTargets = copyMorphTargetList();
             return clone;
         } catch (CloneNotSupportedException ex) {
             throw new AssertionError();
@@ -332,6 +334,7 @@ public class Mesh implements Savable, Cloneable, JmeCloneable {
         this.buffersList = cloner.clone(buffersList);
         this.buffers = cloner.clone(buffers);
         this.lodLevels = cloner.clone(lodLevels);
+        this.morphTargets = copyMorphTargetList();
         this.elementLengths = cloner.clone(elementLengths);
         this.modeStart = cloner.clone(modeStart);
     }
@@ -1543,6 +1546,15 @@ public class Mesh implements Savable, Cloneable, JmeCloneable {
      */
     public int getPatchVertexCount() {
         return patchVertexCount;
+    }
+
+    /**
+     * Copies the list for a clone, which shares the targets but must be able
+     * to add and remove its own.
+     */
+    private SafeArrayList<MorphTarget> copyMorphTargetList() {
+        return morphTargets == null ? null
+                : new SafeArrayList<>(MorphTarget.class, morphTargets);
     }
 
     public void addMorphTarget(MorphTarget target) {
