@@ -4,6 +4,7 @@ import com.jme3.app.Application;
 import com.jme3.app.state.BaseAppState;
 import com.jme3.audio.AudioData.DataType;
 import com.jme3.audio.AudioNode;
+import com.jme3.input.InputManager;
 import com.jme3.renderer.Camera;
 import com.jme3.scene.Spatial;
 import com.jme3.ui.UiElement;
@@ -27,6 +28,8 @@ import monkeykart.race.Kart;
 import monkeykart.race.KartStats;
 import monkeykart.track.Track;
 import monkeykart.view.Driver;
+import org.jmonkeyengine.games.shared.controls.ControlsTable;
+import org.jmonkeyengine.games.shared.controls.PlayerControls;
 import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
 
 /** The menus, and the way through the game: title, choices, race and results. */
@@ -74,7 +77,7 @@ public final class Menus extends BaseAppState {
     private boolean inStandings;
 
     private final OnlineMenus online;
-    private final HeldControls held;
+    private final PlayerControls<KartAction> controls;
 
     private AudioNode move;
     private AudioNode select;
@@ -83,14 +86,14 @@ public final class Menus extends BaseAppState {
     /**
      * @param tracks the asset names of the tracks
      * @param first a race to begin with, or null for the title
-     * @param held what the player holds already when a race begins
+     * @param controls what the player does, and holds already when a race begins
      */
-    public Menus(UiState ui, Records records, List<String> tracks, RaceSetup first, HeldControls held) {
+    public Menus(UiState ui, Records records, List<String> tracks, RaceSetup first, PlayerControls<KartAction> controls) {
         this.ui = ui;
         this.records = records;
         this.tracks = tracks;
         this.first = first;
-        this.held = held;
+        this.controls = controls;
         online = new OnlineMenus(this, records, tracks);
     }
 
@@ -240,6 +243,13 @@ public final class Menus extends BaseAppState {
         }
     }
 
+    /** Opens the menu, but does not close it, because the menu may use the same button for a choice. */
+    public void pause() {
+        if (race != null && !race.isPaused()) {
+            togglePause();
+        }
+    }
+
     private void resume() {
         close();
         // The options may have been open.
@@ -266,6 +276,12 @@ public final class Menus extends BaseAppState {
      * @param chosen what the arrow keys start from
      */
     void open(UiElement next, Runnable back, UiElement chosen) {
+        InputManager input = getApplication().getInputManager();
+        if (page == null && input.isNavigationEventsEnabled()) {
+            // A stick or button that is held to drive would keep moving the choice.
+            input.setNavigationEventsEnabled(false);
+            input.setNavigationEventsEnabled(true);
+        }
         close();
         page = next;
         pageAge = 0f;
@@ -276,7 +292,7 @@ public final class Menus extends BaseAppState {
         if (chosen != null) {
             ui.getInput().setFocus(chosen, true);
         }
-        getApplication().getInputManager().setCursorVisible(pointing);
+        input.setCursorVisible(pointing);
     }
 
     /**
@@ -363,8 +379,8 @@ public final class Menus extends BaseAppState {
         });
     }
 
-    HeldControls held() {
-        return held;
+    PlayerControls<KartAction> controls() {
+        return controls;
     }
 
     Driver driver() {
@@ -476,18 +492,19 @@ public final class Menus extends BaseAppState {
 
     /** What the keys and the buttons of a gamepad do in a race. */
     void showControls(Runnable back) {
-        UiElement table = new UiElement().addClass("controls");
-        for (String[] line : PlayerInput.CONTROLS) {
-            table.add(new UiElement().addClass("control")
-                    .add(label(line[0], "what"), label(line[1], "key"), label(line[2], "key")));
-        }
+        ControlsTable<KartAction> table = new ControlsTable<>(getApplication().getInputManager(), controls,
+                "Choose a key or button to change it. Escape and Start always open the menu.", () -> {
+                    controls.bindings().write(records::setText);
+                    records.save();
+                    play(select);
+                });
+        table.onMove(() -> play(move));
         Button done = button("Back", back);
         done.addClass("primary");
         UiElement content = panel().add(label("Controls", "heading"), table,
-                label("Hold the drift button in a bend: the sparks turn green, gold and pink, and letting go gives a boost.",
-                        "small"),
-                label("Drifts, mangoes, jumps and close calls fill the lantern, which powers the ability of your driver.",
-                        "small"), row(done));
+                label("Drift in a bend: the sparks turn green, gold and pink, and letting go gives a boost.", "small"),
+                label("Drifts, mangoes, jumps and close calls fill the lantern, which powers your ability.", "small"),
+                row(done, button("Reset all", table::reset)));
         open(page("shade").add(content), back, done);
     }
 
@@ -766,7 +783,7 @@ public final class Menus extends BaseAppState {
     }
 
     private void start(RaceSetup setup) {
-        start(() -> new RaceState(setup, records, held));
+        start(() -> new RaceState(setup, records, controls));
     }
 
     /** @param next makes the race after the words that it is loading are visible, or gives null if it is over */

@@ -21,12 +21,16 @@ Published jars have to include `jme3-ui`, which 3.10.0 does not have yet.
 | Accelerate | up or W | A or right trigger |
 | Brake, reverse | down or S | B or left trigger |
 | Hop, drift (hold while steering) | space or shift | right shoulder |
-| Use item (with look back: the other way) | E, Ctrl or Enter | left shoulder |
+| Use item (with look back: the other way) | E or Enter | left shoulder |
 | Use the driver's ability, when the lantern is full | F or right shift | X |
 | Look back | Q or C | Y |
 | Pause | P or Escape | Start |
 
-Menus work with the mouse, with the arrow keys, Enter and Escape, and with a controller.
+All of these except Escape and Start can be changed on the page "Controls", which is made with `ControlsTable` of
+`games/shared`. The hints in a race show the changed ones. `KartAction` has the first ones.
+
+Menus work with the mouse, with the arrow keys, Enter and Escape, and with a controller, whatever a player
+has changed.
 
 ## Modes
 

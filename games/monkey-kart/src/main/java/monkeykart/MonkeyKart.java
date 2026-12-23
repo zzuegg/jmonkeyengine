@@ -2,6 +2,7 @@ package monkeykart;
 
 import com.jme3.app.SimpleApplication;
 import com.jme3.app.state.AppState;
+import com.jme3.input.Joystick;
 import com.jme3.input.JoystickButton;
 import com.jme3.input.KeyInput;
 import com.jme3.input.RawInputListenerAdapter;
@@ -17,11 +18,12 @@ import com.jme3.ui.UiState;
 import java.io.File;
 import java.nio.file.Path;
 import java.util.List;
-import monkeykart.app.HeldControls;
+import monkeykart.app.KartAction;
 import monkeykart.app.Menus;
 import monkeykart.app.RaceSetup;
 import monkeykart.app.Records;
 import monkeykart.track.TrackLoader;
+import org.jmonkeyengine.games.shared.controls.PlayerControls;
 import org.jmonkeyengine.games.shared.desktop.GameStart;
 import org.jmonkeyengine.games.shared.desktop.SpeedReport;
 
@@ -37,8 +39,9 @@ public class MonkeyKart extends SimpleApplication implements ActionListener {
 
     private final RaceSetup first;
     private final Path folder;
-    private final HeldControls held = new HeldControls();
+    private final PlayerControls<KartAction> controls = new PlayerControls<>(KartAction.class, KartAction.bindings());
     private Menus menus;
+    private boolean isPausePressed;
 
     /**
      * @param first a race to begin with, or null for the title
@@ -111,13 +114,17 @@ public class MonkeyKart extends SimpleApplication implements ActionListener {
             inputManager.deleteMapping(INPUT_MAPPING_EXIT);
         }
         UiState ui = new UiState();
-        menus = new Menus(ui, new Records(folder), tracks(), first, held);
+        Records records = new Records(folder);
+        controls.bindings().read(name -> records.text(name, null));
+        Joystick[] gamepads = inputManager.getJoysticks();
+        controls.setGamepad(gamepads != null && gamepads.length > 0);
+        menus = new Menus(ui, records, tracks(), first, controls);
         stateManager.attachAll(ui, menus, new SpeedReport(TITLE, Path.of(System.getProperty("user.home")), this::describePicture));
-        inputManager.addMapping(PAUSE, new KeyTrigger(KeyInput.KEY_P), new KeyTrigger(KeyInput.KEY_ESCAPE));
+        inputManager.addMapping(PAUSE, new KeyTrigger(KeyInput.KEY_ESCAPE));
         inputManager.addListener(this, PAUSE);
         // Before the menus, which take all buttons of a gamepad while they are open.
-        inputManager.addRawInputListener(held, START_PRIORITY + 1);
-        inputManager.addJoystickConnectionListener(held);
+        inputManager.addRawInputListener(controls, START_PRIORITY + 1);
+        inputManager.addJoystickConnectionListener(controls);
         inputManager.addRawInputListener(new RawInputListenerAdapter() {
             @Override
             public void onMouseMotionEvent(MouseMotionEvent event) {
@@ -146,11 +153,23 @@ public class MonkeyKart extends SimpleApplication implements ActionListener {
                     menus.setPointing(false);
                 }
                 if (event.isPressed() && JoystickButton.BUTTON_XBOX_START.equals(event.getButton().getLogicalId())) {
-                    menus.togglePause();
+                    isPausePressed = true;
                     event.setConsumed();
                 }
             }
         }, START_PRIORITY);
+    }
+
+    @Override
+    public void simpleUpdate(float tpf) {
+        // Not while the events arrive, because the new menu would get those that follow.
+        if (isPausePressed) {
+            isPausePressed = false;
+            menus.togglePause();
+        }
+        if (controls.take(KartAction.PAUSE)) {
+            menus.pause();
+        }
     }
 
     private String describePicture() {
@@ -165,14 +184,12 @@ public class MonkeyKart extends SimpleApplication implements ActionListener {
     @Override
     public void loseFocus() {
         super.loseFocus();
-        held.clear();
+        controls.clear();
     }
 
     @Override
     public void onAction(String name, boolean pressed, float tpf) {
-        if (pressed) {
-            menus.togglePause();
-        }
+        isPausePressed |= pressed;
     }
 
     /** @return the tracks, in the order of the cup */
