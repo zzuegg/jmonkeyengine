@@ -1,0 +1,8 @@
+Material Shelf : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        ColorMap : WrapRepeat "Textures/Carnival/Boards.png"
+        SurfaceMap : WrapRepeat "Textures/Nature/Planks_Surface.png"
+        TintVariation : 0.14
+        Triplanar : true
+    }
+}

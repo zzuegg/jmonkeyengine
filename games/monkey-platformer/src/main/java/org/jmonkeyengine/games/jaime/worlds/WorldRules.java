@@ -19,6 +19,7 @@ import org.jmonkeyengine.games.jaime.worlds.monastery.MonasteryRules;
 import org.jmonkeyengine.games.jaime.worlds.frostcap.FrostRules;
 import org.jmonkeyengine.games.jaime.worlds.pinch.PinchRules;
 import org.jmonkeyengine.games.jaime.worlds.temple.TempleRules;
+import org.jmonkeyengine.games.jaime.worlds.toybox.ToyBoxRules;
 import org.jmonkeyengine.games.shared.world.DaylightState;
 
 /**
@@ -54,6 +55,7 @@ public class WorldRules {
             case "MangoCove" -> new MangoCoveRules();
             case "ShiftingDunes" -> new DunesRules(false);
             case "dunes" -> new DunesRules(true);
+            case "toy-box" -> new ToyBoxRules();
             default -> NONE;
         };
     }
