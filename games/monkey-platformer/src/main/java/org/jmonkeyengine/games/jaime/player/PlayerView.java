@@ -2,19 +2,32 @@ package org.jmonkeyengine.games.jaime.player;
 
 import com.jme3.anim.AnimClip;
 import com.jme3.anim.AnimComposer;
+import com.jme3.anim.Armature;
+import com.jme3.anim.ArmatureMask;
+import com.jme3.anim.SkinningControl;
 import com.jme3.anim.graph.AnimationEventListener;
 import com.jme3.anim.graph.AnimationGraphControl;
 import com.jme3.anim.graph.BlendSpace1D;
 import com.jme3.anim.graph.ClipNode;
+import com.jme3.anim.graph.LayerNode;
+import com.jme3.anim.graph.PoseNode;
+import com.jme3.anim.graph.SpringNode;
 import com.jme3.anim.graph.StateMachineNode;
 import com.jme3.asset.AssetManager;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
+import com.jme3.renderer.Camera;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
+import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
+import org.jmonkeyengine.games.jaime.world.Hook;
+import org.jmonkeyengine.games.shared.monkey.Fur;
+import org.jmonkeyengine.games.shared.monkey.Prop;
 
 /** Shows Jaime: picks the animation for what the body does, and adds leaning and a soft step up. */
 public final class PlayerView {
@@ -24,18 +37,35 @@ public final class PlayerView {
     private static final float RUN_STRIDE = .45f / .36f;
 
     private static final List<String> LOOPING = List.of("Idle", "Climb", "ClimbIdle", "Swim", "Fall", "Crouch", "WallSlide",
-            "PoundFall");
+            "PoundFall", "Swing");
     private static final String MOVE = "Move";
+    /** How far in front of him a rope hangs that he holds. */
+    private static final float HAND_DISTANCE = .17f;
+    private static final Map<Ability, String> MASKS = Map.of(Ability.CHEST_DRUM, "MaskGogo", Ability.ACORN_COPTER, "MaskPip",
+            Ability.NOSE_BALLOON, "MaskLulu", Ability.STRIPE_RUSH, "MaskDash", Ability.QUICK_FIX, "MaskNanaOrang",
+            Ability.TAIL_HOOK, "MaskKiki");
 
     private final Node node = new Node("Jaime");
     private final Node lean = new Node("Lean");
     private final Spatial model;
     private final StateMachineNode states = new StateMachineNode();
     private final AnimationGraphControl animation = new AnimationGraphControl(states);
+    private final List<SpringNode> springs = new ArrayList<>();
     private final ClipNode walk = new ClipNode("Walk");
     private final ClipNode run = new ClipNode("Run");
     private final float walkLength;
     private final float runLength;
+    private final Worn wings;
+    private final Worn balloon;
+    private final Worn cap;
+    private final Map<Ability, Worn> masks = new EnumMap<>(Ability.class);
+    private final Spatial rope;
+    private final Spatial rotor;
+    private float rotorSpeed;
+    private float rotorAngle;
+    private float size = 1;
+    private boolean flap;
+    private boolean riding;
     private String playing = "";
     private boolean finished;
     private final Vector3f shown = new Vector3f();
@@ -48,7 +78,7 @@ public final class PlayerView {
     private float blink;
     private Runnable onStep = () -> { };
 
-    public PlayerView(AssetManager assets) {
+    public PlayerView(AssetManager assets, Camera camera) {
         model = assets.loadModel("Models/Monkey/Monkey.gltf");
         model.setShadowMode(ShadowMode.CastAndReceive);
         AnimComposer composer = composer(model);
@@ -56,7 +86,8 @@ public final class PlayerView {
         for (AnimClip clip : composer.getAnimClips()) {
             String name = clip.getName();
             if (!name.equals("Walk") && !name.equals("Run") && !name.startsWith("Kart")) {
-                states.addState(name, name, LOOPING.contains(name));
+                states.addState(name, name, LOOPING.contains(name) || name.endsWith("Loop") || name.endsWith("Glide")
+                        || name.endsWith("_Swing") || name.contains("WallRun"));
             }
         }
         states.addState(MOVE, new BlendSpace1D("run").add(0, walk).add(1, run));
@@ -75,9 +106,42 @@ public final class PlayerView {
                 finished |= clip.getName().equals(playing);
             }
         });
+        animation.setRoot(body(composer));
         model.addControl(animation);
+        model.addControl(new Fur(assets, camera));
         lean.attachChild(model);
+        Map<String, Prop> props = Prop.load(assets);
+        wings = new Worn(assets, props.get("LeafWings"));
+        balloon = new Worn(assets, props.get("NoseBalloon"));
+        cap = new Worn(assets, props.get("AcornCap"));
+        rotor = ((Node) cap.model).getChild("Rotor");
+        for (Ability a : MASKS.keySet()) {
+            masks.put(a, new Worn(assets, props.get(MASKS.get(a)), "up"));
+        }
+        rope = props.get("Rope").loadModel(assets);
+        rope.setShadowMode(ShadowMode.CastAndReceive);
+        node.attachChild(rope);
         node.attachChild(lean);
+    }
+
+    /** What his states do not decide: arms that carry something, and hair, scarf and tail that follow by themselves. */
+    private PoseNode body(AnimComposer composer) {
+        Armature armature = composer.getSpatial().getControl(SkinningControl.class).getArmature();
+        ArmatureMask arms = new ArmatureMask();
+        arms.addFromJoint(armature, "shoulder_L");
+        arms.addFromJoint(armature, "shoulder_R");
+        LayerNode carrying = new LayerNode(states, new ClipNode("Carry")).setMask(arms).setWeightParameter("carry").setFadeTime(.12f);
+        SpringNode tail = new SpringNode(carrying, "tail2");
+        SpringNode ears = new SpringNode(tail, "ear_L", "ear_R");
+        ears.setFrequency(5);
+        ears.setMaxAngle(.4f);
+        SpringNode scarf = new SpringNode(ears, "scarf1_L", "scarf1_R");
+        scarf.setFrequency(3);
+        scarf.setDrag(.5f);
+        scarf.setRadius(.015f);
+        scarf.addCollider("chest", new Vector3f(0, -.03f, 0), new Vector3f(0, .06f, 0), .085f);
+        springs.addAll(List.of(tail, ears, scarf));
+        return scarf;
     }
 
     private static AnimComposer composer(Spatial model) {
@@ -122,6 +186,7 @@ public final class PlayerView {
         shown.interpolateLocal(previous, body.getPosition(), alpha);
         if (shown.distanceSquared(node.getLocalTranslation()) > 9) {
             smoothY = 0;
+            springs.forEach(SpringNode::resetMotion);
         } else if (body.isGrounded() && Math.abs(body.getVelocity().y) < .01f) {
             // small steps appear at once in the simulation; the eye should see them rise
             float jump = shown.y - (node.getLocalTranslation().y - smoothY);
@@ -152,6 +217,25 @@ public final class PlayerView {
             pitchTarget = -FastMath.atan(x * FastMath.sin(yaw) + z * FastMath.cos(yaw));
             rollTarget = FastMath.atan(x * FastMath.cos(yaw) - z * FastMath.sin(yaw));
         }
+        if (body.getMove() == Move.WINGS) {
+            pitchTarget = -body.getFlyPitch();
+            rollTarget = FastMath.clamp(-body.getFlyTurn() * .5f, -.9f, .9f);
+        }
+        Hook hook = body.getHook();
+        if (hook != null) {
+            // hangs along the rope
+            Vector3f up = hook.position.subtract(body.getPosition()).normalizeLocal();
+            pitchTarget = FastMath.atan2(up.x * FastMath.sin(yaw) + up.z * FastMath.cos(yaw), up.y);
+            rollTarget = -FastMath.atan2(up.x * FastMath.cos(yaw) - up.z * FastMath.sin(yaw), up.y);
+        }
+        Vector3f wall = body.getRushWall();
+        if (wall != null) {
+            rollTarget = 0;                                    // the clip already leans away from the wall
+        } else if (body.getMove() == Move.RUSH) {
+            rollTarget = tpf > 0 ? FastMath.clamp(-turn / tpf * .12f, -.45f, .45f) : 0;
+        }
+        showRope(hook);
+        showProps(body, tpf);
         float k = 1 - (float) Math.exp(-10 * tpf);
         roll += (rollTarget - roll) * k;
         pitch += (pitchTarget - pitch) * k;
@@ -161,6 +245,122 @@ public final class PlayerView {
         blink += tpf;
         boolean visible = !body.isSafe() || body.getMove() == Move.HURT || blink % .16f < .10f;
         model.setCullHint(visible ? Spatial.CullHint.Inherit : Spatial.CullHint.Always);
+    }
+
+    /** Something on his body that has its own animation and can be hidden. */
+    private final class Worn {
+        private final Prop prop;
+        private final Spatial model;
+        private final AnimComposer clips;
+        private String place;
+
+        Worn(AssetManager assets, Prop prop) {
+            this(assets, prop, "worn");
+        }
+
+        Worn(AssetManager assets, Prop prop, String place) {
+            this.prop = prop;
+            this.place = place;
+            model = prop.attach(assets, PlayerView.this.model, "Jaime", place);
+            model.setShadowMode(ShadowMode.CastAndReceive);
+            clips = composer(model);
+            show(false);
+        }
+
+        void show(boolean visible) {
+            model.setCullHint(visible ? Spatial.CullHint.Inherit : Spatial.CullHint.Always);
+        }
+
+        void play(String clip) {
+            if (clips.getAction(clip) != clips.getCurrentAction()) {
+                clips.setCurrentAction(clip);
+            }
+        }
+
+        void put(String next) {
+            if (!next.equals(place)) {
+                place = next;
+                prop.move(model, PlayerView.this.model, "Jaime", next);
+            }
+        }
+    }
+
+    private void showProps(PlayerBody body, float tpf) {
+        Move move = body.getMove();
+        size += (body.getSize() - size) * (1 - (float) Math.exp(-14 * tpf));
+        lean.setLocalScale(size);
+        cap.show(size < .95f);
+        rotorSpeed += ((move == Move.COPTER ? 34 : 3) - rotorSpeed) * Math.min(1, 9 * tpf);
+        rotorAngle = (rotorAngle + rotorSpeed * tpf) % FastMath.TWO_PI;
+        rotor.setLocalRotation(new Quaternion().fromAngleAxis(rotorAngle, Vector3f.UNIT_Y));
+
+        wings.show(move == Move.WINGS);
+        boolean jet = move == Move.JET && body.getMoveTime() < .4f;
+        balloon.show(move == Move.BALLOON || jet);
+        if (jet) {
+            balloon.play("Jet");
+        } else if (move == Move.BALLOON) {
+            balloon.play(body.getMoveTime() < .38f ? "Start" : "Loop");
+        }
+
+        // the mask of his ability sits on his forehead, and over his face while he uses it
+        boolean using = switch (move) {
+            case DRUM, FIX, HOOKED, BALLOON, JET, RUSH -> true;
+            default -> false;
+        };
+        masks.forEach((ability, mask) -> {
+            mask.show(ability == body.getAbility() && size > .95f);
+            mask.put(using && ability != Ability.NOSE_BALLOON ? "worn" : "up");
+        });
+    }
+
+    private void showRope(Hook hook) {
+        rope.setCullHint(hook == null ? Spatial.CullHint.Always : Spatial.CullHint.Inherit);
+        if (hook != null) {
+            Vector3f from = node.worldToLocal(lean.localToWorld(new Vector3f(0, .75f, HAND_DISTANCE), null), null);
+            Vector3f to = node.worldToLocal(hook.position, null).subtractLocal(from);
+            rope.setLocalTranslation(from);
+            rope.setLocalScale(1, 1, to.length());
+            rope.setLocalRotation(new Quaternion().lookAt(to, Vector3f.UNIT_X));
+        }
+    }
+
+    /** Beats the wings once. */
+    public void flap() {
+        flap = true;
+    }
+
+    /** @param carrying true if he holds something over his head */
+    public void setCarrying(boolean carrying) {
+        animation.setParameter("carry", carrying ? 1 : 0);
+    }
+
+    /** @param riding true if he stands on something that slides */
+    public void setRiding(boolean riding) {
+        this.riding = riding;
+    }
+
+    /** Plays one clip from the start, and another one in a loop after it. */
+    private void sequence(boolean started, String start, String loop) {
+        if (started) {
+            restart(start, .06f);
+        } else if (!playing.equals(start) || finished) {
+            play(loop, .1f);
+        }
+    }
+
+    private void fly(boolean started) {
+        if (flap) {
+            flap = false;
+            restart("Ability_LanternWings_Flap", .05f);
+            wings.clips.setCurrentAction("Flap");
+        } else {
+            boolean flapping = playing.equals("Ability_LanternWings_Flap") && !finished;
+            if (!flapping) {
+                sequence(started, "Ability_LanternWings_Start", "Ability_LanternWings_Glide");
+                wings.play(playing.endsWith("Start") ? "Start" : "Glide");
+            }
+        }
     }
 
     private void animate(PlayerBody body, float speed, float tpf) {
@@ -182,6 +382,20 @@ public final class PlayerView {
                 play("Swim", .2f);
                 setSpeed(.45f + speed / 4.6f * .75f);
             }
+            case RUSH -> {
+                Vector3f wall = body.getRushWall();
+                if (wall != null) {
+                    // the wall is on his left if its normal points to his right
+                    boolean left = wall.x * FastMath.cos(yaw) - wall.z * FastMath.sin(yaw) < 0;
+                    play(left ? "Ability_StripeRush_WallRunL" : "Ability_StripeRush_WallRunR", .08f);
+                } else {
+                    play("Ability_StripeRush_Loop", .08f);
+                }
+            }
+            case WINGS -> fly(started);
+            case COPTER -> sequence(started, "Ability_AcornCopter_Start", "Ability_AcornCopter_Loop");
+            case BALLOON -> sequence(started, "Ability_NoseBalloon_Start", "Ability_NoseBalloon_Loop");
+            case HOOKED -> sequence(started, "Ability_TailHook_Throw", "Ability_TailHook_Swing");
             case FALL -> play("Fall", .22f);
             case CROUCH -> play("Crouch", .10f);
             case WALL_SLIDE -> play("WallSlide", .06f);
@@ -191,6 +405,9 @@ public final class PlayerView {
                     restart(switch (move) {
                         case SKID -> "Skid";
                         case SLIDE, DIVE -> "Dive";
+                        case DRUM -> "Ability_ChestDrum";
+                        case FIX -> "Ability_QuickFix";
+                        case JET -> "Ability_NoseBalloon_Jet";
                         case POUND_LAND -> "PoundLand";
                         case SPIN, AIR_SPIN -> "Spin";
                         case DOUBLE_JUMP -> "DoubleJump";
@@ -203,6 +420,9 @@ public final class PlayerView {
                         case CELEBRATE -> "Victory";
                         default -> "Jump";
                     }, move == Move.SLEEP ? .2f : .07f);
+                    if (move == Move.FIX) {
+                        setSpeed(1.5f);
+                    }
                 }
             }
         }
@@ -212,6 +432,10 @@ public final class PlayerView {
     }
 
     private void ground(PlayerBody body, float speed, float tpf) {
+        if (riding) {
+            play("Ride", .12f);
+            return;
+        }
         if (speed > .35f) {
             idleTime = 0;
             float mix = FastMath.clamp((speed - 2.2f) / 3.6f, 0, 1);

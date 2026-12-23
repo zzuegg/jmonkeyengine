@@ -1,0 +1,25 @@
+MaterialDef Temporal Anti Aliasing {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Texture
+        Texture2D Depth
+        Texture2D Velocity
+        // The previous result, and how many frames it holds
+        Texture2D History
+        Texture2D HistoryLength
+        Boolean HistoryValid
+        Vector2 Jitter
+        Vector2 Resolution
+        Float MaxLength
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/TemporalAntiAliasing.frag
+
+        Defines {
+            HISTORY_VALID : HistoryValid
+        }
+    }
+}

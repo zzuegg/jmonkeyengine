@@ -1,0 +1,44 @@
+MaterialDef Object Motion {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Depth
+        Vector2 InverseResolution
+        Matrix4 CurrentMatrix
+        Matrix4 PreviousMatrix
+        // The previous matrices of all bones and instances, three texels each
+        Texture2D PreviousMatrices -LINEAR
+        Int FirstPreviousInstance
+        Int FirstPreviousBone
+
+        Int NumberOfBones
+        Matrix4Array BoneMatrices
+        Boolean UseInstancing
+        ShaderStorageBufferObject JointPalette
+        Texture2D JointPaletteMap
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/FrameGraph/ObjectMotion.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/ObjectMotion.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            NUM_BONES : NumberOfBones
+            INSTANCING : UseInstancing
+            JOINT_PALETTE : JointPalette
+            JOINT_PALETTE_MAP : JointPaletteMap
+        }
+
+        RenderState {
+            DepthTest Off
+            DepthWrite Off
+        }
+    }
+}

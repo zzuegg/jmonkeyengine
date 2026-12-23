@@ -5,6 +5,7 @@
 #define ENABLE_PBRLightingUtils_computeDirectLightContribution 1
 #define ENABLE_PBRLightingUtils_computeProbesContribution 1
 #import "Common/ShaderLib/module/pbrlighting/PBRLightingUtils.glsllib"
+#import "ShaderLib/AmbientShare.glsllib"
 
 uniform vec4 g_LightData[NB_LIGHTS];
 uniform int g_LightCount;
@@ -22,8 +23,11 @@ varying vec2 uv;
 varying vec4 shade;
 
 float water(vec2 p, float t){
-    // Long streaks that stretch where the water falls.
+    // Long streaks that stretch where the water falls. Every strand is shifted by its own amount, or the
+    // clumps in the noise would line up across the fall like the steps of a ladder.
     float stretch = mix(1.0, 0.22, shade.r);
+    float strand = texture2D(m_CloudNoise, vec2(p.x * 0.17, 0.37)).r + 0.5 * texture2D(m_CloudNoise, vec2(p.x * 0.61, 0.81)).g;
+    p.y += strand * 9.0 * shade.r;
     float a = texture2D(m_CloudNoise, vec2(p.x * 0.31, (p.y - t) * 0.22 * stretch)).r;
     float b = texture2D(m_CloudNoise, vec2(p.x * 0.73 + 0.4, (p.y - t * 1.35) * 0.31 * stretch)).g;
     return a * 0.6 + b * 0.4;
@@ -44,8 +48,8 @@ void main(){
     n = normalize(n - (side * slope.x + cross(n, side) * slope.y) * 0.35);
 
     float bank = min(uv.x, 1.0 - uv.x) * m_Width;
-    float edge = smoothstep(0.0, 0.30, bank + (w - 0.5) * 0.35);
-    float foam = smoothstep(0.62 - 0.50 * shade.r, 0.82 - 0.12 * shade.r, w + 0.30 * (1.0 - smoothstep(0.0, 0.5, bank)));
+    if(bank + (w - 0.5) * 0.35 < 0.10 * shade.r) discard;
+    float foam = smoothstep(0.70 - 0.58 * shade.r, 0.90 - 0.20 * shade.r, w + 0.22 * (1.0 - smoothstep(0.0, 0.5, bank)));
 
     PBRSurface surface = PBRLightingUtils_createPBRSurface(v);
     surface.albedo = mix(m_ShallowColor.rgb, m_FoamColor.rgb, foam);
@@ -58,10 +62,7 @@ void main(){
         PBRLightingUtils_computeDirectLightContribution(g_LightData[i], g_LightData[i+1], g_LightData[i+2], surface);
     }
     PBRLightingUtils_computeProbesContribution(surface);
-    vec3 color = surface.directLightContribution;
-    if(g_IsFirstLightPass) color += surface.envLightContribution;
-
-    float fresnel = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 4.0);
-    float alpha = mix(max(mix(m_ShallowColor.a, 0.85, shade.r), fresnel), 0.97, foam);
-    gl_FragColor = vec4(color, alpha * edge * shade.a);
+    vec3 ambient = g_IsFirstLightPass ? surface.envLightContribution : vec3(0.0);
+    gl_FragColor.rgb = surface.directLightContribution + ambient;
+    gl_FragColor.a = AmbientShare_encode(ambient, surface.directLightContribution);
 }

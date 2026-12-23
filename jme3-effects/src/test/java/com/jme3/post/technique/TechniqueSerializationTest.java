@@ -60,7 +60,11 @@ class TechniqueSerializationTest {
         toneMapping.setExposure(-1f);
         toneMapping.setDithered(false);
 
+        TemporalAntiAliasing antiAliasing = new TemporalAntiAliasing();
+        antiAliasing.setFrames(8);
+
         FrameGraph graph = new FrameGraph(assetManager);
+        graph.setTechnique(RenderSlots.ANTI_ALIASING, antiAliasing);
         graph.setTechnique(RenderSlots.BLOOM, fft, mip);
         graph.setTechnique(RenderSlots.TONE_MAPPING, toneMapping);
         FrameGraph loaded = BinaryExporter.saveAndLoad(assetManager, graph);
@@ -79,5 +83,6 @@ class TechniqueSerializationTest {
         assertEquals(ToneMapping.Curve.NEUTRAL, loadedToneMapping.getCurve());
         assertEquals(-1f, loadedToneMapping.getExposure());
         assertFalse(loadedToneMapping.isDithered());
+        assertEquals(8, loaded.getTechnique(TemporalAntiAliasing.class).getFrames());
     }
 }
