@@ -638,6 +638,27 @@ public final class EditorPictures {
         step(() -> wait = 40);
         step(this::release);
         picture("t4-flat-place");
+        // Earth on the hill, and a picture on a part of the plain.
+        step(() -> clickText("Paint", 0));
+        step(() -> hold(new Vector3f(0, height(0, 0), 0), 0));
+        step(() -> wait = 40);
+        step(this::release);
+        step(() -> clickText("3", 0));
+        step(() -> hold(new Vector3f(30, height(30, 0), 0), 0));
+        step(() -> wait = 40);
+        step(this::release);
+        picture("t4b-painted");
+        step(() -> {
+            editor.getWindow().getView().getCamera().setLocation(new Vector3f(35, 20, 40));
+            editor.getWindow().getView().lookAt(new Vector3f(25, 5, 0));
+        });
+        picture("t4b-near");
+        choosePicture("Picture", "Pond.jpg");
+        picture("t4b-pond");
+        choosePicture("Normal map", "Pond_normal.png");
+        step(() -> expect(terrain().getMaterial().getParam("NormalMap_2") != null, "There is no normal map"));
+        step(() -> key(KeyInput.KEY_ESCAPE, 0));
+        picture("t4c-pictures");
         step(() -> key(KeyInput.KEY_ESCAPE, 0));
         // Writing the backup must not disturb the picture.
         step(() -> editor.getWindow().autosaveSoon());
@@ -652,6 +673,27 @@ public final class EditorPictures {
         step(() -> key(KeyInput.KEY_F5, 0));
         step(() -> wait = 30);
         picture("t6-playing");
+        step(() -> key(KeyInput.KEY_F5, 0));
+        step(() -> editor.getWindow().paint(patch(), "Textures/Terrain/BrickWall/BrickWall.j3m"));
+        step(() -> clickText("Terrain", 0));
+        picture("t7-other-material");
+        step(() -> clickText("Give it layers", 0));
+        step(() -> expect(terrain().getMaterial().getParam("NormalMap_2") != null, "The layers are lost"));
+        picture("t8-layers-again");
+    }
+
+    private Geometry patch() {
+        return editor.getWindow().getDocument().getTerrains().get(0).getPatches().get(36);
+    }
+
+    /** Looks for a picture in the list that a row opens. */
+    private void choosePicture(String row, String file) {
+        step(() -> click((UiElement) find(row, 0).getParent().getChildren().get(1)));
+        step(() -> clickText("Search", 0));
+        step(() -> input().text(file));
+        step(() -> wait = 5);
+        step(() -> clickText(file, 0));
+        step(() -> key(KeyInput.KEY_ESCAPE, 0));
     }
 
     /** Presses the button on a point of the scene. */

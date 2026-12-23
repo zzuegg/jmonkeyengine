@@ -66,7 +66,8 @@ final class TerrainBrush extends UiElement {
     private Vector2f pointer;
     private boolean pressed;
     private boolean turned;
-    private TerrainShaper.Stroke stroke;
+    private int layer = 1;
+    private TerrainShaper.Change stroke;
     private TerrainGround ground;
     private Vector3f point;
 
@@ -151,13 +152,47 @@ final class TerrainBrush extends UiElement {
     /** Ends the stroke, which is then one step that can be undone. */
     void finish() {
         pressed = false;
-        TerrainShaper.Stroke done = stroke;
+        TerrainShaper.Change done = stroke;
         stroke = null;
         if (done != null && !done.isEmpty()) {
-            TerrainShaper.Heights before = done.getBefore();
-            TerrainShaper.Heights after = done.getAfter();
-            document.getHistory().run("shape the terrain", after::apply, before::apply);
+            document.getHistory().run(isPainting() ? "paint the terrain" : "shape the terrain", done.getRedo(),
+                    done.getUndo());
         }
+    }
+
+    private static TerrainShaper.Tool opposite(TerrainShaper.Tool tool) {
+        switch (tool) {
+            case RAISE:
+                return TerrainShaper.Tool.LOWER;
+            case LOWER:
+                return TerrainShaper.Tool.RAISE;
+            case PAINT:
+                return TerrainShaper.Tool.ERASE;
+            case ERASE:
+                return TerrainShaper.Tool.PAINT;
+            default:
+                return tool;
+        }
+    }
+
+    private boolean isPainting() {
+        return tool == TerrainShaper.Tool.PAINT || tool == TerrainShaper.Tool.ERASE;
+    }
+
+    private boolean canChange(TerrainGround next) {
+        return next.getTerrain().getCullHint() != CullHint.Always && next.isUsable()
+                && (!isPainting() || TerrainLayers.isReady(next, document.getTerrains())
+                        && layer < TerrainLayers.count(next.getMaterial()));
+    }
+
+    int getLayer() {
+        return layer;
+    }
+
+    /** Chooses what is painted. */
+    void setLayer(int layer) {
+        finish();
+        this.layer = layer;
     }
 
     /** Changes the ground. Call it once a frame. */
@@ -168,12 +203,10 @@ final class TerrainBrush extends UiElement {
         aim();
         if (pressed && point != null) {
             if (stroke == null) {
-                stroke = new TerrainShaper.Stroke(ground, point);
+                stroke = isPainting() ? new TerrainLayers.Stroke(ground, layer) : new TerrainShaper.Stroke(ground, point);
             }
-            TerrainShaper.Tool now = turned && tool == TerrainShaper.Tool.RAISE ? TerrainShaper.Tool.LOWER
-                    : turned && tool == TerrainShaper.Tool.LOWER ? TerrainShaper.Tool.RAISE : tool;
             // After a slow frame, one step would be too large.
-            stroke.apply(now, point, radius, strength, Math.min(seconds, 0.05f));
+            stroke.apply(turned ? opposite(tool) : tool, point, radius, strength, Math.min(seconds, 0.05f));
             if (!stroke.isEmpty()) {
                 // The end of the stroke, which is a step of its own, makes them available again.
                 document.getHistory().getUndoAction().setEnabled(false);
@@ -196,8 +229,7 @@ final class TerrainBrush extends UiElement {
         Ray ray = new Ray(near, camera.getWorldCoordinates(screen, 1).subtractLocal(near).normalizeLocal());
         float nearest = Float.POSITIVE_INFINITY;
         for (TerrainGround next : document.getTerrains()) {
-            if (stroke != null ? stroke.getGround() != next
-                    : next.getTerrain().getCullHint() == CullHint.Always || !next.isUsable()) {
+            if (stroke != null ? stroke.getGround() != next : !canChange(next)) {
                 continue;
             }
             float distance = next.hit(ray);
