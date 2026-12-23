@@ -128,6 +128,7 @@ public final class VulkanRenderer implements Renderer {
 
     private static final Logger logger = Logger.getLogger(VulkanRenderer.class.getName());
     private static final int UNITS = RenderContext.maxTextureUnits;
+    private static final Mesh NO_ATTRIBUTES = new Mesh();
     /** The number of timestamps in each query pool. */
     private static final int QUERY_COUNT = 256;
     /** Where the integer values start in the buffer for missing attributes. */
@@ -1030,7 +1031,8 @@ public final class VulkanRenderer implements Renderer {
      */
     private void flushStorageBarrier(boolean writes) {
         if (storageWritten || writes && (buffersRead || buffersReadBefore)) {
-            VulkanCommands.memoryBarrier(commands.main(), VulkanCommands.ALL_SHADERS,
+            VulkanCommands.memoryBarrier(commands.main(), VulkanCommands.ALL_SHADERS
+                    | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT,
                     storageWritten ? VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT : 0L, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
                     VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
             storageWritten = false;
@@ -2299,14 +2301,17 @@ public final class VulkanRenderer implements Renderer {
 
     /** Creates a GPU buffer with all data of the object, replacing the old one. */
     private VulkanBuffer createBufferObject(BufferObject bo, VulkanBuffer old) {
-        ByteBuffer data = bo.getData();
-        long size = data.limit();
+        boolean gpuOnly = bo.getGpuOnlySize() > 0;
+        ByteBuffer data = gpuOnly ? null : bo.getData();
+        long size = gpuOnly ? bo.getGpuOnlySize() : data.limit();
         VulkanBuffer buffer = new VulkanBuffer(device, size, VulkanBuffer.SHADER_USAGE,
-                bo.getAccessHint() == BufferObject.AccessHint.Stream ? VulkanBuffer.Memory.Upload
+                !gpuOnly && bo.getAccessHint() == BufferObject.AccessHint.Stream ? VulkanBuffer.Memory.Upload
                         : VulkanBuffer.Memory.Device);
-        long address = buffer.address != 0L ? buffer.address : commands.allocate(size, 16);
-        MemoryUtil.memCopy(MemoryUtil.memAddress0(data), address, size);
-        finishUpload(buffer, size);
+        if (!gpuOnly) {
+            long address = buffer.address != 0L ? buffer.address : commands.allocate(size, 16);
+            MemoryUtil.memCopy(MemoryUtil.memAddress0(data), address, size);
+            finishUpload(buffer, size);
+        }
         if (bo.getId() == NativeObject.INVALID_ID) {
             bo.setId(nextId++);
             objects.registerObject(bo);
@@ -2521,6 +2526,43 @@ public final class VulkanRenderer implements Renderer {
             vkCmdDrawIndexed(cmd, elements, instances, 0, 0, 0);
         } else {
             vkCmdDraw(cmd, elements, instances, 0, 0);
+        }
+    }
+
+    @Override
+    public void drawIndirect(Mesh.Mode mode, BufferObject indices, BufferObject arguments, int offset) {
+        if (program == null) {
+            throw new IllegalStateException("Cannot draw without shader bound");
+        }
+        if (mode == Mesh.Mode.Hybrid || mode == Mesh.Mode.LineLoop || mode == Mesh.Mode.Patch) {
+            throw new IllegalArgumentException("Indirect drawing doesn't support the mode " + mode);
+        }
+        if (arguments.isUpdateNeeded()) {
+            updateBufferObject(arguments);
+        }
+        if (indices != null && indices.isUpdateNeeded()) {
+            updateBufferObject(indices);
+        }
+        gatherVertexBuffers(NO_ATTRIBUTES, null);
+        prepareResources();
+        if (storageWritten || program.writesStorage && buffersReadBefore) {
+            endRendering();
+        }
+        beginRendering(depthTest && depthWrite || stencilTest);
+        buffersRead = true;
+
+        VkCommandBuffer cmd = commands.main();
+        recordDynamicState(cmd);
+        recordVertexBuffers(cmd);
+        bindPipeline(cmd, topology(mode), 0);
+        bindDescriptors(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS);
+        long argumentBuffer = bufferObjects.get(arguments.getId()).handle;
+        if (indices == null) {
+            vkCmdDrawIndirect(cmd, argumentBuffer, offset, 1, 0);
+        } else {
+            vkCmdBindIndexBuffer(cmd, bufferObjects.get(indices.getId()).handle, 0, VK_INDEX_TYPE_UINT32);
+            recordedIndexBuffer = 0L;
+            vkCmdDrawIndexedIndirect(cmd, argumentBuffer, offset, 1, 0);
         }
     }
 
@@ -3041,6 +3083,16 @@ public final class VulkanRenderer implements Renderer {
 
     @Override
     public void dispatchCompute(Shader shader, int groupsX, int groupsY, int groupsZ) {
+        dispatch(shader, null, () -> vkCmdDispatch(commands.main(), groupsX, groupsY, groupsZ));
+    }
+
+    @Override
+    public void dispatchComputeIndirect(Shader shader, BufferObject arguments, int offset) {
+        dispatch(shader, arguments, () -> vkCmdDispatchIndirect(commands.main(),
+                bufferObjects.get(arguments.getId()).handle, offset));
+    }
+
+    private void dispatch(Shader shader, BufferObject arguments, Runnable command) {
         Shader previous = boundShader;
         setShader(shader);
         if (!program.compute) {
@@ -3049,6 +3101,12 @@ public final class VulkanRenderer implements Renderer {
         flushClears();
         endRendering();
         flushStorageBarrier(program.writesStorage);
+        if (arguments != null) {
+            if (arguments.isUpdateNeeded()) {
+                updateBufferObject(arguments);
+            }
+            buffersRead = true;
+        }
         prepareResources();
         commands.flushBarriers();
         VkCommandBuffer cmd = commands.main();
@@ -3056,7 +3114,7 @@ public final class VulkanRenderer implements Renderer {
         // Compute has its own bindings, so nothing that was recorded for drawing counts, and vice versa.
         recordedProgram = null;
         bindDescriptors(cmd, VK_PIPELINE_BIND_POINT_COMPUTE);
-        vkCmdDispatch(cmd, groupsX, groupsY, groupsZ);
+        command.run();
         recordedProgram = null;
         program = previous == null ? null : programs.get(previous.getId());
         boundShader = previous;

@@ -639,6 +639,46 @@ public interface Renderer {
     }
 
     /**
+     * Runs the compute stage of a shader, with the number of work groups taken
+     * from a buffer, where an earlier shader can write it.
+     * <p>
+     * Requires {@link Caps#ComputeShader}.
+     *
+     * @param shader the shader, which must have a compute stage (not null)
+     * @param arguments the buffer that holds the number of work groups along X, Y
+     *     and Z as three integers (not null)
+     * @param offset where they start in the buffer, in bytes, a multiple of 4
+     * @see #dispatchCompute(Shader, int, int, int)
+     */
+    public default void dispatchComputeIndirect(Shader shader, BufferObject arguments, int offset) {
+        throw new RendererException("Compute shaders are not supported by this renderer");
+    }
+
+    /**
+     * Draws with the current shader and render state, with the number of
+     * vertices taken from a buffer, where an earlier shader can write it. There
+     * are no vertex attributes: the vertex shader reads what it needs from
+     * buffers and textures, using the index of the vertex.
+     * <p>
+     * The buffer holds the arguments as integers. Without indices: the number of
+     * vertices, the number of instances, 0, 0. With indices: the number of
+     * indices, the number of instances, the first index, a number to add to each
+     * index, 0.
+     * <p>
+     * Requires {@link Caps#ComputeShader}.
+     *
+     * @param mode how the vertices form primitives (not null, not Hybrid,
+     *     LineLoop or Patch)
+     * @param indices a buffer of 32-bit indices, or null to number the vertices
+     *     from 0
+     * @param arguments the buffer that holds the arguments (not null)
+     * @param offset where they start in the buffer, in bytes, a multiple of 4
+     */
+    public default void drawIndirect(Mesh.Mode mode, BufferObject indices, BufferObject arguments, int offset) {
+        throw new RendererException("Indirect drawing is not supported by this renderer");
+    }
+
+    /**
      * Tells the renderer that the contents of a framebuffer are not needed
      * anymore, which saves memory bandwidth on some hardware. The contents are
      * undefined afterwards, until they are cleared or drawn again. This is a

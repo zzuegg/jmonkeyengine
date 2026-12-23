@@ -2181,6 +2181,45 @@ public final class GLRenderer implements Renderer {
     }
 
     @Override
+    public void dispatchComputeIndirect(Shader shader, BufferObject arguments, int offset) {
+        if (!caps.contains(Caps.ComputeShader)) {
+            throw new RendererException("Compute shaders are not supported by the video hardware");
+        }
+        setShader(shader);
+        bindArguments(GL4.GL_DISPATCH_INDIRECT_BUFFER, arguments);
+        gl4.glDispatchComputeIndirect(offset);
+        gl4.glMemoryBarrier(GL4.GL_ALL_BARRIER_BITS);
+    }
+
+    @Override
+    public void drawIndirect(Mesh.Mode mode, BufferObject indices, BufferObject arguments, int offset) {
+        if (!caps.contains(Caps.ComputeShader)) {
+            throw new RendererException("Indirect drawing is not supported by the video hardware");
+        }
+        clearVertexAttribs(); // there are none
+        bindArguments(GL4.GL_DRAW_INDIRECT_BUFFER, arguments);
+        if (indices == null) {
+            gl4.glDrawArraysIndirect(convertElementMode(mode), offset);
+            return;
+        }
+        if (indices.isUpdateNeeded()) {
+            updateShaderStorageBufferObjectData(indices);
+        }
+        if (context.boundElementArrayVBO != indices.getId()) {
+            gl.glBindBuffer(GL.GL_ELEMENT_ARRAY_BUFFER, indices.getId());
+            context.boundElementArrayVBO = indices.getId();
+        }
+        gl4.glDrawElementsIndirect(convertElementMode(mode), GL.GL_UNSIGNED_INT, offset);
+    }
+
+    private void bindArguments(int target, BufferObject arguments) {
+        if (arguments.isUpdateNeeded()) {
+            updateShaderStorageBufferObjectData(arguments);
+        }
+        gl.glBindBuffer(target, arguments.getId());
+    }
+
+    @Override
     public void deleteShaderSource(ShaderSource source) {
         if (source.getId() < 0) {
             logger.warning("Shader source is not uploaded to GPU, cannot delete.");
@@ -3963,6 +4002,12 @@ public final class GLRenderer implements Renderer {
         while ((reg = it.next()) != null) {
             gl.glBindBuffer(type, bufferId);
             if (reg.isFullBufferRegion()) {
+                if (bo.getGpuOnlySize() > 0) {
+                    gl.glBufferData(type, bo.getGpuOnlySize(), usage);
+                    gl.glBindBuffer(type, 0);
+                    reg.clearDirty();
+                    break;
+                }
                 ByteBuffer bbf = bo.getData();
                 if (logger.isLoggable(java.util.logging.Level.FINER)) {
                     logger.log(java.util.logging.Level.FINER, "Update full buffer {0} with {1} bytes", new Object[] { bo, bbf.remaining() });

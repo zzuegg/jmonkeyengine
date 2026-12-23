@@ -254,6 +254,51 @@ public class VulkanRendererTest {
     }
 
     @Test
+    public void shadersDecideWhatIsDrawn() {
+        BufferObject groups = new BufferObject();
+        groups.initializeGpuOnly(16);
+        BufferObject arguments = new BufferObject();
+        arguments.initializeGpuOnly(64);
+        BufferObject indices = new BufferObject();
+        indices.initializeGpuOnly(12);
+        Shader count = shader(ShaderType.Compute, "layout(local_size_x = 1) in;\nuniform int m_Count;\n"
+                + "layout(std430, binding = 0) buffer Groups { uint groups[4]; };\n"
+                + "void main() { groups = uint[4](0u, uint(m_Count), 1u, 1u); }");
+        Shader write = shader(ShaderType.Compute, "layout(local_size_x = 1) in;\n"
+                + "layout(std430, binding = 1) buffer Arguments { uint arguments[16]; };\n"
+                + "layout(std430, binding = 2) buffer Indices { uint indices[3]; };\nvoid main() {\n"
+                + "for (int i = 0; i < 16; i++) { arguments[i] = 0u; }\n"
+                + "arguments[4] = 3u; arguments[5] = 1u; indices = uint[3](5u, 6u, 7u); }");
+        Shader clear = shader(ShaderType.Compute, "layout(local_size_x = 1) in;\n"
+                + "layout(std430, binding = 1) buffer Arguments { uint arguments[16]; };\n"
+                + "void main() { arguments[4] = 0u; }");
+        // Without indices the vertices 0 to 2 don't cover anything.
+        Shader draw = shader(ShaderType.Vertex, "void main() { int i = gl_VertexID - 5;\n"
+                + "gl_Position = i < 0 ? vec4(2.0, 2.0, 0.0, 1.0)"
+                + " : vec4(i == 1 ? 3.0 : -1.0, i == 2 ? 3.0 : -1.0, 0.0, 1.0); }", ShaderType.Fragment,
+                "out vec4 color;\nvoid main() { color = vec4(0.0, 1.0, float(gl_PrimitiveID), 1.0); }");
+        for (int i = 0; i < 6; i++) {
+            renderer.setShaderStorageBufferObject(0, groups);
+            renderer.setShaderStorageBufferObject(1, arguments);
+            renderer.setShaderStorageBufferObject(2, indices);
+            count.getUniform("m_Count").setValue(VarType.Int, i % 2);
+            renderer.dispatchCompute(clear, 1, 1, 1);
+            renderer.dispatchCompute(count, 1, 1, 1);
+            renderer.dispatchComputeIndirect(write, groups, 4);
+            clear(null, ColorRGBA.Red);
+            useMainFrameBuffer();
+            renderer.applyRenderState(RenderState.ADDITIONAL);
+            renderer.setShader(draw);
+            renderer.drawIndirect(Mesh.Mode.Triangles, null, arguments, 16);
+            assertPixel(0xff, 0, 0, null);
+            useMainFrameBuffer();
+            renderer.drawIndirect(Mesh.Mode.Triangles, indices, arguments, 16);
+            assertPixel(i % 2 == 0 ? 0xff : 0, i % 2 == 0 ? 0 : 0xff, 0, null);
+            renderer.postFrame();
+        }
+    }
+
+    @Test
     public void computeResultsReachDraws() {
         BufferObject buffer = new BufferObject();
         buffer.initializeEmpty(16);
