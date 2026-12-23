@@ -15,7 +15,7 @@ from scipy.ndimage import gaussian_filter
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "shared" / "assets-src" / "nature"))
 from artlib import TANGENT_MATERIALS, Gltf, Part, grid_faces, icosphere, join, smooth_normals, unit  # noqa: E402
-from volume import Volume, chunks, polyline_distance, smooth_min, smoothstep, waves  # noqa: E402
+from volume import Volume, polyline_distance, smooth_min, smoothstep, waves  # noqa: E402
 
 START = time.time()
 GROUND, STONE, CARVED, TILE, FLOOR = "Temple/Ground", "Temple/Stone", "Temple/Carved", "Temple/Tile", "Temple/Floor"
@@ -460,7 +460,7 @@ def plants(level, rng):
         hung += 1
     small = [(-19.8, TERRACE, -30), (19.8, TERRACE, -30), (12, TERRACE, -30.4), (-7, TERRACE, -30.6), (19.8, TERRACE, -26.5), (-20, TERRACE, -26.6),
              (12.4, TERRACE, -15), (-12.6, TERRACE, -15), (-12.6, GALLERY, 27), (11, GALLERY, 27.2), (24.8, GALLERY, 12.8), (-24.8, GALLERY, 9),
-             (15.6, GALLERY, -12.8), (-15.6, GALLERY, 12.8), (26.6, GALLERY, -11.6), (-26.4, GALLERY, 11), (-18, LANDING, -45), (-24.6, LANDING, -36),
+             (15.6, GALLERY, -12.8), (-15.6, GALLERY, 12.8), (26.6, GALLERY, -11.6), (-26.4, GALLERY, 11),
              (44, GALLERY, 4), (39, GALLERY, -8), (57, TIER, 4), (62, TIER, -8), (69, TOP, 4), (27, GALLERY, 22), (48, GALLERY, 13)]
     for i, (x, y, z) in enumerate(small):
         for k in range(3):
@@ -536,10 +536,10 @@ def nave(level):
     level.marker("checkpoint", 24.5, TERRACE, -27)
     level.circle(63, TERRACE, -19, 1.6, 5)
     level.marker("chime", 56, -4.4, -28, note=3)
-    level.light(35, 1, -22, 22, 10, 42, 46)
-    level.light(52, 1, -22, 22, 8, 34, 52)
+    level.light(35, 1, -22, 17, 10, 42, 46)
+    level.light(52, 1, -22, 17, 8, 34, 52)
     level.light(64, 5, -22, 14, 46, 30, 12)
-    level.light(25, 5, -18, 12, 40, 28, 14)
+    level.light(25, 5, -18, 9, 44, 30, 15)
 
 
 def key_hall(level):
@@ -569,9 +569,9 @@ def key_hall(level):
     for z in (-26, -22.5, -19):
         for x in (-34, -40):
             level.marker("mango", x, 7.5, z)
-    level.light(-37, 3, -19, 18, 44, 22, 52)
-    level.light(-37, 6, -26, 16, 34, 14, 58)
-    level.light(-25, 5, -22, 13, 40, 28, 14)
+    level.light(-37, 3, -19, 14, 50, 26, 60)
+    level.light(-37, 6, -26, 12, 40, 18, 66)
+    level.light(-25, 5, -22, 9, 44, 30, 15)
     level.light(-54, 5, -22, 13, 52, 34, 12)
 
 
@@ -596,8 +596,8 @@ def fish_hall(level):
     for x, z in ((-35.5, 5.5), (-40.4, 5.5), (-40.4, -1), (-45, -7.5), (-47, 0)):
         level.marker("mango", x, 19.7, z)
     level.line((-52, GALLERY, -8), (-52, GALLERY, 6), 5)
-    level.light(-36, 15.5, -1, 18, 8, 46, 24)
-    level.light(-47, 15.5, -1, 18, 26, 50, 10)
+    level.light(-36, 15.5, -1, 14, 10, 56, 30)
+    level.light(-47, 15.5, -1, 14, 30, 58, 12)
     level.light(-57, 16, -1, 9, 34, 22, 8)
     level.light(-30, 16.5, 5, 10, 24, 18, 8)
 
@@ -662,11 +662,8 @@ def river(level):
     level.marker("spout", x - 1.8, LANDING - 0.3, z, height=TERRACE + 0.9 - LANDING + 0.3, radius=1.15)
     level.lantern("river", "All the Way Round", -18, LANDING, -41, group="river")
     level.marker("checkpoint", -12.5 - 5, LANDING, -30.5)
-    level.light(-15, -11, -37, 20, 12, 46, 44)
-    level.light(-22, -13, -33, 12, 10, 34, 50)
-    for k, color in enumerate(((10, 40, 46), (34, 16, 46), (46, 28, 10), (10, 44, 26), (14, 24, 52), (44, 20, 30), (10, 40, 46))):
-        a = RIVER_START + RIVER_SWEEP * (k + 0.7) / 7.2
-        level.light(RING * np.sin(a), RIVER_Y, RING * np.cos(a), 19, *color)
+    level.light(-15, -11, -37, 14, 14, 54, 52)
+    level.light(-22, -13, -33, 9, 12, 40, 58)
     tunnel(level)
 
 
@@ -699,7 +696,16 @@ def tunnel(level):
         a_mid = RIVER_START + RIVER_SWEEP * (k + 0.5) / sections
         warm = k % 3
         color = ((12, 44, 50), (46, 20, 50), (52, 34, 12))[warm]
-        level.light(np.sin(a_mid) * RING, RIVER_Y, np.cos(a_mid) * RING, 14.5, *color)
+        level.light(np.sin(a_mid) * RING, RIVER_Y, np.cos(a_mid) * RING, 12.0, *color)
+
+
+def pieces(part, size):
+    """Splits a mesh into columns and those into three storeys, so that only few of the lamps reach each piece."""
+    middle = part.pos[part.tri].mean(1)
+    key = np.column_stack([np.floor(middle[:, :2] / size), np.digitize(middle[:, 2], (-7.0, 10.5))]).astype(int)
+    for k in np.unique(key, axis=0):
+        used, inverse = np.unique(part.tri[(key == k).all(1)], return_inverse=True)
+        yield " ".join(map(str, k)), Part(part.pos[used], inverse.reshape(-1, 3), None, part.normal[used], part.color[used])
 
 
 def main():
@@ -736,7 +742,9 @@ def main():
         moss = smoothstep(0.5, 0.9, up) * smoothstep(0.05, 0.75, _fine(part.pos[:, 0] / 2, part.pos[:, 1] / 2)) * (part.pos[:, 2] > 0) \
             * smoothstep(0.45, 0.75, ao)
         part.color = np.column_stack([np.clip(ao * 1.15, 0.15, 1), moss, np.full(len(ao), 0.5), np.ones(len(ao))])
-        level.g.node(f"{area} {material}", level.g.mesh(f"{area} {material}", [(material, part)]))
+        for name, piece in pieces(part, 20.0):
+            name = f"{area} {material} {name}"
+            level.g.node(name, level.g.mesh(name, [(material, piece)]))
     small = islet(rng)
     pos, tri = small.mesh()
     normal = unit(0.6 * smooth_normals(pos, tri) + 0.4 * small.gradient(pos))
@@ -749,9 +757,8 @@ def main():
     normal = unit(0.6 * smooth_normals(pos, tri) + 0.4 * v.gradient(pos))
     v.d = both
     terrain = Part(pos, tri, None, normal, paint(v, pos, normal))
-    for (i, j), chunk in chunks(terrain, 25.0):
-        chunk.uv = None
-        level.g.node(f"terrain {i} {j}", level.g.mesh(f"terrain {i} {j}", [(GROUND, chunk)]))
+    for name, chunk in pieces(terrain, 20.0):
+        level.g.node(f"terrain {name}", level.g.mesh(f"terrain {name}", [(GROUND, chunk)]))
     print(f"terrain has {len(tri)} triangles, {time.time() - START:.0f} s")
     level.g.write(resources / "Levels" / "SunkenTemple" / "SunkenTemple.gltf")
     print(f"done in {time.time() - START:.0f} s")

@@ -4,6 +4,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.jme3.bounding.BoundingBox;
+import com.jme3.light.DirectionalLight;
+import com.jme3.light.Light;
+import com.jme3.scene.Geometry;
+import com.jme3.scene.Node;
+import com.jme3.util.TempVars;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -11,6 +19,7 @@ import org.jmonkeyengine.games.jaime.HeadlessRun;
 import org.jmonkeyengine.games.jaime.entity.WindChime;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
 import org.jmonkeyengine.games.jaime.world.Level;
+import org.jmonkeyengine.games.shared.world.DaylightState;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -122,5 +131,26 @@ class SunkenTempleTest {
         run.play("chase Archerfish", 8);
         assertTrue(run.getSession().getEntities().stream().anyMatch(e -> e instanceof Archerfish a && a.isBeaten()), this::place);
         assertTrue(player.getHealth() > 0);
+    }
+
+    /** With more lights an object is drawn in a second pass, which the shadows of the sun do not support. */
+    @Test
+    void fewLightsReachEachObject() {
+        Node scene = run.getSession().getScene();
+        scene.addLight(new DirectionalLight());                    // the sun
+        scene.updateGeometricState();
+        List<String> tooMany = new ArrayList<>();
+        TempVars vars = TempVars.get();
+        for (Geometry g : scene.descendantMatches(Geometry.class)) {
+            int count = 0;
+            for (Light light : g.getWorldLightList()) {
+                count += light.intersectsBox((BoundingBox) g.getWorldBound(), vars) ? 1 : 0;
+            }
+            if (count > DaylightState.LIGHTS_PER_PASS) {
+                tooMany.add(g.getParent().getName() + "/" + g.getName() + " has " + count);
+            }
+        }
+        vars.release();
+        assertTrue(tooMany.isEmpty(), () -> "Too many lights: " + tooMany);
     }
 }

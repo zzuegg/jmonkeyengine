@@ -176,8 +176,9 @@ vec2 onFace(int i, vec3 p, vec3 n, out vec2 speed) {
     if (kind == 3) {
         vec3 here;
         river(q, m_Size[i].xyz, m_Out[i].xyz, here);
-        speed = vec2(0.0, -2.6);
-        return vec2(here.y * m_Size[i].y, here.x * m_Out[i].y * m_Size[i].x);
+        // drawn out along the current: fast water shows streaks, and small waves would only flicker
+        speed = vec2(0.0, -0.75);
+        return vec2(here.y * m_Size[i].y, here.x * m_Out[i].y * m_Size[i].x * 0.25);
     }
     if (kind == 2 && abs(n.y) < 0.7) {
         speed = vec2(0.02, -0.9);
@@ -292,7 +293,7 @@ void main() {
         vec2 speed;
         vec2 q = onFace(first, p, normal, speed);
         float facing = abs(dot(ray, normal));
-        vec4 wave = waves(q, speed, levelOf(at, facing));
+        vec4 wave = waves(q, speed, levelOf(at, facing) + (int(m_Place[first].w + 0.5) == 3 ? 1.5 : 0.0));
         vec3 bent = bend(normal, wave.rg * (0.35 + m_Size[first].w));
         float thick = min(span[first].y, end) - max(span[first].x, 0.0);
         vec3 shift = (bent - normal) * 0.9;
@@ -344,7 +345,7 @@ void main() {
             vec3 way = isRiver ? riverOut(scene - m_Place[i].xyz, m_Size[i].xyz) : m_Out[i].xyz;
             vec2 speed;
             vec2 q = onFace(i, scene, way, speed);
-            float c = waves(q * 1.4 + 3.1, speed * 0.4, grain).b;
+            float c = waves(q * 1.4 + 3.1, speed * 0.4, grain + (isRiver ? 1.0 : 0.0)).b;
             float fade = exp(-end * 0.02) * (1.0 - clamp(grain * 0.18, 0.0, 1.0));
             color *= 1.0 + (c * 3.4 - 0.45) * fade;
         } else if (t.x <= 0.0) {                                  // seen from inside, the surface is a mirror at a low angle
@@ -358,7 +359,7 @@ void main() {
             vec2 speed;
             vec2 q = onFace(i, p, n, speed);
             float facing = clamp(-dot(ray, n), 0.0, 1.0);
-            float lod = levelOf(t.x, facing);
+            float lod = levelOf(t.x, facing) + (isRiver ? 0.8 : 0.0);
             vec4 wave = waves(q, speed, lod);
             float rough = m_Size[i].w;
             vec3 bent = bend(n, wave.rg * (0.22 + rough));

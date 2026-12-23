@@ -22,7 +22,7 @@ final class Turtle extends Entity {
 
     Turtle(Session session, River river) {
         this.river = river;
-        Node model = (Node) Looks.model(session, "Turtle");
+        Node model = Looks.model(session, "Turtle");
         for (int i = 0; i < 4; i++) {
             flippers[i] = model.getChild("Flipper" + i);
         }
