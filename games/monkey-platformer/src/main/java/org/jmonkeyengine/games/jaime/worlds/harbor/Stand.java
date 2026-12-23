@@ -15,12 +15,18 @@ final class Stand extends Entity {
     /** Where he wakes up: beside the stand, on the side that the marker faces. */
     final Vector3f wake;
     final float reach;
+    /** Its name in the saved game, or null if it is not remembered. */
+    final String id;
+    /** New lanterns appear here. */
+    final boolean rack;
     private HarborLantern lantern;
 
     Stand(Level.Marker marker) {
         top = marker.position().add(0, marker.number("height", 1.25f), 0);
         wake = marker.position().add(FastMath.sin(marker.yaw()) * 1.4f, .1f, FastMath.cos(marker.yaw()) * 1.4f);
         reach = marker.number("radius", 9);
+        id = marker.text("id", null);
+        rack = marker.number("rack", 0) > 0;
         node.setLocalTranslation(marker.position());
     }
 

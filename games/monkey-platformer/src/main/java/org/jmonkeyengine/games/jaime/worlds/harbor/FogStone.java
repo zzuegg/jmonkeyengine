@@ -15,7 +15,10 @@ import org.jmonkeyengine.games.jaime.entity.Entity;
 import org.jmonkeyengine.games.jaime.world.CollisionMesh;
 import org.jmonkeyengine.games.jaime.world.Level;
 
-/** Fog so thick that it carries a monkey. It exists only in the fog: any light melts it. */
+/**
+ * Fog so thick that it carries a monkey. It exists only in the fog: any light melts it. With a way to go it is a mist ray,
+ * which swims back and forth, and forms again at its end of the way after light has melted it.
+ */
 final class FogStone extends Entity {
 
     private static final ColorRGBA SHINE = new ColorRGBA(.07f, .11f, .19f, 1);
@@ -25,12 +28,22 @@ final class FogStone extends Entity {
     private final CollisionMesh collision;
     private final Geometry shape;
     private float there = 1;
+    private final Vector3f start;
+    private final Vector3f way;
+    private final float period;
+    private final boolean swims;
+    private float swum;
     private float sag;
+    private float turn;
     private float time;
 
     FogStone(Session session, Level.Marker marker, LightField field) {
         this.field = field;
         at = marker.position().clone();
+        start = at.clone();
+        way = new Vector3f(marker.number("x", 0), marker.number("y", 0), marker.number("z", 0));
+        period = marker.number("period", 9);
+        swims = way.lengthSquared() > .01f;
         time = at.x + at.z;
         Node model = (Node) marker.node();
         Spatial solid = model.getChild("Solid");
@@ -50,6 +63,10 @@ final class FogStone extends Entity {
     @Override
     public void step(Session session, float dt) {
         time += dt;
+        if (swims) {
+            swum = there <= 0 ? 0 : swum + dt;
+            at.set(way).multLocal(.5f - .5f * FastMath.cos(FastMath.TWO_PI * swum / period)).addLocal(start);
+        }
         boolean lit = field.isLit(at);
         float was = there;
         there = FastMath.clamp(there + (lit ? -2.2f : 1.4f) * dt, 0, 1);
@@ -67,6 +84,12 @@ final class FogStone extends Entity {
     public void show(Session session, float alpha, float tpf) {
         node.setCullHint(there <= 0 ? Spatial.CullHint.Always : Spatial.CullHint.Inherit);
         node.setLocalTranslation(at.x, at.y - sag, at.z);
+        if (swims) {
+            boolean back = swum % period > period / 2;
+            float heading = FastMath.atan2(way.x, way.z) + (back ? FastMath.PI : 0);
+            turn += FastMath.normalize(heading - turn, -FastMath.PI, FastMath.PI) * Math.min(1, 3 * tpf);
+            node.setLocalRotation(new Quaternion().fromAngleAxis(turn, Vector3f.UNIT_Y));
+        }
         float breath = 1 + .025f * FastMath.sin(time * 1.4f);
         float size = Math.max(.01f, there);
         node.setLocalScale(size * breath, size / breath, size * breath);

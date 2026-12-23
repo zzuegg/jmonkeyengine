@@ -57,7 +57,22 @@ final class TestLevel {
         light.setUserData("radius", 75f);
         block(-.25f, 2.2f, 75.75f, .25f, 3.1f, 76.25f, WOOD);
         town();
+        annex();
         return root;
+    }
+
+    /** Far away from the way: a rack where great lanterns arrive, a moth, and a ray of mist that crosses the gap. */
+    private void annex() {
+        quay(-60, 0, -50, 10);
+        stand(-55, 6, 8, true);
+        stand(-58, 2, 5, false).setUserData("rack", 1);
+        stand(-52, 2, 5, false).setUserData("id", "corner");
+        marker("wickmoth", -55, 3, 17);
+        Node ray = fogStone(-55, 0, 17);
+        ray.setUserData("kind", "mistray");
+        ray.setUserData("z", 12);
+        ray.setUserData("period", 8);
+        quay(-60, 31, -50, 40);
     }
 
     /** Houses on stilts that nobody sees before the end. */
@@ -93,7 +108,7 @@ final class TestLevel {
         }
     }
 
-    private void fogStone(float x, float y, float z) {
+    private Node fogStone(float x, float y, float z) {
         Node n = marker("fogstone", x, y, z);
         n.setUserData("collide", false);
         Geometry g = shape(new Sphere(14, 20, 1), FOG);
@@ -105,13 +120,15 @@ final class TestLevel {
         solid.rotate(FastMath.HALF_PI, 0, 0);
         solid.setLocalTranslation(0, -.25f, 0);
         n.attachChild(solid);
+        return n;
     }
 
-    private void stand(float x, float z, float radius, boolean lantern) {
+    private Node stand(float x, float z, float radius, boolean lantern) {
         Node n = marker("stand", x, 0, z);
         n.setUserData("radius", radius);
         n.setUserData("lantern", lantern ? 1 : 0);
         block(x - .22f, 0, z - .22f, x + .22f, .85f, z + .22f, WOOD);
+        return n;
     }
 
     private Node marker(String kind, float x, float y, float z) {

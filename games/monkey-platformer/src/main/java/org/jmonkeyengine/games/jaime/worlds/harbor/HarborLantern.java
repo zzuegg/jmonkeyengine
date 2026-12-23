@@ -17,6 +17,7 @@ final class HarborLantern extends Entity {
 
     /** In his hands the light reaches less far than on a stand. */
     static final float CARRIED_REACH = 4.6f;
+    private static final float DIMMED = .4f;
     private static final float HELD_HEIGHT = 1.75f;
     private static final ColorRGBA FIRE = new ColorRGBA(1, .55f, .22f, 1);
 
@@ -25,10 +26,14 @@ final class HarborLantern extends Entity {
     private final Vector3f position = new Vector3f();
     private final Vector3f previous = new Vector3f();
     private Stand stand;
+    private final int number;
     private boolean held;
+    private Wickmoth moth;
     private float time;
 
-    HarborLantern(Session session, LightField fields, Stand stand) {
+    /** @param number which of the great lanterns it is, or -1 for one that belongs to the level and is not remembered */
+    HarborLantern(Session session, LightField fields, Stand stand, int number) {
+        this.number = number;
         this.stand = stand;
         stand.setLantern(this);
         position.set(stand.top);
@@ -46,6 +51,9 @@ final class HarborLantern extends Entity {
     void pickUp(Session session) {
         held = true;
         stand.setLantern(null);
+        if (moth != null) {
+            moth.scare(session, position);
+        }
         field.wanted = CARRIED_REACH;
         session.getSounds().pitch(Sounds.Id.CHIME, position, 1.2f);
     }
@@ -56,6 +64,9 @@ final class HarborLantern extends Entity {
         stand = to;
         stand.setLantern(this);
         field.wanted = stand.reach;
+        if (number >= 0 && stand.id != null) {
+            session.getProgress().getNotes().put("lantern" + number, stand.id);
+        }
         session.getSounds().play(Sounds.Id.CHECKPOINT, stand.top);
         session.getEffects().sparks(stand.top, 24, 4, new ColorRGBA(1, .7f, .3f, 1));
         session.getEffects().ring(stand.top.add(0, -1, 0), 3, 1.2f, new ColorRGBA(1, .8f, .4f, .8f));
@@ -64,6 +75,28 @@ final class HarborLantern extends Entity {
     /** It flies home by itself when he falls, sleeps or needs his hands. */
     void goHome(Session session) {
         place(session, stand);
+    }
+
+    /** A moth sits on it, or left. Its light is weak meanwhile. */
+    void setMoth(Wickmoth moth) {
+        this.moth = moth;
+        field.wanted = held ? CARRIED_REACH : moth != null ? stand.reach * DIMMED : stand.reach;
+    }
+
+    Wickmoth getMoth() {
+        return moth;
+    }
+
+    Stand getStand() {
+        return stand;
+    }
+
+    boolean isHeld() {
+        return held;
+    }
+
+    Vector3f getPosition() {
+        return position;
     }
 
     @Override
@@ -91,7 +124,7 @@ final class HarborLantern extends Entity {
         node.setLocalRotation(new Quaternion().fromAngleAxis(held ? session.getPlayer().getFacing() : time * .5f, Vector3f.UNIT_Y));
         float flicker = 1 + .05f * FastMath.sin(time * 7) + .03f * FastMath.sin(time * 17);
         light.setPosition(p.addLocal(0, .1f, 0));
-        light.setColor(FIRE.mult(9 * flicker));
+        light.setColor(FIRE.mult((moth == null ? 9 : 3.5f) * flicker));
         light.setRadius(Math.max(6, field.reach * 1.5f));
     }
 }
