@@ -374,6 +374,33 @@ class FrameGraphTest {
     }
 
     @Test
+    void persistentTextureCanBeReadBeforeItIsChanged() {
+        graph.setTechnique(RenderSlots.EFFECTS, new TestTechnique(b -> {
+            FrameTexture table = b.createPersistentTexture("Table", TextureDesc.fixed(Format.RGBA16F, 64, 16));
+            FrameTexture next = b.createTexture("Next", TextureDesc.fixed(Format.RGBA16F, 64, 16));
+            FrameTexture out = b.createTexture("Out", COLOR);
+            b.addPass("Compute").read(table).write(next).execute(ctx -> log.add("Compute"));
+            b.addPass("Change").read(next).modify(table).execute(ctx -> log.add("Change"));
+            b.addPass("Use").read(table).write(out).execute(ctx -> log.add("Use"));
+            b.publish(FrameKeys.SCENE_COLOR, out);
+        }));
+        render();
+        assertEquals(Arrays.asList("Compute", "Change", "Use"), log);
+    }
+
+    @Test
+    void persistentTextureNeedsAPassThatWritesIt() {
+        graph.setTechnique(RenderSlots.EFFECTS, new TestTechnique(b -> {
+            FrameTexture table = b.createPersistentTexture("Table", TextureDesc.fixed(Format.RGBA16F, 64, 16));
+            FrameTexture out = b.createTexture("Out", COLOR);
+            b.addPass("Use").read(table).write(out).execute(ctx -> log.add("Use"));
+            b.publish(FrameKeys.SCENE_COLOR, out);
+        }));
+        FrameGraphException e = assertThrows(FrameGraphException.class, this::render);
+        assertTrue(e.getMessage().contains("which no pass writes"), e.getMessage());
+    }
+
+    @Test
     void conditionalPassCannotRenderToATransientTexture() {
         graph.setTechnique(RenderSlots.EFFECTS, new TestTechnique(b -> {
             FrameTexture out = b.createTexture("Out", COLOR);

@@ -47,6 +47,7 @@ import com.jme3.renderer.framegraph.FrameKeys;
 import com.jme3.renderer.framegraph.FramePass;
 import com.jme3.renderer.framegraph.FrameTexture;
 import com.jme3.renderer.framegraph.GBufferObjects;
+import com.jme3.renderer.framegraph.IlluminationGrid;
 import com.jme3.renderer.framegraph.LampShadowMaps;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.RenderSlots;
@@ -170,6 +171,10 @@ public class DeferredLighting extends RenderTechnique {
         FrameTexture occlusion = builder.find(FrameKeys.AMBIENT_OCCLUSION);
         if (occlusion != null) {
             pass.texture("AmbientOcclusion", occlusion);
+        }
+        IlluminationGrid illumination = builder.find(FrameKeys.GLOBAL_ILLUMINATION);
+        if (illumination != null) {
+            illumination.bind(pass);
         }
         FrameTexture bentNormals = builder.find(FrameKeys.BENT_NORMALS);
         if (bentNormals != null) {

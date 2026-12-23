@@ -1,0 +1,12 @@
+MaterialDef Probe Irradiance {
+
+    MaterialParameters {
+        Texture2D Radiance
+        Vector2 TexelSize
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/FrameGraph/ProbeTile.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/ProbeIrradiance.frag
+    }
+}

@@ -12,6 +12,10 @@ MaterialDef Deferred Lighting {
         Texture2D AmbientOcclusion
         Texture2D BentNormals
         Texture2D ShadowMask
+        // Set by IlluminationGrid
+        Texture2D IlluminationMap
+        Texture2D IlluminationDistance
+        Vector4Array IlluminationData
         Texture2D LampShadowMap -LINEAR
         // Also writes the light that is reflected from light probes
         Boolean AmbientSpecular
@@ -43,6 +47,7 @@ MaterialDef Deferred Lighting {
             AMBIENT_OCCLUSION : AmbientOcclusion
             BENT_NORMALS : BentNormals
             SHADOW_MASK : ShadowMask
+            GLOBAL_ILLUMINATION : IlluminationMap
             LAMP_SHADOWS : LampShadowMap
             AMBIENT_SPECULAR : AmbientSpecular
             AREA_LIGHTS : AreaLightTable
