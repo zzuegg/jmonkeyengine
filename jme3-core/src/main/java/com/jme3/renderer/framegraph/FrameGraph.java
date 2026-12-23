@@ -633,6 +633,9 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
             }
         }
 
+        // A technique can find out only now that it needs more passes.
+        instance.update(vp);
+
         step(prof, VpStep.FlushQueue, vp);
         instance.execute(rm, vp, tpf);
 

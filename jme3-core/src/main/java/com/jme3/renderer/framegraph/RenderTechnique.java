@@ -185,7 +185,8 @@ public abstract class RenderTechnique implements Savable {
 
     /**
      * Called every frame after the visible objects have been collected, and before
-     * the first pass.
+     * the first pass. Can still {@link #invalidate()} the graph, if the visible objects
+     * need other passes.
      *
      * @param viewPort the view port that is being rendered (not null)
      */
