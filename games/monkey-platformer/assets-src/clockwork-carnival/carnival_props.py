@@ -94,7 +94,7 @@ def tent_roof(radius, height, z, segments=16, peak=0.12, sag=0.35, per=2):
     wave = np.linspace(0, 1, 9)
     line = np.column_stack([0.05 + wave * 1.3, 0.12 * np.sin(wave * 7), 0 * wave])
     flag = cloth((line + np.array([0, 0, top + 1.6]), line + np.column_stack([0 * wave, 0 * wave, top + 1.05 + 0.27 * wave])), lambda i: 1)
-    return [(STRIPES, both_sides(join(parts))), (BRASS, join(brass)), (STRIPES, both_sides(flag, 0.01))]
+    return [(STRIPES, both_sides(join(parts), 0.0)), (BRASS, join(brass)), (STRIPES, both_sides(flag, 0.01))]
 
 
 def striped_wall(a, b, height, z=0.0, stripe=0.55, depth=0.4, valance=True):

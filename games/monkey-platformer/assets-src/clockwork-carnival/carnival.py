@@ -226,10 +226,11 @@ def watch(v):
     v.sectors("under the planks", [(NIGHT, base)], 16)
     # two brass rings frame the promenade, and the case goes down to the sea
     case = [turned([(27.5, 0.0), (27.5, 0.05), (27.4, 0.08), (27.1, 0.08), (27.0, 0.05), (27.0, 0)], 128),
-            turned([(48.0, -9.5), (48.3, -4), (49.0, -3.2), (49.0, -2.4), (48.4, -1.9), (48.0, -0.6), (47.6, 0.1), (47.0, 0.42), (46.2, 0.5),
+            turned([(48.3, -4.4), (48.3, -4), (49.0, -3.2), (49.0, -2.4), (48.4, -1.9), (48.0, -0.6), (47.6, 0.1), (47.0, 0.42), (46.2, 0.5),
                     (45.5, 0.38), (45.1, 0.0), (45.1, -0.2)], 160)]
     studs = [ball(0.28, (np.cos(b) * 48.9, np.sin(b) * 48.9, -2.8), 1) for b in np.arange(72) * 2 * np.pi / 72]
-    v.sectors("case", [(BRASS, p) for p in case] + [(RED, join(studs))])
+    hull = turned([(48.0, -9.5), (48.28, -4.6), (48.36, -4.5), (48.36, -4.35), (48.2, -4.3)], 160)
+    v.sectors("case", [(NIGHT, hull)] + [(BRASS, p) for p in case] + [(RED, join(studs))])
     # the crown at noon and the bow through it, like every pocket watch has
     crown = [turned([(2.6, 0), (2.6, 1.0), (3.6, 1.4), (3.6, 5.2), (2.8, 5.8), (0, 6.0)], 48)]
     ribs = [bar((np.cos(b) * 3.62, np.sin(b) * 3.62, 1.5), (np.cos(b) * 3.62, np.sin(b) * 3.62, 5.1), 0.22) for b in np.arange(24) * 2 * np.pi / 24]
