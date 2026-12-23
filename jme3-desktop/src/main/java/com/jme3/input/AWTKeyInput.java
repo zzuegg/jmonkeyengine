@@ -31,6 +31,7 @@
  */
 package com.jme3.input;
 
+import com.jme3.input.awt.AwtClipboard;
 import com.jme3.input.event.KeyInputEvent;
 import java.awt.Component;
 import java.awt.event.KeyEvent;
@@ -235,4 +236,14 @@ public class AWTKeyInput extends AWTInput implements KeyInput, KeyListener{
     public String getKeyName(int key){
       throw new UnsupportedOperationException("getKeyName is not implemented in AWTKeyInput");
     }
+    @Override
+    public String getClipboardText() {
+        return AwtClipboard.getText();
+    }
+
+    @Override
+    public boolean setClipboardText(String text) {
+        return AwtClipboard.setText(text);
+    }
+
 }

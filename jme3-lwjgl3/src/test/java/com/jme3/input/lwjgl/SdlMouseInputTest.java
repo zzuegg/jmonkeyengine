@@ -1,5 +1,6 @@
 package com.jme3.input.lwjgl;
 
+import com.jme3.input.CursorShape;
 import com.jme3.input.RawInputListenerAdapter;
 import com.jme3.input.event.MouseButtonEvent;
 import com.jme3.input.event.MouseMotionEvent;
@@ -25,8 +26,10 @@ import static org.lwjgl.sdl.SDLEvents.SDL_EVENT_MOUSE_BUTTON_UP;
 import static org.lwjgl.sdl.SDLEvents.SDL_EVENT_MOUSE_MOTION;
 import static org.lwjgl.sdl.SDLEvents.SDL_EVENT_MOUSE_WHEEL;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
 
 public class SdlMouseInputTest {
@@ -293,6 +296,49 @@ public class SdlMouseInputTest {
             new SdlMouseInput(context).setNativeCursor(null);
 
             sdlMouse.verify(() -> SDLMouse.SDL_SetCursor(9L));
+        }
+    }
+
+    @Test
+    public void shouldReportScrollingInBothDirections() {
+        LwjglWindow context = mockRenderableContext(800, 600);
+        when(context.getWindowId()).thenReturn(7);
+        List<String> received = new ArrayList<>();
+
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            SdlMouseInput mouseInput = new SdlMouseInput(context);
+            mouseInput.setInputListener(new RawInputListenerAdapter() {
+                @Override
+                public void onMouseMotionEvent(MouseMotionEvent evt) {
+                    received.add(evt.getScrollX() + " " + evt.getScrollY() + " " + evt.getDeltaWheel());
+                }
+            });
+            sendWheel(mouseInput, stack, 0.5f, 0f, 0);
+            sendWheel(mouseInput, stack, 0f, -2f, -2);
+            mouseInput.update();
+        }
+
+        assertEquals(Arrays.asList("0.5 0.0 0", "0.0 -2.0 -240"), received);
+    }
+
+    @Test
+    public void shouldReturnFromSystemCursorToDefault() {
+        LwjglWindow context = mockRenderableContext(800, 600);
+        try (MockedStatic<SDLMouse> sdlMouse = mockStatic(SDLMouse.class)) {
+            sdlMouse.when(() -> SDLMouse.SDL_SetCursor(anyLong())).thenReturn(true);
+            sdlMouse.when(() -> SDLMouse.SDL_CreateSystemCursor(SDLMouse.SDL_SYSTEM_CURSOR_TEXT)).thenReturn(5L);
+            sdlMouse.when(SDLMouse::SDL_GetDefaultCursor).thenReturn(9L);
+            SdlMouseInput mouseInput = new SdlMouseInput(context);
+
+            assertTrue(mouseInput.setCursorShape(CursorShape.TEXT));
+            mouseInput.setNativeCursor(null);
+            mouseInput.setCursorShape(CursorShape.TEXT);
+            mouseInput.destroy();
+
+            sdlMouse.verify(() -> SDLMouse.SDL_CreateSystemCursor(SDLMouse.SDL_SYSTEM_CURSOR_TEXT));
+            sdlMouse.verify(() -> SDLMouse.SDL_SetCursor(5L), times(2));
+            sdlMouse.verify(() -> SDLMouse.SDL_SetCursor(9L));
+            sdlMouse.verify(() -> SDLMouse.SDL_DestroyCursor(5L));
         }
     }
 

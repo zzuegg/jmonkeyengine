@@ -106,6 +106,16 @@ public class AwtKeyInput implements KeyInput, KeyListener {
     }
     
     @Override
+    public String getClipboardText() {
+        return AwtClipboard.getText();
+    }
+
+    @Override
+    public boolean setClipboardText(String text) {
+        return AwtClipboard.setText(text);
+    }
+
+    @Override
     public long getInputTimeNanos() {
         return System.nanoTime();
     }

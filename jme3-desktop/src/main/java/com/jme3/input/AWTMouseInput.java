@@ -111,11 +111,12 @@ public class AWTMouseInput extends AWTInput implements MouseInput, MouseListener
         }
     }
 
-    private void onWheelScroll(final double xOffset, final double yOffset) {
+    private void onWheelScroll(final double xOffset, final double yOffset, final float scrollY) {
 
         mouseWheel += yOffset;
 
-        final MouseMotionEvent mouseMotionEvent = new MouseMotionEvent(mouseX, mouseY, 0, 0, mouseWheel, (int) Math.round(yOffset));
+        final MouseMotionEvent mouseMotionEvent = new MouseMotionEvent(mouseX, mouseY, 0, 0, mouseWheel,
+                (int) Math.round(yOffset), 0f, scrollY);
         mouseMotionEvent.setTime(getInputTimeNanos());
 
         EXECUTOR.addToExecute(new Runnable() {
@@ -233,6 +234,7 @@ public class AWTMouseInput extends AWTInput implements MouseInput, MouseListener
 
     @Override
     public void mouseWheelMoved(MouseWheelEvent e) {
-      onWheelScroll(e.getWheelRotation() * WHEEL_SCALE, e.getWheelRotation() * WHEEL_SCALE);
+      onWheelScroll(e.getWheelRotation() * WHEEL_SCALE, e.getWheelRotation() * WHEEL_SCALE,
+              (float) -e.getPreciseWheelRotation());
     }
 }
