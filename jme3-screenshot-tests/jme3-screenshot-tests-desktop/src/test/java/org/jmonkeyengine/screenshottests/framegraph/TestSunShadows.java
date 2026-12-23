@@ -39,6 +39,7 @@ import com.jme3.anim.Armature;
 import com.jme3.anim.Joint;
 import com.jme3.anim.SkinningControl;
 import com.jme3.app.SimpleApplication;
+import com.jme3.asset.AssetManager;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.material.Material;
@@ -48,10 +49,17 @@ import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
+import com.jme3.math.Vector4f;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.Caps;
+import com.jme3.renderer.RenderManager;
+import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraph;
+import com.jme3.renderer.framegraph.FrameGraphBuilder;
+import com.jme3.renderer.framegraph.FrameKeys;
 import com.jme3.renderer.framegraph.RenderSlots;
+import com.jme3.renderer.framegraph.RenderTechnique;
+import com.jme3.renderer.framegraph.SunLightMap;
 import com.jme3.renderer.framegraph.technique.CascadedSunShadows;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
 import com.jme3.renderer.framegraph.technique.ForwardLighting;
@@ -83,6 +91,8 @@ import java.util.Random;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Measures {@link CascadedSunShadows}: where the shadows are, how soft their edges are, and
@@ -101,6 +111,45 @@ class TestSunShadows {
     private Camera camera;
     private Node root;
     private String matDef = PHONG;
+
+    /** Light that gets through clouds: none on the left, and more to the right. */
+    private static final class TestClouds extends RenderTechnique {
+        private final Vector4f[] data = {new Vector4f(), new Vector4f(), new Vector4f(0f, -1f, 0f, 0f)};
+        private Texture2D texture;
+
+        @Override
+        protected void initialize(AssetManager assetManager, RenderManager renderManager) {
+            ByteBuffer pixels = BufferUtils.createByteBuffer(2);
+            pixels.put((byte) 0).put((byte) 255).flip();
+            texture = new Texture2D(new Image(Image.Format.Luminance8, 2, 1, pixels, ColorSpace.Linear));
+            texture.setMinFilter(Texture.MinFilter.BilinearNoMipMaps);
+        }
+
+        @Override
+        protected void postQueue(ViewPort viewPort) {
+            data[0].set(1f / 40f, 0f, 0f, viewPort.getCamera().getLocation().x / 40f + 0.5f);
+            data[1].set(0f, 0f, 0f, 0.5f);
+        }
+
+        @Override
+        protected void build(FrameGraphBuilder builder) {
+            builder.publish(FrameKeys.SUN_LIGHT_MAP,
+                    new SunLightMap(builder.importTexture("Test clouds", texture), data));
+        }
+
+        @Override
+        protected void cleanup(RenderManager renderManager) {
+        }
+    }
+
+    private void turnShadowsOn(boolean clouds) {
+        if (clouds) {
+            graph.setTechnique(RenderSlots.SHADOWS, new TestClouds());
+            graph.addTechnique(RenderSlots.SHADOWS, shadows);
+        } else {
+            graph.setTechnique(RenderSlots.SHADOWS, shadows);
+        }
+    }
 
     private Material createMaterial(SimpleApplication app, ColorRGBA color) {
         Material material = new Material(app.getAssetManager(), matDef);
@@ -174,11 +223,13 @@ class TestSunShadows {
     }
 
     /** Draws typical scenes for a visual review. */
-    @Test
-    void shadowsLookTheSameInForwardAndDeferredLighting() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void shadowsLookTheSameInForwardAndDeferredLighting(boolean clouds) throws Exception {
         matDef = PBR;
         List<HdrRenderer.Frame> frames = HdrRenderer.render(960, 540, app -> {
             setUp(app);
+            turnShadowsOn(clouds);
             root.addLight(new AmbientLight(ColorRGBA.White.mult(0.3f)));
             add(app, new Box(200f, 0.1f, 200f), ColorRGBA.LightGray, 0f, -0.1f, 0f);
             for (int i = 0; i < 12; i++) {
@@ -203,7 +254,7 @@ class TestSunShadows {
                 }));
         String[] names = {"deferred", "forward", "forward-close", "contact-close"};
         for (int i = 0; i < names.length; i++) {
-            frames.get(i).save("sun-shadows-" + names[i], 0.7f);
+            frames.get(i).save("sun-shadows-" + names[i] + (clouds ? "-clouds" : ""), 0.7f);
         }
         double sum = 0;
         int different = 0;
@@ -280,7 +331,7 @@ class TestSunShadows {
                 graph.setTechnique(RenderSlots.SHADOWS, null);
                 graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
             });
-            steps.add(app -> graph.setTechnique(RenderSlots.SHADOWS, shadows));
+            steps.add(app -> turnShadowsOn(false));
             steps.add(app -> graph.setTechnique(RenderSlots.LIGHTING, new ForwardLighting()));
         }
         List<HdrRenderer.Frame> frames = HdrRenderer.render(960, 540, app -> {
@@ -756,8 +807,9 @@ class TestSunShadows {
     }
 
     /** All materials with lighting read the same shadow maps. */
-    @Test
-    void allMaterialsReceiveShadows() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void allMaterialsReceiveShadows(boolean clouds) throws Exception {
         String terrain = "Common/MatDefs/Terrain/";
         String[] matDefs = {PHONG, PBR, terrain + "TerrainLighting.j3md", terrain + "PBRTerrain.j3md",
             terrain + "AdvancedPBRTerrain.j3md"};
@@ -776,7 +828,7 @@ class TestSunShadows {
                         ground[0].setMaterial(createGroundMaterial(app, def));
                         graph.setTechnique(RenderSlots.SHADOWS, null);
                     });
-                    steps.add(app -> graph.setTechnique(RenderSlots.SHADOWS, shadows));
+                    steps.add(app -> turnShadowsOn(clouds));
                 }
             }
             List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
@@ -800,7 +852,8 @@ class TestSunShadows {
                 HdrRenderer.Frame without = frames.get(i * 2);
                 HdrRenderer.Frame with = frames.get(i * 2 + 1);
                 if (!slang && i % 2 == 0) {
-                    with.save("sun-shadows-" + names.get(i).replace(' ', '-'), 1f);
+                    with.save("sun-shadows-" + (clouds ? "clouds-" : "")
+                            + names.get(i).replace(' ', '-'), 1f);
                 }
                 // The part of the red light that is left, on the ground.
                 float[] light = new float[WIDTH * HEIGHT * 2 / 3];
@@ -820,6 +873,8 @@ class TestSunShadows {
                 }
                 if (expected == null) {
                     expected = light;
+                    // The nearest row, in front of the objects
+                    assertEquals(clouds ? 0.3f : 1f, light[WIDTH / 3], clouds ? 0.2f : 0.01f);
                 }
                 System.out.printf("measure %s: difference %.6f, largest %.4f, other light %.4f%n",
                         names.get(i), difference, largest, blueChange);

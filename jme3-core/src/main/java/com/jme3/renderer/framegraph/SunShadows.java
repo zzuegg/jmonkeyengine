@@ -67,6 +67,19 @@ public final class SunShadows {
     private final DirectionalLight light;
     private final FrameTexture map;
     private final Vector4f[] data;
+    private final SunLightMap lightMap;
+
+    /**
+     * Describes shadow maps, without clouds.
+     *
+     * @param light the light (not null, alias created)
+     * @param map the depth of all cascades side by side, see {@link #getMatrix} (not null)
+     * @param data {@value #DATA_LENGTH} values, as in the other constructor (not null,
+     *     alias created)
+     */
+    public SunShadows(DirectionalLight light, FrameTexture map, Vector4f[] data) {
+        this(light, map, data, null);
+    }
 
     /**
      * Describes shadow maps.
@@ -75,14 +88,16 @@ public final class SunShadows {
      * @param map the depth of all cascades side by side, see {@link #getMatrix} (not null)
      * @param data {@value #DATA_LENGTH} values in the layout of SunShadows.glsllib, which
      *     the technique updates before the first pass of a frame (not null, alias created)
+     * @param lightMap the light that gets through the clouds, or null for no clouds
      */
-    public SunShadows(DirectionalLight light, FrameTexture map, Vector4f[] data) {
+    public SunShadows(DirectionalLight light, FrameTexture map, Vector4f[] data, SunLightMap lightMap) {
         this.light = Objects.requireNonNull(light, "light");
         this.map = Objects.requireNonNull(map, "map");
         if (data.length != DATA_LENGTH) {
             throw new IllegalArgumentException("needs " + DATA_LENGTH + " values, not " + data.length);
         }
         this.data = data;
+        this.lightMap = lightMap;
     }
 
     public DirectionalLight getLight() {
@@ -106,6 +121,16 @@ public final class SunShadows {
      */
     public Vector4f[] getData() {
         return data;
+    }
+
+    /**
+     * Returns the light that gets through the clouds. {@link #bind} and
+     * {@link #bindToScene} include it.
+     *
+     * @return the map, or null for no clouds
+     */
+    public SunLightMap getLightMap() {
+        return lightMap;
     }
 
     /**
@@ -172,12 +197,16 @@ public final class SunShadows {
     }
 
     /**
-     * Lets the material of a fullscreen pass read these shadows.
+     * Lets the material of a fullscreen pass read these shadows. Those of clouds are only
+     * included if the material has the parameters of {@link SunLightMap}, too.
      *
      * @param pass a pass with a material that has both parameters (not null)
      * @return the pass
      */
     public FramePass bind(FramePass pass) {
+        if (lightMap != null && pass.hasMaterialParam(SunLightMap.MAP_PARAM)) {
+            lightMap.bind(pass);
+        }
         return pass.texture(MAP_PARAM, map).param(DATA_PARAM, data);
     }
 
@@ -188,6 +217,9 @@ public final class SunShadows {
      * @return the pass
      */
     public FramePass bindToScene(FramePass pass) {
+        if (lightMap != null) {
+            lightMap.bindToScene(pass);
+        }
         return pass.sceneTexture(MAP_PARAM, map).sceneParam(DATA_PARAM, VarType.Vector4Array, data);
     }
 }

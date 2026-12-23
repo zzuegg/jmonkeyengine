@@ -5,9 +5,6 @@ import Common.ShaderLib.PbrLighting;
 import Common.ShaderLib.TextureCoord;
 import Common.ShaderLib.Fog;
 import Common.MatDefs.Terrain.PbrTerrainMaterial;
-#ifdef STREAMING_TERRAIN
-import Common.MatDefs.Terrain.StreamingTerrain;
-#endif
 
 uniform float4 m_FogColor;
 uniform float2 m_LinearFog;
@@ -49,18 +46,13 @@ VertexOutput vertexMain(VertexInput input, VertexTransform transform) {
     output.position = transform.toClip(position);
     output.varyings.position = transform.toWorld(position);
     output.varyings.normal = transform.normalToWorld(normal);
-#ifdef STREAMING_TERRAIN
-    output.varyings.texCoord = getTerrainTexCoord(position);
-    output.varyings.localPosition = getTerrainLocalPosition(position);
-#else
-    output.varyings.texCoord = input.inTexCoord;
-    output.varyings.localPosition = position;
-#ifdef HIDE_TILING
+    output.varyings.texCoord = transform.getTexCoord(position, input.inTexCoord);
+    output.varyings.localPosition = transform.toObject(position);
+#if defined(HIDE_TILING) && !defined(STREAMING_TERRAIN)
     // The patches of a TerrainQuad each begin at 0, but the pattern must
     // continue across them.
     output.varyings.localPosition.xz += transform.toWorld(0).xz
             / length(mul(g_WorldMatrix, float4(1, 0, 0, 0)).xyz);
-#endif
 #endif
 #ifdef USE_VERTEX_COLORS_AS_SUN_EXPOSURE
     output.varyings.sunExposure = input.inColor.r;

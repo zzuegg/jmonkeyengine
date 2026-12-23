@@ -53,13 +53,26 @@ public class SlangTechniqueTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
+        "Common/MatDefs/Gui/Gui.j3md",
         "Common/MatDefs/Light/Lighting.j3md",
         "Common/MatDefs/Light/PBRLighting.j3md",
+        "Common/MatDefs/Misc/Billboard.j3md",
+        "Common/MatDefs/Misc/Dashed.j3md",
+        "Common/MatDefs/Misc/DashedLine.j3md",
+        "Common/MatDefs/Misc/Particle.j3md",
+        "Common/MatDefs/Misc/ShowNormals.j3md",
+        "Common/MatDefs/Misc/Sky.j3md",
+        "Common/MatDefs/Misc/SkyNonCube.j3md",
         "Common/MatDefs/Misc/Unshaded.j3md",
+        "Common/MatDefs/Misc/fakeLighting.j3md",
+        "Common/MatDefs/Misc/reflect.j3md",
         "Common/MatDefs/Shadow/PreShadow.j3md",
         "Common/MatDefs/Shadow/PostShadow.j3md",
         "Common/MatDefs/Terrain/AdvancedPBRTerrain.j3md",
-        "Common/MatDefs/Terrain/PBRTerrain.j3md"
+        "Common/MatDefs/Terrain/HeightBasedTerrain.j3md",
+        "Common/MatDefs/Terrain/PBRTerrain.j3md",
+        "Common/MatDefs/Terrain/Terrain.j3md",
+        "Common/MatDefs/Terrain/TerrainLighting.j3md"
     })
     public void testDefinesOfAllLanguages(String name) {
         AssetManager assetManager = new DesktopAssetManager(true);

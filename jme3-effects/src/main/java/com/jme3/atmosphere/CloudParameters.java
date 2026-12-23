@@ -247,6 +247,11 @@ public class CloudParameters implements Savable, Cloneable {
         return now;
     }
 
+    /** Returns everything that decides what the clouds look like, except for the wind. */
+    float[] getShape() {
+        return new float[] {coverage, development, density, detail, baseAltitude, thickness, scale};
+    }
+
     double getDriftX() {
         return driftX;
     }
