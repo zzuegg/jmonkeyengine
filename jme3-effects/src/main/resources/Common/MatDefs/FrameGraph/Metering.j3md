@@ -1,0 +1,18 @@
+MaterialDef Metering {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Texture
+        // How far the samples are apart, in texture coordinates
+        Vector2 Step
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/Metering.frag
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+        }
+    }
+}

@@ -56,6 +56,8 @@ public class OceanTest {
         ocean.setCausticsStrength(0.2f);
         ocean.setReflectObjects(false);
         ocean.setReflectionScale(0.25f);
+        ocean.setShadowDistance(250f);
+        ocean.setShadowMapSize(512);
         verify(ocean, BinaryExporter.saveAndLoad(new DesktopAssetManager(), ocean));
     }
 
@@ -74,6 +76,8 @@ public class OceanTest {
         Assertions.assertEquals(expected.getCausticsStrength(), actual.getCausticsStrength(), 0f);
         Assertions.assertEquals(expected.isReflectObjects(), actual.isReflectObjects());
         Assertions.assertEquals(expected.getReflectionScale(), actual.getReflectionScale(), 0f);
+        Assertions.assertEquals(expected.getShadowDistance(), actual.getShadowDistance(), 0f);
+        Assertions.assertEquals(expected.getShadowMapSize(), actual.getShadowMapSize());
     }
 
     @Test
@@ -83,6 +87,8 @@ public class OceanTest {
         Assertions.assertThrows(IllegalArgumentException.class, () -> ocean.setFoamLifetime(0f));
         Assertions.assertThrows(IllegalArgumentException.class, () -> ocean.setReflectionScale(2f));
         Assertions.assertThrows(IllegalArgumentException.class, () -> ocean.setSpeed(-1f));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> ocean.setShadowDistance(Float.NaN));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> ocean.setShadowMapSize(1000));
     }
 
     @Test

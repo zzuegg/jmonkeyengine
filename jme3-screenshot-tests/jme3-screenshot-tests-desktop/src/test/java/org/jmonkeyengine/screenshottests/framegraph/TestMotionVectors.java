@@ -34,9 +34,14 @@ package org.jmonkeyengine.screenshottests.framegraph;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.jme3.anim.AnimClip;
+import com.jme3.anim.AnimComposer;
+import com.jme3.anim.AnimTrack;
 import com.jme3.anim.Armature;
 import com.jme3.anim.Joint;
 import com.jme3.anim.SkinningControl;
+import com.jme3.anim.TransformTrack;
+import com.jme3.anim.crowd.BakedClips;
 import com.jme3.anim.crowd.CrowdNode;
 import com.jme3.app.SimpleApplication;
 import com.jme3.asset.AssetManager;
@@ -336,6 +341,38 @@ class TestMotionVectors {
                     return new Vector3f(time * 0.1f, time * -0.05f, 0f);
                 };
             });
+        }
+    }
+
+    @Test
+    void crowdsWithBakedClips() throws Exception {
+        for (CrowdNode.PaletteAccess access : new CrowdNode.PaletteAccess[]{
+            CrowdNode.PaletteAccess.Auto, CrowdNode.PaletteAccess.Texture}) {
+            CrowdNode crowd = new CrowdNode("Crowd");
+            Node[] character = new Node[1];
+            check("baked crowd " + access, 0f, app -> {
+                crowd.setPaletteAccess(access);
+                character[0] = skinned(app);
+                Joint joint = character[0].getControl(SkinningControl.class).getArmature().getJoint("Moving");
+                AnimClip clip = new AnimClip("slide");
+                clip.setTracks(new AnimTrack[]{new TransformTrack(joint, new float[]{0f, 2f},
+                        new Vector3f[]{Vector3f.ZERO, new Vector3f(4f, 2f, 0f)}, null, null)});
+                AnimComposer composer = new AnimComposer();
+                composer.addAnimClip(clip);
+                composer.setCurrentAction("slide");
+                composer.setGlobalSpeed(0f);
+                character[0].addControl(composer);
+                app.getRootNode().attachChild(crowd);
+                assertTrue(crowd.addCharacter(character[0]));
+                crowd.setBakedClips(character[0], BakedClips.bake(character[0], 30f));
+                return time -> {
+                    // After the transition that starts each clip.
+                    composer.setTime(0.5 + time * 0.1);
+                    character[0].setLocalTranslation(0f, time * -0.1f, 0f);
+                    return new Vector3f(0.5f + time * 0.1f, 0.25f + time * -0.05f, 0f);
+                };
+            });
+            assertTrue(crowd.isBaked(character[0]));
         }
     }
 }

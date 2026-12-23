@@ -150,19 +150,21 @@ public class VisibilityProperty implements AnimatedProperty {
         store[0] = isVisible(spatial) ? 1f : 0f;
     }
 
+    /**
+     * Shows the spatial if the value is at least 0.5, so that it switches in the
+     * middle when 2 animations are blended.
+     */
     @Override
     public void setValue(float[] value) {
-        setVisible(spatial, value[0] != 0f);
+        setVisible(spatial, value[0] >= 0.5f);
         for (int i = 0; i < followers.length; i += 2) {
             setVisible(followers[i + 1], followers[i].getCullHint() != Spatial.CullHint.Always);
         }
     }
 
     @Override
-    public void blendValues(float[] store, float[] other, float weight) {
-        if (weight >= 0.5f) {
-            store[0] = other[0];
-        }
+    public boolean isSameProperty(AnimatedProperty other) {
+        return other instanceof VisibilityProperty && ((VisibilityProperty) other).spatial == spatial;
     }
 
     @Override

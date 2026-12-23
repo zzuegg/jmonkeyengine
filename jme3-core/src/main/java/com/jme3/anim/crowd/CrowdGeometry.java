@@ -55,7 +55,9 @@ import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -79,6 +81,12 @@ class CrowdGeometry extends InstancedGeometry {
     private final MatParamOverride paletteParam;
     private final MatParamOverride paletteMapParam;
     private final JointBounds jointBounds;
+    /**
+     * For each clip, a box that contains the mesh all the time.
+     */
+    private final Map<BakedClips.Clip, BoundingBox> clipBounds = new IdentityHashMap<>();
+    private MatParamOverride bakedParam;
+    private MatParamOverride bakedMapParam;
     private VertexBuffer skinData;
     private final List<Geometry> visible = new ArrayList<>();
     private int numVisible = 0;
@@ -123,6 +131,35 @@ class CrowdGeometry extends InstancedGeometry {
 
     JointBounds getJointBounds() {
         return jointBounds;
+    }
+
+    /**
+     * Blending samples of a clip can't move a vertex out of the box of all its
+     * samples, because the weights add up to 1.
+     */
+    BoundingBox getClipBound(BakedClips.Skeleton skeleton, BakedClips.Clip clip) {
+        BoundingBox result = clipBounds.get(clip);
+        if (result == null) {
+            Matrix4f[] matrices = new Matrix4f[skeleton.getNumJoints()];
+            for (int joint = 0; joint < matrices.length; joint++) {
+                matrices[joint] = new Matrix4f();
+            }
+            BoundingBox sampleBound = new BoundingBox();
+            for (int i = 0; i < clip.numSamples; i++) {
+                for (int joint = 0; joint < matrices.length; joint++) {
+                    matrices[joint].zero();
+                    skeleton.addMatrix(clip.firstSample + i, joint, 1f, matrices[joint]);
+                }
+                jointBounds.computeBound(matrices, sampleBound);
+                if (result == null) {
+                    result = (BoundingBox) sampleBound.clone();
+                } else {
+                    result.mergeLocal(sampleBound);
+                }
+            }
+            clipBounds.put(clip, result);
+        }
+        return result;
     }
 
     /**
@@ -243,14 +280,43 @@ class CrowdGeometry extends InstancedGeometry {
         setBoundRefresh();
     }
 
-    void setPalette(JointPalette palette, boolean useTexture) {
+    /**
+     * Tells the shaders where to find the poses.
+     *
+     * @param baked the samples of baked clips, or null if there are none
+     * @param useTexture true to use the textures, false to use the buffers
+     */
+    void setPalette(JointPalette palette, JointPalette baked, boolean useTexture) {
         if (jointBounds == null) {
             return;
         }
-        paletteParam.setValue(useTexture ? null : palette.getBufferObject());
-        paletteParam.setEnabled(!useTexture);
-        paletteMapParam.setValue(useTexture ? palette.getTexture() : null);
-        paletteMapParam.setEnabled(useTexture);
+        setPalette(paletteParam, paletteMapParam, palette, useTexture);
+        if (bakedParam != null) {
+            setPalette(bakedParam, bakedMapParam, baked, useTexture);
+        }
+    }
+
+    private static void setPalette(MatParamOverride bufferParam, MatParamOverride textureParam,
+            JointPalette palette, boolean useTexture) {
+        boolean useBuffer = !useTexture && palette != null;
+        useTexture &= palette != null;
+        bufferParam.setValue(useBuffer ? palette.getBufferObject() : null);
+        bufferParam.setEnabled(useBuffer);
+        textureParam.setValue(useTexture ? palette.getTexture() : null);
+        textureParam.setEnabled(useTexture);
+    }
+
+    /**
+     * Prepares for characters with baked clips. Without them, the shaders are
+     * simpler.
+     */
+    void enableBakedClips() {
+        if (jointBounds != null && bakedParam == null) {
+            bakedParam = new MatParamOverride(VarType.ShaderStorageBufferObject, "BakedJoints", null);
+            bakedMapParam = new MatParamOverride(VarType.Texture2D, "BakedJointsMap", null);
+            addMatParamOverride(bakedParam);
+            addMatParamOverride(bakedMapParam);
+        }
     }
 
     /**
@@ -323,6 +389,7 @@ class CrowdGeometry extends InstancedGeometry {
                 CrowdMember member = part.member;
                 skin[0] = member.getCurrentPose();
                 skin[1] = member.getPreviousPose();
+                skin[2] = member.isBaked() ? 1f : 0f;
                 skins.put(skin);
             }
             visible.add(geometry);

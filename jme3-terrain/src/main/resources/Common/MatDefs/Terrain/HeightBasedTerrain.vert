@@ -22,5 +22,9 @@ void main()
 
     normal = normalize(vertexNormal);
     position = g_WorldMatrix * vec4(StreamingTerrain_LocalPosition(vertexPosition), 0.0);
+    #if defined(HIDE_TILING) && !defined(STREAMING_TERRAIN)
+        // The patches of a TerrainQuad each begin at 0, but the pattern must continue across them.
+        position.xz += g_WorldMatrix[3].xz;
+    #endif
     gl_Position = g_WorldViewProjectionMatrix * vec4(vertexPosition, 1);
 }
