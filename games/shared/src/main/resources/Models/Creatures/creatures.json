@@ -65,6 +65,17 @@
       "vineDistance": 0.18,
       "color": "#c8682c",
       "clipSpeed": 1.086
+    },
+    {
+      "name": "MaestroHowl",
+      "title": "Maestro Howl",
+      "model": "Models/Creatures/MaestroHowl/MaestroHowl.gltf",
+      "height": 2.637,
+      "radius": 0.427,
+      "kartScale": 1,
+      "vineDistance": 0.364,
+      "color": "#8e2338",
+      "clipSpeed": 0.737
     }
   ]
 }

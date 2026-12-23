@@ -345,6 +345,30 @@
    }
   },
   {
+   "name": "Cane",
+   "model": "Models/Monkey/Props/Cane.gltf",
+   "hides": [],
+   "places": {
+    "BaronMandrill": {
+     "held": {
+      "joint": "hand_L",
+      "position": [
+       0.0392,
+       -0.0865,
+       0.0146
+      ],
+      "rotation": [
+       0.33632,
+       0.19856,
+       0.10323,
+       0.91477
+      ],
+      "scale": 1.2932
+     }
+    }
+   }
+  },
+  {
    "name": "Sack",
    "model": "Models/Monkey/Props/Sack.gltf",
    "hides": [

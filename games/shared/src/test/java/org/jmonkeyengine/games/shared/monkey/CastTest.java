@@ -68,6 +68,9 @@ class CastTest {
         return armature.getJoint(joint).getModelTransform().getTranslation().clone();
     }
 
+    /** Only the Baron has these: he is on the ground in the finale of the platformer. */
+    private static final Set<String> FINALE = Set.of("Cane_Idle", "Cane_Walk", "Laugh", "TipHat", "JumpIn", "PopOut", "Kick", "Dizzy", "Beaten", "Sulk");
+
     @Test
     void everybodyHasJaimesJointsAndClips() {
         Spatial jaime = Cast.load(assets).get("Jaime").loadModel(assets);
@@ -80,6 +83,10 @@ class CastTest {
             assertEquals(joints(jaime), joints(model), m.getName());
             Set<String> clips = clips(model);
             clips.removeIf(c -> c.contains("Ability_"));
+            if (m.getName().equals("BaronMandrill")) {
+                assertTrue(clips.containsAll(FINALE), m.getName() + clips);
+                clips.removeAll(FINALE);
+            }
             assertEquals(shared, clips, m.getName());
             assertTrue(m.getHeight() > .5f && m.getHeight() < 2, m.getName());
         }
