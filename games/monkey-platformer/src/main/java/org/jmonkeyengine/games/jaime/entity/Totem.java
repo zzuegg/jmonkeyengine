@@ -29,6 +29,7 @@ public final class Totem extends Entity {
     private boolean answered;
     private float awakeTime;
     private float shake;
+    private boolean shining;
     private float shown;
     private float time;
 
@@ -48,7 +49,6 @@ public final class Totem extends Entity {
         node.updateGeometricState();
         session.getLevel().getWorld().add(CollisionMesh.of(node, Matrix4f.IDENTITY));
         light = new PointLight(at.add(FastMath.sin(yaw), 1.6f, FastMath.cos(yaw)), ColorRGBA.Black.clone(), 6);
-        session.getScene().addLight(light);
     }
 
     @Override
@@ -90,6 +90,15 @@ public final class Totem extends Entity {
         float hop = awake && awakeTime < .5f ? FastMath.sin(awakeTime / .5f * FastMath.PI) * .35f : 0;
         node.setLocalTranslation(at.x, at.y + hop, at.z);
         node.setLocalRotation(q.fromAngles(0, yaw, shake * .07f * FastMath.sin(time * 50)));
+        boolean lit = shown > .01f;
+        if (lit != shining) {
+            shining = lit;
+            if (lit) {
+                session.getScene().addLight(light);
+            } else {
+                session.getScene().removeLight(light);
+            }
+        }
         light.setColor(GLOW.mult(shown * (4 + .4f * FastMath.sin(time * 4))));
     }
 }

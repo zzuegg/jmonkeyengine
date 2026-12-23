@@ -143,6 +143,20 @@ def carry(p):
     return p
 
 
+def carry_loop(u, t):
+    """Something flat on both hands, above the hair. Meant for the arms and the chest only, over any other clip."""
+    b = sin(2 * pi * u)
+    return both(hy=-.010, sp=-3, np=-2, aSs=171 + 1.2 * b, aSo=48, aSe=3, aSt=10, fS=.02, shS=40, hSz=-8, lSx=.022, brow=.5, low=.2, jaw=3, tc=2, tph=u, twa=6)
+
+
+def ride(u, t):
+    """Sideways on a sliding shell, like on a board: the left foot leads and the arms keep the balance."""
+    a, b = sin(2 * pi * u), sin(4 * pi * u + .7)
+    return both(hy=-.105 + .014 * b, hx=.012 * a, hw=-68, hp=8, hr=4 * a, sp=14 - 3 * b, sw=20 + 6 * a, sr=-7 * a, np=-10, nw=38 - 4 * a, nr=3 * a, lSk=14, brow=.75, jaw=12, low=.5,
+                fS=.05, tp=-8, tph=u, twa=14, twp=6, scarf=-44 + 9 * b, ear=-8) | dict(
+        lLx=-.075, lRx=-.075, lLz=.145, lRz=-.145, lLw=-20, lRw=52, aLs=22 + 12 * a, aRs=-10 - 10 * a, aLo=84 - 16 * a, aRo=80 + 16 * a, aLe=22, aRe=34, aLt=-20, aRt=-20)
+
+
 # --- key poses --------------------------------------------------------------------------------------
 stand = both(hy=-.028, sp=4, np=-3, aSo=20, aSs=4, aSe=34, aSt=20, fS=.42, lSx=.022, low=.12, brow=.35, tc=2)
 launch = both(air=1, hp=4, sp=-6, np=-12, lLy=.13, lLz=.12, lLp=20, lRy=-.02, lRz=-.09, lRp=62, brow=.8, jaw=14, tp=-10, tc=-5, scarf=30,
@@ -238,7 +252,7 @@ CLIPS = {
     "PoundStart": pound_start, "PoundFall": pound_fall, "PoundLand": pound_land,
     "Spin": spin, "PunchR": punch("R", "L"), "PunchL": punch("L", "R"), "Throw": throw,
     "WallSlide": loop(.6, wall_slide), "Climb": loop(.8, climb), "ClimbIdle": loop(3.0, climb_idle), "Swing": loop(1.2, swing),
-    "Swim": loop(1.1, swim), "Hurt": hurt, "Defeat": defeat, "Victory": victory,
+    "Swim": loop(1.1, swim), "Carry": loop(1.6, carry_loop), "Ride": loop(1.6, ride), "Hurt": hurt, "Defeat": defeat, "Victory": victory,
     "Kart_Idle": loop(2.0, kart_idle), "Kart_SteerL": kart_left, "Kart_SteerR": kart_right, "Kart_LookBack": kart_back,
     "Kart_Cheer": kart_cheer, "Kart_Hit": kart_hit, "Kart_Throw": kart_throw,
 }

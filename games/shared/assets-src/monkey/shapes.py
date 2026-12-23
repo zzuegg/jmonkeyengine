@@ -170,6 +170,7 @@ class Monkey:
                          np.interp(np.linspace(0, 1, len(self.tail_curve)), np.linspace(0, 1, len(self.tail_r)) if len(self.tail_r) != 5 else [0, .15, .75, .92, 1],
                                    self.tail_r)) if self.has_tail else sphere(J["tail1"] + (0, 0, .03), .01)
         extra = []
+        tuft = self.tail
         if self.cuff_locks:
             rng = np.random.default_rng(11)
             axis = J["hand_L"] - J["foreArm_L"]
@@ -183,8 +184,10 @@ class Monkey:
             tip = self.rig.tail_end
             back = (tip - self.tail_curve[-4]) / np.linalg.norm(tip - self.tail_curve[-4])
             side = np.cross(back, (1.0, 0, 0))
-            extra.append(union(*[lock(self.tail_curve[-4], tip + back * l + V(1, 0, 0) * x + side * y, .020 * self.rig.head)
-                                 for l, x, y in [(.05, 0, 0), (.030, .026, .006), (.030, -.026, .006), (.028, 0, .026), (.03, .004, -.022)]]))
+            tuft = union(*[lock(self.tail_curve[-4], tip + back * l + V(1, 0, 0) * x + side * y, .020 * self.rig.head)
+                                 for l, x, y in [(.05, 0, 0), (.030, .026, .006), (.030, -.026, .006), (.028, 0, .026), (.03, .004, -.022)]])
+            extra.append(tuft)
+        self.whole_tail = union(self.tail, tuft)
         extra += self.body_tufts()
         self.fur_body = smooth(.018, self.torso, self.arm_L, self.arm_R, self.leg_L, self.leg_R, self.tail, *extra)
 
@@ -457,7 +460,7 @@ class Monkey:
 
     def body_weights(self, p):
         rig, J = self.rig, self.J
-        d = np.stack([evaluate(g, p) for g in (self.torso, self.arm_L, self.arm_R, self.leg_L, self.leg_R, self.tail)], 1)
+        d = np.stack([evaluate(g, p) for g in (self.torso, self.arm_L, self.arm_R, self.leg_L, self.leg_R, self.whole_tail)], 1)
         inner = J["upperArm_L"][0] * .64
         d[:, 1] += .03 * (p[:, 0] < inner)
         d[:, 2] += .03 * (p[:, 0] > -inner)

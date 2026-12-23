@@ -189,19 +189,6 @@ def glowflower():
     m.save()
 
 
-def wings():
-    """Lantern Wings: two leaves, each turning around its own root. The view opens and flaps them."""
-    m = Model("Wings")
-    m.node("Wings")
-    for s, side in ((1, "L"), (-1, "R")):
-        m.node("Wing" + side, (s * .05, 0, 0), "Wings")
-        for far, width in (((s * .95, .22, -.12), .20), ((s * .66, -.10, -.30), .15)):
-            m.part("Wing" + side, leaf((0, 0, 0), far, width, .008, .05), tuple(min(0, c) - .22 for c in far), tuple(max(0, c) + .22 for c in far),
-                   .012, 700, material("#ffffff", .5, glow=("#ffa030", .30)),
-                   lambda p, n: linear("#ffe27a") * (1 - .6 * smoothstep(.2, .9, np.abs(p[:, 0]))[:, None]))
-    m.save()
-
-
 def skyring():
     """A wreath of leaves and small lights, of radius 1. The view scales it."""
     m = Model("SkyRing")
@@ -300,33 +287,6 @@ def metalcrate():
     rivets = [sphere([(h if i == k else (h - .07) * (a if i == (k + 1) % 3 else b)) * (s if i == k else 1) for i in range(3)], .035)
               for k in range(3) for s in (1, -1) for a in (1, -1) for b in (1, -1)]
     m.part("MetalCrate", union(*rivets), (-.8,) * 3, (.8,) * 3, .02, 1400, material("#dfe6ea", .3, 1))
-    m.save()
-
-
-def noseballoon():
-    """Jaime's nose, full of air. Its origin is where it grows from the face."""
-    m = Model("NoseBalloon")
-    m.node("NoseBalloon")
-    f = smooth(.12, ellipsoid((0, .02, .46), (.46, .44, .42)), cone((0, 0, -.02), (0, 0, .16), .07, .13))
-    f2 = cut(f, both(ellipsoid((.10, -.40, .52), (.05, .06, .07))), k=.03)
-    m.part("NoseBalloon", f2, (-.55, -.5, -.12), (.55, .55, .95), .025, 2600, material("#ffffff", .28),
-           lambda p, n: linear("#e0835e") * (1 - .25 * smoothstep(.1, .8, p[:, 2]))[:, None] + linear("#ffc09a") * (.25 * smoothstep(.1, .8, p[:, 2]))[:, None])
-    m.save()
-
-
-def acorncap():
-    """An acorn cap with two maple seed wings that spin."""
-    m = Model("AcornCap")
-    m.node("AcornCap")
-    scales = lambda p: .010 * np.sin(p[:, 1] * 55) * np.cos(np.arctan2(p[:, 0], p[:, 2]) * 14)
-    dome = ellipsoid((0, 0, 0), (.30, .22, .29))
-    m.part("AcornCap", lambda p: np.maximum(dome(p) + scales(p), -.02 - p[:, 1]), (-.36, -.06, -.36), (.36, .27, .36), .014, 1800, material("#7a4f28", .8))
-    m.part("AcornCap", torus((0, -.01, 0), .285, .03), (-.36, -.06, -.36), (.36, .05, .36), .014, 600, material("#94642f", .7))
-    m.part("AcornCap", cone((0, .2, 0), (0, .34, 0), .03, .022), (-.06, .15, -.06), (.06, .38, .06), .01, 120, material("#5a3a1c", .8))
-    m.node("Rotor", (0, .33, 0), "AcornCap")
-    for s in (1, -1):
-        far = (s * .62, .05, s * .04)
-        m.part("Rotor", leaf((0, 0, 0), far, .11, .008, .02), (min(0, far[0]) - .1, -.12, -.2), (max(0, far[0]) + .1, .2, .2), .012, 500, material("#c9d86a", .5))
     m.save()
 
 
@@ -549,6 +509,6 @@ def vine():
     m.save()
 
 
-ALL = dict(mango=mango, lantern=lantern, crab=crab, torch=torch, vine=vine, glowflower=glowflower, wings=wings, skyring=skyring, totem=totem, hookring=hookring, shell=shell, toucan=toucan, snapvine=snapvine, gadgets=gadgets, metalcrate=metalcrate, noseballoon=noseballoon, acorncap=acorncap, windchime=windchime)
+ALL = dict(mango=mango, lantern=lantern, crab=crab, torch=torch, vine=vine, glowflower=glowflower, skyring=skyring, totem=totem, hookring=hookring, shell=shell, toucan=toucan, snapvine=snapvine, gadgets=gadgets, metalcrate=metalcrate, windchime=windchime)
 for name in sys.argv[1:] or ALL:
     ALL[name]()

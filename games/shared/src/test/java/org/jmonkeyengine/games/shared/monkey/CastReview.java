@@ -46,7 +46,9 @@ import javax.imageio.ImageIO;
  *
  * A shot is {@code Name[+Name...]:clip:time:yaw:distance[:height][:options]}: the characters side by side, the time in
  * the clip as a fraction, the angle of the camera around them in degrees (0 is the front) and its distance and aim
- * height in metres. The option nofur shows the cheap version, vine adds a vine at the distance for climbing.
+ * height in metres. Options are separated by commas: nofur shows the cheap version, vine adds a vine at the distance for
+ * climbing, and Prop@place gives the character a prop, with the prop's own clip of the same name running along. A shot
+ * whose name is that of a prop shows it alone.
  */
 public final class CastReview extends SimpleApplication {
     /** The offscreen surface holds linear colors. */
@@ -67,6 +69,7 @@ public final class CastReview extends SimpleApplication {
     private boolean frames;
     private BufferedImage sheet;
     private Geometry vine;
+    private final List<Runnable> undo = new ArrayList<>();
     private int frame = -4;
 
     private CastReview() {
@@ -163,7 +166,14 @@ public final class CastReview extends SimpleApplication {
     private Node model(String name, boolean fur) {
         return models.computeIfAbsent(name + fur, k -> {
             Node n = new Node(name);
-            n.attachChild(Cast.load(assetManager).get(name).loadModel(assetManager));
+            Cast.Member member = Cast.load(assetManager).get(name);
+            if (member == null) {
+                Spatial prop = Prop.load(assetManager).get(name).loadModel(assetManager);
+                n.attachChild(prop);
+                n.setShadowMode(RenderQueue.ShadowMode.CastAndReceive);
+                return n;
+            }
+            n.attachChild(member.loadModel(assetManager));
             n.setShadowMode(RenderQueue.ShadowMode.CastAndReceive);
             if (fur) {
                 n.addControl(new Fur(assetManager, cam));
@@ -191,6 +201,13 @@ public final class CastReview extends SimpleApplication {
         }
     }
 
+    private static void show(AnimComposer c, String clip, float fraction) {
+        c.setGlobalSpeed(0);
+        ((BlendableAction) c.action(clip)).setTransitionLength(0);
+        c.setCurrentAction(clip);
+        c.setTime(AnimComposer.DEFAULT_LAYER, fraction * c.getAnimClip(clip).getLength() * .9999f);
+    }
+
     private void pose(String[] shot) {
         for (Node n : models.values()) {
             n.removeFromParent();
@@ -202,11 +219,27 @@ public final class CastReview extends SimpleApplication {
             Node n = model(name, !options.contains("nofur"));
             n.setLocalTranslation(-x * 1.25f, 0, 0);
             x++;
-            AnimComposer c = composer(n);
-            c.setGlobalSpeed(0);
-            ((BlendableAction) c.action(shot[1])).setTransitionLength(0);
-            c.setCurrentAction(shot[1]);
-            c.setTime(AnimComposer.DEFAULT_LAYER, Float.parseFloat(shot[2]) * c.getAnimClip(shot[1]).getLength() * .9999f);
+            for (Runnable r : undo) {
+                r.run();
+            }
+            undo.clear();
+            float fraction = Float.parseFloat(shot[2]);
+            if (composer(n) != null && composer(n).getAnimClip(shot[1]) != null) {
+                show(composer(n), shot[1], fraction);
+            }
+            for (String option : options.split(",")) {
+                String[] at = option.split("@");
+                if (at.length == 2) {
+                    Prop prop = Prop.load(assetManager).get(at[0]);
+                    Spatial s = prop.attach(assetManager, n, name, at[1]);
+                    s.setShadowMode(RenderQueue.ShadowMode.CastAndReceive);
+                    undo.add(() -> prop.detach(s, n));
+                    String clip = shot[1].substring(shot[1].lastIndexOf('_') + 1);
+                    if (composer(s) != null && composer(s).getAnimClip(clip) != null) {
+                        show(composer(s), clip, fraction);
+                    }
+                }
+            }
             rootNode.attachChild(n);
             vine.removeFromParent();
             if (options.contains("vine")) {

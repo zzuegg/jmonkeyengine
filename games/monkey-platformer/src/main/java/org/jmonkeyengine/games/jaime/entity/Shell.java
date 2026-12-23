@@ -24,6 +24,7 @@ public final class Shell extends Entity {
     private enum State { REST, HELD, SLIDE }
 
     public static final float HEIGHT = .42f;
+    private static final float HELD_HEIGHT = 1.18f;
     private static final float RADIUS = .40f;
     private static final float BOWL_SPEED = 13;
     private static final float RIDE_SPEED = 11;
@@ -88,10 +89,10 @@ public final class Shell extends Entity {
     }
 
     /** Puts it down in front of him, on top of whatever is there. In the air he drops it under his feet. */
-    public void putDown(Session session) {
+    public void putDown(Session session, boolean hop) {
         PlayerBody player = session.getPlayer();
         release(session, player.isGrounded() ? .85f : 0);
-        if (!player.isGrounded() && player.getVelocity().y < 0) {
+        if (hop && !player.isGrounded() && player.getVelocity().y < 0) {
             player.bounce(false);                              // a small extra hop, so that he lands on it
         }
         state = State.REST;
@@ -128,7 +129,7 @@ public final class Shell extends Entity {
         PlayerBody player = session.getPlayer();
         if (state == State.HELD) {
             Vector3f p = player.getPosition();
-            position.set(p.x, p.y + 1.22f, p.z);
+            position.set(p.x, p.y + HELD_HEIGHT, p.z);
             turn = player.getFacing();
             return;
         }
@@ -157,6 +158,10 @@ public final class Shell extends Entity {
         float sea = session.getLevel().getSeaLevel() - .16f;
         if (velocity.y <= 0 && world.ray(position.add(0, .45f, 0), DOWN, .5f - velocity.y * dt, hit) && hit.normal.y > .4f) {
             position.y += .45f - hit.distance;
+            if (state == State.REST) {
+                position.x += hit.mesh.getVelocity().x * dt;   // travels with a platform, or with the shell below it
+                position.z += hit.mesh.getVelocity().z * dt;
+            }
             // slopes push it
             velocity.x += hit.normal.x * 14 * dt * (state == State.SLIDE ? 1 : 0);
             velocity.z += hit.normal.z * 14 * dt * (state == State.SLIDE ? 1 : 0);
@@ -183,7 +188,8 @@ public final class Shell extends Entity {
         }
     }
 
-    private boolean isRidden(PlayerBody player) {
+    /** True while he stands on it. */
+    public boolean isRidden(PlayerBody player) {
         return player.isGrounded() && player.getGround() == collision;
     }
 
@@ -260,7 +266,7 @@ public final class Shell extends Entity {
     public void show(Session session, float alpha, float tpf) {
         if (state == State.HELD) {
             // stays with the picture of him, not with the simulation
-            node.setLocalTranslation(session.getView().getNode().getLocalTranslation().add(0, 1.22f, 0));
+            node.setLocalTranslation(session.getView().getNode().getLocalTranslation().add(0, HELD_HEIGHT, 0));
         } else {
             node.setLocalTranslation(new Vector3f().interpolateLocal(previous, position, alpha));
         }
@@ -278,7 +284,7 @@ public final class Shell extends Entity {
         if (held != null) {
             Move move = player.getMove();
             if (!session.isPlaying() || move == Move.HURT || move == Move.SWIM || move == Move.CLIMB || in.ability || in.crouch && !player.isGrounded()) {
-                held.putDown(session);
+                held.putDown(session, false);
                 return null;
             }
             if (in.attack) {
@@ -288,7 +294,7 @@ public final class Shell extends Entity {
             }
             if (in.interact) {
                 in.interact = false;
-                held.putDown(session);
+                held.putDown(session, true);
                 return null;
             }
             in.crouch = in.crouchHeld = false;

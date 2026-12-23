@@ -455,4 +455,44 @@ class PlayerBodyTest {
         }
         return body.getPosition().y;
     }
+
+    @Test
+    void hoveringCannotBeRepeatedToClimb() {
+        body.learn(Ability.ACORN_COPTER);
+        at(-20, 0, 0, 0);
+        in.ability = true;
+        step();
+        in.jump = in.jumpHeld = true;
+        for (int i = 0; i < 300; i++) {
+            in.jumpHeld = i % 30 != 29;
+            step();
+        }
+        assertTrue(highest < 3.2f, "highest " + highest);
+    }
+
+    @Test
+    void aHitEndsTheRush() {
+        body.learn(Ability.STRIPE_RUSH);
+        at(-20, 0, -20, 0);
+        in.moveY = 1;
+        in.ability = in.abilityHeld = true;
+        run(20);
+        assertEquals(Move.RUSH, body.getMove());
+        body.hurt(body.getPosition().add(0, 0, 1));
+        seen.clear();
+        run(60);
+        assertFalse(seen.contains(Move.RUSH), state());
+    }
+
+    @Test
+    void balloonStartsUnderWater() {
+        body.learn(Ability.NOSE_BALLOON);
+        body.setSeaLevel(4);
+        at(-20, 3, 0, 0);
+        body.getPosition().y = 2.4f;
+        in.ability = in.abilityHeld = true;
+        run(60);
+        assertEquals(Move.BALLOON, body.getMove());
+        assertTrue(body.getPosition().y > 4.5f, state());
+    }
 }
