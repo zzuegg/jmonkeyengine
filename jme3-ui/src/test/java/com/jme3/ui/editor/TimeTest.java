@@ -35,7 +35,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.jme3.asset.DesktopAssetManager;
 import com.jme3.input.KeyInput;
 import com.jme3.math.ColorRGBA;
 import com.jme3.ui.TestPanel;
@@ -56,7 +55,7 @@ public class TimeTest {
     /** Makes a panel. */
     @BeforeEach
     public void setUp() {
-        panel = new TestPanel(new DesktopAssetManager(true), 800, 400);
+        panel = new TestPanel(TestPanel.ASSETS, 800, 400);
     }
 
     @Test
