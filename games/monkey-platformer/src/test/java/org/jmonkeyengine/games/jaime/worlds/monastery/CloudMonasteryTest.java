@@ -7,11 +7,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.jme3.bounding.BoundingBox;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
+import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Geometry;
+import com.jme3.scene.Node;
 import com.jme3.util.TempVars;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import org.jmonkeyengine.games.jaime.HeadlessRun;
@@ -99,6 +102,22 @@ class CloudMonasteryTest {
         assertEquals(5, level.getMarkers().stream().filter(m -> m.kind().equals("chime")).count());
         long mangoes = level.getMarkers().stream().filter(m -> m.kind().equals("mango")).count();
         assertTrue(mangoes >= 110, () -> "only " + mangoes + " mangoes");
+    }
+
+    @Test
+    void theStormKeepsTheGlowOfItsEyes() {
+        Node storm = Looks.model(session, "Storm");
+        List<ColorRGBA> before = glows(storm);
+        assertFalse(before.isEmpty());
+        Looks.glow(storm, 1);
+        assertTrue(glows(storm).size() > before.size(), "the cloud does not flash");
+        Looks.glow(storm, 0);
+        assertEquals(before, glows(storm));
+    }
+
+    private static List<ColorRGBA> glows(Node model) {
+        return model.descendantMatches(Geometry.class).stream()
+                .map(g -> g.getMaterial().<ColorRGBA>getParamValue("Emissive")).filter(Objects::nonNull).toList();
     }
 
     /** With more lights an object is drawn in a second pass, which the shadows of the sun do not support. */
