@@ -673,5 +673,6 @@ void main(){
                     DiffuseSum * diffuseColor  * light.x +
                     SpecularSum * specularColor * light.y;
 
-    //gl_FragColor.a = alpha;
+    // The colors of lights hold their type in alpha.
+    gl_FragColor.a = diffuseColor.a;
 }
