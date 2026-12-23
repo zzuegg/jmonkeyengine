@@ -162,8 +162,8 @@ final class TileView {
                 float since = tile.sinceBeat(beat);
                 float before = tile.isOn(beat) ? 0f : tile.untilChange(beat);
                 // Bright as long as a hit counts, growing before that.
-                float light = tile.isOn(beat) ? 1f : 0.35f * FastMath.clamp(1f - before, 0f, 1f);
-                material.setFloat("EmissiveIntensity", 2.4f * light);
+                float light = tile.isOn(beat) ? 1f : 0.2f * FastMath.clamp(1f - before, 0f, 1f);
+                material.setFloat("EmissiveIntensity", 2f * light);
                 skin.setLocalScale(1f, 1f + 1.6f * FastMath.exp(-3.5f * since) * FastMath.cos(since * 22f), 1f);
                 break;
             default:

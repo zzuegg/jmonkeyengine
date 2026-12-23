@@ -666,6 +666,10 @@ public final class Track {
     /** @return where a kart lost at a distance goes on: with room for a run-up if a gap follows */
     public float rescuePoint(float distance) {
         float room = 0f;
+        // Back to the edge, for a place in the middle of a gap.
+        while (isGap(distance + room)) {
+            room -= 1f;
+        }
         while (!isGap(distance + room)) {
             room += 1f;
             if (room > RUN_UP) {
@@ -673,7 +677,7 @@ public final class Track {
             }
         }
         // Not so far back that an earlier gap comes in between.
-        float back = room;
+        float back = Math.max(room, 1f);
         while (back < RUN_UP && !isGap(distance + room - back - LANDING)) {
             back += 1f;
         }
