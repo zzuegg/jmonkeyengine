@@ -30,22 +30,6 @@ SamplerCube g_PrefEnvMap3;
 uniform float4 g_AmbientLightColor;
 #endif
 
-/**
- * The properties of a surface that decide how it reflects its environment.
- */
-public struct ProbeSurface {
-    public float3 position;
-    public float3 viewDirection;
-    public float3 normal;
-    /** The normal without a normal map. */
-    public float3 geometryNormal;
-    public float normalDotView;
-    public float roughness;
-    public float3 diffuseColor;
-    public float3 specularColor;
-    public float occlusion;
-}
-
 float3x3 inverse(float3x3 m) {
     float3 a = cross(m[1], m[2]);
     float3 b = cross(m[2], m[0]);
@@ -129,73 +113,137 @@ float3 sphericalHarmonics(float3 n, float3 coefficients[9]) {
 }
 
 /**
- * Computes the light that a surface reflects from the environment of a probe.
+ * The light that arrives at a point from its environment. Between several
+ * probes it changes smoothly.
+ *
+ *     Environment environment = Environment(position, geometryNormal);
+ *     color = environment.getDiffuse(normal) * diffuseColor
+ *             + environment.getReflection(viewDirection, normal, roughness)
+ *                     * environmentBrdf(specularColor, roughness, normalDotView);
  */
-float3 reflectProbe(ProbeSurface surface, Probe probe, float3 coefficients[9],
-        SamplerCube environment) {
-    if (!probe.isEnabled) {
-        return 0.0;
-    }
-    float3 diffuse = sphericalHarmonics(surface.normal, coefficients) * surface.diffuseColor;
-
-    float3 direction = probe.correctParallax(surface.position,
-            reflect(-surface.viewDirection, surface.normal));
-    float roughness = saturate(surface.roughness);
-    float3 dominant = dominantReflection(surface.normal, direction, roughness * roughness);
-    // The mip maps are baked for the square of their relative level.
-    float level = sqrt(roughness) * max(probe.mipMapCount - 1.0, 0.0);
-    float3 specular = environment.SampleLevel(dominant, level).rgb
-            * environmentBrdf(surface.specularColor, roughness, saturate(surface.normalDotView));
-
-#ifdef HORIZON_FADE
-    // See http://marmosetco.tumblr.com/post/81245981087
-    float horizon = saturate(1.0 + (1.0 - surface.roughness)
-            * dot(direction, surface.geometryNormal));
-    specular *= horizon * horizon;
-#endif
-
-    float occlusion = saturate(surface.occlusion);
-    return diffuse * occlusion + specular
-            * specularOcclusion(occlusion, surface.roughness, surface.normalDotView);
-}
-
-/**
- * Computes the light that a surface reflects from its environment. Between
- * several probes it changes smoothly.
- */
-public float3 reflectEnvironment(ProbeSurface surface) {
-    float3 result = 0.0;
+public struct Environment {
+    float3 position;
+    float3 geometryNormal;
 #if NB_PROBES >= 1
-    Probe probe1 = Probe(g_LightProbeData);
-    float3 color1 = reflectProbe(surface, probe1, g_ShCoeffs, g_PrefEnvMap);
-#if NB_PROBES == 1
-    result = color1;
-#else
-    Probe probe2 = Probe(g_LightProbeData2);
-    float3 color2 = reflectProbe(surface, probe2, g_ShCoeffs2, g_PrefEnvMap2);
-    float3 distances = float3(probe1.getDistance(surface.position),
-            probe2.getDistance(surface.position), 0.0);
-    float3 color3 = 0.0;
-    float3 used = float3(1.0, 1.0, 0.0);
+    Probe probe1;
+#endif
+#if NB_PROBES >= 2
+    Probe probe2;
+    /** How much each probe adds. */
+    float3 weights;
+#endif
 #if NB_PROBES >= 3
-    Probe probe3 = Probe(g_LightProbeData3);
-    color3 = reflectProbe(surface, probe3, g_ShCoeffs3, g_PrefEnvMap3);
-    distances.z = probe3.getDistance(surface.position);
-    used.z = 1.0;
+    Probe probe3;
 #endif
 
-    float3 inside = max(1.0 - distances, 0.0) * used;
-    float distanceSum = max(dot(distances, used), 1e-4);
-    float insideSum = max(dot(inside, 1.0), 1e-4);
-    float3 weights = (1.0 - distances / distanceSum) / (NB_PROBES - 1) * (inside / insideSum);
-    float weightSum = dot(weights, 1.0);
-    weights = weightSum > 1e-4 ? weights / weightSum : used / NB_PROBES;
-    weights = saturate(weights);
-    result = color1 * weights.x + color2 * weights.y + color3 * weights.z;
+    /**
+     * @param geometryNormal the normal without a normal map
+     */
+    public __init(float3 position, float3 geometryNormal) {
+        this.position = position;
+        this.geometryNormal = geometryNormal;
+#if NB_PROBES >= 1
+        probe1 = Probe(g_LightProbeData);
+#endif
+#if NB_PROBES >= 2
+        probe2 = Probe(g_LightProbeData2);
+        float3 distances = float3(probe1.getDistance(position), probe2.getDistance(position), 0.0);
+        float3 used = float3(1.0, 1.0, 0.0);
+#if NB_PROBES >= 3
+        probe3 = Probe(g_LightProbeData3);
+        distances.z = probe3.getDistance(position);
+        used.z = 1.0;
+#endif
+        float3 inside = max(1.0 - distances, 0.0) * used;
+        float distanceSum = max(dot(distances, used), 1e-4);
+        float insideSum = max(dot(inside, 1.0), 1e-4);
+        weights = (1.0 - distances / distanceSum) / (NB_PROBES - 1) * (inside / insideSum);
+        float weightSum = dot(weights, 1.0);
+        weights = weightSum > 1e-4 ? weights / weightSum : used / NB_PROBES;
+        weights = saturate(weights);
+#endif
+    }
+
+    float3 combine(float3 value1, float3 value2, float3 value3) {
+        float3 result = value1;
+#if NB_PROBES >= 2
+        result = value1 * weights.x + value2 * weights.y + value3 * weights.z;
 #endif
 #ifdef USE_AMBIENT_LIGHT
-    result *= g_AmbientLightColor.rgb;
+        result *= g_AmbientLightColor.rgb;
 #endif
+        return result;
+    }
+
+    /**
+     * Returns the light that a white surface with this normal reflects evenly.
+     */
+    public float3 getDiffuse(float3 normal) {
+        float3 value1 = 0.0;
+        float3 value2 = 0.0;
+        float3 value3 = 0.0;
+#if NB_PROBES >= 1
+        value1 = probe1.isEnabled ? sphericalHarmonics(normal, g_ShCoeffs) : 0.0;
 #endif
-    return result;
+#if NB_PROBES >= 2
+        value2 = probe2.isEnabled ? sphericalHarmonics(normal, g_ShCoeffs2) : 0.0;
+#endif
+#if NB_PROBES >= 3
+        value3 = probe3.isEnabled ? sphericalHarmonics(normal, g_ShCoeffs3) : 0.0;
+#endif
+        return combine(value1, value2, value3);
+    }
+
+    /**
+     * Returns the light that a mirror with this roughness reflects.
+     */
+    public float3 getReflection(float3 viewDirection, float3 normal, float roughness) {
+        return getLight(reflect(-viewDirection, normal), normal, roughness, true);
+    }
+
+    /**
+     * Returns the light that arrives from a direction, blurred as much as
+     * reflections with this roughness are.
+     */
+    public float3 getLightFrom(float3 direction, float roughness) {
+        return getLight(direction, direction, roughness, false);
+    }
+
+    float3 getLight(float3 direction, float3 normal, float roughness, bool isReflection) {
+        float3 value1 = 0.0;
+        float3 value2 = 0.0;
+        float3 value3 = 0.0;
+#if NB_PROBES >= 1
+        value1 = getLight(probe1, g_PrefEnvMap, direction, normal, roughness, isReflection);
+#endif
+#if NB_PROBES >= 2
+        value2 = getLight(probe2, g_PrefEnvMap2, direction, normal, roughness, isReflection);
+#endif
+#if NB_PROBES >= 3
+        value3 = getLight(probe3, g_PrefEnvMap3, direction, normal, roughness, isReflection);
+#endif
+        return combine(value1, value2, value3);
+    }
+
+    float3 getLight(Probe probe, SamplerCube map, float3 direction, float3 normal,
+            float roughness, bool isReflection) {
+        if (!probe.isEnabled) {
+            return 0.0;
+        }
+        roughness = saturate(roughness);
+        float3 corrected = probe.correctParallax(position, direction);
+        float3 dominant = isReflection
+                ? dominantReflection(normal, corrected, roughness * roughness) : corrected;
+        // The mip maps are baked for the square of their relative level.
+        float level = sqrt(roughness) * max(probe.mipMapCount - 1.0, 0.0);
+        float3 light = map.SampleLevel(dominant, level).rgb;
+#ifdef HORIZON_FADE
+        if (isReflection) {
+            // See http://marmosetco.tumblr.com/post/81245981087
+            float horizon = saturate(1.0 + (1.0 - roughness) * dot(corrected, geometryNormal));
+            light *= horizon * horizon;
+        }
+#endif
+        return light;
+    }
 }

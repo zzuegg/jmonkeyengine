@@ -1,0 +1,84 @@
+/* The look of the menus. It goes on top of the default style sheet of the toolkit. */
+root {
+    --surface: rgba(18, 32, 22, 0.93);
+    --surface-raised: #2f4a30;
+    --surface-sunken: rgba(8, 16, 10, 0.6);
+    --line: #56754a;
+    --text: #fff5db;
+    --text-dim: #c9d2ae;
+    --accent: #ffc83d;
+    --accent-hover: #ffd96e;
+    --accent-pressed: #e0a41c;
+    --on-accent: #3a1c06;
+    --radius: 16px;
+
+    font: "Interface/Fonts/LilitaOne-Regular.ttf";
+    font-size: 20px;
+}
+
+button {
+    font: "Interface/Fonts/LilitaOne-Regular.ttf";
+    font-size: 24px;
+    padding: 12px 26px;
+    border: 3px var(--line);
+    box-shadow: 0 4px 0 rgba(0, 0, 0, 0.4);
+    &:hover { background: #3d5f3c; border-color: var(--accent); }
+    &:pressed { background: #26401f; }
+    &:focus-visible { border-color: var(--accent); scale: 1.05; box-shadow: 0 0 0 3px rgba(255, 200, 61, 0.45), 0 6px 18px rgba(0, 0, 0, 0.45); }
+    &.primary { border-color: #fff0b8; }
+}
+
+#screen .page { position: absolute; left: 0; top: 0; right: 0; bottom: 0; padding: 40px 56px; pointer-events: none; }
+.page button, .page slider, .page .panel { pointer-events: auto; }
+
+.panel {
+    background: var(--surface);
+    border: 3px var(--line);
+    border-radius: 24px;
+    padding: 18px 26px;
+    gap: 11px;
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+}
+.shade { background: rgba(6, 12, 8, 0.45); align-items: center; justify-content: center; }
+.heading { font-size: 40px; color: var(--accent); text-outline-width: 2; text-outline-color: #3a1c06;
+    text-shadow: 0 4px 0 rgba(30, 12, 2, 0.75); }
+.small { font-size: 17px; color: var(--text-dim); }
+.wrap { white-space: normal; }
+
+/* ------------------------------------------------------------------ title */
+.title-page { justify-content: space-between; }
+.logo { font-size: 128px; line-height: 0.86; color: var(--accent); letter-spacing: 0;
+    text-outline-width: 5; text-outline-color: #4a1d05; text-shadow: 0 9px 0 rgba(48, 18, 3, 0.85); }
+.logo.second { color: #ff7a2e; margin: 0 0 0 74px; }
+.choices { gap: 14px; width: 330px; }
+.choices button { font-size: 30px; justify-content: start; }
+
+/* ---------------------------------------------------------------- drivers */
+.drivers { grid-columns: 118px 118px 118px; gap: 12px; }
+button.driver { flex-direction: column; padding: 5px 5px 7px; gap: 3px; font-size: 16px; border-radius: 18px;
+    &:checked { background: var(--accent); border-color: #fff0b8; color: var(--on-accent); } }
+.portrait { size: 102px 92px; border-radius: 12px; image-fit: cover; }
+.stat { flex-direction: row; align-items: center; gap: 12px; }
+.stat label { width: 120px; }
+.stat progress { width: 210px; height: 14px; border-radius: 7px; background: var(--surface-sunken); }
+.stat progress bar { border-radius: 7px; background: linear-gradient(90deg, #ff8a2e, #ffd84f); transition: width 0.25s ease-out; }
+.ability { color: #ffb14a; font-size: 26px; }
+
+/* ----------------------------------------------------------------- tracks */
+.tracks { gap: 10px; width: 330px; }
+.tracks button { justify-content: start; &:checked { background: var(--accent); color: var(--on-accent); border-color: #fff0b8; } }
+track-map { size: 230px 190px; }
+.record { flex-direction: row; justify-content: space-between; gap: 30px; }
+.segments { flex-direction: row; gap: 8px; }
+.segments button { font-size: 20px; padding: 8px 16px; &:checked { background: var(--accent); color: var(--on-accent); border-color: #fff0b8; } }
+
+/* ---------------------------------------------------------------- results */
+.line { flex-direction: row; gap: 18px; width: 520px; padding: 6px 14px; border-radius: 12px; font-size: 25px; }
+.line .rank { width: 36px; text-align: end; }
+.line .name { flex: 1; }
+.line.player { background: rgba(255, 200, 61, 0.22); color: var(--accent); }
+
+.setting { flex-direction: row; align-items: center; gap: 20px; }
+.setting label { width: 150px; }
+.setting slider { width: 260px; }
+.loading { align-items: end; justify-content: end; background: #14241a; }

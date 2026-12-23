@@ -33,16 +33,14 @@ package com.jme3.post.technique;
 
 import com.jme3.asset.AssetManager;
 import com.jme3.material.Material;
-import com.jme3.math.Matrix4f;
-import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameHistory;
 import com.jme3.renderer.framegraph.FrameKeys;
-import com.jme3.renderer.framegraph.FramePass;
 import com.jme3.renderer.framegraph.FrameTexture;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.TextureDesc;
+import com.jme3.renderer.framegraph.technique.MotionVectors;
 import com.jme3.texture.Image.Format;
 
 /**
@@ -74,23 +72,9 @@ public final class Denoiser {
 
     private final String name;
     private final int maxFrames;
+    private final MotionVectors motion = new MotionVectors();
     private Material temporal;
     private Material filter;
-
-    /** The camera of the previous frame, for one view port. */
-    private static final class PreviousCamera {
-        final Matrix4f viewProjection = new Matrix4f();
-        final Vector3f location = new Vector3f();
-        final Vector3f direction = new Vector3f();
-        long frame = -2;
-
-        void set(Camera camera, long currentFrame) {
-            viewProjection.set(camera.getViewProjectionMatrix());
-            location.set(camera.getLocation());
-            camera.getDirection(direction);
-            frame = currentFrame;
-        }
-    }
 
     /**
      * Creates a denoiser.
@@ -114,6 +98,7 @@ public final class Denoiser {
      * @param assetManager the asset manager (not null)
      */
     public void initialize(AssetManager assetManager) {
+        motion.initialize(assetManager);
         temporal = new Material(assetManager, "Common/MatDefs/Denoise/Temporal.j3md");
         temporal.setFloat("MaxLength", maxFrames - 1);
         filter = new Material(assetManager, "Common/MatDefs/Denoise/Filter.j3md");
@@ -130,8 +115,8 @@ public final class Denoiser {
     }
 
     /**
-     * Adds the passes. Needs {@link FrameKeys#SCENE_DEPTH}, and uses
-     * {@link FrameKeys#VELOCITY} if it exists.
+     * Adds the passes. Needs {@link FrameKeys#SCENE_DEPTH}. Adds
+     * {@link FrameKeys#VELOCITY} if it doesn't exist yet.
      *
      * @param builder the builder (not null)
      * @param noisy the values to smooth (not null)
@@ -145,18 +130,16 @@ public final class Denoiser {
         builder.addPass(name + " settings").keep().execute(context -> update(context, previous,
                 context.isHistoryValid(average) && context.isHistoryValid(surface)));
 
-        FramePass pass = builder.addPass(name + " average").write(average.current()).write(length.current())
+        FrameTexture velocity = motion.build(builder);
+        builder.addPass(name + " average").write(average.current()).write(length.current())
                 .fullscreen(temporal)
                 .texture("Signal", noisy)
                 .texture("Surface", surface.current())
                 .texture("PreviousSurface", surface.previous())
                 .texture("PreviousSignal", average.previous())
                 .texture("PreviousLength", length.previous())
+                .texture("Velocity", velocity)
                 .texture("Depth", builder.get(FrameKeys.SCENE_DEPTH));
-        FrameTexture velocity = builder.find(FrameKeys.VELOCITY);
-        if (velocity != null) {
-            pass.texture("Velocity", velocity);
-        }
 
         FrameTexture result = average.current();
         for (int i = 0; i < FILTER_PASSES; i++) {
@@ -171,18 +154,27 @@ public final class Denoiser {
         return result;
     }
 
+    /**
+     * Frees what {@link #initialize(AssetManager)} created. Call it when the technique is
+     * cleaned up.
+     */
+    public void cleanup() {
+        motion.cleanup();
+    }
+
     private void update(PassContext context, PreviousCamera previous, boolean historyValid) {
         Camera camera = context.getCamera();
+        Camera original = context.getViewPort().getCamera();
         boolean valid = historyValid && previous.frame == context.getFrame() - 1;
         if (!valid) {
-            previous.set(camera, context.getFrame());
+            previous.set(camera, original, context.getFrame());
         }
         temporal.setMatrix4("InverseViewProjection", camera.getViewProjectionMatrix().invert());
-        temporal.setMatrix4("PreviousViewProjection", previous.viewProjection.clone());
         temporal.setVector3("PreviousLocation", previous.location.clone());
         temporal.setVector3("PreviousForward", previous.direction.clone());
         temporal.setBoolean("HistoryValid", valid);
-        previous.set(camera, context.getFrame());
+        temporal.setVector2("JitterChange", previous.getJitterChange(camera, original));
+        previous.set(camera, original, context.getFrame());
 
         float height = (camera.getFrustumTop() - camera.getFrustumBottom()) / camera.getFrustumNear();
         filter.setFloat("PixelSize", height / camera.getHeight());

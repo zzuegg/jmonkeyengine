@@ -26,7 +26,7 @@ Output traceFragment(FullscreenVaryings input) {
     if (surface.exists) {
         float3 direction = sampleHemisphere(surface.normal, blueNoise(m_BlueNoise, pixel, m_Frame, 0));
         RayHit hit = traceNearest(m_Scene, VISIBLE, surface.position + surface.normal * surface.bias,
-                direction, m_Radius);
+                direction, m_Radius, surface.pixelSize);
         if (hit.found) {
             // Fades out, so that nothing appears suddenly when it gets into the radius. The same
             // curve as in the technique without rays.

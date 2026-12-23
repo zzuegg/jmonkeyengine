@@ -1,0 +1,88 @@
+# Canopy Kart
+
+A racing game for the monkeys of the Lantern Isles, who also star in "Jaime and the Lost Lanterns". Every year after the lantern
+festival they race for the Golden Mango, and every year Baron Mandrill has a plan for it. All names, places, music and art are our
+own.
+
+The rule for every feature: it must change what the player decides, not only how the screen looks.
+
+## The lantern on every kart
+
+A paper lantern hangs from the back of each kart. It fills when the driver does something well or bold:
+
+| Source | Share of the lantern |
+| --- | --- |
+| Drift boost, by level | 15, 30, 45 % |
+| Mango picked up from the road | 9 % |
+| Passing close by a hazard or a kart at speed | 12 % |
+| Landing a jump with a boost | 12 % |
+| Item box | 6 % |
+| Being hit | 30 % |
+
+A full lantern glows, which rivals can see too, and gives one use of the driver's own ability. So skill earns abilities, while luck
+gives items. The two are on separate buttons.
+
+## Drivers and abilities
+
+The abilities are the same as in the platformer, seen from the driver's seat.
+
+| Driver | Ability | In a race | The trade-off |
+| --- | --- | --- | --- |
+| Jaime | Lantern Wings | 3.5 s of flight above peels, hazards and gaps, and over the shoulder without slowing | Steers wide, and a landing off the road costs time |
+| Gogo | Chest Drum | A shockwave pushes away karts and clears coconuts, peels and hazards within 14 m | Helps only in a crowd |
+| Pip | Acorn Copter | 4 s of hovering at knee height: grass, sand, water and ice do not matter | No drifting while hovering |
+| Nana Orang | Quick Fix | Puts a boost ramp on the road that stays for 15 s | Rivals can use it as well, but for them it gives half |
+| Kiki | Tail Hook | Hooks the kart ahead, up to 40 m away, and slings past it | Needs somebody in front |
+| Lulu | Nose Balloon | 4 s of being big and bouncy: throws back whatever hits, and floats over drops | Slower in bends |
+| Dash | Stripe Rush | 3 s of sprint that can also run along the barriers | Everyone behind gets the slipstream |
+| Baron Mandrill | Hat Trick | Trades places with the kart ahead, up to 45 m away | Also trades speed and direction |
+| Bandit | Snatch | Takes the item of the nearest kart within 20 m | Useless when nobody holds one |
+
+## Items
+
+The basic set is banana peel, coconut, chili, leaf shield, parrot and thunder drum. The items of our own:
+
+- **Ticking parcel.** A toucan delivers a parcel to the leader. Whoever holds it passes it on by touching another kart. It bursts
+  after 12 seconds, so the leader wants company and the others want distance.
+- **Echo mask.** A solid copy of the kart repeats the last 5 seconds of its driving, on the line that was just driven. A good line
+  becomes a road block for those behind.
+- **Sticky gum.** Ties the kart to the one ahead for 5 seconds. Both share every boost and every spin.
+- **Rhino charge.** For the last places: the kart becomes a rhino that pushes everyone aside.
+
+## Tracks
+
+Each track has one idea that no other track uses, and it changes the race from lap to lap.
+
+| # | Track | Its idea |
+| --- | --- | --- |
+| 1 | Lagoon Loop | **Tide.** The sea falls every lap. On lap 2 a sandbar appears, on lap 3 a road through a sunken ruin |
+| 2 | Canopy Switchyard | **Points.** Gongs hang over the forks. Driving through one switches the bridge for everybody behind |
+| 3 | Drum Temple | **Beat.** Tiles, totems and boost pads move with the music, which gets faster on the last lap |
+| 4 | Clockwork Carnival | **Turning ground.** The road crosses a carousel and the teeth of a giant gear, and the direction to leave it changes |
+| 5 | Frostcap Run | **Tracks in snow.** Karts press ruts that are fast to follow, and snowballs grow until they block the road |
+| 6 | Ember Caldera | **Rising lava.** A spiral climbs one level per lap, and the last lap leaves by geyser |
+| 7 | Cloud Monastery | **Wind.** Bells show which way the wind blows next: with it the long way is the fast one |
+| 8 | Baron's Big Top | **Cheating.** Before each lap the Baron changes one rule, shown by a card: mirrored road, low gravity, no brakes |
+
+Tracks 1 to 4 are the Mango Cup, 5 to 8 the Mandrill Cup.
+
+Creatures from the platformer live on the tracks: coconut crabs cross the road sideways, drum totems stomp in rhythm, toucan bombers
+drop gourds, snapvines reach over the shoulder, and bandit macaques steal mangoes from anyone who drives past slowly.
+
+## Modes
+
+- **Cup:** four races with points against seven rivals, on three levels of difficulty.
+- **Time trial:** against the clock and the ghost of the best run.
+- **Mango Heist:** one golden mango, two teams. The carrier is slow and cannot use items, so the pack has to protect it. Points come
+  from bringing it over the line.
+- **Meddler:** after each lap the last driver picks how the track changes for everyone, from three cards.
+- **Split screen** for two to four players in every mode.
+
+## Build order
+
+1. First track, karts, basic items. *Done.*
+2. The cast at the wheel, the lantern and all nine abilities, with computer drivers that use them.
+3. Tide and creatures on Lagoon Loop. Menus, driver choice, time trial.
+4. Drum Temple, Canopy Switchyard and Clockwork Carnival, then the Mango Cup.
+5. The new items, Mango Heist and split screen.
+6. The Mandrill Cup and Meddler.

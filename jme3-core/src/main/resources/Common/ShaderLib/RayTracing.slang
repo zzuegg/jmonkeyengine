@@ -4,8 +4,18 @@
  * material definition as "AccelerationStructure Scene", and in the shader as
  *
  *     uniform RaytracingAccelerationStructure m_Scene;
+ *
+ * With the define HAS_HIT_SURFACES, rays go through the holes that materials cut with an alpha
+ * threshold. RayTracingWorld.apply() describes what the material definition needs for it.
  */
 module RayTracing;
+
+#ifdef HAS_HIT_SURFACES
+import Common.ShaderLib.HitSurfaces;
+#define OPAQUE_FLAG RAY_FLAG_NONE
+#else
+#define OPAQUE_FLAG RAY_FLAG_FORCE_OPAQUE
+#endif
 
 /** The mask bits that RayTracingWorld gives to instances. */
 public static const uint CASTS_SHADOW = 1;
@@ -21,37 +31,60 @@ public struct RayHit {
     public uint triangle;
     public float2 barycentrics;
     public bool isFront;
+    /** From the space of the mesh to the world. */
+    public float3x4 objectToWorld;
+    public float3x4 worldToObject;
+}
+
+/** Follows a ray to its end. */
+void trace<let flags : uint>(inout RayQuery<flags> query, float width) {
+#ifdef HAS_HIT_SURFACES
+    while (query.Proceed()) {
+        if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE
+                && !isHole(query.CandidateInstanceID(), query.CandidatePrimitiveIndex(),
+                        query.CandidateTriangleBarycentrics(),
+                        width * length(query.CandidateObjectRayDirection()))) {
+            query.CommitNonOpaqueTriangleHit();
+        }
+    }
+#else
+    query.Proceed();
+#endif
 }
 
 /**
  * Tests whether something is between two points. Faster than finding the nearest hit.
+ *
+ * @param width the width of the ray, for choosing the mipmap level of textures with holes
  */
 public bool isBlocked(RaytracingAccelerationStructure scene, uint mask, float3 origin,
-        float3 direction, float maxDistance) {
+        float3 direction, float maxDistance, float width = 0) {
     RayDesc ray;
     ray.Origin = origin;
     ray.Direction = direction;
     ray.TMin = 0;
     ray.TMax = maxDistance;
-    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_FORCE_OPAQUE> query;
+    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | OPAQUE_FLAG> query;
     query.TraceRayInline(scene, RAY_FLAG_NONE, mask, ray);
-    query.Proceed();
+    trace(query, width);
     return query.CommittedStatus() != COMMITTED_NOTHING;
 }
 
 /**
  * Finds the nearest hit.
+ *
+ * @param width the width of the ray, for choosing the mipmap level of textures with holes
  */
 public RayHit traceNearest(RaytracingAccelerationStructure scene, uint mask, float3 origin,
-        float3 direction, float maxDistance) {
+        float3 direction, float maxDistance, float width = 0) {
     RayDesc ray;
     ray.Origin = origin;
     ray.Direction = direction;
     ray.TMin = 0;
     ray.TMax = maxDistance;
-    RayQuery<RAY_FLAG_FORCE_OPAQUE> query;
+    RayQuery<OPAQUE_FLAG> query;
     query.TraceRayInline(scene, RAY_FLAG_NONE, mask, ray);
-    query.Proceed();
+    trace(query, width);
     RayHit hit = {};
     if (query.CommittedStatus() != COMMITTED_NOTHING) {
         hit.found = true;
@@ -60,6 +93,8 @@ public RayHit traceNearest(RaytracingAccelerationStructure scene, uint mask, flo
         hit.triangle = query.CommittedPrimitiveIndex();
         hit.barycentrics = query.CommittedTriangleBarycentrics();
         hit.isFront = query.CommittedTriangleFrontFace();
+        hit.objectToWorld = query.CommittedObjectToWorld3x4();
+        hit.worldToObject = query.CommittedWorldToObject3x4();
     }
     return hit;
 }

@@ -6,12 +6,12 @@ module Surface;
 
 import Common.ShaderLib.RayTracing;
 
-Sampler2D m_Depth;
+public Sampler2D m_Depth;
 #ifdef HAS_NORMALS
-Sampler2D m_Normals;
+public Sampler2D m_Normals;
 #endif
 uniform float4x4 m_InverseViewProjection;
-uniform float3 m_CameraLocation;
+public uniform float3 m_CameraLocation;
 uniform float3 m_CameraForward;
 
 public struct Surface {
@@ -20,13 +20,18 @@ public struct Surface {
     public float3 position;
     /** The normal of the flat triangle. */
     public float3 normal;
+    /** The normal of the G-buffer if there is one, with the details of normal maps. */
+    public float3 shadingNormal;
     /** How far rays have to start from the surface to not hit it. */
     public float bias;
+    /** The width of a pixel at this distance. */
+    public float pixelSize;
     /** For the denoiser: distance from the camera plane, 0 for the sky, and the packed normal. */
     public float4 packed;
 }
 
-float3 getPosition(int2 pixel, float2 size, float depth) {
+/** Returns the point that a depth value of a pixel stands for. */
+public float3 getPosition(int2 pixel, float2 size, float depth) {
     float4 clip = float4((float2(pixel) + 0.5) / size * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
     float4 world = mul(m_InverseViewProjection, clip);
     return world.xyz / world.w;
@@ -69,18 +74,20 @@ public Surface getSurface(int2 pixel) {
     if (dot(normal, toCamera) < 0.0) {
         normal = -normal;
     }
+    surface.shadingNormal = normal;
 #ifdef HAS_NORMALS
     // The depth gives the normals of the flat triangles, which suit rays best, but it can't
     // tell where a surface is only one pixel wide.
-    float3 shadingNormal = unpackNormal(m_Normals.Load(int3(pixel, 0)).rg);
-    if (dot(normal, shadingNormal) < 0.5) {
-        normal = shadingNormal;
+    surface.shadingNormal = unpackNormal(m_Normals.Load(int3(pixel, 0)).rg);
+    if (dot(normal, surface.shadingNormal) < 0.5) {
+        normal = surface.shadingNormal;
     }
 #endif
     surface.exists = true;
     surface.position = position;
     surface.normal = normal;
     surface.bias = 0.001 * length(toCamera) + 0.0005;
+    surface.pixelSize = distance(getPosition(pixel + int2(1, 0), size, depth), position);
     surface.packed = float4(dot(-toCamera, m_CameraForward), packNormal(normal), 0);
     return surface;
 }
