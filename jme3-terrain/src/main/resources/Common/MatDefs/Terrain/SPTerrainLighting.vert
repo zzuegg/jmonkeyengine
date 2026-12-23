@@ -1,4 +1,5 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
+#import "Common/MatDefs/Terrain/StreamingTerrain.glsllib"
 uniform mat4 g_WorldViewProjectionMatrix;
 uniform mat4 g_WorldViewMatrix;
 uniform mat3 g_NormalMatrix;
@@ -29,24 +30,30 @@ varying vec4 SpecularSum;
 
 
 void main(){
-    vec4 pos = vec4(inPosition, 1.0);
+    vec3 position = inPosition;
+    vec3 normal = inNormal;
+    vec4 tangent = inTangent;
+    vec2 meshTexCoord = inTexCoord;
+    StreamingTerrain_Compute(position, normal, tangent, meshTexCoord);
+
+    vec4 pos = vec4(position, 1.0);
     gl_Position = g_WorldViewProjectionMatrix * pos;
     #ifdef TERRAIN_GRID
-    texCoord = inTexCoord * 2.0;
+    texCoord = meshTexCoord * 2.0;
     #else
-    texCoord = inTexCoord;
+    texCoord = meshTexCoord;
     #endif
 
     vec3 wvPosition = (g_WorldViewMatrix * pos).xyz;
-    vec3 wvNormal  = normalize(g_NormalMatrix * inNormal);
+    vec3 wvNormal  = normalize(g_NormalMatrix * normal);
 
     //--------------------------
     // specific to normal maps:
     //--------------------------
     #if defined(NORMALMAP) || defined(NORMALMAP_1) || defined(NORMALMAP_2) || defined(NORMALMAP_3) || defined(NORMALMAP_4) || defined(NORMALMAP_5) || defined(NORMALMAP_6) || defined(NORMALMAP_7) || defined(NORMALMAP_8) || defined(NORMALMAP_9) || defined(NORMALMAP_10) || defined(NORMALMAP_11)
-      vTangent = normalize(g_NormalMatrix * inTangent.xyz);
+      vTangent = normalize(g_NormalMatrix * tangent.xyz);
       vTangent = normalize(vTangent - wvNormal * dot(vTangent, wvNormal));
-      vBinormal = normalize(cross(wvNormal, vTangent)) * inTangent.w;
+      vBinormal = normalize(cross(wvNormal, vTangent)) * tangent.w;
     #endif 
 
     //-------------------------
@@ -61,8 +68,8 @@ void main(){
 
 
 #ifdef TRI_PLANAR_MAPPING
-    wVertex = vec4(inPosition,0.0);
-    wNormal = inNormal;
+    wVertex = vec4(StreamingTerrain_LocalPosition(position),0.0);
+    wNormal = normal;
 #endif
 
 }

@@ -183,7 +183,7 @@ public class CharacterControl extends PhysicsCharacter implements PhysicsControl
             Quaternion localRotationQuat = spatial.getLocalRotation();
             Vector3f localLocation = spatial.getLocalTranslation();
             if (!applyLocal && spatial.getParent() != null) {
-                getPhysicsLocation(localLocation);
+                getDrawLocation(localLocation);
                 localLocation.subtractLocal(spatial.getParent().getWorldTranslation());
                 localLocation.divideLocal(spatial.getParent().getWorldScale());
                 tmp_inverseWorldRotation.set(spatial.getParent().getWorldRotation()).inverseLocal().multLocal(localLocation);
@@ -194,7 +194,7 @@ public class CharacterControl extends PhysicsCharacter implements PhysicsControl
                     spatial.setLocalRotation(localRotationQuat);
                 }
             } else {
-                spatial.setLocalTranslation(getPhysicsLocation());
+                spatial.setLocalTranslation(getDrawLocation(null));
                 localRotationQuat.lookAt(viewDirection, Vector3f.UNIT_Y);
                 spatial.setLocalRotation(localRotationQuat);
             }

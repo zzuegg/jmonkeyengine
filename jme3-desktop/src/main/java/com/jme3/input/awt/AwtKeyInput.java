@@ -35,6 +35,9 @@ import com.jme3.input.KeyInput;
 import com.jme3.input.RawInputListener;
 import com.jme3.input.event.KeyInputEvent;
 import java.awt.Component;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
+import java.awt.event.FocusListener;
 import java.awt.event.KeyEvent;
 import java.awt.event.KeyListener;
 import java.util.ArrayList;
@@ -57,6 +60,13 @@ public class AwtKeyInput implements KeyInput, KeyListener {
     private final List<KeyInputEvent> eventQueue = new ArrayList<>();
     private RawInputListener listener;
     private Component component;
+    // The keys that are released elsewhere wouldn't be reported.
+    private final FocusListener focusListener = new FocusAdapter() {
+        @Override
+        public void focusLost(FocusEvent evt) {
+            releaseKeys();
+        }
+    };
     private final BitSet keyStateSet = new BitSet(0xFF);
     
     public AwtKeyInput(){
@@ -74,14 +84,37 @@ public class AwtKeyInput implements KeyInput, KeyListener {
         synchronized (eventQueue){
             if (component != null){
                 component.removeKeyListener(this);
+                component.removeFocusListener(focusListener);
                 eventQueue.clear();
                 keyStateSet.clear();
             }
             component = comp;
             component.addKeyListener(this);
+            component.addFocusListener(focusListener);
+        }
+    }
+
+    private void releaseKeys() {
+        synchronized (eventQueue) {
+            for (int code = keyStateSet.nextSetBit(0); code >= 0; code = keyStateSet.nextSetBit(code + 1)) {
+                KeyInputEvent keyEvent = new KeyInputEvent(code, '\0', false, false);
+                keyEvent.setTime(getInputTimeNanos());
+                eventQueue.add(keyEvent);
+            }
+            keyStateSet.clear();
         }
     }
     
+    @Override
+    public String getClipboardText() {
+        return AwtClipboard.getText();
+    }
+
+    @Override
+    public boolean setClipboardText(String text) {
+        return AwtClipboard.setText(text);
+    }
+
     @Override
     public long getInputTimeNanos() {
         return System.nanoTime();
@@ -121,14 +154,13 @@ public class AwtKeyInput implements KeyInput, KeyListener {
     public void keyPressed(KeyEvent evt) {
         int code = convertAwtKey(evt.getKeyCode());
         
-        // Check if key was already pressed
-        if (!keyStateSet.get(code)){
-            keyStateSet.set(code);
-            KeyInputEvent keyEvent = new KeyInputEvent(code, evt.getKeyChar(), true, false);
-            keyEvent.setTime(getInputTimeNanos());
-            synchronized (eventQueue){
-                eventQueue.add(keyEvent);
-            }            
+        // If the key was already pressed, the event is repeated.
+        boolean repeating = keyStateSet.get(code);
+        keyStateSet.set(code);
+        KeyInputEvent keyEvent = new KeyInputEvent(code, evt.getKeyChar(), true, repeating);
+        keyEvent.setTime(getInputTimeNanos());
+        synchronized (eventQueue){
+            eventQueue.add(keyEvent);
         }
     }
 
@@ -381,6 +413,9 @@ public class AwtKeyInput implements KeyInput, KeyListener {
                 return KeyEvent.VK_ALT; //todo: location left
             case KEY_RMENU:
                 return KeyEvent.VK_ALT; //todo: location right
+            case KEY_LMETA:
+            case KEY_RMETA:
+                return KeyEvent.VK_META;
             case KEY_PRTSCR:
                 return KeyEvent.VK_PRINTSCREEN;
         }
@@ -611,7 +646,7 @@ public class AwtKeyInput implements KeyInput, KeyListener {
             case KeyEvent.VK_ALT:
                 return KEY_LMENU; //Left vs. Right need to improve
             case KeyEvent.VK_META:
-                return KEY_RCONTROL;
+                return KEY_LMETA;
             case KeyEvent.VK_PRINTSCREEN:
                 return KEY_PRTSCR;
 
