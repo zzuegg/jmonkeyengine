@@ -49,6 +49,8 @@ final class SceneInput {
     private final UiInput input;
     /** Whether something in the scene took the last press. */
     private boolean pressed;
+    /** Whether that button is still down. */
+    private boolean held;
     private boolean cursorChanged;
 
     SceneInput(SceneView view, UiInput input) {
@@ -71,6 +73,7 @@ final class SceneInput {
         input.setPointerPresent(false);
         input.reset();
         pressed = false;
+        held = false;
         showCursor();
     }
 
@@ -89,7 +92,7 @@ final class SceneInput {
     void move(PointerEvent e) {
         Vector2f p = place(e);
         // A gizmo or a button over the scene covers what is behind it.
-        input.setPointerPresent(p != null && (pressed || e.getTarget() == view));
+        input.setPointerPresent(p != null && (held || e.getTarget() == view));
         input.setModifiers(e.getModifiers());
         if (p != null) {
             input.pointerMoved(p.x, p.y);
@@ -104,13 +107,16 @@ final class SceneInput {
     /** Returns true if something in the scene takes the press. */
     boolean press(PointerEvent e) {
         pressed = false;
+        held = false;
         move(e);
         Vector2f p = place(e);
         pressed = p != null && e.getTarget() == view && input.pointerButton(e.getButton(), true, p.x, p.y);
+        held = pressed;
         return pressed;
     }
 
     void release(PointerEvent e) {
+        held = false;
         Vector2f p = place(e);
         if (pressed && p != null) {
             input.setModifiers(e.getModifiers());
@@ -119,9 +125,15 @@ final class SceneInput {
     }
 
     void cancel() {
+        held = false;
         if (pressed) {
             input.cancelPointer();
         }
+    }
+
+    /** The keyboard goes to something outside of the view. */
+    void blur() {
+        input.setFocus(null, false);
     }
 
     boolean scroll(PointerEvent e) {
@@ -160,11 +172,15 @@ final class SceneInput {
         return new float[]{box[0] * x, view.getHeight() - (box[1] + box[3]) * y, box[2] * x, box[3] * y};
     }
 
-    /** Shares the copied text with the interface around the view. */
-    void connect(UiInput outer) {
+    static void check(UiInput input, UiInput outer) {
         if (input == outer) {
             throw new IllegalArgumentException("The scene needs its own input, not that of the panel around it.");
         }
+    }
+
+    /** Shares the copied text with the interface around the view. */
+    void connect(UiInput outer) {
+        check(input, outer);
         input.setClipboard(outer.getClipboard());
     }
 

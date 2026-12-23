@@ -34,6 +34,7 @@ package com.jme3.ui.widget;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The lines of a {@link CodeEditor} and what was done to them. A change only
@@ -87,15 +88,32 @@ final class CodeDocument {
         }
     }
 
+    /** What an editor remembers beside the text. */
+    static final class State {
+        final Place anchor;
+        final Place caret;
+        final Map<Integer, String> marks;
+        /** Tells apart marks that the application has set anew. */
+        final int marksVersion;
+
+        State(Place anchor, Place caret, Map<Integer, String> marks, int marksVersion) {
+            this.anchor = anchor;
+            this.caret = caret;
+            this.marks = marks;
+            this.marksVersion = marksVersion;
+        }
+    }
+
     /** What is undone at once. */
     private static final class Step {
         private final List<Edit> edits = new ArrayList<>();
-        private final Place anchor;
-        private final Place caret;
+        /** What the editor needs to go back to before the step, and to after it. */
+        private final State before;
+        private State after;
 
-        Step(Place anchor, Place caret) {
-            this.anchor = anchor;
-            this.caret = caret;
+        Step(State before) {
+            this.before = before;
+            after = before;
         }
     }
 
@@ -109,12 +127,12 @@ final class CodeDocument {
     private int[] states = new int[1];
     private int known = 1;
     private String text = "";
-    private LineListener listener = (line, removed, added) -> { };
+    private LineListener listener = (from, to, added) -> { };
 
-    /** Hears of lines that move. */
+    /** Hears that a text over several lines was replaced, before it is gone, and how many line feeds the new one has. */
     @FunctionalInterface
     interface LineListener {
-        void linesChanged(int line, int removed, int added);
+        void linesChanged(Place from, Place to, int added);
     }
 
     void setLineListener(LineListener listener) {
@@ -189,12 +207,11 @@ final class CodeDocument {
      *
      * @param isTyping true if it can go on with the last one
      */
-    void begin(boolean isTyping, Place anchor, Place caret) {
-        redo.clear();
+    void begin(boolean isTyping, State before) {
         if (isTyping && typing && !undo.isEmpty()) {
             open = undo.get(undo.size() - 1);
         } else {
-            open = new Step(anchor, caret);
+            open = new Step(before);
             undo.add(open);
             if (undo.size() > MAX_STEPS) {
                 undo.remove(0);
@@ -203,11 +220,21 @@ final class CodeDocument {
         typing = isTyping;
     }
 
-    void end() {
-        if (open != null && open.edits.isEmpty()) {
-            undo.remove(open);
+    /** Ends the step. Returns false if nothing was done in it. */
+    boolean end() {
+        boolean changed = !open.edits.isEmpty();
+        if (!changed) {
+            undo.remove(undo.size() - 1);
         }
         open = null;
+        return changed;
+    }
+
+    /** Tells what the editor goes to when the last step is done again. */
+    void setAfter(State after) {
+        if (!undo.isEmpty()) {
+            undo.get(undo.size() - 1).after = after;
+        }
     }
 
     /** The next typed letter starts a new step. */
@@ -220,6 +247,7 @@ final class CodeDocument {
         String removed = getText(from, to);
         if (!removed.isEmpty() || !added.isEmpty()) {
             open.edits.add(new Edit(from, removed, added));
+            redo.clear();
         }
         return apply(from, to, added);
     }
@@ -235,17 +263,17 @@ final class CodeDocument {
         if (from.line == to.line && last == 0) {
             lines.set(from.line, next.get(0));
         } else {
+            listener.linesChanged(from, to, last);
             lines.subList(from.line, to.line + 1).clear();
             lines.addAll(from.line, next);
-            listener.linesChanged(from.line, to.line - from.line, last);
         }
         known = Math.min(known, from.line + 1);
         text = null;
         return end;
     }
 
-    /** Takes a step back. Returns the anchor and the caret from before it, or null. */
-    Place[] undo() {
+    /** Takes a step back. Returns what was before it, or null. */
+    State undo() {
         if (undo.isEmpty()) {
             return null;
         }
@@ -256,22 +284,21 @@ final class CodeDocument {
         }
         redo.add(step);
         typing = false;
-        return new Place[]{step.anchor, step.caret};
+        return step.before;
     }
 
-    /** Does the last step that was undone again. Returns where it ends, twice, or null. */
-    Place[] redo() {
+    /** Does the last step that was undone again. Returns what was after it, or null. */
+    State redo() {
         if (redo.isEmpty()) {
             return null;
         }
         Step step = redo.remove(redo.size() - 1);
-        Place end = step.caret;
         for (Edit e : step.edits) {
-            end = apply(e.from, endOf(e.from, e.removed), e.added);
+            apply(e.from, endOf(e.from, e.removed), e.added);
         }
         undo.add(step);
         typing = false;
-        return new Place[]{end, end};
+        return step.after;
     }
 
     private static Place endOf(Place from, String text) {

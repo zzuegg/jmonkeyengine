@@ -37,7 +37,9 @@ import com.jme3.ui.event.EventType;
 import com.jme3.ui.event.KeyEvent;
 import com.jme3.ui.event.PointerEvent;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * A list of short words that the user types, such as the tags of an asset. The
@@ -47,6 +49,8 @@ import java.util.List;
 public class TagField extends ValueElement<List<String>> {
 
     private final TextField field = new TextField("");
+    /** What is shown for each word. It stays the same while others come and go, so that it can be clicked. */
+    private final Map<String, UiElement> shown = new HashMap<>();
     /** Whether the last key or letter has changed the word that is typed. */
     private boolean typed;
 
@@ -129,24 +133,37 @@ public class TagField extends ValueElement<List<String>> {
 
     @Override
     protected void onValueChanged() {
-        boolean focused = field.hasState("focus");
-        detachAllChildren();
+        List<UiElement> wanted = new ArrayList<>();
         if (isMixed()) {
-            add(new Label(MIXED));
+            wanted.add(new Label(MIXED));
+            shown.clear();
         } else {
+            shown.keySet().retainAll(getValue());
             for (String word : getValue()) {
-                UiElement cross = new UiElement("tag-close").add(new Icon("close"));
-                cross.onClick(e -> {
-                    e.consume();
-                    remove(word);
-                });
-                add(new UiElement("tag").add(new Label(word), cross));
+                wanted.add(shown.computeIfAbsent(word, this::makeTag));
             }
         }
-        add(field);
-        if (focused && getRoot() != null) {
-            getRoot().update(0);
-            field.requestFocus();
+        wanted.add(field);
+        for (UiElement old : getElements()) {
+            if (!wanted.contains(old)) {
+                old.removeFromParent();
+            }
         }
+        for (int i = 0; i < wanted.size(); i++) {
+            UiElement e = wanted.get(i);
+            if (i >= getElements().size() || getElements().get(i) != e) {
+                e.removeFromParent();
+                attachChildAt(e, i);
+            }
+        }
+    }
+
+    private UiElement makeTag(String word) {
+        UiElement cross = new UiElement("tag-close").add(new Icon("close"));
+        cross.onClick(e -> {
+            e.consume();
+            remove(word);
+        });
+        return new UiElement("tag").add(new Label(word), cross);
     }
 }

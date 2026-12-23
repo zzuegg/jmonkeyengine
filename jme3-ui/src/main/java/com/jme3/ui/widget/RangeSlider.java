@@ -48,6 +48,7 @@ import com.jme3.ui.event.UiEvent;
 public class RangeSlider extends ValueElement<Vector2f> {
 
     private static final int BOTH = 2;
+    private static final int EITHER = 3;
 
     private final UiElement track = new UiElement("track");
     private final UiElement range = new UiElement("range");
@@ -55,7 +56,7 @@ public class RangeSlider extends ValueElement<Vector2f> {
     private final float min;
     private final float max;
     private final float step;
-    /** The thumb that is dragged, or BOTH, or -1. */
+    /** The thumb that is dragged, or BOTH, or EITHER until the direction is known, or -1. */
     private int dragged = -1;
     /** Where the pointer was when the drag began, and the value then. */
     private float grabbedAt;
@@ -126,6 +127,8 @@ public class RangeSlider extends ValueElement<Vector2f> {
         grabbedAt = toNumber(p.x);
         if (p.x > low + half() && p.x < high - half()) {
             dragged = BOTH;
+        } else if (grabbed.x == grabbed.y && Math.abs(p.x - low) <= half()) {
+            dragged = EITHER;
         } else {
             // Of two thumbs at the same place, the one that can go to the pointer.
             dragged = Math.abs(p.x - low) < Math.abs(p.x - high) || low == high && p.x < low ? 0 : 1;
@@ -147,11 +150,17 @@ public class RangeSlider extends ValueElement<Vector2f> {
         e.consume();
         float by = toNumber(p.x) - grabbedAt;
         if (dragged == BOTH) {
-            by = Math.max(min - grabbed.x, Math.min(max - grabbed.y, by));
-            // Rounded once, or the distance between the ends would change.
-            by = step > 0 ? Math.round(by / step) * step : by;
+            if (step > 0) {
+                // Whole steps that fit, or the distance between the ends would change.
+                double down = Math.floor((grabbed.x - min) / step + 1e-4);
+                double up = Math.floor((max - grabbed.y) / step + 1e-4);
+                by = (float) Math.max(-down, Math.min(up, Math.round(by / step))) * step;
+            } else {
+                by = Math.max(min - grabbed.x, Math.min(max - grabbed.y, by));
+            }
             edit(new Vector2f(grabbed.x + by, grabbed.y + by));
-        } else {
+        } else if (dragged != EITHER || by != 0) {
+            dragged = dragged != EITHER ? dragged : by < 0 ? 0 : 1;
             set(dragged, (dragged == 0 ? grabbed.x : grabbed.y) + by);
         }
     }

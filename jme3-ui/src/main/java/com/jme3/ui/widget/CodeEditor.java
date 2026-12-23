@@ -48,6 +48,7 @@ import com.jme3.ui.style.Styles;
 import com.jme3.ui.text.TextLayout;
 import com.jme3.ui.widget.CodeDocument.Place;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -89,10 +90,8 @@ public class CodeEditor extends ValueElement<String> {
 
         float caretX(int column) {
             int at = shownAt[column];
-            int part = 0;
-            while (part + 1 < starts.size() && starts.get(part + 1) <= at) {
-                part++;
-            }
+            int found = Collections.binarySearch(starts, at);
+            int part = found >= 0 ? found : Math.max(0, -found - 2);
             return parts.isEmpty() ? 0 : lefts.get(part) + parts.get(part).getCaretX(at - starts.get(part));
         }
 
@@ -182,6 +181,12 @@ public class CodeEditor extends ValueElement<String> {
     private final Map<Integer, Row> rows = new HashMap<>();
     /** The messages of the marked lines, which start at 0 here. */
     private final TreeMap<Integer, String> marks = new TreeMap<>();
+    private int marksVersion;
+    /** The line of the number that was clicked last, and the selection which that made. */
+    private int pressedNumber;
+    private Place[] pressedLines;
+    /** Whether the caret goes to the middle once the editor has a size. */
+    private boolean centering;
     private final ColorRGBA markColor = new ColorRGBA(0.9f, 0.33f, 0.3f, 1);
     private final ScrollPane pane;
     private final Page page;
@@ -230,8 +235,10 @@ public class CodeEditor extends ValueElement<String> {
         getInteraction().setFocusable(true);
         on(EventType.TEXT, this::type);
         on(EventType.COMPOSE, e -> {
-            e.consume();
-            compose(e.getText(), e.getCaret());
+            if (e.getTarget() == this) {
+                e.consume();
+                compose(e.getText(), e.getCaret());
+            }
         });
         on(EventType.KEY_DOWN, this::key);
         on(EventType.FOCUS, e -> focusChanged(true));
@@ -309,11 +316,13 @@ public class CodeEditor extends ValueElement<String> {
      * Shows a message at a line, such as an error of a compiler. It moves with
      * the line when the user changes something above it.
      *
-     * @param line the line, where the first one is 1
+     * @param line the line, where the first one is 1. Compilers that don't know
+     *     the line give 0, which shows at the first one too
      * @param message the message
      */
     public void mark(int line, String message) {
-        marks.put(line - 1, message);
+        marks.put(Math.max(0, Math.min(document.getLineCount(), line) - 1), message);
+        marksVersion++;
         page.requestLayout();
         page.requestPaint();
         gutter.requestPaint();
@@ -324,6 +333,7 @@ public class CodeEditor extends ValueElement<String> {
      */
     public void clearMarks() {
         marks.clear();
+        marksVersion++;
         page.requestLayout();
         page.requestPaint();
         gutter.requestPaint();
@@ -372,7 +382,13 @@ public class CodeEditor extends ValueElement<String> {
      */
     public void goTo(int line, int column) {
         select(new Place(line - 1, column - 1), new Place(line - 1, column - 1));
-        if (lineHeight > 0) {
+        centering = true;
+        showCentered();
+    }
+
+    private void showCentered() {
+        if (centering && getRoot() != null && lineHeight > 0 && pane.getViewHeight() > 0) {
+            centering = false;
             pane.scrollTo(0, (caret.line + 0.5f) * lineHeight - pane.getViewHeight() / 2);
         }
     }
@@ -449,14 +465,17 @@ public class CodeEditor extends ValueElement<String> {
         if (editable && !matches.isEmpty()) {
             List<Place> all = matches;
             change(false, () -> {
-                Place end = caret;
+                Place end = all.get(all.size() - 1);
+                int column = end.column + next.length();
                 // From the end, so that the places before stay right.
                 for (int i = all.size() - 1; i >= 0; i--) {
                     Place p = all.get(i);
-                    Place to = document.replace(p, new Place(p.line, p.column + matchLength), next);
-                    end = i == all.size() - 1 ? to : end;
+                    document.replace(p, new Place(p.line, p.column + matchLength), next);
+                    if (i < all.size() - 1 && p.line == end.line) {
+                        column += next.length() - matchLength;
+                    }
                 }
-                return document.clamp(end);
+                return new Place(end.line, column);
             });
         }
     }
@@ -478,16 +497,30 @@ public class CodeEditor extends ValueElement<String> {
     }
 
     private void change(boolean typing, Change change) {
-        document.begin(typing, anchor, caret);
+        document.begin(typing, state());
         Place end;
+        boolean changed;
         try {
             end = change.run();
         } finally {
-            document.end();
+            changed = document.end();
         }
         caret = end;
         anchor = end;
+        if (changed) {
+            document.setAfter(state());
+        }
         textChanged();
+    }
+
+    private CodeDocument.State state() {
+        return new CodeDocument.State(anchor, caret, marks.isEmpty() ? Map.of() : new TreeMap<>(marks), marksVersion);
+    }
+
+    /** Selects something after a change, and also when the change is done again. */
+    private void selectChanged(Place from, Place to) {
+        select(from, to);
+        document.setAfter(state());
     }
 
     private void textChanged() {
@@ -499,16 +532,21 @@ public class CodeEditor extends ValueElement<String> {
         caretMoved();
     }
 
-    private void linesChanged(int line, int removed, int added) {
+    private void linesChanged(Place from, Place to, int added) {
         rows.clear();
-        if (removed == added || marks.isEmpty()) {
+        if (marks.isEmpty()) {
             return;
         }
+        boolean atStart = document.getLine(from.line).substring(0, from.column).isBlank();
         Map<Integer, String> after = new HashMap<>();
         for (Map.Entry<Integer, String> mark : marks.entrySet()) {
             int at = mark.getKey();
-            // Those of lines that were taken out go to the line that is left.
-            after.put(at <= line ? at : at <= line + removed ? line : at + added - removed, mark.getValue());
+            if (at > to.line || at == to.line && (at > from.line || atStart)) {
+                // The code of the line is behind the change, and moves with it.
+                after.put(at + added - (to.line - from.line), mark.getValue());
+            } else if (at < from.line || at == from.line && !atStart) {
+                after.put(at, mark.getValue());
+            }
         }
         marks.clear();
         marks.putAll(after);
@@ -541,6 +579,10 @@ public class CodeEditor extends ValueElement<String> {
     }
 
     private void type(TextEvent e) {
+        if (e.getTarget() != this) {
+            // A button of the bar to find something has the keyboard.
+            return;
+        }
         e.consume();
         compose("", 0);
         if (editable) {
@@ -548,7 +590,7 @@ public class CodeEditor extends ValueElement<String> {
             change(caret.equals(anchor), () -> {
                 Place from = first();
                 String before = document.getLine(from.line).substring(0, from.column);
-                if ("}".equals(text) && !before.isEmpty() && before.isBlank()) {
+                if ("}".equals(text) && isIndent(before)) {
                     // The end of a block goes back to where the block began.
                     from = new Place(from.line, outdent(before).length());
                 }
@@ -576,6 +618,10 @@ public class CodeEditor extends ValueElement<String> {
             i++;
         }
         return s.substring(0, i);
+    }
+
+    private static boolean isIndent(String s) {
+        return !s.isEmpty() && s.chars().allMatch(c -> c == ' ' || c == '\t');
     }
 
     private String outdent(String space) {
@@ -633,7 +679,7 @@ public class CodeEditor extends ValueElement<String> {
             return document.clamp(places[1]);
         });
         if (!one) {
-            select(places[0], places[1]);
+            selectChanged(places[0], places[1]);
         }
     }
 
@@ -691,12 +737,19 @@ public class CodeEditor extends ValueElement<String> {
         int end = Math.max(to, other);
         String moved = document.getText(new Place(from, 0), new Place(to, document.getLine(to).length()));
         String line = document.getLine(other);
+        Map<Integer, String> after = new HashMap<>();
+        for (Map.Entry<Integer, String> mark : marks.entrySet()) {
+            int at = mark.getKey();
+            after.put(at == other ? (down ? from : to) : at >= from && at <= to ? at + by : at, mark.getValue());
+        }
         change(false, () -> {
             document.replace(new Place(start, 0), new Place(end, document.getLine(end).length()),
                     down ? line + "\n" + moved : moved + "\n" + line);
             return document.clamp(c);
         });
-        select(new Place(a.line + by, a.column), new Place(c.line + by, c.column));
+        marks.clear();
+        marks.putAll(after);
+        selectChanged(new Place(a.line + by, a.column), new Place(c.line + by, c.column));
     }
 
     // ------------------------------------------------------------- keyboard
@@ -742,7 +795,9 @@ public class CodeEditor extends ValueElement<String> {
         switch (e.getKeyCode()) {
             case KeyInput.KEY_V:
                 String text = accept(clipboard.getText());
-                change(false, () -> document.replace(first(), last(), text));
+                if (!text.isEmpty()) {
+                    change(false, () -> document.replace(first(), last(), text));
+                }
                 return true;
             case KeyInput.KEY_Z:
                 step(!shift);
@@ -779,10 +834,14 @@ public class CodeEditor extends ValueElement<String> {
     }
 
     private void step(boolean back) {
-        Place[] places = back ? document.undo() : document.redo();
-        if (places != null) {
-            anchor = document.clamp(places[0]);
-            caret = document.clamp(places[1]);
+        CodeDocument.State state = back ? document.undo() : document.redo();
+        if (state != null) {
+            anchor = document.clamp(state.anchor);
+            caret = document.clamp(state.caret);
+            if (state.marksVersion == marksVersion) {
+                marks.clear();
+                marks.putAll(state.marks);
+            }
             textChanged();
         }
     }
@@ -795,7 +854,7 @@ public class CodeEditor extends ValueElement<String> {
             case KeyInput.KEY_DELETE:
                 boolean forward = e.getKeyCode() == KeyInput.KEY_DELETE;
                 String before = document.getLine(caret.line).substring(0, caret.column);
-                if (one && !forward && !word && !before.isEmpty() && before.isBlank()) {
+                if (one && !forward && !word && isIndent(before)) {
                     // A step of the indent goes at once.
                     change(false, () -> document.replace(new Place(caret.line, outdent(before).length()), caret, ""));
                     return true;
@@ -966,6 +1025,7 @@ public class CodeEditor extends ValueElement<String> {
     public void update(float tpf) {
         super.update(tpf);
         getRoot().addUpdating(this);
+        showCentered();
         blink += tpf;
         caretElement.setState("off", blink % 1.06f > 0.53f);
         if (selecting != null && (selecting.y < 0 || selecting.y > pane.getViewHeight() || selecting.x < 0
@@ -1027,7 +1087,14 @@ public class CodeEditor extends ValueElement<String> {
         if (e.getButton() == PointerEvent.PRIMARY && p != null && lineHeight > 0) {
             e.consume();
             int line = document.clamp(new Place((int) ((p.y + pane.getScroll(true)) / lineHeight), 0)).line;
-            selectLines(e.isHeld(KeyEvent.SHIFT) ? anchor.line : line, line);
+            Place[] now = {anchor, caret};
+            if (!e.isHeld(KeyEvent.SHIFT)) {
+                pressedNumber = line;
+            } else if (!Arrays.equals(now, pressedLines)) {
+                pressedNumber = anchor.line;
+            }
+            selectLines(pressedNumber, line);
+            pressedLines = new Place[]{anchor, caret};
         }
     }
 
@@ -1083,10 +1150,10 @@ public class CodeEditor extends ValueElement<String> {
         if (line == caret.line && !composed.isEmpty()) {
             source = source.substring(0, caret.column) + composed + source.substring(caret.column);
             kinds = new Syntax.Kind[source.length()];
-            java.util.Arrays.fill(kinds, Syntax.Kind.PLAIN);
+            Arrays.fill(kinds, Syntax.Kind.PLAIN);
         }
         Row row = rows.get(line);
-        if (row == null || !row.source.equals(source) || !java.util.Arrays.equals(row.kinds, kinds)) {
+        if (row == null || !row.source.equals(source) || !Arrays.equals(row.kinds, kinds)) {
             row = makeRow(source, kinds);
             rows.put(line, row);
         }
@@ -1164,9 +1231,15 @@ public class CodeEditor extends ValueElement<String> {
         }
         List<ColorRGBA> colors = getStyle(Styles.SYNTAX_COLORS);
         ColorRGBA plain = page.getStyle(Styles.COLOR);
+        // Lines can be much longer than what is seen of them.
+        float left = pane.getScroll(false);
+        float right = left + pane.getViewWidth();
         for (int line = top; line <= bottom; line++) {
             Row row = row(line);
             for (int i = 0; i < row.parts.size(); i++) {
+                if (row.lefts.get(i) > right || i + 1 < row.parts.size() && row.lefts.get(i + 1) < left) {
+                    continue;
+                }
                 int kind = row.partKinds.get(i).ordinal();
                 painter.text(row.parts.get(i), row.lefts.get(i), line * lineHeight,
                         kind == 0 || kind > colors.size() ? plain : colors.get(kind - 1));

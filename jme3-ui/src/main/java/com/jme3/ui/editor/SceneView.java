@@ -155,7 +155,12 @@ public class SceneView extends UiElement implements UiRoot.Updating {
                 input.cancel();
             }
         });
-        on(EventType.BLUR, e -> flight.end());
+        on(EventType.BLUR, e -> {
+            flight.end();
+            if (input != null) {
+                input.blur();
+            }
+        });
         for (EventType<PointerEvent> type : List.of(EventType.CLICK, EventType.CONTEXT_CLICK, EventType.DRAG_START,
                 EventType.DRAG, EventType.DRAG_END)) {
             on(type, e -> {
@@ -212,14 +217,20 @@ public class SceneView extends UiElement implements UiRoot.Updating {
      *     around this view. Null turns this off again
      */
     public void setInput(UiInput input) {
-        SceneInput next = input == null ? null : new SceneInput(this, input);
-        if (next != null && getRoot() != null) {
-            next.connect(getRoot().getContext().getInput());
+        if (input == getInput()) {
+            return;
+        }
+        UiInput outer = getRoot() == null ? null : getRoot().getContext().getInput();
+        if (outer != null) {
+            SceneInput.check(input, outer);
         }
         if (this.input != null) {
             this.input.end();
         }
-        this.input = next;
+        this.input = input == null ? null : new SceneInput(this, input);
+        if (this.input != null && outer != null) {
+            this.input.connect(outer);
+        }
     }
 
     /**
@@ -483,7 +494,7 @@ public class SceneView extends UiElement implements UiRoot.Updating {
 
     @Override
     protected void onDetached() {
-        flight.end();
+        flight.stop();
         if (input != null) {
             input.reset();
         }

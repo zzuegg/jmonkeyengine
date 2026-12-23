@@ -240,9 +240,12 @@ public class Dropdown<T> extends ValueElement<T> {
             UiElement e = new UiElement("option").add(new Label(text.apply(option)));
             // While searching, a press must not take the keyboard from the field.
             e.getInteraction().setFocusable(!searching);
+            if (searching) {
+                // An option that only came below a pointer at rest was not chosen.
+                e.on(EventType.POINTER_MOVE, x -> light(e));
+            }
             e.on(EventType.POINTER_ENTER, x -> {
                 if (searching) {
-                    light(e);
                     return;
                 }
                 // What is below the pointer can be seen, and scrolling would fight the wheel.

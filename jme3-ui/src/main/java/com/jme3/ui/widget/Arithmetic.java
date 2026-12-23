@@ -36,8 +36,11 @@ package com.jme3.ui.widget;
  */
 final class Arithmetic {
 
+    private static final int MAX_DEPTH = 200;
+
     private final String text;
     private int at;
+    private int depth;
 
     private Arithmetic(String text) {
         this.text = text;
@@ -92,8 +95,12 @@ final class Arithmetic {
         }
         double result;
         if (peek() == '(') {
+            if (++depth > MAX_DEPTH) {
+                return Double.NaN;
+            }
             at++;
             result = sum();
+            depth--;
             if (peek() != ')') {
                 return Double.NaN;
             }

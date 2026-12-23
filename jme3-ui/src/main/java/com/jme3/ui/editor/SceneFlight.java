@@ -81,6 +81,12 @@ final class SceneFlight {
         held.clear();
     }
 
+    /** Stops at once, instead of softly. */
+    void stop() {
+        end();
+        velocity.set(0, 0, 0);
+    }
+
     /** Tells whether a key was used since the button went down. */
     boolean isFlying() {
         return flying;

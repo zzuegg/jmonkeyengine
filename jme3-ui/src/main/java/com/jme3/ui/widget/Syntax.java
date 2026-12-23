@@ -206,8 +206,7 @@ public class Syntax {
     protected int scan(String line, int state, Kind[] kinds) {
         int at = 0;
         if (state == BLOCK_COMMENT || state == TEXT_BLOCK) {
-            String end = state == BLOCK_COMMENT ? blockEnd : "\"\"\"";
-            at = end(line, 0, end);
+            at = state == BLOCK_COMMENT ? end(line, 0, blockEnd) : endOfBlock(line, 0);
             Arrays.fill(kinds, 0, Math.min(at, line.length()), state == BLOCK_COMMENT ? Kind.COMMENT : Kind.STRING);
             if (at > line.length()) {
                 return state;
@@ -232,7 +231,7 @@ public class Syntax {
                     return BLOCK_COMMENT;
                 }
             } else if (textBlocks && starts(line, at, "\"\"\"")) {
-                at = end(line, at + 3, "\"\"\"");
+                at = endOfBlock(line, at + 3);
                 Arrays.fill(kinds, from, Math.min(at, line.length()), Kind.STRING);
                 if (at > line.length()) {
                     return TEXT_BLOCK;
@@ -277,6 +276,18 @@ public class Syntax {
 
     private static boolean starts(String line, int at, String mark) {
         return !mark.isEmpty() && line.startsWith(mark, at);
+    }
+
+    /** Finds the end of a text over several lines, whose quotes can be escaped. */
+    private static int endOfBlock(String line, int from) {
+        for (int i = from; i < line.length(); i++) {
+            if (line.charAt(i) == '\\') {
+                i++;
+            } else if (line.startsWith("\"\"\"", i)) {
+                return i + 3;
+            }
+        }
+        return line.length() + 1;
     }
 
     /** Returns the index after a mark, or one that is too large if the line doesn't have it. */

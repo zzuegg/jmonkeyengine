@@ -229,7 +229,7 @@ find-bar { right: 14px; top: 6px; padding: 6px; gap: 6px; background: var(--surf
 }
 find-row { flex-direction: row; align-items: center; gap: 5px; }
 
-caret { width: 2px; border-radius: 1px; background: var(--accent-hover); }
+caret { pointer-events: none; width: 2px; border-radius: 1px; background: var(--accent-hover); }
 caret:off { opacity: 0; }
 .placeholder { color: #6b7284; pointer-events: none; }
 
