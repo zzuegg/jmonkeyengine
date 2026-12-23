@@ -6,13 +6,16 @@ import sys
 from pathlib import Path
 
 import numpy as np
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "shared" / "assets-src" / "nature"))
 from artlib import (Part, bake_ao, basis, box, icosphere, join, rot_axis, rot_z, tube, unit, write_model)  # noqa: E402
 
 ENAMEL, BRASS, STEEL, BULB = "Carnival/Enamel", "Carnival/Brass", "Carnival/Steel", "Carnival/Bulb"
 RED, TEAL, STRIPES, NIGHT = "Carnival/Red", "Carnival/Teal", "Carnival/Stripes", "Carnival/Night"
-WOOD, ROPE = "Nature/Planks", "Nature/Rope"
+HALO = "Carnival/Halo"
+WOOD, BOARDS, ROPE = "Nature/Planks", "Carnival/Boards", "Nature/Rope"
 
 
 def turned(profile, sides=32, start=0.0, turn=2 * np.pi):
@@ -48,6 +51,29 @@ def ball(radius, at=(0, 0, 0), detail=2):
 def bar(a, b, width, height=None, bevel=0.02):
     a, b = np.asarray(a, float), np.asarray(b, float)
     return box((width, height or width, np.linalg.norm(b - a)), bevel=bevel, segments=1).moved((a + b) / 2, basis(b - a))
+
+
+def halos(groups):
+    """The same groups, with a glow around every light bulb: see Halo.j3md."""
+    out = list(groups)
+    for m, p in groups:
+        if m != BULB:
+            continue
+        edges = np.concatenate([p.tri[:, [0, 1]], p.tri[:, [1, 2]]])
+        # vertices at one place belong together, even where the texture has a seam
+        _, place = np.unique(p.pos.round(4), axis=0, return_inverse=True)
+        edges = place.ravel()[edges]
+        n = place.max() + 1
+        count, which = connected_components(coo_matrix((np.ones(len(edges)), edges.T), (n, n)), directed=False)
+        which = which[place.ravel()]
+        for k in range(count):
+            q = p.pos[which == k]
+            middle = (q.min(0) + q.max(0)) / 2
+            size = 0.5 * np.ptp(q, axis=0).max() * 4.5
+            corners = np.array([(-1, -1), (1, -1), (1, 1), (-1, 1)])
+            tiny = np.column_stack([corners, 0 * corners[:, 0]]) * 0.002          # not flat, for the sake of collisions
+            out.append((HALO, Part(middle + tiny, [(0, 1, 2), (0, 2, 3)], corners * size, np.outer(corners[:, 1], [0.0, 0, 1]))))
+    return out
 
 
 def cloth(points, stripes, thickness=0.0):
@@ -257,9 +283,9 @@ def inspector():
 def write_models(resources):
     out = Path(resources) / "Models" / "Carnival"
     rng = np.random.default_rng(5)
-    write_model(out / "Lamp", [("Lamp", True, lamp())], far=False)
-    write_model(out / "Booth", [("Booth", True, booth(rng))], far=False)
-    write_model(out / "Cart", [("Cart", True, cart(rng))], far=False)
+    write_model(out / "Lamp", [("Lamp", True, halos(lamp()))], far=False)
+    write_model(out / "Booth", [("Booth", True, halos(booth(rng)))], far=False)
+    write_model(out / "Cart", [("Cart", True, halos(cart(rng)))], far=False)
     write_model(out / "Balloons", [("Balloons", False, balloons(rng))], far=False)
     write_model(out / "Key", [("Key", False, key())], far=False)
 
