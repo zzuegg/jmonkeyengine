@@ -87,6 +87,7 @@ import java.util.logging.Logger;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.Version;
 import org.lwjgl.sdl.SDL;
+import org.lwjgl.sdl.SDLInit;
 import org.lwjgl.sdl.SDL_DisplayMode;
 import org.lwjgl.sdl.SDL_Event;
 import org.lwjgl.sdl.SDL_Rect;
@@ -806,16 +807,21 @@ public abstract class LwjglWindow extends LwjglContext implements Runnable {
             }
 
             timer = new NanoTimer();
-            createContext(settings);
+            // SDL is not thread-safe, and another window may be closing in its own thread.
+            synchronized (SDLInit.class) {
+                createContext(settings);
+            }
             printContextInitInfo();
 
             created.set(true);
             super.internalCreate();
         } catch (Exception ex) {
             try {
-                destroyContext();
-                if ((SDL_WasInit(SDL_WINDOW_SUBSYSTEM_FLAGS) & SDL_WINDOW_SUBSYSTEM_FLAGS) != 0) {
-                    SDL_QuitSubSystem(SDL_WINDOW_SUBSYSTEM_FLAGS);
+                synchronized (SDLInit.class) {
+                    destroyContext();
+                    if ((SDL_WasInit(SDL_WINDOW_SUBSYSTEM_FLAGS) & SDL_WINDOW_SUBSYSTEM_FLAGS) != 0) {
+                        SDL_QuitSubSystem(SDL_WINDOW_SUBSYSTEM_FLAGS);
+                    }
                 }
             } catch (Exception ex2) {
                 LOGGER.log(Level.WARNING, null, ex2);
@@ -1306,8 +1312,10 @@ public abstract class LwjglWindow extends LwjglContext implements Runnable {
             settings.setRenderer(current);
         }
         try {
-            destroyContext();
-            createContext(settings);
+            synchronized (SDLInit.class) {
+                destroyContext();
+                createContext(settings);
+            }
         } catch (Exception ex) {
             LOGGER.log(Level.SEVERE, "Failed to set display settings!", ex);
         }
@@ -1331,10 +1339,11 @@ public abstract class LwjglWindow extends LwjglContext implements Runnable {
 
     protected void deinitInThread() {
         listener.destroy();
-        destroyContext();
-
-        if ((SDL_WasInit(SDL_WINDOW_SUBSYSTEM_FLAGS) & SDL_WINDOW_SUBSYSTEM_FLAGS) != 0) {
-            SDL_QuitSubSystem(SDL_WINDOW_SUBSYSTEM_FLAGS);
+        synchronized (SDLInit.class) {
+            destroyContext();
+            if ((SDL_WasInit(SDL_WINDOW_SUBSYSTEM_FLAGS) & SDL_WINDOW_SUBSYSTEM_FLAGS) != 0) {
+                SDL_QuitSubSystem(SDL_WINDOW_SUBSYSTEM_FLAGS);
+            }
         }
 
         // Wakes up threads that wait for the end of this context and may create the next one,
