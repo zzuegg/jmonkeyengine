@@ -571,7 +571,8 @@ public final class GameDirectory implements AutoCloseable {
      * @param opener starts a server of
      * {@link com.jme3.network.transport.UdpNetwork} on a free port, with the
      * same name and version as in the settings. Called by
-     * {@link QuickMatch#update()}, if at all.
+     * {@link QuickMatch#update()}, if at all. If the game can't be hosted then,
+     * the server is closed.
      * @param info the description of the game, in case this player hosts
      * @return the search, which goes on while its {@code update} is called
      */

@@ -34,6 +34,7 @@ package com.jme3.network.discovery;
 import com.jme3.network.Client;
 import com.jme3.network.Server;
 import com.jme3.network.transport.UdpNetwork;
+import java.net.SocketTimeoutException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -236,6 +237,10 @@ public final class QuickMatch implements AutoCloseable {
             fail(new IllegalStateException("The server has stopped"));
             return role;
         }
+        if (role == Role.HOST && hosted.isClosed()) {
+            // by the game, which wants no players now
+            return role;
+        }
         if (attempt != null) {
             if (attempt.isDone()) {
                 finishAttempt();
@@ -322,7 +327,7 @@ public final class QuickMatch implements AutoCloseable {
             role = Role.GUEST;
         } catch (JoinException e) {
             logger.log(Level.FINE, "Could not join", e);
-            skip(e.getReason());
+            skip(e);
             decision.withdraw();
         } catch (InterruptedException e) {
             // Somebody wants this thread to end. The result is still there for the next call.
@@ -331,21 +336,26 @@ public final class QuickMatch implements AutoCloseable {
         }
     }
 
-    private void skip(JoinException.Reason reason) {
+    private void skip(JoinException problem) {
         long now = System.nanoTime();
-        switch (reason) {
+        switch (problem.getReason()) {
             case UNREACHABLE:
-                skipped.put(target, Long.MAX_VALUE);
-                unreached.add(target);
+                // Without a timeout, it wasn't even tried and may work later
+                if (problem.getCause() instanceof SocketTimeoutException) {
+                    skipped.put(target, Long.MAX_VALUE);
+                } else {
+                    skipForLonger(now);
+                }
+                if (!unreached.contains(target)) {
+                    unreached.add(target);
+                }
                 if (hosted != null) {
                     mark(markedGuests);
                 }
                 break;
             case REFUSED:
             case NO_ANSWER:
-                // Longer each time, as most of them are gone
-                int failures = this.failures.merge(target, 1, Integer::sum);
-                skipped.put(target, now + ((long) LONG_PAUSE << Math.min(10, 2 * failures - 2)) * MILLISECOND);
+                skipForLonger(now);
                 break;
             default:
                 skipped.put(target, now + pause(BUSY_PAUSE, BUSY_PAUSE_SPREAD));
@@ -353,14 +363,26 @@ public final class QuickMatch implements AutoCloseable {
         }
     }
 
+    /** Longer each time, as most of these hosts are gone. */
+    private void skipForLonger(long now) {
+        int count = failures.merge(target, 1, Integer::sum);
+        skipped.put(target, now + ((long) LONG_PAUSE << Math.min(10, 2 * count - 2)) * MILLISECOND);
+    }
+
     private void host() {
         try {
             server = opener.get();
+            // It may be one from before
+            UdpNetwork.resume(server);
             markedGuests = 0;
             hosted = directory.host(server, info, Visibility.PUBLIC, new Mark(0, unreached));
             welcomeEnd = System.nanoTime() + WELCOME_TIME * MILLISECOND;
             role = Role.HOST;
         } catch (RuntimeException e) {
+            if (server != null && server.isRunning()) {
+                server.close();
+            }
+            server = null;
             fail(e);
         }
     }
@@ -468,7 +490,7 @@ public final class QuickMatch implements AutoCloseable {
         if (role != Role.HOST || closed) {
             throw new IllegalStateException("Only possible while hosting");
         }
-        if (settled) {
+        if (settled || hosted.isClosed()) {
             int guests = server.getConnections().size();
             if (hosted.isClosed()) {
                 hosted = directory.host(server, hosted.getInfo(), Visibility.PUBLIC, new Mark(guests, unreached));

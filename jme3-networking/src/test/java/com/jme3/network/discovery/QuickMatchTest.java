@@ -400,6 +400,15 @@ public class QuickMatchTest extends DiscoveryTest {
         }, new GameInfo("Quick race", 1, 8)));
         waitFor(() -> match.update() == Role.FAILED);
         assertEquals("No free port", match.getFailure().getMessage());
+
+        // a server of another version
+        Server wrong = server();
+        QuickMatch other = add(directory(new DirectorySettings(GAME, 9)).quickMatch(() -> wrong,
+                new GameInfo("Quick race", 1, 8)));
+        waitFor(() -> other.update() == Role.FAILED);
+        assertFalse(wrong.isRunning());
+        assertNull(other.getServer());
+
         assertNull(match.getHostedGame());
         assertThrows(IllegalStateException.class, match::reopen);
         match.settle();

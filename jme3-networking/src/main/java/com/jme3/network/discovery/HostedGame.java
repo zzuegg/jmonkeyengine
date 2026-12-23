@@ -470,10 +470,12 @@ public final class HostedGame implements AutoCloseable {
             return;
         }
         if (!publicAddress.isKnown() && mapped == null && isStarting() && !settings.getStunServers().isEmpty()) {
-            // The player asks again, and then there may be an address to tell
-            return;
-        }
-        if (info.isFull()) {
+            if (!Boolean.TRUE.equals(offer.get("quick"))) {
+                // The player asks again, and then there may be an address to tell
+                return;
+            }
+            answer.put("refused", "busy");
+        } else if (info.isFull()) {
             answer.put("refused", "full");
         } else if (UdpNetwork.isPaused(server) || mark == null && Boolean.TRUE.equals(offer.get("quick"))) {
             answer.put("refused", "busy");
