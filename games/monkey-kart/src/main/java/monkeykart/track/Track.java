@@ -104,33 +104,38 @@ public final class Track {
         return point;
     }
 
-    /** Lays the ends of a side road flat on the main road. */
+    /** Lays the ends of a side road flat on the main road, up to where the two are well apart. */
     private void fitToMainRoad(Road road) {
+        int middle = road.count / 2;
+        for (int i = 0; i < middle && fitToMainRoad(road, i); i++) {
+            // Goes on from the beginning.
+        }
+        for (int i = road.count - 1; i >= middle && fitToMainRoad(road, i); i--) {
+            // Goes on from the end.
+        }
+    }
+
+    /** @return whether the main road is still close */
+    private boolean fitToMainRoad(Road road, int i) {
         Vector3f point = new Vector3f();
         TrackPosition place = new TrackPosition();
-        for (int i = 0; i < road.count; i++) {
-            float s = i * road.spacing;
-            float end = Math.min(s, road.length - s);
-            if (end > 4f * JOIN) {
-                continue;
-            }
-            float near = road.start + road.span * s / road.length;
-            float edge = road.halfWidth[i];
-            float[] heights = new float[2];
-            for (int k = 0; k < 2; k++) {
-                float side = k == 0 ? -edge : edge;
-                point.set(road.x[i] - road.dz[i] * side, 0f, road.z[i] + road.dx[i] * side);
-                locateOn(main, point, near, 60f, place);
-                heights[k] = roadHeight(place.distance, place.side);
-            }
-            point.set(road.x[i], 0f, road.z[i]);
+        float near = road.start + beside(i * road.spacing, road.length, road.span);
+        float edge = road.halfWidth[i];
+        float[] heights = new float[2];
+        for (int k = 0; k < 2; k++) {
+            float side = k == 0 ? -edge : edge;
+            point.set(road.x[i] - road.dz[i] * side, 0f, road.z[i] + road.dx[i] * side);
             locateOn(main, point, near, 60f, place);
-            float beyond = Math.abs(place.side) - barrier(place.distance) - edge;
-            float t = FastMath.clamp(beyond / JOIN, 0f, 1f);
-            float own = t * t * (3f - 2f * t);
-            road.y[i] = mix((heights[0] + heights[1]) / 2f, road.y[i], own);
-            road.slope[i] = mix((heights[1] - heights[0]) / (2f * edge), road.slope[i], own);
+            heights[k] = roadHeight(place.distance, place.side);
         }
+        point.set(road.x[i], 0f, road.z[i]);
+        locateOn(main, point, near, 60f, place);
+        float beyond = Math.abs(place.side) - barrier(place.distance) - edge - road.shoulder[i];
+        float t = FastMath.clamp(beyond / JOIN, 0f, 1f);
+        float own = t * t * (3f - 2f * t);
+        road.y[i] = mix((heights[0] + heights[1]) / 2f, road.y[i], own);
+        road.slope[i] = mix((heights[1] - heights[0]) / (2f * edge), road.slope[i], own);
+        return t < 1f;
     }
 
     /** One curve with everything measured along it. */
@@ -350,7 +355,22 @@ public final class Track {
             return wrapped;
         }
         Road road = sideRoads[r - 1];
-        return wrap(road.start + road.span * (wrapped - road.base) / road.length);
+        return wrap(road.start + beside(wrapped - road.base, road.length, road.span));
+    }
+
+    /**
+     * Compares two roads between the same places. Near both ends the same number of metres has
+     * passed on them, and the middle makes up for the difference in length.
+     */
+    private static float beside(float along, float length, float otherLength) {
+        float equal = 0.35f * Math.min(length, otherLength);
+        if (along <= equal) {
+            return along;
+        }
+        if (along >= length - equal) {
+            return otherLength - length + along;
+        }
+        return equal + (along - equal) * (otherLength - 2f * equal) / (length - 2f * equal);
     }
 
     /**
@@ -359,6 +379,10 @@ public final class Track {
      * @return how far {@code to} lies ahead of {@code from}, between minus and plus half a lap
      */
     public float ahead(float from, float to) {
+        int road = roadAt(wrap(from));
+        if (road > 0 && road == roadAt(wrap(to))) {
+            return wrap(to) - wrap(from);
+        }
         float difference = mainDistance(to) - mainDistance(from);
         if (difference < 0f) {
             difference += length;
@@ -489,7 +513,7 @@ public final class Track {
             if ((open >> r & 1) == 0 || s < -5f || s > road.span + 5f) {
                 continue;
             }
-            float near = road.base + FastMath.clamp(s / road.span, 0f, 1f) * road.length;
+            float near = road.base + beside(FastMath.clamp(s, 0f, road.span), road.span, road.length);
             locateOn(road, position, near, 60f, other);
             float along = other.distance - road.base;
             if (along > 0.5f && along < road.length - 0.5f && Math.abs(other.side) <= barrier(other.distance) - 2f * EDGE) {
@@ -521,7 +545,8 @@ public final class Track {
             if (s < -5f || s > road.span + 5f) {
                 continue;
             }
-            locateOn(road, position, road.base + FastMath.clamp(s / road.span, 0f, 1f) * road.length, 60f, other);
+            locateOn(road, position, road.base + beside(FastMath.clamp(s, 0f, road.span), road.span, road.length),
+                    60f, other);
             float along = other.distance - road.base;
             if (along > 0.5f && along < road.length - 0.5f
                     && Math.abs(other.side) < barrier(other.distance) - margin) {
@@ -649,6 +674,12 @@ public final class Track {
                     hash = 31 * hash + Math.round(point.z * 4f);
                     hash = 31 * hash + surface(distance, side).ordinal();
                 }
+            }
+        }
+        for (TrackDefinition.Switch pair : definition.switches) {
+            hash = 31 * hash + Objects.hash(pair.first, pair.second);
+            for (TrackDefinition.Gong gong : pair.gongs) {
+                hash = 31 * hash + Objects.hash(gong.sideRoad, gong.at, gong.side);
             }
         }
         for (TrackDefinition.Creatures group : definition.creatures) {

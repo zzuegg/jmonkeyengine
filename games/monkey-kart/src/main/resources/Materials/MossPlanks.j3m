@@ -1,0 +1,11 @@
+Material MossPlanks : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 1.6 1.6 1.4 1.0
+        Metallic : 0
+        Roughness : 0.92
+        UseVertexColor : false
+        BaseColorMap : Repeat Textures/Props/MossPlanks.jpg
+        NormalMap : Repeat Textures/Props/MossPlanksNormal.jpg
+        NormalType : 1.0
+    }
+}

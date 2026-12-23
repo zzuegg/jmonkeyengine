@@ -4,6 +4,9 @@ MaterialDef Occlusion Apply {
         Int BoundDrawBuffer
         Texture2D Texture
         Texture2D Occlusion
+        // Darken only the part of the color that its alpha says is ambient light
+        Boolean AmbientShareInAlpha
+        Texture2D Depth
     }
 
     Technique {
@@ -15,6 +18,7 @@ MaterialDef Occlusion Apply {
 
         Defines {
             BOUND_DRAW_BUFFER : BoundDrawBuffer
+            AMBIENT_SHARE_IN_ALPHA : AmbientShareInAlpha
         }
     }
 }

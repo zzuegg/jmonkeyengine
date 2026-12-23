@@ -80,7 +80,7 @@ public class BakedClipsTest {
     /**
      * Two clips that start and end with the same pose.
      */
-    private static Node createModel() {
+    static Node createModel() {
         Node model = CrowdNodeTest.createCharacter();
         Armature armature = model.getControl(SkinningControl.class).getArmature();
         AnimComposer composer = model.getControl(AnimComposer.class);
@@ -112,7 +112,7 @@ public class BakedClipsTest {
      * A crowd below a root node, as in a game. The controls of the characters
      * then run after the logical update of the crowd.
      */
-    private static CrowdNode createCrowd(Spatial... characters) {
+    static CrowdNode createCrowd(Spatial... characters) {
         CrowdNode crowd = new CrowdNode("crowd");
         new Node("root").attachChild(crowd);
         for (Spatial character : characters) {
@@ -121,7 +121,7 @@ public class BakedClipsTest {
         return crowd;
     }
 
-    private static void update(CrowdNode crowd, int numFrames) {
+    static void update(CrowdNode crowd, int numFrames) {
         for (int i = 0; i < numFrames; i++) {
             crowd.getParent().updateLogicalState(TPF);
             crowd.getParent().updateGeometricState();
@@ -129,28 +129,33 @@ public class BakedClipsTest {
         crowd.getParent().updateGeometricState();
     }
 
-    private static AnimComposer play(Spatial character, String clip) {
+    static AnimComposer play(Spatial character, String clip) {
         AnimComposer composer = character.getControl(AnimComposer.class);
         composer.setCurrentAction(clip);
         return composer;
     }
 
-    private static Armature getArmature(Spatial character) {
+    static Armature getArmature(Spatial character) {
         return character.getControl(SkinningControl.class).getArmature();
     }
 
     /**
      * Does what the shaders do.
      */
-    private static Matrix4f[] readShownPose(CrowdNode crowd, int instance, BakedClips clips) {
+    static Matrix4f[] readShownPose(CrowdNode crowd, int instance, BakedClips clips) {
+        return readShownPose(crowd, instance, clips, false);
+    }
+
+    static Matrix4f[] readShownPose(CrowdNode crowd, int instance, BakedClips clips, boolean isPrevious) {
         InstancedGeometry instances = CrowdNodeTest.findInstances(crowd, 0);
         instances.updateInstances(null);
         FloatBuffer skins = (FloatBuffer) instances.getGlobalUserInstanceData()[0].getData();
-        int first = (int) skins.get(instance * 4);
+        int first = (int) skins.get(instance * 4 + (isPrevious ? 1 : 0));
+        int kind = (int) skins.get(instance * 4 + 2);
         JointPalette palette = crowd.getJointPalette();
         Matrix4f[] result = new Matrix4f[3];
         for (int joint = 0; joint < result.length; joint++) {
-            if (skins.get(instance * 4 + 2) == 0f) {
+            if (kind == 0) {
                 result[joint] = palette.read(first + joint, null);
                 continue;
             }
@@ -162,8 +167,12 @@ public class BakedClipsTest {
             result[joint].m33 = 1f;
             float sum = 0f;
             for (int i = 0; i < 4; i++) {
-                assertEquals(0f, samples[i] % 3);
-                clips.getSkeletons().get(0).addMatrix((int) samples[i] / 3, joint, weights[i], result[joint]);
+                if (kind == 2) {
+                    palette.addMatrix((int) samples[i] + joint, weights[i], result[joint]);
+                } else {
+                    assertEquals(0f, samples[i] % 3);
+                    clips.getSkeletons().get(0).addMatrix((int) samples[i] / 3, joint, weights[i], result[joint]);
+                }
                 sum += weights[i];
             }
             assertEquals(1f, sum, 1e-5f);
@@ -171,7 +180,7 @@ public class BakedClipsTest {
         return result;
     }
 
-    private static float getError(Matrix4f[] expected, Matrix4f[] actual) {
+    static float getError(Matrix4f[] expected, Matrix4f[] actual) {
         float result = 0f;
         for (int joint = 0; joint < expected.length; joint++) {
             for (Vector3f point : new Vector3f[]{Vector3f.ZERO, new Vector3f(0f, 3f, 0f), Vector3f.UNIT_X}) {
@@ -550,6 +559,48 @@ public class BakedClipsTest {
                 assertTrue(min.get(i) < 6f && max.get(i) < 6f);
             }
         }
+    }
+
+    /**
+     * Texture streaming uses it, so it must not depend on the joints, which stand
+     * still.
+     */
+    @Test
+    public void testMaxInstanceScale() {
+        Node model = createModel();
+        Joint joint = getArmature(model).getJoint(1);
+        Vector3f[] scales = {new Vector3f(1f, 1f, 1f), new Vector3f(1f, 3f, 1f), new Vector3f(1f, 1f, 1f)};
+        AnimClip clip = new AnimClip("grow");
+        clip.setTracks(new AnimTrack<?>[]{new TransformTrack(joint, new float[]{0f, 0.5f, 1f}, null, null, scales)});
+        model.getControl(AnimComposer.class).addAnimClip(clip);
+        Node character = (Node) model.clone();
+        character.setLocalScale(2f);
+        CrowdNode crowd = createCrowd(character);
+        crowd.setBakedClips(character, BakedClips.bake(model, 60f));
+        play(character, "walk");
+        update(crowd, 30);
+        assertTrue(crowd.isBaked(character));
+        InstancedGeometry instances = CrowdNodeTest.findInstances(crowd, 0);
+        assertEquals(2f, instances.getMaxInstanceScale(), 0.001f);
+
+        play(character, "grow");
+        update(crowd, 1);
+        assertTrue(crowd.isBaked(character));
+        assertEquals(6f, instances.getMaxInstanceScale(), 0.001f);
+        update(crowd, 100);
+        play(character, "walk");
+        update(crowd, 2);
+        assertTrue(crowd.isBaked(character));
+        assertEquals(6f, instances.getMaxInstanceScale(), 0.001f, "the clip still fades out");
+        update(crowd, 60);
+        assertEquals(2f, instances.getMaxInstanceScale(), 0.001f);
+
+        play(character, "grow");
+        update(crowd, 30);
+        crowd.setBakedClips(character, null);
+        update(crowd, 1);
+        assertEquals(2f * JointBounds.getMaxScale(getArmature(character).computeSkinningMatrices()),
+                instances.getMaxInstanceScale(), 0.001f, "the joints move again");
     }
 
     @Test

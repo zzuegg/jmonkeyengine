@@ -47,6 +47,7 @@ import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
 import com.jme3.renderer.ViewPort;
+import com.jme3.renderer.pipeline.ForwardPipeline;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.texture.Image.Format;
@@ -243,6 +244,8 @@ public class WaterFilter extends Filter implements JmeCloneable, Cloneable {
         reflectionProcessor = new ReflectionProcessor(reflectionCam, reflectionPass.getRenderFrameBuffer(), plane);
         reflectionProcessor.setReflectionClipPlane(plane);
         reflectionView.addProcessor(reflectionProcessor);
+        // Even if the application uses something else by default, such as a frame graph with this filter.
+        reflectionView.setPipeline(new ForwardPipeline());
 
         if (normalTexture == null) {
             normalTexture = (Texture2D) manager.loadTexture(DEFAULT_NORMAL_MAP);
