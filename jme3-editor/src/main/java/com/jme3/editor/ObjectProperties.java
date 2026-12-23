@@ -81,6 +81,10 @@ final class ObjectProperties {
     private final SceneDocument document;
     private final SceneCommands commands;
     private Consumer<List<LightProbe>> baker;
+    private final MaterialFiles materialFiles;
+    private Consumer<Material> editor;
+    private Consumer<List<Geometry>> materialSaver;
+    private Runnable fileSaver;
     private final AssetManager assetManager;
     private final PropertyPanel panel = new PropertyPanel();
     private final Label empty = new Label("Select something in the view or in the hierarchy.");
@@ -88,9 +92,11 @@ final class ObjectProperties {
     private final Map<Material, Set<String>> opened = new WeakHashMap<>();
     private long shown;
 
-    ObjectProperties(SceneDocument document, AssetLibrary library, SceneCommands commands) {
+    ObjectProperties(SceneDocument document, AssetLibrary library, SceneCommands commands,
+            MaterialFiles materialFiles) {
         this.document = document;
         this.commands = commands;
+        this.materialFiles = materialFiles;
         assetManager = library.getAssetManager();
         panel.setHistory(document.getHistory()).setAssets(library);
         empty.addClass("dim").css("padding: 14px; white-space: normal");
@@ -99,6 +105,13 @@ final class ObjectProperties {
     /** Sets what bakes light probes. */
     void setBaker(Consumer<List<LightProbe>> baker) {
         this.baker = baker;
+    }
+
+    /** Sets what begins to edit the file of a material, what makes a new material file for objects, and what saves the material files that were edited. */
+    void setMaterialSaver(Consumer<Material> editor, Consumer<List<Geometry>> creator, Runnable saver) {
+        this.editor = editor;
+        materialSaver = creator;
+        fileSaver = saver;
     }
 
     PropertyPanel getPanel() {
@@ -130,6 +143,7 @@ final class ObjectProperties {
             if (material != null) {
                 hash = hash * 31 + System.identityHashCode(material);
                 hash = hash * 31 + (material.getAssetName() == null ? 0 : material.getAssetName().hashCode());
+                hash = hash * 31 + (!materialFiles.isEdited(material) ? 0 : materialFiles.isChanged(material) ? 2 : 1);
                 for (MatParam param : material.getParams()) {
                     // The order of the parameters can change.
                     hash += param.getName().hashCode() * 131L;
@@ -222,18 +236,36 @@ final class ObjectProperties {
                 load(g, name);
             }
         });
-        if (single && linked) {
-            // The engine always takes the file, so changes of a linked material would be gone after saving.
+        boolean edited = linked && materialFiles.isEdited(material);
+        if (single && edited) {
+            hint("Everything that uses this file changes with it.");
+            if (materialFiles.isChanged(material)) {
+                Button save = new Button("Save the file");
+                save.onClick(e -> fileSaver.run());
+                panel.row("", save);
+            }
+        } else if (single && linked) {
+            if (materialFiles.canEdit(material)) {
+                Button edit = new Button("Edit the file");
+                edit.onClick(e -> editor.accept(material));
+                panel.row("Comes from a file", edit);
+            }
+            // The engine always takes the file, so changes of this object alone would be gone after saving.
             Button copy = new Button("Edit a copy");
             copy.onClick(e -> {
                 Material before = g.getMaterial();
                 Material after = copyOf(before);
                 document.getHistory().run("copy material", () -> g.setMaterial(after), () -> g.setMaterial(before));
             });
-            panel.row("Comes from a file", copy);
+            panel.row(materialFiles.canEdit(material) ? "" : "Comes from a file", copy);
             return;
         }
-        if (!linked) {
+        if (single && !linked) {
+            Button create = new Button("Make a material file");
+            create.onClick(e -> materialSaver.accept(List.of(g)));
+            panel.row("", create);
+        }
+        if (!linked || edited) {
             MaterialProperties parameters = new MaterialProperties(panel, assetManager, document.getHistory(), opened);
             parameters.show(material, single);
         }

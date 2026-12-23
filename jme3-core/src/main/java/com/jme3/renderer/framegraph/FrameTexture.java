@@ -53,6 +53,7 @@ public final class FrameTexture {
 
     final String name;
     final TextureDesc desc;
+    int resolvedSamples = 1;
     final Kind kind;
     final FrameHistory history;
 
@@ -82,6 +83,17 @@ public final class FrameTexture {
      */
     public TextureDesc getDesc() {
         return desc;
+    }
+
+    /**
+     * Returns how many samples each pixel had before the graph turned them into one value. The
+     * depth is then the one of the closest sample, which may not be in the center of the pixel.
+     *
+     * @return the number of samples, 1 if there were not more
+     * @see FrameGraph#setSamples(int)
+     */
+    public int getResolvedSamples() {
+        return resolvedSamples;
     }
 
     public int getWidth() {

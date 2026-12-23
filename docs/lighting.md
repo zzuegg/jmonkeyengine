@@ -62,6 +62,11 @@ Give `setTechnique` alternatives after the first technique, like `ForwardLightin
 that the computer supports. If it supports none, the slot stays empty. Only the `LIGHTING` slot then gets
 `ForwardLighting`, which works everywhere.
 
+The graph changes to an alternative without a message. If a picture isn't what you expect, ask after the first frame
+which technique is in use, for example with `graph.getTechnique(RenderSlots.SHADOWS)`. It returns the first
+technique of the slot, or null if none is supported, and `graph.describe(viewPort)` names all of them. Often only the
+[Slang compiler](slang-materials.md#turn-it-on) is missing.
+
 The slots have a fixed order, whatever the order of your calls is. Techniques within one slot run in the order in which
 you added them. You can change the graph while the game runs:
 
@@ -79,7 +84,7 @@ System.out.println(graph.describe(viewPort));                         // after t
 | Slot | Techniques |
 |---|---|
 | `GEOMETRY` | `GBufferGeometry`, or `VisibilityBuffer` for scenes with very many objects and triangles. That one needs the [Slang compiler](slang-materials.md#turn-it-on), so name `GBufferGeometry` as the alternative. With Vulkan, `setMeshShaders(true)` draws with mesh shaders if the graphics card has them. The picture is the same, so measure which one is faster. The slot can stay empty for `DeferredLighting`, which then fills it by itself |
-| `SHADOWS` | `CascadedSunShadows` for one light such as the sun, up to 200 units away (`setDistance`), `LampShadows` for point and spot lights, `RayTracedShadows` |
+| `SHADOWS` | `CascadedSunShadows` for one light such as the sun, up to 200 units away (`setDistance`), `LampShadows` for point and spot lights, `RayTracedShadows` for up to four lights, `RayTracedLampShadows` for all lamps |
 | `GLOBAL_ILLUMINATION` | `ProbeGlobalIllumination`: light that surfaces reflect onto each other |
 | `LOCAL_REFLECTIONS` | `LocalReflections`: rooms reflect themselves, with one light probe for each |
 | `AMBIENT_OCCLUSION` | `GroundTruthAmbientOcclusion`, `RayTracedAmbientOcclusion` |
@@ -87,7 +92,7 @@ System.out.println(graph.describe(viewPort));                         // after t
 | `SUBSURFACE_SCATTERING` | `SubsurfaceScattering`: soft light in skin, wax and leaves |
 | `REFLECTIONS` | `ScreenSpaceReflections`, `RayTracedReflections` |
 | `VOLUMETRICS` | `VolumetricLight`: fog with beams of light |
-| `ANTI_ALIASING` | `TemporalAntiAliasing`, which can also [upscale](#more-frames-per-second-with-upscaling) |
+| `ANTI_ALIASING` | `TemporalAntiAliasing`, which can also [upscale](#more-frames-per-second-with-upscaling). See also [multisampling](#smooth-edges-without-blur) |
 | `DEPTH_OF_FIELD` | `DepthOfField`: blurs what is not in focus |
 | `MOTION_BLUR` | `MotionBlur`: blurs what moves |
 | `EXPOSURE` | `AutoExposure`: adapts to dark and bright places, like eyes do |
@@ -158,7 +163,7 @@ rootNode.addLight(window);
 ```
 
 The light itself is invisible. Add a mesh with the material `Unshaded` and the same color if players can see it. Area
-lights have no shadows. `jme3test.light.TestAreaLights` shows all shapes.
+lights only have shadows with [ray tracing](#ray-tracing). `jme3test.light.TestAreaLights` shows all shapes.
 
 ### Reflections
 
@@ -293,8 +298,20 @@ graph.setTechnique(RenderSlots.FINISHING, look);
 ### Ray tracing
 
 Ray traced techniques need the [Vulkan renderer](vulkan.md), the [Slang compiler](slang-materials.md#turn-it-on) and a
-graphics card that supports ray tracing, so always name an alternative. To see the picture that other players get, start with
-`-Djme.vulkan.rayTracing=false`.
+graphics card that supports ray tracing, so always name an alternative. To see the picture that other players get,
+start with `-Djme.vulkan.rayTracing=false`.
+
+<!-- given: FrameGraph graph, DirectionalLight sun, ProbeGlobalIllumination illumination -->
+```java
+graph.setTechnique(RenderSlots.SHADOWS, new RayTracedShadows(sun), new CascadedSunShadows(sun));
+graph.addTechnique(RenderSlots.SHADOWS, new RayTracedLampShadows(), new LampShadows());
+illumination.setSource(new RayTracedProbeSource()); // draws the surroundings of probes without ray tracing
+```
+
+`RayTracedLampShadows` gives soft shadows to all point, spot and area lights on objects that `DeferredLighting` lights
+itself. The number of rays does not depend on the number of lamps, and all of them can move. A mesh around a lamp, such as
+a light bulb, needs the shadow mode `Off`, or it blocks the light. With it, no lamps shine through ears and leaves from
+behind, as they do with `LampShadows`.
 
 ### More frames per second with upscaling
 
@@ -309,6 +326,21 @@ graph.setTechnique(RenderSlots.ANTI_ALIASING, new TemporalAntiAliasing());
 
 Pictures that stand still or move slowly look nearly like the full resolution. Fast movement is a bit softer, and very
 thin lines can get lost in it. Start with 0.67, and don't go below 0.5. On OpenGL ES, textures stay softer.
+
+### Smooth edges without blur
+
+Multisampling (MSAA) smooths the edges of objects, and leaves everything else as sharp as it is. In the graph it also works
+with a bright sky and tone mapping:
+
+<!-- given: FrameGraph graph -->
+```java
+graph.setSamples(4); // for each pixel
+```
+
+It is for `ForwardLighting` and `ForwardPlusLighting`. `DeferredLighting` ignores it, and so do phones. Small highlights
+and holes in textures, such as those of leaves, still flicker. `TemporalAntiAliasing` smooths these too, and both work
+together. The edges of transparent objects are only smooth if nothing before them changes or reads the picture, such as fog
+or water.
 
 ## Filters and shadow renderers that you already use
 

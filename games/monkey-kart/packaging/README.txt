@@ -31,6 +31,7 @@ network see each other's races in the list. For a friend somewhere else, host "W
 The race runs directly between the players' computers. To find each other they use free public servers, which see the
 internet address of whoever opens that page. A player who joins also learns the address of the host. To use other
 servers, or none, set "relays" and "stun" in "options.properties" in the folder named below.
+Windows may ask whether the game may use the network when you host or look for a race: allow it, or others can't join.
 
 PICTURE
 

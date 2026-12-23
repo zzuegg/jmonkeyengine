@@ -54,11 +54,11 @@ public class ForwardLighting extends RenderTechnique {
     @Override
     protected void build(FrameGraphBuilder builder) {
         FrameTexture color = builder.createTexture("SceneColor",
-                TextureDesc.screen(builder.getColorFormat()));
+                TextureDesc.screen(builder.getColorFormat()).withSamples(builder.getSamples()));
         // Not the depth of a G-buffer. Another shader rounds positions in another way, so
         // testing against it would leave holes.
         FrameTexture depth = builder.createTexture("SceneDepth",
-                TextureDesc.screen(builder.getDepthFormat()));
+                TextureDesc.screen(builder.getDepthFormat()).withSamples(builder.getSamples()));
         FramePass pass = builder.addPass("Opaque").write(color, builder.getClearColor()).clearDepth(depth);
         ClusteredLights lights = builder.find(FrameKeys.CLUSTERED_LIGHTS);
         LampShadowMaps lampShadows = lights == null ? null : builder.find(FrameKeys.LAMP_SHADOWS);

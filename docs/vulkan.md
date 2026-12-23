@@ -50,8 +50,9 @@ Vulkan also reports the capabilities of the OpenGL and GLSL versions that it cov
 
 ## Your own shaders
 
-GLSL shaders are translated when they are first used, and kept on disk for the next start. Keep to the rules
-of OpenGL: the same depth range, and textures that start with the bottom row. Nothing has to be flipped.
+GLSL shaders are translated when they are first used, and kept on disk for the next start.
+[The first start takes longer](slang-materials.md#the-first-start-takes-longer) for that reason. Keep to the rules of
+OpenGL: the same depth range, and textures that start with the bottom row. Nothing has to be flipped.
 New shaders are easier to write in [Slang](slang-materials.md).
 
 ## Find mistakes

@@ -36,6 +36,7 @@ import com.jme3.light.LightFilter;
 import com.jme3.material.MatParamOverride;
 import com.jme3.material.Material;
 import com.jme3.material.RenderState;
+import com.jme3.math.ColorRGBA;
 import com.jme3.math.Matrix4f;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
@@ -95,6 +96,8 @@ public final class MotionVectors {
     /** Must match ObjectMotion.vert. */
     private static final int TEXELS_PER_ROW = 1536;
     private static final int PURGE_INTERVAL = 256;
+    /** Where no object has moved, see JoinedMotion.frag. */
+    private static final ColorRGBA NO_MOTION = new ColorRGBA(1000f, 1000f, 0f, 0f);
 
     /** What is known about an object from the last frame in which it was visible. */
     private static final class ObjectState {
@@ -128,6 +131,7 @@ public final class MotionVectors {
     private final List<Matrix4f> movingFrom = new ArrayList<>();
     private Material cameraMotion;
     private Material objectMotion;
+    private Material joinedMotion;
     private DataTexture previousMatrices;
     private int matrixCount;
     private final Vector4f[] data = new Vector4f[DATA_LENGTH];
@@ -163,6 +167,7 @@ public final class MotionVectors {
     public void initialize(AssetManager assetManager) {
         cameraMotion = new Material(assetManager, "Common/MatDefs/FrameGraph/CameraMotion.j3md");
         objectMotion = new Material(assetManager, "Common/MatDefs/FrameGraph/ObjectMotion.j3md");
+        joinedMotion = new Material(assetManager, "Common/MatDefs/FrameGraph/JoinedMotion.j3md");
         previousMatrices = new DataTexture(Format.RGBA32F, 4, TEXELS_PER_ROW);
     }
 
@@ -184,12 +189,28 @@ public final class MotionVectors {
         FrameTexture depth = builder.get(FrameKeys.SCENE_DEPTH);
         FrameTexture velocity = builder.createTexture("Velocity",
                 TextureDesc.screen(Format.RG16F).withLinearFilter(false));
-        builder.addPass("Camera motion").write(velocity)
+        int samples = depth.getResolvedSamples();
+        FrameTexture cameraVelocity = samples == 1 ? velocity : builder.createTexture("Camera velocity",
+                velocity.getDesc());
+        builder.addPass("Camera motion").write(cameraVelocity)
                 .fullscreen(cameraMotion)
                 .texture("Depth", depth)
                 .prepare(this::update);
-        builder.addPass("Object motion").modify(velocity).read(depth)
-                .execute(context -> drawObjects(context, depth));
+        if (samples == 1) {
+            builder.addPass("Object motion").modify(velocity).read(depth)
+                    .execute(context -> drawObjects(context, depth));
+        } else {
+            // The depth is the one of an object even if it only touches the edge of a pixel, so
+            // its motion has to be there too.
+            FrameTexture objectVelocity = builder.createTexture("Object velocity",
+                    velocity.getDesc().withSamples(samples));
+            builder.addPass("Object motion").write(objectVelocity, NO_MOTION).read(depth)
+                    .execute(context -> drawObjects(context, depth));
+            builder.addPass("Join motion").write(velocity).fullscreen(joinedMotion)
+                    .texture("CameraVelocity", cameraVelocity)
+                    .texture("ObjectVelocity", objectVelocity)
+                    .param("Samples", samples);
+        }
         builder.publish(FrameKeys.VELOCITY, velocity);
         builder.publish(HAS_ALL_OBJECTS, hasAllObjects);
         return velocity;
@@ -556,5 +577,6 @@ public final class MotionVectors {
         views.clear();
         cameraMotion = null;
         objectMotion = null;
+        joinedMotion = null;
     }
 }

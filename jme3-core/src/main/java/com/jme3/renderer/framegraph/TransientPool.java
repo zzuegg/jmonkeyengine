@@ -99,7 +99,7 @@ final class TransientPool {
     private final List<Entry> entries = new ArrayList<>();
 
     static Texture2D createTexture(TextureDesc desc) {
-        Texture2D texture = new Texture2D(desc.getWidth(), desc.getHeight(), desc.getFormat());
+        Texture2D texture = new Texture2D(desc.getWidth(), desc.getHeight(), desc.getSamples(), desc.getFormat());
         desc.applySampler(texture);
         return texture;
     }

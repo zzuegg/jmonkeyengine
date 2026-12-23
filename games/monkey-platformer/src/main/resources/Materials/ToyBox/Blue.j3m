@@ -1,0 +1,6 @@
+Material Blue : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.03 0.13 0.5 1.0
+        Roughness : 0.32
+    }
+}
