@@ -33,6 +33,7 @@ package com.jme3.renderer.visibility;
 
 import com.jme3.asset.AssetManager;
 import com.jme3.material.MatParam;
+import com.jme3.material.MatParamOverride;
 import com.jme3.material.Material;
 import com.jme3.material.RenderState;
 import com.jme3.material.RenderState.BlendMode;
@@ -62,8 +63,10 @@ import com.jme3.texture.Texture2D;
 import com.jme3.texture.TextureImage;
 import com.jme3.texture.TextureTable;
 import com.jme3.texture.image.ColorSpace;
+import com.jme3.util.SafeArrayList;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -82,14 +85,19 @@ import java.util.WeakHashMap;
  */
 final class VisibilityScene {
 
+    /** What SkinningControl sets on its models. */
+    static final String BONE_MATRICES = "BoneMatrices";
+    static final String BONE_COUNT = "NumberOfBones";
     private static final String DEFINITION = "Common/MatDefs/Visibility/Visibility.j3md";
     private static final int BATCH_MESHLETS = 64;
     private static final int GROUPS_PER_ROW = 1024;
-    private static final int INSTANCE_SIZE = 112;
+    private static final int INSTANCE_SIZE = 128;
     private static final int BATCH_SIZE = 16;
     private static final int CULL_BACK_FACES = 1;
     private static final int MIRRORED = 2;
     private static final int MASKED = 4;
+    private static final int SKINNED = 8;
+    private static final int FLOATS_PER_BONE = 12;
     private static final int MASK_SIZE = 16;
     private static final int NO_TEXTURE = -1;
     /** The number of frames that the opacity of an object outside the view stays loaded. */
@@ -109,6 +117,16 @@ final class VisibilityScene {
     private static final class Tracked {
         final Matrix4f world = new Matrix4f();
         long frame = -2;
+    }
+
+    /** The matrices of the bones of a model. */
+    private static final class Pose {
+        /** Those of the previous frame, until the new ones are written. */
+        float[] bones = new float[0];
+        long frame = -2;
+        /** Where they are in the buffer, in rows. */
+        int start;
+        int previousStart;
     }
 
     private static final int MATERIAL_TILE_SIZE = 16;
@@ -145,6 +163,7 @@ final class VisibilityScene {
     private final AssetManager assetManager;
     private final GeometryPool pool = new GeometryPool();
     private final BufferObject instances = createBuffer("Visibility instances");
+    private final BufferObject poseData = createBuffer("Visibility poses");
     private final BufferObject batches = createBuffer("Visibility batches");
     private final BufferObject arguments = createBuffer("Visibility arguments");
     private final BufferObject visibleMeshlets = createBuffer("Visible meshlets");
@@ -160,6 +179,8 @@ final class VisibilityScene {
     private final Material writeTiles;
 
     private final Map<Geometry, Tracked> tracked = new WeakHashMap<>();
+    /** Arrays are compared by identity. All geometries of a model share one. */
+    private final Map<Matrix4f[], Pose> poses = new WeakHashMap<>();
     private final Map<Material, Integer> materialIds = new IdentityHashMap<>();
     private final List<Material> materials = new ArrayList<>();
     private long frame;
@@ -198,7 +219,8 @@ final class VisibilityScene {
     static boolean isSupported(Geometry geometry) {
         Mesh mesh = geometry.getMesh();
         if (geometry instanceof InstancedGeometry || mesh.getMode() != Mesh.Mode.Triangles
-                || mesh.isAnimated() || mesh.hasMorphTargets()) {
+                || mesh.isAnimated() && (getPose(geometry) == null || !GeometryPool.hasSkin(mesh))
+                || mesh.hasMorphTargets()) {
             return false;
         }
         VertexBuffer positions = mesh.getBuffer(Type.Position);
@@ -228,6 +250,18 @@ final class VisibilityScene {
                 && !state.isStencilTest()
                 && !(state.isApplyColorWrite() && !state.isColorWrite())
                 && (getCullMode(state) == FaceCullMode.Back || getCullMode(state) == FaceCullMode.Off);
+    }
+
+    /** Returns the matrices of the bones that move an object, or null if there are none. */
+    private static Matrix4f[] getPose(Geometry geometry) {
+        SafeArrayList<MatParamOverride> overrides = geometry.getWorldMatParamOverrides();
+        for (int i = 0; i < overrides.size(); i++) {
+            MatParamOverride override = overrides.get(i);
+            if (override.isEnabled() && override.getName().equals(BONE_MATRICES)) {
+                return (Matrix4f[]) override.getValue();
+            }
+        }
+        return null;
     }
 
     /** Returns whether a material has holes. */
@@ -301,6 +335,7 @@ final class VisibilityScene {
             batchCount += (entry.meshletCount + BATCH_MESHLETS - 1) / BATCH_MESHLETS;
         }
 
+        writePoses(drawn);
         ByteBuffer instanceData = startWriting(instances, drawn.size() * INSTANCE_SIZE);
         ByteBuffer batchData = startWriting(batches, batchCount * BATCH_SIZE);
         for (int i = 0; i < drawn.size(); i++) {
@@ -351,6 +386,45 @@ final class VisibilityScene {
         });
     }
 
+    private void writePoses(List<Geometry> geometries) {
+        List<Matrix4f[]> used = new ArrayList<>();
+        int rows = 0;
+        for (Geometry geometry : geometries) {
+            Matrix4f[] bones = geometry.getMesh().isAnimated() ? getPose(geometry) : null;
+            Pose pose = bones == null ? null : poses.computeIfAbsent(bones, key -> new Pose());
+            if (pose == null || pose.frame == frame) {
+                continue;
+            }
+            int length = bones.length * FLOATS_PER_BONE;
+            boolean hasPrevious = pose.frame == frame - 1 && pose.bones.length == length;
+            if (!hasPrevious) {
+                pose.bones = Arrays.copyOf(pose.bones, length);
+            }
+            pose.frame = frame;
+            pose.start = rows;
+            rows += length / 4;
+            pose.previousStart = hasPrevious ? rows : pose.start;
+            rows += hasPrevious ? length / 4 : 0;
+            used.add(bones);
+        }
+        ByteBuffer data = startWriting(poseData, rows * 16);
+        for (Matrix4f[] bones : used) {
+            Pose pose = poses.get(bones);
+            for (Matrix4f bone : bones) {
+                writeRows(data, bone);
+            }
+            if (pose.previousStart != pose.start) {
+                data.asFloatBuffer().put(pose.bones);
+                data.position(data.position() + pose.bones.length * 4);
+            }
+            int end = data.position();
+            data.position(pose.start * 16);
+            data.asFloatBuffer().get(pose.bones);
+            data.position(end);
+        }
+        poseData.setUpdateNeeded();
+    }
+
     private void writeInstance(ByteBuffer out, Geometry geometry, GeometryPool.Entry entry) {
         Matrix4f world = geometry.getWorldMatrix();
         Tracked state = tracked.computeIfAbsent(geometry, key -> new Tracked());
@@ -369,8 +443,14 @@ final class VisibilityScene {
                 flags |= MIRRORED;
             }
         }
+        Pose pose = geometry.getMesh().isAnimated() ? poses.get(getPose(geometry)) : null;
+        if (pose != null) {
+            flags |= SKINNED;
+        }
         out.putInt(entry.positions).putInt(entry.attributes)
-                .putInt(materialIds.get(geometry.getMaterial())).putInt(flags);
+                .putInt(materialIds.get(geometry.getMaterial())).putInt(flags)
+                .putInt(pose == null ? 0 : pose.start).putInt(pose == null ? 0 : pose.previousStart)
+                .putInt(entry.skin).putInt(0);
     }
 
     private static void writeRows(ByteBuffer out, Matrix4f m) {
@@ -400,6 +480,11 @@ final class VisibilityScene {
 
     BufferObject getGeometryBuffer() {
         return pool.getBuffer();
+    }
+
+    /** Returns the matrices of the bones of all animated objects. */
+    BufferObject getPoses() {
+        return poseData;
     }
 
     BufferObject getInstances() {
@@ -513,6 +598,7 @@ final class VisibilityScene {
 
     private void bindCulling(Material cull, boolean usePyramid) {
         cull.setShaderStorageBufferObject("VisibilityGeometry", pool.getBuffer());
+        cull.setShaderStorageBufferObject("VisibilityPoses", poseData);
         cull.setShaderStorageBufferObject("Instances", instances);
         cull.setShaderStorageBufferObject("VisibleMeshlets", visibleMeshlets);
         cull.setShaderStorageBufferObject("HiddenMeshlets", hiddenMeshlets);
@@ -529,6 +615,7 @@ final class VisibilityScene {
 
         Material triangles = round.triangles;
         triangles.setShaderStorageBufferObject("VisibilityGeometry", pool.getBuffer());
+        triangles.setShaderStorageBufferObject("VisibilityPoses", poseData);
         triangles.setShaderStorageBufferObject("Instances", instances);
         triangles.setShaderStorageBufferObject("VisibleMeshlets", visibleMeshlets);
         triangles.setShaderStorageBufferObject("Arguments", arguments);
@@ -552,6 +639,7 @@ final class VisibilityScene {
 
     private void draw(RenderManager renderManager, Material raster, int offset) {
         raster.setShaderStorageBufferObject("VisibilityGeometry", pool.getBuffer());
+        raster.setShaderStorageBufferObject("VisibilityPoses", poseData);
         raster.setShaderStorageBufferObject("Instances", instances);
         raster.setShaderStorageBufferObject("VisibleMeshlets", visibleMeshlets);
         raster.setShaderStorageBufferObject("Arguments", arguments);
@@ -644,11 +732,12 @@ final class VisibilityScene {
         disposePyramid();
         pool.dispose();
         BufferObject[] buffers = {instances, batches, arguments, visibleMeshlets, hiddenMeshlets,
-            triangleIndices, materialArguments, materialTiles, masks};
+            triangleIndices, materialArguments, materialTiles, masks, poseData};
         for (BufferObject buffer : buffers) {
             buffer.dispose();
         }
         maskTextures.dispose();
         tracked.clear();
+        poses.clear();
     }
 }

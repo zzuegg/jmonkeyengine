@@ -1,0 +1,5 @@
+Material Solid Shadow : MatDefs/Dunes/SolidShadow.j3md {
+    MaterialParameters {
+        CloudNoise : Repeat Textures/Nature/CloudNoise.png
+    }
+}

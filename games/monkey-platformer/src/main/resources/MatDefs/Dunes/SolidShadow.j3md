@@ -1,0 +1,26 @@
+MaterialDef Solid Shadow {
+
+    // A shadow that can be walked on. Texture coordinates: x is 1 at the outline and 0 where its glow ends, y is the
+    // kind of surface: 0 top, 1 side, 2 the glow on the ground around it.
+    MaterialParameters {
+        Color Night : 0.030 0.017 0.095 1.0
+        Color Haze : 0.095 0.050 0.230 1.0
+        Color Dusk : 1.20 0.34 1.05 1.0
+        Color Afterglow : 1.0 0.50 0.42 1.0
+        Texture2D CloudNoise -LINEAR
+    }
+
+    Technique {
+        VertexShader GLSL300 GLSL150 : MatDefs/Dunes/SolidShadow.vert
+        FragmentShader GLSL300 GLSL150 : MatDefs/Dunes/SolidShadow.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            Time
+        }
+
+        RenderState {
+            FaceCull Off
+        }
+    }
+}

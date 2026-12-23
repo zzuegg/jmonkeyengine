@@ -42,7 +42,8 @@ public final class Mango extends Entity {
         time += dt;
         Vector3f body = session.getPlayer().getPosition();
         float dx = body.x - home.x;
-        float dy = body.y + .6f - home.y;
+        boolean tiny = session.getPlayer().isTiny();
+        float dy = body.y + (tiny ? .1f : .6f) - home.y;
         float dz = body.z - home.z;
         float d2 = dx * dx + dy * dy + dz * dz;
         if (taken) {
@@ -71,7 +72,7 @@ public final class Mango extends Entity {
                 return;
             }
         }
-        if (d2 < 1 && (!loose || time > .35f)) {
+        if (d2 < (tiny ? .2f : 1) && (!loose || time > .35f)) {
             taken = true;
             time = 0;
         }

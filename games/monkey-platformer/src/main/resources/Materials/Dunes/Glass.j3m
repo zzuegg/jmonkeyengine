@@ -1,0 +1,11 @@
+Material Glass : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 0.75 0.9 1.0 0.22
+        Metallic : 0.0
+        Roughness : 0.08
+    }
+    AdditionalRenderState {
+        Blend Alpha
+        DepthWrite Off
+    }
+}

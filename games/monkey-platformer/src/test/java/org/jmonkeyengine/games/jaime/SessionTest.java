@@ -220,7 +220,7 @@ class SessionTest {
     @Test
     void anOpenTravelLanternFliesAndAClosedOneTells() {
         place(3, 0, 28.5f, 0);
-        assertEquals("Cloud Monastery needs 60 lanterns", session.getOffer());
+        assertEquals("Cloud Monastery needs " + session.getNeeded(World.CLOUD_MONASTERY) + " lanterns", session.getOffer());
         assertFalse(session.canTakeOffer());
         place(-4, .2f, 32, 0);
         run(160);
@@ -262,7 +262,7 @@ class SessionTest {
         place(-10, 0, 18, 0);
         assertEquals("Talk to Gogo", session.getOffer());
         place(-13, 0, 23, 0);
-        assertEquals("Cloud Monastery needs 60 lanterns", session.getOffer());
+        assertEquals("Cloud Monastery needs " + session.getNeeded(World.CLOUD_MONASTERY) + " lanterns", session.getOffer());
         for (int i = 0; i < 60; i++) {
             progress.getWorld("playground").getLanterns().add("l" + i);
         }

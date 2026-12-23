@@ -140,10 +140,25 @@ public class DeferredLighting extends RenderTechnique {
         FrameTexture color = builder.createTexture("SceneColor",
                 TextureDesc.screen(builder.getColorFormat()));
 
-        FramePass pass = builder.addPass("Deferred lighting")
-                .write(color, builder.getClearColor())
-                .fullscreen(material)
-                .param("AmbientSpecular", builder.isNeeded(FrameKeys.AMBIENT_SPECULAR))
+        boolean needsSpecular = builder.isNeeded(FrameKeys.AMBIENT_SPECULAR);
+        FrameTexture specular = null;
+        if (needsSpecular) {
+            specular = builder.createTexture("AmbientSpecular",
+                    TextureDesc.screen(Format.RGBA16F).withLinearFilter(false));
+            // A pass can only clear all of its targets to the same color.
+            builder.addPass("Clear scene color").write(color, builder.getClearColor()).execute(context -> { });
+            builder.addPass("Clear reflections").write(specular, new ColorRGBA(0f, 0f, 0f, 0f))
+                    .execute(context -> { });
+        }
+        FramePass pass = builder.addPass("Deferred lighting");
+        if (needsSpecular) {
+            pass.modify(color).modify(specular);
+            builder.publish(FrameKeys.AMBIENT_SPECULAR, specular);
+        } else {
+            pass.write(color, builder.getClearColor());
+        }
+        pass.fullscreen(material)
+                .param("AmbientSpecular", needsSpecular)
                 .texture("GBufferColor", builder.get(FrameKeys.GBUFFER_COLOR))
                 .texture("Normals", builder.get(FrameKeys.NORMALS))
                 .texture("GBufferMaterial", builder.get(FrameKeys.GBUFFER_MATERIAL))
@@ -161,12 +176,6 @@ public class DeferredLighting extends RenderTechnique {
         Light[] shadowLights = shadowMask == null ? null : builder.get(FrameKeys.SHADOW_LIGHTS);
         if (shadowMask != null) {
             pass.texture("ShadowMask", shadowMask);
-        }
-        if (builder.isNeeded(FrameKeys.AMBIENT_SPECULAR)) {
-            FrameTexture specular = builder.createTexture("AmbientSpecular",
-                    TextureDesc.screen(Format.RGBA16F).withLinearFilter(false));
-            pass.write(specular, new ColorRGBA(0f, 0f, 0f, 0f));
-            builder.publish(FrameKeys.AMBIENT_SPECULAR, specular);
         }
         LampShadowMaps lampShadows = builder.find(FrameKeys.LAMP_SHADOWS);
         if (lampShadows != null) {

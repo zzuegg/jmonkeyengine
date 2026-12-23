@@ -16,6 +16,9 @@ MaterialDef Ground {
         // Sand below this height is wet
         Float WetHeight : 0.45
         Boolean UseVertexColor : true
+        // Light from something hot below, such as lava, that fades with the height above GlowHeight.x
+        Color GlowBelow
+        Vector2 GlowHeight : 0.0 5.0
     }
 
     Technique {
@@ -31,6 +34,10 @@ MaterialDef Ground {
             WorldNormalMatrix
             ViewProjectionMatrix
             ViewMatrix
+        }
+
+        Defines {
+            GLOW_BELOW : GlowBelow
         }
     }
 

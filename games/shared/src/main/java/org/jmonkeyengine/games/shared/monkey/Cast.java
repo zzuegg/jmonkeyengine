@@ -5,7 +5,10 @@ import com.jme3.asset.AssetInfo;
 import com.jme3.asset.AssetKey;
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.AssetNotFoundException;
+import com.jme3.bounding.BoundingBox;
 import com.jme3.math.ColorRGBA;
+import com.jme3.scene.Geometry;
+import com.jme3.scene.SceneGraphVisitorAdapter;
 import com.jme3.scene.Spatial;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -17,8 +20,9 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * The characters that the games share, read from Models/Monkey/cast.json. All of them have the same joints and the same
- * clips; Idle and Victory are different for each.
+ * The characters that the games share, read from Models/Monkey/cast.json, and the creatures that get in their way, from
+ * Models/Creatures/creatures.json. All characters have the same joints and the same clips; Idle and Victory are different
+ * for each. Every creature has its own clips, but always Idle, Hurt and Beaten.
  */
 public final class Cast {
     private Cast() {
@@ -31,9 +35,23 @@ public final class Cast {
      * @return the characters by name, in the order of the list
      */
     public static Map<String, Member> load(AssetManager assetManager) {
-        AssetInfo info = assetManager.locateAsset(new AssetKey<>("Models/Monkey/cast.json"));
+        return load(assetManager, "Models/Monkey/cast.json");
+    }
+
+    /**
+     * Reads the list of creatures.
+     *
+     * @param assetManager loads the list
+     * @return the creatures by name, for example EmberImp
+     */
+    public static Map<String, Member> loadCreatures(AssetManager assetManager) {
+        return load(assetManager, "Models/Creatures/creatures.json");
+    }
+
+    private static Map<String, Member> load(AssetManager assetManager, String file) {
+        AssetInfo info = assetManager.locateAsset(new AssetKey<>(file));
         if (info == null) {
-            throw new AssetNotFoundException("Models/Monkey/cast.json");
+            throw new AssetNotFoundException(file);
         }
         try (Reader in = new InputStreamReader(info.openStream(), StandardCharsets.UTF_8)) {
             Map<String, Member> members = new LinkedHashMap<>();
@@ -50,8 +68,10 @@ public final class Cast {
         Member[] cast = {};
     }
 
-    /** One character. */
+    /** One character or creature. */
     public static final class Member {
+        private static final float REACH = 1.4f;
+
         private String name;
         private String title;
         private String model;
@@ -61,6 +81,7 @@ public final class Cast {
         private float kartScale;
         private float clipSpeed;
         private float vineDistance;
+        private float walkSpeed;
 
         private Member() {
         }
@@ -72,7 +93,22 @@ public final class Cast {
          * @return a new copy, standing on the origin and facing +Z
          */
         public Spatial loadModel(AssetManager assetManager) {
-            return assetManager.loadModel(model);
+            Spatial loaded = assetManager.loadModel(model);
+            // Culling goes by the pose at rest. A part that an animation moves far away, such as a raised claw, would
+            // vanish at the edge of the screen, so every part counts as big as the whole
+            // model with its limbs stretched out.
+            loaded.updateGeometricState();
+            BoundingBox whole = (BoundingBox) loaded.getWorldBound().clone();
+            whole.setXExtent(whole.getXExtent() * REACH);
+            whole.setYExtent(whole.getYExtent() * REACH);
+            whole.setZExtent(whole.getZExtent() * REACH);
+            loaded.depthFirstTraversal(new SceneGraphVisitorAdapter() {
+                @Override
+                public void visit(Geometry g) {
+                    g.setModelBound(whole.clone());
+                }
+            });
+            return loaded;
         }
 
         /**
@@ -137,6 +173,15 @@ public final class Cast {
          */
         public float getClipSpeed() {
             return clipSpeed;
+        }
+
+        /**
+         * The speed at which the feet do not slide in the clip Walk, played at its own speed.
+         *
+         * @return metres per second, or 0 where nobody measured it
+         */
+        public float getWalkSpeed() {
+            return walkSpeed;
         }
 
         /**

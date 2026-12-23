@@ -35,9 +35,11 @@ public final class Level {
 
     private final Node scene;
     private final CollisionWorld world = new CollisionWorld();
+    private final CollisionMesh fixed;
     private final List<Marker> markers = new ArrayList<>();
     private final List<Vine> vines = new ArrayList<>();
     private final List<Hook> hooks = new ArrayList<>();
+    private final List<Water> waters = new ArrayList<>();
     private final List<MovingPlatform> platforms = new ArrayList<>();
     private float seaLevel = Float.NEGATIVE_INFINITY;
     private float killHeight = -40;
@@ -73,7 +75,8 @@ public final class Level {
             platforms.add(new MovingPlatform(s));
             s.setUserData("collide", false);                   // it is not part of the fixed scenery
         }
-        world.add(CollisionMesh.of(scene, Matrix4f.IDENTITY));
+        fixed = CollisionMesh.of(scene, Matrix4f.IDENTITY);
+        world.add(fixed);
         for (MovingPlatform p : platforms) {
             world.add(p.getCollision());
         }
@@ -92,6 +95,11 @@ public final class Level {
         return scene;
     }
 
+    /** True for the scenery that never moves, and false for platforms, things of a world's rules, and null. */
+    public boolean isFixed(CollisionMesh mesh) {
+        return mesh == fixed;
+    }
+
     public CollisionWorld getWorld() {
         return world;
     }
@@ -103,6 +111,11 @@ public final class Level {
     /** Everything the Tail Hook can hold. World rules may add to it. */
     public List<Hook> getHooks() {
         return hooks;
+    }
+
+    /** Water apart from the sea. World rules may add to it. */
+    public List<Water> getWaters() {
+        return waters;
     }
 
     public List<Vine> getVines() {
