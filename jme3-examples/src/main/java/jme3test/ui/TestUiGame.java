@@ -198,7 +198,7 @@ public class TestUiGame extends SimpleApplication {
             if (left > 0) {
                 float r = getWidth() * 0.5f;
                 float part = left / rest;
-                painter.ring(r, r, r - 5, r - 1, FastMath.TWO_PI * (1 - part), FastMath.TWO_PI * part, true,
+                painter.ring(r, r, r - 5, r - 1, 360 * (1 - part), 360 * part, true,
                         Paint.color(getStyle(Styles.COLOR)));
             }
         }
