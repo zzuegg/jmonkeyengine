@@ -644,6 +644,13 @@ public final class GLRenderer implements Renderer {
             caps.add(Caps.TextureCompressionETC1);
         }
 
+        if (hasAnyExtension("GL_KHR_texture_compression_astc_ldr",
+                "GL_OES_texture_compression_astc",
+                "WEBGL_compressed_texture_astc")
+                || caps.contains(Caps.OpenGLES32)) {
+            caps.add(Caps.TextureCompressionASTC);
+        }
+
         // == end texture format extensions ==
 
         if (hasExtension("GL_ARB_vertex_array_object")
@@ -3314,10 +3321,12 @@ public final class GLRenderer implements Renderer {
             // -1 index specifies prepare data for 2D Array
             texUtil.uploadTexture(imageForUpload, target, -1, linearizeSrgbImages);
 
-            for (int i = 0; i < data.size(); i++) {
-                // upload each slice of 2D array in turn
-                // this time with the appropriate index
-                texUtil.uploadTexture(imageForUpload, target, i, linearizeSrgbImages);
+            if (!TextureUtil.isArrayUploadedWithStorage(imageForUpload)) {
+                for (int i = 0; i < data.size(); i++) {
+                    // upload each slice of 2D array in turn
+                    // this time with the appropriate index
+                    texUtil.uploadTexture(imageForUpload, target, i, linearizeSrgbImages);
+                }
             }
         } else {
             texUtil.uploadTexture(imageForUpload, target, 0, linearizeSrgbImages);

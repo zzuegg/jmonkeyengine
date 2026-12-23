@@ -156,6 +156,14 @@ abstract class ImageCodec {
                                                             2, 2, 2,  2,
                                                             6, 0, 2,  4));
         
+        // == NORMALIZED RED, RED-GREEN AND 16-BIT ==
+        params.put(Format.R8, new ByteOffsetImageCodec(1, 0, -1, 0, -1, -1));
+        params.put(Format.RG8, new ByteOffsetImageCodec(2, 0, -1, 0, 1, -1));
+        params.put(Format.R16, new ByteAlignedImageCodec(2, 0, 0, 2, 0, 0, 0, 0, 0, 0));
+        params.put(Format.RG16, new ByteAlignedImageCodec(4, 0, 0, 2, 2, 0, 0, 0, 2, 0));
+        params.put(Format.RGB16, new ByteAlignedImageCodec(6, 0, 0, 2, 2, 2, 0, 0, 2, 4));
+        params.put(Format.RGBA16, new ByteAlignedImageCodec(8, 0, 2, 2, 2, 2, 6, 0, 2, 4));
+
         params.put(Format.RGBA32F,        new ByteAlignedImageCodec(16, FLAG_F32,
                                                             4, 4, 4, 4,
                                                             12, 0, 4, 8));

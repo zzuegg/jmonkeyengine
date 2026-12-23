@@ -1,0 +1,83 @@
+// Developer tools that compare the engine with its latest release, or one renderer with another.
+// See README.md. Nothing here is part of the engine.
+plugins {
+    id 'application'
+}
+
+application {
+    mainClass = 'org.jmonkeyengine.quality.Main'
+}
+
+// Only the tools use this module, so it does not have to stay on the engine's Java 11.
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
+}
+
+def engineModules = ['jme3-core', 'jme3-desktop', 'jme3-effects', 'jme3-lwjgl3', 'jme3-plugins', 'jme3-terrain']
+// The modules whose public API games compile against, on top of those the scenes use.
+def apiModules = engineModules + ['jme3-awt-dialogs', 'jme3-jbullet', 'jme3-jogg', 'jme3-networking',
+                                  'jme3-niftygui', 'jme3-plugins-json', 'jme3-plugins-json-gson']
+def releaseVersion = findProperty('quality.release') ?: '3.10.0-stable'
+
+configurations {
+    // The released engine, exactly as a game gets it from Maven Central.
+    release
+    releaseApi {
+        transitive = false
+    }
+    japicmp
+}
+
+dependencies {
+    engineModules.each {
+        implementation project(":$it")
+        release "org.jmonkeyengine:$it:$releaseVersion"
+    }
+    apiModules.each {
+        releaseApi "org.jmonkeyengine:$it:$releaseVersion"
+    }
+    implementation libs.jme3.testdata
+    release libs.jme3.testdata
+    japicmp 'com.github.siom79.japicmp:japicmp:1.0.0:jar-with-dependencies'
+}
+
+tasks.named('run') {
+    workingDir = rootDir
+    def toolClasses = sourceSets.main.output
+    def release = configurations.release
+    doFirst {
+        systemProperty 'quality.classpath.release', (toolClasses + release).asPath
+        systemProperty 'quality.output', layout.buildDirectory.dir('quality').get().asFile.path
+    }
+}
+
+// Fails when a class, method or field that games can use has disappeared or changed. Deliberate
+// changes are listed in accepted-api-changes.txt.
+def apiChecks = apiModules.collect { module ->
+    tasks.register("checkApi-$module", JavaExec) {
+        def newJar = project(":$module").tasks.named('jar')
+        def report = layout.buildDirectory.file("quality/api/${module}.txt")
+        dependsOn newJar
+        classpath = configurations.japicmp
+        mainClass = 'japicmp.JApiCmp'
+        doFirst {
+            def oldJar = configurations.releaseApi.files.find { it.name == "$module-${releaseVersion}.jar" }
+            def accepted = file('accepted-api-changes.txt').readLines()
+                    .collect { it.replaceFirst(/(^| )#.*/, '').trim() }.findAll { it }
+            args '--old', oldJar, '--new', newJar.get().archiveFile.get().asFile,
+                    '-a', 'protected', '--only-incompatible', '--ignore-missing-classes',
+                    '--error-on-binary-incompatibility', '--error-on-source-incompatibility'
+            if (accepted) {
+                args '--exclude', accepted.join(';')
+            }
+            report.get().asFile.parentFile.mkdirs()
+            standardOutput = report.get().asFile.newOutputStream()
+        }
+    }
+}
+
+tasks.register('checkApi') {
+    group = 'verification'
+    description = "Compares the public API with release $releaseVersion."
+    dependsOn apiChecks
+}
