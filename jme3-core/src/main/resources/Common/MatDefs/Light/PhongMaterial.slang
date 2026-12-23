@@ -14,6 +14,7 @@ import Common.ShaderLib.ColorAdjust;
 import Common.ShaderLib.Lights;
 import Common.ShaderLib.Parallax;
 import Common.ShaderLib.SphereMap;
+import Common.ShaderLib.SunShadows;
 import Common.ShaderLib.TangentFrame;
 import Common.ShaderLib.TextureCoord;
 
@@ -107,6 +108,8 @@ public struct PhongSurface {
     public float3 position;
     /** Has a length of 1, or is 0 if the vertices are lit. */
     public float3 normal;
+    /** The normal of the mesh, without the normal map. */
+    public float3 geometryNormal;
     public float3 ambient;
     public float3 diffuse;
     public float3 specular;
@@ -195,6 +198,7 @@ public bool evaluateSurface(SurfaceInput input, out PhongSurface surface, out fl
     }
 #endif
     surface.normal = normal;
+    surface.geometryNormal = normalize(input.normal);
 #endif
 
     float4 diffuse = 1;
@@ -271,6 +275,23 @@ public float2 getLightAmount(float3 position, float3 normal, LightData light) {
 }
 
 /**
+ * Returns the part of a light that the shadows of the frame graph leave.
+ *
+ * @param lightType 0 for directional lights
+ * @param lightDirection the direction of a directional light
+ */
+public float getSunLight(PhongSurface surface, float lightType, float3 lightDirection) {
+#ifdef SUN_SHADOWS
+    // Vectors times the matrix turn from the view back to the world.
+    float3x3 toView = float3x3(g_ViewMatrix);
+    if (lightType < 0.5 && isSun(mul(lightDirection, toView))) {
+        return getSunLight(mul(surface.position, toView), mul(surface.geometryNormal, toView), 0.0);
+    }
+#endif
+    return 1;
+}
+
+/**
  * Returns the color of an amount of light on the color ramp of the material.
  */
 public float3 rampLight(float amount) {
@@ -322,7 +343,8 @@ public float3 shade(PhongSurface surface) {
     for (int i = 0; i < getLightCount(); i++) {
         LightData light = getLightData(i);
         color += shade(surface, light.colorAndType.rgb,
-                getLightAmount(surface.position, surface.normal, light));
+                getLightAmount(surface.position, surface.normal, light)
+                        * getSunLight(surface, light.colorAndType.w, light.position.xyz));
     }
     return color;
 }
