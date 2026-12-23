@@ -10,6 +10,9 @@
 #if defined(CLUSTERED_LIGHTS) && !defined(VERTEX_LIGHTING)
     #define USE_CLUSTERS
     #import "Common/ShaderLib/ClusteredLights.glsllib"
+    #ifdef LAMP_SHADOWS
+        #import "Common/ShaderLib/LampShadows.glsllib"
+    #endif
 #endif
 
 #if defined(USE_FOG) || defined(USE_CLUSTERS) || defined(FOG_GRID)
@@ -232,13 +235,14 @@ void main(){
             vec4 lightColor;
             vec4 lightData1;
             vec4 lightData2;
+            int shadowMap = 0;
             if (i < g_LightCount) {
                 lightColor = g_LightData[i * 3];
                 lightData1 = g_LightData[i * 3 + 1];
                 lightData2 = g_LightData[i * 3 + 2];
             } else {
                 ClusteredLights_read(ClusteredLights_getIndex(clusterLights, i - g_LightCount),
-                        lightColor, lightData1, lightData2);
+                        lightColor, lightData1, lightData2, shadowMap);
                 // These are in the world, but the others are relative to the camera.
                 lightData1.xyz = (g_ViewMatrix * vec4(lightData1.xyz, 1.0)).xyz;
                 lightData2.xyz = (g_ViewMatrix * vec4(lightData2.xyz, 0.0)).xyz;
@@ -281,6 +285,13 @@ void main(){
                 // The lights are in the space of the view.
                 light *= SunShadows_getLight(lightColor.w, lightData1.xyz * mat3(g_ViewMatrix),
                         sunShadowPosition, sunShadowNormal);
+            #endif
+
+            #if defined(USE_CLUSTERS) && defined(LAMP_SHADOWS)
+                if (shadowMap > 0 && lightDir.w * spotFallOff > 0.0) {
+                    light *= LampShadows_getLight(shadowMap, (vPos - lightData1.xyz) * mat3(g_ViewMatrix),
+                            normalize(vNormal) * mat3(g_ViewMatrix), 0.0);
+                }
             #endif
 
             // Workaround, since it is not possible to modify varying variables

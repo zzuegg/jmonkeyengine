@@ -42,6 +42,7 @@ import com.jme3.renderer.framegraph.FogGrid;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameKeys;
 import com.jme3.renderer.framegraph.FramePass;
+import com.jme3.renderer.framegraph.LampShadowMaps;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.PassExecutor;
 import com.jme3.renderer.framegraph.RenderSlots;
@@ -148,8 +149,9 @@ public class ForwardTransparency extends RenderTechnique {
             opaqueScene.build(builder);
         }
         ClusteredLights lights = builder.find(FrameKeys.CLUSTERED_LIGHTS);
+        LampShadowMaps lampShadows = lights == null ? null : builder.find(FrameKeys.LAMP_SHADOWS);
         PassExecutor draw = lights == null ? this::draw
-                : context -> lights.render(context, this::draw);
+                : context -> lights.render(context, lampShadows, this::draw);
         FogGrid fog = builder.find(FrameKeys.FOG_GRID);
         FramePass pass = builder.addPass("Transparent")
                 .modify(builder.get(FrameKeys.SCENE_COLOR))
@@ -161,6 +163,9 @@ public class ForwardTransparency extends RenderTechnique {
         SunShadows shadows = builder.find(FrameKeys.SUN_SHADOWS);
         if (shadows != null) {
             shadows.bindToScene(pass);
+        }
+        if (lampShadows != null) {
+            lampShadows.bindToScene(pass);
         }
         if (copy) {
             opaqueScene.bind(pass);
