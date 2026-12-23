@@ -34,8 +34,11 @@ package com.jme3.asset;
 import com.jme3.asset.cache.AssetCache;
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.logging.Level;
@@ -76,8 +79,14 @@ final class ImplHandler {
         this.assetManager = assetManager;
     }
 
-    protected static class ImplThreadLocal<T> extends ThreadLocal<T> {
+    /**
+     * Holds an object for each thread. A real ThreadLocal would keep loaders, and
+     * through them the asset manager and its caches, for as long as the thread
+     * runs. Here, everything goes away with the asset manager.
+     */
+    protected static class ImplThreadLocal<T> {
 
+        private final Map<Thread, T> values = Collections.synchronizedMap(new WeakHashMap<>());
         private final Class<T> type;
         private final String path;
         private final String[] extensions;
@@ -112,8 +121,17 @@ final class ImplHandler {
             return type;
         }
 
-        @Override
-        protected T initialValue() {
+        public T get() {
+            Thread thread = Thread.currentThread();
+            T value = values.get(thread);
+            if (value == null) {
+                value = createValue();
+                values.put(thread, value);
+            }
+            return value;
+        }
+
+        private T createValue() {
             try {
                 T obj = type.getDeclaredConstructor().newInstance();
 
