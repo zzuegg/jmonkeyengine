@@ -312,6 +312,34 @@ public class LightProbe extends Light implements Savable {
         return Type.Probe;
     }
 
+    /**
+     * Creates a copy with its own position, area and coefficients. The copy uses the same
+     * prefiltered environment map.
+     *
+     * @return a new instance
+     */
+    @Override
+    public LightProbe clone() {
+        LightProbe clone = (LightProbe) super.clone();
+        clone.position = position.clone();
+        try {
+            if (area instanceof SphereProbeArea) {
+                clone.area = ((SphereProbeArea) area).clone();
+            } else if (area instanceof OrientedBoxProbeArea) {
+                clone.area = ((OrientedBoxProbeArea) area).clone();
+            }
+        } catch (CloneNotSupportedException exception) {
+            throw new AssertionError(exception);
+        }
+        if (shCoefficients != null) {
+            clone.shCoefficients = new Vector3f[shCoefficients.length];
+            for (int i = 0; i < shCoefficients.length; i++) {
+                clone.shCoefficients[i] = shCoefficients[i] == null ? null : shCoefficients[i].clone();
+            }
+        }
+        return clone;
+    }
+
     @Override
     public String toString() {
         return getClass().getSimpleName()
