@@ -205,7 +205,6 @@ public class RayTracedShadows extends RayTracedTechnique {
 
     @Override
     protected void declare(Requirements requirements) {
-        requirements.needs(FrameKeys.VELOCITY);
         requirements.after(RenderSlots.LIGHTING, builder -> {
             if (!usesGBuffer) {
                 darken(builder, addPasses(builder, null));
@@ -326,6 +325,12 @@ public class RayTracedShadows extends RayTracedTechnique {
         positions[i].set(position.x, position.y, position.z, 1f);
         boolean endless = range <= 0f || range == Float.POSITIVE_INFINITY;
         shapes[i].set(lampRadius, endless ? Float.MAX_VALUE : range, 0f, 0f);
+    }
+
+    @Override
+    protected void cleanup(RenderManager renderManager) {
+        super.cleanup(renderManager);
+        denoiser.cleanup();
     }
 
     @Override

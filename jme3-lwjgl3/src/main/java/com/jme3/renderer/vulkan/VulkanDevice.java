@@ -467,6 +467,11 @@ final class VulkanDevice {
         }
     }
 
+    /** @return a number for a new object that no other object of this device has or had */
+    long nextId() {
+        return ++lastId;
+    }
+
     private long createTextureTableLayout(MemoryStack stack) {
         VkDescriptorSetLayoutBinding.Buffer binding = VkDescriptorSetLayoutBinding.calloc(1, stack)
                 .descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(maxTextureTableSize)
@@ -482,11 +487,6 @@ final class VulkanDevice {
                 .pNext(flags).flags(VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT)
                 .pBindings(binding), null, layout), "create the layout of texture tables");
         return layout.get(0);
-    }
-
-    /** @return a number for a new object that no other object of this device has or had */
-    long nextId() {
-        return ++lastId;
     }
 
     private static int clampUnsigned(int value) {

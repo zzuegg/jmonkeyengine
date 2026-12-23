@@ -53,6 +53,8 @@ import com.jme3.ui.UiRoot;
 import com.jme3.ui.UiState;
 import com.jme3.ui.event.Interaction;
 import com.jme3.ui.event.UiAction;
+import com.jme3.ui.game.RadialMenu;
+import com.jme3.ui.game.Subtitles;
 import com.jme3.ui.style.Paint;
 import com.jme3.ui.style.Styles;
 import com.jme3.ui.widget.Button;
@@ -80,6 +82,7 @@ public class TestUiGame extends SimpleApplication {
     private final ProgressBar energy = new ProgressBar(1);
     private final Label score = new Label("");
     private final List<Lantern> lanterns = new ArrayList<>();
+    private final Subtitles subtitles = new Subtitles();
     private Window pause;
     private UiElement hud;
     private int numLit;
@@ -141,7 +144,12 @@ public class TestUiGame extends SimpleApplication {
                 new Skill(ui, "rotate", "2", 1, () -> turning = !turning),
                 new Skill(ui, "undo", "3", 5, () -> putOut()));
         hud.add(skills);
-        screen.add(hud);
+        screen.add(hud, subtitles);
+        subtitles.show("Keeper", "Click the lanterns to light them, or press Q for magic.");
+        RadialMenu menu = new RadialMenu().option("light", "Light all", this::lightAll)
+                .option("plus", "Light one", this::lightNext).option("rotate", "Turn", () -> turning = !turning)
+                .option("undo", "Put out", this::putOut);
+        ui.getInput().addAction(new UiAction("Magic", () -> menu.open(screen)).shortcut("q"));
         updateScore();
 
         pause = new Window("Paused");
@@ -158,6 +166,9 @@ public class TestUiGame extends SimpleApplication {
 
     private void updateScore() {
         score.setText(numLit == NUM_LANTERNS ? "The night is bright!" : numLit + " of " + NUM_LANTERNS);
+        if (numLit == NUM_LANTERNS) {
+            subtitles.show("Keeper", "The night is bright! Thank you.");
+        }
         energy.setValue(1 - 0.15f * numLit);
     }
 

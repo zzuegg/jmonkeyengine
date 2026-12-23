@@ -354,7 +354,8 @@ public class TestUiEditor extends SimpleApplication {
         GraphNode surface = new GraphNode("Surface", 380, 40);
         Port base = surface.input("Base color", "color", yellow);
         Port roughness = surface.input("Roughness", "number", gray);
-        NodeGraph graph = new NodeGraph().add(texture).add(noise).add(blend).add(surface);
+        NodeGraph graph = new NodeGraph().add(texture).add(noise).add(blend).add(surface)
+                .add(new NodeGraph.Frame("Rust", 184, 18, 170, 150)).setHistory(history).setOverview(true);
         graph.connect(textureColor, blendColor);
         graph.connect(noiseValue, blendFactor);
         graph.connect(blendResult, base);

@@ -92,3 +92,5 @@ skill .key {
 .sign { align-items: center; justify-content: center; }
 
 window { background: #1c1526; min-width: 300px; }
+
+subtitles { bottom: 110px; }

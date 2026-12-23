@@ -36,7 +36,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.jme3.asset.DesktopAssetManager;
 import com.jme3.input.KeyInput;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
@@ -68,7 +67,7 @@ public class SelectionTest {
      */
     @BeforeEach
     public void setUp() {
-        p = new TestPanel(new DesktopAssetManager(true), 800, 600);
+        p = new TestPanel(TestPanel.ASSETS, 800, 600);
     }
 
     private static Geometry cube(String name, float x, float y, float z) {
