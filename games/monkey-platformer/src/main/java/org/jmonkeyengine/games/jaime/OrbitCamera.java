@@ -19,6 +19,7 @@ public final class OrbitCamera {
     private static final float CROWDED = 2.6f;    // closer than this, he would hide everything else
     private static final float ROOM = 1.3f;       // without this much room behind him, it goes around him to a free side
     private static final float NEAREST = .35f;
+    private static final float TALK_ROOM = 1.6f;
     private static final float OVER = .8f;        // how much steeper it looks down when a wall is right behind it
 
     private float yaw;
@@ -26,6 +27,7 @@ public final class OrbitCamera {
     private float distance = 5f;
     private float shownDistance = 5f;
     private float aside;                          // -1 or 1 while it goes around him, or 0
+    private float turned;                         // how far it went that way
     private float over;                           // 0 to 1, looks down from above because a wall is behind it
     private float extra;                          // that the world asks for
     private final Vector3f partner = new Vector3f();
@@ -124,6 +126,8 @@ public final class OrbitCamera {
         pitch = .30f;
         placed = false;
         sightShare = 0;
+        talkShare = 0;
+        aside = 0;
     }
 
     /** Jumps along with somebody who is suddenly somewhere else, so that he stays at the same place in the picture. */
@@ -206,7 +210,7 @@ public final class OrbitCamera {
         if (pitch > -.1f) {
             pitch = Math.max(pitch, Math.min(pitch + OVER * over, 1.25f));
         }
-        if (lift.y > .9f) {
+        if (lift.y > .9f && sightShare == 0 && talkShare == 0) {
             goAround(world, yaw, pitch, small, tpf);
         }
         cp = FastMath.cos(pitch);
@@ -232,15 +236,30 @@ public final class OrbitCamera {
         aim(yaw, pitch);
         if (room(world, cp, ROOM * small) >= ROOM * small) {
             aside = 0;
+            turned = 0;
             return;
         }
-        for (float turn = .3f; aside == 0 && turn < 2.8f; turn += .3f) {
-            for (int side = -1; side <= 1 && aside == 0; side += 2) {
-                aim(yaw + side * turn, pitch);
-                aside = room(world, cp, 2 * ROOM * small) >= 2 * ROOM * small ? side : 0;
+        float side = freeSide(world, yaw, pitch, small);
+        aside = aside != 0 && side != 0 && turned < FastMath.TWO_PI ? aside : side;     // no swinging between two sides
+        turned = side == 0 ? 0 : turned + 3 * tpf;
+        this.yaw = FastMath.normalize(this.yaw + aside * 3 * tpf, -FastMath.PI, FastMath.PI);
+    }
+
+    /** Returns the side, -1 or 1, on which the way to a free view is shorter, or 0 if there is none. */
+    private float freeSide(CollisionWorld world, float yaw, float pitch, float small) {
+        for (float turn = .3f; turn < 2.8f; turn += .3f) {
+            for (int side = -1; side <= 1; side += 2) {
+                if (isFree(world, yaw + side * turn, pitch, small)) {
+                    return side;
+                }
             }
         }
-        this.yaw = FastMath.normalize(this.yaw + aside * 3 * tpf, -FastMath.PI, FastMath.PI);
+        return 0;
+    }
+
+    private boolean isFree(CollisionWorld world, float yaw, float pitch, float small) {
+        aim(yaw, pitch);
+        return room(world, FastMath.cos(pitch), 2 * ROOM * small) >= 2 * ROOM * small;
     }
 
     /** Eases between the usual view in {@link #at} and {@link #back}, and the one from the side on two who talk. */
@@ -248,33 +267,39 @@ public final class OrbitCamera {
         if (talking && talkShare == 0) {
             talkSide = 0;
         }
-        talkShare = FastMath.clamp(talkShare + (talking ? tpf : -tpf) / .8f, 0, 1);
-        if (talkShare == 0) {
-            return;
-        }
         if (talking) {
-            Vector3f line = partner.subtract(target);
-            line.y = 0;
-            float apart = line.length();
-            line.divideLocal(Math.max(apart, .01f));
-            Vector3f across = new Vector3f(line.z, 0, -line.x);
-            from.set(target).addLocal(partner).multLocal(.5f).addLocal(0, 1, 0);
-            float away = 2.3f + apart;
-            if (talkSide == 0) {
-                talkSide = at.subtract(from).dot(across) < 0 ? -1 : 1;
-                if (talkRoom(world, line, across, talkSide, away) < .6f * away
-                        && talkRoom(world, line, across, -talkSide, away) > talkRoom(world, line, across, talkSide, away)) {
-                    talkSide = -talkSide;
-                }
-            }
-            float room = Math.max(1, talkRoom(world, line, across, talkSide, away));
-            talkAt.set(talkLook).multLocal(room).addLocal(from);
-            talkLook.set(from).addLocal(0, -.25f, 0).subtractLocal(talkAt).normalizeLocal();
+            talking = prepareTalk(world, target);
         }
+        talkShare = FastMath.clamp(talkShare + (talking ? tpf : -tpf) / .8f, 0, 1);
         talking = false;
         float share = talkShare * talkShare * (3 - 2 * talkShare);
         at.interpolateLocal(talkAt, share);
         back.interpolateLocal(talkLook, share).normalizeLocal();
+    }
+
+    /** Finds the place beside the two. Returns false if there is no room, and the usual view has to do. */
+    private boolean prepareTalk(CollisionWorld world, Vector3f target) {
+        Vector3f line = partner.subtract(target);
+        line.y = 0;
+        float apart = line.length();
+        line.divideLocal(Math.max(apart, .01f));
+        Vector3f across = new Vector3f(line.z, 0, -line.x);
+        from.set(target).addLocal(partner).multLocal(.5f).addLocal(0, 1, 0);
+        float away = 2.3f + apart;
+        if (talkSide == 0) {
+            talkSide = at.subtract(from).dot(across) < 0 ? -1 : 1;
+            if (talkRoom(world, line, across, talkSide, away) < .6f * away
+                    && talkRoom(world, line, across, -talkSide, away) > talkRoom(world, line, across, talkSide, away)) {
+                talkSide = -talkSide;
+            }
+        }
+        float room = talkRoom(world, line, across, talkSide, away);
+        if (room < TALK_ROOM) {
+            return false;
+        }
+        talkAt.set(talkLook).multLocal(room).addLocal(from);
+        talkLook.set(from).addLocal(0, -.25f, 0).subtractLocal(talkAt).normalizeLocal();
+        return true;
     }
 
     /** Fills {@link #talkLook} with the way to the camera, and returns how far it can go. */
@@ -285,7 +310,7 @@ public final class OrbitCamera {
 
     /** True if it is so close that it would look into his head. */
     public boolean isInside() {
-        return shownDistance < .7f * tiny;
+        return shownDistance < .7f * tiny && talkShare < .3f;
     }
 
     private void turnToSight(float tpf) {

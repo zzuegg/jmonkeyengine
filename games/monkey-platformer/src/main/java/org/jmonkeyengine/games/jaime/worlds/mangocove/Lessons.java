@@ -62,7 +62,7 @@ final class Lessons {
 
     void step(Session session, float dt) {
         wait -= dt;
-        if (wait > 0 || !session.isPlaying() || session.getPartner() != null) {
+        if (wait > 0 || session.getSilence() < PAUSE || !session.isPlaying() || session.getPartner() != null) {
             return;
         }
         for (Lesson lesson : open) {
@@ -70,7 +70,6 @@ final class Lessons {
                 session.hint(lesson.text);
                 notes.put(lesson.note, "told");
                 open.remove(lesson);
-                wait = PAUSE;
                 return;
             }
         }

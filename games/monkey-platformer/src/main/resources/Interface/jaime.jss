@@ -105,7 +105,8 @@ button {
     }
     &:pressed { scale: 0.97; background: #713913; }
     /* yellow is only for the one that Enter or A chooses */
-    &.primary { border-color: #e0a044; }
+    &.primary { background: linear-gradient(180deg, #9a5522, #713913); border-color: #e0a044; color: var(--text); }
+    &.primary:hover { background: linear-gradient(180deg, #b0662c, #85461a); border-color: #e0a044; }
     &.small { min-height: 40px; padding: 5px 16px 6px 16px; font-size: 19px; border-radius: 20px; }
 }
 

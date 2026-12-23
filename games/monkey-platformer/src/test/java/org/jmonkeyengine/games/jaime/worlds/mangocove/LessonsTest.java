@@ -46,6 +46,7 @@ class LessonsTest {
         int health = session.getPlayer().getHealth();
         run.play("wait .1", 1);
         assertFalse(session.getPlayer().hurt(Vector3f.UNIT_X), "hurt while he talks");
+        assertFalse(session.getPlayer().isSafe(), "he blinks while he talks");
         assertEquals(health, session.getPlayer().getHealth());
         for (int i = 0; i < 6; i++) {
             run.play("use; wait .2", 2);
