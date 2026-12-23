@@ -34,6 +34,7 @@ package com.jme3.renderer.framegraph.technique;
 import com.jme3.math.Vector3f;
 import com.jme3.math.Vector4f;
 import com.jme3.renderer.framegraph.IlluminationGrid;
+import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.List;
 
@@ -57,6 +58,12 @@ final class ProbeLevels {
     private static final double UNSEEN = 12.0;
     /** The cosine of the angle from the middle of the view to its corners and a bit more. */
     private static final double VIEW_CONE = 0.45;
+    /** How many probes are tested for changes in a frame. The rest of the changes waits. */
+    private static final int TEST_BUDGET = 60000;
+    /** With more waiting changes than this, all probes are looked at again. */
+    private static final int MAX_CHANGES = 2000;
+    /** After how many frames moved objects make other probes relevant. */
+    private static final int RELEVANCE_INTERVAL = 4;
     /** Refreshing a probe that is probably still right has to wait for all others. */
     private static final double REFRESH = 1e9;
     /** Probes without an object close to them only light the air. */
@@ -88,7 +95,11 @@ final class ProbeLevels {
     private final float[] urgency;
     private final boolean[] relevant;
     private final long[] captureTime;
+    private final ArrayDeque<ProbeScene.Change> waitingChanges = new ArrayDeque<>();
     private boolean started;
+    private boolean stepped;
+    private long relevantState;
+    private long relevantTime;
     private long time;
     private double cameraX;
     private double cameraY;
@@ -160,6 +171,7 @@ final class ProbeLevels {
                 origin[i + 1] = y;
                 origin[i + 2] = z;
                 assignPlaces(level);
+                stepped = true;
             }
             data[4 + level * 2].set((float) ((x + OFFSET_X) * s - cameraX),
                     (float) ((y + OFFSET_Y) * s - cameraY), (float) ((z + OFFSET_Z) * s - cameraZ), (float) s);
@@ -225,6 +237,18 @@ final class ProbeLevels {
     }
 
     /**
+     * Finds the relevant probes again if something has changed.
+     */
+    void updateRelevant(ProbeScene scene) {
+        if (stepped || relevantState != scene.state && time - relevantTime >= RELEVANCE_INTERVAL) {
+            stepped = false;
+            relevantState = scene.state;
+            relevantTime = time;
+            findRelevant(scene.items);
+        }
+    }
+
+    /**
      * Finds the probes that light surfaces, which are those around an object.
      */
     void findRelevant(List<ProbeScene.Item> items) {
@@ -267,22 +291,54 @@ final class ProbeLevels {
      * Marks the probes that see a change.
      */
     void markOutdated(List<ProbeScene.Change> changes) {
-        for (int i = 0; i < changes.size(); i++) {
-            ProbeScene.Change change = changes.get(i);
-            double reach = change.radius * REACH;
-            for (int tile = 0; tile < captured.length; tile++) {
-                if (captured[tile]) {
-                    double x = getCoordinate(tile, 0) - change.center.x;
-                    double y = getCoordinate(tile, 1) - change.center.y;
-                    double z = getCoordinate(tile, 2) - change.center.z;
-                    double distance = Math.sqrt(x * x + y * y + z * z);
-                    if (!(distance > reach)) {
-                        // An object without bounds changes everything.
-                        double size = change.radius < distance ? change.radius / distance : 1;
-                        urgency[tile] = (float) Math.max(urgency[tile], size);
+        waitingChanges.addAll(changes);
+        if (waitingChanges.size() > MAX_CHANGES) {
+            waitingChanges.clear();
+            refresh();
+            return;
+        }
+        int tested = 0;
+        while (!waitingChanges.isEmpty() && tested < TEST_BUDGET) {
+            tested += markOutdated(waitingChanges.poll());
+        }
+    }
+
+    private int markOutdated(ProbeScene.Change change) {
+        double reach = change.radius * REACH;
+        int tested = 0;
+        for (int level = 0; level < levels; level++) {
+            double s = spacing[level];
+            int o = level * 3;
+            int x0 = toIndex(change.center.x - reach, s, origin[o] + OFFSET_X, countX, -1);
+            int x1 = toIndex(change.center.x + reach, s, origin[o] + OFFSET_X, countX, 1);
+            int y0 = toIndex(change.center.y - reach, s, origin[o + 1] + OFFSET_Y, countY, -1);
+            int y1 = toIndex(change.center.y + reach, s, origin[o + 1] + OFFSET_Y, countY, 1);
+            int z0 = toIndex(change.center.z - reach, s, origin[o + 2] + OFFSET_Z, countZ, -1);
+            int z1 = toIndex(change.center.z + reach, s, origin[o + 2] + OFFSET_Z, countZ, 1);
+            for (int z = z0; z <= z1; z++) {
+                for (int y = y0; y <= y1; y++) {
+                    for (int x = x0; x <= x1; x++) {
+                        int tile = getTile(level, origin[o] + x, origin[o + 1] + y, origin[o + 2] + z);
+                        tested++;
+                        if (captured[tile]) {
+                            markOutdated(tile, change, reach);
+                        }
                     }
                 }
             }
+        }
+        return tested;
+    }
+
+    private void markOutdated(int tile, ProbeScene.Change change, double reach) {
+        double x = getCoordinate(tile, 0) - change.center.x;
+        double y = getCoordinate(tile, 1) - change.center.y;
+        double z = getCoordinate(tile, 2) - change.center.z;
+        double distance = Math.sqrt(x * x + y * y + z * z);
+        if (!(distance > reach)) {
+            // An object without bounds changes everything.
+            double size = change.radius < distance ? change.radius / distance : 1;
+            urgency[tile] = (float) Math.max(urgency[tile], size);
         }
     }
 

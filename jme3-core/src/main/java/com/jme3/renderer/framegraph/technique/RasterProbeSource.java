@@ -47,15 +47,11 @@ import com.jme3.renderer.framegraph.GBufferObjects;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.TextureDesc;
 import com.jme3.scene.Geometry;
-import com.jme3.scene.instancing.InstancedGeometry;
 import com.jme3.shader.VarType;
 import com.jme3.texture.Image.Format;
 import com.jme3.texture.Texture;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
-import java.util.function.BiFunction;
 
 /**
  * Finds the surfaces around light probes by drawing the scene into the sides of small cubes.
@@ -80,7 +76,7 @@ final class RasterProbeSource implements ProbeSource {
     private final LightList noLights = new LightList(new Geometry("Probe source"));
     private final TileMesh mesh = new TileMesh();
     private final Map<Material, Material> standIns = new WeakHashMap<>();
-    private final List<InstancedGeometry> instanced = new ArrayList<>();
+    private final ProbeMeshes meshes = new ProbeMeshes();
     private AssetManager assetManager;
     private Material resolveMaterial;
     private ProbeScene scene;
@@ -191,7 +187,6 @@ final class RasterProbeSource implements ProbeSource {
         String forcedTechnique = rm.getForcedTechnique();
         Material forcedMaterial = rm.getForcedMaterial();
         rm.setForcedRenderState(state);
-        showAllInstances(context);
         int draws = 0;
         try {
             for (int i = 0; i < batch.size(); i++) {
@@ -207,37 +202,7 @@ final class RasterProbeSource implements ProbeSource {
             rm.setForcedRenderState(forcedState);
             rm.setForcedTechnique(forcedTechnique);
             rm.setForcedMaterial(forcedMaterial);
-            for (int i = 0; i < instanced.size(); i++) {
-                instanced.get(i).updateInstances(context.getViewPort().getCamera());
-            }
-            instanced.clear();
-        }
-    }
-
-    /**
-     * An InstancedNode keeps only the instances that the view shows.
-     */
-    private void showAllInstances(PassContext context) {
-        if (InstancedGeometry.getInstanceCullingFunction() == null) {
-            return;
-        }
-        for (int i = 0; i < scene.items.size(); i++) {
-            Geometry geometry = scene.items.get(i).geometry;
-            if (geometry instanceof InstancedGeometry) {
-                instanced.add((InstancedGeometry) geometry);
-            }
-        }
-        if (!instanced.isEmpty()) {
-            BiFunction<Camera, Geometry, Boolean> function
-                    = InstancedGeometry.getInstanceCullingFunction();
-            InstancedGeometry.setInstanceCullingFunction(null);
-            try {
-                for (int i = 0; i < instanced.size(); i++) {
-                    instanced.get(i).updateInstances(context.getViewPort().getCamera());
-                }
-            } finally {
-                InstancedGeometry.setInstanceCullingFunction(function);
-            }
+            meshes.restore(context);
         }
     }
 
@@ -262,10 +227,7 @@ final class RasterProbeSource implements ProbeSource {
                     rm.setCamera(camera, false, width, height);
                     active = true;
                 }
-                if (!item.deformed) {
-                    ShadowCasters.updateDeformation(item.geometry, rm, context.getViewPort());
-                    item.deformed = true;
-                }
+                meshes.prepare(item, context);
                 draw(rm, item.geometry);
                 draws++;
             }

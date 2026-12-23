@@ -238,6 +238,13 @@ final class GraphInstance {
                 }
             }
         }
+        for (FramePass pass : all) {
+            for (Access access : pass.accesses) {
+                if (access.texture.kind == Kind.HISTORY_CURRENT && !written.contains(access.texture)) {
+                    throw pass.error("uses '" + access.texture + "', which no pass writes");
+                }
+            }
+        }
         if (color.kind == Kind.TRANSIENT && !written.contains(color)) {
             throw new FrameGraphException("'" + color + "' was published as " + FrameKeys.SCENE_COLOR
                     + ", but no pass has written it");

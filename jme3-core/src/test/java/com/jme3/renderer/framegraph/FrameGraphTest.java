@@ -389,6 +389,18 @@ class FrameGraphTest {
     }
 
     @Test
+    void persistentTextureNeedsAPassThatWritesIt() {
+        graph.setTechnique(RenderSlots.EFFECTS, new TestTechnique(b -> {
+            FrameTexture table = b.createPersistentTexture("Table", TextureDesc.fixed(Format.RGBA16F, 64, 16));
+            FrameTexture out = b.createTexture("Out", COLOR);
+            b.addPass("Use").read(table).write(out).execute(ctx -> log.add("Use"));
+            b.publish(FrameKeys.SCENE_COLOR, out);
+        }));
+        FrameGraphException e = assertThrows(FrameGraphException.class, this::render);
+        assertTrue(e.getMessage().contains("which no pass writes"), e.getMessage());
+    }
+
+    @Test
     void conditionalPassCannotRenderToATransientTexture() {
         graph.setTechnique(RenderSlots.EFFECTS, new TestTechnique(b -> {
             FrameTexture out = b.createTexture("Out", COLOR);

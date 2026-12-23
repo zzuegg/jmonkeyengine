@@ -7,13 +7,17 @@ uniform sampler2D m_Radiance;
 uniform vec2 m_TexelSize;
 
 in vec2 texel;
-// The tile, and how much of the new light to use.
+// The tile, and how much of the new light to use, or -1 to clear the tile.
 flat in vec4 tileValue;
 
 const float INNER = 6.0;
 const float TILE_SIZE = 16.0;
 
 void main() {
+    if (tileValue.w < 0.0) {
+        gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
     vec3 normal = Octahedron_decode(Octahedron_wrap((floor(texel) - 0.5) / INNER));
     vec3 sum = vec3(0.0);
     float weights = 0.0;

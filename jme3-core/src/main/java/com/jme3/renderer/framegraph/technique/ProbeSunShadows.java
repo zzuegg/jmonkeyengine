@@ -58,6 +58,12 @@ final class ProbeSunShadows {
     private static final String TECHNIQUE = "PreShadow";
 
     /** The shadow map of a level. */
+    /**
+     * How many frames pass before the first map is drawn again because an object moves. The
+     * other ones wait twice as long each.
+     */
+    private static final int OBJECT_INTERVAL = 4;
+
     private static final class Map {
         final Vector3f right = new Vector3f();
         final Vector3f up = new Vector3f();
@@ -68,7 +74,11 @@ final class ProbeSunShadows {
         double halfSize;
         double near;
         double far;
+        /** Of the whole scene, and of the objects that are in this map. */
         long sceneState;
+        long state;
+        /** When it was rendered. */
+        long frame;
         boolean rendered;
     }
 
@@ -79,7 +89,8 @@ final class ProbeSunShadows {
     private final RenderState state = new RenderState();
     private final LightList noLights = new LightList(new Geometry("Probe sun shadows"));
     private final Camera camera = new Camera(MAP_SIZE, MAP_SIZE);
-    private int next;
+    private final ProbeMeshes meshes = new ProbeMeshes();
+    private long frame;
 
     ProbeSunShadows(int levels, double reach) {
         maps = new Map[levels];
@@ -112,25 +123,59 @@ final class ProbeSunShadows {
     void render(PassContext context, ProbeScene scene, Vector3f sunDirection, Vector3f view,
             Material otherMaterial) {
         direction.set(sunDirection).normalizeLocal();
-        boolean refreshed = false;
+        frame++;
+        int next = -1;
+        double longest = 0;
         for (int i = 0; i < maps.length; i++) {
-            int level = (next + i) % maps.length;
-            Map map = maps[level];
-            if (!map.rendered || !refreshed && isOutdated(map, scene, view)) {
-                if (map.rendered) {
-                    refreshed = true;
-                    next = level + 1;
-                }
-                renderMap(context, level, scene, view, otherMaterial);
+            Map map = maps[i];
+            if (!map.rendered) {
+                renderMap(context, i, scene, view, otherMaterial);
+                continue;
             }
+            // Larger maps can wait longer, but none forever, even if the sun moves all the time.
+            double waited = (double) (frame - map.frame) / (1 << i);
+            if (waited > longest && (isMisplaced(map, view) || waited >= OBJECT_INTERVAL && hasChanged(map, scene))) {
+                next = i;
+                longest = waited;
+            }
+        }
+        if (next >= 0) {
+            renderMap(context, next, scene, view, otherMaterial);
         }
     }
 
-    private boolean isOutdated(Map map, ProbeScene scene, Vector3f view) {
+    private boolean isMisplaced(Map map, Vector3f view) {
         double slack = map.halfSize * (1 - 1 / MARGIN);
-        return map.sceneState != scene.state || !map.forward.equals(direction)
-                || Math.abs(view.x - map.x) > slack || Math.abs(view.y - map.y) > slack
-                || Math.abs(view.z - map.z) > slack;
+        return !map.forward.equals(direction) || Math.abs(view.x - map.x) > slack
+                || Math.abs(view.y - map.y) > slack || Math.abs(view.z - map.z) > slack;
+    }
+
+    private static boolean hasChanged(Map map, ProbeScene scene) {
+        if (map.sceneState == scene.state) {
+            return false;
+        }
+        if (map.state != getState(map, scene)) {
+            return true;
+        }
+        // Something changed elsewhere.
+        map.sceneState = scene.state;
+        return false;
+    }
+
+    private static long getState(Map map, ProbeScene scene) {
+        long state = 0;
+        for (int i = 0; i < scene.items.size(); i++) {
+            ProbeScene.Item item = scene.items.get(i);
+            if (isVisible(map, item)) {
+                state += ProbeScene.scramble(item.state);
+            }
+        }
+        return state;
+    }
+
+    /** Something smaller than a texel changes nothing. */
+    private static boolean isVisible(Map map, ProbeScene.Item item) {
+        return touches(map, item) && item.radius * MAP_SIZE > map.halfSize * 2;
     }
 
     private void renderMap(PassContext context, int level, ProbeScene scene, Vector3f view, Material otherMaterial) {
@@ -143,6 +188,8 @@ final class ProbeSunShadows {
         map.y = view.y;
         map.z = view.z;
         map.sceneState = scene.state;
+        map.state = getState(map, scene);
+        map.frame = frame;
         map.rendered = true;
 
         // From the object closest to the sun to the far corner of the level.
@@ -179,13 +226,14 @@ final class ProbeSunShadows {
         try {
             for (int i = 0; i < scene.items.size(); i++) {
                 ProbeScene.Item item = scene.items.get(i);
-                // Something smaller than a texel changes nothing.
-                if (touches(map, item) && item.radius * MAP_SIZE > map.halfSize * 2) {
+                if (isVisible(map, item)) {
+                    meshes.prepare(item, context);
                     draw(rm, item.geometry, otherMaterial);
                 }
             }
         } finally {
             rm.setForcedRenderState(forcedState);
+            meshes.restore(context);
         }
     }
 

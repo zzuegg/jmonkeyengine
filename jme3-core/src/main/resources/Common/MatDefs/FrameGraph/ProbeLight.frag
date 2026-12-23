@@ -109,7 +109,8 @@ void main() {
         light += getSky(direction);
     } else if (distance > 0.0) {
         vec3 color = texelFetch(m_SurfaceColor, pixel, 0).rgb;
-        color *= color;
+        // White surfaces that face each other would add light forever.
+        color = min(color * color, 0.95);
         vec3 normal = GBuffer_unpackNormal(texelFetch(m_SurfaceNormal, pixel, 0).rg);
         vec3 position = tileValue.xyz + direction * distance;
 

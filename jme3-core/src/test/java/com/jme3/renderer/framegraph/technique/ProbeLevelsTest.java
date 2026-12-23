@@ -35,14 +35,20 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.jme3.light.DirectionalLight;
+import com.jme3.light.PointLight;
 import com.jme3.material.Material;
-import com.jme3.system.TestUtil;
+import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.ViewPort;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
+import com.jme3.scene.VertexBuffer;
+import com.jme3.scene.instancing.InstancedNode;
 import com.jme3.scene.shape.Box;
+import com.jme3.system.TestUtil;
+import com.jme3.util.BufferUtils;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -155,5 +161,101 @@ class ProbeLevelsTest {
         scene.update(viewPort);
         assertFalse(state == scene.state);
         assertEquals(List.of(0f, 1f), List.of(scene.changes.get(0).center.x, scene.changes.get(1).center.x));
+    }
+
+    /** Tests that a single change reaches from one place to another. */
+    private void assertCovers(float from, float to) {
+        assertEquals(1, scene.changes.size());
+        ProbeScene.Change change = scene.changes.get(0);
+        assertTrue(change.center.x - change.radius <= from && change.center.x + change.radius >= to,
+                change.center + " " + change.radius);
+    }
+
+    @Test
+    void spinningObjectsAreReportedNowAndThen() {
+        Geometry box = add(0f, 0f, 0f, 1f);
+        root.updateGeometricState();
+        scene.update(viewPort);
+        int changes = 0;
+        for (int i = 0; i < 100; i++) {
+            // A quarter turn, so that the bounds stay the same.
+            box.rotate(0f, FastMath.HALF_PI, 0f);
+            root.updateGeometricState();
+            scene.update(viewPort);
+            changes += scene.changes.size();
+        }
+        assertTrue(changes >= 4 && changes <= 10, changes + " changes");
+    }
+
+    @Test
+    void growingObjectsAreReported() {
+        Geometry box = add(0f, 0f, 0f, 1f);
+        root.updateGeometricState();
+        scene.update(viewPort);
+        box.setLocalScale(2f);
+        root.updateGeometricState();
+        scene.update(viewPort);
+        assertCovers(-2f, 2f);
+    }
+
+    @Test
+    void animatedMeshesAreReportedNowAndThen() {
+        Geometry box = add(0f, 0f, 0f, 1f);
+        VertexBuffer joints = new VertexBuffer(VertexBuffer.Type.HWBoneIndex);
+        joints.setupData(VertexBuffer.Usage.Static, 4, VertexBuffer.Format.UnsignedByte,
+                BufferUtils.createByteBuffer(4 * 24));
+        box.getMesh().setBuffer(joints);
+        root.updateGeometricState();
+        scene.update(viewPort);
+        long state = scene.state;
+        int changes = 0;
+        for (int i = 0; i < 90; i++) {
+            scene.update(viewPort);
+            changes += scene.changes.size();
+        }
+        assertTrue(changes >= 2 && changes <= 4, changes + " changes");
+        assertFalse(state == scene.state);
+    }
+
+    @Test
+    void movedInstancesAreReported() {
+        InstancedNode node = new InstancedNode("Instances");
+        Geometry box = add(0f, 0f, 0f, 1f);
+        box.getMaterial().setBoolean("UseInstancing", true);
+        Geometry other = box.clone(false);
+        node.attachChild(box);
+        node.attachChild(other);
+        node.instance();
+        root.attachChild(node);
+        root.updateGeometricState();
+        scene.update(viewPort);
+        assertEquals(1, scene.items.size());
+        other.setLocalTranslation(5f, 0f, 0f);
+        root.updateGeometricState();
+        scene.update(viewPort);
+        assertFalse(scene.changes.isEmpty());
+    }
+
+    @Test
+    void lightsDependOnTheObjectsBelowThem() {
+        Node large = new Node("Large");
+        Node small = new Node("Small");
+        root.attachChild(large);
+        root.attachChild(small);
+        large.attachChild(add(0f, 0f, 0f, 1f));
+        large.attachChild(add(3f, 0f, 0f, 1f));
+        small.attachChild(add(6f, 0f, 0f, 1f));
+        PointLight lamp = new PointLight(Vector3f.ZERO);
+        PointLight candle = new PointLight(Vector3f.UNIT_X);
+        PointLight off = new PointLight(Vector3f.UNIT_Y);
+        off.setEnabled(false);
+        DirectionalLight sun = new DirectionalLight();
+        root.addLight(sun);
+        root.addLight(off);
+        large.addLight(lamp);
+        small.addLight(candle);
+        root.updateGeometricState();
+        scene.update(viewPort);
+        assertEquals(List.of(sun, lamp), scene.lights);
     }
 }

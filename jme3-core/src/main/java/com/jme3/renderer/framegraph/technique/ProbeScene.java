@@ -34,6 +34,8 @@ package com.jme3.renderer.framegraph.technique;
 import com.jme3.bounding.BoundingBox;
 import com.jme3.bounding.BoundingSphere;
 import com.jme3.bounding.BoundingVolume;
+import com.jme3.light.Light;
+import com.jme3.light.LightList;
 import com.jme3.material.Material;
 import com.jme3.math.Matrix4f;
 import com.jme3.math.Vector3f;
@@ -59,6 +61,10 @@ final class ProbeScene {
 
     /** How far an object can move before it is reported, as a part of its radius. */
     private static final float SMALL_STEP = 0.1f;
+    /** After how many frames smaller changes are reported, such as those of a spinning object. */
+    private static final int SMALL_INTERVAL = 20;
+    /** How often objects with a skin are reported. Their controls do not tell when they change. */
+    private static final int SKIN_INTERVAL = 30;
 
     /** An opaque object. */
     static final class Item {
@@ -75,8 +81,10 @@ final class ProbeScene {
         boolean deformed;
         /** Different for each object and each of its states. */
         long state;
-        /** The center when a change was last reported. */
+        /** What was last reported, and when. */
         private final Vector3f reported = new Vector3f();
+        private float reportedRadius;
+        private long reportFrame;
         private boolean moving;
 
         Item(Geometry geometry) {
@@ -95,38 +103,79 @@ final class ProbeScene {
         }
     }
 
+    /** Sorted for few changes of the shader. */
     final List<Item> items = new ArrayList<>();
     final List<Geometry> sky = new ArrayList<>();
     final List<Change> changes = new ArrayList<>();
+    /**
+     * The enabled lights of the scenes, and those of nodes with at least half of all objects.
+     * This does not depend on what the camera sees.
+     */
+    final List<Light> lights = new ArrayList<>();
     /** Changes whenever an object does. */
     long state;
 
     private final Map<Geometry, Item> known = new IdentityHashMap<>();
+    /** The objects in the order of the scene graph. */
+    private final List<Item> found = new ArrayList<>();
+    private int foundCount;
+    private boolean sortNeeded;
+    private final Vector3f oldCenter = new Vector3f();
+    private final Vector3f oldExtent = new Vector3f();
+    /** Nodes with lights, and how many objects are below them. */
+    private final List<Spatial> litNodes = new ArrayList<>();
+    private final List<Integer> litCounts = new ArrayList<>();
     private long nextState = 1;
     private long frame;
 
     void update(ViewPort viewPort) {
-        items.clear();
         sky.clear();
         changes.clear();
+        lights.clear();
+        litNodes.clear();
+        litCounts.clear();
         state = 0;
+        foundCount = 0;
         frame++;
         List<Spatial> scenes = viewPort.getScenes();
         for (int i = 0; i < scenes.size(); i++) {
-            collect(scenes.get(i));
+            Spatial scene = scenes.get(i);
+            addLights(scene.getWorldLightList());
+            collect(scene);
         }
-        if (known.size() > items.size()) {
+        if (foundCount < found.size()) {
+            found.subList(foundCount, found.size()).clear();
+            sortNeeded = true;
+        }
+        for (int i = 0; i < litNodes.size(); i++) {
+            if (litCounts.get(i) * 2 >= foundCount && !scenes.contains(litNodes.get(i))) {
+                addLights(litNodes.get(i).getLocalLightList());
+            }
+        }
+        if (known.size() > foundCount) {
             Iterator<Item> iterator = known.values().iterator();
             while (iterator.hasNext()) {
                 Item item = iterator.next();
                 if (item.seen != frame) {
-                    changes.add(new Change(item.center, item.radius));
+                    changes.add(new Change(item.reported, item.reportedRadius));
                     iterator.remove();
                 }
             }
         }
-        // Fewer changes of the shader.
-        items.sort(Comparator.comparingInt(item -> item.geometry.getMaterial().getSortId()));
+        if (sortNeeded) {
+            sortNeeded = false;
+            items.clear();
+            items.addAll(found);
+            items.sort(Comparator.comparingInt(item -> item.geometry.getMaterial().getSortId()));
+        }
+    }
+
+    private void addLights(LightList list) {
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i).isEnabled() && !lights.contains(list.get(i))) {
+                lights.add(list.get(i));
+            }
+        }
     }
 
     /**
@@ -134,7 +183,11 @@ final class ProbeScene {
      */
     void clear() {
         items.clear();
+        found.clear();
+        foundCount = 0;
         sky.clear();
+        lights.clear();
+        litNodes.clear();
         known.clear();
     }
 
@@ -142,6 +195,7 @@ final class ProbeScene {
         if (spatial.getCullHint() == Spatial.CullHint.Always) {
             return;
         }
+        int before = foundCount;
         if (spatial instanceof Node) {
             SafeArrayList<Spatial> children = (SafeArrayList<Spatial>) ((Node) spatial).getChildren();
             for (Spatial child : children.getArray()) {
@@ -159,52 +213,77 @@ final class ProbeScene {
                 add(geometry);
             }
         }
+        if (spatial.getLocalLightList().size() > 0) {
+            litNodes.add(spatial);
+            litCounts.add(foundCount - before);
+        }
     }
 
     private void add(Geometry geometry) {
         Item item = known.get(geometry);
-        Matrix4f transform = geometry.getWorldMatrix();
         boolean isNew = item == null;
         if (isNew) {
             item = new Item(geometry);
             known.put(geometry, item);
         }
-        if (isNew || item.mesh != geometry.getMesh() || item.material != geometry.getMaterial()
-                || !item.transform.equals(transform)) {
-            boolean onlyMoved = !isNew && item.mesh == geometry.getMesh() && item.material == geometry.getMaterial();
+        boolean isOther = isNew || item.mesh != geometry.getMesh() || item.material != geometry.getMaterial();
+        // The bounds of instances and animated meshes can change alone.
+        boolean isChanged = isOther || !item.transform.equals(geometry.getWorldMatrix());
+        isChanged |= measure(item, geometry.getWorldBound());
+        boolean hasSkin = !isChanged && geometry.getMesh().isAnimated()
+                && (frame + item.state) % SKIN_INTERVAL == 0;
+        if (isChanged || hasSkin) {
+            sortNeeded |= isOther;
             item.mesh = geometry.getMesh();
             item.material = geometry.getMaterial();
-            item.transform.set(transform);
-            item.state = scramble(nextState++);
-            measure(item, geometry.getWorldBound());
+            item.transform.set(geometry.getWorldMatrix());
+            item.state = nextState++;
+        }
+        if (isOther) {
+            report(item, isNew);
+        } else if (isChanged) {
             // Small steps are collected, so that slow objects do not keep all probes busy.
             item.moving = true;
-            if (!onlyMoved || item.center.distance(item.reported) > item.radius * SMALL_STEP) {
-                report(item, isNew);
-            }
-        } else {
-            if (item.moving) {
+            float step = item.radius * SMALL_STEP;
+            if (item.center.distance(item.reported) > step || Math.abs(item.radius - item.reportedRadius) > step
+                    || frame - item.reportFrame >= SMALL_INTERVAL) {
                 report(item, false);
+                item.moving = true;
             }
-            // Instances and animated meshes can change their bounds alone.
-            measure(item, geometry.getWorldBound());
+        } else if (item.moving) {
+            report(item, false);
+        } else if (hasSkin) {
+            // The pose changes less than a movement does.
+            changes.add(new Change(item.center, item.radius * 0.5f));
         }
         item.seen = frame;
         item.deformed = false;
-        state += item.state;
-        items.add(item);
+        state += scramble(item.state);
+        if (foundCount == found.size()) {
+            found.add(item);
+            sortNeeded = true;
+        } else if (found.get(foundCount) != item) {
+            found.set(foundCount, item);
+            sortNeeded = true;
+        }
+        foundCount++;
     }
 
     private void report(Item item, boolean isNew) {
-        if (!isNew) {
-            changes.add(new Change(item.reported, item.radius));
+        if (!isNew && (item.reportedRadius > item.radius || !item.center.equals(item.reported))) {
+            changes.add(new Change(item.reported, item.reportedRadius));
         }
         changes.add(new Change(item.center, item.radius));
         item.reported.set(item.center);
+        item.reportedRadius = item.radius;
+        item.reportFrame = frame;
         item.moving = false;
     }
 
-    private static void measure(Item item, BoundingVolume bound) {
+    /** Reads the bounds of an object, and returns whether they have changed. */
+    private boolean measure(Item item, BoundingVolume bound) {
+        oldCenter.set(item.center);
+        oldExtent.set(item.extent);
         item.center.set(0f, 0f, 0f);
         item.extent.set(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY);
         item.radius = Float.POSITIVE_INFINITY;
@@ -218,10 +297,11 @@ final class ProbeScene {
             item.extent.set(radius, radius, radius);
             item.radius = radius;
         }
+        return !oldCenter.equals(item.center) || !oldExtent.equals(item.extent);
     }
 
     /** Spreads the bits, so that sums of different sets differ. */
-    private static long scramble(long value) {
+    static long scramble(long value) {
         value = (value ^ value >>> 30) * 0xbf58476d1ce4e5b9L;
         value = (value ^ value >>> 27) * 0x94d049bb133111ebL;
         return value ^ value >>> 31;

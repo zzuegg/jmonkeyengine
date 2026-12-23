@@ -211,6 +211,10 @@ class TestGlobalIllumination {
     void wallsKeepLightOut() throws Exception {
         PathTracedBoxes scene = createClosedRoom();
         List<HdrRenderer.Frame> inside = render(scene, new Vector3f(2.2f, 1.6f, 2.3f), new Vector3f(-1f, 1.2f, -1f));
+        List<HdrRenderer.Frame> outside = render(scene, new Vector3f(-5f, 1.6f, 0f), new Vector3f(-3.2f, 1.2f, 0f));
+        double bounced = getBrightness(subtract(outside.get(1), outside.get(0)));
+        System.out.printf("leak: %.4f outside%n", bounced);
+        assertTrue(bounced > 0.2, "no light bounces outside: " + bounced);
         HdrRenderer.Frame leaked = subtract(inside.get(1), inside.get(0));
         leaked.save("gi-leak", 1.5f);
         double mean = 0;
@@ -340,6 +344,7 @@ class TestGlobalIllumination {
         for (int i = 1; i < change; i++) {
             steps.add(app -> { });
         }
+        steps.add(app -> graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, null));
         List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
             app.setTimer(new SteadyTimer());
             setUp(app, scene, new Vector3f(2.6f, 1.9f, 3.7f), new Vector3f(0.5f, 1.5f, -2f));
@@ -347,6 +352,7 @@ class TestGlobalIllumination {
             graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, illumination);
         }, steps);
 
+        checkHasEffect(frames.remove(frames.size() - 1), frames.get(frames.size() - 1));
         double[] differences = new double[moving];
         double usual = 0;
         double worst = 0;
@@ -411,6 +417,7 @@ class TestGlobalIllumination {
         for (int i = 0; i < resting; i++) {
             steps.add(app -> { });
         }
+        steps.add(app -> graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, null));
         List<HdrRenderer.Frame> frames = new ArrayList<>();
         int[] index = new int[1];
         HdrRenderer.render(WIDTH, HEIGHT, app -> {
@@ -423,6 +430,7 @@ class TestGlobalIllumination {
                 frames.add(frame);
             }
         });
+        checkHasEffect(frames.remove(frames.size() - 1), frames.get(frames.size() - 1));
         double usual = 0;
         double worst = 0;
         int worstFrame = 0;
@@ -513,6 +521,13 @@ class TestGlobalIllumination {
         assertTrue(worst < 0.001, "the picture jumps while an object moves: " + worst);
         assertTrue(late < 0.4, "the light is late: " + late);
         assertTrue(reaction < 60, "the light follows slowly: " + reaction + " frames");
+    }
+
+    /** Without bounced light, nothing could flicker or jump. */
+    private static void checkHasEffect(HdrRenderer.Frame without, HdrRenderer.Frame with) {
+        double difference = getDifference(without, with);
+        System.out.printf("effect: %.4f%n", difference);
+        assertTrue(difference > 0.05, "there is no bounced light: " + difference);
     }
 
     /** Returns the mean difference as seen on a display. */

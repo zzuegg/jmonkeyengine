@@ -56,7 +56,6 @@ import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameKeys;
 import com.jme3.renderer.framegraph.FrameTexture;
-import com.jme3.renderer.framegraph.GBufferObjects;
 import com.jme3.renderer.framegraph.IlluminationGrid;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.RenderTechnique;
@@ -99,7 +98,7 @@ import java.util.WeakHashMap;
  * dims it, as it dims light probes. It does not reach closed rooms.</li>
  * <li>The brightest directional light has shadows. Light of lamps bounces from all surfaces
  * in their range, also from those behind a wall.</li>
- * <li>Lights that are attached to only a part of the scene are ignored.</li>
+ * <li>Lights of a node with less than half of the objects are ignored.</li>
  * <li>Only what {@link DeferredLighting} lights receives the light. Objects that are drawn
  * forward, for example those with other lights than the rest of the scene, look the same as
  * without this technique.</li>
@@ -133,8 +132,6 @@ public class ProbeGlobalIllumination extends RenderTechnique {
         long frame;
         Texture texture;
         boolean skyRendered;
-        /** Knows the lights of the G-buffer, or null if there is none yet. */
-        GBufferObjects objects;
 
         View(ProbeLevels levels, ProbeBatch batch) {
             this.levels = levels;
@@ -450,7 +447,7 @@ public class ProbeGlobalIllumination extends RenderTechnique {
         view.scene.update(viewPort);
         view.levels.update(viewPort.getCamera().getLocation(), viewPort.getCamera().getDirection());
         view.levels.data[1].w = intensity;
-        view.levels.findRelevant(view.scene.items);
+        view.levels.updateRelevant(view.scene);
         view.levels.markOutdated(view.scene.changes);
         view.batch.clear(view.maxDistance);
         view.levels.select(view.batch, 1);
@@ -504,6 +501,13 @@ public class ProbeGlobalIllumination extends RenderTechnique {
                 view.skyRendered = true;
             }
         });
+        builder.addPass("Clear probe light").modify(irradiance).execute(context -> {
+            // Tiles that now belong to another place.
+            for (int i = 0; i < levels.movedCount; i++) {
+                addTile(levels, levels.moved[i], LIGHT_TILE, -1f);
+            }
+            mesh.render(irradianceMaterial, context.getRenderManager());
+        });
         builder.addPass("Probe radiance").write(radiance)
                 .read(color).read(normal).read(emission).read(surfaceDistance)
                 .read(distance).read(irradiance).read(sunMap).read(sky)
@@ -529,8 +533,6 @@ public class ProbeGlobalIllumination extends RenderTechnique {
             integrateLight(context, view);
         });
         builder.publish(FrameKeys.GLOBAL_ILLUMINATION, new IlluminationGrid(irradiance, distance, levels.data));
-        // Found here, because a later technique may publish other ones.
-        view.objects = builder.find(FrameKeys.GBUFFER_OBJECTS);
     }
 
     private static TextureDesc nearest(Format format, int width, int height) {
@@ -572,29 +574,12 @@ public class ProbeGlobalIllumination extends RenderTechnique {
     }
 
     private void renderSunShadows(PassContext context, View view) {
-        collectLights(context.getViewPort(), view.objects);
+        lights.clear();
+        lights.addAll(view.scene.lights);
         DirectionalLight sun = findSun();
         if (sun != null) {
             view.sunShadows.render(context, view.scene, sun.getDirection(),
                     context.getViewPort().getCamera().getLocation(), shadowMaterial);
-        }
-    }
-
-    private void collectLights(ViewPort viewPort, GBufferObjects objects) {
-        lights.clear();
-        if (objects != null && objects.size() > 0) {
-            lights.addAll(objects.getLights());
-            lights.addAll(objects.getLightProbes());
-            return;
-        }
-        List<Spatial> scenes = viewPort.getScenes();
-        for (int i = 0; i < scenes.size(); i++) {
-            LightList list = scenes.get(i).getWorldLightList();
-            for (int j = 0; j < list.size(); j++) {
-                if (list.get(j).isEnabled()) {
-                    lights.add(list.get(j));
-                }
-            }
         }
     }
 
