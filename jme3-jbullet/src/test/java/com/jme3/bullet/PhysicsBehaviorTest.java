@@ -34,6 +34,7 @@ package com.jme3.bullet;
 import com.jme3.asset.DesktopAssetManager;
 import com.jme3.bullet.animation.DynamicAnimControl;
 import com.jme3.bullet.animation.RangeOfMotion;
+import com.jme3.bullet.collision.PhysicsCollisionObject;
 import com.jme3.bullet.collision.PhysicsRayTestResult;
 import com.jme3.bullet.collision.PhysicsSweepTestResult;
 import com.jme3.bullet.collision.shapes.BoxCollisionShape;
@@ -41,6 +42,7 @@ import com.jme3.bullet.collision.shapes.CapsuleCollisionShape;
 import com.jme3.bullet.collision.shapes.CollisionShape;
 import com.jme3.bullet.collision.shapes.CompoundCollisionShape;
 import com.jme3.bullet.collision.shapes.CylinderCollisionShape;
+import com.jme3.bullet.collision.shapes.GImpactCollisionShape;
 import com.jme3.bullet.collision.shapes.HeightfieldCollisionShape;
 import com.jme3.bullet.collision.shapes.HullCollisionShape;
 import com.jme3.bullet.collision.shapes.MeshCollisionShape;
@@ -885,6 +887,176 @@ public class PhysicsBehaviorTest {
 
     private static Vector3f toWorld(PhysicsRigidBody body, Vector3f point) {
         return body.getPhysicsRotation().mult(point).add(body.getPhysicsLocation());
+    }
+
+    // *************************************************************************
+    // listeners, and changes to a space
+
+    /**
+     * Counts the events between two objects from now on.
+     */
+    private int[] countEvents(PhysicsCollisionObject a, PhysicsCollisionObject b) {
+        int[] result = {0};
+        space.addCollisionListener(event -> {
+            if (event.getObjectA() == a && event.getObjectB() == b
+                    || event.getObjectA() == b && event.getObjectB() == a) {
+                ++result[0];
+            }
+        });
+        return result;
+    }
+
+    private void stepWithEvents(int count) {
+        for (int i = 0; i < count; ++i) {
+            step(1);
+            space.distributeEvents();
+        }
+    }
+
+    private PhysicsCharacter addWalker() {
+        PhysicsCharacter character = new PhysicsCharacter(new CapsuleCollisionShape(0.5f, 1f), 0.1f);
+        character.setPhysicsLocation(new Vector3f(0f, 1.05f, 0f));
+        space.add(character);
+        character.setWalkDirection(new Vector3f(0.1f, 0f, 0f));
+        return character;
+    }
+
+    @Test
+    public void testCharacterEvents() {
+        PhysicsRigidBody floor = addFloor();
+        PhysicsRigidBody wall = addBody(new BoxCollisionShape(new Vector3f(0.5f, 3f, 3f)), 0f, 3f, 3f, 0f);
+        PhysicsCharacter character = addWalker();
+        int[] wallEvents = countEvents(character, wall);
+        int[] floorEvents = countEvents(character, floor);
+        stepWithEvents(15);
+        assertEquals(0, wallEvents[0]);
+        assertTrue(floorEvents[0] > 0);
+        stepWithEvents(60);
+        assertTrue(wallEvents[0] > 30, "events " + wallEvents[0]);
+        assertTrue(character.getPhysicsLocation().x < 2.2f);
+    }
+
+    @Test
+    public void testCharacterGroupListener() {
+        addFloor();
+        PhysicsRigidBody wall = addBody(new BoxCollisionShape(new Vector3f(0.5f, 3f, 3f)), 0f, 3f, 3f, 0f);
+        PhysicsCharacter character = addWalker();
+        wall.setCollisionGroup(PhysicsCollisionObject.COLLISION_GROUP_02);
+        wall.setCollideWithGroups(PhysicsCollisionObject.COLLISION_GROUP_01);
+        character.addCollideWithGroup(PhysicsCollisionObject.COLLISION_GROUP_02);
+        space.addCollisionGroupListener((a, b) -> false, PhysicsCollisionObject.COLLISION_GROUP_02);
+        step(120);
+        assertTrue(character.getPhysicsLocation().x > 8f, "stopped by the wall");
+        assertTrue(character.getPhysicsLocation().y > 0.9f, "fell through the floor");
+    }
+
+    @Test
+    public void testNewCharacterJumps() {
+        addFloor();
+        PhysicsCharacter character = addWalker();
+        character.jump();
+        step(5);
+        assertTrue(character.getPhysicsLocation().y > 1.3f);
+    }
+
+    @Test
+    public void testKinematicEvents() {
+        PhysicsRigidBody wall = addBody(new BoxCollisionShape(HALF), 0f, 0f, 0f, 0f);
+        PhysicsRigidBody other = addBody(new BoxCollisionShape(HALF), 1f, 0f, 1.5f, 0f);
+        other.setKinematic(true);
+        PhysicsRigidBody mover = addBody(new BoxCollisionShape(HALF), 1f, -3f, 0.75f, 0f);
+        mover.setKinematic(true);
+        int[] wallEvents = countEvents(mover, wall);
+        int[] otherEvents = countEvents(mover, other);
+        for (int i = 0; i < 60; ++i) {
+            mover.setPhysicsLocation(new Vector3f(-3f + 0.05f * i, 0.75f, 0f));
+            stepWithEvents(1);
+        }
+        assertTrue(wallEvents[0] > 10);
+        assertTrue(otherEvents[0] > 10);
+    }
+
+    @Test
+    public void testListenersOfNewSpace() {
+        int[] events = {0};
+        space.addCollisionListener(event -> ++events[0]);
+        space.destroy();
+        space.create();
+        addFloor();
+        addBody(new BoxCollisionShape(HALF), 1f, 0f, 0.5f, 0f);
+        stepWithEvents(10);
+        assertTrue(events[0] > 0);
+    }
+
+    @Test
+    public void testSpaceGravityOfKinematicBody() {
+        space.setGravity(new Vector3f());
+        PhysicsRigidBody body = addBody(new BoxCollisionShape(HALF), 1f, 0f, 0f, 0f);
+        body.setKinematic(true);
+        step(1);
+        space.setGravity(new Vector3f(0f, -10f, 0f));
+        body.setKinematic(false);
+        body.activate();
+        step(60);
+        assertEquals(-5f, body.getPhysicsLocation().y, 0.2f);
+    }
+
+    @Test
+    public void testCompoundOfMeshes() {
+        addBody(new MeshCollisionShape(new Box(20f, 1f, 20f)), 0f, 0f, -1f, 0f);
+        CompoundCollisionShape shape = new CompoundCollisionShape();
+        shape.addChildShape(new GImpactCollisionShape(new Box(0.5f, 0.5f, 0.5f)), new Vector3f(-1f, 0f, 0f));
+        shape.addChildShape(new GImpactCollisionShape(new Box(0.5f, 0.5f, 0.5f)), new Vector3f(1f, 0f, 0f));
+        PhysicsRigidBody body = addBody(shape, 1f, 0f, 1f, 0f);
+        step(120);
+        assertEquals(0.5f, body.getPhysicsLocation().y, 0.1f);
+    }
+
+    /**
+     * Bodies that aren't linked any more must collide again.
+     */
+    @Test
+    public void testCollisionAfterJoint() {
+        CollisionShape shape = new BoxCollisionShape(HALF);
+        addFloor();
+        PhysicsRigidBody lower = addBody(shape, 1f, 0f, 0.5f, 0f);
+        PhysicsRigidBody upper = addBody(shape, 1f, 0f, 1.6f, 0f);
+        Point2PointJoint joint = new Point2PointJoint(lower, upper, new Vector3f(0f, 1.1f, 0f), new Vector3f());
+        joint.setCollisionBetweenLinkedBodys(false);
+        space.add(joint);
+        step(5);
+        joint.setCollisionBetweenLinkedBodys(true);
+        space.remove(joint);
+        step(60);
+        assertEquals(1.5f, upper.getPhysicsLocation().y, 0.05f);
+    }
+
+    @Test
+    public void testAngularOnlyHinge() {
+        addJointBodies();
+        HingeJoint joint = new HingeJoint(anchor, moving, new Vector3f(), new Vector3f(),
+                Vector3f.UNIT_Z, Vector3f.UNIT_Z);
+        joint.setAngularOnly(true);
+        joint.setCollisionBetweenLinkedBodys(false);
+        space.add(joint);
+        moving.setLinearVelocity(new Vector3f(0f, 1f, 0f));
+        moving.setAngularVelocity(new Vector3f(1f, 0f, 1f));
+        step(60);
+        assertVector(0f, 1f, 0f, moving.getPhysicsLocation(), 0.05f);
+        assertVector(0f, 0f, 1f, moving.getPhysicsRotation().mult(Vector3f.UNIT_Z), 0.05f);
+        assertTrue(angles(moving)[2] > 0.5f);
+    }
+
+    @Test
+    public void testManyCollisionGroups() {
+        PhysicsRigidBody body = addBody(new BoxCollisionShape(HALF), 1f, 0f, 5f, 0f);
+        for (int i = 1; i < 1000; ++i) {
+            body.setCollisionGroup(i);
+        }
+        body.setCollisionGroup(PhysicsCollisionObject.COLLISION_GROUP_01);
+        addFloor();
+        step(120);
+        assertEquals(0.5f, body.getPhysicsLocation().y, 0.05f);
     }
 
     // *************************************************************************

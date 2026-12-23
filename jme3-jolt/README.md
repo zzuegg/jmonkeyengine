@@ -19,8 +19,12 @@ To try it, run the examples with `./gradlew :jme3-examples:run -Pphysics=jolt`.
 
 ## What is different
 
-* `getObjectId()` and `getVehicleId()` return a `long`. `getCShape()`, `getDynamicsWorld()` and
-  `getWheelInfo()` don't exist, because they exposed classes of JBullet.
+* `getObjectId()` and `getVehicleId()` return a `long`. Methods that exposed classes of JBullet don't exist:
+  `getCShape()`, `setCShape()`, `calculateLocalInertia()`, `getDynamicsWorld()`, `getControllerId()`, the
+  `getMotor()` of the joint motors, and `getWheelInfo()`, `setWheelInfo()` and `updatePhysicsState()` of
+  `VehicleWheel`.
+* `PhysicsJoint.getAppliedImpulse()` is the impulse that holds the pivots together. Bullet's value depends on
+  the type of joint, and is often 0.
 * Some settings of Bullet's solver have no counterpart. They are kept and saved, but do nothing. Their
   Javadoc says so.
 * Bodies fall asleep sooner, after half a second without motion. As in Bullet, a sleeping body causes no

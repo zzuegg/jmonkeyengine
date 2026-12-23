@@ -32,8 +32,13 @@
 package com.jme3.bullet.joints;
 
 import com.github.stephengold.joltjni.Body;
+import com.github.stephengold.joltjni.HingeConstraint;
+import com.github.stephengold.joltjni.PointConstraint;
 import com.github.stephengold.joltjni.RVec3;
+import com.github.stephengold.joltjni.SixDofConstraint;
 import com.github.stephengold.joltjni.SixDofConstraintSettings;
+import com.github.stephengold.joltjni.StateRecorderImpl;
+import com.github.stephengold.joltjni.TwoBodyConstraint;
 import com.github.stephengold.joltjni.Vec3;
 import com.github.stephengold.joltjni.enumerate.EAxis;
 import com.github.stephengold.joltjni.enumerate.EConstraintSpace;
@@ -42,6 +47,8 @@ import com.jme3.bullet.util.Converter;
 import com.jme3.math.FastMath;
 import com.jme3.math.Matrix3f;
 import com.jme3.math.Vector3f;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 
 /**
  * Helps to describe joints to the native engine.
@@ -69,6 +76,34 @@ final class JointFrames {
         Vec3 center = body.getShape().getCenterOfMass();
         return new RVec3(pivot.x - (double) center.getX(), pivot.y - (double) center.getY(),
                 pivot.z - (double) center.getZ());
+    }
+
+    /**
+     * Reads the impulse that keeps two bodies together. The native engine only
+     * reveals it as a part of the state that it saves.
+     */
+    static float readImpulse(TwoBodyConstraint constraint) {
+        try (StateRecorderImpl recorder = new StateRecorderImpl()) {
+            constraint.saveState(recorder);
+            ByteBuffer state = ByteBuffer.wrap(recorder.getData()).order(ByteOrder.nativeOrder());
+            // After a flag, the state starts with the impulses along the axes.
+            // PhysicsBehaviorTest notices if a new version changes that.
+            Vector3f result = new Vector3f();
+            if (constraint instanceof PointConstraint) {
+                addImpulse(state, 0, result);
+            } else if (constraint instanceof HingeConstraint) {
+                addImpulse(state, 3, result);
+            } else if (constraint instanceof SixDofConstraint) {
+                addImpulse(state, 0, result); // along axes that are free or limited
+                addImpulse(state, 3, result); // if no axis is
+            }
+            return result.length();
+        }
+    }
+
+    private static void addImpulse(ByteBuffer state, int index, Vector3f sum) {
+        int position = 1 + 4 * index;
+        sum.addLocal(state.getFloat(position), state.getFloat(position + 4), state.getFloat(position + 8));
     }
 
     /**

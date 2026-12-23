@@ -108,6 +108,7 @@ public class PhysicsSpace {
     private ConcurrentLinkedQueue<AppTask<?>> pQueue = new ConcurrentLinkedQueue<>();
     private static ThreadLocal<PhysicsSpace> physicsSpaceTL = new ThreadLocal<PhysicsSpace>();
     private JoltWorld world;
+    private MotionSmoothing motionSmoothing = MotionSmoothing.Extrapolate;
     private BroadphaseType broadphaseType = BroadphaseType.DBVT;
     private final Set<PhysicsGhostObject> physicsGhostObjects = newSet();
     private final Set<PhysicsCharacter> physicsCharacters = newSet();
@@ -198,30 +199,42 @@ public class PhysicsSpace {
     public void create() {
         pQueueTL.set(pQueue);
 
-        world = new JoltWorld(new JoltWorld.StepListener() {
-            @Override
-            public void beforeStep(float timeStep) {
-                runTasks();
-                for (PhysicsTickListener listener : tickListeners) {
-                    listener.prePhysicsTick(PhysicsSpace.this, timeStep);
-                }
-            }
-
-            @Override
-            public void afterStep(float timeStep) {
-                for (PhysicsCharacter character : getCharacterList()) {
-                    character.getJoltCharacter().update(timeStep);
-                }
-                for (PhysicsVehicle vehicle : getVehicleList()) {
-                    vehicle.simulate(world.getQueries(), timeStep);
-                }
-                for (PhysicsTickListener listener : tickListeners) {
-                    listener.physicsTick(PhysicsSpace.this, timeStep);
-                }
-            }
-        });
+        world = new JoltWorld(new Steps());
         world.setFixedTimeStep(accuracy);
+        world.setMotionSmoothing(motionSmoothing);
+        updateListeners();
         physicsSpaceTL.set(this);
+    }
+
+    /**
+     * Does the work of this space before and after each simulation step.
+     */
+    private final class Steps implements JoltWorld.StepListener {
+
+        @Override
+        public void beforeStep(float timeStep) {
+            runTasks();
+            for (PhysicsTickListener listener : tickListeners) {
+                listener.prePhysicsTick(PhysicsSpace.this, timeStep);
+            }
+        }
+
+        @Override
+        public void afterStep(float timeStep) {
+            for (PhysicsCharacter character : getCharacterList()) {
+                character.getJoltCharacter().update(timeStep);
+            }
+            for (PhysicsVehicle vehicle : getVehicleList()) {
+                vehicle.simulate(world.getQueries(), timeStep);
+            }
+            for (PhysicsTickListener listener : tickListeners) {
+                listener.physicsTick(PhysicsSpace.this, timeStep);
+            }
+        }
+
+        PhysicsSpace getSpace() {
+            return PhysicsSpace.this;
+        }
     }
 
     private void runTasks() {
@@ -454,7 +467,7 @@ public class PhysicsSpace {
 
     private void addGhostObject(PhysicsGhostObject node) {
         if (add(physicsGhostObjects, node, "GhostObject")) {
-            addBody(node.getJoltBody());
+            addBody(physicsGhostObjects, node, node.getJoltBody());
         }
     }
 
@@ -466,7 +479,7 @@ public class PhysicsSpace {
 
     private void addCharacter(PhysicsCharacter node) {
         if (add(physicsCharacters, node, "Character")) {
-            addBody(node.getJoltCharacter().getBody());
+            addBody(physicsCharacters, node, node.getJoltCharacter().getBody());
             node.getJoltCharacter().rebuild();
         }
     }
@@ -485,7 +498,7 @@ public class PhysicsSpace {
         if (node.getMass() > 0f) {
             node.setGravity(world.getGravity());
         }
-        addBody(node.getJoltBody());
+        addBody(physicsBodies, node, node.getJoltBody());
         if (node instanceof PhysicsVehicle) {
             PhysicsVehicle vehicle = (PhysicsVehicle) node;
             vehicle.createVehicle(this);
@@ -508,7 +521,7 @@ public class PhysicsSpace {
             JoltConstraint constraint = joint.getJoltConstraint();
             if (constraint.getWorld() != null) {
                 logger.log(Level.WARNING, "Joint {0} moves here from another PhysicsSpace.", joint);
-                constraint.getWorld().removeConstraint(constraint);
+                getSpace(constraint.getWorld()).removeJoint(joint);
             }
             world.addConstraint(constraint);
         }
@@ -520,12 +533,21 @@ public class PhysicsSpace {
         }
     }
 
-    private void addBody(JoltBody body) {
+    private <T extends PhysicsCollisionObject> void addBody(Set<T> set, T object, JoltBody body) {
         if (body.getWorld() != null) {
-            logger.log(Level.WARNING, "{0} moves here from another PhysicsSpace.", body.getOwner());
-            body.getWorld().removeBody(body);
+            logger.log(Level.WARNING, "{0} moves here from another PhysicsSpace.", object);
+            getSpace(body.getWorld()).removeCollisionObject(object);
         }
-        world.addBody(body);
+        try {
+            world.addBody(body);
+        } catch (RuntimeException exception) {
+            set.remove(object);
+            throw exception;
+        }
+    }
+
+    private static PhysicsSpace getSpace(JoltWorld world) {
+        return ((Steps) world.getStepListener()).getSpace();
     }
 
     private static <T> boolean add(Set<T> set, T object, String kind) {
@@ -739,6 +761,7 @@ public class PhysicsSpace {
      * destroys the current PhysicsSpace so that a new one can be created
      */
     public void destroy() {
+        Collection<PhysicsCharacter> characters = getCharacterList();
         physicsBodies.clear();
         physicsVehicles.clear();
         physicsGhostObjects.clear();
@@ -748,6 +771,9 @@ public class PhysicsSpace {
 
         world.destroy();
         world = null;
+        for (PhysicsCharacter character : characters) {
+            character.getJoltCharacter().rebuild();
+        }
     }
 
     /**
@@ -776,7 +802,7 @@ public class PhysicsSpace {
      * @return the setting (default=Extrapolate)
      */
     public MotionSmoothing getMotionSmoothing() {
-        return world.getMotionSmoothing();
+        return motionSmoothing;
     }
 
     /**
@@ -785,6 +811,7 @@ public class PhysicsSpace {
      * @param smoothing the desired setting (not null)
      */
     public void setMotionSmoothing(MotionSmoothing smoothing) {
+        motionSmoothing = smoothing;
         world.setMotionSmoothing(smoothing);
     }
 

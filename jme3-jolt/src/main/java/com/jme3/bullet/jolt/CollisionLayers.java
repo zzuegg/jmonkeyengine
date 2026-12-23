@@ -71,8 +71,8 @@ public final class CollisionLayers {
     private static final int BP_MOVING = 1;
     private static final int NUM_BP_LAYERS = 2;
 
-    private final Map<Key, Integer> layers = new HashMap<>();
-    private final Key[] keys = new Key[MAX_LAYERS];
+    private final Map<Key, Layer> layers = new HashMap<>();
+    private final Layer[] layerByIndex = new Layer[MAX_LAYERS];
     private final ObjectLayerPairFilterTable pairFilter = new ObjectLayerPairFilterTable(MAX_LAYERS);
     private final BroadPhaseLayerInterfaceTable layerMap
             = new BroadPhaseLayerInterfaceTable(MAX_LAYERS, NUM_BP_LAYERS);
@@ -105,33 +105,79 @@ public final class CollisionLayers {
     }
 
     /**
-     * Finds or creates the layer for the specified properties.
+     * Finds or creates the layer for the specified properties. Every call must
+     * be matched by one to {@link Layer#release()}.
      *
      * @param kind the kind of object (not null)
      * @param group the collision group that the object belongs to
      * @param collideWith the collision groups that the object collides with
-     * @return the layer index (&ge;0)
+     * @return the layer (not null)
      */
-    public synchronized int getLayer(Kind kind, int group, int collideWith) {
+    public synchronized Layer acquire(Kind kind, int group, int collideWith) {
         Key key = new Key(kind, group, collideWith);
-        Integer known = layers.get(key);
-        if (known != null) {
-            return known;
-        }
-        int layer = layers.size();
-        if (layer == MAX_LAYERS) {
-            throw new IllegalStateException("A physics space supports at most " + MAX_LAYERS
-                    + " different combinations of collision group and collide-with groups.");
-        }
-        layerMap.mapObjectToBroadPhaseLayer(layer, kind == Kind.Static ? BP_STATIC : BP_MOVING);
-        keys[layer] = key;
-        layers.put(key, layer);
-        for (int other = 0; other <= layer; ++other) {
-            if (key.collidesWith(keys[other])) {
-                pairFilter.enableCollision(layer, other);
+        Layer layer = layers.get(key);
+        if (layer == null) {
+            layer = new Layer(key, findFreeIndex());
+            layerMap.mapObjectToBroadPhaseLayer(layer.index, kind == Kind.Static ? BP_STATIC : BP_MOVING);
+            layerByIndex[layer.index] = layer;
+            layers.put(key, layer);
+            for (Layer other : layers.values()) {
+                if (key.collidesWith(other.key)) {
+                    pairFilter.enableCollision(layer.index, other.index);
+                } else {
+                    pairFilter.disableCollision(layer.index, other.index);
+                }
             }
         }
+        ++layer.numUsers;
         return layer;
+    }
+
+    private int findFreeIndex() {
+        for (int i = 0; i < MAX_LAYERS; ++i) {
+            if (layerByIndex[i] == null) {
+                return i;
+            }
+        }
+        throw new IllegalStateException("The objects in a physics space can have at most " + MAX_LAYERS
+                + " different combinations of collision group and collide-with groups.");
+    }
+
+    /**
+     * Objects with the same collision properties. It exists as long as there
+     * are any.
+     */
+    public final class Layer {
+
+        private final Key key;
+        private final int index;
+        private int numUsers;
+
+        private Layer(Key key, int index) {
+            this.key = key;
+            this.index = index;
+        }
+
+        /**
+         * Returns the number that the native engine knows this layer by.
+         *
+         * @return the index (&ge;0)
+         */
+        public int getIndex() {
+            return index;
+        }
+
+        /**
+         * Must be called once an object doesn't use this layer any more.
+         */
+        public void release() {
+            synchronized (CollisionLayers.this) {
+                if (--numUsers == 0) {
+                    layers.remove(key);
+                    layerByIndex[index] = null;
+                }
+            }
+        }
     }
 
     public BroadPhaseLayerInterfaceTable getLayerMap() {

@@ -156,11 +156,11 @@ public class CompoundCollisionShape extends CollisionShape {
             ChildCollisionShape child = children.get(0);
             return new RotatedTranslatedShape(Converter.toVec3(child.location),
                     Converter.toQuat(rotation.fromRotationMatrix(child.rotation)),
-                    child.shape.getNativeShape(false)).toRefC();
+                    child.shape.getNativeShape(dynamic)).toRefC();
         }
         StaticCompoundShapeSettings settings = new StaticCompoundShapeSettings();
         for (ChildCollisionShape child : children) {
-            ConstShape shape = child.shape.getNativeShape(false);
+            ConstShape shape = child.shape.getNativeShape(dynamic);
             settings.addShape(Converter.toVec3(child.location),
                     Converter.toQuat(rotation.fromRotationMatrix(child.rotation)), shape);
         }

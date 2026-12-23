@@ -31,6 +31,8 @@
  */
 package com.jme3.bullet.jolt;
 
+import com.github.stephengold.joltjni.AaBox;
+import com.github.stephengold.joltjni.AllHitCollideShapeBodyCollector;
 import com.github.stephengold.joltjni.BroadPhaseLayerFilter;
 import com.github.stephengold.joltjni.CharacterVirtual;
 import com.github.stephengold.joltjni.CharacterVirtualSettings;
@@ -42,9 +44,14 @@ import com.github.stephengold.joltjni.RVec3;
 import com.github.stephengold.joltjni.ShapeFilter;
 import com.github.stephengold.joltjni.Vec3;
 import com.github.stephengold.joltjni.enumerate.EGroundState;
+import com.github.stephengold.joltjni.readonly.ConstAaBox;
+import com.github.stephengold.joltjni.readonly.ConstCharacterContact;
+import com.jme3.bullet.collision.ContactPoint;
 import com.jme3.bullet.collision.PhysicsCollisionObject;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
+import java.util.IdentityHashMap;
+import java.util.Map;
 
 /**
  * Moves a character that isn't simulated as a rigid body, but slides along
@@ -58,6 +65,11 @@ public final class JoltCharacter {
     private final JoltBody body;
     private final Vector3f walkDirection = new Vector3f();
     private final Vector3f up = new Vector3f(0f, 1f, 0f);
+    /**
+     * The character stays 0.02 away from obstacles.
+     */
+    private static final float MAX_CONTACT_DISTANCE = 0.03f;
+
     private float stepHeight;
     private float gravity = 9.8f * 3;
     private float fallSpeed = 55f;
@@ -68,11 +80,18 @@ public final class JoltCharacter {
      * the way that the character has moved in the latest step
      */
     private final Vector3f latestMove = new Vector3f();
-    private boolean onGround;
+    // As in Bullet, a new character may jump at once.
+    private boolean onGround = true;
+    /**
+     * the obstacles that the character touches, with the number of steps since
+     * it began to
+     */
+    private Map<JoltBody, Integer> touched = new IdentityHashMap<>();
 
     private CharacterVirtual character;
     private ExtendedUpdateSettings updateSettings;
     private IgnoreMultipleBodiesFilter bodyFilter;
+    private boolean isFiltering;
     private ObjectLayerFilter layerFilter;
     private BroadPhaseLayerFilter broadPhaseFilter;
     private ShapeFilter shapeFilter;
@@ -99,6 +118,7 @@ public final class JoltCharacter {
         JoltWorld world = body.world;
         if (world == null) {
             character = null;
+            touched.clear();
             return;
         }
         CharacterVirtualSettings settings = new CharacterVirtualSettings();
@@ -110,7 +130,7 @@ public final class JoltCharacter {
                 new Quat(), 0L, world.system);
         bodyFilter = new IgnoreMultipleBodiesFilter();
         bodyFilter.ignoreBody(body.id);
-        layerFilter = world.system.getDefaultLayerFilter(body.getLayer());
+        layerFilter = world.system.getDefaultLayerFilter(body.body.getObjectLayer());
         broadPhaseFilter = new BroadPhaseLayerFilter();
         shapeFilter = new ShapeFilter();
         updateSettings();
@@ -148,6 +168,7 @@ public final class JoltCharacter {
                 walkDirection.y / timeStep + up.y * verticalSpeed,
                 walkDirection.z / timeStep + up.z * verticalSpeed);
         JoltWorld world = body.world;
+        updateBodyFilter(timeStep);
         character.extendedUpdate(timeStep, new Vec3(-gravity * up.x, -gravity * up.y, -gravity * up.z),
                 updateSettings, broadPhaseFilter, layerFilter, bodyFilter, shapeFilter, world.getTempAllocator());
 
@@ -164,6 +185,80 @@ public final class JoltCharacter {
         Vector3f newLocation = new Vector3f((float) position.xx(), (float) position.yy(), (float) position.zz());
         newLocation.subtract(location, latestMove);
         body.setLocation(newLocation);
+        reportContacts();
+    }
+
+    /**
+     * Asks the collision-group listeners what the character may walk through.
+     */
+    private void updateBodyFilter(float timeStep) {
+        JoltWorld world = body.world;
+        if (!world.hasCollisionFilter()) {
+            if (isFiltering) {
+                isFiltering = false;
+                bodyFilter.clear();
+                bodyFilter.ignoreBody(body.id);
+            }
+            return;
+        }
+        isFiltering = true;
+        bodyFilter.clear();
+        bodyFilter.ignoreBody(body.id);
+        float margin = walkDirection.length() + Math.abs(verticalSpeed) * timeStep + stepHeight + 0.2f;
+        ConstAaBox bounds = body.body.getWorldSpaceBounds();
+        Vec3 min = bounds.getMin();
+        Vec3 max = bounds.getMax();
+        AaBox box = new AaBox(new Vec3(min.getX() - margin, min.getY() - margin, min.getZ() - margin),
+                new Vec3(max.getX() + margin, max.getY() + margin, max.getZ() + margin));
+        try (AllHitCollideShapeBodyCollector collector = new AllHitCollideShapeBodyCollector()) {
+            world.system.getBroadPhaseQuery().collideAaBox(box, collector, broadPhaseFilter, layerFilter);
+            for (int bodyId : collector.getHits()) {
+                JoltBody other = bodyId == body.id ? null : world.findBody(bodyId);
+                if (other != null && !world.canCollide(body, other)) {
+                    bodyFilter.ignoreBody(bodyId);
+                }
+            }
+        }
+    }
+
+    /**
+     * Tells the collision listeners about the obstacles that the character
+     * touches, except for those that the simulation reports.
+     */
+    private void reportContacts() {
+        JoltWorld.ContactHandler handler = body.world.getContactHandler();
+        if (handler == null) {
+            touched.clear();
+            return;
+        }
+        Map<JoltBody, Integer> previous = touched;
+        touched = new IdentityHashMap<>();
+        for (ConstCharacterContact contact : character.getActiveContacts()) {
+            if (contact.getDistance() > MAX_CONTACT_DISTANCE || contact.getWasDiscarded()) {
+                continue;
+            }
+            JoltBody other = body.world.findBody(contact.getBodyB());
+            if (other == null || other.isDynamic() || !other.isContactResponse()) {
+                continue;
+            }
+            int lifeTime = previous.getOrDefault(other, 0) + 1;
+            touched.put(other, lifeTime);
+            ContactPoint point = new ContactPoint();
+            RVec3 position = contact.getPosition();
+            point.positionWorldOnB.set((float) position.xx(), (float) position.yy(), (float) position.zz());
+            Vec3 normal = contact.getContactNormal();
+            point.normalWorldOnB.set(normal.getX(), normal.getY(), normal.getZ());
+            point.distance = contact.getDistance() - character.getCharacterPadding();
+            point.positionWorldOnA.set(point.normalWorldOnB).multLocal(point.distance)
+                    .addLocal(point.positionWorldOnB);
+            JoltContacts.toLocal(body, point.positionWorldOnA, point.localPointA);
+            JoltContacts.toLocal(other, point.positionWorldOnB, point.localPointB);
+            point.partB = contact.getSubShapeIdB();
+            point.combinedFriction = body.getFriction() * other.getFriction();
+            point.combinedRestitution = body.getRestitution() * other.getRestitution();
+            point.lifeTime = lifeTime;
+            handler.onContact(body, other, point);
+        }
     }
 
     /**

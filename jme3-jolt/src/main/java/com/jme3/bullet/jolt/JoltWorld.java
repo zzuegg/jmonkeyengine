@@ -57,6 +57,7 @@ import java.nio.LongBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -105,6 +106,10 @@ public final class JoltWorld {
     final CollisionLayers layers;
     final List<JoltBody> forcedBodies = new ArrayList<>();
     final List<JoltBody> movingKinematics = new ArrayList<>();
+    private final Set<JoltBody> groupedBodies = Collections.newSetFromMap(new IdentityHashMap<>());
+    private int nextGroupId = 1;
+    private boolean updating;
+    private boolean destroyed;
     boolean constraintsDirty;
     boolean collisionGroupsDirty;
 
@@ -118,6 +123,7 @@ public final class JoltWorld {
     private final Set<JoltConstraint> constraints = new java.util.LinkedHashSet<>();
     private final JoltBody.PublishBuffer publishBuffer = new JoltBody.PublishBuffer();
     private ContactHandler contactHandler;
+    private CollisionFilter collisionFilter;
     private MotionSmoothing smoothing = MotionSmoothing.Extrapolate;
 
     // bodies by slot
@@ -188,7 +194,17 @@ public final class JoltWorld {
     }
 
     /**
-     * Removes everything from the world.
+     * Returns the object that is told about each step.
+     *
+     * @return the pre-existing instance (not null)
+     */
+    public StepListener getStepListener() {
+        return stepListener;
+    }
+
+    /**
+     * Removes everything from the world and frees its memory. The world can't
+     * be used any more.
      */
     public void destroy() {
         for (JoltConstraint constraint : new ArrayList<>(constraints)) {
@@ -201,6 +217,15 @@ public final class JoltWorld {
         }
         system.setContactListener(null);
         system.forgetMe();
+        destroyed = true;
+        if (!updating) {
+            freeMemory();
+        }
+    }
+
+    private void freeMemory() {
+        contacts.close();
+        tempAllocator.close();
     }
 
     /**
@@ -254,8 +279,22 @@ public final class JoltWorld {
      * @param filter the filter (alias created) or null for none
      */
     public void setCollisionFilter(CollisionFilter filter) {
-        contacts.setFilter(filter == null ? null : filter::collide);
+        collisionFilter = filter;
+        contacts.setFiltering(filter != null);
         updateContactListener();
+    }
+
+    boolean hasCollisionFilter() {
+        return collisionFilter != null;
+    }
+
+    boolean canCollide(JoltBody bodyA, JoltBody bodyB) {
+        CollisionFilter filter = collisionFilter;
+        return filter == null || filter.collide(bodyA, bodyB);
+    }
+
+    ContactHandler getContactHandler() {
+        return contactHandler;
     }
 
     /**
@@ -294,7 +333,9 @@ public final class JoltWorld {
      * @param body the body to add (not null, not in a world)
      */
     public void addBody(JoltBody body) {
-        assert body.world == null;
+        if (body.world != null) {
+            throw new IllegalStateException("The object is already in a physics space.");
+        }
         Integer free = freeSlots.poll();
         body.slot = free != null ? free : numSlots++;
         if (body.slot >= bodyBySlot.length) {
@@ -302,8 +343,21 @@ public final class JoltWorld {
         }
         bodyBySlot[body.slot] = body;
         body.world = this;
-        createNative(body);
+        try {
+            createNative(body);
+        } catch (RuntimeException exception) {
+            forget(body);
+            throw exception;
+        }
         body.getOwner().getCollisionShape().addUser(body.getOwner());
+    }
+
+    private void forget(JoltBody body) {
+        bodyBySlot[body.slot] = null;
+        freeSlots.add(body.slot);
+        body.slot = -1;
+        body.world = null;
+        body.setLayer(null);
     }
 
     private void createNative(JoltBody body) {
@@ -325,13 +379,12 @@ public final class JoltWorld {
      * @param body the body to remove (not null, in this world)
      */
     public void removeBody(JoltBody body) {
-        assert body.world == this;
+        if (body.world != this) {
+            throw new IllegalStateException("The object isn't in this physics space.");
+        }
         destroyNative(body);
         body.getOwner().getCollisionShape().removeUser(body.getOwner());
-        bodyBySlot[body.slot] = null;
-        freeSlots.add(body.slot);
-        body.slot = -1;
-        body.world = null;
+        forget(body);
     }
 
     private void destroyNative(JoltBody body) {
@@ -340,10 +393,14 @@ public final class JoltWorld {
             constraintsDirty = true;
             collisionGroupsDirty = true;
         }
-        wakeNeighbors(body);
-        bodies.removeBody(body.id);
-        bodies.destroyBody(body.id);
-        body.body = null;
+        if (body.body != null) { // else it couldn't be created
+            wakeNeighbors(body);
+            bodies.removeBody(body.id);
+            bodies.destroyBody(body.id);
+            body.body = null;
+        }
+        body.setLayer(null);
+        groupedBodies.remove(body);
         if (body.hasCustomGravity) {
             customGravityBodies.remove(body);
             body.hasCustomGravity = false;
@@ -373,7 +430,7 @@ public final class JoltWorld {
      * or to disappear.
      */
     void wakeNeighbors(JoltBody body) {
-        if (bodies.isAdded(body.id)) {
+        if (body.body != null && bodies.isAdded(body.id)) {
             ConstAaBox bounds = body.body.getWorldSpaceBounds();
             Vec3 min = bounds.getMin();
             Vec3 max = bounds.getMax();
@@ -399,7 +456,9 @@ public final class JoltWorld {
      * @param constraint the constraint to add (not null, not in a world)
      */
     public void addConstraint(JoltConstraint constraint) {
-        assert constraint.world == null;
+        if (constraint.world != null) {
+            throw new IllegalStateException("The joint is already in a physics space.");
+        }
         constraint.world = this;
         constraints.add(constraint);
         constraint.bodyA.constraints.add(constraint);
@@ -414,7 +473,9 @@ public final class JoltWorld {
      * @param constraint the constraint to remove (not null, in this world)
      */
     public void removeConstraint(JoltConstraint constraint) {
-        assert constraint.world == this;
+        if (constraint.world != this) {
+            throw new IllegalStateException("The joint isn't in this physics space.");
+        }
         constraint.removeNative();
         constraints.remove(constraint);
         constraint.bodyA.constraints.remove(constraint);
@@ -423,16 +484,6 @@ public final class JoltWorld {
         collisionGroupsDirty = true;
         constraint.bodyA.activate();
         constraint.bodyB.activate();
-        if (!constraint.isCollisionBetweenLinkedBodies()) {
-            ungroup(constraint.bodyA);
-            ungroup(constraint.bodyB);
-        }
-    }
-
-    private void ungroup(JoltBody body) {
-        if (body.body != null && body.world == this) {
-            body.setCollisionGroup(new CollisionGroup());
-        }
     }
 
     /**
@@ -460,11 +511,10 @@ public final class JoltWorld {
             if (!constraint.isCollisionBetweenLinkedBodies() && constraint.getNative() != null) {
                 links.computeIfAbsent(constraint.bodyA, b -> new ArrayList<>()).add(constraint);
                 links.computeIfAbsent(constraint.bodyB, b -> new ArrayList<>()).add(constraint);
-            } else if (constraint.getNative() != null) {
-                links.computeIfAbsent(constraint.bodyA, b -> new ArrayList<>());
-                links.computeIfAbsent(constraint.bodyB, b -> new ArrayList<>());
             }
         }
+        Set<JoltBody> oldBodies = new HashSet<>(groupedBodies);
+        groupedBodies.clear();
 
         Map<JoltBody, Integer> indices = new IdentityHashMap<>();
         for (JoltBody start : links.keySet()) {
@@ -484,10 +534,6 @@ public final class JoltWorld {
                     }
                 }
             }
-            if (group.size() == 1) {
-                ungroup(start);
-                continue;
-            }
             GroupFilterTable table = new GroupFilterTable(group.size());
             for (JoltBody body : group) {
                 for (JoltConstraint constraint : links.get(body)) {
@@ -496,10 +542,15 @@ public final class JoltWorld {
                     }
                 }
             }
-            int groupId = start.slot;
+            int groupId = nextGroupId++;
             for (int i = 0; i < group.size(); ++i) {
                 group.get(i).setCollisionGroup(new CollisionGroup(table, groupId, i));
             }
+            groupedBodies.addAll(group);
+        }
+        oldBodies.removeAll(groupedBodies);
+        for (JoltBody body : oldBodies) {
+            body.setCollisionGroup(new CollisionGroup());
         }
     }
 
@@ -520,7 +571,7 @@ public final class JoltWorld {
         system.setGravity(value.x, value.y, value.z);
         for (int i = 0; i < numSlots; ++i) {
             JoltBody body = bodyBySlot[i];
-            if (body != null && body.isDynamic()) {
+            if (body != null && body.getKind() == CollisionLayers.Kind.Moving) {
                 body.setGravity(value);
             }
         }
@@ -621,6 +672,18 @@ public final class JoltWorld {
      * step as long as the specified time
      */
     public void update(float time, int maxSteps) {
+        updating = true;
+        try {
+            simulate(time, maxSteps);
+        } finally {
+            updating = false;
+            if (destroyed) { // by a listener
+                freeMemory();
+            }
+        }
+    }
+
+    private void simulate(float time, int maxSteps) {
         float timeStep;
         int numSteps;
         if (maxSteps > 0) {
@@ -642,6 +705,9 @@ public final class JoltWorld {
             for (int i = 0; i < numSteps; ++i) {
                 remainingSteps = numSteps - i;
                 step(timeStep);
+                if (destroyed) {
+                    return;
+                }
             }
             for (JoltBody body : forcedBodies) {
                 body.hasForces = false;
@@ -673,6 +739,9 @@ public final class JoltWorld {
             stepListener.beforeStep(timeStep);
         } finally {
             inTick = false;
+        }
+        if (destroyed) {
+            return;
         }
         if (constraintsDirty) {
             constraintsDirty = false;

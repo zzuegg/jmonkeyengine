@@ -87,6 +87,7 @@ public class SliderJoint extends PhysicsJoint {
     private float targetAngMotorVelocity;
     private float maxAngMotorForce;
     private boolean motorsChanged;
+    private float motorTimeStep;
 
     protected SliderJoint() {
     }
@@ -469,10 +470,11 @@ public class SliderJoint extends PhysicsJoint {
 
     @Override
     protected void preStep(TwoBodyConstraint constraint, float timeStep) {
-        if (!motorsChanged) {
+        if (!motorsChanged && timeStep == motorTimeStep) {
             return;
         }
         motorsChanged = false;
+        motorTimeStep = timeStep;
         SixDofConstraint sixDof = (SixDofConstraint) constraint;
         // Bullet limits the impulse per step rather than the force.
         MotorSettings linear = sixDof.getMotorSettings(EAxis.TranslationX);

@@ -43,6 +43,7 @@ import com.github.stephengold.joltjni.Vec3;
 import com.github.stephengold.joltjni.enumerate.ValidateResult;
 import com.jme3.bullet.collision.ContactPoint;
 import com.jme3.math.Vector3f;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -59,14 +60,6 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  * are listeners, because each call takes a detour through the Java VM.
  */
 final class JoltContacts extends CustomContactListener {
-
-    /**
-     * Decides whether two bodies collide.
-     */
-    interface Filter {
-
-        boolean collide(JoltBody bodyA, JoltBody bodyB);
-    }
 
     /**
      * A contact between two bodies during a step.
@@ -150,22 +143,26 @@ final class JoltContacts extends CustomContactListener {
         final Vector3f point2 = new Vector3f();
     }
 
-    private final JoltWorld world;
+    /**
+     * The native engine keeps this object alive until it is closed. So don't
+     * keep a world alive that the application has forgotten to destroy.
+     */
+    private final WeakReference<JoltWorld> world;
     private final Map<Key, ContactPoint> knownContacts = new ConcurrentHashMap<>();
     private final Map<Key, Touch> touches = new ConcurrentHashMap<>();
     // Not thread-local, since native threads get a new Java thread per callback.
     private final Queue<CollisionEstimationResult> estimates = new ConcurrentLinkedQueue<>();
     private final Object filterLock = new Object();
     private List<Contact> contacts = new ArrayList<>();
-    private Filter filter;
+    private boolean filtering;
     private boolean recording;
 
     JoltContacts(JoltWorld world) {
-        this.world = world;
+        this.world = new WeakReference<>(world);
     }
 
-    void setFilter(Filter filter) {
-        this.filter = filter;
+    void setFiltering(boolean filtering) {
+        this.filtering = filtering;
     }
 
     void setRecording(boolean recording) {
@@ -176,7 +173,7 @@ final class JoltContacts extends CustomContactListener {
     }
 
     boolean isNeeded() {
-        return recording || filter != null;
+        return recording || filtering;
     }
 
     /**
@@ -196,13 +193,13 @@ final class JoltContacts extends CustomContactListener {
     @Override
     public int onContactValidate(long body1Va, long body2Va, double baseOffsetX, double baseOffsetY,
             double baseOffsetZ, long collisionResultVa) {
-        if (filter != null) {
+        if (filtering) {
             JoltBody body1 = findBody(new Body(body1Va));
             JoltBody body2 = findBody(new Body(body2Va));
             if (body1 != null && body2 != null) {
                 boolean collide;
                 synchronized (filterLock) { // most listeners aren't thread-safe
-                    collide = filter.collide(body1, body2);
+                    collide = world.get().canCollide(body1, body2);
                 }
                 if (!collide) {
                     return ValidateResult.RejectAllContactsForThisBodyPair.ordinal();
@@ -267,7 +264,7 @@ final class JoltContacts extends CustomContactListener {
         Body native2 = new Body(body2Va);
         JoltBody body1 = findBody(native1);
         JoltBody body2 = findBody(native2);
-        if (body1 == null || body2 == null) {
+        if (body1 == null || body2 == null || isLeftToCharacter(body1, body2) || isLeftToCharacter(body2, body1)) {
             return;
         }
         ContactManifold manifold = new ContactManifold(manifoldVa);
@@ -324,11 +321,20 @@ final class JoltContacts extends CustomContactListener {
         }
     }
 
-    private JoltBody findBody(Body body) {
-        return world.findBySlot(body.getUserData());
+    /**
+     * Tests whether JoltCharacter reports the contacts, since it keeps
+     * characters from touching obstacles.
+     */
+    private static boolean isLeftToCharacter(JoltBody character, JoltBody other) {
+        return character.getKind() == CollisionLayers.Kind.Character
+                && !other.isDynamic() && other.isContactResponse();
     }
 
-    private static void toLocal(JoltBody body, Vector3f point, Vector3f store) {
+    private JoltBody findBody(Body body) {
+        return world.get().findBySlot(body.getUserData());
+    }
+
+    static void toLocal(JoltBody body, Vector3f point, Vector3f store) {
         store.set(point).subtractLocal(body.location);
         body.rotation.inverse().multLocal(store);
     }

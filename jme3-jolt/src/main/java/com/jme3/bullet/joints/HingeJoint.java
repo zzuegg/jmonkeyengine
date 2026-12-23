@@ -34,9 +34,13 @@ package com.jme3.bullet.joints;
 import com.github.stephengold.joltjni.Body;
 import com.github.stephengold.joltjni.HingeConstraint;
 import com.github.stephengold.joltjni.HingeConstraintSettings;
+import com.github.stephengold.joltjni.SixDofConstraint;
+import com.github.stephengold.joltjni.SixDofConstraintSettings;
 import com.github.stephengold.joltjni.TwoBodyConstraint;
+import com.github.stephengold.joltjni.enumerate.EAxis;
 import com.github.stephengold.joltjni.enumerate.EConstraintSpace;
 import com.github.stephengold.joltjni.enumerate.EMotorState;
+import com.github.stephengold.joltjni.enumerate.ESwingType;
 import com.jme3.bullet.objects.PhysicsRigidBody;
 import com.jme3.bullet.util.Converter;
 import com.jme3.export.InputCapsule;
@@ -44,6 +48,7 @@ import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
 import com.jme3.math.FastMath;
+import com.jme3.math.Matrix3f;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import java.io.IOException;
@@ -71,6 +76,7 @@ public class HingeJoint extends PhysicsJoint {
     private float motorTargetVelocity;
     private float maxMotorImpulse;
     private boolean motorChanged;
+    private float motorTimeStep;
 
     /**
      * No-argument constructor needed by SavableClassUtil. Do not invoke
@@ -213,6 +219,9 @@ public class HingeJoint extends PhysicsJoint {
 
     @Override
     protected TwoBodyConstraint createConstraint(Body nativeA, Body nativeB) {
+        if (angularOnly) {
+            return createAngularConstraint(nativeA, nativeB);
+        }
         HingeConstraintSettings settings = new HingeConstraintSettings();
         settings.setSpace(EConstraintSpace.LocalToBodyCom);
         settings.setPoint1(JointFrames.toNative(nativeA, pivotA));
@@ -240,16 +249,47 @@ public class HingeJoint extends PhysicsJoint {
         return settings.create(nativeA, nativeB);
     }
 
+    /**
+     * Creates a joint that lets the bodies move apart, but keeps their axes
+     * parallel.
+     */
+    private TwoBodyConstraint createAngularConstraint(Body nativeA, Body nativeB) {
+        SixDofConstraintSettings settings = JointFrames.sixDof(
+                nativeA, pivotA, createFrame(axisA, getReferenceA()),
+                nativeB, pivotB, createFrame(axisB, getReferenceB()), ESwingType.Pyramid);
+        JointFrames.limitRotation(settings, EAxis.RotationX, -upperLimit, -lowerLimit);
+        settings.makeFixedAxis(EAxis.RotationY);
+        settings.makeFixedAxis(EAxis.RotationZ);
+        motorChanged = true;
+        return settings.create(nativeA, nativeB);
+    }
+
+    private static Matrix3f createFrame(Vector3f axis, Vector3f reference) {
+        Vector3f unitAxis = axis.normalize();
+        Matrix3f result = new Matrix3f();
+        result.fromAxes(unitAxis, reference, unitAxis.cross(reference));
+        return result;
+    }
+
     @Override
     protected void preStep(TwoBodyConstraint constraint, float timeStep) {
-        if (motorChanged) {
+        if (motorChanged || timeStep != motorTimeStep) {
             motorChanged = false;
-            HingeConstraint hinge = (HingeConstraint) constraint;
+            motorTimeStep = timeStep;
             // Bullet limits the impulse per step rather than the torque.
-            hinge.getMotorSettings().setTorqueLimit(
-                    JointFrames.MOTOR_STRENGTH * maxMotorImpulse / timeStep);
-            hinge.setTargetAngularVelocity(-motorTargetVelocity);
-            hinge.setMotorState(motorEnabled ? EMotorState.Velocity : EMotorState.Off);
+            float maxTorque = JointFrames.MOTOR_STRENGTH * maxMotorImpulse / timeStep;
+            EMotorState state = motorEnabled ? EMotorState.Velocity : EMotorState.Off;
+            if (constraint instanceof SixDofConstraint) {
+                SixDofConstraint sixDof = (SixDofConstraint) constraint;
+                sixDof.getMotorSettings(EAxis.RotationX).setTorqueLimit(maxTorque);
+                sixDof.setTargetAngularVelocityCs(-motorTargetVelocity, 0f, 0f);
+                sixDof.setMotorState(EAxis.RotationX, state);
+            } else {
+                HingeConstraint hinge = (HingeConstraint) constraint;
+                hinge.getMotorSettings().setTorqueLimit(maxTorque);
+                hinge.setTargetAngularVelocity(-motorTargetVelocity);
+                hinge.setMotorState(state);
+            }
             if (motorEnabled) {
                 nodeA.activate();
                 nodeB.activate();

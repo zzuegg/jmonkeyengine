@@ -148,13 +148,14 @@ public abstract class PhysicsJoint implements Savable {
     }
 
     /**
-     * Read the magnitude of the applied impulse. Not available in this module
-     * yet.
+     * Read the magnitude of the impulse that kept the pivots of the bodies
+     * together during the latest simulation step.
      *
-     * @return 0
+     * @return the impulse (in mass times distance per second, &ge;0)
      */
     public float getAppliedImpulse() {
-        return 0f;
+        TwoBodyConstraint result = constraint == null ? null : constraint.getNative();
+        return result == null ? 0f : JointFrames.readImpulse(result);
     }
 
     /**

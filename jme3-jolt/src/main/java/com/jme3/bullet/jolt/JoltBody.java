@@ -90,6 +90,7 @@ public final class JoltBody {
      */
     private final CollisionLayers.Kind specialKind;
     private final RigidBodyMotionState motionState;
+    private CollisionLayers.Layer layer;
 
     // state
     final Vector3f location = new Vector3f();
@@ -192,7 +193,18 @@ public final class JoltBody {
     }
 
     int getLayer() {
-        return world.layers.getLayer(getKind(), owner.getCollisionGroup(), owner.getCollideWithGroups());
+        setLayer(world.layers.acquire(getKind(), owner.getCollisionGroup(), owner.getCollideWithGroups()));
+        return layer.getIndex();
+    }
+
+    /**
+     * Replaces the collision layer that this body uses.
+     */
+    void setLayer(CollisionLayers.Layer value) {
+        if (layer != null) {
+            layer.release();
+        }
+        layer = value;
     }
 
     void create(BodyInterface bodies) {
@@ -206,7 +218,10 @@ public final class JoltBody {
         settings.setFriction(friction);
         settings.setRestitution(restitution);
         settings.setIsSensor(!contactResponse);
-        settings.setCollideKinematicVsNonDynamic(specialKind == CollisionLayers.Kind.Ghost);
+        // Bullet reports when a kinematic body touches a static one. The
+        // contacts of characters are reported by JoltCharacter.
+        settings.setCollideKinematicVsNonDynamic(
+                type != EMotionType.Static && specialKind != CollisionLayers.Kind.Character);
         if (type != EMotionType.Static) {
             settings.setAllowDynamicOrKinematic(true);
             settings.setAllowedDofs(angularFactor == 0f ? TRANSLATION_DOFS : ALL_DOFS);

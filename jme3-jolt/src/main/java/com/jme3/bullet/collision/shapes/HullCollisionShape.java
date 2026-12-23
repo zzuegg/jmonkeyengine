@@ -31,22 +31,31 @@
  */
 package com.jme3.bullet.collision.shapes;
 
+import com.github.stephengold.joltjni.BoxShape;
 import com.github.stephengold.joltjni.ConvexHullShapeSettings;
 import com.github.stephengold.joltjni.Jolt;
+import com.github.stephengold.joltjni.Quat;
+import com.github.stephengold.joltjni.RotatedTranslatedShape;
 import com.github.stephengold.joltjni.ShapeRefC;
+import com.jme3.bullet.util.Converter;
 import com.jme3.export.InputCapsule;
 import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
+import com.jme3.math.Vector3f;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.VertexBuffer.Type;
 import java.io.IOException;
 import java.nio.FloatBuffer;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * The smallest convex shape that contains a set of points.
  */
 public class HullCollisionShape extends CollisionShape {
+
+    private static final Logger logger = Logger.getLogger(HullCollisionShape.class.getName());
 
     private float[] points;
 
@@ -83,7 +92,36 @@ public class HullCollisionShape extends CollisionShape {
     protected ShapeRefC createNativeShape(boolean dynamic) {
         FloatBuffer buffer = Jolt.newDirectFloatBuffer(points.length);
         buffer.put(points);
-        return build(new ConvexHullShapeSettings(points.length / 3, buffer, Math.max(0f, margin)));
+        try {
+            return build(new ConvexHullShapeSettings(points.length / 3, buffer, Math.max(0f, margin)));
+        } catch (IllegalArgumentException exception) {
+            logger.log(Level.WARNING, "The points are too close to a line for a hull, so a box replaces it: {0}",
+                    exception.getMessage());
+            return createBox();
+        }
+    }
+
+    /**
+     * Bullet accepts hulls without volume, so some games have them.
+     */
+    private ShapeRefC createBox() {
+        Vector3f min = new Vector3f(Vector3f.POSITIVE_INFINITY);
+        Vector3f max = new Vector3f(Vector3f.NEGATIVE_INFINITY);
+        Vector3f point = new Vector3f();
+        for (int i = 0; i + 2 < points.length; i += 3) {
+            point.set(points[i], points[i + 1], points[i + 2]);
+            min.minLocal(point);
+            max.maxLocal(point);
+        }
+        if (points.length < 3) {
+            min.zero();
+            max.zero();
+        }
+        float thickness = Math.max(0.01f, margin);
+        Vector3f half = max.subtract(min).multLocal(0.5f).maxLocal(new Vector3f(thickness, thickness, thickness));
+        BoxShape box = new BoxShape(half.x, half.y, half.z, 0f);
+        return new RotatedTranslatedShape(Converter.toVec3(min.addLocal(max).multLocal(0.5f)),
+                new Quat(), box).toRefC();
     }
 
     /**
