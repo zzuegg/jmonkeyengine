@@ -61,6 +61,22 @@ public interface AudioRenderer {
     public void updateListenerParam(Listener listener, ListenerParam param);
     public float getSourcePlaybackTime(AudioSource src);
 
+    /**
+     * Chooses if positional sounds are rendered for headphones. This has no
+     * effect if the sound system doesn't support it.
+     *
+     * @param mode the desired mode (not null, default=Auto)
+     */
+    public default void setHeadphoneMode(HeadphoneMode mode) {
+    }
+
+    /**
+     * @return true if positional sounds are rendered for headphones now
+     */
+    public default boolean isRenderingForHeadphones() {
+        return false;
+    }
+
     public void deleteFilter(Filter filter);
     public void deleteAudioData(AudioData ad);
 

@@ -19,7 +19,8 @@ public struct TangentFrame {
         this.normal = normal;
         float3 direction = meshTangent.xyz - normal * dot(meshTangent.xyz, normal);
         float lengthSquared = dot(direction, direction);
-        isValid = lengthSquared > 1e-8;
+        // The normal matrix of large objects makes tangents short.
+        isValid = lengthSquared > 1e-8 * dot(meshTangent.xyz, meshTangent.xyz);
         tangent = isValid ? direction * rsqrt(lengthSquared) : 0.0;
         bitangent = cross(normal, tangent) * meshTangent.w;
     }

@@ -39,6 +39,8 @@ import com.jme3.renderer.Caps;
 import com.jme3.texture.CompressedTextureSupport;
 import com.jme3.texture.Image;
 import com.jme3.texture.Image.Format;
+import com.jme3.texture.ImageLevels;
+import com.jme3.texture.ImageLevelsKey;
 import com.jme3.texture.Texture;
 import com.jme3.texture.image.ColorSpace;
 import com.jme3.util.BufferUtils;
@@ -50,6 +52,7 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -71,6 +74,9 @@ import java.util.zip.Inflater;
  * textures with {@link TextureKey#setFlipY(boolean) flipY} set to false, or create
  * files with the origin in the lower left corner
  * ({@code toktx --lower_left_maps_to_s0t0}).
+ *
+ * <p>With {@link TextureKey#setStreamed(boolean)}, only the small mipmap levels are read
+ * at first.
  */
 public class KTX2Loader implements AssetLoader {
 
@@ -81,7 +87,9 @@ public class KTX2Loader implements AssetLoader {
     /** Bytes after the file that allow the decoders to read ahead. */
     private static final int PADDING = Math.max(ZstdDecoder.PADDING, Etc1sDecoder.PADDING);
     private static final int HEADER_SIZE = 80;
+    private static final int LEVEL_ENTRY_SIZE = 24;
     private static final int MAX_SIZE = 32768;
+    private static final int MAX_LEVELS = 16;
 
     private static final int NO_SUPERCOMPRESSION = 0;
     private static final int BASIS_LZ = 1;
@@ -94,27 +102,107 @@ public class KTX2Loader implements AssetLoader {
 
     @Override
     public Object load(AssetInfo info) throws IOException {
-        if (!(info.getKey() instanceof TextureKey)) {
+        ImageLevelsKey levelsKey = null;
+        TextureKey key;
+        if (info.getKey() instanceof ImageLevelsKey) {
+            levelsKey = (ImageLevelsKey) info.getKey();
+            key = levelsKey.getTextureKey();
+        } else if (info.getKey() instanceof TextureKey) {
+            key = (TextureKey) info.getKey();
+        } else {
             throw new IllegalArgumentException("Texture assets must be loaded using a TextureKey");
         }
-        TextureKey key = (TextureKey) info.getKey();
-        byte[] data = new byte[1 << 16];
-        int length = 0;
+        Set<Caps> caps = CompressedTextureSupport.getCaps(info.getManager());
         try (InputStream in = info.openStream()) {
-            int count;
-            while ((count = in.read(data, length, data.length - PADDING - length)) > 0) {
-                length += count;
+            byte[] data = new byte[1 << 16];
+            int length = read(in, data, 0, HEADER_SIZE + MAX_LEVELS * LEVEL_ENTRY_SIZE);
+            ByteBuffer header = ByteBuffer.wrap(data, 0, length).order(ByteOrder.LITTLE_ENDIAN);
+            int firstLevel = 0;
+            if (levelsKey != null) {
+                firstLevel = levelsKey.getFirstLevel();
+            } else if (key.isStreamed()) {
+                firstLevel = chooseFirstLevel(header, caps);
+            }
+            // The small levels come first, so the rest of the file isn't needed for them.
+            long end = firstLevel == 0 ? Long.MAX_VALUE : findEnd(header, firstLevel);
+            while (length < end) {
                 if (length == data.length - PADDING) {
                     data = Arrays.copyOf(data, Math.multiplyExact(data.length, 2));
                 }
+                int limit = (int) Math.min(end, data.length - PADDING);
+                length = read(in, data, length, limit);
+                if (length < limit) {
+                    break;
+                }
             }
-        }
-        try {
-            File file = new File(data, length, key, CompressedTextureSupport.getCaps(info.getManager()));
-            return file.load();
+
+            File file = new File(data, length, key, caps, firstLevel);
+            Image image = file.load();
+            if (levelsKey != null) {
+                if (key.isFlipY() && key.getTextureTypeHint() == Texture.Type.CubeMap) {
+                    // Like TextureProcessor
+                    Collections.swap(image.getData(), 2, 3);
+                }
+                return new ImageLevels(image);
+            }
+            if (firstLevel > 0) {
+                image.setMinLod(firstLevel);
+                image.setLevelSource(info.getManager(), key);
+            }
+            return image;
         } catch (IndexOutOfBoundsException | ArithmeticException ex) {
             throw new IOException("Damaged KTX2 file: " + key.getName(), ex);
         }
+    }
+
+    /**
+     * Reads until the array is filled up to a limit, or the file ends.
+     *
+     * @return the new number of bytes in the array
+     */
+    private static int read(InputStream in, byte[] data, int length, int limit) throws IOException {
+        int count;
+        while (length < limit && (count = in.read(data, length, limit - length)) > 0) {
+            length += count;
+        }
+        return length;
+    }
+
+    /**
+     * Chooses the largest level to load at first, for a texture that is streamed.
+     */
+    private static int chooseFirstLevel(ByteBuffer header, Set<Caps> caps) {
+        if (caps == null || !caps.contains(Caps.TextureLevelStreaming)
+                || !caps.contains(Caps.NonPowerOfTwoTextures) || header.limit() < HEADER_SIZE) {
+            return 0;
+        }
+        int width = header.getInt(20);
+        int height = header.getInt(24);
+        int depth = header.getInt(28);
+        int levels = header.getInt(40);
+        if (depth != 0 || levels < 2 || levels > MAX_LEVELS) {
+            return 0;
+        }
+        return ImageLevels.getStartLevel(width, height, levels);
+    }
+
+    /**
+     * Finds the end of the part of the file that contains the small levels.
+     */
+    private static long findEnd(ByteBuffer header, int firstLevel) throws IOException {
+        int levels = header.getInt(40);
+        if (firstLevel >= levels || levels > MAX_LEVELS) {
+            throw new IOException("The KTX2 file has no mipmap level " + firstLevel);
+        }
+        long end = HEADER_SIZE + (long) levels * LEVEL_ENTRY_SIZE;
+        end = Math.max(end, (header.getInt(48) & 0xFFFFFFFFL) + (header.getInt(52) & 0xFFFFFFFFL));
+        end = Math.max(end, (header.getInt(56) & 0xFFFFFFFFL) + (header.getInt(60) & 0xFFFFFFFFL));
+        end = Math.max(end, Math.addExact(header.getLong(64), header.getLong(72)));
+        for (int level = firstLevel; level < levels; level++) {
+            int entry = HEADER_SIZE + level * LEVEL_ENTRY_SIZE;
+            end = Math.max(end, Math.addExact(header.getLong(entry), header.getLong(entry + 8)));
+        }
+        return end;
     }
 
     /**
@@ -127,6 +215,8 @@ public class KTX2Loader implements AssetLoader {
         private final ByteBuffer in;
         private final TextureKey key;
         private final Set<Caps> caps;
+        /** The largest level to load. */
+        private final int firstLevel;
 
         private int vkFormat;
         private int width;
@@ -146,12 +236,13 @@ public class KTX2Loader implements AssetLoader {
         private ColorSpace colorSpace;
         private boolean flip;
 
-        File(byte[] data, int length, TextureKey key, Set<Caps> caps) {
+        File(byte[] data, int length, TextureKey key, Set<Caps> caps, int firstLevel) {
             this.data = data;
             this.length = length;
             this.in = ByteBuffer.wrap(data, 0, length).order(ByteOrder.LITTLE_ENDIAN);
             this.key = key;
             this.caps = caps;
+            this.firstLevel = firstLevel;
         }
 
         private void check(boolean valid, String problem) throws IOException {
@@ -207,6 +298,7 @@ public class KTX2Loader implements AssetLoader {
             }
             int largest = Math.max(Math.max(width, height), depth);
             check(levels <= 32 - Integer.numberOfLeadingZeros(largest), "too many mipmap levels");
+            check(firstLevel < levels, "there is no mipmap level " + firstLevel);
 
             globalOffset = checkRange(in.getLong(64), in.getLong(72));
             globalLength = (int) in.getLong(72);
@@ -286,7 +378,7 @@ public class KTX2Loader implements AssetLoader {
          * @return an array that contains the level, followed by padding
          */
         private byte[] readLevel(int level, int expectedSize, int[] offset) throws IOException {
-            int entry = HEADER_SIZE + level * 24;
+            int entry = HEADER_SIZE + level * LEVEL_ENTRY_SIZE;
             long start = in.getLong(entry);
             long size = in.getLong(entry + 8);
             offset[0] = checkRange(start, size);
@@ -320,14 +412,15 @@ public class KTX2Loader implements AssetLoader {
         }
 
         /**
-         * Creates one buffer for each layer or face.
+         * Creates one buffer for each layer or face, for the first level to load and the
+         * smaller ones.
          *
          * @param sizes the size of each level
          */
         private List<ByteBuffer> createBuffers(int[] sizes) {
             int total = 0;
-            for (int size : sizes) {
-                total = Math.addExact(total, size);
+            for (int level = firstLevel; level < sizes.length; level++) {
+                total = Math.addExact(total, sizes[level]);
             }
             List<ByteBuffer> result = new ArrayList<>();
             for (int i = 0; i < Math.max(1, layers) * faces; i++) {
@@ -341,8 +434,10 @@ public class KTX2Loader implements AssetLoader {
                 buffer.flip();
                 buffer.order(ByteOrder.nativeOrder());
             }
-            return new Image(format, width, height, depth, new ArrayList<>(buffers),
-                    sizes.length > 1 ? sizes : null, colorSpace);
+            ArrayList<ByteBuffer> list = new ArrayList<>(buffers);
+            Image image = new Image(format, width, height, depth, list, sizes.length > 1 ? sizes : null, colorSpace);
+            image.setLevels(firstLevel, list);
+            return image;
         }
 
         private Image loadPlain() throws IOException {
@@ -385,7 +480,7 @@ public class KTX2Loader implements AssetLoader {
             checkLayers();
             List<ByteBuffer> buffers = null;
             int[] offset = new int[1];
-            for (int level = 0; level < levels; level++) {
+            for (int level = firstLevel; level < levels; level++) {
                 int levelWidth = getLevelSize(width, level);
                 int levelHeight = getLevelSize(height, level);
                 int slices = getLevelSize(Math.max(1, depth), level);
@@ -474,15 +569,15 @@ public class KTX2Loader implements AssetLoader {
             BasisTranscoder transcoder = null;
             List<ByteBuffer> buffers = null;
             int[] offset = new int[1];
-            int descriptions = globalOffset + 20;
-            for (int level = 0; level < levels; level++) {
+            int descriptions = globalOffset + 20 + 20 * count * firstLevel;
+            for (int level = firstLevel; level < levels; level++) {
                 int levelWidth = getLevelSize(width, level);
                 int levelHeight = getLevelSize(height, level);
                 byte[] bytes = data;
                 int size = 0;
                 int levelLength = 0;
                 if (colorModel == MODEL_ETC1S) {
-                    int entry = HEADER_SIZE + level * 24;
+                    int entry = HEADER_SIZE + level * LEVEL_ENTRY_SIZE;
                     offset[0] = checkRange(in.getLong(entry), in.getLong(entry + 8));
                     levelLength = (int) in.getLong(entry + 8);
                     if (transcoder == null) {
