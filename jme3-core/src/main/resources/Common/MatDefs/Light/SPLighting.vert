@@ -46,7 +46,7 @@ attribute vec3 inNormal;
 #ifndef VERTEX_LIGHTING
     varying vec3 vNormal;
     varying vec3 vPos;
-    #ifdef NORMALMAP
+    #if defined(NORMALMAP) || defined(PARALLAXMAP)
         attribute vec4 inTangent;
         varying vec4 vTangent;
     #endif
@@ -88,12 +88,12 @@ void main(){
    vec4 modelSpacePos = vec4(inPosition, 1.0);
    vec3 modelSpaceNorm = inNormal;
    
-   #if  defined(NORMALMAP) && !defined(VERTEX_LIGHTING)
+   #if  (defined(NORMALMAP) || defined(PARALLAXMAP)) && !defined(VERTEX_LIGHTING)
         vec3 modelSpaceTan  = inTangent.xyz;
    #endif
 
    #ifdef NUM_MORPH_TARGETS
-        #if defined(NORMALMAP) && !defined(VERTEX_LIGHTING)
+        #if (defined(NORMALMAP) || defined(PARALLAXMAP)) && !defined(VERTEX_LIGHTING)
            Morph_Compute(modelSpacePos, modelSpaceNorm, modelSpaceTan);
         #else
            Morph_Compute(modelSpacePos, modelSpaceNorm);
@@ -101,7 +101,7 @@ void main(){
    #endif
 
    #ifdef NUM_BONES
-        #if defined(NORMALMAP) && !defined(VERTEX_LIGHTING)
+        #if (defined(NORMALMAP) || defined(PARALLAXMAP)) && !defined(VERTEX_LIGHTING)
         Skinning_Compute(modelSpacePos, modelSpaceNorm, modelSpaceTan);
         #else
         Skinning_Compute(modelSpacePos, modelSpaceNorm);
@@ -119,7 +119,7 @@ void main(){
    vec3 viewDir = normalize(-wvPosition);
   
        
-    #if defined(NORMALMAP) && !defined(VERTEX_LIGHTING)
+    #if (defined(NORMALMAP) || defined(PARALLAXMAP)) && !defined(VERTEX_LIGHTING)
       vTangent = vec4(TransformNormal(modelSpaceTan).xyz,inTangent.w);
       vNormal = wvNormal;         
       vPos = wvPosition;
