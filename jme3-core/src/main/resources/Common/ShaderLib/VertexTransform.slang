@@ -12,10 +12,15 @@
  * Defines: NUM_BONES, NUM_MORPH_TARGETS, NUM_TARGETS_BUFFERS, INSTANCING, and
  * JOINT_PALETTE or JOINT_PALETTE_MAP for the skinned instances of a CrowdNode,
  * with BAKED_JOINTS or BAKED_JOINTS_MAP if some of them play baked clips.
+ * STREAMING_TERRAIN takes the vertices from the heights of a StreamingTerrain.
  */
 module VertexTransform;
 
 import Common.ShaderLib.World;
+#ifdef STREAMING_TERRAIN
+// Only the terrain library has this file, and materials that use it.
+import Common.MatDefs.Terrain.StreamingTerrain;
+#endif
 
 #if defined(JOINT_PALETTE) || defined(JOINT_PALETTE_MAP)
 // The joint matrices of all characters, in a buffer or a texture. A matrix is
@@ -112,7 +117,7 @@ public struct VertexTransform {
 #endif
 
     /**
-     * Applies morph targets and skinning.
+     * Applies morph targets and skinning, or the heights of streaming terrain.
      */
     public void deform(inout float3 position) {
         float3 normal = 0;
@@ -126,6 +131,13 @@ public struct VertexTransform {
     }
 
     public void deform(inout float3 position, inout float3 normal, inout float3 tangent) {
+#ifdef STREAMING_TERRAIN
+        // The mesh is a flat grid with a distance of 1 between its vertices.
+        float2 gridVertex = position.xz;
+        position = getTerrainPosition(gridVertex);
+        normal = getTerrainNormal(gridVertex);
+        tangent = normalize(float3(normal.y, -normal.x, 0));
+#endif
         morph(position, normal, tangent);
 #ifdef SKINNED_INSTANCING
         if (inHWBoneWeight.x != 0.0) {

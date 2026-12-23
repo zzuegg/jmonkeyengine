@@ -36,9 +36,12 @@ import com.jme3.asset.cache.AssetCache;
 import com.jme3.renderer.Caps;
 import com.jme3.shader.Shader.ShaderSource;
 import com.jme3.shader.Shader.ShaderType;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -53,6 +56,14 @@ import java.util.Objects;
  * A "-" leaves out a number.
  */
 public class SlangKey extends AssetKey<SlangProgram> {
+
+    /**
+     * The versions of GLSL that programs can be compiled to, newest first.
+     */
+    private static final List<Caps> GLSL = Arrays.asList(Caps.GLSL450, Caps.GLSL440, Caps.GLSL430,
+            Caps.GLSL420, Caps.GLSL410, Caps.GLSL400, Caps.GLSL330);
+    private static final List<Caps> GLSL_ES
+            = Arrays.asList(Caps.GLSL320, Caps.GLSL310, Caps.GLSL300);
 
     private final EnumMap<ShaderType, String> stages;
     private final String defines;
@@ -135,14 +146,7 @@ public class SlangKey extends AssetKey<SlangProgram> {
         if (caps.contains(Caps.SpirV)) {
             return ShaderSource.SPIRV_LANGUAGE;
         }
-        Caps[] versions;
-        if (caps.contains(Caps.OpenGLES30)) {
-            versions = new Caps[]{Caps.GLSL320, Caps.GLSL310, Caps.GLSL300};
-        } else {
-            versions = new Caps[]{Caps.GLSL450, Caps.GLSL440, Caps.GLSL430, Caps.GLSL420,
-                Caps.GLSL410, Caps.GLSL400, Caps.GLSL330};
-        }
-        for (Caps version : versions) {
+        for (Caps version : caps.contains(Caps.OpenGLES30) ? GLSL_ES : GLSL) {
             if (caps.contains(version)) {
                 return version.name();
             }
@@ -152,16 +156,57 @@ public class SlangKey extends AssetKey<SlangProgram> {
     }
 
     /**
-     * Tests whether Slang programs can run on a renderer.
+     * Returns the languages that a renderer understands if it understands the
+     * given one, starting with that.
+     *
+     * @param targetLanguage "SpirV" or a GLSL version such as "GLSL330"
+     * @return a new list (not null, not empty)
+     */
+    static List<String> getCompatibleLanguages(String targetLanguage) {
+        List<String> result = new ArrayList<>();
+        for (List<Caps> versions : Arrays.asList(GLSL, GLSL_ES)) {
+            for (Caps version : versions) {
+                if (!result.isEmpty() || version.name().equals(targetLanguage)) {
+                    result.add(version.name());
+                }
+            }
+            if (!result.isEmpty()) {
+                return result;
+            }
+        }
+        result.add(targetLanguage);
+        return result;
+    }
+
+    /**
+     * Tests whether a renderer understands a language that Slang programs can be
+     * compiled to.
+     */
+    static boolean hasTargetLanguage(Collection<Caps> caps) {
+        return caps.contains(Caps.SpirV) || caps.contains(Caps.UniformBufferObject)
+                && (caps.contains(Caps.GLSL330) || caps.contains(Caps.GLSL300));
+    }
+
+    /**
+     * Tests whether Slang programs can be compiled for a renderer.
      *
      * @param caps the capabilities of the renderer (not null)
      * @return true if there is a compiler and a language for that renderer
      */
     public static boolean isSupported(Collection<Caps> caps) {
-        boolean hasTarget = caps.contains(Caps.SpirV)
-                || caps.contains(Caps.UniformBufferObject)
-                && (caps.contains(Caps.GLSL330) || caps.contains(Caps.GLSL300));
-        return hasTarget && SlangCompiler.getInstance() != null;
+        return hasTargetLanguage(caps) && SlangCompiler.getInstance() != null;
+    }
+
+    /**
+     * Removes {@link Caps#Slang} if the compiler could not be started, which is
+     * only found out when a program has to be compiled.
+     *
+     * @param caps the capabilities of the renderer (not null, modified)
+     */
+    public static void updateSupport(Collection<Caps> caps) {
+        if (caps.contains(Caps.Slang) && SlangCompiler.getInstance() == null) {
+            caps.remove(Caps.Slang);
+        }
     }
 
     /**
@@ -189,6 +234,20 @@ public class SlangKey extends AssetKey<SlangProgram> {
      */
     public String getTargetLanguage() {
         return targetLanguage;
+    }
+
+    /**
+     * Returns a text that is the same for equal keys only. The definitions come
+     * last.
+     *
+     * @return the text (not null)
+     */
+    String getId() {
+        StringBuilder result = new StringBuilder(targetLanguage).append('\n');
+        for (Map.Entry<ShaderType, String> stage : stages.entrySet()) {
+            result.append(stage.getKey()).append(' ').append(stage.getValue()).append('\n');
+        }
+        return result.append('\n').append(defines).toString();
     }
 
     /**

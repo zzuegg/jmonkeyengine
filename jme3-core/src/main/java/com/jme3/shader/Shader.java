@@ -38,6 +38,7 @@ import com.jme3.util.IntMap.Entry;
 import com.jme3.util.ListMap;
 import com.jme3.util.NativeObject;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 
@@ -52,6 +53,12 @@ public final class Shader extends NativeObject {
      * Maps uniform name to the uniform variable.
      */
     private final ListMap<String, Uniform> uniforms;
+
+    /**
+     * The uniforms by the index of their {@link UniformName}, as far as they were
+     * looked up that way.
+     */
+    private Uniform[] uniformsByIndex = new Uniform[0];
 
     /**
      * Maps storage block name to the buffer block variables.
@@ -477,6 +484,25 @@ public final class Shader extends NativeObject {
     }
 
     /**
+     * Gets or creates a uniform. This is faster than {@link #getUniform(String)}.
+     *
+     * @param name the name of the uniform (not null)
+     * @return the pre-existing or new instance (not null)
+     */
+    public Uniform getUniform(UniformName name) {
+        int index = name.getIndex();
+        Uniform uniform = index < uniformsByIndex.length ? uniformsByIndex[index] : null;
+        if (uniform == null) {
+            uniform = getUniform(name.getName());
+            if (index >= uniformsByIndex.length) {
+                uniformsByIndex = Arrays.copyOf(uniformsByIndex, index + 16);
+            }
+            uniformsByIndex[index] = uniform;
+        }
+        return uniform;
+    }
+
+    /**
      * Gets or creates a buffer block by the name.
      *
      * @param name the buffer block's name.
@@ -520,7 +546,12 @@ public final class Shader extends NativeObject {
     }
 
     public void removeUniform(String name){
-        uniforms.remove(name);
+        Uniform uniform = uniforms.remove(name);
+        for (int i = 0; i < uniformsByIndex.length; i++) {
+            if (uniformsByIndex[i] == uniform) {
+                uniformsByIndex[i] = null;
+            }
+        }
     }
 
     /**
