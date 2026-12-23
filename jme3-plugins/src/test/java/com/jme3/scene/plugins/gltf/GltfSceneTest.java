@@ -32,11 +32,13 @@
 package com.jme3.scene.plugins.gltf;
 
 import com.jme3.anim.AnimComposer;
+import com.jme3.anim.Armature;
 import com.jme3.anim.SkinningControl;
 import com.jme3.asset.AssetManager;
 import com.jme3.light.Light;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.Vector3f;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
@@ -114,6 +116,68 @@ public class GltfSceneTest {
         Assertions.assertEquals(2, composer[0].getAnimClip("move").getTracks().length);
         Assertions.assertNotNull(composer[0].getSpatial().getControl(SkinningControl.class));
         Assertions.assertNotNull(scene.getChild("attached"));
+    }
+
+    /**
+     * Joints place a skinned mesh relative to the nodes above the skeleton. The node of the mesh has no influence.
+     */
+    @Test
+    public void placesSkinnedMeshByItsJoints() {
+        Spatial scene = load(skinnedScene("{\"rotation\":[0,0.7071068,0,0.7071068],\"children\":[1,2]},"
+                + "{\"translation\":[7,8,9],\"mesh\":0,\"skin\":0},"
+                + "{\"translation\":[1,0,0],\"scale\":[2,2,2],\"children\":[3]},{\"translation\":[0,1,0]}", "[3]"));
+        assertSkinOrigins(scene, new Vector3f(0, 2, -1));
+    }
+
+    /**
+     * Skins whose meshes have the same parent don't influence each other.
+     */
+    @Test
+    public void separatesSkinsWithCommonParent() {
+        Spatial scene = load(skinnedScene("{\"children\":[1,2,3,4,5]},{\"mesh\":0,\"skin\":0},"
+                + "{\"translation\":[7,8,9],\"mesh\":0,\"skin\":1},{\"mesh\":0,\"skin\":0},"
+                + "{\"translation\":[1,0,0]},{\"translation\":[2,0,0]}", "[4]", "[5]"));
+        assertSkinOrigins(scene, new Vector3f(1, 0, 0), new Vector3f(2, 0, 0), new Vector3f(1, 0, 0));
+    }
+
+    private static String skinnedScene(String nodes, String... joints) {
+        StringBuilder skins = new StringBuilder();
+        for (String skinJoints : joints) {
+            skins.append(skins.length() == 0 ? "" : ",").append("{\"joints\":").append(skinJoints).append('}');
+        }
+        return "\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[" + nodes + "],\"skins\":[" + skins + "],"
+                + "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"JOINTS_0\":1,\"WEIGHTS_0\":2}}]}],"
+                + "\"accessors\":[{\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"},"
+                + "{\"componentType\":5121,\"count\":3,\"type\":\"VEC4\"},"
+                + "{\"componentType\":5126,\"count\":3,\"type\":\"VEC4\"}]";
+    }
+
+    /**
+     * Checks where the first joint of its skin moves the origin of each mesh.
+     */
+    private static void assertSkinOrigins(Spatial scene, Vector3f... expected) {
+        List<Vector3f> origins = new ArrayList<>();
+        scene.breadthFirstTraversal(spatial -> {
+            if (spatial instanceof Geometry) {
+                int count = 0;
+                for (Spatial ancestor = spatial; ancestor != null; ancestor = ancestor.getParent()) {
+                    for (int i = 0; i < ancestor.getNumControls(); i++) {
+                        if (ancestor.getControl(i) instanceof SkinningControl) {
+                            Armature armature = ((SkinningControl) ancestor.getControl(i)).getArmature();
+                            armature.update();
+                            Vector3f origin = armature.computeSkinningMatrices()[0].mult(Vector3f.ZERO);
+                            origins.add(spatial.localToWorld(origin, null));
+                            count++;
+                        }
+                    }
+                }
+                Assertions.assertEquals(1, count);
+            }
+        });
+        Assertions.assertEquals(expected.length, origins.size());
+        for (int i = 0; i < expected.length; i++) {
+            Assertions.assertTrue(expected[i].isSimilar(origins.get(i), 1e-4f), origins.toString());
+        }
     }
 
     /**
