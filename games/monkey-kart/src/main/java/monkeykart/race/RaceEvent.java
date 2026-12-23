@@ -32,7 +32,14 @@ public final class RaceEvent {
         PARCEL_GIVEN, PARCEL_BURST,
         /** Another kart is tied to this one. */
         GUMMED,
-        GUM_TORN
+        GUM_TORN,
+        /** The golden mango lies on the road. */
+        HEIST_APPEARED,
+        /** From the road or from a partner. */
+        HEIST_TAKEN,
+        HEIST_STOLEN, HEIST_THROWN, HEIST_DROPPED,
+        /** The value is how many points the team has now. */
+        HEIST_DELIVERED
     }
 
     public final Type type;
