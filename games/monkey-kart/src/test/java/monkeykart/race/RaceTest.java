@@ -90,7 +90,7 @@ class RaceTest {
                 race.addComputer(race.addKart(KartStats.BALANCED, abilities[i]), 0.3f + 0.08f * i);
             }
             // Into the third lap, when all side roads were open.
-            run(race, 90f);
+            run(race, 110f);
             assertEquals(3, race.stage());
             StringBuilder end = new StringBuilder();
             for (Kart kart : race.karts()) {
