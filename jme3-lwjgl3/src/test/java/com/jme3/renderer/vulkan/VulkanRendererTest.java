@@ -45,6 +45,7 @@ import com.jme3.shader.Shader;
 import com.jme3.shader.Shader.ShaderType;
 import com.jme3.shader.VarType;
 import com.jme3.shader.bufferobject.BufferObject;
+import com.jme3.shader.bufferobject.BufferRegion;
 import com.jme3.texture.FrameBuffer;
 import com.jme3.texture.FrameBuffer.FrameBufferTarget;
 import com.jme3.texture.Image;
@@ -57,6 +58,7 @@ import com.jme3.texture.image.ColorSpace;
 import com.jme3.util.BufferUtils;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.logging.Handler;
 import java.util.logging.Level;
@@ -444,6 +446,142 @@ public class VulkanRendererTest {
     }
 
     @Test
+    public void changedTexturesDontAffectEarlierDraws() throws TextureUnitException {
+        Shader shader = shader(ShaderType.Vertex, VERTEX, ShaderType.Fragment, "uniform sampler2D m_Texture;\n"
+                + "out vec4 color;\nvoid main() { color = textureLod(m_Texture, vec2(0.5), 1.0); }");
+        shader.getUniform("m_Texture").setValue(VarType.Int, 0);
+        Image image = new Image(Format.RGBA8, SIZE, SIZE, BufferUtils.createByteBuffer(SIZE * SIZE * 4),
+                ColorSpace.Linear);
+        Texture2D texture = new Texture2D(image);
+        texture.setMinFilter(Texture.MinFilter.Trilinear);
+        FrameBuffer first = frameBuffer(Format.RGBA8, 1);
+        for (int frame = 0; frame < 6; frame++) {
+            // The first change of a frame can happen before all draws, the second one can't.
+            fill(image, 10 + frame * 20);
+            image.setUpdateNeeded();
+            renderer.setTexture(0, texture);
+            drawToMain(shader, triangle());
+            renderer.copyFrameBuffer(null, first, true, false);
+            useMainFrameBuffer();
+            fill(image, 20 + frame * 20);
+            image.setUpdateNeeded();
+            renderer.setTexture(0, texture);
+            drawToMain(shader, triangle());
+            assertPixel(10 + frame * 20, 0, 0, first);
+            assertPixel(20 + frame * 20, 0, 0, null);
+            renderer.postFrame();
+        }
+    }
+
+    @Test
+    public void modifiedTexturesDontAffectEarlierDraws() throws TextureUnitException {
+        Shader shader = shader(ShaderType.Vertex, VERTEX, ShaderType.Fragment, "uniform sampler2D m_Texture;\n"
+                + "out vec4 color;\nvoid main() { color = texelFetch(m_Texture, ivec2(1), 0); }");
+        shader.getUniform("m_Texture").setValue(VarType.Int, 0);
+        Texture2D texture = new Texture2D(SIZE, SIZE, Format.RGBA8);
+        Image change = new Image(Format.RGBA8, 2, 2, BufferUtils.createByteBuffer(16), ColorSpace.Linear);
+        FrameBuffer target = new FrameBuffer(SIZE, SIZE, 1);
+        target.addColorTarget(FrameBufferTarget.newTarget(texture));
+        FrameBuffer first = frameBuffer(Format.RGBA8, 1);
+        for (int frame = 0; frame < 6; frame++) {
+            if (frame % 2 == 0) {
+                // The change comes after clearing, although clearing waits for the first draw.
+                clear(target, ColorRGBA.Green);
+            }
+            fill(change, 10 + frame * 20);
+            renderer.modifyTexture(texture, change, 1, 1);
+            renderer.setTexture(0, texture);
+            drawToMain(shader, triangle());
+            renderer.copyFrameBuffer(null, first, true, false);
+            useMainFrameBuffer();
+            fill(change, 20 + frame * 20);
+            renderer.modifyTexture(texture, change, 1, 1);
+            drawToMain(shader, triangle());
+            assertPixel(10 + frame * 20, 0, 0, first);
+            assertPixel(20 + frame * 20, 0, 0, null);
+            renderer.postFrame();
+        }
+    }
+
+    private static void fill(Image image, int red) {
+        ByteBuffer data = image.getData(0);
+        for (int i = 0; i < data.capacity(); i += 4) {
+            data.put(i, (byte) red).put(i + 1, (byte) 0).put(i + 2, (byte) 0).put(i + 3, (byte) 255);
+        }
+    }
+
+    @Test
+    public void changedPartsOfBuffersDontAffectEarlierDraws() {
+        Shader shader = bufferShader();
+        BufferObject buffer = new BufferObject();
+        buffer.initializeEmpty(16);
+        BufferRegion red = new BufferRegion(0, 3);
+        BufferRegion others = new BufferRegion(4, 15);
+        buffer.setRegions(Arrays.asList(red, others));
+        FrameBuffer first = frameBuffer(Format.RGBA8, 1);
+        for (int frame = 0; frame < 6; frame++) {
+            setRed(buffer, red, 10 + frame * 20);
+            renderer.setShaderStorageBufferObject(0, buffer);
+            drawToMain(shader, triangle());
+            renderer.copyFrameBuffer(null, first, true, false);
+            useMainFrameBuffer();
+            setRed(buffer, red, 20 + frame * 20);
+            renderer.setShaderStorageBufferObject(0, buffer);
+            drawToMain(shader, triangle());
+            assertPixel(10 + frame * 20, 0, 0, first);
+            assertPixel(20 + frame * 20, 0, 0, null);
+            renderer.postFrame();
+        }
+    }
+
+    private static void setRed(BufferObject buffer, BufferRegion region, int red) {
+        buffer.getData().putFloat(0, red / 255f);
+        region.markDirty();
+        buffer.setUpdateNeeded(false);
+    }
+
+    /** Drivers use the handles of destroyed objects again, which must not bring old bindings back. */
+    @Test
+    public void shadersReadBuffersAndTexturesThatReplaceDeletedOnes() throws TextureUnitException {
+        Shader buffers = bufferShader();
+        Shader textures = shader(ShaderType.Vertex, VERTEX, ShaderType.Fragment, "uniform sampler2D m_Texture;\n"
+                + "out vec4 color;\nvoid main() { color = texelFetch(m_Texture, ivec2(0), 0); }");
+        textures.getUniform("m_Texture").setValue(VarType.Int, 0);
+        BufferObject kept = new BufferObject();
+        for (int frame = 0; frame < 40; frame++) {
+            int red = 10 + frame * 5;
+            BufferObject buffer = new BufferObject();
+            // Other sizes need other memory. The same size gets the memory of old data.
+            for (BufferObject object : Arrays.asList(buffer, kept)) {
+                object.setData((ByteBuffer) BufferUtils.createByteBuffer(16 << frame / 10 % 2)
+                        .putFloat(red / 255f).putFloat(0f).putFloat(0f).putFloat(1f).rewind());
+                object.setUpdateNeeded();
+                renderer.setShaderStorageBufferObject(0, object);
+                clear(null, ColorRGBA.Blue);
+                drawToMain(buffers, triangle());
+                assertPixel(red, 0, 0, null);
+            }
+            buffer.dispose();
+            renderer.deleteBuffer(buffer);
+
+            Image image = new Image(Format.RGBA8, 4, 4, BufferUtils.createByteBuffer(64), ColorSpace.Linear);
+            fill(image, red);
+            renderer.setTexture(0, new Texture2D(image));
+            clear(null, ColorRGBA.Blue);
+            drawToMain(textures, triangle());
+            assertPixel(red, 0, 0, null);
+            renderer.deleteImage(image);
+            renderer.postFrame();
+        }
+    }
+
+    private static Shader bufferShader() {
+        return shader(ShaderType.Vertex, VERTEX, ShaderType.Fragment,
+                "layout(std430, binding = 0) readonly buffer Values { vec4 value; };\nout vec4 color;\n"
+                + "void main() { color = value; }");
+    }
+
+    @Test
     public void raysHitWhatIsInTheScene() {
         Assumptions.assumeTrue(renderer.getCaps().contains(Caps.RayQuery));
         Shader shader = rayShader();
@@ -500,6 +638,18 @@ public class VulkanRendererTest {
             } else {
                 renderer.updateRayTracingScene(scene);
             }
+            renderer.postFrame();
+        }
+
+        // While the scene isn't updated, the memory it was built from gets other data.
+        for (int pause = 1; pause < 9; pause++) {
+            boolean hit = pause % 2 == 0;
+            for (int frame = 0; frame < pause; frame++) {
+                position.updateData(BufferUtils.createFloatBuffer(quadPositions(hit ? 0f : 4f)));
+                renderer.updateBufferData(position);
+                renderer.postFrame();
+            }
+            assertHit(shader, scene, hit);
             renderer.postFrame();
         }
 

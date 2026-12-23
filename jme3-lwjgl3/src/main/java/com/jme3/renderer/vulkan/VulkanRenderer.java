@@ -1855,7 +1855,9 @@ public final class VulkanRenderer implements Renderer {
      * draw needs the old contents. This doesn't interrupt the current render pass.
      */
     private boolean canUploadEarly(VulkanImage image) {
-        return image.usedIn != commands.recordingId() && image.getUse() != null;
+        boolean cleared = target != null && target.hasPendingClear()
+                && (target.isColor(image) || target.isDepth(image));
+        return !cleared && image.usedIn != commands.recordingId() && image.getUse() != null;
     }
 
     @Override
