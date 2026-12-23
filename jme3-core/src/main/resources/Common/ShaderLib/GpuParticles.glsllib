@@ -6,8 +6,8 @@
 // A particle is alive while age < lifetime. Every per-particle random value is
 // derived from the slot and the bits of the lifetime, which is jittered at spawn.
 
-// Light is the same on a whole particle, but changes along a trail
-#ifdef TRAIL
+// Light is the same on a whole particle, but changes along a trail, and with the shadow
+#if defined(TRAIL) || defined(SHADOW)
   #define PARTICLE_LIGHT
 #else
   #define PARTICLE_LIGHT flat
@@ -37,3 +37,22 @@ vec4 particleRandom(uvec4 seed) {
 vec4 particleTraits(int slot, float lifetime) {
     return particleRandom(uvec4(uint(slot), floatBitsToUint(lifetime), 0x9E37u, 0x79B9u));
 }
+
+#if defined(SHADOW) || defined(SHADOW_BOUNDS) || defined(SHADOW_MAP)
+// Particles as seen from the light that they hide from each other.
+// 1 / size of the emitter, distance of its center, 1 for parallel light, strength
+uniform vec4 m_ShadowShape;
+
+const float SHADOW_LARGEST_TANGENT = 2.0;
+
+// Distance that divides the sideways position, 0 behind the light
+float shadowDivisor(vec3 position) {
+    return m_ShadowShape.z > 0.5 ? 1.0 / m_ShadowShape.x : max(-position.z, 0.0);
+}
+
+// Sideways position and depth, from the view space of the light
+vec3 shadowPlace(vec3 position) {
+    return vec3(position.xy / max(shadowDivisor(position), 1e-6),
+            (-position.z - m_ShadowShape.y) * m_ShadowShape.x);
+}
+#endif

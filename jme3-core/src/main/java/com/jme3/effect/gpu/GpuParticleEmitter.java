@@ -185,6 +185,8 @@ public class GpuParticleEmitter extends Geometry {
     private ParticleCurve additiveOverLife = ParticleCurve.constant(1f);
     private float softness = 0.5f;
     private boolean lit;
+    private boolean pbrLighting = true;
+    private float selfShadow = 1f;
     private Sorting sorting = Sorting.Auto;
     private float ribbonSeconds;
     private int ribbonSegments;
@@ -195,6 +197,7 @@ public class GpuParticleEmitter extends Geometry {
     // state
     private GpuParticleSimulation simulation;
     private EmissionRing ring;
+    private ParticleShadow shadow;
     private Texture2D curveTexture;
     private Texture2D shapePoints;
     private Texture2D shapeNormals;
@@ -1083,7 +1086,8 @@ public class GpuParticleEmitter extends Geometry {
     /**
      * Lights particles with the lights of the scene: ambient light, light
      * probes, and the strongest directional, point and spot lights. Particles
-     * do not receive shadows.
+     * do not receive shadows from the scene. See {@link #setSelfShadow(float)}
+     * for the shadow of particles on each other.
      *
      * @param lit true to use lights, false for particles that glow
      */
@@ -1098,6 +1102,52 @@ public class GpuParticleEmitter extends Geometry {
      */
     public boolean isLit() {
         return lit;
+    }
+
+    /**
+     * Chooses how bright lights are on lit particles. By default they are as
+     * bright as on surfaces with PBRLighting.j3md. Turn this off in scenes with
+     * Lighting.j3md, where the same light is brighter by a factor of pi. With
+     * PBR lighting, ambient lights are only used if there is no light probe.
+     *
+     * @param pbrLighting true to match PBRLighting.j3md, false to match
+     * Lighting.j3md
+     */
+    public void setPbrLighting(boolean pbrLighting) {
+        this.pbrLighting = pbrLighting;
+    }
+
+    /**
+     * Tests whether lights are as bright as on surfaces with PBRLighting.j3md.
+     *
+     * @return true for PBRLighting.j3md, false for Lighting.j3md
+     */
+    public boolean isPbrLighting() {
+        return pbrLighting;
+    }
+
+    /**
+     * Changes how much lit particles of this emitter hide the brightest light
+     * from each other, so that dense smoke is dark on the far side. This draws
+     * the particles once more into a small texture.
+     *
+     * @param strength 0 for none (and no cost), 1 for the opacity that the
+     * particles have (default), more for darker smoke
+     */
+    public void setSelfShadow(float strength) {
+        if (strength < 0f) {
+            throw new IllegalArgumentException("The strength must not be negative.");
+        }
+        selfShadow = strength;
+    }
+
+    /**
+     * Returns how much particles hide the brightest light from each other.
+     *
+     * @return the strength, 0 for none
+     */
+    public float getSelfShadow() {
+        return selfShadow;
     }
 
     /**
@@ -1382,7 +1432,8 @@ public class GpuParticleEmitter extends Geometry {
         if (sorted) {
             simulation.sort(renderManager, camera, simToWorld(), ring.getFirst(), count);
         }
-        updateMaterial(camera, sorted, hideBehindScene || softness > 0f ? sceneDepth : null, depthSamples);
+        updateMaterial(renderManager, camera, sorted,
+                hideBehindScene || softness > 0f ? sceneDepth : null, depthSamples);
         return true;
     }
 
@@ -1648,7 +1699,7 @@ public class GpuParticleEmitter extends Geometry {
         return texture;
     }
 
-    private void updateMaterial(Camera camera, boolean sorted, Texture sceneDepth, int depthSamples) {
+    private void updateMaterial(RenderManager renderManager, Camera camera, boolean sorted, Texture sceneDepth, int depthSamples) {
         updateCurves();
         Material material = getMaterial();
         int count = ring.getCount();
@@ -1685,7 +1736,7 @@ public class GpuParticleEmitter extends Geometry {
             material.clearParam("DepthTexture");
             material.clearParam("NumSamplesDepth");
         }
-        updateLights(camera, material);
+        updateLights(renderManager, camera, material);
     }
 
     private static void clearTrailParams(Material material) {
@@ -1700,7 +1751,8 @@ public class GpuParticleEmitter extends Geometry {
      * would draw the particles once more for each light, which is wrong for
      * particles that cover each other.
      */
-    private void updateLights(Camera camera, Material material) {
+    private void updateLights(RenderManager renderManager, Camera camera, Material material) {
+        ParticleShadow.clear(material);
         if (!lit) {
             material.clearParam("Ambient");
             material.clearParam("NumLights");
@@ -1731,6 +1783,9 @@ public class GpuParticleEmitter extends Geometry {
             }
         }
         if (probe != null) {
+            if (pbrLighting) {
+                ambient[0].set(0f, 0f, 0f, 0f);
+            }
             addProbe(probe, camera, ambient);
         }
         if (strongest.size() > MAX_LIGHTS) {
@@ -1772,6 +1827,20 @@ public class GpuParticleEmitter extends Geometry {
         material.setParam("LightPositions", positions);
         material.setParam("LightSpots", spots);
         material.setInt("NumLights", count);
+        material.setFloat("DirectLight", pbrLighting ? FastMath.INV_PI : 1f);
+        if (selfShadow > 0f && ring.getCount() > 1 && getWorldBound() instanceof BoundingBox) {
+            int brightest = 0;
+            for (int i = 1; i < count; i++) {
+                if (brightness(strongest.get(i), center) > brightness(strongest.get(brightest), center)) {
+                    brightest = i;
+                }
+            }
+            if (shadow == null) {
+                shadow = new ParticleShadow();
+            }
+            shadow.update(renderManager, camera, this, strongest.get(brightest), brightest, simToWorld(),
+                    selfShadow, updateCount);
+        }
     }
 
     private static void addProbe(LightProbe probe, Camera camera, Vector4f[] ambient) {
@@ -1823,6 +1892,10 @@ public class GpuParticleEmitter extends Geometry {
             simulation = null;
             ring = null;
         }
+        if (shadow != null) {
+            shadow.dispose();
+            shadow = null;
+        }
     }
 
     /**
@@ -1860,6 +1933,7 @@ public class GpuParticleEmitter extends Geometry {
         // the copy starts without particles
         simulation = null;
         ring = null;
+        shadow = null;
         simulationSettingsChanged = true;
         pendingTime = 0;
         pendingSkip = 0;
@@ -1880,6 +1954,7 @@ public class GpuParticleEmitter extends Geometry {
                 material.clearParam(name);
             }
             clearTrailParams(material);
+            ParticleShadow.clear(material);
             material.setInt("Count", 0);
         }
     }
@@ -1927,6 +2002,8 @@ public class GpuParticleEmitter extends Geometry {
         oc.write(additiveOverLife, "additiveOverLife", null);
         oc.write(softness, "softness", 0.5f);
         oc.write(lit, "lit", false);
+        oc.write(pbrLighting, "pbrLighting", true);
+        oc.write(selfShadow, "selfShadow", 1f);
         oc.write(sorting, "sorting", Sorting.Auto);
         oc.write(randomSeed, "randomSeed", 1);
         oc.write(warmUp, "warmUp", 0f);
@@ -1973,6 +2050,8 @@ public class GpuParticleEmitter extends Geometry {
         additiveOverLife = (ParticleCurve) ic.readSavable("additiveOverLife", additiveOverLife);
         softness = ic.readFloat("softness", 0.5f);
         lit = ic.readBoolean("lit", false);
+        pbrLighting = ic.readBoolean("pbrLighting", true);
+        selfShadow = ic.readFloat("selfShadow", 1f);
         sorting = ic.readEnum("sorting", Sorting.class, Sorting.Auto);
         randomSeed = ic.readInt("randomSeed", 1);
         warmUp = ic.readFloat("warmUp", 0f);

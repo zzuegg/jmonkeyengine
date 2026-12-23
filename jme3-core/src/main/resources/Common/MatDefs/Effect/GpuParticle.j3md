@@ -50,6 +50,18 @@ MaterialDef GPU Particle {
         // ambient light: constant part, then the change along each view space axis
         Vector4Array Ambient
         Float Translucency
+        // factor for all lights except ambient light
+        Float DirectLight : 1.0
+
+        // set by the emitter: how much of one light is left behind other particles
+        Int ShadowLight
+        Matrix4 ShadowView
+        Vector4 ShadowShape
+        Float ShadowMapSize
+        Texture2D ShadowMin -LINEAR
+        Texture2D ShadowMax -LINEAR
+        Texture2D ShadowMap -LINEAR
+        Texture2D ShadowMap2 -LINEAR
     }
 
     Technique {
@@ -77,10 +89,57 @@ MaterialDef GPU Particle {
             DEPTH_SAMPLES : NumSamplesDepth
             LIT : Ambient
             NUM_LIGHTS : NumLights
+            SHADOW : ShadowMap
         }
 
         RenderState {
             Blend PremultAlpha
+            DepthWrite Off
+            FaceCull Off
+        }
+    }
+
+    // Finds the space that is taken by visible particles, seen from the light
+    Technique ShadowBounds {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Effect/GpuParticle.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Effect/GpuParticleShadowBounds.frag
+
+        Defines {
+            SHADOW_BOUNDS
+            FACE_NORMAL : FaceNormal
+            TRAIL : TrailSegments
+        }
+
+        RenderState {
+            Blend Custom
+            BlendEquation Min
+            BlendEquationAlpha Min
+            DepthTest Off
+            DepthWrite Off
+            FaceCull Off
+        }
+    }
+
+    // Adds up how much light the particles stop
+    Technique ShadowMap {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Effect/GpuParticle.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Effect/GpuParticle.frag
+
+        Defines {
+            SHADOW_MAP
+            TEXTURE : Texture
+            ALPHA_FROM_BRIGHTNESS : AlphaFromBrightness
+            FLIPBOOK : Flipbook
+            FLIPBOOK_RANDOM : FlipbookRandomStart
+            FLIPBOOK_BLEND : FlipbookBlend
+            STRETCH : FacingVelocity
+            FACE_NORMAL : FaceNormal
+            TRAIL : TrailSegments
+        }
+
+        RenderState {
+            Blend Additive
+            DepthTest Off
             DepthWrite Off
             FaceCull Off
         }

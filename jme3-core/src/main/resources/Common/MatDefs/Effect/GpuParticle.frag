@@ -5,7 +5,14 @@ precision highp sampler2D;
 #endif
 #import "Common/ShaderLib/GpuParticles.glsllib"
 
+#ifdef SHADOW_MAP
+// how much light the particles stop, as a Fourier series over the depth
+layout(location = 0) out vec4 outOne;
+layout(location = 1) out vec4 outTwo;
+flat in vec2 vShadowDepth;
+#else
 layout(location = 0) out vec4 outColor;
+#endif
 
 in vec4 vColor;
 in vec3 vCorner;
@@ -99,6 +106,18 @@ void main() {
     color.rgb *= max(vLight + vLightX * normal.x + vLightY * normal.y + vLightZ * normal.z, vec3(0.0));
 #endif
 
+#ifdef SHADOW_MAP
+    float stopped = -log(1.0 - min(color.a * (1.0 - vCorner.z), 0.98));
+    vec3 angle = PARTICLE_TAU * vShadowDepth.x * vec3(1.0, 2.0, 3.0);
+    // a particle reaches over some depth, which also keeps the series from ringing
+    vec3 spread = PARTICLE_TAU * min(vShadowDepth.y, 0.5) * vec3(1.0, 2.0, 3.0) + 1e-3;
+    vec3 weight = 2.0 * stopped * sin(spread) / spread;
+    vec3 cosines = weight * cos(angle);
+    vec3 sines = weight * sin(angle);
+    outOne = vec4(2.0 * stopped, cosines.x, sines.x, cosines.y);
+    outTwo = vec4(sines.y, cosines.z, sines.z, 0.0);
+#else
     // Premultiplied: light is added, and hides what is behind unless the particle is additive
     outColor = vec4(color.rgb * color.a, color.a * (1.0 - vCorner.z));
+#endif
 }

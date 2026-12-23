@@ -1,0 +1,53 @@
+MaterialDef Ray Traced Reflections {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        AccelerationStructure Scene
+        ShaderStorageBufferObject HitObjects
+        ShaderStorageBufferObject HitGeometry
+        ShaderStorageBufferObject HitMaterials
+        ShaderStorageBufferObject HitNormals
+        TextureTable Textures
+        Texture2D Depth
+        Texture2D Normals
+        Texture2D GBufferColor
+        Texture2D GBufferMaterial
+        Texture2D AmbientSpecular
+        Texture2D SceneColor
+        Texture2D BlueNoise -LINEAR
+        TextureCubeMap Sky
+        Matrix3 SkyRotation
+        Matrix4 ViewProjection
+        Vector3 CameraLocation
+        Vector3 CameraForward
+        Float DistanceShift
+        Int Frame
+        Float MaxRoughness
+        Float MaxDistance
+        // Three values for each light, like those of the light mode
+        Vector4Array Lights
+        Int LightCount
+        Vector3 AmbientLight
+    }
+
+    Technique {
+        LightMode SinglePassAndImageBased
+
+        VertexShader   Slang : Common/ShaderLib/Fullscreen.slang
+        FragmentShader Slang : Common/MatDefs/RayTracing/ReflectionTrace.slang
+
+        WorldParameters {
+            ProjectionMatrix
+            ViewMatrix
+            CameraPosition
+            DepthToDistance
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            HAS_NORMALS : Normals
+            HAS_HIT_SURFACES : HitObjects
+            HAS_SKY : Sky
+        }
+    }
+}

@@ -39,10 +39,12 @@ import com.jme3.export.binary.BinaryExporter;
 import com.jme3.light.Light;
 import com.jme3.light.PointLight;
 import com.jme3.material.Material;
+import com.jme3.material.RenderState.BlendMode;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
+import com.jme3.renderer.framegraph.technique.OpaqueScene;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
@@ -127,6 +129,48 @@ public class GltfExtensionsTest {
     }
 
     /**
+     * Only materials that let light through show the scene behind them. Opaque glass ignores alpha.
+     */
+    @Test
+    public void setsUpGlass() {
+        for (float factor : new float[]{0f, 0.5f}) {
+            Geometry geometry = getGeometries(loadMaterials("{\"pbrMetallicRoughness\":{\"baseColorFactor\":"
+                    + "[1,1,1,0.5]},\"extensions\":{\"KHR_materials_transmission\":{\"transmissionFactor\":"
+                    + factor + "}}}")).get(0);
+            boolean isGlass = factor > 0f;
+            assertGlass(isGlass, geometry);
+            ColorRGBA color = geometry.getMaterial().getParamValue("BaseColor");
+            Assertions.assertEquals(isGlass ? 1f : 0.5f, color.a);
+        }
+    }
+
+    /**
+     * Glass that starts without transmission is ready for the animation.
+     */
+    @Test
+    public void animatesGlass() {
+        Spatial scene = load("\"nodes\":[{\"children\":[1]},{\"mesh\":0}],\"materials\":[{\"extensions\":{"
+                + "\"KHR_materials_transmission\":{}}}],\"meshes\":[{\"primitives\":[{\"material\":0,"
+                + "\"attributes\":{\"POSITION\":0,\"NORMAL\":1}}]}]," + animation(
+                        pointer(3, "/materials/0/extensions/KHR_materials_transmission/transmissionFactor")),
+                KEYFRAMES, floats(TRIANGLE, KEYFRAME_VALUES));
+        Geometry geometry = getGeometries(scene).get(0);
+        assertGlass(true, geometry);
+        Assertions.assertEquals(0f, geometry.getMaterial().<Float>getParamValue("Transmission"));
+        play(scene, 0.5f);
+        Assertions.assertEquals(2f, geometry.getMaterial().<Float>getParamValue("Transmission"));
+    }
+
+    private static void assertGlass(boolean isGlass, Geometry geometry) {
+        Material material = geometry.getMaterial();
+        Assertions.assertEquals(isGlass, material.getParam("Transmission") != null);
+        Assertions.assertEquals(isGlass, material.getParam(OpaqueScene.USE_PARAM) != null);
+        Assertions.assertEquals(isGlass ? BlendMode.PremultAlpha : BlendMode.Off,
+                material.getAdditionalRenderState().getBlendMode());
+        Assertions.assertEquals(isGlass ? Bucket.Transparent : Bucket.Inherit, geometry.getLocalQueueBucket());
+    }
+
+    /**
      * Textures that the material can't use are not loaded, and don't influence the mesh.
      */
     @Test
@@ -177,7 +221,8 @@ public class GltfExtensionsTest {
                 + "\"nodes\":[{\"mesh\":0" + nodeContent + "}],"
                 + "\"extensions\":{\"KHR_materials_variants\":{\"variants\":[{\"name\":\"red\"},"
                 + "{\"name\":\"glass\"},{\"name\":\"crimson\"}]}},"
-                + "\"materials\":[{\"name\":\"base\"},{\"name\":\"red\"},{\"name\":\"glass\",\"alphaMode\":\"BLEND\"}],"
+                + "\"materials\":[{\"name\":\"base\"},{\"name\":\"red\"},{\"name\":\"glass\","
+                + "\"extensions\":{\"KHR_materials_transmission\":{\"transmissionFactor\":1}}}],"
                 + "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"material\":0,"
                 + "\"extensions\":{\"KHR_materials_variants\":{\"mappings\":["
                 + "{\"material\":1,\"variants\":[0,2]},{\"material\":2,\"variants\":[1]}]}}}]}]",

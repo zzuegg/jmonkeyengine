@@ -1,3 +1,6 @@
+#ifdef AMBIENT_SPECULAR
+    #define CUSTOM_FRAGMENT_OUTPUTS
+#endif
 #import "Common/ShaderLib/GLSLCompat.glsllib"
 #import "Common/ShaderLib/Depth.glsllib"
 #import "Common/ShaderLib/GBuffer.glsllib"
@@ -40,6 +43,12 @@ uniform mat3 m_ViewToWorld;
 uniform vec3 g_CameraPosition;
 
 in vec2 texCoord;
+
+#ifdef AMBIENT_SPECULAR
+    layout(location = 0) out vec4 outColor;
+    /** With the distance from the camera plane in alpha. */
+    layout(location = 1) out vec4 outAmbientSpecular;
+#endif
 
 void addLight(int index, inout PBRSurface surface) {
     vec4 light0;
@@ -98,5 +107,15 @@ void main() {
     }
 
     PBRLightingUtils_computeProbesContribution(surface);
-    gl_FragColor = vec4(surface.directLightContribution + surface.envLightContribution + data.emission, 1.0);
+    vec4 color = vec4(surface.directLightContribution + surface.envLightContribution + data.emission, 1.0);
+    #ifdef AMBIENT_SPECULAR
+        outColor = color;
+        // The same again without diffuse light.
+        surface.diffuseColor = vec3(0.0);
+        surface.envLightContribution = vec3(0.0);
+        PBRLightingUtils_computeProbesContribution(surface);
+        outAmbientSpecular = vec4(surface.envLightContribution, -view.z);
+    #else
+        gl_FragColor = color;
+    #endif
 }

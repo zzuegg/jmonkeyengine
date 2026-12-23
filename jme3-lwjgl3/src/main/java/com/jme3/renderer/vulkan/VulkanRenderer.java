@@ -113,6 +113,7 @@ import static org.lwjgl.util.spvc.Spvc.SPVC_BASETYPE_INT32;
 import static org.lwjgl.util.spvc.Spvc.SPVC_BASETYPE_UINT32;
 import static org.lwjgl.vulkan.EXTDebugUtils.vkCmdBeginDebugUtilsLabelEXT;
 import static org.lwjgl.vulkan.EXTDebugUtils.vkCmdEndDebugUtilsLabelEXT;
+import static org.lwjgl.vulkan.KHRRayTracingPipeline.VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR;
 import static org.lwjgl.vulkan.VK13.*;
 
 /**
@@ -394,6 +395,9 @@ public final class VulkanRenderer implements Renderer {
         }
         if (device.rayQuery) {
             caps.add(Caps.RayQuery);
+        }
+        if (device.rayTracingPipeline) {
+            caps.add(Caps.RayTracingPipeline);
         }
         if (device.bindlessTextures) {
             caps.add(Caps.BindlessTexture);
@@ -1059,7 +1063,7 @@ public final class VulkanRenderer implements Renderer {
      */
     private void flushStorageBarrier(boolean writes) {
         if (storageWritten || writes && (buffersRead || buffersReadBefore)) {
-            VulkanCommands.memoryBarrier(commands.main(), VulkanCommands.ALL_SHADERS
+            commands.memoryBarrier(commands.main(), VulkanCommands.ALL_SHADERS
                     | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT,
                     storageWritten ? VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT : 0L, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
                     VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
@@ -1500,7 +1504,7 @@ public final class VulkanRenderer implements Renderer {
         commands.transition(dst, level, 1, layer, 1, VulkanImage.Use.DepthAttachment, false);
         commands.flushBarriers();
         // Resolving counts as color output, which the barriers for depth attachments don't cover.
-        VulkanCommands.memoryBarrier(commands.main(), VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT,
+        commands.memoryBarrier(commands.main(), VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT,
                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                 VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
         try (MemoryStack stack = stackPush()) {
@@ -1519,7 +1523,7 @@ public final class VulkanRenderer implements Renderer {
             vkCmdBeginRendering(commands.main(), info);
             vkCmdEndRendering(commands.main());
         }
-        VulkanCommands.memoryBarrier(commands.main(), VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+        commands.memoryBarrier(commands.main(), VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                 VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
                 VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
     }
@@ -1566,7 +1570,7 @@ public final class VulkanRenderer implements Renderer {
             region.imageExtent().set(width, height, 1);
             vkCmdCopyImageToBuffer(commands.main(), image.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                     buffer.handle, region);
-            VulkanCommands.memoryBarrier(commands.main(), VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
+            commands.memoryBarrier(commands.main(), VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
                     VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT);
             commands.submitAndWait();
             forgetRecordedState();
@@ -2419,13 +2423,13 @@ public final class VulkanRenderer implements Renderer {
                     endRendering();
                 }
                 VkCommandBuffer cmd = early ? commands.uploads() : commands.main();
-                VulkanCommands.memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                commands.memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
                         VK_ACCESS_2_MEMORY_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
                         VK_ACCESS_2_TRANSFER_WRITE_BIT);
                 copyBuffer(cmd, commands.chunk.buffer, commands.chunkOffset, gpu, region.getStart(), size);
                 if (!early) {
                     // The upload commands end with such a barrier.
-                    VulkanCommands.memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
+                    commands.memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
                             VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
                             VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
                 }
@@ -2562,7 +2566,7 @@ public final class VulkanRenderer implements Renderer {
                 code = ByteBuffer.allocateDirect(bytes.length).order(ByteOrder.nativeOrder());
                 code.put(bytes).flip();
             }
-            stages.add(new VulkanProgram.Stage(source.getType(), source.getEntryPoint(), code,
+            stages.add(new VulkanProgram.Stage(source.getType(), source.getGroup(), source.getEntryPoint(), code,
                     bytes != null));
             source.clearUpdateNeeded();
         }
@@ -2949,7 +2953,7 @@ public final class VulkanRenderer implements Renderer {
      * the current render pass, so it has to happen before drawing.
      */
     private void prepareResources() {
-        VulkanTarget t = program.compute ? null : target();
+        VulkanTarget t = program.compute || program.rayTracing ? null : target();
         List<VulkanProgram.Resource> resources = program.resources;
         for (int i = 0; i < resources.size(); i++) {
             VulkanProgram.Resource resource = resources.get(i);
@@ -2998,6 +3002,7 @@ public final class VulkanRenderer implements Renderer {
             if (texture != null) {
                 VulkanImage image = updateImage(texture.getImage(), texture.getType(), 0);
                 VulkanImage.Use use = sampledUse(image, t);
+                image.usedIn = commands.recordingId();
                 if (image.getUse() != use) {
                     addUse(image, use);
                 }
@@ -3027,7 +3032,6 @@ public final class VulkanRenderer implements Renderer {
                 }
             } else {
                 key = samplerKey(texture, image) & ~3; // never compares
-                image.usedIn = commands.recordingId(); // later uploads must not overtake this
             }
             gpuTable.put(i, image, sampler(key));
         }
@@ -3340,21 +3344,33 @@ public final class VulkanRenderer implements Renderer {
 
     @Override
     public void dispatchCompute(Shader shader, int groupsX, int groupsY, int groupsZ) {
-        dispatch(shader, null, () -> vkCmdDispatch(commands.main(), groupsX, groupsY, groupsZ));
+        dispatch(shader, false, null, () -> vkCmdDispatch(commands.main(), groupsX, groupsY, groupsZ));
     }
 
     @Override
     public void dispatchComputeIndirect(Shader shader, BufferObject arguments, int offset) {
-        dispatch(shader, arguments, () -> vkCmdDispatchIndirect(commands.main(),
+        dispatch(shader, false, arguments, () -> vkCmdDispatchIndirect(commands.main(),
                 usedBuffer(arguments).handle, offset));
     }
 
-    private void dispatch(Shader shader, BufferObject arguments, Runnable command) {
+    @Override
+    public void traceRays(Shader shader, int width, int height, int depth) {
+        if (!device.rayTracingPipeline) {
+            throw new RendererException("Ray tracing pipelines are not supported by " + device.deviceName);
+        }
+        dispatch(shader, true, null, () -> pipelines.getRayTracing(program)
+                .trace(commands.main(), width, height, depth));
+    }
+
+    /** Runs a command for a compute shader or a ray tracing shader. */
+    private void dispatch(Shader shader, boolean rays, BufferObject arguments, Runnable command) {
         Shader previous = boundShader;
         setShader(shader);
-        if (!program.compute) {
-            throw new RendererException("The shader has no compute stage: " + shader);
+        if (!(rays ? program.rayTracing : program.compute)) {
+            throw new RendererException("The shader has no " + (rays ? "ray generation" : "compute") + " stage: "
+                    + shader);
         }
+        int bindPoint = rays ? VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR : VK_PIPELINE_BIND_POINT_COMPUTE;
         flushClears();
         endRendering();
         flushStorageBarrier(program.writesStorage);
@@ -3367,10 +3383,11 @@ public final class VulkanRenderer implements Renderer {
         prepareResources();
         commands.flushBarriers();
         VkCommandBuffer cmd = commands.main();
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipelines.getCompute(program));
-        // Compute has its own bindings, so nothing that was recorded for drawing counts, and vice versa.
+        vkCmdBindPipeline(cmd, bindPoint,
+                rays ? pipelines.getRayTracing(program).handle : pipelines.getCompute(program));
+        // This has its own bindings, so nothing that was recorded for drawing counts, and vice versa.
         recordedProgram = null;
-        bindDescriptors(cmd, VK_PIPELINE_BIND_POINT_COMPUTE);
+        bindDescriptors(cmd, bindPoint);
         command.run();
         recordedProgram = null;
         program = previous == null ? null : programs.get(previous.getId());

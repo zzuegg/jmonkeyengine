@@ -64,6 +64,7 @@ import com.jme3.shader.Shader;
 import com.jme3.shader.UniformBinding;
 import com.jme3.shader.UniformBindingManager;
 import com.jme3.shader.VarType;
+import com.jme3.shader.slang.SlangKey;
 import com.jme3.system.NullRenderer;
 import com.jme3.system.Timer;
 import com.jme3.texture.FrameBuffer;
@@ -1566,6 +1567,7 @@ public class RenderManager {
         }
 
         uniformBindingManager.newFrame();
+        SlangKey.updateSupport(renderer.getCaps());
 
         if (prof != null) {
             prof.appStep(AppStep.RenderPreviewViewPorts);

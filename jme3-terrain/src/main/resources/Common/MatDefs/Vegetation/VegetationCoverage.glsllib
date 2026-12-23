@@ -1,0 +1,157 @@
+// The fragment shader part of plants that decides which pixels they cover. All passes share it, so
+// that they agree.
+varying vec2 vegetationFade;
+
+/**
+ * Fades between two levels of detail. Each pixel shows one of them, and never none or both.
+ */
+void Vegetation_applyFade() {
+    // interleaved gradient noise
+    float noise = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
+    if (noise >= vegetationFade.x || noise < vegetationFade.y) {
+        discard;
+    }
+}
+
+/**
+ * Returns whether the normal must be turned around, because the other side of the surface is seen.
+ */
+bool Vegetation_isBackSide(vec3 normal, vec3 toCamera) {
+    #ifdef VEGETATION_ALPHA
+        // Many models mix up the two sides of their leaves, so the order of vertices is no help.
+        return dot(normal, toCamera) < 0.0;
+    #else
+        return !gl_FrontFacing;
+    #endif
+}
+
+#if defined(IMPOSTOR)
+    #import "Common/MatDefs/Vegetation/ImpostorFrames.glsllib"
+    #import "Common/ShaderLib/Depth.glsllib"
+    uniform sampler2D m_ImpostorColorMap;
+    uniform sampler2D m_ImpostorSurfaceMap;
+    uniform mat4 g_ViewProjectionMatrix;
+
+    #ifndef __PBR_LIGHT_UTILS_MODULE__
+        varying vec3 wPosition;
+    #endif
+    varying vec4 impostorFrame0;
+    varying vec4 impostorFrame1;
+    varying vec4 impostorFrame2;
+    varying vec4 impostorCells01;
+    varying vec2 impostorCell2;
+    varying vec3 impostorWeights;
+    varying vec3 impostorAxisX;
+    varying vec3 impostorAxisY;
+    varying vec3 impostorRay;
+    varying float impostorRadius;
+
+    struct ImpostorSample {
+        vec3 color;
+        float alpha;
+        vec3 normal;
+        float translucency;
+        // towards the camera, relative to the radius
+        float depth;
+    };
+
+    vec2 Impostor_getTexCoord(vec2 cell, vec2 uv) {
+        return (cell + clamp(uv, 0.0, 1.0)) / m_ImpostorFrames;
+    }
+
+    void Impostor_addFrame(inout ImpostorSample result, vec2 cell, vec4 frame, vec2 dx, vec2 dy,
+            float weight) {
+        cell = floor(cell + 0.5);
+        float depth = 2.0 * textureGrad(m_ImpostorSurfaceMap,
+                Impostor_getTexCoord(cell, frame.xy), dx, dy).b - 1.0;
+        // Follow the ray to where it meets the surface.
+        vec2 uv = frame.xy + frame.zw * depth;
+        vec2 border = step(vec2(0.0), uv) * step(uv, vec2(1.0));
+        vec2 texCoord = Impostor_getTexCoord(cell, uv);
+        vec4 color = textureGrad(m_ImpostorColorMap, texCoord, dx, dy);
+        vec4 surface = textureGrad(m_ImpostorSurfaceMap, texCoord, dx, dy);
+        float covered = weight * color.a * border.x * border.y;
+
+        vec3 direction = Impostor_getDirection(cell);
+        vec3 right;
+        vec3 up;
+        Impostor_getAxes(direction, right, up);
+        vec2 slope = 2.0 * surface.rg - 1.0;
+        vec3 normal = right * slope.x + up * slope.y
+                + direction * sqrt(max(1.0 - dot(slope, slope), 0.0));
+
+        result.color += covered * color.rgb;
+        result.alpha += covered;
+        result.normal += covered * normal;
+        result.translucency += covered * surface.a;
+        result.depth += covered * (2.0 * surface.b - 1.0);
+    }
+
+    // The threshold is below 0.5, because the outlines of the three pictures differ a little.
+    ImpostorSample Impostor_read() {
+        ImpostorSample result;
+        result.color = vec3(0.0);
+        result.alpha = 0.0;
+        result.normal = vec3(0.0);
+        result.translucency = 0.0;
+        result.depth = 0.0;
+        vec2 dx = dFdx(impostorFrame0.xy) / m_ImpostorFrames;
+        vec2 dy = dFdy(impostorFrame0.xy) / m_ImpostorFrames;
+        Impostor_addFrame(result, impostorCells01.xy, impostorFrame0, dx, dy, impostorWeights.x);
+        Impostor_addFrame(result, impostorCells01.zw, impostorFrame1, dx, dy, impostorWeights.y);
+        Impostor_addFrame(result, impostorCell2, impostorFrame2, dx, dy, impostorWeights.z);
+        if (result.alpha < 0.4) {
+            discard;
+        }
+        float inverse = 1.0 / result.alpha;
+        result.color *= inverse;
+        result.translucency *= inverse;
+        result.depth *= inverse;
+        // Where the pictures disagree about the normal, the surface is rough and thus darker.
+        float agreement = length(result.normal);
+        vec3 normal = result.normal / max(agreement, 1e-4);
+        result.color *= min(agreement * inverse, 1.0);
+        result.normal = normalize(impostorAxisX * normal.x + impostorAxisY * normal.y
+                + cross(impostorAxisX, impostorAxisY) * normal.z);
+        return result;
+    }
+
+    /** Returns the point on the surface, in world space. */
+    vec3 Impostor_getPosition(ImpostorSample impostor) {
+        return wPosition - normalize(impostorRay) * (impostor.depth * impostorRadius);
+    }
+
+    /**
+     * Returns whether this pass draws with reversed depth. Shadow maps are ordinary even if
+     * the depth of the scene is reversed, so compare with what the hardware calculated.
+     */
+    bool Impostor_isDepthReversed() {
+        if (!Depth_isReversed()) {
+            return false;
+        }
+        vec4 projected = g_ViewProjectionMatrix * vec4(wPosition, 1.0);
+        float depth = projected.z / projected.w;
+        return abs(gl_FragCoord.z - depth) < abs(gl_FragCoord.z - (0.5 * depth + 0.5));
+    }
+
+    float Impostor_getDepth(vec3 position) {
+        vec4 projected = g_ViewProjectionMatrix * vec4(position, 1.0);
+        float depth = projected.z / projected.w;
+        if (Impostor_isDepthReversed()) {
+            return clamp(depth, 0.0, 1.0);
+        }
+        // This assumes the usual depth range, because Vulkan has no gl_DepthRange.
+        return clamp(0.5 * depth + 0.5, 0.0, 1.0);
+    }
+#elif defined(VEGETATION_ALPHA) && defined(BASECOLORMAP)
+    #define VEGETATION_HAS_ALPHA
+    uniform float m_AlphaDiscardThreshold;
+
+    /** Leaves would become thinner in the distance, because the smaller mipmaps are blurred. */
+    float Vegetation_sharpenAlpha(float alpha, vec2 uv, vec2 size) {
+        vec2 dx = dFdx(uv) * size;
+        vec2 dy = dFdy(uv) * size;
+        float level = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
+        return alpha * (1.0 + 0.25 * level);
+    }
+#endif

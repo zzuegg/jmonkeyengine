@@ -1,0 +1,22 @@
+MaterialDef Ocean Coverage {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Depth
+        // Turns the depth into a position
+        Matrix4 Inverse
+        Vector3 MirroredEye
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL310 GLSL300 : Common/MatDefs/Post/Post.vert
+        FragmentShader GLSL330 GLSL310 GLSL300 : Common/MatDefs/Water/Ocean/OceanCoverage.frag
+
+        WorldParameters {
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+        }
+    }
+}

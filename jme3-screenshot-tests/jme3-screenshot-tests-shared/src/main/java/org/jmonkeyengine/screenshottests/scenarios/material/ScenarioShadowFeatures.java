@@ -243,6 +243,9 @@ public class ScenarioShadowFeatures {
             morphed.setMaterial(createMaterial(definition, false));
             MaterialFeatures.morph(morphed, 1, 2);
             morphed.setLocalTranslation(-1.2f, 0.8f, 2);
+            // The normals must not be stretched like the positions.
+            morphed.setLocalScale(0.6f, 1.2f, 0.9f);
+            morphed.rotate(0, 0.4f, 0);
             scene.attachChild(morphed);
 
             InstancedNode instances = MaterialFeatures.createInstances(

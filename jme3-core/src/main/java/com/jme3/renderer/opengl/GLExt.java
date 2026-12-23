@@ -31,6 +31,7 @@
  */
 package com.jme3.renderer.opengl;
 
+import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 
@@ -316,6 +317,42 @@ public interface GLExt {
      */
     public default void glBindBufferBase(int target, int index, int buffer) {
         throw new UnsupportedOperationException("Uniform buffer objects are not supported");
+    }
+
+    /**
+     * Tests whether {@link #glBindBufferRange(int, int, int, long, long)} and
+     * {@link #glWriteUnusedBufferRange(int, long, ByteBuffer)} can be called.
+     *
+     * @return true if both are supported
+     */
+    public default boolean supportsBufferRanges() {
+        return false;
+    }
+
+    /**
+     * Binds a part of a buffer object to an indexed buffer target.
+     *
+     * @param target the target of the bind operation
+     * @param index  the index of the binding point within the array specified by {@code target}
+     * @param buffer the buffer object
+     * @param offset the start of the part (in bytes)
+     * @param size   the size of the part (in bytes)
+     */
+    public default void glBindBufferRange(int target, int index, int buffer, long offset, long size) {
+        throw new UnsupportedOperationException("Buffer ranges are not supported");
+    }
+
+    /**
+     * Writes to a part of a buffer object without waiting for the GPU. No draw
+     * call may use that part yet, because OpenGL does not check it.
+     *
+     * @param target the target that the buffer object is bound to
+     * @param offset the start of the part (in bytes)
+     * @param data   the data to write, from position 0 to the limit
+     * @return false if the data was lost and must be written again
+     */
+    public default boolean glWriteUnusedBufferRange(int target, long offset, ByteBuffer data) {
+        throw new UnsupportedOperationException("Buffer ranges are not supported");
     }
 
     /**

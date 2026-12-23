@@ -668,6 +668,28 @@ public class LwjglGLES extends LwjglRender implements GL, GL2, GLES_30, GLExt, G
     }
 
     @Override
+    public boolean supportsBufferRanges() {
+        return true;
+    }
+
+    @Override
+    public void glBindBufferRange(int target, int index, int buffer, long offset, long size) {
+        GLES30.glBindBufferRange(target, index, buffer, offset, size);
+    }
+
+    @Override
+    public boolean glWriteUnusedBufferRange(int target, long offset, ByteBuffer data) {
+        int access = GLES30.GL_MAP_WRITE_BIT | GLES30.GL_MAP_INVALIDATE_RANGE_BIT
+                | GLES30.GL_MAP_UNSYNCHRONIZED_BIT;
+        long address = GLES30.nglMapBufferRange(target, offset, data.limit(), access);
+        if (address == MemoryUtil.NULL) {
+            return false;
+        }
+        MemoryUtil.memCopy(MemoryUtil.memAddress0(data), address, data.limit());
+        return GLES30.glUnmapBuffer(target);
+    }
+
+    @Override
     public void glBindBufferBase(int target, int index, int buffer) {
         GLES30.glBindBufferBase(target, index, buffer);
     }

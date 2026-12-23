@@ -1,0 +1,70 @@
+#ifndef __DECAL_LIB__
+#define __DECAL_LIB__
+
+#import "Common/ShaderLib/Depth.glsllib"
+
+// Finds the surface behind a pixel from the depth of the scene.
+
+#ifdef DEPTH_SAMPLES
+    uniform sampler2DMS m_DepthTexture;
+    #define DECAL_DEPTH_SIZE textureSize(m_DepthTexture)
+#else
+    uniform sampler2D m_DepthTexture;
+    #define DECAL_DEPTH_SIZE textureSize(m_DepthTexture, 0)
+#endif
+uniform mat4 m_ViewToClip;
+uniform mat3 m_ViewToWorld;
+
+struct DecalSurface {
+    vec3 position;  // relative to the camera, along the axes of the world
+    vec3 dx;        // to the surface of the next pixel to the right
+    vec3 dy;        // to the surface of the next pixel above
+    vec3 normal;    // of the geometry, in world space
+};
+
+float Decal_getDepth(ivec2 pixel) {
+    return texelFetch(m_DepthTexture, pixel, 0).r;
+}
+
+vec3 Decal_getViewPosition(ivec2 pixel, vec2 size, float depth) {
+    return Depth_toViewPosition(depth, (vec2(pixel) + 0.5) / size, m_ViewToClip);
+}
+
+/**
+ * Returns the way to the next pixel on the same surface. The derivatives of the GPU would
+ * mix the surfaces at both sides of an edge, which draws thin lines around objects.
+ */
+vec3 Decal_getStep(ivec2 pixel, ivec2 direction, ivec2 size, vec3 center) {
+    ivec2 next = pixel + direction;
+    ivec2 last = pixel - direction;
+    bool hasNext = all(lessThan(next, size));
+    bool hasLast = all(greaterThanEqual(last, ivec2(0)));
+    vec3 forward = hasNext ? Decal_getViewPosition(next, vec2(size), Decal_getDepth(next)) - center : vec3(0.0);
+    vec3 backward = hasLast ? center - Decal_getViewPosition(last, vec2(size), Decal_getDepth(last)) : vec3(0.0);
+    if (!hasNext) {
+        return backward;
+    }
+    return !hasLast || abs(forward.z) <= abs(backward.z) ? forward : backward;
+}
+
+vec3 Decal_getPosition(ivec2 pixel, float depth) {
+    return m_ViewToWorld * Decal_getViewPosition(pixel, vec2(DECAL_DEPTH_SIZE), depth);
+}
+
+DecalSurface Decal_getSurface(ivec2 pixel, float depth) {
+    ivec2 size = DECAL_DEPTH_SIZE;
+    vec3 center = Decal_getViewPosition(pixel, vec2(size), depth);
+    vec3 dx = Decal_getStep(pixel, ivec2(1, 0), size, center);
+    vec3 dy = Decal_getStep(pixel, ivec2(0, 1), size, center);
+    vec3 normal = cross(dx, dy);
+    float len = length(normal);
+    normal = len > 0.0 ? normal / len : vec3(0.0, 0.0, 1.0);
+    DecalSurface surface;
+    surface.position = m_ViewToWorld * center;
+    surface.dx = m_ViewToWorld * dx;
+    surface.dy = m_ViewToWorld * dy;
+    surface.normal = m_ViewToWorld * normal;
+    return surface;
+}
+
+#endif

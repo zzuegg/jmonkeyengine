@@ -36,6 +36,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.app.SimpleApplication;
 import com.jme3.asset.AssetManager;
+import com.jme3.decal.Decal;
+import com.jme3.decal.DecalTechnique;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.material.Material;
@@ -47,6 +49,7 @@ import com.jme3.math.Vector3f;
 import com.jme3.post.FilterPostProcessor;
 import com.jme3.post.filters.FogFilter;
 import com.jme3.post.technique.GroundTruthAmbientOcclusion;
+import com.jme3.post.technique.RayTracedReflections;
 import com.jme3.post.technique.TemporalAntiAliasing;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.Caps;
@@ -63,10 +66,16 @@ import com.jme3.renderer.framegraph.technique.ForwardLighting;
 import com.jme3.renderer.framegraph.technique.ProcessorTechnique;
 import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.scene.Geometry;
+import com.jme3.scene.Node;
 import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Quad;
 import com.jme3.scene.shape.Sphere;
 import com.jme3.shadow.DirectionalLightShadowRenderer;
+import com.jme3.system.AppSettings;
+import com.jme3.terrain.vegetation.ImpostorBaker;
+import com.jme3.terrain.vegetation.Vegetation;
+import com.jme3.terrain.vegetation.VegetationGround;
+import com.jme3.terrain.vegetation.VegetationType;
 import com.jme3.texture.Image.Format;
 import com.jme3.util.SkyFactory;
 import java.util.ArrayList;
@@ -383,7 +392,8 @@ class TestReversedDepth {
     void looksTheSameNearby() throws Exception {
         List<String> names = List.of("forward", "deferred", "parallel", "fog filter", "low resolution",
                 "without shadows", "shadows",
-                "sun shadows", "without occlusion", "ambient occlusion");
+                "sun shadows", "without occlusion", "ambient occlusion",
+                "deferred without decals", "deferred decals", "forward without decals", "forward decals");
         List<Consumer<SimpleApplication>> changes = List.of(
                 app -> graph.setTechnique(RenderSlots.LIGHTING, new ForwardLighting()),
                 app -> graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting(), new ForwardLighting()),
@@ -425,7 +435,18 @@ class TestReversedDepth {
                     GroundTruthAmbientOcclusion occlusion = new GroundTruthAmbientOcclusion();
                     occlusion.setTemporal(false);
                     graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, occlusion);
-                });
+                },
+                app -> {
+                    graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, null);
+                    graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting(), new ForwardLighting());
+                    addDecals(app);
+                },
+                app -> graph.setTechnique(RenderSlots.DECALS, new DecalTechnique()),
+                app -> {
+                    graph.setTechnique(RenderSlots.DECALS, null);
+                    graph.setTechnique(RenderSlots.LIGHTING, new ForwardLighting());
+                },
+                app -> graph.setTechnique(RenderSlots.DECALS, new DecalTechnique()));
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         for (Consumer<SimpleApplication> change : changes) {
             steps.add(app -> {
@@ -441,6 +462,20 @@ class TestReversedDepth {
         checkVisible(frames, names, "without shadows", "shadows");
         checkVisible(frames, names, "without shadows", "sun shadows");
         checkVisible(frames, names, "without occlusion", "ambient occlusion");
+        checkVisible(frames, names, "deferred without decals", "deferred decals");
+        checkVisible(frames, names, "forward without decals", "forward decals");
+    }
+
+    private static void addDecals(SimpleApplication app) {
+        Material material = new Material(app.getAssetManager(), "Common/MatDefs/Decal/Decal.j3md");
+        material.setColor("Color", new ColorRGBA(0.9f, 0.1f, 0.1f, 0.8f));
+        Decal floor = new Decal("Floor decal", material, 3f, 2f, 1f);
+        floor.placeOn(new Vector3f(3f, 0f, 3f), Vector3f.UNIT_Y, 0.3f);
+        app.getRootNode().attachChild(floor);
+        // Wraps around a ball, and its box reaches behind the camera.
+        Decal ball = new Decal("Ball decal", material, 0.8f, 0.8f, 30f);
+        ball.placeOn(new Vector3f(-2.2f, 0.5f, 0f), Vector3f.UNIT_Z, 0f);
+        app.getRootNode().attachChild(ball);
     }
 
     private static void checkVisible(List<Frame> frames, List<String> names, String without, String with) {
@@ -471,6 +506,102 @@ class TestReversedDepth {
         for (int i = 0; i < results.get(0).size(); i++) {
             compare("anti-aliasing " + i, results.get(0).get(i), results.get(1).get(i));
         }
+    }
+
+    /** The history is made of random rays, which are the same in both pictures. */
+    @Test
+    void rayTracedReflectionsLookTheSame() throws Exception {
+        Assumptions.assumeTrue(AppSettings.LWJGL_VULKAN.equals(System.getProperty("jme.screenshot.renderer")));
+        List<Frame> results = new ArrayList<>();
+        // The last one has no reflections.
+        for (int mode = 0; mode < 3; mode++) {
+            boolean reversed = mode == 1;
+            boolean reflections = mode < 2;
+            List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+            for (int i = 0; i < 12; i++) {
+                float x = 0.5f + 0.05f * i;
+                steps.add(app -> app.getCamera().setLocation(new Vector3f(x, 2.5f, 8f)));
+            }
+            List<Frame> frames = HdrRenderer.render(WIDTH * 2, HEIGHT * 2, app -> {
+                scene(app);
+                Node probe = (Node) app.getAssetManager().loadModel("Scenes/defaultProbe.j3o");
+                app.getRootNode().addLight(probe.getLocalLightList().get(0));
+                ((Geometry) app.getRootNode().getChild("Floor")).getMaterial().setFloat("Roughness", 0.1f);
+                graph.setReversedDepth(reversed);
+                graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
+                if (reflections) {
+                    graph.setTechnique(RenderSlots.REFLECTIONS, new RayTracedReflections());
+                }
+            }, steps);
+            results.add(frames.get(frames.size() - 1));
+        }
+        assertTrue(countDifferent(results.get(0), results.get(2)) > 2000, "no reflections");
+        compare("reflections", results.get(0), results.get(1));
+    }
+
+    /** Flat pictures of trees write their own depth, also into shadow maps. */
+    @Test
+    void flatTreesLookTheSame() throws Exception {
+        List<Consumer<SimpleApplication>> steps = List.of(
+                app -> { },
+                app -> graph.setReversedDepth(true),
+                app -> {
+                    graph.setReversedDepth(false);
+                    graph.setTechnique(RenderSlots.EFFECTS, null);
+                },
+                app -> app.getRootNode().getChild("Trees").removeFromParent());
+        List<Frame> frames = HdrRenderer.render(WIDTH * 2, HEIGHT * 2, this::forest, steps);
+        frames.get(2).save("near-flat trees-without shadows", 1f);
+        compare("flat trees", frames.get(0), frames.get(1));
+        assertTrue(countDifferent(frames.get(2), frames.get(3)) > 10000, "no trees");
+        assertTrue(countDifferent(frames.get(0), frames.get(2)) > 5000, "no shadows");
+    }
+
+    private void forest(SimpleApplication app) {
+        createGraph(app);
+        AssetManager assets = app.getAssetManager();
+        DirectionalLight sun = new DirectionalLight(new Vector3f(-1f, -1.5f, -0.6f).normalizeLocal(),
+                ColorRGBA.White.mult(1.5f));
+        app.getRootNode().addLight(sun);
+        app.getRootNode().addLight(new AmbientLight(ColorRGBA.White.mult(0.4f)));
+        Geometry floor = pbr(assets, new Geometry("Floor", new Box(60f, 0.1f, 60f)), ColorRGBA.Gray);
+        floor.setLocalTranslation(0f, -0.1f, 0f);
+        floor.setShadowMode(RenderQueue.ShadowMode.Receive);
+        app.getRootNode().attachChild(floor);
+        // Stands in the middle of trees
+        Geometry wall = pbr(assets, new Geometry("Wall", new Box(60f, 3f, 0.1f)), ColorRGBA.Orange);
+        wall.setShadowMode(RenderQueue.ShadowMode.CastAndReceive);
+        app.getRootNode().attachChild(wall);
+
+        VegetationType trees = new VegetationType("Trees");
+        trees.setImpostor(new ImpostorBaker(assets).bake(app.getRenderManager(),
+                assets.loadModel("Models/Tree/Tree.mesh.j3o")), 100f);
+        trees.setDensity(0.02f);
+        trees.setWindResponse(0f, 0f, 0f);
+        trees.setShadowMode(RenderQueue.ShadowMode.CastAndReceive);
+        Vegetation vegetation = new Vegetation("Trees", assets, new VegetationGround() {
+            @Override
+            public float getSampleDistance() {
+                return 1f;
+            }
+
+            @Override
+            public Reader createReader() {
+                return (x, z) -> 0f;
+            }
+        });
+        vegetation.addType(trees);
+        vegetation.setCamera(app.getCamera());
+        vegetation.setFadeTime(0f);
+        app.getRootNode().attachChild(vegetation);
+        app.getCamera().setLocation(new Vector3f(2f, 9f, 32f));
+        app.getCamera().lookAt(new Vector3f(0f, 2f, 0f), Vector3f.UNIT_Y);
+        vegetation.loadNow();
+
+        DirectionalLightShadowRenderer shadows = new DirectionalLightShadowRenderer(assets, 1024, 3);
+        shadows.setLight(sun);
+        shadows.setShadowZExtend(60f);
+        graph.setTechnique(RenderSlots.EFFECTS, new ProcessorTechnique(shadows));
     }
 
     private static void compare(String name, Frame ordinary, Frame reversed) throws Exception {

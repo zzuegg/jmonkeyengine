@@ -91,6 +91,8 @@ final class LightClusters {
     final Vector4f info = new Vector4f();
     private final Vector2f depthScale = new Vector2f();
     private boolean linear;
+    /** The columns do not depend on x alone, for example because the picture is rotated. */
+    private boolean rotated;
     /** The smallest and largest x of each column in each slice, relative to the camera. */
     private final float[] columnBounds = new float[COLUMNS * SLICES * 2];
     private final float[] rowBounds = new float[ROWS * SLICES * 2];
@@ -114,18 +116,22 @@ final class LightClusters {
     void update(Camera camera, List<Light> lights, Light[] shadowLights) {
         camera.getViewMatrix().invert(viewToWorld);
         updateSlices(camera);
+        Matrix4f p = camera.getProjectionMatrix();
+        rotated = p.m01 != 0f || p.m10 != 0f || p.m30 != 0f || p.m31 != 0f;
         updateBounds(camera);
         local.clear();
         lightCount = 0;
         pairCount = 0;
         Arrays.fill(counts, 0);
+        int pairsNeeded = 0;
         for (int i = 0; i < lights.size(); i++) {
             Light light = lights.get(i);
             if (getRange(light) > 0f) {
                 int size = visitClusters(camera, getBounds(camera, light), false);
-                if (size > MAX_CLUSTERS_PER_LIGHT) {
+                if (size > MAX_CLUSTERS_PER_LIGHT || size > MAX_PAIRS - pairsNeeded) {
                     addLight(light, shadowLights);
                 } else if (size > 0) {
+                    pairsNeeded += size;
                     local.add(light);
                 }
             } else if (light instanceof DirectionalLight || light instanceof PointLight
@@ -155,7 +161,6 @@ final class LightClusters {
         lightTexture.upload(lightCount * 12);
         indexTexture.upload(GRID_SIZE + pairCount);
 
-        Matrix4f p = camera.getProjectionMatrix();
         float x = 0.5f * COLUMNS;
         float y = 0.5f * ROWS;
         viewToCluster.set(
@@ -257,22 +262,24 @@ final class LightClusters {
             return range;
         }
         SpotLight spot = (SpotLight) light;
-        float angle = spot.getSpotOuterAngle();
         center.set(spot.getPosition());
-        if (angle >= FastMath.HALF_PI) {
+        // The light changes the angle if it is close to the inner one, so this reads it like
+        // the shader.
+        float cos = spot.getPackedAngleCos() - FastMath.floor(spot.getPackedAngleCos());
+        if (spot.getSpotOuterAngle() > 1.55f || cos < 0.01f) {
             return range;
         }
+        float sin = FastMath.sqrt(1f - cos * cos);
         // The direction does not have to be normalized.
         float length = spot.getDirection().length();
-        float cos = FastMath.cos(angle);
         cone = spot;
         camera.getViewMatrix().mult(spot.getPosition(), conePosition);
         camera.getViewMatrix().multNormal(spot.getDirection(), coneDirection).normalizeLocal();
-        coneSin = FastMath.sin(angle);
+        coneSin = sin;
         coneCos = cos;
-        if (angle > FastMath.QUARTER_PI) {
+        if (cos < sin) {
             center.scaleAdd(cos * range / length, spot.getDirection(), center);
-            return FastMath.sin(angle) * range;
+            return sin * range;
         }
         float radius = range / (2f * cos);
         center.scaleAdd(radius / length, spot.getDirection(), center);
@@ -291,6 +298,9 @@ final class LightClusters {
         if (distance + radius < camera.getFrustumNear() || distance - radius > camera.getFrustumFar()) {
             return 0;
         }
+        if (rotated) {
+            return MAX_CLUSTERS_PER_LIGHT + 1;
+        }
         Matrix4f projection = camera.getProjectionMatrix();
         int firstSlice = getSlice(distance - radius);
         int lastSlice = getSlice(distance + radius);
@@ -307,10 +317,19 @@ final class LightClusters {
             int firstRow = 0;
             int lastRow = ROWS - 1;
             if (linear || start > camera.getFrustumNear() * 0.5f) {
-                float left = Math.min(clipX(projection, viewCenter.x - r, start), clipX(projection, viewCenter.x - r, end));
-                float right = Math.max(clipX(projection, viewCenter.x + r, start), clipX(projection, viewCenter.x + r, end));
-                float bottom = Math.min(clipY(projection, viewCenter.y - r, start), clipY(projection, viewCenter.y - r, end));
-                float top = Math.max(clipY(projection, viewCenter.y + r, start), clipY(projection, viewCenter.y + r, end));
+                float x0 = clipX(projection, viewCenter.x - r, start);
+                float x1 = clipX(projection, viewCenter.x - r, end);
+                float x2 = clipX(projection, viewCenter.x + r, start);
+                float x3 = clipX(projection, viewCenter.x + r, end);
+                float y0 = clipY(projection, viewCenter.y - r, start);
+                float y1 = clipY(projection, viewCenter.y - r, end);
+                float y2 = clipY(projection, viewCenter.y + r, start);
+                float y3 = clipY(projection, viewCenter.y + r, end);
+                // The picture can be mirrored.
+                float left = Math.min(Math.min(x0, x1), Math.min(x2, x3));
+                float right = Math.max(Math.max(x0, x1), Math.max(x2, x3));
+                float bottom = Math.min(Math.min(y0, y1), Math.min(y2, y3));
+                float top = Math.max(Math.max(y0, y1), Math.max(y2, y3));
                 if (left > 1f || right < -1f || bottom > 1f || top < -1f) {
                     continue;
                 }
@@ -405,9 +424,6 @@ final class LightClusters {
     }
 
     private void addPair(int cluster, int light) {
-        if (pairCount == MAX_PAIRS) {
-            return;
-        }
         if (pairCount * 2 == pairs.length) {
             pairs = Arrays.copyOf(pairs, pairs.length * 2);
         }

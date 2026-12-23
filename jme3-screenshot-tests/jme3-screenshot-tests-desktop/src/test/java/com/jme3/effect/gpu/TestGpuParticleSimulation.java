@@ -38,6 +38,9 @@ import com.jme3.effect.ParticleMesh;
 import com.jme3.effect.shapes.EmitterBoxShape;
 import com.jme3.effect.shapes.EmitterSphereShape;
 import com.jme3.export.binary.BinaryExporter;
+import com.jme3.light.DirectionalLight;
+import com.jme3.light.Light;
+import com.jme3.light.PointLight;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
@@ -52,6 +55,7 @@ import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.shape.Box;
+import com.jme3.scene.shape.Quad;
 import com.jme3.system.AppSettings;
 import com.jme3.texture.FrameBuffer;
 import com.jme3.texture.Image;
@@ -68,6 +72,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -787,6 +792,107 @@ public class TestGpuParticleSimulation {
         });
     }
 
+    /**
+     * A particle that faces the light is as bright as a rough surface next to it.
+     */
+    @Test
+    public void litLikeSurfaces() throws Exception {
+        run(world -> {
+            world.camera.setLocation(new Vector3f(0f, 0f, 10f));
+            world.camera.lookAt(Vector3f.ZERO, Vector3f.UNIT_Y);
+            world.root.addLight(new DirectionalLight(new Vector3f(0f, 0f, -1f), ColorRGBA.White.mult(2.4f)));
+            ColorRGBA color = new ColorRGBA(0.6f, 0.6f, 0.6f, 1f);
+
+            Geometry wall = new Geometry("wall", new Quad(8f, 8f));
+            wall.setLocalTranslation(-4f, -4f, 0f);
+            Material pbr = new Material(world.assets, "Common/MatDefs/Light/PBRLighting.j3md");
+            pbr.setColor("BaseColor", color);
+            pbr.setFloat("Metallic", 0f);
+            pbr.setFloat("Roughness", 1f);
+            Material phong = new Material(world.assets, "Common/MatDefs/Light/Lighting.j3md");
+            phong.setBoolean("UseMaterialColors", true);
+            phong.setColor("Diffuse", color);
+
+            int center = SIZE * SIZE / 2 + SIZE / 2;
+            for (boolean isPbr : new boolean[]{true, false}) {
+                // brighter by pi
+                ((DirectionalLight) world.root.getLocalLightList().get(0)).setColor(
+                        ColorRGBA.White.mult(isPbr ? 2.4f : 0.8f));
+                wall.setMaterial(isPbr ? pbr : phong);
+                world.root.attachChild(wall);
+                world.frame(0f);
+                int expected = world.readPixels()[center];
+                world.root.detachChild(wall);
+
+                GpuParticleEmitter emitter = world.emitter(1);
+                emitter.setSizeOverLife(ParticleCurve.constant(4f));
+                emitter.setColorOverLife(ParticleGradient.of(color));
+                emitter.setAdditive(0f);
+                emitter.setLit(true);
+                emitter.setPbrLighting(isPbr);
+                emitter.emitParticles(1);
+                world.frame(0f);
+                world.frame(0.01f);
+                int found = world.readPixels()[center];
+                world.root.detachChild(emitter);
+                assertTrue(expected > 60, "the wall is lit: " + expected);
+                assertEquals(expected, found, 0.12f * expected, isPbr ? "like PBRLighting" : "like Lighting");
+            }
+        });
+    }
+
+    /**
+     * Dense smoke is dark on the side that is away from the light.
+     */
+    @Test
+    public void denseSmokeShadowsItself() throws Exception {
+        run(world -> {
+            Light[] lights = {
+                new DirectionalLight(new Vector3f(-1f, 0f, 0f), ColorRGBA.White.mult(3f)),
+                new PointLight(new Vector3f(8f, 0f, 0f), ColorRGBA.White.mult(12f), 40f),
+            };
+            for (Light light : lights) {
+                world.root.addLight(light);
+                float[] with = sideBrightness(world, 1f);
+                float[] without = sideBrightness(world, 0f);
+                String values = light.getType() + ": " + Arrays.toString(with) + ", without shadow "
+                        + Arrays.toString(without);
+                assertTrue(with[0] < 0.6f * without[0], "the far side is dark, " + values);
+                assertTrue(with[1] > 0.4f * without[1], "the near side stays bright, " + values);
+                assertTrue(with[1] > 4f * with[0], "the sides differ, " + values);
+                world.root.removeLight(light);
+            }
+        });
+    }
+
+    /** Returns the average brightness of the left and of the right quarter of a ball of smoke. */
+    private static float[] sideBrightness(World world, float selfShadow) {
+        GpuParticleEmitter emitter = world.emitter(2000);
+        emitter.setShape(new EmitterSphereShape(new Vector3f(), 3f));
+        emitter.setSizeOverLife(ParticleCurve.constant(0.7f));
+        emitter.setColorOverLife(ParticleGradient.of(new ColorRGBA(0.6f, 0.6f, 0.6f, 0.4f)));
+        emitter.setAdditive(0f);
+        emitter.setLit(true);
+        emitter.setSelfShadow(selfShadow);
+        emitter.emitParticles(2000);
+        world.frame(0f);
+        world.frame(0.01f);
+        int[] pixels = world.readPixels();
+        world.root.detachChild(emitter);
+        // The ball is about 0.52 times as wide as the view
+        float[] result = new float[2];
+        int width = SIZE / 8;
+        for (int y = SIZE * 3 / 8; y < SIZE * 5 / 8; y++) {
+            for (int x = 0; x < width; x++) {
+                result[0] += pixels[y * SIZE + SIZE / 4 + x];
+                result[1] += pixels[y * SIZE + SIZE * 3 / 4 - 1 - x];
+            }
+        }
+        result[0] /= width * SIZE / 4;
+        result[1] /= width * SIZE / 4;
+        return result;
+    }
+
     @Test
     public void survivesCopyAndSave() throws Exception {
         run(world -> {
@@ -798,6 +904,8 @@ public class TestGpuParticleSimulation {
             emitter.setFlipbook(2, 2, 1f, 0f);
             emitter.setAdditive(0.5f);
             emitter.setTrail(0.4f, 6);
+            emitter.setPbrLighting(false);
+            emitter.setSelfShadow(0.5f);
             emitter.setWarmUp(3f); // changes nothing, because nothing is streamed
             emitter.emitParticles(500);
             world.frame(0.1f);
@@ -813,6 +921,8 @@ public class TestGpuParticleSimulation {
                 assertEquals(0.4f, other.getTrailSeconds());
                 assertEquals(6, other.getTrailSegments());
                 assertEquals(3f, other.getWarmUp());
+                assertFalse(other.isPbrLighting());
+                assertEquals(0.5f, other.getSelfShadow());
                 assertEquals(500, other.getMaxNumParticles());
                 assertEquals(0.5f, other.getAdditiveOverLife().sample(0.3f));
                 world.root.attachChild(other);

@@ -3,6 +3,9 @@ MaterialDef PBR Lighting {
     MaterialParameters {
         Int BoundDrawBuffer
 
+        // The layers of decals that do not reach the object, one bit each. Set by DecalLayers.
+        Int ExcludedDecalLayers
+
         // Alpha threshold for fragment discarding
         Float AlphaDiscardThreshold (AlphaTestFallOff)
 
@@ -61,7 +64,7 @@ MaterialDef PBR Lighting {
 
         // The parameters from here to Dispersion follow the material
         // extensions of glTF 2.0 and need a renderer with Slang shaders. The
-        // GLSL shaders ignore them.
+        // GLSL shaders ignore them, and draw glass like other materials.
 
         // Reflections of parts that are not metallic. The index of refraction is
         // 1.5 if it is not set.
@@ -421,6 +424,7 @@ MaterialDef PBR Lighting {
             FOG_EXP : ExpFog
             FOG_EXPSQ : ExpSqFog
             HSV_OFFSET : HSVOffset
+            TRANSMISSION : isSet(Transmission)
             CLUSTERED_LIGHTS : ClusterLights
 
             SUN_SHADOWS : SunShadowMap
@@ -444,6 +448,7 @@ MaterialDef PBR Lighting {
         }
 
         Defines {
+            EXCLUDED_DECAL_LAYERS : ExcludedDecalLayers
             BASECOLORMAP : BaseColorMap
             NORMALMAP : NormalMap
             NORMALSCALE : NormalScale
@@ -537,8 +542,38 @@ MaterialDef PBR Lighting {
             EXPLICIT_GRADIENTS : VisibilityTexture
 
             // Materials that use one of these are drawn with the technique GBuffer.
-            RASTER_ONLY_ALPHA : AlphaDiscardThreshold
             RASTER_ONLY_TEXCOORD : SeparateTexCoord
+        }
+    }
+
+    // Draws which layers of decals the object does not receive.
+    Technique DecalMask {
+
+        VertexShader   GLSL310 GLSL300 GLSL150 : Common/MatDefs/Decal/DecalMask.vert
+        FragmentShader GLSL310 GLSL300 GLSL150 : Common/MatDefs/Decal/DecalMask.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldViewMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            EXCLUDED_DECAL_LAYERS : ExcludedDecalLayers
+            BASECOLORMAP : BaseColorMap
+            DISCARD_ALPHA : AlphaDiscardThreshold
+            VERTEX_COLOR : UseVertexColor
+            BASE_COLOR : BaseColor
+            NUM_BONES : NumberOfBones
+            INSTANCING : UseInstancing
+            JOINT_PALETTE : JointPalette
+            JOINT_PALETTE_MAP : JointPaletteMap
+            BAKED_JOINTS : BakedJoints
+            BAKED_JOINTS_MAP : BakedJointsMap
+            NUM_MORPH_TARGETS : NumberOfMorphTargets
+            NUM_TARGETS_BUFFERS : NumberOfTargetsBuffers
         }
     }
 
