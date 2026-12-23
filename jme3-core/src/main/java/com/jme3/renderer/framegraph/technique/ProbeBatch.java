@@ -59,6 +59,7 @@ public final class ProbeBatch {
 
     final int[] tiles;
     private final Vector3f[] positions;
+    private final float[] details;
     private FrameTexture[] targets;
     private final int columns;
     private float maxDistance;
@@ -68,6 +69,7 @@ public final class ProbeBatch {
         this.columns = columns;
         tiles = new int[capacity];
         positions = new Vector3f[capacity];
+        details = new float[capacity];
         for (int i = 0; i < capacity; i++) {
             positions[i] = new Vector3f();
         }
@@ -82,10 +84,18 @@ public final class ProbeBatch {
         size = 0;
     }
 
-    void add(int tile, double x, double y, double z) {
+    /**
+     * @param detail how large the triangles of simplified objects may be, 0 for no simplification
+     */
+    void add(int tile, double x, double y, double z, double detail) {
         tiles[size] = tile;
+        details[size] = (float) detail;
         positions[size].set((float) x, (float) y, (float) z);
         size++;
+    }
+
+    float getDetail(int index) {
+        return details[index];
     }
 
     boolean contains(int tile) {

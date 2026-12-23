@@ -4,7 +4,7 @@ Material Deck : MatDefs/Nature/Solid.j3md {
         Roughness : 0.9
         Metallic : 0.0
         ColorMap : Repeat Textures/Carnival/Boards.png
-        SurfaceMap : Repeat Textures/Nature/Planks_Surface.png
+        SurfaceMap : Repeat Textures/Nature/Planks_Surface.ktx2
         TintVariation : 0.14
     }
 }

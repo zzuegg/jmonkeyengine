@@ -8,6 +8,8 @@ MaterialDef Vein {
         Boolean UseVertexColor : true
         // Set by the frame graph, see ShaderLib/AmbientShare.glsllib
         Texture2D SunShadowMap -LINEAR
+        // Always on. Tells the shader that the technique GBuffer uses it
+        Boolean SceneSurface : true
     }
 
     Technique {
@@ -23,6 +25,25 @@ MaterialDef Vein {
         Defines {
             INSTANCING : UseInstancing
             SUN_SHADOWS : SunShadowMap
+        }
+    }
+
+    // What bounced light sees, see ShaderLib/SceneSurface.glsllib
+    Technique GBuffer {
+        VertexShader GLSL330 GLSL300 : MatDefs/Caldera/Vein.vert
+        FragmentShader GLSL330 GLSL300 : MatDefs/Caldera/Vein.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldMatrix
+            CameraPosition
+            ViewProjectionMatrix
+            ViewMatrix
+        }
+
+        Defines {
+            SCENE_SURFACE : SceneSurface
+            INSTANCING : UseInstancing
         }
     }
 }

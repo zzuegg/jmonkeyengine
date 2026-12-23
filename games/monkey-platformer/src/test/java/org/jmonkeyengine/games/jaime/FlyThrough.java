@@ -5,6 +5,7 @@ import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.framegraph.RenderSlot;
+import com.jme3.renderer.framegraph.technique.ProbeGlobalIllumination;
 import com.jme3.renderer.Statistics;
 import com.jme3.scene.Spatial.CullHint;
 import com.jme3.system.AppSettings;
@@ -41,10 +42,10 @@ import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
  * Motion changes a pixel steadily, while flicker makes it jump there and back. So a pixel counts as noisy when it is
  * far from the average of its neighbours in time. The program ends with an error if any film is too noisy.
  * Arguments: width, height, output directory, quality, and the names of the sights, or all of them. The system property
- * "level" names the level, or else it is Mango Cove. Other levels are shown with everything that lives in them. Levels
- * without sights of their own are seen from the player's place at the start ("spawn") and at the checkpoints
- * ("checkpoint1" and so on). The system property "warmUp" is the number of pictures before the first film, which
- * effects that build up over several frames need.
+ * "level" names the level, or else it is Mango Cove, and "place" can hold another sight, as x,y,z,x,y,z. Other levels
+ * are shown with everything that lives in them. Levels without sights of their own are seen from the player's place at
+ * the start ("spawn") and at the checkpoints ("checkpoint1" and so on). The system property "warmUp" is the number of
+ * pictures before the first film, which effects that build up over several frames need.
  */
 public final class FlyThrough extends SimpleApplication {
 
@@ -195,6 +196,10 @@ public final class FlyThrough extends SimpleApplication {
 
     private static final String LEVEL = System.getProperty("level", "MangoCove");
 
+    /** A sight of its own: where the camera is and what it looks at, as six numbers. */
+    private static final String PLACE = System.getProperty("place");
+    /** How many pictures bounced light gets at most until it is complete. */
+    private static final int LONGEST_WAIT = 60;
     private static final List<String> WITHOUT = Arrays.asList(System.getProperty("without", "").split(","));
 
     private final File out;
@@ -204,6 +209,7 @@ public final class FlyThrough extends SimpleApplication {
     private final Clock clock = new Clock();
     private GameState game;
     private int frame;
+    private int waited;
     private long lastFrame;
     private final List<Long> times = new ArrayList<>();
     private FrameBuffer target;
@@ -268,6 +274,13 @@ public final class FlyThrough extends SimpleApplication {
             case "AirshipCircus" -> choose(Arrays.asList(CIRCUS));
             default -> null;
         };
+        if (PLACE != null) {
+            float[] n = new float[6];
+            for (int i = 0; i < 6; i++) {
+                n[i] = Float.parseFloat(PLACE.split(",")[i]);
+            }
+            sights = List.of(new Sight("place", new float[] {n[0], n[1], n[2]}, new float[] {n[3], n[4], n[5]}));
+        }
         if (LEVEL.equals("MangoCove")) {
             rootNode.attachChild(IslandScenery.load(assetManager, LEVEL, quality, cam));
             stateManager.attach(IslandScenery.daylight(0, quality));
@@ -325,6 +338,27 @@ public final class FlyThrough extends SimpleApplication {
                 }
             }
         }
+    }
+
+    /** Bounced light looks at the surroundings bit by bit. The films start when it knows them. */
+    private boolean isLightIncomplete() {
+        DaylightState daylight = stateManager.getState(DaylightState.class);
+        ProbeGlobalIllumination light = daylight == null || daylight.getFrameGraph() == null ? null
+                : daylight.getFrameGraph().getTechnique(ProbeGlobalIllumination.class);
+        if (light == null) {
+            return false;
+        }
+        boolean incomplete = light.getWaitingProbes(viewPort) > 0 && ++waited < LONGEST_WAIT;
+        if (waited == 1 && frame < FILM) {
+            light.setProbesPerFrame(192);
+        }
+        light.setDrawCallsPerFrame(incomplete ? 50_000 : 1000);
+        if (!incomplete) {
+            System.out.printf("%d pictures until the bounced light was complete, %d probes missing%n", waited,
+                    light.getWaitingProbes(viewPort));
+            waited = 0;
+        }
+        return incomplete;
     }
 
     @Override
@@ -391,6 +425,9 @@ public final class FlyThrough extends SimpleApplication {
             times.sort(null);
             System.out.printf("%-10s %,d ms for a picture%n", sight.name, times.get(times.size() / 2));
             times.clear();
+        }
+        if (frame % FILM == WARM_UP - 1 && isLightIncomplete()) {
+            frame--;
         }
         renderer.getStatistics().clearFrame();
         renderer.getStatistics().setEnabled(true);             // the statistics view turns it off

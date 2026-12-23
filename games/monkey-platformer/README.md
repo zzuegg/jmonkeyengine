@@ -14,6 +14,14 @@ Ember Caldera, Clockwork Carnival, Sunken Temple, and a test level, the playgrou
 The models, textures, pictures and sounds are made by the scripts in `assets-src` and `../shared/assets-src`; see
 [CREDITS.md](CREDITS.md).
 
+After such a script, make the files small again. Without this step the assets take three times the space:
+
+    ../gradlew :shared:compressModels                      # models and levels, with meshoptimizer
+    ../gradlew :shared:compressTextures                    # *_Color.png and *_Surface.png become .ktx2
+
+A script that reads a finished model, such as `../shared/assets-src/monkey/build.py` for a single costume, needs the
+plain file first: `../gradlew :shared:compressModels -Pmodels="--expand shared/src/main/resources/Models/Monkey"`.
+
 ## Toy Box
 
 This level is an ordinary scene, `Levels/ToyBox/ToyBox.j3o`, and was built only with the [scene editor](../../jme3-editor/README.md).

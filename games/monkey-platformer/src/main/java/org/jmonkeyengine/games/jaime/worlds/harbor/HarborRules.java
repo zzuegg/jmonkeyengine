@@ -103,7 +103,7 @@ public final class HarborRules extends WorldRules {
         fog.setLayer(-6, 6, 3.5f);
         fog.setColors(new ColorRGBA(.115f, .165f, .27f, 1), new ColorRGBA(.004f, .010f, .034f, 1), new ColorRGBA(.40f, .16f, .035f, 1));
         fog.setDensity(.23f, .003f);
-        fog.setSteps(daylight.getQuality() == Quality.HIGH ? 28 : daylight.getQuality() == Quality.MEDIUM ? 20 : 12);
+        fog.setSteps(daylight.getQuality().compareTo(Quality.HIGH) >= 0 ? 28 : daylight.getQuality() == Quality.MEDIUM ? 20 : 12);
         fog.update(field);
         daylight.setAir(fog);
         this.daylight = daylight;

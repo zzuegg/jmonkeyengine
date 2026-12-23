@@ -67,7 +67,7 @@ class StorageTest {
     @Test
     void optionsAreRepaired() throws IOException {
         Storage storage = new Storage(folder);
-        Files.writeString(folder.resolve("options.json"), "{\"cameraSpeed\": 900, \"quality\": \"ULTRA\", \"musicVolume\": -1, \"textScale\": 9}");
+        Files.writeString(folder.resolve("options.json"), "{\"cameraSpeed\": 900, \"quality\": \"NONSENSE\", \"musicVolume\": -1, \"textScale\": 9}");
         Options options = storage.loadOptions();
         assertEquals(3, options.cameraSpeed);
         assertEquals(0, options.musicVolume);

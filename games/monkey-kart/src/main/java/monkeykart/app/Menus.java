@@ -469,7 +469,8 @@ public final class Menus extends BaseAppState {
             play(move);
         });
         RadioGroup<Quality> picture = new RadioGroup<>(records.quality());
-        picture.option(Quality.LOW, "Fast").option(Quality.MEDIUM, "Good").option(Quality.HIGH, "Best");
+        picture.option(Quality.LOW, "Fast").option(Quality.MEDIUM, "Good").option(Quality.HIGH, "Best")
+                .option(Quality.ULTRA, "Ultra");
         picture.onChange(value -> {
             records.setQuality(value);
             if (race != null) {
