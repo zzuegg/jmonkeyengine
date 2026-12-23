@@ -54,6 +54,7 @@ import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.framegraph.SunShadows;
 import com.jme3.renderer.framegraph.TextureDesc;
+import com.jme3.renderer.framegraph.TextureUnits;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Geometry;
 import com.jme3.texture.Image.Format;
@@ -227,6 +228,11 @@ public class DeferredLighting extends RenderTechnique {
         List<LightProbe> probes = objects.getLightProbes();
         for (int i = 0; i < probes.size(); i++) {
             indirectLights.add(probes.get(i));
+        }
+        if (material.getTextureParam("BentNormals") != null
+                && !TextureUnits.fit(material, indirectLights, context.getRenderManager())) {
+            // Everything at once is too much for some hardware, and this is missed the least.
+            material.clearParam("BentNormals");
         }
         return indirectLights;
     }
