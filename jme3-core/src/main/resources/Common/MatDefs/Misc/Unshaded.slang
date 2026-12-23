@@ -88,8 +88,7 @@ float4 fragmentMain(Varyings input) : SV_Target {
     }
 #endif
 #ifdef HSV_OFFSET
-    float3 hsv = rgbToHsv(color.rgb) + m_HSVOffset;
-    color.rgb = hsvToRgb(float3(frac(hsv.x), saturate(hsv.yz)));
+    color.rgb = offsetHsv(color.rgb, m_HSVOffset);
 #endif
 #ifdef DESATURATION
     color.rgb = desaturate(color.rgb, m_DesaturationValue);

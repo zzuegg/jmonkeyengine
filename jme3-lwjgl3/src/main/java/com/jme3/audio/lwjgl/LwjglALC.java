@@ -54,10 +54,20 @@ public class LwjglALC implements com.jme3.audio.openal.ALC {
     @Override
     public void createALC() {
         device = ALC10.alcOpenDevice((ByteBuffer) null);
-        ALCCapabilities deviceCaps = ALC.createCapabilities(device);
-        context = ALC10.alcCreateContext(device, (IntBuffer) null);
-        ALC10.alcMakeContextCurrent(context);
-        AL.createCapabilities(deviceCaps);
+        if (device == 0) {
+            throw new IllegalStateException("No audio device could be opened.");
+        }
+        try {
+            ALCCapabilities deviceCaps = ALC.createCapabilities(device);
+            context = ALC10.alcCreateContext(device, (IntBuffer) null);
+            if (context == 0 || !ALC10.alcMakeContextCurrent(context)) {
+                throw new IllegalStateException("The audio device does not provide a context.");
+            }
+            AL.createCapabilities(deviceCaps);
+        } catch (RuntimeException ex) {
+            destroyALC();
+            throw ex;
+        }
     }
 
     @Override

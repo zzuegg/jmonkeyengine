@@ -1,0 +1,11 @@
+Material FeatherBlue : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 0.03 0.20 0.75 1.0
+        Metallic : 0
+        Roughness : .6
+        UseVertexColor : true
+    }
+    AdditionalRenderState {
+        FaceCull Off
+    }
+}

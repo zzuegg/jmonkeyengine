@@ -1,0 +1,26 @@
+MaterialDef Extended PBR {
+    // Like PBRLighting, with some of the parameters for glTF material extensions.
+    // It is only used to test which parameters the loader sets.
+    MaterialParameters {
+        Color BaseColor
+        Texture2D BaseColorMap
+        Float Metallic
+        Float Roughness
+        Texture2D MetallicRoughnessMap -LINEAR
+        Color Emissive
+        Texture2D EmissiveMap
+        Float EmissiveIntensity
+        Float AlphaDiscardThreshold
+        Boolean UseVertexColor
+
+        Float Clearcoat
+        Float ClearcoatRoughness
+        Texture2D ClearcoatNormalMap -LINEAR
+        Float ClearcoatNormalScale
+        Color AttenuationColor
+        Float AttenuationDistance
+        Float Ior
+        // Another type than the loader expects
+        Boolean Transmission
+    }
+}

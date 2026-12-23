@@ -35,6 +35,8 @@ import com.jme3.anim.AnimClip;
 import com.jme3.anim.Joint;
 import com.jme3.anim.util.HasLocalTransform;
 import com.jme3.math.Transform;
+import com.jme3.math.Vector3f;
+import com.jme3.scene.Spatial;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -53,6 +55,11 @@ public final class AnimationContext {
     private final List<Pose> freePoses = new ArrayList<>();
     private final List<PendingEvent> events = new ArrayList<>();
     private int eventCount;
+    private final Transform armatureToSpatial = new Transform();
+    private final Transform spatialToParent = new Transform();
+    private final Transform parentToWorld = new Transform();
+    private boolean applyingRootMotion;
+    private float frameTime;
 
     AnimationContext(PoseLayout layout, Map<String, AnimClip> clips,
             Map<String, AnimationParameter> parameters, RootMotionSettings rootMotion) {
@@ -103,6 +110,67 @@ public final class AnimationContext {
      */
     RootMotionSettings getRootMotion() {
         return rootMotion;
+    }
+
+    /**
+     * Returns the time since the last update of the graph, regardless of the
+     * speed at which it plays its clips. Movements in the world need this.
+     *
+     * @return the time in seconds
+     */
+    public float getFrameTime() {
+        return frameTime;
+    }
+
+    void setFrameTime(float tpf) {
+        this.frameTime = tpf;
+    }
+
+    /**
+     * Calculates where the armature will be in the world after this update,
+     * including the root motion that is about to be applied.
+     *
+     * @param pose the pose with the root motion (not null, unaffected)
+     * @param store storage for the result (not null, modified)
+     * @return store
+     */
+    public Transform getArmatureToWorld(Pose pose, Transform store) {
+        Transform moved = spatialToParent.clone();
+        if (applyingRootMotion) {
+            applyRootMotion(pose.getRootMotion(new Transform()), moved);
+        }
+        store.set(armatureToSpatial);
+        return store.combineWithParent(moved).combineWithParent(parentToWorld);
+    }
+
+    /**
+     * Updates where the model is.
+     *
+     * @param armatureSpatial the spatial with the armature: model, or a spatial
+     * below it
+     */
+    void setPlacement(Spatial model, Spatial armatureSpatial, boolean applyingRootMotion) {
+        armatureToSpatial.loadIdentity();
+        for (Spatial s = armatureSpatial; s != model; s = s.getParent()) {
+            armatureToSpatial.combineWithParent(s.getLocalTransform());
+        }
+        spatialToParent.set(model.getLocalTransform());
+        if (model.getParent() == null) {
+            parentToWorld.loadIdentity();
+        } else {
+            parentToWorld.set(model.getParent().getWorldTransform());
+        }
+        this.applyingRootMotion = applyingRootMotion;
+    }
+
+    /**
+     * Moves and turns a local transform by the root motion.
+     */
+    static void applyRootMotion(Transform rootMotion, Transform local) {
+        Vector3f movement = rootMotion.getTranslation().mult(local.getScale());
+        local.getRotation().multLocal(movement);
+        local.getTranslation().addLocal(movement);
+        local.getRotation().multLocal(rootMotion.getRotation()).normalizeLocal();
     }
 
     /**

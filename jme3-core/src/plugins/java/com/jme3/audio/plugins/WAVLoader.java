@@ -90,6 +90,8 @@ public class WAVLoader implements AssetLoader {
         
         private final AssetInfo info;
         private int resetOffset = 0;
+        private int dataSize = Integer.MAX_VALUE;
+        private int remaining = Integer.MAX_VALUE;
         
         public ResettableInputStream(AssetInfo info, InputStream in) {
             super(in);
@@ -97,24 +99,72 @@ public class WAVLoader implements AssetLoader {
         }
 
         /**
-         * Sets the offset from the beginning of the file to reset the stream to.
-         * This is typically the start of the audio data chunk.
+         * Restricts reading to the sound data, which starts at the current
+         * position. Other chunks may follow it.
          *
-         * @param offset The byte offset to reset to.
+         * @param offset the position in the file
+         * @param size the number of bytes, or not positive if the file doesn't tell
          */
-        public void setResetOffset(int offset) {
+        public void setDataRange(int offset, int size) {
             this.resetOffset = offset;
+            this.dataSize = size <= 0 ? Integer.MAX_VALUE : size;
+            this.remaining = dataSize;
+        }
+
+        /**
+         * Skips the byte after a chunk of odd size, which is missing in some files.
+         *
+         * @return true if it was there
+         */
+        public boolean skipPadding() throws IOException {
+            in.mark(1);
+            int padding = in.read();
+            if (padding > 0) {
+                in.reset();
+            }
+            return padding == 0;
         }
 
         @Override
-        public void setTime(float time) {
+        public int read() throws IOException {
+            if (remaining <= 0) {
+                return -1;
+            }
+            int value = super.read();
+            if (value >= 0) {
+                remaining--;
+            }
+            return value;
+        }
+
+        @Override
+        public int read(byte[] buf) throws IOException {
+            return read(buf, 0, buf.length);
+        }
+
+        @Override
+        public synchronized int read(byte[] buf, int off, int len) throws IOException {
+            if (remaining <= 0) {
+                return -1;
+            }
+            int numRead = super.read(buf, off, Math.min(len, remaining));
+            if (numRead > 0) {
+                remaining -= numRead;
+            }
+            return numRead;
+        }
+
+        @Override
+        public synchronized void setTime(float time) {
             if (time != 0f) {
                 throw new UnsupportedOperationException("Seeking WAV files not supported");
             }
             InputStream newStream = info.openStream();
             try {
                 ByteUtils.skipFully(newStream, resetOffset);
+                this.in.close();
                 this.in = new BufferedInputStream(newStream);
+                this.remaining = dataSize;
             } catch (IOException ex) {
                 // Resource could have gotten lost, etc.
                 try {
@@ -207,7 +257,7 @@ public class WAVLoader implements AssetLoader {
      * @param audioStream     The {@link AudioStream} to configure.
      */
     private void readDataChunkForStream(int dataChunkOffset, int dataChunkSize, AudioStream audioStream) {
-        in.setResetOffset(dataChunkOffset);
+        in.setDataRange(dataChunkOffset, dataChunkSize);
         audioStream.updateData(in, duration);
     }
 
@@ -266,7 +316,7 @@ public class WAVLoader implements AssetLoader {
                     break;
                 case i_data:
                     // Compute duration based on data chunk size
-                    duration = (float) (chunkSize / bytesPerSec);
+                    duration = (float) chunkSize / bytesPerSec;
 
                     if (stream) {
                         readDataChunkForStream(inOffset, chunkSize, audioStream);
@@ -276,13 +326,25 @@ public class WAVLoader implements AssetLoader {
                     return audioData;
                 default:
                     // Skip unknown chunks
-                    int skippedBytes = in.skipBytes(chunkSize);
-                    if (skippedBytes <= 0) {
+                    int skippedBytes = 0;
+                    while (skippedBytes < chunkSize) {
+                        int skipped = in.skipBytes(chunkSize - skippedBytes);
+                        if (skipped <= 0) {
+                            break;
+                        }
+                        skippedBytes += skipped;
+                    }
+
+                    if (skippedBytes <= 0 && chunkSize != 0) {
                         logger.log(Level.WARNING, "Reached end of stream prematurely while skipping unknown chunk of size {0}. Asset: {1}",
                                 new Object[]{chunkSize, info.getKey().getName()});
                         return null;
                     }
                     inOffset += skippedBytes;
+                    // Chunks start at even positions, whatever their size.
+                    if ((chunkSize & 1) != 0 && in.skipPadding()) {
+                        inOffset++;
+                    }
                     break;
             }
         }
