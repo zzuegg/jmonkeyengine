@@ -46,6 +46,8 @@ import com.jme3.post.filters.TranslucentBucketFilter;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
+import com.jme3.renderer.framegraph.FrameGraph;
+import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.shape.Box;
@@ -174,6 +176,17 @@ public class TestGpuParticleSimulation {
                 }
             }
             return last < 0 ? null : new float[]{first / (float) SIZE, (last + 1) / (float) SIZE};
+        }
+
+        int[] readPixels() {
+            ByteBuffer data = BufferUtils.createByteBuffer(SIZE * SIZE * 4);
+            manager.getRenderer().readFrameBufferWithFormat(target, data, Image.Format.RGBA8);
+            manager.getRenderer().setFrameBuffer(null);
+            int[] red = new int[SIZE * SIZE];
+            for (int i = 0; i < red.length; i++) {
+                red[i] = data.get(i * 4) & 255;
+            }
+            return red;
         }
 
         int litPixels() {
@@ -446,6 +459,87 @@ public class TestGpuParticleSimulation {
                 world.manager.renderViewPort(mirror, 1f / 60f);
             }
             assertEquals(4f, world.read(emitter)[0][3], 0.05f, "age");
+        });
+    }
+
+    @Test
+    public void looksTheSameInAFrameGraph() throws Exception {
+        run(world -> {
+            Geometry floor = new Geometry("floor", new Box(5f, 0.5f, 5f));
+            floor.setLocalTranslation(0f, -1.5f, 0f); // top at -1
+            Geometry wall = new Geometry("wall", new Box(1f, 1.5f, 0.1f));
+            wall.setLocalTranslation(1.5f, 0f, 2.5f);
+            Material material = new Material(world.assets, "Common/MatDefs/Misc/Unshaded.j3md");
+            material.setColor("Color", new ColorRGBA(0.1f, 0.1f, 0.1f, 1f));
+            floor.setMaterial(material);
+            wall.setMaterial(material);
+            world.root.attachChild(floor);
+            world.root.attachChild(wall);
+            world.camera.setLocation(new Vector3f(0f, 1f, 8f));
+            world.camera.lookAt(new Vector3f(0f, 0f, 0f), Vector3f.UNIT_Y);
+
+            for (float softness : new float[]{0.5f, 0f}) {
+                int[][] images = new int[3][];
+                int[] resting = new int[2];
+                for (int mode = 0; mode < 3; mode++) {
+                    world.viewPort.clearProcessors();
+                    world.viewPort.setPipeline(null);
+                    FrameGraph graph = new FrameGraph(world.assets);
+                    if (mode == 0) {
+                        FilterPostProcessor processor = new FilterPostProcessor(world.assets);
+                        processor.setFrameBufferFormat(Image.Format.RGBA16F);
+                        processor.addFilter(new TranslucentBucketFilter(true));
+                        world.viewPort.addProcessor(processor);
+                    } else {
+                        graph.setTechnique(RenderSlots.PARTICLES, new GpuParticlesTechnique());
+                        world.viewPort.setPipeline(graph);
+                    }
+                    GpuParticleEmitter emitter = world.emitter(300);
+                    if (mode < 2) {
+                        FastMath.rand.setSeed(1);
+                        emitter.setShape(new EmitterBoxShape(new Vector3f(-2f, 0f, -2f),
+                                new Vector3f(2f, 1f, 2f)));
+                        emitter.setGravity(new Vector3f(0f, 9.81f, 0f));
+                        emitter.setCollisionEnabled(true);
+                        emitter.setCollisionResponse(0.05f, 0.4f, 0.5f, 0f);
+                        emitter.setSizeOverLife(ParticleCurve.constant(0.2f));
+                        emitter.setSoftness(softness);
+                        emitter.setAdditive(0f);
+                        emitter.setColorOverLife(ParticleGradient.of(ColorRGBA.White));
+                        emitter.emitParticles(300);
+                    }
+                    for (int i = 0; i < 180; i++) {
+                        world.frame(1f / 60f);
+                    }
+                    images[mode] = world.readPixels();
+                    if (mode < 2) {
+                        // those behind the wall do not see the floor and fall through it
+                        for (float[] p : world.read(emitter)) {
+                            if (Math.abs(p[1] + 0.95f) < 0.02f) {
+                                resting[mode]++;
+                            }
+                        }
+                    }
+                    world.root.detachChild(emitter);
+                }
+                assertTrue(resting[0] > 150, resting[0] + " particles rest on the floor");
+                assertEquals(resting[0], resting[1], 2, "particles on the floor");
+                int particles = 0;
+                double difference = 0;
+                int largest = 0;
+                for (int i = 0; i < SIZE * SIZE; i++) {
+                    if (images[1][i] - images[2][i] > 8) {
+                        particles++;
+                    }
+                    int d = Math.abs(images[0][i] - images[1][i]);
+                    difference += d;
+                    largest = Math.max(largest, d);
+                }
+                String message = "softness " + softness + ", mean " + difference / (SIZE * SIZE)
+                        + ", largest " + largest;
+                assertTrue(particles > 200, particles + " pixels with particles, " + message);
+                assertTrue(difference / (SIZE * SIZE) < 0.5, message);
+            }
         });
     }
 

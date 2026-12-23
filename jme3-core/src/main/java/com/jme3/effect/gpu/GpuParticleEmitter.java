@@ -70,6 +70,8 @@ import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
 import com.jme3.renderer.ViewPort;
+import com.jme3.renderer.framegraph.FrameGraph;
+import com.jme3.renderer.pipeline.RenderPipeline;
 import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Spatial;
@@ -102,7 +104,8 @@ import java.util.logging.Logger;
  * <p>
  * To get soft particles and collisions with the scene, add a
  * TranslucentBucketFilter with soft particles enabled to the
- * {@link FilterPostProcessor} of the viewport. Emitters find it by themselves.
+ * {@link FilterPostProcessor} of the viewport, or a {@link GpuParticlesTechnique}
+ * to its {@link FrameGraph}. Emitters find them by themselves.
  * <p>
  * Where many faint particles overlap, as in thick smoke, set the frame buffer
  * format of the FilterPostProcessor to RGBA16F. Its default packed format has
@@ -1223,6 +1226,18 @@ public class GpuParticleEmitter extends Geometry {
 
     private void queueEmitter(RenderManager renderManager, ViewPort viewPort) {
         deferred = false;
+        RenderPipeline<?> pipeline = viewPort.getPipeline();
+        if (pipeline == null) {
+            pipeline = renderManager.getPipeline();
+        }
+        if (pipeline instanceof FrameGraph) {
+            GpuParticlesTechnique technique
+                    = ((FrameGraph) pipeline).getTechnique(GpuParticlesTechnique.class);
+            if (technique != null && technique.acceptParticles(this)) {
+                deferred = true;
+                return;
+            }
+        }
         for (SceneProcessor processor : viewPort.getProcessors()) {
             if (processor instanceof FilterPostProcessor) {
                 Iterator<Filter> filters = ((FilterPostProcessor) processor).getFilterIterator();
@@ -1262,6 +1277,21 @@ public class GpuParticleEmitter extends Geometry {
      * @param depthSamples the number of samples in the depth texture
      */
     public void prepare(RenderManager renderManager, ViewPort viewPort, Texture sceneDepth, int depthSamples) {
+        if (prepare(renderManager, viewPort.getCamera(), sceneDepth, depthSamples, false)) {
+            GpuParticleSimulation.restore(renderManager, viewPort);
+        }
+    }
+
+    /**
+     * Moves the particles to the current time and gets them ready to be drawn.
+     * Changes the frame buffer and the camera.
+     *
+     * @param hideBehindScene true to compare with the depth of the scene in the
+     * shader, for targets without a depth buffer
+     * @return false if nothing can be drawn
+     */
+    boolean prepare(RenderManager renderManager, Camera camera, Texture sceneDepth, int depthSamples,
+            boolean hideBehindScene) {
         Renderer renderer = renderManager.getRenderer();
         if (!isSupported(renderer)) {
             if (!unsupportedReported) {
@@ -1271,7 +1301,7 @@ public class GpuParticleEmitter extends Geometry {
             }
             ((GpuParticleMesh) getMesh()).setParticleCount(0);
             getMaterial().setInt("Count", 0);
-            return;
+            return false;
         }
         if (simulation == null) {
             simulation = new GpuParticleSimulation(assetManager, maxParticles);
@@ -1279,7 +1309,6 @@ public class GpuParticleEmitter extends Geometry {
             simulationSettingsChanged = true;
             shapeChanged = true;
         }
-        Camera camera = viewPort.getCamera();
         simulation.setTrailPoints(ribbonSegments);
 
         // Views without depth, for example reflections, are often drawn before
@@ -1302,8 +1331,8 @@ public class GpuParticleEmitter extends Geometry {
         if (sorted) {
             simulation.sort(renderManager, camera, simToWorld(), ring.getFirst(), count);
         }
-        GpuParticleSimulation.restore(renderManager, viewPort);
-        updateMaterial(camera, sorted, sceneDepth, depthSamples);
+        updateMaterial(camera, sorted, hideBehindScene || softness > 0f ? sceneDepth : null, depthSamples);
+        return true;
     }
 
     private Matrix4f simToWorld() {
@@ -1544,7 +1573,7 @@ public class GpuParticleEmitter extends Geometry {
         } else {
             material.clearParam("Order");
         }
-        if (sceneDepth != null && softness > 0f) {
+        if (sceneDepth != null) {
             material.setTexture("DepthTexture", sceneDepth);
             material.setFloat("Softness", softness);
             if (depthSamples > 1) {
