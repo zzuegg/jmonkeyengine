@@ -50,6 +50,7 @@ import com.jme3.renderer.framegraph.GBufferObjects;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
+import com.jme3.renderer.framegraph.SubsurfaceProfiles;
 import com.jme3.renderer.framegraph.SunShadows;
 import com.jme3.renderer.framegraph.TextureDesc;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
@@ -140,21 +141,39 @@ public class DeferredLighting extends RenderTechnique {
                 TextureDesc.screen(builder.getColorFormat()));
 
         boolean needsSpecular = builder.isNeeded(FrameKeys.AMBIENT_SPECULAR);
+        SubsurfaceProfiles subsurface = builder.find(FrameKeys.SUBSURFACE_PROFILES);
         FrameTexture specular = null;
+        FrameTexture subsurfaceLight = null;
+        if (needsSpecular || subsurface != null) {
+            // A pass can only clear all of its targets to the same color.
+            builder.addPass("Clear scene color").write(color, builder.getClearColor()).execute(context -> { });
+        }
         if (needsSpecular) {
             specular = builder.createTexture("AmbientSpecular",
                     TextureDesc.screen(Format.RGBA16F).withLinearFilter(false));
-            // A pass can only clear all of its targets to the same color.
-            builder.addPass("Clear scene color").write(color, builder.getClearColor()).execute(context -> { });
             builder.addPass("Clear reflections").write(specular, new ColorRGBA(0f, 0f, 0f, 0f))
                     .execute(context -> { });
         }
+        if (subsurface != null) {
+            subsurfaceLight = builder.createTexture("SubsurfaceLight",
+                    TextureDesc.screen(Format.RGBA16F).withLinearFilter(false));
+            builder.addPass("Clear subsurface light").write(subsurfaceLight, new ColorRGBA(0f, 0f, 0f, 0f))
+                    .execute(context -> { });
+        }
         FramePass pass = builder.addPass("Deferred lighting");
-        if (needsSpecular) {
-            pass.modify(color).modify(specular);
-            builder.publish(FrameKeys.AMBIENT_SPECULAR, specular);
+        if (needsSpecular || subsurface != null) {
+            pass.modify(color);
         } else {
             pass.write(color, builder.getClearColor());
+        }
+        // The shader expects the targets in this order.
+        if (needsSpecular) {
+            pass.modify(specular);
+            builder.publish(FrameKeys.AMBIENT_SPECULAR, specular);
+        }
+        if (subsurface != null) {
+            pass.modify(subsurfaceLight);
+            builder.publish(FrameKeys.SUBSURFACE_LIGHT, subsurfaceLight);
         }
         pass.fullscreen(material)
                 .param("AmbientSpecular", needsSpecular)
@@ -163,6 +182,11 @@ public class DeferredLighting extends RenderTechnique {
                 .texture("GBufferMaterial", builder.get(FrameKeys.GBUFFER_MATERIAL))
                 .texture("GBufferEmissive", builder.get(FrameKeys.GBUFFER_EMISSIVE))
                 .texture("Depth", depth);
+        if (subsurface != null) {
+            subsurface.bind(pass);
+        } else {
+            material.clearParam(SubsurfaceProfiles.DATA_PARAM);
+        }
         FrameTexture occlusion = builder.find(FrameKeys.AMBIENT_OCCLUSION);
         if (occlusion != null) {
             pass.texture("AmbientOcclusion", occlusion);

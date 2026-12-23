@@ -56,6 +56,8 @@ uniform float4 m_DiffuseTransmissionColor;
 uniform float m_Retroreflection;
 uniform float m_Transmission;
 uniform float m_Thickness;
+uniform float m_Subsurface;
+uniform float m_SubsurfaceTranslucency;
 uniform float4 m_AttenuationColor;
 uniform float m_AttenuationDistance;
 uniform float m_Dispersion;
@@ -87,6 +89,7 @@ Sampler2D m_DiffuseTransmissionColorMap;
 Sampler2D m_RetroreflectionMap;
 Sampler2D m_TransmissionMap;
 Sampler2D m_ThicknessMap;
+Sampler2D m_SubsurfaceMap;
 
 #ifdef TEXTURE_TRANSFORMS
 // Where each texture lies on the surface.
@@ -115,6 +118,7 @@ uniform float3x3 m_DiffuseTransmissionColorMapTransform;
 uniform float3x3 m_RetroreflectionMapTransform;
 uniform float3x3 m_TransmissionMapTransform;
 uniform float3x3 m_ThicknessMapTransform;
+uniform float3x3 m_SubsurfaceMapTransform;
 uniform float3x3 m_LightMapTransform;
 uniform int m_BaseColorMapTexCoord;
 uniform int m_MetallicMapTexCoord;
@@ -141,6 +145,7 @@ uniform int m_DiffuseTransmissionColorMapTexCoord;
 uniform int m_RetroreflectionMapTexCoord;
 uniform int m_TransmissionMapTexCoord;
 uniform int m_ThicknessMapTexCoord;
+uniform int m_SubsurfaceMapTexCoord;
 
 typealias MapCoord = TextureCoordSets;
 #define SAMPLE(coords, name) coords.sample(m_##name, m_##name##Transform, m_##name##TexCoord)
@@ -357,6 +362,17 @@ void readLayers(inout PbrSurface surface, TangentFrame frame, MapCoord texCoord,
     surface.retroreflection *= SAMPLE(texCoord, RetroreflectionMap).r;
 #endif
     surface.retroreflection = saturate(surface.retroreflection);
+#endif
+
+#ifdef SUBSURFACE
+    // Light does not enter metal.
+    surface.subsurface = saturate(m_Subsurface) * (1 - saturate(surface.metallic));
+    surface.translucency = saturate(m_SubsurfaceTranslucency);
+#ifdef SUBSURFACE_MAP
+    float2 subsurface = SAMPLE(texCoord, SubsurfaceMap).rg;
+    surface.subsurface *= subsurface.r;
+    surface.translucency *= subsurface.g;
+#endif
 #endif
 
 #ifdef TRANSMISSION

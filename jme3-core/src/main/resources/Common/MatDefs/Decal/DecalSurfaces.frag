@@ -31,9 +31,22 @@ void main() {
     }
     vec4 decalMaterial = texelFetch(m_DecalMaterial, pixel, 0);
     if (decalMaterial.a > 0.0) {
-        material.xy = material.xy * (1.0 - decalMaterial.a) + decalMaterial.yx;
-        // The square root of 0.04, which is the reflectance of most materials
-        material.z = mix(material.z, 0.2, decalMaterial.a);
+        bool isSubsurface = GBuffer_isSubsurface(material);
+        if (isSubsurface && decalMaterial.y > 0.5) {
+            // Metal hides the skin below it.
+            float model = GBuffer_getShadingModel(material);
+            material = vec4(0.0, material.y, 0.2, material.w - (model - GBUFFER_MODEL_STANDARD) / 255.0);
+            isSubsurface = false;
+        }
+        material.y = material.y * (1.0 - decalMaterial.a) + decalMaterial.x;
+        if (isSubsurface) {
+            // Paint lets less light through.
+            material.xz *= 1.0 - decalMaterial.a;
+        } else {
+            material.x = material.x * (1.0 - decalMaterial.a) + decalMaterial.y;
+            // The square root of 0.04, which is the reflectance of most materials
+            material.z = mix(material.z, 0.2, decalMaterial.a);
+        }
     }
     outColor = color;
     outNormal = normal;

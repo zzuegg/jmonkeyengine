@@ -9,6 +9,10 @@ uniform sampler2D m_Normals;
 #ifdef PREVIOUS_MASK
     uniform sampler2D m_PreviousMask;
 #endif
+#ifdef SUBSURFACE
+    #import "Common/ShaderLib/Subsurface.glsllib"
+    uniform sampler2D m_GBufferMaterial;
+#endif
 uniform int m_Channel;
 uniform mat4 m_ClipToView;
 uniform mat4 m_ViewToWorld;
@@ -120,6 +124,16 @@ float getSunLight() {
     normal = normalize(mix(normal, GBuffer_unpackNormal(texelFetch(m_Normals, pixel, 0).rg),
             smoothstep(0.01, 0.03, error / pixelSize)));
     vec3 fromCamera = toWorld * view;
+    #ifdef SUBSURFACE
+        vec4 material = texelFetch(m_GBufferMaterial, pixel, 0);
+        vec3 toSun = -m_SunShadowData[2].xyz;
+        if (GBuffer_isSubsurface(material) && material.x > 0.0 && dot(normal, toSun) < 0.0) {
+            // The sun shines on the other side, so look for shadows there.
+            int profile = int(GBuffer_getShadingModel(material) - GBUFFER_MODEL_SUBSURFACE + 0.5);
+            vec3 otherSide = fromCamera + toSun * (Subsurface_getThickness(profile, material.x) * 1.5 + pixelSize);
+            return SunShadows_getLight(otherSide, toSun, error);
+        }
+    #endif
     float light = SunShadows_getLightPastObjects(fromCamera, normal, error);
     if (light > 0.0 && m_ContactShadowLength > 0.0 && m_SunShadowData[3].x > 0.0) {
         light = min(light, SunShadows_fade(getContactLight(view, normal * toWorld, pixelSize, error), distance));

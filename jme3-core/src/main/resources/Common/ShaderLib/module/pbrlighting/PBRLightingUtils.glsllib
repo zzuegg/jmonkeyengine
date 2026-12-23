@@ -611,6 +611,10 @@
             float hdotv;
             PBRLightingUtils_computeDirectLight(light, surface, directDiffuse, directSpecular, hdotv); 
 
+            #ifdef PBRLightingUtils_onDirectLight
+                // Defined by shaders that need the light without the color of the surface.
+                PBRLightingUtils_onDirectLight(light, surface, directDiffuse);
+            #endif
             vec3 directLighting = surface.diffuseColor.rgb * directDiffuse + directSpecular;
 
             #if defined(EXPOSUREMAP) || defined(STATIC_SUN_INTENSITY) || defined(USE_VERTEX_COLORS_AS_SUN_INTENSITY) || defined(STATIC_SUN_EXPOSURE) || defined(USE_VERTEX_COLORS_AS_SUN_EXPOSURE)

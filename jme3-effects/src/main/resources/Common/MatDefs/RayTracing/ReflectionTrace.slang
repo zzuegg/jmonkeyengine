@@ -3,6 +3,7 @@
  * ray hits is taken from the picture if it is visible there, and lit again otherwise.
  */
 import Common.ShaderLib.Fullscreen;
+import Common.ShaderLib.GBuffer;
 import Common.ShaderLib.HitSurfaces;
 import Common.ShaderLib.LightProbes;
 import Common.ShaderLib.Lights;
@@ -246,7 +247,8 @@ Output traceFragment(FullscreenVaryings input) {
 
     // Without another sky, what the light probes gave is the best guess.
     float3 baseColor = m_GBufferColor.Load(int3(pixel, 0)).rgb;
-    float3 specularColor = lerp(material.b * material.b, baseColor * baseColor, material.r);
+    float3 specularColor = lerp(getReflectance(material), baseColor * baseColor,
+            getMetallic(material));
     float3 ambientLight = ambient.rgb / max(environmentBrdf(specularColor, roughness,
             clamp(abs(dot(normal, view)), 0.001, 1.0)), 1e-3);
 

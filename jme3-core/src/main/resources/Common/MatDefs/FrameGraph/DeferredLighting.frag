@@ -1,4 +1,4 @@
-#ifdef AMBIENT_SPECULAR
+#if defined(AMBIENT_SPECULAR) || defined(SUBSURFACE)
     #define CUSTOM_FRAGMENT_OUTPUTS
 #endif
 #import "Common/ShaderLib/GLSLCompat.glsllib"
@@ -16,6 +16,18 @@ vec3 wNormal;
     // The diffuse light of probes comes from where the surface is not occluded.
     vec3 bentNormal;
     #define PROBE_DIFFUSE_NORMAL bentNormal
+#elif defined(SUBSURFACE)
+    vec3 bentNormal;
+    #define PROBE_DIFFUSE_NORMAL bentNormal
+#endif
+#ifdef SUBSURFACE
+    #import "Common/ShaderLib/Subsurface.glsllib"
+    // Without the color of the surface, which the light gets when it leaves it.
+    vec3 subsurfaceLight = vec3(0.0);
+    vec3 transmittance = vec3(0.0);
+    #define PBRLightingUtils_onDirectLight(light, surface, diffuse) \
+            subsurfaceLight += light.fallOff * (diffuse + transmittance * light.color.rgb \
+            * (Subsurface_getLightFromBehind(dot(surface.normal, light.dir)) / PI))
 #endif
 #define ENABLE_PBRLightingUtils_computeDirectLightContribution 1
 #define ENABLE_PBRLightingUtils_computeProbesContribution 1
@@ -43,10 +55,20 @@ uniform vec3 g_CameraPosition;
 
 in vec2 texCoord;
 
-#ifdef AMBIENT_SPECULAR
+#ifdef CUSTOM_FRAGMENT_OUTPUTS
     layout(location = 0) out vec4 outColor;
+#endif
+#ifdef AMBIENT_SPECULAR
     /** With the distance from the camera plane in alpha. */
     layout(location = 1) out vec4 outAmbientSpecular;
+#endif
+#ifdef SUBSURFACE
+    /** With the distance from the camera plane in alpha. */
+    #ifdef AMBIENT_SPECULAR
+        layout(location = 2) out vec4 outSubsurfaceLight;
+    #else
+        layout(location = 1) out vec4 outSubsurfaceLight;
+    #endif
 #endif
 
 void addLight(int index, inout PBRSurface surface) {
@@ -63,6 +85,13 @@ void addLight(int index, inout PBRSurface surface) {
         }
     #endif
     PBRLightingUtils_computeDirectLightContribution(light0, light1, light2, surface);
+}
+
+/** Returns the light of the probes alone. */
+vec3 getProbeLight(PBRSurface surface) {
+    surface.envLightContribution = vec3(0.0);
+    PBRLightingUtils_computeProbesContribution(surface);
+    return surface.envLightContribution;
 }
 
 void main() {
@@ -94,11 +123,26 @@ void main() {
     #endif
     #ifdef BENT_NORMALS
         bentNormal = GBuffer_unpackNormal(texture2D(m_BentNormals, texCoord).rg);
+    #elif defined(SUBSURFACE)
+        bentNormal = data.normal;
     #endif
     surface.NdotV = clamp(abs(dot(surface.normal, surface.viewDir)), 0.001, 1.0);
     surface.diffuseColor = data.baseColor * (1.0 - data.metallic);
     surface.fZero = mix(vec3(data.reflectance), data.baseColor, data.metallic);
     surface.specularColor = surface.fZero;
+    #ifdef SUBSURFACE
+        bool scatters = data.subsurface > 0.0;
+        if (scatters) {
+            // The normal shading is left with the reflections.
+            surface.diffuseColor = vec3(0.0);
+            if (data.translucency > 0.0) {
+                int profile = int(data.subsurfaceProfile + 0.5);
+                transmittance = Subsurface_getTransmittance(profile, data.subsurface,
+                        Subsurface_getThickness(profile, data.translucency),
+                        Subsurface_getThickness(profile, 0.0));
+            }
+        }
+    #endif
     #ifdef SHADOW_MASK
         shadowMask = texture2D(m_ShadowMask, texCoord);
     #endif
@@ -110,13 +154,27 @@ void main() {
 
     PBRLightingUtils_computeProbesContribution(surface);
     vec4 color = vec4(surface.directLightContribution + surface.envLightContribution + data.emission, 1.0);
+    #ifdef SUBSURFACE
+        outSubsurfaceLight = vec4(0.0);
+        if (scatters) {
+            vec3 specular = surface.envLightContribution;
+            surface.diffuseColor = vec3(1.0);
+            subsurfaceLight += getProbeLight(surface) - specular;
+            if (data.translucency > 0.0) {
+                bentNormal = -bentNormal;
+                subsurfaceLight += transmittance * (getProbeLight(surface) - specular);
+                bentNormal = -bentNormal;
+            }
+            outSubsurfaceLight = vec4(max(subsurfaceLight, 0.0), -view.z);
+        }
+    #endif
     #ifdef AMBIENT_SPECULAR
-        outColor = color;
         // The same again without diffuse light.
         surface.diffuseColor = vec3(0.0);
-        surface.envLightContribution = vec3(0.0);
-        PBRLightingUtils_computeProbesContribution(surface);
-        outAmbientSpecular = vec4(surface.envLightContribution, -view.z);
+        outAmbientSpecular = vec4(getProbeLight(surface), -view.z);
+    #endif
+    #ifdef CUSTOM_FRAGMENT_OUTPUTS
+        outColor = color;
     #else
         gl_FragColor = color;
     #endif

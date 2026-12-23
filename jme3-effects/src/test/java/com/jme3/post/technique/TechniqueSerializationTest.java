@@ -45,6 +45,7 @@ import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
+import com.jme3.renderer.framegraph.SubsurfaceProfile;
 import org.junit.jupiter.api.Test;
 
 class TechniqueSerializationTest {
@@ -113,7 +114,13 @@ class TechniqueSerializationTest {
         fog.setSeaLevel(-2f);
         fog.setQuality(VolumetricLight.Quality.HIGH);
 
+        SubsurfaceScattering scattering = new SubsurfaceScattering();
+        scattering.setProfile(5, new SubsurfaceProfile(1f, 2f, 3f, 4f));
+        scattering.setScale(10f);
+        scattering.setSamples(20);
+
         FrameGraph graph = new FrameGraph(assetManager);
+        graph.setTechnique(RenderSlots.SUBSURFACE_SCATTERING, scattering);
         graph.setTechnique(RenderSlots.VOLUMETRICS, fog);
         graph.setTechnique(RenderSlots.SHADOWS, shadows);
         graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, tracedOcclusion, occlusion);
@@ -171,6 +178,13 @@ class TechniqueSerializationTest {
         assertEquals(GroundTruthAmbientOcclusion.Quality.HIGH, loadedOcclusion.getQuality());
         assertTrue(loadedOcclusion.isBentNormals());
         assertFalse(loadedOcclusion.isTemporal());
+        SubsurfaceScattering loadedScattering = loaded.getTechnique(SubsurfaceScattering.class);
+        assertEquals(new Vector3f(1f, 2f, 3f), loadedScattering.getProfile(5).getDistance());
+        assertEquals(4f, loadedScattering.getProfile(5).getMaxThickness());
+        assertEquals(SubsurfaceProfile.wax().getDistance(),
+                loadedScattering.getProfile(SubsurfaceScattering.WAX).getDistance());
+        assertEquals(10f, loadedScattering.getScale());
+        assertEquals(20, loadedScattering.getSamples());
         VolumetricLight loadedFog = loaded.getTechnique(VolumetricLight.class);
         assertEquals(ColorRGBA.Blue, loadedFog.getColor());
         assertEquals(0.2f, loadedFog.getDensity());

@@ -1,0 +1,20 @@
+MaterialDef Subsurface Collect {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Light -LINEAR
+        Texture2D Depth -LINEAR
+        // From the depth buffer to distances: (x * depth + y) / (z * depth + w)
+        Vector4 DepthToDistance
+        Float DistanceShift
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Subsurface/Collect.frag
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+        }
+    }
+}

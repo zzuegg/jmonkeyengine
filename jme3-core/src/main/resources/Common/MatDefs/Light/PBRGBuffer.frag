@@ -19,6 +19,14 @@ uniform vec3 g_CameraPosition;
 uniform mat4 g_ViewMatrix;
 uniform mat4 g_ViewProjectionMatrix;
 #import "Common/ShaderLib/ViewDirection.glsllib"
+#ifdef SUBSURFACE
+    uniform float m_Subsurface;
+    uniform float m_SubsurfaceTranslucency;
+    uniform int m_SubsurfaceProfile;
+    #ifdef SUBSURFACE_MAP
+        uniform sampler2D m_SubsurfaceMap;
+    #endif
+#endif
 #ifdef EXCLUDED_DECAL_LAYERS
     uniform int m_ExcludedDecalLayers;
 #endif
@@ -57,6 +65,17 @@ void main() {
     result.roughness = sqrt(clamp(alpha, 0.0, 1.0));
     #ifdef EXCLUDED_DECAL_LAYERS
         result.excludedDecalLayers = float(m_ExcludedDecalLayers);
+    #endif
+    #ifdef SUBSURFACE
+        // Light does not enter metal.
+        result.subsurface = clamp(m_Subsurface, 0.0, 1.0) * (1.0 - clamp(result.metallic, 0.0, 1.0));
+        result.translucency = clamp(m_SubsurfaceTranslucency, 0.0, 1.0);
+        result.subsurfaceProfile = float(m_SubsurfaceProfile);
+        #ifdef SUBSURFACE_MAP
+            vec2 subsurface = texture2D(m_SubsurfaceMap, newTexCoord).rg;
+            result.subsurface *= subsurface.r;
+            result.translucency *= subsurface.g;
+        #endif
     #endif
     GBuffer_write(result);
 }

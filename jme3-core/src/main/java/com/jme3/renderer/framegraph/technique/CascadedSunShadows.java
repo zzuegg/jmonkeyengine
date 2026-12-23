@@ -57,6 +57,7 @@ import com.jme3.renderer.framegraph.FramePass;
 import com.jme3.renderer.framegraph.FrameTexture;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.RenderTechnique;
+import com.jme3.renderer.framegraph.SubsurfaceProfiles;
 import com.jme3.renderer.framegraph.SunShadows;
 import com.jme3.renderer.framegraph.TextureDesc;
 import com.jme3.renderer.queue.GeometryList;
@@ -518,6 +519,12 @@ public class CascadedSunShadows extends RenderTechnique {
         shadows.bind(pass);
         if (previous != null) {
             pass.texture("PreviousMask", previous);
+        }
+        SubsurfaceProfiles subsurface = builder.find(FrameKeys.SUBSURFACE_PROFILES);
+        if (subsurface != null) {
+            subsurface.bind(pass).texture("GBufferMaterial", builder.get(FrameKeys.GBUFFER_MATERIAL));
+        } else {
+            maskMaterial.clearParam(SubsurfaceProfiles.DATA_PARAM);
         }
         Light[] lights = Arrays.copyOf(previousLights, channel + 1);
         lights[channel] = light;
