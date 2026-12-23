@@ -18,7 +18,10 @@ import com.jme3.ui.widget.Slider;
 import com.jme3.ui.widget.Switch;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import monkeykart.MonkeyKart;
@@ -77,6 +80,15 @@ public final class Menus extends BaseAppState {
     /** Whether the points of the cup have taken the place of the results. */
     private boolean inStandings;
 
+    /** The players at this computer, or null for one alone. */
+    private Party party;
+    /** Fills the places of the players again, while they join, or null. */
+    private Runnable joining;
+    /** The players without a gamepad for whom the others do not wait. */
+    private final Set<Party.Member> given = new HashSet<>();
+    /** Whose gamepads are gone according to the pause menu, or null while that is not shown. */
+    private List<Party.Member> shownMissing;
+
     private final OnlineMenus online;
     private final PlayerControls<KartAction> controls;
 
@@ -114,6 +126,12 @@ public final class Menus extends BaseAppState {
         }
         fitWindow();
         if (first != null) {
+            if (first.views > 1) {
+                party = new Party(app.getInputManager(), controls.bindings());
+                for (int i = 0; i < Math.min(first.views, party.all().size()); i++) {
+                    party.join(party.all().get(i), first.drivers.get(i));
+                }
+            }
             start(first);
         } else {
             showTitleSoon();
@@ -156,6 +174,7 @@ public final class Menus extends BaseAppState {
         // Also when the window was closed while a page with settings was open.
         records.save();
         online.dispose();
+        endParty();
         close();
         if (music != null) {
             music.stop();
@@ -211,6 +230,18 @@ public final class Menus extends BaseAppState {
         if (backdrop != null) {
             backdrop.update(tpf);
         }
+        if (joining != null) {
+            updateJoining();
+        }
+        if (party != null) {
+            List<Party.Member> missing = party.missing();
+            given.retainAll(missing);
+            if (shownMissing != null && !shownMissing.equals(missing)) {
+                showPause();
+            } else if (!given.containsAll(missing) && race != null && race.isInitialized() && !race.isPaused()) {
+                togglePause();
+            }
+        }
         if (race != null && race.isInitialized()) {
             if (race.isDone() && resultLines == null && !inStandings) {
                 showResults();
@@ -229,6 +260,10 @@ public final class Menus extends BaseAppState {
 
     /** Pauses the race or continues it. */
     public void togglePause() {
+        if (joining != null) {
+            finishJoining();
+            return;
+        }
         if (race == null || !race.isInitialized() || work != null || race.isDone()) {
             return;
         }
@@ -244,14 +279,40 @@ public final class Menus extends BaseAppState {
         }
     }
 
+    /** Does what the escape key is for. */
+    public void escape() {
+        if (joining != null) {
+            showFriends();
+        } else {
+            togglePause();
+        }
+    }
+
+    /** Lets go of everything that several players hold. */
+    public void releaseAll() {
+        if (party != null) {
+            party.clear();
+        }
+    }
+
+    /** @return whether every player has the own keys and buttons now, so that they must not move in the menu */
+    public boolean isJoining() {
+        return joining != null;
+    }
+
     /** Opens the menu with the player's own button, and closes it unless the menu uses that for a choice. */
     public void pause() {
-        if (race != null && (!race.isPaused() || KartAction.canEndPause(controls.bindings()))) {
+        // With several players the key may be one that somebody drives with.
+        boolean isTaken = party != null && party.needsKeyOf(KartAction.PAUSE);
+        if (race != null && !isTaken && (!race.isPaused() || KartAction.canEndPause(controls.bindings()))) {
             togglePause();
         }
     }
 
     private void resume() {
+        if (party != null) {
+            given.addAll(party.missing());
+        }
         close();
         // The options may have been open.
         records.save();
@@ -262,6 +323,8 @@ public final class Menus extends BaseAppState {
     // ------------------------------------------------------------------ pages
 
     private void close() {
+        joining = null;
+        shownMissing = null;
         if (page != null) {
             ui.getInput().removeModal(page);
             ui.getInput().setFocus(null, false);
@@ -372,7 +435,7 @@ public final class Menus extends BaseAppState {
     private void showTitleSoon() {
         instead = false;
         cup = null;
-        backToMenu(this::showTitle);
+        backToMenu(party == null ? this::showTitle : this::showKinds);
     }
 
     /** Leaves the race and brings back the scene behind the menus. */
@@ -435,15 +498,16 @@ public final class Menus extends BaseAppState {
     }
 
     void showTitle() {
+        endParty();
         backdrop.showRace();
         Button go = button(CUP, () -> chooseDriver(RaceSetup.Mode.CUP));
         go.addClass("primary");
         UiElement choices = new UiElement().addClass("choices").add(go,
                 button("Single race", () -> chooseDriver(RaceSetup.Mode.RACE)),
-                button("Mango Heist", () -> chooseDriver(RaceSetup.Mode.HEIST)),
+                button("Special races", this::showSpecial),
                 button("Time trial", () -> chooseDriver(RaceSetup.Mode.TIME_TRIAL)),
                 button("Play online", () -> playOnline(false)),
-                button("Play with friends", () -> playOnline(true)),
+                button("Play with friends", this::showFriends),
                 row(button("Controls", () -> showControls(this::showTitle)),
                         button("Options", () -> showOptions(this::showTitle)),
                         button("Quit", () -> getApplication().stop())).addClass("less"));
@@ -454,6 +518,176 @@ public final class Menus extends BaseAppState {
             page.addClass("large");
         }
         open(page, null, go);
+    }
+
+    /** Races with rules of their own. */
+    private void showSpecial() {
+        backdrop.showRace();
+        Button heist = special("Mango Heist", RaceSetup.Mode.HEIST);
+        UiElement list = new UiElement().addClass("special").add(heist,
+                label("Two teams and one golden mango. Bring it over the line, or steal it by touching whoever has it.",
+                        "wrap"),
+                special("Meddler", RaceSetup.Mode.MEDDLER),
+                label("In each lap the last driver gets three cards, and the one they play changes the race for everybody.",
+                        "wrap"));
+        open(page("choice").add(label("Special races", "heading"), panel().add(list, row(button("Back", this::showTitle)))
+                .css("margin: 14px 0 0 0; align-self: start")), this::showTitle, heist);
+    }
+
+    private void endParty() {
+        if (party != null) {
+            party.dispose();
+            party = null;
+        }
+    }
+
+    // ------------------------------------------------------------------ several players at this computer
+
+    /** Friends sit here, or somewhere else. */
+    private void showFriends() {
+        endParty();
+        backdrop.showRace();
+        Button here = button("Split screen", this::showJoin);
+        here.addClass("primary");
+        Button away = button("Online", () -> playOnline(true));
+        away.addClass("primary");
+        UiElement list = new UiElement().addClass("special").add(here,
+                label("Two to four players at this computer. Each has a gamepad, or a half of the keyboard.", "wrap"),
+                away, label("One of you hosts, and the others join from a list or with a code.", "wrap"));
+        open(page("choice").add(label("Play with friends", "heading"), panel().add(list, row(button("Back", this::showTitle)))
+                .css("margin: 14px 0 0 0; align-self: start")), this::showTitle, here);
+    }
+
+    /** Everybody joins with the gas and looks for a driver, all at the same time. */
+    private void showJoin() {
+        if (party == null) {
+            party = new Party(getApplication().getInputManager(), controls.bindings());
+        }
+        party.settle();
+        backdrop.showRace();
+        UiElement seats = new UiElement().addClass("seats");
+        Button next = button("Next", this::finishJoining);
+        next.addClass("primary");
+        Label problem = label("", "small");
+        UiElement content = page("choice").add(label("Who plays?", "heading"), seats.css("margin: 14px 0 0 0"),
+                panel().css("margin: 14px 0 0 0; align-self: start").add(
+                        label("Gamepad: gas to join, stick to choose, brake to leave, Start to go on.\n"
+                                + "Keyboard: W or arrow up to join, A D or left and right to choose, S or down to leave, "
+                                + "Enter to go on.", "small"),
+                        row(button("Back", this::showFriends), next, problem)));
+        open(content, this::showFriends, null);
+        Runnable fill = () -> {
+            seats.detachAllChildren();
+            for (int i = 0; i < SplitScreen.MOST; i++) {
+                seats.add(seat(i));
+            }
+            boolean isEnough = party.members().size() > 1;
+            next.setEnabled(isEnough);
+            problem.setText(isEnough ? "" : "At least two players");
+        };
+        fill.run();
+        joining = fill;
+    }
+
+    private UiElement seat(int number) {
+        UiElement seat = panel().addClass("seat");
+        if (number >= party.members().size()) {
+            return seat.addClass("free").add(label("Player " + (number + 1), "ability"), label("Press the gas", "small"));
+        }
+        Party.Member member = party.members().get(number);
+        UiElement portrait = new UiElement().addClass("portrait");
+        portrait.css("background-image: \"Interface/Drivers/" + member.driver.name() + ".jpg\"");
+        return seat.add(label("Player " + (number + 1), "ability"), portrait, label(member.driver.label.split(" ")[0]),
+                label(member.driver.ability.label, "small"), label(member.device, "small"));
+    }
+
+    private void updateJoining() {
+        boolean isChanged = party.dropMissing();
+        boolean isLeaving = false;
+        for (Party.Member member : List.copyOf(party.all())) {
+            boolean gas = member.controls.take(KartAction.ACCELERATE);
+            boolean brake = member.controls.take(KartAction.BRAKE);
+            boolean left = member.controls.take(KartAction.STEER_LEFT);
+            boolean right = member.controls.take(KartAction.STEER_RIGHT);
+            if (member.driver == null) {
+                if (gas) {
+                    party.join(member, party.members().isEmpty() ? driver : Driver.values()[0]);
+                    isChanged = true;
+                } else if (brake && member.isGamepad() && party.members().isEmpty()) {
+                    isLeaving = true;
+                }
+            } else if (brake) {
+                party.leave(member);
+                isChanged = true;
+            } else if (left != right) {
+                party.change(member, left ? -1 : 1);
+                isChanged = true;
+            }
+        }
+        if (isChanged) {
+            play(move);
+            joining.run();
+        }
+        if (isLeaving) {
+            showFriends();
+        } else if (party.takeEnter()) {
+            finishJoining();
+        }
+    }
+
+    private void finishJoining() {
+        if (party.members().size() > 1) {
+            play(select);
+            showKinds();
+        }
+    }
+
+    /** What several players want to race for. */
+    private void showKinds() {
+        backdrop.showRace();
+        Button cupButton = kind(CUP, RaceSetup.Mode.CUP);
+        cupButton.addClass("primary");
+        UiElement choices = new UiElement().addClass("choices").add(cupButton, kind("Single race", RaceSetup.Mode.RACE),
+                kind("Mango Heist", RaceSetup.Mode.HEIST), kind("Meddler", RaceSetup.Mode.MEDDLER),
+                row(button("Back", this::showJoin)));
+        StringBuilder names = new StringBuilder();
+        for (Driver each : party.drivers()) {
+            names.append(names.length() == 0 ? "" : ", ").append(firstName(each));
+        }
+        open(page("choice").add(label("What will it be?", "heading"),
+                panel().add(label(names.toString(), "small"), choices).css("margin: 14px 0 0 0; align-self: start")), this::showJoin, cupButton);
+    }
+
+    private Button kind(String name, RaceSetup.Mode kind) {
+        return button(name, () -> {
+            mode = kind;
+            driver = party.drivers().get(0);
+            if (kind == RaceSetup.Mode.CUP) {
+                chooseLevel();
+            } else {
+                chooseTrack();
+            }
+        });
+    }
+
+    private static String firstName(Driver driver) {
+        return driver.label.split(" ")[0];
+    }
+
+    /** @return the drivers of all players at this computer */
+    private List<Driver> drivers() {
+        return party == null ? List.of(driver) : party.drivers();
+    }
+
+    /** @return the page before the one for the track */
+    private Runnable beforeTrack() {
+        return party == null ? () -> chooseDriver(mode) : this::showKinds;
+    }
+
+    private Button special(String name, RaceSetup.Mode kind) {
+        Button button = button(name, () -> chooseDriver(kind));
+        button.addClass("primary");
+        return button;
     }
 
     void showOptions(Runnable back) {
@@ -607,11 +841,12 @@ public final class Menus extends BaseAppState {
             facts.add(label("Players you meet online, and the public servers that find them, see your internet address.",
                     "small", "wrap").css("width: 340sp"));
         }
-        facts.add(row(button("Back", this::showTitle),
+        Runnable back = mode == RaceSetup.Mode.HEIST || mode == RaceSetup.Mode.MEDDLER ? this::showSpecial : this::showTitle;
+        facts.add(row(button("Back", back),
                 button(isQuick ? "Find a race" : "Next", next).addClass("primary")));
         UiElement content = page("choice").add(label("Choose your driver", "heading"), row(grid, facts).css(
                 "gap: 22px; align-items: start; margin: 14px 0 0 0"));
-        open(content, this::showTitle, null);
+        open(content, back, null);
         look.accept(driver);
         ui.getInput().setFocus(buttons.get(driver.ordinal()), true);
     }
@@ -693,13 +928,13 @@ public final class Menus extends BaseAppState {
             best.setText(place == 0 ? "not driven yet" : placeText(place));
         };
         look.run();
-        Runnable back = () -> chooseDriver(mode);
+        Runnable back = beforeTrack();
         Button go = button("Go!", () -> {
             records.save();
             startCup();
         });
         go.addClass("primary");
-        Label words = label("Four races against the same seven rivals. The winner of a race gets 10 points, the last one 1.",
+        Label words = label("Four races against the same " + (party == null ? "seven " : "") + "rivals. The winner of a race gets 10 points, the last one 1.",
                 "wrap");
         UiElement facts = panel().addClass("narrow").add(words, list,
                 new UiElement().addClass("record").add(label("Best result", "small"), best), levels(look),
@@ -709,7 +944,7 @@ public final class Menus extends BaseAppState {
 
     private void startCup() {
         cupLevel = level;
-        cup = new Cup(CUP, tracks, driver, SKILLS[level], System.nanoTime());
+        cup = new Cup(CUP, tracks, drivers(), SKILLS[level], System.nanoTime());
         start(cup.nextRace(System.nanoTime()));
     }
 
@@ -763,16 +998,18 @@ public final class Menus extends BaseAppState {
             buttons.add(button);
             list.add(button);
         }
-        UiElement facts = panel().add(name, idea, map.css("align-self: center"),
-                new UiElement().addClass("record").add(label("Best trial", "small"), trial),
-                new UiElement().addClass("record").add(label("Best lap", "small"), lap));
+        UiElement facts = panel().add(name, idea, map.css("align-self: center"));
+        if (mode == RaceSetup.Mode.RACE || mode == RaceSetup.Mode.TIME_TRIAL) {
+            facts.add(new UiElement().addClass("record").add(label("Best trial", "small"), trial),
+                    new UiElement().addClass("record").add(label("Best lap", "small"), lap));
+        }
         Consumer<Spatial> leaveTracks = next -> ((UiElement) next).on(EventType.FOCUS, event -> beside[0] = true);
         if (mode != RaceSetup.Mode.TIME_TRIAL) {
             UiElement levels = levels(() -> ui.getInput().setFocus(after[0], !pointing));
             levels.getChildren().forEach(leaveTracks);
             facts.add(levels);
         }
-        Runnable back = () -> chooseDriver(mode);
+        Runnable back = beforeTrack();
         Button go = button("Go!", this::begin);
         go.addClass("primary");
         after[0] = go;
@@ -781,6 +1018,7 @@ public final class Menus extends BaseAppState {
         facts.add(row(leave, go));
         UiElement content = page("choice").add(
                 label(mode == RaceSetup.Mode.RACE ? "Choose a track" : mode == RaceSetup.Mode.HEIST ? "Mango Heist"
+                        : mode == RaceSetup.Mode.MEDDLER ? "Meddler"
                         : "Time trial", "heading"),
                 row(list, facts).css("gap: 22px; align-items: start; margin: 14px 0 0 0"));
         open(content, back, null);
@@ -793,11 +1031,11 @@ public final class Menus extends BaseAppState {
     private void begin() {
         records.save();
         start(mode == RaceSetup.Mode.TIME_TRIAL ? RaceSetup.timeTrial(track, driver)
-                : RaceSetup.forPlayer(mode, track, driver, SKILLS[level], System.nanoTime()));
+                : RaceSetup.forPlayers(mode, track, drivers(), SKILLS[level], System.nanoTime()));
     }
 
     private void start(RaceSetup setup) {
-        start(() -> new RaceState(setup, records, controls));
+        start(() -> new RaceState(setup, records, party == null ? List.of(controls) : party.controls()));
     }
 
     /** @param next makes the race after the words that it is loading are visible, or gives null if it is over */
@@ -812,6 +1050,7 @@ public final class Menus extends BaseAppState {
             }
             leaveRace();
             race = next.get();
+            given.clear();
             if (race == null) {
                 // It has ended already.
                 return;
@@ -847,13 +1086,21 @@ public final class Menus extends BaseAppState {
     private void again() {
         RaceSetup setup = race.setup();
         start(setup.mode == RaceSetup.Mode.TIME_TRIAL ? setup
-                : RaceSetup.forPlayer(setup.mode, setup.track, setup.drivers.get(0), setup.difficulty, System.nanoTime()));
+                : RaceSetup.forPlayers(setup.mode, setup.track, setup.drivers.subList(0, setup.players), setup.difficulty, System.nanoTime()));
     }
 
     private void showPause() {
         Button go = button("Continue", this::resume);
         go.addClass("primary");
-        UiElement content = panel().add(label("Pause", "heading"), go);
+        UiElement content = panel().add(label("Pause", "heading"));
+        List<Party.Member> missing = party == null ? List.of() : party.missing();
+        for (Party.Member member : missing) {
+            content.add(label("The gamepad of " + firstName(member.driver) + " is gone.", "small"));
+        }
+        if (!missing.isEmpty()) {
+            content.add(label("Plug it in again, or another one.", "small"));
+        }
+        content.add(go);
         if (cup == null) {
             // In a cup every race counts.
             content.add(button("Start again", this::again));
@@ -862,6 +1109,7 @@ public final class Menus extends BaseAppState {
                 button("Options", () -> showOptions(this::showPause)),
                 button(cup == null ? "Leave" : "Give up the cup", this::showTitleSoon));
         open(page("shade").add(content), this::resume, go);
+        shownMissing = missing;
     }
 
     private void showResults() {
@@ -874,9 +1122,14 @@ public final class Menus extends BaseAppState {
         if (race.setup().mode == RaceSetup.Mode.TIME_TRIAL) {
             title = race.isNewRecord() ? "New record!" : "Time trial";
         } else if (race.race().heist() != null) {
-            title = isOurs(race.race().heist().winner()) ? "Your team won!" : "The rivals won";
-        } else if (race.player().finishPlace == 1) {
-            title = "You won!";
+            int winner = race.race().heist().winner();
+            title = party != null ? teamName(winner) + " won!" : isOurs(winner) ? "Your team won!" : "The rivals won";
+        } else {
+            for (Kart kart : race.players()) {
+                if (kart.finishPlace == 1) {
+                    title = (party == null ? "You" : firstName(race.view().driver(kart))) + " won!";
+                }
+            }
         }
         UiElement buttons = row(after.toArray(new UiElement[0])).css("margin: 10px 0 0 0");
         if (instead) {
@@ -921,18 +1174,18 @@ public final class Menus extends BaseAppState {
         Heist heist = race.race().heist();
         if (heist != null) {
             int team = Heist.teamOf(player);
-            fillTeam(heist, team, "Your team");
-            fillTeam(heist, 1 - team, "Rivals");
+            fillTeam(heist, team, party == null ? "Your team" : teamName(team));
+            fillTeam(heist, 1 - team, party == null ? "Rivals" : teamName(1 - team));
             if (heist.points(0) == heist.points(1)) {
-                resultLines.add(label("Even on points. " + (isOurs(heist.winner()) ? "You" : "They")
-                        + " were closest to the mango at the end.", "small"));
+                resultLines.add(label("Even on points. " + (party != null ? teamName(heist.winner())
+                        : isOurs(heist.winner()) ? "You" : "They") + " were closest to the mango at the end.", "small"));
             }
             return;
         }
         for (Kart kart : race.race().standings()) {
             String time = kart.finished ? RaceDisplay.formatTime(kart.finishTime) : "...";
             line(kart.rank + ".", race.nameOf(kart),
-                    cup == null ? time : time + "   +" + Cup.pointsFor(kart.rank), kart == player);
+                    cup == null ? time : time + "   +" + Cup.pointsFor(kart.rank), race.players().contains(kart));
         }
     }
 
@@ -953,7 +1206,7 @@ public final class Menus extends BaseAppState {
         List<Driver> standings = cup.standings();
         for (int i = 0; i < standings.size(); i++) {
             Driver each = standings.get(i);
-            line(i + 1 + ".", each.label, "+" + cup.lastPoints(each) + "   " + cup.points(each), each == cup.player());
+            line(i + 1 + ".", each.label, "+" + cup.lastPoints(each) + "   " + cup.points(each), cup.players().contains(each));
         }
         Button next = cup.isOver() ? button("To the podium", this::showPodiumSoon)
                 : button("Next race", () -> start(cup.nextRace(System.nanoTime())));
@@ -989,19 +1242,23 @@ public final class Menus extends BaseAppState {
     private void showPodium(Cup done) {
         List<Driver> standings = done.standings();
         backdrop.showPodium(standings);
-        int place = done.playerPlace();
+        Driver first = Collections.min(done.players(), Comparator.comparing(done::placeOf));
+        int place = done.placeOf(first);
         boolean isBest = records.offerCupPlace(done.name, cupLevel, place);
         records.save();
         UiElement lines = new UiElement().css("gap: 3px");
         for (int i = 0; i < 3; i++) {
             Driver each = standings.get(i);
-            lines.add(resultLine(i + 1 + ".", each.label, Integer.toString(done.points(each)), each == done.player()));
+            lines.add(resultLine(i + 1 + ".", each.label, Integer.toString(done.points(each)),
+                    done.players().contains(each)));
         }
-        if (place > 3) {
-            lines.add(resultLine(place + ".", done.player().label, Integer.toString(done.points(done.player())), true));
+        for (Driver each : standings.subList(3, standings.size())) {
+            if (done.players().contains(each)) {
+                lines.add(resultLine(done.placeOf(each) + ".", each.label, Integer.toString(done.points(each)), true));
+            }
         }
         Button again = button("Once more", () -> {
-            driver = done.player();
+            driver = done.players().get(0);
             level = cupLevel;
             startCup();
         });
@@ -1010,14 +1267,26 @@ public final class Menus extends BaseAppState {
         if (isBest) {
             facts.add(label("Your best result on this level", "ability"));
         }
-        facts.add(row(again, button("Menu", this::showTitle)).css("margin: 10px 0 0 0"));
-        String title = place == 1 ? "You won the " + done.name + "!" : placeText(place) + " in the " + done.name;
+        facts.add(row(again, button("Menu", party == null ? this::showTitle : this::showKinds)).css("margin: 10px 0 0 0"));
+        String title = place == 1 ? (party == null ? "You" : firstName(first)) + " won the " + done.name + "!"
+                : (party == null ? "" : firstName(first) + ": ") + placeText(place) + " in the " + done.name;
         open(page("choice").add(label(title, "heading"), facts.css("margin: 14px 0 0 0; align-self: start")),
-                this::showTitle, again);
+                party == null ? this::showTitle : this::showKinds, again);
     }
 
     private boolean isOurs(int team) {
         return team == Heist.teamOf(race.player());
+    }
+
+    /** @return the names of the players in a team, for several at this computer */
+    private String teamName(int team) {
+        StringBuilder names = new StringBuilder();
+        for (Kart kart : race.players()) {
+            if (Heist.teamOf(kart) == team) {
+                names.append(names.length() == 0 ? "" : " and ").append(firstName(race.view().driver(kart)));
+            }
+        }
+        return "Team " + names;
     }
 
     /** Shows the points of a team and who has made them. */
@@ -1028,7 +1297,7 @@ public final class Menus extends BaseAppState {
             if (Heist.teamOf(kart) == team) {
                 int count = heist.deliveries(kart);
                 line("", race.nameOf(kart), count == 0 ? "" : count == 1 ? "1 mango" : count + " mangoes",
-                        kart == race.player());
+                        race.players().contains(kart));
             }
         }
     }
@@ -1074,6 +1343,22 @@ public final class Menus extends BaseAppState {
             case "options":
                 showOptions(this::showTitle);
                 break;
+            case "friends":
+                showFriends();
+                break;
+            case "join":
+            case "kinds":
+                showJoin();
+                party.join(party.all().get(0), Driver.values()[0]);
+                party.join(party.all().get(1), Driver.values()[3]);
+                joining.run();
+                if (name.equals("kinds")) {
+                    showKinds();
+                }
+                break;
+            case "special":
+                showSpecial();
+                break;
             case "controls":
                 showControls(this::showTitle);
                 break;
@@ -1087,7 +1372,7 @@ public final class Menus extends BaseAppState {
 
     /** @return a cup after four races, for pictures */
     private Cup captureCup() {
-        Cup made = new Cup(CUP, tracks, driver, 0.6f, 5L);
+        Cup made = new Cup(CUP, tracks, List.of(driver), 0.6f, 5L);
         for (int i = 0; i < tracks.size(); i++) {
             List<Driver> order = made.standings();
             Collections.rotate(order.subList(0, 4), i);

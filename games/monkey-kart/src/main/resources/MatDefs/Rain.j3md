@@ -1,0 +1,24 @@
+MaterialDef Rain {
+
+    // Falling drops, which fade close to the camera, where they would be as wide as a post.
+    MaterialParameters {
+        Color Color : 0.75 0.88 1.0 1.0
+    }
+
+    Technique {
+        VertexShader GLSL300 GLSL150:   MatDefs/Rain.vert
+        FragmentShader GLSL300 GLSL150: MatDefs/Rain.frag
+
+        WorldParameters {
+            WorldMatrix
+            ViewProjectionMatrix
+            CameraPosition
+        }
+
+        RenderState {
+            Blend Alpha
+            DepthWrite Off
+            FaceCull Off
+        }
+    }
+}

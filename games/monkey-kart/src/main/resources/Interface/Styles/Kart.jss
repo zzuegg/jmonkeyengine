@@ -114,6 +114,12 @@ slider:focus-visible thumb { background: var(--accent); }
 .setting radio-group.segmented { align-self: center; border-radius: 12px; padding: 4px; gap: 4px;
     & radio { width: 82sp; font-size: 20px; padding: 6px 0; border-radius: 9px; justify-content: center; & mark { display: none; } }
     & radio:checked { background: var(--accent); color: var(--on-accent); } }
+.seats { flex-direction: row; gap: 14px; }
+.seat { width: 200sp; height: 262sp; align-items: center; gap: 6px; }
+.seat.free { opacity: 0.75; justify-content: center; }
+.seat .portrait { size: 122px 110px; }
+.special { gap: 8px; }
+.special .wrap { width: 480sp; font-size: 22px; margin: 0 0 10px 0; }
 .controls { gap: 2px; }
 .control { flex-direction: row; gap: 6px; align-items: center; }
 .control .what { width: 236sp; }

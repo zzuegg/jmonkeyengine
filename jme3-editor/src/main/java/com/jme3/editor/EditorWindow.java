@@ -63,6 +63,7 @@ import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Cylinder;
 import com.jme3.scene.shape.Sphere;
 import com.jme3.terrain.geomipmap.TerrainQuad;
+import com.jme3.terrain.vegetation.Vegetation;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.UiInput;
 import com.jme3.ui.UiRoot;
@@ -172,6 +173,8 @@ final class EditorWindow {
     private final TerrainBrush brush;
     private final TerrainPanel terrain;
     private final Tab terrainTab;
+    private final PlantPanel plants;
+    private final Tab plantTab;
     private final SceneSelector selector;
     private final Label playNote = new Label("This is a copy that moves. F5 goes back to the scene.");
     private final Label brushNote = new Label("");
@@ -224,6 +227,9 @@ final class EditorWindow {
             focus();
         }, this::fail);
         terrainTab = new Tab("Terrain", new ScrollPane(terrain.getContent()).css("flex: 1"));
+        plants = new PlantPanel(document, library, renderManager, this::loadPlant,
+                text -> messages.show(MessageKind.WARNING, "Not added", text));
+        plantTab = new Tab("Plants", plants.getPanel().scrolling());
         fillView();
 
         tree = new TreeView<>(document::childrenOf, item -> item.getName() == null ? "(no name)" : item.getName());
@@ -241,6 +247,7 @@ final class EditorWindow {
         Tab details = dock.dock("Properties", properties.getPanel().scrolling(), Side.RIGHT, 0.24f);
         dock.dock(new Tab("Lighting", lighting.getPanel().scrolling()), details.getPane(), Side.CENTER, 1);
         dock.dock(terrainTab, details.getPane(), Side.CENTER, 1);
+        dock.dock(plantTab, details.getPane(), Side.CENTER, 1);
         details.getPane().choose(details);
         screen.css("background: var(--background)");
         MenuBar menus = new MenuBar();
@@ -274,7 +281,7 @@ final class EditorWindow {
     private static String iconOf(Spatial item) {
         if (item instanceof LightHandle) {
             return "light";
-        } else if (item instanceof TerrainQuad) {
+        } else if (item instanceof TerrainQuad || item instanceof Vegetation) {
             return "cube";
         } else if (SceneDocument.isSealed(item)) {
             return "link";
@@ -334,6 +341,7 @@ final class EditorWindow {
                         .add("Floor", () -> addShape("Floor", new Box(5, 0.05f, 5))))
                 .add("Decal", this::addDecal)
                 .add("Terrain...", () -> terrainTab.getPane().choose(terrainTab))
+                .add("Plants...", () -> plantTab.getPane().choose(plantTab))
                 .addMenu("Light", new Menu()
                         .add("Sun", () -> commands.addLight(sun()))
                         .add("Point", () -> commands.addLight(new PointLight(above(), ColorRGBA.White.mult(3), 10)))
@@ -673,20 +681,10 @@ final class EditorWindow {
         try {
             Spatial model;
             if (asLinks.isChecked()) {
-                if (name.equals(document.getName())) {
-                    messages.show(MessageKind.WARNING, "Not added", "A scene can't be a part of itself.");
+                model = loadLink(name);
+                if (model == null) {
                     return;
                 }
-                ModelKey key = new ModelKey(name);
-                AssetLinkNode link = new AssetLinkNode(name.substring(name.lastIndexOf('/') + 1)
-                        .replaceFirst("\\.[^.]*$", ""), key);
-                Spatial linked = files.openLinked(key);
-                if (document.getName() != null && SceneFiles.hasLink(linked, document.getName())) {
-                    messages.show(MessageKind.WARNING, "Not added", name + " has a link to this scene.");
-                    return;
-                }
-                link.attachLinkedChild(linked, key);
-                model = link;
             } else {
                 model = files.openPart(name);
             }
@@ -694,6 +692,34 @@ final class EditorWindow {
             check(commands.add(model, SceneCommands.standOn(model, point)));
         } catch (SceneFileException ex) {
             fail("The model can't be added", ex);
+        }
+    }
+
+    /** Loads a model as a link to its file, or tells the user why that is not possible and returns null. */
+    private Spatial loadLink(String name) throws SceneFileException {
+        if (name.equals(document.getName())) {
+            messages.show(MessageKind.WARNING, "Not added", "A scene can't be a part of itself.");
+            return null;
+        }
+        ModelKey key = new ModelKey(name);
+        AssetLinkNode link = new AssetLinkNode(name.substring(name.lastIndexOf('/') + 1)
+                .replaceFirst("\\.[^.]*$", ""), key);
+        Spatial linked = files.openLinked(key);
+        if (document.getName() != null && SceneFiles.hasLink(linked, document.getName())) {
+            messages.show(MessageKind.WARNING, "Not added", name + " has a link to this scene.");
+            return null;
+        }
+        link.attachLinkedChild(linked, key);
+        return link;
+    }
+
+    private Spatial loadPlant(String name) {
+        stopPlaying();
+        try {
+            return loadLink(name);
+        } catch (SceneFileException ex) {
+            fail("The model can't be added", ex);
+            return null;
         }
     }
 
@@ -1264,6 +1290,7 @@ final class EditorWindow {
         properties.getPanel().setEnabled(!playing);
         lighting.getPanel().setEnabled(!playing);
         terrain.setEnabled(!playing);
+        plants.getPanel().setEnabled(!playing);
     }
 
     private void play(float tpf) {
@@ -1295,6 +1322,11 @@ final class EditorWindow {
         materialFiles.update(document.getStage(), player.isRunning());
         // Writing a terrain changes it for a moment, so its boxes have to be made again before it is drawn.
         autosave();
+        RuntimeException bare = document.updatePlants(view.getCamera(), tpf,
+                player.isRunning() && !player.isPlayingClip());
+        if (bare != null) {
+            fail("Some plants can't be drawn, so they are not shown", bare);
+        }
         document.updateGeometry();
         if (studioNote.isShown() != look.isStudioShown()) {
             studioNote.setShown(look.isStudioShown());
@@ -1310,9 +1342,12 @@ final class EditorWindow {
     /** While there is a brush, a click changes the ground and selects nothing. */
     private void updateBrush(float tpf) {
         terrain.update();
+        plants.update();
         boolean painting = brush.getTool() != TerrainShaper.Tool.OFF && !player.isRunning();
         brush.setShown(painting);
-        gizmo.setShown(!painting && !player.isRunning());
+        // Plants stand where the terrain is.
+        boolean movable = document.getSelection().getItems().stream().anyMatch(item -> !(item instanceof Vegetation));
+        gizmo.setShown(!painting && !player.isRunning() && movable);
         brushNote.setShown(painting);
         if (painting) {
             brushNote.setText("Brush: " + brush.getTool() + ". Esc puts it away.");

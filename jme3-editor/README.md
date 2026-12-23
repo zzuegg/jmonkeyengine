@@ -59,6 +59,27 @@ the asset manager, so choose the folder that is the root of your assets, for exa
   A game that gives it a collision shape has to do that after loading the scene, and also `generateEntropy` if it uses
   `PerspectiveLodCalculator`.
 
+## Plants
+
+- "Add / Plants..." opens the panel "Plants". "Add grass" covers the terrain with grass, "Add a model" with trees, stones or
+  anything else. A model stays a link to its file.
+- "Grows on" keeps plants to one of the painted layers. They follow the brush: paint earth on the grass, and the grass is gone.
+- Everything is placed by rules: density, sizes, the steepest slope, and groups. The same scene always gets the same plants.
+- "Flat pictures far away" makes forests fast: only the trees near the camera are models, and the others are pictures of
+  them from all sides. "Models up to" says where the pictures begin. They add about 4 MB to the scene for each plant. Make
+  them again after the model has changed.
+- Plants stand on the terrain that they were made for, and are deleted with it. The terrain can be moved and scaled, but
+  not turned. Plants don't take part in collisions, and baked light probes don't see them.
+- Plants only grow around a camera, and a file can't hold one. A game gives it to them after loading the scene:
+
+```java
+scene.depthFirstTraversal(part -> {
+    if (part instanceof Vegetation) {
+        ((Vegetation) part).setCamera(cam);
+    }
+});
+```
+
 ## Decals
 
 - Drag a picture from the assets onto a surface to put it there as a decal, such as a sign, a crack or dirt. A j3m file
@@ -137,6 +158,6 @@ keyboard, and saves pictures of every screen:
 
 Add `saves` to check that drawing a scene does not change what is saved, `first` to start without a folder, or `motion`
 for frames with a moving camera, `work` for links, the clipboard and backups, `play` for animations, `light` for
-lighting, `material` for material files, `decal` for decals, or `terrain` for terrain.
+lighting, `material` for material files, `decal` for decals, `terrain` for terrain, or `plants` for plants.
 `tour path/to/assets Scenes/MyScene.j3o`
 opens a scene of your own, saves it as `Scenes/Tour.j3o` and prints how long that takes. Use a copy of the folder.

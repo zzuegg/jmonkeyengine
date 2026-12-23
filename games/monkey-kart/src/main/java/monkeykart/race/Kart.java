@@ -264,7 +264,8 @@ public final class Kart {
         if (abilityTime > 0f || lantern >= 1f || finished) {
             return;
         }
-        lantern = Math.min(1f, lantern + share);
+        float strength = race.meddler() == null ? 1f : race.meddler().light();
+        lantern = Math.min(1f, lantern + share * strength);
         if (lantern >= 0.999f) {
             lantern = 1f;
             race.emit(RaceEvent.Type.ABILITY_READY, this, null, position, 1f);
@@ -380,7 +381,8 @@ public final class Kart {
         return gap > 0f ? 1f + 0.24f * pull : 1f - 0.14f * pull;
     }
 
-    void boost(Race race, float seconds) {
+    void boost(Race race, float usual) {
+        float seconds = race.meddler() == null ? usual : usual * race.meddler().boost();
         boostAlone(race, seconds);
         if (gummed != null && gummed.controllable() && !race.isAlone()) {
             gummed.boostAlone(race, seconds);
@@ -471,7 +473,7 @@ public final class Kart {
                 race.emit(RaceEvent.Type.RESCUED, this, null, position, 1f);
             }
             if (!rescued) {
-                velocity.y -= GRAVITY * dt;
+                velocity.y -= weight(race) * dt;
                 position.addLocal(velocity.x * dt, velocity.y * dt, velocity.z * dt);
             }
             return;
@@ -517,7 +519,8 @@ public final class Kart {
                 endDrift();
             } else if (grounded && !onSlowGround) {
                 // Steering into the bend charges faster.
-                driftTime += dt * (1f + 0.35f * steer * driftDirection);
+                float charge = race.meddler() == null ? 1f : race.meddler().charge();
+                driftTime += dt * charge * (1f + 0.35f * steer * driftDirection);
                 if (driftLevel < DRIFT_LEVELS.length && driftTime >= DRIFT_LEVELS[driftLevel]) {
                     driftLevel++;
                     race.emit(RaceEvent.Type.DRIFT_LEVEL, this, null, position, driftLevel);
@@ -527,6 +530,9 @@ public final class Kart {
         driftHeld = driftPressed;
 
         float grip = isHovering() ? 0.45f : grounded ? surface.grip() : 0.12f;
+        if (grounded && race.meddler() != null) {
+            grip *= race.meddler().grip();
+        }
         if (driving) {
             float top = TOP_SPEED * stats.speed * race.speedFactor(this);
             if (chargeTime > 0f) {
@@ -685,7 +691,7 @@ public final class Kart {
             grounded = false;
         }
         if (!grounded) {
-            fall(dt);
+            fall(race, dt);
             if (position.y < track.definition().rescueHeight
                     || position.y < track.roadHeight(place.distance, 0f) - 14f) {
                 startRescue(race, track);
@@ -703,11 +709,11 @@ public final class Kart {
 
         float ground = track.height(place.distance, place.side);
         if (grounded) {
-            float free = position.y + velocity.y * dt - 0.5f * GRAVITY * dt * dt;
+            float free = position.y + velocity.y * dt - 0.5f * weight(race) * dt * dt;
             if (free > ground + 0.03f) {
                 grounded = false;
                 airTime = 0f;
-                fall(dt);
+                fall(race, dt);
             } else {
                 float pace = FastMath.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
                 velocity.y = FastMath.clamp((ground - position.y) / dt, -16f, pace * MAX_SLOPE);
@@ -811,9 +817,13 @@ public final class Kart {
         up.interpolateLocal(Vector3f.UNIT_Y, Math.min(1f, dt * 5f)).normalizeLocal();
     }
 
-    private void fall(float dt) {
+    private static float weight(Race race) {
+        return race.meddler() == null ? GRAVITY : GRAVITY * race.meddler().weight();
+    }
+
+    private void fall(Race race, float dt) {
         airTime += dt;
-        velocity.y -= GRAVITY * dt;
+        velocity.y -= weight(race) * dt;
         position.y += velocity.y * dt;
     }
 

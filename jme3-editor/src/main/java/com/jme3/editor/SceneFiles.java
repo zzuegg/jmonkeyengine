@@ -52,6 +52,8 @@ import com.jme3.scene.Mesh;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.plugins.gltf.GltfModelKey;
 import com.jme3.scene.plugins.gltf.UserDataLoader;
+import com.jme3.terrain.vegetation.Vegetation;
+import com.jme3.terrain.vegetation.VegetationType;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -294,7 +296,7 @@ final class SceneFiles {
             } catch (AssetNotFoundException ex) {
                 throw new SceneFileException("The file " + ex.getMessage() + " does not exist in the asset folder.",
                         List.of(), ex);
-            } catch (IOException | RuntimeException | LinkageError ex) {
+            } catch (IOException | RuntimeException | LinkageError | StackOverflowError ex) {
                 // A class can also need another one that is missing.
                 checkClasses(name, watch);
                 String reason = watch.losses.isEmpty() ? String.valueOf(ex.getMessage()) : watch.losses.get(0);
@@ -389,6 +391,13 @@ final class SceneFiles {
         scene.depthFirstTraversal(item -> {
             if (item instanceof AssetLinkNode) {
                 keys.addAll(((AssetLinkNode) item).getAssetLoaderKeys());
+            } else if (item instanceof Vegetation) {
+                // The models of plants are not in the scene, but in its file.
+                for (VegetationType type : ((Vegetation) item).getTypes()) {
+                    for (int i = 0; i < type.getNumModels(); i++) {
+                        keys.addAll(linksOf(type.getModel(i)));
+                    }
+                }
             }
         });
         return keys;

@@ -11,13 +11,16 @@ import com.jme3.ui.widget.Switch;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import org.jmonkeyengine.games.jaime.GameFlow;
+import org.jmonkeyengine.games.jaime.input.Action;
 import org.jmonkeyengine.games.jaime.input.Controls;
 import org.jmonkeyengine.games.jaime.save.Options;
 import org.jmonkeyengine.games.jaime.save.Progress;
 import org.jmonkeyengine.games.jaime.save.Storage;
 import org.jmonkeyengine.games.jaime.worlds.World;
 import org.jmonkeyengine.games.jaime.worlds.harbor.Story;
+import org.jmonkeyengine.games.shared.controls.ControlsTable;
 import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
 
 /** All menus of the game. One page is open at a time, and gets all input. Mouse, keys and gamepads all work. */
@@ -212,22 +215,30 @@ public final class Menus {
     }
 
     private void controls(Runnable back) {
-        String[][] rows = {
-            {"Run", "WASD or arrows", "Left stick"}, {"Look around", "Mouse", "Right stick"},
-            {"Jump", "Space", "A"}, {"Hit, throw", "Left button or J", "X"},
-            {"Ability of the mask", "Right button or F", "Y"}, {"Change the mask", "Tab", "LB, RB"},
-            {"Crouch; in the air: pound", "Shift or K", "LT, RT"}, {"Pick up, use", "E", "B"},
-            {"Camera behind Jaime", "Q", "Right stick, press"}, {"Closer, farther", "Wheel", "Left stick, press"},
-        };
-        UiElement list = new UiElement().addClass("controls");
-        for (String[] row : rows) {
-            list.add(new UiElement().addClass("control").add(new Label(row[0]),
-                    key(row[1], row[2]).addClass("key")));
-        }
-        list.add(new UiElement().addClass("control").add(new Label("Long jump"), new Label("Run, crouch, jump").addClass("key")),
-                new UiElement().addClass("control").add(new Label("High jump"), new Label("Crouch, jump").addClass("key")));
+        ControlsTable<Action> table = new ControlsTable<>(flow.getApplication().getInputManager(), controls.getPlayer(),
+                "Choose a key or button to change it. Escape and Start always pause.", () -> {
+                    flow.keepControls();
+                    flow.click();
+                    writeNames();
+                });
         Button done = button("Back", back).asPrimary();
-        open("shaded", back, done, panel("Controls", list, done), keys());
+        Button reset = button("Reset all", table::reset);
+        UiElement tips = new UiElement().add(
+                tip(() -> "Look around with the " + controls.nameOfLook() + (controls.isGamepad() ? "." : ", and turn its wheel to come closer.")),
+                tip(() -> "Long jump: run, " + name(Action.CROUCH) + ", " + name(Action.JUMP) + ". High jump: stand, "
+                        + name(Action.CROUCH) + ", " + name(Action.JUMP) + "."));
+        open("shaded", back, done, panel("Controls", table, tips, new UiElement().addClass("pair").add(done, reset)).addClass("tall"), keys());
+    }
+
+    private String name(Action action) {
+        return controls.nameOf(action);
+    }
+
+    private Label tip(Supplier<String> text) {
+        Label label = new Label(text.get());
+        nextNames.add(() -> label.setText(text.get()));
+        label.addClass("tip");
+        return label;
     }
 
     // --------------------------------------------------------------- parts
@@ -322,8 +333,12 @@ public final class Menus {
     public void update() {
         if (controls.isGamepad() != shownPad) {
             shownPad = controls.isGamepad();
-            names.forEach(Runnable::run);
+            writeNames();
         }
+    }
+
+    private void writeNames() {
+        names.forEach(Runnable::run);
     }
 
     private static String time(double seconds) {

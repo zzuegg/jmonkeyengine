@@ -773,6 +773,26 @@ def heist(out):
     save(out, "HeistAgainst", fade(soft(bells(against, 1.4, 4), 1.2)), .65)
 
 
+def cards(out):
+    """The cards of Meddler are dealt, and one is played."""
+    x = np.zeros(int(.75 * RATE))
+    for i in range(3):
+        part = noise(.09, 1500, 9000, 40 + i) * np.exp(-38 * times(.09))
+        start = int(i * .13 * RATE)
+        x[start:start + len(part)] += part
+        tone = bell((659, 784, 988)[i], .3, decay=11) * .35
+        x[start:start + len(tone)] += tone[:len(x) - start]
+    save(out, "CardsDealt", fade(x), .6)
+    x = np.zeros(int(1.5 * RATE))
+    slap = noise(.12, 200, 7000, 50) * np.exp(-32 * times(.12))
+    x[:len(slap)] += slap
+    for start, f in ((.05, 392), (.05, 494), (.05, 587), (.2, 784), (.2, 988)):
+        i = int(start * RATE)
+        part = bell(f, 1.2, decay=4) * .5
+        x[i:i + len(part)] += part[:len(x) - i]
+    save(out, "CardPlayed", fade(soft(x, 1.2)), .75)
+
+
 if __name__ == "__main__":
     only = sys.argv[2:]
     if not only or "effects" in only:
@@ -797,5 +817,7 @@ if __name__ == "__main__":
         items(sys.argv[1])
     if "heist" in only:
         heist(sys.argv[1])
+    if "cards" in only:
+        cards(sys.argv[1])
     if "bridges" in only:
         bridges(sys.argv[1])
