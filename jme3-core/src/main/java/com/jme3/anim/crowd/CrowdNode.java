@@ -339,6 +339,8 @@ public class CrowdNode extends GeometryGroupNode {
             composer.setClipsApplied(true);
             interval = 1;
             age = 0;
+            // The palette has no pose of the joints yet that could be blended.
+            isRestarted = true;
             follower.applyToJoints();
             for (CrowdMember member : bakedMembers) {
                 member.stopBaked();

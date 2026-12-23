@@ -169,6 +169,49 @@ public class CrowdLevelTest {
         assertFalse(crowd.isBaked(character));
     }
 
+    /**
+     * A character that stops playing baked clips at a distance must not show
+     * the pose that its joints had before it started to play them.
+     */
+    @Test
+    public void testLeavingBakedClipsShowsNoOldPose() {
+        Node model = createModel();
+        BakedClips clips = BakedClips.bake(model, 60f);
+        for (int numFrames = 30; numFrames < 46; numFrames++) {
+            Node character = (Node) model.clone();
+            Node other = (Node) model.clone();
+            CrowdNode crowd = createCrowd(character);
+            CrowdNode reference = createCrowd(other);
+            crowd.setBakedClips(character, clips);
+            crowd.setLevels(camera, LEVELS[0], LEVELS[1], LEVELS[2], new CrowdLevel(80f, 4, true));
+            setDistance(0f);
+            play(character, "walk");
+            play(other, "walk");
+            update(crowd, 30);
+            update(reference, 30);
+            setDistance(200f);
+            update(crowd, numFrames);
+            update(reference, numFrames);
+            assertTrue(crowd.isBaked(character));
+            List<Matrix4f[]> recent = new ArrayList<>();
+            recent.add(readShownPose(reference, 0, null));
+
+            setDistance(50f);
+            for (int i = 0; i < 4; i++) {
+                update(crowd, 1);
+                update(reference, 1);
+                recent.add(readShownPose(reference, 0, null));
+                Matrix4f[] shown = readShownPose(crowd, 0, clips);
+                float error = Float.POSITIVE_INFINITY;
+                for (Matrix4f[] pose : recent) {
+                    error = Math.min(error, getError(pose, shown));
+                }
+                assertTrue(error < 0.05f, "frame " + i + " after " + numFrames + ", error " + error);
+            }
+            assertFalse(crowd.isBaked(character));
+        }
+    }
+
     @Test
     public void testIntervalFollowsTheDistance() {
         Node character = createModel();
