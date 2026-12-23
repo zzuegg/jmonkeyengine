@@ -243,7 +243,7 @@ public class Network
         @Override
         public void connectToServer( InetAddress address, int port, int remoteUdpPort ) throws IOException
         {
-            UdpConnector fast = new UdpConnector( address, remoteUdpPort ); 
+            UdpConnector fast = remoteUdpPort == -1 ? null : new UdpConnector( address, remoteUdpPort ); 
             SocketConnector reliable = new SocketConnector( address, port );        
             
             setPrimaryConnectors( reliable, fast, new TcpConnectorFactory(address) );
