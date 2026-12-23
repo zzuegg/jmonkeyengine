@@ -359,6 +359,9 @@ public final class Styles {
     /** The colors that charts give to their series, in this order. */
     public static final StyleProperty<List<ColorRGBA>> SERIES_COLORS = StyleProperty.create("series-colors",
             Collections.singletonList(ColorRGBA.White), true, Effect.PAINT, Styles::colors, null);
+    /** The colors of code, in the order of {@link com.jme3.ui.widget.Syntax.Kind} after PLAIN. */
+    public static final StyleProperty<List<ColorRGBA>> SYNTAX_COLORS = StyleProperty.create("syntax-colors",
+            Collections.emptyList(), true, Effect.PAINT, Styles::colors, null);
     /** The color of thin lines that help to read something, such as the grid of a chart. */
     public static final StyleProperty<ColorRGBA> GRID_COLOR
             = color("grid-color", new ColorRGBA(1, 1, 1, 0.1f), true);

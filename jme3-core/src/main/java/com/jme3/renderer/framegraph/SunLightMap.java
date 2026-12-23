@@ -32,6 +32,7 @@
 package com.jme3.renderer.framegraph;
 
 import com.jme3.math.Vector4f;
+import com.jme3.shader.VarType;
 import java.util.Objects;
 
 /**
@@ -103,5 +104,16 @@ public final class SunLightMap {
      */
     public FramePass bind(FramePass pass) {
         return pass.texture(MAP_PARAM, map).param(DATA_PARAM, data);
+    }
+
+    /**
+     * Lets the objects of the scene that a pass draws read the map, if their materials
+     * support it. Use {@link SunShadows#bindToScene} instead if there are shadows of the sun.
+     *
+     * @param pass a pass that draws objects with their own materials (not null)
+     * @return the pass
+     */
+    public FramePass bindToScene(FramePass pass) {
+        return pass.sceneTexture(MAP_PARAM, map).sceneParam(DATA_PARAM, VarType.Vector4Array, data);
     }
 }

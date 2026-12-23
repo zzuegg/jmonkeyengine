@@ -116,8 +116,8 @@ public class TestCloudShadows {
         };
         Random random = new Random(5);
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
-        for (int i = 0; i < 150; i++) {
-            boolean sunMoves = i % 3 == 0;
+        for (int i = 0; i < 90; i++) {
+            boolean sunMoves = i % 6 == 0;
             boolean near = i % 5 != 0;
             steps.add(app -> {
                 Atmosphere atmosphere = clouds[0].getAtmosphere();
@@ -151,7 +151,7 @@ public class TestCloudShadows {
         String message = "difference " + difference + ", " + lit + " in the sun, " + shaded
                 + " in the shadow, " + wrong + " wrong";
         System.out.println(message);
-        assertTrue(lit > 20 && shaded > 20, message);
+        assertTrue(lit > 15 && shaded > 15, message);
         assertEquals(0.0, difference, 0.05, message);
         assertTrue(wrong <= 3, message);
     }

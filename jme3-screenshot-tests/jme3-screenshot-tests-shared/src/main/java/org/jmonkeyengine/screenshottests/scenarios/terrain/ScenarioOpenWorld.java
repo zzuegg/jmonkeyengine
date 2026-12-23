@@ -56,12 +56,10 @@ import com.jme3.post.filters.ToneMapFilter;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
-import com.jme3.renderer.framegraph.technique.ProcessorTechnique;
+import com.jme3.renderer.framegraph.technique.CascadedSunShadows;
 import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
-import com.jme3.shadow.DirectionalLightShadowRenderer;
-import com.jme3.shadow.EdgeFilteringMode;
 import com.jme3.terrain.noise.basis.ImprovedNoise;
 import com.jme3.terrain.streaming.HeightMapTileSource;
 import com.jme3.terrain.streaming.StreamingTerrain;
@@ -163,17 +161,16 @@ public class ScenarioOpenWorld {
                 rootNode.attachChild(boat);
                 ocean.addDryVolume(HullVolume.attachTo((Node) boat));
 
-                DirectionalLightShadowRenderer shadows = new DirectionalLightShadowRenderer(assetManager, 1024, 4);
-                shadows.setLight(sun);
-                shadows.setShadowZExtend(10000f);
-                shadows.setLambda(0.8f);
-                shadows.setEdgeFilteringMode(EdgeFilteringMode.PCFPOISSON);
+                CascadedSunShadows shadows = new CascadedSunShadows(sun);
+                shadows.setMapSize(1024);
+                shadows.setDistance(10000f);
+                shadows.setMaxSoftness(10f);
 
                 CloudsTechnique clouds = new CloudsTechnique(sky.getAtmosphere());
                 clouds.getParameters().setCoverage(view.coverage);
                 FrameGraph graph = new FrameGraph(assetManager);
                 graph.setTechnique(RenderSlots.SHADOWS, new CloudShadowTechnique(clouds));
-                graph.setTechnique(RenderSlots.REFLECTIONS, new ProcessorTechnique(shadows));
+                graph.addTechnique(RenderSlots.SHADOWS, shadows);
                 graph.setTechnique(RenderSlots.ATMOSPHERE, new AerialPerspectiveTechnique(sky.getAtmosphere()));
                 graph.addTechnique(view == View.HIGH ? RenderSlots.VOLUMETRICS : RenderSlots.CLOUDS, clouds);
                 graph.setTechnique(RenderSlots.WATER, new OceanTechnique(ocean));

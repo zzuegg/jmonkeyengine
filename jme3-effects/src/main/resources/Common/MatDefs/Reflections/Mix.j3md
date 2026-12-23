@@ -8,9 +8,7 @@ MaterialDef Reflection Mix {
         Texture2D AmbientSpecular
         Texture2D GBufferColor
         Texture2D GBufferMaterial
-        Texture2D Depth
         Matrix4 InverseViewProjection
-        Vector3 CameraLocation
         Float MaxRoughness
         Float Intensity
     }

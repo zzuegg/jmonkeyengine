@@ -32,6 +32,7 @@
 package com.jme3.renderer.framegraph;
 
 import com.jme3.light.Light;
+import com.jme3.renderer.framegraph.technique.ClusteredLights;
 import com.jme3.texture.Image.Format;
 
 /**
@@ -81,9 +82,16 @@ public final class FrameKeys {
      */
     public static final FrameKey<FrameTexture> EXPOSURE = FrameKey.texture("Exposure");
     /**
-     * Ambient occlusion in the red channel. 1 means not occluded.
+     * Ambient occlusion in the red channel, at the resolution of the scene. 1 means not
+     * occluded.
      */
     public static final FrameKey<FrameTexture> AMBIENT_OCCLUSION = FrameKey.texture("AmbientOcclusion");
+    /**
+     * World space directions from which most of the light of the environment can reach
+     * the opaque scene. Packed like {@link #NORMALS}. Only published by techniques for
+     * ambient occlusion, and only if that is turned on.
+     */
+    public static final FrameKey<FrameTexture> BENT_NORMALS = FrameKey.texture("BentNormals");
 
     /**
      * The color of the surfaces, and in alpha how much light of the environment
@@ -131,6 +139,19 @@ public final class FrameKeys {
      * sun shines on.
      */
     public static final FrameKey<SunLightMap> SUN_LIGHT_MAP = FrameKey.of("SunLightMap", SunLightMap.class);
+
+    /**
+     * Point and spot lights for objects that are drawn with their own materials. A
+     * technique that draws lit objects should do so through
+     * {@link ClusteredLights#render}, if a lighting technique has published this.
+     */
+    public static final FrameKey<ClusteredLights> CLUSTERED_LIGHTS =
+            FrameKey.of("ClusteredLights", ClusteredLights.class);
+
+    /**
+     * The shadow maps of the sun, for what {@link #SHADOW_MASK} does not cover.
+     */
+    public static final FrameKey<SunShadows> SUN_SHADOWS = FrameKey.of("SunShadows", SunShadows.class);
 
     private FrameKeys() {
     }
