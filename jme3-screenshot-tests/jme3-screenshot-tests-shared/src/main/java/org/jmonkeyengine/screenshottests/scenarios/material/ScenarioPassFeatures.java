@@ -84,6 +84,10 @@ public class ScenarioPassFeatures {
             addMaterial("DiffuseMap", "GlowMap", "GlowColor");
             setDefinition("Common/MatDefs/Light/PBRLighting.j3md");
             addMaterial("BaseColorMap", "EmissiveMap", "Emissive");
+
+            setDefinition("Common/MatDefs/Terrain/TerrainLighting.j3md");
+            add().setColor("GlowColor", ColorRGBA.Orange);
+            add().setTexture("GlowMap", assetManager.loadTexture("Interface/Logo/Monkey.png"));
         }
 
         private void addMaterial(String colorMap, String glowMap, String glowColor) {

@@ -37,7 +37,6 @@ import com.jme3.math.ColorRGBA;
 import com.jme3.math.Matrix4f;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
-import com.jme3.math.Vector4f;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.Caps;
 import com.jme3.renderer.RenderManager;
@@ -47,7 +46,6 @@ import com.jme3.texture.FrameBuffer.FrameBufferTarget;
 import com.jme3.texture.Image;
 import com.jme3.texture.Texture;
 import com.jme3.texture.Texture2D;
-import com.jme3.texture.Texture3D;
 import com.jme3.util.NativeObject;
 import java.util.Collection;
 
@@ -61,13 +59,6 @@ import java.util.Collection;
  */
 public class Clouds {
 
-    private static final int SHAPE_SIZE = 128;
-    private static final int DETAIL_SIZE = 32;
-    private static final int WEATHER_SIZE = 512;
-    /** Edge length of the noise tiles in kilometers. Each must divide the first. */
-    private static final double WEATHER_TILE = 64.0;
-    private static final double SHAPE_TILE = 8.0;
-    private static final double DETAIL_TILE = 1.0;
     /** Farthest visible cloud in kilometers. */
     static final float MAX_DISTANCE = 150f;
     /** Weight of a new frame when the clouds have settled. */
@@ -77,10 +68,7 @@ public class Clouds {
 
     private final Atmosphere atmosphere;
     private final CloudParameters parameters;
-    private final Texture3D shapeNoise = createNoise(SHAPE_SIZE);
-    private final Texture3D detailNoise = createNoise(DETAIL_SIZE);
-    private final Texture2D weatherMap;
-    private final FullscreenPass noise;
+    private final CloudNoise noise;
     private final FullscreenPass march;
     private final FullscreenPass resolve;
 
@@ -113,22 +101,24 @@ public class Clouds {
      * @param parameters describes the clouds (not null, alias created)
      */
     public Clouds(AssetManager assetManager, Atmosphere atmosphere, CloudParameters parameters) {
+        this(assetManager, atmosphere, parameters, new CloudNoise(assetManager));
+    }
+
+    /**
+     * Creates the clouds for one of several cameras.
+     *
+     * @param noise the textures that the views share (not null, alias created)
+     */
+    Clouds(AssetManager assetManager, Atmosphere atmosphere, CloudParameters parameters, CloudNoise noise) {
         if (atmosphere == null || parameters == null) {
             throw new IllegalArgumentException("The atmosphere and the parameters must not be null.");
         }
         this.atmosphere = atmosphere;
         this.parameters = parameters;
-        weatherMap = new Texture2D(WEATHER_SIZE, WEATHER_SIZE, Image.Format.RGBA16F);
-        weatherMap.setWrap(Texture.WrapMode.Repeat);
-        weatherMap.setMinFilter(Texture.MinFilter.BilinearNoMipMaps);
-        weatherMap.setMagFilter(Texture.MagFilter.Bilinear);
-        noise = new FullscreenPass(assetManager, "Common/MatDefs/Atmosphere/CloudNoise.j3md", null);
+        this.noise = noise;
         march = new FullscreenPass(assetManager, "Common/MatDefs/Atmosphere/Clouds.j3md", "March");
         resolve = new FullscreenPass(assetManager, "Common/MatDefs/Atmosphere/Clouds.j3md", "Resolve");
         Material material = march.getMaterial();
-        material.setTexture("ShapeNoise", shapeNoise);
-        material.setTexture("DetailNoise", detailNoise);
-        material.setTexture("WeatherMap", weatherMap);
         material.setFloat("MaxDistance", MAX_DISTANCE);
         atmosphere.applyTransmittanceTo(material);
     }
@@ -193,9 +183,7 @@ public class Clouds {
      */
     public void update(RenderManager renderManager, Camera camera, int viewWidth, int viewHeight, float tpf) {
         atmosphere.updateTables(renderManager);
-        if (isLost(shapeNoise) || isLost(detailNoise) || isLost(weatherMap)) {
-            renderNoise(renderManager);
-        }
+        noise.update(renderManager);
         int newWidth = Math.max(1, Math.round(viewWidth * resolutionScale));
         int newHeight = Math.max(1, Math.round(viewHeight * resolutionScale));
         if (newWidth != width || newHeight != height) {
@@ -218,7 +206,8 @@ public class Clouds {
         Vector3f location = camera.getLocation();
 
         Material material = march.getMaterial();
-        applyShape(material, location, unitsPerKilometer);
+        noise.applyTo(material, parameters, location.x / (double) unitsPerKilometer - driftX,
+                location.z / (double) unitsPerKilometer - driftZ);
         atmosphere.getParameters().applyTo(material);
         atmosphere.applyViewTo(material, atmosphere.toAltitude(location.y));
         updateSkyLight(material);
@@ -282,9 +271,7 @@ public class Clouds {
      */
     public void cleanup() {
         cleanupTargets();
-        shapeNoise.getImage().dispose();
-        detailNoise.getImage().dispose();
-        weatherMap.getImage().dispose();
+        noise.cleanup();
         width = 0;
         height = 0;
     }
@@ -294,20 +281,6 @@ public class Clouds {
         history[0].cleanup();
         history[1].cleanup();
         hasHistory = false;
-    }
-
-    private void applyShape(Material material, Vector3f location, float unitsPerKilometer) {
-        double scale = parameters.getScale();
-        // Wrapping in double precision keeps the noise sharp far away from the origin.
-        double tile = WEATHER_TILE * scale;
-        float x = (float) ((location.x / (double) unitsPerKilometer - parameters.getDriftX()) % tile);
-        float z = (float) ((location.z / (double) unitsPerKilometer - parameters.getDriftZ()) % tile);
-        material.setVector3("CloudOrigin", new Vector3f(x, 0f, z));
-        material.setVector3("CloudFrequency", new Vector3f((float) (1.0 / tile),
-                (float) (1.0 / (SHAPE_TILE * scale)), (float) (1.0 / (DETAIL_TILE * scale))));
-        material.setVector2("CloudLayer", new Vector2f(parameters.getBaseAltitude(), parameters.getThickness()));
-        material.setVector4("CloudShape", new Vector4f(parameters.getCoverage(), parameters.getDevelopment(),
-                parameters.getDensity(), parameters.getDetail()));
     }
 
     private void updateSkyLight(Material material) {
@@ -327,44 +300,7 @@ public class Clouds {
         material.setVector3("GroundLight", new Vector3f(ground.r, ground.g, ground.b));
     }
 
-    private void renderNoise(RenderManager renderManager) {
-        Material material = noise.getMaterial();
-        material.setBoolean("Weather", false);
-        material.setBoolean("Detail", false);
-        renderLayers(renderManager, shapeNoise, SHAPE_SIZE);
-        material.setBoolean("Detail", true);
-        renderLayers(renderManager, detailNoise, DETAIL_SIZE);
-        material.setBoolean("Weather", true);
-        material.setFloat("Layer", 0.5f);
-        FrameBuffer target = new FrameBuffer(WEATHER_SIZE, WEATHER_SIZE, 1);
-        target.addColorTarget(FrameBufferTarget.newTarget(weatherMap));
-        noise.render(renderManager, target);
-        renderManager.getRenderer().setFrameBuffer(null);
-        target.dispose();
-    }
-
-    private void renderLayers(RenderManager renderManager, Texture3D texture, int size) {
-        for (int layer = 0; layer < size; layer++) {
-            FrameBuffer target = new FrameBuffer(size, size, 1);
-            target.addColorTarget(FrameBufferTarget.newTarget(texture).layer(layer));
-            // Generating mipmaps covers all layers, so do it once, at the end.
-            target.setMipMapsGenerationHint(layer == size - 1);
-            noise.getMaterial().setFloat("Layer", (layer + 0.5f) / size);
-            noise.render(renderManager, target);
-            renderManager.getRenderer().setFrameBuffer(null);
-            target.dispose();
-        }
-    }
-
-    private static Texture3D createNoise(int size) {
-        Texture3D texture = new Texture3D(size, size, size, Image.Format.RGBA16F);
-        texture.setWrap(Texture.WrapMode.Repeat);
-        texture.setMinFilter(Texture.MinFilter.Trilinear);
-        texture.setMagFilter(Texture.MagFilter.Bilinear);
-        return texture;
-    }
-
-    private static boolean isLost(Texture texture) {
+    static boolean isLost(Texture texture) {
         return texture == null || texture.getImage().getId() == NativeObject.INVALID_ID;
     }
 

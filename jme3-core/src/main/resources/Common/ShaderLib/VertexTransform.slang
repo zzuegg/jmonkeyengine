@@ -126,6 +126,34 @@ public struct VertexTransform {
         deform(position, normal, tangent);
     }
 
+    /**
+     * Returns the texture coordinates of the vertex.
+     *
+     * @param position the position after {@link deform}
+     * @param texCoord the coordinates in the mesh
+     */
+    public float2 getTexCoord(float3 position, float2 texCoord) {
+#ifdef STREAMING_TERRAIN
+        return getTerrainTexCoord(position);
+#else
+        return texCoord;
+#endif
+    }
+
+    /**
+     * Returns the position relative to the whole object, which differs from the
+     * position in the mesh for streamed terrain.
+     *
+     * @param position the position after {@link deform}
+     */
+    public float3 toObject(float3 position) {
+#ifdef STREAMING_TERRAIN
+        return getTerrainLocalPosition(position);
+#else
+        return position;
+#endif
+    }
+
     public void deform(inout float3 position, inout float3 normal) {
         float3 tangent = 0;
         deform(position, normal, tangent);

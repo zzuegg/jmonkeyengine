@@ -94,6 +94,10 @@ import java.util.function.Predicate;
  * drawn. If there is a G-buffer, it also publishes {@link FrameKeys#SHADOW_MASK}, with
  * contact shadows for details that are too small for the shadow maps.
  * <p>
+ * If {@link FrameKeys#SUN_LIGHT_MAP} was published before, for example by
+ * {@code com.jme3.atmosphere.CloudShadowTechnique}, the shadows of clouds are included. They
+ * do not end at {@link #setDistance(float)}.
+ * <p>
  * Things to know:
  * <ul>
  * <li>Only one light can have {@link FrameKeys#SUN_SHADOWS}. With a second instance for
@@ -488,7 +492,8 @@ public class CascadedSunShadows extends RenderTechnique {
         if (background != null) {
             mapPass.read(background);
         }
-        SunShadows shadows = new SunShadows(light, map, view.data);
+        SunShadows shadows = new SunShadows(light, map, view.data,
+                builder.find(FrameKeys.SUN_LIGHT_MAP));
         builder.publish(FrameKeys.SUN_SHADOWS, shadows);
         if (creatingMask && builder.find(FrameKeys.GBUFFER_OBJECTS) != null) {
             buildMask(builder, shadows);

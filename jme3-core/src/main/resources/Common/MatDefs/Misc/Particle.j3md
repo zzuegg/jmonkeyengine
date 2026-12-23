@@ -19,6 +19,24 @@ MaterialDef Point Sprite {
 
     Technique {
 
+        VertexShader   Slang : Common/MatDefs/Misc/Particle.slang#vertexMain
+        FragmentShader Slang : Common/MatDefs/Misc/Particle.slang#fragmentMain
+
+        RenderState {
+            Blend AlphaAdditive
+            DepthWrite Off
+            PointSprite On
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER: BoundDrawBuffer
+            USE_TEXTURE : Texture
+            POINT_SPRITE : PointSprite
+        }
+    }
+
+    Technique {
+
         // The GLSL100 technique is used in two cases:
         // - When the driver doesn't support GLSL 1.2
         // - When running on OpenGL ES 2.0
@@ -50,6 +68,26 @@ MaterialDef Point Sprite {
 
     Technique PreShadow {
 
+        VertexShader   Slang : Common/MatDefs/Shadow/PreShadow.slang
+        FragmentShader Slang : Common/MatDefs/Shadow/PreShadow.slang
+
+        Defines {
+            BOUND_DRAW_BUFFER: BoundDrawBuffer
+            COLOR_MAP : Texture
+        }
+
+        ForcedRenderState {
+            FaceCull Off
+            DepthTest On
+            DepthWrite On
+            PolyOffset 5 3
+            ColorWrite Off
+        }
+
+    }
+
+    Technique PreShadow {
+
         VertexShader   GLSL300 GLSL150 GLSL100:   Common/MatDefs/Shadow/PreShadow.vert
         FragmentShader GLSL300 GLSL150 GLSL100: Common/MatDefs/Shadow/PreShadow.frag
 
@@ -77,6 +115,25 @@ MaterialDef Point Sprite {
 
     Technique SoftParticles{
 
+        VertexShader   Slang : Common/MatDefs/Misc/Particle.slang#vertexMain
+        FragmentShader Slang : Common/MatDefs/Misc/Particle.slang#softMain
+
+        RenderState {
+            Blend AlphaAdditive
+            DepthWrite Off
+            PointSprite On
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER: BoundDrawBuffer
+            USE_TEXTURE : Texture
+            POINT_SPRITE : PointSprite
+            RESOLVE_DEPTH_MS : NumSamplesDepth
+        }
+    }
+
+    Technique SoftParticles{
+
         VertexShader   GLSL300 GLSL150 GLSL100: Common/MatDefs/Misc/SoftParticle.vert
         FragmentShader GLSL300 GLSL150 GLSL100: Common/MatDefs/Misc/SoftParticle.frag
 
@@ -98,6 +155,26 @@ MaterialDef Point Sprite {
             USE_TEXTURE : Texture
             POINT_SPRITE : PointSprite
             RESOLVE_DEPTH_MS : NumSamplesDepth
+        }
+    }
+
+   Technique Glow {
+
+        VertexShader   Slang : Common/MatDefs/Misc/Particle.slang#vertexMain
+        FragmentShader Slang : Common/MatDefs/Misc/Particle.slang#glowMain
+
+        Defines {
+            BOUND_DRAW_BUFFER: BoundDrawBuffer
+            USE_TEXTURE : GlowMap
+            POINT_SPRITE : PointSprite
+            HAS_GLOWMAP : GlowMap
+            HAS_GLOWCOLOR : GlowColor
+        }
+
+        RenderState {
+            PointSprite On
+            Blend AlphaAdditive
+            DepthWrite Off
         }
     }
 

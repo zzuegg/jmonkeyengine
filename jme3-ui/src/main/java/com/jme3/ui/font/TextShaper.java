@@ -37,6 +37,7 @@ import java.text.Bidi;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -50,6 +51,7 @@ final class TextShaper {
 
     private static final int CACHE_SIZE = 4096;
     private static final int TAB_SPACES = 4;
+    private static final char FIRST_RIGHT_TO_LEFT = 0x590;
     private static final String MIRRORED = "()<>[]{}\u00ab\u00bb\u2039\u203a\u2264\u2265\u2045\u2046"
             + "\u207d\u207e\u208d\u208e\u2208\u220b\u226a\u226b\u2282\u2283\u2286\u2287\u2308\u2309\u230a\u230b"
             + "\u27e8\u27e9\u27ea\u27eb\u3008\u3009\u300a\u300b\u300c\u300d\u300e\u300f\u3010\u3011\u3014\u3015";
@@ -89,17 +91,49 @@ final class TextShaper {
             throw new IndexOutOfBoundsException("Can not shape " + start + " to " + end + " of " + text.length());
         }
         boolean rightToLeft = isParagraphRightToLeft(text, start);
-        lookupKey.set(text, start, end, rightToLeft, ligatures);
+        byte[] levels = levelsInParagraph(text, start, end, rightToLeft);
+        lookupKey.set(text, start, end, rightToLeft, ligatures, levels);
         ShapedText shaped = cache.get(lookupKey);
         lookupKey.text = null;
         if (shaped == null) {
             String line = text.subSequence(start, end).toString();
-            shaped = shape(line, rightToLeft, ligatures);
+            shaped = shape(line, rightToLeft, ligatures, levels);
             Key key = new Key();
-            key.set(line, 0, line.length(), rightToLeft, ligatures);
+            key.set(line, 0, line.length(), rightToLeft, ligatures, levels);
             cache.put(key, shaped);
         }
         return shaped;
+    }
+
+    /**
+     * Returns the direction levels of a part of a paragraph, or null if the part
+     * can be read on its own. Signs between words can depend on what is before
+     * and after the part.
+     */
+    private static byte[] levelsInParagraph(CharSequence text, int start, int end, boolean rightToLeft) {
+        boolean both = rightToLeft;
+        int from = start;
+        while (from > 0 && text.charAt(from - 1) != '\n') {
+            both |= text.charAt(--from) >= FIRST_RIGHT_TO_LEFT;
+        }
+        int to = start;
+        while (to < text.length() && text.charAt(to) != '\n') {
+            both |= text.charAt(to++) >= FIRST_RIGHT_TO_LEFT;
+        }
+        if (!both || start == end || from == start && to == end) {
+            return null;
+        }
+        char[] chars = text.subSequence(from, to).toString().toCharArray();
+        if (!rightToLeft && !Bidi.requiresBidi(chars, 0, chars.length)) {
+            return null;
+        }
+        Bidi line = new Bidi(chars, 0, null, 0, chars.length, rightToLeft ? Bidi.DIRECTION_RIGHT_TO_LEFT
+                : Bidi.DIRECTION_LEFT_TO_RIGHT).createLineBidi(start - from, end - from);
+        byte[] levels = new byte[end - start];
+        for (int i = 0; i < line.getRunCount(); i++) {
+            Arrays.fill(levels, line.getRunStart(i), line.getRunLimit(i), (byte) line.getRunLevel(i));
+        }
+        return levels;
     }
 
     private static boolean isParagraphRightToLeft(CharSequence text, int start) {
@@ -123,10 +157,28 @@ final class TextShaper {
         return false;
     }
 
-    private ShapedText shape(String line, boolean rightToLeft, boolean ligatures) {
+    private ShapedText shape(String line, boolean rightToLeft, boolean ligatures, byte[] charLevels) {
         numSegments = 0;
         char[] chars = line.toCharArray();
-        if (!rightToLeft && !Bidi.requiresBidi(chars, 0, chars.length)) {
+        if (charLevels != null) {
+            List<int[]> runs = new ArrayList<>();
+            for (int i = 0; i < chars.length; i++) {
+                if (i == 0 || charLevels[i] != charLevels[i - 1]) {
+                    runs.add(new int[]{i, i});
+                }
+                runs.get(runs.size() - 1)[1] = i + 1;
+            }
+            byte[] levels = new byte[runs.size()];
+            for (int i = 0; i < levels.length; i++) {
+                levels[i] = charLevels[runs.get(i)[0]];
+            }
+            Object[] order = runs.toArray();
+            Bidi.reorderVisually(levels, 0, order, 0, order.length);
+            for (Object o : order) {
+                int[] run = (int[]) o;
+                addSegments(line, run[0], run[1], (charLevels[run[0]] & 1) != 0, ligatures);
+            }
+        } else if (!rightToLeft && !Bidi.requiresBidi(chars, 0, chars.length)) {
             addSegments(line, 0, chars.length, false, ligatures);
         } else if (chars.length > 0) {
             Bidi bidi = new Bidi(chars, 0, null, 0, chars.length,
@@ -407,15 +459,18 @@ final class TextShaper {
         private int length;
         private boolean rightToLeft;
         private boolean ligatures;
+        private byte[] levels;
         private int hash;
 
-        void set(CharSequence text, int start, int end, boolean rightToLeft, boolean ligatures) {
+        void set(CharSequence text, int start, int end, boolean rightToLeft, boolean ligatures,
+                byte[] levels) {
             this.text = text;
+            this.levels = levels;
             this.start = start;
             this.length = end - start;
             this.rightToLeft = rightToLeft;
             this.ligatures = ligatures;
-            hash = (rightToLeft ? 1 : 0) + (ligatures ? 2 : 0);
+            hash = (rightToLeft ? 1 : 0) + (ligatures ? 2 : 0) + Arrays.hashCode(levels) * 4;
             for (int i = start; i < end; i++) {
                 hash = hash * 31 + text.charAt(i);
             }
@@ -433,7 +488,7 @@ final class TextShaper {
             }
             Key key = (Key) other;
             if (hash != key.hash || length != key.length || rightToLeft != key.rightToLeft
-                    || ligatures != key.ligatures) {
+                    || ligatures != key.ligatures || !Arrays.equals(levels, key.levels)) {
                 return false;
             }
             for (int i = 0; i < length; i++) {
