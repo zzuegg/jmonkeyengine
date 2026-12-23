@@ -10,6 +10,7 @@ MaterialDef Deferred Lighting {
         Texture2D Depth
         // Optional
         Texture2D AmbientOcclusion
+        Texture2D BentNormals
         Texture2D ShadowMask
 
         // Written by LightClusters
@@ -38,6 +39,7 @@ MaterialDef Deferred Lighting {
         Defines {
             BOUND_DRAW_BUFFER : BoundDrawBuffer
             AMBIENT_OCCLUSION : AmbientOcclusion
+            BENT_NORMALS : BentNormals
             SHADOW_MASK : ShadowMask
             LINEAR_CLUSTERS : LinearClusters
         }

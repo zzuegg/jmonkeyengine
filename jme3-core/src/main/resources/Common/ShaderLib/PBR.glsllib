@@ -265,7 +265,11 @@ float renderProbe(vec3 viewDir, vec3 worldPos, vec3 normal, vec3 norm, float Rou
 
     vec3 indirectDiffuse = vec3(0.0);
     vec3 indirectSpecular = vec3(0.0);
-    indirectDiffuse = sphericalHarmonics(normal.xyz, shCoeffs) * diffuseColor.rgb;
+    #ifdef PROBE_DIFFUSE_NORMAL
+        indirectDiffuse = sphericalHarmonics(PROBE_DIFFUSE_NORMAL, shCoeffs) * diffuseColor.rgb;
+    #else
+        indirectDiffuse = sphericalHarmonics(normal.xyz, shCoeffs) * diffuseColor.rgb;
+    #endif
     vec3 dominantR = getSpecularDominantDir( normal, rv.xyz, Roughness * Roughness );
     indirectSpecular = ApproximateSpecularIBLPolynomial(prefEnvMap, specularColor.rgb, Roughness, ndotv, dominantR, nbMipMaps);
 
