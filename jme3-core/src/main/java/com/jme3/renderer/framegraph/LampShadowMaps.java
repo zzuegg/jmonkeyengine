@@ -34,6 +34,7 @@ package com.jme3.renderer.framegraph;
 import com.jme3.light.Light;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * The shadow maps of point and spot lights, published as {@link FrameKeys#LAMP_SHADOWS}.
@@ -49,6 +50,7 @@ public final class LampShadowMaps {
 
     private final FrameTexture map;
     private final Map<Light, float[]> records;
+    private final Set<Light> changed;
 
     /**
      * Describes shadow maps.
@@ -57,10 +59,13 @@ public final class LampShadowMaps {
      * @param records {@value #RECORD_LENGTH} values for each light that has shadows, in the
      *     layout of LampShadows.glsllib. The technique updates them before the first pass of
      *     a frame. (not null, alias created)
+     * @param changed the lights whose shadows have changed in this frame, updated at the same
+     *     time (not null, alias created)
      */
-    public LampShadowMaps(FrameTexture map, Map<Light, float[]> records) {
+    public LampShadowMaps(FrameTexture map, Map<Light, float[]> records, Set<Light> changed) {
         this.map = Objects.requireNonNull(map, "map");
         this.records = Objects.requireNonNull(records, "records");
+        this.changed = Objects.requireNonNull(changed, "changed");
     }
 
     /**
@@ -81,6 +86,18 @@ public final class LampShadowMaps {
      */
     public float[] getRecord(Light light) {
         return records.get(light);
+    }
+
+    /**
+     * Tests whether the shadows of a light look different than in the last frame, because the
+     * light or an object in it has changed. Techniques that reuse earlier frames need this.
+     * Animated objects count as changed in every frame, a new resolution does not count.
+     *
+     * @param light the light (not null)
+     * @return true if the shadows have changed
+     */
+    public boolean isChanged(Light light) {
+        return changed.contains(light);
     }
 
     /**
