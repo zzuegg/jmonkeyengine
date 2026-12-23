@@ -382,6 +382,55 @@ public class TestGpuParticleSimulation {
     }
 
     @Test
+    public void collidesWhenOtherViewsDrawTheSceneFirst() throws Exception {
+        run(world -> {
+            Geometry floor = new Geometry("floor", new Box(5f, 0.5f, 5f));
+            floor.setLocalTranslation(0f, -1.5f, 0f); // top at -1
+            floor.setMaterial(new Material(world.assets, "Common/MatDefs/Misc/Unshaded.j3md"));
+            world.root.attachChild(floor);
+            FilterPostProcessor processor = new FilterPostProcessor(world.assets);
+            processor.addFilter(new TranslucentBucketFilter(true));
+            world.viewPort.addProcessor(processor);
+
+            // like the reflection of a water surface, without depth for particles
+            ViewPort mirror = new ViewPort("mirror", world.camera.clone());
+            FrameBuffer mirrorTarget = new FrameBuffer(SIZE, SIZE, 1);
+            mirrorTarget.setDepthTarget(FrameBuffer.FrameBufferTarget.newTarget(Image.Format.Depth24));
+            mirrorTarget.addColorTarget(FrameBuffer.FrameBufferTarget.newTarget(Image.Format.RGBA8));
+            mirror.setOutputFrameBuffer(mirrorTarget);
+            mirror.setClearFlags(true, true, true);
+            mirror.attachScene(world.root);
+
+            GpuParticleEmitter emitter = world.emitter(500);
+            emitter.setShape(new EmitterBoxShape(new Vector3f(-2f, 0f, -2f), new Vector3f(2f, 1f, 2f)));
+            emitter.setGravity(new Vector3f(0f, 9.81f, 0f));
+            emitter.setCollisionEnabled(true);
+            emitter.setCollisionResponse(0.05f, 0.4f, 0.5f, 0f);
+            emitter.emitParticles(500);
+            world.camera.setLocation(new Vector3f(0f, 3f, 8f));
+            world.camera.lookAt(new Vector3f(0f, -1f, 0f), Vector3f.UNIT_Y);
+            for (int i = 0; i < 180; i++) {
+                world.root.updateLogicalState(1f / 60f);
+                world.root.updateGeometricState();
+                world.manager.renderViewPort(mirror, 1f / 60f);
+                world.manager.renderViewPort(world.viewPort, 1f / 60f);
+            }
+            for (float[] p : world.read(emitter)) {
+                assertEquals(-0.95f, p[1], 0.02f, "height above the floor");
+                assertEquals(3f, p[3], 0.05f, "age");
+            }
+
+            // without the main view, the other one lets time pass
+            for (int i = 0; i < 60; i++) {
+                world.root.updateLogicalState(1f / 60f);
+                world.root.updateGeometricState();
+                world.manager.renderViewPort(mirror, 1f / 60f);
+            }
+            assertEquals(4f, world.read(emitter)[0][3], 0.05f, "age");
+        });
+    }
+
+    @Test
     public void leavesTheRestOfTheSceneAlone() throws Exception {
         run(world -> {
             Geometry box = new Geometry("box", new Box(2f, 2f, 2f));
