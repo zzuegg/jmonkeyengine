@@ -50,6 +50,9 @@ import java.util.Map;
 import java.util.TimeZone;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.function.UnaryOperator;
 
 /**
@@ -59,8 +62,15 @@ final class TestRelay implements AutoCloseable {
 
     /** Every event that players have sent, in their order. */
     final List<Map<String, Object>> received = new CopyOnWriteArrayList<>();
-    /** How long each message waits, in milliseconds. */
+    /** How long each message takes, in milliseconds. The next one of the same player waits so long. */
     volatile int delay;
+    /** How long each message is on its way, in milliseconds. */
+    volatile int latency;
+    private final ScheduledExecutorService way = Executors.newSingleThreadScheduledExecutor(task -> {
+        Thread thread = new Thread(task, "Test relay");
+        thread.setDaemon(true);
+        return thread;
+    });
     /** Why events are refused, or null. */
     volatile String refusal;
     /** Why nobody may ask for events, or null. */
@@ -231,7 +241,15 @@ final class TestRelay implements AutoCloseable {
                     }
                     if (opcode == 1) {
                         Thread.sleep(delay);
-                        handle(Json.list(Json.parse(new String(data, StandardCharsets.UTF_8))));
+                        List<Object> message = Json.list(Json.parse(new String(data, StandardCharsets.UTF_8)));
+                        if (latency == 0) {
+                            handle(message);
+                        } else {
+                            way.schedule(() -> {
+                                handle(message);
+                                return null;
+                            }, latency, TimeUnit.MILLISECONDS);
+                        }
                     }
                 }
             } finally {

@@ -58,6 +58,9 @@ public class JoinException extends Exception {
         /** The host is there, but the routers let no direct connection through. */
         UNREACHABLE,
 
+        /** The host is alone and tries to join somebody else right now. A moment later it may work. */
+        BUSY,
+
         /** The host or its server refused the player. */
         REFUSED,
 

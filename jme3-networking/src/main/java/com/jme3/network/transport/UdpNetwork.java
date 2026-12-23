@@ -158,6 +158,38 @@ public final class UdpNetwork {
     }
 
     /**
+     * Refuses new clients for a while, but only if there is none, not even one
+     * that is still connecting. So a player who hosts and is alone can look for
+     * another game, without somebody joining in the same moment.
+     *
+     * @param server a server of this class
+     * @return true if the server is paused, false if there are clients or it
+     * isn't running
+     */
+    public static boolean pause(Server server) {
+        return transport(server).pause();
+    }
+
+    /**
+     * Accepts clients again after {@link #pause}.
+     *
+     * @param server a server of this class
+     */
+    public static void resume(Server server) {
+        transport(server).resume();
+    }
+
+    /**
+     * Returns whether a server refuses all clients because of {@link #pause}.
+     *
+     * @param server a server of this class
+     * @return true if it is paused
+     */
+    public static boolean isPaused(Server server) {
+        return transport(server).isPaused();
+    }
+
+    /**
      * Closes the connection of a client, even if the client was never started.
      *
      * @param client a client of this class

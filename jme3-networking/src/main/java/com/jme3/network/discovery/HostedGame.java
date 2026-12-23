@@ -113,6 +113,8 @@ public final class HostedGame implements AutoCloseable {
     };
 
     private volatile GameInfo info;
+    /** Set while others can find it with {@link QuickMatch}. */
+    private volatile QuickMatch.Mark mark;
     private volatile GameCode code;
     private volatile boolean closed;
     private volatile String problem;
@@ -136,6 +138,7 @@ public final class HostedGame implements AutoCloseable {
     /** What each searching player gets, because signing takes a while. */
     private final Map<String, NostrEvent> localAnswers = new HashMap<>();
     private GameInfo localInfo;
+    private QuickMatch.Mark localMark;
     /** How many answers were signed for each computer lately. */
     private final Map<InetAddress, Integer> signatures = new HashMap<>();
     private long signaturesSince = System.nanoTime();
@@ -151,12 +154,13 @@ public final class HostedGame implements AutoCloseable {
     }
 
     HostedGame(GameDirectory directory, DirectorySettings settings, Server server, GameInfo info,
-            Visibility visibility, Nostr nostr, ScheduledExecutorService executor) {
+            Visibility visibility, QuickMatch.Mark mark, Nostr nostr, ScheduledExecutorService executor) {
         this.directory = directory;
         this.settings = settings;
         this.server = server;
         this.info = info;
         this.visibility = visibility;
+        this.mark = mark;
         this.nostr = nostr;
         this.executor = executor;
         this.channel = UdpNetwork.getSideChannel(server);
@@ -335,6 +339,30 @@ public final class HostedGame implements AutoCloseable {
         }
     }
 
+    void setMark(QuickMatch.Mark mark) {
+        this.mark = mark;
+        if (publicAddress != null) {
+            publishSoon();
+        }
+    }
+
+    /** Returns true while a player that was told the address may still connect. */
+    boolean isExpectingPlayers() {
+        long now = System.nanoTime();
+        synchronized (opening) {
+            opening.values().removeIf(way -> way.until - now < 0);
+            return !opening.isEmpty();
+        }
+    }
+
+    private static Map<String, Object> describe(GameInfo info, QuickMatch.Mark mark) {
+        Map<String, Object> map = info.toMap();
+        if (mark != null) {
+            mark.write(map);
+        }
+        return map;
+    }
+
     /**
      * Returns whether players on the internet can find the game right now. Not
      * used for {@link Visibility#LOCAL}.
@@ -399,7 +427,7 @@ public final class HostedGame implements AutoCloseable {
         // Before, the time may be wrong. This is called again when there is a connection.
         if (!closed && nostr.isConnected()) {
             lastPublish = System.nanoTime() / 1_000_000;
-            publish(info.toMap());
+            publish(describe(info, mark));
         }
     }
 
@@ -443,6 +471,8 @@ public final class HostedGame implements AutoCloseable {
         }
         if (info.isFull()) {
             answer.put("refused", "full");
+        } else if (UdpNetwork.isPaused(server)) {
+            answer.put("refused", "busy");
         } else {
             List<Object> texts = Json.list(offer.get("addresses"));
             Set<InetSocketAddress> addresses = publicAddress.choose(texts, false);
@@ -560,9 +590,11 @@ public final class HostedGame implements AutoCloseable {
     /** Only called by the thread for the local network. */
     private NostrEvent createLocalAnswer(String nonce, InetAddress source) {
         GameInfo current = info;
-        if (current != localInfo || localAnswers.size() > MAX_LOCAL_ANSWERS) {
+        QuickMatch.Mark currentMark = mark;
+        if (current != localInfo || currentMark != localMark || localAnswers.size() > MAX_LOCAL_ANSWERS) {
             localAnswers.clear();
             localInfo = current;
+            localMark = currentMark;
         }
         long now = System.nanoTime();
         if (now - signaturesSince > 10_000_000_000L) {
@@ -573,16 +605,16 @@ public final class HostedGame implements AutoCloseable {
         if (!localAnswers.containsKey(nonce) && signatures.merge(source, 1, Integer::sum) > MAX_SIGNATURES) {
             return null;
         }
-        return localAnswers.computeIfAbsent(nonce, value -> signLocalAnswer(value, current));
+        return localAnswers.computeIfAbsent(nonce, value -> signLocalAnswer(value, describe(current, currentMark)));
     }
 
-    private NostrEvent signLocalAnswer(String nonce, GameInfo current) {
+    private NostrEvent signLocalAnswer(String nonce, Map<String, Object> description) {
         Map<String, Object> content = new LinkedHashMap<>();
         // proves that the answer isn't an old one
         content.put("nonce", nonce);
         content.put("port", port);
         content.put("key", serverKey);
-        content.put("info", current.toMap());
+        content.put("info", description);
         // signed, and for a private game encrypted, so that nobody nearby can pretend to be the host
         String text = Json.write(content);
         return NostrEvent.create(key, System.currentTimeMillis() / 1000, GameDirectory.LOCAL_ANSWER,
