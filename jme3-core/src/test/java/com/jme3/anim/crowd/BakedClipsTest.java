@@ -80,7 +80,7 @@ public class BakedClipsTest {
     /**
      * Two clips that start and end with the same pose.
      */
-    static Node createModel() {
+    public static Node createModel() {
         Node model = CrowdNodeTest.createCharacter();
         Armature armature = model.getControl(SkinningControl.class).getArmature();
         AnimComposer composer = model.getControl(AnimComposer.class);

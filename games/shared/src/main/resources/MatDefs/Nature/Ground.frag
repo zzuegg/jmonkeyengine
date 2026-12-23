@@ -90,10 +90,11 @@ void main(){
         vec3 sky = SceneLight_getSky(surface);
 
         if(g_IsFirstLightPass){
-            #if defined(GLOW_BELOW) && !defined(GLOBAL_ILLUMINATION)
+            #ifdef GLOW_BELOW
                 // Walls and undersides see the lava, the ground next to it only its shine in the air
                 float seen = clamp(0.62 - 0.55 * surface.normal.y, 0.0, 1.0);
-                lamps += surface.albedo * m_GlowBelow.rgb * seen * surface.ao * exp(-max(p.y - m_GlowHeight.x, 0.0) / m_GlowHeight.y);
+                lamps += surface.albedo * m_GlowBelow.rgb * seen * surface.ao * (1.0 - sceneBounced)
+                        * exp(-max(p.y - m_GlowHeight.x, 0.0) / m_GlowHeight.y);
             #endif
         }
         gl_FragColor = SceneLight_finish(surface.directLightContribution, sky, lamps);

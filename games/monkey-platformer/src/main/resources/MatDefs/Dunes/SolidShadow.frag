@@ -12,6 +12,12 @@ uniform float g_Time;
 varying vec3 place;
 varying vec2 uv;
 
+#ifdef SCENE_SURFACE
+    varying vec3 toCamera;
+#else
+    const vec3 toCamera = vec3(0.0, 1.0, 0.0);
+#endif
+
 void main(){
     float rim = uv.x;
     float breath = 0.88 + 0.12 * sin(g_Time * 1.7 + place.x * 0.35 + place.z * 0.27);
@@ -36,5 +42,5 @@ void main(){
         color += m_Dusk.rgb * (0.40 * rim * rim + 0.0) * breath;
         color += mix(m_Dusk.rgb, m_Afterglow.rgb, 0.5) * smoothstep(0.80, 1.0, rim) * 1.15 * breath;
     }
-    SceneSurface_writeGlow(color);  // the sun's own shadows must not darken it
+    SceneSurface_writeGlow(color, toCamera);  // the sun's own shadows must not darken it
 }

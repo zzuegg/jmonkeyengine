@@ -17,6 +17,8 @@ MaterialDef Lava {
         Texture2D SunShadowMap -LINEAR
         // Always on. Tells the shader that the technique GBuffer uses it
         Boolean SceneSurface : true
+        // Not read by the shader. Tells bounced light that this glows, so that small ones are not left out
+        Color Emissive : 1.0 1.0 1.0 1.0
     }
 
     Technique {

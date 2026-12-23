@@ -24,14 +24,16 @@ public final class CoarseShapes {
 
     /** Meshes with fewer triangles stay as they are. */
     private static final int ENOUGH = 600;
-    /** A mesh with more separate parts than this is made of leaves, and loses some of them. */
-    private static final int MANY_PARTS = 40;
+    /** The material definition of leaves. Their meshes lose some of them. */
+    private static final String LEAVES = "Foliage";
     /** At least one of so many leaves stays, so that a crown still looks closed. */
     private static final int THINNEST = 5;
     /** How many cells the longest side of a solid mesh is divided into. */
     private static final int CELLS = 40;
     /** The same for the coarsest level, in which a crown is a rough ball. */
     private static final int FEW_CELLS = 7;
+    /** Normals with a smaller dot product belong to two sides of a wall. The faces of a box corner stay together. */
+    private static final float OTHER_SIDE = -0.3f;
 
     private CoarseShapes() {
     }
@@ -40,12 +42,13 @@ public final class CoarseShapes {
     public static void add(Spatial scene) {
         scene.depthFirstTraversal(spatial -> {
             if (spatial instanceof Geometry geometry && geometry.getMesh() != null) {
-                add(geometry.getMesh());
+                add(geometry.getMesh(), geometry.getMaterial() != null
+                        && LEAVES.equals(geometry.getMaterial().getMaterialDef().getName()));
             }
         });
     }
 
-    private static void add(Mesh mesh) {
+    private static void add(Mesh mesh, boolean leaves) {
         if (mesh.getMode() != Mesh.Mode.Triangles || mesh.getNumLodLevels() > 0 || mesh.getTriangleCount() <= ENOUGH
                 || mesh.getBuffer(Type.Index) == null || mesh.isAnimated() || mesh.hasMorphTargets()) {
             return;
@@ -55,15 +58,13 @@ public final class CoarseShapes {
         for (int i = 0; i < full.length; i++) {
             full[i] = indices.get(i);
         }
-        int[] parts = findParts(full, mesh.getVertexCount());
-        int partCount = 0;
-        for (int i = 0; i < parts.length; i++) {
-            partCount = Math.max(partCount, parts[i] + 1);
-        }
-        int[] coarse = partCount > MANY_PARTS
-                ? thinOut(full, parts, Math.min(THINNEST, full.length / 3 / ENOUGH + 1))
-                : join(full, mesh.getFloatBuffer(Type.Position), mesh.getVertexCount(), CELLS);
-        int[] coarsest = join(full, mesh.getFloatBuffer(Type.Position), mesh.getVertexCount(), FEW_CELLS);
+        FloatBuffer positions = mesh.getFloatBuffer(Type.Position);
+        // Leaves have no inside.
+        FloatBuffer normals = leaves ? null : mesh.getFloatBuffer(Type.Normal);
+        int[] coarse = leaves
+                ? thinOut(full, findParts(full, mesh.getVertexCount()), Math.min(THINNEST, full.length / 3 / ENOUGH + 1))
+                : join(full, positions, normals, mesh.getVertexCount(), CELLS);
+        int[] coarsest = join(full, positions, normals, mesh.getVertexCount(), FEW_CELLS);
         List<VertexBuffer> levels = new ArrayList<>(List.of(mesh.getBuffer(Type.Index)));
         int size = full.length;
         for (int[] level : List.of(coarse, coarsest)) {
@@ -131,8 +132,13 @@ public final class CoarseShapes {
         return Arrays.copyOf(result, size);
     }
 
-    /** Joins all vertices in a cell of a grid, and leaves out triangles that vanish or cover others. */
-    static int[] join(int[] indices, FloatBuffer positions, int vertexCount, int cells) {
+    /**
+     * Joins the vertices in each cell of a grid, and leaves out triangles that vanish or cover others. The two sides of
+     * a thin wall stay apart.
+     *
+     * @param normals tell the sides apart, or null if there are none
+     */
+    static int[] join(int[] indices, FloatBuffer positions, FloatBuffer normals, int vertexCount, int cells) {
         float[] min = {Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE};
         float[] max = {-Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
         for (int i = 0; i < vertexCount * 3; i++) {
@@ -143,15 +149,14 @@ public final class CoarseShapes {
         if (!(cell > 0f)) {
             return indices;
         }
-        Map<Integer, Integer> first = new HashMap<>();
+        Map<Integer, List<Integer>> kept = new HashMap<>();
         int[] joined = new int[vertexCount];
         for (int i = 0; i < vertexCount; i++) {
             int key = 0;
             for (int k = 0; k < 3; k++) {
                 key = key * (cells + 1) + (int) ((positions.get(i * 3 + k) - min[k]) / cell);
             }
-            Integer other = first.putIfAbsent(key, i);
-            joined[i] = other == null ? i : other;
+            joined[i] = findSameSide(kept.computeIfAbsent(key, k -> new ArrayList<>(1)), i, normals);
         }
         Set<List<Integer>> known = new HashSet<>();
         int[] result = new int[indices.length];
@@ -169,5 +174,21 @@ public final class CoarseShapes {
             }
         }
         return Arrays.copyOf(result, size);
+    }
+
+    /** Returns a vertex that was kept in the same cell and does not look the other way, or else keeps this one. */
+    private static int findSameSide(List<Integer> kept, int vertex, FloatBuffer normals) {
+        for (int other : kept) {
+            if (normals == null || dot(normals, vertex, other) > OTHER_SIDE) {
+                return other;
+            }
+        }
+        kept.add(vertex);
+        return vertex;
+    }
+
+    private static float dot(FloatBuffer vectors, int a, int b) {
+        return vectors.get(a * 3) * vectors.get(b * 3) + vectors.get(a * 3 + 1) * vectors.get(b * 3 + 1)
+                + vectors.get(a * 3 + 2) * vectors.get(b * 3 + 2);
     }
 }

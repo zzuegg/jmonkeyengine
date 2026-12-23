@@ -39,6 +39,8 @@ MaterialDef Solid Shadow {
 
         WorldParameters {
             WorldViewProjectionMatrix
+            WorldMatrix
+            CameraPosition
             Time
         }
 

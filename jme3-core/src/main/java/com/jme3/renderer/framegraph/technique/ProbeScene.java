@@ -308,12 +308,20 @@ final class ProbeScene {
         } else if (isInstanced) {
             instanced.add(item);
         }
+        if (item.instances != null && item.instances.isEmpty()) {
+            // Such as those of a crowd, which are not known one by one.
+            item.partRadius = item.radius;
+        }
         boolean isSmall = item.partRadius < smallestObject && !isGlowing(item.material)
                 || filter != null && !filter.test(geometry);
         boolean isSwitched = !isNew && isSmall != item.small;
         sortNeeded |= isSwitched;
         // One that has just become small has to be reported once more.
         item.small = isSmall && !isSwitched;
+        if (isSwitched) {
+            // The shadows of the sun have to be drawn again too.
+            item.state = nextState++;
+        }
         if (isOther || isSwitched) {
             report(item, isNew);
         } else if (isInstanced && !hasSkin) {
@@ -399,7 +407,7 @@ final class ProbeScene {
             }
             item.nextInstance = 0;
             item.instancePass++;
-            item.partRadius = item.nextPartRadius;
+            item.partRadius = item.instances.isEmpty() ? item.radius : item.nextPartRadius;
             item.nextPartRadius = 0f;
         }
         if (isChanged && !isNew) {
@@ -451,7 +459,7 @@ final class ProbeScene {
         return isChanged;
     }
 
-    private static float getRadius(BoundingVolume bound) {
+    static float getRadius(BoundingVolume bound) {
         if (bound instanceof BoundingBox) {
             BoundingBox box = (BoundingBox) bound;
             return FastMath.sqrt(box.getXExtent() * box.getXExtent() + box.getYExtent() * box.getYExtent()

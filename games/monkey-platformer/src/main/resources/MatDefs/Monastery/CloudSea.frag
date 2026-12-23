@@ -55,9 +55,9 @@ void main(){
             float sunlight = SunShadows_getLight(wPosition - m_SunShadowData[9].xyz, vec3(0.0, 1.0, 0.0), 0.0);
             color *= 1.0 - DEEPEST_SHADOW * (1.0 - open) * (1.0 - sunlight);
         }
-        SceneSurface_writeGlow(color);
+        SceneSurface_writeGlow(color, vec3(0.0, 1.0, 0.0));
     #elif defined(SCENE_SURFACE)
-        SceneSurface_writeGlow(color);
+        SceneSurface_writeGlow(color, vec3(0.0, 1.0, 0.0));
     #else
         // The shadow filter reads the alpha: 0.9 is light from everywhere only.
         gl_FragColor = vec4(color, 0.9 * (1.0 - DEEPEST_SHADOW * (1.0 - open)));

@@ -19,8 +19,8 @@
 #ifdef SCENE_SURFACE
     #import "Common/ShaderLib/GBuffer.glsllib"
 
-    void SceneSurface_writeGlow(vec3 color){
-        GBufferSurface result = GBuffer_newSurface(vec3(0.0, 1.0, 0.0));
+    void SceneSurface_writeGlow(vec3 color, vec3 normal){
+        GBufferSurface result = GBuffer_newSurface(normalize(normal));
         result.baseColor = vec3(0.0);
         result.emission = color;
         GBuffer_write(result);
@@ -38,8 +38,13 @@
         }
     #endif
 #else
-    /** For opaque unlit materials, whose color is light of their own. Also works in their normal shader. */
-    void SceneSurface_writeGlow(vec3 color){
+    /**
+     * For opaque unlit materials, whose color is light of their own. Also works in their normal shader.
+     *
+     * @param normal the front of the surface, because its back does not glow and tells that a probe is inside of
+     *     something; the direction to the camera if it glows to all sides
+     */
+    void SceneSurface_writeGlow(vec3 color, vec3 normal){
         gl_FragColor = vec4(color, AMBIENT_SHARE_GLOW);
     }
 #endif

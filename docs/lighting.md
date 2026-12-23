@@ -167,7 +167,7 @@ Walls should be at least a fifth as thick as the distance between probes (`setSp
 
 Large scenes with many plants and props take long until their light is complete. `setSmallestObject` leaves small objects
 out: they are lit, but reflect nothing. `setFilter` does the same for objects of your choice. Meshes with levels of detail
-are drawn with a coarse one.
+are drawn with a coarse one, as long as its triangles are smaller than the distance between probes.
 
 ### Skin, wax and leaves
 

@@ -43,15 +43,13 @@ uniform int g_LightCount;
 uniform bool g_IsFirstLightPass;
 
 // How far the color of shade goes from that of the sky to that of the sunlit surface; its brightness stays
-#ifdef GLOBAL_ILLUMINATION
-    // the light that comes from there is known
-    #define SHADE_WARMTH 0.0
-#else
-    #define SHADE_WARMTH 0.6
-#endif
+#define SHADE_WARMTH 0.6
 
 // How much of the sun reaches this pixel, set by SceneLight_add
 float sceneSunlight = 1.0;
+
+// How much the light from other surfaces is known here, set by SceneLight_getSky. The rest has to be guessed.
+float sceneBounced = 0.0;
 
 /**
  * Adds all lights. That of the sun ends up in surface.directLightContribution, as if nothing were in its way.
@@ -109,7 +107,7 @@ vec3 SceneLight_add(inout PBRSurface surface){
 vec3 SceneLight_getSky(inout PBRSurface surface){
     if(!g_IsFirstLightPass) return vec3(0.0);
     #ifdef GLOBAL_ILLUMINATION
-        BouncedLight_computeContribution(surface);
+        sceneBounced = BouncedLight_computeContribution(surface);
     #else
         PBRLightingUtils_computeProbesContribution(surface);
     #endif
@@ -129,7 +127,7 @@ vec4 SceneLight_finish(vec3 sun, vec3 sky, vec3 lamps){
         // Sunlit ground lights up the shade around it. Without that, shade has only the blue of the sky.
         vec3 open = sun + sky;
         vec3 bounced = open * dot(sky, weights) / max(dot(open, weights), 0.00001);
-        vec3 color = sun * sceneSunlight + mix(sky, bounced, SHADE_WARMTH * (1.0 - sceneSunlight)) + lamps;
+        vec3 color = sun * sceneSunlight + mix(sky, bounced, SHADE_WARMTH * (1.0 - sceneBounced) * (1.0 - sceneSunlight)) + lamps;
         // An alpha of 1 means that the material does not know its share.
         float share = clamp(dot(sky, weights) / max(dot(color, weights), 0.00001), 0.0, 0.98);
         // the engine multiplies the light of further passes with their alpha

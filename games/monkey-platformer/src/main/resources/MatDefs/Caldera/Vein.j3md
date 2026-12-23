@@ -35,6 +35,8 @@ MaterialDef Vein {
 
         WorldParameters {
             WorldViewProjectionMatrix
+            WorldMatrix
+            CameraPosition
             ViewProjectionMatrix
             ViewMatrix
         }

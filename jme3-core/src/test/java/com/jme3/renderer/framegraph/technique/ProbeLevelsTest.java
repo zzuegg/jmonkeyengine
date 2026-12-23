@@ -33,8 +33,11 @@ package com.jme3.renderer.framegraph.technique;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.jme3.anim.crowd.BakedClipsTest;
+import com.jme3.anim.crowd.CrowdNode;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.PointLight;
@@ -49,6 +52,7 @@ import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
 import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.instancing.InstancedNode;
+import com.jme3.scene.mesh.IndexBuffer;
 import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Sphere;
 import com.jme3.system.TestUtil;
@@ -456,9 +460,12 @@ class ProbeLevelsTest {
         assertFalse(scene.changes.isEmpty());
         findReflecting();
         assertEquals(List.of(), scene.changes);
+        long state = scene.state;
         lantern.getMaterial().setColor("Emissive", ColorRGBA.Black);
         assertEquals(Set.of(large), findReflecting());
         assertFalse(scene.changes.isEmpty());
+        // Or else the shadows of the sun keep showing it.
+        assertNotEquals(state, scene.state);
         scene.smallestObject = 0f;
         assertEquals(Set.of(large, small, lantern), findReflecting());
         assertFalse(scene.changes.isEmpty());
@@ -513,21 +520,50 @@ class ProbeLevelsTest {
     }
 
     @Test
+    void crowdsReflectLight() {
+        CrowdNode crowd = new CrowdNode("Crowd");
+        root.attachChild(crowd);
+        assertTrue(crowd.addCharacter(BakedClipsTest.createModel()));
+        root.updateLogicalState(0.1f);
+        root.updateGeometricState();
+        root.updateLogicalState(0.1f);
+        for (int i = 0; i < 3; i++) {
+            assertEquals(1, findReflecting().size());
+            ProbeScene.Item item = scene.items.get(0);
+            assertTrue(item.partRadius > 0f);
+            assertEquals(item.radius, item.partRadius);
+        }
+    }
+
+    @Test
     void objectsThatLookSmallAreDrawnWithLessDetail() {
+        RasterProbeSource source = new RasterProbeSource();
         Mesh mesh = new Sphere(40, 40, 1f);
-        assertEquals(-1, RasterProbeSource.findLevel(mesh, 1000f));
-        VertexBuffer coarse = new VertexBuffer(VertexBuffer.Type.Index);
-        coarse.setupData(VertexBuffer.Usage.Static, 3, VertexBuffer.Format.UnsignedShort,
-                BufferUtils.createShortBuffer(new short[60 * 3]));
-        mesh.setLodLevels(new VertexBuffer[]{mesh.getBuffer(VertexBuffer.Type.Index), coarse});
         Geometry geometry = add(0f, 0f, 0f, 1f);
         geometry.setMesh(mesh);
         findReflecting();
         ProbeScene.Item item = scene.items.get(0);
-        float close = RasterProbeSource.countPixels(item, new Vector3f(0.5f, 0f, 0f));
-        float far = RasterProbeSource.countPixels(item, new Vector3f(20f, 0f, 0f));
-        assertEquals(RasterProbeSource.FACE_SIZE * RasterProbeSource.FACE_SIZE, close);
-        assertEquals(0, RasterProbeSource.findLevel(mesh, close));
-        assertEquals(1, RasterProbeSource.findLevel(mesh, far));
+        Vector3f near = new Vector3f(2.1f, 0f, 0f);
+        Vector3f far = new Vector3f(20f, 0f, 0f);
+        assertEquals(-1, source.findLevel(item, far, 1f));
+
+        // Every 40th triangle; their edges are about 0.1 long.
+        IndexBuffer all = mesh.getIndexBuffer();
+        short[] some = new short[all.size() / 40 / 3 * 3];
+        for (int i = 0; i < some.length; i++) {
+            some[i] = (short) all.get(i / 3 * 120 + i % 3);
+        }
+        VertexBuffer coarse = new VertexBuffer(VertexBuffer.Type.Index);
+        coarse.setupData(VertexBuffer.Usage.Static, 3, VertexBuffer.Format.UnsignedShort,
+                BufferUtils.createShortBuffer(some));
+        mesh.setLodLevels(new VertexBuffer[]{mesh.getBuffer(VertexBuffer.Type.Index), coarse});
+        assertEquals(1, source.findLevel(item, far, 1f));
+        assertEquals(0, source.findLevel(item, near, 1f), "too few triangles for the pixels");
+        assertEquals(0, source.findLevel(item, new Vector3f(1.5f, 0f, 0f), 1f), "close to its bounds");
+        assertEquals(0, source.findLevel(item, far, 0.01f), "triangles larger than the distance between probes");
+        assertEquals(0, source.findLevel(item, far, 0f), "a lamp");
+        geometry.setLocalScale(20f);
+        findReflecting();
+        assertEquals(0, source.findLevel(item, new Vector3f(400f, 0f, 0f), 1f), "large because of its scale");
     }
 }

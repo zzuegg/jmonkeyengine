@@ -37,5 +37,5 @@ void main(){
     vec3 color = m_Color.rgb * (0.82 + 0.30 * soft);
     color = mix(color, m_Veins.rgb, v * m_Contrast);
     color = mix(color, m_Veins.rgb, rim * 0.35);
-    SceneSurface_writeGlow(color * m_Tint.rgb);
+    SceneSurface_writeGlow(color * m_Tint.rgb, n);
 }

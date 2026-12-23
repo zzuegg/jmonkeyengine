@@ -3,6 +3,8 @@ package org.jmonkeyengine.games.shared.world;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.jme3.asset.DesktopAssetManager;
+import com.jme3.material.Material;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
@@ -46,8 +48,46 @@ class CoarseShapesTest {
         Mesh crown = new Mesh();
         crown.setBuffer(Type.Position, 3, BufferUtils.createFloatBuffer(corners));
         crown.setBuffer(Type.Index, 3, BufferUtils.createIntBuffer(indices));
-        CoarseShapes.add(new Geometry("Crown", crown));
+        Geometry geometry = new Geometry("Crown", crown);
+        geometry.setMaterial(new Material(new DesktopAssetManager(true), "MatDefs/Nature/Foliage.j3md"));
+        CoarseShapes.add(geometry);
         assertEquals(500, crown.getTriangleCount(1));
+    }
+
+    @Test
+    void thinWallsKeepBothSidesAndHardEdgesAreNoLeaves() {
+        // A wall of many separate quads, 20 wide and 0.05 thick
+        int size = 40;
+        Vector3f[] corners = new Vector3f[size * size * 8];
+        Vector3f[] normals = new Vector3f[corners.length];
+        int[] indices = new int[size * size * 12];
+        for (int i = 0; i < size * size * 2; i++) {
+            int side = i % 2;
+            int quad = i / 2;
+            for (int k = 0; k < 4; k++) {
+                corners[i * 4 + k] = new Vector3f((quad % size + k % 2) * 0.5f, (quad / size + k / 2) * 0.5f, side * 0.05f);
+                normals[i * 4 + k] = new Vector3f(0f, 0f, side * 2 - 1);
+            }
+            int[] order = side == 1 ? new int[]{0, 1, 2, 2, 1, 3} : new int[]{0, 2, 1, 2, 3, 1};
+            for (int k = 0; k < 6; k++) {
+                indices[i * 6 + k] = i * 4 + order[k];
+            }
+        }
+        Mesh wall = new Mesh();
+        wall.setBuffer(Type.Position, 3, BufferUtils.createFloatBuffer(corners));
+        wall.setBuffer(Type.Normal, 3, BufferUtils.createFloatBuffer(normals));
+        wall.setBuffer(Type.Index, 3, BufferUtils.createIntBuffer(indices));
+        CoarseShapes.add(new Geometry("Wall", wall));
+        int last = wall.getNumLodLevels() - 1;
+        assertTrue(last > 0);
+        float[] areas = new float[2];
+        IntBuffer kept = (IntBuffer) wall.getLodLevel(last).getData();
+        for (int i = 0; i < kept.limit(); i += 3) {
+            Vector3f a = corners[kept.get(i)];
+            Vector3f cross = corners[kept.get(i + 1)].subtract(a).cross(corners[kept.get(i + 2)].subtract(a));
+            areas[cross.z > 0f ? 1 : 0] += Math.abs(cross.z) / 2f;
+        }
+        assertTrue(areas[0] > 280f && areas[1] > 280f, "of 400 each: " + areas[0] + ", " + areas[1]);
     }
 
     @Test
