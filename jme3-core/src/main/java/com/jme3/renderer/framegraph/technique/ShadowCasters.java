@@ -68,6 +68,8 @@ final class ShadowCasters {
     private final CasterHistory history = new CasterHistory(1);
     private ShadowCascades cascades;
     private boolean findStill;
+    /** Receives all objects too, or null. */
+    private SunShadowTiles tiles;
     private RenderManager renderManager;
     private ViewPort viewPort;
     // The bounds of the object that is being looked at, in the space of the light.
@@ -89,8 +91,11 @@ final class ShadowCasters {
      * Collects the objects of a view port.
      *
      * @param findStill true to separate objects that do not change
+     * @param tiles receives all objects too, or null
      */
-    void update(ViewPort viewPort, RenderManager renderManager, ShadowCascades cascades, boolean findStill) {
+    void update(ViewPort viewPort, RenderManager renderManager, ShadowCascades cascades, boolean findStill,
+            SunShadowTiles tiles) {
+        this.tiles = tiles;
         this.viewPort = viewPort;
         this.renderManager = renderManager;
         this.cascades = cascades;
@@ -102,12 +107,13 @@ final class ShadowCasters {
         for (int i = 0; i < scenes.size(); i++) {
             collect(scenes.get(i));
         }
-        if (findStill) {
+        if (findStill || tiles != null) {
             history.endFrame();
         } else {
             history.clear();
         }
         this.viewPort = null;
+        this.tiles = null;
     }
 
     /**
@@ -157,20 +163,29 @@ final class ShadowCasters {
         CasterHistory.Entry entry = null;
         for (int i = 0; i < cascades.count; i++) {
             // Something smaller than half a texel only causes flicker.
-            if (bounded && (!touches(i) || Math.max(extentX, extentY) < cascades.texelSize[i] * 0.25)) {
+            boolean casts = !bounded || touches(i) && Math.max(extentX, extentY) >= cascades.texelSize[i] * 0.25;
+            if (!casts && tiles == null) {
                 continue;
             }
             if (!used) {
                 used = true;
                 CasterHistory.updateDeformation(geometry, renderManager, viewPort);
-                if (findStill) {
+                if (findStill || tiles != null) {
                     entry = history.update(geometry);
                 }
                 if (bounded) {
                     nearest = Math.min(nearest, z - extentZ);
                 }
+                if (tiles != null) {
+                    tiles.addCaster(geometry, x, y, bounded ? extentX : Double.POSITIVE_INFINITY,
+                            bounded ? extentY : Double.POSITIVE_INFINITY,
+                            entry == null ? history.createState() : entry.state);
+                }
             }
-            if (entry != null && entry.stillFrames >= STILL_FRAMES) {
+            if (!casts) {
+                continue;
+            }
+            if (findStill && entry != null && entry.stillFrames >= STILL_FRAMES) {
                 still[i].add(geometry);
                 stillState[i] += CasterHistory.scramble(entry.state);
             } else {

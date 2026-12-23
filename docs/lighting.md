@@ -123,6 +123,21 @@ Where the map of a lamp is much too coarse, the parts of it that the screen show
 of a large lamp stays sharp close to the camera. That costs some time per pixel, and `setTiled(false)` turns it off.
 Small lamps and lamps that move all the time only have the coarser maps.
 
+### Shadows of the sun across a landscape
+
+<!-- given: FrameGraph graph, DirectionalLight sun -->
+```java
+CascadedSunShadows shadows = new CascadedSunShadows(sun);
+shadows.setDistance(1000f);
+shadows.setTiled(true);
+graph.setTechnique(RenderSlots.SHADOWS, shadows);
+```
+
+The further shadows reach, the blurrier they get close to the camera. `setTiled(true)` renders finer parts of the maps
+where the screen shows something. It is meant for a sun that stands still or moves in steps that are more than a second
+apart. While the sun moves all the time, you get the same shadows as without it. It needs `DeferredLighting` and 64 MB
+more memory for each view port.
+
 ### Lights with a size
 
 An `AreaLight` is a rectangle, a disk, a ball or a tube. Its reflections have its shape, and light near it is soft. Use it

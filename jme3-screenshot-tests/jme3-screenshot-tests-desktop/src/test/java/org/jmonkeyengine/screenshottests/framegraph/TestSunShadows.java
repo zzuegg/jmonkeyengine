@@ -102,6 +102,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 class TestSunShadows {
     private static final int WIDTH = 640;
     private static final int HEIGHT = 360;
+    /** After this many frames all finer parts of the maps are there. */
+    private static final int SETTLE = 50;
     private static final String PHONG = "Common/MatDefs/Light/Lighting.j3md";
     private static final String PBR = "Common/MatDefs/Light/PBRLighting.j3md";
 
@@ -304,16 +306,22 @@ class TestSunShadows {
 
     @Test
     void surfacesDoNotShadowThemselves() throws Exception {
-        measureSelfShadows("", 6, new Vector3f());
+        measureSelfShadows("", 6, new Vector3f(), false);
+    }
+
+    @Test
+    void surfacesDoNotShadowThemselvesInFinerParts() throws Exception {
+        measureSelfShadows("finer ", 3, new Vector3f(), true);
+        measureSelfShadows("finer far ", 2, new Vector3f(20000f, 100f, -15000f), true);
     }
 
     /** Numbers with 32 bits are only exact to millimeters there. */
     @Test
     void surfacesFarFromTheOriginDoNotShadowThemselves() throws Exception {
-        measureSelfShadows("far ", 3, new Vector3f(20000f, 100f, -15000f));
+        measureSelfShadows("far ", 3, new Vector3f(20000f, 100f, -15000f), false);
     }
 
-    private void measureSelfShadows(String place, int directions, Vector3f origin) throws Exception {
+    private void measureSelfShadows(String place, int directions, Vector3f origin, boolean tiled) throws Exception {
         matDef = PBR;
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         float[] angle = {0f};
@@ -331,14 +339,28 @@ class TestSunShadows {
                 graph.setTechnique(RenderSlots.SHADOWS, null);
                 graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
             });
-            steps.add(app -> turnShadowsOn(false));
-            steps.add(app -> graph.setTechnique(RenderSlots.LIGHTING, new ForwardLighting()));
+            for (int k = 0; k < (tiled ? SETTLE : 1); k++) {
+                steps.add(app -> turnShadowsOn(false));
+            }
+            steps.add(app -> {
+                assertEquals(tiled, shadows.getTileCount() > 10, "finer parts: " + shadows.getTileCount());
+                graph.setTechnique(RenderSlots.LIGHTING, new ForwardLighting());
+            });
         }
-        List<HdrRenderer.Frame> frames = HdrRenderer.render(960, 540, app -> {
+        List<HdrRenderer.Frame> frames = new ArrayList<>();
+        int[] next = {0};
+        int perDirection = steps.size() / directions;
+        HdrRenderer.render(960, 540, app -> {
             setUpSeparateObjects(app);
+            shadows.setTiled(tiled);
             root.setLocalTranslation(origin);
             camera.setLocation(camera.getLocation().add(origin));
-        }, steps);
+        }, steps, frame -> {
+            int index = next[0]++ % perDirection;
+            if (index == 0 || index >= perDirection - 2) {
+                frames.add(frame);
+            }
+        });
         for (int i = 0; i < frames.size(); i++) {
             HdrRenderer.Frame expected = frames.get(i / 3 * 3);
             HdrRenderer.Frame frame = frames.get(i);
@@ -369,25 +391,55 @@ class TestSunShadows {
     /** Compares all pixels with where the shadow of a long plate must be, in all cascades, also with sharp edges. */
     @Test
     void shadowsAreAtTheRightPlace() throws Exception {
+        compareWithPlate(false);
+    }
+
+    @Test
+    void finerPartsAreAtTheRightPlace() throws Exception {
+        compareWithPlate(true);
+    }
+
+    private void compareWithPlate(boolean tiled) throws Exception {
         Vector3f direction = new Vector3f(1f, -1.5f, 0.3f).normalizeLocal();
         float height = 3f;
-        List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        int repeat = tiled ? SETTLE : 1;
+        for (int i = 0; i < 4 * repeat; i++) {
+            int view = i / repeat;
+            steps.add(app -> {
+                shadows.setMaxSoftness(view < 2 ? 1f : 0f);
+                if (view % 2 == 0) {
+                    look(2f, 2f, 5f, 2f, -4f, -20f);
+                } else {
+                    look(12f, 2.4f, -30f, 2f, 0f, -50f);
+                }
+            });
+        }
+        List<HdrRenderer.Frame> frames = new ArrayList<>();
+        int[] next = {0};
+        HdrRenderer.render(WIDTH, HEIGHT, app -> {
             setUp(app);
             addGround(app);
+            if (tiled) {
+                graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
+                shadows.setTiled(true);
+                // Without finer parts, the edges would be far too soft.
+                shadows.setDistance(1000f);
+            }
             sun.setDirection(direction);
             // Above the view.
             add(app, new Box(1.5f, 0.001f, 100f), ColorRGBA.White, 0f, height, -100f);
-            look(2f, 2f, 5f, 2f, -4f, -20f);
-        }, List.of(app -> { }, app -> look(12f, 2.4f, -30f, 2f, 0f, -50f), app -> {
-            shadows.setMaxSoftness(0f);
-            look(2f, 2f, 5f, 2f, -4f, -20f);
-        }, app -> look(12f, 2.4f, -30f, 2f, 0f, -50f)));
+        }, steps, frame -> {
+            if (++next[0] % repeat == 0) {
+                frames.add(frame);
+            }
+        });
         Vector3f shift = direction.mult(height / -direction.y);
         Vector3f[][] views = {{new Vector3f(2f, 2f, 5f), new Vector3f(2f, -4f, -20f)},
             {new Vector3f(12f, 2.4f, -30f), new Vector3f(2f, 0f, -50f)}};
         for (int i = 0; i < frames.size(); i++) {
             HdrRenderer.Frame frame = frames.get(i);
-            frame.save("sun-shadows-plate-" + i, 1f);
+            frame.save("sun-shadows-plate-" + (tiled ? "finer-" : "") + i, 1f);
             Vector3f[] view = views[i % 2];
             look(view[0].x, view[0].y, view[0].z, view[1].x, view[1].y, view[1].z);
             camera.update();
@@ -412,7 +464,8 @@ class TestSunShadows {
                     float toEnd = -Math.abs(point.z - shift.z + 100f) + 100f;
                     float inside = Math.min(toEdge, toEnd);
                     // Around the edge it may be soft, depending on the size of texels and pixels.
-                    float edge = 0.04f + distance * 0.014f;
+                    // Finer parts have texels in steps of two, so their filter can be a bit wider.
+                    float edge = 0.04f + distance * (tiled ? 0.015f : 0.014f);
                     float light = frame.get(x, y, 1) / max;
                     if (inside > edge) {
                         inShadow++;
@@ -423,7 +476,7 @@ class TestSunShadows {
                     }
                 }
             }
-            System.out.printf("measure place %d: shadow %d, sun %d, wrong %d%n", i, inShadow, inSun, wrong);
+            System.out.printf("measure place " + (tiled ? "finer " : "") + "%d: shadow %d, sun %d, wrong %d%n", i, inShadow, inSun, wrong);
             assertTrue(inShadow > 5000 && inSun > 50000, "wrong view: " + inShadow + ", " + inSun);
             assertEquals(0, wrong, "wrong pixels in view " + i);
         }
@@ -528,13 +581,18 @@ class TestSunShadows {
     }
 
     private Calmness measureMotion(String name, boolean old, Consumer<Integer> motion) throws Exception {
-        int frames = 40;
+        return measureMotion(name, old, false, 40, motion);
+    }
+
+    private Calmness measureMotion(String name, boolean old, boolean tiled, int frames, Consumer<Integer> motion)
+            throws Exception {
         Calmness result = new Calmness();
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         // The first frame shows the brightness without shadows.
         steps.add(app -> root.setShadowMode(ShadowMode.Off));
-        for (int i = 0; i < frames; i++) {
-            int frame = i;
+        int settle = tiled ? SETTLE : 0;
+        for (int i = -settle; i < frames; i++) {
+            int frame = Math.max(i, 0);
             steps.add(app -> {
                 root.setShadowMode(ShadowMode.CastAndReceive);
                 motion.accept(frame);
@@ -547,10 +605,19 @@ class TestSunShadows {
             if (old) {
                 useOldShadows(app);
             }
+            if (tiled) {
+                graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
+                shadows.setTiled(true);
+                shadows.setDistance(1000f);
+            }
         }, steps, frame -> {
             int index = next[0]++;
             if (index == 0) {
                 lit[0] = frame.get(WIDTH / 2, HEIGHT / 3, 1);
+                return;
+            }
+            index -= settle;
+            if (index < 1) {
                 return;
             }
             if (index == 1 || index == frames) {
@@ -607,6 +674,75 @@ class TestSunShadows {
             float angle = frame * 0.0002f;
             sun.setDirection(new Vector3f(-1f - angle, -1.2f + angle, -0.5f + angle * 0.3f).normalizeLocal());
         }, 0.025, 0.12, 1.1);
+    }
+
+    private void checkFinerMotion(String name, int frames, double maxFlicker, double maxChange,
+            Consumer<Integer> motion) throws Exception {
+        int[] rendered = {0};
+        Calmness calm = measureMotion("finer-" + name, false, true, frames, frame -> {
+            rendered[0] += frame > 1 ? shadows.getRenderedTiles() : 0;
+            assertTrue(frame < 1 || shadows.getTileCount() > 40, "finer parts: " + shadows.getTileCount());
+            motion.accept(frame);
+        });
+        System.out.printf("measure finer-%s: %d parts rendered%n", name, rendered[0]);
+        assertTrue(calm.edges > 1000, "no shadows in the view");
+        assertTrue(calm.changes < maxFlicker, "flicker " + calm.changes);
+        assertTrue(calm.largest < maxChange, "largest change between frames " + calm.largest);
+    }
+
+    @Test
+    void finerPartsStayCalmWhenTheCameraMoves() throws Exception {
+        checkFinerMotion("moving-camera", 80, 0.4, 0.07, frame -> camera.setLocation(
+                new Vector3f(frame * 0.0037f, 3f + frame * 0.0011f, 8f - frame * 0.0053f)));
+        checkFinerMotion("turning-camera", 80, 0.25, 0.05, frame -> camera.setRotation(new Quaternion().fromAngles(
+                0.35f, FastMath.PI + frame * 0.0007f, 0f)));
+    }
+
+    /** A sun that turns only now and then, and an object that moves all the time. */
+    @Test
+    void finerPartsStayCalmWhenTheSunTurnsInSteps() throws Exception {
+        checkFinerMotion("stepping-sun", 80, 0.03, 0.15, frame -> {
+            float angle = frame < 10 ? 0f : 0.0002f;
+            sun.setDirection(new Vector3f(-1f - angle, -1.2f + angle, -0.5f + angle * 0.3f).normalizeLocal());
+        });
+        checkFinerMotion("moving-object", 80, 0.03, 0.12, frame -> root.getChild(20).setLocalTranslation(
+                4f + frame * 0.001f, 5f, 3.6f));
+    }
+
+    /** Parts that are kept must give exactly the same picture as new ones. */
+    @Test
+    void keptFinerPartsHaveTheSameShadows() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (int i = 0; i < 4 * SETTLE; i++) {
+            int frame = i;
+            steps.add(app -> {
+                if (frame == SETTLE) {
+                    root.getChild(20).move(0.5f, 0f, 0f);
+                    root.getChild(21).removeFromParent();
+                } else if (frame == 2 * SETTLE) {
+                    assertEquals(0, shadows.getRenderedTiles(), "still rendering");
+                    shadows.refreshStaticObjects();
+                } else if (frame > 3 * SETTLE) {
+                    sun.setDirection(sun.getDirection().add(1e-4f, 0f, 0f).normalizeLocal());
+                }
+            });
+        }
+        steps.add(app -> assertEquals(0, shadows.getTileCount(), "finer parts for a sun that moves"));
+        List<HdrRenderer.Frame> frames = new ArrayList<>();
+        int[] next = {0};
+        HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            setUpHighObjects(app);
+            graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
+            shadows.setTiled(true);
+        }, steps, frame -> {
+            int index = next[0]++;
+            if (index % SETTLE == SETTLE - 1 || index == 2 * SETTLE - 2) {
+                frames.add(frame);
+            }
+        });
+        assertTrue(getDifference(frames.get(0), frames.get(2)) > 0.001, "the change is not visible");
+        assertEquals(0.0, getDifference(frames.get(1), frames.get(2)), "a still picture changes");
+        assertEquals(0.0, getDifference(frames.get(2), frames.get(3)), "kept parts differ from new ones");
     }
 
     /** Static objects from the cache must give exactly the same picture as drawing them. */
