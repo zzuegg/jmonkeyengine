@@ -43,7 +43,10 @@ import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
 import com.jme3.scene.Geometry;
+import com.jme3.scene.Spatial;
+import com.jme3.scene.instancing.InstancedNode;
 import com.jme3.scene.shape.Box;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -52,7 +55,8 @@ import org.junit.jupiter.params.provider.EnumSource;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * A box looks the same if a negative scale mirrors it, so its light must not change.
+ * A box looks the same if a negative scale mirrors it, so its light must not change. An instance must
+ * look like an object that is drawn on its own, also with an uneven scale.
  */
 @Tag("integration")
 class TestMirroredObjects {
@@ -74,6 +78,34 @@ class TestMirroredObjects {
 
         StringBuilder problems = new StringBuilder();
         TestDeferredLighting.compare("mirrored-" + path, frames.get(0), frames.get(1), 0.002, problems);
+        assertTrue(problems.length() == 0, problems.toString());
+    }
+
+    @ParameterizedTest
+    @EnumSource(Path.class)
+    void instancesLookLikeSingleObjects(Path path) throws Exception {
+        List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            setUp(app, path);
+            mirror(app);
+            for (Spatial box : app.getRootNode().getChildren()) {
+                box.scale(1f, 0.4f, 1f);
+                // Instances share the state of the faces, so their backs can't be left out.
+                ((Geometry) box).getMaterial().getAdditionalRenderState().setFaceCullMode(FaceCullMode.Off);
+            }
+        }, List.of(app -> { }, app -> {
+            InstancedNode instances = new InstancedNode("Instances");
+            for (Spatial box : new ArrayList<>(app.getRootNode().getChildren())) {
+                ((Geometry) box).getMaterial().setBoolean("UseInstancing", true);
+                instances.attachChild(box);
+            }
+            instances.instance();
+            app.getRootNode().attachChild(instances);
+        }));
+        frames.get(0).save("mirrored-instances-" + path + "-expected", 1f);
+        frames.get(1).save("mirrored-instances-" + path, 1f);
+
+        StringBuilder problems = new StringBuilder();
+        TestDeferredLighting.compare("mirrored-instances-" + path, frames.get(0), frames.get(1), 0.002, problems);
         assertTrue(problems.length() == 0, problems.toString());
     }
 

@@ -240,9 +240,19 @@ public struct VertexTransform {
      */
     public float3 normalToWorld(float3 normal) {
 #ifdef INSTANCING
-        float4 rotation = float4(inInstanceData[0].w, inInstanceData[1].w, inInstanceData[2].w,
-                inInstanceData[3].w);
-        return normal + 2 * cross(cross(normal, rotation.xyz) + rotation.w * normal, rotation.xyz);
+        // The quaternion in inInstanceData can't hold a mirrored or uneven
+        // scale, so this uses the cofactors of the world matrix. Their sign
+        // turns around if the scale mirrors the object.
+        float3 axisX = inInstanceData[0].xyz;
+        float3 axisY = inInstanceData[1].xyz;
+        float3 axisZ = inInstanceData[2].xyz;
+        float3 cofactorX = cross(axisY, axisZ);
+        float3 result = normal.x * cofactorX + normal.y * cross(axisZ, axisX)
+                + normal.z * cross(axisX, axisY);
+        float side = dot(axisX, cofactorX) < 0 ? -1 : 1;
+        // Meshes without tangents have vectors of length 0.
+        float size = length(result);
+        return size > 0 ? result * (side / size) : result;
 #else
         return normalize(mul(g_WorldNormalMatrix, normal));
 #endif
