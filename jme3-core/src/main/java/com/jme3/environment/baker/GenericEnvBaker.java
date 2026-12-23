@@ -305,7 +305,8 @@ public abstract class GenericEnvBaker implements EnvBaker {
         for (int i = 0; i < bos.size(); i++) {
             ByteArrayOutputStream bo = bos.get(i);
             if (bo != null) {
-                ByteBuffer faceMip = ByteBuffer.wrap(bo.toByteArray());
+                // Android and iOS only upload direct buffers.
+                ByteBuffer faceMip = BufferUtils.createByteBuffer(bo.toByteArray());
                 tx.getImage().setData(i, faceMip);
             } else {
                 LOG.log(Level.SEVERE, "Missing face {0}. Pulling incomplete!", i);
