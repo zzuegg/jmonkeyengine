@@ -9,10 +9,10 @@ import monkeykart.view.Driver;
 /** What to race: the track, the drivers and who controls them. */
 public final class RaceSetup {
     /** What the race is about. */
-    public enum Mode { RACE, TIME_TRIAL }
+    public enum Mode { RACE, TIME_TRIAL, CUP }
 
     /** How many karts race. */
-    private static final int FIELD = 8;
+    static final int FIELD = 8;
 
     public final Mode mode;
     public final String track;

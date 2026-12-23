@@ -231,6 +231,9 @@ public final class RaceState extends BaseAppState {
     }
 
     private void shakeCamera(RaceEvent event) {
+        if (records.isOn("calm")) {
+            return;
+        }
         switch (event.type) {
             case ABILITY_USED:
                 chase.shake(player.ability == Ability.CHEST_DRUM ? 0.8f : 0.15f);

@@ -56,8 +56,8 @@ Each track has one idea that no other track uses, and it changes the race from l
 | # | Track | Its idea |
 | --- | --- | --- |
 | 1 | Lagoon Loop | **Tide.** The sea falls every lap. On lap 2 a sandbar appears, on lap 3 a road through a sunken ruin |
-| 2 | Canopy Switchyard | **Points.** Gongs hang over the forks. Driving through one switches the bridge for everybody behind  *Done* |
-| 3 | Drum Temple | **Beat.** Tiles, totems and boost pads move with the music, which gets faster on the last lap  *Done* |
+| 2 | Drum Temple | **Beat.** Tiles, totems and boost pads move with the music, which gets faster on the last lap  *Done* |
+| 3 | Canopy Switchyard | **Points.** Gongs hang over the forks. Driving through one switches the bridge for everybody behind  *Done* |
 | 4 | Clockwork Carnival | **Turning ground.** The road crosses a carousel and the teeth of a giant gear, and it turns the other way every lap. Pendulums swing on the way around the gears  *Done* |
 | 5 | Frostcap Run | **Tracks in snow.** Karts press ruts that are fast to follow, and snowballs grow until they block the road |
 | 6 | Ember Caldera | **Rising lava.** A spiral climbs one level per lap, and the last lap leaves by geyser |
@@ -79,7 +79,8 @@ Shockwaves, coconuts, charging and ballooning karts knock them away.
 
 ## Modes
 
-- **Cup:** four races with points against seven rivals, on three levels of difficulty.
+- **Cup:** four races with points against seven rivals, on three levels of difficulty. The rivals stay the same. Places give 10, 8, 6, 5, 4, 3, 2 and 1
+  points, the last race decides between equal points, and the rival with the fewest points starts in front. *Done for the Mango Cup.*
 - **Time trial:** against the clock and the ghost of the best run.
 - **Mango Heist:** one golden mango, two teams. The carrier is slow and cannot use items, so the pack has to protect it. Points come
   from bringing it over the line.
