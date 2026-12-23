@@ -247,7 +247,7 @@ final class EditorWindow {
         }));
         UiAction paste = action(ui, "Paste", null, "ctrl+v", () -> check(commands.paste()));
         UiAction putDown = forSelection(action(ui, "Put on what is below", null, "end", commands::putDown));
-        UiAction group = action(ui, "Group", null, "ctrl+g", () -> check(commands.group()));
+        UiAction group = forSelection(action(ui, "Group", null, "ctrl+g", () -> check(commands.group())));
         UiAction parent = forSelection(action(ui, "Select parent", null, "p", this::selectParent));
         UiAction focus = action(ui, "Show selection", "search", "f", this::focus);
         UiAction move = action(ui, "Move", null, "w", () -> modes.setValue(Mode.MOVE));
@@ -286,7 +286,8 @@ final class EditorWindow {
         local.addListener(() -> gizmo.setLocal(local.isChecked()));
         showEmpty.addListener(this::showMarkers);
         String layout = dock.save();
-        menus.addMenu("View", new Menu().add(focus).addSeparator().add(modern).add(studio).add(grid).add(showEmpty).add(local)
+        menus.addMenu("View", new Menu().add(focus).addSeparator().add(modern).add(studio).add(grid).add(showEmpty)
+                .add(local)
                 .addSeparator().add("Reset panels", () -> resetLayout(layout)));
         tools.add(open).add(save).addSeparator().add(undo).add(redo).addSeparator().add(copy).add(delete)
                 .addSeparator().add(focus);
@@ -398,7 +399,12 @@ final class EditorWindow {
                 ModelKey key = new ModelKey(name);
                 AssetLinkNode link = new AssetLinkNode(name.substring(name.lastIndexOf('/') + 1)
                         .replaceFirst("\\.[^.]*$", ""), key);
-                link.attachLinkedChild(files.openLinked(key), key);
+                Spatial linked = files.openLinked(key);
+                if (document.getName() != null && SceneFiles.hasLink(linked, document.getName())) {
+                    messages.show(MessageKind.WARNING, "Not added", name + " has a link to this scene.");
+                    return;
+                }
+                link.attachLinkedChild(linked, key);
                 model = link;
             } else {
                 model = files.openPart(name);
@@ -440,10 +446,6 @@ final class EditorWindow {
     private void sceneChanged() {
         tree.setRoots(List.of(document.getRoot()));
         if (shownRoot != document.getRoot()) {
-            if (shownRoot != null) {
-                // Or else the tree would keep all scenes that were ever opened.
-                shownRoot.depthFirstTraversal(item -> tree.setExpanded(item, false));
-            }
             shownRoot = document.getRoot();
             tree.setExpanded(shownRoot, true);
         }
@@ -497,7 +499,7 @@ final class EditorWindow {
         if (scene != null) {
             open(scene);
         } else {
-            offerAutosave(null, folders.fileOf(UNNAMED));
+            offerAutosave(null, folders.getFirst().resolve(UNNAMED), List.of());
         }
     }
 
@@ -507,7 +509,7 @@ final class EditorWindow {
     }
 
     private void foldersChanged() {
-        library.refresh();
+        browser.refresh();
         browser.setFolder(new Asset(""));
         SceneEditor.rememberFolders(folders.getAll());
     }
@@ -546,7 +548,7 @@ final class EditorWindow {
 
     /** Asks before changes get lost. */
     private void unlessModified(Runnable command) {
-        if (!document.getHistory().isModified()) {
+        if (!document.isModified()) {
             command.run();
             return;
         }
@@ -603,22 +605,25 @@ final class EditorWindow {
 
     void open(String name) {
         Path found = folders.fileOf(name);
+        List<String> losses = List.of();
         try {
             FileTime time = AssetFolders.timeOf(found);
-            show(files.open(name), name, found, time);
+            Loaded loaded = files.open(name);
+            losses = loaded.losses;
+            show(loaded.scene, losses, name, found, time);
         } catch (SceneFileException ex) {
             fail("The scene can't be opened", ex);
         }
-        offerAutosave(name, found);
+        offerAutosave(name, found, losses);
     }
 
-    private void show(Loaded loaded, String name, Path from, FileTime time) {
-        document.open(loaded.scene, name, loaded.losses, time);
+    private void show(Spatial scene, List<String> losses, String name, Path from, FileTime time) {
+        document.open(scene, name, losses, time);
         file = from;
         autosaved = System.nanoTime();
         view.focusOn(document.getRoot());
-        if (!loaded.losses.isEmpty()) {
-            new MessageBox(MessageKind.WARNING, "Some of the scene can't be read", describe(loaded.losses)
+        if (!losses.isEmpty()) {
+            new MessageBox(MessageKind.WARNING, "Some of the scene can't be read", describe(losses)
                     + "\n\nTo keep it, the editor will not replace this file. You can save under another name.")
                     .option("OK", () -> { }).openModal(screen);
         }
@@ -626,8 +631,12 @@ final class EditorWindow {
 
     // ---------------------------------------------------- automatic backups
 
-    /** Asks whether to go on with what was not saved, for example after a power failure. */
-    private void offerAutosave(String name, Path of) {
+    /**
+     * Asks whether to go on with what was not saved, for example after a power failure.
+     *
+     * @param losses what the scene itself has lost, which its backup does not have either
+     */
+    private void offerAutosave(String name, Path of, List<String> losses) {
         Path backup = of == null ? null : SceneFiles.autosaveOf(of);
         FileTime time = AssetFolders.timeOf(backup);
         FileTime scene = AssetFolders.timeOf(of);
@@ -640,9 +649,10 @@ final class EditorWindow {
                 .option("Open backup", () -> {
                     try {
                         Loaded loaded = files.openAutosave(name == null ? UNNAMED : name, backup);
-                        show(loaded, name, name == null ? null : of, scene);
-                        // It is not saved yet.
-                        document.getHistory().run("open backup", () -> { }, () -> { });
+                        List<String> all = new ArrayList<>(losses);
+                        all.addAll(loaded.losses);
+                        show(loaded.scene, all, name, name == null ? null : of, scene);
+                        document.setUnsaved();
                     } catch (SceneFileException ex) {
                         fail("The backup can't be opened", ex);
                     }
@@ -652,7 +662,7 @@ final class EditorWindow {
 
     /** Keeps the changes every few minutes, but not while the user is moving something. */
     private void autosave() {
-        if (folders.isEmpty() || !document.getHistory().isModified() || gizmo.isActive()
+        if (folders.isEmpty() || !document.isModified() || gizmo.isActive()
                 || System.nanoTime() - autosaved < AUTOSAVE_NANOS) {
             return;
         }
@@ -745,6 +755,12 @@ final class EditorWindow {
     }
 
     void write(String name, Path target, Runnable next) {
+        if (SceneFiles.hasLink(document.getRoot(), name)) {
+            // Loading it would never end.
+            messages.show(MessageKind.WARNING, "Not saved",
+                    "The scene has a link to " + name + ". Choose another name.");
+            return;
+        }
         try {
             document.syncLights();
             files.save(document.getRoot(), target, document.getAccepted());
@@ -777,7 +793,7 @@ final class EditorWindow {
 
     /** Keeps the changes when the editor has to stop. They are offered when the scene is opened again. */
     void rescue() {
-        if (!folders.isEmpty() && document.getHistory().isModified()) {
+        if (!folders.isEmpty() && document.isModified()) {
             autosaveNow();
         }
     }
@@ -804,7 +820,7 @@ final class EditorWindow {
             studioNote.setShown(look.isStudioShown());
         }
         String name = document.getName() == null ? "New scene" : document.getName();
-        String now = name + (document.getHistory().isModified() ? " *" : "") + " - Scene editor";
+        String now = name + (document.isModified() ? " *" : "") + " - Scene editor";
         if (!now.equals(title)) {
             title = now;
             app.getContext().setTitle(now);

@@ -74,7 +74,6 @@ import java.util.logging.Logger;
 final class ObjectProperties {
 
     /** More than this would take seconds to list. */
-    private static final int MOST = 200;
 
     private static final Logger LOGGER = Logger.getLogger(ObjectProperties.class.getName());
 
@@ -110,9 +109,6 @@ final class ObjectProperties {
         panel.clear();
         if (items.isEmpty()) {
             panel.add(empty);
-        } else if (items.size() > MOST) {
-            panel.section(String.format("%,d objects", items.size()));
-            hint("Select up to " + MOST + " to change their properties.");
         } else {
             panel.each(items, this::describe);
         }
@@ -267,31 +263,38 @@ final class ObjectProperties {
         for (String key : keys) {
             Object value = s.getUserData(key);
             if (value instanceof String) {
-                panel.text(key, () -> s.getUserData(key), v -> s.setUserData(key, v));
+                panel.text(key, () -> valueOf(s, key, (String) value), v -> s.setUserData(key, v));
             } else if (value instanceof Boolean) {
-                panel.flag(key, () -> s.getUserData(key), v -> s.setUserData(key, v));
+                panel.flag(key, () -> valueOf(s, key, (Boolean) value), v -> s.setUserData(key, v));
             } else if (value instanceof Integer) {
-                panel.number(key, () -> s.<Integer>getUserData(key), v -> s.setUserData(key, (int) v)).setDecimals(0);
+                panel.number(key, () -> valueOf(s, key, (Integer) value), v -> s.setUserData(key, (int) v)).setDecimals(0);
             } else if (value instanceof Long) {
                 // A field can't hold all digits of very large ones.
                 long first = (Long) value;
-                panel.number(key, () -> s.<Long>getUserData(key),
+                panel.number(key, () -> valueOf(s, key, (Long) value),
                         v -> s.setUserData(key, v == (double) first ? first : (long) v)).setDecimals(0);
             } else if (value instanceof Short) {
-                panel.number(key, () -> s.<Short>getUserData(key), v -> s.setUserData(key, (short) v))
+                panel.number(key, () -> valueOf(s, key, (Short) value), v -> s.setUserData(key, (short) v))
                         .setRange(Short.MIN_VALUE, Short.MAX_VALUE).setDecimals(0);
             } else if (value instanceof Byte) {
-                panel.number(key, () -> s.<Byte>getUserData(key), v -> s.setUserData(key, (byte) v))
+                panel.number(key, () -> valueOf(s, key, (Byte) value), v -> s.setUserData(key, (byte) v))
                         .setRange(Byte.MIN_VALUE, Byte.MAX_VALUE).setDecimals(0);
             } else if (value instanceof Float) {
-                panel.number(key, () -> s.<Float>getUserData(key), v -> s.setUserData(key, (float) v));
+                panel.number(key, () -> valueOf(s, key, (Float) value), v -> s.setUserData(key, (float) v));
             } else if (value instanceof Double) {
-                panel.number(key, () -> s.<Double>getUserData(key), v -> s.setUserData(key, v));
+                panel.number(key, () -> valueOf(s, key, (Double) value), v -> s.setUserData(key, v));
             }
         }
         if (single) {
             userDataEditor(s, keys);
         }
+    }
+
+    /** Returns a value, or the one before it was taken away until the panel is made again. */
+    @SuppressWarnings("unchecked")
+    private static <T> T valueOf(Spatial s, String key, T before) {
+        Object value = s.getUserData(key);
+        return before.getClass().isInstance(value) ? (T) value : before;
     }
 
     /** Lets the user add values, with which games find out what something is for, and take them away. */

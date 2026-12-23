@@ -6,13 +6,20 @@ Opens j3o scenes and models, and glTF, GLB, OBJ and Ogre `.scene` models, and sa
     ./gradlew :jme3-editor:run --args="path/to/assets Scenes/MyScene.j3o"
 
 Both arguments can be left out. The editor then opens the asset folder that it used last. Everything is loaded through
-the asset manager, so choose the folder that is the root of your assets, for example `src/main/resources`.
+the asset manager, so choose the folder that is the root of your assets, for example `src/main/resources`. If a game has several such folders, separate them like a class path, or use
+"File / Add another asset folder...". If two have the same file, the first folder counts.
 
 ## Use
 
 - Drag models from the asset browser into the view, or double-click one to open it. Drop a j3m file on an object to
   give it that material.
 - `W` moves, `E` turns and `R` scales what is selected. `F` shows it, `P` selects its parent.
+- Models are added as links: the scene keeps the name of the file, and shows it as it is when the scene is loaded.
+  "Make own copy" in the properties lets you change the parts, and "Add / Insert models as links" switches it off.
+- `Ctrl+C`, `Ctrl+X` and `Ctrl+V` copy, cut and paste, also into another scene, at the same place in the world.
+- Hold `Ctrl` while you drag a handle to move in steps. `End` puts what is selected on what is below it.
+- Nodes without anything in them, which games use to mark places, are shown as small squares. Click one to select it.
+- "User data" holds the values that games read, such as what a marker is for. Extras of glTF files are kept there.
 - `Ctrl+Z` undoes and `Ctrl+Shift+Z` does it again. `Ctrl+D` duplicates, `Ctrl+G` groups, `Delete` deletes.
 - Hold the right mouse button and drag to look around, or fly with `W`, `A`, `S`, `D`. The middle button pans, and the
   wheel comes closer.
@@ -37,12 +44,12 @@ saves.
 - A material from a j3m file is always loaded from that file, so it can't be changed in the scene. "Edit a copy" gives
   the object its own material.
 - Linked models (`AssetLinkNode`), terrains and instanced nodes can be moved, but their insides can't be changed.
-- If the editor has to stop because of an error, it saves the changes as `Rescued 1.j3o` in the asset folder.
+- Changes that are not saved are kept every two minutes, and when the editor has to stop because of an error, in
+  `.MyScene.j3o.autosave`. The editor offers them when you open the scene again.
 
 ## Limits
 
-- Undoing a typed angle after the object was also turned with the handles can give another rotation.
-- With more than 200 objects selected, the panel shows no properties. All commands still work.
+- Levels that a game builds from its own files, or fills with models while it loads them, look as empty as their file.
 - It has not been tried on a real graphics card, Windows or macOS.
 
 ## Tests
@@ -53,4 +60,5 @@ keyboard, and saves pictures of every screen:
     ./gradlew :jme3-editor:editorPictures -Ppictures="build/pictures 1600 960"
 
 Add `saves` to check that drawing a scene does not change what is saved, `first` to start without a folder, or `motion`
-for frames with a moving camera.
+for frames with a moving camera, or `work` for links, the clipboard and backups. `tour path/to/assets Scenes/MyScene.j3o`
+opens a scene of your own, saves it as `Scenes/Tour.j3o` and prints how long that takes. Use a copy of the folder.

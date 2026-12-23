@@ -41,6 +41,8 @@ import com.jme3.export.Savable;
 import com.jme3.export.binary.BinaryExporter;
 import com.jme3.export.binary.BinaryImporter;
 import com.jme3.material.Material;
+import com.jme3.scene.AssetLinkNode;
+import com.jme3.scene.Geometry;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.plugins.gltf.GltfModelKey;
 import com.jme3.scene.plugins.gltf.UserDataLoader;
@@ -350,11 +352,34 @@ final class SceneFiles {
         }
     }
 
+    /** Tells whether a link to a file is in a scene, or in anything that it links to. */
+    static boolean hasLink(Spatial scene, String name) {
+        boolean[] found = new boolean[1];
+        scene.depthFirstTraversal(item -> {
+            if (item instanceof AssetLinkNode) {
+                for (ModelKey key : ((AssetLinkNode) item).getAssetLoaderKeys()) {
+                    found[0] |= key.getName().equals(name);
+                }
+            }
+        });
+        return found[0];
+    }
+
     /** Writes what is there now, without any check, beside the file of the scene. */
     static void autosave(Spatial scene, Path file) throws IOException {
+        replace(autosaveOf(file), write(scene), false);
+    }
+
+    private static byte[] write(Spatial scene) throws IOException {
+        // Clicks leave search trees in meshes, which only make files larger. The engine makes them when it needs them.
+        scene.depthFirstTraversal(item -> {
+            if (item instanceof Geometry && ((Geometry) item).getMesh() != null) {
+                ((Geometry) item).getMesh().clearCollisionData();
+            }
+        });
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         BinaryExporter.getInstance().save(scene, out);
-        replace(autosaveOf(file), out.toByteArray(), false);
+        return out.toByteArray();
     }
 
     /** Where the automatic backup is. */
@@ -404,9 +429,7 @@ final class SceneFiles {
 
     /** Turns a scene into the content of a file, and makes sure that nothing is lost. */
     private byte[] verified(Spatial scene, Collection<String> accepted) throws IOException, SceneFileException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        BinaryExporter.getInstance().save(scene, out);
-        byte[] data = out.toByteArray();
+        byte[] data = write(scene);
         try (Watch watch = new Watch(assetManager, true)) {
             BinaryImporter importer = BinaryImporter.getInstance();
             importer.setAssetManager(assetManager);

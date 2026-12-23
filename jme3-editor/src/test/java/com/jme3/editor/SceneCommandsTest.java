@@ -32,6 +32,7 @@
 package com.jme3.editor;
 
 import com.jme3.asset.AssetManager;
+import com.jme3.asset.ModelKey;
 import com.jme3.light.AreaLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
@@ -41,6 +42,7 @@ import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
+import com.jme3.scene.AssetLinkNode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
@@ -50,6 +52,7 @@ import com.jme3.scene.shape.Box;
 import com.jme3.system.JmeSystem;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -281,5 +284,75 @@ public class SceneCommandsTest {
         sign.setLocalRotation(new Quaternion().fromAngles(1, 1, 1));
         document.afterDrawing();
         assertEquals(new Quaternion(), sign.getLocalRotation());
+    }
+
+    @Test
+    void pastingWorksInAnotherSceneAtTheSamePlace() throws Exception {
+        Spatial inner = root.getChild("Inner");
+        Vector3f place = inner.getWorldTranslation().clone();
+        document.getSelection().set(List.of(inner, document.getHandles().get(0)));
+        commands.copy();
+        expectUndo(() -> commands.paste());
+        document.getHistory().redo();
+        assertTrue(root.getChild("Inner 2").getWorldTranslation().distance(place) < 1e-4f);
+
+        Node other = new Node("Other");
+        other.setLocalScale(2);
+        document.open(other, "other.j3o", List.of(), null);
+        document.update();
+        document.updateGeometry();
+        assertTrue(commands.paste());
+        document.updateGeometry();
+        assertTrue(other.getChild("Inner").getWorldTranslation().distance(place) < 1e-4f);
+        assertEquals(1, other.getLocalLightList().size());
+        assertSame(root.getChild("Things"), inner.getParent());
+    }
+
+    @Test
+    void thingsArePutOnWhatIsBelow() throws Exception {
+        Material material = new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md");
+        Geometry table = new Geometry("Table", new Box(2, 0.5f, 2));
+        table.setMaterial(material);
+        table.setLocalTranslation(20, 1, 0);
+        Geometry cup = new Geometry("Cup", new Box(0.1f, 0.2f, 0.1f));
+        cup.setMaterial(material);
+        cup.setLocalTranslation(20, 5, 0);
+        root.attachChild(table);
+        root.attachChild(cup);
+        document.update();
+        document.getSelection().set(cup);
+        expectUndo(commands::putDown);
+        document.getHistory().redo();
+        assertEquals(1.7f, cup.getLocalTranslation().y, 1e-4f);
+        document.updateGeometry();
+        document.getSelection().set(table);
+        commands.putDown();
+        assertEquals(0.5f, table.getLocalTranslation().y, 1e-4f);
+    }
+
+    @Test
+    void aLinkBecomesAnOwnCopy() throws Exception {
+        ModelKey key = new ModelKey("Models/Teapot/Teapot.j3o");
+        AssetLinkNode link = new AssetLinkNode("Pot", key);
+        link.attachLinkedChild(assetManager, key);
+        link.setLocalTranslation(1, 2, 3);
+        link.setUserData("kind", "tea");
+        root.attachChildAt(link, 1);
+        document.update();
+        assertTrue(SceneDocument.isSealed(link));
+        document.getSelection().set(link);
+        expectUndo(commands::unlink);
+        document.getHistory().redo();
+        Node copy = (Node) root.getChild(1);
+        assertEquals("Pot", copy.getName());
+        assertEquals("tea", copy.getUserData("kind"));
+        assertEquals(new Vector3f(1, 2, 3), copy.getLocalTranslation());
+        assertTrue(!SceneDocument.isSealed(copy) && copy.getQuantity() == 1);
+    }
+
+    @Test
+    void onlyNodesWithNothingInThemAreEmpty() {
+        assertEquals(List.of("Inner", "Last"), document.getEmptyNodes().stream().map(Spatial::getName).sorted()
+                .collect(Collectors.toList()));
     }
 }

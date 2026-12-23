@@ -37,6 +37,7 @@ import com.jme3.math.Quaternion;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
+import com.jme3.scene.AssetLinkNode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.SceneGraphVisitorAdapter;
@@ -99,14 +100,15 @@ public final class EditorPictures {
      * Runs all steps.
      *
      * @param args the folder for the pictures, the width, the height, and what to do:
-     *     screens, saves, first or motion. Or tour, a folder with assets and a scene, for a look at your own
+     *     screens, saves, first, work or motion. Or tour, a folder with assets and a scene, for a look at your own
      */
     public static void main(String[] args) throws IOException, InterruptedException {
         Path pictures = Path.of(args[0]);
         Files.createDirectories(pictures);
         if (args.length > 5) {
             EditorPictures tour = new EditorPictures(pictures,
-                    Stream.of(args[4].split(Pattern.quote(File.pathSeparator))).map(Path::of).collect(Collectors.toList()));
+                    Stream.of(args[4].split(Pattern.quote(File.pathSeparator))).map(Path::of)
+                            .collect(Collectors.toList()));
             tour.scene = args[5];
             tour.run(Integer.parseInt(args[1]), Integer.parseInt(args[2]), args[3]);
             return;
@@ -138,6 +140,9 @@ public final class EditorPictures {
                 break;
             case "tour":
                 planTour();
+                break;
+            case "work":
+                planWork();
                 break;
             case "motion":
                 planMotion();
@@ -267,7 +272,7 @@ public final class EditorPictures {
         step(() -> editor.getWindow().insert("Models/Oto/Oto.j3o", new Vector3f(0, 0, 0)));
         picture("s1-own-scene");
         step(() -> write("Scenes/Own.j3o"));
-        step(() -> expect(!editor.getWindow().getDocument().getHistory().isModified(), "The scene is still modified"));
+        step(() -> expect(!editor.getWindow().getDocument().isModified(), "The scene is still modified"));
         step(() -> editor.getWindow().open("Scenes/Own.j3o"));
         picture("s2-own-scene-again");
         step(() -> expectSavedUnchanged("Scenes/Own.j3o"));
@@ -295,9 +300,55 @@ public final class EditorPictures {
         picture("f3-save");
         step(() -> {
             expect(part("Box") != null, "Choosing a folder has thrown the scene away");
-            expect(editor.getWindow().getDocument().getHistory().isModified(), "The scene counts as saved");
+            expect(editor.getWindow().getDocument().isModified(), "The scene counts as saved");
             expect(part("Box").<Long>getUserData("long") == 9007199254740993L, "A number has changed");
         });
+    }
+
+    /** Links, the clipboard, own values, markers and backups. */
+    private void planWork() {
+        menu("Add", "Shape", "Floor");
+        menu("Add", "Light", "Sun");
+        step(() -> editor.getWindow().insert("Models/Ferrari/Car.j3o", new Vector3f(0, 2, 0)));
+        step(() -> key(KeyInput.KEY_END, 0));
+        picture("w1-linked-model");
+        step(() -> expect(selected() instanceof AssetLinkNode, "The model is not a link"));
+        step(() -> clickText("Make own copy", 0));
+        step(() -> expect(!(selected() instanceof AssetLinkNode), "The model is still a link"));
+        step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL));
+        menu("Add", "Empty node");
+        step(() -> selected().setLocalTranslation(2.5f, 1, 1));
+        step(() -> clickText("Text", 0));
+        step(() -> expect(selected().getUserDataKeys().isEmpty(), "A value without a name was added"));
+        step(() -> click((UiElement) find("New value", 0).getParent().getChildren().get(1)));
+        step(() -> input().text("kind"));
+        step(() -> clickText("Text", 0));
+        step(() -> expect("".equals(selected().getUserData("kind")), "The value was not added"));
+        picture("w2-marker-with-value");
+        step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL));
+        step(() -> expect(selected().getUserData("kind") == null, "The value is still there"));
+        step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL | KeyEvent.SHIFT));
+        step(() -> key(KeyInput.KEY_C, KeyEvent.CTRL));
+        step(() -> write("Scenes/Work.j3o"));
+        step(() -> editor.getWindow().newScene());
+        step(() -> key(KeyInput.KEY_V, KeyEvent.CTRL));
+        step(() -> expect(selected().getLocalTranslation().x == 2.5f, "Nothing was pasted into the other scene"));
+        step(() -> editor.getWindow().open("Scenes/Work.j3o"));
+        step(() -> editor.getWindow().getDocument().getSelection().set(part("Floor")));
+        step(() -> key(KeyInput.KEY_DELETE, 0));
+        step(() -> editor.getWindow().autosaveNow());
+        step(() -> editor.getWindow().open("Scenes/Work.j3o"));
+        picture("w3-backup");
+        step(() -> clickText("Open backup", 0));
+        step(() -> expect(part("Floor") == null && part("Car") instanceof AssetLinkNode, "This is not the backup"));
+        step(() -> expect(editor.getWindow().getDocument().isModified(), "The backup counts as saved"));
+        step(() -> write("Scenes/Work.j3o"));
+        step(() -> expect(!Files.exists(assets.get(0).resolve("Scenes/.Work.j3o.autosave")), "The backup is left"));
+        menu("Add");
+        picture("w4-add-menu");
+        step(() -> key(KeyInput.KEY_ESCAPE, 0));
+        menu("Edit");
+        picture("w5-edit-menu");
     }
 
     /** Opens a scene of a game, and saves it under another name. */
@@ -309,6 +360,15 @@ public final class EditorPictures {
             timed("Selecting", () -> editor.getWindow().getDocument().getSelection().set(root.getChild(0)));
         });
         picture("t2-selected");
+        step(() -> {
+            List<Spatial> empty = editor.getWindow().getDocument().getEmptyNodes();
+            System.out.println(empty.size() + " empty nodes");
+            if (!empty.isEmpty()) {
+                editor.getWindow().getDocument().getSelection().set(empty.get(empty.size() / 2));
+            }
+        });
+        step(() -> key(KeyInput.KEY_F, 0));
+        picture("t2b-empty-node");
         step(() -> timed("Saving", () -> write("Scenes/Tour.j3o")));
         picture("t3-saved");
         step(() -> timed("Opening the copy", () -> editor.getWindow().open("Scenes/Tour.j3o")));
