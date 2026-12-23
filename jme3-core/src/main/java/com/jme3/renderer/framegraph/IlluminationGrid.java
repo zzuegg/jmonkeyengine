@@ -31,9 +31,13 @@
  */
 package com.jme3.renderer.framegraph;
 
+import com.jme3.material.MatParamOverride;
 import com.jme3.math.Vector4f;
+import com.jme3.renderer.RenderManager;
+import com.jme3.scene.Geometry;
 import com.jme3.shader.VarType;
 import java.util.Objects;
+import java.util.function.Predicate;
 
 /**
  * Bounced light on a grid of probes around the camera, published as
@@ -49,7 +53,8 @@ import java.util.Objects;
  *     grid.bind(pass);
  * }
  * </pre>
- * connects them. The parameters of a pass are updated in every frame.
+ * connects them. The parameters of a pass are updated in every frame. A pass that draws
+ * objects uses {@link #render} instead.
  */
 public final class IlluminationGrid {
 
@@ -67,6 +72,7 @@ public final class IlluminationGrid {
     private final FrameTexture light;
     private final FrameTexture distance;
     private final Vector4f[] data;
+    private final MatParamOverride[] overrides;
 
     /**
      * Describes a grid.
@@ -83,6 +89,9 @@ public final class IlluminationGrid {
             throw new IllegalArgumentException("needs " + DATA_LENGTH + " values, not " + data.length);
         }
         this.data = data;
+        overrides = new MatParamOverride[]{new MatParamOverride(VarType.Texture2D, LIGHT_PARAM, null),
+            new MatParamOverride(VarType.Texture2D, DISTANCE_PARAM, null),
+            new MatParamOverride(VarType.Vector4Array, DATA_PARAM, data)};
     }
 
     public FrameTexture getLight() {
@@ -114,14 +123,60 @@ public final class IlluminationGrid {
     }
 
     /**
-     * Lets the objects of the scene that a pass draws read the light, if their materials
-     * support it.
+     * Draws objects of the scene, which receive this light if their materials support it. The
+     * pass has to {@link #read} the grid.
+     * <p>
+     * Objects stay without it if the graphics card can't use that many textures at once (see
+     * {@link TextureUnits}).
      *
-     * @param pass a pass that draws objects with their own materials (not null)
+     * @param context the context of the running pass (not null)
+     * @param executor draws the objects (not null)
+     */
+    public void render(PassContext context, PassExecutor executor) {
+        RenderManager manager = context.getRenderManager();
+        overrides[0].setValue(context.getTexture(light));
+        overrides[1].setValue(context.getTexture(distance));
+        for (MatParamOverride override : overrides) {
+            manager.addForcedMatParam(override);
+        }
+        Predicate<Geometry> previous = manager.getRenderFilter();
+        manager.setRenderFilter(geometry -> {
+            // Otherwise the filters before this one count the textures of the last object.
+            setEnabled(false);
+            if (previous != null && !previous.test(geometry)) {
+                return false;
+            }
+            setEnabled(isSupported(geometry, manager));
+            return true;
+        });
+        try {
+            executor.execute(context);
+        } finally {
+            manager.setRenderFilter(previous);
+            for (MatParamOverride override : overrides) {
+                manager.removeForcedMatParam(override);
+            }
+        }
+    }
+
+    /**
+     * Declares that a pass reads the grid, for {@link #render}.
+     *
+     * @param pass the pass (not null)
      * @return the pass
      */
-    public FramePass bindToScene(FramePass pass) {
-        return pass.sceneTexture(LIGHT_PARAM, light).sceneTexture(DISTANCE_PARAM, distance)
-                .sceneParam(DATA_PARAM, VarType.Vector4Array, data);
+    public FramePass read(FramePass pass) {
+        return pass.read(light).read(distance);
+    }
+
+    private void setEnabled(boolean enabled) {
+        for (MatParamOverride override : overrides) {
+            override.setEnabled(enabled);
+        }
+    }
+
+    private static boolean isSupported(Geometry geometry, RenderManager manager) {
+        return geometry.getMaterial().getMaterialDef().getMaterialParam(LIGHT_PARAM) != null
+                && TextureUnits.fitWithLights(geometry, manager, LIGHT_PARAM, DISTANCE_PARAM);
     }
 }

@@ -103,9 +103,10 @@ import java.util.WeakHashMap;
  * light counts as a lamp, with a shadow as sharp as if it came from its center.</li>
  * <li>Suns, ambient lights and light probes of a node with less than half of the objects are
  * ignored. Lamps light all objects, whatever node they belong to.</li>
- * <li>Only what {@link DeferredLighting} lights receives the light. Objects that are drawn
- * forward, for example those with other lights than the rest of the scene, look the same as
- * without this technique.</li>
+ * <li>{@link DeferredLighting}, {@link ForwardLighting}, {@link ForwardPlusLighting} and
+ * {@link ForwardTransparency} show the light. What they draw forward needs a material with the
+ * parameters in GlobalIllumination.glsllib, like PBRLighting and Lighting, and enough free
+ * textures. Other objects look the same as without this technique.</li>
  * </ul>
  * Walls should be at least a fifth as thick as {@link #setSpacing(float)}, or light may come
  * through.

@@ -12,6 +12,7 @@ import Common.ShaderLib.World;
 import Common.ShaderLib.BlinnPhong;
 import Common.ShaderLib.ColorAdjust;
 import Common.ShaderLib.AreaLights;
+import Common.ShaderLib.GlobalIllumination;
 import Common.ShaderLib.Lights;
 import Common.ShaderLib.Parallax;
 import Common.ShaderLib.SphereMap;
@@ -310,10 +311,21 @@ public float3 rampLight(float amount) {
 }
 
 /**
- * Returns what the surface reflects of the ambient light.
+ * Returns what the surface reflects of the ambient light, or of bounced light
+ * where it is known.
  */
 public float3 shadeAmbient(PhongSurface surface) {
-    return surface.ambient * g_AmbientLightColor.rgb;
+    float3 light = g_AmbientLightColor.rgb;
+#if defined(GLOBAL_ILLUMINATION) && !defined(VERTEX_LIGHTING)
+    if (g_IsFirstLightPass) {
+        // The light is in the world, but the surface in the space of the view.
+        float3x3 toView = (float3x3) g_ViewMatrix;
+        float4 bounced = getBouncedLightRelative(mul(surface.position, toView), mul(surface.normal, toView),
+                mul(getViewDirectionToCamera(surface.position), toView));
+        light = lerp(light, bounced.rgb, bounced.a);
+    }
+#endif
+    return surface.ambient * light;
 }
 
 /**
