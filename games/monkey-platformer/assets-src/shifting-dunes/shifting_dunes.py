@@ -544,6 +544,8 @@ def far_dunes(level):
     for i in range(0, n - 1, step):                            # in tiles, so that few lights reach each of them
         for j in range(0, n - 1, step):
             tile = np.s_[i:i + step + 1, j:j + step + 1]
+            if pos[tile][..., 2].max() < -8:                   # all of it is below the level
+                continue
             part = Part(pos[tile].reshape(-1, 3), grid_faces(step + 1, step + 1), None, normal[tile].reshape(-1, 3))
             level.meshes(f"far dunes {i} {j}", [("Dunes/Ground", part.with_color(r=0.0, g=1.0, b=0.0, a=1.0))], collide=False, shadow=False)
 
