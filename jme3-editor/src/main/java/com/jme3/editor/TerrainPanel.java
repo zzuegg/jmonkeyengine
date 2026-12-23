@@ -104,7 +104,7 @@ final class TerrainPanel {
     }
 
     /** Returns the terrain that was selected last, or else the first one, or null. */
-    private TerrainGround find() {
+    static TerrainGround find(SceneDocument document) {
         List<TerrainGround> all = document.getTerrains();
         List<Spatial> selected = document.getSelection().getItems();
         for (int i = selected.size() - 1; i >= 0; i--) {
@@ -119,7 +119,7 @@ final class TerrainPanel {
 
     /** Shows other rows if there is something else to change. Call it once a frame. */
     void update() {
-        TerrainGround now = find();
+        TerrainGround now = find(document);
         boolean ready = now != null && TerrainLayers.isReady(now, document.getTerrains());
         boolean tooMany = !ready && now != null && TerrainLayers.hasTooMany(now);
         int count = ready ? TerrainLayers.count(now.getMaterial()) : 0;

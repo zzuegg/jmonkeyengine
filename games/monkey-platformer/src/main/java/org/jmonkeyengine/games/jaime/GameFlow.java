@@ -5,11 +5,8 @@ import com.jme3.app.state.BaseAppState;
 import com.jme3.input.InputManager;
 import com.jme3.input.JoystickButton;
 import com.jme3.input.RawInputListenerAdapter;
-import com.jme3.input.event.JoyAxisEvent;
 import com.jme3.input.event.JoyButtonEvent;
-import com.jme3.input.event.KeyInputEvent;
-import com.jme3.input.event.MouseButtonEvent;
-import com.jme3.input.event.MouseMotionEvent;
+import com.jme3.input.event.NavigationEvent;
 import com.jme3.math.FastMath;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.style.Styles;
@@ -41,7 +38,7 @@ public final class GameFlow extends BaseAppState {
     private final String testLevel;
     private final Consumer<Options> display;
     private final Controls controls = new Controls();
-    private final Devices devices = new Devices();
+    private final BeforeMenus beforeMenus = new BeforeMenus();
     private final UiElement cover = new UiElement().id("cover");
     private final Label coverTitle = new Label("");
     private final Label coverMotto = new Label("");
@@ -56,6 +53,7 @@ public final class GameFlow extends BaseAppState {
     private int savedLanterns;
     private boolean titleShown;
     private boolean paused;
+    private boolean running;                                   // since before the menu was opened
 
     private float darkness = 1;
     private float darkTime;
@@ -80,7 +78,7 @@ public final class GameFlow extends BaseAppState {
         input = app.getInputManager();
         worlds = World.available(app.getAssetManager());
         GameUi ui = getState(GameUi.class, true);
-        controls.setGamepad(input != null && input.getJoysticks() != null && input.getJoysticks().length > 0);
+        controls.getBindings().read(options.controls::get);
         ui.setOptions(options);
         menus = new Menus(ui, this, controls);
         cover.add(coverTitle.addClass("big"), coverMotto.addClass("small"));
@@ -96,16 +94,16 @@ public final class GameFlow extends BaseAppState {
     @Override
     protected void onEnable() {
         if (input != null) {
-            input.addRawInputListener(controls);
-            input.addRawInputListener(devices, BEFORE_MENUS);
+            controls.listen(input, BEFORE_MENUS + 1);
+            input.addRawInputListener(beforeMenus, BEFORE_MENUS);
         }
     }
 
     @Override
     protected void onDisable() {
         if (input != null) {
-            input.removeRawInputListener(controls);
-            input.removeRawInputListener(devices);
+            controls.ignore(input);
+            input.removeRawInputListener(beforeMenus);
             input.setCursorVisible(true);
         }
     }
@@ -217,6 +215,7 @@ public final class GameFlow extends BaseAppState {
             return;
         }
         paused = true;
+        running = controls.isRunning();
         save();
         state.setPaused(true);
         menus.pause();
@@ -225,7 +224,7 @@ public final class GameFlow extends BaseAppState {
     public void resume() {
         paused = false;
         menus.close();
-        controls.reset();
+        controls.settle();
         state.setPaused(false);
     }
 
@@ -260,6 +259,18 @@ public final class GameFlow extends BaseAppState {
         display.accept(options);
     }
 
+    /** Saves which keys and buttons the player has chosen. */
+    public void keepControls() {
+        controls.getBindings().write((name, text) -> {
+            if (text == null) {
+                options.controls.remove(name);
+            } else {
+                options.controls.put(name, text);
+            }
+        });
+        storage.save(options);
+    }
+
     public Storage getStorage() {
         return storage;
     }
@@ -289,13 +300,12 @@ public final class GameFlow extends BaseAppState {
     }
 
     /**
-     * Hears everything before the menus, which keep it for themselves: which device is used, and Start, which closes
-     * the pause menu, too.
+     * Hears everything before the menus, which keep it for themselves: Start closes the pause menu, too, and whoever ran
+     * into it does not move in it before letting go.
      */
-    private final class Devices extends RawInputListenerAdapter {
+    private final class BeforeMenus extends RawInputListenerAdapter {
         @Override
         public void onJoyButtonEvent(JoyButtonEvent evt) {
-            controls.setGamepad(true);
             if (paused && evt.isPressed() && JoystickButton.BUTTON_XBOX_START.equals(evt.getButton().getLogicalId())) {
                 evt.setConsumed();
                 getApplication().enqueue(GameFlow.this::resume);
@@ -303,27 +313,14 @@ public final class GameFlow extends BaseAppState {
         }
 
         @Override
-        public void onJoyAxisEvent(JoyAxisEvent evt) {
-            if (Math.abs(evt.getValue()) > Controls.DEAD_ZONE) {
-                controls.setGamepad(true);
+        public void onNavigation(NavigationEvent evt) {
+            boolean moves = switch (evt.getAction()) {
+                case UP, DOWN, LEFT, RIGHT -> true;
+                default -> false;
+            };
+            if (running && moves && evt.isPressed()) {
+                evt.setConsumed();
             }
-        }
-
-        @Override
-        public void onKeyEvent(KeyInputEvent evt) {
-            controls.setGamepad(false);
-        }
-
-        @Override
-        public void onMouseMotionEvent(MouseMotionEvent evt) {
-            if (Math.abs(evt.getDX()) + Math.abs(evt.getDY()) > Controls.MOUSE_MOVED) {
-                controls.setGamepad(false);
-            }
-        }
-
-        @Override
-        public void onMouseButtonEvent(MouseButtonEvent evt) {
-            controls.setGamepad(false);
         }
     }
 
@@ -332,7 +329,7 @@ public final class GameFlow extends BaseAppState {
             getStateManager().detach(state);
         }
         paused = false;
-        controls.reset();
+        controls.settle();
         level = name;
         state = with;
         state.setOptions(options);
@@ -351,6 +348,7 @@ public final class GameFlow extends BaseAppState {
     @Override
     public void update(float tpf) {
         menus.update();
+        running &= controls.isRunning();
         if (state != null && state.getStory() != null) {
             menus.tell(state.getStory());
             if (state.getStory().isOver() && state.getStory().getResult() == null && next == null && progress != null) {
@@ -361,7 +359,7 @@ public final class GameFlow extends BaseAppState {
         if (input != null) {
             input.setCursorVisible(menus.isOpen() && !controls.isGamepad());
         }
-        if (controls.take(Controls.Action.PAUSE)) {
+        if (controls.takePause()) {
             pause();
         }
         if (menus.isOpen() || next != null || loading) {

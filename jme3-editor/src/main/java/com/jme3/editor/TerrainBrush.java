@@ -68,6 +68,9 @@ final class TerrainBrush extends UiElement {
     private boolean turned;
     private int layer = 1;
     private TerrainShaper.Change stroke;
+    /** Where the stroke has been, in the world. */
+    private final Vector2f least = new Vector2f();
+    private final Vector2f most = new Vector2f();
     private TerrainGround ground;
     private Vector3f point;
 
@@ -155,9 +158,18 @@ final class TerrainBrush extends UiElement {
         TerrainShaper.Change done = stroke;
         stroke = null;
         if (done != null && !done.isEmpty()) {
-            document.getHistory().run(isPainting() ? "paint the terrain" : "shape the terrain", done.getRedo(),
-                    done.getUndo());
+            document.getHistory().run(isPainting() ? "paint the terrain" : "shape the terrain",
+                    withPlants(done.getRedo(), done.getGround()), withPlants(done.getUndo(), done.getGround()));
         }
+    }
+
+    private Runnable withPlants(Runnable change, TerrainGround where) {
+        Vector2f from = least.clone();
+        Vector2f to = most.clone();
+        return () -> {
+            change.run();
+            Plants.refresh(where, document, from.x, from.y, to.x, to.y);
+        };
     }
 
     private static TerrainShaper.Tool opposite(TerrainShaper.Tool tool) {
@@ -204,7 +216,11 @@ final class TerrainBrush extends UiElement {
         if (pressed && point != null) {
             if (stroke == null) {
                 stroke = isPainting() ? new TerrainLayers.Stroke(ground, layer) : new TerrainShaper.Stroke(ground, point);
+                least.set(point.x, point.z);
+                most.set(point.x, point.z);
             }
+            least.set(Math.min(least.x, point.x - radius), Math.min(least.y, point.z - radius));
+            most.set(Math.max(most.x, point.x + radius), Math.max(most.y, point.z + radius));
             // After a slow frame, one step would be too large.
             stroke.apply(turned ? opposite(tool) : tool, point, radius, strength, Math.min(seconds, 0.05f));
             if (!stroke.isEmpty()) {

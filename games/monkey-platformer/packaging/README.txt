@@ -8,15 +8,17 @@ START
 
 CONTROLS
 
+Everything except the camera and the pause can have other keys and buttons: choose "Controls" in the menu.
+
                               Keyboard and mouse           Controller
 Move                          WASD or arrows               left stick
-Camera                        mouse, wheel to zoom         right stick, press left stick to zoom
+Camera                        mouse, wheel or C to zoom    right stick, press left stick to zoom
 Center the camera             Q                            press right stick
 Jump                          space                        A
 Tail whip, dive when running  left mouse button or J       X
 Crouch, pound in the air      left shift or K              triggers
 Use ability                   F or right mouse button      Y
-Change mask                   Tab                          bumpers
+Change mask                   Tab, R                       bumpers
 Talk, grab                    E                            B
 Pause                         Escape                       Start
 

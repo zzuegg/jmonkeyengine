@@ -40,11 +40,13 @@ import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Spatial;
-import com.jme3.terrain.streaming.StreamingTerrain;
+import com.jme3.terrain.Terrain;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.UnaryOperator;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * One kind of plant or rock: what it looks like at each distance, and the rules for where it
@@ -77,6 +79,8 @@ public class VegetationType implements Savable, Cloneable {
         /** It is tilted with the ground, like a rock. */
         Tilt
     }
+
+    private static final Logger logger = Logger.getLogger(VegetationType.class.getName());
 
     private String name;
     private List<Spatial> models = new ArrayList<>();
@@ -180,16 +184,44 @@ public class VegetationType implements Savable, Cloneable {
         return models.size();
     }
 
-    Spatial getModel(int index) {
+    /**
+     * Returns the model of a level of detail.
+     *
+     * @param index the level, 0 for the one that is used near the camera
+     * @return the pre-existing instance
+     */
+    public Spatial getModel(int index) {
         return models.get(index);
     }
 
-    int getMeshLod(int index) {
+    /**
+     * Returns the level of detail of the meshes of a model.
+     *
+     * @param index the level, 0 for the one that is used near the camera
+     * @return the level of the meshes, 0 being the finest
+     */
+    public int getMeshLod(int index) {
         return meshLods.get(index);
     }
 
-    float getDistance(int index) {
+    /**
+     * Returns how far from the camera a level of detail is used.
+     *
+     * @param index the level, 0 for the one that is used near the camera
+     * @return the distance in world units
+     */
+    public float getDistance(int index) {
         return distances.get(index);
+    }
+
+    /**
+     * Removes all models, so that others can be added. This has no effect on a {@link Vegetation}
+     * until {@link Vegetation#refresh()} is called.
+     */
+    public void clearModels() {
+        models.clear();
+        meshLods.clear();
+        distances.clear();
     }
 
     /**
@@ -387,15 +419,21 @@ public class VegetationType implements Savable, Cloneable {
         this.flutter = flutter;
     }
 
-    float getBend() {
-        return bend;
-    }
-
-    float getSway() {
+    /**
+     * Returns how much the branches of a plant move up and down.
+     *
+     * @return the strength, 0 for none
+     */
+    public float getSway() {
         return sway;
     }
 
-    float getFlutter() {
+    /**
+     * Returns how much the leaves of a plant tremble.
+     *
+     * @return the strength, 0 for none
+     */
+    public float getFlutter() {
         return flutter;
     }
 
@@ -455,17 +493,119 @@ public class VegetationType implements Savable, Cloneable {
         return shadowMode;
     }
 
+    /**
+     * Returns the least slope on which plants grow.
+     *
+     * @return the slope in radians
+     */
+    public float getMinSlope() {
+        return minSlope;
+    }
+
+    /**
+     * Returns how much the slope changes while the plants become fewer.
+     *
+     * @return the difference in radians
+     */
+    public float getSlopeFade() {
+        return slopeFade;
+    }
+
+    /**
+     * Returns the greatest slope on which plants grow.
+     *
+     * @return the slope in radians
+     */
+    public float getMaxSlope() {
+        return maxSlope;
+    }
+
+    /**
+     * Returns the size of the patches in which plants grow.
+     *
+     * @return the size in world units, or 0 if they grow everywhere
+     */
+    public float getPatchSize() {
+        return patchSize;
+    }
+
+    /**
+     * Returns how much of the ground is covered with patches.
+     *
+     * @return the fraction from 0 to 1
+     */
+    public float getPatchCoverage() {
+        return patchCoverage;
+    }
+
+    /**
+     * Returns how much plants bend in the wind.
+     *
+     * @return the strength, 0 for none
+     */
+    public float getBend() {
+        return bend;
+    }
+
+    /**
+     * Returns the number of masks that were added.
+     *
+     * @return the number of masks
+     */
+    public int getNumMasks() {
+        return masks.size();
+    }
+
+    /**
+     * Returns a mask.
+     *
+     * @param index the index of the mask
+     * @return the pre-existing instance
+     */
+    public VegetationMask getMask(int index) {
+        return masks.get(index);
+    }
+
+    /**
+     * Returns whether plants grow where a mask is 0.
+     *
+     * @param index the index of the mask
+     * @return true if the mask is inverted
+     */
+    public boolean isMaskInverted(int index) {
+        return maskInverted.get(index);
+    }
+
+    /**
+     * Removes all masks. This has no effect on a {@link Vegetation} until
+     * {@link Vegetation#refresh()} is called.
+     */
+    public void clearMasks() {
+        masks.clear();
+        maskInverted.clear();
+    }
+
     // ---- rules, evaluated by Placement ----
 
     float getIrregularity() {
         return irregularity;
     }
 
-    float getSinkDepth() {
+    /**
+     * Returns how deep plants stand in the ground.
+     *
+     * @return the depth in world units, for a plant of normal size
+     */
+    public float getSinkDepth() {
         return sinkDepth;
     }
 
-    float getMinScale() {
+    /**
+     * Returns the size of the smallest plants.
+     *
+     * @return the scale of their model
+     */
+    public float getMinScale() {
         return minScale;
     }
 
@@ -502,7 +642,7 @@ public class VegetationType implements Savable, Cloneable {
     /**
      * Replaces the terrains that masks read.
      */
-    void replaceTerrains(UnaryOperator<StreamingTerrain> replacement) {
+    void replaceTerrains(UnaryOperator<Terrain> replacement) {
         masks.replaceAll(mask -> mask instanceof TerrainLayerMask
                 ? ((TerrainLayerMask) mask).replaceTerrain(replacement) : mask);
     }
@@ -606,6 +746,11 @@ public class VegetationType implements Savable, Cloneable {
         int[] lods = capsule.readIntArray("meshLods", null);
         float[] ranges = capsule.readFloatArray("distances", null);
         for (int i = 0; i < savedModels.length; i++) {
+            if (savedModels[i] == null) {
+                // For instance a link to a model whose file is missing.
+                logger.log(Level.WARNING, "A model of the plants {0} could not be loaded.", name);
+                continue;
+            }
             models.add((Spatial) savedModels[i]);
             meshLods.add(lods[i]);
             distances.add(ranges[i]);
