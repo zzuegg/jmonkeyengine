@@ -9,6 +9,12 @@
     #import "Common/ShaderLib/BlinnPhongLighting.glsllib"    
 #endif
 
+// The fragment shader turns the normal map into view space, because some vertices may have no tangents.
+// Old hardware has too few varyings for that. Must be the same in Lighting.frag.
+#if defined(NORMALMAP) && !defined(VERTEX_LIGHTING) && defined(MESH_VARYINGS) && __VERSION__ >= 130
+    #define LIGHT_IN_VIEW_SPACE
+#endif
+
 // fog - jayfella
 #ifdef USE_FOG
     varying float fogDistance;
@@ -47,9 +53,12 @@ varying vec3 lightVec;
 #ifndef VERTEX_LIGHTING
   attribute vec4 inTangent;
 
-  #ifndef NORMALMAP
+  #if !defined(NORMALMAP) || defined(LIGHT_IN_VIEW_SPACE)
     varying vec3 vNormal;
   #endif  
+  #ifdef LIGHT_IN_VIEW_SPACE
+    varying vec4 vTangent;
+  #endif
   varying vec3 vViewDir;
   varying vec4 vLightDir;
 #else
@@ -146,25 +155,39 @@ void main(){
      // Large objects have short tangents.
      float shortestTangent = 0.0001 * length(wvTangent);
      wvTangent = wvTangent - tbnNormal * dot(wvTangent, tbnNormal);
-     // Without tangents, no direction leans to a side of the texture.
      float tangentLength = length(wvTangent);
-     wvTangent = tangentLength > shortestTangent ? wvTangent / tangentLength : vec3(0.0);
-     vec3 wvBinormal = cross(tbnNormal, wvTangent) * inTangent.w;
-     mat3 tbnMat = mat3(wvTangent, wvBinormal, tbnNormal);
+     bool hasTangents = tangentLength > shortestTangent;
+     float side = inTangent.w;
+     if (hasTangents) {
+        wvTangent /= tangentLength;
+     } else {
+        // Any direction along the surface
+        wvTangent = normalize(cross(tbnNormal, abs(tbnNormal.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0)));
+        side = 1.0;
+     }
+     mat3 tbnMat = mat3(wvTangent, cross(tbnNormal, wvTangent) * side, tbnNormal);
    #endif
  
    #if defined(NORMALMAP) && !defined(VERTEX_LIGHTING)
-     vViewDir  = toCamera * tbnMat;    
+     #ifdef LIGHT_IN_VIEW_SPACE
+         vNormal = wvNormal;
+         vTangent = vec4(TransformNormal(modelSpaceTan), inTangent.w);
+         vViewDir = toCamera;
+     #else
+         vViewDir = toCamera * tbnMat;
+     #endif
      #if (defined(PARALLAXMAP) || (defined(NORMALMAP_PARALLAX) && defined(NORMALMAP))) 
-         vViewDirPrlx = vViewDir;
+         vViewDirPrlx = hasTangents ? toCamera * tbnMat : vec3(0.0, 0.0, 1.0);
      #endif
      lightComputeDir(wvPosition, lightColor.w, wvLightPos, vLightDir, lightVec);
-     vLightDir.xyz = (vLightDir.xyz * tbnMat).xyz;
+     #ifndef LIGHT_IN_VIEW_SPACE
+         vLightDir.xyz = (vLightDir.xyz * tbnMat).xyz;
+     #endif
    #elif !defined(VERTEX_LIGHTING)
      vNormal = wvNormal;
      vViewDir = viewDir;
      #if defined(PARALLAXMAP)
-        vViewDirPrlx  =  toCamera * tbnMat;
+        vViewDirPrlx  =  hasTangents ? toCamera * tbnMat : vec3(0.0, 0.0, 1.0);
      #endif
      lightComputeDir(wvPosition, lightColor.w, wvLightPos, vLightDir, lightVec);
    #endif

@@ -355,7 +355,7 @@
                 vec3 n = normalize(surface.geometryNormal);
                 vec3 tangent = side * (wTangent.xyz - n * dot(wTangent.xyz, n));
                 float tangentLen2 = dot(tangent, tangent);
-                if (tangentLen2 > 1e-8) {
+                if (tangentLen2 > 1e-8 * dot(wTangent.xyz, wTangent.xyz)) {
                     vec3 tan = tangent * inversesqrt(tangentLen2);
                     vec3 bitangent = cross(n, tan);
                     float bitangentLen2 = dot(bitangent, bitangent);
@@ -677,6 +677,11 @@
             uniform vec4 g_AmbientLightColor; 
         #endif
 
+        #ifdef LOCAL_REFLECTIONS
+            // In LocalProbeLight.glsllib
+            vec3 LocalProbeLight_shade(PBRSurface surface);
+        #endif
+
         void PBRLightingUtils_computeProbesContribution(inout PBRSurface surface){   
 
             #if defined(EXPOSUREMAP) || defined(STATIC_SUN_INTENSITY) || defined(USE_VERTEX_COLORS_AS_SUN_INTENSITY) || defined(STATIC_SUN_EXPOSURE) || defined(USE_VERTEX_COLORS_AS_SUN_EXPOSURE)
@@ -691,7 +696,16 @@
                 finalLightingScale = max(finalLightingScale, minVertLighting);
             #endif
 
-            #if NB_PROBES >= 1
+            #ifdef LOCAL_REFLECTIONS
+                vec3 localColor = LocalProbeLight_shade(surface);
+                #ifdef USE_AMBIENT_LIGHT
+                    localColor *= g_AmbientLightColor.rgb;
+                #endif
+                #if defined(EXPOSUREMAP) || defined(STATIC_SUN_INTENSITY) || defined(USE_VERTEX_COLORS_AS_SUN_INTENSITY) || defined(STATIC_SUN_EXPOSURE) || defined(USE_VERTEX_COLORS_AS_SUN_EXPOSURE)
+                    localColor *= finalLightingScale;
+                #endif
+                surface.envLightContribution += localColor;
+            #elif NB_PROBES >= 1
                 vec3 color1 = vec3(0.0);
                 vec3 color2 = vec3(0.0);
                 vec3 color3 = vec3(0.0);

@@ -255,6 +255,13 @@ public class NativeObjectManager {
      * @param obj The object to mark as unused.
      */
     void enqueueUnusedObject(NativeObject obj) {
+        if (obj.getId() <= 0) {
+            // Nothing is left to delete, for example after the context was restarted.
+            if (UNSAFE) {
+                obj.deleteNativeBuffersInternal();
+            }
+            return;
+        }
         if (pendingUserDeletions.put(obj, Boolean.TRUE) == null) {
             userDeletionQueue.push(obj);
         }

@@ -64,7 +64,7 @@ final class DecalQueue {
             // Not by what is visible, which would swap overlapping decals as the camera moves.
             result = a.materialOrder.compareTo(b.materialOrder);
         }
-        return result != 0 ? result : Long.compare(a.sequence, b.sequence);
+        return result != 0 ? result : a.sequence.compareTo(b.sequence);
     };
 
     private final List<Decal> decals = new ArrayList<>();

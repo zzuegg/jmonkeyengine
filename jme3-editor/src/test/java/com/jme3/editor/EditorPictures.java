@@ -32,6 +32,7 @@
 package com.jme3.editor;
 
 import com.jme3.app.SimpleApplication;
+import com.jme3.decal.Decal;
 import com.jme3.input.KeyInput;
 import com.jme3.light.LightProbe;
 import com.jme3.material.Material;
@@ -59,17 +60,24 @@ import com.jme3.system.JmeSystem;
 import com.jme3.texture.FrameBuffer;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.UiInput;
+import com.jme3.ui.editor.SceneView;
 import com.jme3.ui.event.KeyEvent;
 import com.jme3.ui.event.PointerEvent;
 import com.jme3.ui.widget.Label;
 import com.jme3.util.BufferUtils;
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -78,6 +86,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import javax.imageio.ImageIO;
 
 /**
  * Uses the editor like a person, with a mouse and a keyboard, and saves
@@ -112,7 +121,7 @@ public final class EditorPictures {
      * Runs all steps.
      *
      * @param args the folder for the pictures, the width, the height, and what to do:
-     *     screens, saves, first, work, play, light or motion. Or tour, a folder with assets and a scene, for a look at your own
+     *     screens, saves, first, work, play, light, material, decal or motion. Or tour, a folder with assets and a scene, for a look at your own
      */
     public static void main(String[] args) throws IOException, InterruptedException {
         Path pictures = Path.of(args[0]);
@@ -161,6 +170,12 @@ public final class EditorPictures {
                 break;
             case "light":
                 planLight();
+                break;
+            case "decal":
+                planDecal();
+                break;
+            case "material":
+                planMaterial();
                 break;
             case "motion":
                 planMotion();
@@ -342,7 +357,9 @@ public final class EditorPictures {
         step(() -> input().text("kind"));
         step(() -> clickText("Text", 0));
         step(() -> expect("".equals(selected().getUserData("kind")), "The value was not added"));
+        menu("View", "Names of empty nodes");
         picture("w2-marker-with-value");
+        menu("View", "Names of empty nodes");
         step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL));
         step(() -> expect(selected().getUserData("kind") == null, "The value is still there"));
         step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL | KeyEvent.SHIFT));
@@ -495,6 +512,137 @@ public final class EditorPictures {
         step(() -> key(KeyInput.KEY_F5, 0));
         step(() -> clickText("Remove these settings", 0));
         picture("l10-removed");
+    }
+
+    /** Makes a material file, and changes one that two objects use. */
+    private void planMaterial() {
+        menu("Add", "Shape", "Sphere");
+        step(() -> selected().setLocalTranslation(-1, 1, 0));
+        step(() -> ((Geometry) selected()).getMaterial().setColor("BaseColor", ColorRGBA.Orange));
+        step(() -> clickText("Make a material file", 0));
+        picture("j1-name");
+        step(() -> key(KeyInput.KEY_ESCAPE, 0));
+        step(() -> editor.getWindow().writeMaterial(List.of((Geometry) selected()), "Materials/Orange.j3m",
+                assets.get(0).resolve("Materials/Orange.j3m")));
+        menu("Add", "Shape", "Box");
+        step(() -> selected().setLocalTranslation(1, 0.5f, 0));
+        step(() -> editor.getWindow().paint((Geometry) part("Box"), "Materials/Orange.j3m"));
+        picture("j2-two-objects-one-file");
+        step(() -> clickText("Edit the file", 0));
+        step(() -> { });
+        step(() -> {
+            Material shared = ((Geometry) part("Box")).getMaterial();
+            expect(shared == ((Geometry) part("Sphere")).getMaterial(), "The objects do not share the file");
+            shared.setFloat("Metallic", 1);
+            shared.setFloat("Roughness", 0.2f);
+        });
+        picture("j3-edited");
+        step(() -> clickText("Save the file", 0));
+        step(() -> expect(editor.getAssetManager().loadMaterial("Materials/Orange.j3m")
+                .<Float>getParamValue("Roughness") == 0.2f, "The file was not saved"));
+        step(() -> write("Scenes/Orange.j3o"));
+        step(() -> editor.getWindow().open("Scenes/Orange.j3o"));
+        picture("j4-opened");
+        step(() -> expectSavedUnchanged("Scenes/Orange.j3o"));
+        // Another program changes the file while it is edited.
+        step(() -> editor.getWindow().getDocument().getSelection().set(part("Box")));
+        step(() -> { });
+        step(() -> clickText("Edit the file", 0));
+        step(() -> { });
+        step(() -> ((Geometry) part("Box")).getMaterial().setFloat("Roughness", 0.7f));
+        step(() -> {
+            try {
+                Files.writeString(assets.get(0).resolve("Materials/Orange.j3m"), "// mine\n", StandardOpenOption.APPEND);
+            } catch (IOException ex) {
+                throw new UncheckedIOException(ex);
+            }
+        });
+        step(() -> write("Scenes/Orange.j3o"));
+        picture("j5-changed-by-another-program");
+        step(() -> clickText("Discard my changes to it", 0));
+        step(() -> { });
+        step(() -> expect(((Geometry) part("Box")).getMaterial().<Float>getParamValue("Roughness") == 0.2f,
+                "The change is still there"));
+    }
+
+    /** Puts pictures on surfaces, by dragging them from the assets. */
+    private void planDecal() {
+        Path file = assets.get(0).resolve("Decals/Signs.png");
+        // Before the editor starts, so that it finds the file.
+        drawSigns(file);
+        menu("Add", "Shape", "Floor");
+        menu("Add", "Shape", "Box");
+        step(() -> selected().setLocalScale(2));
+        step(() -> selected().setLocalTranslation(0, 1, 0));
+        menu("Add", "Light", "Sun");
+        step(() -> doubleClickText("Decals"));
+        step(() -> wait = 20);
+        step(() -> dropOn("Signs.png", new Vector3f(0.4f, 1.3f, 1)));
+        step(() -> expect(selected() instanceof Decal, "There is no decal"));
+        step(() -> expect(selected().getLocalTranslation().distance(new Vector3f(0.4f, 1.3f, 1)) < 0.05f,
+                "It is at " + selected().getLocalTranslation()));
+        // The left one of two pictures.
+        step(() -> setNumber("Columns", "2"));
+        step(() -> ((Decal) selected()).setSize(0.8f, 0.8f, 0.3f));
+        picture("d1-on-the-box");
+        step(() -> dropOn("Signs.png", new Vector3f(2.2f, 0.1f, 2)));
+        step(() -> setNumber("Columns", "2"));
+        step(() -> setNumber("Picture", "2"));
+        step(() -> ((Decal) selected()).setSize(1.5f, 1.5f, 0.3f));
+        picture("d2-on-the-floor");
+        step(() -> selected().setLocalTranslation(-2.5f, 2, 2));
+        menu("Edit", "Put on what is below");
+        step(() -> expect(Math.abs(selected().getLocalTranslation().y - 0.1f) < 0.01f, "It is not on the floor"));
+        step(() -> write("Scenes/Signs.j3o"));
+        step(() -> editor.getWindow().open("Scenes/Signs.j3o"));
+        picture("d3-opened");
+        step(() -> expectSavedUnchanged("Scenes/Signs.j3o"));
+        menu("View", "Modern lighting");
+        picture("d4-plain");
+    }
+
+    /** Two pictures in one file: a round sign and an arrow. */
+    private static void drawSigns(Path file) {
+        BufferedImage image = new BufferedImage(512, 256, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = image.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setColor(new Color(200, 30, 20));
+        g.fillOval(8, 8, 240, 240);
+        g.setColor(Color.WHITE);
+        g.fillRect(48, 104, 160, 48);
+        g.setColor(new Color(250, 200, 30));
+        g.fillPolygon(new int[] {384, 484, 424, 424, 344, 344, 284}, new int[] {16, 126, 126, 240, 240, 126, 126}, 7);
+        g.dispose();
+        try {
+            Files.createDirectories(file.getParent());
+            ImageIO.write(image, "png", file.toFile());
+        } catch (IOException ex) {
+            throw new UncheckedIOException(ex);
+        }
+    }
+
+    private void setNumber(String row, String text) {
+        click((UiElement) find(row, 0).getParent().getChildren().get(1));
+        key(KeyInput.KEY_A, KeyEvent.CTRL);
+        input().text(text);
+        key(KeyInput.KEY_RETURN, 0);
+    }
+
+    /** Drags an asset to a point of the scene. */
+    private void dropOn(String asset, Vector3f world) {
+        // The name can also be in the properties, which are on the right.
+        UiElement from = null;
+        for (int i = 0; find(asset, i) != null; i++) {
+            UiElement next = find(asset, i);
+            from = from == null || next.getWorldTranslation().x < from.getWorldTranslation().x ? next : from;
+        }
+        expect(from != null, "There is no " + asset);
+        SceneView view = editor.getWindow().getView();
+        Vector3f to = view.getCamera().getScreenCoordinates(world);
+        float scale = view.getCamera().getWidth() / view.getWidth();
+        Vector3f start = from.localToWorld(new Vector3f(from.getWidth() / 2, -from.getHeight() / 2, 0), null);
+        Vector3f end = view.localToWorld(new Vector3f(to.x / scale, to.y / scale - view.getHeight(), 0), null);
+        drag(new Vector2f(start.x, start.y), end.x - start.x, end.y - start.y);
     }
 
     private void clickSwitch(String name) {

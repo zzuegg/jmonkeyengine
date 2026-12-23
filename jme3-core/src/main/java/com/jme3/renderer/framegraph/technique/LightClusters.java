@@ -82,7 +82,7 @@ public final class LightClusters {
     /** The first slice reaches at least this far, as a part of the far distance. */
     private static final float FIRST_SLICE = 1f / 2000f;
 
-    final DataTexture lightTexture = new DataTexture(Format.RGBA32F, 4, LIGHTS_PER_ROW * 3);
+    final DataTexture lightTexture = createLightTexture();
     final DataTexture indexTexture = new DataTexture(Format.R32F, 1, INDICES_PER_ROW);
 
     private final List<Light> local = new ArrayList<>();
@@ -158,6 +158,11 @@ public final class LightClusters {
      */
     public void update(Camera camera, List<Light> lights, Light[] shadowLights, LampShadowMaps lampShadows) {
         update(camera, lights, shadowLights, lampShadows, null);
+    }
+
+    /** Creates a texture for lights and light probes, in the layout of the shaders. */
+    static DataTexture createLightTexture() {
+        return new DataTexture(Format.RGBA32F, 4, LIGHTS_PER_ROW * 3);
     }
 
     /**

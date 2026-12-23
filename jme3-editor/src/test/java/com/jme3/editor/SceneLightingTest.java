@@ -33,6 +33,7 @@ package com.jme3.editor;
 
 import com.jme3.asset.AssetManager;
 import com.jme3.light.DirectionalLight;
+import com.jme3.light.LightProbe;
 import com.jme3.math.Vector3f;
 import com.jme3.post.technique.GroundTruthAmbientOcclusion;
 import com.jme3.post.technique.MipBloom;
@@ -82,7 +83,7 @@ public class SceneLightingTest {
         document = new SceneDocument();
         document.open(root, null, List.of(), null);
         look = new SceneLook(document, new ViewPort("View", new Camera(8, 8)), new RenderManager(new NullRenderer()),
-                assetManager);
+                assetManager, LightProbe::new);
     }
 
     private DirectionalLight addSun(String name) {

@@ -179,7 +179,10 @@ final class MaterialProperties {
             Texture texture = known.get(asset);
             if (texture == null) {
                 try {
-                    texture = assetManager.loadTexture(new TextureKey(asset, flipped[0]));
+                    TextureKey key = new TextureKey(asset, flipped[0]);
+                    // Like material files, or else it flickers in the distance.
+                    key.setGenerateMips(true);
+                    texture = assetManager.loadTexture(key);
                 } catch (RuntimeException ex) {
                     // A damaged file must not stop the editor. The field shows the old one again.
                     LOGGER.log(Level.WARNING, "Cannot use the texture " + asset, ex);

@@ -8,6 +8,7 @@ import com.jme3.network.discovery.GameListing;
 import com.jme3.network.discovery.HostedGame;
 import com.jme3.network.discovery.JoinAttempt;
 import com.jme3.network.discovery.JoinException;
+import com.jme3.network.discovery.QuickMatch;
 import com.jme3.network.discovery.Visibility;
 import com.jme3.network.transport.TransportSettings;
 import com.jme3.network.transport.UdpNetwork;
@@ -19,11 +20,13 @@ import com.jme3.ui.widget.TextField;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Random;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import monkeykart.online.OnlineGame;
+import monkeykart.online.QuickRace;
 import monkeykart.online.RaceGuest;
 import monkeykart.online.RaceHost;
 import monkeykart.race.Race;
@@ -50,10 +53,21 @@ final class OnlineMenus {
     /** Whether relays are known, so that players can meet on the internet. */
     private boolean hasRelays;
     private OnlineGame game;
-    /** Null for a guest. */
-    private Server server;
     private HostedGame hosted;
     private JoinAttempt attempt;
+    /** Whether these are races with whoever is there, one after the other, and not with friends. */
+    private boolean isQuick;
+    /** Finds others for them. Null at first, while an earlier race is still being closed. */
+    private QuickMatch match;
+    /** Whether the group stays as it is, so that nobody looks for another host any more. */
+    private boolean isSettled;
+    /** For how many seconds others have been there without a race. */
+    private float gathered;
+    /** Runs the lobby of a quick match on the computer of the host, otherwise null. */
+    private QuickRace quickRace;
+    private QuickPage quickPage;
+    /** For how many seconds the player has been waiting for somebody else. */
+    private float waited;
     /** The race that is shown or loading, or null. */
     private Race shownRace;
     /** Why the last game has ended, or null. */
@@ -111,6 +125,128 @@ final class OnlineMenus {
         return isAny;
     }
 
+    // ---- quick match
+
+    /** Longer than any honest host takes to begin. */
+    private static final float LONGEST_GATHERING = 75f;
+    /** Whoever has lost a host has at least so many seconds to find another one. */
+    private static final float SECOND_CHANCE = 15f;
+
+    /** Joins others who are waiting, or waits for them. Nobody has to decide anything. */
+    void startQuick() {
+        close();
+        openDirectory();
+        isQuick = true;
+        waited = 0f;
+        gathered = 0f;
+        showQuick();
+    }
+
+    private void beginMatch() {
+        RaceHost.prepareNetwork();
+        isSettled = false;
+        match = directory.quickMatch(this::openQuickRace,
+                new GameInfo(name() + "'s race", 1, OnlineGame.MOST_PLAYERS).with(TRACK, menus.track()));
+    }
+
+    private void showQuick() {
+        quickPage = new QuickPage(menus, this::raceComputer, this::leave);
+        updateQuickPage();
+    }
+
+    /** After a race the same players go on, and those who have been left alone search again. */
+    private void showNextQuick() {
+        waited = 0f;
+        gathered = 0f;
+        if (game == null || game.failure() != null || game.players().size() < 2) {
+            startQuick();
+        } else {
+            if (quickRace != null) {
+                match.reopen();
+                isSettled = false;
+            }
+            showQuick();
+        }
+    }
+
+    private void updateQuickPage() {
+        if (quickPage != null && quickPage.isOpen()) {
+            quickPage.update(game, name(), waited, game == null ? "" : trackName(game.track()));
+        }
+    }
+
+    /** Called when there is nobody to join, so that others can join this computer. */
+    private Server openQuickRace() {
+        RaceHost.prepareNetwork();
+        Server opened = openServer();
+        game = openLobby(opened);
+        return opened;
+    }
+
+    private RaceHost openLobby(Server opened) {
+        try {
+            return new RaceHost(opened, menus.getApplication().getAssetManager(), name(), menus.driver(),
+                    menus.track());
+        } catch (RuntimeException e) {
+            if (opened.isRunning()) {
+                opened.close();
+            }
+            throw e;
+        }
+    }
+
+    private void updateMatch(float tpf) {
+        QuickMatch.Role role = match.update();
+        if (role == QuickMatch.Role.HOST && quickRace == null) {
+            hosted = match.getHostedGame();
+            chooseLevel();
+            quickRace = new QuickRace((RaceHost) game, waited, tracks, System.nanoTime());
+        } else if (role == QuickMatch.Role.GUEST && !(game instanceof RaceGuest)) {
+            // Two players who both waited have found each other.
+            closeGame();
+            waited = Math.min(waited, QuickRace.PATIENCE - SECOND_CHANCE);
+            gathered = 0f;
+            game = new RaceGuest(match.getClient(), menus.getApplication().getAssetManager(), name(), menus.driver());
+        } else if (role == QuickMatch.Role.SEARCHING && game != null) {
+            // The host has gone again.
+            closeGame();
+            waited = Math.min(waited, QuickRace.PATIENCE - SECOND_CHANCE);
+            gathered = 0f;
+        } else if (role == QuickMatch.Role.FAILED) {
+            LOG.log(Level.WARNING, "Can't look for others", match.getFailure());
+            raceComputer();
+            return;
+        }
+        if (quickRace != null) {
+            // Also while racing, because it ends the race.
+            quickRace.update(tpf);
+            waited = quickRace.waited();
+            if (quickRace.isGivenUp()) {
+                raceComputer();
+            }
+            return;
+        }
+        if (game != null && game.race() != null) {
+            return;
+        }
+        // Whoever comes too late for a race does not have to watch it to its end.
+        if (game == null || game.players().size() < 2 || game.isRaceOfOthers()) {
+            waited += tpf;
+        } else {
+            gathered += tpf;
+        }
+        if (waited >= QuickRace.PATIENCE || gathered >= LONGEST_GATHERING) {
+            raceComputer();
+        }
+    }
+
+    private void raceComputer() {
+        close();
+        menus.raceComputer();
+    }
+
+    // ---- races with friends
+
     /** The page on which to host or to join. */
     void showEntrance() {
         openDirectory();
@@ -118,7 +254,7 @@ final class OnlineMenus {
         inLobby = false;
         shownState = null;
         untilLook = 0f;
-        TextField name = new TextField(records.text("name", menus.driver().label));
+        TextField name = new TextField(ownName());
         name.onChange(value -> records.setText("name", value));
         RadioGroup<Visibility> visibility = new RadioGroup<>(visibility());
         visibility.option(Visibility.LOCAL, "Nearby").option(Visibility.PRIVATE, "With a code");
@@ -146,7 +282,7 @@ final class OnlineMenus {
             own.add(Menus.label("Players from the internet who join learn your internet address.", "small", "wrap"));
         }
         own.add(Menus.row(menus.button("Back", this::back)).css("margin: 10px 0 0 0"));
-        UiElement content = Menus.page("choice").add(Menus.label("Race online", "heading"));
+        UiElement content = Menus.page("choice").add(Menus.label("Play with friends", "heading"));
         if (problem != null) {
             content.add(Menus.panel().addClass("problem", "online").add(Menus.label(problem, "wrap")));
         }
@@ -221,21 +357,32 @@ final class OnlineMenus {
         menus.chooseDriver(RaceSetup.Mode.ONLINE);
     }
 
+    /** @return the name that the player has chosen, or one that this computer keeps until then */
+    private String ownName() {
+        String name = records.text("name", "");
+        if (name.isBlank()) {
+            name = "Monkey " + (10 + new Random().nextInt(990));
+            records.setText("name", name);
+        }
+        return name;
+    }
+
+    /** @return whether these are races with whoever is there, one after the other */
+    boolean isQuick() {
+        return isQuick;
+    }
+
     private String name() {
-        return OnlineGame.cleanName(records.text("name", menus.driver().label));
+        return OnlineGame.cleanName(ownName());
     }
 
     private void host() {
         records.save();
         directory.stopSearch();
         RaceHost.prepareNetwork();
-        TransportSettings settings = new TransportSettings();
-        // Somebody more, to tell that the race is full.
-        settings.setMaxConnections(OnlineGame.MOST_PLAYERS + 4);
         try {
-            server = UdpNetwork.createServer(OnlineGame.GAME, OnlineGame.VERSION, 0, settings);
-            game = new RaceHost(server, menus.getApplication().getAssetManager(), name(), menus.driver(),
-                    menus.track());
+            Server server = openServer();
+            game = openLobby(server);
             hosted = directory.host(server, info(), visibility());
         } catch (RuntimeException e) {
             LOG.log(Level.WARNING, "Can't host", e);
@@ -245,6 +392,13 @@ final class OnlineMenus {
         }
         chooseLevel();
         showLobby();
+    }
+
+    private static Server openServer() {
+        TransportSettings settings = new TransportSettings();
+        // Somebody more, to tell that the race is full.
+        settings.setMaxConnections(OnlineGame.MOST_PLAYERS + 4);
+        return UdpNetwork.createServer(OnlineGame.GAME, OnlineGame.VERSION, 0, settings);
     }
 
     /** @return what others see of this race in the list */
@@ -373,7 +527,8 @@ final class OnlineMenus {
         for (OnlineGame.Player player : game.players()) {
             state.append(player.name()).append('/').append(player.driver()).append('\n');
         }
-        state.append(game.track()).append(game.difficulty()).append(game.isRaceOfOthers()).append(game.self());
+        int left = (int) Math.ceil(game.untilStart());
+        state.append(left).append(game.track()).append(game.difficulty()).append(game.isRaceOfOthers()).append(game.self());
         if (hosted != null) {
             state.append(hosted.getCode()).append(hosted.getProblem());
         }
@@ -389,20 +544,22 @@ final class OnlineMenus {
         }
         for (int i = 0; i < OnlineGame.MOST_PLAYERS; i++) {
             boolean taken = i < all.size();
-            UiElement line = new UiElement().addClass("line").add(Menus.label(i + 1 + ".", "rank"),
-                    Menus.label(taken ? all.get(i).name() : "free, or the computer", "name", taken ? "taken" : "small"),
-                    Menus.label(taken ? all.get(i).driver().label.split(" ")[0] : "", "small"));
-            if (i == game.self()) {
-                line.addClass("player");
-            }
-            players.add(line);
+            players.add(playerLine(i, taken ? all.get(i).name() : "free, or the computer",
+                    taken ? all.get(i).driver().label : "", taken, i == game.self()));
         }
         boolean isHost = game instanceof RaceHost;
         choice.setText(isHost ? "What to race" : trackName(game.track()) + ", "
                 + Menus.levelName(game.difficulty()));
         notice.setText(isHost ? invitation()
                 : game.isRaceOfOthers() ? "The others are racing. You are part of the next race."
-                : "The host starts the race.");
+                : left >= 0 ? "The race starts in " + left + " s." : "The host starts the race.");
+    }
+
+    /** @return a line of the list of players */
+    static UiElement playerLine(int number, String name, String driver, boolean isTaken, boolean isOwn) {
+        UiElement line = new UiElement().addClass("line").add(Menus.label(number + 1 + ".", "rank"),
+                Menus.label(name, "name", isTaken ? "taken" : "small"), Menus.label(driver.split(" ")[0], "small"));
+        return isOwn ? line.addClass("player") : line;
     }
 
     private String invitation() {
@@ -429,15 +586,26 @@ final class OnlineMenus {
 
     // ---- what happens meanwhile
 
-    /** Goes back to the page on which to host or to join. The others have to leave as well if this player hosts. */
+    /** Goes back to where the player came from. The others have to leave as well if this player hosts. */
     void leave() {
         boolean wasRacing = shownRace != null;
+        Runnable next = !isQuick ? this::showEntrance : problem != null ? this::showEnd : menus::showTitle;
         close();
         if (wasRacing) {
-            menus.backToMenu(this::showEntrance);
+            menus.backToMenu(next);
         } else {
-            showEntrance();
+            next.run();
         }
+    }
+
+    /** Tells why a quick match is over. */
+    private void showEnd() {
+        Button again = menus.button("Find another race", this::startQuick);
+        again.addClass("primary");
+        UiElement content = Menus.panel().add(Menus.label("The race is over", "heading"), Menus.label(problem, "wrap"),
+                Menus.row(menus.button("Menu", menus::showTitle), again));
+        problem = null;
+        menus.open(Menus.page("shade").add(content), menus::showTitle, again);
     }
 
     /** Ends everything that has to do with others. */
@@ -449,6 +617,16 @@ final class OnlineMenus {
             attempt.cancel();
             attempt = null;
         }
+        isQuick = false;
+        if (match != null) {
+            match.close();
+            match = null;
+        }
+        closeGame();
+    }
+
+    private void closeGame() {
+        quickRace = null;
         if (hosted != null) {
             hosted.close();
             hosted = null;
@@ -457,7 +635,6 @@ final class OnlineMenus {
             game.close();
             game = null;
         }
-        server = null;
     }
 
     /** Closes also what looks for races, when the program ends. */
@@ -480,6 +657,16 @@ final class OnlineMenus {
         if (attempt != null && attempt.isDone()) {
             finishAttempt();
         }
+        if (isQuick) {
+            if (match != null) {
+                updateMatch(tpf);
+            } else if (!RaceHost.isClosing()) {
+                beginMatch();
+            } else {
+                waited += tpf;
+            }
+            updateQuickPage();
+        }
         if (game == null) {
             if (looks && list != null && list.getParent() != null && !isConnecting) {
                 fillList();
@@ -488,6 +675,13 @@ final class OnlineMenus {
         }
         if (!isShown) {
             game.update(tpf);
+        }
+        if (game.failure() != null && isQuick && game.race() == null && shownRace == null) {
+            // The match finds somebody else, but only as long as it has not ended.
+            if (isSettled) {
+                startQuick();
+            }
+            return;
         }
         if (game.failure() != null) {
             problem = game.failure();
@@ -501,9 +695,14 @@ final class OnlineMenus {
             shownRace = game.race();
             inLobby = false;
             if (shownRace != null) {
+                if (match != null) {
+                    // Now, and not after loading, so that nobody else comes and the group stays together.
+                    match.settle();
+                    isSettled = true;
+                }
                 menus.start(() -> game.race() == null ? null : new RaceState(game, records, menus.held()));
             } else {
-                menus.backToMenu(this::showLobby);
+                menus.backToMenu(!isQuick ? this::showLobby : this::showNextQuick);
             }
         } else if (inLobby) {
             fillLobby();
@@ -519,7 +718,7 @@ final class OnlineMenus {
         Button go = menus.button("Continue", resume);
         go.addClass("primary");
         UiElement content = Menus.panel().add(Menus.label("The race goes on", "heading"), go);
-        if (game instanceof RaceHost) {
+        if (game instanceof RaceHost && !isQuick) {
             content.add(menus.button("Back to the lobby", ((RaceHost) game)::endRace));
         }
         content.add(menus.button("Controls", () -> menus.showControls(() -> showPause(resume))),
@@ -531,6 +730,11 @@ final class OnlineMenus {
     /** @return what comes after the results, the first button being the one that most players want */
     List<UiElement> afterRace() {
         List<UiElement> next = new ArrayList<>();
+        if (isQuick) {
+            next.add(menus.button("Leave", this::leave));
+            next.add(Menus.label("The next race starts soon.", "small"));
+            return next;
+        }
         if (game instanceof RaceHost) {
             next.add(menus.button("Back to the lobby", ((RaceHost) game)::endRace).addClass("primary"));
             return next;

@@ -401,25 +401,27 @@ final class SceneFiles {
         Spatial copy = (Spatial) importer.load(new ByteArrayInputStream(write(scene)));
         Map<Mesh, Mesh> meshes = new IdentityHashMap<>();
         copy.depthFirstTraversal(item -> {
-            if (!(item instanceof Geometry)) {
-                return;
-            }
-            Geometry geometry = (Geometry) item;
-            if (geometry.getMesh() != null && isLinked(geometry)) {
+            if (item instanceof Geometry && ((Geometry) item).getMesh() != null && isLinked(item)) {
                 // The asset manager gives the same mesh to everything that links to a model.
+                Geometry geometry = (Geometry) item;
                 geometry.setMesh(meshes.computeIfAbsent(geometry.getMesh(), Mesh::deepClone));
             }
-            Material material = geometry.getMaterial();
-            if (material != null && (material.getKey() != null || isLinked(geometry))) {
-                for (MatParam value : new ArrayList<>(material.getParams())) {
-                    Object own = copyOf(value.getValue());
-                    if (own != value.getValue()) {
-                        material.setParam(value.getName(), value.getVarType(), own);
-                    }
-                }
+            Material material = Materials.of(item);
+            if (material != null && (material.getKey() != null || isLinked(item))) {
+                ownValues(material);
             }
         });
         return copy;
+    }
+
+    /** Gives a material its own colors and so on, because controls of games can change these in place. */
+    static void ownValues(Material material) {
+        for (MatParam value : new ArrayList<>(material.getParams())) {
+            Object own = copyOf(value.getValue());
+            if (own != value.getValue()) {
+                material.setParam(value.getName(), value.getVarType(), own);
+            }
+        }
     }
 
     private static boolean isLinked(Spatial item) {
@@ -466,7 +468,8 @@ final class SceneFiles {
         return file.resolveSibling('.' + file.getFileName().toString() + ".autosave");
     }
 
-    private static void replace(Path file, byte[] data, boolean keepBefore) throws IOException {
+    /** Replaces a file at once, so that there is always a complete one. */
+    static void replace(Path file, byte[] data, boolean keepBefore) throws IOException {
         Path folder = file.toAbsolutePath().getParent();
         Path part = folder.resolve('.' + file.getFileName().toString() + ".part");
         try {

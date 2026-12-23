@@ -33,6 +33,9 @@ package com.jme3.editor;
 
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.ModelKey;
+import com.jme3.asset.TextureKey;
+import com.jme3.collision.CollisionResult;
+import com.jme3.decal.Decal;
 import com.jme3.editor.SceneFiles.Loaded;
 import com.jme3.editor.SceneFiles.SceneFileException;
 import com.jme3.light.AmbientLight;
@@ -45,8 +48,10 @@ import com.jme3.light.SpotLight;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
+import com.jme3.math.Ray;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
+import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.AssetLinkNode;
@@ -88,6 +93,7 @@ import com.jme3.ui.widget.RadioGroup;
 import com.jme3.ui.widget.StatusBar;
 import com.jme3.ui.widget.TabPane.Tab;
 import com.jme3.ui.widget.Toolbar;
+import com.jme3.ui.widget.Tooltip;
 import com.jme3.ui.widget.TreeView;
 import java.io.IOException;
 import java.net.URL;
@@ -158,6 +164,7 @@ final class EditorWindow {
     private final ScenePlayer player;
     private final UiInput input;
     private final AnimationPanel animation;
+    private final MaterialFiles materialFiles;
     private final LightingPanel lighting;
     private final ProbeBaker baker;
     private final SceneSelector selector;
@@ -170,6 +177,7 @@ final class EditorWindow {
     private Path ownBackup;
     private final UiAction asLinks = new UiAction("Insert models as links", () -> { }).checkable(true);
     private final UiAction showEmpty = new UiAction("Empty nodes", () -> { }).checkable(true);
+    private final UiAction showNames = new UiAction("Names of empty nodes", () -> { }).checkable(false);
     private String title;
 
     EditorWindow(SceneEditor app, UiState ui) {
@@ -183,13 +191,16 @@ final class EditorWindow {
         player = new ScenePlayer(document, files);
         commands = new SceneCommands(document, assetManager);
         RenderManager renderManager = app.getRenderManager();
+        materialFiles = new MaterialFiles(assetManager, folders);
         library = new AssetLibrary(assetManager, renderManager, folders::list);
         browser = new AssetBrowser(library).setFilter(asset -> asset.getKind() != Asset.Kind.OTHER);
         browser.onOpen(this::openAsset);
-        properties = new ObjectProperties(document, library, commands);
+        properties = new ObjectProperties(document, library, commands, materialFiles);
+        properties.setMaterialSaver(this::editMaterialFile, this::createMaterialFile, this::saveMaterialFiles);
 
         view = new SceneView(renderManager, document.getStage(), 1);
-        look = new SceneLook(document, view.getViewPort(), renderManager, assetManager);
+        look = new SceneLook(document, view.getViewPort(), renderManager, assetManager,
+                () -> StudioSky.createProbe(renderManager, assetManager));
         lighting = new LightingPanel(document, look, app.getRenderer());
         baker = new ProbeBaker(document, files, renderManager, assetManager);
         properties.setBaker(this::bake);
@@ -249,7 +260,7 @@ final class EditorWindow {
         } else if (SceneDocument.isSealed(item)) {
             return "link";
         }
-        return item instanceof Node ? "folder" : "cube";
+        return item instanceof Decal ? "image" : item instanceof Node ? "folder" : "cube";
     }
 
     // -------------------------------------------------------------- actions
@@ -297,9 +308,11 @@ final class EditorWindow {
                 .add("Empty node", () -> check(commands.add(new Node("Node"), place())))
                 .addMenu("Shape", new Menu()
                         .add("Box", () -> addShape("Box", new Box(0.5f, 0.5f, 0.5f)))
+                        .add("Rounded box", () -> addShape("Rounded box", RoundedBox.make(0.06f, 4)))
                         .add("Sphere", () -> addShape("Sphere", new Sphere(32, 48, 0.5f)))
                         .add("Cylinder", () -> addShape("Cylinder", new Cylinder(2, 48, 0.5f, 1, true)))
                         .add("Floor", () -> addShape("Floor", new Box(5, 0.05f, 5))))
+                .add("Decal", this::addDecal)
                 .addMenu("Light", new Menu()
                         .add("Sun", () -> commands.addLight(sun()))
                         .add("Point", () -> commands.addLight(new PointLight(above(), ColorRGBA.White.mult(3), 10)))
@@ -319,8 +332,10 @@ final class EditorWindow {
         UiAction local = new UiAction("Handles along the object", () -> { }).checkable(false);
         local.addListener(() -> gizmo.setLocal(local.isChecked()));
         showEmpty.addListener(this::showMarkers);
+        showNames.addListener(this::showMarkers);
         String layout = dock.save();
-        menus.addMenu("View", new Menu().add(focus).addSeparator().add(playAction).add(pause).add(stop).addSeparator().add(modern).add(studio).add(grid).add(showEmpty)
+        menus.addMenu("View", new Menu().add(focus).addSeparator().add(playAction).add(pause).add(stop).addSeparator().add(modern).add(studio).add(grid)
+                .add(showEmpty).add(showNames)
                 .add(local)
                 .addSeparator().add("Reset panels", () -> resetLayout(layout)));
         tools.add(open).add(save).addSeparator().add(undo).add(redo).addSeparator().add(copy).add(delete)
@@ -373,6 +388,105 @@ final class EditorWindow {
     /** Where new parts go: on the point that the camera turns around. */
     private Vector3f place() {
         return view.getCenter();
+    }
+
+    private void editMaterialFile(Material material) {
+        try {
+            materialFiles.edit(material);
+        } catch (IOException | RuntimeException ex) {
+            fail("The material file can't be read", ex);
+        }
+    }
+
+    private void saveMaterialFiles() {
+        try {
+            finishTyping();
+            Map<String, Exception> failures = materialFiles.save();
+            refreshAssets();
+            if (failures.isEmpty()) {
+                messages.show(MessageKind.SUCCESS, "Saved", "The material file is saved.");
+            } else {
+                offerDiscard(failures, () -> { });
+            }
+        } catch (RuntimeException ex) {
+            fail("The material was not saved", ex);
+        }
+    }
+
+    /** Tells which material files were not saved, and lets the user give up what was changed in them. */
+    private void offerDiscard(Map<String, Exception> failures, Runnable next) {
+        StringBuilder text = new StringBuilder();
+        failures.forEach((name, ex) -> {
+            LOGGER.log(Level.WARNING, "Cannot save " + name, ex);
+            text.append(text.length() == 0 ? "" : "\n\n").append(name).append(": ").append(ex.getMessage());
+        });
+        new MessageBox(MessageKind.ERROR, failures.size() == 1 ? "A material file was not saved"
+                : "Material files were not saved", text.toString())
+                .option("Discard my changes to " + (failures.size() == 1 ? "it" : "them"), () -> {
+                    try {
+                        for (String name : failures.keySet()) {
+                            materialFiles.discard(name);
+                        }
+                    } catch (IOException | RuntimeException ex) {
+                        fail("The file can't be read", ex);
+                        return;
+                    }
+                    next.run();
+                }).cancel("Keep editing").openModal(screen);
+    }
+
+    /** Asks for a name, writes the material of some objects there, and lets them use the file. */
+    private void createMaterialFile(List<Spatial> targets) {
+        stopPlaying();
+        if (folders.isEmpty()) {
+            chooseFolder(() -> createMaterialFile(targets));
+            return;
+        }
+        Path materials = folders.getFirst().resolve("Materials");
+        new FileDialog(FileDialog.Mode.SAVE, Files.isDirectory(materials) ? materials : folders.getFirst())
+                .filter("Materials", "j3m").setFileName(targets.get(0).getName() + MaterialFiles.ENDING)
+                .onChoose(chosen -> {
+                    String given = chosen.get(0).getFileName().toString();
+                    Path target = chosen.get(0).resolveSibling(
+                            given.endsWith(MaterialFiles.ENDING) ? given : given + MaterialFiles.ENDING);
+                    String name = nameOf(target);
+                    if (name != null) {
+                        writeMaterial(targets, name, target);
+                    }
+                }).openModal(screen);
+    }
+
+    void writeMaterial(List<? extends Spatial> targets, String name, Path target) {
+        try {
+            finishTyping();
+            if (isUsed(name)) {
+                messages.show(MessageKind.WARNING, "Not saved", "Other objects of the scene use " + name
+                        + ". Edit that file, or choose another name.");
+                return;
+            }
+            Material before = Materials.of(targets.get(0));
+            Material after = materialFiles.create(name, target, before);
+            document.getHistory().run("make a material file", () -> targets.forEach(item -> Materials.set(item, after)),
+                    () -> targets.forEach(item -> Materials.set(item, before)));
+            refreshAssets();
+            messages.show(MessageKind.SUCCESS, "Saved", name);
+        } catch (IOException | RuntimeException ex) {
+            fail("The material was not saved", ex);
+        }
+    }
+
+    private boolean isUsed(String material) {
+        boolean[] used = new boolean[1];
+        document.getRoot().depthFirstTraversal(part -> {
+            Material of = Materials.of(part);
+            used[0] |= of != null && material.equals(of.getAssetName());
+        });
+        return used[0];
+    }
+
+    private void refreshAssets() {
+        library.refresh();
+        browser.refresh();
     }
 
     private void bakeAll() {
@@ -432,7 +546,7 @@ final class EditorWindow {
 
     private static boolean canDrop(Object data) {
         return data instanceof Asset && (((Asset) data).getKind() == Asset.Kind.MODEL
-                || ((Asset) data).getKind() == Asset.Kind.MATERIAL);
+                || ((Asset) data).getKind() == Asset.Kind.MATERIAL || ((Asset) data).getKind() == Asset.Kind.IMAGE);
     }
 
     private void drop(PointerEvent e) {
@@ -447,11 +561,70 @@ final class EditorWindow {
         if (asset.getKind() == Asset.Kind.MODEL) {
             Vector3f point = view.pickPoint(e);
             insert(asset.getName(), point == null ? place() : point);
+        } else if (asset.getKind() == Asset.Kind.IMAGE) {
+            Material material = pictureMaterial(asset.getName());
+            if (material != null) {
+                addDecal(asset.getName(), material, view.getRay(e));
+            }
         } else {
+            Material material = loadMaterial(asset.getName());
             Geometry hit = view.pick(e);
-            if (hit != null && document.selectable(hit) == hit) {
+            if (material != null && Materials.isForDecals(material)) {
+                addDecal(asset.getName(), material, view.getRay(e));
+            } else if (material != null && hit != null && document.selectable(hit) == hit) {
                 paint(hit, asset.getName());
             }
+        }
+    }
+
+    private Material loadMaterial(String name) {
+        try {
+            return assetManager.loadMaterial(name);
+        } catch (RuntimeException ex) {
+            fail("The material can't be used", ex);
+            return null;
+        }
+    }
+
+    /** Makes a material for decals that shows a picture. */
+    private Material pictureMaterial(String name) {
+        try {
+            TextureKey key = new TextureKey(name);
+            key.setGenerateMips(true);
+            Material material = new Material(assetManager, Decal.MATERIAL);
+            material.setTexture("ColorMap", assetManager.loadTexture(key));
+            return material;
+        } catch (RuntimeException ex) {
+            fail("The picture can't be used", ex);
+            return null;
+        }
+    }
+
+    /** Adds a decal without a picture on what is in the middle of the view. */
+    private void addDecal() {
+        stopPlaying();
+        Camera camera = view.getCamera();
+        addDecal("Decal", new Material(assetManager, Decal.MATERIAL),
+                new Ray(camera.getLocation().clone(), camera.getDirection()));
+    }
+
+    /**
+     * Adds a decal to the first surface that a ray hits.
+     *
+     * @param name of its file
+     */
+    void addDecal(String name, Material material, Ray ray) {
+        document.updateGeometry();
+        CollisionResult hit = ray == null ? null : commands.surfaceOn(ray, List.of());
+        if (hit == null) {
+            messages.show(MessageKind.INFO, "Not added", "Decals need a surface. Aim at one.");
+            return;
+        }
+        check(commands.addDecal(name.substring(name.lastIndexOf('/') + 1).replaceFirst("\\.[^.]*$", ""), material,
+                hit.getContactPoint(), hit.getContactNormal()));
+        if (!look.showsDecals()) {
+            messages.show(MessageKind.WARNING, "Decals are off",
+                    "The lighting settings of this scene don't show them. Switch \"Decals\" on in the panel Lighting.");
         }
     }
 
@@ -566,17 +739,28 @@ final class EditorWindow {
             return old;
         });
         for (Spatial item : wanted) {
-            shownMarkers.computeIfAbsent(item, i -> {
+            WorldMarkers.Marker shown = shownMarkers.computeIfAbsent(item, i -> {
                 Button button = new Button("");
                 if (item instanceof LightHandle) {
                     button.add(new Icon("light")).addClass("light-marker");
                 } else {
-                    button.addClass("empty-marker");
+                    button.addClass(item instanceof Decal ? "decal-marker" : "empty-marker");
+                    Tooltip.attach(button, () -> new Label(String.valueOf(item.getName())));
                 }
                 button.onClick(e -> document.getSelection().click(List.of(item), e.getModifiers()));
                 WorldMarkers.Marker marker = markers.follow(item, 0, button);
                 return item instanceof LightHandle ? marker : marker.setRange(0, EMPTY_RANGE);
             });
+            if (!(item instanceof LightHandle)) {
+                Button button = (Button) shown.getChild(0);
+                boolean named = showNames.isChecked() && item.getName() != null;
+                button.setText(named ? item.getName() : "");
+                if (named) {
+                    button.addClass("named");
+                } else {
+                    button.removeClass("named");
+                }
+            }
         }
         highlightMarkers();
     }
@@ -654,9 +838,13 @@ final class EditorWindow {
         }
     }
 
+    private boolean isModified() {
+        return document.isModified() || materialFiles.isAnyChanged();
+    }
+
     /** Asks before changes get lost. */
     private void unlessModified(Runnable command) {
-        if (!document.isModified()) {
+        if (!isModified()) {
             command.run();
             return;
         }
@@ -677,6 +865,7 @@ final class EditorWindow {
         stopPlaying();
         Node scene = new Node("Scene");
         scene.setShadowMode(ShadowMode.CastAndReceive);
+        materialFiles.clear();
         document.open(scene, null, List.of(), null);
         file = null;
         ownBackup = null;
@@ -764,6 +953,7 @@ final class EditorWindow {
             throws SceneFileException {
         checkDrawing(scene);
         stopPlaying();
+        materialFiles.clear();
         document.open(scene, name, losses, time);
         file = from;
         ownBackup = null;
@@ -935,14 +1125,22 @@ final class EditorWindow {
         }
         try {
             prepareToWrite();
+            // First, because the scene is compared with what it is after loading. One that fails must not keep the
+            // user from saving the scene.
+            Map<String, Exception> failures = materialFiles.save();
             files.save(document.getRoot(), target, document.getAccepted());
             deleteAutosave();
             document.saved(name, AssetFolders.timeOf(target));
             file = target;
-            library.refresh();
-            browser.refresh();
+            refreshAssets();
             messages.show(MessageKind.SUCCESS, "Saved", name);
-            next.run();
+            if (failures.isEmpty()) {
+                next.run();
+            } else {
+                offerDiscard(failures, next);
+            }
+        } catch (IllegalArgumentException ex) {
+            fail("The scene was not saved", ex);
         } catch (SceneFileException ex) {
             if (ex.missingFiles.isEmpty()) {
                 fail("The scene was not saved", ex);
@@ -984,6 +1182,8 @@ final class EditorWindow {
         try {
             finishTyping();
             player.playScene();
+            // Before any control runs.
+            materialFiles.update(document.getStage(), true);
         } catch (IOException | RuntimeException | LinkageError ex) {
             stopPlaying();
             fail("The scene can't be played", ex);
@@ -1054,13 +1254,14 @@ final class EditorWindow {
         }
         properties.update();
         lighting.update();
+        materialFiles.update(document.getStage(), player.isRunning());
         document.updateGeometry();
         autosave();
         if (studioNote.isShown() != look.isStudioShown()) {
             studioNote.setShown(look.isStudioShown());
         }
         String name = document.getName() == null ? "New scene" : document.getName();
-        String now = name + (document.isModified() ? " *" : "") + " - Scene editor";
+        String now = name + (isModified() ? " *" : "") + " - Scene editor";
         if (!now.equals(title)) {
             title = now;
             app.getContext().setTitle(now);

@@ -62,6 +62,11 @@ Give `setTechnique` alternatives after the first technique, like `ForwardLightin
 that the computer supports. If it supports none, the slot stays empty. Only the `LIGHTING` slot then gets
 `ForwardLighting`, which works everywhere.
 
+The graph changes to an alternative without a message. If a picture isn't what you expect, ask after the first frame
+which technique is in use, for example with `graph.getTechnique(RenderSlots.SHADOWS)`. It returns the first
+technique of the slot, or null if none is supported, and `graph.describe(viewPort)` names all of them. Often only the
+[Slang compiler](slang-materials.md#turn-it-on) is missing.
+
 The slots have a fixed order, whatever the order of your calls is. Techniques within one slot run in the order in which
 you added them. You can change the graph while the game runs:
 
@@ -173,7 +178,8 @@ graph.setTechnique(RenderSlots.REFLECTIONS, new RayTracedReflections(), new Scre
 ```
 
 Only objects that `DeferredLighting` lights itself show these reflections. Screen space reflections can only show
-what is in the picture. Light probes fill in the rest, so they should look like the surroundings.
+what is in the picture. Light probes fill in the rest, so they should look like the surroundings. In buildings, add
+[`LocalReflections`](#rooms-that-reflect-themselves), and both kinds use the light probe of the right room.
 
 ### Rooms that reflect themselves
 
@@ -196,8 +202,10 @@ the areas at the inner sides of the walls. Reflections fade over 0.3 units outsi
 Change that with `setBlendDistance`. If an area lies in another one, the inner one counts. 32 probes can be in use at
 once, those near the camera first (`setMaxProbes`).
 
-Only objects that `DeferredLighting` lights itself use this. All others, and transparent ones, use the closest probes as
-before. `jme3test.light.TestLocalReflections` shows three rooms.
+It works with `DeferredLighting` and `ForwardPlusLighting`, also for transparent objects. Objects that are not in the
+G-buffer need the material `PBRLighting`, or one that reads the probes in the same way (see `LocalReflections.slang` or
+`.glsllib`). Objects with other materials, and those below nodes with light probes of their own, use the closest probes
+as before. `jme3test.light.TestLocalReflections` shows three rooms.
 
 ### Bounced light
 
@@ -297,8 +305,8 @@ graph.setTechnique(RenderSlots.FINISHING, look);
 ### Ray tracing
 
 Ray traced techniques need the [Vulkan renderer](vulkan.md), the [Slang compiler](slang-materials.md#turn-it-on) and a
-graphics card that supports ray tracing, so always name an alternative. To see the picture that other players get, start with
-`-Djme.vulkan.rayTracing=false`.
+graphics card that supports ray tracing, so always name an alternative. To see the picture that other players get,
+start with `-Djme.vulkan.rayTracing=false`.
 
 <!-- given: FrameGraph graph, DirectionalLight sun, ProbeGlobalIllumination illumination -->
 ```java

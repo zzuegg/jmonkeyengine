@@ -127,7 +127,7 @@ public final class RaceHost extends OnlineGame {
         server.addConnectionListener(new ConnectionListener() {
             @Override
             public void connectionAdded(Server from, HostedConnection connection) {
-                arrived.add(() -> silent.put(connection, 0f));
+                arrived.add(() -> connectionArrived(connection));
             }
 
             @Override
@@ -146,6 +146,12 @@ public final class RaceHost extends OnlineGame {
     public static void prepareNetwork() {
         awaitClosed();
         Message.register(true);
+    }
+
+    /** @return whether an earlier race is still being closed, so that {@link #prepareNetwork()} would have to wait */
+    public static boolean isClosing() {
+        Thread thread = closing;
+        return thread != null && thread.isAlive();
     }
 
     /** Waits until the last race that this computer has hosted is closed for everybody. */
@@ -191,6 +197,22 @@ public final class RaceHost extends OnlineGame {
         lobbyChanged = true;
     }
 
+    /** Tells everybody when the race starts. Whoever calls this also has to start it. */
+    void setUntilStart(float seconds) {
+        untilStart = seconds;
+        lobbyChanged = true;
+    }
+
+    /** @return whether one of the players has finished the race */
+    boolean isAnybodyHome() {
+        return members.stream().anyMatch(member -> member.kart != null && member.kart.finished);
+    }
+
+    /** @return whether all players in the race have finished it */
+    boolean isEverybodyHome() {
+        return members.stream().allMatch(member -> member.kart == null || member.kart.finished);
+    }
+
     /** @return a driver that nobody has, the wanted one if possible */
     private Driver free(Driver wanted) {
         List<Driver> taken = drivers(members);
@@ -214,6 +236,18 @@ public final class RaceHost extends OnlineGame {
             }
         }
         return null;
+    }
+
+    void connectionArrived(HostedConnection connection) {
+        // Its greeting can be faster than this news.
+        if (memberOf(connection) == null && !dismissed.contains(connection)) {
+            silent.put(connection, 0f);
+        }
+    }
+
+    /** @return the connection of the player who came last, for tests */
+    HostedConnection lastConnection() {
+        return members.get(members.size() - 1).connection;
     }
 
     /** Runs on a thread of the network. */
@@ -317,6 +351,7 @@ public final class RaceHost extends OnlineGame {
                 out.writeUTF(track);
                 out.writeFloat(difficulty);
                 out.writeBoolean(race != null);
+                out.writeFloat(untilStart);
                 out.writeByte(members.indexOf(receiver));
                 out.writeByte(members.size());
                 for (Member member : members) {
@@ -346,6 +381,7 @@ public final class RaceHost extends OnlineGame {
             throw new IllegalStateException("There already is a race");
         }
         number++;
+        racing = true;
         setup = RaceSetup.online(track, drivers(members), difficulty, seed);
         Track loaded = (Track) assets.loadAsset("Tracks/" + track + ".track");
         race = setup.createRace(loaded);
@@ -453,6 +489,7 @@ public final class RaceHost extends OnlineGame {
         gadgets.clear();
         world = null;
         race = null;
+        racing = false;
         kart = null;
         setup = null;
         for (Member member : members) {
@@ -474,6 +511,7 @@ public final class RaceHost extends OnlineGame {
             return;
         }
         dismissSilent(seconds);
+        countDown(seconds);
         if (race != null && !started) {
             waited += seconds;
             if (own.ready && (isEverybodyReady() || waited > LONGEST_WAIT)) {

@@ -12,13 +12,14 @@ the asset manager, so choose the folder that is the root of your assets, for exa
 ## Use
 
 - Drag models from the asset browser into the view, or double-click one to open it. Drop a j3m file on an object to
-  give it that material.
+  give it that material, and a picture to put it there as a decal.
 - `W` moves, `E` turns and `R` scales what is selected. `F` shows it, `P` selects its parent.
 - Models are added as links: the scene keeps the name of the file, and shows it as it is when the scene is loaded.
   "Make own copy" in the properties lets you change the parts, and "Add / Insert models as links" switches it off.
 - `Ctrl+C`, `Ctrl+X` and `Ctrl+V` copy, cut and paste, also into another scene, at the same place in the world.
 - Hold `Ctrl` while you drag a handle to move in steps. `End` puts what is selected on what is below it.
 - Nodes without anything in them, which games use to mark places, are shown as small squares. Click one to select it.
+  "View / Names of empty nodes" shows which is which.
 - "User data" holds the values that games read, such as what a marker is for. Extras of glTF files are kept there.
 - Select a model and open the panel "Animation" to play its clips, also those of old models with a skeleton.
 - `F5` plays the scene: all controls, animations and particles run as in a game. What moves is a copy, so nothing of it
@@ -29,6 +30,31 @@ the asset manager, so choose the folder that is the root of your assets, for exa
   wheel comes closer.
 - Scenes without lights are shown with a studio light that is not saved. "View / Modern lighting" switches shadows,
   ambient occlusion and bloom off.
+
+## Materials
+
+- A material that came with a scene belongs to it and is saved in it. "Make a material file" writes it into a j3m file
+  that other objects and scenes can use too.
+- A material from a j3m file is always loaded from that file, so it can't be changed in the scene alone. "Edit the file"
+  changes it for all objects that use it, here at once and in other scenes when they are loaded. The file is written
+  with the next save of the scene, or with "Save the file". "Edit a copy" gives the object its own material instead.
+- Only the values that you changed are replaced in the file. Comments, order and everything else stay. The version
+  before is kept as `.MyMaterial.j3m.backup`. If the file could not be read back exactly, or another program
+  has changed it in the meantime, it is left as it is. The scene is saved all the same, and you can discard the changes.
+- Shapes have white vertex colors, so that materials which multiply with them, as those of the sample games do, are not
+  black. Textures stretch on scaled shapes, unless the material projects them, for example with "Triplanar".
+
+## Decals
+
+- Drag a picture from the assets onto a surface to put it there as a decal, such as a sign, a crack or dirt. A j3m file
+  that is made for decals works in the same way. "Add / Decal" puts one without a picture in the middle of the view.
+- Decals are shown as small circles. "Size" is width, height and how deep it reaches. If the file holds several pictures
+  in columns and rows, choose one with "Picture". Where decals overlap, the one with the higher "Order" is on top.
+- Also set "Order" where a decal overlaps one of a linked model. The engine loads the model again each time, so nothing else
+  says which one is on top.
+- `End` puts a decal flat on what it looks at, after you have moved or turned it.
+- A game only shows decals with `DecalTechnique` in its frame graph, or with a `DecalFilter`. Lighting settings that are
+  saved with the scene have it. Older ones get it with "Decals" in the panel "Lighting".
 
 ## Lighting
 
@@ -75,8 +101,7 @@ that back before it saves.
 - The version before is kept beside the scene, as `.MyScene.j3o.backup`.
 - If a part of a scene can't be read, such as a missing texture, the editor tells you, and only saves under another
   name. Such a scene keeps the names of missing textures, and is complete again when the files are back.
-- A material from a j3m file is always loaded from that file, so it can't be changed in the scene. "Edit a copy" gives
-  the object its own material.
+- Changes to material files are checked and backed up in the same way.
 - Linked models (`AssetLinkNode`), terrains and instanced nodes can be moved, but their insides can't be changed.
 - Changes that are not saved are kept every two minutes, and when the editor has to stop because of an error, in
   `.MyScene.j3o.autosave`. The editor offers them when you open the scene again. A backup that
@@ -84,6 +109,7 @@ that back before it saves.
 
 ## Limits
 
+- Changes to material files are not in the automatic backups, only those of the scene.
 - Levels that a game builds from its own files, or fills with models while it loads them, look as empty as their file.
 - It has not been tried on a real graphics card, Windows or macOS.
 
@@ -95,5 +121,7 @@ keyboard, and saves pictures of every screen:
     ./gradlew :jme3-editor:editorPictures -Ppictures="build/pictures 1600 960"
 
 Add `saves` to check that drawing a scene does not change what is saved, `first` to start without a folder, or `motion`
-for frames with a moving camera, `work` for links, the clipboard and backups, `play` for animations, or `light` for lighting. `tour path/to/assets Scenes/MyScene.j3o`
+for frames with a moving camera, `work` for links, the clipboard and backups, `play` for animations, `light` for
+lighting, `material` for material files, or `decal` for decals.
+`tour path/to/assets Scenes/MyScene.j3o`
 opens a scene of your own, saves it as `Scenes/Tour.j3o` and prints how long that takes. Use a copy of the folder.

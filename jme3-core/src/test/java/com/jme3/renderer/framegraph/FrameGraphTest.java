@@ -87,6 +87,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Consumer;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+import java.util.logging.SimpleFormatter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -493,6 +497,40 @@ class FrameGraphTest {
         assertEquals(Arrays.asList("Alternative"), log);
         assertSame(alternative, graph.getTechnique(RenderSlots.REFLECTIONS));
         assertEquals(0, unsupported.initialized);
+    }
+
+    @Test
+    void theLogTellsOnceWhichTechniquesCannotRun() {
+        class Unsupported extends TestTechnique {
+            Unsupported() {
+                super(b -> { });
+            }
+
+            @Override
+            public boolean isSupported(Renderer renderer) {
+                return false;
+            }
+        }
+        List<LogRecord> records = new ArrayList<>();
+        Logger logger = Logger.getLogger(FrameGraph.class.getName());
+        logger.setFilter(record -> {
+            records.add(record);
+            return false;
+        });
+        try {
+            graph.setTechnique(RenderSlots.REFLECTIONS, new Unsupported(), effect("Alternative"));
+            render();
+            graph.setTechnique(RenderSlots.EFFECTS, new Unsupported());
+            render();
+            render();
+        } finally {
+            logger.setFilter(null);
+        }
+        assertEquals(2, records.size());
+        assertEquals(Level.INFO, records.get(0).getLevel());
+        assertEquals(Level.WARNING, records.get(1).getLevel());
+        String text = new SimpleFormatter().formatMessage(records.get(0));
+        assertTrue(text.startsWith("Unsupported can't run here, TestTechnique is used for "), text);
     }
 
     @Test

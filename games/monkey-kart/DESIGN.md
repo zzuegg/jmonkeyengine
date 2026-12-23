@@ -87,6 +87,7 @@ Shockwaves, coconuts, charging and ballooning karts knock them away.
 - **Time trial:** against the clock and the ghost of the best run.
 - **Mango Heist:** one golden mango, two teams. The carrier is slow and cannot use items, so the pack has to protect it. Points come
   from bringing it over the line.
+- **Online:** a quick match without any choices besides the driver, and lobbies for friends. *Done.*
 - **Meddler:** after each lap the last driver picks how the track changes for everyone, from three cards.
 - **Split screen** for two to four players in every mode.
 

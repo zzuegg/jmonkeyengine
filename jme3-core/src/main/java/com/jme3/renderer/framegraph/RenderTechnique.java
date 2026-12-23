@@ -138,6 +138,8 @@ public abstract class RenderTechnique implements Savable {
     /** The graph this was removed from, until that graph has cleaned it up. */
     FrameGraph cleanupOwner;
     boolean initialized;
+    /** True if the log already says that the hardware can't run this. */
+    boolean reported;
 
     /**
      * Tests whether the hardware can run this technique. If it cannot, the graph
