@@ -15,6 +15,7 @@ public final class OrbitCamera {
 
     private static final float HEIGHT = .95f;
     private static final float CLEARANCE = .25f;
+    private static final float PORTRAIT_SIDE = 1;
 
     private float yaw;
     private float pitch = .30f;
@@ -25,6 +26,7 @@ public final class OrbitCamera {
     private float handled = 9;                    // seconds since the player last turned it
     private final Vector3f focus = new Vector3f();
     private boolean placed;
+    private boolean follows = true;
     private final CollisionWorld.Hit hit = new CollisionWorld.Hit();
     private final Vector3f back = new Vector3f();
     private final Vector3f from = new Vector3f();
@@ -41,6 +43,25 @@ public final class OrbitCamera {
 
     public void zoom(float by) {
         distance = FastMath.clamp(distance + by, 3, 11);
+    }
+
+    /** @param follows false if it should only turn when the player turns it */
+    public void setFollows(boolean follows) {
+        this.follows = follows;
+    }
+
+    /** Shows him from the front, on one side of the picture, for the title screen. It sways a little. */
+    public void portrait(Camera cam, Vector3f target, float facing, float time) {
+        float sway = facing + .42f + .22f * FastMath.sin(time * .21f);
+        at.set(FastMath.sin(sway), 0, FastMath.cos(sway)).multLocal(3.1f + .35f * FastMath.sin(time * .13f)).addLocal(target);
+        at.y += .62f + .12f * FastMath.sin(time * .17f);
+        cam.setLocation(at);
+        from.set(target).addLocal(0, .82f, 0);
+        back.set(from).subtractLocal(at).normalizeLocal();
+        // looks past him, so that he stands to the right of the menu
+        from.addLocal(back.z * PORTRAIT_SIDE, 0, -back.x * PORTRAIT_SIDE);
+        cam.lookAt(from, Vector3f.UNIT_Y);
+        placed = false;
     }
 
     public void placeBehind(float facing) {
@@ -75,7 +96,7 @@ public final class OrbitCamera {
             float diff = FastMath.normalize(body.getFacing() - yaw, -FastMath.PI, FastMath.PI);
             yaw += diff * (1 - (float) Math.exp(-3 * tpf));
             pitch += (.22f - body.getFlyPitch() * .55f - pitch) * (1 - (float) Math.exp(-2.5f * tpf));
-        } else if (handled > 1.2f && speed > 1.5f && body.getMove() != Move.CLIMB && body.getMove() != Move.HURT) {
+        } else if (follows && handled > 1.2f && speed > 1.5f && body.getMove() != Move.CLIMB && body.getMove() != Move.HURT) {
             float heading = FastMath.atan2(body.getVelocity().x, body.getVelocity().z);
             float diff = FastMath.normalize(heading - yaw, -FastMath.PI, FastMath.PI);
             // strongest when he runs sideways; running towards the camera does not turn it around
