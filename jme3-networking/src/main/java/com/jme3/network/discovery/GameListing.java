@@ -44,12 +44,19 @@ public final class GameListing {
     /** Where answers came from in the local network. One may be somebody who only repeats them. */
     final List<InetSocketAddress> addresses;
     final byte[] serverKey;
+    /** Only set if the host uses {@link QuickMatch}. */
+    final QuickMatch.Mark mark;
+    /** When the host has sent it, in seconds. */
+    final long time;
 
-    GameListing(String id, GameInfo info, List<InetSocketAddress> addresses, byte[] serverKey) {
+    GameListing(String id, GameInfo info, List<InetSocketAddress> addresses, byte[] serverKey,
+            QuickMatch.Mark mark, long time) {
         this.id = id;
         this.info = info;
         this.addresses = addresses;
         this.serverKey = serverKey;
+        this.mark = mark;
+        this.time = time;
     }
 
     /**

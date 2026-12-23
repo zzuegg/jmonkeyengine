@@ -18,9 +18,15 @@ Ability, lantern full    F or right shift        X
 Look back                Q or C                  Y
 Pause                    P or Escape             Start
 
-RACE ONLINE
+PLAY ONLINE
 
-One player hosts a race, and up to seven others join. Choose "Race online" on the first page. Players in the same
+Choose "Play online" and a driver. The game joins others who are waiting, or waits for them for up to a minute. The race
+then starts by itself, and the next one follows. If nobody is there, you race the computer. Players you meet and the
+public servers that find them see your internet address.
+
+PLAY WITH FRIENDS
+
+One player hosts a race, and up to seven others join. Choose "Play with friends" on the first page. Players in the same
 network see each other's races in the list. For a friend somewhere else, host "With a code" and tell them the code.
 The race runs directly between the players' computers. To find each other they use free public servers, which see the
 internet address of whoever opens that page. A player who joins also learns the address of the host. To use other

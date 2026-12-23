@@ -1,0 +1,6 @@
+Material White : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.7 0.66 0.58 1.0
+        Roughness : 0.32
+    }
+}

@@ -35,6 +35,7 @@ import com.jme3.anim.AnimComposer;
 import com.jme3.anim.MorphControl;
 import com.jme3.anim.SkinningControl;
 import com.jme3.animation.SkeletonControl;
+import com.jme3.decal.Decal;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
 import com.jme3.math.Transform;
@@ -456,11 +457,11 @@ final class SceneDocument {
         return found;
     }
 
-    /** Returns the nodes with nothing in them. Games use such nodes to mark places. */
+    /** Returns what can't be seen or clicked: nodes with nothing in them, which games use to mark places, and decals. */
     List<Spatial> getEmptyNodes() {
         List<Spatial> result = new ArrayList<>();
         root.depthFirstTraversal(s -> {
-            if (s != root && s instanceof Node && ((Node) s).getQuantity() == 0 && outermostSealed(s) == null) {
+            if (s != root && s instanceof Node && (((Node) s).getQuantity() == 0 || s instanceof Decal) && outermostSealed(s) == null) {
                 result.add(s);
             }
         });

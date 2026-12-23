@@ -34,6 +34,9 @@ package com.jme3.decal;
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.AssetNotFoundException;
 import com.jme3.material.Material;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -47,62 +50,104 @@ import java.util.logging.Logger;
 final class CreationOrder {
 
     private static final Logger logger = Logger.getLogger(CreationOrder.class.getName());
+    /** Room for so many decals and materials in one copy. */
+    private static final long STEP = 1L << 23;
     private static final AtomicLong NEXT = new AtomicLong();
-    private static final AtomicLong NEXT_MATERIAL_ID = new AtomicLong();
-    private static final Map<Material, MaterialOrder> MATERIALS = new WeakHashMap<>();
-    /** By the cloner or importer that makes the copy. */
+    private static final Map<Material, Place> MATERIALS = new WeakHashMap<>();
+    /** By the cloner that makes the copy, or by what stands for the file that is loaded. */
     private static final Map<Object, Copy> COPIES = new WeakHashMap<>();
 
     /** What was loaded in place of a saved material. */
     private static final Map<Material, Material> LOADED = new WeakHashMap<>();
 
-    /** The place of a material among the others. */
-    static final class MaterialOrder implements Comparable<MaterialOrder> {
-        /** Can be the same for materials from different files. */
-        final long order;
-        private final long id = NEXT_MATERIAL_ID.getAndIncrement();
+    /** The place of a decal or a material among the others. */
+    static final class Place implements Comparable<Place> {
+        private final long original;
+        private long number;
+        /** Null once the number is known. */
+        private volatile Copy copy;
 
-        private MaterialOrder(long order) {
-            this.order = order;
+        private Place(long number) {
+            this.original = number;
+            this.number = number;
+        }
+
+        private Place(Copy copy, long original) {
+            this.copy = copy;
+            this.original = original;
+        }
+
+        /** Returns the number, which is higher for what is newer. Call this only when the copy is complete. */
+        long getNumber() {
+            Copy unfinished = copy;
+            if (unfinished != null) {
+                unfinished.finish();
+            }
+            return number;
         }
 
         @Override
-        public int compareTo(MaterialOrder other) {
-            int result = Long.compare(order, other.order);
-            return result != 0 ? result : Long.compare(id, other.id);
+        public int compareTo(Place other) {
+            return Long.compare(getNumber(), other.getNumber());
         }
     }
 
-    /** Several decals that are copied or loaded together. */
+    /**
+     * Several decals that are copied or loaded together. All of them are newer than what existed
+     * before, and keep their order among each other. Nobody can see them before the copy is
+     * complete, so the first question for a number tells that it is. If the same cloner makes
+     * something else after that, it is a new copy.
+     */
     static final class Copy {
-        private boolean started;
-        private long offset;
+        /** In the order in which they were made. Null if there are none without a number. */
+        private List<Place> places;
+        private long first;
 
         private Copy() {
         }
 
-        /** Returns the number of the copy of something with the given number. */
-        synchronized long map(long original) {
-            if (!started) {
-                started = true;
-                // Newer than what exists already. The others keep their distance to the first one.
-                offset = NEXT.get() - original;
+        /** Returns the place of the copy of something with the given number. */
+        synchronized Place add(long original) {
+            if (places == null) {
+                places = new ArrayList<>();
+                first = nextNumber();
             }
-            long result = original + offset;
-            NEXT.accumulateAndGet(result + 1, Math::max);
-            return result;
+            Place place = new Place(this, original);
+            places.add(place);
+            return place;
+        }
+
+        private synchronized void finish() {
+            if (places == null) {
+                return;
+            }
+            places.sort(Comparator.comparingLong(place -> place.original));
+            for (int i = 0; i < places.size(); i++) {
+                Place place = places.get(i);
+                place.number = first + Math.min(i, STEP - 1);
+                place.copy = null;
+            }
+            places = null;
         }
     }
 
     private CreationOrder() {
     }
 
-    /** Returns the number for something new. */
-    static long next() {
-        return NEXT.getAndIncrement();
+    private static long nextNumber() {
+        return NEXT.getAndAdd(STEP);
     }
 
-    /** Returns the copy that a cloner or importer makes. */
+    /** Returns the place of something new. */
+    static Place next() {
+        return new Place(nextNumber());
+    }
+
+    /**
+     * Returns the copy that belongs to a source.
+     *
+     * @param source the cloner, or {@link com.jme3.export.JmeImporter#getLoadId()}
+     */
     static Copy copyOf(Object source) {
         synchronized (COPIES) {
             return COPIES.computeIfAbsent(source, key -> new Copy());
@@ -110,16 +155,16 @@ final class CreationOrder {
     }
 
     /** Returns the place of a material, which is new if it has none yet. */
-    static MaterialOrder of(Material material) {
+    static Place of(Material material) {
         synchronized (MATERIALS) {
-            return MATERIALS.computeIfAbsent(material, key -> new MaterialOrder(next()));
+            return MATERIALS.computeIfAbsent(material, key -> next());
         }
     }
 
     /** Returns the place of a material, which is a copy of another one if it has none yet. */
-    static MaterialOrder of(Material material, Copy copy, long original) {
+    static Place of(Material material, Copy copy, long original) {
         synchronized (MATERIALS) {
-            return MATERIALS.computeIfAbsent(material, key -> new MaterialOrder(copy.map(original)));
+            return MATERIALS.computeIfAbsent(material, key -> copy.add(original));
         }
     }
 

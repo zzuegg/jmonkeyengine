@@ -75,7 +75,8 @@ void main() {
         // Without tangents, no direction leans to a side of the texture.
         // Large objects have short tangents.
         float tangentLength = length(tangent);
-        tangent = tangentLength > 0.0001 * length(vTangent.xyz) ? tangent / tangentLength : vec3(0.0);
+        bool hasTangents = tangentLength > 0.0001 * length(vTangent.xyz);
+        tangent = hasTangents ? tangent / tangentLength : vec3(0.0);
         mat3 tbnMat = mat3(tangent, cross(normal, tangent) * vTangent.w, normal);
         if (!isFrontFace) {
             tbnMat[2] = -tbnMat[2];
@@ -121,8 +122,10 @@ void main() {
     #endif
 
     #ifdef NORMALMAP
-        vec3 bumps = texture2D(m_NormalMap, newTexCoord).xyz;
-        normal = normalize(tbnMat * (bumps * vec3(2.0, NORMAL_TYPE * 2.0, 2.0) - vec3(1.0, NORMAL_TYPE, 1.0)));
+        if (hasTangents) {
+            vec3 bumps = texture2D(m_NormalMap, newTexCoord).xyz;
+            normal = normalize(tbnMat * (bumps * vec3(2.0, NORMAL_TYPE * 2.0, 2.0) - vec3(1.0, NORMAL_TYPE, 1.0)));
+        }
     #endif
 
     vec3 specularColor = SpecularSum;

@@ -59,6 +59,10 @@ public final class Menus extends BaseAppState {
     private Driver driver;
     private String track;
     private int level;
+    /** Whether online races are with friends, and not with whoever is there. */
+    private boolean withFriends;
+    /** Whether this race takes the place of one online, because nobody was there. */
+    private boolean instead;
     /** The cup that is being driven, or null. */
     private Cup cup;
     private int cupLevel;
@@ -336,6 +340,7 @@ public final class Menus extends BaseAppState {
     // ------------------------------------------------------------------ title
 
     private void showTitleSoon() {
+        instead = false;
         cup = null;
         backToMenu(this::showTitle);
     }
@@ -399,17 +404,18 @@ public final class Menus extends BaseAppState {
         return (Track) getApplication().getAssetManager().loadAsset("Tracks/" + name + ".track");
     }
 
-    private void showTitle() {
+    void showTitle() {
         backdrop.showRace();
         Button go = button(CUP, () -> chooseDriver(RaceSetup.Mode.CUP));
         go.addClass("primary");
         UiElement choices = new UiElement().addClass("choices").add(go,
                 button("Single race", () -> chooseDriver(RaceSetup.Mode.RACE)),
                 button("Time trial", () -> chooseDriver(RaceSetup.Mode.TIME_TRIAL)),
-                button("Race online", () -> chooseDriver(RaceSetup.Mode.ONLINE)),
-                button("Controls", () -> showControls(this::showTitle)),
-                button("Options", () -> showOptions(this::showTitle)),
-                button("Quit", () -> getApplication().stop()));
+                button("Play online", () -> playOnline(false)),
+                button("Play with friends", () -> playOnline(true)),
+                row(button("Controls", () -> showControls(this::showTitle)),
+                        button("Options", () -> showOptions(this::showTitle)),
+                        button("Quit", () -> getApplication().stop())).addClass("less"));
         UiElement logo = new UiElement().add(label("Canopy", "logo"), label("Kart", "logo", "second"));
         UiElement page = page("title-page").add(logo, choices);
         if (records.isOn("large")) {
@@ -496,6 +502,12 @@ public final class Menus extends BaseAppState {
 
     // ---------------------------------------------------------------- choices
 
+    /** @param friends whether the player wants to choose with whom */
+    private void playOnline(boolean friends) {
+        withFriends = friends;
+        chooseDriver(RaceSetup.Mode.ONLINE);
+    }
+
     void chooseDriver(RaceSetup.Mode wanted) {
         mode = wanted;
         UiElement grid = new UiElement().addClass("drivers").css("display: grid");
@@ -528,7 +540,11 @@ public final class Menus extends BaseAppState {
             if (mode == RaceSetup.Mode.CUP) {
                 chooseLevel();
             } else if (mode == RaceSetup.Mode.ONLINE) {
-                online.showEntrance();
+                if (withFriends) {
+                    online.showEntrance();
+                } else {
+                    online.startQuick();
+                }
             } else {
                 chooseTrack();
             }
@@ -552,8 +568,14 @@ public final class Menus extends BaseAppState {
             grid.add(button);
         }
         UiElement facts = panel().add(name, stat("Speed", speed), stat("Acceleration", acceleration),
-                stat("Handling", handling), stat("Weight", weight), ability, words,
-                row(button("Back", this::showTitle), button("Next", next).addClass("primary")));
+                stat("Handling", handling), stat("Weight", weight), ability, words);
+        boolean isQuick = mode == RaceSetup.Mode.ONLINE && !withFriends;
+        if (isQuick) {
+            facts.add(label("Players you meet online, and the public servers that find them, see your internet address.",
+                    "small", "wrap").css("width: 340sp"));
+        }
+        facts.add(row(button("Back", this::showTitle),
+                button(isQuick ? "Find a race" : "Next", next).addClass("primary")));
         UiElement content = page("choice").add(label("Choose your driver", "heading"), row(grid, facts).css(
                 "gap: 22px; align-items: start; margin: 14px 0 0 0"));
         open(content, this::showTitle, null);
@@ -771,6 +793,13 @@ public final class Menus extends BaseAppState {
         });
     }
 
+    /** A race for somebody who has found nobody online. */
+    void raceComputer() {
+        String any = tracks.get((int) (Math.random() * tracks.size()));
+        start(RaceSetup.forPlayer(any, driver, SKILLS[level], System.nanoTime()));
+        instead = true;
+    }
+
     private void leaveRace() {
         resultLines = null;
         shownResults = null;
@@ -814,11 +843,22 @@ public final class Menus extends BaseAppState {
             title = "You won!";
         }
         UiElement buttons = row(after.toArray(new UiElement[0])).css("margin: 10px 0 0 0");
+        if (instead) {
+            Button search = button("Play online again", () -> {
+                instead = false;
+                backToMenu(online::startQuick);
+            });
+            search.addClass("primary");
+            again.removeClass("primary");
+            buttons.add(search);
+            after = List.of(search);
+        }
         if (cup == null && !isOnline) {
             buttons.add(button("Menu", this::showTitleSoon));
         }
         UiElement content = panel().add(label(title, "heading"), resultLines, buttons);
-        open(page("shade").add(content), null, after.get(0));
+        // The next race of a quick match comes by itself, so a hasty press should not end it.
+        open(page("shade").add(content), null, online.isQuick() ? null : after.get(0));
         fillResults();
     }
 
