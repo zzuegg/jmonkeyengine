@@ -227,7 +227,7 @@ final class EditorWindow {
             focus();
         }, this::fail);
         terrainTab = new Tab("Terrain", new ScrollPane(terrain.getContent()).css("flex: 1"));
-        plants = new PlantPanel(document, library, this::loadPlant,
+        plants = new PlantPanel(document, library, renderManager, this::loadPlant,
                 text -> messages.show(MessageKind.WARNING, "Not added", text));
         plantTab = new Tab("Plants", plants.getPanel().scrolling());
         fillView();
