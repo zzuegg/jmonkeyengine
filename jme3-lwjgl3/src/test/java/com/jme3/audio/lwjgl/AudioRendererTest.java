@@ -181,10 +181,107 @@ public class AudioRendererTest {
         renderInSteps(1f);
 
         node.setTimeOffset(0);
+        assertEquals(0f, node.getPlaybackTime(), 0.03f);
         renderInSteps(2.5f);
 
-        // What was in the queue is heard first.
-        assertTrue(node.getPlaybackTime() < 2f, "time is " + node.getPlaybackTime());
+        assertEquals(2.5f, node.getPlaybackTime(), 0.03f);
+    }
+
+    @Test
+    public void playingSoundsJumpToTheirTimeOffset() throws Exception {
+        for (AudioData data : new AudioData[]{buffer(steps()), stream(steps(), true)}) {
+            AudioNode node = node(data);
+            node.play();
+            alc.render(0.1f);
+            assertEquals(0.1f, loudest(alc.render(0.1f)), TOLERANCE);
+
+            node.setTimeOffset(5.1f);
+            assertEquals(5.1f, node.getPlaybackTime(), 0.01f);
+            alc.render(0.05f);
+            assertEquals(0.6f, loudest(alc.render(0.1f)), TOLERANCE);
+
+            node.pause();
+            alc.render(0.05f);
+            node.setTimeOffset(2.1f);
+            assertEquals(AudioSource.Status.Paused, node.getStatus());
+            assertEquals(0f, loudest(alc.render(0.2f)), TOLERANCE);
+            assertEquals(2.1f, node.getPlaybackTime(), 0.03f);
+            node.play();
+            alc.render(0.05f);
+            assertEquals(0.3f, loudest(alc.render(0.1f)), TOLERANCE);
+
+            // There is nothing at this time, so it starts over.
+            node.setTimeOffset(100f);
+            alc.render(0.05f);
+            assertEquals(0.1f, loudest(alc.render(0.1f)), TOLERANCE);
+            node.stop();
+            alc.render(0.05f);
+        }
+    }
+
+    @Test
+    public void slowStreamsDoNotDelayTheGame() throws Exception {
+        AudioStream slow = new AudioStream();
+        slow.setupFormat(1, 16, RATE);
+        slow.updateData(new SeekableSamples(level(0.5f, 6f)) {
+            private int numReads;
+
+            @Override
+            public int read(byte[] target, int offset, int length) {
+                try {
+                    Thread.sleep(numReads++ == 0 ? 0 : 300);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                }
+                return super.read(target, offset, length);
+            }
+        }, 6f);
+        node(slow).play();
+
+        long longest = 0;
+        for (int i = 0; i < 100; i++) {
+            long start = System.nanoTime();
+            renderer.update(0.01f);
+            longest = Math.max(longest, System.nanoTime() - start);
+            Thread.sleep(5);
+        }
+
+        assertTrue(longest < 100_000_000L, "longest update took " + longest + " ns");
+        assertEquals(0.5f, loudest(alc.render(0.1f)), TOLERANCE);
+    }
+
+    @Test
+    public void streamContinuesAfterItRanDry() throws Exception {
+        AudioNode node = node(stream(steps(), true));
+        node.play();
+        waitForDecoder();
+        // More than the 5 buffers hold, which is 1.84 seconds.
+        alc.render(2.5f);
+        renderer.update(0.01f);
+        assertEquals(AudioSource.Status.Playing, node.getStatus());
+
+        waitForDecoder();
+        assertEquals(1.84f, node.getPlaybackTime(), 0.03f);
+        alc.render(0.25f);
+        assertEquals(0.3f, loudest(alc.render(0.1f)), TOLERANCE);
+    }
+
+    @Test
+    public void streamIsHeardToItsEnd() throws Exception {
+        AudioNode node = node(stream(steps(), true));
+        node.setTimeOffset(4.5f);
+        node.play();
+        float heard = 0;
+        for (int i = 0; i < 100 && node.getStatus() == AudioSource.Status.Playing; i++) {
+            if (loudest(alc.render(0.05f)) > 0.01f) {
+                heard += 0.05f;
+            }
+            Thread.sleep(20);
+            renderer.update(0.05f);
+        }
+
+        assertEquals(AudioSource.Status.Stopped, node.getStatus());
+        assertEquals(1.5f, heard, 0.11f);
     }
 
     @Test
@@ -499,6 +596,15 @@ public class AudioRendererTest {
             samples[i + 1] = (byte) (value >> 8);
         }
         return samples;
+    }
+
+    /** A sound of 6 seconds that is louder by 0.1 with each second. */
+    private static byte[] steps() {
+        ByteBuffer samples = ByteBuffer.allocate(6 * 2 * RATE);
+        for (int i = 1; i <= 6; i++) {
+            samples.put(level(i / 10f, 1f));
+        }
+        return samples.array();
     }
 
     private float loudest(float[] samples) {

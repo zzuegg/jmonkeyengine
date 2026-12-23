@@ -451,22 +451,27 @@ public class AudioNode extends Node implements AudioSource {
     }
 
     /**
-     * Set the time offset in the sound sample when to start playing.
+     * Set the time offset in the sound sample when to start playing. A sound
+     * that is playing or paused jumps there.
      *
-     * @param timeOffset The time offset
+     * @param timeOffset The time offset in seconds
      * @throws IllegalArgumentException If timeOffset is negative
+     * @throws IllegalStateException If the sound is a stream which isn't seekable
      */
     public void setTimeOffset(float timeOffset) {
         if (timeOffset < 0f) {
             throw new IllegalArgumentException("Time offset cannot be negative");
         }
 
-        this.timeOffset = timeOffset;
         if (data instanceof AudioStream) {
-            ((AudioStream) data).setTime(timeOffset);
-        } else if (status == AudioSource.Status.Playing) {
-            stop();
-            play();
+            AudioStream stream = (AudioStream) data;
+            if (status == AudioSource.Status.Stopped || !stream.isSeekable()) {
+                stream.setTime(timeOffset);
+            }
+        }
+        this.timeOffset = timeOffset;
+        if (status != AudioSource.Status.Stopped) {
+            getRenderer().updateSourceParam(this, AudioParam.TimeOffset);
         }
     }
 
