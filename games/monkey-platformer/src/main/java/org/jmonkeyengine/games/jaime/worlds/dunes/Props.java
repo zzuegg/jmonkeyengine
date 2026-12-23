@@ -12,6 +12,8 @@ import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.VertexBuffer;
 import com.jme3.util.BufferUtils;
+import java.nio.FloatBuffer;
+import java.nio.ShortBuffer;
 import org.jmonkeyengine.games.shared.level.LevelLoader;
 
 /** Loads the models of this world, which assets-src/shifting-dunes makes, and builds the few that are only light. */
@@ -88,6 +90,39 @@ final class Props {
         mesh.setBuffer(VertexBuffer.Type.Index, 3, index);
         mesh.updateBound();
         return glowing("Pillar of light", mesh);
+    }
+
+    /** A bright ring on the ground with a soft column of light above it. */
+    Spatial halo(float radius, float height, ColorRGBA color) {
+        float[] outs = {radius * .78f, radius * .92f, radius * 1.35f, radius * .92f, radius * 1.02f};
+        float[] ups = {.05f, .06f, .04f, .06f, height};
+        float[] alphas = {0, .9f, 0, .5f, 0};
+        int[][] bands = {{0, 1}, {1, 2}, {3, 4}};
+        int sides = 32;
+        FloatBuffer position = BufferUtils.createFloatBuffer((sides + 1) * outs.length * 3);
+        FloatBuffer colors = BufferUtils.createFloatBuffer((sides + 1) * outs.length * 4);
+        ShortBuffer index = BufferUtils.createShortBuffer(sides * bands.length * 6);
+        for (int i = 0; i <= sides; i++) {
+            double a = i * Math.PI * 2 / sides;
+            for (int k = 0; k < outs.length; k++) {
+                position.put((float) Math.sin(a) * outs[k]).put(ups[k]).put((float) Math.cos(a) * outs[k]);
+                colors.put(color.r).put(color.g).put(color.b).put(alphas[k]);
+            }
+            for (int[] band : bands) {
+                if (i < sides) {
+                    int v = i * outs.length + band[0];
+                    int w = i * outs.length + band[1];
+                    int next = outs.length;
+                    index.put((short) v).put((short) (v + next)).put((short) (w + next)).put((short) v).put((short) (w + next)).put((short) w);
+                }
+            }
+        }
+        Mesh mesh = new Mesh();
+        mesh.setBuffer(VertexBuffer.Type.Position, 3, position.flip());
+        mesh.setBuffer(VertexBuffer.Type.Color, 4, colors.flip());
+        mesh.setBuffer(VertexBuffer.Type.Index, 3, index.flip());
+        mesh.updateBound();
+        return glowing("Halo", mesh);
     }
 
     private Geometry glowing(String name, Mesh mesh) {

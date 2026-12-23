@@ -543,11 +543,11 @@ def far_dunes(level):
     if Part(pos.reshape(-1, 3), grid_faces(n, n)).normal[:, 2].mean() < 0:
         raise ValueError("The desert is upside down")
     normal = smooth_normals(pos.reshape(-1, 3), grid_faces(n, n)).reshape(pos.shape)
-    step = 20
-    for i in range(0, n - 1, step):                            # in tiles, so that few lights reach each of them
-        for j in range(0, n - 1, step):
-            tile = np.s_[i:i + step + 1, j:j + step + 1]
-            p, faces = pos[tile].reshape(-1, 3), grid_faces(step + 1, step + 1)
+    cuts = [0, 45, 62, 78, 95, n - 1]                          # in tiles, so that few lights reach each of them
+    for i, i1 in zip(cuts, cuts[1:]):
+        for j, j1 in zip(cuts, cuts[1:]):
+            tile = np.s_[i:i1 + 1, j:j1 + 1]
+            p, faces = pos[tile].reshape(-1, 3), grid_faces(i1 - i + 1, j1 - j + 1)
             faces = faces[p[faces][:, :, 2].max(1) > -8.5]     # nothing is seen of what lies below the level
             if not len(faces):
                 continue
@@ -568,7 +568,7 @@ def main():
     normal = unit(0.6 * smooth_normals(pos, tri) + 0.4 * v.gradient(pos))
     terrain = Part(pos, tri, None, normal, paint(v, pos, normal))
     level = Level(v)
-    for (i, j), chunk in chunks(terrain, 26.0):
+    for (i, j), chunk in chunks(terrain, 36.0):
         chunk.uv = None
         level.meshes(f"terrain {i} {j}", [("Dunes/Ground", chunk)])
     print(f"terrain has {len(tri)} triangles, {time.time() - START:.0f} s")
