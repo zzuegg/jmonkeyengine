@@ -32,6 +32,8 @@
 package jme3test.ui;
 
 import com.jme3.app.SimpleApplication;
+import com.jme3.bounding.BoundingBox;
+import com.jme3.bounding.BoundingVolume;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.material.Material;
@@ -47,6 +49,9 @@ import com.jme3.scene.shape.Torus;
 import com.jme3.ui.UiRoot;
 import com.jme3.ui.UiState;
 import com.jme3.ui.chart.PerformancePanel;
+import com.jme3.ui.editor.Asset;
+import com.jme3.ui.editor.AssetBrowser;
+import com.jme3.ui.editor.AssetLibrary;
 import com.jme3.ui.editor.DockPane.Side;
 import com.jme3.ui.editor.DockPane;
 import com.jme3.ui.editor.History;
@@ -61,14 +66,21 @@ import com.jme3.ui.editor.Selection;
 import com.jme3.ui.editor.TransformGizmo.Mode;
 import com.jme3.ui.editor.TransformGizmo;
 import com.jme3.ui.editor.ViewGizmo;
+import com.jme3.ui.event.EventType;
 import com.jme3.ui.event.UiAction;
 import com.jme3.ui.widget.Menu;
 import com.jme3.ui.widget.MenuBar;
 import com.jme3.ui.widget.RadioGroup;
 import com.jme3.ui.widget.TabPane.Tab;
 import com.jme3.ui.widget.TreeView;
+import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.nio.file.FileSystems;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * A small scene editor: panels that can be docked anywhere, a 3D view with
@@ -152,7 +164,8 @@ public class TestUiEditor extends SimpleApplication {
         tree.setIcons(s -> s instanceof Node ? "folder" : "cube").setRoots(List.of(level));
         tree.setMover(new SceneMover(history)).onSelect(selection::set);
         tree.getList().setMultiple(true);
-        properties = new PropertyPanel().setHistory(history);
+        AssetLibrary library = new AssetLibrary(assetManager, renderManager, assetFolder());
+        properties = new PropertyPanel().setHistory(history).setAssets(library);
 
         dock = new DockPane();
         dock.css("flex: 1; padding: 4px");
@@ -160,6 +173,7 @@ public class TestUiEditor extends SimpleApplication {
         Tab graph = dock.dock("Material graph", makeGraph(), Side.BOTTOM, 0.34f);
         dock.dock(new Tab("Performance", new PerformancePanel(this).css("padding: 12px")), graph.getPane(),
                 Side.RIGHT, 0.42f);
+        dock.dock(new Tab("Assets", new AssetBrowser(library)), graph.getPane(), Side.CENTER, 1);
         dock.dock("Hierarchy", tree, Side.LEFT, 0.17f);
         dock.dock("Properties", properties.scrolling(), Side.RIGHT, 0.26f);
 
@@ -193,8 +207,50 @@ public class TestUiEditor extends SimpleApplication {
         modes.option(Mode.MOVE, "Move").option(Mode.ROTATE, "Rotate").option(Mode.SCALE, "Scale");
         modes.addClass("segmented").css("position: absolute; left: 10px; top: 10px");
         modes.onChange(gizmo::setMode);
+        view.on(EventType.DRAG_OVER, e -> {
+            if (isModel(e.getDragData())) {
+                e.consume();
+            }
+        });
+        view.on(EventType.DROP, e -> {
+            if (isModel(e.getDragData())) {
+                e.consume();
+                addModel((Asset) e.getDragData(), view.pickPoint(e));
+            }
+        });
         view.add(new SceneSelector(view, selection), gizmo, new ViewGizmo(view), modes);
         return view;
+    }
+
+    private static boolean isModel(Object data) {
+        return data instanceof Asset && ((Asset) data).getKind() == Asset.Kind.MODEL;
+    }
+
+    private void addModel(Asset asset, Vector3f place) {
+        Spatial model = assetManager.loadModel(asset.getName());
+        BoundingVolume bound = model.getWorldBound();
+        if (bound instanceof BoundingBox) {
+            // The models of the examples have very different sizes.
+            model.setLocalScale(1.5f / ((BoundingBox) bound).getExtent(null).length());
+        }
+        model.setLocalTranslation(place == null ? Vector3f.ZERO : place);
+        history.run("add model", () -> level.attachChild(model), model::removeFromParent);
+        selection.set(model);
+        tree.refresh();
+    }
+
+    /** Finds the folder or the archive with the assets of the examples. */
+    private static Path assetFolder() {
+        try {
+            String known = "Textures/Terrain/splat/grass.jpg";
+            URI uri = TestUiEditor.class.getResource("/" + known).toURI();
+            if ("jar".equals(uri.getScheme())) {
+                return FileSystems.newFileSystem(uri, Map.of()).getPath("/");
+            }
+            return Path.of(uri).resolve("../../../..").normalize();
+        } catch (IOException | URISyntaxException ex) {
+            throw new IllegalStateException("Cannot find the assets of the examples", ex);
+        }
     }
 
     private void showSelection(List<Spatial> items) {

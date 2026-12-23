@@ -548,3 +548,53 @@ view-gizmo { position: absolute; right: 12px; top: 12px; size: 84px; border-radi
     transition: background 0.12s ease-out;
     &:hover { background: rgba(255, 255, 255, 0.08); }
 }
+
+/* ------------------------------------------------------------------ assets */
+
+asset-browser { min-height: 0; background: var(--surface);
+    & tree-view { background: var(--surface-sunken); }
+    & list-view { border-width: 0; border-radius: 0; }
+}
+asset-tools {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 8px;
+    & text-field { width: 180px; padding: 4px 8px; font-size: 13px; }
+    & slider { width: 90px; }
+    & button { padding: 4px 6px; }
+}
+asset-path { flex: 1; min-width: 0; flex-direction: row; align-items: center; overflow: hidden; font-size: 13px;
+    & icon { color: var(--text-dim); font-size: 11px; }
+}
+.asset-status { padding: 4px 10px; font-size: 12px; color: var(--text-dim); }
+.tiles list-row { padding: 4px; border-radius: 6px; }
+asset-tile { align-self: stretch; align-items: center; gap: 4px; min-width: 0; font-size: 12px;
+    & asset-preview { flex: 1; align-self: stretch; min-height: 0; }
+    & label { max-width: 100%; text-overflow: ellipsis; }
+}
+asset-preview { align-items: center; justify-content: center; border-radius: 5px;
+    & icon { font-size: 30px; color: var(--text-dim); }
+}
+asset-field {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 2px 3px 2px 6px;
+    background: var(--surface-sunken);
+    border: 1px var(--line);
+    border-radius: var(--radius);
+    white-space: nowrap;
+    cursor: pointer;
+    &:hover { border-color: #4a5060; }
+    &:focus-visible, &:open, &:drop { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(76, 141, 255, 0.3); }
+    &:empty { color: #6b7284; }
+    & asset-preview { size: 22px; border-radius: 3px; }
+    & asset-preview icon { font-size: 14px; }
+    & button { padding: 3px; font-size: 11px; color: var(--text-dim); }
+    & label { text-overflow: ellipsis; min-width: 0; }
+}
+property asset-field { height: 28px; }
+.asset-popup { padding: 0; margin: 4px 0; & asset-browser { size: 620px 380px; border-radius: 7px; } }
+asset-path button { flex-shrink: 0; }

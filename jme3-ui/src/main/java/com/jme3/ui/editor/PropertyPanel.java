@@ -31,6 +31,7 @@
  */
 package com.jme3.ui.editor;
 
+import com.jme3.asset.TextureKey;
 import com.jme3.light.Light;
 import com.jme3.material.MatParam;
 import com.jme3.material.Material;
@@ -43,6 +44,7 @@ import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Spatial;
 import com.jme3.shader.VarType;
+import com.jme3.texture.Texture;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.event.EventType;
 import com.jme3.ui.widget.CheckBox;
@@ -61,6 +63,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -119,6 +122,7 @@ public class PropertyPanel extends UiElement {
     }
 
     private History history;
+    private AssetLibrary assets;
     private UiElement section;
     /** The properties of the objects that {@link #each} describes, by section and name, or null. */
     private Map<String, Shared<?>> shared;
@@ -143,6 +147,34 @@ public class PropertyPanel extends UiElement {
     public PropertyPanel setHistory(History history) {
         this.history = history;
         return this;
+    }
+
+    /**
+     * Lets the user choose textures and other assets. Set this before adding
+     * properties.
+     *
+     * @param assets the assets to choose from, or null
+     * @return this panel
+     */
+    public PropertyPanel setAssets(AssetLibrary assets) {
+        this.assets = assets;
+        return this;
+    }
+
+    /**
+     * Adds the name of an asset, which needs {@link #setAssets}.
+     *
+     * @param name the name of the property
+     * @param kind which assets are possible, or null for all
+     * @param getter reads the name of the asset, or an empty string for none
+     * @param setter writes the name of the asset, or an empty string for none
+     * @return this panel
+     */
+    public PropertyPanel asset(String name, Asset.Kind kind, Supplier<String> getter, Consumer<String> setter) {
+        if (assets == null) {
+            throw new IllegalStateException("The panel needs a library to choose assets from");
+        }
+        return row(name, bind(name, new AssetField(assets, kind, getter.get()), getter, setter));
     }
 
     /**
@@ -479,7 +511,9 @@ public class PropertyPanel extends UiElement {
             String name = definition.getName();
             VarType type = definition.getVarType();
             Object value = material.getParamValue(name);
-            if (value == null) {
+            if (type == VarType.Texture2D && assets != null) {
+                texture(material, name);
+            } else if (value == null) {
                 // Setting an unused parameter would switch on a feature of the shader.
                 continue;
             }
@@ -499,6 +533,31 @@ public class PropertyPanel extends UiElement {
             }
         }
         return this;
+    }
+
+    private void texture(Material material, String name) {
+        // Textures inside of models can't be loaded again, so all that were used are kept.
+        Map<String, Texture> known = new HashMap<>();
+        asset(words(name), Asset.Kind.IMAGE, () -> {
+            Texture texture = material.getParamValue(name);
+            if (texture == null) {
+                return "";
+            }
+            String key = texture.getKey() == null ? words(name) + " (no file)" : texture.getKey().getName();
+            known.put(key, texture);
+            return key;
+        }, asset -> {
+            if (asset.isEmpty()) {
+                material.clearParam(name);
+                return;
+            }
+            Texture texture = known.get(asset);
+            if (texture == null) {
+                texture = assets.getAssetManager().loadTexture(new TextureKey(asset, true));
+                texture.setWrap(Texture.WrapMode.Repeat);
+            }
+            material.setTexture(name, texture);
+        });
     }
 
     /** Reads a parameter. The last value stays while the parameter is cleared. */
