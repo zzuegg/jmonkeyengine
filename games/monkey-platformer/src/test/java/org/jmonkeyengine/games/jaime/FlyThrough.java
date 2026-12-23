@@ -20,10 +20,12 @@ import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.List;
 import javax.imageio.ImageIO;
+import org.jmonkeyengine.games.jaime.worlds.WorldRules;
+import org.jmonkeyengine.games.shared.world.DaylightState;
 import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
 
 /**
- * Flies to the sights of Mango Cove, saves pictures and measures noise. At every sight it takes three short films:
+ * Flies to the sights of a world, saves pictures and measures noise. At every sight it takes three short films:
  * <ul>
  * <li>frozen: neither time nor camera moves, so all frames have to be equal;</li>
  * <li>still: leaves and water move, the camera does not;</li>
@@ -31,11 +33,15 @@ import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
  * </ul>
  * Motion changes a pixel steadily, while flicker makes it jump there and back. So a pixel counts as noisy when it is
  * far from the average of its neighbours in time. The program ends with an error if any film is too noisy.
- * Arguments: width, height, output directory, quality, and the names of the sights, or all of them.
+ * Arguments: width, height, output directory, quality, and the name of a level or the names of sights in one level.
+ * Without names it shows Mango Cove.
  */
 public final class FlyThrough extends SimpleApplication {
 
-    private record Sight(String name, float[] from, float[] to) {
+    private record Sight(String level, String name, float[] from, float[] to) {
+        Sight(String name, float[] from, float[] to) {
+            this("MangoCove", name, from, to);
+        }
     }
 
     private static final Sight[] SIGHTS = {
@@ -47,6 +53,18 @@ public final class FlyThrough extends SimpleApplication {
         new Sight("village", new float[] {20, 10, 40}, new float[] {36, 7, 14}),
         new Sight("wreck", new float[] {-34, 4, 40}, new float[] {-39, 2, 26}),
         new Sight("summit", new float[] {8, 34, 12}, new float[] {8, 30, -4}),
+        new Sight("CanopyCity", "city", new float[] {-34, 26, -62}, new float[] {0, 6, 0}),
+        new Sight("CanopyCity", "arrival", new float[] {0, 3, -38}, new float[] {0, 3.5f, 0}),
+        new Sight("CanopyCity", "plaza", new float[] {8, 4, -14}, new float[] {-3, 2, 0}),
+        new Sight("CanopyCity", "nest", new float[] {-1.6f, 1.2f, -11.5f}, new float[] {0, .5f, -7}),
+        new Sight("CanopyCity", "library", new float[] {28, 5.4f, -23}, new float[] {28, 4.2f, -14}),
+        new Sight("CanopyCity", "arena", new float[] {-24, 5.5f, -7}, new float[] {-27, 2, -17}),
+        new Sight("CanopyCity", "owl", new float[] {-24, 5, 24}, new float[] {-30, 4.5f, 9}),
+        new Sight("CanopyCity", "garden", new float[] {24, 10, 7}, new float[] {31, 6.3f, 14}),
+        new Sight("CanopyCity", "dew", new float[] {4, 8, 24}, new float[] {4, 4.4f, 34}),
+        new Sight("CanopyCity", "market", new float[] {-6, 15, 11}, new float[] {0, 13, 3}),
+        new Sight("CanopyCity", "crown", new float[] {-9, 28, -10}, new float[] {2, 24, 2}),
+        new Sight("CanopyCity", "moss", new float[] {-3.6f, .35f, -31.6f}, new float[] {-3, .25f, -28}),
     };
     private static final int WARM_UP = 4;
     private static final int FROZEN = 2;
@@ -112,7 +130,8 @@ public final class FlyThrough extends SimpleApplication {
         File out = new File(args.length > 2 ? args[2] : "build/fly-through");
         out.mkdirs();
         List<String> names = Arrays.asList(args).subList(Math.min(args.length, 4), args.length);
-        List<Sight> sights = Arrays.stream(SIGHTS).filter(s -> names.isEmpty() || names.contains(s.name)).toList();
+        String level = names.isEmpty() ? "MangoCove" : names.get(0);
+        List<Sight> sights = Arrays.stream(SIGHTS).filter(s -> s.level.equals(level) || names.contains(s.name)).toList();
         FlyThrough app = new FlyThrough(out, Quality.valueOf(args.length > 3 ? args[3] : "HIGH"), sights);
         AppSettings settings = new AppSettings(true);
         settings.setResolution(args.length > 1 ? Integer.parseInt(args[0]) : 640, args.length > 1 ? Integer.parseInt(args[1]) : 360);
@@ -130,8 +149,11 @@ public final class FlyThrough extends SimpleApplication {
         setDisplayFps(false);
         setDisplayStatView(false);
         flyCam.setEnabled(false);
-        rootNode.attachChild(IslandScenery.load(assetManager, "MangoCove", quality, cam));
-        stateManager.attach(IslandScenery.daylight(0, quality));
+        rootNode.attachChild(IslandScenery.load(assetManager, sights.get(0).level, quality, cam));
+        boolean island = sights.get(0).level.equals("MangoCove");
+        DaylightState daylight = IslandScenery.daylight(island ? 0 : Float.NEGATIVE_INFINITY, quality);
+        WorldRules.of(sights.get(0).level).light(daylight);
+        stateManager.attach(daylight);
         cam.setFrustumPerspective(58, (float) cam.getWidth() / cam.getHeight(), .1f, 1200);
         int size = cam.getWidth() * cam.getHeight() * 4;
         pixels = BufferUtils.createByteBuffer(size);

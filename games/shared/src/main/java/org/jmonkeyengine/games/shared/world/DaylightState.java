@@ -11,6 +11,7 @@ import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
+import com.jme3.post.Filter;
 import com.jme3.post.FilterPostProcessor;
 import com.jme3.post.filters.FXAAFilter;
 import com.jme3.post.filters.KHRToneMapFilter;
@@ -93,6 +94,8 @@ public class DaylightState extends BaseAppState {
     public static final int LIGHTS_PER_PASS = 8;
     private static final float AMBIENT_BOOST = 1.25f;
     private static final float SHADOW_REACH = 25f;
+    private static final float SHADOW_DISTANCE = 140f;
+    private static final float OCCLUSION_RADIUS = 1.1f;
 
     private final Quality quality;
     private final Vector3f sunDirection = new Vector3f(-0.52f, -0.74f, -0.43f).normalizeLocal();
@@ -113,6 +116,7 @@ public class DaylightState extends BaseAppState {
     private SunShadowFilter shadows;
     private SSAOFilter occlusion;
     private WaterFilter sea;
+    private Filter air;
     private KHRToneMapFilter toneMap;
     private int framesUntilSun = 2;
     private int previousBatchSize = 1;
@@ -221,6 +225,40 @@ public class DaylightState extends BaseAppState {
     }
 
     /**
+     * Adds a filter for the air, such as fog. It covers land and sea, but not dust, mist and sparks.
+     * Has to be called before the state is attached.
+     *
+     * @param air the filter, or null for clear air
+     */
+    public void setAir(Filter air) {
+        this.air = air;
+    }
+
+    /**
+     * Returns the quality.
+     *
+     * @return how much work goes into the picture
+     */
+    public Quality getQuality() {
+        return quality;
+    }
+
+    /**
+     * Fits shadows and dark corners to how close the camera is, for games that also show their world from very near.
+     *
+     * @param scale 1 for a person, less when everything is seen from nearer
+     */
+    public void setViewScale(float scale) {
+        if (shadows != null) {
+            shadows.getRenderer().setShadowZExtend(SHADOW_DISTANCE * scale);
+            shadows.getRenderer().setShadowZFadeLength(SHADOW_DISTANCE * scale * .18f);
+        }
+        if (occlusion != null) {
+            occlusion.setSampleRadius(OCCLUSION_RADIUS * scale);
+        }
+    }
+
+    /**
      * Returns the post processor, to add more filters.
      *
      * @return the processor, or null before initialization
@@ -274,7 +312,7 @@ public class DaylightState extends BaseAppState {
         shadows = new SunShadowFilter(assets, shadowSize, quality.ordinal() + 2);
         shadows.setLight(sun);
         shadows.getRenderer().setLambda(0.72f);
-        shadows.getRenderer().setShadowZExtend(140f);
+        shadows.getRenderer().setShadowZExtend(SHADOW_DISTANCE);
         shadows.getRenderer().setShadowZFadeLength(25f);
         shadows.getRenderer().setEdgesThickness(3);
 
@@ -283,13 +321,16 @@ public class DaylightState extends BaseAppState {
         post.setFrameBufferFormat(Image.Format.RGBA16F); // alpha carries the share of ambient light
         post.addFilter(shadows);
         if (quality != Quality.LOW) {
-            occlusion = new SSAOFilter(1.1f, 2.0f, 0.35f, 0.12f);
+            occlusion = new SSAOFilter(OCCLUSION_RADIUS, 2.0f, 0.35f, 0.12f);
             occlusion.setApproximateNormals(true); // saves drawing the whole scene once more
             post.addFilter(occlusion);
         }
         if (seaEnabled) {
             sea = createSea();
             post.addFilter(sea);
+        }
+        if (air != null) {
+            post.addFilter(air);
         }
         // Dust, spray and mist come after the sea, which would paint over them.
         post.addFilter(new TranslucentBucketFilter());

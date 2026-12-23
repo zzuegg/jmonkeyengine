@@ -44,6 +44,7 @@ public final class Sounds {
     private float volume = 1;
     private float musicVolume = .5f;
     private float musicFade = 1;
+    private float voice = 1;
 
     public Sounds(AssetManager assets, boolean silent) {
         this.assets = assets;
@@ -74,8 +75,13 @@ public final class Sounds {
         n.setLocalTranslation(at);
         n.updateGeometricState();
         n.setVolume(id.volume * strength * volume);
-        n.setPitch(FastMath.clamp(1 + (FastMath.nextRandomFloat() * 2 - 1) * vary, .5f, 2));
+        n.setPitch(FastMath.clamp(voice * (1 + (FastMath.nextRandomFloat() * 2 - 1) * vary), .5f, 2));
         n.playInstance();
+    }
+
+    /** Makes all effects without a pitch of their own higher or lower, for example while Jaime is tiny. 1 is usual. */
+    public void setVoice(float voice) {
+        this.voice = voice;
     }
 
     public void pitch(Id id, Vector3f at, float pitch) {

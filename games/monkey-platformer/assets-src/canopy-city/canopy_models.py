@@ -454,7 +454,7 @@ def litter(rng):
             a, r = k * 2.39996, 0.52 * np.sqrt((k + 0.4) / 16)
             s = rng.uniform(0.07, 0.16) * (1.25 - r)
             at = np.array([np.cos(a) * r, np.sin(a) * r, 0])
-            parts.append(ball(s, at + [0, 0, -0.25 * s], (1.2, 1.15, 0.8), 2, rot_z(a)).with_color(b=rng.random()))
+            parts.append(ball(s, at + [0, 0, -0.25 * s], (1.2, 1.15, 0.8), 1 + (s > 0.12), rot_z(a)).with_color(b=rng.random()))
             for _ in range(5):
                 q = at + [rng.normal(0, 0.5) * s, rng.normal(0, 0.5) * s, 0.42 * s]
                 h = rng.uniform(0.07, 0.17)
@@ -462,7 +462,7 @@ def litter(rng):
                 sprouts.append(tube([q, q + [lean[0] * 0.4, lean[1] * 0.4, h * 0.6], q + [*lean, h]], [0.004, 0.003, 0.0025], 4, cap=False).with_color(r=0.3, g=0.2, b=rng.random(), a=0.9))
                 sprouts.append(ball(0.011, q + [*lean, h], (1, 1, 1.6), 1).with_color(r=0.3, g=0.2, b=rng.random(), a=1))
             if k % 3 == 0:
-                beads.append(ball(0.022, at + [0, 0, s * 0.62], detail=2))
+                beads.append(ball(0.022, at + [0, 0, s * 0.62], detail=1))
         ground = lathe([(0.62, 0.0), (0.5, 0.012), (0.0, 0.02)], 18)
         return [(MOSS, join(parts + [ground])), ("Nature/BushLeaf", join(sprouts)), (DEW, join(beads))]
 

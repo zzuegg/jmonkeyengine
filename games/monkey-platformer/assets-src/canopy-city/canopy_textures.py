@@ -15,10 +15,10 @@ def moss(rng):
     """Cushions of moss, made of short curly threads."""
     warp = [(noise(rng, 3, 24) - 0.5) * 0.05 for _ in range(2)]
     d1, d2, i = cells(rng, 90, warp)
-    cushion = np.clip(1 - d1 ** 2, 0, 1) * smoothstep(0, 0.25, d2 - d1)
+    cushion = np.clip(1 - 0.8 * d1 ** 2, 0, 1) * (0.6 + 0.4 * smoothstep(0, 0.6, d2 - d1))
     thread, ident, _ = strokes(rng, 14000, 0.03, 0.0026, 0, 2.0, 2.0)
-    h = 0.6 * cushion + 0.4 * blur(thread, 0.8)
-    c = ramp(0.45 * cushion + 0.3 * thread + 0.25 * ident, "24401a", "44702a", "76a03c", "a9c65a")
+    h = 0.45 * cushion + 0.55 * blur(thread, 0.8)
+    c = ramp(0.22 * cushion + 0.40 * thread + 0.20 * ident + 0.18 * noise(rng, 1, 6), "24401a", "44702a", "76a03c", "a9c65a")
     c = mix(c, rgb("c7b65c"), smoothstep(0.93, 0.99, ident) * 0.4)
     return c, h, 0.96 - 0.1 * thread, 4.0
 

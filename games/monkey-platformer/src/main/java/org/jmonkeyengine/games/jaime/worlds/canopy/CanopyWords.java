@@ -12,6 +12,7 @@ import org.jmonkeyengine.games.jaime.player.PlayerBody;
 final class CanopyWords {
 
     private final CanopyRules rules;
+    private float stroll;                                      // how far the stick is tilted
     private int still;                                         // steps in which he could not move
 
     CanopyWords(CanopyRules rules) {
@@ -61,11 +62,45 @@ final class CanopyWords {
                 board(session, in);
                 return Math.abs(p.z - f(w, 1)) < .05f;
             }
+            case "carried" -> {                                // carried x z: stays on the ant until there
+                board(session, in);
+                return at(p, f(w, 1), f(w, 2)) < .15f;
+            }
+            case "stroll" -> {                                 // stroll x z: walks slowly and steadily
+                stroll += (.42f - stroll) * .05f;
+                float d = near(session, in, f(w, 1), f(w, 2));
+                float share = stroll / Math.max(stroll, FastMath.sqrt(in.moveX * in.moveX + in.moveY * in.moveY));
+                in.moveX *= share;
+                in.moveY *= share;
+                return d < .1f;
+            }
+            case "carry" -> {                                  // picks up a drop of dew
+                stroll = 0;
+                in.interact = true;
+                return rules.getDrops().stream().anyMatch(CarriedDrop::isCarried);
+            }
+            case "bees" -> {                                   // bees x z: waits until they are there
+                return rules.getSwarms().stream().anyMatch(b -> at(b.getMiddle(), f(w, 1), f(w, 2)) < 1.3f);
+            }
+            case "bounce" -> {                                 // bounce x z x z: from a drop of dew to a place
+                if (still == 0) {
+                    near(session, in, f(w, 1), f(w, 2));
+                    in.jump = player.isGrounded() && at(p, f(w, 1), f(w, 2)) < .5f;
+                    in.jumpHeld = player.getVelocity().y > 0;
+                    still = player.toOwnSpeed(player.getVelocity().y) > 14 ? 1 : 0;
+                    return false;
+                }
+                in.jumpHeld = true;
+                near(session, in, f(w, 3), f(w, 4));
+                boolean done = still++ > 8 && player.isGrounded();
+                still = done ? 0 : still;
+                return done;
+            }
             case "over" -> {                                   // jumps straight up from an ant and lands on it again
                 in.jump = onAnt(player) && still == 0;
                 in.jumpHeld = player.getVelocity().y > 0;
                 Vector3f ahead = ant(p);
-                near(session, in, ahead.x, p.z + .5f);
+                near(session, in, ahead.x, ahead.z);
                 still++;
                 boolean done = still > 8 && player.isGrounded();
                 still = done ? 0 : still;

@@ -10,11 +10,14 @@ from pathlib import Path
 import numpy as np
 
 import canopy_models as m
+import artlib
 from artlib import Gltf, Part, bake_ao, basis, box, grid_faces, join, rot_z, smooth_normals, tube, unit
 from cove_props import beam, bridge, finish, lathe, rope, sagging, stairs, thatch_cone
 from canopy_models import BARK, BOOKS, BRASS, COMB, FINE, HONEY, LEAF, MOSS, PAPER, ROPE, RUG, THATCH, WOOD
 
 START = time.time()
+artlib.TANGENT_MATERIALS |= {"Canopy/Rug", "Canopy/FineWood", "Canopy/GiantBark"}
+GIANT = "Canopy/GiantBark"                                         # bark on which moss grows where green is high
 
 
 def up(x, y, z):
@@ -70,6 +73,14 @@ class Level:
         self.marker("mushrooms", (x, y, z), radius=radius)
         self.meshes("mushroom ring", m.mushroom_ring(self.rng, radius), (x, y, z), collide=False)
 
+    def forest(self, at, radius, count, keep=lambda x, z: True):
+        """Grass, which is a forest for small Jaime. He walks through it."""
+        for _ in range(count):
+            a, r = self.rng.uniform(0, 2 * np.pi), radius * np.sqrt(self.rng.random())
+            x, z = np.sin(a) * r, np.cos(a) * r
+            if keep(x, z):
+                self.prop("Nature/GrassTuft", (at[0] + x, at[1] - 0.01, at[2] + z), None, self.rng.uniform(0.5, 1.0), collide=False, shadow=False)
+
     def dew(self, x, y, z, radius=0.2, height=1.3):
         self.meshes("dew leaf", m.dew_leaf(self.rng, radius * 2.6), (x, y, z), collide=False)
         self.marker("dew", (x, y, z), parts=m.drop(radius), radius=radius, height=height)
@@ -110,7 +121,7 @@ def deck(rng, radius, allowed=None, gaps=(), rails=True, piece=3.3, turn=0.0, th
             start, cut = a, a + piece * (0.35 + 0.65 * ((i * 0.382) % 1))
             while start < b - 0.01:
                 end = b if b - cut < 0.7 else cut
-                part = box((2 * radius / n * 0.965, end - start - 0.012, thick), bevel=0.012, segments=1, uv_scale=0.62,
+                part = box((2 * radius / n, end - start, thick), bevel=0.012, segments=1, uv_scale=0.62,
                            uv_offset=(rng.integers(4) * 0.25 + 0.02, rng.random()), grain=1).with_color(b=rng.random())
                 wood.append(part.moved((x, (start + end) / 2, -thick / 2 + rng.uniform(-0.004, 0.004))))
                 start, cut = end, end + piece
@@ -147,6 +158,12 @@ def deck(rng, radius, allowed=None, gaps=(), rails=True, piece=3.3, turn=0.0, th
     return parts
 
 
+def leaf_shape(width, height):
+    """A banner that hangs down from its origin and looks along -Y, with a point at its end."""
+    p = np.array([[-width / 2, 0, 0], [width / 2, 0, 0], [width / 2, 0, -height * 0.8], [0, 0, -height], [-width / 2, 0, -height * 0.8]])
+    return Part(p, [[0, 4, 1], [1, 4, 2], [2, 4, 3]], np.stack([p[:, 0], p[:, 2]], 1) * 1.6)
+
+
 # ------------------------------------------------------------------------------------------------------ the giant tree
 
 HEIGHTS = np.array([-34, -20, -8, 0, 12, 24, 30])
@@ -169,19 +186,21 @@ def trunk(v):
     r = trunk_radius(yy) * (1 + ridge)
     pos = np.stack([np.cos(aa) * r, np.sin(aa) * r, yy], -1).reshape(-1, 3)
     tri = grid_faces(rows, sides + 1)
-    uv = np.stack([aa / (2 * np.pi) * 15, yy * 0.42], -1).reshape(-1, 2)
+    uv = np.stack([aa / (2 * np.pi) * 10, yy * 0.28], -1).reshape(-1, 2)
     whole = Part(pos, tri, uv)
+    streaks = np.sin(3 * aa + 1.3 * np.sin(yy * 0.21)) + 0.8 * np.sin(5 * aa - yy * 0.13) + 0.7 * np.sin(yy * 0.55 + 2 * np.sin(2 * aa)) + 0.4 * np.sin(19 * aa + yy * 1.7)
+    whole.with_color(r=np.clip(0.80 + 3.0 * ridge, 0.35, 1).ravel(), g=np.clip(0.12 + 0.20 * streaks, 0, 1).ravel())
     nrm = whole.normal.reshape(rows, sides + 1, 3)
     nrm[:, 0] = nrm[:, -1] = unit(nrm[:, 0] + nrm[:, -1])
     c = pos[tri].mean(1)
     nest = (np.abs(c[:, 0]) < 1.15) & (c[:, 1] > 0) & (c[:, 2] > -0.6) & (c[:, 2] < 1.25)
-    door = (np.abs(c[:, 0]) < 1.0) & (c[:, 1] < 0) & (c[:, 2] > 11.7) & (c[:, 2] < 14.9)
+    door = (np.abs(c[:, 0]) < 1.0) & (c[:, 1] < 0) & (c[:, 2] > 11.7) & (c[:, 2] < 14.7)
     tri = tri[~nest & ~door]
     c = pos[tri].mean(1)
     for name, low, high in (("trunk root", -99, -3), ("trunk plaza", -3, 8), ("trunk market", 8, 20), ("trunk crown", 20, 99)):
         used, t = np.unique(tri[(c[:, 2] >= low) & (c[:, 2] < high)], return_inverse=True)
-        part = Part(pos[used], t.reshape(-1, 3), uv[used], whole.normal[used])
-        v.meshes(name, [(BARK, part)])
+        part = Part(pos[used], t.reshape(-1, 3), uv[used], whole.normal[used], whole.color[used])
+        v.meshes(name, [(GIANT, part)])
 
 
 def boughs(v):
@@ -217,7 +236,8 @@ def far_trees(v):
         height = rng.uniform(28, 46)
         parts.append(tube([(x, y, -36), (x, y, -12), (x + rng.normal(0, 1), y, height * 0.5), (x + rng.normal(0, 2), y + rng.normal(0, 2), height)],
                           [r * 1.7, r * 1.1, r * 0.85, r * 0.6], 14, (9, 0.42), cap=False))
-        for _ in range(6):
+        v.prop("Canopy/LeafCloudA", (x, height + 1.5, -y), None, 2.0, collide=False, shadow=False)
+        for _ in range(5):
             b, q = rng.uniform(0, 6.28), rng.uniform(2, 11)
             v.prop("Canopy/LeafCloud" + "AB"[rng.integers(2)], (x + np.cos(b) * q, height + rng.uniform(-6, 5), -y - np.sin(b) * q), None, rng.uniform(1.5, 2.4), collide=False, shadow=False)
     v.meshes("far trunks", [(BARK, join(parts))], collide=False)
@@ -343,6 +363,8 @@ def start(v, gaps):
     v.prop("Canopy/Stool", (x + 4.4, y, z + 3.4))
     # a landscape for the first minute at small size, with mangoes for his size
     v.litter((x - 3.2, y, z + 0.8), 3.4, 22, lambda a, b: np.hypot(a, b - 0.2) > 1.3 and np.hypot(a - 3.2, b) < 6.4 and a < 2.5)
+    v.forest((x - 4.7, y, z + 2.6), 1.4, 26)
+    v.meshes("forest floor", [(MOSS, lathe([(1.7, 0.0), (1.5, 0.014), (0.0, 0.02)], 30))], (x - 4.7, y, z + 2.6), collide=False)
     for a, b in ((-4.9, 0.0), (-4.9, 2.6), (-2.0, 3.6), (-3.4, 4.2)):
         v.marker("mango", (x + a, y + 0.35, z + b))
     v.prop("Nature/Fern", (x - 5.6, y - 0.05, z - 1.8), scale=0.9, collide=False)
@@ -390,7 +412,7 @@ def library(v, gaps):
     # the books that he pushes, up against the doors
     stack = [(c, p) for c, p in m.book(v.rng, (1.5, 1.3, 0.36), BOOKS[0])]
     stack += [(c, p.moved((0, -0.27, 0.36))) for c, p in m.book(v.rng, (1.5, 0.75, 0.36), BOOKS[3])]
-    v.marker("book", (x - 3.0, y, w - 1.22), parts=m.gather(stack), x=3.0, z=0.0)
+    v.marker("book", (x - 2.6, y, w - 1.22), parts=m.gather(stack), x=2.6, z=0.0)
     v.meshes("library rug", [(RUG, box((4.4, 3.0, 0.02), (0, 0, 0.008), 0.006, 1, 0.5))], (x + 0.4, y, w - 3.6), collide=False)
     v.ring(x + 3.2, y, w - 3.2, 0.85)
     v.prop("Canopy/Teapot", (x + 2.3, y, w - 1.25), 0.4, 1.25)          # the landmark
@@ -412,11 +434,10 @@ def library(v, gaps):
 def nest(v):
     """Through the root of the giant tree: only the ants cross the honey."""
     rng = v.rng
-    walls = [block((0.3, 1.0, 7.4), (-1.15, 0, -3.7), 0), block((0.3, 1.0, 5.4), (1.15, 0, -4.7), 0),          # the way in
-             block((0.3, 1.0, 4.0), (-1.15, 0, -1.0 + 1.0), 0), block((5.4, 1.0, 0.3), (1.55, 0, 2.15), 0), block((3.2, 1.0, 0.3), (2.6, 0, -2.15 + 2.0), 0),
+    walls = [block((0.3, 1.0, 6.7), (-1.15, 0, -3.35), 0), block((0.3, 1.0, 6.6), (1.15, 0, -3.4), 0),          # the way in
+             block((0.3, 1.0, 4.0), (-1.15, 0, 0), 0), block((5.4, 1.0, 0.3), (1.55, 0, 2.15), 0), block((3.2, 1.0, 0.3), (2.6, 0, -0.15), 0),
              block((0.3, 1.0, 2.4), (4.25, 0, 1.0), 0)]
-    walls[1] = block((0.3, 1.0, 7.3), (1.15, 0, -3.75), 0)
-    roof = [block((2.6, 0.12, 9.6), (0, 0.9, -2.6), 0), block((3.2, 0.12, 2.6), (2.8, 0.9, 1.0), 0)]
+    roof = [block((2.6, 0.12, 9.0), (0, 0.9, -2.2), 0), block((3.2, 0.12, 2.6), (2.8, 0.9, 1.0), 0)]
     floor = [block((2.4, 0.05, 9.4), (0, -0.045, -2.7), 0), block((3.4, 0.05, 2.4), (2.7, -0.045, 1.0), 0)]
     v.meshes("nest", [(COMB, join(walls + roof))])
     v.meshes("nest floor", [(FINE, join(floor))])
@@ -430,13 +451,13 @@ def nest(v):
     # the root around the way in
     t = np.linspace(0, np.pi, 26)
     rows = []
-    for depth, wide, high in ((-4.6, 2.5, 2.6), (-5.6, 2.2, 2.1), (-6.6, 1.85, 1.65), (-7.3, 1.55, 1.35), (-7.55, 1.30, 1.10), (-7.42, 1.02, 0.92), (-7.2, 1.0, 0.90)):
+    for depth, wide, high in ((-4.6, 2.5, 2.6), (-5.6, 2.2, 2.1), (-6.6, 1.85, 1.62), (-7.3, 1.66, 1.42), (-7.55, 1.40, 1.18), (-7.42, 1.02, 0.92), (-6.5, 1.0, 0.90)):
         k = 1 + 0.05 * np.sin(5 * t + depth) + 0.03 * np.sin(11 * t + depth * 3)
         k = k if depth > -7.4 or depth < -7.5 else 1 + 0 * t
-        inner = depth in (-7.42, -7.2)
-        p = 2.6 if inner else 2.0                                  # the inside is nearly square
+        inner = depth in (-7.42, -6.5)
+        p = 2.6 if inner else 3.2                                  # the inside is nearly square
         ct, st = np.cos(t), np.sin(t)
-        f = (np.abs(ct) ** p + np.abs(st) ** p) ** (-1 / p) if inner else 1.0
+        f = (np.abs(ct) ** p + np.abs(st) ** p) ** (-1 / p)
         rows.append(np.stack([ct * f * wide * k, 0 * t - depth, st * f * high * k - 0.02], 1))
     pos = np.array(rows).reshape(-1, 3)
     uv = np.stack(np.broadcast_arrays((t / np.pi * 3)[None], (np.arange(len(rows)) * 0.42)[:, None]), -1).reshape(-1, 2)
@@ -447,7 +468,8 @@ def nest(v):
     if (face * outward).sum() < 0:
         root = Part(pos, root.tri[:, ::-1], uv)
     root.normal = smooth_normals(root.pos, root.tri)
-    v.meshes("root", [(BARK, root)])
+    root.with_color(g=np.clip(0.35 + 0.5 * np.sin(root.pos[:, 0] * 2.3 + root.pos[:, 1]) * root.normal[:, 2], 0, 1))
+    v.meshes("root", [(GIANT, root)])
     v.marker("light", (0, 0.7, -4.0), radius=4.5, r=3.0, g=1.5, b=0.35)
     v.marker("light", (2.6, 0.7, 1.0), radius=4.0, r=3.0, g=1.5, b=0.35)
     path = [(-0.42, -9.4), (-0.42, 1.42), (3.55, 1.42), (3.55, 0.58), (0.42, 0.58), (0.42, -9.4)]
@@ -458,6 +480,9 @@ def nest(v):
     v.ring(2.9, 0, -9.4)
     v.prop("Canopy/HoneyBarrel", (2.6, 0, -7.0))
     v.prop("Canopy/HoneyBarrel", (-2.7, 0, -7.2))
+    for a, b in ((-3.6, -9.8), (4.6, -9.0)):
+        v.meshes("forest floor", [(MOSS, lathe([(1.25, 0.0), (1.1, 0.014), (0.0, 0.02)], 30))], (a, 0, b), collide=False)
+        v.forest((a, 0, b), 1.1, 16)
     v.litter((0, 0, -8.6), 4.2, 20, lambda a, b: b > -3.4 and abs(a) > 1.0 and np.hypot(a - 2.9, b + 0.8) > 1.3 and np.hypot(a, b - 8.6) > 6.4)
 
 
@@ -497,7 +522,15 @@ def arena(v, gaps):
     v.litter((x, y, z + 5.4), 2.2, 8, lambda a, b: np.hypot(a, b) > 1.2 and b > -1.4)
     v.marker("light", (x, y + 2.0, z), radius=5.5, r=2.4, g=1.7, b=0.9)
     v.mango_ring((x, y + 0.35, z), 2.7, 6, 0.5)
-    v.prop("Cove/Barrel" if False else "Canopy/HoneyBarrel", (x + 5.0, y, z + 3.4))
+    v.prop("Canopy/HoneyBarrel", (x + 5.0, y, z + 3.4))
+    for s in (-1, 1):  # lamps and banners beside the gate
+        v.prop("Canopy/LampPink", (x + s * 1.1, y + 2.5, z + 4.0), collide=False, shadow=False)
+        cloth = leaf_shape(0.62, 1.5)
+        v.meshes("banner", [(RUG, cloth)], (x + s * 2.1, y + 2.35, z + np.sqrt(r * r - 4.4) + 0.24), s * 0.62, collide=False)
+    for a, b, k in ((-2.0, -0.6, 1.3), (1.2, 1.6, 1.1), (0.4, -1.9, 1.5), (2.2, -0.8, 1.0)):  # moss on the roof
+        v.prop("Canopy/MossPatch", (x + a, y + 2.92, z + b), None, k, collide=False, shadow=False)
+    for a, b, kind in ((5.6, -2.5, "BushGreen"), (-5.8, 1.6, "Taro"), (-4.8, 4.6, "Fern")):
+        v.prop("Nature/" + kind, (x + a, y - 0.04, z + b), None, 0.85, collide=False)
 
 
 def owl(v, gaps):
@@ -529,6 +562,11 @@ def owl(v, gaps):
     v.ring(x - 4.6, y, z + 1, 0.7)
     v.litter(OWL, 7.6, 46, lambda a, b: max(abs(a), abs(b)) > 1.5 and min(np.hypot(a - p, b - q) for p, q in ((4.8, -1), (-4.6, 1), (0, -7.2))) > 1.1)
     v.mango_ring((x, y + 0.35, z), 3.4, 7, 0.3)
+    for a, b, k in ((5.6, 4.6, 1.5), (-6.0, -3.6, 1.7), (-4.4, 5.6, 1.4)):
+        v.meshes("forest floor", [(MOSS, lathe([(k * 1.15, 0.0), (k, 0.014), (0.0, 0.02)], 30))], (x + a, y, z + b), collide=False)
+        v.forest((x + a, y, z + b), k, int(12 * k * k))
+    for a, b, kind in ((7.6, 3.0, "BushRed"), (-7.4, 3.2, "BushGreen"), (3.4, -7.4, "Taro"), (-3.6, -7.6, "Fern")):
+        v.prop("Nature/" + kind, (x + a, y - 0.04, z + b), None, 0.95, collide=False)
     v.marker("chime", (x - 0.4, y + 7.0, z + pz + 0.3), note=4)
     v.marker("checkpoint", (x + 7.0, y, z - 3.6), np.pi / 2)
 
@@ -547,12 +585,12 @@ def bees(v, gaps):
     v.meshes("hive", [(THATCH, join(hive)), (WOOD, join([tube([up(-1.2, 0, 0), up(-1.1, 1.6, 0), up(-0.5, 2.75, 0), up(0.1, 2.85, 0)], [0.12, 0.10, 0.08, 0.05], 10, (1, 0.6)),
                                                          tube([up(0, 2.85, 0), up(0, 2.45, 0)], 0.03, 6)])),
                       ("Canopy/Pupil", lathe([(0.09, 0), (0, 0.004)], 14).moved(up(0, 1.8, -0.47), basis((0, 1, 0.1))))], (x + 0.2, g, z + 5.2))
-    v.meshes("yellow flower", m.tulip(rng, 0.62, 0.36, "Canopy/PaintYellow") + m.flower_pot(rng, 1, "Canopy/PaintYellow")[:0], (x - 4.6, g, z + 0.6), collide=False)
+    v.meshes("yellow flower", m.tulip(rng, 0.62, 0.36, "Canopy/PetalYellow"), (x - 4.6, g, z + 0.6), collide=False)
     v.marker("paint", (x - 4.6, g + 0.7, z + 0.6), color="yellow")
     # the blue one stands on a stump, so he needs a drop of dew to lead the bees there
     stump = tube([up(0, -0.05, 0), up(0, 0.4, 0), up(0, 0.95, 0)], [0.85, 0.68, 0.66], 26, (3, 0.42))
     v.meshes("stump", [(BARK, stump), (MOSS, lathe([(0.64, 0.951), (0.0, 0.965)], 26))], (x + 4.4, g, z - 1.4))
-    v.meshes("blue flower", m.tulip(rng, 0.5, 0.36, "Canopy/PaintBlue"), (x + 4.55, g + 0.96, z - 1.5), collide=False)
+    v.meshes("blue flower", m.tulip(rng, 0.5, 0.36, "Canopy/PetalBlue"), (x + 4.55, g + 0.96, z - 1.5), collide=False)
     v.marker("paint", (x + 4.55, g + 1.5, z - 1.5), color="blue")
     v.dew(x + 3.2, g, z - 0.7, 0.2, 1.35)
     colors = dict(yellow=(1, "Canopy/PaintYellow"), blue=(2, "Canopy/PaintBlue"), green=(3, "Canopy/PaintGreen"))
@@ -612,10 +650,11 @@ def dew_garden(v, gaps):
     v.prop("Canopy/WateringCan", (x + 2.6, y, z - 2.6), 2.4, 1.5)          # the landmark
     v.litter(DEW, 6.6, 38, lambda a, b: not -2.2 < a < -0.3 and min(np.hypot(a - p, b - q) for p, q in (ring_at, spring, (-4.4, -2.45), flower, (2.6, -2.6), (3.4, 0.8))) > 1.15)
     v.mango_ring((x + 2.6, y + 0.9, z - 2.6), 1.9, 5)
-    for p in path[:0]:
-        pass
     for q in points[2:7]:
         v.marker("mango", (x + q[0], y + q[1] + 0.32, z + q[2]))
+    for a, b, k in ((-5.6, 2.9, 1.3), (5.6, -1.2, 1.1)):
+        v.meshes("forest floor", [(MOSS, lathe([(k * 1.15, 0.0), (k, 0.014), (0.0, 0.02)], 30))], (x + a, y, z + b), collide=False)
+        v.forest((x + a, y, z + b), k, int(12 * k * k))
     for a, b in ((5.4, -3.4), (-3.4, 5.4), (2.6, 6.2)):
         v.prop("Nature/Taro", (x + a, y - 0.03, z + b), None, 0.9, collide=False)
 
@@ -628,11 +667,6 @@ def market(v):
     v.marker("checkpoint", (3.4, y, 7.6), 0.4)
     # the chimney: a hollow with a waist, too high for any jump
     r = 2.7
-    wall = lathe([(r, 0.0), (r, 5.4), (r - 0.15, 6.0), (1.35, 6.25), (1.35, 6.6), (r - 0.15, 6.9), (r, 7.4), (r, 13.2), (1.2, 14.4), (0.0, 14.6)], 36, 0.42)
-    wall = Part(wall.pos, wall.tri[:, ::-1], wall.uv, -wall.normal, wall.color)
-    c = wall.pos[wall.tri].mean(1)
-    door = (np.abs(c[:, 0]) < 0.72) & (c[:, 1] < 0) & (c[:, 2] < 2.6)
-    # the wall below the waist is one tall row, so the door is cut out of a finer one
     rows = [(r, h) for h in np.linspace(0, 5.4, 19)] + [(r - 0.15, 6.0), (1.35, 6.25), (1.35, 6.6), (r - 0.15, 6.9), (r, 7.4), (r, 13.2), (1.2, 14.4), (0.0, 14.6)]
     wall = lathe(rows, 48, 0.42)
     wall = Part(wall.pos, wall.tri[:, ::-1], wall.uv, -wall.normal, wall.color)
@@ -644,12 +678,12 @@ def market(v):
     way_in = [block((0.25, 2.5, 2.9), (s * 0.90, 0, 3.55), 0.02, 2) for s in (-1, 1)] + [block((2.05, 0.25, 2.9), (0, 2.45, 3.55), 0.02), block((1.7, 0.08, 2.9), (0, -0.085, 3.55), 0.01)]
     v.meshes("chimney door", finish([(WOOD, way_in)], None, 0.8, 12), (0, y, 0))
     t = np.linspace(0, np.pi, 14)
-    frame = tube([up(np.cos(a) * 1.15, 1.9 + np.sin(a) * 1.0, 5.05) for a in t], 0.17, 9, (1, 0.6))
-    v.meshes("door frame", [(BARK, join([frame] + [tube([up(s * 1.15, 0, 5.05), up(s * 1.15, 1.95, 5.05)], 0.18, 9, (1, 0.6)) for s in (-1, 1)]))], (0, y, 0))
-    v.meshes("nest ledge", finish([(WOOD, [block((2.6, 0.16, 1.3), (0, 9.4, -1.75), 0.03)]), (THATCH, [lathe([(0.62, 9.56), (0.80, 9.72), (0.86, 9.86), (0.74, 9.90), (0.55, 9.72), (0, 9.66)], 26).moved((0, 1.75, 0))])]), (0, y, 0))
-    v.marker("lantern", (0, y + 10.35, -1.75), id="chimney", name="Up the Chimney")
-    v.marker("hook", (0, y + 8.0, 0), radius=9.0)
-    v.marker("hook", (0, y + 13.2, 0.4), radius=9.0)
+    frame = tube([up(np.cos(a) * 1.15, 1.9 + np.sin(a) * 0.95, 5.05) for a in t], 0.26, 9, (1, 0.6))
+    v.meshes("door frame", [(BARK, join([frame] + [tube([up(s * 1.15, 0, 5.05), up(s * 1.15, 1.95, 5.05)], 0.27, 9, (1, 0.6)) for s in (-1, 1)]))], (0, y, 0))
+    v.meshes("nest ledge", finish([(WOOD, [block((2.6, 0.16, 1.3), (0, 8.74, -1.75), 0.03)]), (THATCH, [lathe([(0.62, 9.56), (0.80, 9.72), (0.86, 9.86), (0.74, 9.90), (0.55, 9.72), (0, 9.66)], 26).moved((0, 1.75, -0.66))])]), (0, y, 0))
+    v.marker("lantern", (0, y + 9.7, -1.75), id="chimney", name="Up the Chimney")
+    v.marker("hook", (0, y + 9.0, 0), radius=9.0)
+    v.marker("hook", (0, y + 13.7, 0), radius=9.0)
     v.marker("light", (0, y + 3.0, 0.5), radius=6.0, r=5.0, g=2.6, b=1.0)
     v.marker("light", (0, y + 10.5, 0), radius=6.0, r=3.0, g=2.2, b=1.2)
     # stalls and huts
@@ -664,10 +698,10 @@ def market(v):
     q = np.array([np.sin(-1.35), 0, np.cos(-1.35)]) * 8.2
     house = [block((1.4, 0.06, 1.2), (0, 0, 0), 0.01), block((1.4, 0.9, 0.05), (0, 0.06, -0.58), 0.01), block((0.05, 0.9, 1.2), (-0.68, 0.06, 0), 0.01), block((0.05, 0.9, 1.2), (0.68, 0.06, 0), 0.01),
              block((0.5, 0.9, 0.05), (-0.45, 0.06, 0.58), 0.01), block((0.5, 0.9, 0.05), (0.45, 0.06, 0.58), 0.01), block((0.4, 0.45, 0.05), (0, 0.51, 0.58), 0.01), block((1.5, 0.06, 1.3), (0, 0.96, 0), 0.01)]
-    v.meshes("doll's house", finish([(FINE, house)], 0.0, 0.4, 14) + [("Canopy/BookRed", tube([up(-0.8, 1.02, 0), up(0.8, 1.02, 0)], 0.72, 3))][:0], (q[0], y, q[2]), np.pi / 2 + 0.22)
+    v.meshes("doll's house", finish([(FINE, house)], 0.0, 0.4, 14), (q[0], y, q[2]), np.pi / 2 + 0.22)
     v.marker("chime", (q[0], y + 0.55, q[2]), note=2)
     v.ring(-4.4, y, 5.6, 0.8)
-    v.litter((-5.4, y, 4.0), 3.0, 12, lambda a, b: np.hypot(a - 1.0, b - 1.6) > 1.1 and np.hypot(a - 5.4, b + 4.0) > 5.6 and np.hypot(a - 5.4, b + 4.0) < 10 and np.hypot(a + 5.4 - q[0], b + 4 - q[2]) > 0.9 or False)
+    v.litter((-5.4, y, 4.0), 3.0, 12, lambda a, b: np.hypot(a - 1.0, b - 1.6) > 1.1 and np.hypot(a - 5.4, b + 4.0) > 5.6 and np.hypot(a - 5.4, b + 4.0) < 10 and np.hypot(a + 5.4 - q[0], b + 4 - q[2]) > 0.9)
 
 
 def crown(v):
