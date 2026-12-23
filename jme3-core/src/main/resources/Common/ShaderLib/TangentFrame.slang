@@ -1,5 +1,5 @@
 /**
- * The directions of a normal map on a surface.
+ * The directions in which the texture coordinates of a mesh grow.
  */
 module TangentFrame;
 
@@ -11,9 +11,9 @@ public struct TangentFrame {
     public bool isValid;
 
     /**
-     * @param normal the normal of the surface, with a length of 1
-     * @param meshTangent the interpolated tangent, in the same space as the
-     *     normal, and in w the sign of the bitangent
+     * @param normal the normal of the mesh, with a length of 1
+     * @param meshTangent the tangent of the mesh, with the side of the
+     *     bitangent in w, in the same space
      */
     public __init(float3 normal, float4 meshTangent) {
         this.normal = normal;
@@ -25,14 +25,14 @@ public struct TangentFrame {
     }
 
     /**
-     * Turns a direction from tangent space to the space of the normal.
+     * Converts a direction from the space of the texture.
      */
     public float3 fromTangent(float3 v) {
         return tangent * v.x + bitangent * v.y + normal * v.z;
     }
 
     /**
-     * Turns a direction from the space of the normal to tangent space.
+     * Converts a direction to the space of the texture.
      */
     public float3 toTangent(float3 v) {
         return float3(dot(tangent, v), dot(bitangent, v), dot(normal, v));

@@ -483,6 +483,146 @@ public class InverseKinematicsTest {
         assertFalse(control.canUpdateInParallel());
     }
 
+    private static void run(Node model, float seconds, int fps, float speed) {
+        for (int i = 0; i < Math.round(seconds * fps); ++i) {
+            model.move(speed / fps, 0f, 0f);
+            model.updateLogicalState(1f / fps);
+        }
+    }
+
+    @Test
+    public void testSpringTrailsAndSettles() {
+        model.setLocalScale(1.5f);
+        SpringNode node = new SpringNode(rest(), "tail0");
+        node.setDrag(0f);
+        play(node);
+        model.updateLogicalState(0.02f);
+        Vector3f atRest = model.worldToLocal(position("tail4"), null);
+        run(model, 0.1f, 50, 3f);
+        Vector3f moving = model.worldToLocal(position("tail4"), null);
+        assertTrue(moving.x < atRest.x - 0.05f, "trails behind: " + moving);
+        run(model, 6f, 50, 3f);
+        assertClose(atRest, model.worldToLocal(position("tail4"), null), 0.01f);
+        run(model, 0.15f, 50, 0f);
+        assertTrue(model.worldToLocal(position("tail4"), null).x > atRest.x + 0.05f, "swings forward");
+        for (int i = 1; i < 5; ++i) {
+            assertEquals(0.3f, position("tail" + i).distance(position("tail" + (i - 1))), 1e-3f);
+        }
+        run(model, 6f, 50, 0f);
+        assertClose(atRest, model.worldToLocal(position("tail4"), null), 1e-3f);
+    }
+
+    @Test
+    public void testSpringDoesNotDependOnFrameRate() {
+        Vector3f[] ends = new Vector3f[4];
+        int[] rates = {240, 60, 30, 10};
+        for (int i = 0; i < rates.length; ++i) {
+            model = createCharacter();
+            play(new SpringNode(rest(), "tail0"));
+            model.updateLogicalState(0.01f);
+            run(model, 0.4f, rates[i], 2f);
+            ends[i] = model.worldToLocal(position("tail4"), null);
+        }
+        assertClose(ends[0], ends[1], 0.03f);
+        assertClose(ends[1], ends[2], 1e-3f);
+        assertClose(ends[1], ends[3], 1e-3f);
+    }
+
+    @Test
+    public void testSpringAccelerationLimitAndTeleport() {
+        SpringNode node = new SpringNode(rest(), "tail0");
+        node.setMaxAngle(0.2f);
+        play(node);
+        Vector3f atRest = new Vector3f(0f, 1f, -0.9f);
+        model.updateLogicalState(0.02f);
+        model.move(100f, 0f, 0f);
+        model.updateLogicalState(0.02f);
+        assertClose(atRest, model.worldToLocal(position("tail4"), null), 1e-4f);
+
+        node.setAcceleration(new Vector3f(0f, -1000f, 0f));
+        run(model, 3f, 50, 0f);
+        Vector3f hanging = position("tail1").subtractLocal(position("tail0"));
+        assertEquals(0.2f, hanging.normalizeLocal().angleBetween(Vector3f.UNIT_Z.negate()), 0.01f);
+
+        node.setMaxAngle(FastMath.PI);
+        node.setAcceleration(new Vector3f(0f, -20f, 0f));
+        run(model, 3f, 50, 0f);
+        assertTrue(position("tail4").y < 0.8f);
+        // Paused
+        Vector3f before = position("tail4");
+        model.updateLogicalState(0f);
+        assertClose(before, position("tail4"), 1e-3f);
+    }
+
+    @Test
+    public void testSpringIgnoresAnimationSpeed() {
+        Vector3f[] ends = new Vector3f[3];
+        float[] speeds = {1f, 0.1f, 20f};
+        for (int i = 0; i < speeds.length; ++i) {
+            model = createCharacter();
+            play(new SpringNode(rest(), "tail0")).setSpeed(speeds[i]);
+            model.updateLogicalState(0.01f);
+            run(model, 0.3f, 30, 2f);
+            ends[i] = model.worldToLocal(position("tail4"), null);
+        }
+        assertClose(ends[0], ends[1], 1e-4f);
+        assertClose(ends[0], ends[2], 1e-4f);
+        assertTrue(ends[0].x < -0.01f);
+    }
+
+    @Test
+    public void testSpringRestartsAfterLongPause() {
+        SpringNode node = new SpringNode(rest(), "tail0");
+        node.setAcceleration(new Vector3f(0f, -50f, 0f));
+        play(node);
+        model.updateLogicalState(0.02f);
+        run(model, 1f, 50, 0f);
+        assertTrue(position("tail4").y < 0.95f);
+        model.updateLogicalState(1000f);
+        assertClose(new Vector3f(0f, 1f, -0.9f), position("tail4"), 1e-3f);
+    }
+
+    @Test
+    public void testMovingColliderDoesNotPushSpring() {
+        // The collider is close to the tail, on the side it moves away from.
+        SpringNode node = new SpringNode(rest(), "tail0");
+        node.setDrag(0f);
+        node.setDamping(1f);
+        play(node);
+        model.updateLogicalState(0.02f);
+        assertThrows(IllegalArgumentException.class,
+                () -> node.addCollider("missing", Vector3f.ZERO, Vector3f.ZERO, 0.1f));
+        node.addCollider("neck", new Vector3f(-0.12f, -0.5f, -0.5f), new Vector3f(-0.12f, -0.5f, -0.5f), 0.1f);
+        run(model, 0.5f, 30, 6f);
+        run(model, 3f, 30, 6f);
+        assertClose(new Vector3f(0f, 1f, -0.9f), model.worldToLocal(position("tail4"), null), 1e-2f);
+    }
+
+    @Test
+    public void testSpringStaysOutOfCollider() {
+        SpringNode node = new SpringNode(rest(), "tail0");
+        node.setAcceleration(new Vector3f(0f, -60f, 0f));
+        node.setRadius(0.02f);
+        node.addCollider("hips", new Vector3f(-1f, -0.2f, -0.5f), new Vector3f(1f, -0.2f, -0.5f), 0.15f);
+        play(node);
+        for (int i = 0; i < 100; ++i) {
+            model.updateLogicalState(0.02f);
+            for (int j = 1; j < 5; ++j) {
+                Vector3f p = position("tail" + j);
+                p.x = 0f;
+                assertTrue(p.distance(new Vector3f(0f, 0.8f, -0.5f)) > 0.165f, i + " " + j + " " + p);
+            }
+        }
+        Node loaded = BinaryExporter.saveAndLoad(new DesktopAssetManager(true), model);
+        Node copy = (Node) model.clone();
+        for (int i = 0; i < 100; ++i) {
+            loaded.updateLogicalState(0.02f);
+            copy.updateLogicalState(0.02f);
+        }
+        assertClose(position("tail4"), world(loaded, "tail4").getTranslation(), 0.01f);
+        assertClose(position("tail4"), world(copy, "tail4").getTranslation(), 0.01f);
+    }
+
     @Test
     public void testCloneAndSave() {
         LimbIkNode limb = new LimbIkNode(rest(), "footL");

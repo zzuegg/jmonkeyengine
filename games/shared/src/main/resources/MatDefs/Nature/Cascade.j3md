@@ -1,0 +1,36 @@
+MaterialDef Cascade {
+
+    // Streams and waterfalls: a ribbon mesh whose V coordinate counts metres downstream and whose U runs across.
+    // Vertex color: r foam amount, g speed factor, a opacity.
+    MaterialParameters {
+        Color ShallowColor : 0.05 0.28 0.33 0.6
+        Color FoamColor : 0.80 0.88 0.92 1.0
+        Texture2D CloudNoise -LINEAR
+        Float Speed : 1.0
+        Float Width : 4.0
+        Boolean UseVertexColor : true
+    }
+
+    Technique {
+        LightMode SinglePassAndImageBased
+
+        VertexShader GLSL300 GLSL150 : MatDefs/Nature/Cascade.vert
+        FragmentShader GLSL300 GLSL150 : MatDefs/Nature/Cascade.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            CameraPosition
+            WorldMatrix
+            WorldNormalMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+            Time
+        }
+
+        RenderState {
+            Blend Alpha
+            FaceCull Off
+            DepthWrite Off
+        }
+    }
+}

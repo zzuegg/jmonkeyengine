@@ -1,0 +1,12 @@
+Material Ground : MatDefs/Nature/Ground.j3md {
+    MaterialParameters {
+        GrassColor : Repeat Textures/Nature/Grass_Color.png
+        GrassSurface : Repeat Textures/Nature/Grass_Surface.png
+        SandColor : Repeat Textures/Nature/Sand_Color.png
+        SandSurface : Repeat Textures/Nature/Sand_Surface.png
+        DirtColor : Repeat Textures/Nature/Dirt_Color.png
+        DirtSurface : Repeat Textures/Nature/Dirt_Surface.png
+        RockColor : Repeat Textures/Nature/Rock_Color.png
+        RockSurface : Repeat Textures/Nature/Rock_Surface.png
+    }
+}
