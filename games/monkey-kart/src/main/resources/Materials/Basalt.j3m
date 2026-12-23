@@ -1,0 +1,8 @@
+Material Basalt : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 0.100 0.092 0.098 1.0
+        Metallic : 0
+        Roughness : 0.85
+        UseVertexColor : true
+    }
+}

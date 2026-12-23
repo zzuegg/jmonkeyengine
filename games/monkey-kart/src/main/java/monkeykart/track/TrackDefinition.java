@@ -34,6 +34,8 @@ public final class TrackDefinition {
     public boolean snow;
     /** Stretches where the wind blows the snow away, so that the road is ice. */
     public List<Range> ice = new ArrayList<>();
+    /** Whether the water is lava, which lies over the lowest stretches of road when it has risen. Karts hop through it. */
+    public boolean lava;
     /** Pieces of road that change with the beat. */
     public List<Tiles> tiles = new ArrayList<>();
     /** Round pieces of road that turn. The road has to be straight and level there. */
@@ -77,6 +79,8 @@ public final class TrackDefinition {
         public float columnSpacing = 14f;
         /** Shown when it opens. */
         public String message = "A NEW ROAD!";
+        /** How much more often than other side roads computer drivers take it, from 0 to 1. */
+        public float draw;
         public List<Point> road = new ArrayList<>();
     }
 
@@ -138,7 +142,7 @@ public final class TrackDefinition {
 
     /** A row of equal tiles one after the other, see {@link Tile}. Floors and ledges have a pit below them. */
     public static final class Tiles {
-        /** floor, ledge, boost or drum. */
+        /** floor, ledge, boost, drum or geyser. */
         public String kind;
         public int sideRoad;
         public float at;
@@ -154,6 +158,9 @@ public final class TrackDefinition {
         public String pattern = "x";
         /** How many beats later than the tile before it each tile follows the pattern. */
         public int shift;
+        /** How fast a geyser throws karts up, and the least speed along the road, in metres a second. */
+        public float lift = 17f;
+        public float pace = 32f;
     }
 
     /** Its direction changes with every lap of the leader. */
@@ -175,7 +182,7 @@ public final class TrackDefinition {
 
     /** Animals or plants that get in the way. */
     public static final class Creatures {
-        /** crab, snapvine, toucan, totem, pendulum or snowball. */
+        /** crab, snapvine, toucan, totem, pendulum, snowball or bomb. */
         public String kind;
         public int sideRoad;
         public float at;
@@ -184,7 +191,7 @@ public final class TrackDefinition {
         public float spacing = 14f;
         /** Where snapvines grow, from -1 at the left edge to 1 at the right edge. More is beside the road. */
         public float side = 1.2f;
-        /** How far crabs, totems and pendulums move to each side, as a share of the road, and how far from the middle snowballs start. For a toucan, how many metres it follows karts. */
+        /** How far crabs, totems, pendulums and the targets of bombs move to each side, as a share of the road, and how far from the middle snowballs start. For a toucan, how many metres it follows karts. */
         public float range = 0.9f;
         /** The lap of the leader from which on they are there. */
         public int fromLap = 1;
@@ -259,6 +266,14 @@ public final class TrackDefinition {
         public float radius = 50f;
     }
 
+    /** A round mountain, whose top is a crater. */
+    public static final class Peak {
+        public float x;
+        public float z;
+        public float radius = 50f;
+        public float height = 50f;
+    }
+
     public static final class Theme {
         /** Blends asphalt, sand, grass and rock by the vertex colour. */
         public String groundMaterial = "Materials/JungleGround.j3m";
@@ -273,10 +288,11 @@ public final class TrackDefinition {
         public float[] fogColor = {0.62f, 0.76f, 0.90f};
         public float fogDensity = 0.0021f;
         public float waterHeight = -1.4f;
-        /** How far the water falls with every lap of the leader. */
+        /** How far the water falls with every lap of the leader. It rises if this is negative. */
         public float tide;
         /** Round places where the land lies below the water. */
         public List<Lake> lakes = new ArrayList<>();
+        public List<Peak> peaks = new ArrayList<>();
         public float hillHeight = 26f;
         /** The height of the mountains around the land, or 0 for an island in the sea. */
         public float rimHeight;

@@ -210,7 +210,8 @@ public final class ComputerDriver {
             }
             if (decidedRoad != r) {
                 decidedRoad = r;
-                takesRoad = random.nextFloat() < 0.3f + 0.5f * skill;
+                takesRoad = random.nextFloat() < 0.3f + 0.5f * skill
+                        + track.definition().sideRoads.get(r - 1).draw;
             }
             return takesRoad ? track.at(r, 0f) - ahead : distance;
         }
@@ -554,7 +555,8 @@ public final class ComputerDriver {
                 continue;
             }
             float arrival = race.beat() + Math.max(0f, next) * rate;
-            boolean works = tile.kind == Tile.Kind.DRUM ? tile.isOn(arrival)
+            boolean throwsUp = tile.kind == Tile.Kind.DRUM || tile.kind == Tile.Kind.GEYSER;
+            boolean works = throwsUp ? tile.isOn(arrival)
                     : tile.isOn(arrival - 0.1f, race.beat() + (next + tile.length) * rate + 0.1f);
             float room = Math.max(0f, tile.width / 2f - 1.4f);
             float there = FastMath.clamp(side, tile.side - room, tile.side + room);
@@ -563,7 +565,7 @@ public final class ComputerDriver {
                 // The safe way is slow, so that good drivers trust their sense of rhythm.
                 cost += 12f * skill;
             }
-            boolean canMiss = tile.kind == Tile.Kind.BOOST || tile.kind == Tile.Kind.DRUM;
+            boolean canMiss = tile.kind == Tile.Kind.BOOST || throwsUp;
             if (!works) {
                 if (canMiss) {
                     continue;

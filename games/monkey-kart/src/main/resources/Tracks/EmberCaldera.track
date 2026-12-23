@@ -1,0 +1,109 @@
+{
+  "name": "Ember Caldera",
+  "idea": "The lava rises with every lap. Hop through it, climb around it, or ride a geyser over it.",
+  "laps": 3,
+  "tempo": 138,
+  "rescueHeight": -20,
+  "lava": true,
+  "theme": {
+    "music": "Sounds/Music/EmberCaldera.ogg",
+    "groundMaterial": "Materials/BasaltGround.j3m",
+    "skyMaterial": "Materials/EmberSky.j3m",
+    "waterMaterial": "Materials/Lava.j3m",
+    "sunDirection": [-0.62, -0.42, 0.45],
+    "sunColor": [1.0, 0.66, 0.40],
+    "sunBrightness": 3.9,
+    "fogColor": [0.50, 0.215, 0.10],
+    "fogDensity": 0.0026,
+    "waterHeight": 4,
+    "tide": -3,
+    "lakes": [{"x": 130, "z": 34, "radius": 84}, {"x": 186, "z": -50, "radius": 62}, {"x": 90, "z": -62, "radius": 40}],
+    "peaks": [{"x": 118, "z": 26, "radius": 62, "height": 58}],
+    "hillHeight": 15,
+    "rimHeight": 84,
+    "terrainSeed": 41
+  },
+  "road": [
+    {"x": 0,    "y": 15,   "z": -60,  "width": 17, "shoulder": 4},
+    {"x": 0,    "y": 15,   "z": 20,   "width": 17, "shoulder": 4},
+    {"x": 6,    "y": 15,   "z": 96,   "width": 16, "shoulder": 4, "bank": 3},
+    {"x": 44,   "y": 12.5, "z": 156,  "width": 16, "shoulder": 4, "bank": 7},
+    {"x": 100,  "y": 5.6,  "z": 178,  "width": 18, "shoulder": 4, "bank": 1},
+    {"x": 158,  "y": 5.4,  "z": 182,  "width": 18, "shoulder": 4, "bank": 0},
+    {"x": 216,  "y": 12.5, "z": 174,  "width": 16, "shoulder": 4, "bank": 4},
+    {"x": 270,  "y": 17,   "z": 142,  "width": 16, "shoulder": 4, "bank": 7},
+    {"x": 304,  "y": 19,   "z": 84,   "width": 16, "shoulder": 4, "bank": 5},
+    {"x": 312,  "y": 18,   "z": 14,   "width": 17, "shoulder": 4, "bank": 2},
+    {"x": 316,  "y": 13,   "z": -56,  "width": 17, "shoulder": 4, "bank": 4},
+    {"x": 300,  "y": 8.4,  "z": -118, "width": 18, "shoulder": 4, "bank": 5},
+    {"x": 258,  "y": 8.2,  "z": -160, "width": 18, "shoulder": 4, "bank": 4},
+    {"x": 200,  "y": 13,   "z": -174, "width": 16, "shoulder": 4, "bank": 2},
+    {"x": 146,  "y": 14.5, "z": -154, "width": 16, "shoulder": 4, "bank": -3},
+    {"x": 92,   "y": 15.5, "z": -154, "width": 16, "shoulder": 4, "bank": 2},
+    {"x": 36,   "y": 15.5, "z": -164, "width": 17, "shoulder": 4, "bank": 6},
+    {"x": 4,    "y": 15,   "z": -128, "width": 17, "shoulder": 4, "bank": 4}
+  ],
+  "sideRoads": [
+    {"from": 0.170, "to": 0.440, "fromSide": 0.9, "toSide": 0.9, "width": 10, "shoulder": 2, "fromLap": 2, "message": "THE LAVA RISES! CLIMB THE LEDGE!", "ground": "rock",
+      "road": [
+        {"x": 40,  "y": 15,   "z": 190, "width": 10, "shoulder": 2},
+        {"x": 90,  "y": 16.5, "z": 218, "width": 10, "shoulder": 2},
+        {"x": 160, "y": 17,   "z": 222, "width": 10, "shoulder": 2},
+        {"x": 222, "y": 16.5, "z": 206, "width": 10, "shoulder": 2}
+      ]},
+    {"from": 0.530, "to": 0.800, "fromSide": -0.9, "toSide": -0.9, "width": 11, "shoulder": 2, "fromLap": 3, "draw": 0.4, "message": "THE GREAT GEYSER ERUPTS!", "ground": "rock",
+      "road": [
+        {"x": 280, "y": 15,  "z": -14,  "width": 11, "shoulder": 2},
+        {"x": 254, "y": 11.5, "z": -44, "width": 11, "shoulder": 2},
+        {"x": 226, "y": 5,   "z": -76,  "width": 11, "shoulder": 2},
+        {"x": 192, "y": 5,   "z": -115, "width": 11, "shoulder": 2},
+        {"x": 168, "y": 12,  "z": -138, "width": 11, "shoulder": 2}
+      ]}
+  ],
+  "tiles": [
+    {"kind": "geyser", "at": 0.232, "side": -0.62, "width": 4.6, "length": 5.5, "pattern": "xx....", "shift": 0, "lift": 20, "pace": 32},
+    {"kind": "geyser", "at": 0.232, "side": 0.0,  "width": 4.6, "length": 5.5, "pattern": "..xx..", "shift": 0, "lift": 20, "pace": 32},
+    {"kind": "geyser", "at": 0.232, "side": 0.62, "width": 4.6, "length": 5.5, "pattern": "....xx", "shift": 0, "lift": 20, "pace": 32},
+    {"kind": "geyser", "at": 0.618, "side": -0.62, "width": 4.6, "length": 5.5, "pattern": "....xx", "shift": 0, "lift": 21, "pace": 32},
+    {"kind": "geyser", "at": 0.618, "side": 0.0,  "width": 4.6, "length": 5.5, "pattern": "..xx..", "shift": 0, "lift": 21, "pace": 32},
+    {"kind": "geyser", "at": 0.618, "side": 0.62, "width": 4.6, "length": 5.5, "pattern": "xx....", "shift": 0, "lift": 21, "pace": 32},
+    {"kind": "geyser", "sideRoad": 2, "at": 0.36, "side": 0.0, "width": 9, "length": 7, "pattern": "x", "lift": 27, "pace": 38}
+  ],
+  "boostPads": [
+    {"at": 0.120, "side": 0.4, "width": 4.5, "length": 7},
+    {"at": 0.400, "side": -0.3, "width": 4.5, "length": 7},
+    {"at": 0.890, "side": 0.4, "width": 4.5, "length": 7},
+    {"sideRoad": 1, "at": 0.5, "side": 0.0, "width": 4, "length": 7}
+  ],
+  "itemBoxes": [
+    {"at": 0.10, "count": 5},
+    {"at": 0.475, "count": 5},
+    {"at": 0.785, "count": 5}
+  ],
+  "mangoes": [
+    {"sideRoad": 1, "at": 0.15, "count": 7, "from": -0.4, "to": 0.4},
+    {"sideRoad": 1, "at": 0.66, "count": 7, "from": 0.4, "to": -0.4},
+    {"at": 0.030, "count": 6, "from": 0.6, "to": 0.6},
+    {"at": 0.070, "count": 6, "from": -0.6, "to": 0.2},
+    {"at": 0.415, "count": 6, "from": 0.6, "to": -0.4},
+    {"at": 0.500, "count": 7, "from": 0.6, "to": 0.6},
+    {"at": 0.560, "count": 6, "from": 0.2, "to": 0.7},
+    {"at": 0.860, "count": 7, "from": 0.6, "to": -0.6},
+    {"at": 0.950, "count": 6, "from": -0.5, "to": 0.3}
+  ],
+  "creatures": [
+    {"kind": "bomb", "at": 0.455, "count": 2, "spacing": 18, "range": 0.7},
+    {"kind": "bomb", "at": 0.815, "count": 3, "spacing": 20, "range": 0.7},
+    {"kind": "bomb", "at": 0.050, "count": 2, "spacing": 24, "range": 0.7, "fromLap": 3}
+  ],
+  "scenery": [
+    {"model": "Models/Scenery/BasaltColumns.glb", "count": 120, "minDistance": 5, "maxDistance": 70, "minScale": 0.7, "maxScale": 1.8, "seed": 9},
+    {"model": "Models/Scenery/BurntTree.glb", "count": 130, "minDistance": 3, "maxDistance": 45, "minScale": 0.8, "maxScale": 1.4, "seed": 3},
+    {"model": "Models/Scenery/CinderRock.glb", "visibleDistance": 260, "count": 170, "minDistance": 2.5, "maxDistance": 45, "minScale": 0.4, "maxScale": 1.9, "seed": 7}
+  ],
+  "landmarks": [
+    {"model": "Models/Scenery/StoneMonkey.glb", "x": -20, "y": 14.3, "z": 38, "angle": 125, "scale": 1.15},
+    {"model": "Models/Scenery/StoneMonkey.glb", "x": 22, "y": 14.3, "z": 60, "angle": -125, "scale": 1.0},
+    {"model": "Models/Scenery/StoneMonkey.glb", "x": 338, "y": 17, "z": 40, "angle": -90, "scale": 1.5}
+  ]
+}

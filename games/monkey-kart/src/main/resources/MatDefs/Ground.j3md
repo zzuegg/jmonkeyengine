@@ -22,6 +22,8 @@ MaterialDef Ground {
         Vector2 SnowSize
         // A road of ice from one snowy road to another: where it begins along its length, and how long it is
         Vector2 Icy
+        // The height of lava, just above which the cracks of the ground glow.
+        Float LavaHeight
         Float Metallic : 0.0
         Float Roughness : 1.0
         Boolean UseVertexColor : true
@@ -93,6 +95,7 @@ MaterialDef Ground {
             SPECULAR_AA : UseSpecularAA
             SNOW_MAP : SnowMap
             ICY : Icy
+            LAVA : LavaHeight
             USE_FOG : UseFog
             FOG_LINEAR : LinearFog
             FOG_EXP : ExpFog
@@ -123,6 +126,7 @@ MaterialDef Ground {
             SPECULAR_AA : UseSpecularAA
             SNOW_MAP : SnowMap
             ICY : Icy
+            LAVA : LavaHeight
         }
     }
 

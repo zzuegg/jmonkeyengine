@@ -135,7 +135,7 @@ public final class Heist {
         safe.distance = place.distance;
         safe.side = place.side;
         race.track().point(place.distance, place.side, position);
-        position.y = race.track().roadHeight(place.distance, place.side) + LYING_HEIGHT;
+        position.y = Math.max(race.lavaHeight(), race.track().roadHeight(place.distance, place.side)) + LYING_HEIGHT;
         flight = -1f;
         catcher = null;
         lying = 0f;

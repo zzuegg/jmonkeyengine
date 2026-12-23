@@ -60,6 +60,8 @@ public final class RaceView {
     private final MeddlerView meddler;
     /** Null on tracks without snow. */
     private SnowView snow;
+    /** Null on tracks without lava. */
+    private EmberView embers;
     private final List<GumView> gums = new ArrayList<>();
     /** One kart of the pair that each strand is between, or null. */
     private final List<Kart> gumOwners = new ArrayList<>();
@@ -212,6 +214,17 @@ public final class RaceView {
                 burst(event.position, 0.2f, event.value > 0f ? new ColorRGBA(1f, 0.55f, 0.1f, 1f)
                         : new ColorRGBA(0.7f, 0.6f, 0.45f, 1f));
                 break;
+            case BURNT:
+                burst(event.position, 0.1f, new ColorRGBA(1f, 0.32f, 0.03f, 1f));
+                break;
+            case GEYSER:
+                burst(event.position, 0.3f, new ColorRGBA(1f, 0.75f, 0.45f, 1f));
+                break;
+            case BOMB_LANDED:
+                burst(event.position, 0.2f, new ColorRGBA(1f, 0.30f, 0.03f, 1f));
+                burst(event.position, 0.8f, new ColorRGBA(1f, 0.55f, 0.10f, 1f));
+                burst(event.position, 0.1f, new ColorRGBA(0.45f, 0.38f, 0.36f, 1f));
+                break;
             case GONG:
                 burst(event.position, 1.7f, new ColorRGBA(1f, 0.72f, 0.2f, 1f));
                 break;
@@ -286,6 +299,9 @@ public final class RaceView {
         }
         updateBridges(tpf);
         updateMangoes();
+        if (embers != null) {
+            embers.update();
+        }
         if (heist != null) {
             Kart carrier = race.heist().carrier();
             heist.update(tpf, carrier == null ? null : position(carrier));
@@ -334,10 +350,13 @@ public final class RaceView {
         }
     }
 
-    /** Shows the ruts in the snow on the road of a track that has some, and lets it snow. */
-    public void showSnow(TrackView track) {
+    /** Shows what changes on the ground of some tracks: ruts in the snow, which also falls, and lava. */
+    public void showGround(TrackView track) {
         if (race.snow() != null) {
             snow = new SnowView(assets, node, race.snow(), track);
+        }
+        if (race.track().definition().lava) {
+            embers = new EmberView(assets, node, race, track);
         }
     }
 
@@ -345,6 +364,9 @@ public final class RaceView {
     public void surround(float tpf, List<Vector3f> cameras) {
         if (snow != null) {
             snow.update(tpf, cameras);
+        }
+        if (embers != null) {
+            embers.surround(tpf, cameras);
         }
         if (meddler != null) {
             meddler.update(tpf, cameras);

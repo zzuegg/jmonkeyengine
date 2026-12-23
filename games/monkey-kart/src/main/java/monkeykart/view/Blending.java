@@ -40,6 +40,7 @@ final class Blending {
                 break;
             case "MatDefs/Lagoon.j3md":
             case "MatDefs/BoostPad.j3md":
+            case "MatDefs/Steam.j3md":
                 cover(material);
                 break;
             case "MatDefs/Flame.j3md":

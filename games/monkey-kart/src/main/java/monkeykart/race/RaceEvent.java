@@ -45,7 +45,13 @@ public final class RaceEvent {
         /** The value is the number of the card. */
         CARD_PLAYED,
         /** A kart sends a small snowball ahead. */
-        SNOWBALL_PUSHED
+        SNOWBALL_PUSHED,
+        /** A kart touched lava and hops on, or with no kart, an item burnt there. */
+        BURNT,
+        /** A geyser threw a kart up. */
+        GEYSER,
+        /** A rock from the volcano hits the road. */
+        BOMB_LANDED
     }
 
     public final Type type;

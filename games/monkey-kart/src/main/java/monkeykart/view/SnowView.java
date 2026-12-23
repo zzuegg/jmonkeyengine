@@ -3,19 +3,14 @@ package monkeykart.view;
 import com.jme3.asset.AssetManager;
 import com.jme3.material.Material;
 import com.jme3.math.Vector3f;
-import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
-import com.jme3.scene.VertexBuffer.Type;
 import com.jme3.texture.Image;
 import com.jme3.texture.Texture;
 import com.jme3.texture.Texture2D;
 import com.jme3.texture.image.ColorSpace;
 import com.jme3.util.BufferUtils;
 import java.nio.ByteBuffer;
-import java.nio.FloatBuffer;
-import java.nio.IntBuffer;
 import java.util.List;
-import java.util.Random;
 import monkeykart.race.Snow;
 
 /** The ruts in the snow on the road, and the snow that falls. */
@@ -45,34 +40,7 @@ final class SnowView {
 
         Material material = new Material(assets, "MatDefs/Snowfall.j3md");
         Blending.cover(material);
-        flakes = new Weather("Snowfall", world, flakes(), material, FALL_SPEED);
-    }
-
-    private static Mesh flakes() {
-        Random random = new Random(8L);
-        FloatBuffer positions = BufferUtils.createFloatBuffer(FLAKES * 12);
-        FloatBuffer corners = BufferUtils.createFloatBuffer(FLAKES * 8);
-        IntBuffer indices = BufferUtils.createIntBuffer(FLAKES * 6);
-        for (int i = 0; i < FLAKES; i++) {
-            float x = random.nextFloat() * Weather.BLOCK;
-            float y = random.nextFloat() * Weather.BLOCK;
-            float z = random.nextFloat() * Weather.BLOCK;
-            for (int k = 0; k < 4; k++) {
-                positions.put(x).put(y).put(z);
-            }
-            corners.put(-1f).put(-1f).put(1f).put(-1f).put(1f).put(1f).put(-1f).put(1f);
-            int v = i * 4;
-            indices.put(v).put(v + 1).put(v + 2).put(v).put(v + 2).put(v + 3);
-        }
-        positions.flip();
-        corners.flip();
-        indices.flip();
-        Mesh mesh = new Mesh();
-        mesh.setBuffer(Type.Position, 3, positions);
-        mesh.setBuffer(Type.TexCoord, 2, corners);
-        mesh.setBuffer(Type.Index, 3, indices);
-        mesh.updateBound();
-        return mesh;
+        flakes = new Weather("Snowfall", world, Weather.flakes(FLAKES, 8L), material, FALL_SPEED);
     }
 
     private void draw() {

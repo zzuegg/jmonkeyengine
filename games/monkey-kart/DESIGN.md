@@ -63,7 +63,7 @@ Each track has one idea that no other track uses, and it changes the race from l
 | 3 | Canopy Switchyard | **Points.** Gongs hang over the forks. Driving through one switches the bridge for everybody behind  *Done* |
 | 4 | Clockwork Carnival | **Turning ground.** The road crosses a carousel and the teeth of a giant gear, and it turns the other way every lap. Pendulums swing on the way around the gears  *Done* |
 | 5 | Frostcap Run | **Tracks in snow.** Karts press ruts that are fast to follow, until too many turn them into ice. Snowballs grow until they block the road, unless somebody pushes them on. From lap 2 a way leads over the frozen lake  *Done* |
-| 6 | Ember Caldera | **Rising lava.** A spiral climbs one level per lap, and the last lap leaves by geyser |
+| 6 | Ember Caldera | **Rising lava.** With each lap it floods another low stretch of road. Karts hop through it slowly, climb a ledge around it, or hit one of three geysers that take turns with the beat. On the last lap a great geyser throws karts across the lake. The volcano drops rocks into rings on the road  *Done* |
 | 7 | Cloud Monastery | **Wind.** Bells show which way the wind blows next: with it the long way is the fast one |
 | 8 | Baron's Big Top | **Cheating.** Before each lap the Baron changes one rule, shown by a card: mirrored road, low gravity, no brakes |
 

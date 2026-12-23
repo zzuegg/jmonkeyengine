@@ -28,6 +28,9 @@ public final class Race {
     private static final float LAST_LAP_PACE = 1.122f;
     private static final float EASY_TURNING = 0.35f;
     private static final float DRUM_REACH = 14f;
+    /** The height of the lava where there is none, and how fast it rises, in metres a second. */
+    private static final float NO_LAVA = -1e6f;
+    private static final float LAVA_PACE = 0.8f;
     private static final float GUM_REACH = 45f;
     /** The last seconds of the absence of a box or mango, in which it grows back. */
     private static final float GROWING = 0.4f;
@@ -348,6 +351,28 @@ public final class Race {
             return Surface.ROAD;
         }
         return surface;
+    }
+
+    /** @return how high the lava is now, or a very low number on tracks without it */
+    public float lavaHeight() {
+        TrackDefinition definition = track.definition();
+        if (!definition.lava) {
+            return NO_LAVA;
+        }
+        float clock = clock();
+        int lap = lapAt(clock);
+        float height = definition.theme.waterHeight - definition.theme.tide * (lap - 1);
+        if (lap == 1) {
+            return height;
+        }
+        // It takes some seconds to rise after the leader has begun the lap.
+        float before = height + definition.theme.tide;
+        return Math.min(height, before + LAVA_PACE * Math.max(0f, clock - stageStart[lap]));
+    }
+
+    /** @return whether lava lies over ground at this height, deep enough to be felt */
+    boolean isBelowLava(float ground) {
+        return ground < lavaHeight() - 0.1f;
     }
 
     /** @return the turning ground at a place, or null */
@@ -712,12 +737,18 @@ public final class Race {
         return null;
     }
 
-    /** @return the roads that are open in a step, which are those that the steps before it have opened */
-    private int roadsOpenAt(float clock) {
+    /** @return the lap of the leader at a moment */
+    private int lapAt(float clock) {
         int lap = 1;
         while (lap < stage && stageStart[lap + 1] < clock) {
             lap++;
         }
+        return lap;
+    }
+
+    /** @return the roads that are open in a step, which are those that the steps before it have opened */
+    private int roadsOpenAt(float clock) {
+        int lap = lapAt(clock);
         int open = 0;
         for (int i = 0; i < track.sideRoadCount(); i++) {
             if (lap >= track.definition().sideRoads.get(i).fromLap) {
@@ -1081,7 +1112,7 @@ public final class Race {
     /** @return whether there is ground for the ramp of a Quick Fix, and the kart can drive onto it */
     boolean canBuild(Kart kart) {
         float distance = buildingPlace(kart);
-        if (!kart.grounded || track.isOpenEdge(distance)) {
+        if (!kart.grounded || track.isOpenEdge(distance) || isBelowLava(track.roadHeight(distance, 0f))) {
             return false;
         }
         for (Turntable turntable : turntables) {
@@ -1435,6 +1466,10 @@ public final class Race {
                     stepParrot(p);
                     break;
             }
+            if (p.type != ItemType.ECHO_MASK && p.position.y < lavaHeight()) {
+                p.gone = true;
+                emit(RaceEvent.Type.BURNT, null, p.type, p.position, 1f);
+            }
             if (!p.gone) {
                 hitKarts(p);
             }
@@ -1545,7 +1580,7 @@ public final class Race {
             side = FastMath.clamp(track.curvature(ahead) * 90f, -1f, 1f) * track.halfWidth(ahead) * 0.5f;
             float beside = sideOfHub(track.wrap(ahead), p.place.side);
             track.point(ahead, beside != 0f ? beside : side, temp);
-            temp.y += 1.1f;
+            temp.y = Math.max(temp.y, lavaHeight()) + 1.1f;
             temp.subtractLocal(p.position);
         }
         temp.normalizeLocal().multLocal(PARROT_SPEED);

@@ -37,6 +37,10 @@ public final class Kart {
     private static final float HIGH_JUMP = 14.5f;
     private static final float LOW_JUMP = 10.5f;
     private static final float JUMP_SPEED = 24f;
+    /** How karts hop on lava: the speed up, the speed forward and what is left of a higher speed after each hop. */
+    private static final float LAVA_HOP = 6.6f;
+    private static final float LAVA_SPEED = 14f;
+    private static final float LAVA_LOSS = 0.72f;
     /** How high above a drum a kart still feels it. */
     private static final float DRUM_REACH = 2.5f;
     /** A jump that ends this little below the far side of a gap still counts. */
@@ -691,7 +695,7 @@ public final class Kart {
         progress += track.ahead(before, place.distance);
         surface = race.surface(place.distance, place.side, position.y);
         if (isHovering()) {
-            hover(track, dt);
+            hover(race, dt);
             return;
         }
         if (surface == Surface.NONE) {
@@ -715,6 +719,10 @@ public final class Kart {
         }
 
         float ground = track.height(place.distance, place.side);
+        if (race.isBelowLava(ground) && position.y <= race.lavaHeight()) {
+            hopOnLava(race);
+            return;
+        }
         if (grounded) {
             float free = position.y + velocity.y * dt - 0.5f * weight(race) * dt * dt;
             if (free > ground + 0.03f) {
@@ -758,6 +766,10 @@ public final class Kart {
         if (tile != null && tile.kind == Tile.Kind.DRUM && drumPause <= 0f && position.y - ground < DRUM_REACH) {
             jump(race, track, tile.isOn(race.beat()));
         }
+        if (tile != null && tile.kind == Tile.Kind.GEYSER && tile.isOn(race.beat()) && drumPause <= 0f
+                && position.y - ground < DRUM_REACH) {
+            fly(race, track, tile);
+        }
         float follow = Math.min(1f, dt * (grounded ? 14f : 2f));
         up.interpolateLocal(normal, follow).normalizeLocal();
     }
@@ -796,6 +808,46 @@ public final class Kart {
         race.emit(RaceEvent.Type.DRUM_HIT, this, null, position, onBeat ? 1f : 0f);
     }
 
+    /** A geyser throws the kart along the road, whichever way it came. */
+    private void fly(Race race, Track track, Tile geyser) {
+        velocity.y = geyser.lift;
+        drumPause = 0.6f;
+        grounded = false;
+        airTime = 0f;
+        endDrift();
+        track.direction(place.distance, normal);
+        float pace = Math.max(geyser.pace, velocity.x * normal.x + velocity.z * normal.z);
+        velocity.x = normal.x * pace;
+        velocity.z = normal.z * pace;
+        race.emit(RaceEvent.Type.GEYSER, this, null, position, 1f);
+    }
+
+    /** Lava throws the kart up again at once. Only somebody in a hurry keeps the speed. */
+    private void hopOnLava(Race race) {
+        position.y = race.lavaHeight();
+        velocity.y = LAVA_HOP;
+        grounded = false;
+        airTime = 0f;
+        endDrift();
+        forward(normal);
+        float ahead = velocity.x * normal.x + velocity.z * normal.z;
+        boolean canDrive = controllable();
+        if (boostTime > 0f || chargeTime > 0f || uses(Ability.STRIPE_RUSH)) {
+            ahead = Math.max(ahead, TOP_SPEED);
+        } else if (canDrive && input.brake > 0f && ahead < 4f) {
+            ahead = -6f;
+        } else {
+            ahead *= LAVA_LOSS;
+            if (canDrive && input.throttle > 0f) {
+                ahead = Math.max(ahead, LAVA_SPEED * input.throttle);
+            }
+        }
+        velocity.x = normal.x * ahead;
+        velocity.z = normal.z * ahead;
+        up.set(Vector3f.UNIT_Y);
+        race.emit(RaceEvent.Type.BURNT, this, null, position, 1f);
+    }
+
     /** Turns the kart to a line that passes beside the kart at the other end of the rope. */
     private float towardsHook(Track track) {
         if (hooked == null) {
@@ -813,9 +865,10 @@ public final class Kart {
     }
 
     /** Floats above the road, also where the road is missing. */
-    private void hover(Track track, float dt) {
+    private void hover(Race race, float dt) {
+        Track track = race.track();
         float floor = surface == Surface.NONE ? track.roadHeight(place.distance, place.side)
-                : track.height(place.distance, place.side);
+                : Math.max(race.lavaHeight(), track.height(place.distance, place.side));
         float wanted = FastMath.clamp((floor + ability.height - position.y) * 6f, -9f, 11f);
         velocity.y += (wanted - velocity.y) * Math.min(1f, dt * 14f);
         position.y = Math.max(floor + 0.05f, position.y + velocity.y * dt);
