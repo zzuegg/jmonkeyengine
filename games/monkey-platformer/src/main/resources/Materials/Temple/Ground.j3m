@@ -2,12 +2,12 @@ Material Ground : MatDefs/Nature/Ground.j3md {
     MaterialParameters {
         GrassColor : Repeat Textures/Nature/Grass_Color.png
         GrassSurface : Repeat Textures/Nature/Grass_Surface.png
-        SandColor : Repeat Textures/Nature/Sand_Color.png
-        SandSurface : Repeat Textures/Nature/Sand_Surface.png
+        SandColor : Repeat Textures/Temple/Floor_Color.png
+        SandSurface : Repeat Textures/Temple/Floor_Surface.png
         DirtColor : Repeat Textures/Nature/Dirt_Color.png
         DirtSurface : Repeat Textures/Nature/Dirt_Surface.png
-        RockColor : Repeat Textures/Nature/Rock_Color.png
-        RockSurface : Repeat Textures/Nature/Rock_Surface.png
-        Tiling : 0.30 0.30 0.36 0.16
+        RockColor : Repeat Textures/Temple/Limestone_Color.png
+        RockSurface : Repeat Textures/Temple/Limestone_Surface.png
+        Tiling : 0.30 0.20 0.36 0.11
     }
 }

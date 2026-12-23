@@ -9,7 +9,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "shared" / "assets-src" / "nature"))
-from artlib import Gltf, Part, bake_ao, box, icosphere, join, tube, unit  # noqa: E402
+from artlib import Gltf, Part, bake_ao, basis, box, icosphere, join, tube, unit, write_model  # noqa: E402
+from nature_models import leaf  # noqa: E402
 
 GOLD, STONE, PEARL, JELLY = "Temple/Gold", "Temple/Carved", "Temple/Pearl", "Temple/Jelly"
 FISH, SILVER, SHELL, SKIN, EYE, WEED, GLOW = ("Temple/Archerfish", "Temple/Silver", "Temple/Shell", "Temple/Skin", "Temple/Eye",
@@ -240,10 +241,37 @@ def weed(out):
     g.write(out / "WeedOpen.gltf")
 
 
+def hanging_vines(out):
+    """Strands with leaves that hang down from an edge, in three lengths."""
+    for n, (length, strands) in enumerate(((3.5, 3), (6.0, 4), (9.0, 3)), 1):
+        rng = np.random.default_rng(60 + n)
+        stems, leaves = [], []
+        for k in range(strands):
+            tall = length * rng.uniform(0.55, 1.0)
+            t = np.linspace(0, 1, 12)
+            foot = rng.uniform(-0.6, 0.6, 2)
+            path = np.column_stack([foot[0] + 0.10 * np.sin(t * 7 + k), foot[1] + 0.10 * np.cos(t * 5 + k * 2), -t * tall])
+            stem = tube(path, 0.035 * (1.1 - t), 5, cap=False)
+            stem.uv = np.full((len(stem.pos), 2), 0.5)
+            stem.color = np.column_stack([np.repeat(t, 6) * 0.4, np.zeros(72), np.full(72, 0.4), np.full(72, 0.6)])
+            stems.append(stem)
+            for h in np.arange(0.15, tall, 0.17):
+                a = rng.uniform(0, 2 * np.pi)
+                p = [np.interp(h / tall, t, path[:, i]) for i in range(3)]
+                blade = leaf(rng.uniform(0.24, 0.40), 0.20, 0.7, 0.2, 3)
+                way = basis([0.35 * np.cos(a), 0.35 * np.sin(a), 1.0], (np.cos(a), np.sin(a), -0.8))
+                blade = blade.moved(p, way)
+                bright = rng.random()
+                blade.color = np.column_stack([np.full(len(blade.pos), 0.4 * h / tall), 0.4 * blade.uv[:, 1], np.full(len(blade.pos), bright),
+                                               np.full(len(blade.pos), 0.65 + 0.35 * bright)])
+                leaves.append(blade)
+        write_model(out / f"HangingVine{n}", [("Vine", False, [("Nature/TaroLeaf", join(stems + leaves))])])
+
+
 def main():
     out = Path(sys.argv[1]) / "Models" / "Temple"
     out.mkdir(parents=True, exist_ok=True)
-    for build in (gong, key, pearl, jelly, archerfish, silver, turtle, weed):
+    for build in (gong, key, pearl, jelly, archerfish, silver, turtle, weed, hanging_vines):
         build(out)
 
 

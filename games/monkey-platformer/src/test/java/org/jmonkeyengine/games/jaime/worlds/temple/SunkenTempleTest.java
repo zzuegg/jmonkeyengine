@@ -115,4 +115,12 @@ class SunkenTempleTest {
         run.play("at -52 13.1 -1; wait .5; go -57.5 -1", 20);
         assertFalse(run.getSession().getLanterns().contains("school"));
     }
+
+    @Test
+    void anArcherfishOnDryTilesIsBeaten() {
+        run.play("at 28.8 13.1 -6.6; wait .2; hit; wait 2.6", 10);
+        run.play("chase Archerfish", 8);
+        assertTrue(run.getSession().getEntities().stream().anyMatch(e -> e instanceof Archerfish a && a.isBeaten()), this::place);
+        assertTrue(player.getHealth() > 0);
+    }
 }

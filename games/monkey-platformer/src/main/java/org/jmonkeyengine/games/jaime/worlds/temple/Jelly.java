@@ -63,7 +63,7 @@ final class Jelly extends Drifter {
             if (player.getVelocity().y < -1 && feet.y > position.y - .3f && distance < 1.2f) {
                 squash = .6f;
                 player.throwAt(new Vector3f(player.getVelocity().x, 18.5f, player.getVelocity().z));
-                session.getSounds().pitch(Sounds.Id.BONK, position, 1.6f);
+                session.getSounds().play(Sounds.Id.JELLY, position);
             }
         } else if (distance < .9f && !player.isSafe()) {
             player.hurt(position);
@@ -86,5 +86,9 @@ final class Jelly extends Drifter {
             float a = i * FastMath.TWO_PI / arms.length;
             arms[i].setLocalRotation(new Quaternion().fromAngles(-FastMath.sin(a) * beat, 0, FastMath.cos(a) * beat));
         }
+    }
+
+    boolean isDry() {
+        return pool == null;
     }
 }

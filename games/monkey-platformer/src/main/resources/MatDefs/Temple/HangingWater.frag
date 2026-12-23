@@ -24,7 +24,7 @@ varying vec2 texCoord;
 const float PI = 3.14159265;
 const float TEXELS = 512.0;
 const vec3 ABSORB = vec3(0.42, 0.075, 0.055);
-const float SCATTER = 0.16;
+const float SCATTER = 0.12;
 const float RIVER_HALF = 0.95;
 
 float depthAt(vec2 uv) {
@@ -334,7 +334,8 @@ void main() {
             continue;
         }
         bool isRiver = int(m_Place[i].w + 0.5) == 3;
-        vec3 tint = m_Tint[i].rgb;
+        // Light comes in through the surface, so it is darker towards the bed
+        vec3 tint = m_Tint[i].rgb * (isRiver ? 1.0 : mix(0.3, 1.1, smoothstep(-0.7, 0.8, dot(ray, m_Out[i].xyz))));
         float leave = min(t.y, end);
         float len = leave - start;
         float grain = levelOf(leave, 0.6);
@@ -375,7 +376,7 @@ void main() {
                 foam = max(foam, smoothstep(0.22, 0.0, min(e.x, min(e.y, e.z))) * 0.7);
             }
             if (isRiver) {
-                foam = max(foam, 0.28);
+                foam = max(foam, 0.18);
             }
             foam = max(foam, clamp(rough * 1.4 - 0.15, 0.0, 1.0));
             float lace = smoothstep(0.62 - foam * 0.6, 0.86 - foam * 0.35, wave.a * 1.9);

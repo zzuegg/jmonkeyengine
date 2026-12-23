@@ -58,6 +58,11 @@ public final class TempleRules extends WorldRules {
         }
     }
 
+    @Override
+    public String music() {
+        return "Sounds/SunkenTemple.ogg";
+    }
+
     boolean isTest() {
         return test;
     }
@@ -88,6 +93,7 @@ public final class TempleRules extends WorldRules {
             case "pearl" -> new Pearl(session, marker, river);  // the river comes first in the level
             case "school" -> new School(session, marker);
             case "feeder" -> new Feeder(session, marker);
+            case "spray" -> new Cascade(session, marker);
             case "archerfish" -> new Archerfish(session, marker);
             default -> null;
         };

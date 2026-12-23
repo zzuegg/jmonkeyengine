@@ -1252,7 +1252,7 @@ public final class PlayerBody {
             heading.interpolateLocal(tmp.set(along).normalizeLocal(), Math.min(1, 9 * dt));
             straighten(heading, out);
         }
-        if (jumpBuffer > 0 && moveTime > .15f && water.getDepth(center) < FLOAT_DEPTH + .5f) {
+        if (!stream && jumpBuffer > 0 && moveTime > .15f && water.getDepth(center) < FLOAT_DEPTH + .5f) {
             leapOut(out, wall, effort);
             return;
         }

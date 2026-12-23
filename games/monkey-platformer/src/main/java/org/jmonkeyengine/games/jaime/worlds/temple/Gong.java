@@ -75,8 +75,7 @@ final class Gong extends Entity {
             return;
         }
         struck = 0;
-        session.getSounds().pitch(Sounds.Id.CHIME, at, .25f);
-        session.getSounds().pitch(Sounds.Id.CHIME, at, .375f);
+        session.getSounds().play(Sounds.Id.GONG, at);
         session.getEffects().sparks(at, 14, 3, new ColorRGBA(1, .8f, .35f, 1));
         Pool pool = pool(session);
         if (returning > 0) {

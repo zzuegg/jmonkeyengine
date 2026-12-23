@@ -60,6 +60,7 @@ final class River extends Entity implements Water {
         session.getQuests().add(group, false);
         WaterShape.river(session, middle, ring, tube, depth, new Vector3f(start, sweep, turns))
                 .light(new Vector3f(.05f, .30f, .36f), 0).setRoughness(.35f);
+        session.getSounds().loop("river", middle.add(ring * FastMath.sin(start), 0, ring * FastMath.cos(start)), .5f, 14);
         turtle = new Turtle(session, this);
         session.add(turtle);
         session.getLevel().getWaters().add(this);

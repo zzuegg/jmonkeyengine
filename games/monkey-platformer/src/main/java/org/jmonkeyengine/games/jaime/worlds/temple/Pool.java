@@ -111,7 +111,7 @@ final class Pool extends Entity implements Water {
         }
         next = to;
         warning = Math.max(WARNING, delay);
-        session.getSounds().pitch(Sounds.Id.SPLASH, session.getPlayer().getPosition(), .4f);
+        session.getSounds().pitch(Sounds.Id.SPLASH, session.getPlayer().getPosition(), .5f);
         return true;
     }
 
@@ -122,7 +122,7 @@ final class Pool extends Entity implements Water {
         time = 0;
         PlayerBody player = session.getPlayer();
         rider = player.getWater() == this ? new Path(player.getPosition().add(0, PlayerBody.MIDDLE, 0)) : null;
-        session.getSounds().pitch(Sounds.Id.SPLASH, player.getPosition(), .55f);
+        session.getSounds().play(Sounds.Id.RUSH, player.getPosition());
     }
 
     /** Before anything that swims in it moves. */

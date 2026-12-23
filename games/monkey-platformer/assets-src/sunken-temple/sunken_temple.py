@@ -14,11 +14,13 @@ import numpy as np
 from scipy.ndimage import gaussian_filter
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "shared" / "assets-src" / "nature"))
-from artlib import Gltf, Part, join, smooth_normals, unit  # noqa: E402
-from volume import Volume, chunks, polyline_distance, smoothstep, waves  # noqa: E402
+from artlib import TANGENT_MATERIALS, Gltf, Part, grid_faces, icosphere, join, smooth_normals, unit  # noqa: E402
+from volume import Volume, chunks, polyline_distance, smooth_min, smoothstep, waves  # noqa: E402
 
 START = time.time()
-GROUND, STONE, CARVED, TILE, GOLD, FLOOR = "Temple/Ground", "Temple/Stone", "Temple/Carved", "Temple/Tile", "Temple/Gold", "Temple/Floor"
+GROUND, STONE, CARVED, TILE, FLOOR = "Temple/Ground", "Temple/Stone", "Temple/Carved", "Temple/Tile", "Temple/Floor"
+TUNNEL, GOLD, FALL = "Temple/Tunnel", "Temple/GoldLeaf", "Nature/Waterfall"
+TANGENT_MATERIALS.add(TUNNEL)
 
 TERRACE, GALLERY, TIER, TOP = 0.4, 13.0, 19.5, 26.0            # the heights to walk on
 RIM = 32.0                                                     # where the jungle grows
@@ -126,7 +128,7 @@ def paint(v, pos, normal):
     n1, n2 = _fine(x / 2.4, z / 2.4), _roll(x / 6, z / 6)
     flat = smoothstep(0.62, 0.85, normal[:, 2])
     outside = smoothstep(0.2, 0.5, ao) * (y > 0)
-    grass = np.clip(outside * (0.75 + 0.6 * n2 + (y > 24)), 0, 1)
+    grass = np.clip(outside * (0.40 + 0.6 * n2 + (y > 24)), 0, 1)
     dirt = np.clip(smoothstep(0.1, 0.7, n1 + 0.3 * n2), 0, 1) * (1 - 0.7 * (y > 24))
     grass = grass * (1 - 0.8 * dirt)
     sand = np.clip(1 - grass - dirt, 0, 1) * 0.8
@@ -302,12 +304,178 @@ def terrace(level):
     level.lantern("chimes", "Song of the Drops", -4, TERRACE, -19, group="chimes")
 
 
+def facade(level, side, s):
+    """A wall in one plane, because water has to lie against it: carved strips and a frieze between plain stone."""
+    cuts = [-s - 0.7, -13.5, -10.5, -4.5, -1.5, 1.5, 4.5, 10.5, 13.5, s + 0.7 if side == "north" else s]
+    for a, b in zip(cuts[:-1], cuts[1:]):
+        strip = b - a == 3 and abs(a + b) > 4
+        for low, high, material in ((-2.6, 0.0, STONE), (0.0, 6.0, CARVED if strip else STONE), (6.0, 9.0, CARVED),
+                                    (9.0, 12.0, CARVED if strip else STONE), (12.0, GALLERY - 0.02, TILE)):
+            if side == "north":
+                level.box("court", material, a, b, low, high, s, s + 0.7)
+            else:
+                x = (s, s + 0.7) if side == "east" else (-s - 0.7, -s)
+                level.box("court", material, *x, low, high, a, b)
+
+
+def colonnade(level):
+    """What is left of the roofs over the galleries."""
+    y = GALLERY
+    for side in (-1, 1):
+        x = side * 26.4
+        for z in (-12.5, -7.2 if side < 0 else -10.5, 3.6 if side < 0 else 6.6, 12.5):
+            level.pillar("galleries", CARVED, x, z, y, y + 5, 0.55)
+        if side < 0:
+            level.box("galleries", CARVED, x - 0.7, x + 0.7, y + 5, y + 5.9, -13.6, -6.2)
+            level.box("galleries", CARVED, x - 0.7, x + 0.7, y + 5, y + 5.9, 2.6, 13.6)
+        else:
+            level.box("galleries", CARVED, x - 0.7, x + 0.7, y + 5, y + 5.9, 5.6, 13.6)
+    for x in (-13, 13):
+        level.pillar("galleries", CARVED, x, 26.2, y, y + 5, 0.6)
+    # A frame of tiles on the floor along the edge
+    for x0, x1, z0, z1 in ((-14, 14, 14, 14.8), (14, 14.8, -14, 14), (-14.8, -14, -14, 14)):
+        level.box("galleries", TILE, x0, x1, y - 0.1, y + 0.02, z0, z1)
+    # Gates in front of the halls
+    for x, z, y0, along in ((21.6, -22, TERRACE, 1), (-21.6, -22, TERRACE, 1), (-27.6, -1, GALLERY, 1)):
+        for e in (-3.3, 3.3):
+            level.box("gates", CARVED, x - 0.8, x + 0.8, y0, y0 + 6, z + e - 0.75, z + e + 0.75)
+        level.box("gates", CARVED, x - 1, x + 1, y0 + 6, y0 + 7.5, z - 4.5, z + 4.5)
+        level.box("gates", STONE, x - 0.8, x + 0.8, y0 + 7.5, y0 + 8.3, z - 2.6, z + 2.6)
+    # Crowns on the towers
+    for x0, x1, top, z0, z1 in ((14, 21, 16.0, -21, -14), (-21, -14, TOP + 2, 14, 21)):
+        for x in (x0, x1 - 1):
+            level.box("towers", CARVED, x, x + 1, top, top + 1.2, z0, z0 + 1)
+            level.box("towers", CARVED, x, x + 1, top, top + 1.2, z1 - 1, z1)
+
+
+def guardian(level):
+    """The stone monkey that looks down on the courtyard, with water running from its paws."""
+    v = Volume((-11, -6, -0.6), (11, 7.5, 20), 0.27)
+    x, y, z = v.grids()
+    out = y                                                    # from the cliff towards the courtyard
+    ax = np.abs(x)
+
+    def ball(cx, cy, cz, rx, ry, rz):
+        k = np.sqrt(((ax - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 + ((z - cz) / rz) ** 2)
+        return (k - 1) * min(rx, ry, rz)
+    d = ball(0, -1.0, 9.0, 6.0, 4.6, 6.4)                      # head
+    d = smooth_min(d, ball(0, 2.6, 6.0, 3.6, 2.6, 2.7), 0.9)   # muzzle
+    d = np.minimum(d, smooth_min(ball(6.6, -1.6, 9.6, 2.3, 1.2, 2.7), d + 0.2, 0.3))
+    d = np.maximum(d, -ball(6.8, -0.4, 9.6, 1.3, 0.9, 1.7))
+    d = smooth_min(d, ball(1.7, 2.6, 11.3, 2.0, 1.0, 0.75), 0.5)  # brows
+    d = np.maximum(d, -ball(1.75, 3.6, 9.4, 1.15, 0.8, 1.0))   # eyes
+    d = np.maximum(d, -ball(0.6, 5.1, 7.0, 0.3, 0.6, 0.35))    # nose
+    smile = np.maximum(np.abs(np.hypot(x, z - 8.4) - 3.7) - 0.16, z - 5.7)
+    d = np.maximum(d, -np.maximum(smile, 3.0 - out))
+    # The headdress: a band and tall feathers of stone
+    band = np.maximum(np.maximum(ax - 6.2, np.abs(z - 13.6) - 0.9), out - 2.6 + 0.04 * ax ** 2)
+    d = np.minimum(d, band)
+    for k in range(4):
+        tall = 4.8 - 0.9 * k
+        feather = np.maximum(np.maximum(np.abs(ax - 1.62 * k) - 0.62, np.maximum(z - 14 - tall, 14 - z)), np.abs(out - 0.9 + 0.12 * k) - 0.75)
+        d = np.minimum(d, feather)
+    # Shoulders and paws on the gallery
+    d = smooth_min(d, ball(6.2, -1.2, 2.6, 3.4, 3.2, 3.2), 0.8)
+    d = smooth_min(d, ball(6.4, 3.4, 1.2, 1.9, 3.2, 1.5), 0.6)
+    for k in range(3):
+        d = np.maximum(d, -(np.hypot(ax - 5.45 - 0.95 * k, z - 2.3) - 0.10 + 5 * (out < 4.6)))
+    v.d = np.broadcast_to(d + 0.05 * v.noise(4, 2.5), v.shape).astype(np.float32)
+    v.d = gaussian_filter(v.d, 0.5)
+    pos, tri = v.mesh()
+    normal = unit(0.5 * smooth_normals(pos, tri) + 0.5 * v.gradient(pos))
+    ao = v.occlusion(pos, normal, rays=20, reach=6.0)
+    moss = smoothstep(0.55, 0.85, normal[:, 2]) * smoothstep(0.0, 0.6, _fine(pos[:, 0] / 1.6, pos[:, 1] / 1.6)) * 0.9
+    part = Part(pos + place(0, GALLERY - 0.1, 28.2), tri, None, normal, np.column_stack([np.clip(ao * 1.1, 0.1, 1), moss, 0 * ao + 0.5, 0 * ao + 1]))
+    eyes = []
+    for side in (-1, 1):
+        e = icosphere(3, 1.0)
+        e.normal = unit(e.pos)
+        e.pos = e.pos * [0.82, 0.35, 0.72] + place(side * 1.75, GALLERY + 9.3, 28.2 - 3.0)
+        eyes.append(e)
+    level.g.node("guardian", level.g.mesh("guardian", [("Temple/Statue", part), (GOLD, join(eyes))]))
+
+
+def fall(level, x, z, top, bottom, width, up=False):
+    """A ribbon of water from a cliff. One of them runs upwards."""
+    t = np.linspace(0, 1, 26)
+    y = top - (top - bottom) * t ** 1.5
+    out = z - 1.9 * t ** 0.5
+    s = np.linspace(-1, 1, 7)
+    pos = np.array([place(x + e * width / 2 * (0.8 + 0.3 * k), b, c - 0.35 * (1 - e * e)) for k, b, c in zip(t, y, out) for e in s])
+    along = np.concatenate([[0], np.cumsum(np.hypot(np.diff(y), np.diff(out)))])
+    uv = np.array([(e * 0.5 + 0.5, (-a if up else a)) for a in along for e in s])
+    tri = grid_faces(26, 7)
+    part = Part(pos, tri, uv)
+    if part.normal[:, 1].mean() > 0:
+        part = Part(pos, tri[:, ::-1], uv)
+    white = np.repeat(0.5 + 0.5 * (t[::-1] if up else t), 7)
+    part.color = np.column_stack([white, 0 * white + 1, 0 * white + 0.5, 0 * white + 1])
+    level.g.node("fall", level.g.mesh("fall", [(FALL, part)]), extras={"collide": False, "shadow": False})
+    level.marker("spray", x, bottom, z - 1.9, width=float(width), up=1 if up else 0)
+
+
+def plants(level, rng):
+    """The jungle on the rim, vines on the cliffs, and what grows in the cracks of the temple."""
+    v = level.v
+    placed = []
+
+    def free(x, z, gap):
+        if any((x - a) ** 2 + (z - b) ** 2 < gap * max(gap, c) for a, b, c in placed):
+            return False
+        placed.append((x, z, gap))
+        return True
+    kinds = [("GiantTree", 9, 14, 1.0), ("PalmTall", 4, 26, 1.0), ("PalmMedium", 3.5, 26, 1.0), ("MangoTree", 6, 12, 1.0),
+             ("BushGreen", 2.2, 60, 1.2), ("BushRed", 2.2, 26, 1.2), ("Fern", 1.5, 70, 1.4), ("Taro", 1.6, 44, 1.3), ("RockLarge", 5, 8, 1.0)]
+    for kind, gap, count, scale in kinds:
+        tries = 0
+        while count and tries < 4000:
+            tries += 1
+            x, z = rng.uniform(-68, 76), rng.uniform(-49, 49)
+            y = v.ground(x, -z)
+            if y is None or y < RIM - 2.5 or v.gradient(place(x, y, z)[None])[0][2] < 0.8:
+                continue
+            if kind in ("GiantTree", "MangoTree") and (flat_room(x, z, -27, 27, -31, 27) < 11 or flat_room(x, z, 27, 72, -10, 24) < 5):
+                continue
+            if free(x, z, gap):
+                level.prop(f"Nature/{kind}", x, y - 0.12, z, rng.uniform(0, 6.28), scale * rng.uniform(0.8, 1.2))
+                count -= 1
+    # Vines hang from the edge of the cenote and of the canyon
+    hung = 0
+    for tries in range(6000):
+        if hung >= 90:
+            break
+        x, z = rng.uniform(-42, 72), rng.uniform(-46, 46)
+        y = v.ground(x, -z)
+        if y is None or y < 22:
+            continue
+        a = rng.uniform(0, 2 * np.pi)
+        ox, oz = x + 0.9 * np.sin(a), z + 0.9 * np.cos(a)
+        low = v.ground(ox, -oz)
+        if low is None or y - low < 7 or v.sample(place(ox, y - 3, oz)[None])[0] < 0.1:
+            continue
+        if any((ox - p) ** 2 + (oz - q) ** 2 < 1.6 for p, q in getattr(level, "vines", [])):
+            continue
+        level.vines = getattr(level, "vines", []) + [(ox, oz)]
+        level.prop(f"Temple/HangingVine{rng.integers(1, 4)}", (x + ox) / 2, y + 0.1, (z + oz) / 2, rng.uniform(0, 6.28), rng.uniform(0.8, 1.35))
+        hung += 1
+    small = [(-19.8, TERRACE, -30), (19.8, TERRACE, -30), (12, TERRACE, -30.4), (-7, TERRACE, -30.6), (19.8, TERRACE, -26.5), (-20, TERRACE, -26.6),
+             (12.4, TERRACE, -15), (-12.6, TERRACE, -15), (-12.6, GALLERY, 27), (11, GALLERY, 27.2), (24.8, GALLERY, 12.8), (-24.8, GALLERY, 9),
+             (15.6, GALLERY, -12.8), (-15.6, GALLERY, 12.8), (26.6, GALLERY, -11.6), (-26.4, GALLERY, 11), (-18, LANDING, -45), (-24.6, LANDING, -36),
+             (44, GALLERY, 4), (39, GALLERY, -8), (57, TIER, 4), (62, TIER, -8), (69, TOP, 4), (27, GALLERY, 22), (48, GALLERY, 13)]
+    for i, (x, y, z) in enumerate(small):
+        for k in range(3):
+            kind = ("Fern", "Taro", "BushGreen", "FlowersWhite", "Fern", "BushRed", "FlowersYellow")[(i * 3 + k) % 7]
+            level.prop(f"Nature/{kind}", x + rng.uniform(-0.8, 0.8), y - 0.05, z + rng.uniform(-0.8, 0.8), rng.uniform(0, 6.28), rng.uniform(0.6, 1.0))
+    for x, y, z in ((3.0, 38, -6.8), (7.4, 38, -5.4)):
+        level.prop("Nature/PalmYoung", x, y - 0.1, z, 1.0, 0.7)
+        level.prop("Nature/FlowersYellow", x + 1.2, y - 0.05, z + 0.4, 2.0, 1.0)
+
+
 def courtyard(level):
     s = 14.0
     # The three facades, which are the beds of the standing water
-    level.box("court", STONE, -s - 0.7, s + 0.7, -2.6, GALLERY - 0.02, s, s + 0.7)
-    level.box("court", STONE, s, s + 0.7, -2.6, GALLERY - 0.02, -s - 0.7, s)
-    level.box("court", STONE, -s - 0.7, -s, -2.6, GALLERY - 0.02, -s - 0.7, s)
+    for side in ("north", "east", "west"):
+        facade(level, side, s)
     level.box("court", STONE, -s, s, -2.6, -0.4, -s - 0.7, -s)
     level.box("court", TILE, -s, s, -2.6, -2.0, -s, s)
     # Stairs into the basin and the island of the gong
@@ -355,7 +523,7 @@ def nave(level):
     level.box("nave", FLOOR, 26.5, 29.9, TERRACE, 5.2, z0, -23.56)
     level.box("nave", STONE, 30, 33, -5.6, -3.4, -24, -15)     # steps out of the trench
     level.box("nave", STONE, 30, 32, -5.6, -1.4, -24, -19)
-    level.pool("nave", 28, 60, -5.6, 9, z0, z1, 2.4)
+    level.pool("nave", 28, 60, -5.6, 9, z0, z1, 2.4, tint="0.02 0.20 0.52")
     level.gong("nave", "up,down", 27.8, 6.25, -28, turn=0.0)
     for i, (x, z) in enumerate(((37, -25.5), (37, -18.5), (44, -22), (51, -25.5), (51, -18.5))):
         level.pillar("nave", CARVED, x, z, -5.6, 9, 0.9)
@@ -384,7 +552,8 @@ def key_hall(level):
     level.box("keys", CARVED, -44, -30, -1.6, 4.4, -23, -22)
     level.box("keys", CARVED, -30, -29.4, TERRACE, 4.4, z0, -22)
     level.box("keys", CARVED, -44.6, -44, TERRACE, 4.4, z0, -22)
-    level.pool("keys", -44, -30, -1.4, 8.4, z0, z1, 1.7, flow_up="0 0 1.6", flow_west="0 0 -1.2")
+    level.pool("keys", -44, -30, -1.4, 8.4, z0, z1, 1.7, flow_up="0 0 1.6", flow_west="0 0 -1.2",
+               tint="0.24 0.10 0.50")
     level.gong("keys", "up,west,down", -27.4, TERRACE + 1.05, -17.5, turn=np.pi / 2)
     level.marker("key", -37, 0, -26, group="gate")
     level.box("keys", STONE, -49.5, -48.5, TERRACE, 8.4, z0, -24)
@@ -415,7 +584,7 @@ def fish_hall(level):
     level.box("fish", FLOOR, -54.6, -50, 10.8, GALLERY, z0, z1)
     level.box("fish", CARVED, -38.4, -37.4, 18.6, 21, z0, 3.4)
     level.box("fish", CARVED, -43.6, -42.6, 18.6, 21, -5.4, z1)
-    level.pool("fish", -50, -33, 11, 21, z0, z1, 1.8)
+    level.pool("fish", -50, -33, 11, 21, z0, z1, 1.8, tint="0.04 0.32 0.17")
     level.gong("fish", "up", -30.6, GALLERY + 1.05, -7.5, turn=np.pi / 2, delay=3.5, back=34.0)
     level.marker("school", -36, 12, -4)
     level.marker("feeder", -47, 21, 5, side="up", group="fish")
@@ -444,6 +613,8 @@ def archers(level):
         level.marker("archerfish", x0 + 4, y - 0.6, -2, radius=11.0, height=7.0)
         level.line((x0 + 2, y - 1, -6), (x0 + 6, y - 1, -6), 3)
         level.circle(x0 + 11.5, y, -2, 2.4, 6)
+    # When the first pond stands up, its archerfish lies on dry tiles
+    level.gong("archers 13", "north", 28.6, GALLERY + 1.05, -7.6, turn=np.pi / 2, delay=1.0, back=9.0)
     level.box("archers", FLOOR, 28, 30, GALLERY - 2.4, GALLERY, z0, z1)
     level.box("archers", FLOOR, 38, 45, GALLERY - 2.4, GALLERY, z0, z1)
     level.box("archers", FLOOR, 45, 48, GALLERY - 0.5, TIER, z0, z1)
@@ -493,6 +664,9 @@ def river(level):
     level.marker("checkpoint", -12.5 - 5, LANDING, -30.5)
     level.light(-15, -11, -37, 20, 12, 46, 44)
     level.light(-22, -13, -33, 12, 10, 34, 50)
+    for k, color in enumerate(((10, 40, 46), (34, 16, 46), (46, 28, 10), (10, 44, 26), (14, 24, 52), (44, 20, 30), (10, 40, 46))):
+        a = RIVER_START + RIVER_SWEEP * (k + 0.7) / 7.2
+        level.light(RING * np.sin(a), RIVER_Y, RING * np.cos(a), 19, *color)
     tunnel(level)
 
 
@@ -508,7 +682,7 @@ def tunnel(level):
     pos = np.stack([np.sin(A) * R, -np.cos(A) * R, RIVER_Y - np.cos(B) * r], -1)
     normal = np.stack([-np.sin(B) * np.sin(A), np.sin(B) * np.cos(A), np.cos(B)], -1)
     along = s * RIVER_SWEEP * RING
-    uv = np.stack([np.repeat(along[:, None], m + 1, 1) / 4, np.repeat((b * r)[None], n + 1, 0) / (2 * np.pi * r) * 7], -1)
+    uv = np.stack([np.repeat(along[:, None], m + 1, 1) / 6, np.repeat((b * r)[None], n + 1, 0) / (2 * np.pi * r) * 5], -1)
     sections = 12
     for k in range(sections):
         i0, i1 = k * n // sections, (k + 1) * n // sections
@@ -521,7 +695,7 @@ def tunnel(level):
         if face @ nn[t[0, 0]] < 0:
             t = t[:, ::-1]
         part = Part(p, t, uv[i0:i1 + 1].reshape(-1, 2), nn)
-        level.g.node(f"tunnel {k}", level.g.mesh(f"tunnel {k}", [(TILE, part)]), extras={"shadow": False})
+        level.g.node(f"tunnel {k}", level.g.mesh(f"tunnel {k}", [(TUNNEL, part)]), extras={"shadow": False})
         a_mid = RIVER_START + RIVER_SWEEP * (k + 0.5) / sections
         warm = k % 3
         color = ((12, 44, 50), (46, 20, 50), (52, 34, 12))[warm]
@@ -534,8 +708,11 @@ def main():
     v = sculpt()
     print(f"sculpted {v.d.shape} in {time.time() - START:.0f} s")
     level = Level(v)
-    for area in (terrace, courtyard, nave, key_hall, fish_hall, archers, drops, river):
+    for area in (terrace, courtyard, colonnade, nave, key_hall, fish_hall, archers, drops, river, guardian):
         area(level)
+    fall(level, -19.0, 27.6, 31, GALLERY, 3.2)
+    fall(level, 11.0, 28.2, 30, GALLERY, 2.6, up=True)
+    plants(level, rng)
     kinds = {}
     for n in level.g.nodes:
         k = n.get("extras", {}).get("kind")
@@ -552,7 +729,9 @@ def main():
     for (area, material), parts in level.parts.items():
         part = join(parts)
         key, first, back = np.unique(np.round(np.hstack([part.pos, part.normal]), 2), axis=0, return_index=True, return_inverse=True)
-        ao = v.occlusion(part.pos[first], part.normal[first], rays=16, reach=9.0)[back.ravel()]
+        ao = v.occlusion(part.pos[first], part.normal[first], rays=16, reach=16.0)[back.ravel()]
+        if area in ("nave", "keys", "fish"):
+            ao = ao * 0.4                                      # no sky in here, only lamps
         up = part.normal[:, 2]
         moss = smoothstep(0.5, 0.9, up) * smoothstep(0.05, 0.75, _fine(part.pos[:, 0] / 2, part.pos[:, 1] / 2)) * (part.pos[:, 2] > 0) \
             * smoothstep(0.45, 0.75, ao)

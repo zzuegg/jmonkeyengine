@@ -23,6 +23,8 @@ final class Archerfish extends Drifter {
 
     private static final float AIM = 1;
     private static final float REST = 1.6f;
+    /** How long it is offended after somebody has hit it. */
+    private static final float SULK = 8;
     private static final float STANDS = 3.4f;
     private static final float SPEED = 2.4f;
 
@@ -36,6 +38,9 @@ final class Archerfish extends Drifter {
     private float shownFacing;
     private final Spatial tail;
     private float time;
+
+    private boolean beaten;
+    private float sulk;
 
     Archerfish(Session session, Level.Marker m) {
         super(m.position(), .35f, .45f, false);
@@ -52,6 +57,7 @@ final class Archerfish extends Drifter {
     @Override
     public void step(Session session, float dt) {
         time += dt;
+        sulk = Math.max(0, sulk - dt);
         PlayerBody player = session.getPlayer();
         Vector3f p = player.getPosition();
         Vector3f way = home.subtract(position).addLocal(FastMath.sin(time * .7f) * 2, 0, FastMath.cos(time * .9f));
@@ -60,12 +66,16 @@ final class Archerfish extends Drifter {
         }
         drift(session, way, dt);
         if (pool == null) {
-            aim = -REST;
-            if (player.isAttacking() && p.add(0, .5f, 0).distance(position) < 1.5f) {
+            aim = -REST - sulk;
+            if (sulk < SULK - .6f && player.isAttacking() && p.add(0, .5f, 0).distance(position) < 1.5f) {
                 session.getSounds().play(Sounds.Id.CRAB, position);
                 session.getEffects().dust(position, 12, 2, new ColorRGBA(.85f, .95f, 1, .8f));
-                session.dropMangoes(position, 3);
-                remove();
+                if (!beaten) {
+                    session.dropMangoes(position, 3);
+                }
+                beaten = true;
+                sulk = SULK;                                       // it stays, because its columns are also a way up
+                velocity.set(position.x - p.x, 7, position.z - p.z);
             }
             return;
         }
@@ -91,7 +101,7 @@ final class Archerfish extends Drifter {
         }
         if (aim >= AIM) {
             session.add(new Column(session, mark, height, STANDS));
-            session.getSounds().play(Sounds.Id.SPLASH, mark);
+            session.getSounds().play(Sounds.Id.SPIT, position);
             aim = -REST - STANDS;
         }
     }
@@ -100,6 +110,10 @@ final class Archerfish extends Drifter {
         Vector3f way = there.subtract(position);
         float distance = way.length();
         return !session.getLevel().getWorld().ray(position, way.divideLocal(distance), distance - .3f, session.getHit());
+    }
+
+    boolean isBeaten() {
+        return beaten;
     }
 
     boolean isAiming() {

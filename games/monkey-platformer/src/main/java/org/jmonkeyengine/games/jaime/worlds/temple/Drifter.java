@@ -75,6 +75,10 @@ abstract class Drifter extends Entity {
         onGround = pool == null && world.ray(position, DOWN, radius + .06f, hit);
     }
 
+    Vector3f getPosition() {
+        return position;
+    }
+
     protected Vector3f shown(float alpha) {
         return new Vector3f().interpolateLocal(previous, position, alpha);
     }
