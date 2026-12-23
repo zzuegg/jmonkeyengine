@@ -70,7 +70,7 @@ public class TerrainWeightTile implements Savable {
             deltas[i] = (byte) (weights[i] - (i < 4 ? 0 : weights[i - 4]));
         }
 
-        Deflater deflater = new Deflater(Deflater.BEST_COMPRESSION);
+        Deflater deflater = new Deflater();
         try {
             deflater.setInput(deltas);
             deflater.finish();
