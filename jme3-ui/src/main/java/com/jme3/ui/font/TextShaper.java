@@ -84,19 +84,19 @@ final class TextShaper {
         this.glyphSource = glyphSource;
     }
 
-    ShapedText shape(CharSequence text, int start, int end) {
+    ShapedText shape(CharSequence text, int start, int end, boolean ligatures) {
         if (start < 0 || end < start || end > text.length()) {
             throw new IndexOutOfBoundsException("Can not shape " + start + " to " + end + " of " + text.length());
         }
         boolean rightToLeft = isParagraphRightToLeft(text, start);
-        lookupKey.set(text, start, end, rightToLeft);
+        lookupKey.set(text, start, end, rightToLeft, ligatures);
         ShapedText shaped = cache.get(lookupKey);
         lookupKey.text = null;
         if (shaped == null) {
             String line = text.subSequence(start, end).toString();
-            shaped = shape(line, rightToLeft);
+            shaped = shape(line, rightToLeft, ligatures);
             Key key = new Key();
-            key.set(line, 0, line.length(), rightToLeft);
+            key.set(line, 0, line.length(), rightToLeft, ligatures);
             cache.put(key, shaped);
         }
         return shaped;
@@ -123,11 +123,11 @@ final class TextShaper {
         return false;
     }
 
-    private ShapedText shape(String line, boolean rightToLeft) {
+    private ShapedText shape(String line, boolean rightToLeft, boolean ligatures) {
         numSegments = 0;
         char[] chars = line.toCharArray();
         if (!rightToLeft && !Bidi.requiresBidi(chars, 0, chars.length)) {
-            addSegments(line, 0, chars.length, false);
+            addSegments(line, 0, chars.length, false, ligatures);
         } else if (chars.length > 0) {
             Bidi bidi = new Bidi(chars, 0, null, 0, chars.length,
                     rightToLeft ? Bidi.DIRECTION_RIGHT_TO_LEFT : Bidi.DIRECTION_LEFT_TO_RIGHT);
@@ -141,14 +141,14 @@ final class TextShaper {
             Bidi.reorderVisually(levels, 0, order, 0, count);
             for (int run : order) {
                 boolean backwards = (levels[run] & 1) != 0;
-                addSegments(line, bidi.getRunStart(run), bidi.getRunLimit(run), backwards);
+                addSegments(line, bidi.getRunStart(run), bidi.getRunLimit(run), backwards, ligatures);
             }
         }
         return join(line, rightToLeft);
     }
 
     /** Splits a part with one direction into segments, and adds them from left to right. */
-    private void addSegments(String line, int start, int end, boolean rightToLeft) {
+    private void addSegments(String line, int start, int end, boolean rightToLeft, boolean ligatures) {
         int first = numSegments;
         Segment segment = null;
         int at = start;
@@ -187,7 +187,8 @@ final class TextShaper {
         }
         for (int i = first; i < numSegments; i++) {
             Segment done = segments.get(i);
-            files[done.file].shape(done.run, done.script == null ? "DFLT" : done.script, rightToLeft);
+            files[done.file].shape(done.run, done.script == null ? "DFLT" : done.script, rightToLeft,
+                    ligatures);
         }
         if (rightToLeft) {
             for (int i = first, j = numSegments - 1; i < j; i++, j--) {
@@ -398,21 +399,23 @@ final class TextShaper {
         private boolean rightToLeft;
     }
 
-    /** A line of text and its direction. */
+    /** A line of text and how to shape it. */
     private static final class Key {
 
         private CharSequence text;
         private int start;
         private int length;
         private boolean rightToLeft;
+        private boolean ligatures;
         private int hash;
 
-        void set(CharSequence text, int start, int end, boolean rightToLeft) {
+        void set(CharSequence text, int start, int end, boolean rightToLeft, boolean ligatures) {
             this.text = text;
             this.start = start;
             this.length = end - start;
             this.rightToLeft = rightToLeft;
-            hash = rightToLeft ? 1 : 0;
+            this.ligatures = ligatures;
+            hash = (rightToLeft ? 1 : 0) + (ligatures ? 2 : 0);
             for (int i = start; i < end; i++) {
                 hash = hash * 31 + text.charAt(i);
             }
@@ -429,7 +432,8 @@ final class TextShaper {
                 return false;
             }
             Key key = (Key) other;
-            if (hash != key.hash || length != key.length || rightToLeft != key.rightToLeft) {
+            if (hash != key.hash || length != key.length || rightToLeft != key.rightToLeft
+                    || ligatures != key.ligatures) {
                 return false;
             }
             for (int i = 0; i < length; i++) {

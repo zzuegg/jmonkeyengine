@@ -83,7 +83,23 @@ public interface UiFont {
      * @param end the index after the last char of the line
      * @return the glyphs, from left to right
      */
-    ShapedText shape(CharSequence text, int start, int end);
+    default ShapedText shape(CharSequence text, int start, int end) {
+        return shape(text, start, end, true);
+    }
+
+    /**
+     * Chooses and places the glyphs for one line of text, like
+     * {@link #shape(CharSequence, int, int)}, with or without optional ligatures.
+     * Text with additional space between its letters should not have any. Those
+     * that a script can not do without, as in Arabic, are always formed.
+     *
+     * @param text the text
+     * @param start the index of the first char of the line
+     * @param end the index after the last char of the line
+     * @param ligatures true to form optional ligatures, such as "fi"
+     * @return the glyphs, from left to right
+     */
+    ShapedText shape(CharSequence text, int start, int end, boolean ligatures);
 
     /**
      * Returns the height above the baseline that lines should reserve.

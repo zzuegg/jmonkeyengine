@@ -268,8 +268,8 @@ public final class ScalableFont implements UiFont {
     }
 
     @Override
-    public ShapedText shape(CharSequence text, int start, int end) {
-        return shaper.shape(text, start, end);
+    public ShapedText shape(CharSequence text, int start, int end, boolean ligatures) {
+        return shaper.shape(text, start, end, ligatures);
     }
 
     /** Punctuation and spaces belong to the script of the letter next to them. */
