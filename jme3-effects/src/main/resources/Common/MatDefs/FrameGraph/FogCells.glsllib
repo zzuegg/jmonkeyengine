@@ -11,10 +11,10 @@ uniform vec4 m_ViewScaleOffset;
     uniform vec4 m_PreviousViewScaleOffset;
     // The second value of FogGridData of the last frame
     uniform vec4 m_PreviousMapping;
-    #ifdef CHANGES
-        // Where the light has changed since the last frame: centers in view space, and radii
-        uniform vec4 m_Changes[CHANGES];
-    #endif
+    const int MAX_CHANGES = 16;
+    // Where the light has changed since the last frame: centers in view space, and radii
+    uniform vec4 m_Changes[MAX_CHANGES];
+    uniform int m_ChangeCount;
 #endif
 
 /** Returns the cell of the current pixel. */
@@ -67,14 +67,12 @@ vec3 FogCells_getPosition(vec3 position) {
 
     /** Tests whether a lamp near a position in view space has moved or changed since the last frame. */
     bool FogCells_isChanging(vec3 position) {
-        #ifdef CHANGES
-            for (int i = 0; i < CHANGES; i++) {
-                vec3 toCenter = position - m_Changes[i].xyz;
-                if (dot(toCenter, toCenter) < m_Changes[i].w * m_Changes[i].w) {
-                    return true;
-                }
+        for (int i = 0; i < m_ChangeCount; i++) {
+            vec3 toCenter = position - m_Changes[i].xyz;
+            if (dot(toCenter, toCenter) < m_Changes[i].w * m_Changes[i].w) {
+                return true;
             }
-        #endif
+        }
         return false;
     }
 #endif

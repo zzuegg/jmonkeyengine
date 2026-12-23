@@ -335,6 +335,10 @@ MaterialDef PBR Lighting {
         // Shadows of the sun, set by the frame graph
         Texture2D SunShadowMap -LINEAR
         Vector4Array SunShadowData
+
+        // Fog in front of transparent objects, set by the frame graph
+        Texture2D FogGrid
+        Vector4Array FogGridData
     }
 
     Technique {
@@ -420,6 +424,7 @@ MaterialDef PBR Lighting {
             CLUSTERED_LIGHTS : ClusterLights
 
             SUN_SHADOWS : SunShadowMap
+            FOG_GRID : FogGrid
             IGNORE_ALPHA : IgnoreAlpha
             TEXTURE_TRANSFORMS : UseTextureTransforms
         }
@@ -491,6 +496,7 @@ MaterialDef PBR Lighting {
             CLUSTERED_LIGHTS : ClusterLights
 
             SUN_SHADOWS : SunShadowMap
+            FOG_GRID : FogGrid
         }
     }
 

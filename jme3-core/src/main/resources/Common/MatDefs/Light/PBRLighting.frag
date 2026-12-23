@@ -28,6 +28,10 @@ uniform mat4 g_ViewProjectionMatrix;
     #import "Common/ShaderLib/ClusteredLights.glsllib"
 #endif
 
+#ifdef FOG_GRID
+    #import "Common/ShaderLib/FogGrid.glsllib"
+#endif
+
 #ifdef USE_FOG
     #import "Common/ShaderLib/MaterialFog.glsllib"
 #endif
@@ -96,6 +100,10 @@ void main(){
         if (g_IsFirstLightPass) {
             gl_FragColor.rgb *= gl_FragColor.a;
         }
+    #endif
+
+    #ifdef FOG_GRID
+        gl_FragColor = FogGrid_apply(vec4(gl_FragColor), g_IsFirstLightPass, true);
     #endif
     
    //outputs the final value of the selected layer as a color for debug purposes. 

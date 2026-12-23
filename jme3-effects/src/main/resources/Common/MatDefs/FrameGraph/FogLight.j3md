@@ -47,7 +47,6 @@ MaterialDef Fog Light {
             SUN_SHADOWS : SunShadowMap
             SUN_SAMPLES : SunSamples
             HISTORY : UseHistory
-            CHANGES : ChangeCount
         }
     }
 }

@@ -6,10 +6,15 @@
     #import "Common/ShaderLib/Lighting.glsllib"
 #endif
 
+#if defined(USE_FOG) || defined(FOG_GRID)
+    uniform bool g_IsFirstLightPass;
+#endif
 #ifdef USE_FOG
     #import "Common/ShaderLib/MaterialFog.glsllib"
-    uniform bool g_IsFirstLightPass;
-#endif 
+#endif
+#ifdef FOG_GRID
+    #import "Common/ShaderLib/FogGrid.glsllib"
+#endif
 
 #ifdef HSV_OFFSET
     #import "Common/ShaderLib/HSVUtils.glsllib"
@@ -206,6 +211,9 @@ void main(){
                   gl_FragColor = MaterialFog_calculateFogColor(vec4(gl_FragColor), g_IsFirstLightPass);
               #endif
               gl_FragColor.a   = alpha;
+              #ifdef FOG_GRID
+                  gl_FragColor = FogGrid_apply(vec4(gl_FragColor), g_IsFirstLightPass, true);
+              #endif
               return;
           }
          }        
@@ -247,4 +255,7 @@ void main(){
     #endif
 
     gl_FragColor.a = alpha;
+    #ifdef FOG_GRID
+        gl_FragColor = FogGrid_apply(vec4(gl_FragColor), g_IsFirstLightPass, true);
+    #endif
 }

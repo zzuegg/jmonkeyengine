@@ -38,14 +38,17 @@ import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
 import com.jme3.light.LightProbe;
+import com.jme3.light.OrientedBoxProbeArea;
 import com.jme3.light.PointLight;
 import com.jme3.light.SpotLight;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
+import com.jme3.math.Quaternion;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.post.technique.FogVolume;
+import com.jme3.post.technique.TemporalAntiAliasing;
 import com.jme3.post.technique.VolumetricLight;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.ViewPort;
@@ -60,6 +63,7 @@ import com.jme3.scene.shape.Box;
 import com.jme3.texture.Image;
 import com.jme3.texture.TextureCubeMap;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
@@ -645,9 +649,24 @@ class TestVolumetricLight {
             LightProbe probe = new LightProbe();
             probe.setShCoeffs(coefficients);
             probe.setPrefilteredMap(new TextureCubeMap(1, 1, Image.Format.RGBA8));
-            probe.getArea().setRadius(1000f);
+            probe.setAreaType(LightProbe.AreaType.OrientedBox);
+            // The camera is well inside the box. A sphere of this size would reach just as far.
+            ((OrientedBoxProbeArea) probe.getArea()).setExtent(new Vector3f(40f, 40f, 40f));
             probe.setReady(true);
             app.getRootNode().addLight(probe);
+            // Its longest side would reach the camera, but in another direction.
+            LightProbe outside = new LightProbe();
+            Vector3f[] bright = new Vector3f[9];
+            Arrays.fill(bright, new Vector3f(9f, 9f, 9f));
+            outside.setShCoeffs(bright);
+            outside.setPrefilteredMap(new TextureCubeMap(1, 1, Image.Format.RGBA8));
+            outside.setAreaType(LightProbe.AreaType.OrientedBox);
+            OrientedBoxProbeArea area = (OrientedBoxProbeArea) outside.getArea();
+            area.setExtent(new Vector3f(2f, 100f, 2f));
+            area.setRotation(new Quaternion().fromAngles(0f, 0f, 0.4f));
+            outside.setPosition(new Vector3f(20f, 2f, 10f));
+            outside.setReady(true);
+            app.getRootNode().addLight(outside);
             app.getRootNode().addLight(new AmbientLight(new ColorRGBA(0.5f, 0.5f, 0.5f, 1f)));
             // Together they are as bright as this.
             lights.add(new AmbientLight(new ColorRGBA(0.4f, 0.4f, 0.4f, 1f)));
@@ -674,6 +693,97 @@ class TestVolumetricLight {
             app.getViewPort().setPipeline(null);
             app.getViewPort().setBackgroundColor(new ColorRGBA(surface, surface, surface, 1f));
         }, 0.05, 0.2);
+    }
+
+    /** A volume that was removed must not leave anything behind. */
+    @Test
+    void removedVolumeIsGone() throws Exception {
+        FogVolume volume = new FogVolume("Smoke", FogVolume.Shape.Sphere, new Vector3f(4f, 4f, 4f));
+        volume.setDensity(0.5f);
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        repeat(steps, 10);
+        steps.add(app -> volume.removeFromParent());
+        repeat(steps, 32);
+        run("removed-volume", steps, app -> {
+            createHall(app);
+            add(app, new AmbientLight(new ColorRGBA(0.5f, 0.5f, 0.5f, 1f)));
+            app.getRootNode().attachChild(volume);
+        }, 0.05, 0.2);
+    }
+
+    /** Temporal anti-aliasing moves the camera a bit in every frame, but the fog must not follow. */
+    @Test
+    void worksWithTemporalAntiAliasing() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        repeat(steps, 40);
+        run("jitter", steps, app -> {
+            createHall(app);
+            useSun(app, sun());
+            ((FrameGraph) app.getViewPort().getPipeline()).setTechnique(RenderSlots.ANTI_ALIASING,
+                    new TemporalAntiAliasing());
+        }, 0.05, 0.2);
+    }
+
+    /** The left half becomes a view of its own while running, with another camera on the right. */
+    @Test
+    void worksInTwoViews() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        repeat(steps, 12);
+        Camera[] cameras = new Camera[2];
+        steps.add(app -> {
+            cameras[0] = app.getCamera();
+            cameras[1] = app.getCamera().clone();
+            cameras[0].setViewPort(0f, 0.5f, 0f, 1f);
+            cameras[1].setViewPort(0.5f, 1f, 0f, 1f);
+            for (Camera camera : cameras) {
+                camera.setFrustumPerspective(50f, 0.5f * WIDTH / HEIGHT, 0.1f, 500f);
+            }
+            look(cameras[1], 8f, 4f, 6f, -4f, 1f, -6f);
+            ViewPort right = app.getRenderManager().createMainView("Right", cameras[1]);
+            // Clearing isn't limited to the view.
+            right.setClearFlags(false, true, true);
+            right.setOutputFrameBuffer(app.getViewPort().getOutputFrameBuffer());
+            right.attachScene(app.getRootNode());
+            right.setPipeline(app.getViewPort().getPipeline());
+        });
+        repeat(steps, 40);
+        List<Frame> last = new ArrayList<>();
+        int[] next = new int[1];
+        HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            start(app, 0f);
+            fog.setDensity(0.03f);
+            createHall(app);
+            add(app, new AmbientLight(new ColorRGBA(0.2f, 0.2f, 0.2f, 1f)));
+            add(app, new PointLight(new Vector3f(-4f, 2f, -2f), new ColorRGBA(6f, 6f, 6f, 1f), 12f));
+        }, steps, frame -> {
+            if (++next[0] == steps.size()) {
+                last.add(frame);
+            }
+        });
+        StringBuilder problems = new StringBuilder();
+        for (int i = 0; i < 2; i++) {
+            Frame exact = integrate(cameras[i]);
+            Frame frame = last.get(0);
+            Frame half = new Frame(WIDTH / 2, HEIGHT);
+            Frame exactHalf = new Frame(WIDTH / 2 / GAP, HEIGHT / GAP);
+            copy(frame, i * WIDTH / 2, half);
+            copy(exact, i * WIDTH / 2 / GAP, exactHalf);
+            double[] d = difference(half, exactHalf);
+            String result = String.format("fog view %d: error %.4f of mean, 99%% below %.4f, mean %.4f%n", i,
+                    d[0] / d[2], d[1] / d[2], d[2]);
+            System.out.print(result);
+            if (!(d[0] / d[2] < 0.05 && d[1] / d[2] < 0.2)) {
+                problems.append(result);
+            }
+        }
+        last.get(0).saveUnchecked("fog-two-views", 3f);
+        finish(problems);
+    }
+
+    private static void copy(Frame from, int x, Frame to) {
+        for (int y = 0; y < to.height; y++) {
+            System.arraycopy(from.rgba, (y * from.width + x) * 4, to.rgba, y * to.width * 4, to.width * 4);
+        }
     }
 
     /** A light with broken values must not leave anything behind. */
