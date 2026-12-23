@@ -89,6 +89,8 @@ final class RaceDisplay {
         this.drivers = drivers;
         node.setQueueBucket(Bucket.Gui);
         node.setCullHint(CullHint.Never);
+        // Behind the menus, which lie at zero.
+        node.setLocalTranslation(0f, 0f, -20f);
         font = assets.loadFont("Interface/Fonts/Lilita48.fnt");
         largeFont = assets.loadFont("Interface/Fonts/Lilita120.fnt");
         place = text(largeFont, 120f, GOLD);

@@ -26,8 +26,8 @@ final class AbilityView {
     private final Kart kart;
     private final Node lantern = new Node("Lantern");
     private final Material paper;
-    private final Vector3f swing = new Vector3f();
-    private final Vector3f swingSpeed = new Vector3f();
+    private final Spring swingForward = new Spring(90f, 5f);
+    private final Spring swingSideways = new Spring(90f, 5f);
     private final Vector3f lastVelocity = new Vector3f();
     private Spatial rope;
     private Trail[] trails = {};
@@ -136,13 +136,11 @@ final class AbilityView {
             lastVelocity.set(kart.velocity);
             push.set(FastMath.clamp(push.x, -30f, 30f), 0f, FastMath.clamp(push.z, -30f, 30f));
             rotation.inverse().multLocal(push);
-            swingSpeed.x += (push.z * 1.1f - swing.x * 90f - swingSpeed.x * 5f) * tpf;
-            swingSpeed.z += (-push.x * 1.1f - swing.z * 90f - swingSpeed.z * 5f) * tpf;
-            swing.addLocal(swingSpeed.x * tpf, 0f, swingSpeed.z * tpf);
-            swing.x = FastMath.clamp(swing.x, -0.7f, 0.4f);
-            swing.z = FastMath.clamp(swing.z, -0.8f, 0.8f);
+            swingForward.update(tpf, push.z * 1.1f);
+            swingSideways.update(tpf, -push.x * 1.1f);
         }
-        lantern.setLocalRotation(new Quaternion().fromAngles(swing.x, 0f, swing.z));
+        lantern.setLocalRotation(new Quaternion().fromAngles(FastMath.clamp(swingForward.value(), -0.7f, 0.4f), 0f,
+                FastMath.clamp(swingSideways.value(), -0.8f, 0.8f)));
         float wanted = kart.abilityTime > 0f ? 1.3f * kart.abilityTime / Math.max(0.1f, kart.ability.seconds)
                 : kart.lantern >= 1f ? 1.05f + 0.25f * FastMath.sin(time * 7f) : 0.35f * kart.lantern;
         glow += (wanted - glow) * Math.min(1f, tpf * 8f);

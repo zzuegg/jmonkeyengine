@@ -59,8 +59,7 @@ final class KartView {
     private float roll;
     private float pitch;
     private float drift;
-    private float bounce;
-    private float bounceSpeed;
+    private final Spring bounce = new Spring(260f, 13f);
     private float lastSpeed;
     private float shieldSize;
     private float squash = 1f;
@@ -171,10 +170,10 @@ final class KartView {
                 play("Kart_Cheer", 1e9f);
                 break;
             case LAND:
-                bounceSpeed -= Math.min(1.6f, event.value * 0.12f);
+                bounce.push(-Math.min(1.6f, event.value * 0.12f));
                 break;
             case BOOST:
-                bounceSpeed += 0.3f;
+                bounce.push(0.3f);
                 break;
             default:
                 break;
@@ -220,13 +219,12 @@ final class KartView {
         float push = tpf > 0f ? FastMath.clamp((speed - lastSpeed) / tpf, -40f, 40f) : 0f;
         lastSpeed = speed;
         pitch += (-push * 0.0035f - pitch) * follow * 0.6f;
-        bounceSpeed += (-bounce * 260f - bounceSpeed * 13f) * tpf;
-        bounce += bounceSpeed * tpf;
+        bounce.update(tpf, 0f);
         float shake = race01(kart.index, position) * 0.004f * pace;
 
         float spin = kart.spinTime > 0f
                 ? FastMath.TWO_PI * 2f * (1f - FastMath.pow(1f - kart.spinTime / 1.1f, 0.6f)) : 0f;
-        chassis.setLocalTranslation(0f, Math.max(-0.07f, bounce) + shake, 0f);
+        chassis.setLocalTranslation(0f, Math.max(-0.07f, bounce.value()) + shake, 0f);
         chassis.setLocalRotation(vars.quat1.fromAngles(pitch, -drift + spin, roll));
 
         float target = kart.slowTime > 0f ? 0.55f : kart.chargeTime > 0f ? 1.3f : 1f;
