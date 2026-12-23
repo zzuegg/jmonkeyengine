@@ -45,6 +45,7 @@ import com.jme3.ui.event.UiAction;
 import com.jme3.ui.widget.Button;
 import com.jme3.ui.widget.CheckBox;
 import com.jme3.ui.widget.ColorPicker;
+import com.jme3.ui.widget.DateTimeField;
 import com.jme3.ui.widget.Dropdown;
 import com.jme3.ui.widget.Icon;
 import com.jme3.ui.widget.Label;
@@ -62,6 +63,7 @@ import com.jme3.ui.widget.TextArea;
 import com.jme3.ui.widget.TextField;
 import com.jme3.ui.widget.Tooltip;
 import com.jme3.ui.widget.Window;
+import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -179,7 +181,8 @@ public class TestUiWidgets extends SimpleApplication {
 
         ColorPicker picker = new ColorPicker(new ColorRGBA(0.3f, 0.7f, 0.4f, 1));
         return new UiElement().css("flex-direction: row; gap: 16px; padding: 16px; align-items: start")
-                .add(choices, text, card("Color", picker).css("flex: none"));
+                .add(choices, text, new UiElement().css("gap: 16px")
+                        .add(card("Color", picker), card("Date and time", new DateTimeField(LocalDateTime.now()))));
     }
 
     // --------------------------------------------------------------- lists
