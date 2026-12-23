@@ -18,6 +18,7 @@ import java.util.Queue;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import org.lwjgl.sdl.SDLInit;
 import org.lwjgl.sdl.*;
 import static org.lwjgl.sdl.SDLInit.*;
 import static org.lwjgl.sdl.SDLEvents.*;
@@ -69,9 +70,12 @@ public class SdlJoystickInput implements JoyInput, SdlEventListener {
 
     @Override
     public void initialize() {
-        if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD | SDL_INIT_JOYSTICK | SDL_INIT_HAPTIC | SDL_INIT_EVENTS)) {
-            String err = SDL_GetError();
-            throw new IllegalStateException("SDL_InitSubSystem failed: " + err);
+        // Another window may be closing in its own thread, see LwjglWindow.
+        synchronized (SDLInit.class) {
+            if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD | SDL_INIT_JOYSTICK | SDL_INIT_HAPTIC | SDL_INIT_EVENTS)) {
+                String err = SDL_GetError();
+                throw new IllegalStateException("SDL_InitSubSystem failed: " + err);
+            }
         }
         virtualTriggerThreshold = settings.getJoysticksTriggerToButtonThreshold();
         globalJitterThreshold = settings.getJoysticksAxisJitterThreshold();
@@ -708,16 +712,18 @@ public class SdlJoystickInput implements JoyInput, SdlEventListener {
 
     @Override
     public void destroy() {
-        // Close devices
-        for (SdlJoystick js : joysticks.values()) {
-            stopJoyRumble(js.getJoyId());
-            if (js.gamepad != 0L) SDL_CloseGamepad(js.gamepad);
-            if (js.joystick != 0L) SDL_CloseJoystick(js.joystick);
-        }
-        joysticks.clear();
+        synchronized (SDLInit.class) {
+            // Close devices
+            for (SdlJoystick js : joysticks.values()) {
+                stopJoyRumble(js.getJoyId());
+                if (js.gamepad != 0L) SDL_CloseGamepad(js.gamepad);
+                if (js.joystick != 0L) SDL_CloseJoystick(js.joystick);
+            }
+            joysticks.clear();
 
-        // Quit subsystems
-        SDL_QuitSubSystem(flags);
+            // Quit subsystems
+            SDL_QuitSubSystem(flags);
+        }
 
         initialized = false;
     }
