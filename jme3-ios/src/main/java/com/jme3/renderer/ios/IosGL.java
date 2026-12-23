@@ -37,7 +37,6 @@ import com.jme3.renderer.opengl.GL2;
 import com.jme3.renderer.opengl.GLES_30;
 import com.jme3.renderer.opengl.GLExt;
 import com.jme3.renderer.opengl.GLFbo;
-import com.jme3.util.BufferUtils;
 import java.nio.Buffer;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
@@ -55,7 +54,6 @@ public class IosGL implements GL, GL2, GLES_30, GLExt, GLFbo {
     
     private float[] tmpFloatArray = new float[16];
     private int[] tempArray = new int[16];
-    private final IntBuffer tmpBuff = BufferUtils.createIntBuffer(1);
     private byte[] tempByteArray = new byte[256];
     
     @Override
@@ -1018,10 +1016,12 @@ public class IosGL implements GL, GL2, GLES_30, GLExt, GLFbo {
     // Wrapper to DrawBuffers as there's no DrawBuffer method in GLES
     @Override
     public void glDrawBuffer(int mode) {
-        ((Buffer) tmpBuff).clear();
-        tmpBuff.put(0, mode);
-        tmpBuff.rewind();
-        glDrawBuffers(tmpBuff);
+        // OpenGL ES allows attachment i only at place i of the list. All modes that are no
+        // attachments, such as GL_NONE for framebuffers with only a depth buffer, stand alone.
+        int place = Math.max(mode - GLFbo.GL_COLOR_ATTACHMENT0_EXT, 0);
+        int[] buffers = new int[place + 1]; // filled with GL_NONE, which is 0
+        buffers[place] = mode;
+        GLES.glDrawBuffers(buffers.length, buffers);
     }
 
     @Override
