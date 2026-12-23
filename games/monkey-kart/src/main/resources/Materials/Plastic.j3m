@@ -1,0 +1,8 @@
+Material Plastic : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 0.025 0.026 0.03 1.0
+        Metallic : 0
+        Roughness : .5
+        UseVertexColor : true
+    }
+}

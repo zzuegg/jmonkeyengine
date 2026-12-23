@@ -161,6 +161,44 @@ def lantern():
     m.save()
 
 
+def glowflower():
+    """A flower that throws Jaime into the sky: six petals around a glowing bud."""
+    m = Model("GlowFlower")
+    m.node("GlowFlower")
+    pale, deep = linear("#ffe9a8"), linear("#ff8a3c")
+    for i in range(6):
+        t = i * np.pi / 3
+        far = (np.cos(t) * .62, .50, np.sin(t) * .62)
+
+        def tint(p, n):
+            r = smoothstep(.15, .62, np.hypot(p[:, 0], p[:, 2]))[:, None]
+            return pale * (1 - r) + deep * r
+        m.part("GlowFlower", leaf((np.cos(t) * .06, .30, np.sin(t) * .06), far, .20, .012, .07),
+               tuple(min(0, c) - .26 for c in far), tuple(max(0, c) + .26 for c in far), .013, 700,
+               material("#ffffff", .5, glow=("#ff9a30", .22)), tint)
+    for i in range(4):
+        t = i * np.pi / 2 + .5
+        far = (np.cos(t) * .60, .10, np.sin(t) * .60)
+        m.part("GlowFlower", leaf((0, .05, 0), far, .13, .010, .06), tuple(min(0, c) - .2 for c in far), tuple(max(0, c) + .2 for c in far),
+               .013, 360, material("#3f8f2c", .6))
+    m.part("GlowFlower", cone((0, 0, 0), (0, .32, 0), .055, .07), (-.12, -.03, -.12), (.12, .4, .12), .012, 260, material("#4f9a34", .6))
+    m.part("GlowFlower", ellipsoid((0, .40, 0), (.13, .12, .13)), (-.2, .24, -.2), (.2, .56, .2), .012, 500, material("#ffd46a", .4, glow=("#ffb040", 1.2)))
+    m.save()
+
+
+def wings():
+    """Lantern Wings: two leaves, each turning around its own root. The view opens and flaps them."""
+    m = Model("Wings")
+    m.node("Wings")
+    for s, side in ((1, "L"), (-1, "R")):
+        m.node("Wing" + side, (s * .05, 0, 0), "Wings")
+        for far, width in (((s * .95, .22, -.12), .20), ((s * .66, -.10, -.30), .15)):
+            m.part("Wing" + side, leaf((0, 0, 0), far, width, .008, .05), tuple(min(0, c) - .22 for c in far), tuple(max(0, c) + .22 for c in far),
+                   .012, 700, material("#ffffff", .5, glow=("#ffa030", .30)),
+                   lambda p, n: linear("#ffe27a") * (1 - .6 * smoothstep(.2, .9, np.abs(p[:, 0]))[:, None]))
+    m.save()
+
+
 def crab():
     """The coconut crab: half a coconut for a shell, big claws, eyes on stalks. Its parts are nodes that the game moves."""
     m = Model("Crab")
@@ -235,6 +273,6 @@ def vine():
     m.save()
 
 
-ALL = dict(mango=mango, lantern=lantern, crab=crab, torch=torch, vine=vine)
+ALL = dict(mango=mango, lantern=lantern, crab=crab, torch=torch, vine=vine, glowflower=glowflower, wings=wings)
 for name in sys.argv[1:] or ALL:
     ALL[name]()

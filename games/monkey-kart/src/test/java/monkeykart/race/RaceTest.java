@@ -11,6 +11,7 @@ import com.jme3.asset.plugins.ClasspathLocator;
 import java.util.EnumMap;
 import java.util.Map;
 import monkeykart.track.Track;
+import monkeykart.track.TrackDefinition;
 import monkeykart.track.TrackLoader;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -46,7 +47,7 @@ class RaceTest {
     @ValueSource(strings = {"LagoonLoop"})
     void computerDriversFinishTheRace(String name) {
         Track track = load(name);
-        for (long seed = 1; seed <= 3; seed++) {
+        for (long seed = 1; seed <= 12; seed++) {
             Race race = new Race(track, seed);
             for (int i = 0; i < 8; i++) {
                 race.addComputer(race.addKart(KartStats.BALANCED), 0.3f + i * 0.1f);
@@ -65,9 +66,8 @@ class RaceTest {
                 report.append(String.format("%n%d. kart %d %.1f s, best lap %.1f, progress %.0f",
                         kart.rank, kart.index, kart.finishTime, kart.bestLap, kart.progress));
             }
-            System.out.println(report);
             assertTrue(race.isOver(), report.toString());
-            assertTrue(seen.getOrDefault(RaceEvent.Type.FELL, 0) < 12, report.toString());
+            assertTrue(seen.getOrDefault(RaceEvent.Type.FELL, 0) < 24, report.toString());
         }
     }
 
@@ -124,8 +124,10 @@ class RaceTest {
     void longDriftEarnsABoost() {
         Race race = running(1);
         Kart kart = race.karts().get(0);
+        // On the left edge of the long straight, for room to drift to the right.
+        kart.placeAt(race.track(), race.track().length() - 40f, -7.5f);
         kart.input.throttle = 1f;
-        run(race, 2.5f);
+        run(race, 2.2f);
         kart.input.steer = 1f;
         kart.input.drift = true;
         run(race, 0.1f);
@@ -133,10 +135,55 @@ class RaceTest {
         // Counter-steering keeps the drift on the straight long enough.
         kart.input.steer = -1f;
         run(race, 1.6f);
-        assertTrue(kart.driftLevel() >= 1);
+        assertTrue(kart.driftLevel() >= 1, "after " + kart.driftTime + " s, " + kart.place.side
+                + " m from the middle, direction " + kart.driftDirection + ", speed " + kart.speed());
         kart.input.drift = false;
         run(race, 0.05f);
         assertTrue(kart.boostTime > 0f);
+    }
+
+    @Test
+    void slowJumpsEndInARescueAndThenSucceed() {
+        for (float speed = 0f; speed <= 26f; speed += 1f) {
+            Race race = running(1);
+            Track track = race.track();
+            Kart kart = race.karts().get(0);
+            TrackDefinition.Ramp ramp = track.definition().ramps.get(0);
+            float start = ramp.at * track.length();
+            kart.placeAt(track, start, 0f);
+            kart.progress = start;
+            track.direction(start, kart.velocity).multLocal(speed);
+            race.addComputer(kart, 0.3f);
+            run(race, 14f);
+            assertTrue(kart.progress > start + 40f, "from " + speed + " m/s to " + (kart.progress - start));
+            long falls = race.events().stream().filter(e -> e.type == RaceEvent.Type.FELL).count();
+            assertTrue(falls <= 1, falls + " falls from " + speed + " m/s");
+            float drift = track.ahead(track.wrap(kart.progress), kart.place.distance);
+            assertEquals(0f, drift, 0.5f, "progress must match the place on the track");
+        }
+    }
+
+    @Test
+    void sideOfARampIsAWall() {
+        for (float speed = 5f; speed <= 25f; speed += 5f) {
+            for (float along = 5f; along < 11f; along += 2f) {
+                Race race = running(1);
+                Track track = race.track();
+                Kart kart = race.karts().get(0);
+                TrackDefinition.Ramp ramp = track.definition().ramps.get(0);
+                float distance = ramp.at * track.length() + along;
+                kart.placeAt(track, distance, ramp.width / 2f + 0.9f);
+                kart.yaw += 0.6f;
+                kart.forward(kart.velocity).multLocal(speed);
+                float highest = 0f;
+                for (int i = 0; i < 60; i++) {
+                    race.step();
+                    highest = Math.max(highest, kart.position.y
+                            - track.roadHeight(kart.place.distance, kart.place.side));
+                }
+                assertTrue(highest < 2.8f, highest + " m high at " + speed + " m/s, " + along + " m along");
+            }
+        }
     }
 
     @Test

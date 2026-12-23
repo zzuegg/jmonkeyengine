@@ -1,0 +1,11 @@
+Material RoadMarking : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 0.78 0.77 0.72 1.0
+        Metallic : 0.0
+        Roughness : 0.65
+        UseVertexColor : true
+    }
+    AdditionalRenderState {
+        PolyOffset -1.0 -1.0
+    }
+}

@@ -20,6 +20,7 @@ public final class OrbitCamera {
     private float pitch = .30f;
     private float distance = 5f;
     private float shownDistance = 5f;
+    private float far;                            // extra distance while flying
     private float handled = 9;                    // seconds since the player last turned it
     private final Vector3f focus = new Vector3f();
     private boolean placed;
@@ -49,6 +50,9 @@ public final class OrbitCamera {
 
     public void update(Camera cam, CollisionWorld world, PlayerBody body, Vector3f target, float tpf) {
         handled += tpf;
+        boolean flying = body.getMove() == Move.WINGS;
+        far += ((flying ? 1.3f + body.getVelocity().length() * .06f : 0) - far) * (1 - (float) Math.exp(-2 * tpf));
+        float distance = this.distance + far;
         if (!placed) {
             focus.set(target);
             shownDistance = distance;
@@ -59,13 +63,17 @@ public final class OrbitCamera {
         focus.x += (target.x - focus.x) * k;
         focus.z += (target.z - focus.z) * k;
         float dy = target.y - focus.y;
-        boolean settled = body.isGrounded() || body.getMove() == Move.CLIMB || body.getMove() == Move.SWIM;
+        boolean settled = flying || body.isGrounded() || body.getMove() == Move.CLIMB || body.getMove() == Move.SWIM;
         float slack = settled ? 0 : 1.1f;
         float excess = dy > slack ? dy - slack : dy < -.4f ? dy + .4f : settled ? dy : 0;
         focus.y += excess * (1 - (float) Math.exp((dy < -.4f || !settled ? -9 : -5) * tpf));
 
         float speed = body.horizontalSpeed();
-        if (handled > 1.2f && speed > 1.5f && body.getMove() != Move.CLIMB && body.getMove() != Move.HURT) {
+        if (flying && handled > .8f) {
+            float diff = FastMath.normalize(body.getFacing() - yaw, -FastMath.PI, FastMath.PI);
+            yaw += diff * (1 - (float) Math.exp(-3 * tpf));
+            pitch += (.22f - body.getFlyPitch() * .55f - pitch) * (1 - (float) Math.exp(-2.5f * tpf));
+        } else if (handled > 1.2f && speed > 1.5f && body.getMove() != Move.CLIMB && body.getMove() != Move.HURT) {
             float heading = FastMath.atan2(body.getVelocity().x, body.getVelocity().z);
             float diff = FastMath.normalize(heading - yaw, -FastMath.PI, FastMath.PI);
             // strongest when he runs sideways; running towards the camera does not turn it around
@@ -76,21 +84,25 @@ public final class OrbitCamera {
         float cp = FastMath.cos(pitch);
         back.set(-FastMath.sin(yaw) * cp, FastMath.sin(pitch), -FastMath.cos(yaw) * cp);
         from.set(focus).addLocal(0, HEIGHT, 0);
-        float free = distance;
-        // the centre and four corners, so that the edge of the picture does not cut into walls either
-        for (int i = 0; i < 5; i++) {
-            float side = i == 1 ? CLEARANCE : i == 2 ? -CLEARANCE : 0;
-            float up = i == 3 ? CLEARANCE : i == 4 ? -CLEARANCE : 0;
-            at.set(from).addLocal(back.z * side / Math.max(cp, .2f), up, -back.x * side / Math.max(cp, .2f));
-            if (world.ray(at, back, distance + CLEARANCE, hit)) {
-                free = Math.min(free, hit.distance - CLEARANCE);
-            }
-        }
+        // Looks back along three columns and takes the middle result: a wall blocks at least two of them, while a post
+        // blocks only one and is not worth coming closer for.
+        float left = reach(world, 1, 0, cp, distance);
+        float right = reach(world, -1, 0, cp, distance);
+        float middle = Math.min(reach(world, 0, 0, cp, distance), Math.min(
+                reach(world, 0, 1, cp, distance), reach(world, 0, -1, cp, distance)));
+        float free = Math.max(Math.min(left, right), Math.min(Math.max(left, right), middle));
         free = Math.max(free, .9f);
         shownDistance = free < shownDistance ? free : shownDistance + (free - shownDistance) * (1 - (float) Math.exp(-4 * tpf));
         at.set(back).multLocal(shownDistance).addLocal(from);
         cam.setLocation(at);
         cam.lookAtDirection(back.negate(), Vector3f.UNIT_Y);
+    }
+
+    /** How far back the camera can go from a point beside the focus. */
+    private float reach(CollisionWorld world, int side, int up, float cp, float distance) {
+        float across = side * CLEARANCE / Math.max(cp, .2f);
+        at.set(from).addLocal(back.z * across, up * CLEARANCE, -back.x * across);
+        return world.ray(at, back, distance + CLEARANCE, hit) ? hit.distance - CLEARANCE : distance;
     }
 
     public float getYaw() {

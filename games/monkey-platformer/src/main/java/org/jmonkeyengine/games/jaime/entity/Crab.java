@@ -189,7 +189,7 @@ public final class Crab extends Entity {
 
     private void touch(Session session, PlayerBody player, float distance, float dy) {
         float reach = SIZE + (player.isAttacking() ? .85f : .32f);
-        if (distance > reach || dy < -1.1f || dy > .95f) {
+        if (!session.isPlaying() || distance > reach || dy < -1.1f || dy > .95f) {
             return;
         }
         Vector3f p = player.getPosition();
@@ -205,6 +205,13 @@ public final class Crab extends Entity {
             beat(session);
             velocity.set((position.x - p.x) / len * 9, 8, (position.z - p.z) / len * 9);
         } else if (player.hurt(position)) {
+            set(Mood.TIRED);
+        }
+    }
+
+    @Override
+    public void drummed(Session session, Vector3f from, float radius) {
+        if (mood != Mood.BEATEN && position.distance(from) < radius) {
             set(Mood.TIRED);
         }
     }

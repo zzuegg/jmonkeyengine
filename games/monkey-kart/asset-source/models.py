@@ -292,6 +292,13 @@ def bake_occlusion(objects, distance=0.6, floor=0.25):
 
 def export(directory, name):
     path = os.path.join(directory, name + ".glb")
+    for obj in bpy.data.objects:
+        # The materials multiply by the vertex colour, so every mesh needs one.
+        if obj.type == "MESH" and not obj.data.color_attributes:
+            colours = obj.data.color_attributes.new("Color", "FLOAT_COLOR", "POINT")
+            for item in colours.data:
+                item.color = (1, 1, 1, 1)
+            obj.data.color_attributes.active_color = colours
     bpy.ops.export_scene.gltf(
         filepath=path, export_format="GLB", export_yup=True, export_apply=True,
         export_tangents=False, export_vertex_color="ACTIVE", export_all_vertex_colors=False,
@@ -786,10 +793,69 @@ def shield():
     for i in range(6):
         a = 2 * math.pi * i / 6
         c, s = math.cos(a), math.sin(a)
-        made = leaves([blade((1.35 * c, 1.35 * s, .1), (-.35 * s, .35 * c, 1), (c, s, 0), 1.25, .36, "",
+        made = leaves([blade((1.35 * c, 1.35 * s, .1), (-.35 * s, .35 * c, 1), (c, s, 0), 1.25, .66, "",
                              -.05, 7, -.25)], "LeafLight" if i % 2 else "Leaf")
         parts.append(made)
     join("LeafShield", parts)
+
+
+def chili():
+    path = curve([(0, 0, .30), (0, -.02, .10), (.03, -.02, -.12), (.14, 0, -.32), (.30, 0, -.40)], 8)
+    radii = [.115 * min(1, .55 + 3 * i / len(path)) * (1 - (i / (len(path) - 1)) ** 2.2) + .004
+             for i in range(len(path))]
+    parts = [tube(path, radii, "FeatherRed", 20),
+             tube(curve([(0, 0, .28), (0, 0, .36), (-.05, 0, .47)]), [.045] * 8 + [.03] * 9, "Leaf", 10)]
+    for i in range(5):
+        a = 2 * math.pi * i / 5
+        parts.append(leaves([blade((0, 0, .335), (math.cos(a), math.sin(a), -.35), (0, 0, 1), .13, .045,
+                                   "", .2, 3)], "Leaf"))
+    bake_occlusion([join("Chili", parts)], .3, .5)
+
+
+def drum():
+    """A jungle drum with laced skins and a lightning bolt."""
+    profile = [(.24, -.30), (.30, -.24), (.335, -.10), (.34, 0), (.335, .10), (.30, .24), (.24, .30)]
+    parts = [place(lathe([(r, x) for r, x in profile], "Wood", 36), turn=(0, -90, 0))]
+    for z in (-.30, .30):
+        parts.append(ball(.255, "BananaInside", (0, 0, z), scale=(1, 1, .16), segments=32, rings=10))
+        ring = [(.265 * math.cos(2 * math.pi * i / 36), .265 * math.sin(2 * math.pi * i / 36), z * .93)
+                for i in range(37)]
+        parts.append(tube(ring, .026, "FeatherRed", 10, caps=False))
+    for i in range(12):
+        a, b = 2 * math.pi * i / 12, 2 * math.pi * (i + .5) / 12
+        for c in (a, a + 2 * (b - a)):
+            points = [(.268 * math.cos(c), .268 * math.sin(c), .28),
+                      (.352 * math.cos(b), .352 * math.sin(b), 0)]
+            if c == a:
+                points.append((.268 * math.cos(a + 2 * (b - a)), .268 * math.sin(a + 2 * (b - a)), -.28))
+                parts.append(tube(curve(points, 5), .009, "BananaInside", 6))
+    bolt = [(.02, .19), (-.11, -.01), (-.02, -.01), (-.06, -.19), (.11, .04), (.02, .04), (.09, .19)]
+    v = [(x, -.385 + .25 * x * x, z) for x, z in bolt] + [(x, -.34 + .25 * x * x, z) for x, z in bolt]
+    n = len(bolt)
+    f = [(0, 1, 2, 5), (0, 5, 6), (2, 3, 4), (2, 4, 5)]
+    f += [(i, i + n, (i + 1) % n + n, (i + 1) % n) for i in range(n)]
+    parts.append(mesh_object("bolt", v, f, "Gold", smooth=False))
+    bake_occlusion([join("Drum", parts)], .3, .5)
+
+
+def rhino():
+    """A wooden rhino mask that sits on the nose of a charging kart."""
+    parts = [loft([(-.30, 0, .10, .13, .12, 2.4), (-.18, 0, .13, .20, .17, 2.6), (.05, 0, .19, .22, .20, 2.4),
+                   (.25, 0, .24, .26, .23, 2.4), (.36, 0, .25, .20, .18, 2.2)], "Rock"),
+             tube(curve([(0, -.20, .26), (0, -.30, .42), (0, -.27, .62)], 8),
+                  [.095 * (1 - i / 16.5) + .004 for i in range(17)], "BananaInside", 18),
+             tube(curve([(0, .00, .36), (0, -.04, .44), (0, -.02, .53)], 6),
+                  [.062 * (1 - i / 12.5) + .003 for i in range(13)], "BananaInside", 16)]
+    for s in (-1, 1):
+        parts += [ball(.045, "Eye", (.195 * s, .02, .25), scale=(.6, 1, 1), segments=14, rings=10),
+                  ball(.024, "Pupil", (.218 * s, .005, .252), segments=10, rings=8),
+                  ball(.03, "Pupil", (.085 * s, -.30, .14), scale=(1, .5, 1.2), segments=10, rings=8),
+                  leaves([blade((.17 * s, .27, .40), (.35 * s, .15, 1), (0, -1, 0), .22, .07, "", 0, 4)],
+                         "Rock")]
+        for i in range(3):
+            parts.append(ball(.028, "FeatherRed", ((.10 + .045 * i) * s, .10 + .07 * i, .395 - .02 * i),
+                              segments=10, rings=8))
+    bake_occlusion([join("Rhino", parts)], .3, .5)
 
 
 MODELS = {
@@ -803,6 +869,9 @@ MODELS = {
     "Items/BananaPeel": peel,
     "Items/Coconut": coconut,
     "Items/Parrot": parrot,
+    "Items/Chili": chili,
+    "Items/Drum": drum,
+    "Items/Rhino": rhino,
     "Items/ItemBox": item_box,
     "Items/LeafShield": shield,
 }

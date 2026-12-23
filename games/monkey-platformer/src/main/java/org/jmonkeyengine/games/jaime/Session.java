@@ -4,6 +4,7 @@ import com.jme3.asset.AssetManager;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
+import com.jme3.renderer.Camera;
 import com.jme3.scene.Node;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -13,10 +14,12 @@ import java.util.Set;
 import org.jmonkeyengine.games.jaime.entity.Checkpoint;
 import org.jmonkeyengine.games.jaime.entity.Crab;
 import org.jmonkeyengine.games.jaime.entity.Entity;
+import org.jmonkeyengine.games.jaime.entity.GlowFlower;
 import org.jmonkeyengine.games.jaime.entity.Lantern;
 import org.jmonkeyengine.games.jaime.entity.Mango;
 import org.jmonkeyengine.games.jaime.entity.VineView;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
+import org.jmonkeyengine.games.jaime.player.Ability;
 import org.jmonkeyengine.games.jaime.player.Move;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
 import org.jmonkeyengine.games.jaime.player.PlayerListener;
@@ -24,6 +27,7 @@ import org.jmonkeyengine.games.jaime.player.PlayerView;
 import org.jmonkeyengine.games.jaime.world.CollisionWorld;
 import org.jmonkeyengine.games.jaime.world.Level;
 import org.jmonkeyengine.games.jaime.world.Vine;
+import org.jmonkeyengine.games.jaime.worlds.WorldRules;
 
 /**
  * One visit to a level: Jaime, everything that lives there, and what was collected. The simulation runs in
@@ -35,6 +39,9 @@ public final class Session implements PlayerListener {
     private static final ColorRGBA DUST = new ColorRGBA(.86f, .80f, .68f, .55f);
     private static final ColorRGBA FOAM = new ColorRGBA(.85f, .95f, 1, .8f);
 
+    private static final ColorRGBA FIREFLIES = new ColorRGBA(1, .8f, .3f, 1);
+    private static final float DRUM_RADIUS = 7;
+
     /** What the screen should tell the player. */
     public interface Messages {
         void lantern(String title);
@@ -44,6 +51,7 @@ public final class Session implements PlayerListener {
 
     private final AssetManager assets;
     private final Level level;
+    private final WorldRules rules;
     private final Node scene;
     private final Effects effects;
     private final Sounds sounds;
@@ -70,9 +78,10 @@ public final class Session implements PlayerListener {
     private float pause;
     private boolean cameraReset = true;
 
-    public Session(AssetManager assets, Level level, Sounds sounds, Messages messages) {
+    public Session(AssetManager assets, Level level, WorldRules rules, Camera camera, Sounds sounds, Messages messages) {
         this.assets = assets;
         this.level = level;
+        this.rules = rules;
         this.sounds = sounds;
         this.messages = messages;
         scene = level.getScene();
@@ -81,9 +90,11 @@ public final class Session implements PlayerListener {
         scene.attachChild(sounds.getNode());
         player = new PlayerBody(level.getWorld(), level.getVines(), this);
         player.setSeaLevel(level.getSeaLevel());
+        player.learn(Ability.LANTERN_WINGS);
+        player.learn(Ability.CHEST_DRUM);
         player.place(level.getSpawn(), level.getSpawnYaw());
         previous.set(player.getPosition());
-        view = new PlayerView(assets);
+        view = new PlayerView(assets, camera);
         view.setOnStep(this::footstep);
         scene.attachChild(view.getNode());
         for (Vine vine : level.getVines()) {
@@ -94,15 +105,22 @@ public final class Session implements PlayerListener {
             switch (m.kind()) {
                 case "mango" -> add(new Mango(this, m.position()));
                 case "lantern" -> add(new Lantern(this, m.text("id", "lantern" + number++), m.text("name", "A lost lantern"), m.position()));
+                case "glowflower" -> add(new GlowFlower(this, m.position()));
                 case "crab" -> add(new Crab(this, m.position(), m.number("radius", 3)));
                 case "checkpoint" -> add(new Checkpoint(this, m.position(), m.yaw()));
                 default -> {
+                    Entity special = rules.create(this, m);
+                    if (special != null) {
+                        add(special);
+                    }
                 }
             }
         }
+        rules.start(this);
     }
 
-    private void add(Entity e) {
+    /** Adds something to the level from the next step on. */
+    public void add(Entity e) {
         arriving.add(e);
         scene.attachChild(e.getNode());
     }
@@ -123,6 +141,7 @@ public final class Session implements PlayerListener {
         for (Entity e : entities) {
             e.show(this, alpha, tpf);
         }
+        rules.show(this, alpha, tpf);
         effects.update(tpf);
     }
 
@@ -134,7 +153,11 @@ public final class Session implements PlayerListener {
         arriving.clear();
         previous.set(player.getPosition());
         previousFacing = player.getFacing();
+        if (input.nextMask != 0 && player.getAbility() != null) {
+            changeMask(input.nextMask);
+        }
         level.step(STEP);
+        rules.step(this, STEP);
         player.step(input, cameraYaw, STEP);
         for (Entity e : entities) {
             if (!e.isRemoved()) {
@@ -150,6 +173,12 @@ public final class Session implements PlayerListener {
         } else if (player.getPosition().y < level.getKillHeight()) {
             wakeUp(false);
         }
+    }
+
+    private void changeMask(int by) {
+        List<Ability> known = new ArrayList<>(player.getAbilities());
+        player.wear(known.get(Math.floorMod(known.indexOf(player.getAbility()) + by, known.size())));
+        sounds.play(Sounds.Id.MENU, player.getPosition());
     }
 
     private void resume() {
@@ -178,6 +207,7 @@ public final class Session implements PlayerListener {
 
     public void addMango(Vector3f at) {
         mangoes++;
+        player.addGlow(.12f);
         player.heal(mangoes % 10 == 0 ? 1 : 0);
         mangoChain = mangoChainTime > 0 ? mangoChain + 1 : 0;
         mangoChainTime = .8f;
@@ -256,6 +286,27 @@ public final class Session implements PlayerListener {
                 sounds.play(Sounds.Id.HURT, at);
                 effects.sparks(at.add(0, .7f, 0), 10, 3, new ColorRGBA(1, .5f, .3f, 1));
             }
+            case WINGS_OPEN -> {
+                sounds.play(Sounds.Id.CHECKPOINT, at, .6f, .05f);
+                effects.sparks(at.add(0, .7f, 0), 16, 3, FIREFLIES);
+            }
+            case FLAP -> {
+                view.flap();
+                sounds.play(Sounds.Id.SPIN, at, .8f, .1f);
+                effects.sparks(at.add(0, .6f, 0), 6, 1.5f, FIREFLIES);
+            }
+            case WINGS_CLOSE -> effects.sparks(at.add(0, .7f, 0), 12, 3, FIREFLIES);
+            case DRUM_HIT -> sounds.play(Sounds.Id.BONK, at, .6f, .02f);
+            case DRUM -> {
+                sounds.play(Sounds.Id.POUND_HIT, at, 1.2f, .02f);
+                effects.dust(foot, 24, 2.4f, DUST);
+                effects.ring(at, DRUM_RADIUS, new ColorRGBA(1, .8f, .4f, .9f));
+                effects.ring(at, DRUM_RADIUS * .6f, new ColorRGBA(1, .95f, .8f, .7f));
+                for (Entity e : entities) {
+                    e.drummed(this, at, DRUM_RADIUS);
+                }
+                rules.drummed(this, at, DRUM_RADIUS);
+            }
             case SLEEP -> {
                 sounds.play(Sounds.Id.SLEEP, at);
                 pause = 3;
@@ -268,6 +319,11 @@ public final class Session implements PlayerListener {
         boolean r = cameraReset;
         cameraReset = false;
         return r;
+    }
+
+    /** What the player wants in the current step. */
+    public InputFrame getInput() {
+        return input;
     }
 
     public boolean isJumpHeld() {
@@ -333,6 +389,11 @@ public final class Session implements PlayerListener {
 
     public Set<String> getLanterns() {
         return lanterns;
+    }
+
+    /** True while he can touch things: not asleep and not holding up a lantern. */
+    public boolean isPlaying() {
+        return player.getHealth() > 0 && player.getMove() != Move.CELEBRATE;
     }
 
     public boolean isCelebrating() {

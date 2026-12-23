@@ -12,6 +12,7 @@ import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.ui.Hud;
 import org.jmonkeyengine.games.jaime.world.Level;
 import org.jmonkeyengine.games.jaime.world.Playground;
+import org.jmonkeyengine.games.jaime.worlds.WorldRules;
 import org.jmonkeyengine.games.shared.world.DaylightState;
 import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
 
@@ -62,8 +63,8 @@ public final class GameState extends BaseAppState {
             getStateManager().attach(daylight);
         }
         sounds = new Sounds(assets, app.getAudioRenderer() == null);
-        hud = new Hud(assets, app.getCamera().getWidth(), app.getCamera().getHeight());
-        session = new Session(assets, level, sounds, hud);
+        hud = new Hud(assets);
+        session = new Session(assets, level, WorldRules.of(levelName), app.getCamera(), sounds, hud);
         app.getCamera().setFrustumPerspective(58, (float) app.getCamera().getWidth() / app.getCamera().getHeight(), .1f, 1200);
         controls = new Controls();
     }
@@ -96,6 +97,7 @@ public final class GameState extends BaseAppState {
 
     @Override
     public void update(float tpf) {
+        hud.resize(app.getCamera().getWidth(), app.getCamera().getHeight());
         if (controls.take(Controls.Action.PAUSE)) {
             paused = !paused;
             app.getInputManager().setCursorVisible(paused);

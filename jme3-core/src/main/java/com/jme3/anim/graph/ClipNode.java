@@ -173,6 +173,11 @@ public class ClipNode extends PoseNode {
     }
 
     @Override
+    protected boolean canUpdateInParallel() {
+        return getClass() == ClipNode.class;
+    }
+
+    @Override
     protected void collectClips(Set<String> store) {
         store.add(clipName);
     }

@@ -66,6 +66,7 @@ public final class Playground {
             marker(new Node("Mango"), "mango", 15 + FastMath.cos(i * FastMath.TWO_PI / 8) * 1.4f, 4.8f,
                     14 + FastMath.sin(i * FastMath.TWO_PI / 8) * 1.4f);
         }
+        marker(new Node("Glow flower"), "glowflower", -14, 0, -4);
         Node lantern = marker(new Node("Lantern"), "lantern", -4, 8.4f, -20);
         lantern.setUserData("id", "vine");
         lantern.setUserData("name", "Up the vine");

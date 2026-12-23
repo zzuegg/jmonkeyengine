@@ -195,7 +195,7 @@ scratch = keys((0, stand), (.4, dict(stand, aRs=128, aRo=52, aRe=128, aRt=40, fR
                (1.9, stand))
 
 # --- seated in a kart -------------------------------------------------------------------------------
-_seat = both(air=1, hy=-.24, hp=-10, sp=8, np=2, lSz=.265, lSy=.115, lSp=-28, lSx=.0, lSk=14, aSs=58, aSo=4, aSe=34, aSt=22, fS=.85, tp=-34, tc=-6, brow=.4, low=.15)
+_seat = both(drive=1, air=1, hy=-.24, hp=-10, sp=8, np=2, lSz=.265, lSy=.115, lSp=-28, lSx=.0, lSk=14, aSs=58, aSo=4, aSe=34, aSt=22, fS=.85, tp=-34, tc=-6, brow=.4, low=.15)
 
 
 def seated(**kw):
