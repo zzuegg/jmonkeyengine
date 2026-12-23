@@ -163,8 +163,10 @@ public class OceanWaveTextures {
         if (!(foamAmount >= 0f)) {
             throw new IllegalArgumentException("foamAmount cannot be negative: " + foamAmount);
         }
-        this.foamAmount = foamAmount;
-        foamThresholds = null;
+        if (foamAmount != this.foamAmount) {
+            this.foamAmount = foamAmount;
+            foamThresholds = null;
+        }
     }
 
     /**
@@ -183,8 +185,10 @@ public class OceanWaveTextures {
         if (!(seconds > 0f)) {
             throw new IllegalArgumentException("The lifetime must be positive: " + seconds);
         }
-        foamLifetime = seconds;
-        foamThresholds = null;
+        if (seconds != foamLifetime) {
+            foamLifetime = seconds;
+            foamThresholds = null;
+        }
     }
 
     /**

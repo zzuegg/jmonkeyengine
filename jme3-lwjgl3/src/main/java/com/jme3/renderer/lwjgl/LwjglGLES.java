@@ -864,7 +864,8 @@ public class LwjglGLES extends LwjglRender implements GL, GL2, GLES_30, GLExt, G
 
     @Override
     public void glDrawBuffer(int mode) {
-        int nBuffers = (mode - GLFbo.GL_COLOR_ATTACHMENT0_EXT) + 1;
+        // GL_NONE is for framebuffers that have only a depth buffer.
+        int nBuffers = mode == GL.GL_NONE ? 1 : (mode - GLFbo.GL_COLOR_ATTACHMENT0_EXT) + 1;
         if (nBuffers <= 0 || nBuffers > 16) {
             throw new IllegalArgumentException("Draw buffer outside range: " + Integer.toHexString(mode));
         }
