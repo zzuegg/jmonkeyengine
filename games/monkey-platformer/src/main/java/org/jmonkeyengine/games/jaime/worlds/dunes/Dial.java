@@ -31,8 +31,9 @@ final class Dial extends Entity {
         at = m.position();
         sight = sight(m);
         this.course = course;
-        plate = Props.dial(session.getAssets());
-        node.attachChild(plate);
+        Node model = rules.getProps().load("Dial");
+        plate = (Node) model.getChild("Plate");
+        node.attachChild(model);
         node.setLocalTranslation(at);
     }
 

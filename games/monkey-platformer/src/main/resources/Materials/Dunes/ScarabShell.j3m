@@ -1,0 +1,7 @@
+Material ScarabShell : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.02 0.30 0.32 1.0
+        Metallic : 0.75
+        Roughness : 0.24
+    }
+}

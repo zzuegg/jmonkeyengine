@@ -37,6 +37,9 @@ final class MirrorScarab extends Entity {
     private float tipped = -1;
     private final Node model;
     private final Spatial beam;
+    private final Spatial[] legs = new Spatial[6];
+    private final Spatial mirror;
+    private float time;
     private final Quaternion q = new Quaternion();
 
     MirrorScarab(DunesRules rules, Session session, Level.Marker m) {
@@ -46,8 +49,12 @@ final class MirrorScarab extends Entity {
         position = home.clone();
         previous.set(home);
         facing = m.yaw();
-        model = Props.scarab(session.getAssets());
-        beam = Props.beam(session.getAssets(), START, BEAM, HALF_WIDTH);
+        model = rules.getProps().load("MirrorScarab");
+        beam = rules.getProps().beam(START, BEAM, HALF_WIDTH);
+        for (int i = 0; i < legs.length; i++) {
+            legs[i] = model.getChild("Leg" + i);
+        }
+        mirror = model.getChild("Mirror");
         node.attachChild(model);
         node.attachChild(beam);
     }
@@ -192,5 +199,14 @@ final class MirrorScarab extends Entity {
         model.setLocalRotation(q.fromAngles(0, 0, roll));
         float hop = tipped >= 0 ? Math.max(0, FastMath.sin(Math.min(1, tipped / .45f) * FastMath.PI)) * 1.1f + Math.min(1, tipped / .35f) * .7f : 0;
         model.setLocalTranslation(0, hop - drowsy * .12f, 0);
+        time += tpf;
+        for (int i = 0; i < legs.length; i++) {
+            // three legs on the ground at any time; on its back they all kick
+            float phase = i % 2 == i / 2 % 2 ? 0 : FastMath.PI;
+            float swing = tipped >= 0 ? FastMath.sin(time * 25 + i) * .6f : FastMath.sin(walked * 9 + phase) * .35f;
+            legs[i].setLocalRotation(q.fromAngles(0, (i % 2 == 0 ? 0 : FastMath.PI) + swing, 0));
+        }
+        // the mirror stands up to catch the sun, and folds down while it sleeps
+        mirror.setLocalRotation(q.fromAngles(FastMath.interpolateLinear(drowsy, -.65f, -1.45f), 0, 0));
     }
 }

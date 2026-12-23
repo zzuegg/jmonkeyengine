@@ -1,0 +1,6 @@
+Material Lapis : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.02 0.09 0.36 1.0
+        Roughness : 0.22
+    }
+}

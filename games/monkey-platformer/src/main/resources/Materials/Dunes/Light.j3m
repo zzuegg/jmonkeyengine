@@ -1,0 +1,5 @@
+Material Lake Of Light : MatDefs/Dunes/LakeOfLight.j3md {
+    MaterialParameters {
+        CloudNoise : Repeat Textures/Nature/CloudNoise.png
+    }
+}

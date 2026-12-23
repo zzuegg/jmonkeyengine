@@ -19,17 +19,20 @@ final class Hourglass extends Entity {
     private final float to;
     private final float seconds;
     private final Node glass;
+    private final Vector3f sight;
     private final Quaternion q = new Quaternion();
     private float turned = 9;
 
-    Hourglass(Session session, Level.Marker m, Course course) {
+    Hourglass(DunesRules rules, Level.Marker m, Course course) {
         at = m.position();
         this.course = course;
         from = m.number("from", 0);
         to = m.number("to", 1);
         seconds = m.number("seconds", 10);
-        glass = Props.hourglass(session.getAssets());
-        node.attachChild(glass);
+        sight = Dial.sight(m);
+        Node model = rules.getProps().load("Hourglass");
+        glass = (Node) model.getChild("Turning");
+        node.attachChild(model);
         node.setLocalTranslation(at);
     }
 
@@ -40,6 +43,9 @@ final class Hourglass extends Entity {
         boolean near = player.getPosition().distance(at) < 1.7f;
         if (turned > .8f && near && (player.isAttacking() || session.getInput().interact)) {
             turn(session);
+        }
+        if (sight != null && course.isRunning() && turned < seconds * .5f && player.getPosition().distance(at) < 12) {
+            session.keepInView(sight);
         }
     }
 

@@ -1,6 +1,7 @@
 package org.jmonkeyengine.games.jaime.worlds.dunes;
 
 import com.jme3.asset.AssetManager;
+import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
@@ -178,7 +179,11 @@ final class DunesPlayground {
     private Geometry shape(com.jme3.scene.Mesh mesh, ColorRGBA color) {
         Geometry g = new Geometry("Block", mesh);
         if (assets != null) {
-            g.setMaterial(Props.shape(assets, mesh, color, 0, .9f, 0, 0, 0).getMaterial());
+            Material m = new Material(assets, "Common/MatDefs/Light/PBRLighting.j3md");
+            m.setColor("BaseColor", color);
+            m.setFloat("Metallic", 0);
+            m.setFloat("Roughness", .9f);
+            g.setMaterial(m);
             g.setShadowMode(ShadowMode.CastAndReceive);
         }
         return g;

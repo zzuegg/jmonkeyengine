@@ -113,6 +113,24 @@ final class ShadowScreen {
         return after.subtractLocal(place(x(rider), y(rider), 0));
     }
 
+    /** True if the shadow of something that moves could touch the frame. */
+    boolean mayBeReached(Caster caster) {
+        for (Vector3f[] part : caster.getParts()) {
+            for (Vector3f corner : part) {
+                Vector3f p = corner.add(caster.getOffset());
+                if (height(p) > 0 && project(p) && frame.depth(x(p), y(p)) > -1) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** True if these are the shadows that he stands on. */
+    boolean isSolid(CollisionMesh ground) {
+        return ground == solid;
+    }
+
     /** Nothing moves in this step. */
     void rest() {
         solid.getVelocity().set(0, 0, 0);

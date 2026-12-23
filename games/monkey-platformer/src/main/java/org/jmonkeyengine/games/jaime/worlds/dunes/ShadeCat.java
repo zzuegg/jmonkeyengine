@@ -4,6 +4,7 @@ import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Node;
+import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.Sounds;
@@ -50,8 +51,13 @@ final class ShadeCat extends Entity {
         if (group != null) {
             session.getQuests().add(group, false);
         }
-        view = new CatView(session.getAssets());
+        view = new CatView(rules.getProps());
         node.attachChild(view.getNode());
+        if (cushion != null) {
+            Node bed = rules.getProps().load("Cushion");
+            bed.setLocalTranslation(cushion);
+            session.getScene().attachChild(bed);
+        }
         node.setCullHint(Spatial.CullHint.Always);
     }
 

@@ -2,9 +2,11 @@ package org.jmonkeyengine.games.jaime.worlds.dunes;
 
 import com.jme3.asset.AssetManager;
 import com.jme3.light.DirectionalLight;
+import com.jme3.light.PointLight;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
+import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.scene.Node;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -15,10 +17,13 @@ import java.util.Set;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.Sounds;
 import org.jmonkeyengine.games.jaime.entity.Entity;
+import org.jmonkeyengine.games.jaime.entity.HookView;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
+import org.jmonkeyengine.games.jaime.world.Hook;
 import org.jmonkeyengine.games.jaime.world.Level;
 import org.jmonkeyengine.games.jaime.worlds.WorldRules;
+import org.jmonkeyengine.games.shared.world.DaylightState;
 
 /**
  * Shifting Dunes, where shadows are solid. Sun and lamps can be turned, and what they throw on a lake of light or on a
@@ -27,16 +32,20 @@ import org.jmonkeyengine.games.jaime.worlds.WorldRules;
  * <p>Markers of this world:
  * <ul>
  * <li>caster: its geometries throw solid shadows. "light" is the lamp it belongs to, "sun" if missing. With "period" and
- * "circle", or "period" and a way "x", "y", "z", it flies like a {@link Kite}; such a one needs "collide" = false
+ * "circle", or "period" and a way "x", "y", "z", it flies like a {@link Kite}; such a one needs "collide" = false, and a
+ * "hook" is the reach of a hook at the end of its rope
  * <li>screen: where shadows become solid, "width" by "height" around the marker, facing its +Z; "rise", "sink", "light".
  * One that faces up is a lake that swallows whoever steps off the shadow
- * <li>lamp: "id", and a rail "x", "y", "z"
+ * <li>lamp: "id", a rail "x", "y", "z", and the "radius" of its light
  * <li>dial: turns "light" by hand; the camera then shows the place "lookX", "lookY", "lookZ" away from it
  * <li>hourglass: lets "light" travel "from" one place "to" another and back, "seconds" each way
  * <li>eye: "group", "wants" shade or light. A gate or a lantern of the group opens when all eyes are content
  * <li>gate: "group", "height"
  * <li>cat: with a "group", it has to be led to a cushion that is "x", "y", "z" away from it
  * <li>scarab: walks "x", "z" and back
+ * <li>captive: Kiki in her cage, which opens with its "group"
+ * <li>sandsea: moving dunes, "width" by "depth"; glider: starts a race there against the sun, "seconds", "group"; buoy: a
+ * gate of the race, "order"
  * </ul>
  */
 public final class DunesRules extends WorldRules {
@@ -44,6 +53,14 @@ public final class DunesRules extends WorldRules {
     static final String SUN = "sun";
     private static final ColorRGBA SAND = new ColorRGBA(1, .86f, .5f, .8f);
     private static final float SAFE_AFTER = .25f;
+    /** How dark ordinary shadows are, of 1. They are paler than elsewhere, so that the solid ones stand out. */
+    private static final float PALE = .62f;
+    private static final ColorRGBA NOON = new ColorRGBA(4.9f, 4.3f, 3.4f, 1);
+    private static final ColorRGBA AFTERNOON = new ColorRGBA(4.8f, 3.5f, 2.1f, 1);
+    private static final ColorRGBA EVENING = new ColorRGBA(4.3f, 1.9f, .80f, 1);
+    private static final ColorRGBA[] ZENITH = {new ColorRGBA(.05f, .20f, .56f, 1), new ColorRGBA(.07f, .17f, .48f, 1), new ColorRGBA(.07f, .06f, .26f, 1)};
+    private static final ColorRGBA[] HORIZON = {new ColorRGBA(.72f, .66f, .58f, 1), new ColorRGBA(.86f, .60f, .40f, 1), new ColorRGBA(.95f, .36f, .22f, 1)};
+    private static final ColorRGBA LAMPLIGHT = new ColorRGBA(26, 14.5f, 5.5f, 1);
 
     private final boolean test;
     private final Map<String, Course> courses = new HashMap<>();
@@ -56,10 +73,19 @@ public final class DunesRules extends WorldRules {
     private final Set<Light> windy = new HashSet<>();        // lights whose casters move by themselves
     private final Set<String> open = new HashSet<>();
     private final Map<ShadowScreen, Integer> seen = new HashMap<>();
+    private final Set<ShadowScreen> blown = new HashSet<>();  // screens with a moving shadow in the last step
+    private final Map<String, PointLight> lampLights = new HashMap<>();
+    private final Map<String, Node> lampModels = new HashMap<>();
+    private Props props;
+    private DaylightState daylight;
+    private SandSea sea;
+    private Vector3f seaCenter;
+    private Regatta regatta;
     private final Vector3f safe = new Vector3f();
     private float safeYaw;
     private float standing;
     private boolean sinking;
+    private float sunk;
     private Dial held;
     private DirectionalLight sunlight;
     private final Vector3f shownBefore = new Vector3f();
@@ -76,6 +102,39 @@ public final class DunesRules extends WorldRules {
         return test ? DunesPlayground.build(assets) : null;
     }
 
+    @Override
+    public void light(DaylightState daylight) {
+        this.daylight = daylight;
+        daylight.setClouds(new ColorRGBA(1.1f, .98f, .86f, 1), new ColorRGBA(.62f, .52f, .60f, 1), .30f);
+        shine(getCourse(SUN).getLight().get());
+    }
+
+    /** Sun and sky go from a white noon to a red dusk, and the lakes of light go with them. */
+    private void shine(Vector3f direction) {
+        float low = FastMath.clamp((.87f + direction.y) / .6f, 0, 1);      // 0 at noon, 1 at dusk
+        ColorRGBA light = mix(NOON, AFTERNOON, EVENING, low);
+        daylight.setSun(direction, light);
+        daylight.setSkyColors(mix(ZENITH[0], ZENITH[1], ZENITH[2], low), mix(HORIZON[0], HORIZON[1], HORIZON[2], low), new ColorRGBA(.62f, .40f, .22f, 1));
+        if (daylight.getShadows() != null) {
+            daylight.getShadows().getRenderer().setShadowIntensity(PALE);
+        }
+        ColorRGBA tint = mix(new ColorRGBA(1, 1, 1, 1), new ColorRGBA(1, .90f, .80f, 1), new ColorRGBA(1, .70f, .52f, 1), low);
+        if (props != null) {
+            props.material("Light").setColor("Tint", tint);
+            props.material("Plaster").setColor("Tint", tint);
+        }
+    }
+
+    private static ColorRGBA mix(ColorRGBA a, ColorRGBA b, ColorRGBA c, float t) {
+        ColorRGBA out = new ColorRGBA();
+        return t < .5f ? out.interpolateLocal(a, b, t * 2) : out.interpolateLocal(b, c, t * 2 - 1);
+    }
+
+    @Override
+    public boolean isRiding(Session session) {
+        return regatta != null && regatta.isRidden();
+    }
+
     private void findLamps(Session session) {
         if (courses.size() > 1) {
             return;
@@ -89,6 +148,9 @@ public final class DunesRules extends WorldRules {
 
     @Override
     public Entity create(Session session, Level.Marker m) {
+        if (props == null) {
+            props = new Props(session.getAssets());
+        }
         findLamps(session);
         String light = m.text("light", SUN);
         switch (m.kind()) {
@@ -96,7 +158,13 @@ public final class DunesRules extends WorldRules {
                 Caster caster = new Caster(m.node());
                 getCasters(light).add(caster);
                 if (Kite.isOne(m)) {
-                    kites.add(new Kite(m, caster));
+                    Kite kite = new Kite(m, caster);
+                    kites.add(kite);
+                    if (m.number("hook", 0) > 0) {
+                        Hook hook = kite.addHook(m.number("hook", 0));
+                        session.getLevel().getHooks().add(hook);
+                        session.add(new HookView(session, hook));
+                    }
                     windy.add(getCourse(light).getLight());
                 }
             }
@@ -113,7 +181,7 @@ public final class DunesRules extends WorldRules {
                 return new Dial(this, session, m, courses.get(light));
             }
             case "hourglass" -> {
-                return new Hourglass(session, m, courses.get(light));
+                return new Hourglass(this, m, courses.get(light));
             }
             case "cat" -> {
                 return new ShadeCat(this, session, m);
@@ -123,6 +191,20 @@ public final class DunesRules extends WorldRules {
                 scarabs.add(scarab);
                 return scarab;
             }
+            case "captive" -> {
+                return new Captive(this, session, m);
+            }
+            case "glider" -> {
+                for (Level.Marker s : session.getLevel().getMarkers()) {
+                    if (s.kind().equals("sandsea")) {
+                        seaCenter = s.position();
+                        sea = new SandSea(s);
+                    }
+                }
+                session.getScene().attachChild(sea.build(props.material("Ground")));
+                regatta = new Regatta(this, session, m, sea);
+                return regatta;
+            }
             default -> {
             }
         }
@@ -131,6 +213,9 @@ public final class DunesRules extends WorldRules {
 
     @Override
     public void start(Session session) {
+        if (props == null) {
+            props = new Props(session.getAssets());
+        }
         findLamps(session);
         for (Level.Marker m : session.getLevel().getMarkers()) {
             if (m.kind().equals("screen")) {
@@ -138,9 +223,11 @@ public final class DunesRules extends WorldRules {
                 ShadowScreen screen = new ShadowScreen(m.position(), m.rotation(), m.number("width", 10), m.number("height", 10),
                         m.number("rise", 0), m.number("sink", .6f), courses.get(light).getLight(), getCasters(light), session.getLevel().getWorld());
                 screens.add(screen);
-                ShadowView view = new ShadowView(session.getAssets(), screen);
+                ShadowView view = new ShadowView(props, screen);
                 views.add(view);
-                session.getScene().attachChild(view.getGeometry());
+                session.getScene().attachChild(view.getNode());
+            } else if (m.kind().equals("lamp")) {
+                addLamp(session, m);
             }
         }
         for (var light : session.getScene().getLocalLightList()) {
@@ -152,6 +239,17 @@ public final class DunesRules extends WorldRules {
         shownNow.set(getCourse(SUN).getLight().get());
         safe.set(session.getPlayer().getPosition());
         refresh(session, Session.STEP);
+    }
+
+    private void addLamp(Session session, Level.Marker m) {
+        String id = m.text("id", "lamp");
+        PointLight light = new PointLight(m.position(), LAMPLIGHT, m.number("radius", 26));
+        Node model = props.load("Lamp");
+        model.setShadowMode(RenderQueue.ShadowMode.Off);
+        session.getScene().addLight(light);
+        session.getScene().attachChild(model);
+        lampLights.put(id, light);
+        lampModels.put(id, model);
     }
 
     @Override
@@ -169,6 +267,10 @@ public final class DunesRules extends WorldRules {
         shownNow.set(getCourse(SUN).getLight().get());
         refresh(session, dt);
         watchEyes(session);
+        if (sea != null) {
+            sea.step(dt);
+            regatta.sail(session, dt);
+        }
         rescue(session, dt);
     }
 
@@ -181,7 +283,20 @@ public final class DunesRules extends WorldRules {
         }
         for (ShadowScreen screen : screens) {
             int version = screen.getLight().getVersion();
-            boolean changed = !Integer.valueOf(version).equals(seen.put(screen, version)) || windy.contains(screen.getLight());
+            boolean changed = !Integer.valueOf(version).equals(seen.put(screen, version));
+            if (windy.contains(screen.getLight())) {
+                boolean reached = false;
+                for (Kite k : kites) {
+                    reached |= getCasters(SUN).contains(k.getCaster()) == (screen.getLight() == getCourse(SUN).getLight())
+                            && screen.mayBeReached(k.getCaster());
+                }
+                changed |= reached || blown.contains(screen);  // once more after it left, to take the shadow away
+                if (reached) {
+                    blown.add(screen);
+                } else {
+                    blown.remove(screen);
+                }
+            }
             if (spotsMoved && screen.getLight() == getCourse(SUN).getLight()) {
                 screen.getSpots().clear();
                 for (MirrorScarab s : scarabs) {
@@ -223,27 +338,35 @@ public final class DunesRules extends WorldRules {
                 lake = s;
             }
         }
-        if (lake == null) {
+        if (regatta != null && regatta.isRidden()) {
+            return;
+        }
+        float deep = lake == null ? 0 : -lake.height(p);
+        if (lake == null && sea != null && sea.depth(p.x, p.z) > 0 && p.y < sea.height(p.x, p.z) + .1f) {
+            deep = Math.max(.13f, sea.height(p.x, p.z) - p.y);
+        }
+        if (lake == null && deep == 0) {
             sinking = false;
             standing = player.isGrounded() && session.isPlaying() && held == null ? standing + dt : 0;
-            if (standing > SAFE_AFTER && !onShadow(p)) {
+            if (standing > SAFE_AFTER && !onShadow(player, p)) {
                 safe.set(p);
                 safeYaw = player.getFacing();
             }
             return;
         }
-        float deep = -lake.height(p);
-        if (deep < .12f || player.isGrounded()) {
+        if (deep < .12f) {
             return;
         }
         if (!sinking) {
+            sunk = 0;
             sinking = true;
             session.getSounds().play(Sounds.Id.SPLASH, p, .5f, .05f);
             session.getEffects().dust(p.add(0, .2f, 0), 14, 1.8f, SAND);
         }
         Vector3f v = player.getVelocity();
         v.set(v.x * .86f, -2.6f, v.z * .86f);
-        if (deep > 1.3f) {
+        sunk += dt;
+        if (deep > 1.3f || sunk > .7f) {
             sinking = false;
             player.place(safe, safeYaw);
             session.getEffects().dust(safe.add(0, .3f, 0), 16, 1.8f, SAND);
@@ -251,33 +374,53 @@ public final class DunesRules extends WorldRules {
     }
 
     /** Solid shadows come and go, so they are no place to wake up on. */
-    private boolean onShadow(Vector3f p) {
+    private boolean onShadow(PlayerBody player, Vector3f p) {
         for (ShadowScreen s : screens) {
-            float h = s.height(p);
-            if (s.isInFrame(p) && h > -1 && h < s.getRise() + .5f) {
+            if (s.isSolid(player.getGround())) {
                 return true;
             }
         }
-        return false;
+        return regatta != null && sea.depth(p.x, p.z) > -1;
     }
 
     @Override
     public void show(Session session, float alpha, float tpf) {
         views.forEach(ShadowView::update);
         kites.forEach(k -> k.show(alpha));
-        if (sunlight != null) {
-            sunlight.setDirection(new Vector3f().interpolateLocal(shownBefore, shownNow, alpha).normalizeLocal());
+        Vector3f direction = new Vector3f().interpolateLocal(shownBefore, shownNow, alpha).normalizeLocal();
+        if (daylight != null) {
+            shine(direction);
+        } else if (sunlight != null) {
+            sunlight.setDirection(direction);
+        }
+        lampLights.forEach((id, light) -> {
+            Vector3f at = getCourse(id).getLight().get();
+            light.setPosition(at);
+            lampModels.get(id).setLocalTranslation(at);
+        });
+        if (sea != null) {
+            sea.show((1 - alpha) * Session.STEP);
         }
     }
 
     /**
      * Script words: "turn 0.6" holds the nearest dial and turns it there; "await 0.6" waits for the light to get there;
-     * "place x y z" puts him somewhere.
+     * "place x y z" puts him somewhere; "race" sails the glider through all gates.
      */
     @Override
     public boolean follow(Session session, String[] words, InputFrame in) {
-        float to = Float.parseFloat(words[1]);
+        float to = words.length > 1 ? Float.parseFloat(words[1]) : 0;
         switch (words[0]) {
+            case "race" -> {                                   // the whole race, from the shore to the last gate
+                if (regatta.isDone(session)) {
+                    return true;
+                }
+                if (regatta.isRidden()) {
+                    Vector3f way = regatta.getNextGate().subtract(regatta.getPosition());
+                    in.moveX = FastMath.clamp(-3 * FastMath.normalize(FastMath.atan2(way.x, way.z) - regatta.getYaw(), -FastMath.PI, FastMath.PI), -1, 1);
+                }
+                return false;
+            }
             case "place" -> {
                 session.getPlayer().place(new Vector3f(to, Float.parseFloat(words[2]), Float.parseFloat(words[3])), 0);
                 return true;
@@ -306,6 +449,14 @@ public final class DunesRules extends WorldRules {
     }
 
     // --- for the things of this world ------------------------------------------------------------------
+
+    Props getProps() {
+        return props;
+    }
+
+    Vector3f getSeaCenter() {
+        return seaCenter;
+    }
 
     Course getCourse(String light) {
         return courses.get(light);

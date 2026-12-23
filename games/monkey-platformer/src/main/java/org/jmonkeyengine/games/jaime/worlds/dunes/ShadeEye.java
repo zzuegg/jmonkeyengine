@@ -31,7 +31,7 @@ final class ShadeEye extends Entity {
         at = m.position();
         group = m.text("group", "eyes");
         wantsLight = m.text("wants", "shade").equals("light");
-        Node model = Props.eye(session.getAssets(), wantsLight);
+        Node model = rules.getProps().load(wantsLight ? "SunEye" : "NightEye");
         lid = (Node) model.getChild("Lid");
         node.attachChild(model);
         node.setLocalTranslation(at);

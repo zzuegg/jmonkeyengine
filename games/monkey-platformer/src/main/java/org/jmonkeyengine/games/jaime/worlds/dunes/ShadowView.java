@@ -1,47 +1,86 @@
 package org.jmonkeyengine.games.jaime.worlds.dunes;
 
-import com.jme3.asset.AssetManager;
 import com.jme3.material.Material;
-import com.jme3.material.RenderState;
-import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
+import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.VertexBuffer;
 import com.jme3.util.BufferUtils;
 import java.nio.FloatBuffer;
 
-/** Shows the solid shadows of one screen, with a glowing rim. */
+/**
+ * Shows the solid shadows of one screen: a piece of night whose outline glows like the last light of dusk, so that
+ * nobody takes it for an ordinary shadow. See MatDefs/Dunes/SolidShadow for what the texture coordinates mean.
+ */
 final class ShadowView {
 
-    private static final ColorRGBA NIGHT = new ColorRGBA(.02f, .012f, .075f, 1);
-    private static final ColorRGBA SIDE = new ColorRGBA(.05f, .03f, .17f, 1);
-    private static final ColorRGBA RIM = new ColorRGBA(.55f, .38f, 1.2f, 1);
     private static final float LIFT = .02f;
-    private static final float RIM_WIDTH = .16f;
+    private static final float RIM_WIDTH = .55f;
+    private static final float GLOW_WIDTH = .8f;
+    private static final float TOP = 0;
+    private static final float SIDE = 1;
+    private static final float GLOW = 2;
 
     private final ShadowScreen screen;
-    private final Mesh mesh = new Mesh();
-    private final Geometry geometry = new Geometry("Solid shadow", mesh);
-    private FloatBuffer positions = BufferUtils.createFloatBuffer(0);
-    private FloatBuffer colors = BufferUtils.createFloatBuffer(0);
+    private final Node node = new Node("Solid shadows");
+    private final Layer body;
+    private final Layer glow;
     private int shown = -1;
 
-    ShadowView(AssetManager assets, ShadowScreen screen) {
-        this.screen = screen;
-        Material m = new Material(assets, "Common/MatDefs/Misc/Unshaded.j3md");
-        m.setBoolean("VertexColor", true);
-        m.getAdditionalRenderState().setBlendMode(RenderState.BlendMode.Alpha);
-        geometry.setMaterial(m);
-        geometry.setQueueBucket(RenderQueue.Bucket.Transparent);
-        geometry.setShadowMode(RenderQueue.ShadowMode.Off);
-        geometry.setCullHint(Spatial.CullHint.Never);
+    /** A mesh that is written anew whenever the shadows change. */
+    private static final class Layer {
+        final Mesh mesh = new Mesh();
+        final Geometry geometry;
+        FloatBuffer positions = BufferUtils.createFloatBuffer(0);
+        FloatBuffer kinds = BufferUtils.createFloatBuffer(0);
+
+        Layer(String name, Material material, RenderQueue.Bucket bucket) {
+            geometry = new Geometry(name, mesh);
+            geometry.setMaterial(material);
+            geometry.setQueueBucket(bucket);
+            geometry.setShadowMode(RenderQueue.ShadowMode.Off);
+            geometry.setCullHint(Spatial.CullHint.Always);
+        }
+
+        void begin(int triangles) {
+            if (positions.capacity() < triangles * 9) {
+                positions = BufferUtils.createFloatBuffer(triangles * 18);
+                kinds = BufferUtils.createFloatBuffer(triangles * 12);
+                mesh.clearBuffer(VertexBuffer.Type.Position);
+                mesh.clearBuffer(VertexBuffer.Type.TexCoord);
+            }
+            positions.clear();
+            kinds.clear();
+        }
+
+        void end() {
+            positions.flip();
+            kinds.flip();
+            geometry.setCullHint(positions.limit() == 0 ? Spatial.CullHint.Always : Spatial.CullHint.Inherit);
+            if (positions.limit() == 0) {
+                return;
+            }
+            mesh.setBuffer(VertexBuffer.Type.Position, 3, positions);
+            mesh.setBuffer(VertexBuffer.Type.TexCoord, 2, kinds);
+            mesh.updateCounts();
+            mesh.updateBound();
+            geometry.updateModelBound();
+        }
     }
 
-    Geometry getGeometry() {
-        return geometry;
+    ShadowView(Props props, ShadowScreen screen) {
+        this.screen = screen;
+        body = new Layer("Night", props.material("SolidShadow"), RenderQueue.Bucket.Opaque);
+        glow = new Layer("Afterglow", props.material("Afterglow"), RenderQueue.Bucket.Transparent);
+        node.attachChild(body.geometry);
+        node.attachChild(glow.geometry);
+    }
+
+    Node getNode() {
+        return node;
     }
 
     void update() {
@@ -53,25 +92,17 @@ final class ShadowView {
         for (Shape s : screen.getPieces()) {
             triangles += s.size() - 2;
         }
-        if (positions.capacity() < triangles * 9) {
-            positions = BufferUtils.createFloatBuffer(triangles * 18);
-            colors = BufferUtils.createFloatBuffer(triangles * 24);
-            mesh.clearBuffer(VertexBuffer.Type.Position);
-            mesh.clearBuffer(VertexBuffer.Type.Color);
-        }
-        positions.clear();
-        colors.clear();
+        body.begin(triangles);
+        glow.begin(screen.getEdges().size() * 2);
         float top = screen.getRise() + LIFT;
         for (Shape s : screen.getPieces()) {
             float[] p = s.points;
             for (int i = 2; i < p.length - 2; i += 2) {
-                put(p[0], p[1], top, NIGHT);
-                put(p[i], p[i + 1], top, NIGHT);
-                put(p[i + 2], p[i + 3], top, NIGHT);
+                put(body, p[0], p[1], top, 0, TOP);
+                put(body, p[i], p[i + 1], top, 0, TOP);
+                put(body, p[i + 2], p[i + 3], top, 0, TOP);
             }
         }
-        ColorRGBA clear = RIM.clone();
-        clear.a = 0;
         for (ShadowScreen.Edge e : screen.getEdges()) {
             float dx = e.bx() - e.ax();
             float dy = e.by() - e.ay();
@@ -79,35 +110,35 @@ final class ShadowView {
             if (length < 1e-4f) {
                 continue;
             }
-            float ix = -dy / length * RIM_WIDTH;
-            float iy = dx / length * RIM_WIDTH;
-            quad(e.ax(), e.ay(), top + .004f, RIM, e.bx(), e.by(), top + .004f, RIM,
-                    e.bx() + ix, e.by() + iy, top + .004f, clear, e.ax() + ix, e.ay() + iy, top + .004f, clear);
+            float inX = -dy / length;
+            float inY = dx / length;
+            strip(body, e, top + .004f, inX * RIM_WIDTH, inY * RIM_WIDTH, TOP);
+            strip(glow, e, LIFT * .5f, -inX * GLOW_WIDTH, -inY * GLOW_WIDTH, GLOW);
             float foot = screen.getRise() > 0 ? 0 : -.12f;
-            quad(e.ax(), e.ay(), foot, SIDE, e.bx(), e.by(), foot, SIDE, e.bx(), e.by(), top, SIDE, e.ax(), e.ay(), top, SIDE);
+            put(body, e.ax(), e.ay(), foot, 0, SIDE);
+            put(body, e.bx(), e.by(), foot, 0, SIDE);
+            put(body, e.bx(), e.by(), top, 1, SIDE);
+            put(body, e.ax(), e.ay(), foot, 0, SIDE);
+            put(body, e.bx(), e.by(), top, 1, SIDE);
+            put(body, e.ax(), e.ay(), top, 1, SIDE);
         }
-        positions.flip();
-        colors.flip();
-        mesh.setBuffer(VertexBuffer.Type.Position, 3, positions);
-        mesh.setBuffer(VertexBuffer.Type.Color, 4, colors);
-        mesh.updateCounts();
-        mesh.updateBound();
-        geometry.updateModelBound();
+        body.end();
+        glow.end();
     }
 
-    private void quad(float ax, float ay, float ah, ColorRGBA a, float bx, float by, float bh, ColorRGBA b,
-            float cx, float cy, float ch, ColorRGBA c, float dx, float dy, float dh, ColorRGBA d) {
-        put(ax, ay, ah, a);
-        put(bx, by, bh, b);
-        put(cx, cy, ch, c);
-        put(ax, ay, ah, a);
-        put(cx, cy, ch, c);
-        put(dx, dy, dh, d);
+    /** A band along an edge that fades out sideways. */
+    private void strip(Layer to, ShadowScreen.Edge e, float height, float x, float y, float kind) {
+        put(to, e.ax(), e.ay(), height, 1, kind);
+        put(to, e.bx(), e.by(), height, 1, kind);
+        put(to, e.bx() + x, e.by() + y, height, 0, kind);
+        put(to, e.ax(), e.ay(), height, 1, kind);
+        put(to, e.bx() + x, e.by() + y, height, 0, kind);
+        put(to, e.ax() + x, e.ay() + y, height, 0, kind);
     }
 
-    private void put(float x, float y, float h, ColorRGBA c) {
-        Vector3f p = screen.place(x, y, h);
-        positions.put(p.x).put(p.y).put(p.z);
-        colors.put(c.r).put(c.g).put(c.b).put(c.a);
+    private void put(Layer to, float x, float y, float height, float rim, float kind) {
+        Vector3f p = screen.place(x, y, height);
+        to.positions.put(p.x).put(p.y).put(p.z);
+        to.kinds.put(rim).put(kind);
     }
 }

@@ -5,10 +5,13 @@ import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Spatial;
 import org.jmonkeyengine.games.jaime.Session;
+import org.jmonkeyengine.games.jaime.world.Hook;
 import org.jmonkeyengine.games.jaime.world.Level;
 
 /** A caster that flies in circles or back and forth, and whoever stands on its shadow comes along. */
 final class Kite {
+
+    private static final float ROPE = 1.8f;
 
     private final Spatial model;
     private final Caster caster;
@@ -19,6 +22,7 @@ final class Kite {
     private final float circle;
     private final float period;
     private float time;
+    private Hook hook;
     private final Vector3f previous = new Vector3f();
 
     /** "period" seconds for a round; "circle" is its radius, or "x", "y" and "z" the way there and back. */
@@ -36,6 +40,12 @@ final class Kite {
         previous.set(caster.getOffset());
     }
 
+    /** Lets the Tail Hook hold on to the end of its rope. */
+    Hook addHook(float reach) {
+        hook = new Hook(new Vector3f(rest.x, rest.y - ROPE, rest.z).addLocal(caster.getOffset()), reach);
+        return hook;
+    }
+
     static boolean isOne(Level.Marker m) {
         return m.number("circle", 0) != 0 || m.number("period", 0) != 0;
     }
@@ -46,6 +56,9 @@ final class Kite {
         float a = time / period * FastMath.TWO_PI;
         float there = .5f - .5f * FastMath.cos(a);
         caster.getOffset().set(x * there + circle * FastMath.sin(a), y * there, z * there + circle * FastMath.cos(a));
+        if (hook != null) {
+            hook.position.set(rest.x, rest.y - ROPE, rest.z).addLocal(caster.getOffset());
+        }
     }
 
     void show(float alpha) {

@@ -18,7 +18,11 @@ final class Shade {
         float reach = light.isLamp() ? light.get().distance(place) : 0;
         Vector3f toLight = way.negate();
         for (Caster c : casters) {
-            for (Vector3f[] part : c.getParts()) {
+            for (int n = 0; n < c.getParts().size(); n++) {
+                if (!c.mayMeet(n, place, toLight)) {
+                    continue;
+                }
+                Vector3f[] part = c.getParts().get(n);
                 List<Vector3f> points = new ArrayList<>(part.length);
                 for (Vector3f p : part) {
                     points.add(p.add(c.getOffset()).subtractLocal(place));
