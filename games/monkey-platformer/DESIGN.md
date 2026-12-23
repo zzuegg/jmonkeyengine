@@ -143,4 +143,6 @@ Friendly: the seven mask owners above, the villagers of the harbor and the snow 
   lines separated by `|`, teaches, group: sleeps until the group is done), `travel` (world: the level that the lantern balloon flies
   to), `glowflower`, `ring`, `totem`, `chime`, `hook`, `scrap`, `metal`, `shell`, `vine`, `platform`, and the enemies `crab`, `bandit`,
   `toucan`, `snapvine`. The group `mangoes` is done at 100 mangoes.
+- Water that hangs: a world adds its `Water` to `Level.getWaters()`. Jaime floats in it (`Move.FLOAT`) along its surface, whatever
+  way that faces: crouch dives, jump leaps out. The sea is not part of it.
 - `Session.offer` shows what the interact button would do, for things that he can use.

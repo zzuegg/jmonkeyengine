@@ -38,7 +38,8 @@ public final class TravelLantern extends Entity {
     private final Spatial ropes;
     private final Material paper;
     private final PointLight light;
-    private final boolean open;
+    private final boolean exists;
+    private boolean open;
     private float filled;
     private float rising = -1;
 
@@ -48,8 +49,7 @@ public final class TravelLantern extends Entity {
         if (world == null) {
             throw new IllegalArgumentException("No world has the level " + level);
         }
-        open = session.isOpen(world);
-        filled = open && session.wasVisited(world) ? 1 : 0;
+        exists = world.isAvailable(session.getAssets());
         place = marker.position().clone();
         previous = place.clone();
         rotation = new Quaternion().fromAngleAxis(marker.yaw(), Vector3f.UNIT_Y);
@@ -67,9 +67,15 @@ public final class TravelLantern extends Entity {
         node.setLocalTranslation(place);
         node.setLocalRotation(rotation);
         light = new PointLight(place.add(0, 2.6f, 0), new ColorRGBA(5, 3, 1.4f, 1), 9);
-        if (open) {
-            session.getScene().addLight(light);
+        if (exists && session.isOpen(world)) {
+            open(session);
+            filled = session.wasVisited(world) ? 1 : 0;
         }
+    }
+
+    private void open(Session session) {
+        open = true;
+        session.getScene().addLight(light);
     }
 
     /** Gives the paper a material of its own, so that it can be lit. */
@@ -94,6 +100,9 @@ public final class TravelLantern extends Entity {
         float dz = p.z - place.z;
         float distance = FastMath.sqrt(dx * dx + dz * dz);
         previous.set(place);
+        if (!open && exists && session.isOpen(world)) {
+            open(session);
+        }
         if (open && filled < 1 && distance < 16) {
             if (filled == 0) {
                 session.getSounds().play(Sounds.Id.CHECKPOINT, place);
@@ -120,7 +129,8 @@ public final class TravelLantern extends Entity {
             }
         }
         if (!open && distance < 4 && session.isPlaying()) {
-            session.offer(world.getTitle() + " needs " + world.getLanterns() + " lanterns", null);
+            session.offer(session.isOpen(world) ? world.getTitle() + " is still in the dark"
+                    : world.getTitle() + " needs " + world.getLanterns() + " lanterns", null);
         }
     }
 

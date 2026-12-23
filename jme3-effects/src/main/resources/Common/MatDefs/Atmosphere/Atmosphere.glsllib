@@ -156,8 +156,10 @@ void Atmosphere_integrate(sampler2D transmittanceLut, sampler2D multiScatteringL
         h = max(h, 0.0);
         Medium medium = Atmosphere_getMedium(h);
         vec3 toSun = Atmosphere_transmittanceToSun(transmittanceLut, h, sunMu);
-        vec3 scattered = toSun * (medium.rayleigh * rayleighPhase + medium.mie * miePhase)
-                + Atmosphere_multiScattering(multiScatteringLut, h, sunMu) * (medium.rayleigh + medium.mie);
+        vec3 scattered = toSun * (medium.rayleigh * rayleighPhase + medium.mie * miePhase);
+        #ifndef SUNLIGHT_ONLY
+            scattered += Atmosphere_multiScattering(multiScatteringLut, h, sunMu) * (medium.rayleigh + medium.mie);
+        #endif
         vec3 stepTransmittance = exp(-medium.extinction * dt);
         radiance += transmittance * scattered * (1.0 - stepTransmittance) / max(medium.extinction, vec3(1.0e-9));
         transmittance *= stepTransmittance;

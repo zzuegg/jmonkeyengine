@@ -1,0 +1,33 @@
+MaterialDef Refraction {
+
+    MaterialParameters {
+        // Moves the picture behind the object, in texture coordinates
+        Vector2 Offset
+        // Bends the picture like a ball of glass instead
+        Float Strength : 0.0
+        Float Level : 0.0
+        Color Tint : 1.0 1.0 1.0 1.0
+        Boolean ShowDistance
+
+        Boolean UseOpaqueColorMap
+        Texture2D OpaqueColorMap
+        Texture2D OpaqueDepthMap
+        Vector3 OpaqueSceneInfo
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : TestMatDefs/Refraction.vert
+        FragmentShader GLSL330 GLSL300 : TestMatDefs/Refraction.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldViewMatrix
+            NormalMatrix
+        }
+
+        Defines {
+            USE_OPAQUE_COLOR_MAP : UseOpaqueColorMap
+            SHOW_DISTANCE : ShowDistance
+        }
+    }
+}

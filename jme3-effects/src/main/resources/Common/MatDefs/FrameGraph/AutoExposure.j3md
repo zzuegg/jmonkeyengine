@@ -1,0 +1,26 @@
+MaterialDef Auto Exposure {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Metering
+        Texture2D Previous
+        Boolean PreviousValid
+        // The darkest and the brightest part of the picture to leave out
+        Vector2 Range
+        // The smallest and the largest exposure, in stops
+        Vector2 Limits
+        // How far to go towards darker and brighter pictures in this frame, 0 to 1
+        Vector2 Adaptation
+        Float Strength
+        Float CenterWeight
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/AutoExposure.frag
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+        }
+    }
+}

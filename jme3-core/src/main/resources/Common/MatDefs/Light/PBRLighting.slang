@@ -1,5 +1,6 @@
 import Common.ShaderLib.World;
 import Common.ShaderLib.VertexTransform;
+import Common.ShaderLib.Lights;
 import Common.ShaderLib.PbrLighting;
 import Common.ShaderLib.TextureCoord;
 import Common.ShaderLib.Fog;
@@ -108,14 +109,16 @@ float4 fragmentMain(Varyings input) : SV_Target {
     float4 color = float4(shade(surface), alpha);
 #ifdef USE_FOG
     float fogDistance = distance(g_CameraPosition, input.position);
+    // Other passes fade to black, as the first one draws the fog.
+    float4 fogColor = g_IsFirstLightPass ? m_FogColor : float4(0, 0, 0, m_FogColor.a);
 #ifdef FOG_LINEAR
-    color = fogLinear(color, m_FogColor, m_LinearFog.x, m_LinearFog.y, fogDistance);
+    color = fogLinear(color, fogColor, m_LinearFog.x, m_LinearFog.y, fogDistance);
 #endif
 #ifdef FOG_EXP
-    color = fogExponential(color, m_FogColor, m_ExpFog, fogDistance);
+    color = fogExponential(color, fogColor, m_ExpFog, fogDistance);
 #endif
 #ifdef FOG_EXPSQ
-    color = fogExponentialSquared(color, m_FogColor, m_ExpSqFog, fogDistance);
+    color = fogExponentialSquared(color, fogColor, m_ExpSqFog, fogDistance);
 #endif
 #endif
 #ifdef DEBUG_VALUES_MODE

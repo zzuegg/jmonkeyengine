@@ -10,6 +10,7 @@ import com.jme3.asset.AssetManager;
 import com.jme3.asset.DesktopAssetManager;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
+import com.jme3.scene.Node;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import org.jmonkeyengine.games.jaime.entity.Crab;
@@ -244,5 +245,38 @@ class SessionTest {
         }
         assertTrue(session.getQuests().isComplete("mangoes"));
         assertEquals(1, session.getQuests().getDone("mangoes"));
+    }
+
+    @Test
+    void aTravelLanternOpensDuringTheVisit() {
+        Progress progress = new Progress();
+        Node scene = Playground.build(ASSETS);
+        scene.getChildren().stream().filter(s -> "MangoCove".equals(s.getUserData("world")))
+                .forEach(s -> s.setLocalTranslation(3, 0, 28));
+        scene.getChildren().stream().filter(s -> "CloudMonastery".equals(s.getUserData("world")))
+                .forEach(s -> s.setLocalTranslation(-10, 0, 23));
+        session = new Session(ASSETS, new Level(scene), WorldRules.NONE, new Camera(640, 360),
+                new Sounds(ASSETS, true), NOBODY, progress, "playground");
+        body = session.getPlayer();
+        // the closed one stands next to Gogo, and its words do not hide what he offers
+        place(-10, 0, 18, 0);
+        assertEquals("Talk to Gogo", session.getOffer());
+        place(-13, 0, 23, 0);
+        assertEquals("Cloud Monastery needs 60 lanterns", session.getOffer());
+        for (int i = 0; i < 60; i++) {
+            progress.getWorld("playground").getLanterns().add("l" + i);
+        }
+        run(3);
+        assertEquals("Cloud Monastery is still in the dark", session.getOffer());
+    }
+
+    @Test
+    void theWayBackToTheTorchEndsATalk() {
+        place(-10, 0, 18, 0);
+        use();
+        assertNotNull(session.getPartner());
+        session.returnToCheckpoint();
+        assertNull(session.getPartner());
+        assertTrue(body.getPosition().distance(session.getLevel().getSpawn()) < 1);
     }
 }

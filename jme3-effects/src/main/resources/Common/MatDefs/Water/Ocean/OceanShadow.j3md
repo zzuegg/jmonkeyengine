@@ -1,0 +1,24 @@
+MaterialDef Ocean Shadow {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        // As in Ocean.j3md
+        Texture2D ShadowMap
+        Vector3 ShadowUp
+        Vector2 ShadowDepth
+        Vector4Array ShadowCascades
+        Vector3 SunDirection
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL310 GLSL300 : Common/MatDefs/Post/Post.vert
+        FragmentShader GLSL330 GLSL310 GLSL300 : Common/MatDefs/Water/Ocean/OceanShadow.frag
+
+        WorldParameters {
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+        }
+    }
+}

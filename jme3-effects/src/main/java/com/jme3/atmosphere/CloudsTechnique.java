@@ -42,6 +42,7 @@ import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
+import com.jme3.renderer.framegraph.FrameKey;
 import com.jme3.renderer.framegraph.FrameKeys;
 import com.jme3.renderer.framegraph.FrameTexture;
 import com.jme3.renderer.framegraph.PassContext;
@@ -67,6 +68,9 @@ import java.io.IOException;
  * closer.</p>
  */
 public class CloudsTechnique extends RenderTechnique {
+
+    /** The clouds of the view, for techniques that need to know what they hide. */
+    static final FrameKey<Clouds> CLOUDS = FrameKey.of("Clouds", Clouds.class);
 
     private Atmosphere atmosphere;
     private CloudParameters parameters;
@@ -192,6 +196,7 @@ public class CloudsTechnique extends RenderTechnique {
                 .texture("Texture", builder.get(FrameKeys.SCENE_COLOR))
                 .texture("DepthTexture", builder.get(FrameKeys.SCENE_DEPTH));
         builder.publish(FrameKeys.SCENE_COLOR, result);
+        builder.publish(CLOUDS, view.clouds);
     }
 
     private void update(View view, PassContext context) {

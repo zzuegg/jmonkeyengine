@@ -6,6 +6,7 @@ import com.jme3.app.state.BaseAppState;
 import com.jme3.asset.AssetManager;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
+import com.jme3.post.SceneProcessor;
 import com.jme3.scene.Node;
 import java.util.function.Consumer;
 import org.jmonkeyengine.games.jaime.input.Controls;
@@ -39,6 +40,7 @@ public final class GameState extends BaseAppState {
     private DaylightState daylight;
     private Options options = new Options();
     private Quality shownQuality;
+    private SceneProcessor shadows;
     private boolean paused;
     private float portraitTime;
 
@@ -105,7 +107,7 @@ public final class GameState extends BaseAppState {
         hud = new Hud(controls::isGamepad);
         session = new Session(assets, level, rules, app.getCamera(), sounds, hud, progress, levelName);
         if (plain) {
-            PlainScenery.add(assets, scene, app.getViewPort());
+            shadows = PlainScenery.add(assets, scene, app.getViewPort());
         } else {
             light();
         }
@@ -139,6 +141,7 @@ public final class GameState extends BaseAppState {
     @Override
     protected void onDisable() {
         sounds.stopMusic();
+        sounds.stopLoops();
         hud.getRoot().removeFromParent();
         scene.removeFromParent();
     }
@@ -148,6 +151,9 @@ public final class GameState extends BaseAppState {
         // the scene goes with the state
         if (daylight != null) {
             getStateManager().detach(daylight);
+        }
+        if (shadows != null) {
+            app.getViewPort().removeProcessor(shadows);
         }
     }
 
@@ -160,7 +166,7 @@ public final class GameState extends BaseAppState {
     @Override
     public void update(float tpf) {
         var cam = app.getCamera();
-        cam.setFrustumPerspective(58, (float) cam.getWidth() / cam.getHeight(), .1f, 1200);
+        cam.setFrustumPerspective(58, (float) cam.getWidth() / cam.getHeight(), .1f * camera.getScale(), 1200);
         if (paused) {
             return;
         }
@@ -179,9 +185,17 @@ public final class GameState extends BaseAppState {
         if (session.takeCameraReset()) {
             camera.placeBehind(session.getPlayer().getFacing());
         }
+        if (session.getSight() != null) {
+            camera.keepInView(session.getSight());
+        }
         Vector3f shown = session.getView().getNode().getLocalTranslation();
         camera.update(cam, session.getLevel().getWorld(), session.getPlayer(), shown, tpf);
         hud.update(session, tpf);
+    }
+
+    /** What is over the picture, or null before the state is initialized. */
+    public Hud getHud() {
+        return hud;
     }
 
     /** The session, or null before the state is initialized. */

@@ -86,7 +86,7 @@ public class AudioStream extends AudioData implements Closeable {
      * @param length The length inside the buffer where to read samples
      * @return number of bytes read.
      */
-    public int readSamples(byte[] buf, int offset, int length) {
+    public synchronized int readSamples(byte[] buf, int offset, int length) {
         if (!open || eof) {
             return -1;
         }
@@ -217,12 +217,21 @@ public class AudioStream extends AudioData implements Closeable {
         this.unqueuedBuffersBytes = unqueuedBuffers;
     }
     
-    public void setTime(float time) {
+    /**
+     * Continues reading at another time. While a sound is playing, use
+     * {@link AudioNode#setTimeOffset(float)} instead.
+     *
+     * @param time the time in the sound (in seconds, &ge;0)
+     * @throws IllegalStateException if the stream isn't seekable
+     */
+    public synchronized void setTime(float time) {
         if (in instanceof SeekableStream) {
             ((SeekableStream) in).setTime(time);
             eof = false;
             
-            unqueuedBuffersBytes = Math.round(time * getSampleRate()) * getChannels() * getBitsPerSample() / 8;
+            int frameSize = getChannels() * getBitsPerSample() / 8;
+            long position = Math.round((double) time * getSampleRate()) * frameSize;
+            unqueuedBuffersBytes = (int) Math.min(position, Integer.MAX_VALUE / frameSize * frameSize);
         } else {
             throw new IllegalStateException(
                     "Cannot use setTime on a stream that "
