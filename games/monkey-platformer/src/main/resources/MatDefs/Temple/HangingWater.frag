@@ -383,7 +383,7 @@ void main() {
                 foam = max(foam, smoothstep(0.22, 0.0, min(e.x, min(e.y, e.z))) * 0.7);
             }
             if (isRiver) {
-                foam = max(foam, 0.18);
+                foam = max(foam, 0.11);
             }
             foam = max(foam, clamp(rough * 1.4 - 0.15, 0.0, 1.0));
             float lace = smoothstep(0.62 - foam * 0.6, 0.86 - foam * 0.35, wave.a * 1.9);
