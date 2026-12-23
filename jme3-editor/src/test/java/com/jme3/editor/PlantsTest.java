@@ -38,19 +38,30 @@ import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
+import com.jme3.renderer.RenderManager;
 import com.jme3.scene.AssetLinkNode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.shape.Box;
 import com.jme3.system.JmeSystem;
+import com.jme3.system.NullRenderer;
 import com.jme3.terrain.geomipmap.TerrainQuad;
 import com.jme3.terrain.vegetation.Impostor;
 import com.jme3.terrain.vegetation.Vegetation;
 import com.jme3.terrain.vegetation.VegetationType;
+import com.jme3.ui.UiContext;
+import com.jme3.ui.UiElement;
+import com.jme3.ui.UiRoot;
+import com.jme3.ui.editor.AssetLibrary;
+import com.jme3.ui.widget.Label;
+import com.jme3.ui.widget.NumberField;
+import com.jme3.ui.widget.ValueElement;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -299,10 +310,89 @@ class PlantsTest {
         assertEquals(600, Plants.getDistance(tree));
         Plants.removePictures(plants, tree, document);
         assertNull(tree.getImpostor());
+        assertEquals(150, Plants.getDistance(tree), 0.001f);
         document.getHistory().undo();
         assertEquals(600, Plants.getDistance(tree));
         document.getHistory().undo();
         assertNull(tree.getImpostor());
         assertArrayEquals(before, Plants.getDistances(tree));
+    }
+
+    @Test
+    void distancesAreUndoneTogether() throws Exception {
+        VegetationType tree = Plants.create(box(), "Tree");
+        Plants.add(ground, tree, document, assetManager);
+        Constructor<Impostor> constructor = Impostor.class.getDeclaredConstructor();
+        constructor.setAccessible(true);
+        document.update();
+        Plants.addPictures(document.getPlants().get(0), tree, constructor.newInstance(), document);
+        UiRoot root = new UiRoot(new UiContext(assetManager), 800, 1600);
+        PlantPanel panel = new PlantPanel(document, new AssetLibrary(assetManager, null, folder),
+                new RenderManager(new NullRenderer()), name -> null, message -> { });
+        root.add(panel.getPanel());
+        // The same number appears again, while the other distance is not the same any more.
+        String[] rows = {"Models up to", "Seen from", "Models up to", "Seen from"};
+        double[] values = {80, 1200, 60, 600};
+        List<float[]> states = new ArrayList<>(List.of(Plants.getDistances(tree)));
+        for (int i = 0; i < rows.length; i++) {
+            panel.update();
+            root.update(0.02f);
+            type(find(panel.getPanel(), rows[i]), values[i]);
+            states.add(Plants.getDistances(tree));
+        }
+        assertArrayEquals(new float[] {60, 1200}, states.get(3), 0.001f);
+        // The rows are made again when something else was shown.
+        panel.getPanel().removeFromParent();
+        for (int i = rows.length - 1; i >= 0; i--) {
+            document.getHistory().undo();
+            assertArrayEquals(states.get(i), Plants.getDistances(tree));
+        }
+        for (int i = 1; i <= rows.length; i++) {
+            document.getHistory().redo();
+            assertArrayEquals(states.get(i), Plants.getDistances(tree));
+        }
+    }
+
+    @Test
+    void wrongDistancesKeepTheModels() {
+        VegetationType tree = new VegetationType("Tree");
+        tree.addModel(box(), 20);
+        tree.addModel(box(), 50);
+        for (float[] wrong : new float[][] {{0, 50, 0}, {50, 50, 0}, {20, Float.NaN, 0}}) {
+            Plants.setDistances(tree, wrong);
+            assertArrayEquals(new float[] {20, 50, 0}, Plants.getDistances(tree));
+        }
+    }
+
+    private Geometry box() {
+        Geometry box = new Geometry("Box", new Box(1, 1, 1));
+        box.setMaterial(new Material(assetManager, "Common/MatDefs/Light/PBRLighting.j3md"));
+        return box;
+    }
+
+    /** Finds the number behind a name. */
+    private static NumberField find(UiElement in, String name) {
+        List<UiElement> elements = in.getElements();
+        for (int i = 0; i < elements.size(); i++) {
+            UiElement element = elements.get(i);
+            if (i > 0 && element instanceof NumberField && elements.get(i - 1) instanceof Label
+                    && ((Label) elements.get(i - 1)).getText().equals(name)) {
+                return (NumberField) element;
+            }
+            NumberField found = find(element, name);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    private static void type(NumberField field, double value) throws Exception {
+        Method edit = ValueElement.class.getDeclaredMethod("edit", Object.class);
+        edit.setAccessible(true);
+        edit.invoke(field, value);
+        Method finish = ValueElement.class.getDeclaredMethod("finishEdit");
+        finish.setAccessible(true);
+        finish.invoke(field);
     }
 }

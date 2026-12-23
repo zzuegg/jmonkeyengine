@@ -58,6 +58,9 @@ final class Plants {
 
     /** They grow on all layers of the terrain. */
     static final int EVERYWHERE = -1;
+    /** How far away new models can be seen. */
+    private static final float DISTANCE = 150;
+
     /** Farther away, flat pictures look the same as models. */
     private static final float FULL_MODELS = 60;
 
@@ -97,7 +100,7 @@ final class Plants {
 
     static VegetationType create(Spatial model, String name) {
         VegetationType plant = new VegetationType(name);
-        plant.addModel(model, 150);
+        plant.addModel(model, DISTANCE);
         plant.setDensity(0.02f);
         plant.setSlopeRange(0, 35 * FastMath.DEG_TO_RAD, 10 * FastMath.DEG_TO_RAD);
         return plant;
@@ -152,7 +155,14 @@ final class Plants {
         return result;
     }
 
+    /** Changes all distances. Does nothing if a model would end before the one in front of it. */
     static void setDistances(VegetationType type, float[] distances) {
+        for (int i = 0; i < type.getNumModels(); i++) {
+            // The type refuses these when its models are gone already.
+            if (!(distances[i] > (i == 0 ? 0 : distances[i - 1])) || Float.isInfinite(distances[i])) {
+                return;
+            }
+        }
         List<Spatial> models = new ArrayList<>();
         List<Integer> details = new ArrayList<>();
         for (int i = 0; i < type.getNumModels(); i++) {
@@ -202,15 +212,23 @@ final class Plants {
         });
     }
 
-    /** Shows only the models again, in one step that can be undone. */
+    /** Shows only the models again, about as far away as those of new plants, in one step that can be undone. */
     static void removePictures(Vegetation plants, VegetationType type, SceneDocument document) {
         Impostor pictures = type.getImpostor();
-        float distance = type.getImpostorDistance();
+        float[] before = getDistances(type);
+        float near = getModelDistance(type);
+        float far = Math.max(near, Math.min(DISTANCE, type.getImpostorDistance()));
+        float[] after = before.clone();
+        for (int i = 0; i < type.getNumModels(); i++) {
+            after[i] = before[i] * (far / near);
+        }
         document.getHistory().run("no flat pictures", () -> {
             type.setImpostor(null, 0);
+            setDistances(type, after);
             plants.refresh();
         }, () -> {
-            type.setImpostor(pictures, distance);
+            type.setImpostor(pictures, 0);
+            setDistances(type, before);
             plants.refresh();
         });
     }
@@ -236,9 +254,10 @@ final class Plants {
         return type.getNumMasks() == TerrainLayers.MOST - found ? found : OTHER;
     }
 
-    static void setLayer(VegetationType type, TerrainQuad terrain, int layer) {
+    static void setLayer(VegetationType type, Terrain ground, int layer) {
         type.clearMasks();
         if (layer != EVERYWHERE) {
+            TerrainQuad terrain = (TerrainQuad) ground;
             type.addMask(new TerrainLayerMask(terrain, layer), false);
             // The layers above it hide it. Those that don't exist yet hide nothing.
             for (int above = layer + 1; above < TerrainLayers.MOST; above++) {
@@ -256,7 +275,7 @@ final class Plants {
             inverted.add(type.isMaskInverted(i));
         }
         document.getHistory().run("where plants grow", () -> {
-            setLayer(type, (TerrainQuad) plants.getTerrain(), layer);
+            setLayer(type, plants.getTerrain(), layer);
             plants.refresh();
         }, () -> {
             type.clearMasks();
