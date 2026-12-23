@@ -33,6 +33,7 @@ package com.jme3.ui.editor;
 
 import com.jme3.ui.Painter;
 import com.jme3.ui.UiElement;
+import com.jme3.ui.event.EventType;
 import com.jme3.ui.style.Paint;
 import com.jme3.ui.style.Styles;
 import com.jme3.ui.widget.Popup;
@@ -47,6 +48,7 @@ public class GradientField extends ValueElement<Gradient> {
     private final Popup popup = new Popup();
     private final GradientEditor editor;
     private final UiElement swatch;
+    private boolean own;
 
     /**
      * Creates a field.
@@ -67,7 +69,16 @@ public class GradientField extends ValueElement<Gradient> {
             }
         };
         editor = new GradientEditor(gradient);
-        editor.onChange(this::edit);
+        editor.onChange(gradientOfUser -> {
+            own = true;
+            edit(gradientOfUser);
+            own = false;
+        });
+        // What happens in the popup does not reach this element by itself.
+        editor.onFinish(this::finishEdit);
+        editor.onCancel(this::revert);
+        popup.on(EventType.POINTER_UP, e -> finishEdit());
+        popup.on(EventType.BLUR, e -> finishEdit());
         popup.add(editor);
         add(swatch);
         getInteraction().setFocusable(true);
@@ -77,6 +88,7 @@ public class GradientField extends ValueElement<Gradient> {
                 popup.close();
             } else {
                 editor.setValue(getValue());
+                editor.setMixed(isMixed());
                 popup.open(this, Popup.Side.BELOW);
             }
         });
@@ -96,6 +108,11 @@ public class GradientField extends ValueElement<Gradient> {
     @Override
     protected void onValueChanged() {
         swatch.requestPaint();
+        if (!own && popup.isOpen()) {
+            // For example after undoing.
+            editor.setMixed(isMixed());
+            editor.setValue(getValue());
+        }
     }
 
     @Override

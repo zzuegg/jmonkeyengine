@@ -151,6 +151,33 @@ def music():
     print("music", round(total, 1), "s")
 
 
+def endless(sec, lo, hi):
+    """Noise whose end fits its beginning, shaped in the frequency domain."""
+    n = int(sec * SR)
+    f = np.fft.rfftfreq(n, 1 / SR)
+    band = 1 / (1 + (lo / np.maximum(f, 1)) ** 4) / (1 + (f / hi) ** 2)
+    return np.fft.irfft(band * np.exp(2j * np.pi * rng.random(len(f))), n) * n ** .5
+
+
+def ambience():
+    """Sounds without end: the waterfall of Mango Cove, and waves on a beach."""
+    def store(name, x, level):
+        x = np.tanh(x / np.abs(x).max() * 1.6) / np.tanh(1.6) * level
+        soundfile.write(os.path.join(OUT, name + ".ogg"), x, SR, format="OGG", subtype="VORBIS")
+
+    x = t(8)
+    gurgle = 1 + .25 * np.sin(2 * np.pi * x * 5 / 8) * np.sin(2 * np.pi * x * 11 / 8)
+    store("waterfall", endless(8, 90, 700) + .5 * endless(8, 1200, 5000) * gurgle, .7)
+    x = t(18)
+    waves = endless(18, 120, 500) * .25
+    for k, (at, long) in enumerate(((0, 7), (5.5, 6.2), (11.3, 7.4))):
+        phase = ((x - at) % 18) / long
+        swell = np.where(phase < 1, np.sin(np.pi * np.clip(phase, 0, 1) ** .6) ** 2, 0)
+        waves = waves + endless(18, 250, 1500 + 700 * k) * swell + .35 * endless(18, 2500, 8000) * np.roll(swell, int(.5 * SR)) ** 2
+    store("shore", waves, .6)
+
+
 if __name__ == "__main__":
     effects()
     music()
+    ambience()

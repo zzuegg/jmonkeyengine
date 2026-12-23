@@ -229,6 +229,11 @@ public class Timeline extends UiElement implements UiRoot.Updating {
     private Vector2f to;
     private final Map<Object, float[]> starts = new IdentityHashMap<>();
     private List<List<Object>> before;
+    /** When the item that is dragged started. */
+    private float held;
+    /** The item that was pressed although others were selected with it. */
+    private Object pressed;
+    private long seen;
 
     /** Draws everything beside the names. */
     private final class Area extends UiElement {
@@ -347,6 +352,7 @@ public class Timeline extends UiElement implements UiRoot.Updating {
         chosen.clear();
         grab = Grab.NOTHING;
         names.detachAllChildren();
+        setDown(0);
         area.requestPaint();
     }
 
@@ -358,6 +364,7 @@ public class Timeline extends UiElement implements UiRoot.Updating {
      */
     public Timeline setDuration(float duration) {
         this.duration = duration;
+        setTime(time);
         if (fit && area.getWidth() > 0) {
             showAll();
         }
@@ -458,16 +465,11 @@ public class Timeline extends UiElement implements UiRoot.Updating {
     }
 
     private void showTime() {
-        int minutes = (int) (time / 60);
-        String text;
-        if (frameRate > 0) {
-            int frame = Math.round(time * frameRate);
-            int perSecond = Math.max(1, Math.round(frameRate));
-            text = String.format(Locale.ROOT, "%d:%02d:%02d", minutes, frame / perSecond % 60, frame % perSecond);
-        } else {
-            text = String.format(Locale.ROOT, "%d:%05.2f", minutes, time % 60);
-        }
-        clock.setText(text);
+        // Counted in frames, as film cameras do it: with 23.976 of them in a second, 24 are one on the clock.
+        int perSecond = frameRate > 0 ? Math.max(1, Math.round(frameRate)) : 100;
+        int frame = Math.round(time * (frameRate > 0 ? frameRate : 100));
+        clock.setText(String.format(Locale.ROOT, frameRate > 0 ? "%d:%02d:%02d" : "%d:%02d.%02d",
+                frame / perSecond / 60, frame / perSecond % 60, frame % perSecond));
     }
 
     /**
@@ -481,9 +483,6 @@ public class Timeline extends UiElement implements UiRoot.Updating {
         }
         this.playing = playing;
         playIcon.setSymbol(playing ? "pause" : "play");
-        if (playing && getRoot() != null) {
-            getRoot().addUpdating(this);
-        }
     }
 
     /**
@@ -516,18 +515,19 @@ public class Timeline extends UiElement implements UiRoot.Updating {
     @Override
     protected void onAttached() {
         super.onAttached();
-        if (playing) {
-            getRoot().addUpdating(this);
-        }
+        getRoot().addUpdating(this);
     }
 
     @Override
     public void update(float tpf) {
-        if (!playing) {
-            getRoot().removeUpdating(this);
-            return;
+        // Another editor or the application can change the curves too.
+        long now = version();
+        if (now != seen) {
+            seen = now;
+            keepSelection();
+            area.requestPaint();
         }
-        if (grab == Grab.TIME) {
+        if (!playing || grab == Grab.TIME) {
             return;
         }
         float next = time + tpf;
@@ -568,10 +568,22 @@ public class Timeline extends UiElement implements UiRoot.Updating {
         tell();
     }
 
-    private void tell() {
+    private long version() {
+        long sum = tracks.size();
+        for (Track track : tracks) {
+            sum += track.curve == null ? 0 : track.curve.getVersion();
+        }
+        return sum;
+    }
+
+    private void keepSelection() {
         Set<Object> all = Collections.newSetFromMap(new IdentityHashMap<>());
         tracks.forEach(track -> all.addAll(itemsOf(track)));
         selected.retainAll(all);
+    }
+
+    private void tell() {
+        keepSelection();
         area.requestPaint();
         for (Runnable listener : new ArrayList<>(listeners)) {
             listener.run();
@@ -665,10 +677,13 @@ public class Timeline extends UiElement implements UiRoot.Updating {
         float closest = HIT;
         // Keys lie over clips, and later ones over earlier ones.
         for (Object item : itemsOf(tracks.get(row))) {
+            if (best instanceof Clip && item instanceof Curve.Key) {
+                closest = Math.max(closest, HIT);
+            }
             float left = times.toView(startOf(item));
             float right = times.toView(startOf(item) + lengthOf(item));
             float d = Math.max(0, Math.max(left - p.x, p.x - right));
-            if (d < closest || d == 0) {
+            if (d < closest || d == closest && best != null || d == 0) {
                 closest = d;
                 best = item;
             }
@@ -686,11 +701,14 @@ public class Timeline extends UiElement implements UiRoot.Updating {
             return;
         }
         Object item = itemAt(p);
+        pressed = null;
         if (item != null) {
             boolean add = CurveEditor.isCommand(e) || e.isHeld(KeyEvent.SHIFT);
             if (add && selected.contains(item)) {
                 selected.remove(item);
-            } else if (!selected.contains(item)) {
+            } else if (selected.contains(item)) {
+                pressed = item;
+            } else {
                 if (!add) {
                     selected.clear();
                 }
@@ -707,12 +725,22 @@ public class Timeline extends UiElement implements UiRoot.Updating {
             if (p.y >= RULER && itemAt(p) == null && e.getModifiers() == 0) {
                 selected.clear();
                 area.requestPaint();
+            } else if (pressed != null) {
+                selected.clear();
+                selected.add(pressed);
+                area.requestPaint();
             }
         }
     }
 
     private float snap(float value, PointerEvent e) {
         return frameRate <= 0 || CurveEditor.isCommand(e) ? value : Math.round(value * frameRate) / frameRate;
+    }
+
+    /** Takes out what rounding adds to a time that is a frame. */
+    private float exact(float value) {
+        float frame = frameRate <= 0 ? value : Math.round(value * frameRate) / frameRate;
+        return Math.abs(frame - value) < 1e-4f ? frame : value;
     }
 
     private void start(PointerEvent e) {
@@ -744,6 +772,7 @@ public class Timeline extends UiElement implements UiRoot.Updating {
                 grab = p.x < left + EDGE ? Grab.LEFT : p.x > right - EDGE ? Grab.RIGHT : Grab.MOVE;
             }
         }
+        held = startOf(item);
         before = save();
         starts.clear();
         selected.forEach(x -> starts.put(x, new float[]{startOf(x), lengthOf(x)}));
@@ -771,6 +800,12 @@ public class Timeline extends UiElement implements UiRoot.Updating {
 
     private void move(float way, PointerEvent e) {
         float least = frameRate > 0 ? 1 / frameRate : 1e-3f;
+        // All that is moved stays together, also at the start of the time.
+        float first = Float.POSITIVE_INFINITY;
+        for (float[] s : starts.values()) {
+            first = Math.min(first, s[0]);
+        }
+        float together = Math.max(-first, snap(held + way, e) - held);
         for (Track track : tracks) {
             for (Object item : itemsOf(track)) {
                 float[] s = starts.get(item);
@@ -786,11 +821,11 @@ public class Timeline extends UiElement implements UiRoot.Updating {
                         clip.start = Math.max(0, Math.min(end - least, snap(s[0] + way, e)));
                         clip.length = end - clip.start;
                     } else {
-                        clip.start = Math.max(0, snap(s[0] + way, e));
+                        clip.start = Math.max(0, exact(s[0] + together));
                     }
                 } else if (grab == Grab.MOVE) {
                     Curve.Key key = (Curve.Key) item;
-                    track.curve.move(key, Math.max(0, snap(s[0] + way, e)), key.value);
+                    track.curve.move(key, Math.max(0, exact(s[0] + together)), key.value);
                 }
             }
         }
@@ -848,6 +883,10 @@ public class Timeline extends UiElement implements UiRoot.Updating {
         float step = frameRate > 0 ? 1 / frameRate : 0.1f;
         switch (e.getKeyCode()) {
             case KeyInput.KEY_SPACE:
+                if (e.getTarget() != this) {
+                    // It presses the button that has the focus.
+                    return;
+                }
                 setPlaying(!playing);
                 break;
             case KeyInput.KEY_HOME:
@@ -867,6 +906,9 @@ public class Timeline extends UiElement implements UiRoot.Updating {
                 deleteSelected();
                 break;
             case KeyInput.KEY_F:
+                if (e.isCommand()) {
+                    return;
+                }
                 showAll();
                 break;
             default:
@@ -889,8 +931,8 @@ public class Timeline extends UiElement implements UiRoot.Updating {
             painter.rect(0, top, w, ROW, Paint.color(Scale.fade(grid,
                     chosen.contains(tracks.get(i)) ? 0.8f : i % 2 == 0 ? 0.25f : 0)));
         }
-        double first = Math.ceil(times.toNumber(0) / step) * step;
-        for (double t = first; t <= times.toNumber(w); t += step) {
+        double[] lines = times.lines(w, 64);
+        for (double t : lines) {
             painter.rect(Math.round(times.toView((float) t)), RULER, 1, h - RULER, Paint.color(grid));
         }
         for (int i = 0; i < tracks.size(); i++) {
@@ -908,7 +950,7 @@ public class Timeline extends UiElement implements UiRoot.Updating {
 
         painter.rect(0, 0, w, RULER, Paint.color(new ColorRGBA(0.1f, 0.11f, 0.135f, 1)));
         painter.rect(0, RULER - 1, w, 1, Paint.color(grid));
-        for (double t = first; t <= times.toNumber(w); t += step) {
+        for (double t : lines) {
             float x = Math.round(times.toView((float) t));
             painter.rect(x, RULER - 8, 1, 8, Paint.color(Scale.fade(text, 0.4f)));
             Scale.text(this, painter, Scale.text(t, step), x + 4, 5, Scale.fade(text, 0.65f));

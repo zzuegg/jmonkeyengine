@@ -98,14 +98,35 @@ public class AssetLibrary {
         try (Stream<Path> files = Files.list(root.resolve(name))) {
             files.forEach(file -> {
                 String fileName = file.getFileName().toString().replace("/", "");
-                if (!fileName.startsWith(".")) {
-                    result.add(Files.isDirectory(file) ? fileName + "/" : fileName);
+                if (fileName.startsWith(".")) {
+                    return;
+                }
+                if (!Files.isDirectory(file)) {
+                    result.add(fileName);
+                } else if (!Files.isSymbolicLink(file) || !leadsBack(root, name, file)) {
+                    result.add(fileName + "/");
                 }
             });
         } catch (IOException ex) {
             LOGGER.log(Level.WARNING, "Cannot list the folder " + root.resolve(name), ex);
         }
         return result;
+    }
+
+    /** Tells whether a link goes to a folder that it is in itself, which would never end. */
+    private static boolean leadsBack(Path root, String name, Path link) {
+        try {
+            Path target = link.toRealPath();
+            Path folder = root;
+            boolean back = root.toRealPath().startsWith(target);
+            for (Path part : Path.of(name)) {
+                folder = folder.resolve(part);
+                back |= folder.toRealPath().startsWith(target);
+            }
+            return back;
+        } catch (IOException ex) {
+            return true;
+        }
     }
 
     /**
@@ -163,7 +184,7 @@ public class AssetLibrary {
     public void refresh() {
         folders.clear();
         if (thumbnails != null) {
-            thumbnails.clear();
+            thumbnails.refresh();
         }
     }
 

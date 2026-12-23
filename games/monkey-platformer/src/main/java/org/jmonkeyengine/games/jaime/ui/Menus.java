@@ -1,0 +1,270 @@
+package org.jmonkeyengine.games.jaime.ui;
+
+import com.jme3.scene.Spatial;
+import com.jme3.ui.UiElement;
+import com.jme3.ui.UiInput;
+import com.jme3.ui.widget.Label;
+import com.jme3.ui.widget.RadioGroup;
+import com.jme3.ui.widget.Slider;
+import com.jme3.ui.widget.Switch;
+import java.util.function.Consumer;
+import org.jmonkeyengine.games.jaime.GameFlow;
+import org.jmonkeyengine.games.jaime.input.Controls;
+import org.jmonkeyengine.games.jaime.save.Options;
+import org.jmonkeyengine.games.jaime.save.Progress;
+import org.jmonkeyengine.games.jaime.save.Storage;
+import org.jmonkeyengine.games.jaime.worlds.World;
+import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
+
+/** All menus of the game. One page is open at a time, and gets all input. Mouse, keys and gamepads all work. */
+public final class Menus {
+
+    private final GameUi ui;
+    private final GameFlow flow;
+    private final Controls controls;
+    private UiElement page;
+
+    public Menus(GameUi ui, GameFlow flow, Controls controls) {
+        this.ui = ui;
+        this.flow = flow;
+        this.controls = controls;
+    }
+
+    // --------------------------------------------------------------- pages
+
+    public void title() {
+        UiElement logo = new UiElement().addClass("logo").add(new Label("Jaime").addClass("jaime"),
+                new Label("and the Lost Lanterns").addClass("rest"));
+        Button play = button("Play", this::slots).asPrimary();
+        open("side", null, play, logo, new UiElement().addClass("buttons").add(play,
+                button("Options", () -> options(this::title)), button("Controls", () -> controls(this::title)),
+                button("Quit", flow::quit)), keys(false));
+    }
+
+    private void slots() {
+        UiElement cards = new UiElement().addClass("cards");
+        UiElement first = null;
+        for (int i = 0; i < Storage.SLOTS; i++) {
+            int slot = i;
+            Progress progress = flow.getStorage().loadProgress(slot);
+            UiElement card = card(() -> flow.play(slot)).add(new Label("Game " + (slot + 1)).addClass("name"));
+            if (progress == null) {
+                card.add(new Label("New").addClass("row"), new Label("Start from the beginning").addClass("motto"));
+            } else {
+                World world = progress.getLastWorld() == null ? null : World.of(progress.getLastWorld());
+                card.add(lanterns(Integer.toString(progress.getLanternCount())),
+                        new Label((world == null ? "" : world.getTitle() + ", ") + time(progress.getSeconds())).addClass("motto"));
+            }
+            UiElement column = new UiElement().addClass("column").add(card);
+            if (progress != null) {
+                column.add(button("Erase", () -> erase(slot)).addClass("small").css("align-self: center"));
+            }
+            cards.add(column);
+            first = first == null ? card : first;
+        }
+        open("shaded", this::title, first, panel("Which game?", cards, button("Back", this::title)), keys());
+    }
+
+    private void erase(int slot) {
+        Button keep = button("Keep it", this::slots).asPrimary();
+        open("shaded", this::slots, keep, panel("Erase game " + (slot + 1) + "?",
+                new Label("All its lanterns go dark again.").css("align-self: center"),
+                new UiElement().addClass("buttons").css("align-self: center").add(keep, button("Erase", () -> {
+                    flow.getStorage().erase(slot);
+                    slots();
+                }))), keys());
+    }
+
+    /** @param back what to do when the player chooses no world */
+    public void worlds(Progress progress, Runnable back) {
+        UiElement cards = new UiElement().addClass("cards");
+        UiElement first = null;
+        for (World world : flow.getWorlds()) {
+            Progress.World found = progress.getWorld(world.getLevel());
+            boolean open = progress.getLanternCount() >= world.getLanterns();
+            UiElement card = card(() -> flow.visit(world)).add(new Label(world.getTitle()).addClass("name"));
+            if (open) {
+                int all = found.getLanternsInWorld();
+                card.add(lanterns(found.getLanterns().size() + (all > 0 ? "/" + all : "")), new Label(world.getMotto()).addClass("motto"));
+            } else {
+                card.add(lanterns(Integer.toString(world.getLanterns())), new Label("Opens with this many lanterns").addClass("motto"));
+                card.setEnabled(false);
+            }
+            cards.add(card);
+            first = first == null || world.getLevel().equals(progress.getLastWorld()) ? card : first;
+        }
+        open("shaded", back, first, panel("Where to?", cards, button("Back", back)), keys());
+    }
+
+    public void pause() {
+        Button resume = button("Continue", flow::resume).asPrimary();
+        UiElement buttons = new UiElement().addClass("buttons").add(resume, button("Back to the last torch", flow::returnToCheckpoint));
+        if (flow.getWorlds().size() > 1 && flow.getProgress() != null) {
+            buttons.add(button("Other worlds", () -> worlds(flow.getProgress(), this::pause)));
+        }
+        buttons.add(button("Options", () -> options(this::pause)), button("Controls", () -> controls(this::pause)),
+                button("Save and go to the title", flow::title));
+        open("shaded", flow::resume, resume, panel("Pause", buttons), keys());
+    }
+
+    /** Asks what to do after the game could not be saved. */
+    public void unsaved() {
+        Button again = button("Try again", flow::title).asPrimary();
+        open("shaded", this::pause, again, panel("Not saved!",
+                new Label("The file can't be written. Is the disk full?").css("align-self: center"),
+                new UiElement().addClass("buttons").css("align-self: center").add(again, button("Keep playing", flow::resume),
+                        button("Leave without saving", flow::showTitle))), keys());
+    }
+
+    private void options(Runnable back) {
+        Options o = flow.getOptions();
+        Runnable done = () -> {
+            flow.keepOptions();
+            back.run();
+        };
+        Slider sound = slider(o.soundVolume, 0, 1, .05f, v -> o.soundVolume = v);
+        UiElement list = new UiElement().addClass("options").add(
+                option("Sounds", sound),
+                option("Music", slider(o.musicVolume, 0, 1, .05f, v -> o.musicVolume = v)),
+                option("Camera speed", slider(o.cameraSpeed, .3f, 2.5f, .1f, v -> o.cameraSpeed = v)),
+                option("Camera up and down reversed", toggle(o.invertY, v -> o.invertY = v)),
+                option("Camera follows Jaime", toggle(o.cameraFollows, v -> o.cameraFollows = v)),
+                option("Gentle mode: hits cost nothing", toggle(o.gentle, v -> o.gentle = v)),
+                option("Picture", choice(o.quality, v -> o.quality = v)),
+                option("Whole screen", toggle(o.fullscreen, v -> o.fullscreen = v)),
+                option("Wait for the screen (no tearing)", toggle(o.verticalSync, v -> o.verticalSync = v)));
+        open("shaded", done, sound, panel("Options", list, button("Done", done)), keys());
+    }
+
+    private void controls(Runnable back) {
+        String[][] rows = {
+            {"Run", "WASD or arrows", "Left stick"}, {"Look around", "Mouse", "Right stick"},
+            {"Jump", "Space", "A"}, {"Hit, throw", "Left button or J", "X"},
+            {"Ability of the mask", "Right button or F", "Y"}, {"Change the mask", "Tab", "LB, RB"},
+            {"Crouch; in the air: pound", "Shift or K", "LT, RT"}, {"Pick up, use", "E", "B"},
+            {"Camera behind Jaime", "Q", "Right stick, press"}, {"Closer, farther", "Wheel", "-"},
+        };
+        UiElement list = new UiElement().addClass("controls");
+        for (String[] row : rows) {
+            list.add(new UiElement().addClass("control").add(new Label(row[0]),
+                    new Label(row[controls.isGamepad() ? 2 : 1]).addClass("key")));
+        }
+        list.add(new UiElement().addClass("control").add(new Label("Long jump"), new Label("Run, crouch, jump").addClass("key")),
+                new UiElement().addClass("control").add(new Label("High jump"), new Label("Crouch, jump").addClass("key")));
+        Button done = button("Back", back).asPrimary();
+        open("shaded", back, done, panel("Controls", list, done), keys());
+    }
+
+    // --------------------------------------------------------------- parts
+
+    private static final class Button extends com.jme3.ui.widget.Button {
+        Button(String text) {
+            super(text);
+        }
+
+        Button asPrimary() {
+            addClass("primary");
+            return this;
+        }
+    }
+
+    private Button button(String text, Runnable action) {
+        Button b = new Button(text);
+        b.onClick(e -> {
+            flow.click();
+            action.run();
+        });
+        return b;
+    }
+
+    private UiElement card(Runnable action) {
+        UiElement card = new UiElement().addClass("card");
+        card.getInteraction().setFocusable(true);
+        return card.onClick(e -> {
+            if (card.isEnabled()) {
+                flow.click();
+                action.run();
+            }
+        });
+    }
+
+    private static UiElement lanterns(String count) {
+        return new UiElement().addClass("row").add(new UiElement().addClass("lantern"), new Label(count));
+    }
+
+    private static UiElement panel(String heading, UiElement... parts) {
+        return new UiElement().addClass("panel").add(new Label(heading).addClass("heading")).add(parts);
+    }
+
+    private static UiElement option(String text, UiElement value) {
+        return new UiElement().addClass("option").add(new Label(text), value);
+    }
+
+    private Slider slider(float value, float min, float max, float step, Consumer<Float> to) {
+        Slider slider = new Slider(min, max, step, value);
+        slider.onChange(v -> {
+            to.accept(v);
+            flow.applyOptions();
+        });
+        return slider;
+    }
+
+    private Switch toggle(boolean value, Consumer<Boolean> to) {
+        Switch toggle = new Switch("", value);
+        toggle.onChange(v -> {
+            to.accept(v);
+            flow.applyOptions();
+        });
+        return toggle;
+    }
+
+    private static UiElement choice(Quality value, Consumer<Quality> to) {
+        RadioGroup<Quality> group = new RadioGroup<>(value);
+        group.option(Quality.LOW, "Fast").option(Quality.MEDIUM, "Good").option(Quality.HIGH, "Best");
+        group.onChange(to);
+        return group.addClass("segmented");
+    }
+
+    /** Tells which buttons work here. */
+    private UiElement keys() {
+        return keys(true);
+    }
+
+    private UiElement keys(boolean back) {
+        boolean pad = controls.isGamepad();
+        UiElement keys = new UiElement().addClass("keys").add(new Label(pad ? "A  Choose" : "Enter  Choose"));
+        return back ? keys.add(new Label(pad ? "B  Back" : "Esc  Back")) : keys;
+    }
+
+    private static String time(double seconds) {
+        int minutes = (int) (seconds / 60);
+        return minutes < 60 ? minutes + " min" : minutes / 60 + " h " + minutes % 60 + " min";
+    }
+
+    // --------------------------------------------------------- opening them
+
+    private void open(String kind, Runnable back, UiElement first, UiElement... parts) {
+        close();
+        page = new UiElement().addClass("page", kind).add(parts);
+        ui.getScreen().add(page);
+        UiInput input = ui.getInput();
+        input.addModal(page, back == null ? () -> { } : () -> {
+            flow.click();
+            back.run();
+        });
+        input.setFocus((Spatial) first, true);
+    }
+
+    /** Closes the open page, if there is one. */
+    public void close() {
+        if (page != null) {
+            ui.getInput().removeModal(page);
+            page.removeFromParent();
+            page = null;
+        }
+    }
+
+    public boolean isOpen() {
+        return page != null;
+    }
+}

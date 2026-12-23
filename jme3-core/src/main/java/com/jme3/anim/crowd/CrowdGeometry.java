@@ -439,6 +439,20 @@ class CrowdGeometry extends InstancedGeometry {
     }
 
     @Override
+    public float getMaxInstanceScale() {
+        float result = 0f;
+        for (CrowdPart part : parts) {
+            Vector3f scale = part.geometry.getWorldScale();
+            float partScale = Math.max(Math.abs(scale.x), Math.max(Math.abs(scale.y), Math.abs(scale.z)));
+            if (part.member != null) {
+                partScale *= JointBounds.getMaxScale(part.member.getSkinningMatrices());
+            }
+            result = Math.max(result, partScale);
+        }
+        return result;
+    }
+
+    @Override
     protected void updateWorldBound() {
         refreshFlags &= ~RF_BOUND;
         BoundingVolume result = null;

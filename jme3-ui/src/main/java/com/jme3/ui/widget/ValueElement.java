@@ -58,6 +58,12 @@ public abstract class ValueElement<T> extends UiElement implements UiRoot.Updati
     private Supplier<? extends T> source;
     private boolean ready;
     private boolean mixed;
+    private final List<Runnable> finishListeners = new ArrayList<>();
+    private final List<Runnable> cancelListeners = new ArrayList<>();
+    /** What was there before the change that is not finished yet. */
+    private boolean changing;
+    private T start;
+    private boolean startMixed;
 
     /**
      * Creates the widget.
@@ -155,6 +161,11 @@ public abstract class ValueElement<T> extends UiElement implements UiRoot.Updati
         T before = value;
         // The others get the value even if the shown one had it already.
         boolean all = mixed;
+        if (!changing) {
+            changing = true;
+            start = value;
+            startMixed = mixed;
+        }
         setMixed(false);
         setValue(next);
         if (all || !Objects.equals(before, value)) {
@@ -162,6 +173,61 @@ public abstract class ValueElement<T> extends UiElement implements UiRoot.Updati
                 listener.accept(value);
             }
         }
+    }
+
+    /**
+     * Calls back when a change is complete, so that the next one is a step of
+     * its own for undoing. A drag or some typed letters are one change. Widgets
+     * that change at once don't need to tell this.
+     *
+     * @param listener called after the listeners for the value
+     * @return this widget
+     */
+    public ValueElement<T> onFinish(Runnable listener) {
+        finishListeners.add(listener);
+        return this;
+    }
+
+    /**
+     * Calls back when the user gives up a change of values that differed, for
+     * example with the escape key during a drag. The listener has to restore
+     * all of them, since the widget knows only one. Without such a listener,
+     * all get the one that was shown.
+     *
+     * @param listener restores the values
+     * @return this widget
+     */
+    public ValueElement<T> onCancel(Runnable listener) {
+        cancelListeners.add(listener);
+        return this;
+    }
+
+    /**
+     * Ends a change. Widgets whose changes the user can give up call this
+     * before each of them too.
+     */
+    protected final void finishEdit() {
+        changing = false;
+        start = null;
+        new ArrayList<>(finishListeners).forEach(Runnable::run);
+    }
+
+    /**
+     * Gives up everything that was entered since the last {@link
+     * #finishEdit()}, and ends the change.
+     */
+    protected final void revert() {
+        if (changing) {
+            T old = start;
+            if (startMixed && !cancelListeners.isEmpty()) {
+                setValue(old);
+                setMixed(true);
+                new ArrayList<>(cancelListeners).forEach(Runnable::run);
+            } else {
+                edit(old);
+            }
+        }
+        finishEdit();
     }
 
     /**

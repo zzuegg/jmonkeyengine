@@ -32,6 +32,7 @@
 package com.jme3.ui.editor;
 
 import com.jme3.asset.AssetManager;
+import com.jme3.asset.MaterialKey;
 import com.jme3.asset.ModelKey;
 import com.jme3.asset.TextureKey;
 import com.jme3.bounding.BoundingBox;
@@ -64,6 +65,7 @@ import com.jme3.texture.Texture2D;
 import com.jme3.texture.Texture;
 import com.jme3.texture.image.ColorSpace;
 import com.jme3.ui.Painter;
+import com.jme3.util.NativeObject;
 import com.jme3.util.mikktspace.MikktspaceTangentGenerator;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -84,8 +86,9 @@ final class ThumbnailCache {
 
     private static final Logger LOGGER = Logger.getLogger(ThumbnailCache.class.getName());
     private static final int SIZE = 128;
-    private static final int COLUMNS = 16;
-    private static final int ATLAS = SIZE * COLUMNS;
+    private static final int FEW = 16;
+    /** Enough for a large screen that is full of the smallest pictures. */
+    private static final int MANY = 32;
     private static final float HALF_ANGLE = 15;
     private static final ColorRGBA BACK = new ColorRGBA(0.035f, 0.039f, 0.05f, 1);
 
@@ -103,6 +106,16 @@ final class ThumbnailCache {
         }
     }
 
+    /**
+     * Loads an image that nothing else uses, because the graphics card converts
+     * its colors for this. The cache compares the classes of the keys too.
+     */
+    private static final class OwnTextureKey extends TextureKey {
+        OwnTextureKey(String name) {
+            super(name, true);
+        }
+    }
+
     private static final class Loaded {
         private final Entry entry;
         private final Object content;
@@ -116,7 +129,12 @@ final class ThumbnailCache {
     private final AssetManager assets;
     private final RenderManager renderManager;
     private final Map<Asset, Entry> entries = new HashMap<>();
-    private final Entry[] slots = new Entry[COLUMNS * COLUMNS];
+    /** How many pictures are beside each other in the texture. */
+    private int columns = FEW;
+    private Entry[] slots = new Entry[FEW * FEW];
+    /** All pictures are needed at the moment, so there is no room for others. */
+    private boolean full;
+    private boolean sent;
     private final ConcurrentLinkedQueue<Loaded> loaded = new ConcurrentLinkedQueue<>();
     private ThreadPoolExecutor loader;
     private ViewPort host;
@@ -150,7 +168,7 @@ final class ThumbnailCache {
         linear = linearOutput;
         Entry entry = entries.computeIfAbsent(asset, Entry::new);
         entry.used = frame;
-        if (entry.slot < 0 && !entry.failed && !entry.loading) {
+        if (entry.slot < 0 && !entry.failed && !entry.loading && !full) {
             start();
             entry.loading = true;
             loader.execute(() -> load(entry));
@@ -163,16 +181,33 @@ final class ThumbnailCache {
         if (entry == null || entry.slot < 0) {
             return false;
         }
-        float edge = 0.5f / ATLAS;
-        float u = entry.slot % COLUMNS / (float) COLUMNS;
-        float v = entry.slot / COLUMNS / (float) COLUMNS;
-        float step = 1f / COLUMNS;
+        float edge = 0.5f / (SIZE * columns);
+        float u = entry.slot % columns / (float) columns;
+        float v = entry.slot / columns / (float) columns;
+        float step = 1f / columns;
         painter.image(atlas, x, y, size, size, u + edge, v + step - edge, u + step - edge, v + edge, radii,
                 ColorRGBA.White);
         return true;
     }
 
-    void clear() {
+    /** Draws everything again from the files. */
+    void refresh() {
+        for (Asset asset : entries.keySet()) {
+            String name = asset.getName();
+            if (asset.getKind() == Asset.Kind.IMAGE) {
+                assets.deleteFromCache(new TextureKey(name, true));
+                assets.deleteFromCache(new TextureKey(name, false));
+            } else if (asset.getKind() == Asset.Kind.MODEL) {
+                assets.deleteFromCache(new ModelKey(name));
+            } else if (asset.getKind() == Asset.Kind.MATERIAL) {
+                assets.deleteFromCache(new MaterialKey(name));
+            }
+        }
+        clear();
+    }
+
+    private void clear() {
+        full = false;
         for (Entry entry : entries.values()) {
             // Work that has begun is thrown away, because it can be about an old file.
             entry.failed = true;
@@ -190,12 +225,17 @@ final class ThumbnailCache {
             loader.shutdownNow();
             loader = null;
         }
+        disposeTextures();
+    }
+
+    private void disposeTextures() {
         if (atlas != null) {
             atlasBuffer.dispose();
             largeBuffer.dispose();
             atlas.getImage().dispose();
             large.getImage().dispose();
             atlas = null;
+            sent = false;
         }
     }
 
@@ -230,7 +270,9 @@ final class ThumbnailCache {
         String name = entry.asset.getName();
         try {
             if (entry.asset.getKind() == Asset.Kind.IMAGE) {
-                content = assets.loadTexture(new TextureKey(name, true));
+                TextureKey key = new OwnTextureKey(name);
+                content = assets.loadTexture(key);
+                assets.deleteFromCache(key);
             } else if (entry.asset.getKind() == Asset.Kind.MATERIAL) {
                 Geometry ball = new Geometry("ball", new Sphere(48, 64, 1));
                 ball.rotate(-FastMath.HALF_PI, 0, 0);
@@ -270,9 +312,10 @@ final class ThumbnailCache {
         if (atlas != null) {
             return;
         }
-        atlas = target(ATLAS);
+        int size = SIZE * columns;
+        atlas = target(size);
         atlasBuffer = buffer(atlas, false);
-        atlasView = new ViewPort("UI thumbnail copy", new Camera(ATLAS, ATLAS));
+        atlasView = new ViewPort("UI thumbnail copy", new Camera(size, size));
         atlasView.setClearFlags(false, false, false);
         atlasView.setOutputFrameBuffer(atlasBuffer);
         atlasScene = new Node("thumbnail");
@@ -301,24 +344,33 @@ final class ThumbnailCache {
             return;
         }
         int slot = freeSlot();
+        if (slot < 0) {
+            return;
+        }
         if (slots[slot] != null) {
             slots[slot].slot = -1;
+            slots[slot].version = 0;
         }
         slots[slot] = job.entry;
         float w = picture.getImage().getWidth();
         float h = picture.getImage().getHeight();
-        float fit = ATLAS / Math.max(w, h);
+        float whole = SIZE * columns;
+        float fit = whole / Math.max(w, h);
         atlasScene.detachAllChildren();
-        atlasScene.attachChild(quad(null, ATLAS, ATLAS));
+        atlasScene.attachChild(quad(null, whole, whole));
         atlasScene.attachChild(quad(picture, w * fit, h * fit));
         atlasScene.updateGeometricState();
-        float step = 1f / COLUMNS;
-        float left = slot % COLUMNS * step;
-        float bottom = slot / COLUMNS * step;
+        float step = 1f / columns;
+        float left = slot % columns * step;
+        float bottom = slot / columns * step;
         atlasView.getCamera().setViewPort(left, left + step, bottom, bottom + step);
         atlasView.getCamera().update();
         renderManager.renderViewPort(atlasView, 0);
         atlasScene.detachAllChildren();
+        if (picture != large) {
+            picture.getImage().dispose();
+        }
+        sent |= atlas.getImage().getId() != NativeObject.INVALID_ID;
         job.entry.slot = slot;
         job.entry.version = ++version;
     }
@@ -336,7 +388,8 @@ final class ThumbnailCache {
         material.getAdditionalRenderState().setDepthTest(false);
         material.getAdditionalRenderState().setDepthWrite(false);
         quad.setMaterial(material);
-        quad.setLocalTranslation((ATLAS - width) / 2, (ATLAS - height) / 2, texture == null ? 0 : 1);
+        float whole = SIZE * columns;
+        quad.setLocalTranslation((whole - width) / 2, (whole - height) / 2, texture == null ? 0 : 1);
         return quad;
     }
 
@@ -372,6 +425,8 @@ final class ThumbnailCache {
         try {
             renderManager.renderViewPort(largeView, 0);
         } finally {
+            // After an exception, the broken model would still be in there.
+            largeView.getQueue().clear();
             largeView.detachScene(scene);
         }
         return true;
@@ -394,7 +449,7 @@ final class ThumbnailCache {
         return distance;
     }
 
-    /** Finds the place that was not needed for the longest time. */
+    /** Finds the place that was not needed for the longest time, or -1 if all are needed now. */
     private int freeSlot() {
         int best = 0;
         for (int i = 0; i < slots.length; i++) {
@@ -403,7 +458,23 @@ final class ThumbnailCache {
             }
             best = slots[i].used < slots[best].used ? i : best;
         }
-        return best;
+        return slots[best].used < frame - 2 ? best : -1;
+    }
+
+    /** Checks what the graphics card and the user need before the next picture is drawn. */
+    private void checkAtlas() {
+        if (sent && atlas.getImage().getId() == NativeObject.INVALID_ID) {
+            // The graphics context is a new one, for example after changing the resolution.
+            clear();
+            sent = false;
+        }
+        full = freeSlot() < 0;
+        if (full && columns < MANY) {
+            disposeTextures();
+            columns = MANY;
+            slots = new Entry[MANY * MANY];
+            clear();
+        }
     }
 
     private final class Host implements SceneProcessor {
@@ -426,6 +497,7 @@ final class ThumbnailCache {
         @Override
         public void preFrame(float tpf) {
             frame++;
+            checkAtlas();
             Loaded job = loaded.poll();
             while (job != null && entries.get(job.entry.asset) != job.entry) {
                 job = loaded.poll();

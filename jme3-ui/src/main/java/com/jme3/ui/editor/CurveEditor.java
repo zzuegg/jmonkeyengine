@@ -36,6 +36,7 @@ import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector2f;
 import com.jme3.ui.Painter;
 import com.jme3.ui.UiElement;
+import com.jme3.ui.UiRoot;
 import com.jme3.ui.event.EventType;
 import com.jme3.ui.event.KeyEvent;
 import com.jme3.ui.event.PointerEvent;
@@ -56,7 +57,7 @@ import java.util.Set;
  * key only the values, and the other buttons move the view. Style sheets call
  * it "curve-editor"; its lines have the "grid-color".
  */
-public class CurveEditor extends UiElement {
+public class CurveEditor extends UiElement implements UiRoot.Updating {
 
     private static final float HIT = 8;
     private static final float HANDLE = 48;
@@ -94,6 +95,9 @@ public class CurveEditor extends UiElement {
     private Vector2f to;
     private final Map<Curve.Key, float[]> starts = new IdentityHashMap<>();
     private List<List<Float>> before;
+    /** The key that was pressed although others were selected with it. */
+    private Curve.Key pressed;
+    private long seen;
 
     /**
      * Creates an editor without curves.
@@ -229,7 +233,8 @@ public class CurveEditor extends UiElement {
             maxValue = 1;
         }
         float aside = maxTime > minTime ? (maxTime - minTime) * 0.08f : 0.5f;
-        float above = maxValue > minValue ? (maxValue - minValue) * 0.15f : 0.5f;
+        float above = Math.max(maxValue > minValue ? (maxValue - minValue) * 0.15f : 0.5f,
+                Math.max(Math.abs(minValue), Math.abs(maxValue)) * 1e-4f);
         show(minTime - aside, maxTime + aside, minValue - above, maxValue + above);
     }
 
@@ -256,6 +261,31 @@ public class CurveEditor extends UiElement {
         if (fit && getWidth() > 0 && getHeight() > 0) {
             showAll();
             fit = true;
+        }
+    }
+
+    private long version() {
+        long sum = lines.size();
+        for (Line line : lines) {
+            sum += line.curve.getVersion();
+        }
+        return sum;
+    }
+
+    @Override
+    protected void onAttached() {
+        super.onAttached();
+        getRoot().addUpdating(this);
+    }
+
+    @Override
+    public void update(float tpf) {
+        // Another editor or the application can change the curves too.
+        long now = version();
+        if (now != seen) {
+            seen = now;
+            selected.retainAll(allKeys());
+            requestPaint();
         }
     }
 
@@ -378,6 +408,7 @@ public class CurveEditor extends UiElement {
         if (p == null || e.getButton() == PointerEvent.MIDDLE) {
             return;
         }
+        pressed = null;
         Curve.Key key = keyAt(p);
         boolean add = isCommand(e) || e.isHeld(KeyEvent.SHIFT);
         if (key == null || handleAt(p)) {
@@ -385,7 +416,9 @@ public class CurveEditor extends UiElement {
         }
         if (add && e.getButton() == PointerEvent.PRIMARY && selected.contains(key) && !e.isHeld(KeyEvent.SHIFT)) {
             selected.remove(key);
-        } else if (!selected.contains(key)) {
+        } else if (selected.contains(key)) {
+            pressed = add ? null : key;
+        } else {
             if (!add) {
                 selected.clear();
             }
@@ -421,6 +454,11 @@ public class CurveEditor extends UiElement {
         }
         e.consume();
         if (keyAt(p) != null || handleAt(p)) {
+            if (pressed != null) {
+                selected.clear();
+                selected.add(pressed);
+                requestPaint();
+            }
             return;
         }
         if (e.getClickCount() == 2) {
@@ -592,6 +630,9 @@ public class CurveEditor extends UiElement {
                 deleteSelected();
                 break;
             case KeyInput.KEY_F:
+                if (e.isCommand()) {
+                    return;
+                }
                 showAll();
                 break;
             case KeyInput.KEY_A:
@@ -639,13 +680,13 @@ public class CurveEditor extends UiElement {
         ColorRGBA grid = getStyle(Styles.GRID_COLOR);
         ColorRGBA text = Scale.fade(getStyle(Styles.COLOR), 0.55f);
         double step = times.step(70);
-        for (double t = Math.ceil(times.toNumber(0) / step) * step; t <= times.toNumber(w); t += step) {
+        for (double t : times.lines(w, 70)) {
             float x = Math.round(times.toView((float) t));
             painter.rect(x, 0, 1, h, Paint.color(Scale.fade(grid, Math.abs(t) < step * 0.01 ? 2.5f : 1)));
             Scale.text(this, painter, Scale.text(t, step), x + 4, h - 16, text);
         }
         step = values.step(36);
-        for (double v = Math.ceil(values.toNumber(h) / step) * step; v <= values.toNumber(0); v += step) {
+        for (double v : values.lines(h, 36)) {
             float y = Math.round(values.toView((float) v));
             painter.rect(0, y, w, 1, Paint.color(Scale.fade(grid, Math.abs(v) < step * 0.01 ? 2.5f : 1)));
             if (y > 14 && y < h - 18) {

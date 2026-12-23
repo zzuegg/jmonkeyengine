@@ -62,6 +62,25 @@ public final class FrameKeys {
      */
     public static final FrameKey<FrameTexture> VELOCITY = FrameKey.texture("Velocity");
     /**
+     * A copy of the scene without transparent objects, with mip maps. Transparent objects
+     * read it to refract what is behind them. Slightly larger than the screen, see
+     * {@code Common/ShaderLib/OpaqueScene.glsllib}. Made with
+     * {@link com.jme3.renderer.framegraph.technique.OpaqueScene}, only when it is needed.
+     */
+    public static final FrameKey<FrameTexture> OPAQUE_COLOR = FrameKey.texture("OpaqueColor");
+    /**
+     * The distance of the scene without transparent objects from the camera, along the
+     * view direction and in world units, in the red channel. Made together with
+     * {@link #OPAQUE_COLOR}.
+     */
+    public static final FrameKey<FrameTexture> OPAQUE_DEPTH = FrameKey.texture("OpaqueDepth");
+    /**
+     * What the tone mapping multiplies the scene with. A single pixel, with the factor in
+     * the red channel and its base 2 logarithm in the green one. {@link #SCENE_COLOR} does
+     * not contain it.
+     */
+    public static final FrameKey<FrameTexture> EXPOSURE = FrameKey.texture("Exposure");
+    /**
      * Ambient occlusion in the red channel. 1 means not occluded.
      */
     public static final FrameKey<FrameTexture> AMBIENT_OCCLUSION = FrameKey.texture("AmbientOcclusion");

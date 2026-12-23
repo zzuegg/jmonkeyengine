@@ -54,7 +54,6 @@ public class NumberField extends ValueElement<Double> {
     private boolean typing;
     private boolean dragging;
     private double dragValue;
-    private double dragStart;
 
     /**
      * Creates a number field.
@@ -79,8 +78,8 @@ public class NumberField extends ValueElement<Double> {
             }
             e.consume();
             dragging = !typing;
-            dragStart = getValue();
-            dragValue = dragStart;
+            dragValue = getValue();
+            finishEdit();
             setState("dragging", dragging);
         });
         on(EventType.DRAG, this::drag);
@@ -88,7 +87,7 @@ public class NumberField extends ValueElement<Double> {
         on(EventType.POINTER_CANCEL, e -> {
             if (dragging) {
                 letGo();
-                edit(dragStart);
+                revert();
             }
         });
         on(EventType.KEY_DOWN, this::key);

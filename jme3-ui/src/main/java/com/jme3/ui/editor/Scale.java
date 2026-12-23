@@ -93,6 +93,20 @@ final class Scale {
         return (part <= 1.0001 ? 1 : part <= 2.0001 ? 2 : part <= 5.0001 ? 5 : 10) * power;
     }
 
+    /** Returns the places of all lines in a view, which are not closer than a distance. */
+    double[] lines(float length, float distance) {
+        double step = step(distance);
+        double low = Math.min(first, first + length / unit);
+        double start = Math.ceil(low / step);
+        double count = Math.floor((low + length / Math.abs(unit)) / step) - start + 1;
+        // There are strange numbers far away from 0, where the next line can be the same number.
+        double[] lines = new double[(int) Math.max(0, Math.min(count, length / distance + 2))];
+        for (int i = 0; i < lines.length; i++) {
+            lines[i] = (start + i) * step;
+        }
+        return lines;
+    }
+
     /** Writes a number as exactly as its distance to the next one needs. */
     static String text(double value, double step) {
         int decimals = 0;

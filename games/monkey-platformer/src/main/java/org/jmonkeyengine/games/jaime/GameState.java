@@ -4,11 +4,16 @@ import com.jme3.app.Application;
 import com.jme3.app.SimpleApplication;
 import com.jme3.app.state.BaseAppState;
 import com.jme3.asset.AssetManager;
+import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
+import com.jme3.post.SceneProcessor;
 import com.jme3.scene.Node;
 import java.util.function.Consumer;
 import org.jmonkeyengine.games.jaime.input.Controls;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
+import org.jmonkeyengine.games.jaime.save.Options;
+import org.jmonkeyengine.games.jaime.save.Progress;
+import org.jmonkeyengine.games.jaime.ui.GameUi;
 import org.jmonkeyengine.games.jaime.ui.Hud;
 import org.jmonkeyengine.games.jaime.world.Level;
 import org.jmonkeyengine.games.jaime.world.Playground;
@@ -16,11 +21,15 @@ import org.jmonkeyengine.games.jaime.worlds.WorldRules;
 import org.jmonkeyengine.games.shared.world.DaylightState;
 import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
 
-/** Plays one level. */
+/** Plays one level, or shows it behind the title. Needs a {@link GameUi} that was attached before. */
 public final class GameState extends BaseAppState {
 
+    private static final float QUIET = .45f;
+
     private final String levelName;
-    private final Consumer<InputFrame> script;
+    private final Consumer<InputFrame> player;
+    private final boolean portrait;
+    private final Progress progress;
     private final OrbitCamera camera = new OrbitCamera();
     private SimpleApplication app;
     private Controls controls;
@@ -29,21 +38,58 @@ public final class GameState extends BaseAppState {
     private Hud hud;
     private Sounds sounds;
     private DaylightState daylight;
-    private Quality quality = Quality.HIGH;
+    private Options options = new Options();
+    private Quality shownQuality;
+    private SceneProcessor shadows;
     private boolean paused;
+    private float portraitTime;
 
-    /**
-     * @param levelName the name of a level, or "playground"
-     * @param script plays instead of a person; null for the real controls
-     */
-    public GameState(String levelName, Consumer<InputFrame> script) {
+    private GameState(String levelName, Consumer<InputFrame> player, Controls controls, boolean portrait, Progress progress) {
         this.levelName = levelName;
-        this.script = script;
+        this.player = player;
+        this.controls = controls;
+        this.portrait = portrait;
+        this.progress = progress;
     }
 
-    /** Sets how much work goes into the picture. Has to be called before the state is attached. */
-    public void setQuality(Quality quality) {
-        this.quality = quality;
+    /**
+     * A level for a person to play.
+     *
+     * @param levelName the name of a level, or "playground"
+     * @param progress what the player has reached; new lanterns are added to it
+     */
+    public static GameState play(String levelName, Controls controls, Progress progress) {
+        return new GameState(levelName, controls::read, controls, false, progress);
+    }
+
+    /** A level that a script plays. */
+    public static GameState script(String levelName, Consumer<InputFrame> script) {
+        return new GameState(levelName, script, new Controls(), false, Progress.withAllAbilities());
+    }
+
+    /** Jaime stands on the right of the picture and waits for the game to begin. */
+    public static GameState portrait(String levelName) {
+        return new GameState(levelName, InputFrame::clear, new Controls(), true, new Progress());
+    }
+
+    /** Takes over what the player likes. The state keeps the object; call it again after a change. */
+    public void setOptions(Options options) {
+        this.options = options;
+        if (session != null) {
+            applyOptions();
+        }
+    }
+
+    private void applyOptions() {
+        controls.setSensitivity(options.cameraSpeed);
+        controls.setInvertY(options.invertY);
+        camera.setFollows(options.cameraFollows);
+        sounds.setVolumes(options.soundVolume, options.musicVolume);
+        session.getPlayer().setGentle(options.gentle);
+        if (daylight != null && options.quality != shownQuality) {
+            getStateManager().detach(daylight);
+            light();
+        }
     }
 
     @Override
@@ -54,28 +100,39 @@ public final class GameState extends BaseAppState {
         scene = levelName.equals("playground") ? Playground.build(assets) : rules.scene(assets);
         boolean plain = scene != null;
         if (!plain) {
-            scene = IslandScenery.load(assets, levelName, quality, app.getCamera());
+            scene = IslandScenery.load(assets, levelName, options.quality, app.getCamera());
         }
         Level level = new Level(scene);
-        if (plain) {
-            PlainScenery.add(assets, scene, app.getViewPort());
-        } else {
-            daylight = IslandScenery.daylight(level.getSeaLevel(), quality);
-            getStateManager().attach(daylight);
-        }
         sounds = new Sounds(assets, app.getAudioRenderer() == null);
-        hud = new Hud(assets);
-        session = new Session(assets, level, rules, app.getCamera(), sounds, hud);
-        app.getCamera().setFrustumPerspective(58, (float) app.getCamera().getWidth() / app.getCamera().getHeight(), .1f, 1200);
-        controls = new Controls();
+        hud = new Hud(controls::isGamepad);
+        session = new Session(assets, level, rules, app.getCamera(), sounds, hud, progress, levelName);
+        if (plain) {
+            shadows = PlainScenery.add(assets, scene, app.getViewPort());
+        } else {
+            light();
+        }
+        if (portrait && daylight != null) {
+            // the sun shines in his face
+            Vector3f sun = daylight.getSunDirection();
+            session.getPlayer().place(level.getSpawn(), FastMath.atan2(-sun.x, -sun.z) - .5f);
+        }
+        applyOptions();
+    }
+
+    /** Lights the level. The quality of plants in the distance only changes with the next level. */
+    private void light() {
+        shownQuality = options.quality;
+        daylight = IslandScenery.daylight(session.getLevel().getSeaLevel(), shownQuality);
+        session.getRules().light(daylight);
+        getStateManager().attach(daylight);
     }
 
     @Override
     protected void onEnable() {
         app.getRootNode().attachChild(scene);
-        app.getGuiNode().attachChild(hud.getNode());
-        app.getInputManager().addRawInputListener(controls);
-        app.getInputManager().setCursorVisible(false);
+        if (!portrait) {
+            getState(GameUi.class, true).getScreen().add(hud.getRoot());
+        }
         if (session.getRules().music() != null) {
             sounds.music(session.getRules().music());
         }
@@ -84,9 +141,8 @@ public final class GameState extends BaseAppState {
     @Override
     protected void onDisable() {
         sounds.stopMusic();
-        app.getInputManager().removeRawInputListener(controls);
-        app.getInputManager().setCursorVisible(true);
-        hud.getNode().removeFromParent();
+        sounds.stopLoops();
+        hud.getRoot().removeFromParent();
         scene.removeFromParent();
     }
 
@@ -96,19 +152,28 @@ public final class GameState extends BaseAppState {
         if (daylight != null) {
             getStateManager().detach(daylight);
         }
+        if (shadows != null) {
+            app.getViewPort().removeProcessor(shadows);
+        }
+    }
+
+    /** Stops the time, for a menu. */
+    public void setPaused(boolean paused) {
+        this.paused = paused;
+        sounds.fadeMusic(paused ? QUIET : 1);
     }
 
     @Override
     public void update(float tpf) {
-        hud.resize(app.getCamera().getWidth(), app.getCamera().getHeight());
-        if (controls.take(Controls.Action.PAUSE)) {
-            paused = !paused;
-            app.getInputManager().setCursorVisible(paused);
-            hud.message(paused ? "Paused" : "", paused ? "Press Esc or Start to continue" : "", paused ? 1e6f : 0);
-        }
+        var cam = app.getCamera();
+        cam.setFrustumPerspective(58, (float) cam.getWidth() / cam.getHeight(), .1f, 1200);
         if (paused) {
-            controls.flush();
-            hud.update(session, tpf);
+            return;
+        }
+        if (portrait) {
+            session.update(tpf, player, 0);
+            portraitTime += tpf;
+            camera.portrait(cam, session.getView().getNode().getLocalTranslation(), session.getPlayer().getFacing(), portraitTime);
             return;
         }
         if (controls.take(Controls.Action.CENTER)) {
@@ -116,15 +181,21 @@ public final class GameState extends BaseAppState {
         }
         camera.turn(controls.takeLookX(tpf), controls.takeLookY(tpf));
         camera.zoom(controls.takeZoom());
-        session.update(tpf, script != null ? script : controls::read, camera.getYaw());
+        session.update(tpf, player, camera.getYaw());
         if (session.takeCameraReset()) {
             camera.placeBehind(session.getPlayer().getFacing());
         }
         Vector3f shown = session.getView().getNode().getLocalTranslation();
-        camera.update(app.getCamera(), session.getLevel().getWorld(), session.getPlayer(), shown, tpf);
+        camera.update(cam, session.getLevel().getWorld(), session.getPlayer(), shown, tpf);
         hud.update(session, tpf);
     }
 
+    /** What is over the picture, or null before the state is initialized. */
+    public Hud getHud() {
+        return hud;
+    }
+
+    /** The session, or null before the state is initialized. */
     public Session getSession() {
         return session;
     }

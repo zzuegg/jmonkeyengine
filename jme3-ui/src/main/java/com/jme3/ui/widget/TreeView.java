@@ -113,6 +113,7 @@ public class TreeView<T> extends UiElement {
     private enum Zone { ABOVE, INTO, BELOW }
 
     private final Function<? super T, ? extends List<? extends T>> childrenOf;
+    private Function<? super T, ? extends T> parentOf;
     private final Function<? super T, String> text;
     private Function<? super T, String> icon;
     private final ListView<T> list;
@@ -409,14 +410,32 @@ public class TreeView<T> extends UiElement {
     }
 
     /**
+     * Tells what an item is in. Without this, {@link #reveal} has to look
+     * through the whole tree.
+     *
+     * @param parentOf finds the item around another one, or null for a root
+     * @return this tree
+     */
+    public TreeView<T> setParents(Function<? super T, ? extends T> parentOf) {
+        this.parentOf = parentOf;
+        return this;
+    }
+
+    /**
      * Opens everything around an item and scrolls to it.
      *
      * @param item the item
      */
     public void reveal(T item) {
-        for (T root : roots) {
-            if (expandTo(root, item)) {
-                break;
+        if (parentOf != null) {
+            for (T around = parentOf.apply(item); around != null; around = parentOf.apply(around)) {
+                expanded.add(around);
+            }
+        } else {
+            for (T root : roots) {
+                if (expandTo(root, item)) {
+                    break;
+                }
             }
         }
         refresh();

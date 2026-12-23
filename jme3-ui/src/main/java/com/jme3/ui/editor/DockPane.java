@@ -46,6 +46,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * Holds the panels of an application. The user can drag their tabs to other
@@ -81,10 +82,13 @@ public class DockPane extends UiElement {
     /** Holds panels that float above the others. */
     private static final class Floating extends Window {
         private final TabPane group;
+        /** What was asked for, which counts until the first layout. */
+        private final float[] place;
 
         Floating(TabPane group, float x, float y, float width, float height) {
             super("");
             this.group = group;
+            place = new float[]{x, y, width, height};
             addType("dock-window");
             getContent().add(group.css("flex: 1"));
             css(String.format(Locale.ROOT, "size: %.1fpx %.1fpx", width, height));
@@ -189,7 +193,8 @@ public class DockPane extends UiElement {
         Floating window = new Floating(group, x, y, width, height);
         windows.add(window);
         window.onClose(() -> {
-            if (windows.remove(window)) {
+            // The whole dock can leave the screen too. Then it stays as it is.
+            if (window.getParentElement() != this && windows.remove(window)) {
                 for (Tab tab : new ArrayList<>(group.getTabs())) {
                     group.removeTab(tab);
                     dock(tab, null, Side.CENTER, 1);
@@ -475,8 +480,10 @@ public class DockPane extends UiElement {
             write(content, sb);
         }
         for (Floating window : windows) {
+            boolean placed = window.getWidth() > 0;
             sb.append(sb.length() == 0 ? "" : " ").append(String.format(Locale.ROOT, "window %.0f %.0f %.0f %.0f ",
-                    window.getX(), window.getY(), window.getWidth(), window.getHeight()));
+                    placed ? window.getX() : window.place[0], placed ? window.getY() : window.place[1],
+                    placed ? window.getWidth() : window.place[2], placed ? window.getHeight() : window.place[3]));
             write(window.group, sb);
         }
         return sb.toString();
@@ -515,7 +522,8 @@ public class DockPane extends UiElement {
      */
     public void restore(String layout, Function<String, UiElement> panels) {
         Reader reader = new Reader(layout, panels);
-        UiElement next = layout.isEmpty() || layout.startsWith("window ") ? null : reader.read();
+        // Nothing moves before all of it was read, because the end can be damaged.
+        Supplier<UiElement> docked = layout.isEmpty() || layout.startsWith("window ") ? null : reader.read();
         List<Runnable> floating = reader.readWindows();
         for (Floating window : new ArrayList<>(windows)) {
             windows.remove(window);
@@ -525,6 +533,7 @@ public class DockPane extends UiElement {
             content.removeFromParent();
             content = null;
         }
+        UiElement next = docked == null ? null : docked.get();
         if (next != null) {
             show(next);
         }
@@ -585,17 +594,22 @@ public class DockPane extends UiElement {
                 float y = number();
                 float width = number();
                 float height = number();
-                UiElement group = read();
-                if (group instanceof TabPane) {
-                    result.add(() -> open((TabPane) group, x, y, width, height));
-                } else if (group != null) {
+                if (!text.startsWith("tabs ", at)) {
                     throw damaged();
                 }
+                Supplier<UiElement> group = read();
+                result.add(() -> {
+                    UiElement made = group.get();
+                    if (made != null) {
+                        open((TabPane) made, x, y, width, height);
+                    }
+                });
             }
             return result;
         }
 
-        UiElement read() {
+        /** Reads a part, and returns what makes it, or null if none of its panels is there any more. */
+        Supplier<UiElement> read() {
             String kind = word();
             float number = number();
             expect('(');
@@ -605,30 +619,43 @@ public class DockPane extends UiElement {
             if (!"rows".equals(kind) && !"columns".equals(kind)) {
                 throw damaged();
             }
-            UiElement first = read();
+            Supplier<UiElement> readFirst = read();
             expect(' ');
-            UiElement second = read();
+            Supplier<UiElement> readSecond = read();
             expect(')');
-            if (first == null || second == null) {
-                return first == null ? second : first;
-            }
-            return new SplitPane("rows".equals(kind), number, first, second);
+            return () -> {
+                UiElement first = readFirst.get();
+                UiElement second = readSecond.get();
+                if (first == null || second == null) {
+                    return first == null ? second : first;
+                }
+                return new SplitPane("rows".equals(kind), number, first, second);
+            };
         }
 
-        private UiElement readTabs(int selected) {
-            List<Tab> tabs = new ArrayList<>();
-            Tab chosen = null;
-            for (int i = 0; at < text.length() && text.charAt(at) == '"'; i++) {
-                String title = title();
-                boolean closable = at < text.length() && text.charAt(at) == '*';
-                at += closable ? 1 : 0;
-                UiElement panel = panels.apply(title);
-                if (panel != null) {
-                    tabs.add(closable ? new Tab(title, panel).closable() : new Tab(title, panel));
-                    chosen = i == selected ? tabs.get(tabs.size() - 1) : chosen;
-                }
+        private Supplier<UiElement> readTabs(int selected) {
+            List<String> titles = new ArrayList<>();
+            List<Boolean> closable = new ArrayList<>();
+            while (at < text.length() && text.charAt(at) == '"') {
+                titles.add(title());
+                closable.add(at < text.length() && text.charAt(at) == '*');
+                at += closable.get(closable.size() - 1) ? 1 : 0;
             }
             expect(')');
+            return () -> makeTabs(titles, closable, selected);
+        }
+
+        private UiElement makeTabs(List<String> titles, List<Boolean> closable, int selected) {
+            List<Tab> tabs = new ArrayList<>();
+            Tab chosen = null;
+            for (int i = 0; i < titles.size(); i++) {
+                UiElement panel = panels.apply(titles.get(i));
+                if (panel != null) {
+                    Tab tab = new Tab(titles.get(i), panel);
+                    tabs.add(closable.get(i) ? tab.closable() : tab);
+                    chosen = i == selected ? tab : chosen;
+                }
+            }
             if (tabs.isEmpty()) {
                 return null;
             }

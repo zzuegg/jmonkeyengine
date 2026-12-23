@@ -70,7 +70,7 @@ public class DefaultServer implements Server
     private final AtomicInteger nextId = new AtomicInteger(0);
     private String gameName;
     private int version;
-    private final KernelFactory kernelFactory = KernelFactory.DEFAULT;
+    private final KernelFactory kernelFactory;
     private KernelAdapter reliableAdapter;
     private KernelAdapter fastAdapter;
     private final List<KernelAdapter> channels = new ArrayList<>();
@@ -101,10 +101,26 @@ public class DefaultServer implements Server
      */
     public DefaultServer( String gameName, int version, Kernel reliable, Kernel fast )
     {
+        this( gameName, version, reliable, fast, KernelFactory.DEFAULT );
+    }
+
+    /**
+     * Creates a server with the specified game name, version, primary kernels
+     * and a factory for the kernels of additional channels.
+     *
+     * @param gameName the expected game name
+     * @param version the expected protocol version
+     * @param reliable the reliable kernel
+     * @param fast the optional fast kernel
+     * @param kernelFactory creates the kernels for {@link #addChannel(int)}
+     */
+    public DefaultServer( String gameName, int version, Kernel reliable, Kernel fast, KernelFactory kernelFactory )
+    {
         if( reliable == null )
             throw new IllegalArgumentException( "Default server requires a reliable kernel instance." );
             
         this.gameName = gameName;
+        this.kernelFactory = kernelFactory;
         this.version = version;
         this.services = new HostedServiceManager(this);        
         addStandardServices();
