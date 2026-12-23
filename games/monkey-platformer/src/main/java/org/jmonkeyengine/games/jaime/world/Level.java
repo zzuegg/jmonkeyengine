@@ -35,6 +35,7 @@ public final class Level {
 
     private final Node scene;
     private final CollisionWorld world = new CollisionWorld();
+    private final CollisionMesh fixed;
     private final List<Marker> markers = new ArrayList<>();
     private final List<Vine> vines = new ArrayList<>();
     private final List<Hook> hooks = new ArrayList<>();
@@ -74,7 +75,8 @@ public final class Level {
             platforms.add(new MovingPlatform(s));
             s.setUserData("collide", false);                   // it is not part of the fixed scenery
         }
-        world.add(CollisionMesh.of(scene, Matrix4f.IDENTITY));
+        fixed = CollisionMesh.of(scene, Matrix4f.IDENTITY);
+        world.add(fixed);
         for (MovingPlatform p : platforms) {
             world.add(p.getCollision());
         }
@@ -91,6 +93,11 @@ public final class Level {
 
     public Node getScene() {
         return scene;
+    }
+
+    /** True for the scenery that never moves, and false for platforms, things of a world's rules, and null. */
+    public boolean isFixed(CollisionMesh mesh) {
+        return mesh == fixed;
     }
 
     public CollisionWorld getWorld() {

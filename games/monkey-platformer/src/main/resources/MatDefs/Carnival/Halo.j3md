@@ -1,0 +1,37 @@
+MaterialDef Halo {
+
+    // The glow around a light bulb: a picture that always faces the camera. All four corners of its mesh lie in the
+    // middle of the bulb. The first texture coordinate is -size on the left and size on the right, and the normal points
+    // up or down.
+    MaterialParameters {
+        Color Color : 1.0 0.4 0.1 1.0
+        Float Strength : 1.0
+        // The least radius as a share of the distance, so that far glows do not flicker
+        Float LeastSize : 0.007
+        Boolean UseInstancing
+    }
+
+    Technique {
+        VertexShader GLSL300 GLSL150 : MatDefs/Carnival/Halo.vert
+        FragmentShader GLSL300 GLSL150 : MatDefs/Carnival/Halo.frag
+
+        WorldParameters {
+            WorldViewMatrix
+            WorldViewProjectionMatrix
+            WorldMatrix
+            ViewMatrix
+            ProjectionMatrix
+            ViewProjectionMatrix
+        }
+
+        Defines {
+            INSTANCING : UseInstancing
+        }
+
+        RenderState {
+            Blend Additive
+            DepthWrite Off
+            FaceCull Off
+        }
+    }
+}

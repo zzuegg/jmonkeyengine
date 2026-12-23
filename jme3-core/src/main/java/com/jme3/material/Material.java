@@ -55,8 +55,12 @@ import com.jme3.renderer.Renderer;
 import com.jme3.renderer.TextureUnitException;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Geometry;
+import com.jme3.scene.Mesh;
+import com.jme3.scene.Node;
 import com.jme3.shader.*;
 import com.jme3.shader.bufferobject.BufferObject;
+import com.jme3.shader.slang.SlangKey;
+import com.jme3.shader.slang.SlangProgramMissingException;
 import com.jme3.texture.Image;
 import com.jme3.texture.Texture;
 import com.jme3.texture.TextureImage;
@@ -121,6 +125,9 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
         public int bufferUnit = 0;
     }
     private BindUnits bindUnits = new BindUnits();
+
+    private static final LightList NO_LIGHTS = new LightList(new Node());
+    private static final SafeArrayList<MatParamOverride> NO_OVERRIDES = new SafeArrayList<>(MatParamOverride.class);
 
     /**
      * Constructs a new Material instance based on a provided MaterialDef.
@@ -823,33 +830,23 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
         // When choosing technique, we choose one that
         // supports all the caps.
         if (tech == null) {
-            EnumSet<Caps> rendererCaps = renderManager.getRenderer().getCaps();
             List<TechniqueDef> techDefs = def.getTechniqueDefs(name);
             if (techDefs == null || techDefs.isEmpty()) {
                 throw new IllegalArgumentException(
                         String.format("The requested technique %s is not available on material %s", name, def.getName()));
             }
 
-            TechniqueDef lastTech = null;
-            float weight = 0;
-            for (TechniqueDef techDef : techDefs) {
-                if (rendererCaps.containsAll(techDef.getRequiredCaps())) {
-                    float techWeight = techDef.getWeight() + (techDef.getLightMode() == renderManager.getPreferredLightMode() ? 10f : 0);
-                    if (techWeight > weight) {
-                        tech = new Technique(this, techDef);
-                        techniques.put(name, tech);
-                        weight = techWeight;
-                    }
-                }
-                lastTech = techDef;
-            }
-            if (tech == null) {
+            TechniqueDef bestDef = findTechniqueDef(techDefs, renderManager, true);
+            if (bestDef == null) {
+                TechniqueDef lastTech = techDefs.get(techDefs.size() - 1);
                 throw new UnsupportedOperationException(
                         String.format("No technique '%s' on material "
                                 + "'%s' is supported by the video hardware. "
                                 + "The capabilities %s are required.",
                                 name, def.getName(), lastTech.getRequiredCaps()));
             }
+            tech = new Technique(this, bestDef);
+            techniques.put(name, tech);
             if (logger.isLoggable(Level.FINE)) {
                 logger.log(Level.FINE, this.getMaterialDef().getName() + " selected technique def " + tech.getDef());
             }
@@ -863,6 +860,49 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
         tech.notifyTechniqueSwitched();
 
         // shader was changed
+        sortingId = -1;
+    }
+
+    /**
+     * Finds the technique with the greatest weight that the renderer supports.
+     *
+     * @return the technique, or null if none is supported
+     */
+    private TechniqueDef findTechniqueDef(List<TechniqueDef> techDefs, RenderManager renderManager,
+            boolean allowSlang) {
+        EnumSet<Caps> rendererCaps = renderManager.getRenderer().getCaps();
+        TechniqueDef result = null;
+        float weight = 0;
+        for (TechniqueDef techDef : techDefs) {
+            if (!allowSlang && techDef.isUsingSlang()) {
+                continue;
+            }
+            float techWeight = techDef.getWeight()
+                    + (techDef.getLightMode() == renderManager.getPreferredLightMode() ? 10f : 0);
+            if (techWeight > weight && techDef.isSupported(def.getAssetManager(), rendererCaps)) {
+                result = techDef;
+                weight = techWeight;
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Replaces the current technique by one without Slang shaders, because
+     * there is no compiler and a program was not precompiled.
+     */
+    private void replaceSlangTechnique(RenderManager renderManager, SlangProgramMissingException reason) {
+        SlangKey.updateSupport(renderManager.getRenderer().getCaps());
+        String name = technique.getDef().getName();
+        TechniqueDef other = findTechniqueDef(def.getTechniqueDefs(name), renderManager, false);
+        if (other == null) {
+            throw reason;
+        }
+        logger.log(Level.WARNING, "{0} uses its other shaders. {1}",
+                new Object[]{def.getAssetName(), reason.getMessage()});
+        technique = new Technique(this, other);
+        techniques.put(name, technique);
+        technique.notifyTechniqueSwitched();
         sortingId = -1;
     }
 
@@ -949,7 +989,7 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
             List<TechniqueDef> techniqueDefs = newDef.getTechniqueDefs(usedTechnique);
             if (techniqueDefs != null) {
                 for (TechniqueDef techniqueDef : techniqueDefs) {
-                    techniqueDef.prepareShaders(newValues.values(), newDef.getAssetManager(), renderer);
+                    techniqueDef.prepareShaders(newValues.values(), techniqueDefs, newDef.getAssetManager(), renderer);
                 }
             }
         }
@@ -985,7 +1025,7 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
                 continue;
             }
 
-            Uniform uniform = shader.getUniform(override.getPrefixedName());
+            Uniform uniform = shader.getUniform(override.getUniformName());
 
             if (override.getValue() != null) {
                 updateShaderMaterialParameter(renderer, type, shader, override, bindUnits, true);
@@ -1012,7 +1052,7 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
             }
             unit.bufferUnit++;
         } else {
-            Uniform uniform = shader.getUniform(param.getPrefixedName());
+            Uniform uniform = shader.getUniform(param.getUniformName());
             if (!override && uniform.isSetByCurrentMaterial())
                 return;
 
@@ -1112,6 +1152,95 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
         return bindUnits;
     }
 
+    /**
+     * Runs the compute shader of the current technique, with the parameters of
+     * this material. World parameters that depend on an object are undefined.
+     *
+     * @param renderManager the render manager (not null)
+     * @param groupsX the number of work groups along X
+     * @param groupsY the number of work groups along Y
+     * @param groupsZ the number of work groups along Z
+     * @see Renderer#dispatchCompute(Shader, int, int, int)
+     */
+    public void dispatchCompute(RenderManager renderManager, int groupsX, int groupsY, int groupsZ) {
+        Shader shader = prepareShader(renderManager);
+        renderManager.getRenderer().dispatchCompute(shader, groupsX, groupsY, groupsZ);
+    }
+
+    /**
+     * Runs the ray generation shader of the current technique once for each
+     * element of a grid, with the parameters of this material. World parameters
+     * that depend on an object are undefined.
+     *
+     * @param renderManager the render manager (not null)
+     * @param width the size of the grid along X
+     * @param height the size of the grid along Y
+     * @param depth the size of the grid along Z
+     * @see Renderer#traceRays(Shader, int, int, int)
+     */
+    public void traceRays(RenderManager renderManager, int width, int height, int depth) {
+        Shader shader = prepareShader(renderManager);
+        renderManager.getRenderer().traceRays(shader, width, height, depth);
+    }
+
+    /**
+     * Runs the compute shader of the current technique, with the number of work
+     * groups taken from a buffer.
+     *
+     * @param renderManager the render manager (not null)
+     * @param arguments the buffer that holds the number of work groups (not null)
+     * @param offset where it starts in the buffer, in bytes
+     * @see Renderer#dispatchComputeIndirect(Shader, BufferObject, int)
+     */
+    public void dispatchComputeIndirect(RenderManager renderManager, BufferObject arguments, int offset) {
+        Shader shader = prepareShader(renderManager);
+        renderManager.getRenderer().dispatchComputeIndirect(shader, arguments, offset);
+    }
+
+    /**
+     * Draws with this material, with the number of vertices taken from a buffer.
+     * World parameters that depend on an object are undefined.
+     *
+     * @param renderManager the render manager (not null)
+     * @param mode how the vertices form primitives (not null)
+     * @param indices a buffer of 32-bit indices, or null
+     * @param arguments the buffer that holds the arguments (not null)
+     * @param offset where they start in the buffer, in bytes
+     * @see Renderer#drawIndirect(Mesh.Mode, BufferObject, BufferObject, int)
+     */
+    public void drawIndirect(RenderManager renderManager, Mesh.Mode mode, BufferObject indices,
+            BufferObject arguments, int offset) {
+        Shader shader = prepareShader(renderManager);
+        Renderer renderer = renderManager.getRenderer();
+        updateRenderState(null, renderManager, renderer, technique.getDef());
+        renderer.setShader(shader);
+        renderer.drawIndirect(mode, indices, arguments, offset);
+    }
+
+    /** Selects the shader and sets its parameters, for use without a geometry. */
+    private Shader prepareShader(RenderManager renderManager) {
+        if (defVersion != def.getVersion()) {
+            reselectTechnique(renderManager);
+        }
+        if (technique == null) {
+            selectTechnique(TechniqueDef.DEFAULT_TECHNIQUE_NAME, renderManager);
+        }
+        Renderer renderer = renderManager.getRenderer();
+        SafeArrayList<MatParamOverride> overrides = renderManager.getForcedMatParams();
+        Shader shader;
+        try {
+            shader = technique.makeCurrent(renderManager, null, overrides, NO_LIGHTS, renderer.getCaps());
+        } catch (SlangProgramMissingException ex) {
+            replaceSlangTechnique(renderManager, ex);
+            return prepareShader(renderManager);
+        }
+        clearUniformsSetByCurrent(shader);
+        renderManager.updateUniformBindings(shader);
+        updateShaderMaterialParameters(renderer, shader, NO_OVERRIDES, overrides);
+        resetUniformsNotSetByCurrent(shader);
+        return shader;
+    }
+
     private void updateRenderState(Geometry geometry, RenderManager renderManager, Renderer renderer, TechniqueDef techniqueDef) {
         RenderState finalRenderState;
         if (renderManager.getForcedRenderState() != null) {
@@ -1124,7 +1253,7 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
             finalRenderState = RenderState.DEFAULT.copyMergedTo(additionalState, finalRenderState);
         }
         // test if the face cull mode should be flipped before render
-        if (finalRenderState.isFaceCullFlippable() && isNormalsBackward(geometry.getWorldScale())) {
+        if (geometry != null && finalRenderState.isFaceCullFlippable() && isNormalsBackward(geometry.getWorldScale())) {
             if (finalRenderState != mergedRenderState) {
                 finalRenderState = mergedRenderState.copyFrom(finalRenderState);
             }
@@ -1177,7 +1306,14 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
         // Get world overrides
         SafeArrayList<MatParamOverride> overrides = geometry.getWorldMatParamOverrides();
 
-        Shader shader = technique.makeCurrent(renderManager, overrides, null, null, rendererCaps);
+        Shader shader;
+        try {
+            shader = technique.makeCurrent(renderManager, overrides, null, null, rendererCaps);
+        } catch (SlangProgramMissingException ex) {
+            replaceSlangTechnique(renderManager, ex);
+            preload(renderManager, geometry);
+            return;
+        }
         updateShaderMaterialParameters(renderer, shader, overrides, null);
         renderManager.getRenderer().setShader(shader);
     }
@@ -1288,7 +1424,14 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
         SafeArrayList<MatParamOverride> overrides = geometry.getWorldMatParamOverrides();
 
         // Select shader to use
-        Shader shader = technique.makeCurrent(renderManager, overrides, renderManager.getForcedMatParams(), lights, rendererCaps);
+        Shader shader;
+        try {
+            shader = technique.makeCurrent(renderManager, overrides, renderManager.getForcedMatParams(), lights, rendererCaps);
+        } catch (SlangProgramMissingException ex) {
+            replaceSlangTechnique(renderManager, ex);
+            render(geometry, lights, renderManager);
+            return;
+        }
         
         // Begin tracking which uniforms were changed by material.
         clearUniformsSetByCurrent(shader);

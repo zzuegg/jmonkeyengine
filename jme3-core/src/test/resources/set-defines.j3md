@@ -1,0 +1,16 @@
+MaterialDef Set Defines {
+    MaterialParameters {
+        Float Strength
+        Float Threshold
+        Texture2D Map
+    }
+    Technique {
+        VertexShader GLSL100: Common/MatDefs/Misc/Unshaded.vert
+        FragmentShader GLSL100: Common/MatDefs/Misc/Unshaded.frag
+        Defines {
+            STRENGTH : isSet(Strength)
+            THRESHOLD : Threshold
+            MAP : isSet( Map )
+        }
+    }
+}

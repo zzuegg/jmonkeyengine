@@ -1,0 +1,301 @@
+// Plants and rocks, as drawn by com.jme3.terrain.vegetation.Vegetation. The surface has the same
+// parameters as PBRLighting. Needs instancing, so it can't be used for other geometries.
+MaterialDef Vegetation {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+
+        // ---- the surface, as in PBRLighting ----
+        Color BaseColor : 1.0 1.0 1.0 1.0
+        Texture2D BaseColorMap
+        // Pixels with less alpha are not drawn. Marks the material of leaves.
+        Float AlphaDiscardThreshold
+        Boolean UseVertexColor
+        Vector3 HSVOffset
+        Float Metallic : 0.0
+        Float Roughness : 1.0
+        Texture2D MetallicMap -LINEAR
+        Texture2D RoughnessMap -LINEAR
+        Texture2D MetallicRoughnessMap -LINEAR
+        Boolean AoPackedInMRMap
+        Float AoStrength
+        Texture2D NormalMap -LINEAR
+        Float NormalType : -1.0
+        Float NormalScale
+        Color Emissive
+        Texture2D EmissiveMap
+        Float EmissivePower : 3.0
+        Float EmissiveIntensity : 2.0
+        Boolean UseSpecularAA : true
+        Float SpecularAASigma
+        Float SpecularAAKappa
+
+        // ---- plants ----
+        // The light that shines through leaves, multiplied with their color
+        Color Translucency
+        // Blades of grass, see GrassTuft
+        Boolean Blades
+        // The normals of leaves point away from the crown, so they are the same on both sides.
+        Boolean FixedNormals
+        // How far the wind bends the plant, sways its branches and flutters its leaves
+        Vector3 WindResponse
+        // The height of the model
+        Float PlantHeight : 1.0
+        Float ColorVariation
+
+        // ---- flat images, see Impostor ----
+        Texture2D ImpostorColorMap
+        Texture2D ImpostorSurfaceMap -LINEAR
+        Float ImpostorFrames
+        // The center and the radius of the model
+        Vector4 ImpostorSphere
+
+        // ---- set by the Vegetation node ----
+        Boolean UseInstancing
+        // The camera that the levels of detail are centered on
+        Vector4 VegetationCamera
+        // The direction, the strength and the time
+        Vector4 VegetationWind
+        // The offset and the inverse size of the gusts
+        Vector4 VegetationGust
+        // Where this level of detail fades in and out: start and inverse range of both
+        Vector4 VegetationLod
+        // Where plants begin to disappear, and the inverse range
+        Vector2 VegetationThinning
+
+        // ---- set by ImpostorBaker ----
+        Boolean BakeLeaf
+        Boolean BakeSurface
+        // Whether colors are linear, so that they must be encoded
+        Boolean BakeSrgb
+
+        // ---- shadows ----
+        Int FilterMode
+        Boolean HardwareShadows
+        Texture2D ShadowMap0
+        Texture2D ShadowMap1
+        Texture2D ShadowMap2
+        Texture2D ShadowMap3
+        // point lights
+        Texture2D ShadowMap4
+        Texture2D ShadowMap5
+        Float ShadowIntensity
+        Vector4 Splits
+        Vector2 FadeInfo
+        Matrix4 LightViewProjectionMatrix0
+        Matrix4 LightViewProjectionMatrix1
+        Matrix4 LightViewProjectionMatrix2
+        Matrix4 LightViewProjectionMatrix3
+        // point lights
+        Matrix4 LightViewProjectionMatrix4
+        Matrix4 LightViewProjectionMatrix5
+        Vector3 LightPos
+        Vector3 LightDir
+        Float PCFEdge
+        Float ShadowMapSize
+        Boolean BackfaceShadows : false
+
+        // ---- fog ----
+        Boolean UseFog
+        Color FogColor
+        Vector2 LinearFog
+        Float ExpFog
+        Float ExpSqFog
+    }
+
+    Technique {
+        LightMode SinglePassAndImageBased
+
+        VertexShader   GLSL300 GLSL150: Common/MatDefs/Vegetation/Vegetation.vert
+        FragmentShader GLSL300 GLSL150: Common/MatDefs/Vegetation/Vegetation.frag
+
+        WorldParameters {
+            ViewProjectionMatrix
+            ViewMatrix
+            ProjectionMatrix
+            CameraPosition
+            Resolution
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            INSTANCING : UseInstancing
+            BASECOLORMAP : BaseColorMap
+            VEGETATION_ALPHA : AlphaDiscardThreshold
+            BLADES : Blades
+            WIND : WindResponse
+            IMPOSTOR : ImpostorColorMap
+            NORMALMAP : NormalMap
+            NORMALSCALE : NormalScale
+            NORMAL_TYPE : NormalType
+            METALLICMAP : MetallicMap
+            ROUGHNESSMAP : RoughnessMap
+            USE_PACKED_MR : MetallicRoughnessMap
+            AO_PACKED_IN_MR_MAP : AoPackedInMRMap
+            AO_STRENGTH : AoStrength
+            EMISSIVEMAP : EmissiveMap
+            EMISSIVE : Emissive
+            VERTEX_COLOR : UseVertexColor
+            HSV_OFFSET : HSVOffset
+            SPECULAR_AA : UseSpecularAA
+            SPECULAR_AA_SCREEN_SPACE_VARIANCE : SpecularAASigma
+            SPECULAR_AA_THRESHOLD : SpecularAAKappa
+            TRANSLUCENCY : Translucency
+            FIXED_NORMALS : FixedNormals
+            COLOR_VARIATION : ColorVariation
+            USE_FOG : UseFog
+            FOG_LINEAR : LinearFog
+            FOG_EXP : ExpFog
+            FOG_EXPSQ : ExpSqFog
+        }
+    }
+
+    Technique PreShadow {
+        VertexShader   GLSL300 GLSL150: Common/MatDefs/Vegetation/Vegetation.vert
+        FragmentShader GLSL300 GLSL150: Common/MatDefs/Vegetation/VegetationDepth.frag
+
+        WorldParameters {
+            ViewProjectionMatrix
+            ViewMatrix
+            ProjectionMatrix
+            CameraPosition
+            Resolution
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            INSTANCING : UseInstancing
+            BASECOLORMAP : BaseColorMap
+            VEGETATION_ALPHA : AlphaDiscardThreshold
+            BLADES : Blades
+            WIND : WindResponse
+            IMPOSTOR : ImpostorColorMap
+            SHADOW_CASTER
+        }
+
+        ForcedRenderState {
+            FaceCull Off
+            DepthTest On
+            DepthWrite On
+            PolyOffset 5 3
+            ColorWrite Off
+        }
+    }
+
+    Technique PostShadow {
+        VertexShader   GLSL310 GLSL300 GLSL150: Common/MatDefs/Vegetation/Vegetation.vert
+        FragmentShader GLSL310 GLSL300 GLSL150: Common/MatDefs/Vegetation/VegetationShadow.frag
+
+        WorldParameters {
+            ViewProjectionMatrix
+            ViewMatrix
+            ProjectionMatrix
+            CameraPosition
+            Resolution
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            INSTANCING : UseInstancing
+            BASECOLORMAP : BaseColorMap
+            VEGETATION_ALPHA : AlphaDiscardThreshold
+            BLADES : Blades
+            WIND : WindResponse
+            IMPOSTOR : ImpostorColorMap
+            HARDWARE_SHADOWS : HardwareShadows
+            FILTER_MODE : FilterMode
+            PCFEDGE : PCFEdge
+            SHADOWMAP_SIZE : ShadowMapSize
+            FADE : FadeInfo
+            PSSM : Splits
+            POINTLIGHT : LightViewProjectionMatrix5
+            BACKFACE_SHADOWS : BackfaceShadows
+            TRANSLUCENCY : Translucency
+            SHADOW_RECEIVER
+        }
+
+        ForcedRenderState {
+            Blend Modulate
+            DepthWrite Off
+            PolyOffset -0.1 0
+        }
+    }
+
+    Technique PreNormalPass {
+        VertexShader   GLSL300 GLSL150: Common/MatDefs/Vegetation/Vegetation.vert
+        FragmentShader GLSL300 GLSL150: Common/MatDefs/Vegetation/VegetationNormal.frag
+
+        WorldParameters {
+            ViewProjectionMatrix
+            ViewMatrix
+            ProjectionMatrix
+            CameraPosition
+            Resolution
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            INSTANCING : UseInstancing
+            BASECOLORMAP : BaseColorMap
+            VEGETATION_ALPHA : AlphaDiscardThreshold
+            BLADES : Blades
+            WIND : WindResponse
+            IMPOSTOR : ImpostorColorMap
+            FIXED_NORMALS : FixedNormals
+        }
+    }
+
+    Technique Glow {
+        VertexShader   GLSL300 GLSL150: Common/MatDefs/Vegetation/Vegetation.vert
+        FragmentShader GLSL300 GLSL150: Common/MatDefs/Vegetation/VegetationDepth.frag
+
+        WorldParameters {
+            ViewProjectionMatrix
+            ViewMatrix
+            ProjectionMatrix
+            CameraPosition
+            Resolution
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            INSTANCING : UseInstancing
+            BASECOLORMAP : BaseColorMap
+            VEGETATION_ALPHA : AlphaDiscardThreshold
+            BLADES : Blades
+            WIND : WindResponse
+            IMPOSTOR : ImpostorColorMap
+        }
+    }
+
+    // Takes the pictures of an impostor, one mesh at a time and without instancing.
+    Technique ImpostorBake {
+        VertexShader   GLSL300 GLSL150: Common/MatDefs/Vegetation/ImpostorBake.vert
+        FragmentShader GLSL300 GLSL150: Common/MatDefs/Vegetation/ImpostorBake.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldViewMatrix
+            NormalMatrix
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            BASECOLORMAP : BaseColorMap
+            VEGETATION_ALPHA : AlphaDiscardThreshold
+            VERTEX_COLOR : UseVertexColor
+            NORMALMAP : NormalMap
+            NORMALSCALE : NormalScale
+            NORMAL_TYPE : NormalType
+            HSV_OFFSET : HSVOffset
+            FIXED_NORMALS : FixedNormals
+            BAKE_LEAF : BakeLeaf
+            BAKE_SURFACE : BakeSurface
+            BAKE_SRGB : BakeSrgb
+        }
+
+        ForcedRenderState {
+            FaceCull Off
+        }
+    }
+}

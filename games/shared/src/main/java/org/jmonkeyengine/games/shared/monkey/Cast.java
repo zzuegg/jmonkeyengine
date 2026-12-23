@@ -81,6 +81,7 @@ public final class Cast {
         private float kartScale;
         private float clipSpeed;
         private float vineDistance;
+        private float walkSpeed;
 
         private Member() {
         }
@@ -172,6 +173,15 @@ public final class Cast {
          */
         public float getClipSpeed() {
             return clipSpeed;
+        }
+
+        /**
+         * The speed at which the feet do not slide in the clip Walk, played at its own speed.
+         *
+         * @return metres per second, or 0 where nobody measured it
+         */
+        public float getWalkSpeed() {
+            return walkSpeed;
         }
 
         /**

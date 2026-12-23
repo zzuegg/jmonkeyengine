@@ -14,12 +14,16 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import monkeykart.race.Creature;
+import monkeykart.race.Gadget;
 import monkeykart.race.ItemBox;
 import monkeykart.race.ItemType;
 import monkeykart.race.Kart;
+import monkeykart.race.Mango;
 import monkeykart.race.Projectile;
 import monkeykart.race.Race;
 import monkeykart.race.RaceEvent;
+import org.jmonkeyengine.games.shared.monkey.Cast;
 
 /** Shows the moving things of a race. It only reads the race. */
 public final class RaceView {
@@ -33,14 +37,20 @@ public final class RaceView {
     private final Map<Projectile, Spatial> projectiles = new HashMap<>();
     private final Map<ItemBox, Spatial> boxes = new HashMap<>();
     private final Map<ParticleEmitter, Float> bursts = new HashMap<>();
+    private final Map<Mango, Spatial> mangoes = new HashMap<>();
+    private final Map<Gadget, Spatial> gadgets = new HashMap<>();
+    private final List<CreatureView> creatures = new ArrayList<>();
+    private final Spatial gadgetModel;
     private float time;
 
     public RaceView(AssetManager assets, Race race, List<Driver> drivers) {
         this.race = race;
         this.models = new Models(assets);
         this.effects = new Effects(assets);
+        Map<String, Cast.Member> cast = Cast.load(assets);
         for (Kart kart : race.karts()) {
-            karts.add(new KartView(assets, models, effects, kart, drivers.get(kart.index), node));
+            Driver driver = drivers.get(kart.index);
+            karts.add(new KartView(assets, models, effects, kart, driver, cast.get(driver.character), node));
         }
         Spatial box = models.load("Models/Items/ItemBox.glb");
         box.setShadowMode(ShadowMode.CastAndReceive);
@@ -49,6 +59,20 @@ public final class RaceView {
             boxes.put(itemBox, copy);
             node.attachChild(copy);
         }
+        Spatial fruit = models.load("Models/Items/Mango.glb");
+        fruit.setShadowMode(ShadowMode.Cast);
+        for (Mango mango : race.mangoes()) {
+            Spatial copy = fruit.clone(false);
+            mangoes.put(mango, copy);
+            node.attachChild(copy);
+        }
+        for (Creature creature : race.creatures()) {
+            CreatureView view = CreatureView.create(assets, creature);
+            creatures.add(view);
+            node.attachChild(view.node);
+        }
+        gadgetModel = models.load("Models/Items/QuickFix.glb");
+        gadgetModel.setShadowMode(ShadowMode.CastAndReceive);
         projectileModels.put(ItemType.BANANA_PEEL, models.load("Models/Items/BananaPeel.glb"));
         projectileModels.put(ItemType.COCONUT, models.load("Models/Items/Coconut.glb"));
         projectileModels.put(ItemType.PARROT, models.load("Models/Items/Parrot.glb"));
@@ -81,6 +105,25 @@ public final class RaceView {
             case SHIELD_BROKEN:
                 burst(event.position, 0.8f, new ColorRGBA(0.4f, 1f, 0.2f, 1f));
                 break;
+            case MANGO_TAKEN:
+                burst(event.position, 0f, new ColorRGBA(1f, 0.6f, 0.12f, 1f));
+                break;
+            case ABILITY_USED:
+                burst(event.position, 0.8f, AbilityView.color(event.kart.ability));
+                break;
+            case ROBBED:
+                burst(event.position, 0.8f, new ColorRGBA(0.55f, 0.12f, 0.9f, 1f));
+                break;
+            case CREATURE_KNOCKED:
+                burst(event.position, 0.6f, new ColorRGBA(1f, 0.85f, 0.35f, 1f));
+                break;
+            case BITTEN:
+                burst(event.position, 0.6f, new ColorRGBA(0.5f, 1f, 0.2f, 1f));
+                break;
+            case GOURD_BURST:
+                burst(event.position, 0.4f, new ColorRGBA(1f, 0.5f, 0.08f, 1f));
+                burst(event.position, 1f, new ColorRGBA(1f, 0.75f, 0.2f, 1f));
+                break;
             case WALL_HIT:
             case KART_HIT:
                 burst(event.position, 0.4f, new ColorRGBA(1f, 0.8f, 0.4f, 1f));
@@ -103,7 +146,8 @@ public final class RaceView {
         time += tpf;
         float ahead = progress * Race.STEP;
         for (KartView kart : karts) {
-            kart.update(tpf, ahead);
+            Kart hooked = kart.kart().hooked;
+            kart.update(tpf, ahead, hooked == null ? null : position(hooked));
         }
         for (Map.Entry<ItemBox, Spatial> entry : boxes.entrySet()) {
             ItemBox box = entry.getKey();
@@ -117,6 +161,11 @@ public final class RaceView {
                     box.position.z);
             model.setLocalRotation(new Quaternion().fromAngles(0.28f, phase, 0.18f));
         }
+        updateMangoes();
+        for (CreatureView creature : creatures) {
+            creature.update(race, tpf, time, ahead);
+        }
+        updateGadgets(tpf);
         updateProjectiles(tpf, ahead);
         for (Iterator<Map.Entry<ParticleEmitter, Float>> i = bursts.entrySet().iterator(); i.hasNext();) {
             Map.Entry<ParticleEmitter, Float> entry = i.next();
@@ -125,6 +174,48 @@ public final class RaceView {
                 entry.getKey().removeFromParent();
                 i.remove();
             }
+        }
+    }
+
+    private void updateMangoes() {
+        for (Map.Entry<Mango, Spatial> entry : mangoes.entrySet()) {
+            Mango mango = entry.getKey();
+            Spatial model = entry.getValue();
+            float size = FastMath.clamp(1f - mango.away * 3f, 0f, 1f);
+            model.setCullHint(size > 0f ? Spatial.CullHint.Inherit : Spatial.CullHint.Always);
+            float phase = time * 2.4f + mango.position.x * 0.4f + mango.position.z * 0.4f;
+            model.setLocalScale(Math.max(0.01f, size) * 1.15f);
+            model.setLocalTranslation(mango.position.x, mango.position.y + 0.08f * FastMath.sin(phase),
+                    mango.position.z);
+            model.setLocalRotation(new Quaternion().fromAngles(0f, phase, 0f));
+        }
+    }
+
+    private void updateGadgets(float tpf) {
+        for (Gadget gadget : race.gadgets()) {
+            if (!gadgets.containsKey(gadget)) {
+                Spatial model = gadgetModel.clone(false);
+                model.setLocalTranslation(gadget.position);
+                gadgets.put(gadget, model);
+                node.attachChild(model);
+            }
+        }
+        for (Iterator<Map.Entry<Gadget, Spatial>> i = gadgets.entrySet().iterator(); i.hasNext();) {
+            Map.Entry<Gadget, Spatial> entry = i.next();
+            Gadget gadget = entry.getKey();
+            if (gadget.gone) {
+                burst(gadget.position, 0.4f, new ColorRGBA(0.8f, 0.6f, 0.3f, 1f));
+                entry.getValue().removeFromParent();
+                i.remove();
+                continue;
+            }
+            // Springs open with some overshoot, and trembles before it breaks.
+            float t = Math.min(1f, gadget.age * 3f);
+            float size = 1f + FastMath.pow(1f - t, 2f) * FastMath.sin(t * 9f) * 1.2f - FastMath.pow(1f - t, 4f);
+            float worn = Math.max(0f, gadget.age - Gadget.LIFE + 2f);
+            entry.getValue().setLocalScale(1f, Math.max(0.05f, size), 1f);
+            entry.getValue().setLocalRotation(new Quaternion().fromAngles(0f,
+                    gadget.yaw + 0.03f * worn * FastMath.sin(time * 50f), 0f));
         }
     }
 

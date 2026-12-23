@@ -45,6 +45,7 @@ public class UiAction {
     private final Runnable command;
     private String text;
     private KeyStroke shortcut;
+    private String icon;
     private boolean enabled = true;
     private boolean checkable;
     private boolean checked;
@@ -115,6 +116,27 @@ public class UiAction {
     public UiAction shortcut(String keys) {
         shortcut = keys == null ? null : KeyStroke.parse(keys);
         changed();
+        return this;
+    }
+
+    /**
+     * Returns the icon.
+     *
+     * @return the name of a symbol, or null
+     */
+    public String getIcon() {
+        return icon;
+    }
+
+    /**
+     * Sets an icon. Menus show it beside the text, and tool bars instead of
+     * the text.
+     *
+     * @param icon the name of a symbol, for example "save"
+     * @return this action
+     */
+    public UiAction icon(String icon) {
+        this.icon = icon;
         return this;
     }
 

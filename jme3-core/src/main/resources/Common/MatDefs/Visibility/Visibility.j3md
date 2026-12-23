@@ -1,0 +1,97 @@
+MaterialDef Visibility {
+
+    // Internal to VisibilityScene. See Common/ShaderLib/Visibility.slang for the contents of the buffers.
+
+    MaterialParameters {
+        Boolean Retest
+        Boolean Holes
+        ShaderStorageBufferObject Masks
+        TextureTable Textures
+        Boolean FirstLevel
+        ShaderStorageBufferObject VisibilityGeometry
+        ShaderStorageBufferObject Instances
+        ShaderStorageBufferObject Batches
+        ShaderStorageBufferObject VisibleMeshlets
+        ShaderStorageBufferObject HiddenMeshlets
+        ShaderStorageBufferObject Arguments
+        ShaderStorageBufferObject TriangleIndices
+
+        Int BatchCount
+        Vector4Array FrustumPlanes
+        Matrix4 PyramidViewProjection
+        Int PyramidLevels
+        Float PixelsPerUnit
+        Float MaxPixelError
+        Vector2 ViewportSize
+
+        Texture2D DepthPyramid
+        Texture2D Depth
+        Vector2 DepthSize
+        Vector2 TargetSize
+        Image2D Source
+        Image2D Target
+        Texture2D Visibility
+        ShaderStorageBufferObject MaterialArguments
+        ShaderStorageBufferObject Tiles
+        Int MaterialCount
+        Boolean Count
+        Boolean Write
+    }
+
+    Technique Cull {
+        ComputeShader Slang : Common/MatDefs/Visibility/Cull.slang
+        Defines {
+            RETEST : Retest
+        }
+    }
+
+    Technique Arguments {
+        ComputeShader Slang : Common/MatDefs/Visibility/Arguments.slang
+        Defines {
+            RETEST : Retest
+        }
+    }
+
+    Technique Triangles {
+        ComputeShader Slang : Common/MatDefs/Visibility/Triangles.slang
+        Defines {
+            RETEST : Retest
+        }
+    }
+
+    Technique Raster {
+        VertexShader Slang : Common/MatDefs/Visibility/Raster.slang
+        FragmentShader Slang : Common/MatDefs/Visibility/Raster.slang
+        Defines {
+            RETEST : Retest
+            HOLES : Holes
+        }
+        RenderState {
+            FaceCull Off
+        }
+    }
+
+    Technique MaterialDepth {
+        VertexShader Slang : Common/MatDefs/Visibility/MaterialDepth.slang
+        FragmentShader Slang : Common/MatDefs/Visibility/MaterialDepth.slang
+        RenderState {
+            FaceCull Off
+            DepthFunc Always
+        }
+    }
+
+    Technique MaterialTiles {
+        ComputeShader Slang : Common/MatDefs/Visibility/MaterialTiles.slang
+        Defines {
+            COUNT : Count
+            WRITE : Write
+        }
+    }
+
+    Technique DepthPyramid {
+        ComputeShader Slang : Common/MatDefs/Visibility/DepthPyramid.slang
+        Defines {
+            FIRST_LEVEL : FirstLevel
+        }
+    }
+}

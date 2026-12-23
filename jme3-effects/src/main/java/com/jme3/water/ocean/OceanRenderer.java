@@ -52,6 +52,7 @@ import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
+import com.jme3.scene.shape.FullscreenTriangle;
 import com.jme3.texture.FrameBuffer;
 import com.jme3.texture.FrameBuffer.FrameBufferTarget;
 import com.jme3.texture.Image.Format;
@@ -152,6 +153,13 @@ public class OceanRenderer {
     private FrameBuffer reflectionBuffer;
     private Texture2D reflectionTexture;
     private Texture2D reflectionDepth;
+    /**
+     * Where the mirrored scene has objects, and how far away they are
+     */
+    private Texture2D coverageTexture;
+    private FrameBuffer coverageBuffer;
+    private final Material coverageMaterial;
+    private final Geometry fullscreen = new Geometry("ocean coverage", new FullscreenTriangle());
     private Camera reflectionCamera;
     private ViewPort reflectionView;
     private ReflectionProcessor reflectionProcessor;
@@ -184,6 +192,11 @@ public class OceanRenderer {
         shadingMaterial = new Material(assetManager, "Common/MatDefs/Water/Ocean/Ocean.j3md");
         shadingMaterial.setFloat("SkyMapSize", SKY_SIZE);
         surfaceCamera = new Camera(1, 1);
+        coverageMaterial = new Material(assetManager, "Common/MatDefs/Water/Ocean/OceanCoverage.j3md");
+        coverageMaterial.getAdditionalRenderState().setDepthTest(false);
+        coverageMaterial.getAdditionalRenderState().setDepthWrite(false);
+        fullscreen.setMaterial(coverageMaterial);
+        fullscreen.updateGeometricState();
         dryVolumes = new DryVolumes(assetManager, renderManager);
 
         defaultFoam = assetManager.loadTexture("Common/MatDefs/Water/Textures/foam2.jpg");
@@ -427,9 +440,17 @@ public class OceanRenderer {
         // The processor has clipped the view at the surface, which changes the depth.
         Matrix4f viewProjection = reflectionCamera.getViewProjectionMatrix().clone();
         shadingMaterial.setMatrix4("ReflectionViewProjection", viewProjection);
-        shadingMaterial.setMatrix4("ReflectionInverse", viewProjection.invert());
+        Matrix4f inverse = viewProjection.invert();
+        shadingMaterial.setMatrix4("ReflectionInverse", inverse);
         shadingMaterial.setTexture("ReflectionMap", reflectionTexture);
         shadingMaterial.setTexture("ReflectionDepth", reflectionDepth);
+        shadingMaterial.setTexture("ReflectionCoverage", coverageTexture);
+
+        coverageMaterial.setMatrix4("Inverse", inverse);
+        coverageMaterial.setVector3("MirroredEye", reflectionCamera.getLocation().clone());
+        coverageMaterial.setTexture("Depth", reflectionDepth);
+        renderManager.getRenderer().setFrameBuffer(coverageBuffer);
+        renderManager.renderGeometry(fullscreen);
     }
 
     private void createReflection(int w, int h) {
@@ -443,6 +464,13 @@ public class OceanRenderer {
         reflectionBuffer.setName("ocean reflection");
         reflectionBuffer.addColorTarget(FrameBufferTarget.newTarget(reflectionTexture));
         reflectionBuffer.setDepthTarget(FrameBufferTarget.newTarget(reflectionDepth));
+
+        coverageTexture = new Texture2D(w, h, Format.RG16F);
+        coverageTexture.setMinFilter(Texture.MinFilter.Trilinear);
+        coverageTexture.setMagFilter(Texture.MagFilter.Bilinear);
+        coverageBuffer = new FrameBuffer(w, h, 1);
+        coverageBuffer.setName("ocean reflection coverage");
+        coverageBuffer.addColorTarget(FrameBufferTarget.newTarget(coverageTexture));
 
         reflectionCamera = new Camera(w, h);
         reflectionView = new ViewPort("ocean reflection", reflectionCamera);
@@ -622,10 +650,13 @@ public class OceanRenderer {
     private void freeReflection() {
         shadingMaterial.clearParam("ReflectionMap");
         shadingMaterial.clearParam("ReflectionDepth");
+        shadingMaterial.clearParam("ReflectionCoverage");
         if (reflectionBuffer != null) {
             reflectionBuffer.dispose();
             reflectionTexture.getImage().dispose();
             reflectionDepth.getImage().dispose();
+            coverageBuffer.dispose();
+            coverageTexture.getImage().dispose();
             reflectionBuffer = null;
         }
     }

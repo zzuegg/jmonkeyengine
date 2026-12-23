@@ -3,6 +3,7 @@ package org.jmonkeyengine.games.shared.world;
 import com.jme3.asset.AssetManager;
 import com.jme3.light.DirectionalLight;
 import com.jme3.material.Material;
+import com.jme3.math.ColorRGBA;
 import com.jme3.math.Matrix4f;
 import com.jme3.math.Vector4f;
 import com.jme3.post.Filter;
@@ -26,6 +27,7 @@ public class SunShadowFilter extends Filter {
     private final SunShadowRenderer renderer;
     private final Matrix4f inverse = new Matrix4f();
     private final Vector4f row = new Vector4f();
+    private final ColorRGBA shadeColor = new ColorRGBA(1f, 1f, 1f, 1f);
     private ViewPort viewPort;
 
     /**
@@ -62,6 +64,17 @@ public class SunShadowFilter extends Filter {
         return renderer;
     }
 
+    /**
+     * Sets the color that shade takes on. The filter only knows how much of a pixel's light comes from the sky, not
+     * its color. White, the usual value, keeps the color of the lit surface; a blue one fits a low, warm sun. Has to be
+     * called before the filter is initialized.
+     *
+     * @param color the color, multiplied with that of the surface
+     */
+    public void setShadeColor(ColorRGBA color) {
+        shadeColor.set(color);
+    }
+
     @Override
     protected Material getMaterial() {
         return material;
@@ -76,6 +89,7 @@ public class SunShadowFilter extends Filter {
     protected void initFilter(AssetManager manager, RenderManager renderManager, ViewPort vp, int w, int h) {
         viewPort = vp;
         material = new Material(manager, "MatDefs/Nature/SunShadow.j3md");
+        material.setColor("ShadeColor", shadeColor);
         renderer.start(material);
         renderer.initialize(renderManager, vp);
     }

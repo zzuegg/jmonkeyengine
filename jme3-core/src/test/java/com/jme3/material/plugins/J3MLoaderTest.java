@@ -7,6 +7,7 @@ import com.jme3.asset.TextureKey;
 import com.jme3.material.MatParamTexture;
 import com.jme3.material.Material;
 import com.jme3.material.MaterialDef;
+import com.jme3.material.TechniqueDef;
 import com.jme3.renderer.Caps;
 import com.jme3.shader.VarType;
 import com.jme3.texture.Texture;
@@ -20,6 +21,8 @@ import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -78,6 +81,18 @@ public class J3MLoaderTest {
         assertEquals(2, def.getTechniqueDefs("Test").size());
         assertEquals(EnumSet.of(Caps.GLSL150), def.getTechniqueDefs("Test").get(0).getRequiredCaps());
         assertEquals(EnumSet.of(Caps.GLSL100), def.getTechniqueDefs("Test").get(1).getRequiredCaps());
+    }
+
+    @Test
+    public void isSetDefines_shouldNotContainTheValue() throws IOException {
+        when(assetInfo.openStream()).thenReturn(J3MLoader.class.getResourceAsStream("/set-defines.j3md"));
+        MaterialDef def = (MaterialDef) j3MLoader.load(assetInfo);
+        TechniqueDef technique = def.getTechniqueDefs(TechniqueDef.DEFAULT_TECHNIQUE_NAME).get(0);
+        assertEquals("STRENGTH", technique.getShaderParamDefine("Strength"));
+        assertEquals("MAP", technique.getShaderParamDefine("Map"));
+        assertTrue(technique.isShaderParamSetDefine(technique.getShaderParamDefineId("Strength")));
+        assertTrue(technique.isShaderParamSetDefine(technique.getShaderParamDefineId("Map")));
+        assertFalse(technique.isShaderParamSetDefine(technique.getShaderParamDefineId("Threshold")));
     }
 
     @Test

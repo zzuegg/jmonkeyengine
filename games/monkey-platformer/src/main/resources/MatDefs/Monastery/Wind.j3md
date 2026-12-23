@@ -1,0 +1,37 @@
+MaterialDef Wind {
+
+    // A ribbon of painted wind: three strands around the way of a flight. Positions are the middle of the way and normals
+    // lead along it; the first texture coordinates are the length so far and the side, the second ones the time at which
+    // the part was painted and the number of the strand.
+    MaterialParameters {
+        // Strokes of a dry brush, repeating along the way
+        Texture2D Brush
+        Float Now : 0.0
+        // How many seconds each part lasts
+        Float Life : 25.0
+        // When the stroke ends as a whole
+        Float End : 1000000.0
+        // The length at the front end, where it gets thin
+        Float Front : 0.0
+        Color Fresh : 1.0 0.72 0.30 1.0
+        Color Old : 0.75 0.93 1.0 1.0
+        Float Speed : 12.0
+        Float Strength : 1.0
+    }
+
+    Technique {
+        VertexShader GLSL300 GLSL150 : MatDefs/Monastery/Wind.vert
+        FragmentShader GLSL300 GLSL150 : MatDefs/Monastery/Wind.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            CameraPosition
+        }
+
+        RenderState {
+            Blend Alpha
+            DepthWrite Off
+            FaceCull Off
+        }
+    }
+}

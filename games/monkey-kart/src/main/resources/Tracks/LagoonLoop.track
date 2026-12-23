@@ -1,10 +1,12 @@
 {
   "name": "Lagoon Loop",
+  "idea": "The tide falls with every lap of the leader and opens new roads on the sea floor.",
   "laps": 3,
   "rescueHeight": -4.2,
   "theme": {
     "music": "Sounds/Music/LagoonLoop.ogg",
     "waterHeight": -1.4,
+    "tide": 1.3,
     "hillHeight": 26,
     "terrainSeed": 11
   },
@@ -27,7 +29,25 @@
     {"x": 66,   "y": 0.6,  "z": -126, "width": 15, "shoulder": 6, "bank": 0},
     {"x": 16,   "y": 0,    "z": -106, "width": 16, "shoulder": 6, "bank": -4}
   ],
+  "sideRoads": [
+    {"from": 0.632, "to": 0.865, "fromSide": -0.9, "toSide": -0.9, "width": 10, "shoulder": 2.5, "fromLap": 2, "message": "LOW TIDE!", "ground": "sand",
+      "road": [
+        {"x": 236, "y": 0.6, "z": -150, "width": 10, "shoulder": 2.5},
+        {"x": 198, "y": -1.9, "z": -124, "width": 9, "shoulder": 2},
+        {"x": 162, "y": -1.9, "z": -118, "width": 9, "shoulder": 2},
+        {"x": 132, "y": -0.2, "z": -120, "width": 10, "shoulder": 2.5}
+      ]},
+    {"from": 0.06, "to": 0.392, "fromSide": -0.9, "toSide": -0.9, "width": 9, "shoulder": 2.5, "fromLap": 3, "message": "THE SUNKEN RUIN!", "ground": "rock",
+      "columns": "Models/Scenery/Column.glb", "columnSpacing": 9,
+      "road": [
+        {"x": 22, "y": -0.8, "z": 66, "width": 9, "shoulder": 2.5},
+        {"x": 54, "y": -3.2, "z": 84, "width": 8.5, "shoulder": 2},
+        {"x": 90, "y": -3.2, "z": 90, "width": 8.5, "shoulder": 2},
+        {"x": 126, "y": 1.5, "z": 80, "width": 9, "shoulder": 2.5}
+      ]}
+  ],
   "boostPads": [
+    {"sideRoad": 2, "at": 0.52, "side": 0.0, "width": 4, "length": 7},
     {"at": 0.135, "side": 0.0, "width": 4.5, "length": 7},
     {"at": 0.500, "side": 0.0, "width": 6, "length": 7},
     {"at": 0.865, "side": 0.5, "width": 4, "length": 7}
@@ -46,10 +66,33 @@
     {"at": 0.40, "count": 5},
     {"at": 0.74, "count": 5}
   ],
+  "mangoes": [
+    {"sideRoad": 1, "at": 0.12, "count": 6, "from": 0.0, "to": 0.0},
+    {"sideRoad": 1, "at": 0.55, "count": 8, "from": -0.5, "to": 0.5},
+    {"sideRoad": 2, "at": 0.12, "count": 6, "from": 0.0, "to": 0.0},
+    {"sideRoad": 2, "at": 0.36, "count": 8, "from": 0.5, "to": -0.5},
+    {"at": 0.035, "count": 6, "from": -0.5, "to": -0.5},
+    {"at": 0.165, "count": 7, "from": 0.2, "to": 0.75},
+    {"at": 0.265, "count": 7, "from": -0.7, "to": 0.5},
+    {"at": 0.345, "count": 6, "from": 0.6, "to": 0.1},
+    {"at": 0.455, "count": 6, "from": 0.75, "to": 0.75},
+    {"at": 0.5265, "count": 5, "spacing": 4.5, "from": 0.0, "to": 0.0, "arc": 2.2},
+    {"at": 0.63, "count": 7, "from": -0.2, "to": 0.75},
+    {"at": 0.79, "count": 6, "from": -0.75, "to": -0.4},
+    {"at": 0.92, "count": 6, "from": 0.4, "to": -0.6}
+  ],
+  "creatures": [
+    {"kind": "crab", "sideRoad": 1, "at": 0.3, "count": 3, "spacing": 22, "range": 0.85, "fromLap": 2},
+    {"kind": "crab", "at": 0.68, "count": 2, "spacing": 16, "range": 0.8},
+    {"kind": "snapvine", "at": 0.262, "side": -1.12},
+    {"kind": "snapvine", "at": 0.838, "side": 1.12},
+    {"kind": "snapvine", "sideRoad": 2, "at": 0.7, "side": -1.2, "fromLap": 3},
+    {"kind": "toucan", "at": 0.93, "range": 75}
+  ],
   "scenery": [
     {"model": "Models/Scenery/Tree.glb", "count": 90, "minDistance": 9, "maxDistance": 75, "minScale": 0.8, "maxScale": 1.5, "seed": 9},
     {"model": "Models/Scenery/Palm.glb", "count": 170, "minDistance": 3.5, "maxDistance": 50, "minScale": 0.8, "maxScale": 1.35, "seed": 3},
-    {"model": "Models/Scenery/Bush.glb", "count": 260, "minDistance": 1.6, "maxDistance": 34, "minScale": 0.7, "maxScale": 1.5, "seed": 5},
-    {"model": "Models/Scenery/Rock.glb", "count": 70, "minDistance": 2.5, "maxDistance": 45, "minScale": 0.5, "maxScale": 1.8, "seed": 7}
+    {"model": "Models/Scenery/Bush.glb", "visibleDistance": 130, "count": 260, "minDistance": 1.6, "maxDistance": 34, "minScale": 0.7, "maxScale": 1.5, "seed": 5},
+    {"model": "Models/Scenery/Rock.glb", "visibleDistance": 260, "count": 70, "minDistance": 2.5, "maxDistance": 45, "minScale": 0.5, "maxScale": 1.8, "seed": 7}
   ]
 }

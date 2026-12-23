@@ -2,7 +2,6 @@ package org.jmonkeyengine.games.jaime.worlds.caldera;
 
 import com.jme3.asset.AssetManager;
 import com.jme3.material.Material;
-import com.jme3.material.RenderState.BlendMode;
 import com.jme3.math.ColorRGBA;
 import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
@@ -12,6 +11,7 @@ import com.jme3.scene.Node;
 import com.jme3.scene.VertexBuffer.Type;
 import com.jme3.texture.Texture;
 import com.jme3.texture.Texture.WrapMode;
+import org.jmonkeyengine.games.jaime.Effects;
 
 /** A column of steam or hot air: two open shells, the inner one narrower and faster. It stands on the origin, 1 high. */
 final class Jet {
@@ -85,7 +85,7 @@ final class Jet {
     /** Adds light instead of covering what is behind, for hot air. */
     Jet glowing() {
         for (Material m : shells) {
-            m.getAdditionalRenderState().setBlendMode(BlendMode.AlphaAdditive);
+            Effects.addLight(m);
         }
         return this;
     }
