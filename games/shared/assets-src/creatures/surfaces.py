@@ -74,11 +74,20 @@ def harlequin(n=256):
     return mix3((.886, .675, .27), c, np.clip((r - .075) * n / 1.5 + .5, 0, 1))
 
 
+def hearts(n=256):
+    """The underwear of a boss."""
+    y, x = (np.mgrid[0:n, 0:n] + .5) / n * 2
+    odd = np.floor(y) % 2 * .5
+    u, v = ((x + odd) % 1 - .5) * 3.1, (.46 - y % 1) * 3.1
+    d = (u * u + v * v - .55) ** 3 - u * u * v ** 3 * 1.6
+    return mix3((.86, .16, .26), (.97, .95, .90), np.clip(d * 40 + .5, 0, 1))
+
+
 def write(out):
     os.makedirs(out, exist_ok=True)
     textures.rng = np.random.default_rng(21)
     color, normal, light = ember()
-    for name, image in (("ember_color", color), ("ember_normal", normal), ("ember_light", light), ("flame_light", flame()), ("candy_color", candy()), ("harlequin_color", harlequin())):
+    for name, image in (("ember_color", color), ("ember_normal", normal), ("ember_light", light), ("flame_light", flame()), ("candy_color", candy()), ("harlequin_color", harlequin()), ("hearts_color", hearts())):
         save(os.path.join(out, name + ".png"), image)
     color, normal = ice()
     save(os.path.join(out, "ice_color.png"), color)

@@ -9,10 +9,11 @@ import os
 from creature import OUT
 import imps
 import monkeys
+import pinch
 import surfaces
 
 CREATURES = {"EmberImp": lambda out: imps.build("EmberImp", out), "FrostImp": lambda out: imps.build("FrostImp", out),
-             "WindUpAcrobat": monkeys.acrobat}
+             "WindUpAcrobat": monkeys.acrobat, "BigPinch": pinch.build}
 
 
 def build(job):

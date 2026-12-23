@@ -32,6 +32,17 @@
       "vineDistance": 0.216,
       "color": "#c3202f",
       "clipSpeed": 0.935
+    },
+    {
+      "name": "BigPinch",
+      "title": "Big Pinch",
+      "model": "Models/Creatures/BigPinch/BigPinch.gltf",
+      "height": 2.34,
+      "radius": 1.6,
+      "kartScale": 1,
+      "vineDistance": 0,
+      "color": "#ffffff",
+      "clipSpeed": 1
     }
   ]
 }

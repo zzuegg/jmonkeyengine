@@ -19,7 +19,9 @@ import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
 import com.jme3.scene.Geometry;
+import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
+import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.control.Control;
 import java.util.ArrayList;
 import java.util.List;
@@ -103,11 +105,22 @@ class CastTest {
         for (Cast.Member m : creatures.values()) {
             Spatial model = m.loadModel(assets);
             assertTrue(clips(model).containsAll(Set.of("Idle", "Hurt", "Beaten")), m.getName() + clips(model));
-            model.updateGeometricState();
-            BoundingBox box = (BoundingBox) model.getWorldBound();
-            assertEquals(0, box.getCenter().y - box.getYExtent(), .06f, m.getName());
-            assertEquals(m.getHeight(), box.getCenter().y + box.getYExtent(), .15f, m.getName());
+            float low = 9;
+            float high = 0;
+            for (Geometry g : geometries(model)) {
+                BoundingBox box = new BoundingBox();
+                box.computeFromPoints(g.getMesh().getFloatBuffer(VertexBuffer.Type.Position));
+                low = Math.min(low, box.getCenter().y - box.getYExtent());
+                high = Math.max(high, box.getCenter().y + box.getYExtent());
+            }
+            assertEquals(0, low, .03f, m.getName());
+            assertEquals(m.getHeight(), high, .01f, m.getName());
         }
+        Node pinch = (Node) creatures.get("BigPinch").loadModel(assets);
+        for (String shell : List.of("Shell0", "Shell1", "Shell2")) {
+            assertEquals("Shell", pinch.getChild(shell).getParent().getName());
+        }
+        assertNotNull(control(pinch, SkinningControl.class).getAttachmentsNode("ClawR"));
         Spatial imp = creatures.get("EmberImp").loadModel(assets);
         Material skin = geometries(imp).get(0).getMaterial();
         ColorRGBA hot = ((ColorRGBA) skin.getParamValue("Emissive")).clone();
