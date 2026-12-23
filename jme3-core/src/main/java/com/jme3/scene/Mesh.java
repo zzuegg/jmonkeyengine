@@ -176,6 +176,7 @@ public class Mesh implements Savable, Cloneable, JmeCloneable {
     private SafeArrayList<VertexBuffer> buffersList = new SafeArrayList<>(VertexBuffer.class);
     private IntMap<VertexBuffer> buffers = new IntMap<>();
     private VertexBuffer[] lodLevels;
+    private MeshletData meshletData;
     
     private float pointSize = DEFAULT_POINT_SIZE;
     private float lineWidth = DEFAULT_LINE_WIDTH;
@@ -264,6 +265,7 @@ public class Mesh implements Savable, Cloneable, JmeCloneable {
 
             clone.elementLengths = elementLengths != null ? elementLengths.clone() : null;
             clone.modeStart = modeStart != null ? modeStart.clone() : null;
+            clone.meshletData = meshletData != null ? meshletData.clone() : null;
             return clone;
         } catch (CloneNotSupportedException ex) {
             throw new AssertionError();
@@ -332,6 +334,7 @@ public class Mesh implements Savable, Cloneable, JmeCloneable {
         this.buffersList = cloner.clone(buffersList);
         this.buffers = cloner.clone(buffers);
         this.lodLevels = cloner.clone(lodLevels);
+        this.meshletData = cloner.clone(meshletData);
         this.elementLengths = cloner.clone(elementLengths);
         this.modeStart = cloner.clone(modeStart);
     }
@@ -545,6 +548,27 @@ public class Mesh implements Savable, Cloneable, JmeCloneable {
      */
     public VertexBuffer getLodLevel(int lod) {
         return lodLevels[lod];
+    }
+
+    /**
+     * Sets the meshlets of this mesh, for renderers that can draw them. The
+     * index buffer and LOD levels are still needed by other renderers and for
+     * collisions.
+     *
+     * @param meshletData meshlets built from the current vertex and index
+     * buffers, or null for none
+     */
+    public void setMeshletData(MeshletData meshletData) {
+        this.meshletData = meshletData;
+    }
+
+    /**
+     * Returns the meshlets of this mesh.
+     *
+     * @return the meshlets, or null if there are none
+     */
+    public MeshletData getMeshletData() {
+        return meshletData;
     }
 
     /**
@@ -1674,6 +1698,7 @@ public class Mesh implements Savable, Cloneable, JmeCloneable {
         }
 
         out.write(lodLevels, "lodLevels", null);
+        out.write(meshletData, "meshletData", null);
         if (morphTargets != null) {
             out.writeSavableArrayList(new ArrayList(morphTargets), "morphTargets", null);
         }
@@ -1717,6 +1742,8 @@ public class Mesh implements Savable, Cloneable, JmeCloneable {
             lodLevels = new VertexBuffer[lodLevelsSavable.length];
             System.arraycopy(lodLevelsSavable, 0, lodLevels, 0, lodLevels.length);
         }
+
+        meshletData = (MeshletData) in.readSavable("meshletData", null);
 
         ArrayList<Savable> l = in.readSavableArrayList("morphTargets", null);
         if (l != null) {

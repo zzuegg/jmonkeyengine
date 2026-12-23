@@ -131,7 +131,7 @@ public class DDSLoader implements AssetLoader {
                 textureKey.setTextureTypeHint(Texture.Type.CubeMap);
             }
             ArrayList<ByteBuffer> data = readData(textureKey.isFlipY());
-            return new Image(pixelFormat, width, height, depth, data, sizes, ColorSpace.sRGB);
+            return new Image(pixelFormat, width, height, depth, data, sizes, getColorSpace());
         }
     }
 
@@ -139,7 +139,14 @@ public class DDSLoader implements AssetLoader {
         in = new LittleEndien(stream);
         loadHeader();
         ArrayList<ByteBuffer> data = readData(false);
-        return new Image(pixelFormat, width, height, depth, data, sizes, ColorSpace.sRGB);
+        return new Image(pixelFormat, width, height, depth, data, sizes, getColorSpace());
+    }
+
+    /**
+     * BC7_UNORM is explicitly linear, because DDS has a separate sRGB variant.
+     */
+    private ColorSpace getColorSpace() {
+        return pixelFormat == Format.BC7_UNORM ? ColorSpace.Linear : ColorSpace.sRGB;
     }
 
     private void loadDX10Header() throws IOException {
