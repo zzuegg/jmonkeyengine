@@ -86,6 +86,14 @@ uniform float m_AlphaDiscardThreshold;
   #define NORMAL_TYPE -1.0
 #endif
 
+#if defined(SUN_SHADOWS) && !defined(VERTEX_LIGHTING)
+    #import "Common/ShaderLib/SunShadows.glsllib"
+    uniform vec4 g_LightPosition;
+    uniform vec4 g_LightColor;
+    varying vec3 sunShadowPosition;
+    varying vec3 sunShadowNormal;
+#endif
+
 void main(){
     vec2 newTexCoord;
      
@@ -200,6 +208,10 @@ void main(){
        #endif
 
        vec2   light = computeLighting(normal, viewDir, lightDir.xyz, lightDir.w * spotFallOff, m_Shininess) ;
+       #ifdef SUN_SHADOWS
+            light *= SunShadows_getLight(g_LightColor.w, g_LightPosition.xyz, sunShadowPosition,
+                    sunShadowNormal);
+       #endif
        #ifdef COLORRAMP
             diffuseColor.rgb  *= texture2D(m_ColorRamp, vec2(light.x, 0.0)).rgb;
             specularColor.rgb *= texture2D(m_ColorRamp, vec2(light.y, 0.0)).rgb;

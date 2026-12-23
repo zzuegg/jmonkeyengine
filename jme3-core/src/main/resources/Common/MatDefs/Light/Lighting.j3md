@@ -139,6 +139,9 @@ MaterialDef Phong Lighting {
         Float ExpFog
         Float ExpSqFog
 
+        // Shadows of the sun, set by the frame graph
+        Texture2D SunShadowMap -LINEAR
+        Vector4Array SunShadowData
     }
 
     Technique {
@@ -189,6 +192,8 @@ MaterialDef Phong Lighting {
             FOG_LINEAR : LinearFog
             FOG_EXP : ExpFog
             FOG_EXPSQ : ExpSqFog
+
+            SUN_SHADOWS : SunShadowMap
 
         }
     }
@@ -241,6 +246,8 @@ MaterialDef Phong Lighting {
             FOG_LINEAR : LinearFog
             FOG_EXP : ExpFog
             FOG_EXPSQ : ExpSqFog
+
+            SUN_SHADOWS : SunShadowMap
         }
     }
 

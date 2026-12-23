@@ -1,0 +1,267 @@
+#ifndef __SUN_SHADOWS_LIB__
+#define __SUN_SHADOWS_LIB__
+
+/*
+ * The shadows of the sun, rendered by CascadedSunShadows. Needs GLSL 1.50 or
+ * OpenGL ES 3.0. The material definition needs these parameters, which
+ * SunShadows.bind() and SunShadows.bindToScene() set:
+ *
+ *   Texture2D SunShadowMap -LINEAR
+ *   Vector4Array SunShadowData
+ *
+ * SunShadows_getLight() returns how much of the sun reaches a surface. It is free of
+ * noise, and needs no derivatives. SunShadows_getLightInAir() is a cheap version
+ * without soft edges for many samples along a ray through fog.
+ *
+ * SunShadows.slang is the same in Slang. Change both together.
+ */
+
+#ifndef GL_ES
+    #extension GL_ARB_texture_gather : enable
+#endif
+
+uniform sampler2D m_SunShadowMap;
+/*
+ * 0: right of the light, tangent of half the angle of the sun
+ * 1: up of the light, depth per world unit
+ * 2: direction of the light, depth at the camera
+ * 3: number of cascades, distance where shadows end, 1 / length of the fading,
+ *    size of a cascade in texels
+ * 4 to 7: a cascade: scale and offset to its texture coordinates, size of a texel in
+ *    the world
+ * 8: largest radius of a soft edge, size of a pixel per distance, plus a constant
+ * 9: position of the camera
+ */
+uniform vec4 m_SunShadowData[10];
+
+struct SunShadows_Receiver {
+    vec3 position;  // in the space of the light, relative to the camera, in world units
+    vec2 slope;     // change of the depth on the surface, in world units
+    float depth;    // as in the shadow map
+    float bias;     // in world units
+};
+
+/**
+ * Reads the depth of 2x2 texels of a cascade, in the order of textureGather:
+ * (0, 1), (1, 1), (1, 0), (0, 0).
+ */
+vec4 SunShadows_fetch(int cascade, ivec2 texel) {
+    int count = int(m_SunShadowData[3].x);
+    int size = int(m_SunShadowData[3].w);
+    ivec2 tiles = ivec2(count > 1 ? 2 : 1, count > 2 ? 2 : 1);
+    ivec2 first = clamp(texel, ivec2(0), ivec2(size - 2)) + ivec2(cascade % 2, cascade / 2) * size;
+    #if (defined(GL_ES) && __VERSION__ >= 310) || (!defined(GL_ES) && (__VERSION__ >= 400 || defined(GL_ARB_texture_gather)))
+        return textureGather(m_SunShadowMap, (vec2(first) + 1.0) / vec2(tiles * size));
+    #else
+        return vec4(texelFetch(m_SunShadowMap, first + ivec2(0, 1), 0).r,
+                texelFetch(m_SunShadowMap, first + ivec2(1, 1), 0).r,
+                texelFetch(m_SunShadowMap, first + ivec2(1, 0), 0).r,
+                texelFetch(m_SunShadowMap, first, 0).r);
+    #endif
+}
+
+vec2 SunShadows_getTexel(int cascade, vec3 position) {
+    vec4 data = m_SunShadowData[4 + cascade];
+    return (position.xy * data.x + data.yz) * m_SunShadowData[3].w;
+}
+
+/**
+ * Returns the depth of the surface at 2x2 texels. Comparing each texel with the plane
+ * of the surface allows wide filters without shadows of the surface on itself.
+ */
+vec4 SunShadows_getPlane(SunShadows_Receiver receiver, float texelSize, vec4 x, vec4 y) {
+    float bias = receiver.bias + texelSize * (0.1 + 0.15 * length(receiver.slope));
+    // Another surface can meet this one, such as a wall on the ground. The part of it next
+    // to the way to the sun is no shadow, even if the smallest filter reaches it.
+    vec4 change = min((receiver.slope.x * x + receiver.slope.y * y) * texelSize, -sqrt(x * x + y * y) * texelSize);
+    return receiver.depth + (change - bias) * m_SunShadowData[1].w;
+}
+
+/**
+ * Looks for surfaces between the receiver and the sun.
+ *
+ * @return the sum of their depths, how many there are, how many texels were read
+ */
+vec3 SunShadows_findBlockers(int cascade, SunShadows_Receiver receiver, float radius, int steps) {
+    float texelSize = m_SunShadowData[4 + cascade].w;
+    vec2 center = SunShadows_getTexel(cascade, receiver.position);
+    float reach = clamp(radius / texelSize, 1.5, 10.0);
+    vec2 found = vec2(0.0);
+    for (int i = 0; i < steps; i++) {
+        float angle = float(i) * 2.39996323;
+        vec2 offset = vec2(cos(angle), sin(angle)) * sqrt((float(i) + 0.5) / float(steps)) * reach;
+        vec2 texel = floor(center + offset - 0.5);
+        vec4 depths = SunShadows_fetch(cascade, ivec2(texel));
+        vec2 first = texel + 0.5 - center;
+        vec4 plane = SunShadows_getPlane(receiver, texelSize,
+                first.x + vec4(0.0, 1.0, 1.0, 0.0), first.y + vec4(1.0, 1.0, 0.0, 0.0));
+        vec4 blocks = 1.0 - step(plane, depths);
+        found += vec2(dot(blocks, depths), dot(blocks, vec4(1.0)));
+    }
+    return vec3(found, float(steps * 4));
+}
+
+/**
+ * Averages the light over a disk. Reads every texel of it with weights that fall to zero
+ * at the edge, so the result changes smoothly and has neither steps nor noise.
+ */
+float SunShadows_filter(int cascade, SunShadows_Receiver receiver, float radius) {
+    float texelSize = m_SunShadowData[4 + cascade].w;
+    vec2 center = SunShadows_getTexel(cascade, receiver.position);
+    float reach = clamp(radius / texelSize, 2.5, 9.5);
+    vec2 start = floor(center - reach);
+    int blocks = int(ceil(reach + 0.5));
+    vec2 sum = vec2(0.0);
+    for (int y = 0; y < blocks; y++) {
+        for (int x = 0; x < blocks; x++) {
+            vec2 texel = start + vec2(x, y) * 2.0;
+            vec2 first = texel + 0.5 - center;
+            vec4 dx = first.x + vec4(0.0, 1.0, 1.0, 0.0);
+            vec4 dy = first.y + vec4(1.0, 1.0, 0.0, 0.0);
+            vec4 weights = max(1.0 - (dx * dx + dy * dy) / (reach * reach), 0.0);
+            vec4 lit = step(SunShadows_getPlane(receiver, texelSize, dx, dy),
+                    SunShadows_fetch(cascade, ivec2(texel)));
+            sum += vec2(dot(weights, lit), dot(weights, vec4(1.0)));
+        }
+    }
+    return sum.x / sum.y;
+}
+
+/**
+ * Returns the first cascade at or after one that has at most the given number of
+ * texels in a radius. Soft edges do not need more, and stay cheap this way.
+ */
+int SunShadows_coarsen(int cascade, float radius, float texels) {
+    int last = int(m_SunShadowData[3].x) - 1;
+    for (int i = 0; i < 3; i++) {
+        if (cascade < last && radius > texels * m_SunShadowData[4 + cascade].w) {
+            cascade++;
+        }
+    }
+    return cascade;
+}
+
+float SunShadows_sampleCascade(int cascade, SunShadows_Receiver receiver, float pixelSize) {
+    float tangent = m_SunShadowData[0].w;
+    float depthScale = m_SunShadowData[1].w;
+    // Smaller filters would alias.
+    float smallest = pixelSize * 0.75;
+    float largest = max(min(receiver.depth / depthScale * tangent, m_SunShadowData[8].x), smallest);
+
+    int nearCascade = SunShadows_coarsen(cascade, smallest, 4.0);
+    vec3 near = SunShadows_findBlockers(nearCascade, receiver, smallest, 4);
+    vec3 far = SunShadows_findBlockers(SunShadows_coarsen(nearCascade, largest, 8.0), receiver,
+            largest, 12);
+    if (near.y + far.y == 0.0) {
+        return 1.0;
+    }
+    if (near.y == near.z && far.y == far.z) {
+        return 0.0;
+    }
+    vec3 blockers = near.y > 0.0 ? near : far;
+    // The factor makes up for the weights of the filter, which are lower at its edge.
+    float radius = 1.22 * tangent * (receiver.depth - blockers.x / blockers.y) / depthScale;
+    radius = clamp(radius, smallest, max(m_SunShadowData[8].x, smallest));
+    return SunShadows_filter(SunShadows_coarsen(nearCascade, radius, 7.0), receiver, radius);
+}
+
+/**
+ * Returns the distance from a point to the edge of a cascade, as a part of its size.
+ */
+float SunShadows_getEdge(int cascade, vec3 position) {
+    vec4 data = m_SunShadowData[4 + cascade];
+    vec2 fromCenter = abs(position.xy * data.x + data.yz - 0.5);
+    // The filter must not leave the cascade.
+    return 0.5 - max(fromCenter.x, fromCenter.y) - 10.0 / m_SunShadowData[3].w;
+}
+
+float SunShadows_fade(float light, float distance) {
+    return mix(1.0, light, clamp((m_SunShadowData[3].y - distance) * m_SunShadowData[3].z, 0.0, 1.0));
+}
+
+/**
+ * Returns how much of the light of the sun reaches a surface, from 0 to 1.
+ *
+ * @param fromCamera the position relative to the camera, with the axes of the world
+ * @param normal the normal of the mesh, without a normal map
+ * @param error how far the position can be wrong, in world units
+ */
+float SunShadows_getLight(vec3 fromCamera, vec3 normal, float error) {
+    float distance = length(fromCamera);
+    int count = int(m_SunShadowData[3].x);
+    if (count == 0 || distance >= m_SunShadowData[3].y) {
+        return 1.0;
+    }
+    vec3 lightNormal = vec3(dot(m_SunShadowData[0].xyz, normal), dot(m_SunShadowData[1].xyz, normal),
+            dot(m_SunShadowData[2].xyz, normal));
+    SunShadows_Receiver receiver;
+    receiver.position = vec3(dot(m_SunShadowData[0].xyz, fromCamera),
+            dot(m_SunShadowData[1].xyz, fromCamera), dot(m_SunShadowData[2].xyz, fromCamera));
+    receiver.depth = receiver.position.z * m_SunShadowData[1].w + m_SunShadowData[2].w;
+    receiver.slope = lightNormal.xy / (lightNormal.z < 0.0 ? max(-lightNormal.z, 1e-3) : min(-lightNormal.z, -1e-3));
+    receiver.slope *= min(1.0, 40.0 / max(length(receiver.slope), 1e-6));
+    receiver.bias = distance * 2e-4 + error;
+    // Surfaces seen from the side have more detail in a pixel.
+    float facing = abs(dot(normal, fromCamera)) / max(distance, 1e-6);
+    float pixelSize = (distance * m_SunShadowData[8].y + m_SunShadowData[8].z) * inversesqrt(max(facing, 0.06));
+
+    for (int cascade = 0; cascade < count; cascade++) {
+        float edge = SunShadows_getEdge(cascade, receiver.position);
+        if (edge > 0.0) {
+            float light = SunShadows_sampleCascade(cascade, receiver, pixelSize);
+            // Hides where the next cascade starts.
+            float blend = edge / 0.05;
+            if (blend < 1.0 && cascade < count - 1) {
+                light = mix(SunShadows_sampleCascade(cascade + 1, receiver, pixelSize), light, blend);
+            }
+            return SunShadows_fade(light, distance);
+        }
+    }
+    return 1.0;
+}
+
+/**
+ * Returns 1 if the sun reaches a point that is not on a surface, and 0 if not.
+ *
+ * @param fromCamera the position relative to the camera, with the axes of the world
+ */
+float SunShadows_getLightInAir(vec3 fromCamera) {
+    float distance = length(fromCamera);
+    vec3 position = vec3(dot(m_SunShadowData[0].xyz, fromCamera),
+            dot(m_SunShadowData[1].xyz, fromCamera), dot(m_SunShadowData[2].xyz, fromCamera));
+    float depth = position.z * m_SunShadowData[1].w + m_SunShadowData[2].w;
+    for (int cascade = 0; cascade < int(m_SunShadowData[3].x); cascade++) {
+        if (SunShadows_getEdge(cascade, position) > 0.0) {
+            vec4 lit = step(depth, SunShadows_fetch(cascade, ivec2(SunShadows_getTexel(cascade, position))));
+            return SunShadows_fade(lit.w, distance);
+        }
+    }
+    return 1.0;
+}
+
+/**
+ * Tells the light with these shadows from others. Two directional lights with the same
+ * direction have the same shadows, so comparing the direction is enough.
+ *
+ * @param direction the direction of a directional light in the world
+ */
+bool SunShadows_isSun(vec3 direction) {
+    vec3 difference = direction - m_SunShadowData[2].xyz;
+    return dot(difference, difference) < 1e-7;
+}
+
+/**
+ * Like SunShadows_getLight(), for any light of the scene.
+ *
+ * @param lightType 0 for directional lights
+ * @param lightDirection the direction of a directional light in the world
+ * @param position the position in the world
+ */
+float SunShadows_getLight(float lightType, vec3 lightDirection, vec3 position, vec3 normal) {
+    if (lightType > 0.5 || !SunShadows_isSun(lightDirection)) {
+        return 1.0;
+    }
+    return SunShadows_getLight(position - m_SunShadowData[9].xyz, normal, 0.0);
+}
+
+#endif

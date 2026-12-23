@@ -166,6 +166,9 @@ MaterialDef PBR Lighting {
             //   6 - exposure
             //   7 - alpha
             //   8 - geometryNormals
+        // Shadows of the sun, set by the frame graph
+        Texture2D SunShadowMap -LINEAR
+        Vector4Array SunShadowData
     }
 
     Technique {
@@ -219,6 +222,8 @@ MaterialDef PBR Lighting {
             FOG_EXP : ExpFog
             FOG_EXPSQ : ExpSqFog
             HSV_OFFSET : HSVOffset
+
+            SUN_SHADOWS : SunShadowMap
         }
     }
 
@@ -282,6 +287,8 @@ MaterialDef PBR Lighting {
             FOG_EXP : ExpFog
             FOG_EXPSQ : ExpSqFog
             HSV_OFFSET : HSVOffset
+
+            SUN_SHADOWS : SunShadowMap
         }
     }
 

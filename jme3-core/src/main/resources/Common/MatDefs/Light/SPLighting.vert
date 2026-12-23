@@ -84,6 +84,11 @@ attribute vec3 inNormal;
     }
 #endif
 
+#if defined(SUN_SHADOWS) && !defined(VERTEX_LIGHTING)
+    varying vec3 sunShadowPosition;
+    varying vec3 sunShadowNormal;
+#endif
+
 void main(){
    vec4 modelSpacePos = vec4(inPosition, 1.0);
    vec3 modelSpaceNorm = inNormal;
@@ -117,6 +122,12 @@ void main(){
    vec3 wvPosition = TransformWorldView(modelSpacePos).xyz;
    vec3 wvNormal  = normalize(TransformNormal(modelSpaceNorm));
    vec3 viewDir = normalize(-wvPosition);
+   #if defined(SUN_SHADOWS) && !defined(VERTEX_LIGHTING)
+      sunShadowPosition = TransformWorld(modelSpacePos).xyz;
+      // The space of the view only differs by a rotation.
+      sunShadowNormal = wvNormal * mat3(g_ViewMatrix);
+   #endif
+
   
        
     #if defined(NORMALMAP) && !defined(VERTEX_LIGHTING)

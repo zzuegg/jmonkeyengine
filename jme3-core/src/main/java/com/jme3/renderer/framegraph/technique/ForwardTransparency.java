@@ -33,8 +33,10 @@ package com.jme3.renderer.framegraph.technique;
 
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameKeys;
+import com.jme3.renderer.framegraph.FramePass;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
+import com.jme3.renderer.framegraph.SunShadows;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 
 /**
@@ -46,7 +48,7 @@ public class ForwardTransparency extends RenderTechnique {
 
     @Override
     protected void build(FrameGraphBuilder builder) {
-        builder.addPass("Transparent")
+        FramePass pass = builder.addPass("Transparent")
                 .modify(builder.get(FrameKeys.SCENE_COLOR))
                 .modify(builder.get(FrameKeys.SCENE_DEPTH))
                 .execute(context -> {
@@ -57,5 +59,9 @@ public class ForwardTransparency extends RenderTechnique {
                         context.renderQueue(Bucket.Translucent);
                     }
                 });
+        SunShadows shadows = builder.find(FrameKeys.SUN_SHADOWS);
+        if (shadows != null) {
+            shadows.bindToScene(pass);
+        }
     }
 }

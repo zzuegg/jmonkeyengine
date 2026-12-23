@@ -94,6 +94,11 @@ public final class FrameKeys {
      */
     public static final FrameKey<Light[]> SHADOW_LIGHTS = FrameKey.of("ShadowLights", Light[].class);
 
+    /**
+     * The shadow maps of the sun, for what {@link #SHADOW_MASK} does not cover.
+     */
+    public static final FrameKey<SunShadows> SUN_SHADOWS = FrameKey.of("SunShadows", SunShadows.class);
+
     private FrameKeys() {
     }
 }
