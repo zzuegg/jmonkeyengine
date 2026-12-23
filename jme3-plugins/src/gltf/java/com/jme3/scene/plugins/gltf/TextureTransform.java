@@ -33,6 +33,7 @@ package com.jme3.scene.plugins.gltf;
 
 import com.jme3.material.MatParam;
 import com.jme3.material.Material;
+import com.jme3.math.FastMath;
 import com.jme3.math.Matrix3f;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Geometry;
@@ -148,6 +149,7 @@ final class TextureTransform {
             transformSets(transforms, mesh);
         } else if (!applyToMesh(used, material, mesh)) {
             if (isSupported) {
+                moveToMesh(used, mesh);
                 for (TextureTransform transform : used) {
                     transform.applyToMaterial(material, mesh);
                 }
@@ -256,6 +258,33 @@ final class TextureTransform {
             return true;
         }
         return false;
+    }
+
+    /**
+     * Applies the transform of the most important texture to the mesh, and adapts the others. So it is also right
+     * where the transforms of the material are not supported, as in the GLSL shaders.
+     */
+    private static void moveToMesh(List<TextureTransform> transforms, Mesh mesh) {
+        TextureTransform main = transforms.get(0);
+        for (TextureTransform transform : transforms) {
+            if ("BaseColorMap".equals(transform.materialParam)) {
+                main = transform;
+            }
+        }
+        Matrix3f mainMatrix = main.matrix;
+        // Animations replace the transforms of the material, so they need the original coordinates.
+        if (main.animated || main.texCoord != 0 || mainMatrix.isIdentity()
+                || Math.abs(mainMatrix.determinant()) < FastMath.FLT_EPSILON) {
+            return;
+        }
+        main.applyToMesh(mesh, VertexBuffer.Type.TexCoord);
+        Matrix3f inverse = mainMatrix.invert();
+        for (TextureTransform transform : transforms) {
+            if (transform.texCoord == 0) {
+                transform.matrix = transform.matrix.equals(mainMatrix) ? new Matrix3f()
+                        : transform.matrix.mult(inverse);
+            }
+        }
     }
 
     private boolean isSecondSet(Mesh mesh) {

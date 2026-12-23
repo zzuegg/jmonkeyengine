@@ -328,18 +328,19 @@ public class GltfExtensionsTest {
     }
 
     /**
-     * The mesh keeps its texture coordinates if the textures have different places on it.
+     * The mesh gets the transform of the base color if the textures have different places on it. The others are
+     * relative to it.
      */
     @Test
     public void setsTextureTransforms() {
         Geometry geometry = loadTextures("{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0" + MOVED
                 + "}},\"emissiveTexture\":{\"index\":0,\"texCoord\":1},\"occlusionTexture\":{\"index\":0,"
-                + "\"texCoord\":1}}");
+                + "\"texCoord\":1},\"normalTexture\":{\"index\":0}}");
         Material material = geometry.getMaterial();
-        Assertions.assertEquals(TRIANGLE[18], getFirstU(geometry));
+        Assertions.assertEquals(2f * TRIANGLE[18] + 0.5f, getFirstU(geometry));
         Assertions.assertEquals(true, material.getParamValue("UseTextureTransforms"));
-        Assertions.assertEquals(new Matrix3f(2f, 0f, 0.5f, 0f, 2f, 0.25f, 0f, 0f, 1f),
-                material.getParamValue("BaseColorMapTransform"));
+        Assertions.assertNull(material.getParam("BaseColorMapTransform"));
+        assertMatrix(new Matrix3f(0.5f, 0f, -0.25f, 0f, 0.5f, -0.125f, 0f, 0f, 1f), geometry, "NormalMapTransform");
         Assertions.assertNull(material.getParam("BaseColorMapTexCoord"));
         Assertions.assertNull(material.getParam("EmissiveMapTransform"));
         Assertions.assertEquals(1, material.<Integer>getParamValue("EmissiveMapTexCoord"));
