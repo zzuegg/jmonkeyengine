@@ -8,7 +8,7 @@ computer opponents. It is a separate build and needs nothing but the engine.
 From the `games` directory:
 
     ../gradlew :monkey-kart:run
-    ../gradlew :monkey-kart:distZip          # a package that can be released
+    ../gradlew :monkey-kart:packages         # downloads with their own Java, see ../shared/packaging
     ../gradlew -PjmeVersion=<version> :monkey-kart:run   # with published engine jars
 
 Published jars have to include `jme3-ui`, which 3.10.0 does not have yet.
