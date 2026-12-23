@@ -186,7 +186,7 @@ public final class Script {
             }
             default -> session.getRules().follow(session, w, in);
         };
-        if (done || wait > 12) {
+        if (done || wait > session.getRules().patience(w[0])) {
             if (!done) {
                 failed = true;
                 System.out.println("Gave up on \"" + plan[at] + "\" at " + body.getPosition());

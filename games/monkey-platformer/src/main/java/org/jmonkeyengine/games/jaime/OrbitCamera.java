@@ -16,17 +16,28 @@ public final class OrbitCamera {
     private static final float HEIGHT = .95f;
     private static final float CLEARANCE = .25f;
     private static final float PORTRAIT_SIDE = 1;
+    private static final float CROWDED = 2.6f;    // closer than this, he would hide everything else
+    private static final float OVER = .8f;        // how much steeper it looks down when a wall is right behind it
 
     private float yaw;
     private float pitch = .30f;
     private float distance = 5f;
     private float shownDistance = 5f;
+    private float over;                           // 0 to 1, looks down from above because a wall is behind it
+    private float extra;                          // that the world asks for
     private float far;                            // extra distance while flying
     private float small = 1;                      // comes closer when he is small
+    private float tiny = 1;                       // the same, but only for sizes at which the world grows around him
     private float handled = 9;                    // seconds since the player last turned it
     private final Vector3f focus = new Vector3f();
+    private final Vector3f lift = new Vector3f(0, 1, 0);
     private boolean placed;
     private boolean follows = true;
+    private final Vector3f sight = new Vector3f();
+    private boolean sightWanted;
+    private float sightShare;                     // 0 is his own view, 1 is turned towards the sight
+    private float sightYaw;
+    private float sightPitch;
     private final CollisionWorld.Hit hit = new CollisionWorld.Hit();
     private final Vector3f back = new Vector3f();
     private final Vector3f from = new Vector3f();
@@ -36,6 +47,9 @@ public final class OrbitCamera {
     public void turn(float yawBy, float pitchBy) {
         if (yawBy != 0 || pitchBy != 0) {
             handled = 0;
+            yaw = getYaw();                       // the player goes on from what he sees
+            pitch = shownPitch();
+            sightShare = 0;
         }
         yaw = FastMath.normalize(yaw + yawBy, -FastMath.PI, FastMath.PI);
         pitch = FastMath.clamp(pitch + pitchBy, -.55f, 1.25f);
@@ -45,9 +59,26 @@ public final class OrbitCamera {
         distance = FastMath.clamp(distance + by, 3, 11);
     }
 
-    /** @param follows false if it should only turn when the player turns it */
+    /**
+     * @param follows false if it should only turn when the player turns it
+     * It still turns towards a wall that he swims on, because the stick means up there.
+     */
     public void setFollows(boolean follows) {
         this.follows = follows;
+    }
+
+    /**
+     * Turns towards a place, so that Jaime and the place are both in the picture. Has to be called for every picture
+     * as long as it matters; the camera eases there, and back afterwards. A player who turns the camera is stronger.
+     */
+    public void keepInView(Vector3f place) {
+        sight.set(place);
+        sightWanted = true;
+    }
+
+    /** @param extra how much further back than the player set it, for a world with something big in front of him */
+    public void setExtraDistance(float extra) {
+        this.extra = extra;
     }
 
     /** Shows him from the front, on one side of the picture, for the title screen. It sways a little. */
@@ -68,14 +99,16 @@ public final class OrbitCamera {
         yaw = facing;
         pitch = .30f;
         placed = false;
+        sightShare = 0;
     }
 
     public void update(Camera cam, CollisionWorld world, PlayerBody body, Vector3f target, float tpf) {
         handled += tpf;
         boolean flying = body.getMove() == Move.WINGS;
         far += ((flying ? 1.3f + body.getVelocity().length() * .06f : 0) - far) * (1 - (float) Math.exp(-2 * tpf));
-        small += ((body.getSize() < 1 ? .52f : 1) - small) * (1 - (float) Math.exp(-4 * tpf));
-        float distance = (this.distance + far) * small;
+        small += ((body.isTiny() ? body.getSize() * 1.15f : body.getSize() < 1 ? .52f : 1) - small) * (1 - (float) Math.exp(-4 * tpf));
+        tiny += ((body.isTiny() ? body.getSize() * 1.15f : 1) - tiny) * (1 - (float) Math.exp(-4 * tpf));
+        float distance = (this.distance + far + extra) * small;
         if (!placed) {
             focus.set(target);
             shownDistance = distance;
@@ -86,27 +119,67 @@ public final class OrbitCamera {
         focus.x += (target.x - focus.x) * k;
         focus.z += (target.z - focus.z) * k;
         float dy = target.y - focus.y;
-        boolean settled = flying || body.isGrounded() || body.getMove() == Move.CLIMB || body.getMove() == Move.SWIM;
-        float slack = settled ? 0 : 1.1f;
-        float excess = dy > slack ? dy - slack : dy < -.4f ? dy + .4f : settled ? dy : 0;
-        focus.y += excess * (1 - (float) Math.exp((dy < -.4f || !settled ? -9 : -5) * tpf));
+        boolean settled = flying || body.isGrounded() || body.getMove() == Move.CLIMB || body.getMove() == Move.SWIM
+                || body.getMove() == Move.FLOAT || body.getMove() == Move.WIND;
+        float slack = settled ? 0 : 1.1f * tiny;
+        float drop = -.4f * tiny;
+        float excess = dy > slack ? dy - slack : dy < drop ? dy - drop : settled ? dy : 0;
+        focus.y += excess * (1 - (float) Math.exp((dy < drop || !settled ? -9 : -5) * tpf));
 
-        float speed = body.horizontalSpeed();
+        // in water on a wall or a ceiling, above him is away from it
+        Vector3f out = body.getWaterOut();
+        lift.interpolateLocal(out == null || body.getWater().isRushing() ? Vector3f.UNIT_Y : out, 1 - (float) Math.exp(-4 * tpf));
+        float speed = body.toOwnSpeed(body.horizontalSpeed());
         if (follows && flying && handled > .8f) {
             float diff = FastMath.normalize(body.getFacing() - yaw, -FastMath.PI, FastMath.PI);
             yaw += diff * (1 - (float) Math.exp(-3 * tpf));
             pitch += (.22f - body.getFlyPitch() * .55f - pitch) * (1 - (float) Math.exp(-2.5f * tpf));
+        } else if (body.getWater() != null && body.getWater().isRushing()) {
+            // the world turns enough by itself
+        } else if (body.isInStream()) {
+            float diff = FastMath.normalize(FastMath.atan2(body.getVelocity().x, body.getVelocity().z) - yaw, -FastMath.PI, FastMath.PI);
+            yaw += diff * (1 - (float) Math.exp(-4 * tpf));
+            pitch += (.16f * lift.y - pitch) * (1 - (float) Math.exp(-3 * tpf));
+        } else if (out != null && Math.abs(out.y) < .5f) {
+            // the stick means up and sideways on a wall, so he has to see it from the front
+            float diff = FastMath.normalize(FastMath.atan2(-out.x, -out.z) - yaw, -FastMath.PI, FastMath.PI);
+            float ease = handled > 1.2f ? tpf : 0;
+            yaw += diff * (1 - (float) Math.exp(-5 * ease));
+            pitch += (.05f - pitch) * (1 - (float) Math.exp(-2.5f * ease));
         } else if (follows && handled > 1.2f && speed > 1.5f && body.getMove() != Move.CLIMB && body.getMove() != Move.HURT) {
             float heading = FastMath.atan2(body.getVelocity().x, body.getVelocity().z);
             float diff = FastMath.normalize(heading - yaw, -FastMath.PI, FastMath.PI);
             // strongest when he runs sideways; running towards the camera does not turn it around
             yaw += FastMath.sin(diff) * (Math.abs(diff) > 2.4f ? .15f : 1) * 1.15f * Math.min(1, speed / 6) * tpf;
-            pitch += (.30f - pitch) * (1 - (float) Math.exp(-.6f * tpf));
+            boolean below = out != null && out.y < 0;
+            pitch += ((below ? -.32f : .30f) - pitch) * (1 - (float) Math.exp((below ? -4f : -.6f) * tpf));
         }
 
+        turnToSight(tpf);
+        distance *= 1 + .5f * sightShare;
+        float yaw = getYaw();
+        float pitch = shownPitch();
         float cp = FastMath.cos(pitch);
         back.set(-FastMath.sin(yaw) * cp, FastMath.sin(pitch), -FastMath.cos(yaw) * cp);
-        from.set(focus).addLocal(0, HEIGHT * small, 0);
+        from.set(focus).addLocal(lift.x * HEIGHT * small, lift.y * HEIGHT * small, lift.z * HEIGHT * small);
+        // with a wall right behind it, it rises and looks down on him, if there is room above
+        float crowded = CROWDED * small;
+        float level = reach(world, 0, 0, cp, distance);
+        float wantedOver = 0;
+        if (level < crowded && pitch > -.1f && lift.y > .9f) {
+            float steep = Math.min(pitch + OVER, 1.25f);
+            float sp = FastMath.cos(steep);
+            back.set(-FastMath.sin(yaw) * sp, FastMath.sin(steep), -FastMath.cos(yaw) * sp);
+            if (reach(world, 0, 0, sp, distance) > level * 1.15f) {
+                wantedOver = Math.min(1, (crowded - level) / (crowded * .6f));
+            }
+        }
+        over += (wantedOver - over) * (1 - (float) Math.exp((wantedOver > over ? -7 : -2.5f) * tpf));
+        if (pitch > -.1f) {
+            pitch = Math.max(pitch, Math.min(pitch + OVER * over, 1.25f));
+        }
+        cp = FastMath.cos(pitch);
+        back.set(-FastMath.sin(yaw) * cp, FastMath.sin(pitch), -FastMath.cos(yaw) * cp);
         // Looks back along three columns and takes the middle result: a wall blocks at least two of them, while a post
         // blocks only one and is not worth coming closer for.
         float left = reach(world, 1, 0, cp, distance);
@@ -114,21 +187,53 @@ public final class OrbitCamera {
         float middle = Math.min(reach(world, 0, 0, cp, distance), Math.min(
                 reach(world, 0, 1, cp, distance), reach(world, 0, -1, cp, distance)));
         float free = Math.max(Math.min(left, right), Math.min(Math.max(left, right), middle));
-        free = Math.max(free, .9f);
+        free = Math.max(free, .9f * tiny);
         shownDistance = free < shownDistance ? free : shownDistance + (free - shownDistance) * (1 - (float) Math.exp(-4 * tpf));
         at.set(back).multLocal(shownDistance).addLocal(from);
         cam.setLocation(at);
         cam.lookAtDirection(back.negate(), Vector3f.UNIT_Y);
     }
 
-    /** How far back the camera can go from a point beside the focus. */
-    private float reach(CollisionWorld world, int side, int up, float cp, float distance) {
-        float across = side * CLEARANCE / Math.max(cp, .2f);
-        at.set(from).addLocal(back.z * across, up * CLEARANCE, -back.x * across);
-        return world.ray(at, back, distance + CLEARANCE, hit) ? hit.distance - CLEARANCE : distance;
+    private void turnToSight(float tpf) {
+        boolean wanted = sightWanted && follows && handled > .8f;
+        sightWanted = false;
+        if (wanted) {
+            float x = sight.x - focus.x;
+            float z = sight.z - focus.z;
+            float wantedYaw = FastMath.atan2(x, z);
+            float up = FastMath.atan2(sight.y - focus.y, FastMath.sqrt(x * x + z * z));
+            // Jaime stays in the lower half of the picture, so it looks a little below the place
+            float wantedPitch = FastMath.clamp(.30f - up * .6f, -.15f, .7f);
+            float k = sightShare == 0 ? 1 : 1 - (float) Math.exp(-3 * tpf);
+            sightYaw += FastMath.normalize(wantedYaw - sightYaw, -FastMath.PI, FastMath.PI) * k;
+            sightPitch += (wantedPitch - sightPitch) * k;
+        }
+        sightShare = FastMath.clamp(sightShare + (wanted ? tpf : -tpf) / 1.1f, 0, 1);
     }
 
+    private float smoothShare() {
+        return sightShare * sightShare * (3 - 2 * sightShare);
+    }
+
+    private float shownPitch() {
+        return pitch + (sightPitch - pitch) * smoothShare();
+    }
+
+    /** How far back the camera can go from a point beside the focus. */
+    private float reach(CollisionWorld world, int side, int up, float cp, float distance) {
+        float across = side * CLEARANCE * tiny / Math.max(cp, .2f);
+        at.set(from).addLocal(back.z * across, up * CLEARANCE * tiny, -back.x * across);
+        return world.ray(at, back, distance + CLEARANCE * tiny, hit) ? hit.distance - CLEARANCE * tiny : distance;
+    }
+
+    /** 1, or less while everything has to be seen from close by because he is tiny. */
+    public float getScale() {
+        return tiny;
+    }
+
+    /** Where the camera looks; 0 is +Z. */
     public float getYaw() {
-        return yaw;
+        float turn = FastMath.normalize(sightYaw - yaw, -FastMath.PI, FastMath.PI) * smoothShare();
+        return FastMath.normalize(yaw + turn, -FastMath.PI, FastMath.PI);
     }
 }

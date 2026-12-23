@@ -6,6 +6,8 @@ import com.jme3.effect.ParticleMesh;
 import com.jme3.effect.shapes.EmitterBoxShape;
 import com.jme3.effect.shapes.EmitterSphereShape;
 import com.jme3.material.Material;
+import com.jme3.material.RenderState;
+import com.jme3.material.RenderState.BlendFunc;
 import com.jme3.material.RenderState.BlendMode;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
@@ -34,16 +36,18 @@ public final class Effects {
     private final ParticleEmitter dust;
     private final ParticleEmitter sparks;
     private final List<Ring> rings = new ArrayList<>();
+    private float daylight = 1;
+    private float scale = 1;
 
     public Effects(AssetManager assets) {
         this.assets = assets;
-        dust = emitter("Effects/puff.png", BlendMode.Alpha, 120);
+        dust = emitter("Effects/puff.png", false, 120);
         dust.setStartSize(.09f);
         dust.setEndSize(.30f);
         dust.setLowLife(.30f);
         dust.setHighLife(.60f);
         dust.setGravity(0, -.6f, 0);
-        sparks = emitter("Effects/spark.png", BlendMode.AlphaAdditive, 160);
+        sparks = emitter("Effects/spark.png", true, 160);
         sparks.setStartSize(.20f);
         sparks.setEndSize(.02f);
         sparks.setLowLife(.35f);
@@ -53,12 +57,27 @@ public final class Effects {
         node.attachChild(sparks);
     }
 
-    private ParticleEmitter emitter(String texture, BlendMode blend, int count) {
+    /**
+     * Lets a material add its light to the picture. Other than AlphaAdditive, this leaves the alpha channel of the picture as
+     * it is, because the shadows read it and would leave dark spots.
+     */
+    public static void addLight(Material material) {
+        RenderState state = material.getAdditionalRenderState();
+        state.setBlendMode(BlendMode.Custom);
+        state.setBlendEquation(RenderState.BlendEquation.Add);
+        state.setBlendEquationAlpha(RenderState.BlendEquationAlpha.InheritColor);
+        state.setCustomBlendFactors(BlendFunc.Src_Alpha, BlendFunc.One, BlendFunc.Zero, BlendFunc.One);
+    }
+
+    private ParticleEmitter emitter(String texture, boolean glows, int count) {
         ParticleEmitter e = new ParticleEmitter(texture, ParticleMesh.Type.Triangle, count);
         Material m = new Material(assets, "Common/MatDefs/Misc/Particle.j3md");
         m.setTexture("Texture", assets.loadTexture(texture));
-        m.getAdditionalRenderState().setBlendMode(blend);
+        m.getAdditionalRenderState().setBlendMode(BlendMode.Alpha);
         m.getAdditionalRenderState().setDepthWrite(false);
+        if (glows) {
+            addLight(m);
+        }
         e.setMaterial(m);
         e.setParticlesPerSec(0);
         e.setRotateSpeed(1.2f);
@@ -69,9 +88,30 @@ public final class Effects {
         return e;
     }
 
+    /**
+     * Darkens dust for worlds at night. Sparks and flames shine by themselves.
+     *
+     * @param daylight 1 for day
+     */
+    public void setDaylight(float daylight) {
+        this.daylight = daylight;
+    }
+
+    /** Makes dust, sparks and rings smaller, for things that are seen from close by. */
+    public void setScale(float scale) {
+        if (scale != this.scale) {
+            this.scale = scale;
+            dust.setStartSize(.09f * scale);
+            dust.setEndSize(.30f * scale);
+            sparks.setStartSize(.20f * scale);
+            sparks.setEndSize(.02f * scale);
+        }
+    }
+
     public void dust(Vector3f at, int count, float speed, ColorRGBA color) {
+        color = new ColorRGBA(color.r * daylight, color.g * daylight, color.b * daylight, color.a);
         // the pictures face the camera, so they need some room above the ground
-        burst(dust, at.add(0, .16f, 0), count, speed, .10f, color, new ColorRGBA(color.r, color.g, color.b, 0));
+        burst(dust, at.add(0, .16f * scale, 0), count, speed, .10f, color, new ColorRGBA(color.r, color.g, color.b, 0));
     }
 
     public void sparks(Vector3f at, int count, float speed, ColorRGBA color) {
@@ -80,10 +120,10 @@ public final class Effects {
 
     private void burst(ParticleEmitter e, Vector3f at, int count, float speed, float radius, ColorRGBA from, ColorRGBA to) {
         // the emitter stays where it is, because its place in the world is only updated once per picture
-        e.setShape(new EmitterSphereShape(at, radius));
+        e.setShape(new EmitterSphereShape(at, radius * scale));
         e.setStartColor(from);
         e.setEndColor(to);
-        e.getParticleInfluencer().setInitialVelocity(new Vector3f(0, speed, 0));
+        e.getParticleInfluencer().setInitialVelocity(new Vector3f(0, speed * scale, 0));
         e.getParticleInfluencer().setVelocityVariation(.9f);
         e.emitParticles(count);
     }
@@ -107,8 +147,8 @@ public final class Effects {
         r.geometry.setLocalTranslation(-1, -1, 0);
         r.pivot.attachChild(r.geometry);
         r.pivot.rotate(-FastMath.HALF_PI, 0, 0);
-        r.pivot.setLocalTranslation(at.x, at.y + .05f, at.z);
-        r.size = size;
+        r.pivot.setLocalTranslation(at.x, at.y + .05f * Math.max(.6f, scale), at.z);
+        r.size = size * scale;
         r.life = life;
         r.color = color.clone();
         rings.add(r);
@@ -117,7 +157,7 @@ public final class Effects {
 
     /** A small fire that burns until it is removed. */
     public ParticleEmitter flame(Vector3f at, float size) {
-        ParticleEmitter e = emitter("Effects/flame.png", BlendMode.AlphaAdditive, 28);
+        ParticleEmitter e = emitter("Effects/flame.png", true, 28);
         e.setParticlesPerSec(26);
         e.setStartSize(.17f * size);
         e.setEndSize(.05f * size);
@@ -137,7 +177,7 @@ public final class Effects {
 
     /** Fine spray that hangs in the air where water falls into water. */
     public void mist(Vector3f at, float radius) {
-        ParticleEmitter fog = emitter("Effects/puff.png", BlendMode.Alpha, 80);
+        ParticleEmitter fog = emitter("Effects/puff.png", false, 80);
         fog.setParticlesPerSec(24);
         fog.setStartSize(.5f);
         fog.setEndSize(1.7f);
@@ -150,7 +190,7 @@ public final class Effects {
         fog.setShape(new EmitterBoxShape(new Vector3f(-radius, 0, -radius * .5f), new Vector3f(radius, .3f, radius * .5f)));
         fog.getParticleInfluencer().setInitialVelocity(new Vector3f(0, .8f, 0));
         fog.getParticleInfluencer().setVelocityVariation(.45f);
-        ParticleEmitter drops = emitter("Effects/puff.png", BlendMode.Alpha, 90);
+        ParticleEmitter drops = emitter("Effects/puff.png", false, 90);
         drops.setParticlesPerSec(75);
         drops.setStartSize(.13f);
         drops.setEndSize(.05f);

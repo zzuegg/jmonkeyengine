@@ -1,0 +1,6 @@
+Material Eye : MatDefs/Caldera/Vein.j3md {
+    MaterialParameters {
+        Color : 1.0 0.82 0.35 1.0
+        Heat : 2.6
+    }
+}

@@ -115,7 +115,7 @@ def bridge(a, b, rng, sag=0.55):
         mid = (line[i] + line[i + 1]) / 2 - [0, 0, 0.05]
         tilt = rng.normal(0, 0.015)
         d = side * 0.68 + np.array([0, 0, tilt])
-        wood.append(beam(mid - d, mid + d, 0.07, 0.31, rng, 0.012))
+        wood.append(beam(mid - d, mid + d, 0.31, 0.07, rng, 0.012))
     for s in (-1, 1):
         low = line + side * s * 0.6 - [0, 0, 0.10]
         high = line + side * s * 0.72 + [0, 0, 0.95]

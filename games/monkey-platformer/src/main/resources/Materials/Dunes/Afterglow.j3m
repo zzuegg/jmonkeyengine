@@ -1,0 +1,9 @@
+Material Afterglow : MatDefs/Dunes/SolidShadow.j3md {
+    MaterialParameters {
+        CloudNoise : Repeat Textures/Nature/CloudNoise.png
+    }
+    AdditionalRenderState {
+        Blend PremultAlpha
+        DepthWrite Off
+    }
+}

@@ -1,6 +1,7 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
 #import "Common/ShaderLib/BlinnPhongLighting.glsllib"
 #import "Common/ShaderLib/Lighting.glsllib"
+#import "Common/ShaderLib/ViewDirection.glsllib"
 
 uniform float m_Shininess;
 #ifdef SPECULARMAP
@@ -12,6 +13,7 @@ varying vec4 DiffuseSum;
 varying vec4 SpecularSum;
 
 uniform mat4 g_ViewMatrix;
+uniform mat4 g_WorldViewProjectionMatrix;
 uniform vec4 g_LightData[NB_LIGHTS];
 uniform int g_LightCount;
 varying vec3 vTangent;
@@ -607,6 +609,7 @@ varying vec2 texCoord;
 #endif
 
 void main(){
+    vec3 toCamera = ViewDirection_isParallel(g_WorldViewProjectionMatrix) ? vec3(0.0, 0.0, 1.0) : -vPos;
 
     //----------------------
     // diffuse calculations
@@ -688,11 +691,11 @@ void main(){
         #ifdef USE_NORMAL_MAPS
             //Normal map -> lighting is computed in tangent space
            lightDir.xyz = normalize(lightDir.xyz * tbnMat);
-           vec3 viewDir = normalize(-vPos.xyz * tbnMat);
+           vec3 viewDir = normalize(toCamera * tbnMat);
         #else
             //no Normal map -> lighting is computed in view space
             lightDir.xyz = normalize(lightDir.xyz);
-            vec3 viewDir = normalize(-vPos.xyz);
+            vec3 viewDir = normalize(toCamera);
         #endif
 
         vec2 light = computeLighting(normal, viewDir, lightDir.xyz, lightDir.w  * spotFallOff, finalShininessValue);       

@@ -112,6 +112,6 @@ final class Lava extends Entity implements Beating {
     @Override
     public void show(Session session, float alpha, float tpf) {
         node.setLocalTranslation(at.x, at.y + before + (height - before) * alpha, at.z);
-        LavaSurface.show(surface, crust, session.getTime());
+        LavaSurface.show(surface, crust, ((CalderaRules) session.getRules()).getHeart().getSwell());
     }
 }

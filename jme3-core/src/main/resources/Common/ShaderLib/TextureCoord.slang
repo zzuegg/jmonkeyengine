@@ -9,6 +9,16 @@
  */
 module TextureCoord;
 
+/**
+ * Moves, turns and scales texture coordinates.
+ *
+ * @param transform a matrix that is multiplied with (u, v, 1). If it is filled
+ *     with zeros, as when a parameter is not set, nothing changes.
+ */
+public float2 transformTexCoord(float2 uv, float3x3 transform) {
+    return transform[2][2] != 0.0 ? mul(transform, float3(uv, 1.0)).xy : uv;
+}
+
 public struct TextureCoord {
     public float2 uv;
 #ifdef EXPLICIT_GRADIENTS
@@ -79,6 +89,21 @@ public struct TextureCoord {
         return result;
     }
 
+    /**
+     * Moves, turns and scales the coordinates, see transformTexCoord().
+     */
+    public TextureCoord transformBy(float3x3 transform) {
+        TextureCoord result = this;
+        result.uv = transformTexCoord(uv, transform);
+#ifdef EXPLICIT_GRADIENTS
+        if (transform[2][2] != 0.0) {
+            result.dx = mul(transform, float3(dx, 0.0)).xy;
+            result.dy = mul(transform, float3(dy, 0.0)).xy;
+        }
+#endif
+        return result;
+    }
+
     public float2 getDx() {
 #ifdef EXPLICIT_GRADIENTS
         return dx;
@@ -93,5 +118,27 @@ public struct TextureCoord {
 #else
         return ddy(uv);
 #endif
+    }
+}
+
+/**
+ * The two sets of texture coordinates that a mesh can have.
+ */
+public struct TextureCoordSets {
+    public TextureCoord first;
+    public TextureCoord second;
+
+    /**
+     * Samples a texture that has coordinates of its own.
+     *
+     * @param transform see TextureCoord.transformBy()
+     * @param set 0 for the first set, 1 for the second one
+     */
+    public float4 sample(Sampler2D texture, float3x3 transform, int set) {
+        TextureCoord texCoord = first;
+        if (set != 0) {
+            texCoord = second;
+        }
+        return texCoord.transformBy(transform).sample(texture);
     }
 }
