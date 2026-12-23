@@ -34,6 +34,7 @@ final class HangingWaterFilter extends Filter {
     private final ColorRGBA zenith;
     private final ColorRGBA horizon;
     private final boolean reflections;
+    private ViewPort viewPort;
     private float time;
 
     /** @param shapes the water of the level; may change at any time */
@@ -55,6 +56,7 @@ final class HangingWaterFilter extends Filter {
 
     @Override
     protected void initFilter(AssetManager assets, RenderManager renderManager, ViewPort view, int width, int height) {
+        viewPort = view;
         material = new Material(assets, "MatDefs/Temple/HangingWater.j3md");
         Texture waves = assets.loadTexture(new TextureKey("Textures/Temple/Waves.png", false));
         waves.setWrap(Texture.WrapMode.Repeat);
@@ -86,14 +88,11 @@ final class HangingWaterFilter extends Filter {
 
     @Override
     protected void postQueue(RenderQueue queue) {
-        // the camera is final now, see setCamera
+        // only now is the camera where the picture is taken from
+        look(viewPort.getCamera());
     }
 
-    /** Has to be called once per picture, after the camera has moved. */
-    void setCamera(Camera camera) {
-        if (material == null) {
-            return;
-        }
+    private void look(Camera camera) {
         Vector3f eye = camera.getLocation();
         near.clear();
         for (WaterShape s : shapes) {

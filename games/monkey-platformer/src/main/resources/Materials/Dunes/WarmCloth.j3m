@@ -1,0 +1,7 @@
+Material WarmCloth : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.62 0.08 0.04 1.0
+        SecondColor : 0.88 0.62 0.32 1.0
+        Roughness : 0.9
+    }
+}

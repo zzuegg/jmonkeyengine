@@ -3,14 +3,22 @@
  * SinglePassAndImageBased, in world space. (SinglePass passes them in the
  * space of the camera.)
  *
- *     for (int i = 0; i < getLightCount(); i++) {
- *         LightSample light = sampleLight(i, worldPosition);
+ *     LightRange lights = findLights(worldPosition);
+ *     for (int i = 0; i < lights.count; i++) {
+ *         LightSample light = lights.sample(i, worldPosition);
  *         color += light.color * light.attenuation * ...
  *     }
  *
- * Define: NB_LIGHTS.
+ * This includes the lights of Forward+ lighting, which only exist in fragment
+ * shaders. A material gets them if its technique has the define CLUSTERED_LIGHTS, see
+ * ClusteredLights.glsllib for the parameters. getLightCount(), getLightData() and
+ * sampleLight() leave them out.
+ *
+ * Defines: NB_LIGHTS, CLUSTERED_LIGHTS.
  */
 module Lights;
+
+import Common.ShaderLib.World;
 
 #ifdef NB_LIGHTS
 // Three values for each light, see SinglePassAndImageBasedLightingLogic.
@@ -90,18 +98,14 @@ public LightSample sampleLight(int index, float3 worldPosition) {
 /**
  * Computes how a light arrives at a point, with physical falloff.
  *
- * @param light in the space of the point
+ * @param light a light in the same space as the position
  */
-public LightSample sampleLight(LightData light, float3 worldPosition) {
+public LightSample sampleLight(LightData light, float3 position) {
     LightSample result = {};
-    float4 colorAndType = light.colorAndType;
-    float4 position = light.position;
-    float4 spot = light.spot;
-
-    result.type = LightType(int(colorAndType.w + 0.5));
-    result.color = colorAndType.rgb;
+    result.type = LightType(int(light.colorAndType.w + 0.5));
+    result.color = light.colorAndType.rgb;
     bool isDirectional = result.type == LightType::Directional;
-    float3 toLight = isDirectional ? -position.xyz : position.xyz - worldPosition;
+    float3 toLight = isDirectional ? -light.position.xyz : light.position.xyz - position;
     float distanceSquared = dot(toLight, toLight);
     result.direction = distanceSquared > 0.0 ? toLight * rsqrt(distanceSquared) : 0.0;
     if (isDirectional) {
@@ -110,15 +114,133 @@ public LightSample sampleLight(LightData light, float3 worldPosition) {
     }
 
     // position.w is 1 / radius, or 0 if the light has no end.
-    float relative = distanceSquared * position.w * position.w;
+    float relative = distanceSquared * light.position.w * light.position.w;
     result.attenuation = saturate(1.0 - relative * relative) / max(distanceSquared, 1e-10);
     if (result.type == LightType::Spot) {
         // Holds floor(1000 * inner cosine) + outer cosine.
-        float innerCosine = floor(spot.w) * 0.001;
-        float outerCosine = frac(spot.w);
-        float cosine = dot(-result.direction, normalize(spot.xyz));
+        float innerCosine = floor(light.spot.w) * 0.001;
+        float outerCosine = frac(light.spot.w);
+        float cosine = dot(-result.direction, normalize(light.spot.xyz));
         result.attenuation *= saturate((cosine - outerCosine)
                 / max(innerCosine - outerCosine, 0.0001));
     }
     return result;
+}
+
+#ifdef CLUSTERED_LIGHTS
+// Written by LightClusters.java, which must match these numbers.
+static const int3 CLUSTER_COUNT = int3(16, 9, 24);
+static const int CLUSTER_LIGHTS_PER_ROW = 256;
+static const int CLUSTER_INDICES_PER_ROW = 2048;
+
+Sampler2D m_ClusterLights;
+Sampler2D m_ClusterIndices;
+/** From the space of the camera to column * w, row * w, distance and w. */
+uniform float4x4 m_ClusterMatrix;
+/**
+ * The scale and offset of the slices, the number of lights in all clusters, 1 for
+ * slices of the same depth.
+ */
+uniform float4 m_ClusterInfo;
+
+int readClusterIndex(int i) {
+    return int(m_ClusterIndices.Load(int3(i % CLUSTER_INDICES_PER_ROW,
+            i / CLUSTER_INDICES_PER_ROW, 0)).r + 0.5);
+}
+#endif
+
+/**
+ * The lights that can reach a point.
+ */
+public struct LightRange {
+    /** The number of lights. */
+    public int count;
+#ifdef CLUSTERED_LIGHTS
+    internal int batchCount;
+    internal int first;
+#endif
+
+    /**
+     * Returns a light in the space that the light mode uses, see
+     * {@link getLightData}.
+     *
+     * @param isView true if the light mode is SinglePass
+     */
+    internal LightData getData(int index, bool isView) {
+#ifdef CLUSTERED_LIGHTS
+        if (index >= batchCount) {
+            int i = index - batchCount;
+            // Lights that reach most clusters come first and are not listed.
+            int globalCount = int(m_ClusterInfo.z);
+            if (i >= globalCount) {
+                i = readClusterIndex(first + i - globalCount);
+            }
+            int3 texel = int3((i % CLUSTER_LIGHTS_PER_ROW) * 3, i / CLUSTER_LIGHTS_PER_ROW, 0);
+            LightData light;
+            light.colorAndType = m_ClusterLights.Load(texel);
+            light.position = m_ClusterLights.Load(texel + int3(1, 0, 0));
+            light.spot = m_ClusterLights.Load(texel + int3(2, 0, 0));
+            if (isView) {
+                light.position.xyz = mul(g_ViewMatrix, float4(light.position.xyz, 1)).xyz;
+                light.spot.xyz = mul(g_ViewMatrix, float4(light.spot.xyz, 0)).xyz;
+            }
+            return light;
+        }
+#endif
+        return getLightData(index);
+    }
+
+    /**
+     * Returns a light relative to the camera, for materials with the light mode
+     * SinglePass.
+     *
+     * @param index 0 to count - 1
+     */
+    public LightData getViewData(int index) {
+        return getData(index, true);
+    }
+
+    /**
+     * Computes how a light arrives at a point in the world, with physical
+     * falloff, for materials with the light mode SinglePassAndImageBased.
+     *
+     * @param index 0 to count - 1
+     */
+    public LightSample sample(int index, float3 worldPosition) {
+        return sampleLight(getData(index, false), worldPosition);
+    }
+}
+
+/**
+ * Finds the lights for a point relative to the camera.
+ */
+public LightRange findViewLights(float3 viewPosition) {
+    LightRange result;
+    result.count = getLightCount();
+#ifdef CLUSTERED_LIGHTS
+    result.batchCount = result.count;
+    result.first = 0;
+    if (g_IsFirstLightPass) {
+        float4 position = mul(m_ClusterMatrix, float4(viewPosition, 1));
+        float depth = m_ClusterInfo.w > 0.5 ? position.z : log2(max(position.z, 1e-6));
+        float3 cell = float3(position.xy / max(position.w, 1e-6),
+                depth * m_ClusterInfo.x + m_ClusterInfo.y);
+        int3 cluster = int3(clamp(cell, 0.0, float3(CLUSTER_COUNT) - 0.5));
+        int index = cluster.x + CLUSTER_COUNT.x * (cluster.y + CLUSTER_COUNT.y * cluster.z);
+        result.first = readClusterIndex(index * 2);
+        result.count += readClusterIndex(index * 2 + 1) + int(m_ClusterInfo.z);
+    }
+#endif
+    return result;
+}
+
+/**
+ * Finds the lights for a point in the world.
+ */
+public LightRange findLights(float3 worldPosition) {
+#ifdef CLUSTERED_LIGHTS
+    return findViewLights(mul(g_ViewMatrix, float4(worldPosition, 1)).xyz);
+#else
+    return findViewLights(worldPosition);
+#endif
 }

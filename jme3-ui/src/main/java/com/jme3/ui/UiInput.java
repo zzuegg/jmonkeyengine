@@ -1203,6 +1203,9 @@ public class UiInput {
      * @return true if a text field has the keyboard
      */
     public boolean isTextWanted() {
+        if (focus instanceof UiElement) {
+            return ((UiElement) focus).isTextWanted();
+        }
         Interaction interaction = focus == null ? null : Interaction.peek(focus);
         return interaction != null && interaction.listensTo(EventType.TEXT);
     }

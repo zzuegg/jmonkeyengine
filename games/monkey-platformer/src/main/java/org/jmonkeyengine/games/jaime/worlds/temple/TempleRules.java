@@ -52,13 +52,6 @@ public final class TempleRules extends WorldRules {
     }
 
     @Override
-    public void show(Session session, float alpha, float tpf) {
-        if (filter != null) {
-            filter.setCamera(session.getCamera());
-        }
-    }
-
-    @Override
     public String music() {
         return "Sounds/SunkenTemple.ogg";
     }

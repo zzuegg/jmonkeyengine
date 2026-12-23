@@ -69,6 +69,19 @@ class BigPinchTest {
     }
 
     @Test
+    void withoutHisShellHeStaysOutOfIt() {
+        run.play("fight 1; fight 2; fight 3", 180);
+        assertEquals(4, pinch.getRound());
+        run.play("wait 3", 5);
+        run.getSession().returnToCheckpoint();
+        run.play("wait .5", 1);
+        assertEquals(BigPinch.Act.WAIT, pinch.getAct());
+        assertTrue(pinch.isBare());
+        assertTrue(pinch.getShell().distance(pinch.getPosition()) > 4);
+        assertTrue(run.play("fight 4", 90));
+    }
+
+    @Test
     void nobodyTicklesHimWhoIsBig() {
         run.play("fight 1; fight 2", 180);
         assertEquals(3, pinch.getRound());

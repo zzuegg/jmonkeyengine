@@ -223,7 +223,7 @@ final class FrostImp extends Entity {
 
     /** A ball that is not its own came close. */
     void touch(Session session, Snowball other) {
-        if (!isFree() || other == ball || other.getState() != Snowball.State.FREE) {
+        if (isRemoved() || !isFree() || other == ball || other.getState() != Snowball.State.FREE) {
             return;
         }
         float gap = getMiddle().distance(other.getPosition()) - other.getRadius();
@@ -250,6 +250,11 @@ final class FrostImp extends Entity {
             counted = true;
             session.getQuests().advance(group, 0);
         }
+    }
+
+    /** A bigger ball swallowed the one that it is in. */
+    void moveInto(Snowball in) {
+        prison = in;
     }
 
     /** The ball around it is gone. */

@@ -21,6 +21,7 @@ MaterialDef Ray Traced Reflections {
         Matrix4 InverseViewProjection
         Vector3 CameraLocation
         Vector3 CameraForward
+        Float DistanceShift
         Int Frame
         Float MaxRoughness
         Float MaxDistance

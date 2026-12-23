@@ -138,7 +138,8 @@ public class SceneSelector extends UiElement implements UiRoot.Updating {
     // ------------------------------------------------------------- selecting
 
     private void click(PointerEvent e) {
-        if (e.getButton() != PointerEvent.PRIMARY) {
+        if (e.getButton() != PointerEvent.PRIMARY || e.isConsumed()) {
+            // Something in the scene can have taken it.
             return;
         }
         e.consume();
@@ -150,7 +151,7 @@ public class SceneSelector extends UiElement implements UiRoot.Updating {
     private void start(PointerEvent e) {
         Vector2f p = e.getPoint(this);
         // Only drags beside the gizmo and other elements in the view.
-        if (e.getButton() == PointerEvent.PRIMARY && e.getTarget() == view && p != null) {
+        if (e.getButton() == PointerEvent.PRIMARY && e.getTarget() == view && p != null && !e.isConsumed()) {
             e.consume();
             from = p;
             to = p;

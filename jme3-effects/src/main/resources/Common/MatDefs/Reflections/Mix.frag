@@ -19,9 +19,7 @@ uniform sampler2D m_Surface;
 uniform sampler2D m_AmbientSpecular;
 uniform sampler2D m_GBufferColor;
 uniform sampler2D m_GBufferMaterial;
-uniform sampler2D m_Depth;
 uniform mat4 m_InverseViewProjection;
-uniform vec3 m_CameraLocation;
 uniform float m_MaxRoughness;
 uniform float m_Intensity;
 
@@ -34,8 +32,9 @@ void main() {
     if (surface.x <= 0.0) {
         return;
     }
-    vec4 world = m_InverseViewProjection * vec4(vec3(texCoord, texelFetch(m_Depth, pixel, 0).r) * 2.0 - 1.0, 1.0);
-    vec3 view = normalize(m_CameraLocation - world.xyz / world.w);
+    vec4 near = m_InverseViewProjection * vec4(texCoord * 2.0 - 1.0, -1.0, 1.0);
+    vec4 far = m_InverseViewProjection * vec4(texCoord * 2.0 - 1.0, 1.0, 1.0);
+    vec3 view = normalize(near.xyz / near.w - far.xyz / far.w);
     vec3 normal = GBuffer_unpackNormal(surface.yz);
 
     vec3 baseColor = texelFetch(m_GBufferColor, pixel, 0).rgb;
@@ -48,5 +47,8 @@ void main() {
             clamp(abs(dot(normal, view)), 0.001, 1.0));
     float amount = m_Intensity * (1.0 - smoothstep(0.75 * m_MaxRoughness, m_MaxRoughness, surface.w));
     outChange.rgb = amount * (reflection - texelFetch(m_AmbientSpecular, pixel, 0).rgb);
+    if (!all(lessThan(abs(outChange.rgb), vec3(65000.0)))) {
+        outChange.rgb = vec3(0.0); // broken lighting must not get into the next frame
+    }
     outColor.rgb = max(color.rgb + outChange.rgb, 0.0);
 }

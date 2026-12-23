@@ -346,6 +346,15 @@ public class UiElement extends Node implements Styleable {
     }
 
     /**
+     * Tells whether the user can type text while this has the keyboard.
+     *
+     * @return true if text goes here
+     */
+    protected boolean isTextWanted() {
+        return getInteraction().listensTo(EventType.TEXT);
+    }
+
+    /**
      * Returns where the user types, so that the keyboard on the screen does not
      * cover it.
      *
