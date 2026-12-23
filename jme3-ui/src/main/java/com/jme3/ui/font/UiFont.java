@@ -69,6 +69,23 @@ public interface UiFont {
     float getKerning(int leftCodePoint, int rightCodePoint);
 
     /**
+     * Chooses and places the glyphs for one line of text. Unlike the methods for
+     * single characters, this joins Arabic letters, forms ligatures, puts accents
+     * on their letters, and orders text that runs from right to left. Texts that
+     * were shaped recently are remembered.
+     *
+     * <p>Whether the line as a whole runs from left to right depends on the first
+     * letter of its paragraph, which starts after the last line feed before it.
+     * Line feeds inside the line take no space, and tabs that of four spaces.
+     *
+     * @param text the text
+     * @param start the index of the first char of the line
+     * @param end the index after the last char of the line
+     * @return the glyphs, from left to right
+     */
+    ShapedText shape(CharSequence text, int start, int end);
+
+    /**
      * Returns the height above the baseline that lines should reserve.
      *
      * @return the ascent in em (positive)

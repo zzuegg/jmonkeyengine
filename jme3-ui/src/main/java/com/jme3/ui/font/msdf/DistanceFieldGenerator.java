@@ -43,6 +43,9 @@ import java.util.List;
  */
 public final class DistanceFieldGenerator {
 
+    /** The largest distance of any point from the origin, in texels. */
+    private static final double MAX_REACH = 4096;
+
     private final double emSize;
     private final double range;
 
@@ -64,11 +67,18 @@ public final class DistanceFieldGenerator {
      *
      * @param outline the shape in font units
      * @param unitsPerEm the number of font units per em
-     * @return the empty picture, or null if there is no outline
+     * @return the empty picture, or null if there is no outline, or if it is so
+     *     large that the font must be damaged
      */
     public DistanceField measure(GlyphOutline outline, double unitsPerEm) {
         List<Edge> source = new ArrayList<>(outline.getNumEdges());
         int[] contourEnds = scale(outline, emSize / unitsPerEm, source);
+        for (Edge edge : source) {
+            double reach = Math.max(Math.max(-edge.minX, -edge.minY), Math.max(edge.maxX, edge.maxY));
+            if (reach > MAX_REACH) {
+                return null;
+            }
+        }
         return source.isEmpty() ? null : new DistanceField(source, contourEnds, range);
     }
 

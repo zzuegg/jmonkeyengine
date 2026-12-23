@@ -42,8 +42,6 @@ import java.util.Map;
 final class PairKerning {
 
     private static final int KERN = FontData.tag("kern");
-    private static final int DEFAULT_SCRIPT = FontData.tag("DFLT");
-    private static final int LATIN = FontData.tag("latn");
     private static final int PAIR_ADJUSTMENT = 2;
     private static final int EXTENSION = 9;
 
@@ -71,6 +69,15 @@ final class PairKerning {
     }
 
     /**
+     * Tells whether the kerning comes from the kern table.
+     *
+     * @return true if GPOS has no kerning and the font has a kern table
+     */
+    boolean isFromKernTable() {
+        return kernSubtables.length > 0;
+    }
+
+    /**
      * Returns the kerning between two glyphs.
      *
      * @param left the first glyph
@@ -90,7 +97,7 @@ final class PairKerning {
         int total = 0;
         for (int[] subtables : lookups) {
             for (int subtable : subtables) {
-                int coverage = coverageIndex(subtable + data.u16(subtable + 2), left);
+                int coverage = data.coverageIndex(subtable + data.u16(subtable + 2), left);
                 if (coverage < 0) {
                     continue;
                 }
@@ -136,8 +143,8 @@ final class PairKerning {
     private int getByClass(int subtable, int left, int right) {
         int format1 = data.u16(subtable + 4);
         int size = 2 * (Integer.bitCount(format1) + Integer.bitCount(data.u16(subtable + 6)));
-        int leftClass = classOf(subtable + data.u16(subtable + 8), left);
-        int rightClass = classOf(subtable + data.u16(subtable + 10), right);
+        int leftClass = data.glyphClass(subtable + data.u16(subtable + 8), left);
+        int rightClass = data.glyphClass(subtable + data.u16(subtable + 10), right);
         int rightCount = data.u16(subtable + 14);
         if (leftClass >= data.u16(subtable + 12) || rightClass >= rightCount) {
             return 0;
@@ -153,94 +160,15 @@ final class PairKerning {
         return data.s16(record + 2 * Integer.bitCount(format & 3));
     }
 
-    private int coverageIndex(int table, int glyph) {
-        boolean ranges = data.u16(table) == 2;
-        int size = ranges ? 6 : 2;
-        int low = 0;
-        int high = data.u16(table + 2) - 1;
-        while (low <= high) {
-            int mid = (low + high) >>> 1;
-            int at = table + 4 + mid * size;
-            int first = data.u16(at);
-            int last = ranges ? data.u16(at + 2) : first;
-            if (glyph < first) {
-                high = mid - 1;
-            } else if (glyph > last) {
-                low = mid + 1;
-            } else {
-                return ranges ? data.u16(at + 4) + glyph - first : mid;
-            }
-        }
-        return -1;
-    }
-
-    private int classOf(int table, int glyph) {
-        if (data.u16(table) == 1) {
-            int index = glyph - data.u16(table + 2);
-            return index >= 0 && index < data.u16(table + 4) ? data.u16(table + 6 + index * 2) : 0;
-        }
-        int low = 0;
-        int high = data.u16(table + 2) - 1;
-        while (low <= high) {
-            int mid = (low + high) >>> 1;
-            int at = table + 4 + mid * 6;
-            if (glyph < data.u16(at)) {
-                high = mid - 1;
-            } else if (glyph > data.u16(at + 2)) {
-                low = mid + 1;
-            } else {
-                return data.u16(at + 4);
-            }
-        }
-        return 0;
-    }
-
     /** Collects the kerning lookups that the default language of a script uses. */
     private int[][] findLookups(int script) {
-        int scripts = gpos + data.u16(gpos + 4);
-        int table = findScript(scripts, script);
-        table = table == 0 ? findScript(scripts, DEFAULT_SCRIPT) : table;
-        table = table == 0 ? findScript(scripts, LATIN) : table;
-        if (table == 0 || data.u16(table) == 0) {
-            return new int[0][];
-        }
-        int language = table + data.u16(table);
-        int features = gpos + data.u16(gpos + 6);
         int lookupList = gpos + data.u16(gpos + 8);
-        boolean[] used = new boolean[data.u16(lookupList)];
-        int featureCount = data.u16(language + 4);
-        for (int i = 0; i < featureCount; i++) {
-            int record = features + 2 + data.u16(language + 6 + i * 2) * 6;
-            if (data.tag(record) == KERN) {
-                int feature = features + data.u16(record + 4);
-                int count = data.u16(feature + 2);
-                for (int j = 0; j < count; j++) {
-                    used[data.u16(feature + 4 + j * 2)] = true;
-                }
-            }
+        int[] numbers = LayoutTable.findLookups(data, gpos, script, KERN);
+        int[][] lookups = new int[numbers.length][];
+        for (int i = 0; i < numbers.length; i++) {
+            lookups[i] = findSubtables(lookupList + data.u16(lookupList + 2 + numbers[i] * 2));
         }
-        int[][] lookups = new int[used.length][];
-        int found = 0;
-        for (int i = 0; i < used.length; i++) {
-            if (used[i]) {
-                int[] subtables = findSubtables(lookupList + data.u16(lookupList + 2 + i * 2));
-                if (subtables.length > 0) {
-                    lookups[found++] = subtables;
-                }
-            }
-        }
-        return Arrays.copyOf(lookups, found);
-    }
-
-    private int findScript(int scripts, int tag) {
-        int count = data.u16(scripts);
-        for (int i = 0; i < count; i++) {
-            int record = scripts + 2 + i * 6;
-            if (data.tag(record) == tag) {
-                return scripts + data.u16(record + 4);
-            }
-        }
-        return 0;
+        return lookups;
     }
 
     private int[] findSubtables(int lookup) {

@@ -55,6 +55,9 @@ public final class ReferenceFont {
     /** A few letters of Inter with CFF outlines, which the full font does not have. */
     public static final String INTER_CFF = "/Interface/Fonts/InterSubset/InterSubset.otf";
 
+    /** Latin, Greek, Hebrew and Arabic letters with marks and ligatures. */
+    public static final String DEJAVU = "/Interface/Fonts/DejaVuSubset/DejaVuSubset.ttf";
+
     private static final FontRenderContext CONTEXT = new FontRenderContext(null, true, true);
 
     public final FontFile file;
@@ -67,7 +70,8 @@ public final class ReferenceFont {
         // One point is one font unit, so that nothing gets scaled.
         java = Font.createFont(Font.TRUETYPE_FONT, new ByteArrayInputStream(bytes))
                 .deriveFont((float) file.getUnitsPerEm());
-        kerned = java.deriveFont(Map.of(TextAttribute.KERNING, TextAttribute.KERNING_ON));
+        kerned = java.deriveFont(Map.of(TextAttribute.KERNING, TextAttribute.KERNING_ON,
+                TextAttribute.LIGATURES, TextAttribute.LIGATURES_ON));
     }
 
     public static byte[] read(String resource) throws IOException {
@@ -101,5 +105,11 @@ public final class ReferenceFont {
             return Double.NaN;
         }
         return vector.getGlyphPosition(1).getX() - advance(vector.getGlyphCode(0));
+    }
+
+    /** Lets Java place the glyphs of a text that has only one direction. */
+    public GlyphVector layout(String text, boolean rightToLeft) {
+        return kerned.layoutGlyphVector(CONTEXT, text.toCharArray(), 0, text.length(),
+                rightToLeft ? Font.LAYOUT_RIGHT_TO_LEFT : Font.LAYOUT_LEFT_TO_RIGHT);
     }
 }

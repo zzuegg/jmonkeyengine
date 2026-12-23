@@ -89,6 +89,50 @@ final class FontData {
         return u16(at) << 16 | u16(at + 2);
     }
 
+    /** Returns the place of a glyph in a coverage table, or -1. */
+    int coverageIndex(int table, int glyph) {
+        boolean ranges = u16(table) == 2;
+        int size = ranges ? 6 : 2;
+        int low = 0;
+        int high = u16(table + 2) - 1;
+        while (low <= high) {
+            int mid = (low + high) >>> 1;
+            int at = table + 4 + mid * size;
+            int first = u16(at);
+            int last = ranges ? u16(at + 2) : first;
+            if (glyph < first) {
+                high = mid - 1;
+            } else if (glyph > last) {
+                low = mid + 1;
+            } else {
+                return ranges ? u16(at + 4) + glyph - first : mid;
+            }
+        }
+        return -1;
+    }
+
+    /** Returns the class that a class definition table gives a glyph, or 0. */
+    int glyphClass(int table, int glyph) {
+        if (u16(table) == 1) {
+            int index = glyph - u16(table + 2);
+            return index >= 0 && index < u16(table + 4) ? u16(table + 6 + index * 2) : 0;
+        }
+        int low = 0;
+        int high = u16(table + 2) - 1;
+        while (low <= high) {
+            int mid = (low + high) >>> 1;
+            int at = table + 4 + mid * 6;
+            if (glyph < u16(at)) {
+                high = mid - 1;
+            } else if (glyph > u16(at + 2)) {
+                low = mid + 1;
+            } else {
+                return u16(at + 4);
+            }
+        }
+        return 0;
+    }
+
     static int tag(String name) {
         return name.charAt(0) << 24 | name.charAt(1) << 16 | name.charAt(2) << 8 | name.charAt(3);
     }
