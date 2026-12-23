@@ -26,6 +26,7 @@ public final class TrackDefinition {
     public List<Range> openEdges = new ArrayList<>();
     /** Stretches without ground, to be jumped over. */
     public List<Range> gaps = new ArrayList<>();
+    public List<Creatures> creatures = new ArrayList<>();
     public List<Scenery> scenery = new ArrayList<>();
 
     /** A control point of the closed curve along the middle of the road. */
@@ -104,6 +105,23 @@ public final class TrackDefinition {
         public float to;
         /** How high the middle of the line rises above the ground, for lines over jumps. */
         public float arc;
+    }
+
+    /** Animals or plants that get in the way. */
+    public static final class Creatures {
+        /** crab, snapvine or toucan. */
+        public String kind;
+        public int sideRoad;
+        public float at;
+        public int count = 1;
+        /** Metres between two of them. */
+        public float spacing = 14f;
+        /** Where snapvines grow, from -1 at the left edge to 1 at the right edge. More is beside the road. */
+        public float side = 1.2f;
+        /** How far crabs walk, as a share of the road. For a toucan, how many metres it follows karts. */
+        public float range = 0.9f;
+        /** The lap of the leader from which on they are there. */
+        public int fromLap = 1;
     }
 
     public static final class Range {
