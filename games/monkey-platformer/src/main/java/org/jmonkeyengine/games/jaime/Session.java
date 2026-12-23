@@ -613,6 +613,9 @@ public final class Session implements PlayerListener {
     }
 
     private boolean isRiding() {
+        if (rules.isRiding(this)) {
+            return true;
+        }
         for (Entity e : entities) {
             if (e instanceof Shell s && s.isSliding() && s.isRidden(player)) {
                 return true;

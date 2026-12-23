@@ -8,6 +8,7 @@ import org.jmonkeyengine.games.jaime.entity.Entity;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.world.Level;
 import org.jmonkeyengine.games.jaime.worlds.caldera.CalderaRules;
+import org.jmonkeyengine.games.jaime.worlds.dunes.DunesRules;
 import org.jmonkeyengine.games.jaime.worlds.harbor.HarborRules;
 import org.jmonkeyengine.games.jaime.worlds.canopy.CanopyRules;
 import org.jmonkeyengine.games.jaime.worlds.mangocove.MangoCoveRules;
@@ -45,6 +46,8 @@ public class WorldRules {
             case "FrostcapSprings" -> new FrostRules(false);
             case "frost-test" -> new FrostRules(true);
             case "MangoCove" -> new MangoCoveRules();
+            case "ShiftingDunes" -> new DunesRules(false);
+            case "dunes" -> new DunesRules(true);
             default -> NONE;
         };
     }
@@ -119,6 +122,11 @@ public class WorldRules {
     /** One simulation step, before Jaime and the entities move. */
     public void step(Session session, float dt) {
         // nothing special
+    }
+
+    /** True while Jaime rides something of this world and should stand firm on it. */
+    public boolean isRiding(Session session) {
+        return false;
     }
 
     /** The Chest Drum was played. */

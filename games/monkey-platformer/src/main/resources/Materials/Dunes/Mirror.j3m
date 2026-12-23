@@ -1,0 +1,7 @@
+Material Mirror : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.97 0.95 0.90 1.0
+        Metallic : 1.0
+        Roughness : 0.06
+    }
+}
