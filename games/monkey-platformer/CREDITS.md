@@ -22,6 +22,9 @@ BSD-3-Clause.
 | `Levels/LanternHarbor/*`, `Models/Harbor/*` | `lantern-harbor/lantern_harbor.py` and `lantern-harbor/harbor_props.py` |
 | `Materials/Harbor/*` | written by hand |
 | `Sounds/LanternHarbor.ogg` | `lantern-harbor/harbor_music.py` |
+| `Levels/MoonStage/*`, `Textures/Maestro/*`, `Models/Maestro/*` | `maestro-howl/moon_stage.py` |
+| `Sounds/MaestroHowl.ogg` | `maestro-howl/music.py` and `maestro-howl/notes.py` |
+| `Levels/BigPinch/*` | `big-pinch/big_pinch.py` |
 | `Levels/AirshipCircus/*`, `Models/Circus/*` | `airship-circus/airship.py` and `airship-circus/circus_props.py` |
 | `Textures/Circus/*`, `Materials/Circus/*` | `airship-circus/textures.py`, `airship-circus/materials.py` |
 | `Sounds/AirshipCircus.ogg`, `Sounds/BaronsGalop.ogg` | `airship-circus/music.py` |
