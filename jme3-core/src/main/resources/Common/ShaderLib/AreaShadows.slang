@@ -11,7 +11,7 @@ import Common.ShaderLib.LampShadows;
 
 #if defined(AREA_LIGHTS) && defined(LAMP_SHADOWS) && defined(CLUSTERED_LIGHTS)
 static const int SEARCH = 64;
-static const int SAMPLES = 32;
+static const int SAMPLES = 64;
 // A place on the way from the surface to the light is described by the distance to the surface
 // divided by that to the light. Objects outside of these limits are treated as if they were on
 // the limit.

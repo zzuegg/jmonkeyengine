@@ -302,7 +302,7 @@ class TestAreaShadows {
                     coreMean, coreWorst, step);
             System.out.print("measure " + result);
             // Without shadows, the first would be 1. The back of the box behind the window is the worst.
-            if (!(sum < 0.15 * without && coreMean < 0.02 && coreWorst < 0.1 && step < 0.17)) {
+            if (!(sum < 0.15 * without && coreMean < 0.02 && coreWorst < 0.1 && step < 0.14)) {
                 problems.append(result);
             }
         }

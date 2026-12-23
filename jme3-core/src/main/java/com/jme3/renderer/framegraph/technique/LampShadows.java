@@ -111,7 +111,7 @@ import java.util.function.Predicate;
  * moving. Lamps that move all the time and area lights do not have them.</li>
  * <li>The map of an area light shows what its center sees. Things that only other parts of the
  * light see, for example under a table right below it, can be too bright.</li>
- * <li>For each pixel, an area light takes about seven times as long as the shadow of a point
+ * <li>For each pixel, an area light takes about nine times as long as the shadow of a point
  * light. A few large ones are fine, hundreds are not.</li>
  * <li>It needs {@link DeferredLighting} or {@link ForwardPlusLighting}. Lights that
  * {@link ClusteredLights} passes on as usual have no shadows on objects that are drawn
