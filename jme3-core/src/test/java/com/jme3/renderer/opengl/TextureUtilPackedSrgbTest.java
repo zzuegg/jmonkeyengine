@@ -79,13 +79,13 @@ public class TextureUtilPackedSrgbTest {
         TextureUtil util = gl.textureUtil(true, true);
         GLImageFormat rgb = util.getImageFormat(Format.RGB565, true);
         GLImageFormat rgba = util.getImageFormat(Format.RGB5A1, true);
-        assertEquals(GLExt.GL_SRGB8_EXT, rgb.internalFormat);
+        assertEquals(GLExt.GL_SRGB8_ALPHA8_EXT, rgb.internalFormat);
         assertEquals(GLExt.GL_SRGB8_ALPHA8_EXT, rgba.internalFormat);
-        assertEquals(GL.GL_RGB, rgb.format);
+        assertEquals(GL.GL_RGBA, rgb.format);
         assertEquals(GL.GL_RGBA, rgba.format);
         assertEquals(GL.GL_UNSIGNED_BYTE, rgb.dataType);
         assertEquals(GL.GL_UNSIGNED_BYTE, rgba.dataType);
-        assertFalse(rgb.colorRenderable);
+        assertTrue(rgb.colorRenderable);
         assertTrue(rgba.colorRenderable);
         assertTrue(rgb.filterable);
         assertTrue(rgba.filterable);
@@ -100,9 +100,9 @@ public class TextureUtilPackedSrgbTest {
         Image image = image(Format.RGB565, 4, 2, data);
         renderer.updateTexImageData(image, Texture.Type.TwoDimensional, 0, false);
         Upload upload = gl.uploads.get(0);
-        assertSrgb(upload, Format.RGB565);
-        assertArrayEquals(bytes(0, 0, 0, 255, 255, 255, 255, 0, 0, 0, 255, 0,
-                0, 0, 255, 25, 12, 25, 132, 130, 132, 58, 61, 58), upload.data);
+        assertSrgb(upload);
+        assertArrayEquals(bytes(0, 0, 0, 255, 255, 255, 255, 255, 255, 0, 0, 255, 0, 255, 0, 255,
+                0, 0, 255, 255, 25, 12, 25, 255, 132, 130, 132, 255, 58, 61, 58, 255), upload.data);
         assertTrue(upload.direct);
         gl.close();
     }
@@ -115,7 +115,7 @@ public class TextureUtilPackedSrgbTest {
         renderer.updateTexImageData(image(Format.RGB5A1, 4, 2, data),
                 Texture.Type.TwoDimensional, 0, false);
         Upload upload = gl.uploads.get(0);
-        assertSrgb(upload, Format.RGB5A1);
+        assertSrgb(upload);
         assertArrayEquals(bytes(0, 0, 0, 0, 255, 255, 255, 255, 255, 0, 0, 255,
                 0, 255, 0, 0, 0, 0, 255, 255, 25, 25, 25, 0,
                 132, 132, 132, 255, 58, 58, 58, 0), upload.data);
@@ -126,7 +126,7 @@ public class TextureUtilPackedSrgbTest {
     public void testAllPackedValuesUseNormalizedEncodedChannels() {
         for (Format format : PACKED_FORMATS) {
             ByteBuffer source = ByteBuffer.allocateDirect(65536 * 2).order(ByteOrder.nativeOrder());
-            byte[] expected = new byte[65536 * components(format)];
+            byte[] expected = new byte[65536 * 4];
             int offset = 0;
             for (int value = 0; value <= 0xffff; value++) {
                 source.putShort((short) value);
@@ -135,9 +135,7 @@ public class TextureUtilPackedSrgbTest {
                 expected[offset++] = (byte) Math.round(green * 255.0 / (format == Format.RGB565 ? 63 : 31));
                 int blue = format == Format.RGB565 ? value & 31 : (value >>> 1) & 31;
                 expected[offset++] = (byte) Math.round(blue * 255.0 / 31);
-                if (format == Format.RGB5A1) {
-                    expected[offset++] = (byte) ((value & 1) == 0 ? 0 : 255);
-                }
+                expected[offset++] = (byte) (format == Format.RGB5A1 && (value & 1) == 0 ? 0 : 255);
             }
             RecordingGl gl = new RecordingGl();
             gl.textureUtil(true, true).uploadTexture(image(format, 256, 256, source),
@@ -145,6 +143,29 @@ public class TextureUtilPackedSrgbTest {
             assertArrayEquals(expected, gl.uploads.get(0).data);
             gl.close();
         }
+    }
+
+    @Test
+    public void testByteFormatsAreExpandedToRgba() {
+        checkByteFormat(Format.RGB8, bytes(1, 2, 3, 200, 201, 202), bytes(1, 2, 3, 255, 200, 201, 202, 255));
+        // The swizzle of the texture exchanges red and blue.
+        checkByteFormat(Format.BGR8, bytes(1, 2, 3, 200, 201, 202), bytes(1, 2, 3, 255, 200, 201, 202, 255));
+        checkByteFormat(Format.Luminance8, bytes(7, 200), bytes(7, 7, 7, 255, 200, 200, 200, 255));
+        checkByteFormat(Format.Luminance8Alpha8, bytes(7, 0, 200, 128), bytes(7, 7, 7, 0, 200, 200, 200, 128));
+    }
+
+    private void checkByteFormat(Format format, byte[] pixels, byte[] expected) {
+        ByteBuffer source = ByteBuffer.allocateDirect(pixels.length).put(pixels);
+        source.clear();
+        RecordingGl gl = new RecordingGl();
+        TextureUtil util = gl.textureUtil(true, true);
+        assertTrue(util.getImageFormat(format, true).colorRenderable);
+        util.uploadTexture(image(format, 2, 1, source), GL.GL_TEXTURE_2D, 0, true);
+        util.uploadSubTexture(GL.GL_TEXTURE_2D, image(format, 2, 1, source), 0, 0, 0, 1, 0, 1, 1, true);
+        assertSrgb(gl.uploads.get(0));
+        assertArrayEquals(expected, gl.uploads.get(0).data);
+        assertArrayEquals(Arrays.copyOfRange(expected, 4, 8), gl.uploads.get(1).data);
+        gl.close();
     }
 
     @Test
@@ -173,6 +194,22 @@ public class TextureUtilPackedSrgbTest {
     }
 
     @Test
+    public void testLongRowsAreExpandedCompletely() {
+        ByteBuffer source = ByteBuffer.allocateDirect(2500 * 2 * 3);
+        byte[] expected = new byte[2500 * 2 * 4];
+        for (int i = 0; i < 5000 * 3; i++) {
+            source.put((byte) (i * 7));
+            expected[i / 3 * 4 + i % 3] = (byte) (i * 7);
+            expected[i / 3 * 4 + 3] = (byte) 255;
+        }
+        source.clear();
+        RecordingGl gl = new RecordingGl();
+        gl.textureUtil(true, true).uploadTexture(image(Format.RGB8, 2500, 2, source), GL.GL_TEXTURE_2D, 0, true);
+        assertArrayEquals(expected, gl.uploads.get(0).data);
+        gl.close();
+    }
+
+    @Test
     public void testNativePackedBytesIgnoreBufferOrderMetadata() {
         for (Format format : PACKED_FORMATS) {
             for (ByteOrder order : new ByteOrder[]{ByteOrder.BIG_ENDIAN, ByteOrder.LITTLE_ENDIAN}) {
@@ -181,7 +218,7 @@ public class TextureUtilPackedSrgbTest {
                 RecordingGl gl = new RecordingGl();
                 gl.textureUtil(true, true).uploadTexture(image(format, 2, 1, source),
                         GL.GL_TEXTURE_2D, 0, true);
-                assertArrayEquals(format == Format.RGB565 ? bytes(255, 0, 0, 0, 0, 255)
+                assertArrayEquals(format == Format.RGB565 ? bytes(255, 0, 0, 255, 0, 0, 255, 255)
                         : bytes(255, 0, 0, 0, 0, 0, 123, 255), gl.uploads.get(0).data);
                 state.assertUnchanged(source);
                 gl.close();
@@ -203,16 +240,16 @@ public class TextureUtilPackedSrgbTest {
             assertEquals(3, gl.uploads.size());
             for (int level = 0; level < 3; level++) {
                 Upload upload = gl.uploads.get(level);
-                assertSrgb(upload, format);
+                assertSrgb(upload);
                 assertEquals(level, upload.level);
                 assertEquals(Math.max(1, 4 >> level), upload.width);
                 assertEquals(Math.max(1, 2 >> level), upload.height);
-                assertEquals(mipSizes[level] / 2 * components(format), upload.data.length);
+                assertEquals(mipSizes[level] / 2 * 4, upload.data.length);
             }
-            byte[] red = format == Format.RGB565 ? bytes(255, 0, 0, 255, 0, 0)
+            byte[] red = format == Format.RGB565 ? bytes(255, 0, 0, 255, 255, 0, 0, 255)
                     : bytes(255, 0, 0, 0, 255, 0, 0, 0);
             assertArrayEquals(red, gl.uploads.get(1).data);
-            assertArrayEquals(new byte[components(format)], gl.uploads.get(2).data);
+            assertArrayEquals(black(format, 1), gl.uploads.get(2).data);
             assertSame(source, image.getData(0));
             assertSame(mipSizes, image.getMipMapSizes());
             assertArrayEquals(new int[]{16, 4, 2}, mipSizes);
@@ -233,7 +270,7 @@ public class TextureUtilPackedSrgbTest {
             gl.textureUtil(true, true).uploadTexture(image(format, 1, 1, source),
                     GL.GL_TEXTURE_CUBE_MAP_NEGATIVE_Z, 0, true);
             assertEquals(GL.GL_TEXTURE_CUBE_MAP_NEGATIVE_Z, gl.uploads.get(0).target);
-            assertArrayEquals(white(format, 1), gl.uploads.get(0).data);
+            assertArrayEquals(white(1), gl.uploads.get(0).data);
             gl.close();
         }
     }
@@ -248,9 +285,9 @@ public class TextureUtilPackedSrgbTest {
             gl.textureUtil(true, true).uploadTexture(image, GL2.GL_TEXTURE_3D, 0, true);
             assertEquals(2, gl.uploads.size());
             assertEquals(2, gl.uploads.get(0).depth);
-            assertArrayEquals(white(format, 8), gl.uploads.get(0).data);
+            assertArrayEquals(white(8), gl.uploads.get(0).data);
             assertEquals(1, gl.uploads.get(1).depth);
-            assertArrayEquals(new byte[components(format)], gl.uploads.get(1).data);
+            assertArrayEquals(black(format, 1), gl.uploads.get(1).data);
             gl.close();
         }
     }
@@ -266,13 +303,13 @@ public class TextureUtilPackedSrgbTest {
             util.uploadTexture(image, GLExt.GL_TEXTURE_2D_ARRAY_EXT, 0, true);
             util.uploadTexture(image, GLExt.GL_TEXTURE_2D_ARRAY_EXT, 1, true);
             Upload allocation = gl.uploads.get(0);
-            assertSrgb(allocation, format);
+            assertSrgb(allocation);
             assertNull(allocation.data);
             assertEquals(2, allocation.depth);
             assertEquals(0, gl.uploads.get(1).offsetZ);
-            assertArrayEquals(new byte[2 * components(format)], gl.uploads.get(1).data);
+            assertArrayEquals(black(format, 2), gl.uploads.get(1).data);
             assertEquals(1, gl.uploads.get(2).offsetZ);
-            assertArrayEquals(white(format, 2), gl.uploads.get(2).data);
+            assertArrayEquals(white(2), gl.uploads.get(2).data);
             gl.close();
         }
     }
@@ -282,7 +319,7 @@ public class TextureUtilPackedSrgbTest {
         for (Format format : PACKED_FORMATS) {
             RecordingGl gl = new RecordingGl();
             gl.textureUtil(true, true).uploadTexture(image(format, 3, 2, null), GL.GL_TEXTURE_2D, 0, true);
-            assertSrgb(gl.uploads.get(0), format);
+            assertSrgb(gl.uploads.get(0));
             assertNull(gl.uploads.get(0).data);
             gl.close();
         }
@@ -301,7 +338,7 @@ public class TextureUtilPackedSrgbTest {
             assertEquals(GL.GL_UNSIGNED_BYTE, upload.type);
             assertEquals(7, upload.offsetX);
             assertEquals(9, upload.offsetY);
-            assertArrayEquals(white(format, 2), upload.data);
+            assertArrayEquals(white(2), upload.data);
             state.assertUnchanged(source);
             source.reset();
             gl.close();
@@ -319,7 +356,7 @@ public class TextureUtilPackedSrgbTest {
                 gl.textureUtil(true, rowLength).uploadSubTexture(GL.GL_TEXTURE_2D,
                         image(format, 3, 3, source), 0, 7, 9, 1, 1, 2, 2, true);
                 byte[] expected = format == Format.RGB565
-                        ? bytes(255, 255, 255, 255, 0, 0, 0, 0, 0, 255, 255, 255)
+                        ? bytes(255, 255, 255, 255, 255, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255, 255)
                         : bytes(255, 255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255);
                 assertEquals(1, gl.uploads.size());
                 assertArrayEquals(expected, gl.uploads.get(0).data);
@@ -359,20 +396,21 @@ public class TextureUtilPackedSrgbTest {
                         }
                         assertEquals(2, gl.uploads.size());
                         Upload definition = gl.uploads.get(0);
-                        assertEquals(destinationSpace == ColorSpace.sRGB ? srgbInternal(format)
+                        assertEquals(destinationSpace == ColorSpace.sRGB ? GLExt.GL_SRGB8_ALPHA8_EXT
                                 : format == Format.RGB565 ? GL.GL_RGB565 : GL.GL_RGB5_A1,
                                 definition.internal);
                         Upload update = gl.uploads.get(1);
                         if (destinationSpace == ColorSpace.sRGB) {
                             assertEquals(GL.GL_UNSIGNED_BYTE, update.type);
-                            assertArrayEquals(format == Format.RGB565 ? bytes(25, 12, 25, 255, 0, 8)
+                            assertArrayEquals(format == Format.RGB565 ? bytes(25, 12, 25, 255, 255, 0, 8, 255)
                                     : bytes(25, 8, 140, 255, 255, 0, 0, 255), update.data);
                         } else {
                             assertEquals(format == Format.RGB565 ? GL.GL_UNSIGNED_SHORT_5_6_5
                                     : GL.GL_UNSIGNED_SHORT_5_5_5_1, update.type);
                             assertArrayEquals(rawBytes(sourceData), update.data);
                         }
-                        assertEquals(format == Format.RGB565 ? GL.GL_RGB : GL.GL_RGBA, update.format);
+                        assertEquals(format == Format.RGB565 && destinationSpace == ColorSpace.Linear
+                                ? GL.GL_RGB : GL.GL_RGBA, update.format);
                         state.assertUnchanged(sourceData);
                         sourceData.reset();
                         gl.close();
@@ -463,7 +501,7 @@ public class TextureUtilPackedSrgbTest {
                         Upload update = gl.uploads.get(1);
                         if (destinationSpace == ColorSpace.sRGB) {
                             assertEquals(GL.GL_UNSIGNED_BYTE, update.type);
-                            assertArrayEquals(format == Format.RGB565 ? bytes(25, 12, 25, 255, 0, 8)
+                            assertArrayEquals(format == Format.RGB565 ? bytes(25, 12, 25, 255, 255, 0, 8, 255)
                                     : bytes(25, 8, 140, 255, 255, 0, 0, 255), update.data);
                         } else {
                             assertEquals(format == Format.RGB565 ? GL.GL_UNSIGNED_SHORT_5_6_5
@@ -495,7 +533,8 @@ public class TextureUtilPackedSrgbTest {
                 assertEquals(format == Format.RGB565 ? GL.GL_UNSIGNED_SHORT_5_6_5
                         : GL.GL_UNSIGNED_SHORT_5_5_5_1, upload.type);
                 assertArrayEquals(rawBytes(source), upload.data);
-                assertEquals(control == 0 ? srgbInternal(format)
+                assertEquals(control == 0
+                        ? format == Format.RGB565 ? GLExt.GL_SRGB8_EXT : GLExt.GL_SRGB8_ALPHA8_EXT
                         : format == Format.RGB565 ? GL.GL_RGB565 : GL.GL_RGB5_A1, upload.internal);
                 gl.close();
             }
@@ -504,12 +543,14 @@ public class TextureUtilPackedSrgbTest {
 
     @Test
     public void testOrdinarySrgbBytesRemainUnchanged() {
-        for (Format format : new Format[]{Format.RGB8, Format.RGBA8}) {
-            byte[] expected = format == Format.RGB8 ? bytes(12, 34, 56) : bytes(12, 34, 56, 78);
+        for (boolean gles : new boolean[]{false, true}) {
+            // OpenGL ES only takes the bytes of RGBA8 as they are.
+            Format format = gles ? Format.RGBA8 : Format.RGB8;
+            byte[] expected = gles ? bytes(12, 34, 56, 78) : bytes(12, 34, 56);
             ByteBuffer source = ByteBuffer.allocateDirect(expected.length);
             source.put(expected);
             RecordingGl gl = new RecordingGl();
-            gl.textureUtil(true, true).uploadTexture(image(format, 1, 1, source), GL.GL_TEXTURE_2D, 0, true);
+            gl.textureUtil(gles, true).uploadTexture(image(format, 1, 1, source), GL.GL_TEXTURE_2D, 0, true);
             assertEquals(GL.GL_UNSIGNED_BYTE, gl.uploads.get(0).type);
             assertArrayEquals(expected, gl.uploads.get(0).data);
             gl.close();
@@ -524,7 +565,7 @@ public class TextureUtilPackedSrgbTest {
             final SourceState state = new SourceState(source);
             RecordingGl gl = new RecordingGl();
             gl.textureUtil(true, true).uploadTexture(image(format, 1, 1, source), GL.GL_TEXTURE_2D, 0, true);
-            assertArrayEquals(white(format, 1), gl.uploads.get(0).data);
+            assertArrayEquals(white(1), gl.uploads.get(0).data);
             state.assertUnchanged(source);
             gl.close();
         }
@@ -543,8 +584,8 @@ public class TextureUtilPackedSrgbTest {
                 gl.textureUtil(caps).uploadTexture(image(format, 1, 1, source), GL.GL_TEXTURE_2D, 0, true);
                 Upload upload = gl.uploads.get(0);
                 if (srgb) {
-                    assertSrgb(upload, format);
-                    assertArrayEquals(white(format, 1), upload.data);
+                    assertSrgb(upload);
+                    assertArrayEquals(white(1), upload.data);
                 } else {
                     assertEquals(format == Format.RGB565 ? GL.GL_UNSIGNED_SHORT_5_6_5
                             : GL.GL_UNSIGNED_SHORT_5_5_5_1, upload.type);
@@ -568,8 +609,8 @@ public class TextureUtilPackedSrgbTest {
             ByteBuffer scratch = gl.uploads.get(0).buffer;
             assertSame(scratch, gl.uploads.get(1).buffer);
             assertEquals(0, gl.uploads.get(1).bufferPosition);
-            assertEquals(components(format), gl.uploads.get(1).bufferLimit);
-            assertArrayEquals(white(format, 1), gl.uploads.get(1).data);
+            assertEquals(4, gl.uploads.get(1).bufferLimit);
+            assertArrayEquals(white(1), gl.uploads.get(1).data);
             util.uploadTexture(mipImage, GL.GL_TEXTURE_CUBE_MAP_NEGATIVE_Z, 0, true);
 
             Image layers = new Image(format, 1, 1, 0,
@@ -583,13 +624,13 @@ public class TextureUtilPackedSrgbTest {
                 assertSame(scratch, upload.buffer);
                 assertEquals(SCRATCH_CAPACITY, upload.bufferCapacity);
             }
-            assertEquals(components(format), gl.uploads.get(7).bufferLimit);
-            assertArrayEquals(new byte[components(format)], gl.uploads.get(7).data);
+            assertEquals(4, gl.uploads.get(7).bufferLimit);
+            assertArrayEquals(black(format, 1), gl.uploads.get(7).data);
             util.uploadTexture(image(format, 1, 1, packed(0xffff)), GL.GL_TEXTURE_2D, 0, true);
             assertSame(scratch, gl.uploads.get(8).buffer);
             assertEquals(0, gl.uploads.get(8).bufferPosition);
-            assertEquals(components(format), gl.uploads.get(8).bufferLimit);
-            assertArrayEquals(white(format, 1), gl.uploads.get(8).data);
+            assertEquals(4, gl.uploads.get(8).bufferLimit);
+            assertArrayEquals(white(1), gl.uploads.get(8).data);
             util.cleanup();
             gl.close();
         }
@@ -609,14 +650,14 @@ public class TextureUtilPackedSrgbTest {
         util.uploadTexture(image(Format.RGB565, 1, 1, packed(0xffff)), GL.GL_TEXTURE_2D, 0, true);
         assertSame(larger, gl.uploads.get(2).buffer);
         assertEquals(0, gl.uploads.get(2).bufferPosition);
-        assertEquals(3, gl.uploads.get(2).bufferLimit);
-        assertArrayEquals(bytes(255, 255, 255), gl.uploads.get(2).data);
+        assertEquals(4, gl.uploads.get(2).bufferLimit);
+        assertArrayEquals(white(1), gl.uploads.get(2).data);
         util.cleanup();
         util.cleanup();
         util.uploadTexture(image(Format.RGB5A1, 1, 1, packed(0xffff)), GL.GL_TEXTURE_2D, 0, true);
         assertNotSame(larger, gl.uploads.get(3).buffer);
         assertEquals(SCRATCH_CAPACITY, gl.uploads.get(3).bufferCapacity);
-        assertArrayEquals(white(Format.RGB5A1, 1), gl.uploads.get(3).data);
+        assertArrayEquals(white(1), gl.uploads.get(3).data);
         util.cleanup();
         gl.close();
     }
@@ -633,7 +674,7 @@ public class TextureUtilPackedSrgbTest {
         assertEquals(SCRATCH_CAPACITY, exact.bufferLimit);
         util.uploadTexture(image(Format.RGB565, 1, 1, packed(0)), GL.GL_TEXTURE_2D, 0, true);
         assertSame(exact.buffer, gl.uploads.get(1).buffer);
-        assertEquals(3, gl.uploads.get(1).bufferLimit);
+        assertEquals(4, gl.uploads.get(1).bufferLimit);
         gl.close();
     }
 
@@ -681,7 +722,7 @@ public class TextureUtilPackedSrgbTest {
                 util.uploadTexture(image(Format.RGB565, 1, 1, packed(0)), GL.GL_TEXTURE_2D, 0, true);
                 assertSame(scratch, gl.uploads.get(2).buffer);
                 assertEquals(SCRATCH_CAPACITY, gl.uploads.get(2).bufferCapacity);
-                assertEquals(3, gl.uploads.get(2).bufferLimit);
+                assertEquals(4, gl.uploads.get(2).bufferLimit);
                 util.cleanup();
                 gl.close();
             }
@@ -700,9 +741,9 @@ public class TextureUtilPackedSrgbTest {
             util.uploadSubTexture(GL.GL_TEXTURE_2D, image(format, 4096, 4096, source),
                     0, 3, 5, 1, 0, 2, 1, true);
             Upload upload = gl.uploads.get(0);
-            assertEquals(2 * components(format), upload.bufferLimit);
+            assertEquals(2 * 4, upload.bufferLimit);
             assertEquals(SCRATCH_CAPACITY, upload.bufferCapacity);
-            assertArrayEquals(format == Format.RGB565 ? bytes(255, 255, 255, 255, 0, 0)
+            assertArrayEquals(format == Format.RGB565 ? bytes(255, 255, 255, 255, 255, 0, 0, 255)
                     : bytes(255, 255, 255, 255, 255, 0, 0, 0), upload.data);
             state.assertUnchanged(source);
             source.reset();
@@ -749,7 +790,7 @@ public class TextureUtilPackedSrgbTest {
                 assertThrows(IllegalStateException.class, upload::run);
                 assertEquals(0, gl.rowLength);
                 assertEquals(0, gl.pixelStoreCalls);
-                assertEquals(4 * components(format), gl.uploads.get(0).bufferLimit);
+                assertEquals(4 * 4, gl.uploads.get(0).bufferLimit);
                 state.assertUnchanged(source);
                 source.reset();
                 assertEquals(1, source.position());
@@ -816,7 +857,7 @@ public class TextureUtilPackedSrgbTest {
         renderer.updateTexImageData(image(Format.RGB565, 1, 1, packed(0xffff)),
                 Texture.Type.TwoDimensional, 0, false);
         assertNotSame(first, gl.uploads.get(1).buffer);
-        assertArrayEquals(bytes(255, 255, 255), gl.uploads.get(1).data);
+        assertArrayEquals(white(1), gl.uploads.get(1).data);
         renderer.cleanup();
         gl.close();
     }
@@ -849,17 +890,9 @@ public class TextureUtilPackedSrgbTest {
         return result;
     }
 
-    private static int components(Format format) {
-        return format == Format.RGB565 ? 3 : 4;
-    }
-
-    private static int srgbInternal(Format format) {
-        return format == Format.RGB565 ? GLExt.GL_SRGB8_EXT : GLExt.GL_SRGB8_ALPHA8_EXT;
-    }
-
-    private static void assertSrgb(Upload upload, Format format) {
-        assertEquals(srgbInternal(format), upload.internal);
-        assertEquals(format == Format.RGB565 ? GL.GL_RGB : GL.GL_RGBA, upload.format);
+    private static void assertSrgb(Upload upload) {
+        assertEquals(GLExt.GL_SRGB8_ALPHA8_EXT, upload.internal);
+        assertEquals(GL.GL_RGBA, upload.format);
         assertEquals(GL.GL_UNSIGNED_BYTE, upload.type);
     }
 
@@ -879,8 +912,17 @@ public class TextureUtilPackedSrgbTest {
         return result;
     }
 
-    private static byte[] white(Format format, int count) {
-        byte[] result = new byte[components(format) * count];
+    /** The expanded pixel value 0, which is transparent only in RGB5A1. */
+    private static byte[] black(Format format, int count) {
+        byte[] result = new byte[4 * count];
+        for (int i = 3; i < result.length && format == Format.RGB565; i += 4) {
+            result[i] = (byte) 255;
+        }
+        return result;
+    }
+
+    private static byte[] white(int count) {
+        byte[] result = new byte[4 * count];
         Arrays.fill(result, (byte) 255);
         return result;
     }

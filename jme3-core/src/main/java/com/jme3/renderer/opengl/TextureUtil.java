@@ -142,6 +142,13 @@ public final class TextureUtil {
                 gl.glTexParameteri(target, GL3.GL_TEXTURE_SWIZZLE_B, GL.GL_RED);
                 gl.glTexParameteri(target, GL3.GL_TEXTURE_SWIZZLE_A, GL.GL_GREEN);
                 break;
+            case RGB8:
+            case RGB565:
+                gl.glTexParameteri(target, GL3.GL_TEXTURE_SWIZZLE_R, GL.GL_RED);
+                gl.glTexParameteri(target, GL3.GL_TEXTURE_SWIZZLE_G, GL.GL_GREEN);
+                gl.glTexParameteri(target, GL3.GL_TEXTURE_SWIZZLE_B, GL.GL_BLUE);
+                gl.glTexParameteri(target, GL3.GL_TEXTURE_SWIZZLE_A, GL.GL_ONE);
+                break;
             case BGR8:
                 gl.glTexParameteri(target, GL3.GL_TEXTURE_SWIZZLE_R, GL.GL_BLUE);
                 gl.glTexParameteri(target, GL3.GL_TEXTURE_SWIZZLE_G, GL.GL_GREEN);
@@ -191,26 +198,36 @@ public final class TextureUtil {
         }
     }
 
-    private static boolean requiresPackedExpansion(Format format, GLImageFormat glFormat) {
-        return glFormat.dataType == GL.GL_UNSIGNED_BYTE
-                && (format == Format.RGB565 || format == Format.RGB5A1);
-    }
-
-    private ByteBuffer expandPackedPixels(ByteBuffer data, Format format, int pixelCount) {
-        return expandPackedPixels(data, format, pixelCount, 1, pixelCount);
-    }
-
-    private ByteBuffer expandPackedPixels(ByteBuffer data, Format format,
-            int width, int height, int rowLength) {
-        // GL reads packed shorts in native byte order, regardless of the ByteBuffer's byte-order metadata.
-        ByteBuffer source = data.duplicate().order(ByteOrder.nativeOrder());
-        boolean hasAlpha = format == Format.RGB5A1;
-        int components = hasAlpha ? 4 : 3;
-        long sourcePixels = width == 0 || height == 0 ? 0 : (long) (height - 1) * rowLength + width;
-        if (width < 0 || height < 0 || rowLength < width || sourcePixels > source.remaining() / 2) {
-            throw new IllegalArgumentException("Packed image data is too small for the requested dimensions");
+    /** Whether the pixels have to be converted to RGBA8, because the driver doesn't accept them. */
+    private static boolean requiresExpansion(Format format, GLImageFormat glFormat) {
+        if (glFormat.format != GL.GL_RGBA || glFormat.dataType != GL.GL_UNSIGNED_BYTE) {
+            return false;
         }
-        int requiredBytes = Math.multiplyExact(Math.multiplyExact(width, height), components);
+        switch (format) {
+            case RGB8:
+            case BGR8:
+            case RGB565:
+            case RGB5A1:
+            case Luminance8:
+            case Luminance8Alpha8:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private ByteBuffer expandPixels(ByteBuffer data, Format format, int pixelCount) {
+        return expandPixels(data, format, pixelCount, 1, pixelCount);
+    }
+
+    private ByteBuffer expandPixels(ByteBuffer data, Format format, int width, int height, int rowLength) {
+        ByteBuffer source = data.duplicate();
+        int bytesPerPixel = format.getBitsPerPixel() / 8;
+        long sourcePixels = width == 0 || height == 0 ? 0 : (long) (height - 1) * rowLength + width;
+        if (width < 0 || height < 0 || rowLength < width || sourcePixels > source.remaining() / bytesPerPixel) {
+            throw new IllegalArgumentException("Image data is too small for the requested dimensions");
+        }
+        int requiredBytes = Math.multiplyExact(Math.multiplyExact(width, height), 4);
         if (packedPixelBuffer == null) {
             packedPixelBuffer = BufferUtils.createByteBuffer(PACKED_PIXEL_BUFFER_SIZE);
         }
@@ -221,20 +238,17 @@ public final class TextureUtil {
             // Client-memory pixels have been consumed when the preceding GL upload returns.
             expanded.clear();
             int start = source.position();
+            // Copying through small arrays is much faster than reading single bytes from the buffers.
+            int chunk = Math.min(width, 1024);
+            byte[] in = new byte[chunk * bytesPerPixel];
+            byte[] out = new byte[chunk * 4];
             for (int row = 0; row < height && width != 0; row++) {
-                source.position(start + Math.multiplyExact(Math.multiplyExact(row, rowLength), 2));
-                for (int column = 0; column < width; column++) {
-                    int pixel = source.getShort() & 0xffff;
-                    int red = pixel >> 11;
-                    int green = hasAlpha ? (pixel >> 6) & 0x1f : (pixel >> 5) & 0x3f;
-                    int blue = hasAlpha ? (pixel >> 1) & 0x1f : pixel & 0x1f;
-                    // Preserve encoded sRGB values; the texture performs linearization when sampled.
-                    expanded.put((byte) ((red * 255 + 15) / 31));
-                    expanded.put((byte) ((green * 255 + (hasAlpha ? 15 : 31)) / (hasAlpha ? 31 : 63)));
-                    expanded.put((byte) ((blue * 255 + 15) / 31));
-                    if (hasAlpha) {
-                        expanded.put((byte) ((pixel & 1) * 255));
-                    }
+                source.position(start + Math.multiplyExact(Math.multiplyExact(row, rowLength), bytesPerPixel));
+                for (int column = 0; column < width; column += chunk) {
+                    int count = Math.min(chunk, width - column);
+                    source.get(in, 0, count * bytesPerPixel);
+                    expandPixels(in, out, count, format);
+                    expanded.put(out, 0, count * 4);
                 }
             }
             expanded.flip();
@@ -242,6 +256,59 @@ public final class TextureUtil {
         } catch (RuntimeException | Error exception) {
             releasePackedPixels(expanded);
             throw exception;
+        }
+    }
+
+    /**
+     * Converts pixels to RGBA8 and keeps the encoded sRGB values, because the texture
+     * linearizes them when it is sampled. The order of BGR8 stays as it is and is
+     * corrected by the swizzle of the texture.
+     */
+    private static void expandPixels(byte[] in, byte[] out, int count, Format format) {
+        switch (format) {
+            case RGB8:
+            case BGR8:
+                for (int i = 0, o = 0; o < count * 4; i += 3, o += 4) {
+                    out[o] = in[i];
+                    out[o + 1] = in[i + 1];
+                    out[o + 2] = in[i + 2];
+                    out[o + 3] = (byte) 255;
+                }
+                break;
+            case Luminance8:
+                for (int i = 0, o = 0; i < count; i++, o += 4) {
+                    out[o] = in[i];
+                    out[o + 1] = in[i];
+                    out[o + 2] = in[i];
+                    out[o + 3] = (byte) 255;
+                }
+                break;
+            case Luminance8Alpha8:
+                for (int i = 0, o = 0; o < count * 4; i += 2, o += 4) {
+                    out[o] = in[i];
+                    out[o + 1] = in[i];
+                    out[o + 2] = in[i];
+                    out[o + 3] = in[i + 1];
+                }
+                break;
+            case RGB565:
+            case RGB5A1:
+                boolean hasAlpha = format == Format.RGB5A1;
+                // GL reads packed shorts in native byte order, regardless of the ByteBuffer's byte-order metadata.
+                int high = ByteOrder.nativeOrder() == ByteOrder.BIG_ENDIAN ? 0 : 1;
+                for (int i = 0, o = 0; o < count * 4; i += 2, o += 4) {
+                    int pixel = (in[i + high] & 0xff) << 8 | (in[i + 1 - high] & 0xff);
+                    int red = pixel >> 11;
+                    int green = hasAlpha ? (pixel >> 6) & 0x1f : (pixel >> 5) & 0x3f;
+                    int blue = hasAlpha ? (pixel >> 1) & 0x1f : pixel & 0x1f;
+                    out[o] = (byte) ((red * 255 + 15) / 31);
+                    out[o + 1] = (byte) ((green * 255 + (hasAlpha ? 15 : 31)) / (hasAlpha ? 31 : 63));
+                    out[o + 2] = (byte) ((blue * 255 + 15) / 31);
+                    out[o + 3] = (byte) (hasAlpha ? (pixel & 1) * 255 : 255);
+                }
+                break;
+            default:
+                throw new UnsupportedOperationException("Can't expand " + format);
         }
     }
 
@@ -469,12 +536,12 @@ public final class TextureUtil {
 
             ByteBuffer expanded = null;
             try {
-                if (data != null && requiresPackedExpansion(jmeFormat, oglFormat)) {
+                if (data != null && requiresExpansion(jmeFormat, oglFormat)) {
                     int pixelCount = Math.multiplyExact(mipWidth, mipHeight);
                     if (target == GL2.GL_TEXTURE_3D) {
                         pixelCount = Math.multiplyExact(pixelCount, mipDepth);
                     }
-                    expanded = expandPackedPixels(data, jmeFormat, pixelCount);
+                    expanded = expandPixels(data, jmeFormat, pixelCount);
                 }
                 uploadTextureLevel(oglFormat, target, i, index, sliceCount,
                         mipWidth, mipHeight, mipDepth, samples, expanded != null ? expanded : data);
@@ -532,8 +599,8 @@ public final class TextureUtil {
         data.limit(data.capacity());
         ByteBuffer expanded = null;
         try {
-            if (requiresPackedExpansion(jmeFormat, oglFormat)) {
-                expanded = expandPackedPixels(data, jmeFormat,
+            if (requiresExpansion(jmeFormat, oglFormat)) {
+                expanded = expandPixels(data, jmeFormat,
                         Math.multiplyExact(image.getWidth(), image.getHeight()));
             }
             gl.glTexSubImage2D(target, 0, x, y, image.getWidth(), image.getHeight(),
@@ -584,7 +651,7 @@ public final class TextureUtil {
 
         data = data.duplicate();
         int bytesPerPixel = src.getFormat().getBitsPerPixel() / 8;
-        if (requiresPackedExpansion(jmeFormat, oglFormat)) {
+        if (requiresExpansion(jmeFormat, oglFormat)) {
             if (areaX < 0 || areaY < 0 || areaWidth < 0 || areaHeight < 0
                     || areaX > src.getWidth() - areaWidth || areaY > src.getHeight() - areaHeight) {
                 throw new IllegalArgumentException("The requested region is outside the source image");
@@ -596,7 +663,7 @@ public final class TextureUtil {
             }
             ByteBuffer expanded = null;
             try {
-                expanded = expandPackedPixels(data, jmeFormat, areaWidth, areaHeight, src.getWidth());
+                expanded = expandPixels(data, jmeFormat, areaWidth, areaHeight, src.getWidth());
                 gl.glTexSubImage2D(target, 0, targetX, targetY, areaWidth, areaHeight,
                         oglFormat.format, oglFormat.dataType, expanded);
             } finally {

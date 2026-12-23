@@ -185,13 +185,10 @@ public final class GLImageFormats {
             // sRGB formats
             if (caps.contains(Caps.Srgb)) {
                 formatSrgb(formatToGL, Format.RGB8,             GLExt.GL_SRGB8_EXT,              GL.GL_RGB,             GL.GL_UNSIGNED_BYTE, opengl, false, true);
-                // GLES3 sRGB formats require unsigned bytes. TextureUtil expands packed source pixels.
                 formatSrgb(formatToGL, Format.RGB565, GLExt.GL_SRGB8_EXT, GL.GL_RGB,
-                        opengles3 ? GL.GL_UNSIGNED_BYTE : GL.GL_UNSIGNED_SHORT_5_6_5,
-                        opengl, false, true);
+                        GL.GL_UNSIGNED_SHORT_5_6_5, opengl, false, true);
                 formatSrgb(formatToGL, Format.RGB5A1, GLExt.GL_SRGB8_ALPHA8_EXT, GL.GL_RGBA,
-                        opengles3 ? GL.GL_UNSIGNED_BYTE : GL.GL_UNSIGNED_SHORT_5_5_5_1,
-                        opengl || opengles3, false, true);
+                        GL.GL_UNSIGNED_SHORT_5_5_5_1, opengl, false, true);
 
                 formatSrgb(formatToGL, Format.RGBA8,            GLExt.GL_SRGB8_ALPHA8_EXT,       GL.GL_RGBA,            GL.GL_UNSIGNED_BYTE, true, false, true);
                 if (!coreProfile) {
@@ -204,8 +201,6 @@ public final class GLImageFormats {
                     formatSrgb(formatToGL, Format.ARGB8,            GLExt.GL_SRGB8_ALPHA8_EXT,       GL2.GL_BGRA,           GL2.GL_UNSIGNED_INT_8_8_8_8, true, false, true);
                     formatSrgb(formatToGL, Format.BGRA8,            GLExt.GL_SRGB8_ALPHA8_EXT,       GL2.GL_BGRA,           GL.GL_UNSIGNED_BYTE, true, false, true);
                 } else if (opengles3) {
-                    // Match GLES RGB8/sRGB8 renderability for the same internal format.
-                    formatSrgbSwiz(formatToGL, Format.BGR8,         GLExt.GL_SRGB8_EXT,        GL.GL_RGB,  GL.GL_UNSIGNED_BYTE, false, false, true);
                     formatSrgbSwiz(formatToGL, Format.ARGB8,        GLExt.GL_SRGB8_ALPHA8_EXT, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, true, false, true);
                     formatSrgbSwiz(formatToGL, Format.BGRA8,        GLExt.GL_SRGB8_ALPHA8_EXT, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, true, false, true);
                     formatSrgbSwiz(formatToGL, Format.ABGR8,        GLExt.GL_SRGB8_ALPHA8_EXT, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, true, false, true);
@@ -297,8 +292,23 @@ public final class GLImageFormats {
             }
 
             if (caps.contains(Caps.Srgb)) {
-                formatSrgb(formatToGL, Format.RGB8,             GLExt.GL_SRGB8_EXT,              GL.GL_RGB,             GL.GL_UNSIGNED_BYTE, false, false, true);
                 formatSrgb(formatToGL, Format.RGBA8,            GLExt.GL_SRGB8_ALPHA8_EXT,       GL.GL_RGBA,            GL.GL_UNSIGNED_BYTE, true, false, true);
+
+                // SRGB8_ALPHA8 is the only sRGB format that OpenGL ES can render to and create mipmaps for,
+                // and it only accepts RGBA bytes. TextureUtil expands the pixels of the other formats.
+                formatSrgb(formatToGL, Format.RGB5A1,           GLExt.GL_SRGB8_ALPHA8_EXT,       GL.GL_RGBA,            GL.GL_UNSIGNED_BYTE, true, false, true);
+                formatSrgb(formatToGL, Format.Luminance8Alpha8, GLExt.GL_SRGB8_ALPHA8_EXT,       GL.GL_RGBA,            GL.GL_UNSIGNED_BYTE, true, false, true);
+                formatSrgbSwiz(formatToGL, Format.BGR8,         GLExt.GL_SRGB8_ALPHA8_EXT,       GL.GL_RGBA,            GL.GL_UNSIGNED_BYTE, true, false, true);
+                if (webgl) {
+                    // WebGL has no swizzle. It is only needed to ignore the alpha of render targets.
+                    formatSrgb(formatToGL, Format.RGB8,         GLExt.GL_SRGB8_ALPHA8_EXT,       GL.GL_RGBA,            GL.GL_UNSIGNED_BYTE, true, false, true);
+                    formatSrgb(formatToGL, Format.RGB565,       GLExt.GL_SRGB8_ALPHA8_EXT,       GL.GL_RGBA,            GL.GL_UNSIGNED_BYTE, true, false, true);
+                    formatSrgb(formatToGL, Format.Luminance8,   GLExt.GL_SRGB8_ALPHA8_EXT,       GL.GL_RGBA,            GL.GL_UNSIGNED_BYTE, true, false, true);
+                } else {
+                    formatSrgbSwiz(formatToGL, Format.RGB8,       GLExt.GL_SRGB8_ALPHA8_EXT,     GL.GL_RGBA,            GL.GL_UNSIGNED_BYTE, true, false, true);
+                    formatSrgbSwiz(formatToGL, Format.RGB565,     GLExt.GL_SRGB8_ALPHA8_EXT,     GL.GL_RGBA,            GL.GL_UNSIGNED_BYTE, true, false, true);
+                    formatSrgbSwiz(formatToGL, Format.Luminance8, GLExt.GL_SRGB8_ALPHA8_EXT,     GL.GL_RGBA,            GL.GL_UNSIGNED_BYTE, true, false, true);
+                }
             }
 
             // Depending on the device, the extension-based definitions above may have already defined these.
