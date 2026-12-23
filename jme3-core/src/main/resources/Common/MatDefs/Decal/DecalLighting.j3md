@@ -1,0 +1,28 @@
+// Lights the decals of a frame where there is no G-buffer.
+MaterialDef Decal Lighting {
+
+    MaterialParameters {
+        Texture2D DepthTexture
+        Int NumSamplesDepth
+        Texture2D DecalColor
+        Texture2D DecalNormal
+        Texture2D DecalMaterial
+        Matrix4 ClipToView
+        Matrix3 ViewToWorld
+    }
+
+    Technique {
+        LightMode SinglePassAndImageBased
+
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Decal/DecalLighting.frag
+
+        WorldParameters {
+            CameraPosition
+        }
+
+        Defines {
+            DEPTH_SAMPLES : NumSamplesDepth
+        }
+    }
+}

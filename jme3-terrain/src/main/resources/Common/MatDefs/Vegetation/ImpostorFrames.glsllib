@@ -1,0 +1,16 @@
+// How the pictures of an impostor are arranged. Must match ImpostorBaker.
+uniform float m_ImpostorFrames;
+
+/** Returns the direction from the model to the camera of a picture. */
+vec3 Impostor_getDirection(vec2 frame) {
+    vec2 uv = 2.0 * frame / (m_ImpostorFrames - 1.0) - 1.0;
+    float x = 0.5 * (uv.x + uv.y);
+    float z = 0.5 * (uv.x - uv.y);
+    return normalize(vec3(x, 1.0 - abs(x) - abs(z), z));
+}
+
+void Impostor_getAxes(vec3 direction, out vec3 right, out vec3 up) {
+    right = direction.y > 0.999 ? vec3(1.0, 0.0, 0.0)
+            : normalize(cross(vec3(0.0, 1.0, 0.0), direction));
+    up = cross(direction, right);
+}

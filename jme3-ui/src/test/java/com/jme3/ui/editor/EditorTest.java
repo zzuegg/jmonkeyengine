@@ -37,7 +37,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.jme3.asset.DesktopAssetManager;
 import com.jme3.input.KeyInput;
 import com.jme3.math.ColorRGBA;
 import com.jme3.ui.TestPanel;
@@ -88,7 +87,7 @@ public class EditorTest {
      */
     @BeforeEach
     public void setUp() {
-        panel = new TestPanel(new DesktopAssetManager(true), 800, 600);
+        panel = new TestPanel(TestPanel.ASSETS, 800, 600);
     }
 
     @Test

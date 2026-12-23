@@ -1133,6 +1133,22 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
     }
 
     /**
+     * Runs the ray generation shader of the current technique once for each
+     * element of a grid, with the parameters of this material. World parameters
+     * that depend on an object are undefined.
+     *
+     * @param renderManager the render manager (not null)
+     * @param width the size of the grid along X
+     * @param height the size of the grid along Y
+     * @param depth the size of the grid along Z
+     * @see Renderer#traceRays(Shader, int, int, int)
+     */
+    public void traceRays(RenderManager renderManager, int width, int height, int depth) {
+        Shader shader = prepareShader(renderManager);
+        renderManager.getRenderer().traceRays(shader, width, height, depth);
+    }
+
+    /**
      * Runs the compute shader of the current technique, with the number of work
      * groups taken from a buffer.
      *

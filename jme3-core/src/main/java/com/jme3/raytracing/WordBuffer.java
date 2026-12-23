@@ -36,8 +36,6 @@ import com.jme3.shader.bufferobject.BufferRegion;
 import com.jme3.util.BufferUtils;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
-import java.util.Map;
-import java.util.TreeMap;
 
 /**
  * A buffer for shaders that hands out ranges of itself, grows when it is full, and sends only
@@ -46,8 +44,7 @@ import java.util.TreeMap;
 final class WordBuffer {
 
     private final BufferObject buffer = new BufferObject();
-    /** The size of each free range by its start. */
-    private final TreeMap<Integer, Integer> free = new TreeMap<>();
+    private final FreeRanges free = new FreeRanges();
     private int capacity;
     private int dirtyStart = Integer.MAX_VALUE;
     private int dirtyEnd;
@@ -69,34 +66,17 @@ final class WordBuffer {
      * @return where it starts
      */
     int allocate(int size) {
-        while (true) {
-            for (Map.Entry<Integer, Integer> range : free.entrySet()) {
-                int start = range.getKey();
-                int available = range.getValue();
-                if (available >= size) {
-                    free.remove(start);
-                    if (available > size) {
-                        free.put(start + size, available - size);
-                    }
-                    return start;
-                }
-            }
+        int start = free.allocate(size);
+        while (start < 0) {
             grow(Math.max(size, capacity));
+            start = free.allocate(size);
         }
+        return start;
     }
 
     /** Takes back a range. */
     void release(int start, int size) {
-        Integer after = free.remove(start + size);
-        if (after != null) {
-            size += after;
-        }
-        Map.Entry<Integer, Integer> before = free.floorEntry(start);
-        if (before != null && before.getKey() + before.getValue() == start) {
-            start = before.getKey();
-            size += before.getValue();
-        }
-        free.put(start, size);
+        free.release(start, size);
     }
 
     /** Writes a number if it is not there yet. */
@@ -158,6 +138,6 @@ final class WordBuffer {
         buffer.setUpdateNeeded();
         partial = false;
         capacity += added;
-        release(capacity - added, added);
+        free.release(capacity - added, added);
     }
 }

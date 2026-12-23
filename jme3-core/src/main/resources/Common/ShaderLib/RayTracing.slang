@@ -31,6 +31,9 @@ public struct RayHit {
     public uint triangle;
     public float2 barycentrics;
     public bool isFront;
+    /** From the space of the mesh to the world. */
+    public float3x4 objectToWorld;
+    public float3x4 worldToObject;
 }
 
 /** Follows a ray to its end. */
@@ -90,6 +93,8 @@ public RayHit traceNearest(RaytracingAccelerationStructure scene, uint mask, flo
         hit.triangle = query.CommittedPrimitiveIndex();
         hit.barycentrics = query.CommittedTriangleBarycentrics();
         hit.isFront = query.CommittedTriangleFrontFace();
+        hit.objectToWorld = query.CommittedObjectToWorld3x4();
+        hit.worldToObject = query.CommittedWorldToObject3x4();
     }
     return hit;
 }

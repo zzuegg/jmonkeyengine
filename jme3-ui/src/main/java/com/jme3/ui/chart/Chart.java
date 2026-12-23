@@ -45,7 +45,11 @@ import com.jme3.ui.style.Styles;
 import com.jme3.ui.text.TextLayout;
 import com.jme3.ui.widget.Label;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * Draws series of points as lines, areas, bars or dots. The pointer shows the
@@ -76,6 +80,8 @@ public class Chart extends UiElement implements UiRoot.Updating {
 
     private final List<Series> series = new ArrayList<>();
     private final List<Reference> references = new ArrayList<>();
+    /** The place of each series among the colors. */
+    private final Map<Series, Integer> colorPlaces = new IdentityHashMap<>();
     private final Axis xAxis = new Axis();
     private final Axis yAxis = new Axis();
     private final UiElement legend = new UiElement("chart-legend");
@@ -148,7 +154,7 @@ public class Chart extends UiElement implements UiRoot.Updating {
             Vector2f p = e.getPoint(plot);
             if (zoomable && p != null) {
                 e.consume();
-                panFrom = toDataX(p.x);
+                panFrom = xAxis.scale(toDataX(p.x));
             }
         });
         plot.on(EventType.DRAG, this::pan);
@@ -168,6 +174,12 @@ public class Chart extends UiElement implements UiRoot.Updating {
      */
     public Chart add(Series added) {
         series.add(added);
+        // The others keep their colors, which the user knows by now.
+        int place = 0;
+        while (colorPlaces.containsValue(place)) {
+            place++;
+        }
+        colorPlaces.putIfAbsent(added, place);
         UiElement item = new UiElement("legend-item").add(new Swatch(added), new Label(added.getName()));
         item.onClick(e -> {
             e.consume();
@@ -179,6 +191,65 @@ public class Chart extends UiElement implements UiRoot.Updating {
         legend.setShown(series.size() > 1);
         requestLayout();
         return this;
+    }
+
+    /**
+     * Takes a series out.
+     *
+     * @param removed the series
+     */
+    public void remove(Series removed) {
+        int index = series.indexOf(removed);
+        if (index >= 0) {
+            series.remove(index);
+            colorPlaces.remove(removed);
+            legend.detachChildAt(index);
+            legend.setShown(series.size() > 1);
+            requestLayout();
+        }
+    }
+
+    /**
+     * Returns the series.
+     *
+     * @return an unmodifiable list
+     */
+    public List<Series> getSeries() {
+        return Collections.unmodifiableList(series);
+    }
+
+    /**
+     * Writes all values as a table that spreadsheets can read.
+     *
+     * @return lines of numbers separated by commas, with a first line of names
+     */
+    public String toCsv() {
+        // A series can have several points at the same x.
+        TreeMap<Float, List<String[]>> rows = new TreeMap<>();
+        for (int column = 0; column < series.size(); column++) {
+            Series s = series.get(column);
+            for (int i = 0; i < s.size(); i++) {
+                List<String[]> same = rows.computeIfAbsent(s.getX(i), x -> new ArrayList<>());
+                int line = 0;
+                while (line < same.size() && same.get(line)[column] != null) {
+                    line++;
+                }
+                if (line == same.size()) {
+                    same.add(new String[series.size()]);
+                }
+                same.get(line)[column] = "" + s.getY(i);
+            }
+        }
+        StringBuilder sb = new StringBuilder("x");
+        series.forEach(s -> sb.append(",\"").append(s.getName().replace("\"", "\"\"")).append('"'));
+        rows.forEach((x, same) -> same.forEach(values -> {
+            String name = categories.isEmpty() ? "" : xText(x, true);
+            sb.append('\n').append(name.isEmpty() ? "" + x : '"' + name.replace("\"", "\"\"") + '"');
+            for (String value : values) {
+                sb.append(',').append(value == null ? "" : value);
+            }
+        }));
+        return sb.append('\n').toString();
     }
 
     /**
@@ -255,12 +326,12 @@ public class Chart extends UiElement implements UiRoot.Updating {
      * @param of a series of this chart
      * @return the color in sRGB
      */
-    private ColorRGBA colorOf(Series of) {
+    ColorRGBA colorOf(Series of) {
         if (of.getColor() != null) {
             return of.getColor();
         }
         List<ColorRGBA> colors = getStyle(Styles.SERIES_COLORS);
-        int index = series.indexOf(of);
+        int index = colorPlaces.getOrDefault(of, colors.size());
         // Colors that repeat could not be told apart, so the rest shares a gray.
         return index < colors.size() ? colors.get(index) : new ColorRGBA(0.55f, 0.57f, 0.62f, 1);
     }
@@ -275,7 +346,10 @@ public class Chart extends UiElement implements UiRoot.Updating {
         }
     }
 
+    /** Shows a range, whose ends are given as they are along the axis. */
     private void zoom(float from, float to) {
+        float dataMin = xAxis.scale(this.dataMin);
+        float dataMax = xAxis.scale(this.dataMax);
         if (Float.isNaN(from) || !(dataMax > dataMin)) {
             zoomMin = Float.NaN;
             zoomMax = Float.NaN;
@@ -286,8 +360,8 @@ public class Chart extends UiElement implements UiRoot.Updating {
             float closest = Math.max(all * 1e-4f, Math.max(Math.abs(dataMin), Math.abs(dataMax)) * 1e-5f);
             float range = Math.max(Math.min(closest, all), Math.min(all * 4, to - from));
             float middle = Math.max(dataMin, Math.min(dataMax, (from + to) * 0.5f));
-            zoomMin = middle - range * 0.5f;
-            zoomMax = middle + range * 0.5f;
+            zoomMin = xAxis.unscale(middle - range * 0.5f);
+            zoomMax = xAxis.unscale(middle + range * 0.5f);
         }
         requestLayout();
     }
@@ -299,16 +373,18 @@ public class Chart extends UiElement implements UiRoot.Updating {
         }
         e.consume();
         float factor = (float) Math.pow(0.85, e.getDeltaY());
-        float at = toDataX(p.x);
-        zoom(at - (at - xAxis.getMin()) * factor, at + (xAxis.getMax() - at) * factor);
+        float at = xAxis.scale(toDataX(p.x));
+        float low = xAxis.scale(xAxis.getMin());
+        float high = xAxis.scale(xAxis.getMax());
+        zoom(at - (at - low) * factor, at + (high - at) * factor);
     }
 
     private void pan(PointerEvent e) {
         Vector2f p = e.getPoint(plot);
         if (zoomable && p != null) {
             e.consume();
-            float move = panFrom - toDataX(p.x);
-            zoom(xAxis.getMin() + move, xAxis.getMax() + move);
+            float move = panFrom - xAxis.scale(toDataX(p.x));
+            zoom(xAxis.scale(xAxis.getMin()) + move, xAxis.scale(xAxis.getMax()) + move);
         }
     }
 
@@ -317,8 +393,9 @@ public class Chart extends UiElement implements UiRoot.Updating {
         int leadIndex = -1;
         float wanted = Float.isNaN(hoverX) || plot.getWidth() <= 0 ? Float.NaN : toDataX(hoverX);
         for (Series s : series) {
-            int i = Float.isNaN(wanted) || !s.isShown() ? -1 : s.nearest(wanted);
-            if (i >= 0 && (lead == null || Math.abs(s.getX(i) - wanted) < Math.abs(lead.getX(leadIndex) - wanted))) {
+            int i = Float.isNaN(wanted) || !s.isShown() ? -1 : s.nearest(wanted, xAxis);
+            if (i >= 0 && xAxis.accepts(s.getX(i)) && (lead == null
+                    || xAxis.distance(s.getX(i), wanted) < xAxis.distance(lead.getX(leadIndex), wanted))) {
                 lead = s;
                 leadIndex = i;
             }
@@ -333,8 +410,8 @@ public class Chart extends UiElement implements UiRoot.Updating {
         tipTitle.setText(xText(x, true));
         tip.add(tipTitle);
         for (Series s : series) {
-            int i = s.isShown() ? s.nearest(x) : -1;
-            if (i >= 0 && Float.isFinite(s.getY(i)) && Math.abs(s.getX(i) - x) <= (xAxis.getMax() - xAxis.getMin()) * 0.05f) {
+            int i = s.isShown() ? s.nearest(x, xAxis) : -1;
+            if (i >= 0 && Float.isFinite(s.getY(i)) && Math.abs(xAxis.toPart(s.getX(i)) - xAxis.toPart(x)) <= 0.05f) {
                 Label name = new Label(s.getName());
                 Label value = new Label(yAxis.valueText(s.getY(i)));
                 name.addClass("dim").css("flex: 1");
@@ -411,7 +488,7 @@ public class Chart extends UiElement implements UiRoot.Updating {
             boolean stack = isStackable(s);
             for (int i = 0; i < s.size(); i++) {
                 float y = s.getY(i);
-                if (!Float.isFinite(y) || !Float.isFinite(s.getX(i))) {
+                if (!yAxis.accepts(y) || !xAxis.accepts(s.getX(i))) {
                     continue;
                 }
                 minX = Math.min(minX, s.getX(i));
@@ -425,21 +502,23 @@ public class Chart extends UiElement implements UiRoot.Updating {
             minY = Math.min(minY, r.value);
             maxY = Math.max(maxY, r.value);
         }
-        if (zero) {
+        if (zero && !yAxis.isLogarithmic()) {
             minY = Math.min(0, minY);
             maxY = Math.max(0, maxY);
         }
         if (bars && maxX >= minX) {
-            minX -= 0.5f;
-            maxX += 0.5f;
+            float half = closestBars() * 0.5f;
+            minX = xAxis.unscale(xAxis.scale(minX) - half);
+            maxX = xAxis.unscale(xAxis.scale(maxX) + half);
         }
-        dataMin = Float.isNaN(xAxis.getFixedMin()) ? minX : xAxis.getFixedMin();
-        dataMax = Float.isNaN(xAxis.getFixedMax()) ? maxX : xAxis.getFixedMax();
+        int steps = Math.max(2, (int) (width / 80));
+        xAxis.fit(minX, maxX, steps, false);
+        // What is shown without zooming. An empty chart can't be zoomed.
+        dataMin = minX <= maxX ? xAxis.getMin() : Float.NaN;
+        dataMax = xAxis.getMax();
         if (!Float.isNaN(zoomMin)) {
-            minX = zoomMin;
-            maxX = zoomMax;
+            xAxis.show(zoomMin, zoomMax, steps, false);
         }
-        xAxis.fit(minX, maxX, Math.max(2, (int) (width / 80)), false);
         yAxis.fit(minY, maxY, Math.max(2, (int) (height / 44)), true);
     }
 
@@ -462,15 +541,15 @@ public class Chart extends UiElement implements UiRoot.Updating {
     }
 
     private float toPlotX(float x) {
-        return (x - xAxis.getMin()) / (xAxis.getMax() - xAxis.getMin()) * plot.getWidth();
+        return xAxis.toPart(x) * plot.getWidth();
     }
 
     private float toPlotY(float y) {
-        return (yAxis.getMax() - y) / (yAxis.getMax() - yAxis.getMin()) * plot.getHeight();
+        return (1 - yAxis.toPart(y)) * plot.getHeight();
     }
 
     private float toDataX(float px) {
-        return xAxis.getMin() + px / plot.getWidth() * (xAxis.getMax() - xAxis.getMin());
+        return xAxis.fromPart(px / plot.getWidth());
     }
 
     private float textSize() {
@@ -504,7 +583,7 @@ public class Chart extends UiElement implements UiRoot.Updating {
         fitAxes(contentWidth, height);
         float beside = 0;
         if (yAxis.isShown()) {
-            for (float v : ticks(yAxis)) {
+            for (float v : yAxis.ticks()) {
                 beside = Math.max(beside, text(yAxis.tickText(v)).getWidth());
             }
             beside = (float) Math.ceil(beside) + GAP;
@@ -513,17 +592,6 @@ public class Chart extends UiElement implements UiRoot.Updating {
         marks.requestPaint();
         cursor.requestPaint();
         requestPaint();
-    }
-
-    private static float[] ticks(Axis axis) {
-        float step = axis.getStep();
-        int first = (int) Math.ceil(axis.getMin() / step - 1e-3f);
-        int last = (int) Math.floor(axis.getMax() / step + 1e-3f);
-        float[] result = new float[Math.max(0, Math.min(200, last - first + 1))];
-        for (int i = 0; i < result.length; i++) {
-            result[i] = (first + i) * step;
-        }
-        return result;
     }
 
     // ------------------------------------------------------------- drawing
@@ -536,7 +604,7 @@ public class Chart extends UiElement implements UiRoot.Updating {
         float left = plot.getX();
         float top = plot.getY();
         if (yAxis.isShown()) {
-            for (float v : ticks(yAxis)) {
+            for (float v : yAxis.ticks()) {
                 float y = top + Math.min(plot.getHeight() - 1, Math.round(toPlotY(v)));
                 painter.rect(left, y, plot.getWidth(), 1, Paint.color(grid));
                 TextLayout t = text(yAxis.tickText(v));
@@ -546,7 +614,7 @@ public class Chart extends UiElement implements UiRoot.Updating {
         if (xAxis.isShown()) {
             float y = top + plot.getHeight() + 4;
             float free = Float.NEGATIVE_INFINITY;
-            float[] at = categories.isEmpty() ? ticks(xAxis) : new float[categories.size()];
+            float[] at = categories.isEmpty() ? xAxis.ticks() : new float[categories.size()];
             for (int i = 0; i < at.length; i++) {
                 float v = categories.isEmpty() ? at[i] : i;
                 TextLayout t = text(xText(v, false));
@@ -601,7 +669,7 @@ public class Chart extends UiElement implements UiRoot.Updating {
         boolean stack = area && isStackable(s);
         // Values are collected in columns that are fixed to the data, so a
         // moving chart shows the same shape in every frame.
-        float column = (xAxis.getMax() - xAxis.getMin()) / Math.max(1, plot.getWidth());
+        float column = (xAxis.scale(xAxis.getMax()) - xAxis.scale(xAxis.getMin())) / Math.max(1, plot.getWidth());
         boolean dense = to - from > plot.getWidth() * 2;
         float[] points = new float[(to - from + 1) * 2];
         float[] below = stack ? new float[(to - from + 1) * 2] : null;
@@ -609,7 +677,7 @@ public class Chart extends UiElement implements UiRoot.Updating {
         int i = from;
         while (i < to) {
             float y = s.getY(i);
-            if (!Float.isFinite(y)) {
+            if (!yAxis.accepts(y) || !xAxis.accepts(s.getX(i))) {
                 strip(p, s, points, below, n, area);
                 n = 0;
                 i++;
@@ -619,8 +687,8 @@ public class Chart extends UiElement implements UiRoot.Updating {
             int high = i;
             int next = i + 1;
             if (dense) {
-                double bin = Math.floor(s.getX(i) / column);
-                while (next < to && Math.floor(s.getX(next) / column) == bin && Float.isFinite(s.getY(next))) {
+                double bin = Math.floor(xAxis.scale(s.getX(i)) / column);
+                while (next < to && Math.floor(xAxis.scale(s.getX(next)) / column) == bin && Float.isFinite(s.getY(next))) {
                     low = s.getY(next) < s.getY(low) ? next : low;
                     high = s.getY(next) > s.getY(high) ? next : high;
                     next++;
@@ -663,27 +731,44 @@ public class Chart extends UiElement implements UiRoot.Updating {
         p.polyline(points, n, false, 2, color);
     }
 
-    private void paintBars(Painter p) {
-        List<Series> bars = new ArrayList<>();
+    /** Returns the smallest distance between two bars along the axis. */
+    private float closestBars() {
         float closest = Float.POSITIVE_INFINITY;
         for (Series s : series) {
             if (s.isShown() && s.getKind() == Series.Kind.BAR) {
-                bars.add(s);
                 for (int i = 1; i < s.size(); i++) {
-                    closest = Math.min(closest, Math.abs(s.getX(i) - s.getX(i - 1)));
+                    float distance = xAxis.distance(s.getX(i), s.getX(i - 1));
+                    if (distance > 0) {
+                        closest = Math.min(closest, distance);
+                    }
                 }
+            }
+        }
+        return closest < Float.POSITIVE_INFINITY ? closest : 1;
+    }
+
+    private void paintBars(Painter p) {
+        List<Series> bars = new ArrayList<>();
+        boolean touching = false;
+        for (Series s : series) {
+            if (s.isShown() && s.getKind() == Series.Kind.BAR) {
+                bars.add(s);
+                touching |= s.isHistogram();
             }
         }
         if (bars.isEmpty()) {
             return;
         }
-        float slot = (closest < Float.POSITIVE_INFINITY ? closest : 1) / (xAxis.getMax() - xAxis.getMin())
-                * plot.getWidth();
+        float closest = closestBars();
+        float slot = closest / xAxis.distance(xAxis.getMax(), xAxis.getMin()) * plot.getWidth();
         int side = stacked ? 1 : bars.size();
         float gap = slot > 6 ? 2 : 0;
         float width = Math.max(1, Math.min(MAX_BAR, (slot * 0.8f - gap * (side - 1)) / side));
         if (slot > 6) {
             width = (float) Math.floor(width);
+        }
+        if (touching && side == 1) {
+            width = Math.max(1, slot - (slot > 6 ? 1 : 0));
         }
         float group = width * side + gap * (side - 1);
         for (int b = 0; b < bars.size(); b++) {
@@ -728,8 +813,9 @@ public class Chart extends UiElement implements UiRoot.Updating {
         float wanted = toDataX(hoverX);
         float x = Float.NaN;
         for (Series s : series) {
-            int i = s.isShown() ? s.nearest(wanted) : -1;
-            if (i >= 0 && !(Math.abs(s.getX(i) - wanted) >= Math.abs(x - wanted))) {
+            int i = s.isShown() ? s.nearest(wanted, xAxis) : -1;
+            if (i >= 0 && xAxis.accepts(s.getX(i))
+                    && !(xAxis.distance(s.getX(i), wanted) >= xAxis.distance(x, wanted))) {
                 x = s.getX(i);
             }
         }
@@ -739,7 +825,7 @@ public class Chart extends UiElement implements UiRoot.Updating {
         ColorRGBA ink = getStyle(Styles.COLOR);
         p.rect(Math.round(toPlotX(x)), 0, 1, plot.getHeight(), Paint.color(new ColorRGBA(ink.r, ink.g, ink.b, 0.35f)));
         for (Series s : series) {
-            int i = s.isShown() && s.getKind() != Series.Kind.BAR ? s.nearest(x) : -1;
+            int i = s.isShown() && s.getKind() != Series.Kind.BAR ? s.nearest(x, xAxis) : -1;
             if (i >= 0 && s.getX(i) == x && Float.isFinite(s.getY(i))) {
                 float y = toPlotY(s.getY(i) + (isStackable(s) ? stackBelow(s, i) : 0));
                 p.circle(toPlotX(x), y, 6, getStyle(Styles.BACKGROUND).isVisible() ? getStyle(Styles.BACKGROUND)
