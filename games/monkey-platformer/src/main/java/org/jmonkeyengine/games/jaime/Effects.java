@@ -36,6 +36,7 @@ public final class Effects {
     private final ParticleEmitter dust;
     private final ParticleEmitter sparks;
     private final List<Ring> rings = new ArrayList<>();
+    private float daylight = 1;
     private float scale = 1;
 
     public Effects(AssetManager assets) {
@@ -87,6 +88,15 @@ public final class Effects {
         return e;
     }
 
+    /**
+     * Darkens dust for worlds at night. Sparks and flames shine by themselves.
+     *
+     * @param daylight 1 for day
+     */
+    public void setDaylight(float daylight) {
+        this.daylight = daylight;
+    }
+
     /** Makes dust, sparks and rings smaller, for things that are seen from close by. */
     public void setScale(float scale) {
         if (scale != this.scale) {
@@ -99,6 +109,7 @@ public final class Effects {
     }
 
     public void dust(Vector3f at, int count, float speed, ColorRGBA color) {
+        color = new ColorRGBA(color.r * daylight, color.g * daylight, color.b * daylight, color.a);
         // the pictures face the camera, so they need some room above the ground
         burst(dust, at.add(0, .16f * scale, 0), count, speed, .10f, color, new ColorRGBA(color.r, color.g, color.b, 0));
     }
