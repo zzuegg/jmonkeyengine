@@ -228,11 +228,14 @@ public class GBufferObjects implements Predicate<Geometry> {
      *
      * @param viewPort the view port (not null)
      * @param renderManager the render manager (not null)
+     * @return true if they were sorted again
      */
-    public void refresh(ViewPort viewPort, RenderManager renderManager) {
-        if (groupedForPixels != probesPerPixel) {
-            update(viewPort, renderManager);
+    public boolean refresh(ViewPort viewPort, RenderManager renderManager) {
+        if (groupedForPixels == probesPerPixel) {
+            return false;
         }
+        update(viewPort, renderManager);
+        return true;
     }
 
     private Group findGroup(Geometry geometry, Camera camera, TempVars vars) {

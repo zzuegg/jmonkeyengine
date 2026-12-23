@@ -33,6 +33,7 @@ package org.jmonkeyengine.screenshottests.framegraph;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import com.jme3.app.SimpleApplication;
 import com.jme3.bounding.BoundingBox;
@@ -57,6 +58,7 @@ import com.jme3.renderer.framegraph.technique.LampShadows;
 import com.jme3.renderer.framegraph.technique.LocalReflections;
 import com.jme3.renderer.framegraph.technique.ProbeGlobalIllumination;
 import com.jme3.renderer.queue.RenderQueue;
+import com.jme3.renderer.visibility.VisibilityBuffer;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
@@ -382,6 +384,31 @@ class TestLocalReflections {
         }
         System.out.println("difference new probe " + sums[0] + " " + sums[1] + " " + sums[2]);
         assertTrue(sums[0] > 1000 && sums[0] > 3 * sums[1], "The new light probe is not used");
+    }
+
+    /** The visibility buffer fills the same G-buffer in another way. */
+    @Test
+    void worksWithVisibilityBuffer() throws Exception {
+        List<List<Frame>> pictures = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            boolean visibility = i == 1;
+            pictures.add(HdrRenderer.render(WIDTH / 2, HEIGHT / 2, app -> {
+                setUp(app, true);
+                look(app, new Vector3f(-5.8f, 2.2f, 0.4f), new Vector3f(0f, 0.6f, 0f));
+                setPipeline(app, true);
+                if (visibility) {
+                    VisibilityBuffer buffer = new VisibilityBuffer();
+                    assumeTrue(buffer.isSupported(app.getRenderer()), "no visibility buffer");
+                    ((FrameGraph) app.getViewPort().getPipeline()).setTechnique(RenderSlots.GEOMETRY, buffer);
+                }
+            }, wait(3)));
+        }
+        // Also in the first frame
+        for (int i = 0; i < 3; i += 2) {
+            double difference = getDifference(pictures.get(0).get(i), pictures.get(1).get(i));
+            System.out.println("difference to the visibility buffer " + difference);
+            assertEquals(0.0, difference, 0.002);
+        }
     }
 
     /** Phones can lose everything that is on the graphics card. */
