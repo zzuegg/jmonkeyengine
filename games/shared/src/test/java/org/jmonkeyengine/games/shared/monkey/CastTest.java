@@ -3,6 +3,8 @@ package org.jmonkeyengine.games.shared.monkey;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.anim.AnimClip;
@@ -111,7 +113,8 @@ class CastTest {
         assertFalse(creatures.isEmpty());
         for (Cast.Member m : creatures.values()) {
             Spatial model = m.loadModel(assets);
-            assertTrue(clips(model).containsAll(Set.of("Idle", "Hurt", "Beaten")), m.getName() + clips(model));
+            Set<String> needed = Villagers.NAMES.contains(m.getName()) ? Set.of("Idle", "Walk", "Wave", "Cheer", "Sleep") : Set.of("Idle", "Hurt", "Beaten");
+            assertTrue(clips(model).containsAll(needed), m.getName() + clips(model));
             float low = 9;
             float high = 0;
             for (Geometry g : geometries(model)) {
@@ -136,6 +139,30 @@ class CastTest {
         assertEquals(0, ((ColorRGBA) skin.getParamValue("Emissive")).r);
         glow.set(1);
         assertEquals(hot, skin.getParamValue("Emissive"));
+    }
+
+    /** A villager is one geometry, shares it with others like it, and wears what was asked for. */
+    @Test
+    void villagersMakeACrowd() {
+        Villagers villagers = new Villagers(assets);
+        for (String name : Villagers.NAMES) {
+            Set<String> pictures = new TreeSet<>();
+            for (Villagers.Dress dress : Villagers.Dress.values()) {
+                Spatial one = villagers.create(name, dress);
+                Spatial two = villagers.create(name, dress);
+                assertEquals(1, geometries(one).size(), name);
+                Geometry a = geometries(one).get(0);
+                Geometry b = geometries(two).get(0);
+                assertSame(a.getMesh(), b.getMesh(), name);
+                assertSame(a.getMaterial(), b.getMaterial(), name);
+                assertNotSame(control(one, AnimComposer.class), control(two, AnimComposer.class), name);
+                assertTrue(one.getTriangleCount() < 7500, name + one.getTriangleCount());
+                pictures.add(a.getMaterial().getTextureParam("BaseColorMap").getTextureValue().getKey().getName());
+            }
+            assertEquals(3, pictures.size(), name);
+            assertTrue(villagers.getBakedClips(name).getClipNames().contains("Cheer"), name);
+            assertTrue(Cast.loadCreatures(assets).get(name).getWalkSpeed() > .1f, name);
+        }
     }
 
     @Test

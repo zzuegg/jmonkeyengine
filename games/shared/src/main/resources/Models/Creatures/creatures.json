@@ -76,6 +76,54 @@
       "vineDistance": 0.364,
       "color": "#8e2338",
       "clipSpeed": 0.737
+    },
+    {
+      "name": "VillagerSkipper",
+      "title": "Skipper",
+      "model": "Models/Creatures/Villagers/VillagerSkipper.gltf",
+      "height": 1.079,
+      "radius": 0.26,
+      "kartScale": 1,
+      "vineDistance": 0,
+      "color": "#ffffff",
+      "clipSpeed": 1,
+      "walkSpeed": 0.429
+    },
+    {
+      "name": "VillagerLamplighter",
+      "title": "Lamplighter",
+      "model": "Models/Creatures/Villagers/VillagerLamplighter.gltf",
+      "height": 1.449,
+      "radius": 0.12,
+      "kartScale": 1,
+      "vineDistance": 0,
+      "color": "#ffffff",
+      "clipSpeed": 1,
+      "walkSpeed": 0.679
+    },
+    {
+      "name": "VillagerGranny",
+      "title": "Granny",
+      "model": "Models/Creatures/Villagers/VillagerGranny.gltf",
+      "height": 0.904,
+      "radius": 0.19,
+      "kartScale": 1,
+      "vineDistance": 0,
+      "color": "#ffffff",
+      "clipSpeed": 1,
+      "walkSpeed": 0.185
+    },
+    {
+      "name": "VillagerKid",
+      "title": "Kid",
+      "model": "Models/Creatures/Villagers/VillagerKid.gltf",
+      "height": 0.817,
+      "radius": 0.14,
+      "kartScale": 1,
+      "vineDistance": 0,
+      "color": "#ffffff",
+      "clipSpeed": 1,
+      "walkSpeed": 0.536
     }
   ]
 }
