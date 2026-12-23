@@ -40,6 +40,7 @@ import com.jme3.audio.AudioNode;
 import com.jme3.audio.AudioSource;
 import com.jme3.audio.AudioStream;
 import com.jme3.audio.Environment;
+import com.jme3.audio.HeadphoneMode;
 import com.jme3.audio.Listener;
 import com.jme3.audio.LowPassFilter;
 import com.jme3.audio.SeekableStream;
@@ -586,6 +587,64 @@ public class AudioRendererTest {
 
         assertEquals(0f, loudestAfterUpdate(), TOLERANCE);
         assertEquals(-1, node.getChannel());
+    }
+
+    @Test
+    public void soundsReachBothEarsAtDifferentTimesWithHeadphones() {
+        AudioNode sound = node(buffer(tone(400f, 0.5f, 9f)));
+        sound.setPositional(true);
+        sound.setLocalTranslation(5f, 0f, 0f);
+        sound.updateGeometricState();
+        sound.play();
+        assertEquals(0, findDelayBetweenEars(), 2);
+
+        renderer.setHeadphoneMode(HeadphoneMode.On);
+        assertTrue(renderer.isRenderingForHeadphones());
+        // The head is about 0.2 m wide, for which sound needs 0.6 ms.
+        assertEquals(30, Math.abs(findDelayBetweenEars()), 15);
+
+        renderer.setHeadphoneMode(HeadphoneMode.Off);
+        assertFalse(renderer.isRenderingForHeadphones());
+        assertEquals(0, findDelayBetweenEars(), 2);
+    }
+
+    /** The number of samples by which both sides have to be moved to be most similar. */
+    private int findDelayBetweenEars() {
+        alc.render(0.1f);
+        float[] samples = alc.render(0.1f);
+        int best = 0;
+        float bestSimilarity = 0f;
+        for (int delay = -50; delay <= 50; delay++) {
+            float similarity = 0f;
+            for (int i = 100; i < 4000; i++) {
+                similarity += samples[2 * i] * samples[2 * (i + delay) + 1];
+            }
+            if (similarity > bestSimilarity) {
+                bestSimilarity = similarity;
+                best = delay;
+            }
+        }
+        return best;
+    }
+
+    @Test
+    public void headphonesDoNotChangeStereoMusic() {
+        AudioBuffer stereo = new AudioBuffer();
+        stereo.setupFormat(2, 16, RATE);
+        byte[] left = level(0.5f, 3f);
+        ByteBuffer data = BufferUtils.createByteBuffer(left.length * 2);
+        for (int i = 0; i < left.length; i += 2) {
+            data.put(left[i]).put(left[i + 1]).putShort((short) 0);
+        }
+        data.flip();
+        stereo.updateData(data);
+        node(stereo).play();
+        renderer.setHeadphoneMode(HeadphoneMode.On);
+        alc.render(0.2f);
+
+        float[] samples = alc.render(0.1f);
+        assertEquals(0.5f, samples[1000], TOLERANCE);
+        assertEquals(0f, samples[1001], TOLERANCE);
     }
 
     @Test

@@ -44,6 +44,7 @@ import com.jme3.audio.AudioStream;
 import com.jme3.audio.BandPassFilter;
 import com.jme3.audio.Environment;
 import com.jme3.audio.Filter;
+import com.jme3.audio.HeadphoneMode;
 import com.jme3.audio.HighPassFilter;
 import com.jme3.audio.Listener;
 import com.jme3.audio.ListenerParam;
@@ -118,6 +119,10 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     private boolean supportPauseDevice = false;
     private boolean supportDisconnect = false;
     private boolean devicePaused = false;
+    private boolean supportDirectChannels = false;
+    // Whether the sound is rendered for headphones, which stereo sounds don't need.
+    private boolean renderingForHeadphones = false;
+    private static final int AL_DIRECT_CHANNELS_SOFT = 0x1033;
 
     // Sounds that are playing or paused without a channel, because all of them
     // are needed for more important ones or because the device is lost.
@@ -192,6 +197,9 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
         if (!supportDisconnect) {
             logger.log(Level.INFO, "Device disconnect detection not supported (ALC_EXT_disconnect).");
         }
+
+        supportDirectChannels = (" " + al.alGetString(AL_EXTENSIONS) + " ").contains(" AL_SOFT_direct_channels ");
+        renderingForHeadphones = alc.isRenderingForHeadphones();
 
         initEfx();
     }
@@ -411,6 +419,11 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
             }
             if (openDevice) {
                 reopenDevice();
+            }
+            if (alc.followDefaultDevice()) {
+                synchronized (threadLock) {
+                    updateDirectChannels();
+                }
             }
             decodeStreams();
 
@@ -707,6 +720,7 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
         }
 
         applySourceLooping(sourceId, src, forceNonLoop);
+        applySourceDirectChannels(sourceId, src);
         applySourcePositionalState(index, src);
         applySourceDirectionalState(sourceId, src);
         applySourceDryFilter(index, src);
@@ -751,6 +765,45 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     private void addIfChanged(Filter filter) {
         if (filter != null && filter.isUpdateNeeded() && !changedFilters.contains(filter)) {
             changedFilters.add(filter);
+        }
+    }
+
+    /**
+     * Stereo music is made for both ears already. It shouldn't sound as if it
+     * came from speakers in front of the listener.
+     */
+    private void applySourceDirectChannels(int sourceId, AudioSource src) {
+        if (supportDirectChannels) {
+            boolean direct = renderingForHeadphones && src.getAudioData().getChannels() == 2;
+            al.alSourcei(sourceId, AL_DIRECT_CHANNELS_SOFT, direct ? AL_TRUE : AL_FALSE);
+        }
+    }
+
+    @Override
+    public void setHeadphoneMode(HeadphoneMode mode) {
+        synchronized (threadLock) {
+            alc.setHeadphoneMode(mode);
+            updateDirectChannels();
+        }
+    }
+
+    private void updateDirectChannels() {
+        if (audioDisabled || channels == null) {
+            return;
+        }
+
+        renderingForHeadphones = alc.isRenderingForHeadphones();
+        for (int i = 0; i < channels.length; i++) {
+            if (channelSources[i] != null) {
+                applySourceDirectChannels(channels[i], channelSources[i]);
+            }
+        }
+    }
+
+    @Override
+    public boolean isRenderingForHeadphones() {
+        synchronized (threadLock) {
+            return !audioDisabled && channels != null && alc.isRenderingForHeadphones();
         }
     }
 
