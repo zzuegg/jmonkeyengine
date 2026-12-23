@@ -100,6 +100,24 @@ public class AreaLightTest {
     }
 
     @Test
+    public void keepsItsSizeInAllDirections() {
+        AreaLight light = new AreaLight(Shape.Rectangle, 2f, 4f);
+        Vector3f[] axes = {Vector3f.UNIT_X, Vector3f.UNIT_Y, Vector3f.UNIT_Z, new Vector3f(1f, 2f, -3f).normalizeLocal()};
+        for (Vector3f direction : axes) {
+            for (Vector3f up : axes) {
+                for (float sign : new float[]{1f, -3f}) {
+                    light.setDirection(direction.mult(sign), up);
+                    Vector3f x = light.getHalfWidth(new Vector3f());
+                    Vector3f y = light.getHalfHeight(new Vector3f());
+                    assertEquals(1f, x.length(), 1e-5f);
+                    assertEquals(2f, y.length(), 1e-5f);
+                    assertClose(direction.mult(Math.signum(sign)), x.cross(y).normalizeLocal());
+                }
+            }
+        }
+    }
+
+    @Test
     public void rangeLimitsWhatIsLit() {
         TempVars vars = TempVars.get();
         try {

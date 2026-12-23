@@ -66,8 +66,10 @@ def configureScreenshotTest = { Test task, String renderer ->
     }
     task.systemProperty "jme.screenshot.referenceDir", screenshotReferenceDirectory
 
-    // Tests for noise and flicker keep many frames, and all tests share one process.
+    // Tests for noise and flicker keep many frames, and the tests of several classes share one
+    // process. Software renderers keep memory of their own, which reached 6 GB with all tests.
     task.maxHeapSize = '2g'
+    task.forkEvery = 5
 
     // A generate run and a compare run have identical inputs as far as Gradle can tell, so
     // without this the second of the two would be skipped as up to date and never execute.

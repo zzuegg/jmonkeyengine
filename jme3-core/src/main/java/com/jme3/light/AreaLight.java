@@ -71,7 +71,7 @@ import java.util.Objects;
  * lights in clusters, they belong to a node that contains all visible objects, for example
  * the root node.
  */
-public class AreaLight extends Light {
+public final class AreaLight extends Light {
 
     /**
      * The shape of a light.
@@ -168,10 +168,17 @@ public class AreaLight extends Light {
      * Turns the light.
      *
      * @param direction the direction in which it shines (not null, unaffected)
-     * @param up the direction in which its height is measured, roughly (not null, unaffected)
+     * @param up the direction in which its height is measured, roughly. If it is the same line
+     *     as the direction, another one is chosen. (not null, unaffected)
      */
     public void setDirection(Vector3f direction, Vector3f up) {
-        rotation.lookAt(direction, up);
+        Vector3f z = direction.normalize();
+        Vector3f y = up.normalize();
+        if (z.cross(y).lengthSquared() < 1e-8f) {
+            y = Math.abs(z.z) < 0.9f ? Vector3f.UNIT_Z : Vector3f.UNIT_Y;
+        }
+        rotation.lookAt(z, y);
+        rotation.normalizeLocal();
     }
 
     public float getWidth() {

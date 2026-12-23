@@ -59,6 +59,7 @@ import com.jme3.scene.Geometry;
 import com.jme3.scene.Spatial;
 import com.jme3.shader.VarType;
 import com.jme3.texture.Texture;
+import com.jme3.texture.image.ColorSpace;
 import com.jme3.util.SafeArrayList;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -151,6 +152,8 @@ public final class ClusteredLights {
 
         @Override
         public void filterLights(Geometry geometry, LightList filteredLightList) {
+            // Otherwise it would count as one of the textures of this object.
+            areaOverride.setEnabled(false);
             Owner owner = owners.get(findLightOwner(geometry));
             LightList lights = owner == null || owner.root != common.root || !isSupported(geometry)
                     ? null : getOthers(owner);
@@ -202,6 +205,7 @@ public final class ClusteredLights {
     private LampShadowMaps shadows;
     private boolean uploaded;
     private boolean hasAreaLights;
+    private Texture areaLightTable;
 
     /**
      * Creates an instance that leaves out {@link AreaLight}.
@@ -413,7 +417,10 @@ public final class ClusteredLights {
             manager.addForcedMatParam(override);
         }
         if (hasAreaLights && assetManager != null) {
-            areaOverride.setValue(loadAreaLightTable(assetManager));
+            if (areaLightTable == null) {
+                areaLightTable = loadAreaLightTable(assetManager);
+                areaOverride.setValue(areaLightTable);
+            }
             areaOverride.setEnabled(false);
             manager.addForcedMatParam(areaOverride);
         }
@@ -491,6 +498,7 @@ public final class ClusteredLights {
      */
     static Texture loadAreaLightTable(AssetManager assetManager) {
         Texture table = assetManager.loadTexture(new TextureKey("Common/Textures/AreaLight.dds", false));
+        table.getImage().setColorSpace(ColorSpace.Linear);
         table.setMinFilter(Texture.MinFilter.BilinearNoMipMaps);
         table.setMagFilter(Texture.MagFilter.Bilinear);
         table.setWrap(Texture.WrapMode.EdgeClamp);

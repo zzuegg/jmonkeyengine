@@ -359,8 +359,10 @@ public class LightsDebugState extends BaseAppState {
                 gizmo.setLocalTranslation(al.getPosition());
                 gizmo.setLocalRotation(al.getRotation());
                 boolean isFlat = al.getShape() == AreaLight.Shape.Rectangle || al.getShape() == AreaLight.Shape.Disk;
-                lightNode.getChild(AREA_LIGHT_SIZE_NAME).setLocalScale(al.getWidth() / 2f, al.getHeight() / 2f,
-                        isFlat ? 0.001f : al.getHeight() / 2f);
+                // Balls ignore the height.
+                float height = al.getShape() == AreaLight.Shape.Sphere ? al.getWidth() : al.getHeight();
+                lightNode.getChild(AREA_LIGHT_SIZE_NAME).setLocalScale(al.getWidth() / 2f, height / 2f,
+                        isFlat ? 0.001f : height / 2f);
                 lightNode.getChild(LIGHT_DIR_ARROW_NAME).setCullHint(
                         isFlat ? Spatial.CullHint.Inherit : Spatial.CullHint.Always);
                 break;
