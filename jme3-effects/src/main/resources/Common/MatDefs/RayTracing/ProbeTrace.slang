@@ -89,7 +89,7 @@ Output traceTexel(Varyings input) {
         float3 n = mul(surface.normal, toObject);
         float size = length(n);
         n = size > 0.0 ? n / size : -direction;
-        normal += hit.isFront ? n : -n;
+        normal += hit.isFront || surface.isBackLitAsFront() ? n : -n;
     }
     Output output;
     output.color = float4(0, 0, 0, 1);

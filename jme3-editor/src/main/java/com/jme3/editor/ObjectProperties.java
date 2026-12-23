@@ -65,6 +65,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -79,6 +80,7 @@ final class ObjectProperties {
 
     private final SceneDocument document;
     private final SceneCommands commands;
+    private Consumer<List<LightProbe>> baker;
     private final AssetManager assetManager;
     private final PropertyPanel panel = new PropertyPanel();
     private final Label empty = new Label("Select something in the view or in the hierarchy.");
@@ -92,6 +94,11 @@ final class ObjectProperties {
         assetManager = library.getAssetManager();
         panel.setHistory(document.getHistory()).setAssets(library);
         empty.addClass("dim").css("padding: 14px; white-space: normal");
+    }
+
+    /** Sets what bakes light probes. */
+    void setBaker(Consumer<List<LightProbe>> baker) {
+        this.baker = baker;
     }
 
     PropertyPanel getPanel() {
@@ -371,7 +378,11 @@ final class ObjectProperties {
             panel.number("Range", area::getRange, v -> area.setRange(positive(v))).setStep(0.05);
             panel.flag("Two-sided", area::isTwoSided, area::setTwoSided);
         } else if (light instanceof LightProbe) {
-            ProbeArea area = ((LightProbe) light).getArea();
+            LightProbe probe = (LightProbe) light;
+            ProbeArea area = probe.getArea();
+            Button bake = new Button("Look at the scene again");
+            bake.onClick(e -> baker.accept(List.of(probe)));
+            panel.row("", bake);
             if (area instanceof SphereProbeArea) {
                 panel.number("Radius", area::getRadius, v -> area.setRadius(positive(v))).setStep(0.05);
             } else if (area instanceof OrientedBoxProbeArea) {

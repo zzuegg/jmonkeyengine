@@ -191,6 +191,7 @@ class ShadowCascadesTest {
         shadows.setContactShadowLength(0.1f);
         shadows.setCachingStaticObjects(true);
         shadows.setCreatingMask(false);
+        shadows.setTiled(true);
         CascadedSunShadows loaded = BinaryExporter.saveAndLoad(new DesktopAssetManager(), shadows);
         assertEquals(ColorRGBA.Red, loaded.getLight().getColor());
         assertEquals(1024, loaded.getMapSize());
@@ -202,5 +203,6 @@ class ShadowCascadesTest {
         assertEquals(0.1f, loaded.getContactShadowLength());
         assertTrue(loaded.isCachingStaticObjects());
         assertEquals(false, loaded.isCreatingMask());
+        assertTrue(loaded.isTiled());
     }
 }

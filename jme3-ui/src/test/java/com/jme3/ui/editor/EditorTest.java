@@ -39,13 +39,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.input.KeyInput;
 import com.jme3.math.ColorRGBA;
+import com.jme3.renderer.queue.RenderQueue.ShadowMode;
+import com.jme3.texture.image.ColorSpace;
 import com.jme3.ui.TestPanel;
+import com.jme3.ui.UiElement;
 import com.jme3.ui.event.KeyEvent;
 import com.jme3.ui.widget.CheckBox;
+import com.jme3.ui.widget.Dropdown;
 import com.jme3.ui.widget.Label;
 import com.jme3.ui.widget.NumberField;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.logging.Filter;
+import java.util.logging.Logger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -169,6 +175,110 @@ public class EditorTest {
         lamp.power = 9;
         panel.update();
         assertEquals(9, power.getValue());
+    }
+
+    @Test
+    public void testASetterThatThrows() {
+        double[] values = {1, 2};
+        Mode[] mode = {Mode.MEDIUM};
+        History history = new History();
+        PropertyPanel properties = new PropertyPanel().setHistory(history);
+        properties.each(List.of(0, 1), i -> {
+            properties.number("Size", () -> values[i], v -> {
+                if (i == 0 && v > 5) {
+                    throw new IllegalArgumentException("too large");
+                }
+                values[i] = v;
+            });
+            properties.choice("Mode", () -> mode[0], m -> {
+                throw new IllegalArgumentException("never");
+            });
+        });
+        properties.css("width: 400px");
+        panel.getRoot().add(properties);
+        panel.update();
+        NumberField size = (NumberField) panel.find("number-field", 0);
+        panel.click(size);
+        panel.key(KeyInput.KEY_A, KeyEvent.CTRL);
+        panel.type("8");
+        panel.key(KeyInput.KEY_RETURN);
+        panel.update(2);
+        assertEquals(1, values[0], "The first object refuses it");
+        assertEquals(8, values[1], "The other one still gets it");
+        history.undo();
+        assertEquals(2, values[1]);
+        assertFalse(history.getUndoAction().isEnabled());
+
+        UiElement choice = panel.find("dropdown", 0);
+        panel.click(choice);
+        panel.key(KeyInput.KEY_DOWN);
+        panel.key(KeyInput.KEY_RETURN);
+        panel.update(2);
+        assertEquals(Mode.MEDIUM, ((Dropdown<?>) choice).getValue(), "It shows the old one again");
+        assertFalse(history.getUndoAction().isEnabled());
+    }
+
+    @Test
+    public void testEveryFailedUndoIsLogged() {
+        double[] value = {1};
+        boolean[] broken = {false};
+        History history = new History();
+        PropertyPanel properties = new PropertyPanel().setHistory(history);
+        properties.number("Size", () -> value[0], v -> {
+            if (broken[0]) {
+                throw new IllegalStateException("broken");
+            }
+            value[0] = v;
+        });
+        properties.css("width: 400px");
+        panel.getRoot().add(properties);
+        panel.update();
+        NumberField size = (NumberField) panel.find("number-field", 0);
+        for (String text : List.of("2", "3")) {
+            panel.click(size);
+            panel.key(KeyInput.KEY_A, KeyEvent.CTRL);
+            panel.type(text);
+            panel.key(KeyInput.KEY_RETURN);
+        }
+        broken[0] = true;
+        List<String> logged = new ArrayList<>();
+        Logger logger = Logger.getLogger(PropertyPanel.class.getName());
+        Filter filter = logger.getFilter();
+        logger.setFilter(message -> {
+            logged.add(message.getMessage());
+            return false;
+        });
+        try {
+            history.undo();
+            history.undo();
+        } finally {
+            logger.setFilter(filter);
+        }
+        assertEquals(2, logged.size());
+        assertEquals(3, value[0]);
+    }
+
+    private enum Mode { LOW, MEDIUM, VERY_HIGH }
+
+    private enum Odd { Point_Sprite }
+
+    private enum Named {
+        FXAA;
+
+        @Override
+        public String toString() {
+            return "Smooth edges (FXAA)";
+        }
+    }
+
+    @Test
+    public void testNamesOfConstants() {
+        assertEquals("Medium", PropertyPanel.textOf(Mode.MEDIUM));
+        assertEquals("Very high", PropertyPanel.textOf(Mode.VERY_HIGH));
+        assertEquals("Cast and receive", PropertyPanel.textOf(ShadowMode.CastAndReceive));
+        assertEquals("Smooth edges (FXAA)", PropertyPanel.textOf(Named.FXAA));
+        assertEquals("sRGB", PropertyPanel.textOf(ColorSpace.sRGB));
+        assertEquals("Point sprite", PropertyPanel.textOf(Odd.Point_Sprite));
     }
 
     @Test

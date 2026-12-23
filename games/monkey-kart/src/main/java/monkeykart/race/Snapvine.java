@@ -147,4 +147,20 @@ public final class Snapvine extends Creature {
         set(Mood.DAZED);
         race.emit(RaceEvent.Type.CREATURE_KNOCKED, null, null, position, 1f);
     }
+
+    @Override
+    public void save(CreatureState state) {
+        super.save(state);
+        state.other.set(target);
+        state.mood = mood.ordinal();
+        state.a = moodTime;
+    }
+
+    @Override
+    public void load(CreatureState state) {
+        super.load(state);
+        target.set(state.other);
+        mood = Mood.values()[state.mood];
+        moodTime = state.a;
+    }
 }

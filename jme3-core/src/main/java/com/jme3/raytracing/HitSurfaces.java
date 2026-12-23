@@ -85,8 +85,10 @@ final class HitSurfaces {
     /** Roughness and metallic are the green and blue channels of the same texture. */
     private static final int PACKED = 4;
     private static final int VERTEX_COLOR = 8;
-    /** The back looks like the front. */
+    /** The back can be seen too. */
     private static final int TWO_SIDED = 16;
+    /** The back has a normal of its own. Otherwise it is lit as if it was the front. */
+    private static final int TWO_NORMALS = 32;
     /** How many frames meshes and materials are kept after their last use. */
     private static final int LIFETIME = 300;
 
@@ -420,6 +422,11 @@ final class HitSurfaces {
         }
         if (material.getAdditionalRenderState().getFaceCullMode() == RenderState.FaceCullMode.Off) {
             flags |= TWO_SIDED;
+        }
+        if (Boolean.TRUE.equals(getValue(material, "TwoSidedLighting"))
+                || getValue(material, "Transmission") != null
+                || getValue(material, "DiffuseTransmission") != null) {
+            flags |= TWO_NORMALS;
         }
         Texture[] textures = {
             getTexture(material, "BaseColorMap", "DiffuseMap", "ColorMap", "AlbedoMap_0"),

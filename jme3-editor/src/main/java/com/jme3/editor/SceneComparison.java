@@ -245,7 +245,7 @@ final class SceneComparison {
         return names;
     }
 
-    private static Map<String, Object> record(Savable object) throws IOException {
+    static Map<String, Object> record(Savable object) throws IOException {
         Recorder recorder = new Recorder();
         object.write(recorder);
         return recorder.fields;
