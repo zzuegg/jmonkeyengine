@@ -42,6 +42,7 @@ import com.jme3.material.Material;
 import com.jme3.material.RenderState.BlendMode;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
+import com.jme3.math.Matrix3f;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.framegraph.technique.OpaqueScene;
@@ -57,6 +58,7 @@ import com.jme3.system.JmeSystem;
 import java.io.ByteArrayInputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.FloatBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -134,13 +136,11 @@ public class GltfExtensionsTest {
     @Test
     public void setsUpGlass() {
         for (float factor : new float[]{0f, 0.5f}) {
-            Geometry geometry = getGeometries(loadMaterials("{\"pbrMetallicRoughness\":{\"baseColorFactor\":"
-                    + "[1,1,1,0.5]},\"extensions\":{\"KHR_materials_transmission\":{\"transmissionFactor\":"
-                    + factor + "}}}")).get(0);
+            Geometry geometry = getGeometries(loadMaterials("{\"extensions\":{\"KHR_materials_transmission\":{"
+                    + "\"transmissionFactor\":" + factor + "}}}")).get(0);
             boolean isGlass = factor > 0f;
             assertGlass(isGlass, geometry);
-            ColorRGBA color = geometry.getMaterial().getParamValue("BaseColor");
-            Assertions.assertEquals(isGlass ? 1f : 0.5f, color.a);
+            Assertions.assertEquals(isGlass, geometry.getMaterial().getParam("IgnoreAlpha") != null);
         }
     }
 
@@ -307,6 +307,115 @@ public class GltfExtensionsTest {
         }
     }
 
+    private static final String MOVED =
+            ",\"extensions\":{\"KHR_texture_transform\":{\"offset\":[0.5,0.25],\"scale\":[2,2]}}";
+
+    /**
+     * Loads a mesh with 2 sets of texture coordinates. The second one contains the values of the positions.
+     */
+    private Geometry loadTextures(String material, String... channels) {
+        Spatial model = load("\"nodes\":[{\"children\":[1]},{\"mesh\":0}],\"materials\":[" + material + "],"
+                + "\"images\":[{\"uri\":\"" + IMAGE + "\"}],\"textures\":[{\"source\":0}],"
+                + "\"meshes\":[{\"primitives\":[{\"material\":0,\"attributes\":{\"POSITION\":0,\"NORMAL\":1,"
+                + "\"TEXCOORD_0\":6,\"TEXCOORD_1\":7}}]}]" + (channels.length == 0 ? "" : "," + animation(channels)),
+                KEYFRAMES + "," + accessor(72, 3, "VEC2") + "," + accessor(0, 3, "VEC2") + ","
+                        + accessor(112, 2, "VEC2"),
+                floats(TRIANGLE, KEYFRAME_VALUES));
+        if (channels.length > 0) {
+            play(model, 0.5f);
+        }
+        return getGeometries(model).get(0);
+    }
+
+    /**
+     * The mesh keeps its texture coordinates if the textures have different places on it.
+     */
+    @Test
+    public void setsTextureTransforms() {
+        Geometry geometry = loadTextures("{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0" + MOVED
+                + "}},\"emissiveTexture\":{\"index\":0,\"texCoord\":1},\"occlusionTexture\":{\"index\":0,"
+                + "\"texCoord\":1}}");
+        Material material = geometry.getMaterial();
+        Assertions.assertEquals(TRIANGLE[18], getFirstU(geometry));
+        Assertions.assertEquals(true, material.getParamValue("UseTextureTransforms"));
+        Assertions.assertEquals(new Matrix3f(2f, 0f, 0.5f, 0f, 2f, 0.25f, 0f, 0f, 1f),
+                material.getParamValue("BaseColorMapTransform"));
+        Assertions.assertNull(material.getParam("BaseColorMapTexCoord"));
+        Assertions.assertNull(material.getParam("EmissiveMapTransform"));
+        Assertions.assertEquals(1, material.<Integer>getParamValue("EmissiveMapTexCoord"));
+        Assertions.assertEquals(true, material.getParamValue("SeparateTexCoord"));
+    }
+
+    /**
+     * Drawing is faster without transforms in the material, so they are avoided.
+     */
+    @Test
+    public void transformsMeshIfPossible() {
+        String texture = "\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0";
+        Geometry same = loadTextures("{" + texture + MOVED + "}},\"emissiveTexture\":{\"index\":0" + MOVED + "}}");
+        Geometry occlusion = loadTextures("{" + texture + MOVED
+                + "}},\"occlusionTexture\":{\"index\":0,\"texCoord\":1}}");
+        for (Geometry geometry : Arrays.asList(same, occlusion)) {
+            Assertions.assertEquals(2f * TRIANGLE[18] + 0.5f, getFirstU(geometry));
+            Assertions.assertNull(geometry.getMaterial().getParam("UseTextureTransforms"));
+            Assertions.assertNull(geometry.getMaterial().getParam("BaseColorMapTransform"));
+            Assertions.assertEquals(geometry == occlusion, geometry.getMaterial().getParam("SeparateTexCoord") != null);
+        }
+        Geometry second = loadTextures("{" + texture + ",\"texCoord\":1}},"
+                + "\"extensions\":{\"KHR_materials_unlit\":{}}}");
+        FloatBuffer data = second.getMesh().getFloatBuffer(VertexBuffer.Type.TexCoord);
+        for (int i = 0; i < 6; i++) {
+            Assertions.assertEquals(TRIANGLE[i], data.get(i));
+        }
+    }
+
+    /**
+     * Tangents belong to the texture coordinates of the normal map.
+     */
+    @Test
+    public void generatesTangentsForNormalMap() {
+        Geometry geometry = loadTextures("{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0}},"
+                + "\"normalTexture\":{\"index\":0,\"extensions\":{\"KHR_texture_transform\":{\"rotation\":"
+                + FastMath.HALF_PI + "}}}}");
+        Geometry plain = loadTextures("{\"normalTexture\":{\"index\":0}}");
+        FloatBuffer rotated = geometry.getMesh().getFloatBuffer(VertexBuffer.Type.Tangent);
+        FloatBuffer original = plain.getMesh().getFloatBuffer(VertexBuffer.Type.Tangent);
+        float dot = rotated.get(0) * original.get(0) + rotated.get(1) * original.get(1)
+                + rotated.get(2) * original.get(2);
+        Assertions.assertEquals(0f, dot, 1e-5f);
+        Assertions.assertEquals(getFirstU(plain), getFirstU(geometry));
+    }
+
+    /**
+     * Offset, rotation and scale can have different keyframes, or keep the value of the material.
+     */
+    @Test
+    public void animatesTextureTransforms() {
+        String transform = "/extensions/KHR_texture_transform/";
+        String coat = "/materials/0/extensions/KHR_materials_clearcoat/clearcoatTexture" + transform;
+        String material = "{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0" + MOVED + "}},"
+                + "\"extensions\":{\"KHR_materials_clearcoat\":{\"clearcoatTexture\":{\"index\":0" + MOVED
+                + "}}}}";
+        Geometry geometry = loadTextures(material,
+                pointer(3, "/materials/0/pbrMetallicRoughness/baseColorTexture" + transform + "rotation"),
+                pointer(6, coat + "offset"),
+                pointer(6, coat + "scale"),
+                pointer(7, coat + "rotation"));
+        Assertions.assertEquals(TRIANGLE[18], getFirstU(geometry));
+        // One track of the coat has steps, so its transform is sampled. The rotation is 2 and the vectors are (2, 2.5) in the middle.
+        float sin = 2f * FastMath.sin(2f);
+        float cos = 2f * FastMath.cos(2f);
+        assertMatrix(new Matrix3f(cos, sin, 0.5f, -sin, cos, 0.25f, 0f, 0f, 1f), geometry, "BaseColorMapTransform");
+        assertMatrix(new Matrix3f(2f, 0f, 2f, 0f, 2.5f, 2.5f, 0f, 0f, 1f), geometry, "ClearcoatMapTransform");
+    }
+
+    private static void assertMatrix(Matrix3f expected, Geometry geometry, String param) {
+        Matrix3f actual = geometry.getMaterial().getParamValue(param);
+        for (int i = 0; i < 9; i++) {
+            Assertions.assertEquals(expected.get(i / 3, i % 3), actual.get(i / 3, i % 3), 1e-5f);
+        }
+    }
+
     private static float getFirstU(Spatial model) {
         return getGeometries(model).get(0).getMesh().getFloatBuffer(VertexBuffer.Type.TexCoord).get(0);
     }
@@ -427,7 +536,9 @@ public class GltfExtensionsTest {
 
     private static String animation(String... channels) {
         return "\"extensionsUsed\":[\"KHR_animation_pointer\"],\"animations\":[{\"name\":\"move\",\"samplers\":["
-                + "{},{},{},{\"input\":2,\"output\":3},{\"input\":2,\"output\":4},{\"input\":2,\"output\":5}],"
+                + "{},{},{},{\"input\":2,\"output\":3},{\"input\":2,\"output\":4},{\"input\":2,\"output\":5},"
+                + "{\"input\":2,\"output\":8},{\"input\":2,\"output\":5,"
+                + "\"interpolation\":\"STEP\"}],"
                 + "\"channels\":[" + String.join(",", channels) + "]}]";
     }
 
