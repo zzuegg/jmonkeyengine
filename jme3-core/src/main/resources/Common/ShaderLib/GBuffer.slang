@@ -7,6 +7,8 @@ module GBuffer;
 public static const float GBUFFER_MODEL_STANDARD = 1;
 /** The light model of the Lighting material, see GBuffer.glsllib. */
 public static const float GBUFFER_MODEL_PHONG = 2;
+/** Like the standard model, and light from behind shines through. See GBuffer.glsllib. */
+public static const float GBUFFER_MODEL_LEAF = 3;
 /** The first of 8 models, one for each profile of surfaces that light gets into. */
 public static const float GBUFFER_MODEL_SUBSURFACE = 8;
 
@@ -31,6 +33,8 @@ public struct GBufferSurface {
     public float translucency;
     /** 0 to 7. */
     public float subsurfaceProfile;
+    /** For leaves, the part of the diffuse color that light keeps in them. */
+    public float3 transmission;
 
     public __init(float3 normal) {
         this.normal = normal;
@@ -45,6 +49,7 @@ public struct GBufferSurface {
         subsurface = 0;
         translucency = 0;
         subsurfaceProfile = 0;
+        transmission = 0;
     }
 
     /**
@@ -82,6 +87,19 @@ public struct GBufferSurface {
         emission = shininess > 1 ? specular : 0;
         // The width of the highlight is the same as with physical light models.
         roughness = sqrt(sqrt(2 / (max(shininess, 0) + 2)));
+    }
+
+    /**
+     * Lets light shine through a thin leaf. Leaves have no emission and no scattering light.
+     *
+     * @param transmission is multiplied with the diffuse color and the light from behind
+     */
+    [mutating]
+    public void setLeaf(float3 transmission) {
+        shadingModel = GBUFFER_MODEL_LEAF;
+        this.transmission = transmission;
+        emission = 0;
+        subsurface = 0;
     }
 };
 
@@ -138,6 +156,6 @@ public GBufferOutput packGBuffer(GBufferSurface surface, float2 pixel) {
                 (GBUFFER_MODEL_SUBSURFACE + clamp(surface.subsurfaceProfile, 0, 7)
                 + surface.excludedDecalLayers * 16) / 255);
     }
-    output.emissive = float4(packEmission(surface.emission, pixel), 1);
+    output.emissive = float4(packEmission(surface.emission + surface.transmission, pixel), 1);
     return output;
 }
