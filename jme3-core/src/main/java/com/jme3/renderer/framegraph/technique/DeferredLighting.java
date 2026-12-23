@@ -133,6 +133,10 @@ public class DeferredLighting extends RenderTechnique {
         if (occlusion != null) {
             pass.texture("AmbientOcclusion", occlusion);
         }
+        FrameTexture bentNormals = builder.find(FrameKeys.BENT_NORMALS);
+        if (bentNormals != null) {
+            pass.texture("BentNormals", bentNormals);
+        }
         FrameTexture shadowMask = builder.find(FrameKeys.SHADOW_MASK);
         Light[] shadowLights = shadowMask == null ? null : builder.get(FrameKeys.SHADOW_LIGHTS);
         if (shadowMask != null) {

@@ -62,6 +62,12 @@ public final class FrameKeys {
      * Ambient occlusion in the red channel. 1 means not occluded.
      */
     public static final FrameKey<FrameTexture> AMBIENT_OCCLUSION = FrameKey.texture("AmbientOcclusion");
+    /**
+     * World space directions from which most of the light of the environment can reach
+     * the opaque scene. Packed like {@link #NORMALS}. Only published by techniques for
+     * ambient occlusion, and only if that is turned on.
+     */
+    public static final FrameKey<FrameTexture> BENT_NORMALS = FrameKey.texture("BentNormals");
 
     /**
      * The color of the surfaces, and in alpha how much light of the environment

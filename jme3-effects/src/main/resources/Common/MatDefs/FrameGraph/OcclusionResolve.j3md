@@ -1,0 +1,40 @@
+MaterialDef Occlusion Resolve {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Texture
+        Texture2D Depth
+        Float Radius
+        Float Intensity
+        Boolean BentNormals
+        Matrix3 ViewToWorld
+        // Earlier frames, optional
+        Texture2D History
+        Texture2D BentNormalHistory
+        Texture2D Velocity
+        Boolean UseHistory
+        Float MaxFrames
+        Matrix4 ViewToPreviousView
+        Vector4 PreviousViewScaleOffset
+        Matrix4 ClipToView
+        Vector4 ViewScaleOffset
+        Vector2 TexelOffset
+        Boolean Orthographic
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/OcclusionResolve.frag
+
+        WorldParameters {
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            BENT_NORMALS : BentNormals
+            HISTORY : UseHistory
+            VELOCITY : Velocity
+            ORTHOGRAPHIC : Orthographic
+        }
+    }
+}

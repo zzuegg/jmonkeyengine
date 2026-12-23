@@ -1,0 +1,26 @@
+MaterialDef Occlusion Depth {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Texture
+        Boolean FromDepth
+        Matrix4 ClipToView
+        Vector4 ViewScaleOffset
+        Vector2 TexelOffset
+        Boolean Orthographic
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/OcclusionDepth.frag
+
+        WorldParameters {
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            FROM_DEPTH : FromDepth
+            ORTHOGRAPHIC : Orthographic
+        }
+    }
+}
