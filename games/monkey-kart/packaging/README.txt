@@ -18,6 +18,14 @@ Ability, lantern full    F or right shift        X
 Look back                Q or C                  Y
 Pause                    P or Escape             Start
 
+RACE ONLINE
+
+One player hosts a race, and up to seven others join. Choose "Race online" on the first page. Players in the same
+network see each other's races in the list. For a friend somewhere else, host "With a code" and tell them the code.
+The race runs directly between the players' computers. To find each other they use free public servers, which see the
+internet address of whoever opens that page. A player who joins also learns the address of the host. To use other
+servers, or none, set "relays" and "stun" in "options.properties" in the folder named below.
+
 PICTURE
 
 The options have the picture settings Fast, Good and Best. The game starts with Best. If it does not run smoothly,

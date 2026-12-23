@@ -4,15 +4,21 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Random;
+import monkeykart.race.Kart;
+import monkeykart.race.Race;
+import monkeykart.track.Track;
 import monkeykart.view.Driver;
 
 /** What to race: the track, the drivers and who controls them. */
 public final class RaceSetup {
     /** What the race is about. */
-    public enum Mode { RACE, TIME_TRIAL, CUP }
+    public enum Mode { RACE, TIME_TRIAL, CUP, ONLINE }
 
     /** How many karts race. */
-    static final int FIELD = 8;
+    public static final int FIELD = 8;
+
+    /** How fast carousels and gears turn on the middle level. */
+    private static final float MEDIUM_TURNING = 0.6f;
 
     public final Mode mode;
     public final String track;
@@ -59,6 +65,48 @@ public final class RaceSetup {
 
     boolean isMedium() {
         return mode != Mode.TIME_TRIAL && !isEasy() && difficulty < 0.8f;
+    }
+
+    /** @return the race with all karts, the players at the back, but nobody drives yet */
+    public Race createRace(Track loaded) {
+        Race race = new Race(loaded, seed, mode != Mode.TIME_TRIAL);
+        if (isEasy()) {
+            race.makeEasy();
+        } else if (isMedium()) {
+            race.slowTurntables(MEDIUM_TURNING);
+        }
+        for (Driver driver : grid()) {
+            race.addKart(driver.stats, driver.ability);
+        }
+        return race;
+    }
+
+    /** Lets the computer drive all karts that have no player. */
+    public void addComputers(Race race) {
+        List<Driver> grid = grid();
+        for (int i = 0; i < grid.size() - players; i++) {
+            race.addComputer(race.karts().get(i), skill(grid.get(i)));
+        }
+    }
+
+    /** @return the drivers in the order of the karts */
+    public List<Driver> grid() {
+        return reversed(drivers);
+    }
+
+    /** @param player from 0 */
+    public Kart kartOf(Race race, int player) {
+        return race.karts().get(drivers.size() - 1 - player);
+    }
+
+    /** Players on several computers, and the computer for the rest of the field. */
+    public static RaceSetup online(String track, List<Driver> players, float difficulty, long seed) {
+        List<Driver> others = new ArrayList<>(List.of(Driver.values()));
+        others.removeAll(players);
+        Collections.shuffle(others, new Random(seed));
+        List<Driver> drivers = new ArrayList<>(players);
+        drivers.addAll(others.subList(0, FIELD - players.size()));
+        return new RaceSetup(Mode.ONLINE, track, drivers, players.size(), difficulty, seed);
     }
 
     /** One player alone, against the clock. */

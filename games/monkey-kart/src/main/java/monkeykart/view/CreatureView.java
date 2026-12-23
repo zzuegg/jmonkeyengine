@@ -61,7 +61,7 @@ abstract class CreatureView {
     }
 
     /** @param ahead seconds that the picture is ahead of the last step of the race */
-    abstract void update(Race race, float tpf, float time, float ahead);
+    abstract void update(Race race, float tpf, float time, float ahead, float timeAhead);
 
     private static final class CrabView extends CreatureView {
         private static final float SIZE = 2.1f;
@@ -90,7 +90,7 @@ abstract class CreatureView {
         }
 
         @Override
-        void update(Race race, float tpf, float time, float ahead) {
+        void update(Race race, float tpf, float time, float ahead, float timeAhead) {
             boolean flying = crab.flying >= 0f;
             node.setCullHint(crab.isOut(race) && crab.flying < 2.5f ? CullHint.Inherit : CullHint.Always);
             node.setLocalTranslation(crab.position(ahead, new Vector3f()));
@@ -147,7 +147,7 @@ abstract class CreatureView {
         }
 
         @Override
-        void update(Race race, float tpf, float time, float ahead) {
+        void update(Race race, float tpf, float time, float ahead, float timeAhead) {
             node.setCullHint(vine.isOut(race) ? CullHint.Inherit : CullHint.Always);
             facing += FastMath.normalize(vine.yaw - facing, -FastMath.PI, FastMath.PI) * Math.min(1f, tpf * 14f);
             float x = FastMath.sin(facing);
@@ -240,9 +240,9 @@ abstract class CreatureView {
         }
 
         @Override
-        void update(Race race, float tpf, float time, float ahead) {
+        void update(Race race, float tpf, float time, float ahead, float timeAhead) {
             // To the right of the road is -X here.
-            model.setLocalRotation(turn.fromAngles(0f, 0f, -pendulum.angle(race, ahead)));
+            model.setLocalRotation(turn.fromAngles(0f, 0f, -pendulum.angle(race, timeAhead)));
         }
     }
 
@@ -268,7 +268,7 @@ abstract class CreatureView {
         }
 
         @Override
-        void update(Race race, float tpf, float time, float ahead) {
+        void update(Race race, float tpf, float time, float ahead, float timeAhead) {
             node.setCullHint(totem.isOut(race) && !totem.away ? CullHint.Inherit : CullHint.Always);
             boolean down = totem.down >= 0f;
             float t = totem.phase / Totem.STANDING;
@@ -326,7 +326,7 @@ abstract class CreatureView {
         }
 
         @Override
-        void update(Race race, float tpf, float time, float ahead) {
+        void update(Race race, float tpf, float time, float ahead, float timeAhead) {
             node.setCullHint(toucan.isOut(race) ? CullHint.Inherit : CullHint.Always);
             float turned = FastMath.normalize(toucan.yaw - lastYaw, -FastMath.PI, FastMath.PI);
             lastYaw = toucan.yaw;
