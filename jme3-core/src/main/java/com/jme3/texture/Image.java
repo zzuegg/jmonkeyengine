@@ -1148,7 +1148,7 @@ public class Image extends NativeObject implements Savable /*, Cloneable*/ {
      * @return the data for this image.
      */
     public ByteBuffer getData(int index) {
-        if (data.size() > index)
+        if (data != null && data.size() > index)
             return data.get(index);
         else
             return null;
