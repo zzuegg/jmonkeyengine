@@ -169,8 +169,10 @@ public class BetterCharacterControl extends AbstractPhysicsControl implements Ph
     public void update(float tpf) {
         super.update(tpf);
         rigidBody.getPhysicsLocation(location);
+        // The motion state has the location between 2 steps of the simulation,
+        // so that the spatial moves smoothly at any frame rate.
         //rotation has been set through viewDirection
-        applyPhysicsTransform(location, rotation);
+        applyPhysicsTransform(rigidBody.getMotionState().getWorldLocation(), rotation);
     }
 
     /**

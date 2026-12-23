@@ -243,7 +243,7 @@ public class PhysicsGhostObject extends PhysicsCollisionObject {
      * @return The Overlapping CollisionObject at the given index.
      */
     public PhysicsCollisionObject getOverlapping(int index) {
-        return overlappingObjects.get(index);
+        return (PhysicsCollisionObject) gObject.getOverlappingObject(index).getUserPointer();
     }
 
     public void setCcdSweptSphereRadius(float radius) {
