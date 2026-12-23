@@ -42,12 +42,14 @@ import com.jme3.app.SimpleApplication;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.material.Material;
+import com.jme3.material.TechniqueDef;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
+import com.jme3.renderer.Caps;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.technique.CascadedSunShadows;
@@ -61,9 +63,18 @@ import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.instancing.InstancedNode;
 import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Cylinder;
+import com.jme3.scene.shape.Quad;
 import com.jme3.scene.shape.Sphere;
 import com.jme3.shadow.DirectionalLightShadowRenderer;
 import com.jme3.shadow.EdgeFilteringMode;
+import com.jme3.texture.Image;
+import com.jme3.texture.Texture;
+import com.jme3.texture.Texture2D;
+import com.jme3.texture.TextureArray;
+import com.jme3.texture.image.ColorSpace;
+import com.jme3.util.BufferUtils;
+import com.jme3.util.TangentBinormalGenerator;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -671,5 +682,118 @@ class TestSunShadows {
         System.out.printf("measure instances: shadows %.5f, wrong %.6f%n", shadow, wrong);
         assertTrue(shadow > 0.02, "no shadows");
         assertTrue(wrong < 0.0001, "instances have other shadows than single objects: " + wrong);
+    }
+
+    /** All materials with lighting read the same shadow maps. */
+    @Test
+    void allMaterialsReceiveShadows() throws Exception {
+        String terrain = "Common/MatDefs/Terrain/";
+        String[] matDefs = {PHONG, PBR, terrain + "TerrainLighting.j3md", terrain + "PBRTerrain.j3md",
+            terrain + "AdvancedPBRTerrain.j3md"};
+        float[] expected = null;
+        for (boolean slang : new boolean[]{false, true}) {
+            List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+            List<String> names = new ArrayList<>();
+            Geometry[] ground = new Geometry[1];
+            for (String def : matDefs) {
+                for (TechniqueDef.LightMode mode : new TechniqueDef.LightMode[]{TechniqueDef.LightMode.MultiPass,
+                    TechniqueDef.LightMode.SinglePass}) {
+                    names.add(def.substring(def.lastIndexOf('/') + 1).replace(".j3md", "") + " " + mode
+                            + (slang ? " Slang" : " GLSL"));
+                    steps.add(app -> {
+                        app.getRenderManager().setPreferredLightMode(mode);
+                        ground[0].setMaterial(createGroundMaterial(app, def));
+                        graph.setTechnique(RenderSlots.SHADOWS, null);
+                    });
+                    steps.add(app -> graph.setTechnique(RenderSlots.SHADOWS, shadows));
+                }
+            }
+            List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+                if (!slang) {
+                    app.getRenderer().getCaps().remove(Caps.Slang);
+                }
+                setUpHighObjects(app);
+                ground[0] = (Geometry) root.getChild(0);
+                // The terrains have no normals from below, and need texture coordinates.
+                ground[0].setMesh(new Quad(100f, 100f));
+                ground[0].rotate(-FastMath.HALF_PI, 0f, 0f);
+                ground[0].setLocalTranslation(-50f, 0f, 50f);
+                TangentBinormalGenerator.generate(ground[0].getMesh());
+                // Another light, to tell them apart.
+                DirectionalLight other = new DirectionalLight(new Vector3f(0.4f, -1f, 0.2f).normalizeLocal(),
+                        ColorRGBA.Blue);
+                root.addLight(other);
+                graph.setTechnique(RenderSlots.LIGHTING, new ForwardLighting());
+            }, steps);
+            for (int i = 0; i < names.size(); i++) {
+                HdrRenderer.Frame without = frames.get(i * 2);
+                HdrRenderer.Frame with = frames.get(i * 2 + 1);
+                if (!slang && i % 2 == 0) {
+                    with.save("sun-shadows-" + names.get(i).replace(' ', '-'), 1f);
+                }
+                // The part of the red light that is left, on the ground.
+                float[] light = new float[WIDTH * HEIGHT * 2 / 3];
+                double blueChange = 0;
+                double difference = 0;
+                double largest = 0;
+                for (int k = 0; k < light.length; k++) {
+                    assertTrue(without.rgba[k * 4] > 0.01f, names.get(i) + " is dark");
+                    light[k] = with.rgba[k * 4] / without.rgba[k * 4];
+                    double blue = without.rgba[k * 4 + 2] - without.rgba[k * 4];
+                    blueChange = Math.max(blueChange,
+                            Math.abs(blue - with.rgba[k * 4 + 2] + with.rgba[k * 4]) / blue);
+                    if (expected != null) {
+                        difference += Math.abs(light[k] - expected[k]) / light.length;
+                        largest = Math.max(largest, Math.abs(light[k] - expected[k]));
+                    }
+                }
+                if (expected == null) {
+                    expected = light;
+                }
+                System.out.printf("measure %s: difference %.6f, largest %.4f, other light %.4f%n",
+                        names.get(i), difference, largest, blueChange);
+                assertTrue(difference < 0.0005, names.get(i) + " has other shadows: " + difference);
+                // Casters that are drawn by other shaders can cover single other texels.
+                assertTrue(largest < 0.2, names.get(i) + " has other shadows: " + largest);
+                assertTrue(blueChange < 0.01, names.get(i) + " has shadows of the other light");
+            }
+        }
+    }
+
+    private Material createGroundMaterial(SimpleApplication app, String def) {
+        String previous = matDef;
+        matDef = def;
+        try {
+            if (!def.contains("Terrain")) {
+                return createMaterial(app, ColorRGBA.White);
+            }
+        } finally {
+            matDef = previous;
+        }
+        Material material = new Material(app.getAssetManager(), def);
+        if (def.contains("PBR")) {
+            material.setTexture("AlphaMap", createTexture(ColorRGBA.Red));
+            material.setFloat("Roughness_0", 1f);
+            material.setFloat("Metallic_0", 0f);
+        }
+        if (def.contains("Advanced")) {
+            TextureArray array = new TextureArray(List.of(createTexture(ColorRGBA.White).getImage()));
+            material.setTexture("AlbedoTextureArray", array);
+            material.setInt("AlbedoMap_0", 0);
+            material.setFloat("AlbedoMap_0_scale", 1f);
+        } else if (def.contains("PBR")) {
+            material.setTexture("AlbedoMap_0", createTexture(ColorRGBA.White));
+            material.setFloat("AlbedoMap_0_scale", 1f);
+        }
+        return material;
+    }
+
+    private static Texture createTexture(ColorRGBA color) {
+        ByteBuffer data = BufferUtils.createByteBuffer(4 * 4 * 4);
+        for (int i = 0; i < 16; i++) {
+            data.putInt(color.asIntRGBA());
+        }
+        data.flip();
+        return new Texture2D(new Image(Image.Format.RGBA8, 4, 4, data, ColorSpace.Linear));
     }
 }
