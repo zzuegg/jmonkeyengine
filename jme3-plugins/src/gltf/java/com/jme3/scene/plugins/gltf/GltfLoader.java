@@ -64,6 +64,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
@@ -106,8 +107,10 @@ import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.VertexBuffer.Usage;
 import com.jme3.scene.control.CameraControl;
 import com.jme3.scene.mesh.MorphTarget;
+import com.jme3.texture.Image;
 import com.jme3.texture.Texture;
 import com.jme3.texture.Texture2D;
+import com.jme3.texture.image.ColorSpace;
 import com.jme3.util.BufferInputStream;
 import com.jme3.util.BufferUtils;
 import com.jme3.util.IntMap;
@@ -123,6 +126,10 @@ public class GltfLoader implements AssetLoader {
 
     // Data cache for already parsed JME objects
     private final Map<String, Object[]> dataCache = new HashMap<>();
+    // The color space of the first use of each image, and copies for uses with the other color space
+    private final Map<Image, ColorSpace> imageColorSpaces = new IdentityHashMap<>();
+    private final Map<Image, Image> convertedImages = new IdentityHashMap<>();
+    private final Map<Texture2D, Texture2D> convertedTextures = new IdentityHashMap<>();
     private JsonArray scenes;
     private JsonArray nodes;
     private JsonArray meshes;
@@ -244,6 +251,9 @@ public class GltfLoader implements AssetLoader {
         } finally {
             stream.close();
             dataCache.clear();
+            imageColorSpaces.clear();
+            convertedImages.clear();
+            convertedTextures.clear();
             skinBuffers.clear();
             skinnedSpatials.clear();
             info = null;
@@ -839,26 +849,26 @@ public class GltfLoader implements AssetLoader {
         JsonObject pbrMetallicRoughnessJson = materialJson.getAsJsonObject("pbrMetallicRoughness");
         if (pbrMetallicRoughnessJson != null) {
             gltfMaterialData.setGltfParam(BASE_COLOR_PARAM, getAsColor(pbrMetallicRoughnessJson, "baseColorFactor"));
-            gltfMaterialData.setGltfParam(BASE_COLOR_TEXTURE_PARAM, getAsTexture2D(pbrMetallicRoughnessJson, "baseColorTexture"));
+            gltfMaterialData.setGltfParam(BASE_COLOR_TEXTURE_PARAM, readTexture(pbrMetallicRoughnessJson.getAsJsonObject("baseColorTexture"), ColorSpace.sRGB));
             gltfMaterialData.setGltfParam(METALLIC_FACTOR_PARAM, getAsFloat(pbrMetallicRoughnessJson, "metallicFactor"));
             gltfMaterialData.setGltfParam(ROUGHNESS_FACTOR_PARAM, getAsFloat(pbrMetallicRoughnessJson, "roughnessFactor"));
-            gltfMaterialData.setGltfParam(METALLIC_ROUGHNESS_TEXTURE_PARAM, getAsTexture2D(pbrMetallicRoughnessJson, "metallicRoughnessTexture"));
+            gltfMaterialData.setGltfParam(METALLIC_ROUGHNESS_TEXTURE_PARAM, readTexture(pbrMetallicRoughnessJson.getAsJsonObject("metallicRoughnessTexture"), ColorSpace.Linear));
         }
 
         JsonObject normalTextureJson = materialJson.getAsJsonObject("normalTexture");
         if (normalTextureJson != null) {
-            gltfMaterialData.setGltfParam(NORMAL_TEXTURE_PARAM, readTexture(normalTextureJson));
+            gltfMaterialData.setGltfParam(NORMAL_TEXTURE_PARAM, readTexture(normalTextureJson, ColorSpace.Linear));
             gltfMaterialData.setGltfParam(NORMAL_SCALE_PARAM, getAsFloat(normalTextureJson, "scale"));
             useNormalsFlag = true;
         }
 
         JsonObject occlusionTextureJson = materialJson.getAsJsonObject("occlusionTexture");
         if (occlusionTextureJson != null) {
-            gltfMaterialData.setGltfParam(OCCLUSION_TEXTURE_PARAM, readTexture(occlusionTextureJson));
+            gltfMaterialData.setGltfParam(OCCLUSION_TEXTURE_PARAM, readTexture(occlusionTextureJson, ColorSpace.Linear));
             gltfMaterialData.setGltfParam(OCCLUSION_TEXTURE_STRENGTH_PARAM, getAsFloat(occlusionTextureJson, "strength"));
         }
 
-        gltfMaterialData.setGltfParam(EMISSIVE_TEXTURE_PARAM, getAsTexture2D(materialJson, "emissiveTexture"));
+        gltfMaterialData.setGltfParam(EMISSIVE_TEXTURE_PARAM, readTexture(materialJson.getAsJsonObject("emissiveTexture"), ColorSpace.sRGB));
         gltfMaterialData.setGltfParam(EMISSIVE_COLOR_PARAM, getAsColor(materialJson, "emissiveFactor"));
 
         String alphaMode = getAsString(materialJson, "alphaMode");
@@ -1005,6 +1015,37 @@ public class GltfLoader implements AssetLoader {
             cam = customContentManager.readExtensionAndExtras("camera", camObj, cam);
             addToCache("cameras", i, cam, cameras.size());
         }
+    }
+
+    /**
+     * Reads a texture that contains colors (sRGB) or other data (linear). If the file uses the same image for both,
+     * the second use gets a copy, because an image can only have one color space.
+     */
+    Texture2D readTexture(JsonObject textureInfo, ColorSpace colorSpace) throws IOException {
+        Texture2D texture = readTexture(textureInfo);
+        if (texture == null || texture.getImage() == null) {
+            return texture;
+        }
+        Image image = texture.getImage();
+        ColorSpace firstColorSpace = imageColorSpaces.putIfAbsent(image, colorSpace);
+        if (firstColorSpace == null) {
+            if (colorSpace == ColorSpace.Linear) {
+                image.setColorSpace(colorSpace);
+            }
+            return texture;
+        }
+        if (firstColorSpace == colorSpace) {
+            return texture;
+        }
+        Texture2D copy = convertedTextures.get(texture);
+        if (copy == null) {
+            Image imageCopy = convertedImages.computeIfAbsent(image, Image::clone);
+            imageCopy.setColorSpace(colorSpace);
+            copy = (Texture2D) texture.clone();
+            copy.setImage(imageCopy);
+            convertedTextures.put(texture, copy);
+        }
+        return copy;
     }
 
     protected Texture2D getAsTexture2D(JsonObject jsonObject, String textureName) throws IOException {
