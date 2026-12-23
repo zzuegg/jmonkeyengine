@@ -17,8 +17,9 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * The characters that the games share, read from Models/Monkey/cast.json. All of them have the same joints and the same
- * clips; Idle and Victory are different for each.
+ * The characters that the games share, read from Models/Monkey/cast.json, and the creatures that get in their way, from
+ * Models/Creatures/creatures.json. All characters have the same joints and the same clips; Idle and Victory are different
+ * for each. Every creature has its own clips, but always Idle, Hurt and Beaten.
  */
 public final class Cast {
     private Cast() {
@@ -31,9 +32,23 @@ public final class Cast {
      * @return the characters by name, in the order of the list
      */
     public static Map<String, Member> load(AssetManager assetManager) {
-        AssetInfo info = assetManager.locateAsset(new AssetKey<>("Models/Monkey/cast.json"));
+        return load(assetManager, "Models/Monkey/cast.json");
+    }
+
+    /**
+     * Reads the list of creatures.
+     *
+     * @param assetManager loads the list
+     * @return the creatures by name, for example EmberImp
+     */
+    public static Map<String, Member> loadCreatures(AssetManager assetManager) {
+        return load(assetManager, "Models/Creatures/creatures.json");
+    }
+
+    private static Map<String, Member> load(AssetManager assetManager, String file) {
+        AssetInfo info = assetManager.locateAsset(new AssetKey<>(file));
         if (info == null) {
-            throw new AssetNotFoundException("Models/Monkey/cast.json");
+            throw new AssetNotFoundException(file);
         }
         try (Reader in = new InputStreamReader(info.openStream(), StandardCharsets.UTF_8)) {
             Map<String, Member> members = new LinkedHashMap<>();
@@ -50,7 +65,7 @@ public final class Cast {
         Member[] cast = {};
     }
 
-    /** One character. */
+    /** One character or creature. */
     public static final class Member {
         private String name;
         private String title;

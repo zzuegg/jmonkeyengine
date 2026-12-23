@@ -1,0 +1,26 @@
+{
+  "cast": [
+    {
+      "name": "EmberImp",
+      "title": "Ember imp",
+      "model": "Models/Creatures/Imp/EmberImp.gltf",
+      "height": 0.991,
+      "radius": 0.27,
+      "kartScale": 1,
+      "vineDistance": 0,
+      "color": "#ffffff",
+      "clipSpeed": 1
+    },
+    {
+      "name": "FrostImp",
+      "title": "Frost imp",
+      "model": "Models/Creatures/Imp/FrostImp.gltf",
+      "height": 0.93,
+      "radius": 0.27,
+      "kartScale": 1,
+      "vineDistance": 0,
+      "color": "#ffffff",
+      "clipSpeed": 1
+    }
+  ]
+}
