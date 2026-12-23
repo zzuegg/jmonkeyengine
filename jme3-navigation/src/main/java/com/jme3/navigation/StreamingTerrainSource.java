@@ -161,6 +161,15 @@ final class StreamingTerrainSource implements NavMeshSource {
         return Math.floorDiv(sample == last ? sample - 1 : sample, tileSize);
     }
 
+    /**
+     * Forgets the heights, so that they are read again.
+     */
+    void clearCache() {
+        synchronized (cache) {
+            cache.clear();
+        }
+    }
+
     private float[] getTile(int x, int z) throws IOException {
         long key = (long) x << 32 | z & 0xffffffffL;
         CompletableFuture<float[]> tile;

@@ -160,12 +160,14 @@ public class NavMeshBuilder {
         Vector3f max = bounds.getMax(null);
         int minX = (int) Math.floor(min.x / size);
         int minZ = (int) Math.floor(min.z / size);
-        int width = (int) Math.floor(max.x / size) - minX + 1;
-        int depth = (int) Math.floor(max.z / size) - minZ + 1;
-        if ((long) width * depth > 1 << 22) {
+        double columns = Math.floor(max.x / size) - Math.floor(min.x / size) + 1.0;
+        double rows = Math.floor(max.z / size) - Math.floor(min.z / size) + 1.0;
+        if (!(columns * rows + links.size() <= 1 << 22)) {
             throw new IllegalStateException("The world is too large for the size of the tiles: "
-                    + width + " x " + depth + " tiles");
+                    + columns + " x " + rows + " tiles");
         }
+        int width = (int) columns;
+        int depth = (int) rows;
 
         NavMeshSettings meshSettings = settings.clone();
         meshSettings.setMaxTiles(Math.max(settings.getMaxTiles(), width * depth + links.size()));
@@ -177,14 +179,23 @@ public class NavMeshBuilder {
         int[] order = IntStream.range(0, tiles.length).boxed()
                 .sorted(Comparator.comparingLong(i -> interleave(i % width) | interleave(i / width) << 1))
                 .mapToInt(Integer::intValue).toArray();
-        IntStream.range(0, tiles.length).parallel().forEach(n -> {
-            int i = order[n];
-            try {
-                tiles[i] = builder.build(minX + i % width, minZ + i / width, sources, volumes);
-            } catch (IOException exception) {
-                throw new UncheckedIOException(exception);
+        try {
+            IntStream.range(0, tiles.length).parallel().forEach(n -> {
+                int i = order[n];
+                try {
+                    tiles[i] = builder.build(minX + i % width, minZ + i / width, sources, volumes);
+                } catch (IOException exception) {
+                    throw new UncheckedIOException(exception);
+                }
+            });
+        } finally {
+            // The terrain may be edited before the next build
+            for (NavMeshSource source : sources) {
+                if (source instanceof SceneSource) {
+                    ((SceneSource) source).clearCache();
+                }
             }
-        });
+        }
         navMesh.setTiles(tiles);
         for (NavLink link : links) {
             navMesh.addLink(link);

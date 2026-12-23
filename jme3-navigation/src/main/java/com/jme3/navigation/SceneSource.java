@@ -72,7 +72,7 @@ final class SceneSource implements NavMeshSource {
     private static final String TERRAIN_PATCHES = "Terrain patches";
 
     private final List<Item> items = new ArrayList<>();
-    private final List<NavMeshSource> terrains = new ArrayList<>();
+    private final List<StreamingTerrainSource> terrains = new ArrayList<>();
     private final BoundingBox bounds;
 
     /**
@@ -163,6 +163,15 @@ final class SceneSource implements NavMeshSource {
     @Override
     public BoundingBox getBounds() {
         return bounds;
+    }
+
+    /**
+     * Forgets the heights of streamed terrains, so that they are read again.
+     */
+    void clearCache() {
+        for (StreamingTerrainSource terrain : terrains) {
+            terrain.clearCache();
+        }
     }
 
     @Override

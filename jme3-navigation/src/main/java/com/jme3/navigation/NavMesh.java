@@ -42,6 +42,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -67,6 +68,7 @@ import org.recast4j.detour.QueryFilter;
 import org.recast4j.detour.RaycastHit;
 import org.recast4j.detour.Result;
 import org.recast4j.detour.StraightPathItem;
+import org.recast4j.detour.Tupple2;
 import org.recast4j.detour.io.MeshDataReader;
 import org.recast4j.detour.io.MeshDataWriter;
 
@@ -174,6 +176,8 @@ public class NavMesh implements Savable {
     private final Map<Integer, LinkEntry> links = new LinkedHashMap<>();
     private final Map<NavLink, LinkEntry> entries = new IdentityHashMap<>();
     private final Map<MeshData, TileSurface> surfaces = new IdentityHashMap<>();
+    /** Places in the lists of Detour's links that can be used again. */
+    private final Map<MeshTile, ArrayDeque<Integer>> freeLinks = new IdentityHashMap<>();
     private org.recast4j.detour.NavMesh mesh;
     private int nextLinkId = 1;
     private volatile int version;
@@ -287,20 +291,23 @@ public class NavMesh implements Savable {
      *     navigation mesh
      */
     public NavPath findPath(Vector3f start, Vector3f goal, NavFilter filter) {
-        return read(query -> findPath(query, start, goal, detourFilter(filter)));
+        return read(query -> findPath(query, start, goal, detourFilter(filter),
+                filter == null || filter.isUniform()));
     }
 
-    private NavPath findPath(NavMeshQuery query, Vector3f start, Vector3f goal, QueryFilter filter) {
+    private NavPath findPath(NavMeshQuery query, Vector3f start, Vector3f goal, QueryFilter filter,
+            boolean anyAngle) {
         float distance = getSearchDistance();
         FindNearestPolyResult from = findNearest(query, start, distance, filter);
         FindNearestPolyResult to = findNearest(query, goal, distance, filter);
         if (from == null || to == null) {
             return null;
         }
-        // Any angle: looks for shortcuts between polygons, which avoids some detours.
+        // Any angle: looks for shortcuts between polygons, which avoids some detours. It takes
+        // every shortcut, even through areas with a high cost, so it needs equal costs.
         Result<List<Long>> found = query.findPath(from.getNearestRef(), to.getNearestRef(),
                 from.getNearestPos(), to.getNearestPos(), filter,
-                NavMeshQuery.DT_FINDPATH_ANY_ANGLE, Float.MAX_VALUE);
+                anyAngle ? NavMeshQuery.DT_FINDPATH_ANY_ANGLE : 0, Float.MAX_VALUE);
         if (found.failed() || found.result.isEmpty()) {
             return null;
         }
@@ -331,10 +338,30 @@ public class NavMesh implements Savable {
             NavLink link = null;
             if ((corner.getFlags() & NavMeshQuery.DT_STRAIGHTPATH_OFFMESH_CONNECTION) != 0) {
                 link = getLink(corner.getRef());
+            } else if (waypoints.isEmpty()) {
+                link = getLinkAtStart(polygons, corner.getPos());
             }
             waypoints.add(new NavPath.Waypoint(NavFilter.toVector(corner.getPos()), link));
         }
         return new NavPath(waypoints, complete);
+    }
+
+    /**
+     * Returns the link that a path begins with. Detour doesn't report it if the path starts exactly
+     * where the link does.
+     */
+    private NavLink getLinkAtStart(List<Long> polygons, float[] start) {
+        if (polygons.size() < 2 || !isLink(polygons.get(1))) {
+            return null;
+        }
+        Result<Tupple2<float[], float[]>> ends = mesh.getOffMeshConnectionPolyEndPoints(
+                polygons.get(0), polygons.get(1));
+        if (ends.failed()) {
+            return null;
+        }
+        float x = ends.result.first[0] - start[0];
+        float z = ends.result.first[2] - start[2];
+        return x * x + z * z < 1e-5f ? getLink(polygons.get(1)) : null;
     }
 
     /**
@@ -692,8 +719,10 @@ public class NavMesh implements Savable {
         write(() -> {
             replaceTile(x, z, data);
             for (LinkEntry entry : links.values()) {
-                if (entry.startRef == 0L && (isNear(entry, entry.link.getStart(), x, z)
-                        || isNear(entry, entry.link.getEnd(), x, z))) {
+                if (isNear(entry, entry.link.getStart(), x, z)
+                        || isNear(entry, entry.link.getEnd(), x, z)) {
+                    // Also if it is connected, because the new ground may be closer
+                    disconnect(entry);
                     connect(entry);
                 }
             }
@@ -717,6 +746,7 @@ public class NavMesh implements Savable {
                 }
             }
             surfaces.remove(tile.data);
+            freeLinks.remove(tile);
             mesh.removeTile(ref);
         }
         if (data != null) {
@@ -852,8 +882,14 @@ public class NavMesh implements Savable {
         link.ref = targetRef;
         link.edge = edge;
         link.next = tile.polyLinks[polygon];
-        tile.links.add(link);
-        tile.polyLinks[polygon] = tile.links.size() - 1;
+        ArrayDeque<Integer> free = freeLinks.get(tile);
+        int index = free == null || free.isEmpty() ? tile.links.size() : free.pop();
+        if (index == tile.links.size()) {
+            tile.links.add(link);
+        } else {
+            tile.links.set(index, link);
+        }
+        tile.polyLinks[polygon] = index;
     }
 
     private void removeDetourLink(MeshTile tile, long polygonRef, long targetRef) {
@@ -867,6 +903,7 @@ public class NavMesh implements Savable {
                 } else {
                     tile.links.get(previous).next = link.next;
                 }
+                freeLinks.computeIfAbsent(tile, key -> new ArrayDeque<>()).push(i);
                 return;
             }
             previous = i;

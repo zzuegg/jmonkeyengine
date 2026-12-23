@@ -35,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -44,6 +45,7 @@ import com.jme3.export.binary.BinaryExporter;
 import com.jme3.material.Material;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
+import com.jme3.math.Vector2f;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.queue.RenderQueue;
@@ -59,6 +61,8 @@ import com.jme3.terrain.geomipmap.TerrainQuad;
 import com.jme3.terrain.streaming.HeightMapTileSource;
 import com.jme3.terrain.streaming.NoiseTileSource;
 import com.jme3.terrain.streaming.StreamingTerrain;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -606,6 +610,11 @@ public class NavMeshTest {
         }
     }
 
+    private static int countDetourLinks(NavMesh navMesh) {
+        return IntStream.range(0, navMesh.getDetourMesh().getMaxTiles())
+                .map(i -> navMesh.getDetourMesh().getTile(i).links.size()).sum();
+    }
+
     @Test
     public void testLinksAnywhere() {
         Node scene = new Node();
@@ -629,6 +638,14 @@ public class NavMeshTest {
             assertFalse(navMesh.findPath(start, goal).isComplete());
         }
         assertTrue(navMesh.getLinks().isEmpty());
+        NavLink door = new NavLink("door", new Vector3f(), new Vector3f(0f, 0f, 25f));
+        navMesh.addLink(door);
+        int count = countDetourLinks(navMesh);
+        for (int i = 0; i < 100; ++i) {
+            navMesh.removeLink(door);
+            navMesh.addLink(door);
+        }
+        assertEquals(count, countDetourLinks(navMesh));
     }
 
     @Test
@@ -719,5 +736,93 @@ public class NavMeshTest {
         builder.build(new BoundingBox(new Vector3f(0f, 0f, 0f), 500f, 1f, 150f));
         assertTrue(loads.get() < different.size() * 1.2f,
                 loads + " loads of " + different.size() + " tiles");
+    }
+
+    @Test
+    public void testPathFromTheEntranceOfALink() {
+        NavLink link = new NavLink("jump", new Vector3f(-0.6f, 0f, 0f), new Vector3f(2.6f, 0f, 0f));
+        NavMeshBuilder builder = new NavMeshBuilder(new NavMeshSettings());
+        builder.addScene(platforms(2f));
+        builder.addLink(link);
+        NavMesh navMesh = builder.build();
+        for (float z : new float[] {0f, 2f}) { // 0: everything in one line
+            NavPath there = navMesh.findPath(link.getStart(), new Vector3f(10f, 0f, z));
+            assertSame(link, there.getWaypoints().get(0).getLink());
+            assertClose(link.getEnd(), there.getPositions().get(1), 0.1f);
+            assertNull(there.getWaypoints().get(1).getLink());
+            NavPath back = navMesh.findPath(link.getEnd(), new Vector3f(-8f, 0f, z));
+            assertSame(link, back.getWaypoints().get(0).getLink());
+            assertClose(link.getStart(), back.getPositions().get(1), 0.1f);
+        }
+    }
+
+    @Test
+    public void testCheapLinkAcrossMud() {
+        Node scene = floor();
+        Geometry mud = box(-20f, -0.1f, -3f, 20f, 0.01f, 3f);
+        NavArea.set(mud, MUD);
+        scene.attachChild(mud);
+        NavLink bridge = new NavLink("bridge", new Vector3f(0f, 0f, -4f), new Vector3f(0f, 0f, 4f));
+        NavMeshBuilder builder = new NavMeshBuilder(new NavMeshSettings());
+        builder.addScene(scene);
+        builder.addLink(bridge);
+        NavFilter filter = new NavFilter();
+        filter.setCost(MUD, 10f);
+        NavPath path = builder.build().findPath(new Vector3f(1f, 0f, -8f),
+                new Vector3f(1f, 0f, 8f), filter);
+        assertTrue(path.getWaypoints().stream().anyMatch(corner -> corner.getLink() == bridge),
+                path.toString());
+    }
+
+    @Test
+    public void testLinkReturnsToItsPlatform() throws Exception {
+        Node scene = new Node();
+        scene.attachChild(box(0f, 0f, 0f, 10f, 1.5f, 10f));
+        scene.attachChild(box(-10f, -1f, 0f, 0f, 0f, 10f));
+        NavLink ladder = new NavLink("ladder", new Vector3f(-1f, 0f, 5f),
+                new Vector3f(0.5f, 1.5f, 5f));
+        NavMeshBuilder builder = new NavMeshBuilder(new NavMeshSettings());
+        builder.addScene(scene);
+        builder.addLink(ladder);
+        NavMesh navMesh = builder.build();
+        Vector3f start = new Vector3f(-8f, 0f, 5f);
+        Vector3f goal = new Vector3f(8f, 1.5f, 5f);
+        assertTrue(navMesh.findPath(start, goal).isComplete());
+        TileBuilder tiles = new TileBuilder(navMesh.getSettings());
+        for (int i = 0; i < 3; ++i) {
+            navMesh.setTile(0, 0, null);
+            navMesh.setTile(0, 0, tiles.build(0, 0, List.of(new SceneSource(scene)), List.of()));
+            assertTrue(navMesh.findPath(start, goal).isComplete());
+        }
+    }
+
+    @Test
+    public void testTerrainEditedBetweenBuilds() {
+        StreamingTerrain terrain = new StreamingTerrain("Endless",
+                new NoiseTileSource(64, 4, 1, 100f, 0f));
+        NavMeshBuilder builder = new NavMeshBuilder(new NavMeshSettings(1f, 2f));
+        builder.addScene(terrain);
+        BoundingBox part = new BoundingBox(new Vector3f(0f, 0f, 0f), 20f, 1f, 20f);
+        float before = builder.build(part).findNearest(Vector3f.ZERO, 1000f).y;
+        List<Vector2f> samples = new ArrayList<>();
+        for (int x = -60; x <= 60; ++x) {
+            for (int z = -60; z <= 60; ++z) {
+                samples.add(new Vector2f(x, z));
+            }
+        }
+        terrain.adjustHeight(samples, Collections.nCopies(samples.size(), 7f));
+        assertTrue(builder.build(part).findNearest(new Vector3f(0f, before + 7f, 0f), 1000f).y
+                > before + 3f);
+    }
+
+    @Test
+    public void testInfiniteBounds() {
+        NavMeshBuilder builder = new NavMeshBuilder(new NavMeshSettings());
+        builder.addScene(floor());
+        float infinite = Float.POSITIVE_INFINITY;
+        assertThrows(IllegalStateException.class, () -> builder.build(
+                new BoundingBox(new Vector3f(), infinite, infinite, infinite)));
+        assertThrows(IllegalStateException.class, () -> builder.build(
+                new BoundingBox(new Vector3f(), 1e12f, 1f, 1e12f)));
     }
 }

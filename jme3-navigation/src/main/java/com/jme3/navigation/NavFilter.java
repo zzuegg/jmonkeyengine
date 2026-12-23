@@ -116,6 +116,22 @@ public class NavFilter implements Cloneable {
         return copy;
     }
 
+    /**
+     * Returns whether all areas that may be entered have the same cost.
+     */
+    boolean isUniform() {
+        float cost = -1f;
+        for (int area = 0; area < costs.length; ++area) {
+            if (allowed[area]) {
+                if (cost >= 0f && costs[area] != cost) {
+                    return false;
+                }
+                cost = costs[area];
+            }
+        }
+        return true;
+    }
+
     QueryFilter getDetourFilter() {
         return detourFilter;
     }
