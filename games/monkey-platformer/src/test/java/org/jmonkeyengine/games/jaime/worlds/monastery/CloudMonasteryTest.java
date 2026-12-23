@@ -1,6 +1,7 @@
 package org.jmonkeyengine.games.jaime.worlds.monastery;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.bounding.BoundingBox;
@@ -93,6 +94,8 @@ class CloudMonasteryTest {
         Set<String> lanterns = new TreeSet<>();
         level.getMarkers().stream().filter(m -> m.kind().equals("lantern")).forEach(m -> lanterns.add(m.text("id", "")));
         assertEquals(9, lanterns.size(), lanterns::toString);
+        level.getMarkers().stream().filter(m -> m.kind().equals("lantern"))
+                .forEach(m -> assertFalse(m.text("name", "").isEmpty(), () -> m.text("id", "") + " has no name"));
         assertEquals(5, level.getMarkers().stream().filter(m -> m.kind().equals("chime")).count());
         long mangoes = level.getMarkers().stream().filter(m -> m.kind().equals("mango")).count();
         assertTrue(mangoes >= 110, () -> "only " + mangoes + " mangoes");

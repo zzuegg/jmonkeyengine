@@ -160,7 +160,8 @@ class Level:
         self.g.node(name or kind, pos=place(x, y, z), rot=turn, extras={"kind": kind, **extras})
 
     def lantern(self, id, title, at, group=None):
-        self.marker("lantern", *at, id=id, name=title, **({} if group is None else {"group": group}))
+        self.marker("lantern", *at, id=id, **({} if group is None else {"group": group}))
+        self.g.nodes[-1]["extras"]["name"] = title              # the marker's own "name" is that of the node
 
     def prop(self, asset, x, y, z, turn=0.0, scale=1.0, clear=0.0, **extras):
         if clear:
@@ -421,7 +422,7 @@ def ferry(level):
     level.g.node("sleeper", level.g.mesh("sleeper", [(M + "Island", body)]), pos=place(*node_at),
                  extras={"kind": "sleeper", "group": "sleeper", "rise": 13.0, "radius": 15.0, "turns": 1.75, "collide": False})
     parent = len(level.g.nodes) - 1
-    for asset, dx, dz, turn, scale in (("Monastery/BlossomTree", 3.6, 2.6, 0.6, 0.72), ("Monastery/StoneLantern", -2.7, -1.6, 0.3, 0.9), ("Monastery/StoneLantern", -2.7, 1.9, 0.0, 0.9)):
+    for asset, dx, dz, turn, scale in (("Monastery/BlossomTree", 3.5, -3.1, 0.6, 0.55), ("Monastery/StoneLantern", -2.7, -1.6, 0.3, 0.9), ("Monastery/StoneLantern", -2.7, 1.9, 0.0, 0.9)):
         level.g.node("tree", pos=place(dx, -0.02, dz), rot=turn, scale=scale, extras={"asset": f"Models/{asset}.gltf", "moves": True}, parent=parent)
     level.lantern("sleeper", "The Island That Overslept", s(-4, 1.4, 186), "sleeper")
     level.air([(s(-4, 0, 186)[0] + 11 * np.cos(a), s(-4, 6, 186)[1], s(-4, 0, 186)[2] + 11 * np.sin(a)) for a in np.arange(10) * np.pi / 5 + 0.3])
