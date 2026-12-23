@@ -119,12 +119,13 @@ public final class ChaseView {
         setFieldOfView(FIELD_OF_VIEW + 11f * widening);
     }
 
-    /** @param angle from the bottom to the top of a usual screen. A very wide part of a screen shows less of that. */
+    /** @param angle from the bottom to the top of a usual screen. A very wide part of one shows less of that. */
     private void setFieldOfView(float angle) {
         float aspect = camera.getWidth() * (camera.getViewPortRight() - camera.getViewPortLeft())
                 / (camera.getHeight() * (camera.getViewPortTop() - camera.getViewPortBottom()));
         float half = FastMath.tan(0.5f * angle * FastMath.DEG_TO_RAD);
-        if (aspect > WIDE) {
+        boolean isPart = camera.getViewPortTop() - camera.getViewPortBottom() < 1f;
+        if (isPart && aspect > WIDE) {
             half *= FastMath.sqrt(WIDE / aspect);
         }
         camera.setFrustumPerspective(2f * FastMath.atan(half) * FastMath.RAD_TO_DEG, aspect, camera.getFrustumNear(),

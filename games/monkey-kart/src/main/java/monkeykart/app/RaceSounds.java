@@ -5,6 +5,7 @@ import com.jme3.audio.AudioData.DataType;
 import com.jme3.audio.AudioNode;
 import com.jme3.audio.Listener;
 import com.jme3.math.FastMath;
+import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Node;
 import java.util.ArrayList;
@@ -50,6 +51,11 @@ final class RaceSounds {
         this.race = race;
         this.players = players;
         this.listener = listener;
+        if (players.size() > 1) {
+            // Stays here, because no camera is more important than the others.
+            listener.setLocation(Vector3f.ZERO);
+            listener.setRotation(Quaternion.IDENTITY);
+        }
         for (Kart kart : race.karts()) {
             AudioNode engine = loop("Engine", !players.contains(kart));
             engine.setVolume(0f);
@@ -285,7 +291,7 @@ final class RaceSounds {
     }
 
     private boolean isOurs(Kart kart) {
-        return Heist.isTogether(kart, players.get(0));
+        return anyone(player -> Heist.isTogether(kart, player));
     }
 
     private static String soundOf(Ability ability) {

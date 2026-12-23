@@ -175,8 +175,8 @@ final class TrackScene {
         root.attachChild(node);
         for (Screen screen : screens.subList(1, screens.size())) {
             screen.port = app.getRenderManager().createMainView("Player", screen.camera);
-            // The first one has cleared the whole window.
-            screen.port.setClearFlags(false, true, false);
+            // Only clears its own part.
+            screen.port.setClearFlags(true, true, false);
             screen.port.attachScene(root);
         }
         connect();

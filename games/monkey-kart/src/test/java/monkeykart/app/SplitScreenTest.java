@@ -1,8 +1,8 @@
 package monkeykart.app;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.input.AbstractJoystick;
@@ -104,16 +104,22 @@ class SplitScreenTest {
         party.onConnected(new Pad(input, 4));
         Party.Member member = party.all().get(2);
         party.join(member, Driver.JAIME);
-        assertNull(party.missing());
+        assertTrue(party.missing().isEmpty());
         party.onDisconnected(pad);
-        assertSame(member, party.missing());
+        assertEquals(List.of(member), party.missing());
         party.onConnected(new Pad(input, 7));
-        assertNull(party.missing());
+        assertTrue(party.missing().isEmpty());
         assertEquals(4, party.all().size());
+        party.onDisconnected(new Pad(input, 7));
+        assertTrue(party.dropMissing());
+        assertTrue(party.members().isEmpty());
+        assertEquals(3, party.all().size());
+        assertTrue(party.needsKeyOf(KartAction.ITEM));
+        assertFalse(party.needsKeyOf(KartAction.PAUSE));
         // Whoever does not play is not missed.
         party.onDisconnected(new Pad(input, 4));
-        assertEquals(3, party.all().size());
-        assertNull(party.missing());
+        assertEquals(2, party.all().size());
+        assertTrue(party.missing().isEmpty());
         party.dispose();
     }
 

@@ -53,7 +53,6 @@ public final class RaceState extends BaseAppState {
     /** The trial to beat, or null. */
     private Records.Trial best;
     private GhostView ghost;
-    private boolean lapOffered;
     private boolean saved;
     private boolean newRecord;
 
@@ -64,6 +63,7 @@ public final class RaceState extends BaseAppState {
         final RaceDisplay display;
         /** Null when the computer drives everyone. */
         final PlayerInput input;
+        boolean isLapOffered;
 
         Seat(Kart kart, ChaseView chase, RaceDisplay display, PlayerInput input) {
             this.kart = kart;
@@ -250,11 +250,13 @@ public final class RaceState extends BaseAppState {
             }
         }
         race.clearEvents();
-        if (!lapOffered && players().stream().allMatch(kart -> kart.finished)) {
-            lapOffered = true;
-            if (race.heist() == null && race.meddler() == null) {
-                players().forEach(kart -> records.offerLap(setup.track, race.track(), kart.bestLap));
-                records.save();
+        for (Seat seat : seats) {
+            if (seat.kart.finished && !seat.isLapOffered) {
+                seat.isLapOffered = true;
+                if (race.heist() == null && race.meddler() == null) {
+                    records.offerLap(setup.track, race.track(), seat.kart.bestLap);
+                    records.save();
+                }
             }
         }
         if (recording != null) {
@@ -276,9 +278,11 @@ public final class RaceState extends BaseAppState {
         scene.view().setWet(view.wetness());
         if (sounds != null) {
             sounds.update(tpf);
-            Camera camera = getApplication().getCamera();
-            getApplication().getListener().setLocation(camera.getLocation());
-            getApplication().getListener().setRotation(camera.getRotation());
+            if (seats.size() == 1) {
+                Camera camera = getApplication().getCamera();
+                getApplication().getListener().setLocation(camera.getLocation());
+                getApplication().getListener().setRotation(camera.getRotation());
+            }
         }
     }
 

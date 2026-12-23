@@ -164,23 +164,46 @@ final class Party implements JoystickConnectionListener {
         return controls;
     }
 
-    /** @return a player whose gamepad is gone, or null */
-    Member missing() {
-        for (Member member : members) {
-            if (member.isMissing) {
-                return member;
+    /** @return the players whose gamepads are gone */
+    List<Member> missing() {
+        List<Member> missing = new ArrayList<>(members);
+        missing.removeIf(member -> !member.isMissing);
+        return missing;
+    }
+
+    /** Forgets the players whose gamepads are gone. @return whether there were any */
+    boolean dropMissing() {
+        List<Member> missing = missing();
+        missing.forEach(member -> {
+            leave(member);
+            remove(member);
+        });
+        return !missing.isEmpty();
+    }
+
+    /** @return whether a half of the keyboard needs one of the keys for this */
+    boolean needsKeyOf(KartAction action) {
+        for (Press press : bindings.get(action, false)) {
+            if (all.stream().anyMatch(member -> !member.isGamepad() && member.controls.bindings().find(press) != null)) {
+                return true;
             }
         }
-        return null;
+        return false;
+    }
+
+    /** Lets go of everything that anybody holds. */
+    void clear() {
+        all.forEach(member -> member.controls.clear());
     }
 
     @Override
     public void onConnected(Joystick joystick) {
-        Member waiting = missing();
-        if (waiting == null) {
+        Member waiting;
+        if (missing().isEmpty()) {
             waiting = new Member(bindings, "Gamepad " + ++gamepads, joystick.getJoyId());
             add(waiting);
         } else {
+            waiting = missing().get(0);
             waiting.isMissing = false;
             waiting.number = joystick.getJoyId();
             waiting.controls.hearOnly(waiting.number);
@@ -192,6 +215,8 @@ final class Party implements JoystickConnectionListener {
     public void onDisconnected(Joystick joystick) {
         for (Member member : List.copyOf(all)) {
             if (member.isGamepad() && member.number == joystick.getJoyId() && !member.isMissing) {
+                // Otherwise the kart would go on with the gas that was held.
+                member.controls.onDisconnected(joystick);
                 if (members.contains(member)) {
                     member.isMissing = true;
                 } else {

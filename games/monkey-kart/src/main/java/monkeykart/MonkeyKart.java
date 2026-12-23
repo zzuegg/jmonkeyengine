@@ -221,6 +221,9 @@ public class MonkeyKart extends SimpleApplication implements ActionListener {
     public void loseFocus() {
         super.loseFocus();
         controls.clear();
+        if (menus != null) {
+            menus.releaseAll();
+        }
     }
 
     @Override

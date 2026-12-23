@@ -19,7 +19,9 @@ import com.jme3.ui.widget.Switch;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import monkeykart.MonkeyKart;
@@ -82,8 +84,10 @@ public final class Menus extends BaseAppState {
     private Party party;
     /** Fills the places of the players again, while they join, or null. */
     private Runnable joining;
-    /** Whether the race has been paused because a gamepad is gone. */
-    private boolean isMissed;
+    /** The players without a gamepad for whom the others do not wait. */
+    private final Set<Party.Member> given = new HashSet<>();
+    /** Whose gamepads are gone according to the pause menu, or null while that is not shown. */
+    private List<Party.Member> shownMissing;
 
     private final OnlineMenus online;
     private final PlayerControls<KartAction> controls;
@@ -229,11 +233,15 @@ public final class Menus extends BaseAppState {
         if (joining != null) {
             updateJoining();
         }
-        boolean isMissing = party != null && party.missing() != null;
-        if (isMissing && !isMissed && race != null && race.isInitialized() && !race.isPaused()) {
-            togglePause();
+        if (party != null) {
+            List<Party.Member> missing = party.missing();
+            given.retainAll(missing);
+            if (shownMissing != null && !shownMissing.equals(missing)) {
+                showPause();
+            } else if (!given.containsAll(missing) && race != null && race.isInitialized() && !race.isPaused()) {
+                togglePause();
+            }
         }
-        isMissed = isMissing;
         if (race != null && race.isInitialized()) {
             if (race.isDone() && resultLines == null && !inStandings) {
                 showResults();
@@ -280,6 +288,13 @@ public final class Menus extends BaseAppState {
         }
     }
 
+    /** Lets go of everything that several players hold. */
+    public void releaseAll() {
+        if (party != null) {
+            party.clear();
+        }
+    }
+
     /** @return whether every player has the own keys and buttons now, so that they must not move in the menu */
     public boolean isJoining() {
         return joining != null;
@@ -287,12 +302,17 @@ public final class Menus extends BaseAppState {
 
     /** Opens the menu with the player's own button, and closes it unless the menu uses that for a choice. */
     public void pause() {
-        if (race != null && (!race.isPaused() || KartAction.canEndPause(controls.bindings()))) {
+        // With several players the key may be one that somebody drives with.
+        boolean isTaken = party != null && party.needsKeyOf(KartAction.PAUSE);
+        if (race != null && !isTaken && (!race.isPaused() || KartAction.canEndPause(controls.bindings()))) {
             togglePause();
         }
     }
 
     private void resume() {
+        if (party != null) {
+            given.addAll(party.missing());
+        }
         close();
         // The options may have been open.
         records.save();
@@ -304,6 +324,7 @@ public final class Menus extends BaseAppState {
 
     private void close() {
         joining = null;
+        shownMissing = null;
         if (page != null) {
             ui.getInput().removeModal(page);
             ui.getInput().setFocus(null, false);
@@ -581,7 +602,7 @@ public final class Menus extends BaseAppState {
     }
 
     private void updateJoining() {
-        boolean isChanged = false;
+        boolean isChanged = party.dropMissing();
         boolean isLeaving = false;
         for (Party.Member member : List.copyOf(party.all())) {
             boolean gas = member.controls.take(KartAction.ACCELERATE);
@@ -592,7 +613,7 @@ public final class Menus extends BaseAppState {
                 if (gas) {
                     party.join(member, party.members().isEmpty() ? driver : Driver.values()[0]);
                     isChanged = true;
-                } else if (brake && member.isGamepad()) {
+                } else if (brake && member.isGamepad() && party.members().isEmpty()) {
                     isLeaving = true;
                 }
             } else if (brake) {
@@ -1029,6 +1050,7 @@ public final class Menus extends BaseAppState {
             }
             leaveRace();
             race = next.get();
+            given.clear();
             if (race == null) {
                 // It has ended already.
                 return;
@@ -1071,9 +1093,12 @@ public final class Menus extends BaseAppState {
         Button go = button("Continue", this::resume);
         go.addClass("primary");
         UiElement content = panel().add(label("Pause", "heading"));
-        if (party != null && party.missing() != null) {
-            content.add(label("The gamepad of " + firstName(party.missing().driver)
-                    + " is gone.\nPlug it in again, or another one.", "small"));
+        List<Party.Member> missing = party == null ? List.of() : party.missing();
+        for (Party.Member member : missing) {
+            content.add(label("The gamepad of " + firstName(member.driver) + " is gone.", "small"));
+        }
+        if (!missing.isEmpty()) {
+            content.add(label("Plug it in again, or another one.", "small"));
         }
         content.add(go);
         if (cup == null) {
@@ -1084,6 +1109,7 @@ public final class Menus extends BaseAppState {
                 button("Options", () -> showOptions(this::showPause)),
                 button(cup == null ? "Leave" : "Give up the cup", this::showTitleSoon));
         open(page("shade").add(content), this::resume, go);
+        shownMissing = missing;
     }
 
     private void showResults() {
