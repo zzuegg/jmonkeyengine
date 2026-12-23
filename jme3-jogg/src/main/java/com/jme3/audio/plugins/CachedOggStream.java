@@ -32,10 +32,12 @@
 package com.jme3.audio.plugins;
 
 import com.jme3.util.IntMap;
+import de.jarnbjo.ogg.EndOfOggStreamException;
 import de.jarnbjo.ogg.LogicalOggStream;
 import de.jarnbjo.ogg.LogicalOggStreamImpl;
 import de.jarnbjo.ogg.OggPage;
 import de.jarnbjo.ogg.PhysicalOggStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Collection;
@@ -69,7 +71,11 @@ public class CachedOggStream implements PhysicalOggStream {
         // Read all OGG pages in file
         long time = System.nanoTime();
         while (!eos){
-            readOggNextPage();
+            try {
+                readOggNextPage();
+            } catch (EndOfOggStreamException ex) {
+                endTruncatedStream();
+            }
         }
         long dt = System.nanoTime() - time;
         Logger.getLogger(CachedOggStream.class.getName()).log(Level.FINE, "Took {0} ms to load OGG", dt/1000000);
@@ -120,6 +126,26 @@ public class CachedOggStream implements PhysicalOggStream {
         return los;
     }
    
+    /**
+     * Marks the last page as the end of the stream, because the pages after
+     * it are missing in the file.
+     */
+    private void endTruncatedStream() throws IOException {
+        OggPage page = oggPages.get(pageNumber - 1);
+        if (page == null) {
+            throw new EndOfOggStreamException();
+        }
+
+        byte[] header = page.getHeader().clone();
+        header[5] |= 4; // the flag for the last page
+        ByteArrayOutputStream data = new ByteArrayOutputStream();
+        data.write(header);
+        data.write(page.getSegmentTable());
+        data.write(page.getData());
+        oggPages.put(pageNumber - 1, OggPage.create(data.toByteArray()));
+        eos = true;
+    }
+
    private int readOggNextPage() throws IOException {
        if (eos)
            return -1;
@@ -128,6 +154,8 @@ public class CachedOggStream implements PhysicalOggStream {
        op.isBos();
        if (op.isEos()){
            eos = true;
+       }
+       if (op.isEos() || op.getAbsoluteGranulePosition() >= 0) {
            lastPage = op;
        }
 
