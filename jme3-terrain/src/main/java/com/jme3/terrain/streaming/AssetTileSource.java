@@ -42,6 +42,8 @@ import com.jme3.export.OutputCapsule;
 import com.jme3.export.binary.BinaryExporter;
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.stream.IntStream;
 
 /**
  * Loads terrain tiles through the asset manager, from a folder that was written by
@@ -86,7 +88,7 @@ public class AssetTileSource implements TerrainTileSource {
 
     /**
      * Writes all tiles of a bounded source to a folder, from where they can be loaded with
-     * {@link #AssetTileSource(AssetManager, String)}.
+     * {@link #AssetTileSource(AssetManager, String)}. Uses several threads.
      *
      * @param source the source to save
      * @param folder the folder to write to. It is created if needed.
@@ -106,20 +108,63 @@ public class AssetTileSource implements TerrainTileSource {
         // Rounding may raise a height by half a step.
         info.maxHeight = source.getMaxHeight() + precision;
 
-        BinaryExporter exporter = BinaryExporter.getInstance();
-        float[] heights = new float[(info.tileSize + 3) * (info.tileSize + 3)];
         for (int level = 0; level < info.numLevels; level++) {
-            int end = info.worldSize / 2 / (info.tileSize << level);
-            for (int z = -end; z < end; z++) {
-                for (int x = -end; x < end; x++) {
-                    if (source.loadTile(level, x, z, heights)) {
-                        exporter.save(new TerrainTile(heights, info.tileSize, precision),
-                                new File(folder, getFileName(level, x, z)));
-                    }
+            int currentLevel = level;
+            forEachTile(source, level, (x, z) -> {
+                float[] heights = new float[(info.tileSize + 3) * (info.tileSize + 3)];
+                if (source.loadTile(currentLevel, x, z, heights)) {
+                    BinaryExporter.getInstance().save(new TerrainTile(heights, info.tileSize, precision),
+                            new File(folder, getFileName(currentLevel, x, z)));
                 }
-            }
+            });
         }
-        exporter.save(info, new File(folder, INFO_FILE));
+        BinaryExporter.getInstance().save(info, new File(folder, INFO_FILE));
+    }
+
+    interface TileAction {
+        void run(int x, int z) throws IOException;
+    }
+
+    /**
+     * Visits all tiles of a level with several threads. It goes from row to row, so that sources only
+     * need the files of a few rows at the same time.
+     */
+    static void forEachTile(TerrainTileSource source, int level, TileAction action) throws IOException {
+        int end = source.getWorldSize() / 2 / (source.getTileSize() << level);
+        // Alone, because some sources prepare a whole level when it is used for the first time.
+        action.run(-end, -end);
+        for (int z = -end; z < end; z++) {
+            int row = z;
+            forEach(row == -end ? 1 - end : -end, end, x -> action.run(x, row));
+        }
+    }
+
+    interface IndexAction {
+        void run(int index) throws IOException;
+    }
+
+    /**
+     * Runs an action for all numbers in a range, with several threads.
+     */
+    static void forEach(int start, int end, IndexAction action) throws IOException {
+        // Asset locators search with it, but the threads of the pool have another one.
+        ClassLoader classLoader = Thread.currentThread().getContextClassLoader();
+        try {
+            IntStream.range(start, end).parallel().forEach(i -> {
+                Thread thread = Thread.currentThread();
+                ClassLoader previous = thread.getContextClassLoader();
+                thread.setContextClassLoader(classLoader);
+                try {
+                    action.run(i);
+                } catch (IOException exception) {
+                    throw new UncheckedIOException(exception);
+                } finally {
+                    thread.setContextClassLoader(previous);
+                }
+            });
+        } catch (UncheckedIOException exception) {
+            throw exception.getCause();
+        }
     }
 
     private static String getFileName(int level, int x, int z) {
