@@ -28,7 +28,10 @@ public servers that find them see your internet address.
 
 PLAY WITH FRIENDS
 
-One player hosts a race, and up to seven others join. Choose "Play with friends" on the first page. Players in the same
+On one computer: choose "Play with friends" and "Split screen". Two to four players each take a gamepad or a half of the
+keyboard, W A S D or the arrow keys, and join by pressing the gas.
+
+Online: one player hosts a race, and up to seven others join. Choose "Play with friends" and "Online". Players in the same
 network see each other's races in the list. For a friend somewhere else, host "With a code" and tell them the code.
 The race runs directly between the players' computers. To find each other they use free public servers, which see the
 internet address of whoever opens that page. A player who joins also learns the address of the host. To use other
@@ -37,8 +40,8 @@ Windows may ask whether the game may use the network when you host or look for a
 
 PICTURE
 
-The options have the picture settings Fast, Good and Best. The game starts with Best. If it does not run smoothly,
-choose Good or Fast.
+The options have the picture settings Fast, Good, Best and Ultra. The game starts with Best. If it does not run
+smoothly, choose Good or Fast. Ultra adds bounced light and is the slowest.
 
 SPEED REPORT
 
