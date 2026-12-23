@@ -80,6 +80,12 @@ class TechniqueSerializationTest {
         reflections.setIntensity(0.8f);
         reflections.setMaxRoughness(0.4f);
         reflections.setMaxDistance(50f);
+        ScreenSpaceReflections screenReflections = new ScreenSpaceReflections();
+        screenReflections.setIntensity(0.7f);
+        screenReflections.setMaxRoughness(0.3f);
+        screenReflections.setMaxDistance(40f);
+        screenReflections.setThickness(0.2f);
+        screenReflections.setMaxSteps(48);
 
         TemporalAntiAliasing antiAliasing = new TemporalAntiAliasing();
         antiAliasing.setFrames(8);
@@ -111,7 +117,7 @@ class TechniqueSerializationTest {
         graph.setTechnique(RenderSlots.VOLUMETRICS, fog);
         graph.setTechnique(RenderSlots.SHADOWS, shadows);
         graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, tracedOcclusion, occlusion);
-        graph.setTechnique(RenderSlots.REFLECTIONS, reflections);
+        graph.setTechnique(RenderSlots.REFLECTIONS, reflections, screenReflections);
         graph.setTechnique(RenderSlots.EXPOSURE, autoExposure);
         graph.setTechnique(RenderSlots.ANTI_ALIASING, antiAliasing);
         graph.setTechnique(RenderSlots.BLOOM, fft, mip);
@@ -140,6 +146,12 @@ class TechniqueSerializationTest {
         assertEquals(0.8f, loadedReflections.getIntensity());
         assertEquals(0.4f, loadedReflections.getMaxRoughness());
         assertEquals(50f, loadedReflections.getMaxDistance());
+        ScreenSpaceReflections loadedScreenReflections = loaded.getTechnique(ScreenSpaceReflections.class);
+        assertEquals(0.7f, loadedScreenReflections.getIntensity());
+        assertEquals(0.3f, loadedScreenReflections.getMaxRoughness());
+        assertEquals(40f, loadedScreenReflections.getMaxDistance());
+        assertEquals(0.2f, loadedScreenReflections.getThickness());
+        assertEquals(48, loadedScreenReflections.getMaxSteps());
         ToneMapping loadedToneMapping = loaded.getTechnique(ToneMapping.class);
         assertEquals(ToneMapping.Curve.NEUTRAL, loadedToneMapping.getCurve());
         assertEquals(-1f, loadedToneMapping.getExposure());
