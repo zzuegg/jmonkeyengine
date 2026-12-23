@@ -35,9 +35,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.PointLight;
 import com.jme3.material.Material;
+import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
@@ -77,7 +79,7 @@ class ProbeLevelsTest {
     private int update(Vector3f camera) {
         root.updateGeometricState();
         scene.update(viewPort);
-        levels.update(camera, Vector3f.UNIT_Z);
+        levels.update(camera, Vector3f.UNIT_Z, camera);
         levels.findRelevant(scene.items);
         levels.markOutdated(scene.changes);
         batch.clear(100f);
@@ -98,9 +100,9 @@ class ProbeLevelsTest {
         captureAll(new Vector3f(1.2f, 0f, 0f));
         assertEquals(0, levels.movedCount);
         // One step of the first level.
-        levels.update(new Vector3f(1.4f, 0f, 0f), Vector3f.UNIT_Z);
+        levels.update(new Vector3f(1.4f, 0f, 0f), Vector3f.UNIT_Z, new Vector3f(1.4f, 0f, 0f));
         assertEquals(8 * 16, levels.movedCount);
-        levels.update(new Vector3f(1.4f, 0f, 0f), Vector3f.UNIT_Z);
+        levels.update(new Vector3f(1.4f, 0f, 0f), Vector3f.UNIT_Z, new Vector3f(1.4f, 0f, 0f));
         assertEquals(0, levels.movedCount);
     }
 
@@ -315,7 +317,7 @@ class ProbeLevelsTest {
         int frames = 0;
         while (!waiting.isEmpty()) {
             assertTrue(frames++ < 200, waiting.size() + " left");
-            levels.update(Vector3f.ZERO, Vector3f.UNIT_Z);
+            levels.update(Vector3f.ZERO, Vector3f.UNIT_Z, Vector3f.ZERO);
             levels.refresh();
             batch.clear(100f);
             levels.select(batch, 0);
@@ -340,7 +342,7 @@ class ProbeLevelsTest {
                 box.setLocalTranslation(3f * FastMath.sin(frames * 0.1f), 0f, 0f);
                 root.updateGeometricState();
                 scene.update(viewPort);
-                levels.update(Vector3f.ZERO, Vector3f.UNIT_Z);
+                levels.update(Vector3f.ZERO, Vector3f.UNIT_Z, Vector3f.ZERO);
                 levels.updateRelevant(scene);
                 levels.markOutdated(scene.changes);
                 batch.clear(100f);
@@ -356,6 +358,38 @@ class ProbeLevelsTest {
     }
 
     @Test
+    void lampsAreCapturedAgainWhenTheyReachFarther() {
+        ProbeLamps lamps = new ProbeLamps(levels.levels * levels.tilesPerLevel);
+        PointLight lamp = new PointLight(new Vector3f(1f, 2f, 3f), ColorRGBA.White, 10f);
+        assertEquals(1, capture(lamps, lamp));
+        assertEquals(0, capture(lamps, lamp));
+        assertEquals(10f, lamps.getTileRange(lamps.getTile(lamp)));
+        lamp.setRadius(5f);
+        assertEquals(0, capture(lamps, lamp));
+        lamp.setRadius(20f);
+        lamps.update(List.of(lamp), List.of());
+        // What the tile knows, until it is captured.
+        assertEquals(10f, lamps.getTileRange(lamps.getTile(lamp)));
+        assertEquals(1, capture(lamps, lamp));
+        assertEquals(20f, lamps.getTileRange(lamps.getTile(lamp)));
+        // No end
+        lamp.setRadius(0f);
+        assertEquals(1, capture(lamps, lamp));
+        assertEquals(0, capture(lamps, lamp));
+    }
+
+    /** Returns how many tiles were captured. */
+    private int capture(ProbeLamps lamps, PointLight lamp) {
+        lamps.update(List.of(lamp), List.of());
+        batch.clear(300f);
+        lamps.select(batch, 8);
+        for (int i = 0; i < batch.size(); i++) {
+            lamps.markCaptured(batch.tiles[i], batch.getPosition(i));
+        }
+        return batch.size();
+    }
+
+    @Test
     void lightsDependOnTheObjectsBelowThem() {
         Node large = new Node("Large");
         Node small = new Node("Small");
@@ -365,16 +399,30 @@ class ProbeLevelsTest {
         large.attachChild(add(3f, 0f, 0f, 1f));
         small.attachChild(add(6f, 0f, 0f, 1f));
         PointLight lamp = new PointLight(Vector3f.ZERO);
-        PointLight candle = new PointLight(Vector3f.UNIT_X);
         PointLight off = new PointLight(Vector3f.UNIT_Y);
         off.setEnabled(false);
         DirectionalLight sun = new DirectionalLight();
+        AmbientLight ambient = new AmbientLight();
+        DirectionalLight other = new DirectionalLight();
         root.addLight(sun);
         root.addLight(off);
-        large.addLight(lamp);
-        small.addLight(candle);
+        large.addLight(ambient);
+        small.addLight(lamp);
+        small.addLight(other);
         root.updateGeometricState();
         scene.update(viewPort);
-        assertEquals(List.of(sun, lamp), scene.lights);
+        assertEquals(List.of(sun, ambient, lamp), scene.lights);
+
+        // Now it has less than half of them, but only a little.
+        small.attachChild(add(9f, 0f, 0f, 1f));
+        small.attachChild(add(12f, 0f, 0f, 1f));
+        root.updateGeometricState();
+        scene.update(viewPort);
+        assertTrue(scene.lights.contains(ambient));
+        small.attachChild(add(15f, 0f, 0f, 1f));
+        small.attachChild(add(18f, 0f, 0f, 1f));
+        root.updateGeometricState();
+        scene.update(viewPort);
+        assertFalse(scene.lights.contains(ambient));
     }
 }

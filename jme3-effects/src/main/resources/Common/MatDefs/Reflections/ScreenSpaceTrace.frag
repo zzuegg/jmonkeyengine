@@ -341,7 +341,8 @@ void main() {
 
     // What the light probes gave stays where the picture doesn't show what is reflected.
     vec3 baseColor = texelFetch(m_GBufferColor, pixel, 0).rgb;
-    vec3 specularColor = mix(vec3(material.b * material.b), baseColor * baseColor, material.r);
+    vec3 specularColor = mix(vec3(GBuffer_getReflectance(material)), baseColor * baseColor,
+            GBuffer_getMetallic(material));
     vec3 light = ambient.rgb / max(integrateBRDFApprox(specularColor, roughness,
             clamp(abs(dot(normal, view)), 0.001, 1.0)), 1e-3);
 
