@@ -42,6 +42,7 @@ import com.jme3.anim.Joint;
 import com.jme3.anim.SkinningControl;
 import com.jme3.anim.TransformTrack;
 import com.jme3.anim.crowd.BakedClips;
+import com.jme3.anim.crowd.CrowdLevel;
 import com.jme3.anim.crowd.CrowdNode;
 import com.jme3.app.SimpleApplication;
 import com.jme3.asset.AssetManager;
@@ -65,9 +66,11 @@ import com.jme3.scene.Spatial;
 import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.instancing.InstancedNode;
 import com.jme3.scene.shape.Quad;
+import com.jme3.system.NanoTimer;
 import com.jme3.texture.Image.Format;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.IntFunction;
@@ -157,13 +160,21 @@ class TestMotionVectors {
      */
     private void check(String name, float background, Function<SimpleApplication, IntFunction<Vector3f>> scene)
             throws Exception {
+        check(name, background, 1, scene);
+    }
+
+    /**
+     * @param restFrames after how many frames without movement the motion vectors have to be 0
+     */
+    private void check(String name, float background, int restFrames,
+            Function<SimpleApplication, IntFunction<Vector3f>> scene) throws Exception {
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         List<IntFunction<Vector3f>> mover = new ArrayList<>();
         Vector3f[] places = new Vector3f[FRAMES];
-        // One more frame without movement at the end.
+        int runLength = FRAMES + restFrames;
         for (int run = 0; run < 2; run++) {
             RenderTechnique technique = run == 0 ? null : new ShowMotion();
-            for (int i = 0; i <= FRAMES; i++) {
+            for (int i = 0; i < runLength; i++) {
                 int time = i;
                 steps.add(app -> {
                     if (time == 0) {
@@ -186,7 +197,7 @@ class TestMotionVectors {
         }, steps);
         HdrRenderer.Frame picture = frames.get(FRAMES - 1);
         Vector3f moved = places[FRAMES - 1].subtract(places[FRAMES - 2]);
-        HdrRenderer.Frame motion = frames.get(2 * FRAMES);
+        HdrRenderer.Frame motion = frames.get(runLength + FRAMES - 1);
         double x = 0;
         double y = 0;
         double outside = 0;
@@ -221,7 +232,7 @@ class TestMotionVectors {
         if (!Float.isNaN(background)) {
             assertEquals(background, outside, 0.01, name + " background");
         }
-        HdrRenderer.Frame rest = frames.get(2 * FRAMES + 1);
+        HdrRenderer.Frame rest = frames.get(2 * runLength - 1);
         for (int i = 0; i < rest.rgba.length; i++) {
             if (i % 4 < 2) {
                 assertEquals(0f, rest.rgba[i] * WIDTH, 0.002f, name + " at rest");
@@ -304,6 +315,105 @@ class TestMotionVectors {
         });
     }
 
+    /** Time only moves when it is told to. */
+    private static final class Clock extends NanoTimer {
+        private float seconds;
+
+        @Override
+        public float getTimeInSeconds() {
+            return seconds;
+        }
+    }
+
+    /**
+     * The vertex shader moves the object by the time, in addition to what moves it on the CPU.
+     *
+     * @param create adds the object, and returns what moves it by one unit to the right and
+     *     half a unit down per call argument
+     */
+    private void checkOwnTechnique(String name, BiFunction<SimpleApplication, Material, Consumer<Float>> create)
+            throws Exception {
+        check(name, 0f, app -> {
+            Clock clock = new Clock();
+            app.setTimer(clock);
+            Material material = new Material(app.getAssetManager(), "MotionTest/Slide.j3md");
+            material.setVector3("Speed", new Vector3f(0.05f, 0.08f, 0f));
+            Consumer<Float> mover = create.apply(app, material);
+            return time -> {
+                // The time of a frame is read after the scene was updated.
+                clock.seconds = time;
+                mover.accept(time * 0.1f);
+                return new Vector3f(time * 0.15f, time * 0.03f, 0f);
+            };
+        });
+    }
+
+    @Test
+    void ownTechnique() throws Exception {
+        checkOwnTechnique("own technique", (app, material) -> {
+            Geometry geometry = quad(app);
+            geometry.setMaterial(material);
+            app.getRootNode().attachChild(geometry);
+            return x -> geometry.setLocalTranslation(x - 0.5f, x * -0.5f - 0.5f, 0f);
+        });
+    }
+
+    @Test
+    void ownTechniqueWithInstances() throws Exception {
+        checkOwnTechnique("own technique, instances", (app, material) -> {
+            material.setBoolean("UseInstancing", true);
+            InstancedNode node = new InstancedNode("Instances");
+            Geometry still = quad(app);
+            still.setMaterial(material);
+            still.setLocalTranslation(100f, 0f, 0f);
+            still.setCullHint(Spatial.CullHint.Never);
+            Geometry moving = still.clone(false);
+            node.attachChild(still);
+            node.attachChild(moving);
+            node.instance();
+            app.getRootNode().attachChild(node);
+            return x -> moving.setLocalTranslation(x - 0.5f, x * -0.5f - 0.5f, 0f);
+        });
+    }
+
+    @Test
+    void ownTechniqueInCrowds() throws Exception {
+        for (CrowdNode.PaletteAccess access : new CrowdNode.PaletteAccess[]{
+            CrowdNode.PaletteAccess.Auto, CrowdNode.PaletteAccess.Texture}) {
+            checkOwnTechnique("own technique, crowd " + access, (app, material) -> {
+                CrowdNode crowd = new CrowdNode("Crowd");
+                crowd.setPaletteAccess(access);
+                Node character = skinned(app);
+                character.setMaterial(material);
+                app.getRootNode().attachChild(crowd);
+                assertTrue(crowd.addCharacter(character));
+                return x -> {
+                    moveJoint(character, x * 2f, x);
+                    character.setLocalTranslation(0f, -x, 0f);
+                };
+            });
+        }
+    }
+
+    @Test
+    void ownTechniqueWithBones() throws Exception {
+        checkOwnTechnique("own technique, bones", (app, material) -> {
+            Node other = skinned(app);
+            other.setLocalTranslation(0f, 100f, 0f);
+            other.setCullHint(Spatial.CullHint.Never);
+            app.getRootNode().attachChild(other);
+            Node character = skinned(app);
+            character.setMaterial(material);
+            app.getRootNode().attachChild(character);
+            return x -> {
+                moveJoint(other, x * -3f, 0f);
+                // Half of the weight belongs to the joint that moves.
+                moveJoint(character, x * 2f, x);
+                character.setLocalTranslation(0f, -x, 0f);
+            };
+        });
+    }
+
     @Test
     void instances() throws Exception {
         check("instances", 0f, app -> {
@@ -341,6 +451,31 @@ class TestMotionVectors {
                     return new Vector3f(time * 0.1f, time * -0.05f, 0f);
                 };
             });
+        }
+    }
+
+    /** The poses are updated in every second frame only, but the motion has to be the same. */
+    @Test
+    void crowdsWithLevels() throws Exception {
+        for (CrowdNode.PaletteAccess access : new CrowdNode.PaletteAccess[]{
+            CrowdNode.PaletteAccess.Auto, CrowdNode.PaletteAccess.Texture}) {
+            CrowdNode crowd = new CrowdNode("Crowd");
+            Node[] character = new Node[1];
+            // The poses are shown late, so they come to rest late.
+            check("crowd with levels " + access, 0f, 4, app -> {
+                crowd.setPaletteAccess(access);
+                crowd.setLevels(app.getCamera(), new CrowdLevel(0f, 2, false));
+                character[0] = skinned(app);
+                app.getRootNode().attachChild(crowd);
+                assertTrue(crowd.addCharacter(character[0]));
+                return time -> {
+                    moveJoint(character[0], time * 0.2f, time * 0.1f);
+                    character[0].setLocalTranslation(0f, time * -0.1f, 0f);
+                    // Half of the weight belongs to the joint that moves.
+                    return new Vector3f(time * 0.1f, time * -0.05f, 0f);
+                };
+            });
+            assertEquals(2, crowd.getUpdateInterval(character[0]));
         }
     }
 

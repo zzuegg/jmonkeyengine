@@ -48,6 +48,7 @@ import com.jme3.renderer.Renderer;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.PassExecutor;
+import com.jme3.renderer.framegraph.TextureUnits;
 import com.jme3.renderer.queue.GeometryList;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Geometry;
@@ -81,13 +82,14 @@ import java.util.function.Predicate;
  * <ul>
  * <li>Objects with other materials, and objects whose material has VertexLighting,
  * ColorRamp or EnvMap, which exist in Lighting.j3md.</li>
+ * <li>Objects with so many textures that the hardware has no room for two more, see
+ * {@link TextureUnits}.</li>
  * <li>Lights that belong to a node which does not contain all visible objects.</li>
  * <li>If a view port shows several scenes, the objects of all but the largest one.</li>
  * <li>All objects, if the render manager has a {@link LightFilter} other than
  * {@link DefaultLightFilter}, a forced material or a forced technique.</li>
  * </ul>
- * The two textures need two free texture units in the materials that take part. Made for
- * up to about a thousand lights: more work, but finding their clusters takes long.
+ * Made for up to about a thousand lights: more work, but finding their clusters takes long.
  */
 public final class ClusteredLights {
 
@@ -101,6 +103,8 @@ public final class ClusteredLights {
      * points that it does not reach.
      */
     private static final String[] EXCLUDED_PARAMS = {"VertexLighting", "ColorRamp", "EnvMap"};
+    /** The parameters that need a texture unit. */
+    private static final String[] TEXTURE_PARAMS = {LIGHTS_PARAM, "ClusterIndices"};
     private static final Bucket[] BUCKETS = {Bucket.Opaque, Bucket.Transparent, Bucket.Translucent};
 
     /** All objects with the same lights. */
@@ -171,7 +175,7 @@ public final class ClusteredLights {
     private final Filter filter = new Filter();
     private final MatParamOverride[] overrides = {
             new MatParamOverride(VarType.Texture2D, LIGHTS_PARAM, clusters.lightTexture.texture),
-            new MatParamOverride(VarType.Texture2D, "ClusterIndices", clusters.indexTexture.texture),
+            new MatParamOverride(VarType.Texture2D, TEXTURE_PARAMS[1], clusters.indexTexture.texture),
             new MatParamOverride(VarType.Matrix4, "ClusterMatrix", clusters.viewToCluster),
             new MatParamOverride(VarType.Vector4, "ClusterInfo", clusters.info)};
     private final Map<Spatial, Owner> owners = new IdentityHashMap<>();
@@ -385,6 +389,25 @@ public final class ClusteredLights {
     }
 
     /**
+     * Puts lights into clusters and sets them on the material of a fullscreen pass, which
+     * reads them with {@code Common/ShaderLib/ClusteredLights.glsllib}. An alternative to
+     * {@link #update} and {@link #render}. Use separate instances for both.
+     *
+     * @param material the material, with the four parameters that the shader library
+     *     lists (not null)
+     * @param camera the camera (not null)
+     * @param lights the lights. Directional lights are part of all clusters. Ambient lights
+     *     and light probes are ignored. (not null)
+     */
+    public void apply(Material material, Camera camera, List<Light> lights) {
+        clusters.update(camera, lights, null);
+        material.setTexture(LIGHTS_PARAM, clusters.lightTexture.texture);
+        material.setTexture("ClusterIndices", clusters.indexTexture.texture);
+        material.setMatrix4("ClusterMatrix", clusters.viewToCluster);
+        material.setVector4("ClusterInfo", clusters.info);
+    }
+
+    /**
      * Frees the textures and forgets the scene.
      */
     public void cleanup() {
@@ -419,7 +442,7 @@ public final class ClusteredLights {
                 return false;
             }
         }
-        return true;
+        return TextureUnits.fit(geometry, renderManager, TEXTURE_PARAMS);
     }
 
     private Object getValue(Geometry geometry, String name) {

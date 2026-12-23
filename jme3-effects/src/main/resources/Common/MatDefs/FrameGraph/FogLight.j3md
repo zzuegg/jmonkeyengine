@@ -1,0 +1,53 @@
+MaterialDef Fog Light {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Vector4Array FogGridData
+        Vector4 ViewScaleOffset
+        Boolean Orthographic
+        Texture2D Depth
+        Matrix4 ClipToView
+        Matrix3 ViewToWorld
+        Vector3 Offset
+        Vector4 Fog
+        Vector3 HeightFog
+        Float Anisotropy
+        Vector3Array Ambient
+        Int SunSamples
+        // Optional
+        Texture2D Volumes -LINEAR
+        Texture2D SunShadowMap -LINEAR
+        Vector4Array SunShadowData
+        // Written by ClusteredLights
+        Texture2D ClusterLights -LINEAR
+        Texture2D ClusterIndices -LINEAR
+        Matrix4 ClusterMatrix
+        Vector4 ClusterInfo
+        // Earlier frames, optional
+        Boolean UseHistory
+        Matrix4 ViewToPreviousView
+        Vector4 PreviousViewScaleOffset
+        Vector4 PreviousMapping
+        Vector4Array Changes
+        Int ChangeCount
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/FogLight.frag
+
+        WorldParameters {
+            CameraPosition
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            ORTHOGRAPHIC : Orthographic
+            VOLUMES : Volumes
+            SUN_SHADOWS : SunShadowMap
+            SUN_SAMPLES : SunSamples
+            HISTORY : UseHistory
+            CHANGES : ChangeCount
+        }
+    }
+}

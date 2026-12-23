@@ -19,6 +19,7 @@ uniform mat4 g_ViewMatrix;
     uniform mat4 g_ViewProjectionMatrix;
 #endif
 #import "Common/ShaderLib/ViewDirection.glsllib"
+#import "Common/MatDefs/Vegetation/VegetationSurface.glsllib"
 
 #ifdef TRANSLUCENCY
     uniform vec4 m_Translucency;
@@ -38,44 +39,21 @@ uniform mat4 g_ViewMatrix;
 #endif
 
 void main() {
-    Vegetation_applyFade();
-    vec3 position = wPosition;
-    #ifdef IMPOSTOR
-        ImpostorSample impostor = Impostor_read();
-        position = Impostor_getPosition(impostor);
-        gl_FragDepth = Impostor_getDepth(position);
-    #endif
-    #ifdef VEGETATION_HAS_ALPHA
-        float alpha = texture2D(m_BaseColorMap, texCoord).a;
-        if (Vegetation_sharpenAlpha(alpha, texCoord, vec2(textureSize(m_BaseColorMap, 0)))
-                < m_AlphaDiscardThreshold) {
-            discard;
-        }
-    #endif
+    float translucency;
+    PBRSurface surface = Vegetation_readSurface(translucency);
+    surface.fZero *= VEGETATION_REFLECTANCE;
+    surface.specularColor *= VEGETATION_REFLECTANCE;
 
-    PBRSurface surface = PBRLightingUtils_createPBRSurface(ViewDirection_get(position,
-            g_CameraPosition, g_ViewMatrix, g_ViewProjectionMatrix));
-    PBRLightingUtils_readPBRSurface(surface);
-    float translucency = 1.0;
-    #ifdef IMPOSTOR
-        surface.position = position;
-        surface.albedo = impostor.color * Color.rgb;
-        surface.normal = impostor.normal;
-        surface.geometryNormal = impostor.normal;
-        translucency = impostor.translucency;
-    #elif !defined(BLADES) && !defined(FIXED_NORMALS)
-        if (Vegetation_isBackSide(surface.geometryNormal, surface.viewDir)) {
-            surface.normal = -surface.normal;
-            surface.geometryNormal = -surface.geometryNormal;
-        }
+    #ifdef SUN_SHADOWS
+        // Shadows need to know how the surface lies. The normals of leaves and grass only say how
+        // they are lit.
+        vec3 geometryNormal = surface.geometryNormal;
+        #if !defined(IMPOSTOR) && (defined(BLADES) || defined(FIXED_NORMALS))
+            vec3 shape = cross(dFdx(wPosition), dFdy(wPosition));
+            float area = length(shape);
+            surface.geometryNormal = area > 0.0 ? shape / area : geometryNormal;
+        #endif
     #endif
-    surface.alpha = 1.0;
-    PBRLightingUtils_calculatePreLightingValues(surface);
-    #if defined(VEGETATION_HAS_ALPHA) || defined(BLADES) || defined(IMPOSTOR)
-        // Leaves cover each other from most of the reflected sky and sun.
-        surface.fZero *= 0.4;
-    #endif
-
     vec3 transmitted = vec3(0.0);
     for (int i = 0; i < NB_LIGHTS; i += 3) {
         if (i >= g_LightCount * 3) {
@@ -90,9 +68,17 @@ void main() {
                     lightData0.w, lightData1.w, lightData2.w, lightData2.xyz);
             PBRLightingUtils_computeLightInWorldSpace(
                     surface.position, surface.normal, surface.viewDir, light);
-            transmitted += getTransmittedLight(surface, light);
+            vec3 through = getTransmittedLight(surface, light);
+            #ifdef SUN_SHADOWS
+                through *= SunShadows_getLight(lightData0.w, lightData1.xyz, surface.position,
+                        surface.geometryNormal);
+            #endif
+            transmitted += through;
         #endif
     }
+    #ifdef SUN_SHADOWS
+        surface.geometryNormal = geometryNormal;
+    #endif
     PBRLightingUtils_computeProbesContribution(surface);
 
     gl_FragColor.rgb = surface.directLightContribution;

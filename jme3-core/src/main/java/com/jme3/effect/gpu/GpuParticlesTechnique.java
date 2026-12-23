@@ -38,9 +38,11 @@ import com.jme3.renderer.Renderer;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameKeys;
+import com.jme3.renderer.framegraph.FramePass;
 import com.jme3.renderer.framegraph.FrameTexture;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.RenderTechnique;
+import com.jme3.renderer.framegraph.SunShadows;
 import com.jme3.renderer.queue.GeometryList;
 import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.scene.Geometry;
@@ -62,6 +64,9 @@ import java.util.WeakHashMap;
  * Emitters find it by themselves. They are drawn from far to near, after the
  * transparent objects. In a graph without this technique, they are drawn among
  * the transparent objects instead, without the depth of the scene.
+ * <p>
+ * Particles that are lit receive the shadows of the sun and of the clouds, if the graph has
+ * {@link com.jme3.renderer.framegraph.technique.CascadedSunShadows}.
  */
 public class GpuParticlesTechnique extends RenderTechnique implements ParticleDepthProvider {
 
@@ -132,7 +137,12 @@ public class GpuParticlesTechnique extends RenderTechnique implements ParticleDe
         // Without a target, because the emitters render to their own textures
         builder.addPass("Simulate particles").read(depth).keep().execute(context -> simulate(context, depth));
         // The shader compares the depth, which cannot be read and tested against at the same time
-        builder.addPass("Particles").modify(builder.get(FrameKeys.SCENE_COLOR)).read(depth).execute(this::draw);
+        FramePass drawPass = builder.addPass("Particles").modify(builder.get(FrameKeys.SCENE_COLOR)).read(depth)
+                .execute(this::draw);
+        SunShadows shadows = builder.find(FrameKeys.SUN_SHADOWS);
+        if (shadows != null) {
+            shadows.bindToScene(drawPass);
+        }
     }
 
     private void simulate(PassContext context, FrameTexture depth) {

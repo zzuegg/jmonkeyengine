@@ -43,6 +43,7 @@ import com.jme3.light.DirectionalLight;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
+import com.jme3.math.Matrix3f;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import com.jme3.post.technique.RayTracedReflections;
@@ -62,12 +63,14 @@ import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Quad;
 import com.jme3.scene.shape.Sphere;
 import com.jme3.system.AppSettings;
+import com.jme3.shader.VarType;
 import com.jme3.texture.Texture;
 import com.jme3.util.SkyFactory;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import org.jmonkeyengine.screenshottests.framegraph.HdrRenderer.Frame;
 import org.junit.jupiter.api.Assumptions;
@@ -236,13 +239,51 @@ class TestRayTracedReflections {
      */
     @Test
     void everythingIsReflected() throws Exception {
+        Spatial[] model = new Spatial[1];
+        compareWithMirror("everything", (app, root) -> addObjects(app, root, model),
+                app -> model[0].getControl(AnimComposer.class).setTime("Default", 0.4));
+    }
+
+    /** Textures that lie on the surface in their own way, with the second texture coordinates and holes. */
+    @Test
+    void movedTexturesAreReflected() throws Exception {
+        compareWithMirror("moved-textures", TestRayTracedReflections::addMovedTextures, app -> { });
+    }
+
+    private static void addMovedTextures(SimpleApplication app, Node root) {
+        Matrix3f turned = new Matrix3f(0.8f, -0.9f, 0.3f, 0.9f, 0.8f, -0.2f, 0f, 0f, 1f);
+        Matrix3f larger = new Matrix3f(0.5f, 0f, 0.4f, 0f, 0.5f, 0.1f, 0f, 0f, 1f);
+        for (int i = 0; i < 4; i++) {
+            Mesh mesh = new Quad(1.1f, 1.1f);
+            // Turned by a quarter compared with the first ones
+            mesh.setBuffer(VertexBuffer.Type.TexCoord2, 2, new float[]{0f, 1f, 0f, 0f, 1f, 0f, 1f, 1f});
+            Geometry sign = add(app, root, mesh, ColorRGBA.White, 0f, 1f);
+            sign.rotate(0f, FastMath.PI, 0f);
+            sign.setLocalTranslation(-1.5f + 1.4f * i, 0.8f, 4f);
+            Material material = sign.getMaterial();
+            Texture texture = app.getAssetManager().loadTexture(
+                    i < 2 ? "Textures/Terrain/BrickWall/BrickWall.jpg" : "Models/Tree/Leaves.png");
+            texture.setWrap(Texture.WrapMode.Repeat);
+            material.setBoolean("UseTextureTransforms", true);
+            String map = i == 1 ? "EmissiveMap" : "BaseColorMap";
+            material.setTexture(map, texture);
+            material.setParam(map + "Transform", VarType.Matrix3, i % 2 == 0 ? turned : larger);
+            material.setInt(map + "TexCoord", i == 0 ? 0 : 1);
+            if (i >= 2) {
+                material.setFloat("AlphaDiscardThreshold", 0.5f);
+                material.setBoolean("IgnoreAlpha", i == 3);
+            }
+        }
+    }
+
+    /**
+     * Shows objects behind the camera in a mirror, and compares that with a direct look at them.
+     */
+    private static void compareWithMirror(String name, BiConsumer<SimpleApplication, Node> content,
+            Consumer<SimpleApplication> step) throws Exception {
         List<Frame> pictures = new ArrayList<>();
         for (boolean mirrored : new boolean[]{true, false}) {
-            Spatial[] model = new Spatial[1];
-            List<Consumer<SimpleApplication>> steps = new ArrayList<>();
-            for (int i = 0; i < 30; i++) {
-                steps.add(app -> model[0].getControl(AnimComposer.class).setTime("Default", 0.4));
-            }
+            List<Consumer<SimpleApplication>> steps = Collections.nCopies(30, step);
             List<Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
                 // Without a mirror, the camera is where the image of the camera would be.
                 app.getCamera().setLocation(new Vector3f(0f, 1.4f, mirrored ? 2f : -2f));
@@ -254,7 +295,7 @@ class TestRayTracedReflections {
                 root.addLight(new AmbientLight(ColorRGBA.White.mult(0.3f)));
                 Texture sky = app.getAssetManager().loadTexture("Textures/Sky/Bright/BrightSky.dds");
                 root.attachChild(SkyFactory.createSky(app.getAssetManager(), sky, SkyFactory.EnvMapType.CubeMap));
-                addObjects(app, root, model);
+                content.accept(app, root);
                 if (mirrored) {
                     add(app, root, new Quad(40f, 40f), ColorRGBA.White, 1f, 0f).setLocalTranslation(-20f, -20f, 0f);
                 }
@@ -272,8 +313,8 @@ class TestRayTracedReflections {
             int x = i / 4 % expected.width;
             flipped.rgba[i] = expected.rgba[i + 4 * (expected.width - 1 - 2 * x)];
         }
-        pictures.get(0).save("rt-reflections-everything", 1f);
-        flipped.save("rt-reflections-everything-expected", 1f);
+        pictures.get(0).save("rt-reflections-" + name, 1f);
+        flipped.save("rt-reflections-" + name + "-expected", 1f);
         double difference = getDifference(pictures.get(0), flipped);
         assertEquals(0, difference, 0.015, "The mirror shows something else");
     }

@@ -33,6 +33,7 @@ package jme3test.model.anim;
 
 import com.jme3.anim.AnimComposer;
 import com.jme3.anim.crowd.BakedClips;
+import com.jme3.anim.crowd.CrowdLevel;
 import com.jme3.anim.crowd.CrowdNode;
 import com.jme3.app.SimpleApplication;
 import com.jme3.font.BitmapText;
@@ -49,13 +50,16 @@ import java.util.List;
 
 /**
  * A thousand characters with their own animations. Press the space bar to
- * switch between drawing them one by one, as a crowd, and as a crowd that plays
- * baked clips, and watch the frame rate and the number of objects.
+ * switch between drawing them one by one, as a crowd, as a crowd with levels by
+ * distance, and as a crowd that plays baked clips, and watch the frame rate and the number of objects.
  */
 public class TestCrowd extends SimpleApplication {
 
     private static final int SIDE = 32;
     private static final String[] CLIPS = {"Dodge", "Walk", "pull", "push"};
+
+    private static final CrowdLevel[] LEVELS = {new CrowdLevel(0f, 1, false), new CrowdLevel(30f, 2, false),
+        new CrowdLevel(45f, 4, false), new CrowdLevel(60f, 4, true)};
 
     private final List<Spatial> characters = new ArrayList<>();
     private CrowdNode crowd;
@@ -66,6 +70,7 @@ public class TestCrowd extends SimpleApplication {
     private enum Mode {
         OneByOne("Drawn one by one"),
         Crowd("Drawn as a crowd"),
+        Levels("Drawn as a crowd, with less work for distant characters"),
         BakedCrowd("Drawn as a crowd that plays baked clips");
 
         final String label;
@@ -126,9 +131,10 @@ public class TestCrowd extends SimpleApplication {
                 crowd.removeCharacter(character);
             } else {
                 crowd.addCharacter(character);
-                crowd.setBakedClips(character, mode == Mode.BakedCrowd ? bakedClips : null);
+                crowd.setBakedClips(character, mode == Mode.Levels || mode == Mode.BakedCrowd ? bakedClips : null);
             }
         }
+        crowd.setLevels(cam, mode == Mode.Levels ? LEVELS : new CrowdLevel[0]);
         updateHint();
     }
 

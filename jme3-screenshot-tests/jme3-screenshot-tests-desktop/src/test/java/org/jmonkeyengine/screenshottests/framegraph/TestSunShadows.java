@@ -113,7 +113,7 @@ class TestSunShadows {
     private String matDef = PHONG;
 
     /** Light that gets through clouds: none on the left, and more to the right. */
-    private static final class TestClouds extends RenderTechnique {
+    static final class TestClouds extends RenderTechnique {
         private final Vector4f[] data = {new Vector4f(), new Vector4f(), new Vector4f(0f, -1f, 0f, 0f)};
         private Texture2D texture;
 

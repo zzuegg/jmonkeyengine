@@ -389,7 +389,7 @@ class CrowdGeometry extends InstancedGeometry {
                 CrowdMember member = part.member;
                 skin[0] = member.getCurrentPose();
                 skin[1] = member.getPreviousPose();
-                skin[2] = member.isBaked() ? 1f : 0f;
+                skin[2] = member.isBaked() ? 1f : member.isBlended() ? 2f : 0f;
                 skins.put(skin);
             }
             visible.add(geometry);
@@ -445,7 +445,7 @@ class CrowdGeometry extends InstancedGeometry {
             Vector3f scale = part.geometry.getWorldScale();
             float partScale = Math.max(Math.abs(scale.x), Math.max(Math.abs(scale.y), Math.abs(scale.z)));
             if (part.member != null) {
-                partScale *= JointBounds.getMaxScale(part.member.getSkinningMatrices());
+                partScale *= part.member.getMaxScale();
             }
             result = Math.max(result, partScale);
         }

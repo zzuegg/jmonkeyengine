@@ -41,27 +41,35 @@ import com.jme3.ui.event.UiAction;
 import com.jme3.ui.layout.UiLayout;
 import com.jme3.ui.style.Styles;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import java.util.function.Supplier;
 
 /**
  * Rows with several columns. The user can sort by a click on a title, and drag
  * the edges of the titles to make columns wider and the titles to move them. The
- * context menu of the titles hides columns. Like {@link ListView}, it can hold
+ * context menu of the titles hides columns and groups the rows. Like {@link ListView}, it can hold
  * any number of rows. Style sheets call it "table", and what is in it
  * "table-head", "table-title" and "table-cell"; cells of columns that stay in
- * place have the class "pinned".
+ * place have the class "pinned", and the heading of a group is a "table-group".
  *
  * @param <T> the type of the rows
  */
 public class Table<T> extends UiElement {
 
     private static final float MIN_WIDTH = 40;
+    private static final String GROUPED = "grouped by ";
 
     private static final class Column<T> {
         private float width;
@@ -95,6 +103,84 @@ public class Table<T> extends UiElement {
     private List<? extends T> source = List.of();
     private Column<T> sortColumn;
     private boolean descending;
+    /** Finds the group of a row, or null if there are none. */
+    private Function<? super T, ?> grouping;
+    private Column<T> groupColumn;
+    private Function<? super List<T>, String> summary = rows -> String.valueOf(rows.size());
+    private final Set<Object> closed = new HashSet<>();
+    private final List<Group<T>> groups = new ArrayList<>();
+
+    private static final class Group<T> {
+        private final Object key;
+        private final List<T> rows = new ArrayList<>();
+        /** The summary once it is known, because it can take long. */
+        private String summary;
+
+        Group(Object key) {
+            this.key = key;
+        }
+    }
+
+    /** What is above the rows of a group. */
+    private final class Heading extends UiElement {
+        private final Icon arrow = new Icon("chevron-right");
+        private final Label name = new Label("");
+        private final Label info = new Label("");
+        private Group<T> group;
+
+        Heading() {
+            super("table-group");
+            arrow.addClass("arrow");
+            info.addClass("dim");
+            add(arrow, name, info);
+            getInteraction().setFocusable(true);
+            onClick(e -> {
+                e.consume();
+                turn(closed.contains(group.key));
+            });
+            on(EventType.KEY_DOWN, this::key);
+        }
+
+        private void turn(boolean open) {
+            setGroupOpen(group.key, open);
+            for (int i = 0; i < groups.size(); i++) {
+                if (Objects.equals(groups.get(i).key, group.key)) {
+                    list.jumpToHeading(i);
+                }
+            }
+        }
+
+        private void key(KeyEvent e) {
+            switch (e.getKeyCode()) {
+                case KeyInput.KEY_LEFT:
+                case KeyInput.KEY_RIGHT:
+                    e.consume();
+                    turn(e.getKeyCode() == KeyInput.KEY_RIGHT);
+                    break;
+                case KeyInput.KEY_RETURN:
+                case KeyInput.KEY_NUMPADENTER:
+                case KeyInput.KEY_SPACE:
+                    // The list would open the selected row.
+                    e.consume();
+                    if (!e.isRepeating()) {
+                        turn(closed.contains(group.key));
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        void show(Group<T> next) {
+            group = next;
+            if (group.summary == null) {
+                group.summary = summary.apply(Collections.unmodifiableList(group.rows));
+            }
+            name.setText(titleOf(group.key));
+            info.setText(group.summary);
+            arrow.setState("expanded", !closed.contains(group.key));
+        }
+    }
 
     /** Places the cells of a row below the titles. */
     private final class ColumnLayout implements UiLayout {
@@ -157,7 +243,7 @@ public class Table<T> extends UiElement {
             protected void onScrolled() {
                 super.onScrolled();
                 if (refreshLater) {
-                    refresh();
+                    Table.this.refresh();
                 }
                 headView.setScroll(getScroll(false), 0);
                 if (pinned > 0) {
@@ -175,9 +261,19 @@ public class Table<T> extends UiElement {
             }
         };
         list.setHorizontal(true);
+        list.setHeadings(Heading::new, this::bindHeading);
         list.css("flex: 1");
         list.on(EventType.KEY_DOWN, this::key);
         add(headView, list);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void bindHeading(UiElement element, int index) {
+        ((Heading) element).show(groups.get(index));
+    }
+
+    private static String titleOf(Object key) {
+        return key == null || key.toString().isEmpty() ? "(none)" : key.toString();
     }
 
     private UiElement makeRow() {
@@ -372,6 +468,18 @@ public class Table<T> extends UiElement {
             return;
         }
         Menu menu = new Menu();
+        for (Column<T> column : shownColumns()) {
+            float x = anchor.convertPoint(p.x, p.y, column.title).x;
+            if (x >= 0 && x < column.title.getWidth() && column.text != null && column != groupColumn) {
+                menu.add("Group by " + column.name, () -> groupBy(columns.indexOf(column)));
+            }
+        }
+        if (grouping != null) {
+            menu.add("No groups", () -> groupBy(null));
+        }
+        if (!menu.getElements().isEmpty()) {
+            menu.addSeparator();
+        }
         int shown = shownColumns().size();
         for (Column<T> column : order) {
             UiAction action = new UiAction(column.name, () -> setColumnShown(columns.indexOf(column), !column.shown));
@@ -432,12 +540,16 @@ public class Table<T> extends UiElement {
     }
 
     /**
-     * Describes how the user has arranged the columns and sorted the rows.
+     * Describes how the user has arranged the columns, and sorted and grouped the
+     * rows.
      *
      * @return a text for {@link #restoreColumns}
      */
     public String saveColumns() {
         StringBuilder sb = new StringBuilder();
+        if (groupColumn != null) {
+            sb.append(GROUPED).append(groupColumn.name).append('\n');
+        }
         for (Column<T> column : order) {
             sb.append(Math.round(column.width)).append(column.shown ? " shown" : " hidden")
                     .append(column != sortColumn ? " - " : descending ? " down " : " up ").append(column.name)
@@ -456,10 +568,14 @@ public class Table<T> extends UiElement {
     public void restoreColumns(String text) {
         List<Column<T>> known = new ArrayList<>();
         Column<T> sorted = null;
+        Column<T> grouped = null;
         boolean down = false;
         for (String line : text.split("\n")) {
             String[] parts = line.split(" ", 4);
             for (Column<T> column : columns) {
+                if (column.text != null && line.equals(GROUPED + column.name)) {
+                    grouped = column;
+                }
                 if (parts.length == 4 && column.name.equals(parts[3]) && parts[0].matches("\\d{1,5}")
                         && !known.contains(column)) {
                     known.add(column);
@@ -474,6 +590,9 @@ public class Table<T> extends UiElement {
             }
         }
         if (!known.isEmpty()) {
+            if (grouped != null || groupColumn != null) {
+                group(grouped == null ? null : grouped.text, grouped);
+            }
             sortBy(sorted, down);
         }
         order.removeAll(known);
@@ -554,10 +673,7 @@ public class Table<T> extends UiElement {
             return;
         }
         // At once, because there is no cell to type in before the row can be seen.
-        float top = index * list.getRowHeight();
-        float now = list.getScrollTop();
-        list.jumpTo(scrollTo(column), Math.max(top + list.getRowHeight() - list.getViewHeight(),
-                Math.min(top, now)));
+        list.jumpToRow(index, scrollTo(column));
         getRoot().update(0);
         for (UiElement row : list.getContent().getElements()) {
             if (row.isShown() && list.getItemAt(row) == item) {
@@ -734,7 +850,122 @@ public class Table<T> extends UiElement {
             Comparator<? super T> rule = sortColumn.order;
             sorted.sort(descending ? rule.reversed() : rule);
         }
-        list.setItems(sorted);
+        groups.clear();
+        if (grouping == null) {
+            list.setItems(sorted, new int[0], List.of());
+            return;
+        }
+        Map<Object, Group<T>> byKey = new HashMap<>();
+        for (T row : sorted) {
+            byKey.computeIfAbsent(grouping.apply(row), Group::new).rows.add(row);
+        }
+        groups.addAll(byKey.values());
+        // The groups go the other way too if the rows are sorted by the same column.
+        boolean down = descending && sortColumn != null && sortColumn == groupColumn;
+        Comparator<Group<T>> rule = Table::compareGroups;
+        groups.sort(down ? rule.reversed() : rule);
+        List<T> open = new ArrayList<>();
+        int[] headings = new int[groups.size()];
+        for (int i = 0; i < headings.length; i++) {
+            headings[i] = open.size();
+            if (!closed.contains(groups.get(i).key)) {
+                open.addAll(groups.get(i).rows);
+            }
+        }
+        list.setItems(open, headings, groups.stream().map(group -> group.key).collect(Collectors.toList()));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static int compareGroups(Group<?> a, Group<?> b) {
+        if (a.key == null || b.key == null) {
+            return a.key == b.key ? 0 : a.key == null ? 1 : -1;
+        }
+        if (a.key instanceof Enum && b.key instanceof Enum
+                && ((Enum<?>) a.key).getDeclaringClass() == ((Enum<?>) b.key).getDeclaringClass()) {
+            // Constants with a body have a class of their own.
+            return Integer.compare(((Enum<?>) a.key).ordinal(), ((Enum<?>) b.key).ordinal());
+        }
+        if (a.key instanceof Comparable && a.key.getClass() == b.key.getClass() && !(a.key instanceof String)) {
+            return ((Comparable<Object>) a.key).compareTo(b.key);
+        }
+        int order = a.key.toString().compareToIgnoreCase(b.key.toString());
+        return order != 0 ? order : a.key.toString().compareTo(b.key.toString());
+    }
+
+    // --------------------------------------------------------------- groups
+
+    /**
+     * Puts rows that have something in common below a heading, which the user can
+     * click to hide them. The groups are sorted by what they have in common.
+     *
+     * @param group finds what a row belongs to, such as an enum constant or a
+     *     text, which is the heading. Null shows all rows without groups
+     * @return this table
+     */
+    public Table<T> groupBy(Function<? super T, ?> group) {
+        group(group, null);
+        refresh();
+        return this;
+    }
+
+    /**
+     * Groups the rows by the texts of a column, as the menu of its title does.
+     *
+     * @param column the index of a column of texts, in the order in which they
+     *     were added
+     * @return this table
+     */
+    public Table<T> groupBy(int column) {
+        Column<T> chosen = columns.get(column);
+        if (chosen.text == null) {
+            throw new IllegalArgumentException("Column " + column + " has no texts");
+        }
+        group(chosen.text, chosen);
+        refresh();
+        return this;
+    }
+
+    private void group(Function<? super T, ?> group, Column<T> column) {
+        stopTyping(true);
+        grouping = group;
+        groupColumn = column;
+        closed.clear();
+    }
+
+    /**
+     * Sets what the headings show beside their name. Without this call, it is the
+     * number of rows.
+     *
+     * @param summary makes a text from the rows of a group, such as a sum
+     * @return this table
+     */
+    public Table<T> setSummary(Function<? super List<T>, String> summary) {
+        this.summary = summary;
+        refresh();
+        return this;
+    }
+
+    /**
+     * Shows or hides the rows of a group.
+     *
+     * @param group what its rows have in common
+     * @param open false to hide them
+     */
+    public void setGroupOpen(Object group, boolean open) {
+        stopTyping(true);
+        if (open ? closed.remove(group) : closed.add(group)) {
+            refresh();
+        }
+    }
+
+    /**
+     * Tells whether the rows of a group are shown.
+     *
+     * @param group what its rows have in common
+     * @return false if they are hidden
+     */
+    public boolean isGroupOpen(Object group) {
+        return !closed.contains(group);
     }
 
     /**

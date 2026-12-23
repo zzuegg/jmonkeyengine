@@ -1,0 +1,52 @@
+// Reads the material of plants. Import it after PBRLightingUtils.glsllib, VegetationCoverage.glsllib
+// and ViewDirection.glsllib.
+
+#if defined(VEGETATION_HAS_ALPHA) || defined(BLADES) || defined(IMPOSTOR)
+    // Leaves cover each other from most of the reflected sky and sun.
+    #define VEGETATION_COVERED
+    #define VEGETATION_REFLECTANCE 0.4
+#else
+    #define VEGETATION_REFLECTANCE 1.0
+#endif
+
+/**
+ * Returns the surface at this pixel, or discards the pixel.
+ *
+ * @param translucency receives how much light passes through, 0 to 1
+ */
+PBRSurface Vegetation_readSurface(out float translucency) {
+    Vegetation_applyFade();
+    vec3 position = wPosition;
+    #ifdef IMPOSTOR
+        ImpostorSample impostor = Impostor_read();
+        position = Impostor_getPosition(impostor);
+        gl_FragDepth = Impostor_getDepth(position);
+    #endif
+    #ifdef VEGETATION_HAS_ALPHA
+        float alpha = texture2D(m_BaseColorMap, texCoord).a;
+        if (Vegetation_sharpenAlpha(alpha, texCoord, vec2(textureSize(m_BaseColorMap, 0)))
+                < m_AlphaDiscardThreshold) {
+            discard;
+        }
+    #endif
+
+    PBRSurface surface = PBRLightingUtils_createPBRSurface(ViewDirection_get(position,
+            g_CameraPosition, g_ViewMatrix, g_ViewProjectionMatrix));
+    PBRLightingUtils_readPBRSurface(surface);
+    translucency = 1.0;
+    #ifdef IMPOSTOR
+        surface.position = position;
+        surface.albedo = impostor.color * Color.rgb;
+        surface.normal = impostor.normal;
+        surface.geometryNormal = impostor.normal;
+        translucency = impostor.translucency;
+    #elif !defined(BLADES) && !defined(FIXED_NORMALS)
+        if (Vegetation_isBackSide(surface.geometryNormal, surface.viewDir)) {
+            surface.normal = -surface.normal;
+            surface.geometryNormal = -surface.geometryNormal;
+        }
+    #endif
+    surface.alpha = 1.0;
+    PBRLightingUtils_calculatePreLightingValues(surface);
+    return surface;
+}

@@ -167,8 +167,11 @@ public final class Axis {
         if (logarithmic && !closeUp) {
             return logTicks();
         }
-        int first = (int) Math.ceil(min / step - 1e-3f);
-        int last = (int) Math.floor(max / step + 1e-3f);
+        // The ends are less exact if the range is tiny compared with the values.
+        double from = min / (double) step;
+        double to = max / (double) step;
+        int first = (int) Math.ceil(from - 1e-3 - Math.abs(from) * 2.4e-7);
+        int last = (int) Math.floor(to + 1e-3 + Math.abs(to) * 2.4e-7);
         float[] result = new float[Math.max(0, Math.min(200, last - first + 1))];
         for (int i = 0; i < result.length; i++) {
             result[i] = (first + i) * step;
@@ -253,6 +256,72 @@ public final class Axis {
         step = niceStep((high - low) / Math.max(1, steps));
         min = round && Float.isNaN(fixedMin) ? (float) Math.floor(low / step + 1e-4f) * step : low;
         max = round && Float.isNaN(fixedMax) ? (float) Math.ceil(high / step - 1e-4f) * step : high;
+    }
+
+    /**
+     * Gives two axes beside the same plot the same lines, and the same place for
+     * zero if both show it, unless zero is only at their ends and in the data of
+     * none. Does nothing if one of them has a range or powers of ten that can't be
+     * moved.
+     *
+     * @param steps about how many lines there is room for
+     */
+    static void align(Axis a, float[] rangeA, Axis b, float[] rangeB, int steps) {
+        if (!a.isFree() || !b.isFree()) {
+            return;
+        }
+        long most = steps > 3 ? steps * 3L / 2 : steps;
+        double[] first = a.wanted(rangeA);
+        double[] second = b.wanted(rangeB);
+        if (a.min <= 0 && a.max >= 0 && b.min <= 0 && b.max >= 0 && (hasZero(first) || hasZero(second))) {
+            long under = Math.max(Math.round(-a.min / (double) a.step), Math.round(-b.min / (double) b.step));
+            long above = Math.max(Math.round(a.max / (double) a.step), Math.round(b.max / (double) b.step));
+            // The lines of both together can be too many.
+            while (under + above > most && Math.max(under, above) > 1) {
+                under = (under + 1) / 2;
+                above = (above + 1) / 2;
+            }
+            a.showAroundZero(first, under, above);
+            b.showAroundZero(second, under, above);
+        } else {
+            long lines = Math.max(Math.round((a.max - (double) a.min) / a.step),
+                    Math.round((b.max - (double) b.min) / b.step));
+            a.showSteps(first, Math.min(most, lines));
+            b.showSteps(second, Math.min(most, lines));
+        }
+    }
+
+    private static boolean hasZero(double[] range) {
+        return range[0] <= 0 && range[1] >= 0;
+    }
+
+    private boolean isFree() {
+        return !logarithmic && Float.isNaN(fixedMin) && Float.isNaN(fixedMax);
+    }
+
+    /** Returns the range of the data, or the one around it if it has no size. */
+    private double[] wanted(float[] range) {
+        return range[1] - range[0] > Math.abs(range[1]) * 1e-6f ? new double[]{range[0], range[1]}
+                : new double[]{min, max};
+    }
+
+    private void showAroundZero(double[] range, long under, long above) {
+        double rough = Math.max(above > 0 ? range[1] / above : 0, under > 0 ? -range[0] / under : 0);
+        step = niceStep((float) rough);
+        min = -under * step;
+        max = above * step;
+    }
+
+    private void showSteps(double[] range, long lines) {
+        float size = niceStep((float) ((range[1] - range[0]) / lines));
+        double start = Math.floor(range[0] / size + 1e-4);
+        while ((start + lines) * size < range[1] - size * 1e-3) {
+            size = niceStep(size * 1.5f);
+            start = Math.floor(range[0] / size + 1e-4);
+        }
+        step = size;
+        min = (float) (start * size);
+        max = (float) ((start + lines) * size);
     }
 
     private void fitPowers(float low, float high, int steps, boolean round) {
