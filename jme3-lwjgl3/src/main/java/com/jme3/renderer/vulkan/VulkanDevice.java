@@ -151,6 +151,7 @@ final class VulkanDevice {
     private final VkDebugUtilsMessengerCallbackEXT debugCallback;
     private final VkFormatProperties[] formatProperties = new VkFormatProperties[256];
     private final Map<Integer, Integer> sampleCounts = new HashMap<>();
+    private long lastId;
 
     VulkanDevice(VulkanSurface window, boolean debug) {
         // Releases what was created when a later step fails.
@@ -365,6 +366,11 @@ final class VulkanDevice {
             undo.forEach(Runnable::run);
             throw exception;
         }
+    }
+
+    /** @return a number for a new object that no other object of this device has or had */
+    long nextId() {
+        return ++lastId;
     }
 
     private static int clampUnsigned(int value) {

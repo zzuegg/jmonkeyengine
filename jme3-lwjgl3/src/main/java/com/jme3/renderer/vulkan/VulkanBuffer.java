@@ -65,6 +65,8 @@ final class VulkanBuffer {
         Readback
     }
 
+    /** A number that is never reused, unlike the handle. */
+    final long id;
     private final long allocator;
     private final long allocation;
     final long handle;
@@ -73,6 +75,7 @@ final class VulkanBuffer {
     final long address;
 
     VulkanBuffer(VulkanDevice device, long size, int usage, Memory memory) {
+        this.id = device.nextId();
         this.allocator = device.allocator;
         this.size = Math.max(size, 4);
         try (MemoryStack stack = stackPush()) {

@@ -47,6 +47,7 @@ import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.nio.LongBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -127,14 +128,28 @@ final class VulkanProgram {
         final int size;
         final int stages;
         final long data;
-        /** The offset from the start of the program's uniform data. */
-        int offset;
+        /** Where the renderer put the values last, in {@link VulkanProgram#uniformChunk}. */
+        long uploadedOffset;
+        boolean dirty = true;
 
         UniformBlock(int binding, int size, int stages) {
             this.binding = binding;
             this.size = size;
             this.stages = stages;
             this.data = MemoryUtil.nmemCallocChecked(1, size);
+        }
+    }
+
+    /** Where the value of a uniform goes, so that it is looked up by name only once. */
+    private static final class Binding {
+        final Uniform uniform;
+        final Slot[] slots;
+        final Resource resource;
+
+        Binding(Uniform uniform, List<Slot> slots, Resource resource) {
+            this.uniform = uniform;
+            this.slots = slots == null ? null : slots.toArray(new Slot[0]);
+            this.resource = resource;
         }
     }
 
@@ -254,15 +269,14 @@ final class VulkanProgram {
     long pipelineLayout;
     /** The color attachments that the fragment shader writes, one bit for each. */
     int fragmentOutputs;
-    /** The size of all uniform blocks, each aligned for use at a dynamic offset. */
-    int uniformSize;
-    /** Where the renderer put the uniform values last. */
+    /** The memory where the renderer put the uniform values last, and the frame it is reserved for. */
     VulkanCommands.Chunk uniformChunk;
-    long uniformOffset;
-    long uniformEpoch = -1;
+    long uniformFrame = -1;
     long uniformSet;
 
     private final Map<String, List<Slot>> slots = new HashMap<>();
+    /** What belongs to each of the engine shader's uniforms, in the same order. */
+    private Binding[] uniforms = new Binding[32];
     private final Map<String, Resource> resourcesByName = new LinkedHashMap<>();
     private final VulkanDevice device;
 
@@ -325,6 +339,7 @@ final class VulkanProgram {
                     MemoryUtil.memPutInt(address, (int) (long) value);
                 }
             }
+            slot.block.dirty = true;
         }
         uniformsDirty = true;
     }
@@ -360,11 +375,6 @@ final class VulkanProgram {
                             fragmentOutputs |= (1 << output.slots) - 1 << location;
                         }
                     }
-                }
-                int alignment = Math.max(16, device.uniformAlignment);
-                for (UniformBlock block : uniformBlocks) {
-                    block.offset = uniformSize;
-                    uniformSize += block.size + alignment - 1 & -alignment;
                 }
             } finally {
                 spvc_context_destroy(context);
@@ -764,19 +774,28 @@ final class VulkanProgram {
      * Copies the value of a uniform to where the shader reads it. Uniforms that
      * the shader doesn't use are ignored.
      *
+     * @param index the position of the uniform in the shader's list
      * @return true if a texture unit changed
      */
-    boolean setUniform(Uniform uniform) {
+    boolean setUniform(int index, Uniform uniform) {
+        if (index >= uniforms.length) {
+            uniforms = Arrays.copyOf(uniforms, Math.max(index + 1, uniforms.length * 2));
+        }
+        Binding binding = uniforms[index];
+        if (binding == null || binding.uniform != uniform) {
+            binding = new Binding(uniform, slots.get(uniform.getName()), resourcesByName.get(uniform.getName()));
+            uniforms[index] = binding;
+        }
         Object value = uniform.getValue();
-        List<Slot> targets = slots.get(uniform.getName());
-        if (targets != null) {
+        if (binding.slots != null) {
             uniformsDirty = true;
-            for (int i = 0; i < targets.size(); i++) {
-                write(targets.get(i), uniform.getVarType(), value, uniform);
+            for (Slot slot : binding.slots) {
+                slot.block.dirty = true;
+                write(slot, uniform.getVarType(), value, uniform);
             }
             return false;
         }
-        Resource resource = resourcesByName.get(uniform.getName());
+        Resource resource = binding.resource;
         if (resource == null || value == null) {
             return false;
         }

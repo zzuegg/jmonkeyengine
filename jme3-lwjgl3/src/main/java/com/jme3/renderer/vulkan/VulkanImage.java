@@ -95,6 +95,8 @@ final class VulkanImage {
     }
 
     private final VulkanDevice device;
+    /** A number that is never reused, unlike the handle. */
+    final long id;
     final VulkanFormat format;
     /**
      * The format of the image itself, which decides if copies that scale or
@@ -122,6 +124,7 @@ final class VulkanImage {
     VulkanImage(VulkanDevice device, VulkanFormat format, int storedFormat, int viewType, int width, int height, int depth,
             int levels, int layers, int samples, int usage) {
         this.device = device;
+        this.id = device.nextId();
         this.format = format;
         this.storedFormat = storedFormat;
         this.viewType = viewType;

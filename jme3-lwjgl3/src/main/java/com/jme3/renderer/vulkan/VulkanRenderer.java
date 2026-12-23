@@ -157,47 +157,6 @@ public final class VulkanRenderer implements Renderer {
         }
     }
 
-    /** Identifies a set of bound resources. */
-    private static final class ResourceKey {
-        long layout;
-        long[] values = new long[64];
-        int count;
-
-        void add(long value) {
-            if (count == values.length) {
-                values = Arrays.copyOf(values, count * 2);
-            }
-            values[count++] = value;
-        }
-
-        ResourceKey copy() {
-            ResourceKey copy = new ResourceKey();
-            copy.layout = layout;
-            copy.values = Arrays.copyOf(values, count);
-            copy.count = count;
-            return copy;
-        }
-
-        @Override
-        public int hashCode() {
-            long h = layout;
-            for (int i = 0; i < count; i++) {
-                h = h * 31 + values[i];
-            }
-            return (int) (h ^ h >>> 32);
-        }
-
-        @Override
-        public boolean equals(Object other) {
-            if (!(other instanceof ResourceKey)) {
-                return false;
-            }
-            ResourceKey k = (ResourceKey) other;
-            return k.layout == layout && k.count == count
-                    && Arrays.equals(values, 0, count, k.values, 0, count);
-        }
-    }
-
     private final VulkanSurface window;
     private final Statistics statistics = new Statistics();
     private final EnumSet<Caps> caps = EnumSet.noneOf(Caps.class);
@@ -208,6 +167,7 @@ public final class VulkanRenderer implements Renderer {
     private VulkanCommands commands;
     private VulkanSwapchain swapchain;
     private VulkanPipelines pipelines;
+    private VulkanDescriptors descriptors;
     private VulkanShaderCompiler compiler;
     private boolean debug;
 
@@ -280,9 +240,7 @@ public final class VulkanRenderer implements Renderer {
     private VulkanProgram recordedProgram;
     private int recordedTopology = -1;
     private final VulkanPipelines.Key pipelineKey = new VulkanPipelines.Key();
-    private final ResourceKey resourceKey = new ResourceKey();
-    private final Map<ResourceKey, Long> resourceSets = new HashMap<>();
-    private long resourceEpoch = -1;
+    private final VulkanDescriptors.Key descriptorKey = new VulkanDescriptors.Key();
     private final long[] vertexHandles = new long[VulkanPipelines.Key.MAX_INPUTS];
     private final long[] vertexOffsets = new long[VulkanPipelines.Key.MAX_INPUTS];
     private final long[] recordedVertexHandles = new long[VulkanPipelines.Key.MAX_INPUTS];
@@ -325,6 +283,7 @@ public final class VulkanRenderer implements Renderer {
         device = new VulkanDevice(window, debug);
         commands = new VulkanCommands(device);
         pipelines = new VulkanPipelines(device);
+        descriptors = new VulkanDescriptors(device);
         compiler = new VulkanShaderCompiler();
         swapchain = device.surface == 0L ? null : new VulkanSwapchain(device, window);
         loadCapabilities();
@@ -509,6 +468,7 @@ public final class VulkanRenderer implements Renderer {
         endRendering();
         objects.deleteUnused(this);
         commands.nextFrame();
+        descriptors.nextFrame();
         forgetRecordedState();
     }
 
@@ -568,6 +528,7 @@ public final class VulkanRenderer implements Renderer {
         activeQuery = -1;
         defaultAttributes.destroy();
         emptyBuffer.destroy();
+        descriptors.destroy();
         pipelines.destroy();
         compiler.destroy();
         if (swapchain != null) {
@@ -576,8 +537,6 @@ public final class VulkanRenderer implements Renderer {
         }
         device.destroy();
         device = null;
-        resourceSets.clear();
-        resourceEpoch = -1;
         statistics.clearMemory();
         resetState();
     }
@@ -2354,7 +2313,7 @@ public final class VulkanRenderer implements Renderer {
         for (int i = 0; i < uniforms.size(); i++) {
             Uniform uniform = uniforms.getValue(i);
             if (uniform.isUpdateNeeded() && uniform.getVarType() != null) {
-                resourcesDirty |= next.setUniform(uniform);
+                resourcesDirty |= next.setUniform(i, uniform);
                 uniform.clearUpdateNeeded();
                 statistics.onUniformSet();
             }
@@ -2856,14 +2815,14 @@ public final class VulkanRenderer implements Renderer {
 
     private void bindDescriptors(VkCommandBuffer cmd, int bindPoint) {
         boolean programChanged = recordedProgram != program;
-        if (program.uniformSize > 0) {
+        if (!program.uniformBlocks.isEmpty()) {
             boolean moved = uploadUniforms();
             if (moved || programChanged) {
                 try (MemoryStack stack = stackPush()) {
                     int count = program.uniformBlocks.size();
                     IntBuffer offsets = stack.mallocInt(count);
                     for (int i = 0; i < count; i++) {
-                        offsets.put(i, (int) (program.uniformOffset + program.uniformBlocks.get(i).offset));
+                        offsets.put(i, (int) program.uniformBlocks.get(i).uploadedOffset);
                     }
                     vkCmdBindDescriptorSets(cmd, bindPoint, program.pipelineLayout, VulkanProgram.UNIFORM_SET,
                             stack.longs(program.uniformSet), offsets);
@@ -2889,86 +2848,109 @@ public final class VulkanRenderer implements Renderer {
      * @return true if the values are in a new place
      */
     private boolean uploadUniforms() {
-        long epoch = commands.descriptorEpoch();
-        if (!program.uniformsDirty && program.uniformEpoch == epoch) {
+        boolean newFrame = program.uniformFrame != commands.frameNumber();
+        if (!program.uniformsDirty && !newFrame) {
             return false;
         }
-        long address = commands.allocate(program.uniformSize, Math.max(16, device.uniformAlignment));
         List<VulkanProgram.UniformBlock> blocks = program.uniformBlocks;
+        int alignment = Math.max(16, device.uniformAlignment);
+        boolean all = newFrame;
+        long address = commands.allocate(uniformUploadSize(blocks, all, alignment), alignment);
+        if (!all && program.uniformChunk != commands.chunk) {
+            // All blocks have to be in the same buffer.
+            all = true;
+            address = commands.allocate(uniformUploadSize(blocks, true, alignment), alignment);
+        }
+        long offset = commands.chunkOffset;
         for (int i = 0; i < blocks.size(); i++) {
             VulkanProgram.UniformBlock block = blocks.get(i);
-            MemoryUtil.memCopy(block.data, address + block.offset, block.size);
+            if (all || block.dirty) {
+                MemoryUtil.memCopy(block.data, address, block.size);
+                block.uploadedOffset = offset;
+                block.dirty = false;
+                long used = block.size + alignment - 1 & -alignment;
+                address += used;
+                offset += used;
+            }
         }
         program.uniformsDirty = false;
-        program.uniformOffset = commands.chunkOffset;
-        if (program.uniformEpoch != epoch || program.uniformChunk != commands.chunk) {
-            program.uniformEpoch = epoch;
+        if (newFrame || program.uniformChunk != commands.chunk) {
+            program.uniformFrame = commands.frameNumber();
             program.uniformChunk = commands.chunk;
-            program.uniformSet = commands.allocateDescriptorSet(program.uniformSetLayout);
-            try (MemoryStack stack = stackPush()) {
-                VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(blocks.size(), stack);
-                for (int i = 0; i < blocks.size(); i++) {
-                    writes.get(i).sType$Default().dstSet(program.uniformSet).dstBinding(blocks.get(i).binding)
-                            .descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC)
-                            .pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack)
-                                    .buffer(commands.chunk.buffer.handle).range(blocks.get(i).size));
-                }
-                vkUpdateDescriptorSets(device.device, writes, null);
-            }
+            program.uniformSet = uniformSet(commands.chunk.buffer);
         }
         return true;
     }
 
-    /** Returns a descriptor set with everything that is bound, reusing one of this frame if possible. */
-    private long resourceSet() {
-        if (resourceEpoch != commands.descriptorEpoch()) {
-            resourceEpoch = commands.descriptorEpoch();
-            resourceSets.clear();
-        }
-        ResourceKey key = resourceKey;
-        key.layout = program.resourceSetLayout;
-        key.count = 0;
-        List<VulkanProgram.Resource> resources = program.resources;
-        for (int i = 0; i < resources.size(); i++) {
-            VulkanProgram.Resource resource = resources.get(i);
-            for (int element = 0; element < resource.count; element++) {
-                addToKey(key, resource, element);
+    private static long uniformUploadSize(List<VulkanProgram.UniformBlock> blocks, boolean all, int alignment) {
+        long size = 0;
+        for (int i = 0; i < blocks.size(); i++) {
+            if (all || blocks.get(i).dirty) {
+                size += blocks.get(i).size + alignment - 1 & -alignment;
             }
         }
-        Long set = resourceSets.get(key);
-        if (set == null) {
-            set = commands.allocateDescriptorSet(program.resourceSetLayout);
-            writeResources(set, key);
-            resourceSets.put(key.copy(), set);
+        return size;
+    }
+
+    /** Returns a descriptor set for the uniform blocks of the program in the given buffer. */
+    private long uniformSet(VulkanBuffer buffer) {
+        descriptorKey.reset(program.id * 2L);
+        descriptorKey.add(buffer.id);
+        long set = descriptors.find(descriptorKey);
+        if (set != 0L) {
+            return set;
+        }
+        set = descriptors.create(descriptorKey, program.uniformSetLayout);
+        List<VulkanProgram.UniformBlock> blocks = program.uniformBlocks;
+        try (MemoryStack stack = stackPush()) {
+            VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(blocks.size(), stack);
+            for (int i = 0; i < blocks.size(); i++) {
+                writes.get(i).sType$Default().dstSet(set).dstBinding(blocks.get(i).binding)
+                        .descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC)
+                        .pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack)
+                                .buffer(buffer.handle).range(blocks.get(i).size));
+            }
+            vkUpdateDescriptorSets(device.device, writes, null);
         }
         return set;
     }
 
-    /** Adds three numbers: view, sampler and layout of an image, or handle and size of a buffer. */
-    private void addToKey(ResourceKey key, VulkanProgram.Resource resource, int element) {
+    /** Returns a descriptor set with everything that is bound, reusing an older one if possible. */
+    private long resourceSet() {
+        descriptorKey.reset(program.id * 2L + 1);
+        List<VulkanProgram.Resource> resources = program.resources;
+        for (int i = 0; i < resources.size(); i++) {
+            VulkanProgram.Resource resource = resources.get(i);
+            for (int element = 0; element < resource.count; element++) {
+                addToKey(descriptorKey, resource, element);
+            }
+        }
+        long set = descriptors.find(descriptorKey);
+        if (set == 0L) {
+            set = descriptors.create(descriptorKey, program.resourceSetLayout);
+            writeResources(set);
+        }
+        return set;
+    }
+
+    /** Adds two numbers: what is bound, and how. */
+    private void addToKey(VulkanDescriptors.Key key, VulkanProgram.Resource resource, int element) {
         switch (resource.kind) {
             case Texture: {
                 VulkanImage image = sampledImage(resource, element);
-                key.add(image.sampledView());
-                key.add(sampler(samplerKey(resource, element)));
-                key.add(image.getUse().layout);
+                key.add(image.id);
+                key.add((long) image.getUse().layout << 32 | samplerKey(resource, element));
                 break;
             }
             case StorageImage: {
                 TextureImage texture = storageImage(resource, element);
-                key.add(images.get(texture.getImage().getId()).storageView(texture.getLevel(),
-                        texture.isLayered() ? -1 : texture.getLayer()));
-                key.add(0L);
-                key.add(VK_IMAGE_LAYOUT_GENERAL);
+                key.add(images.get(texture.getImage().getId()).id);
+                key.add((long) texture.getLevel() << 32 | (texture.isLayered() ? -1 : texture.getLayer()) & 0xffffffffL);
                 break;
             }
-            default: {
-                VulkanBuffer buffer = resourceBuffer(resource);
-                key.add(buffer.handle);
-                key.add(Math.min(buffer.size, resource.kind == VulkanProgram.ResourceKind.UniformBuffer
-                        ? device.maxUniformBufferRange : device.maxStorageBufferRange));
+            default:
+                key.add(resourceBuffer(resource).id);
                 key.add(0L);
-            }
         }
     }
 
@@ -2983,11 +2965,10 @@ public final class VulkanRenderer implements Renderer {
         return (key & 3) == 0 ? key | 1 : key;
     }
 
-    private void writeResources(long set, ResourceKey key) {
+    private void writeResources(long set) {
         List<VulkanProgram.Resource> resources = program.resources;
         try (MemoryStack stack = stackPush()) {
             VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(resources.size(), stack);
-            int k = 0;
             for (int i = 0; i < resources.size(); i++) {
                 VulkanProgram.Resource resource = resources.get(i);
                 VkWriteDescriptorSet write = writes.get(i).sType$Default().dstSet(set)
@@ -2996,15 +2977,27 @@ public final class VulkanRenderer implements Renderer {
                 if (resource.kind == VulkanProgram.ResourceKind.Texture
                         || resource.kind == VulkanProgram.ResourceKind.StorageImage) {
                     VkDescriptorImageInfo.Buffer info = VkDescriptorImageInfo.calloc(resource.count, stack);
-                    for (int element = 0; element < resource.count; element++, k += 3) {
-                        info.get(element).imageView(key.values[k]).sampler(key.values[k + 1])
-                                .imageLayout((int) key.values[k + 2]);
+                    for (int element = 0; element < resource.count; element++) {
+                        if (resource.kind == VulkanProgram.ResourceKind.Texture) {
+                            VulkanImage image = sampledImage(resource, element);
+                            info.get(element).imageView(image.sampledView())
+                                    .sampler(sampler(samplerKey(resource, element)))
+                                    .imageLayout(image.getUse().layout);
+                        } else {
+                            TextureImage texture = storageImage(resource, element);
+                            info.get(element).imageView(images.get(texture.getImage().getId()).storageView(
+                                    texture.getLevel(), texture.isLayered() ? -1 : texture.getLayer()))
+                                    .imageLayout(VK_IMAGE_LAYOUT_GENERAL);
+                        }
                     }
                     write.pImageInfo(info);
                 } else {
                     VkDescriptorBufferInfo.Buffer info = VkDescriptorBufferInfo.calloc(resource.count, stack);
-                    for (int element = 0; element < resource.count; element++, k += 3) {
-                        info.get(element).buffer(key.values[k]).range(key.values[k + 1]);
+                    long limit = resource.kind == VulkanProgram.ResourceKind.UniformBuffer
+                            ? device.maxUniformBufferRange : device.maxStorageBufferRange;
+                    for (int element = 0; element < resource.count; element++) {
+                        VulkanBuffer buffer = resourceBuffer(resource);
+                        info.get(element).buffer(buffer.handle).range(Math.min(buffer.size, limit));
                     }
                     write.pBufferInfo(info);
                 }
