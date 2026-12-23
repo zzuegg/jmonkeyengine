@@ -46,6 +46,7 @@ import com.jme3.math.Quaternion;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.Camera.FrustumIntersect;
 import com.jme3.scene.Geometry;
+import com.jme3.scene.ParallelUpdateSafe;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.VertexBuffer.Format;
@@ -60,6 +61,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.function.BiFunction;
 
+@ParallelUpdateSafe
 public class InstancedGeometry extends Geometry {
 
     private static final int INSTANCE_SIZE = 16;

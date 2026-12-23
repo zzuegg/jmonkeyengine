@@ -53,7 +53,7 @@ public class UniformBindingManager {
 
     private Timer timer;
     private float near, far;
-    private Float time, tpf;
+    private Float time = 0f, tpf = 0f;
     private int viewX, viewY, viewWidth, viewHeight;
     private final Vector3f camUp = new Vector3f(),
             camLeft = new Vector3f(),
