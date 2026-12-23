@@ -7,6 +7,7 @@ import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.player.Ability;
 import org.jmonkeyengine.games.jaime.player.Move;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
+import org.jmonkeyengine.games.jaime.world.Level;
 
 /**
  * Plays instead of a person: goes through a list of places and moves, separated by semicolons. Works with and without
@@ -76,6 +77,31 @@ public final class Script {
                 in.moveY = FastMath.clamp(-FastMath.atan2(d.y, flat) * 1.6f, -1, 1);
                 in.jump = body.getVelocity().length() < 7;
                 yield flat < 1 || body.isGrounded();
+            }
+            case "at" -> {                                       // at x y z: puts him somewhere
+                body.place(new Vector3f(f(w, 1), f(w, 2), f(w, 3)), body.getFacing());
+                yield true;
+            }
+            case "rings" -> {                                    // rings group: flies through all rings of a group in order
+                body.wear(Ability.LANTERN_WINGS);
+                Level.Marker next = null;
+                for (Level.Marker m : session.getLevel().getMarkers()) {
+                    if (m.kind().equals("ring") && m.text("group", "").equals(w[1])
+                            && (int) m.number("order", 0) == session.getQuests().getDone(w[1]) + 1) {
+                        next = m;
+                    }
+                }
+                if (next == null) {
+                    yield true;
+                }
+                wait = 0;
+                Vector3f d = next.position().subtract(body.getPosition()).subtractLocal(0, .5f, 0);
+                float turn = FastMath.normalize(FastMath.atan2(d.x, d.z) - body.getFacing(), -FastMath.PI, FastMath.PI);
+                float climb = FastMath.atan2(d.y, FastMath.sqrt(d.x * d.x + d.z * d.z));
+                in.moveX = FastMath.clamp(-turn * 2.5f, -1, 1);
+                in.moveY = FastMath.clamp((-.09f - climb) / .9f, -1, 1);
+                in.jump = presses++ % 30 == 29 && body.getGlow() > .15f && body.getVelocity().length() < 11 && climb > -.12f;
+                yield body.isGrounded() && presses > 90;
             }
             case "chase" -> {                                    // chase Kind: runs after the nearest one and hits it
                 Entity prey = null;
