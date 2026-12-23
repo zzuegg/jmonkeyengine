@@ -1021,7 +1021,8 @@ public class GltfLoader implements AssetLoader {
 
         Texture2D texture2d = fetchFromCache("textures", textureIndex, Texture2D.class);
         if (texture2d != null) {
-            return texture2d;
+            // The extensions belong to this reference to the texture, and may modify the current mesh.
+            return customContentManager.readExtensionAndExtras("texture", texture, texture2d);
         }
 
         JsonObject textureData = textures.get(textureIndex).getAsJsonObject();
@@ -1043,11 +1044,9 @@ public class GltfLoader implements AssetLoader {
             texture2d.setWrap(Texture.WrapMode.Repeat);
         }
 
-        texture2d = customContentManager.readExtensionAndExtras("texture", texture, texture2d);
-
         addToCache("textures", textureIndex, texture2d, textures.size());
 
-        return texture2d;
+        return customContentManager.readExtensionAndExtras("texture", texture, texture2d);
     }
 
     public Texture2D readImage(int sourceIndex, boolean flip) throws IOException {

@@ -42,6 +42,7 @@ import com.jme3.scene.VertexBuffer;
 import static com.jme3.scene.plugins.gltf.GltfUtils.getAsInteger;
 import static com.jme3.scene.plugins.gltf.GltfUtils.getVertexBufferType;
 import com.jme3.texture.Texture2D;
+import com.jme3.util.BufferUtils;
 import java.io.IOException;
 import java.nio.FloatBuffer;
 import java.util.HashMap;
@@ -81,17 +82,16 @@ public class TextureTransformExtensionLoader implements ExtensionLoader {
             if (tc.getNumComponents() != 2) {
                 throw new UnsupportedOperationException("Only 2D texture coords are supported");
             }
-            FloatBuffer fb = (FloatBuffer) tc.getData();
-            fb.clear();
-            for (int i = 0; i < fb.limit() / 2; i++) {
-                float x = fb.get();
-                float y = fb.get();
-                fb.position(fb.position() - 2);
-                Vector3f v = transform.mult(new Vector3f(x, y, 1));
-                fb.put(v.getX()).put(v.getY());
+            FloatBuffer source = (FloatBuffer) tc.getData();
+            // The data may be shared with other meshes that read the same accessor, so it must not be modified.
+            FloatBuffer transformed = BufferUtils.createFloatBuffer(source.limit());
+            Vector3f v = new Vector3f();
+            for (int i = 0; i < source.limit(); i += 2) {
+                transform.mult(v.set(source.get(i), source.get(i + 1), 1), v);
+                transformed.put(i, v.x);
+                transformed.put(i + 1, v.y);
             }
-            fb.clear();
-            tc.updateData(fb);
+            tc.updateData(transformed);
         }
     }
 
