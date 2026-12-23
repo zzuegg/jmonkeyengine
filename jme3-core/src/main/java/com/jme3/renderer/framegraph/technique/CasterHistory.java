@@ -59,6 +59,7 @@ final class CasterHistory {
         private Mesh mesh;
         private Material material;
         private int lod;
+        private long data;
         private long seen;
         /** For how many frames it has been the same. */
         int stillFrames;
@@ -72,8 +73,7 @@ final class CasterHistory {
     private long frame;
 
     /**
-     * @param keptFrames after how many frames without {@link #update} an object is forgotten.
-     *     New data in its mesh is not noticed in the meantime.
+     * @param keptFrames after how many frames without {@link #update} an object is forgotten
      */
     CasterHistory(int keptFrames) {
         this.keptFrames = keptFrames;
@@ -112,12 +112,14 @@ final class CasterHistory {
             entries.put(geometry, entry);
         }
         Matrix4f transform = geometry.getWorldMatrix();
+        long data = getDataState(geometry.getMesh());
         if (entry.mesh != geometry.getMesh() || entry.material != geometry.getMaterial()
                 || entry.lod != geometry.getLodLevel() || !entry.transform.equals(transform)
-                || hasNewData(geometry.getMesh())) {
+                || entry.data != data) {
             entry.mesh = geometry.getMesh();
             entry.material = geometry.getMaterial();
             entry.lod = geometry.getLodLevel();
+            entry.data = data;
             entry.transform.set(transform);
             entry.stillFrames = 0;
             entry.state = nextState++;
@@ -167,16 +169,15 @@ final class CasterHistory {
     }
 
     /**
-     * Only looks at the shape. Other data can wait forever for its first upload, if no shader
-     * needs it.
+     * Returns a number that is different after the data of a mesh was changed. It does not
+     * matter when the data is uploaded, because another view can do that first, and data that
+     * no shader needs waits forever.
      */
-    private static boolean hasNewData(Mesh mesh) {
-        return isNew(mesh, VertexBuffer.Type.Position) || isNew(mesh, VertexBuffer.Type.Index)
-                || isNew(mesh, VertexBuffer.Type.InterleavedData);
-    }
-
-    private static boolean isNew(Mesh mesh, VertexBuffer.Type type) {
-        VertexBuffer buffer = mesh.getBuffer(type);
-        return buffer != null && buffer.isUpdateNeeded();
+    private static long getDataState(Mesh mesh) {
+        long state = 0;
+        for (VertexBuffer buffer : mesh.getBufferList().getArray()) {
+            state += scramble((long) System.identityHashCode(buffer) << 32 | buffer.getUpdateCount() & 0xffffffffL);
+        }
+        return state;
     }
 }

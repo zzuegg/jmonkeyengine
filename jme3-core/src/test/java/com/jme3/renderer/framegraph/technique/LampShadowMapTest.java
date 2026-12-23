@@ -31,6 +31,7 @@
  */
 package com.jme3.renderer.framegraph.technique;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -105,10 +106,28 @@ public class LampShadowMapTest {
         }
     }
 
+    /** Until the map is rendered again, the shader must look for the same places as before. */
+    @Test
+    void movedLightsReadTheOldMap() {
+        for (int i = 0; i < 40; i++) {
+            Vector3f old = direction().multLocal(20f);
+            PointLight light = new PointLight(old, ColorRGBA.White, 30f);
+            LampShadowMap map = createMap(light, new TileAllocator(), 2);
+            Vector3f point = direction().multLocal(9f).addLocal(old);
+            float[] expected = findTexel(map.record, point.subtract(old));
+            light.setPosition(direction().addLocal(old));
+            map.placement.set(light, 0.1f);
+            assertTrue(map.hasMoved());
+            map.updateRecord(MAP_SIZE, 0f);
+            assertArrayEquals(expected, findTexel(map.record, point.subtract(light.getPosition())), 0.05f);
+        }
+    }
+
     /** Does the same as the shader. Returns x, y, 1 / distance, the face, and the space around. */
     private static float[] findTexel(float[] record, Vector3f p) {
         Vector3f cone = new Vector3f(record[8], record[9], record[10]);
-        float tangent = cone.length();
+        float tangent = cone.x < 2f ? cone.length() : 0f;
+        p = p.add(record[0], record[1], record[2]);
         Vector3f position = new Vector3f();
         int face = 0;
         if (tangent > 0f) {
@@ -125,7 +144,7 @@ public class LampShadowMapTest {
             face = axis * 2 + (side < 0f ? 1 : 0);
             position.set(-side * q[(axis + 1) % 3], q[(axis + 2) % 3], side * q[axis]);
         }
-        int size = (int) record[7];
+        int size = 1 << (int) record[7] % 16;
         int tiles = (int) record[4 + face / 2];
         int tile = face % 2 == 0 ? tiles % 4096 : tiles / 4096;
         float texelSize = 2f * tangent / (size - 2f * Math.max(11f, size / 32f));
@@ -151,6 +170,7 @@ public class LampShadowMapTest {
         for (int i = 0; i < needed.length; i++) {
             assertTrue(!needed[i] || map.planned[i], "face " + i + " is missing");
             unused += map.planned[i] ? 0 : 1;
+            assertEquals(map.planned[i] ? 0 : 1, ((int) map.record[8] - 2 >> i) & 1, "missing face " + i);
         }
         assertTrue(unused > 0, "all faces are used");
     }

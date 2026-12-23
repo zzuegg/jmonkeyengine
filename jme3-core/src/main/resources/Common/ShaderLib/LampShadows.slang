@@ -131,14 +131,17 @@ public float getLampLight(int shadowMap, float3 fromLight, float3 normal, float 
     if (shadowMap == 0) {
         return 1.0;
     }
-    // The position and near distance, the tiles of two faces each and the size, the
-    // direction of a cone and the radius of the lamp.
+    // How far the light has moved since its map was rendered and the near distance, the
+    // tiles of two faces each and the size, the direction of a cone and the radius of the
+    // lamp. Lights without a cone have 2 plus a bit for each missing face as direction.
     float4 data0 = loadClusterLight(shadowMap - 1, 0);
     float4 data1 = loadClusterLight(shadowMap - 1, 1);
     float4 data2 = loadClusterLight(shadowMap - 1, 2);
 
+    // The place in the map, which can be older than the light.
+    fromLight += data0.xyz;
     int face = 0;
-    float tangent = length(data2.xyz);
+    float tangent = data2.x < 2.0 ? length(data2.xyz) : 0.0;
     float3 position;
     float3 faceNormal;
     if (tangent > 0.0) {
@@ -148,8 +151,8 @@ public float getLampLight(int shadowMap, float3 fromLight, float3 normal, float 
         float3x3 axes = float3x3(right, cross(right, direction), direction);
         position = mul(axes, fromLight);
         if (max(abs(position.x), abs(position.y)) > position.z * tangent * 1.05) {
-            // The cone does not reach this point.
-            return 1.0;
+            // The cone does not reach this point, or did not when the map was rendered.
+            return 0.0;
         }
         faceNormal = mul(axes, normal);
     } else {
@@ -174,6 +177,10 @@ public float getLampLight(int shadowMap, float3 fromLight, float3 normal, float 
             faceNormal = n;
         }
         face += side < 0.0 ? 1 : 0;
+        if ((int(data2.x) - 2) / (1 << face) % 2 == 1) {
+            // The light did not reach this face when the map was rendered.
+            return 0.0;
+        }
         position.xz *= float2(-side, side);
         faceNormal.xz *= float2(-side, side);
     }
@@ -186,7 +193,10 @@ public float getLampLight(int shadowMap, float3 fromLight, float3 normal, float 
     m_LampShadowMap.GetDimensions(mapSize.x, mapSize.y);
     int tiles = int(data1[face / 2]);
     int tile = face % 2 == 0 ? tiles % 4096 : tiles / 4096;
-    receiver.size = int(data1.w);
+    // Both are powers of two. The second one is larger than the coordinates of the light.
+    int sizes = int(data1.w);
+    receiver.size = 1 << sizes % 16;
+    float coordinates = float(1 << sizes / 16);
     receiver.tile = int2(tile % LAMP_SHADOW_UNITS, tile / LAMP_SHADOW_UNITS)
             * (int(mapSize.x) / LAMP_SHADOW_UNITS);
     // What the filter can reach outside of the face.
@@ -202,8 +212,7 @@ public float getLampLight(int shadowMap, float3 fromLight, float3 normal, float 
     float slope = length(receiver.slope);
     receiver.slope *= min(1.0, 40.0 / max(slope, 1e-6));
     slope = min(slope, 40.0);
-    float3 coordinates = abs(data0.xyz);
-    error += max(max(coordinates.x, coordinates.y), coordinates.z) * 6e-7;
+    error += coordinates * 6e-7;
     receiver.bias = receiver.texelSize * (0.1 + 0.15 * slope)
             + (error / position.z + 2e-4) * (1.0 + min(slope, 8.0)) + receiver.depthScale * 2.4e-7;
 

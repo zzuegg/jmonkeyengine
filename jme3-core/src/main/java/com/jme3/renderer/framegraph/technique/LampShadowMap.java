@@ -102,9 +102,13 @@ final class LampShadowMap {
             angle = other.angle;
         }
 
+        /**
+         * Tests whether a map for one of both shows the same as for the other. The range and
+         * a wide cone only decide which objects and faces are needed.
+         */
         boolean matches(Placement other) {
-            return position.equals(other.position) && direction.equals(other.direction)
-                    && range == other.range && near == other.near && angle == other.angle;
+            return position.equals(other.position) && near == other.near && isCone() == other.isCone()
+                    && (!isCone() || angle == other.angle && direction.equals(other.direction));
         }
 
         boolean isCone() {
@@ -151,6 +155,8 @@ final class LampShadowMap {
     float wantedSize;
     /** For how many frames the map has been outdated. */
     int waiting;
+    /** When to look for more space again, after there was none. */
+    long retryFrame;
     /** The last frame in which the view showed the light. */
     long visibleFrame;
 
@@ -217,6 +223,20 @@ final class LampShadowMap {
         level = -1;
     }
 
+    /** Returns how many faces the map has. */
+    int getFaceCount() {
+        int count = 0;
+        for (int tile : tiles) {
+            count += tile >= 0 ? 1 : 0;
+        }
+        return count;
+    }
+
+    /** Returns how many units of the texture the map takes. */
+    int getArea() {
+        return isAllocated() ? getFaceCount() << 2 * level : 0;
+    }
+
     /** Tests whether the light needs other faces than the map has. */
     boolean hasOtherFaces() {
         for (int i = 0; i < FACES; i++) {
@@ -229,6 +249,11 @@ final class LampShadowMap {
 
     boolean hasMoved() {
         return !placement.matches(rendered);
+    }
+
+    /** Tests whether the light reaches places that the map does not show. */
+    boolean hasTurned() {
+        return hasOtherFaces() || placement.isCone() && !placement.direction.equals(rendered.direction);
     }
 
     boolean isOutdated(int face) {
@@ -319,20 +344,34 @@ final class LampShadowMap {
      * @param lightRadius the size of the lamp
      */
     void updateRecord(int mapSize, float lightRadius) {
-        record[0] = rendered.position.x;
-        record[1] = rendered.position.y;
-        record[2] = rendered.position.z;
+        // The shader only knows where the light is now.
+        record[0] = placement.position.x - rendered.position.x;
+        record[1] = placement.position.y - rendered.position.y;
+        record[2] = placement.position.z - rendered.position.z;
         record[3] = rendered.near;
         for (int i = 0; i < 3; i++) {
             record[4 + i] = Math.max(0, tiles[i * 2])
                     + Math.max(0, tiles[i * 2 + 1]) * TileAllocator.UNITS * TileAllocator.UNITS;
         }
+        int missing = 0;
+        for (int i = 0; i < FACES; i++) {
+            missing |= tiles[i] < 0 ? 1 << i : 0;
+        }
         int size = getSize(mapSize);
-        record[7] = size + FastMath.clamp(wantedSize / getInnerSize(size), 0.01f, 0.99f);
-        float tangent = rendered.isCone() ? rendered.getTangent() : 0f;
-        record[8] = rendered.direction.x * tangent;
-        record[9] = rendered.direction.y * tangent;
-        record[10] = rendered.direction.z * tangent;
+        float coordinates = Math.max(1f, Math.max(Math.abs(rendered.position.x),
+                Math.max(Math.abs(rendered.position.y), Math.abs(rendered.position.z))));
+        record[7] = Integer.numberOfTrailingZeros(size)
+                + 16 * Math.min(30, Math.getExponent(coordinates) + 1) + FastMath.clamp(wantedSize / getInnerSize(size), 0.01f, 0.99f);
+        if (rendered.isCone()) {
+            float tangent = rendered.getTangent();
+            record[8] = rendered.direction.x * tangent;
+            record[9] = rendered.direction.y * tangent;
+            record[10] = rendered.direction.z * tangent;
+        } else {
+            record[8] = 2 + missing;
+            record[9] = 0f;
+            record[10] = 0f;
+        }
         record[11] = lightRadius;
     }
 }

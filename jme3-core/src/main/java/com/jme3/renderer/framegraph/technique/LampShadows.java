@@ -98,9 +98,8 @@ import java.util.function.Predicate;
  * materials without clustered lights, such as terrains.</li>
  * <li>Animated and instanced objects count as changed in every frame.</li>
  * <li>Objects that are only moved by their vertex shader are not recognized. Neither are
- * changes of material parameters that decide the shape, such as an alpha map, nor new
- * vertices of a mesh that was out of reach of all visible lamps. Call {@link #refresh()}
- * after that.</li>
+ * changes of material parameters that decide the shape, such as an alpha map. Call
+ * {@link #refresh()} after that.</li>
  * </ul>
  */
 public class LampShadows extends RenderTechnique {
@@ -109,6 +108,10 @@ public class LampShadows extends RenderTechnique {
     private static final int KEPT_FRAMES = 600;
     /** How much of the texture the visible lamps may take. The rest is for changes. */
     private static final double FILL = 0.7;
+    /** The filter needs some texels between the borders of a face. */
+    private static final int SMALLEST_FACE = 32;
+    /** After how many frames a map looks for more space again. */
+    private static final int RETRY_FRAMES = 60;
     /** A map gets smaller when it has less than this part of its resolution to show. */
     private static final float SHRINK = 0.455f;
 
@@ -172,6 +175,9 @@ public class LampShadows extends RenderTechnique {
     /**
      * Sets the size of the texture that all lamps share. It has 4 bytes per texel, which is
      * 64 MB for 4096, for each view port.
+     * <p>
+     * All visible lamps share it, so shadows get blurry if it is too small. 1024 is enough
+     * for about a dozen lamps. With a hundred point lights, it leaves hardly any shadows.
      *
      * @param mapSize the width and height, a power of two from 1024 to 16384 (default=4096)
      */
@@ -475,11 +481,15 @@ public class LampShadows extends RenderTechnique {
 
     /** Returns the smallest level with enough texels between the borders. */
     private int getLevel(float wantedSize) {
-        int level = 0;
+        int level = getSmallestLevel();
         while (level < TileAllocator.LEVELS - 1 && LampShadowMap.getInnerSize(getFaceSize(level)) < wantedSize) {
             level++;
         }
         return level;
+    }
+
+    private int getSmallestLevel() {
+        return getFaceSize(0) < SMALLEST_FACE ? 1 : 0;
     }
 
     /** Returns the level that a map should have, which avoids changing back and forth. */
@@ -624,24 +634,30 @@ public class LampShadows extends RenderTechnique {
                     view.plannedFaces += m.planAll();
                 }
                 m.waiting = 0;
-            } else if (m.hasMoved() || level != m.getLevel() || isAnyOutdated(m)) {
+            } else if (m.hasMoved() || m.hasOtherFaces() || isAnyOutdated(m)
+                    || level != m.getLevel() && view.frame >= m.retryFrame) {
                 m.waiting++;
                 outdated.add(m);
             } else {
                 m.waiting = 0;
             }
         }
-        // Who waited longer comes first, so that all get their turn.
-        outdated.sort(Comparator.comparingDouble(m -> -m.importance * m.waiting));
+        // Who waited longer comes first, so that all get their turn. Without a new map, a
+        // light that has turned is dark where it did not shine before.
+        outdated.sort(Comparator.comparingDouble(m -> -m.importance * m.waiting * (m.hasTurned() ? 4f : 1f)));
         for (LampShadowMap m : outdated) {
             if (view.plannedFaces >= facesPerFrame) {
                 return;
             }
             int level = getLevel(m);
             boolean moved = m.hasMoved();
-            if (level != m.getLevel() || m.hasOtherFaces()) {
+            if (m.hasOtherFaces() || level != m.getLevel() && view.frame >= m.retryFrame) {
                 // Without space, the old map stays.
-                moved |= allocate(m, level);
+                if (allocate(m, level)) {
+                    moved = true;
+                } else {
+                    m.retryFrame = view.frame + RETRY_FRAMES;
+                }
             }
             if (moved) {
                 if (m.hasOtherFaces()) {
@@ -671,6 +687,10 @@ public class LampShadows extends RenderTechnique {
 
     /** Finds space for a map. Maps out of view make room if needed. */
     private boolean allocate(LampShadowMap m, int level) {
+        boolean needed = !m.isAllocated() || m.hasOtherFaces();
+        if (!needed && !canFit(m, level)) {
+            return false;
+        }
         while (!m.allocate(view.allocator, level)) {
             LampShadowMap oldest = null;
             for (LampShadowMap other : view.maps.values()) {
@@ -681,13 +701,22 @@ public class LampShadows extends RenderTechnique {
             }
             if (oldest != null) {
                 oldest.release(view.allocator);
-            } else if (level > 0 && (!m.isAllocated() || m.hasOtherFaces())) {
+            } else if (level > getSmallestLevel() && needed) {
                 level--;
             } else {
                 return false;
             }
         }
         return true;
+    }
+
+    /** Tests whether there is enough space for a larger map if all maps out of view are removed. */
+    private boolean canFit(LampShadowMap m, int level) {
+        int space = TileAllocator.UNITS * TileAllocator.UNITS;
+        for (LampShadowMap other : view.visible) {
+            space -= other.getArea();
+        }
+        return space >= m.getFaceCount() << 2 * level;
     }
 
     @Override

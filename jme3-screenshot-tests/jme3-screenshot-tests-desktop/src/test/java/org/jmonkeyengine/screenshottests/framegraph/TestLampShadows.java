@@ -195,6 +195,25 @@ class TestLampShadows {
     /** Compares lit and dark pixels with rays, in all directions from the light. */
     private void comparePlaces(String name, RenderTechnique lighting, boolean slang, Light light, Vector3f position)
             throws Exception {
+        comparePlaces(name, lighting, slang, light, position, null, false);
+    }
+
+    /**
+     * Compares lit and dark pixels with rays.
+     *
+     * @param change moves the light with true, or moves it back with false. The picture is
+     *     taken right after moving it, while another light uses up the budget. Null if it
+     *     stands still.
+     * @param turned true if the light does not reach everything when it moves, so that only
+     *     dark places can be compared
+     */
+    private void comparePlaces(String name, RenderTechnique lighting, boolean slang, Light light, Vector3f position,
+            Consumer<Boolean> change, boolean turned) throws Exception {
+        // It has a single face, which leaves the full resolution to the other light.
+        // Nothing is in its light, so reading its map by mistake would look like light.
+        SpotLight important = new SpotLight(new Vector3f(0f, 50f, 0f), Vector3f.UNIT_Y, 500f, ColorRGBA.Black, 0.4f,
+                0.5f);
+        int perView = change == null ? 2 : 3;
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         List<Vector3f[]> views = new ArrayList<>();
         for (int i = 0; i < 6; i++) {
@@ -204,8 +223,23 @@ class TestLampShadows {
             steps.add(app -> {
                 look(eye.x, eye.y, eye.z, target.x, target.y, target.z);
                 graph.setTechnique(RenderSlots.SHADOWS, null);
+                if (change != null) {
+                    change.accept(true);
+                }
             });
-            steps.add(app -> graph.setTechnique(RenderSlots.SHADOWS, shadows));
+            steps.add(app -> {
+                graph.setTechnique(RenderSlots.SHADOWS, shadows);
+                if (change != null) {
+                    change.accept(false);
+                }
+            });
+            if (change != null) {
+                steps.add(app -> {
+                    change.accept(true);
+                    // Lights that turn come first, so this one has to turn too.
+                    important.setDirection(important.getDirection().add(0.05f, 0f, 0f));
+                });
+            }
         }
         List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
             if (!slang) {
@@ -214,6 +248,11 @@ class TestLampShadows {
             setUp(app, lighting);
             shadows.setLampRadius(0f);
             addRoom(app);
+            if (change != null) {
+                shadows.setFacesPerFrame(1);
+                // It gets the first place in the texture, where missing faces must not look.
+                root.addLight(important);
+            }
             root.addLight(light);
         }, steps);
         int dark = 0;
@@ -222,8 +261,8 @@ class TestLampShadows {
         int corners = 0;
         double cornerLight = 0;
         for (int i = 0; i < views.size(); i++) {
-            HdrRenderer.Frame full = frames.get(i * 2);
-            HdrRenderer.Frame frame = frames.get(i * 2 + 1);
+            HdrRenderer.Frame full = frames.get(i * perView);
+            HdrRenderer.Frame frame = frames.get((i + 1) * perView - 1);
             HdrRenderer.Frame errors = new HdrRenderer.Frame(WIDTH, HEIGHT);
             Vector3f eye = views.get(i)[0];
             look(eye.x, eye.y, eye.z, views.get(i)[1].x, views.get(i)[1].y, views.get(i)[1].z);
@@ -278,8 +317,8 @@ class TestLampShadows {
                             errors.rgba[index] = 1f;
                         }
                     } else if (!isBlocked(position, point, 0.03, ball)) {
-                        lit++;
-                        if (light01 < 0.98f) {
+                        lit += light01 > 0.98f ? 1 : 0;
+                        if (light01 < 0.98f && !turned) {
                             wrong++;
                             errors.rgba[index + 2] = 1f;
                         }
@@ -290,8 +329,8 @@ class TestLampShadows {
         }
         System.out.printf("measure place %s: shadow %d, light %d, wrong %d, light in corners %.3f%n", name, dark, lit,
                 wrong, cornerLight / corners);
-        assertTrue(cornerLight / corners > 0.95, "dark corners: " + cornerLight / corners);
-        assertTrue(dark > 5000 && lit > 100000, "wrong view: " + dark + ", " + lit);
+        assertTrue(turned || cornerLight / corners > 0.95, "dark corners: " + cornerLight / corners);
+        assertTrue(turned || dark > 5000 && lit > 100000, "wrong view: " + dark + ", " + lit);
         assertTrue(wrong < (dark + lit) * 0.0002, "wrong pixels: " + wrong);
     }
 
@@ -331,6 +370,71 @@ class TestLampShadows {
     }
 
     /** Several lamps in a hall with columns. */
+    /**
+     * A lamp has moved, but its map is rendered later. Until then its shadows must be those
+     * of the old place, without places where surfaces shadow themselves.
+     */
+    @Test
+    void movedLampsWaitForTheirMaps() throws Exception {
+        Vector3f moved = POSITION.add(0.2f, -0.15f, 0.25f);
+        for (String def : new String[]{PBR, PHONG}) {
+            matDef = def;
+            float power = def.equals(PBR) ? 20f : 1f;
+            String name = def.equals(PBR) ? "moved-pbr" : "moved-phong";
+            PointLight light = new PointLight(POSITION, ColorRGBA.White.mult(power), 30f);
+            Consumer<Boolean> move = away -> light.setPosition(away ? moved : POSITION);
+            comparePlaces(name + "-deferred", new DeferredLighting(), true, light, POSITION, move, false);
+            comparePlaces(name + "-slang", new ForwardPlusLighting(), true, light, POSITION, move, false);
+            comparePlaces(name, new ForwardPlusLighting(), false, light, POSITION, move, false);
+        }
+    }
+
+    /**
+     * A spot light has turned, but its map is rendered later. It must not shine through
+     * anything in the places that the map does not show.
+     */
+    @Test
+    void turnedLampsWaitForTheirMaps() throws Exception {
+        Vector3f before = new Vector3f(1f, -0.3f, 0.2f).normalizeLocal();
+        Vector3f after = new Vector3f(-1f, -0.3f, 0.4f).normalizeLocal();
+        for (float angle : new float[]{0.7f, 1.2f}) {
+            for (boolean slang : new boolean[]{true, false}) {
+                SpotLight light = new SpotLight(POSITION, before, 20f, ColorRGBA.White.mult(20f), angle * 0.9f, angle);
+                comparePlaces("turned-" + Math.round(angle * 10f) + (slang ? "-slang" : ""), new ForwardPlusLighting(),
+                        slang, light, POSITION, away -> light.setDirection(away ? after : before), true);
+            }
+        }
+    }
+
+    /**
+     * The smallest texture is enough for a dozen lamps. With a hundred lamps, little is left
+     * of their shadows, but nothing must go wrong.
+     */
+    @Test
+    void smallTexturesWork() throws Exception {
+        for (boolean many : new boolean[]{false, true}) {
+            List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+                if (many) {
+                    setUpManyLamps(app);
+                } else {
+                    setUpHall(app, new DeferredLighting());
+                }
+                shadows.setMapSize(1024);
+            }, List.of(app -> { }, app -> shadows.setMapSize(4096),
+                    app -> graph.setTechnique(RenderSlots.SHADOWS, null)));
+            String name = many ? "hundred lamps" : "twelve lamps";
+            frames.get(0).save("lamp-shadows-small-texture-" + (many ? 100 : 12), 1f);
+            double difference = getDifference(frames.get(0), frames.get(1));
+            double all = getDifference(frames.get(1), frames.get(2));
+            System.out.printf("measure small texture, %s: difference %.5f, without shadows %.5f%n", name, difference, all);
+            assertTrue(difference < all * (many ? 1.0 : 0.4), name + ": " + difference + " of " + all);
+            float[] small = frames.get(0).rgba;
+            for (int i = 0; i < small.length; i++) {
+                assertTrue(small[i] >= 0f && small[i] <= frames.get(2).rgba[i] + 1e-3f, "shadows add light");
+            }
+        }
+    }
+
     private void setUpHall(SimpleApplication app, RenderTechnique lighting) {
         setUp(app, lighting);
         root.addLight(new AmbientLight(ColorRGBA.White.mult(0.03f)));
