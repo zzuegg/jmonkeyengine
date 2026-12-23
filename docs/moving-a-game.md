@@ -28,8 +28,6 @@ includeBuild '../jmonkeyengine'
 The engine is then built by the Gradle of your game, so use the version in the engine's
 `gradle/wrapper/gradle-wrapper.properties`.
 
-[Slang shaders](slang-materials.md#turn-it-on) need a few more lines this way.
-
 **Or install it once** in your local Maven repository:
 
 ```bash
@@ -38,6 +36,8 @@ cd jmonkeyengine
 ```
 
 Then add `mavenLocal()` as the first repository of the game, and use the version `3.10.0-SNAPSHOT`.
+
+In both ways, [Slang shaders](slang-materials.md#turn-it-on) need a few more dependencies.
 
 Building the engine needs JDK 17 or newer, as described in the [README](../README.md#how-to-build-the-engine-from-source).
 Games still run on Java 11.

@@ -18,6 +18,10 @@ MaterialDef Temporal Anti Aliasing {
         VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
         FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/TemporalAntiAliasing.frag
 
+        WorldParameters {
+            DepthToDistance
+        }
+
         Defines {
             HISTORY_VALID : HistoryValid
         }

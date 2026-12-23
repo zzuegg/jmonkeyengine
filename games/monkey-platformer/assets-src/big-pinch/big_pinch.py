@@ -211,7 +211,7 @@ def gameplay(level, rng):
     level.marker("sea", "sea", (0, 0, 0), height=0.0)
     level.marker("killzone", "killzone", (0, 0, -7), height=-7.0)
     level.marker("spawn", "spawn", (*SPAWN, 1.45), turn=np.pi)  # looks north
-    level.marker("travel", "travel", (-4.4, -34.5, g(-4.4, -34.5)), turn=np.pi / 2, world="MangoCove")
+    level.marker("travel", "travel", (-4.4, -34.5, g(-4.4, -34.5)), turn=np.pi / 2, world="LanternHarbor")
     level.marker("checkpoint", "checkpoint", (2.6, -21.5, g(2.6, -21.5)), turn=np.pi)
     level.marker("bigpinch", "bigpinch", (0, 3.0, g(0, 3.0)), radius=ARENA)
     for x, y in ROCKS:

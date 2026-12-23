@@ -227,7 +227,6 @@ public class VolumetricLight extends RenderTechnique {
     private final Vector4f fog = new Vector4f();
     private final Vector3f heightFog = new Vector3f();
     private final Vector3f offset = new Vector3f();
-    private final Matrix4f clipToView = new Matrix4f();
     private final Matrix3f viewToWorld = new Matrix3f();
 
     /**
@@ -496,9 +495,7 @@ public class VolumetricLight extends RenderTechnique {
         FrameTexture result = builder.createTexture("Scene with fog", TextureDesc.screen(builder.getColorFormat()));
         grid.bind(builder.addPass("Fog apply").write(result).fullscreen(applyMaterial)
                 .texture("Texture", builder.get(FrameKeys.SCENE_COLOR))
-                .texture("Depth", builder.get(FrameKeys.SCENE_DEPTH))
-                .prepare(context -> applyMaterial.setMatrix4("ClipToView",
-                        context.getCamera().getProjectionMatrix().invert(clipToView))));
+                .texture("Depth", builder.get(FrameKeys.SCENE_DEPTH)));
         builder.publish(FrameKeys.SCENE_COLOR, result);
     }
 
@@ -609,7 +606,6 @@ public class VolumetricLight extends RenderTechnique {
     private void updateLight(PassContext context, View view, FrameHistory history, LampShadowMaps lampShadows) {
         updateView(context, view, context.isHistoryValid(history), lampShadows);
         updateGrid(lightMaterial, context, view, history);
-        lightMaterial.setMatrix4("ClipToView", context.getCamera().getProjectionMatrix().invert(clipToView));
         lightMaterial.setParam("ViewToWorld", VarType.Matrix3, viewToWorld);
         int index = (int) (context.getFrame() % OFFSETS) + 1;
         offset.set(halton(index, 2), halton(index, 3), halton(index, 5));

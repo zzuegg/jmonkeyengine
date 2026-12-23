@@ -1,20 +1,17 @@
 package org.jmonkeyengine.games.jaime.worlds.harbor;
 
-import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
-import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
-import com.jme3.scene.shape.Box;
-import com.jme3.scene.shape.Sphere;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.Sounds;
 import org.jmonkeyengine.games.jaime.entity.Entity;
 import org.jmonkeyengine.games.jaime.world.Level;
+import org.jmonkeyengine.games.shared.level.LevelLoader;
 
 /**
  * A moth as big as a monkey that loves lanterns too much. It sits down on one and covers its light, so that the fog comes
@@ -44,27 +41,11 @@ final class Wickmoth extends Entity {
         position = home.clone();
         previous = home.clone();
         time = home.x;
-        // a stand-in until the model is there
-        ColorRGBA fur = new ColorRGBA(.45f, .36f, .28f, 1);
-        part(session, node, new Geometry("Body", new Sphere(10, 14, .24f)), fur);
-        for (int i = 0; i < 2; i++) {
-            Node hinge = new Node("Wing");
-            Geometry wing = new Geometry("Wing", new Box(.42f, .02f, .34f));
-            wing.setLocalTranslation(i == 0 ? .42f : -.42f, 0, 0);
-            part(session, hinge, wing, new ColorRGBA(.62f, .50f, .38f, 1));
-            node.attachChild(hinge);
-            wings[i] = hinge;
-        }
-    }
-
-    private static void part(Session session, Node to, Geometry g, ColorRGBA color) {
-        Material m = new Material(session.getAssets(), "Common/MatDefs/Light/PBRLighting.j3md");
-        m.setColor("BaseColor", color);
-        m.setFloat("Metallic", 0);
-        m.setFloat("Roughness", .9f);
-        g.setMaterial(m);
-        g.setShadowMode(ShadowMode.CastAndReceive);
-        to.attachChild(g);
+        Node model = new LevelLoader(session.getAssets()).loadModel("Models/Harbor/Wickmoth.gltf");
+        model.setShadowMode(ShadowMode.CastAndReceive);
+        node.attachChild(model);
+        wings[0] = model.getChild("Left");
+        wings[1] = model.getChild("Right");
     }
 
     @Override

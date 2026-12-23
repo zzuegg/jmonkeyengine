@@ -26,6 +26,9 @@ varying vec4 shade;
 #endif
 #ifdef EMISSIVE_COLOR
     uniform vec4 m_Emissive;
+    #ifdef EMISSIVE_RIM
+        uniform float m_EmissiveRim;
+    #endif
 #endif
 #ifdef TEXTURED
     uniform sampler2D m_ColorMap;
@@ -110,7 +113,12 @@ void main(){
             ambient += surface.albedo * m_GlowBelow.rgb * seen * surface.ao * exp(-max(p.y - m_GlowHeight.x, 0.0) / m_GlowHeight.y);
         #endif
         #ifdef EMISSIVE_COLOR
-            ambient += m_Emissive.rgb * m_Emissive.a;
+            vec3 glow = m_Emissive.rgb * m_Emissive.a;
+            #ifdef EMISSIVE_RIM
+                float facing = clamp(dot(surface.normal, normalize(g_CameraPosition - p)), 0.0, 1.0);
+                glow *= mix(1.0, facing * facing, m_EmissiveRim);
+            #endif
+            ambient += glow;
         #endif
     }
     gl_FragColor.rgb = surface.directLightContribution + ambient;

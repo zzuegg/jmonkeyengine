@@ -49,6 +49,7 @@ import com.jme3.math.Quaternion;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.meshopt.ModelOptimizer;
+import com.jme3.renderer.Caps;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
@@ -78,6 +79,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Tag;
@@ -502,14 +504,34 @@ class TestVisibilityBuffer {
         assertTrue(counters.hiddenMeshlets > 0, "nothing is hidden: " + counters);
     }
 
+    private static void setReversedDepth(SimpleApplication app, boolean reversed) {
+        Assumptions.assumeTrue(!reversed || app.getRenderer().getCaps().contains(Caps.ReversedDepth),
+                "needs reversed depth");
+        ((FrameGraph) app.getViewPort().getPipeline()).setReversedDepth(reversed);
+    }
+
+    /** Looks at the town from 3 km away, with a depth range that only reversed depth can handle. */
+    private static void lookFromFarAway(SimpleApplication app, float angle) {
+        app.getCamera().setFrustumPerspective(1f, (float) WIDTH / HEIGHT, 0.1f, 100000f);
+        app.getCamera().setLocation(new Vector3f(FastMath.sin(angle) * 3000f, 300f, FastMath.cos(angle) * 3000f));
+        app.getCamera().lookAt(Vector3f.ZERO, Vector3f.UNIT_Y);
+        setReversedDepth(app, true);
+    }
+
     private static List<HdrRenderer.Frame> renderTown(RenderTechnique technique, boolean optimize)
             throws Exception {
+        return renderTown(technique, optimize, (app, frame) -> { });
+    }
+
+    private static List<HdrRenderer.Frame> renderTown(RenderTechnique technique, boolean optimize,
+            BiConsumer<SimpleApplication, Integer> change) throws Exception {
         List<Node> spinning = new ArrayList<>();
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         for (int i = 0; i < FRAMES; i++) {
             float time = i / (float) FRAMES;
             boolean jump = i >= FRAMES / 2;
             boolean last = i == FRAMES - 1;
+            int frame = i;
             steps.add(app -> {
                 float angle = (jump ? 3f : 0f) + time * 1.5f;
                 app.getCamera().setLocation(new Vector3f(FastMath.sin(angle) * 14f, 0.5f + time * 3f,
@@ -530,6 +552,7 @@ class TestVisibilityBuffer {
                 for (Node pivot : spinning) {
                     pivot.setLocalRotation(new Quaternion().fromAngleAxis(time * 9f, Vector3f.UNIT_Y));
                 }
+                change.accept(app, frame);
             });
         }
         return HdrRenderer.render(WIDTH, HEIGHT, app -> setUpTown(app, technique, spinning, optimize), steps);
@@ -537,26 +560,71 @@ class TestVisibilityBuffer {
 
     @Test
     void nothingIsMissingInMotion() throws Exception {
-        List<HdrRenderer.Frame> expected = renderTown(new GBufferGeometry(), false);
-        List<HdrRenderer.Frame> actual = renderTown(new VisibilityBuffer(), false);
+        compareTowns("visibility-town-", renderTown(new GBufferGeometry(), false),
+                renderTown(new VisibilityBuffer(), false));
+    }
+
+    private static void compareTowns(String name, List<HdrRenderer.Frame> expected, List<HdrRenderer.Frame> actual)
+            throws Exception {
         StringBuilder problems = new StringBuilder();
         for (int i = 0; i < FRAMES; i++) {
             if (i % 8 == 1 || i == FRAMES - 1) {
-                expected.get(i).save("visibility-town-" + i + "-expected", 1f);
-                actual.get(i).save("visibility-town-" + i, 1f);
+                expected.get(i).save(name + i + "-expected", 1f);
+                actual.get(i).save(name + i, 1f);
             }
-            TestDeferredLighting.compare("visibility-town-" + i, expected.get(i), actual.get(i), 0.002, problems);
+            TestDeferredLighting.compare(name + i, expected.get(i), actual.get(i), 0.002, problems);
         }
         assertTrue(problems.length() == 0, problems.toString());
     }
 
-    /** Counts what is drawn in a street of the town, with a fixed camera. */
+    /** Also turns it on and off between two frames, which must not use the wrong depths of the last frame. */
+    @Test
+    void reversedDepthLooksTheSame() throws Exception {
+        compareTowns("visibility-reversed-", renderTown(new GBufferGeometry(), false),
+                renderTown(new VisibilityBuffer(), false,
+                        (app, frame) -> setReversedDepth(app, frame % 8 >= 3)));
+    }
+
+    @Test
+    void reversedDepthWorksFarAway() throws Exception {
+        BiConsumer<SimpleApplication, Integer> look = (app, frame)
+                -> lookFromFarAway(app, frame * 0.02f + (frame < FRAMES / 2 ? 0f : 2f));
+        compareTowns("visibility-far-", renderTown(new GBufferGeometry(), false, look),
+                renderTown(new VisibilityBuffer(), false, look));
+    }
+
+    @Test
+    void reversedDepthHidesAsMuch() throws Exception {
+        VisibilityCounters ordinary = countTown(new VisibilityBuffer(), false);
+        VisibilityCounters reversed = countTown(new VisibilityBuffer(), false, app -> {
+            lookIntoStreet(app);
+            setReversedDepth(app, true);
+        });
+        assertTrue(Math.abs(reversed.triangles - ordinary.triangles) < ordinary.triangles / 100,
+                "ordinary: " + ordinary + ", reversed: " + reversed);
+        assertTrue(reversed.revealedMeshlets == 0, "a still picture reveals something: " + reversed);
+
+        VisibilityBuffer everything = new VisibilityBuffer();
+        everything.setOcclusionCulling(false);
+        VisibilityCounters all = countTown(everything, false, app -> lookFromFarAway(app, 0f));
+        VisibilityCounters far = countTown(new VisibilityBuffer(), false, app -> lookFromFarAway(app, 0f));
+        assertTrue(far.triangles < all.triangles, "nothing is hidden far away: " + far + ", all: " + all);
+        assertTrue(far.revealedMeshlets == 0, "a still picture reveals something: " + far);
+    }
+
+    private static void lookIntoStreet(SimpleApplication app) {
+        app.getCamera().setLocation(new Vector3f(0f, 0.5f, 14f));
+        app.getCamera().lookAt(Vector3f.ZERO, Vector3f.UNIT_Y);
+    }
+
     private static VisibilityCounters countTown(VisibilityBuffer technique, boolean optimize) throws Exception {
+        return countTown(technique, optimize, TestVisibilityBuffer::lookIntoStreet);
+    }
+
+    /** Counts what is drawn of the town, with a fixed camera. */
+    private static VisibilityCounters countTown(VisibilityBuffer technique, boolean optimize,
+            Consumer<SimpleApplication> look) throws Exception {
         VisibilityCounters counters = new VisibilityCounters(technique);
-        Consumer<SimpleApplication> look = app -> {
-            app.getCamera().setLocation(new Vector3f(0f, 0.5f, 14f));
-            app.getCamera().lookAt(Vector3f.ZERO, Vector3f.UNIT_Y);
-        };
         List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
             setUpTown(app, technique, new ArrayList<>(), optimize);
             ((FrameGraph) app.getViewPort().getPipeline()).setTechnique(RenderSlots.FINISHING, counters);

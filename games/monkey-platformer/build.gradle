@@ -71,6 +71,7 @@ tasks.register('flyThrough', JavaExec) {
     mainClass = 'org.jmonkeyengine.games.jaime.FlyThrough'
     jvmArgs = ['--enable-native-access=ALL-UNNAMED']
     args = (project.findProperty('fly') ?: '').tokenize()
+    systemProperty 'level', project.findProperty('level') ?: 'MangoCove'
 }
 
 // Goes to the sights of Shifting Dunes, saves pictures and, with "noise", counts flickering pixels.

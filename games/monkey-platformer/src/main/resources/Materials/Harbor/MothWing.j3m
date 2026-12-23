@@ -1,0 +1,8 @@
+Material MothWing : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.72 0.66 0.62 1.0
+        SecondColor : 0.30 0.20 0.28 1.0
+        Roughness : 0.9
+        Emissive : 0.02 0.02 0.03 1.0
+    }
+}

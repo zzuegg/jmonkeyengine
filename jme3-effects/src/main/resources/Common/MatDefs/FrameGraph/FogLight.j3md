@@ -6,7 +6,6 @@ MaterialDef Fog Light {
         Vector4 ViewScaleOffset
         Boolean Orthographic
         Texture2D Depth
-        Matrix4 ClipToView
         Matrix3 ViewToWorld
         Vector3 Offset
         Vector4 Fog
@@ -18,6 +17,8 @@ MaterialDef Fog Light {
         Texture2D Volumes -LINEAR
         Texture2D SunShadowMap -LINEAR
         Vector4Array SunShadowData
+        Texture2D SunLightMap -LINEAR
+        Vector4Array SunLightMapData
         Texture2D LampShadowMap -LINEAR
         // Written by ClusteredLights
         Texture2D ClusterLights -LINEAR
@@ -39,6 +40,8 @@ MaterialDef Fog Light {
 
         WorldParameters {
             CameraPosition
+            ProjectionMatrix
+            DepthToDistance
         }
 
         Defines {
@@ -46,6 +49,7 @@ MaterialDef Fog Light {
             ORTHOGRAPHIC : Orthographic
             VOLUMES : Volumes
             SUN_SHADOWS : SunShadowMap
+            SUN_LIGHT_MAP : SunLightMap
             LAMP_SHADOWS : LampShadowMap
             SHADOW_SAMPLES : ShadowSamples
             HISTORY : UseHistory

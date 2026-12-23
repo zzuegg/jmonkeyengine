@@ -861,6 +861,7 @@ MaterialDef PBR Lighting {
         FragmentShader GLSL310 GLSL300 GLSL150 GLSL100: Common/MatDefs/Shadow/PostShadowPBR.frag
 
         WorldParameters {
+            DepthToDistance
             WorldViewProjectionMatrix
             WorldMatrix
             ViewProjectionMatrix

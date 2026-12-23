@@ -89,7 +89,6 @@ final class AirShadow {
         occlusion.applyTo(material);
         sunlight.applyTo(material);
         sunlight.applyRaysTo(material);
-        ViewRays.applyDepthTo(material, camera);
         material.setVector3("CameraPosition", new Vector3f(camera.getLocation()));
         material.setFloat("CameraHeight", camera.getLocation().y - atmosphere.getGroundHeight());
         material.setFloat("SeaDistance", Math.min(camera.getLocation().y - seaLevel, 1e30f));
@@ -100,8 +99,13 @@ final class AirShadow {
         }
     }
 
-    void render(RenderManager renderManager, FrameBuffer target) {
-        pass.render(renderManager, target);
+    /**
+     * Renders the material for a filter.
+     *
+     * @param view the camera that has rendered the depth (not null)
+     */
+    void render(RenderManager renderManager, FrameBuffer target, Camera view) {
+        pass.render(renderManager, target, view);
     }
 
     void cleanup() {

@@ -10,16 +10,19 @@ import com.jme3.asset.AssetManager;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Spatial;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import org.jmonkeyengine.games.shared.monkey.Cast;
 import org.jmonkeyengine.games.shared.monkey.Fur;
+import org.jmonkeyengine.games.shared.monkey.Prop;
 
 /** One of the monkeys or creatures, with its fur and its clips. */
 public final class Puppet {
 
     private static final Set<String> LOOPING = Set.of("Idle", "Walk", "Run", "Climb", "ClimbIdle", "Swim", "Fall", "Crouch", "Wave", "Swing",
-            "Dizzy", "Push", "Tumble", "Flee", "Drift", "Spread",
+            "Dizzy", "Sleep", "Cheer", "Push", "Tumble", "Flee", "Drift", "Spread",
             "Guard", "Stuck", "Spin", "Tall");
 
     private final Spatial model;
@@ -28,9 +31,12 @@ public final class Puppet {
     private final Set<String> clips = new HashSet<>();
     private String playing = "";
     private boolean finished;
+    private final AssetManager assets;
+    private final Map<String, Spatial> props = new HashMap<>();
 
     /** @param name the name of a character in the cast or of a creature, such as Bandit or EmberImp */
     public Puppet(AssetManager assets, Camera camera, String name) {
+        this.assets = assets;
         Cast.Member monkey = Cast.load(assets).get(name);
         member = monkey != null ? monkey : Cast.loadCreatures(assets).get(name);
         if (member == null) {
@@ -106,6 +112,27 @@ public final class Puppet {
     /** True when a clip that does not repeat has come to its end. */
     public boolean isFinished() {
         return finished;
+    }
+
+    /**
+     * Gives him one of the things of the cast, such as a hat.
+     *
+     * @param place where it belongs, or null to take it away
+     * @return the thing, or null
+     */
+    public Spatial wear(String prop, String place) {
+        Prop thing = Prop.load(assets).get(prop);
+        Spatial old = props.remove(prop);
+        if (old != null) {
+            thing.detach(old, model);
+        }
+        if (place != null) {
+            Spatial now = thing.attach(assets, model, member.getName(), place);
+            now.setShadowMode(ShadowMode.CastAndReceive);
+            props.put(prop, now);
+            return now;
+        }
+        return null;
     }
 
     public Spatial getModel() {
