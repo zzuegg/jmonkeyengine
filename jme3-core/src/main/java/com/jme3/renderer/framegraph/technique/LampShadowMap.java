@@ -159,8 +159,10 @@ final class LampShadowMap {
     long retryFrame;
     /** For how many frames the light has not moved. */
     int stillFrames;
-    /** For how many frames it has had tiles. */
+    /** For how many frames it has had tiles, until all of them are used. */
     int tiledFrames;
+    /** How many texels its faces have if it has no tiles. */
+    float wholeTexels;
     /** The last frame in which the view showed the light. */
     long visibleFrame;
 

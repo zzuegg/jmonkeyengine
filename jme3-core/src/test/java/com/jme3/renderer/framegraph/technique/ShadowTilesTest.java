@@ -74,10 +74,12 @@ public class ShadowTilesTest {
 
     /** Places all that is missing, as if there were no limit per frame. */
     private int placeAll(LampShadowMap map, long frame, int space) {
-        tiles.update(frame, space);
+        // Any resolution is better than that.
+        tiles.choose(map, 1f);
+        tiles.update(frame, space, space);
         map.visibleFrame = frame;
         int count = 0;
-        for (ShadowTiles.Tile tile : tiles.placeMissing(frame, 100000)) {
+        for (ShadowTiles.Tile tile : tiles.placeMissing(frame, 100000, () -> false)) {
             tile.valid = true;
             count++;
         }
@@ -221,5 +223,93 @@ public class ShadowTilesTest {
             assertTrue(places.add(tile.position));
         }
         assertFalse(tiles.releaseSquare(6, 1), "the whole maps are in the way");
+    }
+
+    /** Requests tiles for the same 200 points in each frame. */
+    private void requireAll(LampShadowMap map, float resolution, long frame) {
+        Random points = new Random(5);
+        for (int i = 0; i < 200; i++) {
+            tiles.require(map, 256, 1f, points.nextFloat() - 0.5f, points.nextFloat() - 0.5f, resolution, frame);
+        }
+    }
+
+    @Test
+    void onlyLampsWithCoarseMapsHaveTiles() {
+        LampShadowMap[] maps = new LampShadowMap[3];
+        for (int i = 0; i < 3; i++) {
+            maps[i] = createMap(new PointLight(new Vector3f(), ColorRGBA.White, 30f), 2);
+        }
+        for (int frame = 1; frame < 100; frame++) {
+            // 1.2 times as fine as a whole map with 800 texels, 3 times, and then only a third.
+            requireAll(maps[0], 480f, frame);
+            requireAll(maps[1], 1200f, frame);
+            requireAll(maps[2], frame < 30 ? 1200f : 130f, frame);
+            tiles.update(frame, 1000, 1000);
+            for (LampShadowMap map : maps) {
+                map.visibleFrame = frame;
+                tiles.choose(map, 800f);
+            }
+            assertFalse(tiles.isActive(maps[0]), "frame " + frame);
+            assertTrue(frame < 3 || tiles.isActive(maps[1]), "frame " + frame);
+            tiles.selectBusy(frame, 0);
+            tiles.placeMissing(frame, 1000, () -> false).forEach(tile -> tile.valid = true);
+            if (frame == 20) {
+                assertTrue(tiles.isActive(maps[2]) && tiles.hasTiles(maps[2]));
+            }
+        }
+        assertFalse(tiles.isActive(maps[2]));
+        assertFalse(tiles.hasTiles(maps[0]));
+        assertTrue(tiles.hasTiles(maps[1]));
+        assertFalse(tiles.hasTiles(maps[2]));
+    }
+
+    /** Where something changes in every frame, only the most important tiles stay. */
+    @Test
+    void fewTilesStayWhereThingsChangeAllTheTime() {
+        LampShadowMap map = createMap(new PointLight(new Vector3f(), ColorRGBA.White, 30f), 2);
+        int before = 0;
+        for (int frame = 1; frame < 200; frame++) {
+            requireAll(map, 1500f, frame);
+            boolean moving = frame > 20 && frame < 100;
+            tiles.update(frame, 1000, 1000);
+            tiles.choose(map, 1f);
+            map.visibleFrame = frame;
+            tiles.getTracked().forEach(tile -> tile.updateChanges(moving));
+            tiles.selectBusy(frame, 3);
+            int placed = tiles.placeMissing(frame, 1000, () -> false).size();
+            if (frame == 20) {
+                before = tiles.getPlaced().size();
+                assertTrue(before > 10, "tiles " + before);
+            } else if (frame > 50 && frame < 100) {
+                assertEquals(3, tiles.getPlaced().size(), "frame " + frame);
+                assertEquals(0, placed, "tiles take turns in frame " + frame);
+            }
+        }
+        assertEquals(before, tiles.getPlaced().size(), "tiles do not come back");
+    }
+
+    @Test
+    void mapsOutOfViewMakeRoomFirst() {
+        LampShadowMap map = createMap(new PointLight(new Vector3f(), ColorRGBA.White, 30f), 2);
+        LampShadowMap hidden = new LampShadowMap(new PointLight(new Vector3f(), ColorRGBA.White, 30f));
+        hidden.placement.set(hidden.light, 0.1f);
+        int level = 4;
+        while (!hidden.allocate(allocator, level)) {
+            level--;
+        }
+        while (allocator.allocate(tiles.unitLevel) >= 0) {
+            // Fills the rest.
+        }
+        requireAll(map, 1500f, 1);
+        tiles.update(1, 1000, 1000);
+        tiles.choose(map, 1f);
+        map.visibleFrame = 1;
+        assertTrue(tiles.placeMissing(1, 1000, () -> false).isEmpty());
+        int count = tiles.placeMissing(1, 1000, () -> {
+            boolean found = hidden.isAllocated();
+            hidden.release(allocator);
+            return found;
+        }).size();
+        assertTrue(count > 10, "tiles " + count);
     }
 }

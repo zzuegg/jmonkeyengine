@@ -262,6 +262,7 @@ struct Tiles {
     int first;          // the first level. A face has 2^level tiles in each direction
     int count;
     int places[8];      // in the texture, counted in tiles
+    float weights[8];   // from 0 to 1, soon after a tile is there
     int size;           // of each tile in texels
     int columns;        // how many tiles there are in a row of the texture
     float2 point;       // from 0 to 1 across the face
@@ -293,19 +294,21 @@ void findTiles(int shadowMap, float3 fromLight, Place place, float faceTexels, i
     int columns = 1 << tiles.first;
     int2 tile = int2(tiles.point * float(columns));
     int index = (place.face * columns + tile.y) * columns + tile.x;
-    int next = int(loadClusterTexel(int(tiles1.x) + index / 4)[index % 4]);
+    // The number of the place plus 1. The fraction is the weight.
+    float next = loadClusterTexel(int(tiles1.x) + index / 4)[index % 4];
     int texels = (tiles.size - 2 * LAMP_SHADOW_TILE_BORDER) << tiles.first;
     for (int i = 0; i < 8; i++) {
         // A tile is only useful if the one before is too coarse.
-        if (next == 0 || (i == 0 ? tiles.wantedTexels <= faceTexels : float(texels >> 1) >= tiles.wantedTexels)) {
+        if (next < 1.0 || (i == 0 ? tiles.wantedTexels <= faceTexels : float(texels >> 1) >= tiles.wantedTexels)) {
             break;
         }
-        tiles.places[i] = next - 1;
+        tiles.places[i] = int(next) - 1;
+        tiles.weights[i] = min(frac(next) / 0.98, 1.0);
         tiles.count = i + 1;
         columns *= 2;
         texels *= 2;
         tile = int2(tiles.point * float(columns));
-        next = int(loadClusterTexel(int(tiles1.y) + next - 1)[tile.x % 2 + tile.y % 2 * 2]);
+        next = loadClusterTexel(int(tiles1.y) + tiles.places[i])[tile.x % 2 + tile.y % 2 * 2];
     }
 }
 
@@ -337,17 +340,19 @@ Receiver getFinest(Receiver face, Place place, Tiles tiles, float reach, float e
 float getTiledLight(int shadowMap, float3 fromLight, Receiver face, Place place, float error) {
     Tiles tiles = {};
     findTiles(shadowMap, fromLight, place, 2.0 * place.tangent / face.texelSize, tiles);
-    Receiver receiver = getFinest(face, place, tiles, 0.0, error);
 
     // The filter depends on the resolution that is needed, not on the one that is there. So
     // the edges of the tiles can't be seen. All lengths are for a distance of 1.
     float wanted = 2.0 * place.tangent / tiles.wantedTexels;
-    float smallest = 2.5 * clamp(wanted, receiver.texelSize, receiver.texelSize * 2.2);
-    if (tiles.progress < 1.0) {
-        // Starts with the filter of the face, so that new tiles do not change anything.
-        smallest = lerp(2.5 * min(place.coarseness, 2.2) * face.texelSize, smallest, tiles.progress);
-        receiver = getFinest(face, place, tiles, smallest, error);
+    // A light that has just got its tiles still has the filter of a light without tiles.
+    float smallest = 2.5 * lerp(min(place.coarseness, 2.2) * face.texelSize,
+            clamp(wanted, face.texelSize, face.texelSize * 2.2), tiles.progress);
+    for (int i = 0; i < tiles.count; i++) {
+        float texelSize = 2.0 * place.tangent
+                / float((tiles.size - 2 * LAMP_SHADOW_TILE_BORDER) << (tiles.first + i));
+        smallest = lerp(smallest, 2.5 * clamp(wanted, texelSize, texelSize * 2.2), tiles.weights[i]);
     }
+    Receiver receiver = getFinest(face, place, tiles, smallest, error);
     if (place.lampRadius == 0.0) {
         return filterLight(receiver, smallest / receiver.texelSize);
     }

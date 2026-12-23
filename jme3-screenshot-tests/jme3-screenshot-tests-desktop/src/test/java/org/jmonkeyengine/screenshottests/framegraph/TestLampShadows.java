@@ -261,6 +261,8 @@ class TestLampShadows {
             shadows.setLampRadius(0f);
             // For edges that are as sharp as those of the rays.
             shadows.setDetail(tiled ? 4f : 1f);
+            // Lamps only get finer parts if their whole maps are too coarse.
+            shadows.setMaxFaceSize(tiled ? 128 : 1024);
             graph.setReversedDepth(reversedDepth);
             addRoom(app);
             if (change != null) {
@@ -659,6 +661,9 @@ class TestLampShadows {
                 float y = screen.y - 0.5f;
                 int left = (int) x;
                 int bottom = (int) y;
+                if (index < begin && !(x >= 0f && y >= 0f && x < WIDTH - 1 && y < HEIGHT - 1)) {
+                    continue;
+                }
                 float low = FastMath.interpolateLinear(x - left, frame.get(left, bottom, 1),
                         frame.get(left + 1, bottom, 1));
                 float high = FastMath.interpolateLinear(x - left, frame.get(left, bottom + 1, 1),
@@ -677,7 +682,7 @@ class TestLampShadows {
             samples.add(averages);
         });
         float brightest = 0f;
-        for (float v : samples.get(0)) {
+        for (float v : samples.get(begin)) {
             brightest = Math.max(brightest, v);
         }
         double flicker = 0;
@@ -736,6 +741,7 @@ class TestLampShadows {
     private void comeCloser(boolean tiled) throws Exception {
         double[] result = measureMotion(tiled ? "closer-tiles" : "closer", 0, 160, 3f, frame -> {
             shadows.setTiled(tiled);
+            shadows.setMaxFaceSize(tiled ? 256 : 1024);
             float distance = 28f * FastMath.pow(0.988f, frame);
             look(0f, distance * 0.8f, distance * 0.6f, 0f, 0f, 0f);
             ((PointLight) root.getLocalLightList().get(0)).setRadius(8f);
@@ -751,12 +757,30 @@ class TestLampShadows {
         // The edge of the shadow of a ball.
         middle = 1.65f;
         double[] result = measureMotion("passing", SETTLE, 260, 0.7f, frame -> {
+            shadows.setMaxFaceSize(256);
             float x = 1.85f - 0.002f * Math.max(0, frame - SETTLE);
             look(x, 1f, 0.8f, x, 0f, 0f);
         });
         assertTrue(result[1] < 0.03, "largest change " + result[1]);
         assertTrue(result[2] < 1.5, "new parts are visible: " + result[2]);
         assertTrue(result[3] >= 5, "no new parts: " + result[3]);
+    }
+
+    /** Finer parts of a place that comes into view must not pop in, if the lamp has others already. */
+    @Test
+    void shadowsStayCalmAfterTheCameraTurns() throws Exception {
+        middle = 1.65f;
+        int turned = SETTLE + 8;
+        int[] before = {0};
+        double[] result = measureMotion("turning", turned, turned + 60, 0.7f, frame -> {
+            shadows.setMaxFaceSize(256);
+            float angle = FastMath.HALF_PI * Math.max(0f, 1f - Math.max(0, frame - SETTLE) / 8f);
+            before[0] = frame == SETTLE ? shadows.getTileCount() : before[0];
+            look(1.65f, 1f, 0.8f, 1.65f - 1.28f * FastMath.sin(angle), 0f, 0.8f - 0.8f * FastMath.cos(angle));
+        });
+        assertTrue(before[0] > 5, "no parts before: " + before[0]);
+        assertTrue(result[3] >= 1, "no new parts: " + result[3]);
+        assertTrue(result[1] < 0.03, "largest change " + result[1]);
     }
 
     /** Close to the ground, whole maps are much too coarse for a lamp. */
@@ -781,7 +805,10 @@ class TestLampShadows {
         for (int i = 0; i < 160; i++) {
             steps.add(app -> { });
         }
-        steps.add(app -> shadows.refresh());
+        steps.add(app -> {
+            shadows.setFacesPerFrame(10000);
+            shadows.refresh();
+        });
         List<HdrRenderer.Frame> frames = new ArrayList<>();
         int[] next = {0};
         int[] rendered = {0};
