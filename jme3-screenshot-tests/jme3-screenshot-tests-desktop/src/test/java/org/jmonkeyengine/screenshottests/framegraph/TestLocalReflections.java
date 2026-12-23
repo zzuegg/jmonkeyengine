@@ -39,6 +39,7 @@ import com.jme3.app.SimpleApplication;
 import com.jme3.bounding.BoundingBox;
 import com.jme3.environment.FastLightProbeFactory;
 import com.jme3.light.AreaLight;
+import com.jme3.light.Light;
 import com.jme3.light.LightProbe;
 import com.jme3.light.OrientedBoxProbeArea;
 import com.jme3.light.PointLight;
@@ -70,6 +71,7 @@ import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Sphere;
 import com.jme3.texture.FrameBuffer;
 import com.jme3.texture.Image;
+import com.jme3.util.mikktspace.MikktspaceTangentGenerator;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -488,15 +490,16 @@ class TestLocalReflections {
 
     /**
      * A corner where four rooms and the area outside meet. The largest room is the last one of
-     * them in the lists, and must still get its own light.
+     * them in the lists, and must still get its own light. Bumps of the floor do not change
+     * which room it belongs to.
      */
     @Test
     void cornerOfFourRooms() throws Exception {
         List<Frame> pictures = new ArrayList<>();
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 5; i++) {
             int variant = i;
             List<Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
-                if (variant == 1) {
+                if (variant % 3 == 1) {
                     app.getRenderer().getCaps().remove(Caps.Slang);
                 }
                 setUp(app, true);
@@ -519,9 +522,16 @@ class TestLocalReflections {
                     probe.setReady(true);
                     root.addLight(probe);
                 }
+                if (variant > 2) {
+                    Geometry floor = (Geometry) things.getChild(0);
+                    MikktspaceTangentGenerator.generate(floor);
+                    floor.getMaterial().setTexture("NormalMap",
+                            app.getAssetManager().loadTexture("Textures/Terrain/BrickWall/BrickWall_normal.jpg"));
+                    floor.getMaterial().setFloat("Roughness", 0.3f);
+                }
                 look(app, new Vector3f(0.8f, 1.2f, 1.2f), new Vector3f(0f, 0f, 0f));
                 setPipeline(app, true);
-                if (variant < 2) {
+                if (variant != 2) {
                     FrameGraph graph = (FrameGraph) app.getViewPort().getPipeline();
                     graph.setTechnique(RenderSlots.GEOMETRY, null);
                     graph.setTechnique(RenderSlots.LIGHTING, new ForwardPlusLighting());
@@ -532,9 +542,41 @@ class TestLocalReflections {
         }
         double languages = getDifference(pictures.get(0), pictures.get(1));
         double deferred = getDifference(pictures.get(0), pictures.get(2));
-        System.out.println("difference in the corner, GLSL " + languages + ", deferred " + deferred);
-        assertTrue(languages < 0.001, "Slang and GLSL differ: " + languages);
+        double bumps = getDifference(pictures.get(3), pictures.get(4));
+        System.out.println("difference in the corner, GLSL " + languages + ", deferred " + deferred
+                + ", GLSL with bumps " + bumps);
+        assertTrue(languages < 0.0001, "Slang and GLSL differ: " + languages);
+        assertTrue(bumps < 0.0005, "Slang and GLSL differ with a normal map: " + bumps);
         assertTrue(deferred < 0.005, "Forward+ and deferred lighting differ: " + deferred);
+    }
+
+    /** The probe of one scene must not light the objects of another one in the same view port. */
+    @Test
+    void scenesKeepTheirProbes() throws Exception {
+        List<Frame> pictures = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            boolean local = i == 0;
+            List<Frame> frames = HdrRenderer.render(WIDTH / 2, HEIGHT / 2, app -> {
+                setUp(app, true);
+                Node other = new Node("Other");
+                for (Light light : app.getRootNode().getLocalLightList()) {
+                    other.addLight(light);
+                }
+                app.getRootNode().getLocalLightList().clear();
+                Geometry glass = add(app, other, new Sphere(32, 32, 0.5f), ColorRGBA.LightGray, null, 1f, 0.3f);
+                glass.setLocalTranslation(-3f, 1f, 0f);
+                makeTransparent(glass);
+                other.updateGeometricState();
+                app.getViewPort().attachScene(other);
+                look(app, new Vector3f(-5.8f, 2.2f, 0.4f), new Vector3f(0f, 0.6f, 0f));
+                setPipeline(app, local);
+            }, wait(3));
+            pictures.add(frames.get(2));
+            frames.get(2).save("local-scenes-" + i, 1f);
+        }
+        double difference = getDifference(pictures.get(0), pictures.get(1));
+        System.out.println("difference with a second scene " + difference);
+        assertTrue(difference < 0.0001, "Objects take the light probes of another scene: " + difference);
     }
 
     /** View ports with different probes share a graph, and must not take the texture from each other. */
