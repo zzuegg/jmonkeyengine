@@ -328,6 +328,7 @@ MaterialDef Example Lighting {
         }
 
         ForcedRenderState {
+            FaceCull Back
             Blend Modulate
             DepthWrite Off
             PolyOffset -0.1 0

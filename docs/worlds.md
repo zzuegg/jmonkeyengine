@@ -95,6 +95,7 @@ The shadows of the sun end 200 units from the camera. `setDistance` changes that
 |---|---|
 | `NoiseTileSource` | Endless land from a number |
 | `HeightMapTileSource` | A height map that is in memory |
+| `ImageGridTileSource` | Many height maps next to each other, for example from a terrain tool. Save them as tiles |
 | `AssetTileSource` | A folder of tiles in your assets, for large worlds |
 | Your own `TerrainTileSource` | Anything else. It is called from background threads |
 
@@ -114,7 +115,21 @@ public class SaveIsland {
 }
 ```
 
-Then load it with `new AssetTileSource(assetManager, "Terrains/Island")`. A height map must be a square with 256, 512,
+For a world that is made of many images, use this source instead. It never needs all of them in memory:
+
+<!-- given: java.io.File folder -->
+```java
+ImageGrid images = new ImageGrid("HeightMaps/island_x%d_y%d.png", 16, 16); // columns and rows
+images.setFirstNumber(1);                                                   // the first file is island_x1_y1.png
+TerrainTileSource source = new ImageGridTileSource(assetManager, images, 128, 0f, 900f); // black and white in units
+
+AssetTileSource.save(source, folder, 0.02f);
+```
+
+Use 16-bit PNG files, or .raw files with 16-bit heights. With 8 bits, mountains get steps. `ImageGridWeightSource` does the
+same for painted textures.
+
+Then load the folder with `new AssetTileSource(assetManager, "Terrains/Island")`. A height map must be a square with 256, 512,
 1024 and so on samples on each side, or one more.
 
 * The material definitions in `Common/MatDefs/Terrain` work. `HideTiling` hides that textures repeat.

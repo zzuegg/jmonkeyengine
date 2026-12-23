@@ -112,7 +112,7 @@ public class GltfExtensionsTest {
     @Test
     public void setsDeclaredParameters() {
         GltfLoader.registerMaterialFactoryFirst(new ExtendedFactory());
-        Geometry geometry = getGeometries(loadMaterials("{\"extensions\":{"
+        Geometry geometry = getGeometries(loadMaterials("{\"doubleSided\":true,\"extensions\":{"
                 + "\"KHR_materials_clearcoat\":{\"clearcoatFactor\":0.5,"
                 + "\"clearcoatNormalTexture\":{\"index\":0}},"
                 + "\"KHR_materials_transmission\":{\"transmissionFactor\":0.5},"
@@ -127,6 +127,7 @@ public class GltfExtensionsTest {
         Assertions.assertNull(material.getParam("AttenuationDistance"));
         Assertions.assertEquals(1.5f, material.<Float>getParamValue("Ior"));
         Assertions.assertNull(material.getParam("Transmission"));
+        Assertions.assertNull(material.getParam("TwoSidedLighting"));
         Assertions.assertNotNull(geometry.getMesh().getBuffer(VertexBuffer.Type.Tangent));
     }
 

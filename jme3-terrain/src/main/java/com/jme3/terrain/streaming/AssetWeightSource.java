@@ -83,7 +83,7 @@ public class AssetWeightSource implements TerrainWeightSource {
 
     /**
      * Writes all tiles of a bounded terrain to a folder, from where they can be loaded with
-     * {@link #AssetWeightSource(AssetManager, String)}.
+     * {@link #AssetWeightSource(AssetManager, String)}. Uses several threads.
      *
      * @param source the source to save
      * @param heights the heights of the same terrain, which tell its size
@@ -100,20 +100,17 @@ public class AssetWeightSource implements TerrainWeightSource {
         info.numMaps = source.getNumMaps();
         info.samplesPerCell = source.getSamplesPerCell();
 
-        BinaryExporter exporter = BinaryExporter.getInstance();
-        byte[] weights = new byte[Tile.getNumWeights(source)];
         for (int level = 0; level < heights.getNumLevels(); level++) {
-            int end = heights.getWorldSize() / 2 / (info.tileSize << level);
-            for (int z = -end; z < end; z++) {
-                for (int x = -end; x < end; x++) {
-                    if (source.loadWeights(level, x, z, weights)) {
-                        exporter.save(new TerrainWeightTile(weights),
-                                new File(folder, getFileName(level, x, z)));
-                    }
+            int currentLevel = level;
+            AssetTileSource.forEachTile(heights, level, (x, z) -> {
+                byte[] weights = new byte[Tile.getNumWeights(source)];
+                if (source.loadWeights(currentLevel, x, z, weights)) {
+                    BinaryExporter.getInstance().save(new TerrainWeightTile(weights),
+                            new File(folder, getFileName(currentLevel, x, z)));
                 }
-            }
+            });
         }
-        exporter.save(info, new File(folder, INFO_FILE));
+        BinaryExporter.getInstance().save(info, new File(folder, INFO_FILE));
     }
 
     private static String getFileName(int level, int x, int z) {

@@ -59,6 +59,7 @@ public class TextureKey extends AssetKey<Texture> {
     private boolean generateMips;
     private boolean flipY;
     private boolean streamed;
+    private boolean normalized16Bit;
     private int anisotropy;
     private Texture.Type textureTypeHint = Texture.Type.TwoDimensional;
 
@@ -158,6 +159,30 @@ public class TextureKey extends AssetKey<Texture> {
     }
 
     /**
+     * @return true if images with 16 bits per channel keep their exact values
+     * @see #setNormalized16Bit(boolean)
+     */
+    public boolean isNormalized16Bit() {
+        return normalized16Bit;
+    }
+
+    /**
+     * Loads images that have 16 bits per channel, such as some PNG files, with one of the formats
+     * R16, RG16, RGB16 and RGBA16. These keep the exact values, which matters for height maps.
+     * Otherwise such images become half floats, which have only 11 bits of precision. Images with 8
+     * bits per channel and HDR images are not affected.
+     *
+     * <p>Shaders see grayscale images only in the red channel then, and an alpha channel next to it
+     * in the green one. On OpenGL ES the image may only be usable on the CPU, because textures with
+     * these formats need the extension EXT_texture_norm16.
+     *
+     * @param normalized16Bit true to keep the exact values (default=false)
+     */
+    public void setNormalized16Bit(boolean normalized16Bit) {
+        this.normalized16Bit = normalized16Bit;
+    }
+
+    /**
      * The type of texture expected to be returned.
      *
      * @return type of texture expected to be returned.
@@ -196,6 +221,9 @@ public class TextureKey extends AssetKey<Texture> {
         if (this.streamed != other.streamed) {
             return false;
         }
+        if (this.normalized16Bit != other.normalized16Bit) {
+            return false;
+        }
         if (this.anisotropy != other.anisotropy) {
             return false;
         }
@@ -212,6 +240,7 @@ public class TextureKey extends AssetKey<Texture> {
         hash = 17 * hash + (this.generateMips ? 1 : 0);
         hash = 17 * hash + (this.flipY ? 1 : 0);
         hash = 17 * hash + (this.streamed ? 1 : 0);
+        hash = 17 * hash + (this.normalized16Bit ? 1 : 0);
         hash = 17 * hash + this.anisotropy;
         hash = 17 * hash + (this.textureTypeHint != null ? this.textureTypeHint.hashCode() : 0);
         return hash;
@@ -224,6 +253,7 @@ public class TextureKey extends AssetKey<Texture> {
         oc.write(flipY, "flip_y", false);
         oc.write(generateMips, "generate_mips", false);
         oc.write(streamed, "streamed", false);
+        oc.write(normalized16Bit, "normalized_16bit", false);
         oc.write(anisotropy, "anisotropy", 0);
         oc.write(textureTypeHint, "tex_type", Type.TwoDimensional);
 
@@ -238,6 +268,7 @@ public class TextureKey extends AssetKey<Texture> {
         flipY = ic.readBoolean("flip_y", false);
         generateMips = ic.readBoolean("generate_mips", false);
         streamed = ic.readBoolean("streamed", false);
+        normalized16Bit = ic.readBoolean("normalized_16bit", false);
         anisotropy = ic.readInt("anisotropy", 0);
         boolean asCube = ic.readBoolean("as_cubemap", false);
 

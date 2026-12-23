@@ -1,0 +1,11 @@
+Material EchoWood : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 0.13 0.06 0.20 1.0
+        Metallic : 0
+        Roughness : .5
+        UseVertexColor : true
+        Emissive : 0.32 0.10 0.60 1.0
+        EmissivePower : 1.0
+        EmissiveIntensity : 0.30
+    }
+}

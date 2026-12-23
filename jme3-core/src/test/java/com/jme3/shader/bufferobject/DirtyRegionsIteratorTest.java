@@ -75,6 +75,24 @@ public class DirtyRegionsIteratorTest {
         assertEquals(ByteOrder.LITTLE_ENDIAN, data.order());
     }
 
+    /** The graphics context was lost, so the next buffer needs all of the data. */
+    @Test
+    public void testResetSendsEverythingAgain() {
+        BufferObject bo = new BufferObject();
+        bo.setRegions(Arrays.asList(new BufferRegion(0, 3), new BufferRegion(4, 7)));
+        // as the renderer does after sending the data
+        bo.getRegion(0).clearDirty();
+        bo.getRegion(1).clearDirty();
+        bo.clearUpdateNeeded();
+
+        bo.resetObject();
+        assertTrue(bo.isUpdateNeeded());
+        BufferRegion region = bo.getDirtyRegions().next();
+        assertNotNull(region);
+        assertTrue(region.isFullBufferRegion());
+        assertEquals(8, region.getData().remaining());
+    }
+
     @Test
     public void testNoRegionsHasNextContract() {
         BufferObject bo = new BufferObject();

@@ -336,6 +336,8 @@ public class DaylightState extends BaseAppState {
 
         probe = new EnvironmentProbeControl(assets, 128);
         probe.tag(sky);
+        // The sky changes after the bake. If the display restarts, the first result is used again.
+        probe.setRequiredSavableResults(true);
 
         int shadowSize = quality == Quality.LOW ? 1024 : 2048;
         shadows = new SunShadowFilter(assets, shadowSize, quality.ordinal() + 2);

@@ -11,6 +11,11 @@ import Common.ShaderLib.TextureCoord;
 import Common.ShaderLib.TangentFrame;
 import Common.ShaderLib.ColorAdjust;
 import Common.ShaderLib.Parallax;
+// PbrMaterial.slang and PBRLighting.slang have the same condition.
+#if defined(TWO_SIDED) || defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
+#define HAS_TWO_SIDES
+#endif
+
 #ifdef TRANSMISSION
 import Common.ShaderLib.Refraction;
 #endif
@@ -56,6 +61,8 @@ uniform float4 m_DiffuseTransmissionColor;
 uniform float m_Retroreflection;
 uniform float m_Transmission;
 uniform float m_Thickness;
+uniform float m_Subsurface;
+uniform float m_SubsurfaceTranslucency;
 uniform float4 m_AttenuationColor;
 uniform float m_AttenuationDistance;
 uniform float m_Dispersion;
@@ -87,6 +94,7 @@ Sampler2D m_DiffuseTransmissionColorMap;
 Sampler2D m_RetroreflectionMap;
 Sampler2D m_TransmissionMap;
 Sampler2D m_ThicknessMap;
+Sampler2D m_SubsurfaceMap;
 
 #ifdef TEXTURE_TRANSFORMS
 // Where each texture lies on the surface.
@@ -115,6 +123,7 @@ uniform float3x3 m_DiffuseTransmissionColorMapTransform;
 uniform float3x3 m_RetroreflectionMapTransform;
 uniform float3x3 m_TransmissionMapTransform;
 uniform float3x3 m_ThicknessMapTransform;
+uniform float3x3 m_SubsurfaceMapTransform;
 uniform float3x3 m_LightMapTransform;
 uniform int m_BaseColorMapTexCoord;
 uniform int m_MetallicMapTexCoord;
@@ -141,6 +150,7 @@ uniform int m_DiffuseTransmissionColorMapTexCoord;
 uniform int m_RetroreflectionMapTexCoord;
 uniform int m_TransmissionMapTexCoord;
 uniform int m_ThicknessMapTexCoord;
+uniform int m_SubsurfaceMapTexCoord;
 
 typealias MapCoord = TextureCoordSets;
 #define SAMPLE(coords, name) coords.sample(m_##name, m_##name##Transform, m_##name##TexCoord)
@@ -179,7 +189,7 @@ public struct SurfaceInput {
     /** The size of the object in the world, relative to that of its mesh. */
     public float scale;
 #endif
-#if defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
+#ifdef HAS_TWO_SIDES
     /** False if the camera sees the back of the mesh. */
     public bool isFrontFace;
 #endif
@@ -359,6 +369,16 @@ void readLayers(inout PbrSurface surface, TangentFrame frame, MapCoord texCoord,
     surface.retroreflection = saturate(surface.retroreflection);
 #endif
 
+#ifdef SUBSURFACE
+    surface.subsurface = saturate(m_Subsurface);
+    surface.translucency = saturate(m_SubsurfaceTranslucency);
+#ifdef SUBSURFACE_MAP
+    float2 subsurface = SAMPLE(texCoord, SubsurfaceMap).rg;
+    surface.subsurface *= subsurface.r;
+    surface.translucency *= subsurface.g;
+#endif
+#endif
+
 #ifdef TRANSMISSION
     surface.transmission = m_Transmission;
 #ifdef TRANSMISSION_MAP
@@ -419,10 +439,10 @@ float3 getEmission(MapCoord texCoord) {
 public bool evaluateSurface(SurfaceInput input, out PbrSurface surface, out float alpha) {
     float3 normal = input.normal;
     float4 tangent = input.tangent;
-#if defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
+#ifdef HAS_TWO_SIDES
     if (!input.isFrontFace) {
-        // Turns the whole tangent frame around, so light comes from behind if
-        // the camera is on the other side.
+        // Turns the whole tangent frame around, so the light on the back is
+        // that of a surface that faces the other way.
         normal = -normal;
         tangent = -tangent;
     }

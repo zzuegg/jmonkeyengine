@@ -106,6 +106,12 @@ public struct PbrSurface {
     public float diffuseTransmission;
     public float3 diffuseTransmissionColor;
 #endif
+#ifdef SUBSURFACE
+    /** How far light spreads below the surface compared to the profile, 0 to 1. */
+    public float subsurface;
+    /** 0 where the object is thick, 1 where it is very thin. */
+    public float translucency;
+#endif
 #ifdef RETROREFLECTION
     /** The part of the reflection that returns to the light, 0 to 1. */
     public float retroreflection;
@@ -156,6 +162,10 @@ public struct PbrSurface {
 #ifdef DIFFUSE_TRANSMISSION
         diffuseTransmission = 0.0;
         diffuseTransmissionColor = 1.0;
+#endif
+#ifdef SUBSURFACE
+        subsurface = 0.0;
+        translucency = 0.0;
 #endif
 #ifdef RETROREFLECTION
         retroreflection = 0.0;

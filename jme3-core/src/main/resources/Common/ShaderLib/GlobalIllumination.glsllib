@@ -18,6 +18,7 @@
  *   0        camera position, number of levels
  *   1        number of probes in x, y and z, brightness
  *   2        1 / number of tiles in x and y
+ *   3        middle of the grid relative to the camera
  *   4 + 2 l  first probe of level l relative to the camera, distance between probes
  *   5 + 2 l  the position of the first probe in the tiles
  */
@@ -51,8 +52,8 @@ vec4 GlobalIllumination_sampleLevel(int level, vec3 position, vec3 normal, vec3 
     vec3 count = m_IlluminationData[1].xyz;
     float spacing = first.w;
 
-    // Fades out around the camera, and not at the edges of the grid, which move in steps.
-    vec3 reach = count * 0.5 - 1.0 - abs(position) / spacing;
+    // Fades out around the middle, and not at the edges of the grid, which move in steps.
+    vec3 reach = count * 0.5 - 1.0 - abs(position - m_IlluminationData[3].xyz) / spacing;
     float fade = clamp(min(min(reach.x, reach.y), reach.z), 0.0, 1.0);
     if (fade == 0.0) {
         return vec4(0.0);

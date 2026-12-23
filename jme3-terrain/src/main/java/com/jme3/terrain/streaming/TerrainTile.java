@@ -95,7 +95,7 @@ public class TerrainTile implements Savable {
             row = swap;
         }
 
-        Deflater deflater = new Deflater(Deflater.BEST_COMPRESSION);
+        Deflater deflater = new Deflater();
         try {
             deflater.setInput(bytes.toByteArray());
             deflater.finish();

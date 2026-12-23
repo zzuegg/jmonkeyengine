@@ -1,0 +1,28 @@
+MaterialDef ColorGrading {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Texture
+        Texture2D SceneExposure
+        Matrix3 WhiteBalance
+        Float Contrast
+        Float Saturation
+        Float MiddleGray
+        Vector3 Shadows
+        Vector3 Midtones
+        Vector3 Highlights
+    }
+
+    Technique {
+        VertexShader   GLSL310 GLSL300 GLSL150 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL310 GLSL300 GLSL150 : Common/MatDefs/ColorGrading/ColorGrading.frag
+
+        WorldParameters {
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            SCENE_EXPOSURE : SceneExposure
+        }
+    }
+}
