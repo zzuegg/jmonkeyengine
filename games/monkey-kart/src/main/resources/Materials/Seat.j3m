@@ -1,0 +1,8 @@
+Material Seat : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 0.10 0.045 0.02 1.0
+        Metallic : 0
+        Roughness : .6
+        UseVertexColor : true
+    }
+}

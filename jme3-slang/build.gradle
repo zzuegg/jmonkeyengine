@@ -1,0 +1,122 @@
+import java.security.MessageDigest
+
+// Slang compiles to SPIR-V, and SPIRV-Cross translates that to GLSL.
+def slangVersion = libs.versions.slang.get()
+
+// The official builds of the Slang compiler, by the platform names of LWJGL.
+// Update the checksums together with the version.
+def slangBuilds = [
+        'linux-x64'    : ['linux-x86_64-glibc-2.27', '373b57f6bc9e3dc3f75a95be8de17acc8fd2468f1e1d1c1f71dece86e7c7468a'],
+        'linux-arm64'  : ['linux-aarch64', '03d5b855bf43e9e25ca580c321c38e58cee5f5c73db79abb1dbb837ca11bd1da'],
+        'windows-x64'  : ['windows-x86_64', '80d43de4e9d2558e24eb3a11b731d0ee595010affd489cfb4c78aca61d39d7f1'],
+        'windows-arm64': ['windows-aarch64', 'f8edb0299cf388686f3560f3c715f22a72f8ca49e48cda72f7558d335a6cb049'],
+        'macos-x64'    : ['macos-x86_64', '8ce872b8b2c991d824b6f0b3a314d4bd8fc43b932d09cbc8f59f2d93cfcbd029'],
+        'macos-arm64'  : ['macos-aarch64', '6c8bf066a4254e8d053f864a52ea18388702d409ed9f20b3d6da66e8d772c906'],
+]
+
+repositories {
+    exclusiveContent {
+        forRepository {
+            ivy {
+                name = 'SlangReleases'
+                url = 'https://github.com/shader-slang/slang/releases/download'
+                patternLayout {
+                    artifact 'v[revision]/slang-[revision]-[classifier].[ext]'
+                }
+                metadataSources {
+                    artifact()
+                }
+            }
+        }
+        filter {
+            includeGroup 'shader-slang'
+        }
+    }
+}
+
+def hostPlatform = {
+    def os = System.getProperty('os.name').toLowerCase(Locale.ROOT)
+    def arch = System.getProperty('os.arch')
+    def osName = os.contains('win') ? 'windows' : os.contains('mac') ? 'macos' : 'linux'
+    return osName + (arch in ['aarch64', 'arm64'] ? '-arm64' : '-x64')
+}()
+
+// One jar per platform, because each holds about 40 MB of native libraries.
+def nativesJars = slangBuilds.collectEntries { platform, build ->
+    def (classifier, checksum) = build
+    def archive = configurations.create("slang-$platform") {
+        canBeConsumed = false
+        transitive = false
+    }
+    dependencies.add(archive.name, "shader-slang:slang:$slangVersion:$classifier@tar.gz")
+
+    def unpack = tasks.register("unpackSlang-$platform", Copy) {
+        description = "Unpacks the Slang compiler for $platform."
+        doFirst {
+            def digest = MessageDigest.getInstance('SHA-256')
+            archive.singleFile.eachByte(65536) { buffer, length -> digest.update(buffer, 0, length) }
+            def actual = digest.digest().encodeHex().toString()
+            if (actual != checksum) {
+                throw new GradleException("Wrong checksum for ${archive.singleFile.name}: $actual")
+            }
+        }
+        inputs.property('checksum', checksum)
+        from(provider { tarTree(resources.gzip(archive.singleFile)) }) {
+            include '**/libslang-compiler.so.*', '**/libslang-compiler.*.dylib', '**/slang-compiler.dll'
+            include '**/libslang-glslang*', '**/slang-glslang.dll'
+            eachFile { file ->
+                // Drops the version that only the compiler library has in its name.
+                def fileName = file.name.replaceFirst(/^libslang-compiler\.so\..*/, 'libslang-compiler.so')
+                        .replaceFirst(/^libslang-compiler\..*\.dylib/, 'libslang-compiler.dylib')
+                file.path = "com/jme3/shader/slang/lwjgl/$platform/$fileName"
+            }
+        }
+        from('LICENSE-Slang.txt') {
+            into 'META-INF'
+        }
+        includeEmptyDirs = false
+        into layout.buildDirectory.dir("slang/$platform")
+    }
+    def jar = tasks.register("slangNativesJar-$platform", Jar) {
+        description = "Packs the Slang compiler for $platform."
+        group = 'build'
+        archiveClassifier = "natives-$platform"
+        from unpack
+    }
+    return [platform, jar]
+}
+
+def generateVersion = tasks.register('generateSlangVersion', WriteProperties) {
+    destinationFile = layout.buildDirectory.file('generated/slang/com/jme3/shader/slang/lwjgl/slang.properties')
+    property 'version', slangVersion
+}
+sourceSets.main.output.dir(layout.buildDirectory.dir('generated/slang'), builtBy: generateVersion)
+
+dependencies {
+    api project(':jme3-core')
+    implementation project(':jme3-desktop')
+    implementation libs.lwjgl3.base
+    implementation libs.lwjgl3.spvc
+
+    ['windows', 'windows-arm64', 'linux', 'linux-arm64', 'macos', 'macos-arm64'].each { platform ->
+        runtimeOnly(variantOf(libs.lwjgl3.base) { classifier("natives-$platform") })
+        runtimeOnly(variantOf(libs.lwjgl3.spvc) { classifier("natives-$platform") })
+    }
+
+    testRuntimeOnly files(nativesJars[hostPlatform])
+}
+
+// Other modules of this build run with the compiler of the build machine.
+configurations {
+    slangNatives {
+        canBeConsumed = true
+        canBeResolved = false
+    }
+}
+artifacts {
+    slangNatives nativesJars[hostPlatform]
+}
+
+publishing.publications.maven {
+    nativesJars.values().each { artifact it }
+}

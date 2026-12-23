@@ -1,0 +1,248 @@
+package monkeykart.app;
+
+import com.jme3.asset.AssetManager;
+import com.jme3.audio.AudioData.DataType;
+import com.jme3.audio.AudioNode;
+import com.jme3.math.FastMath;
+import com.jme3.math.Vector3f;
+import com.jme3.scene.Node;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import monkeykart.race.ItemType;
+import monkeykart.race.Kart;
+import monkeykart.race.Race;
+import monkeykart.race.RaceEvent;
+import monkeykart.track.Surface;
+
+/** Plays the sounds of a race: engines, tyres, items and music. */
+final class RaceSounds {
+
+    private final AssetManager assets;
+    private final Race race;
+    private final Kart player;
+    private final Node node = new Node("Sounds");
+    private final Map<String, AudioNode> effects = new HashMap<>();
+    private final List<AudioNode> engines = new ArrayList<>();
+    private final AudioNode drift;
+    private final AudioNode gravel;
+    private final AudioNode music;
+    private float rollTick;
+
+    RaceSounds(AssetManager assets, Race race, Kart player) {
+        this.assets = assets;
+        this.race = race;
+        this.player = player;
+        for (Kart kart : race.karts()) {
+            AudioNode engine = loop("Engine", kart != player);
+            engine.setVolume(0f);
+            engines.add(engine);
+        }
+        drift = loop("Drift", false);
+        gravel = loop("Gravel", false);
+        String song = race.track().definition().theme.music;
+        music = song == null ? null : new AudioNode(assets, song, DataType.Buffer);
+        if (music != null) {
+            music.setPositional(false);
+            music.setLooping(true);
+            music.setVolume(0.38f);
+            node.attachChild(music);
+        }
+    }
+
+    Node node() {
+        return node;
+    }
+
+    private AudioNode loop(String name, boolean positional) {
+        AudioNode sound = new AudioNode(assets, "Sounds/" + name + ".ogg", DataType.Buffer);
+        sound.setPositional(positional);
+        sound.setRefDistance(4f);
+        sound.setMaxDistance(120f);
+        sound.setLooping(true);
+        sound.setVolume(0f);
+        node.attachChild(sound);
+        return sound;
+    }
+
+    private void play(String name, float volume, float pitch, Vector3f position) {
+        AudioNode sound = effects.computeIfAbsent((position == null ? "" : "@") + name, key -> {
+            AudioNode made = new AudioNode(assets, "Sounds/" + name + ".ogg", DataType.Buffer);
+            made.setPositional(position != null);
+            made.setRefDistance(7f);
+            made.setMaxDistance(150f);
+            node.attachChild(made);
+            return made;
+        });
+        if (position != null) {
+            sound.setLocalTranslation(position);
+            sound.updateGeometricState();
+        }
+        sound.setVolume(volume);
+        sound.setPitch(FastMath.clamp(pitch, 0.5f, 2f));
+        sound.playInstance();
+    }
+
+    /** Plays sounds of the player's own kart in the middle, and others from where they happen. */
+    private void play(String name, float volume, RaceEvent event) {
+        play(name, volume, 1f, event.kart == player ? null : event.position);
+    }
+
+    void handle(RaceEvent event) {
+        boolean own = event.kart == player;
+        switch (event.type) {
+            case COUNTDOWN:
+                play("Countdown", 0.9f, 1f, null);
+                break;
+            case GO:
+                play("Go", 1f, 1f, null);
+                if (music != null) {
+                    music.play();
+                }
+                break;
+            case HOP:
+                play("Hop", own ? 0.45f : 0.2f, event);
+                break;
+            case LAND:
+                play("Land", FastMath.clamp(event.value / 12f, 0.2f, 0.9f), event);
+                break;
+            case DRIFT_LEVEL:
+                if (own) {
+                    play("DriftLevel" + (int) event.value, 0.6f, event);
+                }
+                break;
+            case BOOST:
+                play("Boost", own ? 0.75f : 0.45f, event);
+                break;
+            case WALL_HIT:
+            case KART_HIT:
+                play("Bump", FastMath.clamp(event.value / 9f, 0.15f, 0.9f), event);
+                break;
+            case SPIN_OUT:
+                play("SpinOut", 0.8f, event);
+                break;
+            case SHIELD_BROKEN:
+                play("ShieldBreak", 0.8f, event);
+                break;
+            case BOX_TAKEN:
+                play("BoxBreak", own ? 0.7f : 0.4f, event);
+                break;
+            case ITEM_READY:
+                if (own) {
+                    play("ItemReady", 0.6f, event);
+                }
+                break;
+            case ITEM_USED:
+                play(soundOf(event.item), 0.8f, event);
+                break;
+            case BOUNCE:
+                play("Bounce", 0.8f, event);
+                break;
+            case FELL:
+                play("Fall", own ? 0.7f : 0.35f, event);
+                break;
+            case RESCUED:
+                if (own) {
+                    play("Rescue", 0.6f, event);
+                }
+                break;
+            case LAP:
+                if (own) {
+                    boolean last = event.value == race.track().definition().laps;
+                    play(last ? "FinalLap" : "Lap", 0.8f, event);
+                    if (last && music != null) {
+                        music.setPitch(1.09f);
+                    }
+                }
+                break;
+            case FINISH:
+                if (own) {
+                    play("Finish", 1f, event);
+                }
+                break;
+            default:
+                break;
+        }
+    }
+
+    private static String soundOf(ItemType item) {
+        switch (item) {
+            case PARROT:
+                return "Parrot";
+            case THUNDER_DRUM:
+                return "Thunder";
+            case RHINO_CHARGE:
+                return "Rhino";
+            case LEAF_SHIELD:
+                return "Shield";
+            default:
+                return "Throw";
+        }
+    }
+
+    void update(float tpf) {
+        for (Kart kart : race.karts()) {
+            AudioNode engine = engines.get(kart.index);
+            float pace = Math.abs(kart.speed()) / Kart.TOP_SPEED;
+            float load = kart.input.throttle;
+            // Free revving in the air and before the start.
+            float pitch = 0.55f + 0.95f * pace + 0.12f * load + (kart.grounded ? 0f : 0.12f);
+            if (!race.isRunning()) {
+                pitch = 0.6f + 0.35f * load;
+            }
+            engine.setPitch(FastMath.clamp(pitch + 0.02f * (kart.index % 4), 0.5f, 2f));
+            engine.setVolume(kart == player ? 0.13f + 0.10f * load : 0.38f);
+            engine.setLocalTranslation(kart.position);
+            engine.play();
+        }
+        boolean rolling = player.grounded && Math.abs(player.speed()) > 4f;
+        fadeTo(drift, rolling && player.driftDirection != 0 && player.surface != Surface.SHOULDER ? 0.28f : 0f, tpf);
+        fadeTo(gravel, rolling && player.surface == Surface.SHOULDER ? 0.5f : 0f, tpf);
+        if (player.item != null && player.itemRoll > 0f) {
+            rollTick -= tpf;
+            if (rollTick <= 0f) {
+                rollTick = 0.09f;
+                play("ItemTick", 0.4f, 1f, null);
+            }
+        }
+    }
+
+    private static void fadeTo(AudioNode sound, float volume, float tpf) {
+        float now = sound.getVolume() + (volume - sound.getVolume()) * Math.min(1f, tpf * 12f);
+        sound.setVolume(now);
+        if (now > 0.01f) {
+            sound.play();
+        } else {
+            sound.pause();
+        }
+    }
+
+    void pause() {
+        for (AudioNode engine : engines) {
+            engine.pause();
+        }
+        drift.pause();
+        gravel.pause();
+        if (music != null) {
+            music.pause();
+        }
+    }
+
+    void resume() {
+        if (music != null && race.isRunning()) {
+            music.play();
+        }
+    }
+
+    void stop() {
+        for (AudioNode engine : engines) {
+            engine.stop();
+        }
+        drift.stop();
+        gravel.stop();
+        if (music != null) {
+            music.stop();
+        }
+    }
+}
