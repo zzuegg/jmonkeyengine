@@ -1,0 +1,73 @@
+// Fur as shells: the skin is drawn once per layer, pushed out along its normals, and each layer keeps only the
+// hairs that are at least that long. See org.jmonkeyengine.games.shared.monkey.Fur, which prepares a model for it.
+MaterialDef Fur {
+
+    MaterialParameters {
+        Color BaseColor : 1.0 1.0 1.0 1.0
+        Float Roughness : 0.7
+        Float Metallic : 0.0
+        Texture2D BaseColorMap
+        // Height of the hairs, seen from above
+        Texture2D StrandMap -LINEAR
+        // How often the strand map repeats for one repeat of the base color map
+        Float StrandScale : 2.0
+        // Factor on the length stored in the model
+        Float Length : 1.0
+        // How far the hairs lie down along the grain, 0 stands up
+        Float Lie : 0.6
+        // Sideways push on the tips in world space, for wind or speed
+        Vector3 Wind
+        // Brightness at the root and at the tip
+        Float RootShade : 0.64
+        Float TipShade : 1.12
+        Float Shine : 0.35
+        // Distances at which the fur begins and ends to melt into the skin
+        Vector2 Fade : 14.0 20.0
+
+        Boolean UseSpecularAA : true
+
+        Int BoundDrawBuffer
+        Int NumberOfBones
+        Matrix4Array BoneMatrices
+
+        Boolean UseFog
+        Color FogColor
+        Vector2 LinearFog
+        Float ExpFog
+        Float ExpSqFog
+    }
+
+    Technique {
+        LightMode SinglePassAndImageBased
+
+        VertexShader   GLSL300 GLSL150 : MatDefs/Monkey/Fur.vert
+        FragmentShader GLSL300 GLSL150 : MatDefs/Monkey/Fur.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            CameraPosition
+            WorldMatrix
+            WorldNormalMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            BASECOLORMAP : BaseColorMap
+            SPECULAR_AA : UseSpecularAA
+            NUM_BONES : NumberOfBones
+            WIND : Wind
+            USE_FOG : UseFog
+            FOG_LINEAR : LinearFog
+            FOG_EXP : ExpFog
+            FOG_EXPSQ : ExpSqFog
+        }
+
+        RenderState {
+            Blend Alpha
+            DepthWrite Off
+            FaceCull Back
+        }
+    }
+}
