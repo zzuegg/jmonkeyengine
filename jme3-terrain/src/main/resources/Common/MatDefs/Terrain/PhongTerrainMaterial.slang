@@ -125,7 +125,8 @@ public PhongTerrainSurface evaluateSurface(SurfaceInput input, out float alpha) 
 #ifdef DIFFUSEMAP_$i
         // Each layer covers those before it.
         float4 layerDiffuse = coord.sample(m_DiffuseMap_$i);
-#ifdef USE_ALPHA
+#if defined(USE_ALPHA) && !defined(TRI_PLANAR_MAPPING)
+        // Tri-planar mapping has always ignored USE_ALPHA.
         weight *= layerDiffuse.a;
 #endif
         diffuse = lerp(diffuse, layerDiffuse, weight);
@@ -156,13 +157,7 @@ public PhongTerrainSurface evaluateSurface(SurfaceInput input, out float alpha) 
     surface.specular = specularMap;
 #endif
 #endif
-#ifdef ALPHAMAP
-    // The strength of the layers is no opacity. It would dim the lights that
-    // further passes add.
-    alpha = 1;
-#else
     alpha = diffuse.a;
-#endif
     return surface;
 }
 
