@@ -31,6 +31,9 @@
  */
 package com.jme3.shadow;
 
+import com.jme3.anim.MorphControl;
+import com.jme3.anim.SkinningControl;
+import com.jme3.animation.SkeletonControl;
 import com.jme3.asset.AssetManager;
 import com.jme3.export.InputCapsule;
 import com.jme3.export.JmeExporter;
@@ -61,6 +64,7 @@ import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
+import com.jme3.scene.control.Control;
 import com.jme3.scene.debug.WireFrustum;
 import com.jme3.scene.instancing.InstancedGeometry;
 import com.jme3.scene.instancing.InstancedNode;
@@ -493,6 +497,7 @@ public abstract class AbstractShadowRenderer implements SceneProcessor, Savable,
 
     protected void renderShadowMap(int shadowMapIndex) {
         shadowMapOccluders = getOccludersToRender(shadowMapIndex, shadowMapOccluders);
+        updateAnimatedOccluders();
         Camera shadowCam = getShadowCam(shadowMapIndex);
 
         //saving light view projection matrix for this split
@@ -510,6 +515,25 @@ public abstract class AbstractShadowRenderer implements SceneProcessor, Savable,
         viewPort.getQueue().renderShadowQueue(shadowMapOccluders, renderManager, shadowCam, true);
         renderManager.setLightFilter(tmpLightFilter);
         renderManager.setForcedRenderState(null);
+    }
+
+    /**
+     * The controls that deform a mesh wait until a view shows it. Run them
+     * also for the models outside the view that cast shadows. They do nothing
+     * if the mesh is already up to date.
+     */
+    private void updateAnimatedOccluders() {
+        for (int i = 0; i < shadowMapOccluders.size(); i++) {
+            for (Spatial s = shadowMapOccluders.get(i); s != null; s = s.getParent()) {
+                for (int j = 0; j < s.getNumControls(); j++) {
+                    Control control = s.getControl(j);
+                    if (control instanceof SkinningControl || control instanceof MorphControl
+                            || control instanceof SkeletonControl) {
+                        control.render(renderManager, viewPort);
+                    }
+                }
+            }
+        }
     }
 
     /**
