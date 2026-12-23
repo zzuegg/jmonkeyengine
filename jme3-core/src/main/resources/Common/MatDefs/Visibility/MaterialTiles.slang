@@ -34,8 +34,8 @@ uint getMaterial(int2 pixel) {
     if (any(pixel >= int2(m_ViewportSize)) || isDepthBackground(m_Depth.Load(int3(pixel, 0)).r)) {
         return 0;
     }
-    uint index = m_TriangleIndices[m_Visibility.Load(int3(pixel, 0)) * 3];
-    return m_Instances[m_VisibleMeshlets[index >> VERTEX_BITS].instance].material;
+    uint visible = DrawnTriangle(m_Visibility.Load(int3(pixel, 0)), m_TriangleIndices).visible;
+    return m_Instances[m_VisibleMeshlets[visible].instance].material;
 }
 
 /** Returns true for one of the pixels that have the same material. */

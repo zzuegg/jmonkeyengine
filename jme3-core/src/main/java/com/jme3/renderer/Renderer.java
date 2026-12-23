@@ -734,6 +734,25 @@ public interface Renderer {
     }
 
     /**
+     * Draws with the current render state and shader, which must have a mesh
+     * shader in place of the vertex shader. The number of work groups is taken
+     * from a buffer, where an earlier shader can write it.
+     * <p>
+     * The buffer holds three integers, the number of work groups along each
+     * axis. No axis can have more than 65535, and all together not more than
+     * 2<sup>22</sup>. If the shader has a task shader, this is the number of its
+     * work groups.
+     * <p>
+     * Requires {@link Caps#MeshShader}.
+     *
+     * @param arguments the buffer that holds the arguments (not null)
+     * @param offset where they start in the buffer, in bytes, a multiple of 4
+     */
+    public default void drawMeshTasksIndirect(BufferObject arguments, int offset) {
+        throw new RendererException("Mesh shaders are not supported by this renderer");
+    }
+
+    /**
      * Tells the renderer that the contents of a framebuffer are not needed
      * anymore, which saves memory bandwidth on some hardware. The contents are
      * undefined afterwards, until they are cleared or drawn again. This is a

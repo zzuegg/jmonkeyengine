@@ -85,6 +85,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -502,6 +503,73 @@ class TestVisibilityBuffer {
         System.out.println("visibility counters of " + name + ": " + counters);
         assertTrue(counters.triangles > minTriangles, "animated models are drawn as usual: " + counters);
         assertTrue(counters.hiddenMeshlets > 0, "nothing is hidden: " + counters);
+    }
+
+    /** Renders spinning rings, bushes with holes, and monkeys, some frames with reversed depth. */
+    private static List<HdrRenderer.Frame> renderMixedTown(boolean meshShaders, VisibilityCounters[] counters,
+            boolean[] supported) throws Exception {
+        VisibilityBuffer technique = new VisibilityBuffer();
+        technique.setMeshShaders(meshShaders);
+        counters[0] = new VisibilityCounters(technique);
+        List<Node> spinning = new ArrayList<>();
+        List<AnimComposer> composers = new ArrayList<>();
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (int i = 0; i < 13; i++) {
+            int frame = i;
+            steps.add(app -> {
+                float angle = frame * 0.06f + (frame < 6 ? 0f : 2f);
+                app.getCamera().setLocation(new Vector3f(FastMath.sin(angle) * 18f, 1f + frame * 0.5f,
+                        FastMath.cos(angle) * 14f));
+                app.getCamera().lookAt(Vector3f.ZERO, Vector3f.UNIT_Y);
+                for (Node pivot : spinning) {
+                    pivot.setLocalRotation(new Quaternion().fromAngleAxis(frame * 0.4f, Vector3f.UNIT_Y));
+                }
+                for (AnimComposer composer : composers) {
+                    composer.setTime(AnimComposer.DEFAULT_LAYER, frame * 0.1);
+                }
+                if (app.getRenderer().getCaps().contains(Caps.ReversedDepth)) {
+                    setReversedDepth(app, frame % 8 >= 3);
+                }
+                if (frame == 12) {
+                    ((FrameGraph) app.getViewPort().getPipeline()).setTechnique(RenderSlots.FINISHING, counters[0]);
+                }
+            });
+        }
+        return HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            supported[0] = app.getRenderer().getCaps().contains(Caps.MeshShader);
+            setUpMonkeys(app, new GBufferGeometry(), composers); // the town replaces the graph
+            setUpTown(app, technique, spinning, true);
+            plantBushes(app.getAssetManager(), app.getRootNode());
+        }, steps);
+    }
+
+    @Test
+    void meshShadersDrawTheSame() throws Exception {
+        VisibilityCounters[] counters = {null, null};
+        VisibilityCounters[] result = {null};
+        boolean[] supported = {false};
+        List<HdrRenderer.Frame> actual = renderMixedTown(true, result, supported);
+        counters[1] = result[0];
+        List<HdrRenderer.Frame> expected = renderMixedTown(false, result, supported);
+        counters[0] = result[0];
+        StringBuilder problems = new StringBuilder();
+        for (int i = 0; i < 12; i++) {
+            if (i % 5 == 0) {
+                expected.get(i).save("visibility-mesh-shaders-" + i + "-expected", 1f);
+                actual.get(i).save("visibility-mesh-shaders-" + i, 1f);
+            }
+            TestDeferredLighting.compare("visibility-mesh-shaders-" + i, expected.get(i), actual.get(i), 0.0005,
+                    problems);
+        }
+        assertTrue(problems.length() == 0, problems.toString());
+        counters[0].read(x -> expected.get(12).get(x, 0, 0));
+        counters[1].read(x -> actual.get(12).get(x, 0, 0));
+        System.out.println("visibility counters without mesh shaders: " + counters[0]);
+        System.out.println("visibility counters with mesh shaders: " + counters[1]);
+        // Without mesh shaders, the same setting must fall back to the list of triangles.
+        assertEquals(supported[0], counters[1].triangles == 0, "mesh shaders: " + supported[0] + ", drawn: " + counters[1]);
+        assertEquals(counters[0].meshlets, counters[1].meshlets, 5);
+        assertEquals(counters[0].hiddenMeshlets, counters[1].hiddenMeshlets, 5);
     }
 
     private static void setReversedDepth(SimpleApplication app, boolean reversed) {

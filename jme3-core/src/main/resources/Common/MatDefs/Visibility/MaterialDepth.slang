@@ -21,6 +21,6 @@ float fragmentMain(float4 position : SV_Position) : SV_Depth {
     if (isDepthBackground(m_Depth.Load(pixel).r)) {
         return 1;
     }
-    uint index = m_TriangleIndices[m_Visibility.Load(pixel) * 3];
-    return m_Instances[m_VisibleMeshlets[index >> VERTEX_BITS].instance].material / 65536.0;
+    uint visible = DrawnTriangle(m_Visibility.Load(pixel), m_TriangleIndices).visible;
+    return m_Instances[m_VisibleMeshlets[visible].instance].material / 65536.0;
 }
