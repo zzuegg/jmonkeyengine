@@ -35,7 +35,6 @@ import com.jme3.asset.AssetManager;
 import com.jme3.light.*;
 import com.jme3.material.*;
 import com.jme3.material.Material.BindUnits;
-import com.jme3.material.RenderState.BlendMode;
 import com.jme3.math.*;
 import com.jme3.renderer.*;
 import com.jme3.scene.Geometry;
@@ -51,16 +50,11 @@ public final class SinglePassAndImageBasedLightingLogic extends DefaultTechnique
     private static final String DEFINE_NB_LIGHTS = "NB_LIGHTS";
     private static final String DEFINE_NB_PROBES = "NB_PROBES";
     private static final String DEFINE_USE_AMBIENT_LIGHT = "USE_AMBIENT_LIGHT";
-    private static final RenderState ADDITIVE_LIGHT = new RenderState();
+    private final RenderState additiveState = new RenderState();
 
     private boolean useAmbientLight;
     private final ColorRGBA ambientLightColor = new ColorRGBA(0, 0, 0, 1);
     private final List<LightProbe> lightProbes = new ArrayList<>(3);
-
-    static {
-        ADDITIVE_LIGHT.setBlendMode(BlendMode.AlphaAdditive);
-        ADDITIVE_LIGHT.setDepthWrite(false);
-    }
 
     private final int singlePassLightingDefineId;
     private final int nbLightsDefineId;
@@ -80,7 +74,6 @@ public final class SinglePassAndImageBasedLightingLogic extends DefaultTechnique
             EnumSet<Caps> rendererCaps, LightList lights, DefineList defines) {
         defines.set(nbLightsDefineId, renderManager.getSinglePassLightBatchSize() * 3);
         defines.set(singlePassLightingDefineId, true);
-
 
         //TODO here we have a problem, this is called once before render, so the define will be set for all passes (in case we have more than NB_LIGHTS lights)
         //Though the second pass should not render IBL as it is taken care of on first pass like ambient light in phong lighting.
@@ -143,7 +136,7 @@ public final class SinglePassAndImageBasedLightingLogic extends DefaultTechnique
         lightProbes.clear();
         if (startIndex != 0) {
             // apply additive blending for 2nd and future passes
-            rm.getRenderer().applyRenderState(ADDITIVE_LIGHT);
+            applyAdditiveState(rm, g, additiveState);
             ambientColor.setValue(VarType.Vector4, ColorRGBA.Black);
         } else {
             extractIndirectLights(lightList,true);

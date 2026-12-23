@@ -26,7 +26,8 @@ bool isVisible(uint3 corners, uint flags) {
     float4 b = positions[corners.y];
     float4 c = positions[corners.z];
     if ((flags & CULL_BACK_FACES) != 0) {
-        if (determinant(float3x3(a.xyw, b.xyw, c.xyw)) <= 0) {
+        float facing = determinant(float3x3(a.xyw, b.xyw, c.xyw));
+        if (((flags & MIRRORED) != 0 ? -facing : facing) <= 0) {
             return false;
         }
     }

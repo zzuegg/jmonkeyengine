@@ -13,6 +13,7 @@ dependencies {
     implementation project(':jme3-terrain')
     implementation project(':jme3-lwjgl3')
     implementation project(':jme3-plugins')
+    implementation project(':jme3-meshopt')
     implementation project(':jme3-screenshot-tests:jme3-screenshot-tests-shared')
 
     implementation libs.extent.reports
@@ -64,6 +65,9 @@ def configureScreenshotTest = { Test task, String renderer ->
         task.systemProperty "jme.screenshot.mode", screenshotMode
     }
     task.systemProperty "jme.screenshot.referenceDir", screenshotReferenceDirectory
+
+    // Tests for noise and flicker keep many frames, and all tests share one process.
+    task.maxHeapSize = '2g'
 
     // A generate run and a compare run have identical inputs as far as Gradle can tell, so
     // without this the second of the two would be skipped as up to date and never execute.

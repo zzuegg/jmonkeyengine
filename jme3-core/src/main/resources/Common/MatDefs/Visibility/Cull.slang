@@ -62,7 +62,7 @@ bool hasRightDetail(Instance instance, Meshlet meshlet, float scale) {
 
 /** Tests whether all triangles face away from the camera. */
 bool facesAway(Instance instance, Meshlet meshlet) {
-    if ((instance.flags & CULL_CONES) == 0 || m_PixelsPerUnit < 0) {
+    if ((instance.flags & CULL_BACK_FACES) == 0 || m_PixelsPerUnit < 0) {
         return false;
     }
     float4 cone = meshlet.cone();
@@ -70,7 +70,7 @@ bool facesAway(Instance instance, Meshlet meshlet) {
         return false;
     }
     float4 sphere = meshlet.boundingSphere();
-    // The side of a triangle is the same in every space.
+    // Mirroring reverses the order of the corners and the test, so the faces of the mesh count.
     float3 view = sphere.xyz - inverseTransformPoint(instance.world, g_CameraPosition);
     return dot(view, cone.xyz) >= cone.w * length(view) + sphere.w;
 }

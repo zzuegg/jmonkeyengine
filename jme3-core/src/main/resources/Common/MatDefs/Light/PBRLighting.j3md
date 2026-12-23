@@ -172,6 +172,7 @@ MaterialDef PBR Lighting {
         ShaderStorageBufferObject VisibilityInstances
         ShaderStorageBufferObject VisibilityMeshlets
         ShaderStorageBufferObject VisibilityTriangles
+        ShaderStorageBufferObject VisibilityTiles
         Texture2D VisibilityTexture
         Int VisibilityMaterial
     }

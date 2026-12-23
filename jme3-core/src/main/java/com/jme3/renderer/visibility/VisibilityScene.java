@@ -82,7 +82,7 @@ final class VisibilityScene {
     private static final int INSTANCE_SIZE = 112;
     private static final int BATCH_SIZE = 16;
     private static final int CULL_BACK_FACES = 1;
-    private static final int CULL_CONES = 2;
+    private static final int MIRRORED = 2;
     /** Byte offsets of the indirect arguments. */
     private static final int ARGS_RETEST = 0;
     private static final int ARGS_TRIANGLES = 12;
@@ -98,6 +98,10 @@ final class VisibilityScene {
         final Matrix4f world = new Matrix4f();
         long frame = -2;
     }
+
+    private static final int MATERIAL_TILE_SIZE = 16;
+    /** The size of the arguments for drawing one material, with a counter behind them. */
+    private static final int MATERIAL_ARGUMENTS_SIZE = 20;
 
     /** The parameters of one of the two rounds. */
     private static final class Round {
@@ -131,8 +135,13 @@ final class VisibilityScene {
     private final BufferObject visibleMeshlets = createBuffer("Visible meshlets");
     private final BufferObject hiddenMeshlets = createBuffer("Hidden meshlets");
     private final BufferObject triangleIndices = createBuffer("Visible triangles");
+    private final BufferObject materialArguments = createBuffer("Material arguments");
+    private final BufferObject materialTiles = createBuffer("Material tiles");
     private final Round first;
     private final Round second;
+    private final Material countTiles;
+    private final Material placeTiles;
+    private final Material writeTiles;
 
     private final Map<Geometry, Tracked> tracked = new WeakHashMap<>();
     private final Map<Material, Integer> materialIds = new IdentityHashMap<>();
@@ -149,6 +158,11 @@ final class VisibilityScene {
         this.assetManager = assetManager;
         first = new Round(assetManager, false);
         second = new Round(assetManager, true);
+        countTiles = new Material(assetManager, DEFINITION);
+        countTiles.setBoolean("Count", true);
+        placeTiles = new Material(assetManager, DEFINITION);
+        writeTiles = new Material(assetManager, DEFINITION);
+        writeTiles.setBoolean("Write", true);
         arguments.initializeEmpty(ARGS_SIZE);
     }
 
@@ -256,8 +270,8 @@ final class VisibilityScene {
             float determinant = world.m00 * (world.m11 * world.m22 - world.m12 * world.m21)
                     - world.m01 * (world.m10 * world.m22 - world.m12 * world.m20)
                     + world.m02 * (world.m10 * world.m21 - world.m11 * world.m20);
-            if (determinant > 0f) {
-                flags |= CULL_CONES;
+            if (determinant < 0f) {
+                flags |= MIRRORED;
             }
         }
         out.putInt(entry.positions).putInt(entry.attributes)
@@ -273,14 +287,14 @@ final class VisibilityScene {
     private static ByteBuffer startWriting(BufferObject buffer, int size) {
         int current = buffer.getData().capacity();
         if (current < size || current == 0) {
-            buffer.initializeEmpty(Math.max(256, size + size / 2));
+            buffer.initializeEmpty(Math.max(256, size + size / 2 + 15 & ~15));
         }
         return buffer.getData();
     }
 
     private static void reserve(BufferObject buffer, long size) {
         if (buffer.getGpuOnlySize() < size || buffer.getGpuOnlySize() == 0) {
-            buffer.initializeGpuOnly((int) Math.min(Integer.MAX_VALUE & ~3, Math.max(1024, size + size / 2)));
+            buffer.initializeGpuOnly((int) Math.min(Integer.MAX_VALUE & ~3, Math.max(1024, size + size / 2 + 15 & ~15)));
         }
     }
 
@@ -303,6 +317,62 @@ final class VisibilityScene {
 
     BufferObject getTriangleIndices() {
         return triangleIndices;
+    }
+
+    BufferObject getMaterialTiles() {
+        return materialTiles;
+    }
+
+    /** Finds out which parts of the screen show each material. */
+    void findMaterialTiles(RenderManager renderManager, Texture2D visibility, Texture2D depth) {
+        int width = visibility.getImage().getWidth();
+        int height = visibility.getImage().getHeight();
+        int tilesX = (width + MATERIAL_TILE_SIZE - 1) / MATERIAL_TILE_SIZE;
+        int tilesY = (height + MATERIAL_TILE_SIZE - 1) / MATERIAL_TILE_SIZE;
+        // No tile can show more materials than it has pixels.
+        reserve(materialTiles, 4L * tilesX * tilesY
+                * Math.min(materials.size(), MATERIAL_TILE_SIZE * MATERIAL_TILE_SIZE));
+        ByteBuffer data = startWriting(materialArguments, materials.size() * MATERIAL_ARGUMENTS_SIZE);
+        for (int i = 0; i < materials.size() * MATERIAL_ARGUMENTS_SIZE; i += 4) {
+            data.putInt(i, 0);
+        }
+        materialArguments.setUpdateNeeded();
+
+        for (Material material : new Material[]{countTiles, placeTiles, writeTiles}) {
+            material.setShaderStorageBufferObject("MaterialArguments", materialArguments);
+            if (material == placeTiles) {
+                material.setInt("MaterialCount", materials.size());
+            } else {
+                material.setShaderStorageBufferObject("Instances", instances);
+                material.setShaderStorageBufferObject("VisibleMeshlets", visibleMeshlets);
+                material.setShaderStorageBufferObject("TriangleIndices", triangleIndices);
+                material.setShaderStorageBufferObject("Tiles", materialTiles);
+                material.setTexture("Visibility", visibility);
+                material.setTexture("Depth", depth);
+                material.setVector2("ViewportSize", new Vector2f(width, height));
+            }
+            material.selectTechnique("MaterialTiles", renderManager);
+            if (material == placeTiles) {
+                material.dispatchCompute(renderManager, 1, 1, 1);
+            } else {
+                material.dispatchCompute(renderManager, tilesX, tilesY, 1);
+            }
+        }
+    }
+
+    /**
+     * Draws the parts of the screen that show a material, with its current technique.
+     *
+     * @param index the index of the material
+     */
+    void drawMaterial(RenderManager renderManager, int index) {
+        materials.get(index).drawIndirect(renderManager, Mesh.Mode.Triangles, null, materialArguments,
+                index * MATERIAL_ARGUMENTS_SIZE);
+    }
+
+    /** Returns the buffer with the numbers of what was drawn, see Visibility.slang. */
+    BufferObject getArguments() {
+        return arguments;
     }
 
     /** Finds the triangles of the first round. */
@@ -466,7 +536,7 @@ final class VisibilityScene {
         disposePyramid();
         pool.dispose();
         BufferObject[] buffers = {instances, batches, arguments, visibleMeshlets, hiddenMeshlets,
-            triangleIndices};
+            triangleIndices, materialArguments, materialTiles};
         for (BufferObject buffer : buffers) {
             buffer.dispose();
         }
