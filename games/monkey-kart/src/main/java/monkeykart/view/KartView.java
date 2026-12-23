@@ -6,7 +6,6 @@ import com.jme3.anim.tween.action.BlendableAction;
 import com.jme3.anim.tween.action.LinearBlendSpace;
 import com.jme3.asset.AssetManager;
 import com.jme3.effect.ParticleEmitter;
-import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
@@ -15,9 +14,11 @@ import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.util.TempVars;
+import monkeykart.race.Ability;
 import monkeykart.race.Kart;
 import monkeykart.race.RaceEvent;
 import monkeykart.track.Surface;
+import org.jmonkeyengine.games.shared.monkey.Cast;
 
 /** One kart on the screen, with its driver and effects. */
 final class KartView {
@@ -43,6 +44,14 @@ final class KartView {
     private final ParticleEmitter sparks;
     private final ParticleEmitter flames;
     private final ParticleEmitter stars;
+    private final AbilityView ability;
+    /** Beginning of the names of the animations of the driver's ability. */
+    private final String abilityClip;
+    /** Null for abilities that need nothing but the driver. */
+    private final AbilityProp prop;
+    private float abilityAge = 100f;
+    /** How long the gesture of an ability takes that happens at once. */
+    private float gestureTime;
 
     private String animation = "";
     private float animationTime;
@@ -50,13 +59,13 @@ final class KartView {
     private float roll;
     private float pitch;
     private float drift;
-    private float bounce;
-    private float bounceSpeed;
+    private final Spring bounce = new Spring(260f, 13f);
     private float lastSpeed;
     private float shieldSize;
     private float squash = 1f;
 
-    KartView(AssetManager assets, Models models, Effects effects, Kart kart, Driver driver, Node world) {
+    KartView(AssetManager assets, Models models, Effects effects, Kart kart, Driver driver, Cast.Member character,
+            Node world) {
         this.kart = kart;
         this.driver = driver;
         Spatial model = models.load("Models/Karts/Kart.glb");
@@ -75,14 +84,9 @@ final class KartView {
         steeringWheel = part(model, "SteeringWheel");
         steeringWheelRest = steeringWheel.getLocalRotation().clone();
 
-        Spatial monkey = assets.loadModel("Models/Monkey/Monkey.gltf");
-        tint(monkey, "Fur", driver.fur);
-        tint(monkey, "Skin", driver.skin);
-        tint(monkey, "Shorts", driver.cloth);
-        tint(monkey, "Scarf", driver.trim);
-        monkey.setLocalScale(0.92f * driver.size);
-        monkey.setLocalTranslation(part(model, "DriverSeat").getWorldTranslation()
-                .add(0f, -0.10f * driver.size, 0f));
+        Spatial monkey = character.loadModel(assets);
+        monkey.setLocalScale(0.92f * character.getKartScale());
+        monkey.setLocalTranslation(part(model, "DriverSeat").getWorldTranslation().add(0f, -0.10f, 0f));
         chassis.attachChild(monkey);
         animations = findComposer(monkey);
         BlendAction steer = animations.actionBlended("Steer", steeringBlend,
@@ -94,6 +98,9 @@ final class KartView {
         node.attachChild(shield);
         node.setShadowMode(ShadowMode.CastAndReceive);
 
+        ability = new AbilityView(assets, models, kart, chassis, world);
+        abilityClip = "Kart_Ability_" + kart.ability.label.replace(" ", "");
+        prop = AbilityProp.create(assets, monkey, driver.character, kart.ability);
         dust = effects.dust();
         sparks = effects.sparks();
         flames = effects.flames();
@@ -113,14 +120,8 @@ final class KartView {
         return part;
     }
 
-    private static void tint(Spatial model, String name, ColorRGBA color) {
-        Material material = Models.own(model, name);
-        if (material != null) {
-            material.setColor("BaseColor", color);
-        }
-    }
-
-    private static AnimComposer findComposer(Spatial model) {
+    /** @return the first composer in a model, or null */
+    static AnimComposer findComposer(Spatial model) {
         AnimComposer[] found = new AnimComposer[1];
         model.depthFirstTraversal(spatial -> {
             AnimComposer composer = spatial.getControl(AnimComposer.class);
@@ -152,14 +153,27 @@ final class KartView {
             case ITEM_USED:
                 play("Kart_Throw", 0.6f);
                 break;
+            case ABILITY_USED:
+                ability.start(event.position);
+                abilityAge = 0f;
+                if (kart.ability.seconds > 0f) {
+                    play(abilityClip + "_Start", 0.25f);
+                } else {
+                    gestureTime = (float) animations.getAnimClip(abilityClip).getLength();
+                    play(abilityClip, gestureTime);
+                }
+                break;
+            case ABILITY_ENDED:
+                play(abilityClip + "_End", 0.25f);
+                break;
             case FINISH:
                 play("Kart_Cheer", 1e9f);
                 break;
             case LAND:
-                bounceSpeed -= Math.min(1.6f, event.value * 0.12f);
+                bounce.push(-Math.min(1.6f, event.value * 0.12f));
                 break;
             case BOOST:
-                bounceSpeed += 0.3f;
+                bounce.push(0.3f);
                 break;
             default:
                 break;
@@ -180,8 +194,9 @@ final class KartView {
      * Moves the picture to where the kart is.
      *
      * @param ahead seconds since the last step of the race
+     * @param hooked where the kart that this one is tied to is drawn, or null
      */
-    void update(float tpf, float ahead) {
+    void update(float tpf, float ahead, Vector3f hooked) {
         float speed = kart.speed();
         Vector3f position = node.getLocalTranslation();
         position.set(kart.velocity).multLocal(ahead).addLocal(kart.position);
@@ -204,13 +219,12 @@ final class KartView {
         float push = tpf > 0f ? FastMath.clamp((speed - lastSpeed) / tpf, -40f, 40f) : 0f;
         lastSpeed = speed;
         pitch += (-push * 0.0035f - pitch) * follow * 0.6f;
-        bounceSpeed += (-bounce * 260f - bounceSpeed * 13f) * tpf;
-        bounce += bounceSpeed * tpf;
+        bounce.update(tpf, 0f);
         float shake = race01(kart.index, position) * 0.004f * pace;
 
         float spin = kart.spinTime > 0f
                 ? FastMath.TWO_PI * 2f * (1f - FastMath.pow(1f - kart.spinTime / 1.1f, 0.6f)) : 0f;
-        chassis.setLocalTranslation(0f, Math.max(-0.07f, bounce) + shake, 0f);
+        chassis.setLocalTranslation(0f, Math.max(-0.07f, bounce.value()) + shake, 0f);
         chassis.setLocalRotation(vars.quat1.fromAngles(pitch, -drift + spin, roll));
 
         float target = kart.slowTime > 0f ? 0.55f : kart.chargeTime > 0f ? 1.3f : 1f;
@@ -229,6 +243,10 @@ final class KartView {
         steeringWheel.setLocalRotation(vars.quat1.multLocal(vars.quat2));
 
         animate(tpf);
+        abilityAge += tpf;
+        if (prop != null) {
+            prop.update(tpf, abilityAge, kart.abilityTime > 0f || abilityAge < gestureTime);
+        }
         shieldSize += ((kart.shield ? 1f : 0f) - shieldSize) * Math.min(1f, tpf * 10f);
         shield.setCullHint(shieldSize > 0.03f ? Spatial.CullHint.Inherit : Spatial.CullHint.Always);
         shield.setLocalScale(Math.max(0.03f, shieldSize));
@@ -236,6 +254,7 @@ final class KartView {
 
         effects(vars, speed);
         vars.release();
+        ability.update(tpf, node.getLocalTranslation(), node.getLocalRotation(), hooked);
     }
 
     /** A small engine tremble that depends only on the place, so that it stops with the kart. */
@@ -247,7 +266,9 @@ final class KartView {
         animationTime -= tpf;
         steeringBlend.setValue(FastMath.clamp(-kart.steering - kart.driftDirection * 0.3f, -1f, 1f));
         if (animationTime <= 0f) {
-            if (kart.input.lookBack && !kart.finished) {
+            if (kart.abilityTime > 0f) {
+                play(abilityClip + "_Loop", 0f);
+            } else if (kart.input.lookBack && !kart.finished) {
                 play("Kart_LookBack", 0f);
             } else if (!animation.equals("Steer")) {
                 animation = "Steer";
@@ -262,8 +283,9 @@ final class KartView {
                 .addLocal(node.getLocalTranslation());
         dust.setLocalTranslation(rear);
         boolean onDirt = kart.surface == Surface.SHOULDER;
+        boolean windy = kart.uses(Ability.ACORN_COPTER);
         boolean moving = kart.grounded && Math.abs(speed) > 5f;
-        dust.setParticlesPerSec(moving && onDirt ? 46f : moving && kart.driftDirection != 0 ? 26f : 0f);
+        dust.setParticlesPerSec(moving && onDirt ? 46f : moving && kart.driftDirection != 0 || windy ? 26f : 0f);
         if (onDirt) {
             dust.setStartColor(new ColorRGBA(0.62f, 0.50f, 0.33f, 0.55f));
             dust.setEndColor(new ColorRGBA(0.70f, 0.60f, 0.44f, 0f));
@@ -277,7 +299,7 @@ final class KartView {
         sparks.setParticlesPerSec(level > 0 && kart.grounded ? 130f : 0f);
         if (level > 0) {
             ColorRGBA color = DRIFT_COLORS[level - 1];
-            sparks.setStartColor(color.mult(3f));
+            sparks.setStartColor(Effects.brightest(color));
             sparks.setEndColor(new ColorRGBA(color.r, color.g, color.b, 0f));
             sparks.getParticleInfluencer().setInitialVelocity(
                     vars.vect4.set(kart.velocity).multLocal(0.72f).addLocal(0f, 3.4f, 0f));
@@ -286,7 +308,7 @@ final class KartView {
         Vector3f pipes = rotation.mult(vars.vect5.set(0f, 0.68f, -1.08f), vars.vect5)
                 .addLocal(node.getLocalTranslation());
         flames.setLocalTranslation(pipes);
-        boolean burning = kart.boostTime > 0f || kart.chargeTime > 0f;
+        boolean burning = kart.boostTime > 0f || kart.chargeTime > 0f || kart.uses(Ability.STRIPE_RUSH);
         flames.setParticlesPerSec(burning ? 150f : 0f);
         flames.getParticleInfluencer().setInitialVelocity(
                 vars.vect4.set(kart.velocity).multLocal(0.80f).addLocal(0f, 0.8f, 0f));

@@ -246,7 +246,7 @@ MaterialDef Example Lighting {
         }
 
         Defines {
-            DISCARD_ALPHA : AlphaDiscardThreshold
+            DISCARD_ALPHA : isSet(AlphaDiscardThreshold)
             NUM_BONES : NumberOfBones
             INSTANCING : UseInstancing
         }

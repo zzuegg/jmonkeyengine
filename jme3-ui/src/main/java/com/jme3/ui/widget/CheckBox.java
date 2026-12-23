@@ -32,12 +32,15 @@
 package com.jme3.ui.widget;
 
 import com.jme3.ui.UiElement;
+import java.util.List;
 
 /**
  * Switches something on or off. Style sheets call it "checkbox", and the box in
  * it "mark". It has the state "checked" while it is on.
  */
 public class CheckBox extends ValueElement<Boolean> {
+
+    private final Icon symbol;
 
     /**
      * Creates a check box.
@@ -51,6 +54,8 @@ public class CheckBox extends ValueElement<Boolean> {
 
     CheckBox(String type, UiElement mark, String text, boolean checked) {
         super(type, checked);
+        List<UiElement> inside = mark.getElements();
+        symbol = !inside.isEmpty() && inside.get(0) instanceof Icon ? (Icon) inside.get(0) : null;
         add(mark);
         if (!text.isEmpty()) {
             add(new Label(text));
@@ -65,6 +70,9 @@ public class CheckBox extends ValueElement<Boolean> {
 
     @Override
     protected void onValueChanged() {
-        setState("checked", getValue());
+        setState("checked", getValue() && !isMixed());
+        if (symbol != null) {
+            symbol.setSymbol(isMixed() ? "minus" : "check");
+        }
     }
 }

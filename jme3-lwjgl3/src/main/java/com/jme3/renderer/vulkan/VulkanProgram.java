@@ -36,17 +36,22 @@ import com.jme3.math.Quaternion;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.math.Vector4f;
+import com.jme3.raytracing.RayTracingScene;
 import com.jme3.renderer.RendererException;
 import com.jme3.scene.VertexBuffer;
 import com.jme3.shader.Shader.ShaderType;
 import com.jme3.shader.Uniform;
 import com.jme3.shader.VarType;
+import com.jme3.texture.TextureTable;
 import com.jme3.shader.bufferobject.BufferObject;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.nio.LongBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -63,6 +68,8 @@ import org.lwjgl.vulkan.VkShaderModuleCreateInfo;
 import static org.lwjgl.system.MemoryStack.stackPush;
 import static org.lwjgl.util.spvc.Spv.*;
 import static org.lwjgl.util.spvc.Spvc.*;
+import static org.lwjgl.vulkan.KHRAccelerationStructure.VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+import static org.lwjgl.vulkan.KHRRayTracingPipeline.*;
 import static org.lwjgl.vulkan.VK13.*;
 
 /**
@@ -76,10 +83,13 @@ final class VulkanProgram {
 
     static final int UNIFORM_SET = 0;
     static final int RESOURCE_SET = 1;
+    static final int TEXTURE_TABLE_SET = 2;
 
     /** One shader stage before and after linking. */
     static final class Stage {
         final ShaderType type;
+        /** For ray tracing, the number of the hit group, miss shader or callable shader. */
+        final int group;
         final int flag;
         final String entryPoint;
         final ByteBuffer code;
@@ -87,7 +97,8 @@ final class VulkanProgram {
         final boolean precompiled;
         long module;
 
-        Stage(ShaderType type, String entryPoint, ByteBuffer code, boolean precompiled) {
+        Stage(ShaderType type, int group, String entryPoint, ByteBuffer code, boolean precompiled) {
+            this.group = group;
             this.precompiled = precompiled;
             this.type = type;
             this.flag = stageFlag(type);
@@ -125,12 +136,16 @@ final class VulkanProgram {
     static final class UniformBlock {
         final int binding;
         final int size;
-        final int stages;
+        /** The type name in shaders. */
+        final String name;
+        int stages;
         final long data;
-        /** The offset from the start of the program's uniform data. */
-        int offset;
+        /** Where the renderer put the values last, in {@link VulkanProgram#uniformChunk}. */
+        long uploadedOffset;
+        boolean dirty = true;
 
-        UniformBlock(int binding, int size, int stages) {
+        UniformBlock(String name, int binding, int size, int stages) {
+            this.name = name;
             this.binding = binding;
             this.size = size;
             this.stages = stages;
@@ -138,8 +153,21 @@ final class VulkanProgram {
         }
     }
 
+    /** Where the value of a uniform goes, so that it is looked up by name only once. */
+    private static final class Binding {
+        final Uniform uniform;
+        final Slot[] slots;
+        final Resource resource;
+
+        Binding(Uniform uniform, List<Slot> slots, Resource resource) {
+            this.uniform = uniform;
+            this.slots = slots == null ? null : slots.toArray(new Slot[0]);
+            this.resource = resource;
+        }
+    }
+
     enum ResourceKind {
-        Texture, StorageImage, UniformBuffer, StorageBuffer
+        Texture, StorageImage, UniformBuffer, StorageBuffer, AccelerationStructure, TextureTable
     }
 
     /** A texture, image or buffer that the shader reads. */
@@ -161,6 +189,9 @@ final class VulkanProgram {
         final int[] units;
         /** For buffers bound by name. */
         BufferObject buffer;
+        /** For acceleration structures. */
+        RayTracingScene scene;
+        TextureTable table;
 
         Resource(String name, ResourceKind kind, int binding, int count, int viewType, int baseType,
                 boolean shadow, boolean multisampled, boolean readOnly, int declaredBinding) {
@@ -185,6 +216,8 @@ final class VulkanProgram {
                     return VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
                 case UniformBuffer:
                     return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+                case AccelerationStructure:
+                    return VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
                 default:
                     return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
             }
@@ -243,26 +276,29 @@ final class VulkanProgram {
     final List<Resource> resources = new ArrayList<>();
     final List<Input> inputs = new ArrayList<>();
     final boolean compute;
+    final boolean rayTracing;
     boolean writesStorage;
     /** True if a buffer object is bound, which another shader may write. */
     boolean usesBuffers;
     boolean uniformsDirty = true;
     boolean usesTextures;
 
+    /** The textures that are read by number, or null. They are not among the resources. */
+    Resource textureTable;
+
     long uniformSetLayout;
     long resourceSetLayout;
     long pipelineLayout;
     /** The color attachments that the fragment shader writes, one bit for each. */
     int fragmentOutputs;
-    /** The size of all uniform blocks, each aligned for use at a dynamic offset. */
-    int uniformSize;
-    /** Where the renderer put the uniform values last. */
+    /** The memory where the renderer put the uniform values last, and the frame it is reserved for. */
     VulkanCommands.Chunk uniformChunk;
-    long uniformOffset;
-    long uniformEpoch = -1;
+    long uniformFrame = -1;
     long uniformSet;
 
     private final Map<String, List<Slot>> slots = new HashMap<>();
+    /** What belongs to each of the engine shader's uniforms, in the same order. */
+    private Binding[] uniforms = new Binding[32];
     private final Map<String, Resource> resourcesByName = new LinkedHashMap<>();
     private final VulkanDevice device;
 
@@ -270,6 +306,7 @@ final class VulkanProgram {
         this.device = device;
         this.stages = stageList.toArray(new Stage[0]);
         this.compute = stages.length == 1 && stages[0].flag == VK_SHADER_STAGE_COMPUTE_BIT;
+        this.rayTracing = Arrays.stream(stages).anyMatch(stage -> stage.type == ShaderType.RayGeneration);
         try {
             link();
             createLayouts();
@@ -277,6 +314,16 @@ final class VulkanProgram {
         } catch (RendererException exception) {
             throw new RendererException("Unable to link " + name + ": " + exception.getMessage());
         }
+    }
+
+    /** @return a name that programs in other runs share if their shaders are identical */
+    String contentName() {
+        MessageDigest digest = VulkanCache.digest();
+        for (Stage stage : stages) {
+            digest.update((stage.type + " " + stage.entryPoint + "\n").getBytes(StandardCharsets.UTF_8));
+            digest.update(stage.code.duplicate());
+        }
+        return VulkanCache.name(digest);
     }
 
     static int stageFlag(ShaderType type) {
@@ -293,6 +340,16 @@ final class VulkanProgram {
                 return VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT;
             case Compute:
                 return VK_SHADER_STAGE_COMPUTE_BIT;
+            case RayGeneration:
+                return VK_SHADER_STAGE_RAYGEN_BIT_KHR;
+            case AnyHit:
+                return VK_SHADER_STAGE_ANY_HIT_BIT_KHR;
+            case ClosestHit:
+                return VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR;
+            case Miss:
+                return VK_SHADER_STAGE_MISS_BIT_KHR;
+            case Callable:
+                return VK_SHADER_STAGE_CALLABLE_BIT_KHR;
             default:
                 throw new RendererException("Unsupported shader stage: " + type);
         }
@@ -325,6 +382,7 @@ final class VulkanProgram {
                     MemoryUtil.memPutInt(address, (int) (long) value);
                 }
             }
+            slot.block.dirty = true;
         }
         uniformsDirty = true;
     }
@@ -343,6 +401,9 @@ final class VulkanProgram {
                     Reflection reflection = new Reflection(context, stage);
                     reflection.readUniforms();
                     reflection.readResources();
+                    if (rayTracing) {
+                        continue; // what rays carry has fixed locations
+                    }
                     if (stage.flag == VK_SHADER_STAGE_VERTEX_BIT) {
                         reflection.readInputs();
                     }
@@ -360,11 +421,6 @@ final class VulkanProgram {
                             fragmentOutputs |= (1 << output.slots) - 1 << location;
                         }
                     }
-                }
-                int alignment = Math.max(16, device.uniformAlignment);
-                for (UniformBlock block : uniformBlocks) {
-                    block.offset = uniformSize;
-                    uniformSize += block.size + alignment - 1 & -alignment;
                 }
             } finally {
                 spvc_context_destroy(context);
@@ -482,8 +538,13 @@ final class VulkanProgram {
                     if (isPlainBlock(block.base_type_id(), type)) {
                         PointerBuffer size = stack.mallocPointer(1);
                         checkSpvc(spvc_compiler_get_declared_struct_size(compiler, type, size), context);
-                        UniformBlock target = new UniformBlock(uniformBlocks.size(), (int) size.get(0), stage.flag);
-                        uniformBlocks.add(target);
+                        String name = spvc_compiler_get_name(compiler, block.base_type_id());
+                        UniformBlock target = findUniformBlock(name, (int) size.get(0));
+                        if (target == null) {
+                            target = new UniformBlock(name, uniformBlocks.size(), (int) size.get(0), stage.flag);
+                            uniformBlocks.add(target);
+                        }
+                        target.stages |= stage.flag;
                         bind(block.id(), UNIFORM_SET, target.binding);
                         readMembers(target, block.base_type_id(), type, "", null, 0);
                     } else {
@@ -491,6 +552,21 @@ final class VulkanProgram {
                     }
                 }
             }
+        }
+
+        /**
+         * Finds a block that another stage uses too. Ray tracing shaders can have more stages
+         * than there may be uniform buffers. Slang gives a block the same layout in all stages.
+         */
+        private UniformBlock findUniformBlock(String name, int size) {
+            if (rayTracing && stage.precompiled) {
+                for (UniformBlock block : uniformBlocks) {
+                    if (block.name.equals(name) && block.size == size) {
+                        return block;
+                    }
+                }
+            }
+            return null;
         }
 
         /** Distinguishes blocks filled by the engine from uniform buffers provided by the user. */
@@ -556,8 +632,13 @@ final class VulkanProgram {
                                 context);
                         matrixStride = value.get(0);
                     }
-                    slots.computeIfAbsent(name, n -> new ArrayList<>(2)).add(new Slot(block, offset, baseType,
-                            spvc_type_get_vector_size(type), columns, length, arrayStride, matrixStride));
+                    List<Slot> places = slots.computeIfAbsent(name, n -> new ArrayList<>(2));
+                    // Stages can share a block.
+                    int place = offset;
+                    if (places.stream().noneMatch(slot -> slot.block == block && slot.offset == place)) {
+                        places.add(new Slot(block, offset, baseType, spvc_type_get_vector_size(type), columns,
+                                length, arrayStride, matrixStride));
+                    }
                 }
             }
         }
@@ -579,6 +660,7 @@ final class VulkanProgram {
                 for (int i = 0; i < buffers.capacity(); i++) {
                     addBuffer(buffers.get(i), ResourceKind.StorageBuffer);
                 }
+                addScenes(list(stack, SPVC_RESOURCE_TYPE_ACCELERATION_STRUCTURE));
             }
         }
 
@@ -586,6 +668,10 @@ final class VulkanProgram {
             for (int i = 0; i < images.capacity(); i++) {
                 SpvcReflectedResource image = images.get(i);
                 String name = image.nameString();
+                if (isUnsized(spvc_compiler_get_type_handle(compiler, image.type_id()))) {
+                    addTextureTable(image, kind);
+                    continue;
+                }
                 Resource resource = resourcesByName.get(name);
                 if (resource == null) {
                     long type = spvc_compiler_get_type_handle(compiler, image.type_id());
@@ -618,6 +704,30 @@ final class VulkanProgram {
             }
         }
 
+        private boolean isUnsized(long type) {
+            return spvc_type_get_num_array_dimensions(type) == 1 && spvc_type_get_array_dimension(type, 0) == 0;
+        }
+
+        private void addTextureTable(SpvcReflectedResource image, ResourceKind kind) {
+            String name = image.nameString();
+            long type = spvc_compiler_get_type_handle(compiler, image.type_id());
+            if (!device.bindlessTextures) {
+                throw new RendererException("Textures can't be read by number with " + device.deviceName);
+            }
+            if (kind != ResourceKind.Texture || textureTable != null && !textureTable.name.equals(name)
+                    || spvc_type_get_image_dimension(type) != SpvDim2D || spvc_type_get_image_arrayed(type)) {
+                throw new RendererException(name + " has no size. Only one array of two-dimensional textures"
+                        + " can be without.");
+            }
+            if (textureTable == null) {
+                textureTable = new Resource(name, ResourceKind.TextureTable, 0, 1, VK_IMAGE_VIEW_TYPE_2D,
+                        SPVC_BASETYPE_FP32, false, false, true, 0);
+                resourcesByName.put(name, textureTable);
+                usesTextures = true;
+            }
+            bind(image.id(), TEXTURE_TABLE_SET, 0);
+        }
+
         private void addBuffer(SpvcReflectedResource block, ResourceKind kind) {
             // GLSL calls it by the name of the block, Slang by the name of the variable, since all its
             // structured buffers have the same type.
@@ -635,6 +745,20 @@ final class VulkanProgram {
             }
             resource.stages |= stage.flag;
             bind(block.id(), RESOURCE_SET, resource.binding);
+        }
+
+        private void addScenes(SpvcReflectedResource.Buffer scenes) {
+            for (int i = 0; i < scenes.capacity(); i++) {
+                SpvcReflectedResource scene = scenes.get(i);
+                Resource resource = resourcesByName.get(scene.nameString());
+                if (resource == null) {
+                    resource = new Resource(scene.nameString(), ResourceKind.AccelerationStructure,
+                            resources.size(), 1, -1, 0, false, false, true, 0);
+                    add(resource);
+                }
+                resource.stages |= stage.flag;
+                bind(scene.id(), RESOURCE_SET, resource.binding);
+            }
         }
 
         private boolean isReadOnlyBuffer(int variable) {
@@ -728,7 +852,9 @@ final class VulkanProgram {
             resourceSetLayout = createSetLayout(stack, bindings);
 
             VkPipelineLayoutCreateInfo info = VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
-                    .setLayoutCount(2).pSetLayouts(stack.longs(uniformSetLayout, resourceSetLayout));
+                    .pSetLayouts(textureTable == null ? stack.longs(uniformSetLayout, resourceSetLayout)
+                            : stack.longs(uniformSetLayout, resourceSetLayout, device.textureTableLayout));
+            info.setLayoutCount(info.pSetLayouts().remaining());
             LongBuffer pLayout = stack.mallocLong(1);
             VulkanDevice.check(vkCreatePipelineLayout(device.device, info, null, pLayout),
                     "create a pipeline layout");
@@ -767,24 +893,38 @@ final class VulkanProgram {
      * Copies the value of a uniform to where the shader reads it. Uniforms that
      * the shader doesn't use are ignored.
      *
+     * @param index the position of the uniform in the shader's list
      * @return true if a texture unit changed
      */
-    boolean setUniform(Uniform uniform) {
+    boolean setUniform(int index, Uniform uniform) {
+        if (index >= uniforms.length) {
+            uniforms = Arrays.copyOf(uniforms, Math.max(index + 1, uniforms.length * 2));
+        }
+        Binding binding = uniforms[index];
+        if (binding == null || binding.uniform != uniform) {
+            binding = new Binding(uniform, slots.get(uniform.getName()), resourcesByName.get(uniform.getName()));
+            uniforms[index] = binding;
+        }
         Object value = uniform.getValue();
-        List<Slot> targets = slots.get(uniform.getName());
-        if (targets != null) {
+        if (binding.slots != null) {
             uniformsDirty = true;
-            for (int i = 0; i < targets.size(); i++) {
-                write(targets.get(i), uniform.getVarType(), value, uniform);
+            for (Slot slot : binding.slots) {
+                slot.block.dirty = true;
+                write(slot, uniform.getVarType(), value, uniform);
             }
             return false;
         }
-        Resource resource = resourcesByName.get(uniform.getName());
+        Resource resource = binding.resource;
         if (resource == null || value == null) {
             return false;
         }
         boolean changed = false;
-        if (value instanceof Integer) {
+        if (value instanceof RayTracingScene) {
+            changed = resource.scene != value;
+            resource.scene = (RayTracingScene) value;
+        } else if (value instanceof TextureTable) {
+            resource.table = (TextureTable) value; // checked before each use
+        } else if (value instanceof Integer) {
             int unit = (Integer) value;
             changed = resource.units[0] != unit;
             resource.units[0] = unit;

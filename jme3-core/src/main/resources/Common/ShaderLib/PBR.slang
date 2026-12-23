@@ -14,9 +14,12 @@ static const float MIN_ALPHA = 0.0064;
 
 /**
  * The part of the light that is reflected at the surface, by Schlick.
+ *
+ * @param f0 the part from the front
+ * @param f90 the part at grazing angles
  */
-public float3 fresnel(float viewDotHalf, float3 f0) {
-    return lerp(f0, 1.0, exp2((-5.55473 * viewDotHalf - 6.98316) * viewDotHalf));
+public float3 fresnel(float viewDotHalf, float3 f0, float3 f90 = 1.0) {
+    return lerp(f0, f90, exp2((-5.55473 * viewDotHalf - 6.98316) * viewDotHalf));
 }
 
 /**
@@ -43,6 +46,29 @@ public float visibilitySchlickGgx(float normalDotLight, float normalDotView, flo
 }
 
 /**
+ * Like distributionGgx, for surfaces that are rougher along their tangent than
+ * along their bitangent, by Burley.
+ *
+ * @param half the half vector in the space of the tangents
+ * @param alpha the values along the tangent and the bitangent
+ */
+public float distributionGgxAnisotropic(float3 half, float2 alpha) {
+    float product = alpha.x * alpha.y;
+    float3 v = float3(alpha.y * half.x, alpha.x * half.y, product * half.z);
+    float w = product / dot(v, v);
+    return product * w * w / PI;
+}
+
+/**
+ * Like visibilitySchlickGgx, for surfaces with a direction, by Heitz.
+ */
+public float visibilityGgxAnisotropic(float3 light, float3 view, float2 alpha) {
+    float viewPart = light.z * length(float3(alpha * view.xy, view.z));
+    float lightPart = view.z * length(float3(alpha * light.xy, light.z));
+    return 0.5 / max(viewPart + lightPart, 1e-4);
+}
+
+/**
  * The light that a surface reflects from one light source.
  */
 public struct Reflection {
@@ -57,19 +83,44 @@ public struct Reflection {
  * @param normalDotView must be more than 0
  */
 public Reflection reflectLight(float3 normal, float3 lightDirection, float3 viewDirection,
-        float normalDotView, float3 f0, float alpha) {
+        float normalDotView, float3 f0, float alpha, float3 f90 = 1.0) {
     alpha = max(alpha, MIN_ALPHA);
     float3 halfVector = normalize(lightDirection + viewDirection);
     float normalDotLight = max(dot(normal, lightDirection), 0.0);
     float normalDotHalf = max(dot(normal, halfVector), 0.0);
     float viewDotHalf = max(dot(viewDirection, halfVector), 0.0);
 
-    float3 reflected = fresnel(viewDotHalf, f0);
+    float3 reflected = fresnel(viewDotHalf, f0, f90);
     Reflection result;
     result.diffuse = normalDotLight / PI * (1.0 - reflected);
     result.specular = distributionGgx(normalDotHalf, alpha)
             * visibilitySchlickGgx(normalDotLight, normalDotView, alpha) * normalDotLight
             * reflected;
+    return result;
+}
+
+/**
+ * Like reflectLight, for surfaces with a direction such as brushed metal.
+ *
+ * @param tangent the direction in which the highlight is longer
+ * @param alpha the values along the tangent and the bitangent
+ */
+public Reflection reflectLightAnisotropic(float3 tangent, float3 bitangent, float3 normal,
+        float3 lightDirection, float3 viewDirection, float normalDotView, float3 f0,
+        float2 alpha, float3 f90 = 1.0) {
+    alpha = max(alpha, MIN_ALPHA);
+    float3 halfVector = normalize(lightDirection + viewDirection);
+    float3x3 toTangent = float3x3(tangent, bitangent, normal);
+    float3 half = mul(toTangent, halfVector);
+    float3 light = mul(toTangent, lightDirection);
+    float3 view = float3(mul(toTangent, viewDirection).xy, normalDotView);
+    light.z = max(light.z, 0.0);
+
+    float3 reflected = fresnel(max(dot(viewDirection, halfVector), 0.0), f0, f90);
+    Reflection result;
+    result.diffuse = light.z / PI * (1.0 - reflected);
+    result.specular = distributionGgxAnisotropic(half, alpha)
+            * visibilityGgxAnisotropic(light, view, alpha) * light.z * reflected;
     return result;
 }
 
@@ -94,11 +145,12 @@ public float antiAliasSpecular(float3 dx, float3 dy, float alpha, float strength
 /**
  * Approximates how much light a surface reflects from all directions.
  */
-public float3 environmentBrdf(float3 specularColor, float roughness, float normalDotView) {
+public float3 environmentBrdf(float3 specularColor, float roughness, float normalDotView,
+        float3 f90 = 1.0) {
     float4 r = roughness * float4(-1, -0.0275, -0.572, 0.022) + float4(1, 0.0425, 1.04, -0.04);
     float a = min(r.x * r.x, exp2(-9.28 * normalDotView)) * r.x + r.y;
     float2 scaleAndBias = float2(-1.04, 1.04) * a + r.zw;
-    return specularColor * scaleAndBias.x + scaleAndBias.y;
+    return specularColor * scaleAndBias.x + f90 * scaleAndBias.y;
 }
 
 /**

@@ -102,6 +102,7 @@ public class DaylightState extends BaseAppState {
     private final ColorRGBA seaColor = new ColorRGBA(0.01f, 0.23f, 0.27f, 1f);
     private final ColorRGBA deepSeaColor = new ColorRGBA(0.003f, 0.045f, 0.12f, 1f);
     private final ColorRGBA seaLight = new ColorRGBA(1f, 0.95f, 0.85f, 1f);
+    private final ColorRGBA shadeColor = new ColorRGBA(1f, 1f, 1f, 1f);
     private float cloudCoverage = -1f;
     private float exposure;
     private float seaHeight;
@@ -183,6 +184,15 @@ public class DaylightState extends BaseAppState {
         if (sea != null) {
             sea.setLightDirection(sunDirection);
         }
+    }
+
+    /**
+     * Sets the color that the shadows of the sun take on. Has to be called before the state is attached.
+     *
+     * @param color the color, multiplied with that of the surface; white is usual
+     */
+    public void setShadeColor(ColorRGBA color) {
+        shadeColor.set(color);
     }
 
     /**
@@ -313,6 +323,7 @@ public class DaylightState extends BaseAppState {
         int shadowSize = quality == Quality.LOW ? 1024 : 2048;
         shadows = new SunShadowFilter(assets, shadowSize, quality.ordinal() + 2);
         shadows.setLight(sun);
+        shadows.setShadeColor(shadeColor);
         shadows.getRenderer().setLambda(0.72f);
         shadows.getRenderer().setShadowZExtend(140f);
         shadows.getRenderer().setShadowZFadeLength(25f);

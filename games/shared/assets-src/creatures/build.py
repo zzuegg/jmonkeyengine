@@ -12,9 +12,11 @@ import imps
 import monkeys
 import pinch
 import surfaces
+import villagers
 
 CREATURES = {"EmberImp": lambda out: imps.build("EmberImp", out), "FrostImp": lambda out: imps.build("FrostImp", out),
-             "WindUpAcrobat": monkeys.acrobat, "BigPinch": pinch.build, "Hushling": hushling.build, "Howler": monkeys.howler}
+             "WindUpAcrobat": monkeys.acrobat, "BigPinch": pinch.build, "Hushling": hushling.build, "Howler": monkeys.howler, "MaestroHowl": monkeys.maestro,
+             **{n: lambda out, n=n: villagers.build(n, out) for n in villagers.LOOKS}}
 
 
 def build(job):
@@ -28,6 +30,7 @@ def main():
     parser.add_argument("--out", default=OUT)
     a = parser.parse_args()
     surfaces.write(os.path.join(a.out, "Textures"))
+    villagers.write_pictures(os.path.join(a.out, "Textures"))
     names = a.names or list(CREATURES)
     with multiprocessing.Pool(min(len(names), os.cpu_count())) as pool:
         infos = pool.map(build, [(n, a.out) for n in names], 1)

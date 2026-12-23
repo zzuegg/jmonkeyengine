@@ -36,7 +36,8 @@ import java.util.Map;
 
 /**
  * Remembers height changes, so that they survive when tiles are unloaded and show up in
- * every level of detail. Only blocks of samples that were changed take up memory.
+ * every level of detail. Only blocks of samples that were changed take up memory. Any thread may
+ * read them.
  */
 final class TerrainEdits {
 
@@ -52,14 +53,14 @@ final class TerrainEdits {
         return blocks;
     }
 
-    boolean isEmpty() {
+    synchronized boolean isEmpty() {
         return blocks.isEmpty();
     }
 
     /**
      * Raises one sample.
      */
-    void add(int level, int x, int z, float delta) {
+    synchronized void add(int level, int x, int z, float delta) {
         int blockX = Math.floorDiv(x, blockSize);
         int blockZ = Math.floorDiv(z, blockSize);
         float[] block = blocks.get(lookup.set(level, blockX, blockZ));
@@ -75,7 +76,7 @@ final class TerrainEdits {
      *
      * @return true if the tile was modified
      */
-    boolean apply(int level, int tileX, int tileZ, float[] heights) {
+    synchronized boolean apply(int level, int tileX, int tileZ, float[] heights) {
         if (blocks.isEmpty()) {
             return false;
         }

@@ -206,6 +206,15 @@ public final class GLRenderer implements Renderer {
      * down, and buffers of the application use them from 0 up.
      */
     private int uniformBindingPointCount = 24;
+
+    /**
+     * Holds the plain uniforms of shaders with uniform blocks.
+     */
+    private final UniformStream uniformStream;
+    /**
+     * Whether OpenGL supports the uniform stream, or null if it was not needed yet.
+     */
+    private Boolean isUniformStreamSupported;
     private boolean mainFrameBufferSrgb;
     private HashSet<String> extensions;
     private boolean generateMipmapsForFramebuffers = true;
@@ -229,6 +238,7 @@ public final class GLRenderer implements Renderer {
         this.glfbo = glfbo;
         this.glext = glext;
         this.texUtil = new TextureUtil(gl, gl2, glext);
+        this.uniformStream = new UniformStream(gl, glext);
     }
     
     /**
@@ -1075,6 +1085,7 @@ public final class GLRenderer implements Renderer {
     public void resetGLObjects() {
         logger.log(Level.FINE, "Resetting objects and invalidating state");
         objManager.resetObjects();
+        uniformStream.forget();
         for (IntMap.Entry<FrameBufferState> entry : frameBufferStates) {
             FrameBufferState state = entry.getValue();
             for (int i = 0; i < state.renderBuffers.size(); i++) {
@@ -1091,6 +1102,7 @@ public final class GLRenderer implements Renderer {
         logger.log(Level.FINE, "Deleting objects and invalidating state");
         texUtil.cleanup();
         objManager.deleteAllObjects(this);
+        uniformStream.delete();
         statistics.clearMemory();
         invalidateState();
     }
@@ -1879,15 +1891,37 @@ public final class GLRenderer implements Renderer {
             }
         }
 
+        if (isUniformStreamSupported == null) {
+            isUniformStreamSupported = glext.supportsBufferRanges();
+            uniformStream.setAlignment(
+                    Math.max(1, getInteger(GL3.GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT)));
+        }
+        boolean useUniformStream = isUniformStreamSupported;
+        if (useUniformStream) {
+            writeUniformBlocks(blocks);
+        }
         for (int i = 0; i < blocks.length; i++) {
-            BufferObject buffer = blocks[i].getBufferObject();
             int bindingPoint = uniformBindingPointCount - 1 - i;
-            if (buffer.isUpdateNeeded()) {
-                updateUniformBufferObjectData(buffer);
-            }
-            if (context.boundUniformBlocks[i] != buffer.getId()) {
-                bindUniformBufferBase(bindingPoint, buffer.getId());
-                context.boundUniformBlocks[i] = buffer.getId();
+            if (useUniformStream) {
+                int bufferId = uniformStream.getBufferId();
+                int size = blocks[i].getLayout().getSize();
+                long range = (long) blocks[i].getStreamOffset() << 32 | size;
+                if (context.boundUniformBlocks[i] != bufferId
+                        || context.boundUniformBlockRanges[i] != range) {
+                    glext.glBindBufferRange(GL3.GL_UNIFORM_BUFFER, bindingPoint, bufferId,
+                            blocks[i].getStreamOffset(), size);
+                    context.boundUniformBlocks[i] = bufferId;
+                    context.boundUniformBlockRanges[i] = range;
+                }
+            } else {
+                BufferObject buffer = blocks[i].getBufferObject();
+                if (buffer.isUpdateNeeded()) {
+                    updateUniformBufferObjectData(buffer);
+                }
+                if (context.boundUniformBlocks[i] != buffer.getId()) {
+                    bindUniformBufferBase(bindingPoint, buffer.getId());
+                    context.boundUniformBlocks[i] = buffer.getId();
+                }
             }
             if (blocks[i].getBindingPoint() != bindingPoint) {
                 blocks[i].setBindingPoint(bindingPoint);
@@ -1895,6 +1929,30 @@ public final class GLRenderer implements Renderer {
                 if (index != NativeObject.INVALID_ID) {
                     bindUniformBlock(shader.getId(), index, bindingPoint);
                 }
+            }
+        }
+    }
+
+    /**
+     * Writes the blocks that have changed, or whose content is gone.
+     */
+    private void writeUniformBlocks(UniformBlock[] blocks) {
+        int byteCount = 0;
+        for (UniformBlock block : blocks) {
+            byteCount += uniformStream.getAlignedSize(block.getLayout().getSize());
+        }
+        int oldGeneration = uniformStream.getGeneration();
+        uniformStream.reserve(byteCount);
+        int generation = uniformStream.getGeneration();
+        if (generation != oldGeneration) {
+            // The bindings refer to the old storage.
+            Arrays.fill(context.boundUniformBlocks, 0);
+        }
+        for (UniformBlock block : blocks) {
+            BufferObject buffer = block.getBufferObject();
+            if (buffer.isUpdateNeeded() || block.getStreamGeneration() != generation) {
+                block.setStreamPosition(generation, uniformStream.write(buffer.getData()));
+                buffer.clearUpdateNeeded();
             }
         }
     }
@@ -2182,6 +2240,45 @@ public final class GLRenderer implements Renderer {
         setShader(shader);
         gl4.glDispatchCompute(groupsX, groupsY, groupsZ);
         gl4.glMemoryBarrier(GL4.GL_ALL_BARRIER_BITS);
+    }
+
+    @Override
+    public void dispatchComputeIndirect(Shader shader, BufferObject arguments, int offset) {
+        if (!caps.contains(Caps.ComputeShader)) {
+            throw new RendererException("Compute shaders are not supported by the video hardware");
+        }
+        setShader(shader);
+        bindArguments(GL4.GL_DISPATCH_INDIRECT_BUFFER, arguments);
+        gl4.glDispatchComputeIndirect(offset);
+        gl4.glMemoryBarrier(GL4.GL_ALL_BARRIER_BITS);
+    }
+
+    @Override
+    public void drawIndirect(Mesh.Mode mode, BufferObject indices, BufferObject arguments, int offset) {
+        if (!caps.contains(Caps.ComputeShader)) {
+            throw new RendererException("Indirect drawing is not supported by the video hardware");
+        }
+        clearVertexAttribs(); // there are none
+        bindArguments(GL4.GL_DRAW_INDIRECT_BUFFER, arguments);
+        if (indices == null) {
+            gl4.glDrawArraysIndirect(convertElementMode(mode), offset);
+            return;
+        }
+        if (indices.isUpdateNeeded()) {
+            updateShaderStorageBufferObjectData(indices);
+        }
+        if (context.boundElementArrayVBO != indices.getId()) {
+            gl.glBindBuffer(GL.GL_ELEMENT_ARRAY_BUFFER, indices.getId());
+            context.boundElementArrayVBO = indices.getId();
+        }
+        gl4.glDrawElementsIndirect(convertElementMode(mode), GL.GL_UNSIGNED_INT, offset);
+    }
+
+    private void bindArguments(int target, BufferObject arguments) {
+        if (arguments.isUpdateNeeded()) {
+            updateShaderStorageBufferObjectData(arguments);
+        }
+        gl.glBindBuffer(target, arguments.getId());
     }
 
     @Override
@@ -4037,6 +4134,12 @@ public final class GLRenderer implements Renderer {
         while ((reg = it.next()) != null) {
             gl.glBindBuffer(type, bufferId);
             if (reg.isFullBufferRegion()) {
+                if (bo.getGpuOnlySize() > 0) {
+                    gl.glBufferData(type, bo.getGpuOnlySize(), usage);
+                    gl.glBindBuffer(type, 0);
+                    reg.clearDirty();
+                    break;
+                }
                 ByteBuffer bbf = bo.getData();
                 if (logger.isLoggable(java.util.logging.Level.FINER)) {
                     logger.log(java.util.logging.Level.FINER, "Update full buffer {0} with {1} bytes", new Object[] { bo, bbf.remaining() });

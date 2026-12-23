@@ -65,7 +65,7 @@ final class CanopyWords {
                 in.jump = onAnt(player) && still == 0;
                 in.jumpHeld = player.getVelocity().y > 0;
                 Vector3f ahead = ant(p);
-                near(session, in, ahead.x, p.z + .5f);
+                near(session, in, ahead.x, ahead.z);
                 still++;
                 boolean done = still > 8 && player.isGrounded();
                 still = done ? 0 : still;

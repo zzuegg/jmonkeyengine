@@ -1,6 +1,13 @@
+// Like the quality tools, the benchmarks do not have to stay on the engine's Java 11.
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
+}
+
 dependencies {
     implementation project(':jme3-core')
     implementation libs.jmh.core
+    runtimeOnly project(':jme3-lwjgl3')
+    runtimeOnly project(':jme3-quality')
     annotationProcessor libs.jmh.generator.annprocess
 }
 
@@ -12,6 +19,21 @@ tasks.register('jmh', JavaExec) {
     mainClass = 'org.openjdk.jmh.Main'
 
     def rawArgs = providers.gradleProperty('jmhArgs').orElse('').map { it.trim() }
+    doFirst {
+        if (rawArgs.get()) {
+            args rawArgs.get().split(/\s+/)
+        }
+    }
+}
+
+tasks.register('draw', JavaExec) {
+    dependsOn tasks.named('classes')
+    description = 'Measure the CPU time for drawing many objects. Pass a scene and a renderer with -PdrawArgs="...".'
+    group = 'verification'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.jme3.renderer.DrawBenchmark'
+
+    def rawArgs = providers.gradleProperty('drawArgs').orElse('').map { it.trim() }
     doFirst {
         if (rawArgs.get()) {
             args rawArgs.get().split(/\s+/)

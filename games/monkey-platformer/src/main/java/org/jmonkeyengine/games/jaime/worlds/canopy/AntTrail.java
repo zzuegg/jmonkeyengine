@@ -106,6 +106,11 @@ final class AntTrail extends Entity {
         }
     }
 
+    /** For tests: the ants no longer carry anybody. */
+    void makeGhosts() {
+        workers.forEach(w -> w.solid().setEnabled(false));
+    }
+
     /** Where the ants are now. */
     List<Vector3f> getPlaces() {
         return workers.stream().map(Mover::place).toList();

@@ -1,16 +1,11 @@
 package org.jmonkeyengine.games.jaime.worlds.temple;
 
-import com.jme3.material.Material;
-import com.jme3.material.RenderState.BlendMode;
-import com.jme3.material.RenderState.FaceCullMode;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
-import com.jme3.renderer.queue.RenderQueue.Bucket;
-import com.jme3.scene.Geometry;
-import com.jme3.scene.shape.Cylinder;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.entity.Entity;
+import org.jmonkeyengine.games.jaime.world.Level;
 import org.jmonkeyengine.games.jaime.world.Water;
 
 /** Water that stands in the air for a while after it shot up. Whoever steps in floats to its top. */
@@ -23,26 +18,27 @@ final class Column extends Entity implements Water {
     private final Vector3f base;
     private final float height;
     private final float seconds;
-    private final Geometry shape;
+    private float radius = RADIUS;
+    private WaterShape shape;
     private float time;
+    private float spray;
+
+    /** One that always stands. Marker "spout": "height", "radius". */
+    static Column standing(Session session, Level.Marker m) {
+        Column c = new Column(session, m.position(), m.number("height", 10), Float.POSITIVE_INFINITY);
+        c.time = 1;
+        c.radius = m.number("radius", RADIUS);
+        c.shape.remove(session);
+        c.shape = WaterShape.column(session, c.radius).light(new Vector3f(.05f, .34f, .40f), .3f);
+        return c;
+    }
 
     Column(Session session, Vector3f base, float height, float seconds) {
         this.base = base.clone();
         this.height = height;
         this.seconds = seconds;
-        shape = new Geometry("Column", new Cylinder(2, 24, RADIUS, 1, true));
-        shape.rotate(FastMath.HALF_PI, 0, 0);
-        shape.setLocalTranslation(0, .5f, 0);
-        Material m = new Material(session.getAssets(), "Common/MatDefs/Misc/Unshaded.j3md");
-        m.setColor("Color", new ColorRGBA(.08f, .42f, .75f, .42f));
-        m.getAdditionalRenderState().setBlendMode(BlendMode.Alpha);
-        m.getAdditionalRenderState().setDepthWrite(false);
-        m.getAdditionalRenderState().setFaceCullMode(FaceCullMode.Off);
-        shape.setMaterial(m);
-        shape.setQueueBucket(Bucket.Transparent);
-        node.attachChild(shape);
+        shape = WaterShape.column(session, RADIUS);
         node.setLocalTranslation(base);
-        node.setLocalScale(1, .01f, 1);
         session.getLevel().getWaters().add(this);
     }
 
@@ -56,11 +52,12 @@ final class Column extends Entity implements Water {
     public void step(Session session, float dt) {
         time += dt;
         Vector3f p = session.getPlayer().getPosition();
-        if (time < BURST && session.isPlaying() && flat(p) < RADIUS && p.y - base.y < 2 && p.y > base.y - .5f) {
+        if (time < BURST && session.isPlaying() && flat(p) < radius && p.y - base.y < 2 && p.y > base.y - .5f) {
             session.getPlayer().hurt(base);
         }
         if (time >= seconds) {
             session.getLevel().getWaters().remove(this);
+            shape.remove(session);
             remove();
         }
     }
@@ -71,11 +68,11 @@ final class Column extends Entity implements Water {
 
     @Override
     public boolean contains(Vector3f p) {
-        return time > BURST && flat(p) < RADIUS && p.y > base.y && p.y < base.y + top();
+        return time > BURST && flat(p) < radius && p.y > base.y && p.y < base.y + top();
     }
 
     @Override
-    public Vector3f getOut() {
+    public Vector3f getOut(Vector3f p) {
         return Vector3f.UNIT_Y;
     }
 
@@ -92,7 +89,7 @@ final class Column extends Entity implements Water {
     @Override
     public void hold(Vector3f p) {
         float d = flat(p);
-        float most = RADIUS - .2f;
+        float most = radius - .2f;
         if (d > most) {
             p.x = base.x + (p.x - base.x) * most / d;
             p.z = base.z + (p.z - base.z) * most / d;
@@ -111,7 +108,11 @@ final class Column extends Entity implements Water {
 
     @Override
     public void show(Session session, float alpha, float tpf) {
-        node.setLocalScale(1, Math.max(.01f, top()), 1);
-        session.getEffects().dust(base.add(0, top(), 0), 1, 2, new ColorRGBA(.85f, .95f, 1, .8f));
+        float top = Math.max(.01f, top());
+        shape.place(base, top, Float.isInfinite(seconds) ? .25f : .4f);
+        spray += tpf * 30;
+        for (; spray > 1; spray--) {
+            session.getEffects().dust(base.add(0, top, 0), 1, 2, new ColorRGBA(.85f, .95f, 1, .8f));
+        }
     }
 }

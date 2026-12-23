@@ -13,6 +13,7 @@ MaterialDef Ocean Shading {
         TextureCubeMap SkyMap
         Texture2D ReflectionMap
         Texture2D ReflectionDepth
+        Texture2D ReflectionCoverage -LINEAR
         Texture2D FoamMap -LINEAR
         TextureArray Displacement -LINEAR
         TextureArray Derivatives -LINEAR

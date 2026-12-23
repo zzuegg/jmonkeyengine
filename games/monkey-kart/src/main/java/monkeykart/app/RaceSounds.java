@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import monkeykart.race.Ability;
 import monkeykart.race.ItemType;
 import monkeykart.race.Kart;
 import monkeykart.race.Race;
@@ -28,9 +29,12 @@ final class RaceSounds {
     private final AudioNode drift;
     private final AudioNode gravel;
     private final AudioNode music;
+    private float effectVolume;
     private float rollTick;
+    private int mangoRow;
+    private float lastMango = -10f;
 
-    RaceSounds(AssetManager assets, Race race, Kart player) {
+    RaceSounds(AssetManager assets, Race race, Kart player, float musicVolume, float effectVolume) {
         this.assets = assets;
         this.race = race;
         this.player = player;
@@ -46,8 +50,15 @@ final class RaceSounds {
         if (music != null) {
             music.setPositional(false);
             music.setLooping(true);
-            music.setVolume(0.38f);
             node.attachChild(music);
+        }
+        setVolumes(musicVolume, effectVolume);
+    }
+
+    void setVolumes(float musicVolume, float effectVolume) {
+        this.effectVolume = effectVolume;
+        if (music != null) {
+            music.setVolume(0.54f * musicVolume);
         }
     }
 
@@ -79,7 +90,7 @@ final class RaceSounds {
             sound.setLocalTranslation(position);
             sound.updateGeometricState();
         }
-        sound.setVolume(volume);
+        sound.setVolume(volume * effectVolume);
         sound.setPitch(FastMath.clamp(pitch, 0.5f, 2f));
         sound.playInstance();
     }
@@ -136,6 +147,50 @@ final class RaceSounds {
             case ITEM_USED:
                 play(soundOf(event.item), 0.8f, event);
                 break;
+            case MANGO_TAKEN:
+                if (own) {
+                    mangoRow = race.clock() - lastMango < 1f ? mangoRow + 1 : 0;
+                    lastMango = race.clock();
+                    // Each fruit of a row sounds a little higher.
+                    play("Mango", 0.5f, FastMath.pow(2f, Math.min(mangoRow, 9) * 2f / 12f), null);
+                }
+                break;
+            case ABILITY_READY:
+                if (own) {
+                    play("LanternFull", 0.75f, event);
+                }
+                break;
+            case ABILITY_USED:
+                play(soundOf(event.kart.ability), own ? 0.9f : 0.7f, event);
+                break;
+            case ABILITY_REFUSED:
+                if (own) {
+                    play("Refused", 0.4f, event);
+                }
+                break;
+            case GADGET_USED:
+                play("Spring", 0.8f, event);
+                break;
+            case ROBBED:
+                if (own) {
+                    play("HatTrick", 0.8f, event);
+                }
+                break;
+            case CREATURE_KNOCKED:
+                play("Clack", 0.9f, event);
+                break;
+            case SNAPVINE_AIMS:
+                play("VineAims", 0.6f, event);
+                break;
+            case BITTEN:
+                play("VineBites", 0.9f, event);
+                break;
+            case GOURD_DROPPED:
+                play("Toucan", 0.7f, event);
+                break;
+            case GOURD_BURST:
+                play("GourdBursts", 1f, event);
+                break;
             case BOUNCE:
                 play("Bounce", 0.8f, event);
                 break;
@@ -166,6 +221,27 @@ final class RaceSounds {
         }
     }
 
+    private static String soundOf(Ability ability) {
+        switch (ability) {
+            case CHEST_DRUM:
+                return "ChestDrum";
+            case LANTERN_WINGS:
+                return "Wings";
+            case ACORN_COPTER:
+                return "Copter";
+            case QUICK_FIX:
+                return "Spring";
+            case TAIL_HOOK:
+                return "Hook";
+            case NOSE_BALLOON:
+                return "Balloon";
+            case STRIPE_RUSH:
+                return "Rush";
+            default:
+                return "HatTrick";
+        }
+    }
+
     private static String soundOf(ItemType item) {
         switch (item) {
             case PARROT:
@@ -192,7 +268,7 @@ final class RaceSounds {
                 pitch = 0.6f + 0.35f * load;
             }
             engine.setPitch(FastMath.clamp(pitch + 0.02f * (kart.index % 4), 0.5f, 2f));
-            engine.setVolume(kart == player ? 0.13f + 0.10f * load : 0.38f);
+            engine.setVolume((kart == player ? 0.13f + 0.10f * load : 0.38f) * effectVolume);
             engine.setLocalTranslation(kart.position);
             engine.play();
         }
@@ -208,8 +284,8 @@ final class RaceSounds {
         }
     }
 
-    private static void fadeTo(AudioNode sound, float volume, float tpf) {
-        float now = sound.getVolume() + (volume - sound.getVolume()) * Math.min(1f, tpf * 12f);
+    private void fadeTo(AudioNode sound, float volume, float tpf) {
+        float now = sound.getVolume() + (volume * effectVolume - sound.getVolume()) * Math.min(1f, tpf * 12f);
         sound.setVolume(now);
         if (now > 0.01f) {
             sound.play();

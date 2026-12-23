@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.jme3.math.Vector3f;
 import org.jmonkeyengine.games.jaime.HeadlessRun;
 import org.jmonkeyengine.games.jaime.player.Ability;
+import org.jmonkeyengine.games.jaime.save.Progress;
 import org.junit.jupiter.api.Test;
 
 class BigPinchTest {
@@ -26,6 +27,18 @@ class BigPinchTest {
         assertTrue(run.getSession().getQuests().isComplete(BigPinch.GROUP));
         run.play("wait 1; go 0 -11; wait 1", 20);
         assertEquals(1, run.getSession().getLanterns().size());
+    }
+
+    /** From the pier to the lantern, with the mask that Pip gives him here. */
+    @Test
+    void newPlayersCanWinOnTheRealBeach() {
+        HeadlessRun beach = new HeadlessRun("BigPinch", new Progress());
+        assertTrue(beach.play("go -1.5 38; go -.6 25; go -2.2 23.4; use; wait .5", 30), "the way to Pip");
+        for (int round = 1; round <= BigPinch.ROUNDS; round++) {
+            assertTrue(beach.play("fight " + round, 120), "round " + round + ", Jaime at " + beach.getSession().getPlayer().getPosition());
+        }
+        assertTrue(beach.play("wait 1; go 0 10; wait 1", 30));
+        assertEquals(1, beach.getSession().getLanterns().size());
     }
 
     @Test

@@ -5,7 +5,7 @@ forward. Joints have an identity rest rotation. Only the left side is listed; jo
 mirrored.
 
 A pose is a dict of floats, "<joint>_<what>": p, y, r turn the joint in degrees (pitch forward, yaw left, roll), X, Y, Z
-move it, k scales it (0 is no change), and q squashes it: .3 is 30% lower and wider in turn. The right side
+move it, k scales it (0 is no change), h takes away height alone, and q squashes it: .3 is 30% lower and wider in turn. The right side
 does the mirror image, so the same numbers on both sides are symmetrical.
 
 A creature may be modelled in any unit; `size` is how many metres a unit has.
@@ -55,6 +55,7 @@ class Creature(Export):
         self.groups = {}                                 # name of a node -> names of the parts or groups in it
         self.extra = {}                                  # material name -> what to add to its glTF description
         self.files = {}
+        self.facts = {}                                  # more for creatures.json
 
     # --- parts ------------------------------------------------------------------------------------
 
@@ -151,7 +152,7 @@ class Creature(Export):
             r.append(q)
             x.append(self.pos[n] - (self.pos[a] if a else 0) + o)
             f = g("q")
-            s.append(V(1 / np.sqrt(1 - f), 1 - f, 1 / np.sqrt(1 - f)) * (1 + g("k")))
+            s.append(V(1 / np.sqrt(1 - f), (1 - f) * (1 - g("h")), 1 / np.sqrt(1 - f)) * (1 + g("k")))
         r, x, s = np.array(r), np.array(x), np.array(s)
         if self.limbs:
             self.bend(pose, r, x, s)
@@ -314,7 +315,7 @@ class Creature(Export):
             textures.save(os.path.join(folder, file), image)
         print("%-10s %6d triangles %8d bytes  height %.2f" % (self.name, self.triangles, len(g.bin), self.high[1]), flush=True)
         return dict(name=self.name, title=self.title, model="Models/Creatures/%s/%s.gltf" % (os.path.basename(folder), self.name), height=round(float(self.high[1]), 3), radius=self.radius,
-                    kartScale=1, vineDistance=0, color="#ffffff", clipSpeed=1)
+                    kartScale=1, vineDistance=0, color="#ffffff", clipSpeed=1, **self.facts)
 
 
 def quaternion(m):
