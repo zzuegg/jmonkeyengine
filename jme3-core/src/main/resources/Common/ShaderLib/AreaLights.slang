@@ -30,6 +30,8 @@ public struct AreaLight {
     public float3 halfWidth;
     public bool twoSided;
     public float3 halfHeight;
+    /** For AreaShadows.slang, or 0 */
+    public int shadowMap;
 
     /** Turns the light from the world to the space of the camera. */
     [mutating]
@@ -74,7 +76,9 @@ public bool readAreaLight(int place, out AreaLight light) {
     light.center = data1.xyz;
     light.invRange = data1.w;
     light.halfWidth = data2.xyz;
-    light.halfHeight = loadClusterLight(int(more) - 1, 0).xyz;
+    float4 rest = loadClusterLight(int(more) - 1, 0);
+    light.halfHeight = rest.xyz;
+    light.shadowMap = int(rest.w);
     return true;
 }
 
@@ -99,10 +103,12 @@ float integratePolygon(float3 center, float3 right, float3 up, float2 corner, in
     float sum = 0.0;
     float3 leaving = 0.0;
     float3 entering = 0.0;
-    float3 last = center + right * corner.x + up * corner.y;
+    float3 first = center + right * corner.x + up * corner.y;
+    float3 last = first;
     for (int i = 0; i < corners; i++) {
         corner = float2(corner.x * turn.x - corner.y * turn.y, corner.x * turn.y + corner.y * turn.x);
-        float3 next = center + right * corner.x + up * corner.y;
+        // Exactly the first one again at the end, or a corner on the horizon could be above it only once.
+        float3 next = i == corners - 1 ? first : center + right * corner.x + up * corner.y;
         if (last.z > 0.0 || next.z > 0.0) {
             float3 a;
             float3 b;
@@ -131,10 +137,11 @@ float integratePolygon(float3 center, float3 right, float3 up, float2 corner, in
  * A light with a size as a point sees it.
  */
 public struct AreaView {
-    float3 center;
-    float3 right;
-    float3 up;
-    bool isRound;
+    /** The middle of a flat shape that looks like the light, relative to the point. */
+    public float3 center;
+    public float3 right;
+    public float3 up;
+    public bool isRound;
     /** The color at this distance, 0 if the light does not reach the point. */
     public float3 color;
 

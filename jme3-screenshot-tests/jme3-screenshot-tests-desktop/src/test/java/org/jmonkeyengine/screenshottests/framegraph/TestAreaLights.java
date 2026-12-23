@@ -110,7 +110,7 @@ class TestAreaLights {
     }
 
     /** Splits the surface of a light into parts, with a position, a normal, and the size in w. */
-    private static List<double[]> split(AreaLight light) {
+    static List<double[]> split(AreaLight light, int samples) {
         List<double[]> parts = new ArrayList<>();
         Vector3f x = light.getHalfWidth(new Vector3f());
         Vector3f y = light.getHalfHeight(new Vector3f());
@@ -118,10 +118,10 @@ class TestAreaLights {
         double halfHeight = y.length();
         Vector3f normal = x.cross(y).normalizeLocal();
         Vector3f center = light.getPosition();
-        for (int i = 0; i < SAMPLES; i++) {
-            for (int j = 0; j < SAMPLES; j++) {
-                double u = (i + 0.5) / SAMPLES;
-                double v = (j + 0.5) / SAMPLES;
+        for (int i = 0; i < samples; i++) {
+            for (int j = 0; j < samples; j++) {
+                double u = (i + 0.5) / samples;
+                double v = (j + 0.5) / samples;
                 double angle = v * 2 * Math.PI;
                 double[] n = {normal.x, normal.y, normal.z};
                 double[] p = new double[3];
@@ -161,7 +161,7 @@ class TestAreaLights {
                         n[k] = away / halfHeight;
                     }
                 }
-                parts.add(new double[]{p[0], p[1], p[2], n[0], n[1], n[2], area / (SAMPLES * SAMPLES)});
+                parts.add(new double[]{p[0], p[1], p[2], n[0], n[1], n[2], area / (samples * samples)});
             }
         }
         return parts;
@@ -236,7 +236,7 @@ class TestAreaLights {
             HdrRenderer.Frame frame = frames.get(i);
             AreaLight light = lights.get(i / surfaces.length);
             double[] surface = surfaces[i % surfaces.length];
-            List<double[]> parts = split(light);
+            List<double[]> parts = split(light, SAMPLES);
             double sum = 0;
             double error = 0;
             double bias = 0;

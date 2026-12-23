@@ -35,6 +35,7 @@ uniform mat4 g_ViewProjectionMatrix;
     #endif
     #ifdef LAMP_SHADOWS
         #import "Common/ShaderLib/LampShadows.glsllib"
+        #import "Common/ShaderLib/AreaShadows.glsllib"
     #endif
 #endif
 
@@ -100,9 +101,20 @@ void main(){
                 #ifdef AREA_LIGHTS
                     AreaLight area;
                     if (AreaLights_read(ClusteredLights_getIndex(lights, i), area)) {
-                        surface.directLightContribution += AreaLights_shade(area, wpos, surface.normal, surface.viewDir,
-                                surface.diffuseColor, surface.fZero,
-                                PBRLightingUtils_getFilteredRoughness(surface));
+                        float areaRoughness = PBRLightingUtils_getFilteredRoughness(surface);
+                        vec3 areaDiffuse;
+                        vec3 areaSpecular;
+                        AreaLights_shade(area, wpos, surface.normal, surface.viewDir, surface.diffuseColor,
+                                surface.fZero, 1.0, areaRoughness, areaDiffuse, areaSpecular);
+                        #ifdef LAMP_SHADOWS
+                            if (any(greaterThan(areaDiffuse + areaSpecular, vec3(0.0)))) {
+                                vec2 lit = AreaShadows_getLight(area, wpos, surface.geometryNormal, surface.normal,
+                                        surface.viewDir, areaRoughness, 0.0);
+                                areaDiffuse *= lit.x;
+                                areaSpecular *= lit.y;
+                            }
+                        #endif
+                        surface.directLightContribution += areaDiffuse + areaSpecular;
                         continue;
                     }
                 #endif
