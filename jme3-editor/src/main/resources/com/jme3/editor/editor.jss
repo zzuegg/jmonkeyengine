@@ -30,6 +30,14 @@
     translate-y: 6px;
     pointer-events: all;
 }
+.empty-marker.named {
+    width: auto;
+    height: auto;
+    padding: 1px 5px;
+    font-size: 11px;
+    color: #dfefff;
+    translate-y: 9px;
+}
 .chosen .light-marker, .chosen .empty-marker {
     background: #ffb03a;
     border-color: #ffffff;

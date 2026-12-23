@@ -53,6 +53,7 @@ import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial.CullHint;
 import com.jme3.scene.Spatial;
+import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.shape.Cylinder;
 import com.jme3.ui.editor.History;
 import com.jme3.ui.editor.SceneMover;
@@ -149,6 +150,10 @@ final class SceneCommands {
             // The engine makes them lying.
             geometry.rotate(-FastMath.HALF_PI, 0, 0);
         }
+        // Materials that multiply with the color of the vertices would draw it black. Others don't look at it.
+        float[] white = new float[mesh.getVertexCount() * 4];
+        Arrays.fill(white, 1);
+        mesh.setBuffer(VertexBuffer.Type.Color, 4, white);
         // For normal maps that the user can choose later.
         MikktspaceTangentGenerator.generate(geometry);
         return add(geometry, standOn(geometry, world));

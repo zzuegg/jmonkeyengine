@@ -33,6 +33,7 @@ package com.jme3.editor;
 
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.ModelKey;
+import com.jme3.bounding.BoundingBox;
 import com.jme3.light.AreaLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
@@ -43,17 +44,21 @@ import com.jme3.material.MatParamOverride;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Quaternion;
+import com.jme3.math.Triangle;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.AssetLinkNode;
 import com.jme3.scene.Geometry;
+import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
+import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.control.BillboardControl;
 import com.jme3.scene.instancing.InstancedNode;
 import com.jme3.scene.shape.Box;
 import com.jme3.shader.VarType;
 import com.jme3.system.JmeSystem;
+import com.jme3.util.BufferUtils;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -407,5 +412,28 @@ public class SceneCommandsTest {
         commands.putDown();
         assertEquals(1, stack.get(1).getLocalTranslation().y, 1e-4f);
         assertEquals(3, stack.get(0).getLocalTranslation().y, 1e-4f);
+    }
+
+    @Test
+    void aRoundedBoxIsClosedAndLooksOutwards() {
+        Mesh mesh = RoundedBox.make(0.1f, 3);
+        BoundingBox bound = (BoundingBox) mesh.getBound();
+        assertEquals(0.5f, bound.getXExtent(), 1e-5f);
+        assertEquals(0.5f, bound.getYExtent(), 1e-5f);
+        Vector3f[] normals = BufferUtils.getVector3Array(mesh.getFloatBuffer(VertexBuffer.Type.Normal));
+        float volume = 0;
+        for (int i = 0; i < mesh.getTriangleCount(); i++) {
+            int[] corners = new int[3];
+            mesh.getTriangle(i, corners);
+            Triangle triangle = new Triangle();
+            mesh.getTriangle(i, triangle);
+            Vector3f normal = triangle.get2().subtract(triangle.get1()).cross(triangle.get3().subtract(triangle.get1()));
+            volume += triangle.get1().dot(normal) / 6;
+            for (int corner : corners) {
+                assertTrue(normals[corner].dot(normal.normalize()) > 0.8f, "triangle " + i);
+            }
+        }
+        // A cube with cut edges is a little smaller. A hole would show here too.
+        assertEquals(0.978f, volume, 0.01f);
     }
 }
