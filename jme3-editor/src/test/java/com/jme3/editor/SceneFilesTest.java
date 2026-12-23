@@ -36,6 +36,7 @@ import com.jme3.asset.ModelKey;
 import com.jme3.asset.plugins.FileLocator;
 import com.jme3.effect.ParticleEmitter;
 import com.jme3.effect.ParticleMesh;
+import com.jme3.collision.CollisionResults;
 import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
 import com.jme3.export.binary.BinaryExporter;
@@ -44,6 +45,7 @@ import com.jme3.light.DirectionalLight;
 import com.jme3.light.SpotLight;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.Ray;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.AssetLinkNode;
 import com.jme3.scene.Geometry;
@@ -75,6 +77,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -163,6 +166,134 @@ public class SceneFilesTest {
                 ((Geometry) read.getChild("Linked")).getMaterial().getKey().getName());
         assertEquals(1, ((Node) read.getChild("Link")).getQuantity());
         expectUnchanged("scene.j3o");
+    }
+
+    @Test
+    void extrasOfGltfFilesAreKept() throws Exception {
+        Files.writeString(folder.resolve("level.gltf"), "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,"
+                + "\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"name\":\"Start\",\"extras\":"
+                + "{\"kind\":\"spawn\",\"height\":2.5}}]}");
+        Spatial level = files.open("level.gltf").scene;
+        Path file = folder.resolve("level.j3o");
+        files.save(level, file, List.of());
+        Spatial start = ((Node) files.open("level.j3o").scene).getChild("Start");
+        assertEquals("spawn", start.getUserData("kind"));
+        assertEquals(2.5, ((Number) start.getUserData("height")).doubleValue());
+    }
+
+    @Test
+    void linksStayLinksAndAreFound() throws Exception {
+        files.save(new Node("Part"), folder.resolve("part.j3o"), List.of());
+        Node scene = new Node("Scene");
+        scene.attachChild(link("part.j3o"));
+        files.save(scene, folder.resolve("scene.j3o"), List.of());
+        Spatial read = files.open("scene.j3o").scene;
+        assertEquals("Part", ((Node) ((Node) read).getChild("Link")).getChild(0).getName());
+        assertTrue(SceneFiles.hasLink(read, "part.j3o"));
+        assertFalse(SceneFiles.hasLink(read, "scene.j3o"));
+    }
+
+    @Test
+    void aLinkedModelMayMissFilesThatItsLoaderDoesNotNeed() throws Exception {
+        Files.writeString(folder.resolve("chair.obj"), "mtllib chair.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+        Node scene = new Node("Scene");
+        scene.attachChild(link("chair.obj"));
+        Path file = folder.resolve("scene.j3o");
+        files.save(scene, file, List.of());
+        SceneFiles.Loaded again = files.open("scene.j3o");
+        assertEquals(List.of(), again.losses);
+        files.save(again.scene, file, List.of());
+    }
+
+    @Test
+    void aMissingLinkedFileIsNamed() throws Exception {
+        files.save(new Node("Part"), folder.resolve("part.j3o"), List.of());
+        Node scene = new Node("Scene");
+        scene.attachChild(link("part.j3o"));
+        Files.delete(folder.resolve("part.j3o"));
+        assetManager.clearCache();
+        SceneFiles.SceneFileException ex = assertThrows(SceneFiles.SceneFileException.class,
+                () -> files.save(scene, folder.resolve("scene.j3o"), List.of()));
+        assertTrue(ex.getMessage().contains("part.j3o"), ex.getMessage());
+    }
+
+    private AssetLinkNode link(String name) throws Exception {
+        ModelKey key = new ModelKey(name);
+        AssetLinkNode link = new AssetLinkNode("Link", key);
+        link.attachLinkedChild(files.openLinked(key), key);
+        return link;
+    }
+
+    @Test
+    void theCopyForPlayingSharesNothing() throws Exception {
+        Geometry box = new Geometry("Box", new Box(1, 1, 1));
+        box.setMaterial(material());
+        files.save(box, folder.resolve("part.j3o"), List.of());
+        Node scene = new Node("Scene");
+        scene.attachChild(link("part.j3o"));
+        files.save(scene, folder.resolve("scene.j3o"), List.of());
+        Spatial opened = files.open("scene.j3o").scene;
+        Geometry one = (Geometry) ((Node) opened).getChild("Box");
+        Geometry other = (Geometry) ((Node) files.duplicate(opened)).getChild("Box");
+        assertNotSame(one.getMesh(), other.getMesh());
+        assertNotSame(one.getMaterial(), other.getMaterial());
+        assertNull(SceneComparison.compare(one, other));
+    }
+
+    @Test
+    void clicksDoNotMakeFilesLarger() throws Exception {
+        Geometry box = new Geometry("Box", new Box(1, 1, 1));
+        box.setMaterial(material());
+        box.updateGeometricState();
+        Path file = folder.resolve("box.j3o");
+        files.save(box, file, List.of());
+        long before = Files.size(file);
+        assertEquals(2, box.collideWith(new Ray(new Vector3f(0.3f, 9, 0.1f), new Vector3f(0, -1, 0)), new CollisionResults()));
+        files.save(box, file, List.of());
+        assertEquals(before, Files.size(file));
+    }
+
+    @Test
+    void anAutomaticBackupLeavesTheFileAlone() throws Exception {
+        Path file = folder.resolve("scene.j3o");
+        files.save(new Node("Saved"), file, List.of());
+        byte[] before = Files.readAllBytes(file);
+        SceneFiles.autosave(new Node("Changed"), SceneFiles.autosaveOf(file));
+        assertArrayEquals(before, Files.readAllBytes(file));
+        assertEquals("Changed", files.openAutosave("scene.j3o", SceneFiles.autosaveOf(file)).scene.getName());
+        assertEquals("Saved", files.open("scene.j3o").scene.getName());
+
+        // Models of other formats have backups too.
+        Path model = folder.resolve("level.gltf");
+        Files.writeString(model, "{}");
+        SceneFiles.autosave(new Node("Changed"), SceneFiles.autosaveOf(model));
+        assertEquals("Changed", files.openAutosave("level.gltf", SceneFiles.autosaveOf(model)).scene.getName());
+    }
+
+    @Test
+    void theFirstOfSeveralFoldersCounts() throws Exception {
+        Path one = Files.createDirectories(folder.resolve("one/Models"));
+        Path two = Files.createDirectories(folder.resolve("two/Models"));
+        Files.writeString(one.resolve("both.txt"), "1");
+        Files.writeString(two.resolve("both.txt"), "2");
+        Files.writeString(two.resolve("second.txt"), "2");
+        Files.writeString(two.resolve(".hidden"), "2");
+        AssetFolders folders = new AssetFolders(assetManager);
+        folders.set(List.of(one.getParent(), two.getParent()));
+        try {
+            assertEquals(List.of("both.txt", "second.txt"), folders.list("Models"));
+            assertEquals(List.of("Models/"), folders.list(""));
+            assertEquals(one.resolve("both.txt"), folders.fileOf("Models/both.txt"));
+            assertEquals(two.resolve("second.txt"), folders.fileOf("Models/second.txt"));
+            assertEquals(one.resolve("new.txt"), folders.fileOf("Models/new.txt"));
+            assertEquals("Models/second.txt", folders.nameOf(two.resolve("second.txt")));
+            assertNull(folders.nameOf(folder.resolve("else.txt")));
+            assertEquals(one.resolve("both.txt"), folders.hiding("Models/both.txt", two.resolve("both.txt")));
+            assertNull(folders.hiding("Models/both.txt", one.resolve("both.txt")));
+            assertNull(folders.hiding("Models/new.txt", two.resolve("new.txt")));
+        } finally {
+            folders.set(List.of());
+        }
     }
 
     @Test

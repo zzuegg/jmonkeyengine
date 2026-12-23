@@ -1,0 +1,2 @@
+Unpack the archive, then open "@TITLE@". If your file manager shows the file as text, start it in a terminal:
+    ./"@TITLE@"

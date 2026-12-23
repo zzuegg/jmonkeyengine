@@ -17,6 +17,9 @@ MaterialDef Deferred Lighting {
         Texture2D IlluminationDistance
         Vector4Array IlluminationData
         Texture2D LampShadowMap -LINEAR
+        // Set by ReflectionProbes and LightClusters
+        Texture2D LocalReflectionMap
+        Vector4 LocalReflectionInfo
         // Also writes the light that is reflected from light probes
         Boolean AmbientSpecular
 
@@ -53,6 +56,7 @@ MaterialDef Deferred Lighting {
             SHADOW_MASK : ShadowMask
             GLOBAL_ILLUMINATION : IlluminationMap
             LAMP_SHADOWS : LampShadowMap
+            LOCAL_REFLECTIONS : LocalReflectionMap
             AMBIENT_SPECULAR : AmbientSpecular
             SUBSURFACE : SubsurfaceData
             AREA_LIGHTS : AreaLightTable

@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'org.jmonkeyengine.games'
-version = '0.1.0'
+version = '0.2.0'
 
 // Replaced by the engine sources unless -PjmeVersion is given, see settings.gradle.
 def jmeVersion = providers.gradleProperty('jmeVersion').getOrElse('3.10.0-stable')
@@ -91,3 +91,7 @@ tasks.register('menuReview', JavaExec) {
     jvmArgs = ['--enable-native-access=ALL-UNNAMED']
     args = (project.findProperty('menus') ?: '').tokenize()
 }
+
+// Downloads that need nothing installed: ../gradlew :monkey-platformer:packages
+ext.packageTitle = 'Jaime and the Lost Lanterns'
+apply from: rootProject.file('shared/package.gradle')

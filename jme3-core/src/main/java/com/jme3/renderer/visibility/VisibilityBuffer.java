@@ -92,6 +92,8 @@ import java.util.function.Predicate;
  * The instances of an {@link com.jme3.scene.instancing.InstancedNode} and the
  * characters of a {@link com.jme3.anim.crowd.CrowdNode} are tested one by one
  * too, so those behind others cost little, and each has its own level of detail.
+ * So are the plants of the vegetation of jme3-terrain, apart from flat images of
+ * plants in the distance, which are drawn as GBufferGeometry does it.
  * <p>
  * Meshes work as they are. With {@link com.jme3.scene.Mesh#getMeshletData()
  * meshlets} that were prepared for them, less of them is drawn, and the detail
@@ -287,7 +289,7 @@ public class VisibilityBuffer extends RenderTechnique {
     }
 
     private boolean isSupported(Geometry geometry) {
-        if (hasUnknownOverrides(geometry) || !VisibilityScene.isSupported(geometry)) {
+        if (hasUnknownOverrides(geometry) || !scene.isSupported(geometry)) {
             return false;
         }
         Material material = geometry.getMaterial();
@@ -296,7 +298,7 @@ public class VisibilityBuffer extends RenderTechnique {
         if (params.contains(TECHNIQUE)) {
             return false;
         }
-        if (VisibilityScene.isMasked(material)
+        if (scene.hasHoles(geometry)
                 && !VisibilityScene.isMaskSupported(material, renderManager.getRenderer())) {
             return false;
         }
@@ -344,12 +346,17 @@ public class VisibilityBuffer extends RenderTechnique {
 
     @Override
     protected void build(FrameGraphBuilder builder) {
+        // A technique in a later slot can change it.
+        objects.setProbesPerPixel(false);
         FrameTexture visibility = builder.createTexture("Visibility", desc(Format.R32UI));
         FrameTexture depth = builder.createTexture("SceneDepth", TextureDesc.screen(builder.getDepthFormat()));
         int width = builder.getWidth();
         int height = builder.getHeight();
         builder.addPass("Cull meshlets").keep()
                 .execute(context -> {
+                    if (objects.refresh(context.getViewPort(), context.getRenderManager())) {
+                        postQueue(context.getViewPort());
+                    }
                     if (!occlusionCulling) {
                         scene.reset();
                     }

@@ -6,6 +6,7 @@ Ember Caldera, Clockwork Carnival, Sunken Temple, and a test level, the playgrou
     cd games
     ../gradlew :monkey-platformer:run                      # play
     ../gradlew :monkey-platformer:run --args=playground    # play in the playground
+    ../gradlew :monkey-platformer:packages                 # downloads with their own Java, see ../shared/packaging
     ../gradlew :monkey-platformer:test                     # movement tests, no graphics needed
     ../gradlew :monkey-platformer:film -Pfilm="playground 34 640 360 20 build/film"   # a scripted run as pictures
 
