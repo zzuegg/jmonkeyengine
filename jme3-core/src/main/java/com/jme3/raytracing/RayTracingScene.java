@@ -46,8 +46,7 @@ import java.util.Objects;
  * queries. That requires {@link com.jme3.renderer.Caps#RayQuery}.
  * <p>
  * The renderer updates the scene when a shader uses it for the first time after
- * something changed. Changes of instances are noticed. After changing the
- * vertices of a mesh, call {@link #setUpdateNeeded()} once.
+ * something changed, such as an instance or the vertices of a mesh.
  */
 public class RayTracingScene extends NativeObject {
 

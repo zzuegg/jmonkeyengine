@@ -32,10 +32,14 @@
 package com.jme3.renderer.vulkan;
 
 import com.jme3.math.Matrix4f;
+import com.jme3.raytracing.RayTracingMesh;
 import com.jme3.raytracing.RayTracingScene;
 import com.jme3.renderer.RendererException;
 import java.nio.LongBuffer;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.function.BiPredicate;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
@@ -106,6 +110,12 @@ final class VulkanRayTracing {
         final Triangles triangles = new Triangles();
         private boolean deforming;
         private int updates;
+        /** Increases with every build. */
+        private long version;
+        /** For scenes, the different meshes in it, their structures, and which version of them. */
+        private RayTracingMesh[] meshes = {};
+        private Structure[] meshStructures = {};
+        private long[] meshVersions = {};
     }
 
     private final VulkanDevice device;
@@ -113,6 +123,7 @@ final class VulkanRayTracing {
     private VulkanBuffer scratch;
     private long scratchUsed;
     private Structure empty;
+    private long builds;
 
     VulkanRayTracing(VulkanDevice device, VulkanCommands commands) {
         this.device = device;
@@ -180,6 +191,7 @@ final class VulkanRayTracing {
                     : VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
             Structure result = build(stack, old, VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, geometry,
                     source.triangleCount, flags, update);
+            result.version = ++builds;
             result.updates = update ? result.updates + 1 : 0;
             result.deforming = deforming;
             result.triangles.set(source);
@@ -211,9 +223,45 @@ final class VulkanRayTracing {
                     = VkAccelerationStructureGeometryKHR.calloc(1, stack).sType$Default()
                             .geometryType(VK_GEOMETRY_TYPE_INSTANCES_KHR);
             geometry.geometry().instances().sType$Default().data().deviceAddress(address);
-            return build(stack, old, VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, geometry, count,
+            Structure result = build(stack, old, VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, geometry, count,
                     VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR, false);
+            rememberMeshes(result, instances, meshes);
+            return result;
         }
+    }
+
+    private static void rememberMeshes(Structure scene, List<RayTracingScene.Instance> instances,
+            Structure[] structures) {
+        Map<RayTracingMesh, Structure> different = new IdentityHashMap<>();
+        for (int i = 0; i < structures.length; i++) {
+            different.put(instances.get(i).getMesh(), structures[i]);
+        }
+        int count = different.size();
+        scene.meshes = different.keySet().toArray(new RayTracingMesh[count]);
+        scene.meshStructures = new Structure[count];
+        scene.meshVersions = new long[count];
+        for (int i = 0; i < count; i++) {
+            Structure structure = different.get(scene.meshes[i]);
+            scene.meshStructures[i] = structure;
+            scene.meshVersions[i] = structure == null ? 0L : structure.version;
+        }
+    }
+
+    /**
+     * Tests whether a mesh of a scene is different from when the scene was built.
+     *
+     * @param isCurrent tells whether the structure of a mesh, which may be null, matches the mesh
+     */
+    static boolean hasChangedMeshes(Structure scene, BiPredicate<RayTracingMesh, Structure> isCurrent) {
+        for (int i = 0; i < scene.meshes.length; i++) {
+            Structure structure = scene.meshStructures[i];
+            // Another scene with the same mesh may have built it again.
+            if (structure != null && structure.version != scene.meshVersions[i]
+                    || !isCurrent.test(scene.meshes[i], structure)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Writes a VkAccelerationStructureInstanceKHR, whose bit fields are awkward to set otherwise. */

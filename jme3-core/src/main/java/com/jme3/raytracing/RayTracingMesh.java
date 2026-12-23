@@ -46,7 +46,7 @@ import java.util.Objects;
  * instances in one or more {@link RayTracingScene}s can share it.
  * <p>
  * The renderer notices when the mesh gets new buffers or new positions, and
- * updates this object the next time a scene that contains it is updated.
+ * updates the scenes that contain it.
  */
 public class RayTracingMesh extends NativeObject {
 

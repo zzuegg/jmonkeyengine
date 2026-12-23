@@ -416,8 +416,7 @@ public class VulkanRendererTest {
         for (int frame = 0; frame < 140; frame++) {
             boolean hit = frame % 3 != 0;
             position.updateData(BufferUtils.createFloatBuffer(quadPositions(hit ? 0f : 4f)));
-            scene.setUpdateNeeded();
-            if (frame < 6 || frame > 126) {
+            if (frame < 60 || frame > 126) {
                 assertHit(shader, scene, hit);
             } else {
                 renderer.updateRayTracingScene(scene);
@@ -439,9 +438,56 @@ public class VulkanRendererTest {
             renderer.setShaderStorageBufferObject(0, positions);
             renderer.dispatchCompute(compute, 1, 1, 1);
             rayMesh.setUpdateNeeded();
-            scene.setUpdateNeeded();
             assertHit(shader, scene, hit);
             renderer.postFrame();
+        }
+    }
+
+    @Test
+    public void allScenesNoticeAChangedMesh() {
+        Assumptions.assumeTrue(renderer.getCaps().contains(Caps.RayQuery));
+        Shader shader = rayShader();
+        Mesh mesh = quad(Mesh.Mode.Triangles);
+        RayTracingMesh rayMesh = new RayTracingMesh(mesh);
+        RayTracingScene[] scenes = {new RayTracingScene(), new RayTracingScene()};
+        for (RayTracingScene scene : scenes) {
+            scene.add(rayMesh);
+            assertHit(shader, scene, true);
+        }
+        for (float offset : new float[]{4f, 0f, 4f}) {
+            mesh.setBuffer(Type.Position, 3, quadPositions(offset));
+            for (RayTracingScene scene : scenes) {
+                assertHit(shader, scene, offset == 0f);
+            }
+        }
+        mesh.setBuffer(Type.Position, 3, quadPositions(0f));
+        mesh.setBuffer(Type.Index, 3, new short[0]);
+        assertHit(shader, scenes[0], false);
+        mesh.setBuffer(Type.Index, 3, new short[]{0, 1, 2, 2, 1, 3});
+        assertHit(shader, scenes[0], true);
+        assertHit(shader, scenes[1], true);
+    }
+
+    @Test
+    public void scenesCanBeDeletedAndCreatedAgain() {
+        Assumptions.assumeTrue(renderer.getCaps().contains(Caps.RayQuery));
+        Shader shader = rayShader();
+        for (int i = 0; i < 24; i++) {
+            boolean hit = i % 2 == 0;
+            RayTracingScene scene = new RayTracingScene();
+            RayTracingMesh mesh = new RayTracingMesh(quad(Mesh.Mode.Triangles));
+            scene.add(mesh).setTransform(new Matrix4f(1, 0, 0, hit ? 0 : 5, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1));
+            assertHit(shader, scene, hit);
+            renderer.deleteRayTracingScene(scene);
+            renderer.deleteRayTracingMesh(mesh);
+            if (i % 3 == 0) {
+                assertHit(shader, scene, hit); // creates both again
+                renderer.deleteRayTracingScene(scene);
+                renderer.deleteRayTracingMesh(mesh);
+            }
+            if (i >= 8) {
+                renderer.postFrame(); // the first ones all share a frame
+            }
         }
     }
 

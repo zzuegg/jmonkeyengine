@@ -78,6 +78,7 @@ import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiPredicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.lwjgl.system.MemoryStack;
@@ -227,6 +228,7 @@ public final class VulkanRenderer implements Renderer {
     private VulkanRayTracing rayTracing;
     private final IntMap<VulkanRayTracing.Structure> meshStructures = new IntMap<>();
     private final IntMap<VulkanRayTracing.Structure> sceneStructures = new IntMap<>();
+    private final BiPredicate<RayTracingMesh, VulkanRayTracing.Structure> structureCheck = this::isCurrent;
     private final VulkanRayTracing.Triangles triangles = new VulkanRayTracing.Triangles();
 
     // Render state as set by the engine
@@ -3124,13 +3126,8 @@ public final class VulkanRenderer implements Renderer {
         return position.getStride() != 0 && interleaved != null ? interleaved : position;
     }
 
-    /**
-     * Builds the acceleration structure of a mesh if something changed.
-     *
-     * @return true if commands were recorded
-     */
-    private boolean updateStructure(RayTracingMesh source) {
-        VulkanRayTracing.Triangles t = triangles;
+    /** Finds the uploaded buffers that hold the triangles of a mesh. */
+    private void describeTriangles(RayTracingMesh source, VulkanRayTracing.Triangles t) {
         Mesh mesh = source.getMesh();
         if (source.getPositions() != null) {
             t.vertices = bufferObjects.get(source.getPositions().getId());
@@ -3154,7 +3151,34 @@ public final class VulkanRenderer implements Renderer {
             t.indexType = buffer.indexType;
             t.triangleCount = indices.getData().limit() / 3;
         }
+    }
 
+    /** Tests whether a structure matches its mesh. The mesh has none if it has no triangles. */
+    private boolean isCurrent(RayTracingMesh source, VulkanRayTracing.Structure structure) {
+        BufferObject positions = source.getPositions();
+        VertexBuffer indices = source.getTriangleIndices();
+        if (source.isUpdateNeeded() && structure != null || indices != null && isOutdated(indices)
+                || (positions != null ? positions.isUpdateNeeded()
+                        : isOutdated(positionStorage(source.getMesh())))) {
+            return false;
+        }
+        describeTriangles(source, triangles);
+        return structure == null ? triangles.triangleCount == 0 : structure.triangles.isSame(triangles)
+                && meshStructures.get(source.getId()) == structure;
+    }
+
+    private static boolean isOutdated(VertexBuffer buffer) {
+        return buffer.isUpdateNeeded() || buffer.getId() == NativeObject.INVALID_ID;
+    }
+
+    /**
+     * Builds the acceleration structure of a mesh if something changed.
+     *
+     * @return true if commands were recorded
+     */
+    private boolean updateStructure(RayTracingMesh source) {
+        VulkanRayTracing.Triangles t = triangles;
+        describeTriangles(source, t);
         VulkanRayTracing.Structure old = source.getId() == NativeObject.INVALID_ID ? null
                 : meshStructures.get(source.getId());
         if (t.triangleCount == 0) {
@@ -3182,7 +3206,8 @@ public final class VulkanRenderer implements Renderer {
             }
             return rayTracing.empty();
         }
-        if (scene.isUpdateNeeded()) {
+        if (scene.isUpdateNeeded() || VulkanRayTracing.hasChangedMeshes(
+                sceneStructures.get(scene.getId()), structureCheck)) {
             updateRayTracingScene(scene);
         }
         return sceneStructures.get(scene.getId());
