@@ -8,7 +8,15 @@ uniform sampler2D m_Velocity;
 uniform sampler2D m_History;        // compressed colors
 uniform sampler2D m_HistoryLength;  // the number of frames, and alpha
 uniform vec2 m_Jitter;     // how far the scene was moved on the screen, in pixels
-uniform vec2 m_Resolution;
+uniform vec2 m_Resolution; // of the result
+#ifdef UPSCALING
+    // Each frame then only has samples for some of the pixels.
+    uniform vec2 m_SceneResolution;
+    uniform float m_LineFade;
+    #define SCENE_RESOLUTION m_SceneResolution
+#else
+    #define SCENE_RESOLUTION m_Resolution
+#endif
 uniform float m_MaxLength;
 
 in vec2 texCoord;
@@ -63,9 +71,46 @@ vec4 sampleHistory(vec2 uv) {
     return sum / weight;
 }
 
+#ifdef UPSCALING
+    float brightness(ivec2 pixel, ivec2 last) {
+        return 1.0 - compress(texelFetch(m_Texture, clamp(pixel, ivec2(0), last), 0).rgb).a;
+    }
+
+    /**
+     * Whether there is a line as thin as one pixel here. Not all frames have samples of it. Lines
+     * that move in front of something else don't count, because they would leave a trail.
+     */
+    bool isThinLine(ivec2 pixel, ivec2 last) {
+        float center = brightness(pixel, last);
+        vec2 velocity = texelFetch(m_Velocity, pixel, 0).rg;
+        ivec2 steps[4] = ivec2[4](ivec2(1, 0), ivec2(0, 1), ivec2(1, 1), ivec2(1, -1));
+        for (int i = 0; i < 4; i++) {
+            float a = brightness(pixel + steps[i], last) - center;
+            float b = brightness(pixel - steps[i], last) - center;
+            if (min(abs(a), abs(b)) > 0.05 && a * b > 0.0 && abs(a - b) < 0.5 * min(abs(a), abs(b))) {
+                vec2 besideA = texelFetch(m_Velocity, clamp(pixel + steps[i], ivec2(0), last), 0).rg - velocity;
+                vec2 besideB = texelFetch(m_Velocity, clamp(pixel - steps[i], ivec2(0), last), 0).rg - velocity;
+                return max(length(besideA * m_Resolution), length(besideB * m_Resolution)) < 0.5;
+            }
+        }
+        return false;
+    }
+#endif
+
 void main() {
-    ivec2 pixel = ivec2(texCoord * m_Resolution);
-    ivec2 last = ivec2(m_Resolution) - 1;
+    #ifdef UPSCALING
+        // The pixel with the closest sample
+        vec2 place = texCoord * m_SceneResolution + m_Jitter;
+        ivec2 pixel = ivec2(place);
+        vec2 toSample = floor(place) + 0.5 - place;
+        vec2 ratio = m_Resolution / m_SceneResolution;
+        vec4 closeSum = vec4(0.0);
+        float closeWeights = 0.0;
+    #else
+        ivec2 pixel = ivec2(texCoord * m_Resolution);
+        vec2 toSample = -m_Jitter;
+    #endif
+    ivec2 last = ivec2(SCENE_RESOLUTION) - 1;
 
     vec4 sum = vec4(0.0);
     float alpha = 0.0;
@@ -91,8 +136,16 @@ void main() {
             smallestScale = min(smallestScale, compressed.a);
             largestScale = max(largestScale, compressed.a);
             // The center of the pixel is between the samples because of the jitter.
-            vec2 offset = vec2(x, y) - m_Jitter;
-            float weight = exp(-5.0 * dot(offset, offset));
+            vec2 offset = vec2(x, y) + toSample;
+            #ifdef UPSCALING
+                float weight = exp(-2.0 * dot(offset, offset));
+                offset *= ratio;
+                float closeWeight = exp(-5.0 * dot(offset, offset));
+                closeSum += vec4(color, compressed.a) * closeWeight;
+                closeWeights += closeWeight;
+            #else
+                float weight = exp(-5.0 * dot(offset, offset));
+            #endif
             sum += vec4(color, compressed.a) * weight;
             alpha += texel.a * weight;
             weights += weight;
@@ -110,6 +163,13 @@ void main() {
     vec4 current = sum / weights;
     alpha /= weights;
     float historyLength = 0.0;
+    float line = 0.0; // 1 while there is a thin line, then less in each frame
+    #ifdef UPSCALING
+        if (isThinLine(pixel, last)) {
+            line = 1.0;
+        }
+    #endif
+    float amount = 1.0;
     vec4 result = current;
 
     #ifdef HISTORY_VALID
@@ -117,14 +177,15 @@ void main() {
         // an object its own velocity is the exact one, and even small errors add up.
         vec2 velocity = texelFetch(m_Velocity, pixel, 0).rg;
         vec2 closestVelocity = texelFetch(m_Velocity, closestPixel, 0).rg;
-        if (length((closestVelocity - velocity) * m_Resolution) > 0.25) {
+        if (length((closestVelocity - velocity) * SCENE_RESOLUTION) > 0.25) {
             velocity = closestVelocity;
         }
         vec2 uv = texCoord - velocity;
         if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)))) {
             vec4 history = sampleHistory(uv);
             history.rgb = toYCoCg(history.rgb);
-            vec2 lengthAndAlpha = texture2D(m_HistoryLength, uv).rg;
+            vec3 oldLength = texture2D(m_HistoryLength, uv).rgb;
+            vec2 lengthAndAlpha = oldLength.rg;
             // Reading between the pixels blurs a little each time, so movement by a part of
             // a pixel must not add up over many frames.
             vec2 between = fract(velocity * m_Resolution);
@@ -150,13 +211,28 @@ void main() {
             vec3 difference = history.rgb - middle;
             vec3 units = abs(difference / max((high - low) * 0.5, vec3(1e-5)));
             float distance = max(units.x, max(units.y, units.z));
+            #ifdef UPSCALING
+                if (line == 0.0 && speed < 0.25) {
+                    line = max(oldLength.b - m_LineFade, 0.0);
+                    if (line > 0.0) {
+                        distance = 0.0;
+                    }
+                }
+            #endif
             if (distance > 1.0) {
                 vec3 clipped = middle + difference / distance;
                 history.a -= luminance(fromYCoCg(clipped - history.rgb));
                 history.rgb = clipped;
                 historyLength = min(historyLength, m_MaxLength / distance);
             }
-            float blend = 1.0 / (historyLength + 1.0);
+            #ifdef UPSCALING
+                // Samples far from this pixel are only good until there are better ones.
+                // While the picture moves, there is no time to wait for them.
+                float known = clamp(historyLength * 2.0, 0.0, 1.0) * (1.0 - 0.8 * smoothstep(0.1, 1.0, speed));
+                amount = mix(1.0, clamp(closeWeights, 0.0, 1.0), known);
+                current = mix(current, closeSum / max(closeWeights, 1e-6), known * clamp(closeWeights * 50.0, 0.0, 1.0));
+            #endif
+            float blend = amount / (historyLength + amount);
             result = mix(history, current, blend);
             alpha = mix(lengthAndAlpha.g, alpha, blend);
         }
@@ -166,5 +242,5 @@ void main() {
     vec4 compressed = vec4(max(fromYCoCg(result.rgb), vec3(0.0)), clamp(result.a, smallestScale, largestScale));
     outColor = vec4(min(compressed.rgb / compressed.a, vec3(60000.0)), alpha);
     outHistory = compressed;
-    outLength = vec4(historyLength + 1.0, alpha, 0.0, 0.0);
+    outLength = vec4(historyLength + amount, alpha, line, 0.0);
 }

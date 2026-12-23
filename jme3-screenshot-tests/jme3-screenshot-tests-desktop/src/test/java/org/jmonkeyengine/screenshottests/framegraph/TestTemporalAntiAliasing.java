@@ -140,7 +140,7 @@ class TestTemporalAntiAliasing {
     }
 
     /** The scene at a point in time. */
-    private void move(SimpleApplication app, int time, boolean cameraMoves) {
+    private void move(SimpleApplication app, float time, boolean cameraMoves) {
         turning.setLocalRotation(new Quaternion().fromAngles(0.3f, time * 0.03f, 0f));
         flying.setLocalTranslation(time * 0.12f - 3f, 2f, 1f);
         if (cameraMoves) {
@@ -165,7 +165,12 @@ class TestTemporalAntiAliasing {
         return Math.sqrt(sum / (a.width * a.height * 3));
     }
 
-    private void run(String name, int time, boolean moves, double allowed, double allowedFlicker) throws Exception {
+    private void run(String name, int time, float speed, double allowed, double allowedFlicker) throws Exception {
+        run(name, time, speed, 1f, allowed, allowedFlicker);
+    }
+
+    private void run(String name, int time, float speed, float scale, double allowed, double allowedFlicker)
+            throws Exception {
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         for (int i = 0; i < REFERENCE_FRAMES; i++) {
             int shift = i;
@@ -176,12 +181,16 @@ class TestTemporalAntiAliasing {
                 }
             });
         }
-        steps.add(app -> graph.setTechnique(RenderSlots.ANTI_ALIASING, null));
-        for (int i = time - 40; i <= time; i++) {
+        steps.add(app -> {
+            graph.setTechnique(RenderSlots.ANTI_ALIASING, null);
+            graph.setRenderScale(scale);
+        });
+        int frames = scale < 1f ? 100 : 40;
+        for (int i = time - frames; i <= time; i++) {
             int now = i;
             steps.add(app -> {
-                move(app, moves ? now : time, true);
-                if (now == time - 40) {
+                move(app, time + (now - time) * speed, true);
+                if (now == time - frames) {
                     graph.setTechnique(RenderSlots.ANTI_ALIASING, new TemporalAntiAliasing());
                 }
             });
@@ -200,7 +209,7 @@ class TestTemporalAntiAliasing {
             } else if (step == REFERENCE_FRAMES) {
                 kept[0] = frame;
             } else {
-                if (step > REFERENCE_FRAMES + 32) {
+                if (step > REFERENCE_FRAMES + frames - 8) {
                     flicker[0] = Math.max(flicker[0], difference(kept[1], frame));
                 }
                 kept[1] = frame;
@@ -288,11 +297,30 @@ class TestTemporalAntiAliasing {
 
     @Test
     void standingStill() throws Exception {
-        run("still", 20, false, 0.4, 0.003);
+        run("still", 20, 0f, 0.4, 0.003);
+    }
+
+    @Test
+    void upscalingWhileStandingStill() throws Exception {
+        run("still-two-thirds", 20, 0f, 2f / 3f, 0.4, 0.003);
+        run("still-half", 20, 0f, 0.5f, 0.4, 0.003);
+    }
+
+    @Test
+    void upscalingWhileMoving() throws Exception {
+        run("moving-two-thirds", 40, 1f, 2f / 3f, 1.05, 1.0);
+        run("moving-half", 40, 1f, 0.5f, 1.05, 1.0);
+    }
+
+    @Test
+    void upscalingWhileMovingSlowly() throws Exception {
+        run("slow", 40, 0.1f, 1f, 0.7, 1.0);
+        run("slow-two-thirds", 40, 0.1f, 2f / 3f, 0.8, 1.0);
+        run("slow-half", 40, 0.1f, 0.5f, 0.75, 1.0);
     }
 
     @Test
     void moving() throws Exception {
-        run("moving", 40, true, 1.05, 1.0);
+        run("moving", 40, 1f, 1.05, 1.0);
     }
 }

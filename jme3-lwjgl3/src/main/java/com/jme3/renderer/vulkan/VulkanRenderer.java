@@ -45,6 +45,7 @@ import com.jme3.renderer.RendererException;
 import com.jme3.renderer.Statistics;
 import com.jme3.renderer.TextureUnitException;
 import com.jme3.renderer.opengl.GLFence;
+import com.jme3.renderer.opengl.TextureUtil;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.VertexBuffer;
 import com.jme3.shader.Shader;
@@ -242,6 +243,8 @@ public final class VulkanRenderer implements Renderer {
     private int clipHeight;
     private boolean alphaToCoverage;
     private int defaultAnisotropicFilter = 1;
+    /** In steps of 1 / {@link #LOD_STEPS}. */
+    private int textureLodBias;
     private boolean linearizeSrgbImages;
     private boolean mainFrameBufferSrgb;
 
@@ -2165,6 +2168,9 @@ public final class VulkanRenderer implements Renderer {
             // Each value needs another sampler, so there are only some steps.
             key |= clamp((int) Math.ceil((tex.getImage().getMinLod() - gpu.firstLevel) * LOD_STEPS), 0, 127) << 17;
         }
+        if (textureLodBias != 0 && (key & 32) != 0 && TextureUtil.takesLodBias(tex)) {
+            key |= (textureLodBias & 127) << 24;
+        }
         return key | clamp(anisotropy, 1, clamp((int) device.maxSamplerAnisotropy, 1, 31)) << 12;
     }
 
@@ -2192,7 +2198,9 @@ public final class VulkanRenderer implements Renderer {
                         .anisotropyEnable(anisotropy > 1).maxAnisotropy(anisotropy)
                         .compareEnable((key & 3) != 0)
                         .compareOp((key & 3) == 2 ? VK_COMPARE_OP_GREATER_OR_EQUAL : VK_COMPARE_OP_LESS_OR_EQUAL)
-                        .minLod((float) (key >>> 17) / LOD_STEPS)
+                        .minLod((float) (key >> 17 & 127) / LOD_STEPS)
+                        // The shift to the left and back keeps the sign.
+                        .mipLodBias((float) (key << 1 >> 25) / LOD_STEPS)
                         // A quarter selects the first level, but still allows different min and mag filters.
                         .maxLod((key & 32) != 0 ? VK_LOD_CLAMP_NONE : 0.25f);
                 LongBuffer lp = stack.mallocLong(1);
@@ -3130,7 +3138,7 @@ public final class VulkanRenderer implements Renderer {
                     prepareImage(image, VulkanImage.Use.Sampled);
                 }
             } else {
-                key = samplerKey(texture, image) & ~3; // never compares
+                key = samplerKey(texture, image) & ~3 & 0xffffff; // never compares, and shaders choose the level
             }
             gpuTable.put(i, image, sampler(key));
         }
@@ -3686,6 +3694,19 @@ public final class VulkanRenderer implements Renderer {
     @Override
     public int getDefaultAnisotropicFilter() {
         return defaultAnisotropicFilter;
+    }
+
+    @Override
+    public void setTextureLodBias(float bias) {
+        if (!(bias >= -4f && bias < 4f)) {
+            throw new IllegalArgumentException("bias must be from -4 to less than 4: " + bias);
+        }
+        textureLodBias = Math.max(Math.round(bias * LOD_STEPS), -4 * LOD_STEPS);
+    }
+
+    @Override
+    public float getTextureLodBias() {
+        return (float) textureLodBias / LOD_STEPS;
     }
 
     @Override

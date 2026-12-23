@@ -202,6 +202,7 @@ public final class GLRenderer implements Renderer {
     private int vpX, vpY, vpW, vpH;
     private int clipX, clipY, clipW, clipH;
     private int defaultAnisotropicFilter = 1;
+    private float textureLodBias;
     private boolean linearizeSrgbImages;
 
     /**
@@ -3401,6 +3402,13 @@ public final class GLRenderer implements Renderer {
             curState.minLod = minLod;
         }
 
+        float lodBias = haveMips && textureLodBias != 0f && TextureUtil.takesLodBias(tex) ? textureLodBias : 0f;
+        if (curState.lodBias != lodBias) {
+            bindTextureAndUnit(target, image, unit);
+            gl.glTexParameterf(target, GL2.GL_TEXTURE_LOD_BIAS, lodBias);
+            curState.lodBias = lodBias;
+        }
+
         switch (tex.getType()) {
             case ThreeDimensional:
             case CubeMap: // cubemaps use 3D coords
@@ -4816,6 +4824,21 @@ public final class GLRenderer implements Renderer {
     @Override
     public int getDefaultAnisotropicFilter() {
         return this.defaultAnisotropicFilter;
+    }
+
+    @Override
+    public void setTextureLodBias(float bias) {
+        if (!(bias >= -4f && bias < 4f)) {
+            throw new IllegalArgumentException("bias must be from -4 to less than 4: " + bias);
+        }
+        if (gl2 != null && !(gl instanceof GLES_30)) {
+            textureLodBias = bias;
+        }
+    }
+
+    @Override
+    public float getTextureLodBias() {
+        return textureLodBias;
     }
 
     /**
