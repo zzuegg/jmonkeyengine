@@ -57,6 +57,7 @@ import com.jme3.scene.shape.Quad;
 import com.jme3.scene.shape.Sphere;
 import com.jme3.util.SkyFactory;
 import com.jme3.util.SkyFactory.EnvMapType;
+import com.jme3.water.ocean.HullVolume;
 import com.jme3.water.ocean.Ocean;
 import com.jme3.water.ocean.OceanFilter;
 import com.jme3.water.ocean.OceanFloatControl;
@@ -195,6 +196,7 @@ public class ScenarioOcean {
                 control.setHeading(0.9f);
                 boat.addControl(control);
                 rootNode.attachChild(boat);
+                ocean.addDryVolume(HullVolume.attachTo((Node) boat));
 
                 FilterPostProcessor fpp = new FilterPostProcessor(assetManager);
                 fpp.addFilter(new OceanFilter(ocean));
