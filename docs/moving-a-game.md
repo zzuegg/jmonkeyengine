@@ -63,6 +63,8 @@ Many bugs of the original engine are fixed here. Look out for these changes if y
 | Models | glTF files are read more exactly. Skinned meshes are placed by their joints, flat shading is used where normals are missing, and color textures with 16 bits are read as sRGB |
 | Models | The parts of a skinned glTF model may hang somewhere else in the scene graph than before. Find them by name, not by their position |
 | Lighting | Several mistakes of the `Lighting` material are fixed: colors that counted twice with single pass lighting per vertex, fog that got too dense with many lights, lights that were too weak on opaque objects, and a `HSVOffset` that did nothing |
+| Lighting | A normal map on a mesh without tangents was almost black with the `Lighting` material. Now the mesh gets its normal light, but no bumps. To see the bumps, generate tangents: `MikktspaceTangentGenerator.generate(geometry)` |
+| Lighting | Objects with a mirrored (negative) scale are lit correctly. If your game has its own copy of `Lighting.j3md`, add the line `MESH_VARYINGS` at the end of its `Defines` to get this and the change above |
 | Shadows | Objects that are scaled unevenly or animated no longer lose their shadows |
 | Gamma | Surfaces that are rendered off screen get the right gamma correction |
 | Terrain | Lights, highlights and normal maps on terrain are corrected, so terrain can look a bit different |
