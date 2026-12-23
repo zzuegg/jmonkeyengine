@@ -32,6 +32,7 @@
 package jme3test.model.anim;
 
 import com.jme3.anim.AnimComposer;
+import com.jme3.anim.crowd.BakedClips;
 import com.jme3.anim.crowd.CrowdNode;
 import com.jme3.app.SimpleApplication;
 import com.jme3.font.BitmapText;
@@ -48,8 +49,8 @@ import java.util.List;
 
 /**
  * A thousand characters with their own animations. Press the space bar to
- * switch between drawing them as a crowd and drawing them one by one, and watch
- * the frame rate and the number of objects.
+ * switch between drawing them one by one, as a crowd, and as a crowd that plays
+ * baked clips, and watch the frame rate and the number of objects.
  */
 public class TestCrowd extends SimpleApplication {
 
@@ -59,7 +60,20 @@ public class TestCrowd extends SimpleApplication {
     private final List<Spatial> characters = new ArrayList<>();
     private CrowdNode crowd;
     private BitmapText hint;
-    private boolean instanced = true;
+    private BakedClips bakedClips;
+    private Mode mode = Mode.Crowd;
+
+    private enum Mode {
+        OneByOne("Drawn one by one"),
+        Crowd("Drawn as a crowd"),
+        BakedCrowd("Drawn as a crowd that plays baked clips");
+
+        final String label;
+
+        Mode(String label) {
+            this.label = label;
+        }
+    }
 
     public static void main(String[] args) {
         new TestCrowd().start();
@@ -79,6 +93,7 @@ public class TestCrowd extends SimpleApplication {
 
         Spatial model = assetManager.loadModel("Models/Oto/Oto.j3o");
         model.setLocalScale(0.2f);
+        bakedClips = BakedClips.bake(model, 30f, CLIPS);
         for (int i = 0; i < SIDE * SIDE; i++) {
             Spatial character = CrowdNode.cloneCharacter(model);
             character.setLocalTranslation((i % SIDE - SIDE / 2f) * 2f, 1f, (i / SIDE - SIDE / 2f) * 2f);
@@ -105,18 +120,19 @@ public class TestCrowd extends SimpleApplication {
     }
 
     private void toggle() {
-        instanced = !instanced;
+        mode = Mode.values()[(mode.ordinal() + 1) % Mode.values().length];
         for (Spatial character : characters) {
-            if (instanced) {
-                crowd.addCharacter(character);
-            } else {
+            if (mode == Mode.OneByOne) {
                 crowd.removeCharacter(character);
+            } else {
+                crowd.addCharacter(character);
+                crowd.setBakedClips(character, mode == Mode.BakedCrowd ? bakedClips : null);
             }
         }
         updateHint();
     }
 
     private void updateHint() {
-        hint.setText((instanced ? "Drawn as a crowd" : "Drawn one by one") + ". Press space to switch.");
+        hint.setText(mode.label + ". Press space to switch.");
     }
 }

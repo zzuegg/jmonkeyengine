@@ -1,5 +1,6 @@
 package com.jme3.audio.openal;
 
+import com.jme3.audio.HeadphoneMode;
 import java.nio.IntBuffer;
 
 public interface ALC {
@@ -136,4 +137,30 @@ public interface ALC {
      * {@link #alcDevicePauseSOFT DevicePauseSOFT} was called.</p>
      */
     public void alcDeviceResumeSOFT();
+
+    /**
+     * Chooses if sounds are rendered for headphones, also after the device was
+     * opened again. This has no effect without the extension ALC_SOFT_HRTF.
+     *
+     * @param mode the desired mode
+     */
+    public default void setHeadphoneMode(HeadphoneMode mode) {
+    }
+
+    /**
+     * @return true if sounds are rendered for headphones now
+     */
+    public default boolean isRenderingForHeadphones() {
+        return false;
+    }
+
+    /**
+     * Moves the sound to another device if the user chose a new default device
+     * since the last call. Can be called from any thread, and can take a while.
+     *
+     * @return true if it is another device now
+     */
+    public default boolean followDefaultDevice() {
+        return false;
+    }
 }

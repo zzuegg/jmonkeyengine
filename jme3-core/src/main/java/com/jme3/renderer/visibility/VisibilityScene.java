@@ -36,6 +36,7 @@ import com.jme3.material.Material;
 import com.jme3.material.RenderState;
 import com.jme3.material.RenderState.BlendMode;
 import com.jme3.material.RenderState.FaceCullMode;
+import com.jme3.material.RenderState.TestFunction;
 import com.jme3.math.FastMath;
 import com.jme3.math.Matrix4f;
 import com.jme3.math.Vector2f;
@@ -184,6 +185,13 @@ final class VisibilityScene {
                 || positions.getFormat() != VertexBuffer.Format.Float || positions.getNumComponents() != 3) {
             return false;
         }
+        for (VertexBuffer buffer : mesh.getBufferList().getArray()) {
+            // Interleaved buffers have no data of their own.
+            if (buffer.getData() == null || buffer.getFormat() == VertexBuffer.Format.Half
+                    || buffer.getFormat() == VertexBuffer.Format.Double) {
+                return false;
+            }
+        }
         MeshletData meshlets = mesh.getMeshletData();
         if (meshlets == null && mesh.getTriangleCount() == 0) {
             return false;
@@ -194,6 +202,9 @@ final class VisibilityScene {
                 && !(state.isApplyBlendMode() && state.getBlendMode() != BlendMode.Off)
                 && !(state.isApplyDepthTest() && !state.isDepthTest())
                 && !(state.isApplyDepthWrite() && !state.isDepthWrite())
+                && !(state.isApplyDepthFunc() && state.getDepthFunc() != TestFunction.LessOrEqual
+                        && state.getDepthFunc() != TestFunction.Less)
+                && !state.isStencilTest()
                 && !(state.isApplyColorWrite() && !state.isColorWrite())
                 && (getCullMode(state) == FaceCullMode.Back || getCullMode(state) == FaceCullMode.Off);
     }

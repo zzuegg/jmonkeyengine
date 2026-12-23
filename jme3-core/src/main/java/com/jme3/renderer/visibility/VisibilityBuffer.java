@@ -89,7 +89,8 @@ import java.util.function.Predicate;
  * <p>
  * Meshes work as they are. With {@link com.jme3.scene.Mesh#getMeshletData()
  * meshlets} that were prepared for them, less of them is drawn, and the detail
- * depends on their size on the screen.
+ * depends on their size on the screen. A level of detail that was set with
+ * {@link Geometry#setLodLevel(int)} has no effect.
  * <p>
  * This is for materials whose definition has a technique named
  * {@value #TECHNIQUE}, such as PBRLighting. Objects that are animated, or use
@@ -380,9 +381,12 @@ public class VisibilityBuffer extends RenderTechnique {
                 Material material = materials.get(i);
                 Technique previous = material.getActiveTechnique();
                 material.selectTechnique(TECHNIQUE, renderManager);
-                scene.drawMaterial(renderManager, i);
-                material.selectTechnique(previous == null ? TechniqueDef.DEFAULT_TECHNIQUE_NAME
-                        : previous.getDef().getName(), renderManager);
+                try {
+                    scene.drawMaterial(renderManager, i);
+                } finally {
+                    material.selectTechnique(previous == null ? TechniqueDef.DEFAULT_TECHNIQUE_NAME
+                            : previous.getDef().getName(), renderManager);
+                }
             }
         } finally {
             for (MatParamOverride param : params) {

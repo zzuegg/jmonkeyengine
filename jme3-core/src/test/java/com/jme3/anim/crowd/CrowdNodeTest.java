@@ -63,6 +63,7 @@ import com.jme3.scene.control.AbstractControl;
 import com.jme3.scene.instancing.InstancedGeometry;
 import com.jme3.scene.shape.Box;
 import com.jme3.shader.VarType;
+import com.jme3.shader.bufferobject.BufferObject;
 import com.jme3.system.JmeSystem;
 import com.jme3.system.NullRenderer;
 import com.jme3.util.clone.Cloner;
@@ -86,14 +87,14 @@ public class CrowdNodeTest {
 
     private static final int NUM_VERTICES = 60;
 
-    private final AssetManager assetManager = new DesktopAssetManager(
+    private static final AssetManager assetManager = new DesktopAssetManager(
             JmeSystem.getPlatformAssetConfigURL());
 
     /**
      * A chain of 3 joints and random vertices with random weights. The first
      * vertices have no weights.
      */
-    private Node createCharacter() {
+    static Node createCharacter() {
         Random random = new Random(7);
         Joint[] joints = new Joint[3];
         for (int i = 0; i < joints.length; i++) {
@@ -149,7 +150,7 @@ public class CrowdNodeTest {
         return character;
     }
 
-    private Material createMaterial(ColorRGBA color) {
+    private static Material createMaterial(ColorRGBA color) {
         Material material = new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md");
         material.setColor("Color", color);
         return material;
@@ -165,7 +166,7 @@ public class CrowdNodeTest {
         joint.setLocalRotation(new Quaternion().fromAngleAxis(angle, Vector3f.UNIT_Z));
     }
 
-    private static InstancedGeometry findInstances(Node crowd, int which) {
+    static InstancedGeometry findInstances(Node crowd, int which) {
         for (Spatial child : crowd.getChildren()) {
             if (child instanceof InstancedGeometry && which-- == 0) {
                 return (InstancedGeometry) child;
@@ -188,7 +189,7 @@ public class CrowdNodeTest {
 
     @Test
     public void testPaletteKeepsContentWhenItGrows() {
-        JointPalette palette = new JointPalette();
+        JointPalette palette = new JointPalette("JointPalette", BufferObject.AccessHint.Stream);
         Matrix4f[] matrices = {new Matrix4f(), new Matrix4f()};
         matrices[1].setTranslation(1f, 2f, 3f);
         matrices[1].setRotationQuaternion(new Quaternion().fromAngles(1f, 2f, 3f));
@@ -208,7 +209,7 @@ public class CrowdNodeTest {
 
     @Test
     public void testPaletteTextureSharesTheBufferMemory() {
-        JointPalette palette = new JointPalette();
+        JointPalette palette = new JointPalette("JointPalette", BufferObject.AccessHint.Stream);
         palette.getTexture();
         int first = palette.allocate(palette.getCapacity() + 1);
         Matrix4f matrix = new Matrix4f();

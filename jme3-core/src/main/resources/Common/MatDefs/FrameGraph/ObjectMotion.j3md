@@ -16,6 +16,8 @@ MaterialDef Object Motion {
         Boolean UseInstancing
         ShaderStorageBufferObject JointPalette
         Texture2D JointPaletteMap
+        ShaderStorageBufferObject BakedJoints
+        Texture2D BakedJointsMap
     }
 
     Technique {
@@ -34,6 +36,8 @@ MaterialDef Object Motion {
             INSTANCING : UseInstancing
             JOINT_PALETTE : JointPalette
             JOINT_PALETTE_MAP : JointPaletteMap
+            BAKED_JOINTS : BakedJoints
+            BAKED_JOINTS_MAP : BakedJointsMap
         }
 
         RenderState {

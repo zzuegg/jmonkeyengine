@@ -50,9 +50,12 @@ import com.jme3.renderer.visibility.VisibilityCounters;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
+import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Torus;
+import com.jme3.util.BufferUtils;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 import java.util.function.Consumer;
@@ -73,6 +76,7 @@ class TestVisibilityBuffer {
     private static final int WIDTH = 640;
     private static final int HEIGHT = 360;
     private static final int FRAMES = 24;
+    private static final String CHANGING = "Changing";
 
     private static void requireSupport(SimpleApplication app, RenderTechnique technique) {
         Assumptions.assumeTrue(technique.isSupported(app.getRenderer()), "needs compute shaders and Slang");
@@ -118,6 +122,20 @@ class TestVisibilityBuffer {
         if (optimize) {
             assertTrue(new ModelOptimizer().optimize(ring));
         }
+        Mesh interleaved = new Box(0.5f, 1f, 0.5f);
+        interleaved.setInterleaved();
+        TestDeferredLighting.place(root, TestDeferredLighting.pbr(assets,
+                new Geometry("Interleaved", interleaved), ColorRGBA.Red, 0f, 0.5f), 2.5f, 3f, 0f);
+        TestDeferredLighting.place(root, TestDeferredLighting.pbr(assets,
+                new Geometry(CHANGING, new Box(0.5f, 1f, 0.5f)), ColorRGBA.Blue, 0f, 0.5f), -2.5f, 3f, 0f);
+        Mesh bright = new Box(0.5f, 1f, 0.5f);
+        float[] colors = new float[bright.getVertexCount() * 4];
+        Arrays.fill(colors, 3f);
+        bright.setBuffer(VertexBuffer.Type.Color, 4, colors);
+        Geometry brightBox = TestDeferredLighting.pbr(assets, new Geometry("Bright", bright),
+                new ColorRGBA(0.1f, 0.3f, 0.2f, 1f), 0f, 0.5f);
+        brightBox.getMaterial().setBoolean("UseVertexColor", true);
+        TestDeferredLighting.place(root, brightBox, 0f, 3f, 2.5f);
         for (int x = -8; x <= 8; x++) {
             for (int z = -8; z <= 8; z++) {
                 ColorRGBA color = new ColorRGBA(random.nextFloat(), random.nextFloat(), random.nextFloat(), 1f);
@@ -146,11 +164,24 @@ class TestVisibilityBuffer {
         for (int i = 0; i < FRAMES; i++) {
             float time = i / (float) FRAMES;
             boolean jump = i >= FRAMES / 2;
+            boolean last = i == FRAMES - 1;
             steps.add(app -> {
                 float angle = (jump ? 3f : 0f) + time * 1.5f;
                 app.getCamera().setLocation(new Vector3f(FastMath.sin(angle) * 14f, 0.5f + time * 3f,
                         FastMath.cos(angle) * 14f));
                 app.getCamera().lookAt(new Vector3f(0f, 0f, 0f), Vector3f.UNIT_Y);
+                if (last) {
+                    // Only the top and bottom of the box are left.
+                    Mesh mesh = ((Geometry) app.getRootNode().getChild(CHANGING)).getMesh();
+                    VertexBuffer index = new VertexBuffer(VertexBuffer.Type.Index);
+                    index.setupData(VertexBuffer.Usage.Static, 3, VertexBuffer.Format.UnsignedShort,
+                            BufferUtils.createShortBuffer((short) 16, (short) 17, (short) 18, (short) 16,
+                                    (short) 18, (short) 19, (short) 20, (short) 21, (short) 22, (short) 20,
+                                    (short) 22, (short) 23));
+                    mesh.clearBuffer(VertexBuffer.Type.Index);
+                    mesh.setBuffer(index);
+                    mesh.updateCounts();
+                }
                 for (Node pivot : spinning) {
                     pivot.setLocalRotation(new Quaternion().fromAngleAxis(time * 9f, Vector3f.UNIT_Y));
                 }
@@ -165,7 +196,7 @@ class TestVisibilityBuffer {
         List<HdrRenderer.Frame> actual = renderTown(new VisibilityBuffer(), false);
         StringBuilder problems = new StringBuilder();
         for (int i = 0; i < FRAMES; i++) {
-            if (i % 8 == 1) {
+            if (i % 8 == 1 || i == FRAMES - 1) {
                 expected.get(i).save("visibility-town-" + i + "-expected", 1f);
                 actual.get(i).save("visibility-town-" + i, 1f);
             }

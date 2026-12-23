@@ -234,6 +234,7 @@ public class ScenarioPbrFeatures {
             addMorphed(2, 2).setTexture("BaseColorMap", monkey);
             addMorphed(2, 3).setTexture("NormalMap", brickNormals);
             addInstanced().setTexture("NormalMap", brickNormals);
+            addScaled().setTexture("NormalMap", brickNormals);
         }
     }
 
