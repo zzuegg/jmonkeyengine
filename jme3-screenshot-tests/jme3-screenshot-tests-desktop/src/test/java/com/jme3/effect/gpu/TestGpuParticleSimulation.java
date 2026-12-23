@@ -32,6 +32,7 @@
 package com.jme3.effect.gpu;
 
 import com.jme3.asset.AssetManager;
+import com.jme3.bounding.BoundingBox;
 import com.jme3.effect.ParticleEmitter;
 import com.jme3.effect.ParticleMesh;
 import com.jme3.effect.shapes.EmitterBoxShape;
@@ -56,6 +57,7 @@ import com.jme3.texture.FrameBuffer;
 import com.jme3.texture.Image;
 import com.jme3.util.BufferUtils;
 import java.nio.ByteBuffer;
+import java.util.Arrays;
 import java.util.BitSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -700,6 +702,80 @@ public class TestGpuParticleSimulation {
         });
     }
 
+    /**
+     * Returns the number of living particles, then mean and spread of their
+     * position on each axis, and the mean age.
+     */
+    private static float[] describe(float[][] particles) {
+        float[] result = new float[8];
+        double[] squares = new double[3];
+        for (float[] p : particles) {
+            if (p[3] < p[7]) {
+                result[0]++;
+                result[7] += p[3];
+                for (int axis = 0; axis < 3; axis++) {
+                    result[1 + axis] += p[axis];
+                    squares[axis] += p[axis] * p[axis];
+                }
+            }
+        }
+        result[7] /= result[0];
+        for (int axis = 0; axis < 3; axis++) {
+            result[1 + axis] /= result[0];
+            result[4 + axis] = (float) Math.sqrt(squares[axis] / result[0] - result[1 + axis] * result[1 + axis]);
+        }
+        return result;
+    }
+
+    @Test
+    public void warmUpLooksLikePlayedTime() throws Exception {
+        run(world -> {
+            float[][] results = new float[3][];
+            for (int mode = 0; mode < 3; mode++) {
+                GpuParticleEmitter emitter = world.emitter(5000);
+                emitter.setLifetime(10f, 20f);
+                emitter.setParticlesPerSec(200f);
+                emitter.setInitialVelocity(new Vector3f(0f, 1f, 0f));
+                emitter.setVelocityVariation(0.3f);
+                emitter.setGravity(new Vector3f(0f, -0.1f, 0f));
+                emitter.setDrag(0.5f);
+                emitter.setWind(new Vector3f(0.4f, 0f, 0f));
+                emitter.setTurbulence(1f, 0.5f, 0.2f);
+                emitter.addForce(ParticleForce.vortex(new Vector3f(0f, 0f, 0f), Vector3f.UNIT_Y, 0.5f, 5f));
+                emitter.setCustomBound(new BoundingBox(new Vector3f(), 50f, 50f, 50f));
+                emitter.setTrail(0.5f, 8);
+                if (mode == 0) {
+                    for (int i = 0; i < 30 * 60; i++) {
+                        world.frame(1f / 60f);
+                    }
+                } else if (mode == 1) {
+                    emitter.setWarmUp(30f);
+                    world.frame(0f);
+                } else {
+                    world.frame(1f);
+                    emitter.skipTime(29f);
+                    world.frame(0f);
+                }
+                results[mode] = describe(world.read(emitter));
+                assertTrue(world.litPixels() > 100, "trails are there at once");
+                world.frame(0f);
+                assertEquals(results[mode][7], describe(world.read(emitter))[7], 1e-4f, "only once");
+                world.root.detachChild(emitter);
+            }
+            String message = Arrays.deepToString(results);
+            assertEquals(3000f, results[0][0], 150f, message);
+            for (int mode = 1; mode < 3; mode++) {
+                assertEquals(results[0][0], results[mode][0], 100f, "particles " + message);
+                assertEquals(results[0][7], results[mode][7], 0.3f, "age " + message);
+                for (int axis = 1; axis < 4; axis++) {
+                    float spread = results[0][3 + axis];
+                    assertEquals(results[0][axis], results[mode][axis], 0.15f * spread, "mean " + message);
+                    assertEquals(spread, results[mode][3 + axis], 0.1f * spread, "spread " + message);
+                }
+            }
+        });
+    }
+
     @Test
     public void survivesCopyAndSave() throws Exception {
         run(world -> {
@@ -711,6 +787,7 @@ public class TestGpuParticleSimulation {
             emitter.setFlipbook(2, 2, 1f, 0f);
             emitter.setAdditive(0.5f);
             emitter.setTrail(0.4f, 6);
+            emitter.setWarmUp(3f); // changes nothing, because nothing is streamed
             emitter.emitParticles(500);
             world.frame(0.1f);
             world.frame(0.2f); // trails need time to grow
@@ -724,6 +801,7 @@ public class TestGpuParticleSimulation {
                 assertEquals(2f, other.getNormalVelocity());
                 assertEquals(0.4f, other.getTrailSeconds());
                 assertEquals(6, other.getTrailSegments());
+                assertEquals(3f, other.getWarmUp());
                 assertEquals(500, other.getMaxNumParticles());
                 assertEquals(0.5f, other.getAdditiveOverLife().sample(0.3f));
                 world.root.attachChild(other);
