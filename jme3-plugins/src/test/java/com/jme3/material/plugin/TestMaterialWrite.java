@@ -51,6 +51,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class TestMaterialWrite {
@@ -113,6 +114,29 @@ public class TestMaterialWrite {
         assertTrue(mat2.isTransparent());
 
         assertTrue(mat.contentEquals(mat2));
+    }
+
+    @Test
+    public void testWriteCustomBlending() throws Exception {
+        Material mat = new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md");
+        mat.setName("TestMaterial");
+        RenderState state = mat.getAdditionalRenderState();
+        state.setBlendMode(RenderState.BlendMode.Custom);
+        state.setBlendEquation(RenderState.BlendEquation.Max);
+        state.setBlendEquationAlpha(RenderState.BlendEquationAlpha.Min);
+
+        ByteArrayOutputStream file = new ByteArrayOutputStream();
+        new J3MExporter().save(mat, file);
+        AssetInfo info = new AssetInfo(assetManager, new AssetKey<>("test")) {
+            @Override
+            public InputStream openStream() {
+                return new ByteArrayInputStream(file.toByteArray());
+            }
+        };
+        Material loaded = (Material) new J3MLoader().load(info);
+
+        assertEquals(RenderState.BlendEquation.Max, loaded.getAdditionalRenderState().getBlendEquation());
+        assertEquals(RenderState.BlendEquationAlpha.Min, loaded.getAdditionalRenderState().getBlendEquationAlpha());
     }
 
 }

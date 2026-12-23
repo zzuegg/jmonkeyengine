@@ -21,6 +21,8 @@ public class J3MRenderStateOutputCapsule extends J3MOutputCapsule {
         NAME_MAP.put( "depthWrite", "DepthWrite");
         NAME_MAP.put( "depthTest", "DepthTest");
         NAME_MAP.put( "blendMode", "Blend");
+        NAME_MAP.put( "blendEquation", "BlendEquation");
+        NAME_MAP.put( "blendEquationAlpha", "BlendEquationAlpha");
         NAME_MAP.put( "alphaFallOff", "AlphaTestFalloff");
         NAME_MAP.put( "offsetFactor", "PolyOffset");
         NAME_MAP.put( "colorWrite", "ColorWrite");
