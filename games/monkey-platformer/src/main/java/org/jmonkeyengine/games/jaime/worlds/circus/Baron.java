@@ -289,7 +289,7 @@ public final class Baron extends Entity {
     }
 
     private boolean isInShaft(PlayerBody player) {
-        return round == ROUNDS && player.getPosition().distance(shaft) < SHAFT_HALF + 8;
+        return round >= ROUNDS && act != Act.BEATEN && player.getPosition().distance(shaft) < SHAFT_HALF + 8;
     }
 
     private void hurt(Session session) {
@@ -482,6 +482,9 @@ public final class Baron extends Entity {
         return m;
     }
 
+    /** How far from the wall of the shaft he is stopped. */
+    private static final float LINING = .9f;
+
     private final List<Missile> fresh = new ArrayList<>();
 
     private void fly(Session session, PlayerBody player, float dt) {
@@ -551,6 +554,13 @@ public final class Baron extends Entity {
             to = Math.min(to, 2 * (shaft.y + SHAFT_HALF - p.y));
             v.y += (to - v.y) * Math.min(1, 3 * dt) + 32 * dt;
         }
+        // the lining is soft: it takes the speed of whoever flies into it, and pushes back
+        Vector3f out = p.subtract(shaft).setY(0);
+        float over = out.length() - (shaftRadius - LINING);
+        if (over > 0) {
+            out.normalizeLocal();
+            v.addLocal(out.multLocal(-Math.max(0, v.dot(out)) - over * 5));
+        }
     }
 
     private void fall(Session session, PlayerBody player, float dt) {
@@ -606,6 +616,7 @@ public final class Baron extends Entity {
 
     @Override
     public void show(Session session, float alpha, float tpf) {
+        fresh.retainAll(missiles);                             // some hit before anybody saw them
         for (Missile m : fresh) {
             boolean ball = act == Act.FALL || act == Act.REEL;
             Spatial model = ball ? new LevelLoader(session.getAssets()).loadModel("Models/Circus/Ball.gltf") : Hat.model(session.getAssets(), m.big ? 2 : 4);

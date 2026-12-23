@@ -85,6 +85,22 @@ class AirshipCircusTest {
     }
 
     @Test
+    void nobodyLeavesTheEndlessFall() {
+        play("at 0 0 -133; wait .3; trick 1; trick 2");
+        Baron baron = rules.getBaron();
+        while (baron.getAct() != Baron.Act.FALL && run.getSeconds() < 200) {
+            run.play("go 0 -147; wait .2", 3);
+        }
+        assertEquals(Baron.Act.FALL, baron.getAct());
+        for (String corner : List.of("40 -147", "0 -100", "-40 -190")) {
+            run.play("go " + corner, 4);
+            Vector3f p = player.getPosition();
+            assertTrue(p.y > 25, () -> "fell out at " + p);
+            assertTrue(FastMath.sqr(p.x) + FastMath.sqr(p.z + 147) < 49, () -> "outside of the shaft at " + p);
+        }
+    }
+
+    @Test
     void theLevelIsComplete() {
         Set<String> names = new TreeSet<>();
         int mangoes = 0;

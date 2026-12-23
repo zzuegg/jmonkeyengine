@@ -47,5 +47,6 @@ class FestivalTest {
         assertNull(festival.getText());
         assertEquals("3 of 90 lanterns in 3 h 2 min", festival.getResult());
         assertEquals(0, session.getMangoes());
+        assertEquals(10, progress.getWorld("LanternHarbor").getLanternsInWorld(), "the harbor keeps its lanterns");
     }
 }

@@ -164,6 +164,7 @@ public final class Session implements PlayerListener {
         int number = 0;
         for (Level.Marker m : level.getMarkers()) {
             if (!rules.wants(m)) {
+                lanternsInLevel += m.kind().equals("lantern") ? 1 : 0;
                 continue;
             }
             switch (m.kind()) {
