@@ -892,6 +892,10 @@ project.afterEvaluate {
         runtimeProjectDependencyPaths.each { dependencyJarTaskPath ->
             dependsOn(dependencyJarTaskPath)
         }
+        // Projects can also offer other jars, such as those with native libraries.
+        if (runtimeClasspathConfiguration != null) {
+            dependsOn(runtimeClasspathConfiguration)
+        }
 
         doLast {
             metadataFile.parentFile.mkdirs()

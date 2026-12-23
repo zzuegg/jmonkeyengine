@@ -39,6 +39,7 @@ import com.jme3.environment.FastLightProbeFactory;
 import com.jme3.light.LightProbe;
 import com.jme3.light.OrientedBoxProbeArea;
 import com.jme3.material.Material;
+import com.jme3.material.RenderState;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
@@ -143,8 +144,17 @@ class TestLocalReflections {
         app.getRootNode().attachChild(walls);
         app.getRootNode().attachChild(things);
         if (floors) {
-            addFloor(app, -3f, 0.02f);
-            addFloor(app, 3f, 0.02f);
+            // One object in both rooms, which sees a green sky everywhere else.
+            Geometry floor = add(app, things, new Box(6f, 0.01f, 3f), ColorRGBA.White, null, 1f, 0f);
+            floor.setLocalTranslation(0f, 0.01f, 0f);
+            Node sky = new Node("Sky");
+            Geometry globe = add(app, sky, new Sphere(16, 16, 20f), ColorRGBA.Black, ColorRGBA.Green, 0f, 1f);
+            globe.getMaterial().getAdditionalRenderState().setFaceCullMode(RenderState.FaceCullMode.Off);
+            sky.updateGeometricState();
+            LightProbe skyProbe = FastLightProbeFactory.makeProbe(app.getRenderManager(), app.getAssetManager(), 64,
+                    new Vector3f(0f, 1f, 0f), 0.05f, 50f, sky);
+            skyProbe.getArea().setRadius(1000f);
+            app.getRootNode().addLight(skyProbe);
         }
         app.getRootNode().addLight(warm);
         app.getRootNode().addLight(cold);
@@ -245,14 +255,14 @@ class TestLocalReflections {
             pictures.add(frames.get(2));
             frames.get(2).save("local-rooms-" + i, 1f);
         }
-        // Without the color of the floor, compare how much of each color there is.
         double local = getDifference(pictures.get(0), pictures.get(2));
         double object = getDifference(pictures.get(1), pictures.get(2));
         System.out.println("difference to mirrored rooms " + local + ", with probes of objects " + object);
-        assertTrue(local < 0.05, "Differs from the mirrored rooms: " + local);
+        assertTrue(object > 3 * local, "Not better than the probes of the object: " + local + ", " + object);
+        assertTrue(local < 0.02, "Differs from the mirrored rooms: " + local);
     }
 
-    /** Two probes at one place, which split the picture of an object that is in both rooms. */
+    /** A camera that walks from room to room must not see reflections that jump. */
     @Test
     void walkThroughDoor() throws Exception {
         List<Consumer<SimpleApplication>> steps = new ArrayList<>(wait(3));

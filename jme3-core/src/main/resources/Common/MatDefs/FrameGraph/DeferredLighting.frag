@@ -71,6 +71,7 @@ uniform sampler2D m_GBufferEmissive;
     #import "Common/ShaderLib/LocalReflections.glsllib"
     // The surface in the space of the camera.
     vec3 viewPosition;
+    LocalLight localLight;
 #endif
 
 uniform mat3 m_ViewToWorld;
@@ -171,21 +172,27 @@ vec3 computePhong(GBufferSurface surface, vec3 position, vec3 fromCamera, vec3 v
     return color;
 }
 
-/** Returns the light of the probes alone. */
-vec3 getProbeLight(PBRSurface surface) {
-    surface.envLightContribution = vec3(0.0);
-    #ifdef LOCAL_REFLECTIONS
+#ifdef LOCAL_REFLECTIONS
+    /** Finds the light of the rooms, once for everything that needs it. */
+    void findLocalLight(PBRSurface surface) {
         #ifdef PROBE_DIFFUSE_NORMAL
             vec3 diffuseNormal = PROBE_DIFFUSE_NORMAL;
         #else
             vec3 diffuseNormal = surface.normal;
         #endif
-        LocalLight light = LocalReflections_getLight(viewPosition, surface.position, surface.normal,
-                diffuseNormal, surface.viewDir, surface.roughness);
+        localLight = LocalReflections_getLight(viewPosition, surface.position, surface.normal, diffuseNormal,
+                surface.viewDir, surface.roughness);
+    }
+#endif
+
+/** Returns the light of the probes alone. */
+vec3 getProbeLight(PBRSurface surface) {
+    surface.envLightContribution = vec3(0.0);
+    #ifdef LOCAL_REFLECTIONS
         // The same as in renderProbe() of PBR.glsllib.
         float occlusion = clamp(surface.ao.r, 0.0, 1.0);
-        surface.envLightContribution = light.diffuse * surface.diffuseColor * occlusion
-                + light.specular * integrateBRDFApprox(surface.specularColor, surface.roughness, surface.NdotV)
+        surface.envLightContribution = localLight.diffuse * surface.diffuseColor * occlusion
+                + localLight.specular * integrateBRDFApprox(surface.specularColor, surface.roughness, surface.NdotV)
                 * computeSpecularAO(occlusion, surface.roughness, surface.NdotV);
         #ifdef USE_AMBIENT_LIGHT
             surface.envLightContribution *= g_AmbientLightColor.rgb;
@@ -201,14 +208,13 @@ vec3 getProbeLight(PBRSurface surface) {
      * Returns the light that arrives at a white surface from all around.
      *
      * @param specular what the light probes add in reflections
-     * @param probeShare how much of the light of the probes to use where bounced light is known
      */
-    vec3 getIndirectLight(PBRSurface surface, vec3 specular, float probeShare, vec3 fromCamera, vec3 normal) {
+    vec3 getIndirectLight(PBRSurface surface, vec3 specular, vec3 fromCamera, vec3 normal) {
         surface.diffuseColor = vec3(1.0);
         vec3 light = getProbeLight(surface) - specular;
         #ifdef GLOBAL_ILLUMINATION
             vec4 bounced = GlobalIllumination_sampleRelative(fromCamera, normal, surface.viewDir);
-            light = light * (1.0 - bounced.a) * probeShare + bounced.rgb * bounced.a * surface.ao;
+            light = light * (1.0 - bounced.a) + bounced.rgb * bounced.a * surface.ao;
         #endif
         return light;
     }
@@ -326,20 +332,17 @@ void main() {
         PBRLightingUtils_computeDirectLightContribution(light0, light1, light2, surface);
     }
 
+    #ifdef LOCAL_REFLECTIONS
+        findLocalLight(surface);
+    #endif
     #ifdef GLOBAL_ILLUMINATION
         vec4 bounced = GlobalIllumination_sampleRelative(fromCamera, surface.normal, surface.viewDir);
         vec3 bouncedLight = bounced.rgb * bounced.a * surface.diffuseColor * surface.ao;
-        // Light probes only light what the grid does not know, and keep their reflections.
-        surface.diffuseColor *= 1.0 - bounced.a;
-    #endif
-    surface.envLightContribution += getProbeLight(surface);
-    #ifdef GLOBAL_ILLUMINATION
         float probeShare = 1.0;
         #if NB_PROBES >= 1 || defined(LOCAL_REFLECTIONS)
             // Where less light arrives than at the light probe, there is less to reflect too.
             #ifdef LOCAL_REFLECTIONS
-                vec3 probeLight = LocalReflections_getLight(viewPosition, surface.position, surface.normal,
-                        surface.normal, surface.viewDir, 1.0).diffuse;
+                vec3 probeLight = localLight.diffuse;
             #else
                 vec3 probeLight = sphericalHarmonics(surface.normal, g_ShCoeffs);
             #endif
@@ -350,23 +353,31 @@ void main() {
             float share = dot(bounced.rgb, LUMINANCE) / max(dot(probeLight, LUMINANCE), 1e-4);
             probeShare = mix(1.0, clamp(share, 0.0, 1.0), bounced.a);
         #endif
+        // Their diffuse light only comes where the grid knows nothing. The share is for reflections.
+        surface.diffuseColor *= (1.0 - bounced.a) / max(probeShare, 1e-4);
+    #endif
+    surface.envLightContribution = getProbeLight(surface);
+    #ifdef GLOBAL_ILLUMINATION
         surface.envLightContribution = surface.envLightContribution * probeShare + bouncedLight;
     #endif
     vec4 color = vec4(surface.directLightContribution + surface.envLightContribution + data.emission, 1.0);
     #ifdef SUBSURFACE
         outSubsurfaceLight = vec4(0.0);
         if (scatters) {
-            #ifndef GLOBAL_ILLUMINATION
-                const float probeShare = 1.0;
-            #endif
             vec3 specular = getProbeLight(surface);
             subsurfaceLight += (1.0 - transmittance)
-                    * getIndirectLight(surface, specular, probeShare, fromCamera, surface.normal);
+                    * getIndirectLight(surface, specular, fromCamera, surface.normal);
             if (data.translucency > 0.0) {
                 bentNormal = -bentNormal;
+                #ifdef LOCAL_REFLECTIONS
+                    findLocalLight(surface);
+                #endif
                 subsurfaceLight += transmittance
-                        * getIndirectLight(surface, specular, probeShare, fromCamera, -surface.normal);
+                        * getIndirectLight(surface, specular, fromCamera, -surface.normal);
                 bentNormal = -bentNormal;
+                #ifdef LOCAL_REFLECTIONS
+                    findLocalLight(surface);
+                #endif
             }
             outSubsurfaceLight = vec4(max(subsurfaceLight, 0.0), -view.z);
         }

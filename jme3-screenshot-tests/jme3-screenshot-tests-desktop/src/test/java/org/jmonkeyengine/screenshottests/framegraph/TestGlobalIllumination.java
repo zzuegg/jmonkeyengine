@@ -37,15 +37,18 @@ import com.jme3.anim.Armature;
 import com.jme3.anim.Joint;
 import com.jme3.anim.SkinningControl;
 import com.jme3.app.SimpleApplication;
+import com.jme3.asset.AssetManager;
 import com.jme3.bounding.BoundingBox;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.AreaLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.PointLight;
 import com.jme3.material.Material;
+import com.jme3.material.RenderState.BlendMode;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
+import com.jme3.renderer.Caps;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
@@ -53,8 +56,12 @@ import com.jme3.renderer.framegraph.FrameKeys;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
+import com.jme3.renderer.framegraph.technique.ForwardLighting;
+import com.jme3.renderer.framegraph.technique.ForwardPlusLighting;
+import com.jme3.renderer.framegraph.technique.ForwardTransparency;
 import com.jme3.renderer.framegraph.technique.GBufferGeometry;
 import com.jme3.renderer.framegraph.technique.ProbeGlobalIllumination;
+import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
@@ -63,16 +70,21 @@ import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.instancing.InstancedNode;
 import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.CenterQuad;
+import com.jme3.scene.shape.Sphere;
 import com.jme3.system.Timer;
-import com.jme3.texture.FrameBuffer.FrameBufferTarget;
 import com.jme3.texture.FrameBuffer;
+import com.jme3.texture.FrameBuffer.FrameBufferTarget;
 import com.jme3.texture.Image;
+import com.jme3.util.mikktspace.MikktspaceTangentGenerator;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 import java.util.function.Consumer;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * Compares global illumination with path tracing, and checks it for flicker and leaks.
@@ -164,7 +176,7 @@ class TestGlobalIllumination {
         double bias = 0;
         for (int i = 0; i < expected.rgba.length; i++) {
             if (i % 4 < 3) {
-                sum += expected.rgba[i];
+                sum += Math.abs(expected.rgba[i]);
                 error += Math.abs(expected.rgba[i] - actual.rgba[i]);
                 bias += actual.rgba[i] - expected.rgba[i];
             }
@@ -595,6 +607,150 @@ class TestGlobalIllumination {
         assertTrue(reflectedBefore > 0.005 && lightBefore > reflectedBefore, "the light probe has no effect");
         assertTrue(light < lightBefore * 0.02, "the room is not dark: " + light);
         assertTrue(reflected < reflectedBefore * 0.02, "the walls reflect the sky: " + reflected);
+    }
+
+    /**
+     * Objects of all materials, near the camera and with different normals.
+     *
+     * @return the parent of the objects, with their lights
+     */
+    private static Node addForwardObjects(SimpleApplication app, boolean isPhong) {
+        AssetManager assets = app.getAssetManager();
+        Node boxes = (Node) app.getRootNode().getChild("Boxes");
+        Node objects = new Node("Objects");
+        boxes.attachChild(objects);
+        for (int i = 0; i < 6; i++) {
+            Mesh mesh = i < 4 ? new Sphere(32, 48, 0.4f) : new Box(0.4f, 0.4f, 0.4f);
+            Geometry geometry = new Geometry("Object", mesh);
+            ColorRGBA color = new ColorRGBA(0.8f, 0.4f + i * 0.08f, 0.8f - i * 0.1f, 1f);
+            if (isPhong) {
+                Material material = new Material(assets, "Common/MatDefs/Light/Lighting.j3md");
+                material.setBoolean("UseMaterialColors", true);
+                material.setColor("Diffuse", color);
+                material.setColor("Ambient", color);
+                geometry.setMaterial(material);
+            } else {
+                TestDeferredLighting.pbr(assets, geometry, color, i == 1 ? 1f : 0f, 0.3f + i * 0.14f);
+            }
+            if (i % 2 == 1) {
+                MikktspaceTangentGenerator.generate(geometry);
+                geometry.getMaterial().setTexture("NormalMap",
+                        assets.loadTexture("Textures/Terrain/BrickWall/BrickWall_normal.jpg"));
+            }
+            TestDeferredLighting.place(objects, geometry, i * 0.9f - 3f, 0.7f + i % 3 * 0.8f, -0.4f + i % 2 * 0.8f);
+        }
+        TestDeferredLighting.smoothHighlights(boxes, false);
+        return boxes;
+    }
+
+    /** Objects that are not in the G-buffer have to look the same as those that are. */
+    @ParameterizedTest
+    @CsvSource({"false,false,false", "true,false,false", "false,true,false", "true,true,false", "false,false,true",
+        "true,false,true"})
+    void lightsForwardObjects(boolean slang, boolean isPhong, boolean hasLightProbe) throws Exception {
+        AreaLight panel = new AreaLight(AreaLight.Shape.Rectangle, 1.5f, 1f, new Vector3f(-3.9f, 2f, 2f),
+                new ColorRGBA(2f, 3f, 4f, 1f));
+        panel.setDirection(Vector3f.UNIT_X, Vector3f.UNIT_Y);
+        PathTracedBoxes scene = createRoom().panel(panel)
+                .lamp(new PointLight(new Vector3f(3f, 2f, -2f), new ColorRGBA(4f, 3f, 2f, 1f), 8f));
+        List<Consumer<SimpleApplication>> views = List.of(
+                app -> {
+                    graph.setTechnique(RenderSlots.GEOMETRY, new GBufferGeometry());
+                    graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
+                },
+                app -> {
+                    graph.setTechnique(RenderSlots.GEOMETRY, null);
+                    graph.setTechnique(RenderSlots.LIGHTING, new ForwardPlusLighting());
+                },
+                app -> graph.setTechnique(RenderSlots.LIGHTING, new ForwardLighting()));
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>(views);
+        steps.add(app -> {
+            graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, illumination);
+            graph.setTechnique(RenderSlots.TRANSPARENCY, new ForwardTransparency());
+        });
+        for (int i = 0; i < SETTLE; i++) {
+            steps.add(app -> { });
+        }
+        steps.addAll(views);
+        // Fully opaque, so nothing may change. Their light on the walls would, because it only comes
+        // from opaque objects, so the probes keep what they have seen.
+        steps.add(app -> {
+            illumination.setDrawCallsPerFrame(1);
+            ((Node) app.getRootNode().getChild("Objects")).getChildren().forEach(child -> {
+                child.setQueueBucket(Bucket.Transparent);
+                ((Geometry) child).getMaterial().getAdditionalRenderState().setBlendMode(BlendMode.Alpha);
+            });
+        });
+        List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            if (slang) {
+                Assumptions.assumeTrue(app.getRenderer().getCaps().contains(Caps.Slang));
+            } else {
+                app.getRenderer().getCaps().remove(Caps.Slang);
+            }
+            setUp(app, scene, new Vector3f(1.5f, 1.9f, 3.7f), new Vector3f(-0.6f, 1.5f, -2f));
+            addForwardObjects(app, isPhong);
+            if (hasLightProbe) {
+                Node probe = (Node) app.getAssetManager().loadModel("Scenes/defaultProbe.j3o");
+                app.getRootNode().addLight(probe.getLocalLightList().get(0));
+            }
+        }, steps);
+
+        String name = (slang ? "slang" : "glsl") + (isPhong ? "-phong" : "-pbr") + (hasLightProbe ? "-probe" : "");
+        int first = steps.size() - 4;
+        HdrRenderer.Frame expected = subtract(frames.get(first), frames.get(0));
+        expected.save("gi-forward-" + name + "-deferred", 1.5f);
+        String[] kinds = {"clustered", "forward", "transparent"};
+        StringBuilder problems = new StringBuilder();
+        for (int i = 0; i < kinds.length; i++) {
+            HdrRenderer.Frame before = frames.get(Math.min(i + 1, 2));
+            HdrRenderer.Frame actual = subtract(frames.get(first + 1 + i), before);
+            actual.save("gi-forward-" + name + "-" + kinds[i], 1.5f);
+            double error = compare(name + " " + kinds[i], expected, actual);
+            if (!(error < 0.02)) {
+                problems.append(kinds[i]).append(" differs from deferred lighting by ").append(error).append('\n');
+            }
+        }
+        assertTrue(problems.length() == 0, problems.toString());
+    }
+
+    /** Leaves let the light from behind them through. Only the Slang version of the material can. */
+    @Test
+    void bouncedLightShinesThroughLeaves() throws Exception {
+        PathTracedBoxes scene = new PathTracedBoxes().add(-6, -0.5, -6, 6, 0, 6, WHITE).add(-6, 0, -3, 6, 5, -2, RED)
+                .sun(new DirectionalLight(new Vector3f(0f, -0.7f, -0.7f), new ColorRGBA(9f, 9f, 9f, 1f)));
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (float transmission : new float[]{0f, 1f}) {
+            steps.add(app -> {
+                graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, null);
+                ((Geometry) app.getRootNode().getChild("Leaf")).getMaterial()
+                        .setFloat("DiffuseTransmission", transmission);
+            });
+            steps.add(app -> graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, illumination));
+            for (int i = 0; i < SETTLE; i++) {
+                steps.add(app -> { });
+            }
+        }
+        List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            Assumptions.assumeTrue(app.getRenderer().getCaps().contains(Caps.Slang));
+            setUp(app, scene, new Vector3f(0f, 1.5f, 3f), new Vector3f(0f, 1.5f, 0f));
+            graph.setTechnique(RenderSlots.GEOMETRY, null);
+            graph.setTechnique(RenderSlots.LIGHTING, new ForwardPlusLighting());
+            // The red wall is behind the leaf.
+            Geometry leaf = TestDeferredLighting.pbr(app.getAssetManager(),
+                    new Geometry("Leaf", new CenterQuad(1f, 1f)), ColorRGBA.White, 0f, 1f);
+            leaf.getMaterial().setColor("DiffuseTransmissionColor", ColorRGBA.White);
+            leaf.setLocalTranslation(0f, 1.5f, 0f);
+            ((Node) app.getRootNode().getChild("Boxes")).attachChild(leaf);
+        }, steps);
+        int center = (HEIGHT / 2 * WIDTH + WIDTH / 2) * 4;
+        double[] redness = new double[2];
+        for (int i = 0; i < 2; i++) {
+            HdrRenderer.Frame bounced = subtract(frames.get((SETTLE + 2) * (i + 1) - 1), frames.get((SETTLE + 2) * i));
+            bounced.save("gi-leaf-" + i, 1f);
+            redness[i] = bounced.rgba[center] / bounced.rgba[center + 1];
+            System.out.printf("leaf: red %.3f, green %.3f%n", bounced.rgba[center], bounced.rgba[center + 1]);
+        }
+        assertTrue(redness[1] > redness[0] * 1.5, "no light from behind: " + redness[0] + ", " + redness[1]);
     }
 
     private static double getBrightness(HdrRenderer.Frame frame) {
