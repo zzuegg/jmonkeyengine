@@ -36,7 +36,6 @@ import com.jme3.math.Vector4f;
 import com.jme3.renderer.RenderManager;
 import com.jme3.scene.Geometry;
 import com.jme3.shader.VarType;
-import com.jme3.util.SafeArrayList;
 import java.util.Objects;
 import java.util.function.Predicate;
 
@@ -69,10 +68,6 @@ public final class IlluminationGrid {
     public static final int MAX_LEVELS = 6;
     /** The length of the array for {@value #DATA_PARAM}. GlobalIllumination.glsllib describes it. */
     public static final int DATA_LENGTH = 4 + 2 * MAX_LEVELS;
-
-    /** The textures of the grid and those of ClusteredLights. */
-    private static final String[] TEXTURE_PARAMS = {LIGHT_PARAM, DISTANCE_PARAM, "ClusterLights", "ClusterIndices",
-        "AreaLightTable"};
 
     private final FrameTexture light;
     private final FrameTexture distance;
@@ -146,13 +141,12 @@ public final class IlluminationGrid {
         }
         Predicate<Geometry> previous = manager.getRenderFilter();
         manager.setRenderFilter(geometry -> {
+            // Otherwise the filters before this one count the textures of the last object.
+            setEnabled(false);
             if (previous != null && !previous.test(geometry)) {
                 return false;
             }
-            boolean enabled = isSupported(geometry, manager);
-            for (MatParamOverride override : overrides) {
-                override.setEnabled(enabled);
-            }
+            setEnabled(isSupported(geometry, manager));
             return true;
         });
         try {
@@ -175,18 +169,14 @@ public final class IlluminationGrid {
         return pass.read(light).read(distance);
     }
 
+    private void setEnabled(boolean enabled) {
+        for (MatParamOverride override : overrides) {
+            override.setEnabled(enabled);
+        }
+    }
+
     private static boolean isSupported(Geometry geometry, RenderManager manager) {
-        if (geometry.getMaterial().getMaterialDef().getMaterialParam(LIGHT_PARAM) == null) {
-            return false;
-        }
-        // ClusteredLights decides after this whether its textures still fit. Without a place for
-        // them, the result would depend on the object that was drawn before.
-        SafeArrayList<MatParamOverride> forced = manager.getForcedMatParams();
-        for (int i = 0; i < forced.size(); i++) {
-            if (forced.get(i).getName().equals(TEXTURE_PARAMS[2])) {
-                return TextureUnits.fit(geometry, manager, TEXTURE_PARAMS);
-            }
-        }
-        return TextureUnits.fit(geometry, manager, LIGHT_PARAM, DISTANCE_PARAM);
+        return geometry.getMaterial().getMaterialDef().getMaterialParam(LIGHT_PARAM) != null
+                && TextureUnits.fitWithLights(geometry, manager, LIGHT_PARAM, DISTANCE_PARAM);
     }
 }
