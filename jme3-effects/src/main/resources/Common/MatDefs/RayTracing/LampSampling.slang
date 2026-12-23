@@ -9,6 +9,7 @@
 module LampSampling;
 
 import Common.ShaderLib.AreaLights;
+import Common.ShaderLib.BlinnPhong;
 import Common.ShaderLib.GBuffer;
 import Common.ShaderLib.Lights;
 import Common.ShaderLib.PBR;
@@ -25,24 +26,13 @@ uniform float m_LampRadius;
 /** A pixel with everything that decides how much light it reflects. */
 public struct LitSurface {
     public Surface surface;
-    /** How much a surface point weighs the diffuse light for choosing lamps. */
+    /** How much the diffuse light counts for choosing lamps, next to the reflections. */
     public float diffuse;
     public float3 f0;
     public float roughness;
     public float normalDotView;
-}
-
-/** The light of one or more lamps without shadows. */
-public struct LampLight {
-    /** For a white surface. */
-    public float3 diffuse;
-    /** The brightness of the reflection. */
-    public float specular;
-
-    /** Returns the brightness that lamps are chosen by. */
-    public float getWeight(LitSurface surface) {
-        return dot(diffuse, 1.0 / 3.0) * surface.diffuse + specular;
-    }
+    /** Whether it has the light model of Lighting.j3md. */
+    public bool isPhong;
 }
 
 /** A point of a lamp. */
@@ -57,8 +47,8 @@ public struct Reservoir {
     public LampPoint point;
     /**
      * Which part of the light of all lamps arrives, judging by the choices so far. Divided by the
-     * part that this lamp has in the light, it gives the weight of the lamp. That way the number
-     * still fits after lamps have moved. 0 if this lamp is not visible.
+     * chance of this lamp, it gives the weight of the lamp. That way the number still fits after
+     * lamps have moved. 0 if this lamp is not visible.
      */
     public float visible;
     /** How many choices this one stands for. */
@@ -81,26 +71,39 @@ public Reservoir unpackReservoir(float4 data) {
     return result;
 }
 
-float divide(float light, float total, float replacement) {
-    return total > 1e-6 ? light / total : replacement;
+/**
+ * Returns how much each part of the light counts when lamps are chosen. The sum is 1.
+ *
+ * @param total the light of all lamps, see getLampLight()
+ */
+public float4 getImportance(float4 total, LitSurface lit) {
+    float shine = total.a / max(dot(total.rgb, 1.0 / 3.0) * lit.diffuse + total.a, 1e-20);
+    // Each part gets some choices, because weak ones can be all that is left in a shadow.
+    shine = clamp(shine, 0.1, 0.7);
+    float4 result = select(total > 0.0, float4(float3((1.0 - shine) / 3.0), shine), 0.0);
+    return result / max(dot(result, 1.0), 1e-20);
+}
+
+/** Returns which part of the light of all lamps these are, for each color and for reflections. */
+public float4 getParts(float4 light, float4 total) {
+    return select(total > 0.0, light / max(total, 1e-30), 0.0);
 }
 
 /**
- * Returns the part of the light of all lamps that arrives, if one visible lamp stands for all
- * of them: the colors for diffuse light, and alpha for reflections.
- *
- * @param weight how many times the light of this lamp counts
+ * Returns how likely a lamp is chosen. The sum for all lamps is 1. Since each color counts on
+ * its own, a weak lamp still gets its share if it is the only one with its color.
  */
-public float4 getVisibility(LampLight light, float weight, LampLight total, LitSurface lit) {
-    // The most that one ray can say. The average is between 0 and 1.
-    const float LIMIT = 8.0;
-    float gray = light.getWeight(lit) * weight / max(total.getWeight(lit), 1e-6);
-    float4 result;
-    result.r = divide(light.diffuse.r * weight, total.diffuse.r, gray);
-    result.g = divide(light.diffuse.g * weight, total.diffuse.g, gray);
-    result.b = divide(light.diffuse.b * weight, total.diffuse.b, gray);
-    result.a = divide(light.specular * weight, total.specular, gray);
-    return min(result, LIMIT);
+public float getChance(float4 light, float4 total, LitSurface lit) {
+    return dot(getParts(light, total), getImportance(total, lit));
+}
+
+/** Stores light in half floats, which can't hold the highlights of polished metal. */
+public float4 packLight(float4 light) {
+    return min(sqrt(light), 65000.0);
+}
+
+public float4 unpackLight(float4 light) {
+    return light * light;
 }
 
 public LitSurface getLitSurface(int2 pixel) {
@@ -120,7 +123,8 @@ public LitSurface getLitSurface(int2 pixel) {
     float metallic = getMetallic(material);
     float shadingModel = fmod(round(material.w * 255.0), 16.0);
     result.roughness = clamp(material.g, 0.01, 1.0);
-    if (shadingModel == GBUFFER_MODEL_PHONG) {
+    result.isPhong = shadingModel == GBUFFER_MODEL_PHONG;
+    if (result.isPhong) {
         metallic = 0.0;
         result.f0 = m_GBufferEmissive.Load(int3(pixel, 0)).rgb;
     } else {
@@ -137,40 +141,61 @@ public LightRange findLamps(Surface surface) {
     return findLights(surface.position);
 }
 
-/** Computes the light of a lamp as if nothing was in its way. */
-public LampLight getLampLight(int lamp, LitSurface lit) {
-    LampLight result = {};
+/**
+ * Computes the light of a lamp as if nothing was in its way, the same way as
+ * DeferredLighting.frag does.
+ *
+ * @return the diffuse light on a white surface, and in alpha the brightness of the reflection
+ */
+public float4 getLampLight(int lamp, LitSurface lit) {
     if (lamp < 0) {
-        return result;
+        return 0.0;
     }
+    float4 result = computeLampLight(lamp, lit);
+    // Without this, one broken lamp would make all others dark.
+    return all(isfinite(result)) ? max(result, 0.0) : 0.0;
+}
+
+float4 computeLampLight(int lamp, LitSurface lit) {
     Surface surface = lit.surface;
 #ifdef AREA_LIGHTS
     AreaLight area;
     if (readAreaLight(lamp, area)) {
         AreaView view = AreaView(area, surface.position);
-        if (any(view.color > 0.0)) {
-            float2 share;
-            float reflection = view.getReflection(surface.shadingNormal, surface.view, lit.roughness, share);
-            result.diffuse = view.color * view.getDiffuse(surface.shadingNormal);
-            result.specular = dot(view.color * (lit.f0 * share.x + share.y), 1.0 / 3.0) * reflection;
+        if (!any(view.color > 0.0)) {
+            return 0.0;
         }
-        return result;
+        float2 share;
+        float reflection = view.getReflection(surface.shadingNormal, surface.view, lit.roughness, share);
+        float3 reflected = lit.f0 * share.x + (lit.isPhong ? 0.0 : share.y);
+        return float4(view.color * (1.0 - reflected) * view.getDiffuse(surface.shadingNormal),
+                dot(view.color * reflected, 1.0 / 3.0) * reflection);
     }
 #endif
     LightData data = readClusterLight(lamp);
     // Not the sun, and none of the lights that have other shadows, which are those above 10.
     if (data.colorAndType.w < 0.5 || data.colorAndType.w > 2.5) {
-        return result;
+        return 0.0;
+    }
+    if (lit.isPhong) {
+        float4 direction = getLightDirection(data.colorAndType.w, data.position, surface.position);
+        float falloff = direction.w * (data.colorAndType.w > 1.5 ? getSpotFalloff(data.spot, direction.xyz) : 1.0);
+        if (falloff <= 0.0) {
+            return 0.0;
+        }
+        float alpha = lit.roughness * lit.roughness;
+        float shininess = max(2.0 / max(alpha * alpha, 1e-6) - 2.0, 1.0001);
+        float2 light = getBlinnPhong(surface.shadingNormal, surface.view, direction.xyz, shininess) * falloff;
+        return float4(data.colorAndType.rgb * light.x, dot(data.colorAndType.rgb * lit.f0, 1.0 / 3.0) * light.y);
     }
     LightSample light = sampleLight(data, surface.position);
     if (light.attenuation <= 0.0 || dot(light.direction, surface.shadingNormal) <= 0.0) {
-        return result;
+        return 0.0;
     }
     Reflection reflection = reflectLight(surface.shadingNormal, light.direction, surface.view, lit.normalDotView,
             lit.f0, lit.roughness * lit.roughness);
-    result.diffuse = light.color * light.attenuation * reflection.diffuse;
-    result.specular = dot(light.color * reflection.specular, 1.0 / 3.0) * light.attenuation;
-    return result;
+    return float4(light.color * light.attenuation * reflection.diffuse,
+            dot(light.color * reflection.specular, 1.0 / 3.0) * light.attenuation);
 }
 
 /**

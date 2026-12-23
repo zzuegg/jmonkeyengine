@@ -290,6 +290,31 @@ class TestRayTracedLampShadows {
         settle(10, app -> move(app, 0f, 0f, 0f));
     }
 
+    /** Lamps that burn like fires change in every frame, but each only a little. */
+    @Test
+    void flamesHaveLittleNoise() throws Exception {
+        setUpLamps(true);
+        settle(10, app -> { });
+        List<ColorRGBA> colors = new ArrayList<>();
+        lamps.forEach(lamp -> colors.add(lamp.getColor().clone()));
+        Random random = new Random(5);
+        for (int i = 0; i < 30; i++) {
+            steps.add(app -> {
+                for (int j = 0; j < lamps.size(); j++) {
+                    lamps.get(j).setColor(colors.get(j).mult(0.8f + 0.2f * random.nextFloat()));
+                }
+            });
+        }
+        keep("burning");
+        settle(SETTLED, app -> { });
+        keep("settled");
+        run();
+        pictures.get("burning").save("rt-lamps-flames", 1f);
+        double error = compare(pictures.get("burning"), pictures.get("settled"));
+        System.out.printf("measure flames: %.4f%n", error);
+        assertTrue(error < 0.03, "Noise: " + error);
+    }
+
     private void setUpLamps(boolean rooms) {
         this.rooms = rooms;
         addLamps(rooms ? 24 : 16, rooms ? 6f : 3f);
@@ -501,5 +526,176 @@ class TestRayTracedLampShadows {
         assertTrue(darkest < 0.5, "The test shows no shadow: " + values);
         assertTrue(error < 0.02, "Wrong shadow: " + values);
         assertTrue(worst < 0.12, "Wrong shadow: " + values);
+    }
+
+    /** What a small scene with few lamps is about. */
+    enum Stage {
+        /** Lighting.j3md has its own falloff, and a near lamp is blocked. */
+        OldMaterial,
+        /** Nothing is in the way of lamps that share no color. */
+        StrongColors,
+        /** The only blue lamp is much weaker than the others. */
+        WeakColor,
+        /** The highlight of a close lamp on polished metal is brighter than half floats can store. */
+        PolishedMetal
+    }
+
+    /** A floor with something on it, seen from above. */
+    private void setUpStage(SimpleApplication app, Material floor) {
+        app.getCamera().setLocation(new Vector3f(0f, 5f, 5f));
+        app.getCamera().lookAt(new Vector3f(0f, 0f, 0f), Vector3f.UNIT_Y);
+        Geometry ground = add(app, new Box(5f, 0.1f, 4f), new ColorRGBA(0.6f, 0.6f, 0.6f, 1f), 0f, 0.6f, 0f, -0.1f, 0f);
+        if (floor != null) {
+            ground.setMaterial(floor);
+        }
+        for (Light lamp : lamps) {
+            app.getRootNode().addLight(lamp);
+        }
+        setUpGraph(app);
+    }
+
+    /** Returns the largest difference of a color, as a part of its brightness. */
+    private static double compareColors(Frame a, Frame b) {
+        double worst = 0;
+        for (int channel = 0; channel < 3; channel++) {
+            double difference = 0;
+            double sum = 0;
+            for (int i = channel; i < a.rgba.length; i += 4) {
+                assertTrue(Float.isFinite(a.rgba[i]), "Not a number at " + i / 4);
+                // Highlights can be brighter than everything else together.
+                difference += Math.abs(Math.min(a.rgba[i], 4f) - Math.min(b.rgba[i], 4f));
+                sum += Math.min(b.rgba[i], 4f);
+            }
+            worst = Math.max(worst, sum > 0 ? difference / sum : 0);
+        }
+        return worst;
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void smallScenesLookLikeSingleLamps(Stage stage) throws Exception {
+        shadows.setLampRadius(0.05f);
+        switch (stage) {
+            case OldMaterial:
+                lamps.add(new PointLight(new Vector3f(-1.5f, 1f, 0f), ColorRGBA.White.mult(1.5f), 12f));
+                lamps.add(new PointLight(new Vector3f(3f, 4f, 0f), ColorRGBA.White.mult(1.5f), 12f));
+                lamps.add(new SpotLight(new Vector3f(3f, 3f, 2f), new Vector3f(-1f, -1f, -0.5f).normalizeLocal(), 12f,
+                        ColorRGBA.White, 0.3f, 0.9f));
+                break;
+            case StrongColors:
+                lamps.add(new PointLight(new Vector3f(-1.5f, 3f, 0f), new ColorRGBA(6f, 0f, 0f, 1f), 20f));
+                lamps.add(new PointLight(new Vector3f(1.5f, 3f, 0f), new ColorRGBA(0f, 6f, 0f, 1f), 20f));
+                lamps.add(new PointLight(new Vector3f(0f, 3f, -1.5f), new ColorRGBA(0f, 0f, 6f, 1f), 20f));
+                break;
+            case WeakColor:
+                lamps.add(new PointLight(new Vector3f(-1.5f, 3f, 0f), new ColorRGBA(8f, 8f, 0f, 1f), 20f));
+                lamps.add(new PointLight(new Vector3f(1.5f, 3f, 0f), new ColorRGBA(0f, 0f, 0.3f, 1f), 20f));
+                break;
+            default:
+                lamps.add(new PointLight(new Vector3f(0f, 0.3f, 0f), ColorRGBA.White.mult(20f), 20f));
+                lamps.add(new PointLight(new Vector3f(1.5f, 3f, -1f), ColorRGBA.White.mult(3f), 20f));
+        }
+        settle(SETTLED, app -> { });
+        keep("before");
+        settle(1, app -> { });
+        keep("still");
+        addReference("reference");
+        run(app -> {
+            Material floor = null;
+            if (stage == Stage.OldMaterial) {
+                floor = new Material(app.getAssetManager(), "Common/MatDefs/Light/Lighting.j3md");
+                floor.setBoolean("UseMaterialColors", true);
+                floor.setColor("Diffuse", ColorRGBA.Gray);
+                floor.setColor("Specular", ColorRGBA.Gray);
+                floor.setFloat("Shininess", 30f);
+                add(app, new Box(0.5f, 0.05f, 0.5f), ColorRGBA.Gray, 0f, 0.7f, -1.5f, 0.7f, 0f);
+            } else if (stage == Stage.PolishedMetal) {
+                floor = new Material(app.getAssetManager(), "Common/MatDefs/Light/PBRLighting.j3md");
+                floor.setFloat("Metallic", 1f);
+                floor.setFloat("Roughness", 0.01f);
+                floor.setColor("BaseColor", ColorRGBA.White);
+            }
+            setUpStage(app, floor);
+        });
+        String name = "rt-lamps-stage-" + stage.name().toLowerCase(Locale.ROOT);
+        Frame reference = pictures.get("reference");
+        reference.save(name + "-reference", 1f);
+        pictures.get("still").save(name, 1f);
+        saveDifference(pictures.get("still"), reference, name + "-difference");
+        double error = compareColors(pictures.get("still"), reference);
+        double flicker = compareColors(pictures.get("still"), pictures.get("before"));
+        String values = String.format("%s: error %.4f, flicker %.4f", name, error, flicker);
+        System.out.println("measure " + values);
+        assertTrue(error < 0.035, "Not like the lamps alone: " + values);
+        assertTrue(flicker < 0.012, "Noise in a still picture: " + values);
+    }
+
+    /** How a lamp behind a wall changes without moving. */
+    enum Change { On, Off, Range, Angle }
+
+    /** The light must neither shine through the wall at first, nor stay dark where others shine. */
+    @ParameterizedTest
+    @EnumSource
+    void changedLampStaysBehindWall(Change change) throws Exception {
+        shadows.setLampRadius(0.05f);
+        ColorRGBA bright = ColorRGBA.White.mult(30f);
+        Vector3f place = new Vector3f(-2.5f, 1.5f, 0f);
+        Light changing = change == Change.Angle
+                ? new SpotLight(place, new Vector3f(1f, -1f, 0f).normalizeLocal(), 20f, bright, 0.05f, 0.1f)
+                : new PointLight(place, change == Change.On ? ColorRGBA.Black : bright, change == Change.Range ? 1.6f : 20f);
+        lamps.add(changing);
+        lamps.add(new PointLight(new Vector3f(2.5f, 3f, 0f), ColorRGBA.White.mult(3f), 20f));
+        settle(SETTLED, app -> { });
+        steps.add(app -> {
+            switch (change) {
+                case On:
+                    changing.setColor(bright);
+                    break;
+                case Off:
+                    changing.setColor(ColorRGBA.Black);
+                    break;
+                case Range:
+                    ((PointLight) changing).setRadius(20f);
+                    break;
+                default:
+                    ((SpotLight) changing).setSpotOuterAngle(1.4f);
+                    ((SpotLight) changing).setSpotInnerAngle(1.2f);
+            }
+        });
+        keep("1");
+        steps.add(app -> { });
+        keep("2");
+        settle(3, app -> { });
+        keep("5");
+        settle(SETTLED, app -> { });
+        keep("settled");
+        run(app -> {
+            add(app, new Box(0.1f, 2f, 5f), ColorRGBA.Gray, 0f, 0.7f, -1.5f, 2f, 0f);
+            setUpStage(app, null);
+        });
+        Frame settled = pictures.get("settled");
+        double[] errors = new double[3];
+        String[] frames = {"1", "2", "5"};
+        for (int i = 0; i < frames.length; i++) {
+            Frame frame = pictures.get(frames[i]);
+            frame.save("rt-lamps-" + change + "-" + frames[i], 1f);
+            // Only the side that the lamp does not reach.
+            for (int y = 0; y < HEIGHT; y++) {
+                for (int x = 0; x < WIDTH; x++) {
+                    if (x < WIDTH * 0.45) {
+                        for (int c = 0; c < 3; c++) {
+                            frame.rgba[(y * WIDTH + x) * 4 + c] = 0f;
+                            settled.rgba[(y * WIDTH + x) * 4 + c] = 0f;
+                        }
+                    }
+                }
+            }
+            errors[i] = compare(frame, settled);
+        }
+        settled.save("rt-lamps-" + change + "-settled", 1f);
+        String values = String.format("%s: error in frame 1 %.4f, 2 %.4f, 5 %.4f", change, errors[0], errors[1], errors[2]);
+        System.out.println("measure change " + values);
+        assertTrue(errors[0] < 0.06, "The lamp shines through the wall: " + values);
+        assertTrue(errors[2] < 0.025, "The lamp shines through the wall: " + values);
     }
 }

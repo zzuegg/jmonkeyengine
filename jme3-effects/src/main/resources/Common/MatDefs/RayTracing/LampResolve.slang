@@ -25,6 +25,14 @@ static const float RADIUS = 16.0;
  */
 static const float FRESH_PART = 0.5;
 
+/** Only rounding errors get this far. */
+static const float LIMIT = 16.0;
+
+/** Returns how likely another pixel chooses a lamp. */
+float getChance(int lamp, LitSurface other, int2 pixel) {
+    return getChance(getLampLight(lamp, other), unpackLight(m_Light.Load(int3(pixel, 0))), other);
+}
+
 [shader("fragment")]
 float4 resolveFragment(FullscreenVaryings input) : SV_Target0 {
     int2 pixel = int2(input.position.xy);
@@ -35,12 +43,8 @@ float4 resolveFragment(FullscreenVaryings input) : SV_Target0 {
     uint width;
     uint height;
     m_Surfaces.GetDimensions(width, height);
-    LampLight total;
-    float4 all = m_Light.Load(int3(pixel, 0));
-    total.diffuse = all.rgb;
-    total.specular = all.a;
-    float totalWeight = total.getWeight(lit);
-    if (totalWeight <= 0.0) {
+    float4 total = unpackLight(m_Light.Load(int3(pixel, 0)));
+    if (!any(total > 0.0)) {
         return 1.0; // no lamp reaches this place
     }
 
@@ -48,10 +52,10 @@ float4 resolveFragment(FullscreenVaryings input) : SV_Target0 {
 
     Reservoir own = unpackReservoir(m_Reservoirs.Load(int3(pixel, 0)));
     LampPoint chosen = own.point;
-    LampLight light = getLampLight(chosen.lamp, lit);
-    float weight = own.visible > 0.0 ? light.getWeight(lit) : 0.0;
+    float4 light = getLampLight(chosen.lamp, lit);
+    float weight = own.visible > 0.0 ? getChance(light, total, lit) : 0.0;
 
-    float sum = own.visible * totalWeight * own.count;
+    float sum = own.visible * own.count;
     int source = -1;
     float2 random = blueNoise(m_BlueNoise, pixel, m_Frame, 3);
     float choice = random.y;
@@ -77,17 +81,15 @@ float4 resolveFragment(FullscreenVaryings input) : SV_Target0 {
         if (reservoir.visible <= 0.0) {
             continue;
         }
-        LampLight otherLight = getLampLight(reservoir.point.lamp, lit);
-        float otherWeight = otherLight.getWeight(lit);
+        float4 otherLight = getLampLight(reservoir.point.lamp, lit);
+        float otherWeight = getChance(otherLight, total, lit);
         // How often the neighbor chooses this lamp, compared with this pixel.
         LitSurface other = getLitSurface(q);
-        float weightThere = getLampLight(reservoir.point.lamp, other).getWeight(other);
+        float weightThere = getChance(reservoir.point.lamp, other, q);
         if (weightThere <= 0.0) {
             continue;
         }
-        float4 lightThere = m_Light.Load(int3(q, 0));
-        LampLight totalThere = {lightThere.rgb, lightThere.a};
-        float share = otherWeight * reservoir.visible * totalThere.getWeight(other) / weightThere * reservoir.count;
+        float share = otherWeight * reservoir.visible / weightThere * reservoir.count;
         sum += share;
         float part = sum > 0.0 ? share / sum : 0.0;
         if (choice < part) {
@@ -110,7 +112,7 @@ float4 resolveFragment(FullscreenVaryings input) : SV_Target0 {
     for (int i = 0; i < NEIGHBORS; i++) {
         if (counts[i] > 0.0) {
             LitSurface other = getLitSurface(places[i]);
-            float otherWeight = getLampLight(chosen.lamp, other).getWeight(other);
+            float otherWeight = getChance(chosen.lamp, other, places[i]);
             if (i == source) {
                 sourceWeight = otherWeight;
             } else if (otherWeight > 0.0 && !isVisible(chosen, other.surface)) {
@@ -120,5 +122,7 @@ float4 resolveFragment(FullscreenVaryings input) : SV_Target0 {
         }
     }
     float times = sum * sourceWeight / (weight * chance);
-    return rest + getVisibility(light, times, total, lit) * (1.0 - FRESH_PART);
+    // What one lamp says about all of them. The average is between 0 and 1, but a lamp with a
+    // strong color has to stand for others too, so the numbers of its colors are higher.
+    return rest + min(getParts(light, total) * times, LIMIT) * (1.0 - FRESH_PART);
 }

@@ -33,7 +33,7 @@ MaterialDef Ray Traced Lamp Shadows {
         Texture2D PreviousSurface
         Texture2D PreviousReservoirs
         ShaderStorageBufferObject LampChanges
-        ShaderStorageBufferObject MovedLamps
+        ShaderStorageBufferObject ChangedLamps
         Boolean HistoryValid
         Vector3 PreviousLocation
         Vector3 PreviousForward

@@ -42,6 +42,7 @@ import com.jme3.light.LightList;
 import com.jme3.light.PointLight;
 import com.jme3.light.SpotLight;
 import com.jme3.material.Material;
+import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
 import com.jme3.raytracing.RayTracingWorld;
 import com.jme3.renderer.Camera;
@@ -62,6 +63,7 @@ import com.jme3.renderer.framegraph.technique.MotionVectors;
 import com.jme3.shader.bufferobject.BufferObject;
 import com.jme3.texture.Image.Format;
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -104,38 +106,66 @@ public class RayTracedLampShadows extends RayTracedTechnique {
         /** Its position in the list for the shader. */
         int place;
         boolean exists;
-        private final Vector3f[] shape = {new Vector3f(), new Vector3f(), new Vector3f()};
-        private final Vector3f[] newShape = {new Vector3f(), new Vector3f(), new Vector3f()};
+        private final ColorRGBA color = new ColorRGBA();
+        /** What decides where its light goes. */
+        private final float[] shape = new float[11];
+        private final float[] newShape = new float[11];
 
-        /** Remembers where the light is, and returns true if it was somewhere else before. */
-        boolean move(Light light) {
+        /**
+         * Remembers the light.
+         *
+         * @return how much it has changed, from 0 to 1. Everything but the color counts as 1.
+         */
+        float update(Light light) {
+            Arrays.fill(newShape, 0f);
             if (light instanceof PointLight) {
-                newShape[0].set(((PointLight) light).getPosition());
+                PointLight point = (PointLight) light;
+                put(point.getPosition(), 0);
+                newShape[9] = point.getRadius();
             } else if (light instanceof SpotLight) {
-                newShape[0].set(((SpotLight) light).getPosition());
-                newShape[1].set(((SpotLight) light).getDirection());
+                SpotLight spot = (SpotLight) light;
+                put(spot.getPosition(), 0);
+                put(spot.getDirection(), 3);
+                newShape[9] = spot.getSpotRange();
+                newShape[10] = spot.getPackedAngleCos();
             } else if (light instanceof AreaLight) {
-                newShape[0].set(((AreaLight) light).getPosition());
-                ((AreaLight) light).getHalfWidth(newShape[1]);
-                ((AreaLight) light).getHalfHeight(newShape[2]);
+                AreaLight area = (AreaLight) light;
+                put(area.getPosition(), 0);
+                put(area.getHalfWidth(new Vector3f()), 3);
+                put(area.getHalfHeight(new Vector3f()), 6);
+                newShape[9] = area.getRange();
+                newShape[10] = area.getShape().ordinal() * 2f + (area.isTwoSided() ? 1f : 0f);
             }
-            boolean moved = false;
-            for (int i = 0; i < shape.length; i++) {
-                moved |= !shape[i].equals(newShape[i]);
-                shape[i].set(newShape[i]);
+            ColorRGBA newColor = light.getColor();
+            float change = Math.max(getChange(color.r, newColor.r),
+                    Math.max(getChange(color.g, newColor.g), getChange(color.b, newColor.b)));
+            color.set(newColor);
+            if (!Arrays.equals(shape, newShape)) {
+                System.arraycopy(newShape, 0, shape, 0, shape.length);
+                return 1f;
             }
-            return moved;
+            return change;
+        }
+
+        private void put(Vector3f value, int start) {
+            newShape[start] = value.x;
+            newShape[start + 1] = value.y;
+            newShape[start + 2] = value.z;
+        }
+
+        private static float getChange(float before, float now) {
+            return before == now ? 0f : Math.min(1f, Math.abs(now - before) / Math.max(before, now));
         }
     }
 
     private float lampRadius = 0.05f;
 
-    private final Denoiser denoiser = new Denoiser("Lamp", MAX_FRAMES);
+    private final Denoiser denoiser = new Denoiser("Lamp", MAX_FRAMES, true);
     private final MotionVectors motion = new MotionVectors();
     private final LightList noLights = new LightList(null);
     private LightClusters clusters;
     private BufferObject lampChanges;
-    private BufferObject movedLamps;
+    private BufferObject changedLamps;
     private Material trace;
     private Material resolve;
 
@@ -171,7 +201,7 @@ public class RayTracedLampShadows extends RayTracedTechnique {
         motion.initialize(assetManager);
         clusters = new LightClusters(assetManager);
         lampChanges = createBuffer("Lamp changes");
-        movedLamps = createBuffer("Moved lamps");
+        changedLamps = createBuffer("Changed lamps");
     }
 
     @Override
@@ -190,7 +220,7 @@ public class RayTracedLampShadows extends RayTracedTechnique {
 
         FrameTexture velocity = motion.build(builder);
         FrameTexture light = builder.createTexture("Lamp light", TextureDesc.screen(Format.RGBA16F));
-        FrameTexture fresh = builder.createTexture("Lamp first rays", TextureDesc.screen(Format.RGBA16F));
+        FrameTexture fresh = builder.createTexture("Lamp first rays", TextureDesc.screen(Format.RGBA8));
         FramePass pass = builder.addPass("Choose lamps").write(reservoirs.current()).write(surface.current())
                 .write(light).write(fresh).fullscreen(trace).lights(context -> noLights)
                 .texture("PreviousSurface", surface.previous())
@@ -238,14 +268,14 @@ public class RayTracedLampShadows extends RayTracedTechnique {
         past.camera.set(camera, original, context.getFrame());
         updateLampChanges(past.lamps, clusters.getLightOrder());
         trace.setShaderStorageBufferObject("LampChanges", lampChanges);
-        trace.setShaderStorageBufferObject("MovedLamps", movedLamps);
+        trace.setShaderStorageBufferObject("ChangedLamps", changedLamps);
     }
 
-    /** Tells the shader where the lights of the previous frame are now, and which have moved. */
+    /** Tells the shader where the lights of the previous frame are now, and how much each has changed. */
     private void updateLampChanges(Map<Light, Lamp> lamps, List<Light> now) {
         int before = lamps.size();
         reserve(lampChanges, before);
-        reserve(movedLamps, now.size());
+        reserve(changedLamps, now.size());
         for (Lamp lamp : lamps.values()) {
             lampChanges.getData().putInt(lamp.place * 4, -1);
             lamp.exists = false;
@@ -261,11 +291,12 @@ public class RayTracedLampShadows extends RayTracedTechnique {
             }
             lamp.exists = true;
             lamp.place = i;
-            movedLamps.getData().putInt(i * 4, lamp.move(now.get(i)) || isNew ? 1 : 0);
+            float change = lamp.update(now.get(i));
+            changedLamps.getData().putFloat(i * 4, isNew ? 1f : change);
         }
         lamps.values().removeIf(lamp -> !lamp.exists);
         lampChanges.setUpdateNeeded();
-        movedLamps.setUpdateNeeded();
+        changedLamps.setUpdateNeeded();
     }
 
     private static BufferObject createBuffer(String name) {
@@ -290,8 +321,8 @@ public class RayTracedLampShadows extends RayTracedTechnique {
         clusters = null;
         lampChanges.dispose();
         lampChanges = null;
-        movedLamps.dispose();
-        movedLamps = null;
+        changedLamps.dispose();
+        changedLamps = null;
     }
 
     @Override
