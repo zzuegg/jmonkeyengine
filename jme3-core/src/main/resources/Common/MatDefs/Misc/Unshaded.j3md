@@ -27,6 +27,8 @@ MaterialDef Unshaded {
         // For skinned instancing, set by com.jme3.anim.crowd.CrowdNode
         ShaderStorageBufferObject JointPalette
         Texture2D JointPaletteMap
+        ShaderStorageBufferObject BakedJoints
+        Texture2D BakedJointsMap
 
         // For Morph animation
         FloatArray MorphWeights
@@ -81,6 +83,8 @@ MaterialDef Unshaded {
             INSTANCING : UseInstancing
             JOINT_PALETTE : JointPalette
             JOINT_PALETTE_MAP : JointPaletteMap
+            BAKED_JOINTS : BakedJoints
+            BAKED_JOINTS_MAP : BakedJointsMap
             SEPARATE_TEXCOORD : SeparateTexCoord
             HAS_COLORMAP : ColorMap
             HAS_LIGHTMAP : LightMap
@@ -111,6 +115,8 @@ MaterialDef Unshaded {
             INSTANCING : UseInstancing
             JOINT_PALETTE : JointPalette
             JOINT_PALETTE_MAP : JointPaletteMap
+            BAKED_JOINTS : BakedJoints
+            BAKED_JOINTS_MAP : BakedJointsMap
             SEPARATE_TEXCOORD : SeparateTexCoord
             HAS_COLORMAP : ColorMap
             HAS_LIGHTMAP : LightMap
@@ -146,6 +152,8 @@ MaterialDef Unshaded {
             INSTANCING : UseInstancing
             JOINT_PALETTE : JointPalette
             JOINT_PALETTE_MAP : JointPaletteMap
+            BAKED_JOINTS : BakedJoints
+            BAKED_JOINTS_MAP : BakedJointsMap
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
         }
@@ -171,6 +179,8 @@ MaterialDef Unshaded {
             INSTANCING : UseInstancing
             JOINT_PALETTE : JointPalette
             JOINT_PALETTE_MAP : JointPaletteMap
+            BAKED_JOINTS : BakedJoints
+            BAKED_JOINTS_MAP : BakedJointsMap
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
         }
@@ -212,6 +222,8 @@ MaterialDef Unshaded {
             INSTANCING : UseInstancing
             JOINT_PALETTE : JointPalette
             JOINT_PALETTE_MAP : JointPaletteMap
+            BAKED_JOINTS : BakedJoints
+            BAKED_JOINTS_MAP : BakedJointsMap
             BACKFACE_SHADOWS: BackfaceShadows
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
@@ -244,6 +256,8 @@ MaterialDef Unshaded {
             INSTANCING : UseInstancing
             JOINT_PALETTE : JointPalette
             JOINT_PALETTE_MAP : JointPaletteMap
+            BAKED_JOINTS : BakedJoints
+            BAKED_JOINTS_MAP : BakedJointsMap
             HAS_POINTSIZE : PointSize
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers

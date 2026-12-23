@@ -33,6 +33,7 @@ package com.jme3.anim;
 
 import com.jme3.anim.tween.action.Action;
 import com.jme3.anim.tween.action.BlendableAction;
+import com.jme3.anim.tween.action.ClipAction;
 import com.jme3.export.InputCapsule;
 import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
@@ -277,8 +278,9 @@ public class AnimLayer implements JmeCloneable, Savable {
      * @param appDeltaTimeInSeconds the amount application time to advance the
      *     current Action, in seconds
      * @param globalSpeed the global speed applied to all layers.
+     * @param clipsApplied false to only advance the time of clips
      */
-    void update(float appDeltaTimeInSeconds, float globalSpeed) {
+    void update(float appDeltaTimeInSeconds, float globalSpeed, boolean clipsApplied) {
         Action action = currentAction;
         if (action == null) {
             return;
@@ -297,7 +299,9 @@ public class AnimLayer implements JmeCloneable, Savable {
         // update the current Action, filtered by this layer's mask:
         action.setMask(mask);
         int startCountBefore = startCount;
-        boolean running = action.interpolate(time);
+        boolean running = clipsApplied || action.getClass() != ClipAction.class
+                ? action.interpolate(time)
+                : time < action.getLength();
         action.setMask(null);
 
         if (startCount != startCountBefore) {
