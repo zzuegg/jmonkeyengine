@@ -32,10 +32,41 @@
 package com.jme3.renderer.lwjgl;
 
 import com.jme3.renderer.android.AndroidGL;
+import org.lwjgl.opengles.GLES20;
+import org.lwjgl.opengles.GLES30;
 
 /**
  * Takes the place of the OpenGL ES bindings of jme3-lwjgl3, so that tests on a
  * desktop computer run the code that calls OpenGL ES on Android.
  */
 public class LwjglGLES extends AndroidGL {
+
+    private static final int LARGEST_NAME = 20000;
+
+    /**
+     * Deletes all objects of the current context and some of its state, as when Android
+     * destroys the context of an application in the background. Called through reflection
+     * by ContextLoss.
+     */
+    public static void loseContext() {
+        for (int name = 1; name <= LARGEST_NAME; name++) {
+            GLES20.glDeleteTextures(name);
+            GLES20.glDeleteBuffers(name);
+            GLES20.glDeleteFramebuffers(name);
+            GLES20.glDeleteRenderbuffers(name);
+            GLES30.glDeleteVertexArrays(name);
+            GLES30.glDeleteSamplers(name);
+            GLES30.glDeleteQueries(name);
+            if (GLES20.glIsProgram(name)) {
+                GLES20.glDeleteProgram(name);
+            } else if (GLES20.glIsShader(name)) {
+                GLES20.glDeleteShader(name);
+            }
+        }
+        GLES20.glUseProgram(0);
+        GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 4);
+        while (GLES20.glGetError() != GLES20.GL_NO_ERROR) {
+            // the names that were not in use don't matter
+        }
+    }
 }
