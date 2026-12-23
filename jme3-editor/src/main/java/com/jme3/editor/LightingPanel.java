@@ -286,7 +286,7 @@ final class LightingPanel {
         effect("Smooth edges", RenderSlots.ANTI_ALIASING, TemporalAntiAliasing.class, TemporalAntiAliasing::new);
         List<String> others = new ArrayList<>();
         for (RenderTechnique technique : choices.getWanted()) {
-            if (technique != tones && !described.contains(technique)) {
+            if (technique != tones && !described.contains(technique) && !SceneSky.isPartOf(technique)) {
                 others.add(technique.getClass().getSimpleName());
             }
         }
