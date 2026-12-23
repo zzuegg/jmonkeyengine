@@ -141,6 +141,14 @@ public class SdlJoystickInput implements JoyInput, SdlEventListener {
                 joyButtonPressed.put(button, false);
             }
 
+            if (virtualTriggerThreshold > 0f) {
+                // SDL reports the triggers only as axes.
+                addTriggerButton(inputManager, joystick, SDL_GAMEPAD_AXIS_LEFT_TRIGGER,
+                        SDL_GAMEPAD_BUTTON_COUNT, JoystickButton.BUTTON_XBOX_LT);
+                addTriggerButton(inputManager, joystick, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,
+                        SDL_GAMEPAD_BUTTON_COUNT + 1, JoystickButton.BUTTON_XBOX_RT);
+            }
+
         } else {
             long joy = SDL_OpenJoystick(deviceIndex);
             if (joy == 0L) return;
@@ -182,6 +190,14 @@ public class SdlJoystickInput implements JoyInput, SdlEventListener {
         inputManager.setJoysticks(currentJoysticks());
         inputManager.fireJoystickConnectedEvent(joystick);
 
+    }
+
+    private void addTriggerButton(InputManager inputManager, SdlJoystick joystick, int axisIndex,
+            int buttonIndex, String logicalId) {
+        JoystickButton button = new DefaultJoystickButton(inputManager, joystick, buttonIndex,
+                getAxisLabel(joystick, axisIndex), logicalId);
+        joystick.addButton(button);
+        joyButtonPressed.put(button, false);
     }
 
     private void destroyJoystick(SdlJoystick joystick) {
