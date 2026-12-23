@@ -16,8 +16,7 @@ dependencies {
 ```
 
 This works with the published engine and with `includeBuild` of its source. `requireFeature` needs
-Gradle 8.11. In Maven, the platform is the
-classifier, such as `natives-linux-x64`.
+Gradle 8.11. In Maven, the platform is the classifier, such as `natives-linux-x64`.
 
 ## Compiled shaders are kept on disk
 
