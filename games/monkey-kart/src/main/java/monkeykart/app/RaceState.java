@@ -16,6 +16,7 @@ import monkeykart.view.ChaseView;
 import monkeykart.view.Driver;
 import monkeykart.view.GhostView;
 import monkeykart.view.RaceView;
+import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
 
 /** Runs and shows one race. */
 public final class RaceState extends BaseAppState {
@@ -113,6 +114,16 @@ public final class RaceState extends BaseAppState {
                 scene.node().attachChild(ghost.node());
             }
         }
+    }
+
+    /** @return the name of the track's file */
+    public String trackName() {
+        return setup.track;
+    }
+
+    /** @return how much work goes into the picture */
+    public Quality quality() {
+        return records.quality();
     }
 
     /** Draws the race with the quality from the options. */

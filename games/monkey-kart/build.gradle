@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'org.jmonkeyengine.games'
-version = '0.1.0'
+version = '0.2.0'
 
 // Replaced by the engine sources unless -PjmeVersion is given, see settings.gradle.
 def jmeVersion = providers.gradleProperty('jmeVersion').getOrElse('3.10.0-stable')
@@ -69,3 +69,7 @@ tasks.register('capture', JavaExec) {
     jvmArgs = jvmFlags
     args = (project.findProperty('captureArgs') ?: '').tokenize()
 }
+
+// Downloads that need nothing installed: ../gradlew :monkey-kart:packages
+ext.packageTitle = 'Canopy Kart'
+apply from: rootProject.file('shared/package.gradle')

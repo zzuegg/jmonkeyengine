@@ -43,6 +43,9 @@ package com.jme3.network.sync;
  */
 public final class ClientPrediction {
 
+    /** How long to go on without news from the server, in seconds. */
+    private static final double LONGEST_SILENCE = 1;
+
     private static final int DELAYS = 64;
 
     private final SyncProtocol protocol;
@@ -64,6 +67,7 @@ public final class ClientPrediction {
     /** The current time in ticks, usually between two of them. */
     private double now;
     private final Delays delays = new Delays(DELAYS);
+    private int newReports;
 
     private int confirmedTick;
     private final SyncValues confirmed;
@@ -187,7 +191,20 @@ public final class ClientPrediction {
             // the step that the server was about to do when the input arrived,
             // relative to the time when the input was made
             delays.add(inputTick - margin - times[slot(inputTick)] * rate);
+            newReports++;
         }
+    }
+
+    /**
+     * Called when the server goes on after all its ticks were delayed, and again
+     * when it turns out that they were less late.
+     */
+    void serverStoodStill(double ticks, boolean first) {
+        if (first) {
+            newReports = 0;
+        }
+        // those that were made since then are right
+        delays.shift(-ticks, newReports);
     }
 
     void inputConfirmed(int inputTick) {
@@ -228,12 +245,21 @@ public final class ClientPrediction {
      * @param time the local time in seconds
      * @param seconds the time since the last call
      * @param serverTick a guess of the server's current tick
+     * @param silence the time in seconds since the last news from the server
      */
-    void update(double time, double seconds, double serverTick) {
+    void update(double time, double seconds, double serverTick, double silence) {
         double target = delays.isEmpty()
                 // the first inputs tell how long they really take
                 ? serverTick + rate * 0.1
                 : time * rate + delays.get() + 1;
+        // Without news, the server may stand still. The further this goes on, the
+        // longer the player's input takes to have an effect afterwards.
+        double longest = Math.max(LONGEST_SILENCE, 4.0 * protocol.getTicksPerUpdate() / rate);
+        boolean waits = silence > longest;
+        if (waits) {
+            target -= (silence - longest) * rate;
+        }
+        double before = started ? now : target;
         if (!started) {
             start(target);
         } else {
@@ -244,7 +270,10 @@ public final class ClientPrediction {
                 now += seconds * rate * (1 + Math.max(-0.5, Math.min(1, 2 * error / rate)));
             }
         }
-        // without news from the server, there is no point in going on forever
+        if (waits) {
+            now = Math.max(before, Math.min(now, target));
+        }
+        // the server doesn't take more
         now = Math.min(now, confirmedTick + history - 2);
         if (Math.floor(now) - tick > rate / 2.0) {
             // the game stood still for a while

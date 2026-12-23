@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'org.jmonkeyengine.games'
-version = '0.1.0'
+version = '0.2.0'
 
 // Replaced by the engine sources unless -PjmeVersion is given, see settings.gradle.
 def jmeVersion = providers.gradleProperty('jmeVersion').getOrElse('3.10.0-stable')
@@ -22,6 +22,7 @@ dependencies {
     api "org.jmonkeyengine:jme3-core:$jmeVersion"
     api "org.jmonkeyengine:jme3-effects:$jmeVersion"
     api "org.jmonkeyengine:jme3-plugins:$jmeVersion"
+    implementation "org.jmonkeyengine:jme3-lwjgl3:$jmeVersion"
     implementation 'com.google.code.gson:gson:2.15.0'
     runtimeOnly "org.jmonkeyengine:jme3-plugins-json-gson:$jmeVersion"
 
@@ -29,7 +30,6 @@ dependencies {
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     testRuntimeOnly "org.jmonkeyengine:jme3-desktop:$jmeVersion"
-    testRuntimeOnly "org.jmonkeyengine:jme3-lwjgl3:$jmeVersion"
 }
 
 tasks.withType(JavaCompile).configureEach {

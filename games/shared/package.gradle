@@ -1,0 +1,373 @@
+/*
+ * Builds downloads of a game that start without anything else installed: ../gradlew :<game>:packages
+ * They end up in <game>/build/packages. Every download has its own Java, and all of them are built on one computer,
+ * whatever its operating system is. See packaging/README.md.
+ *
+ * A game sets ext.packageTitle, applies this file, and has a file packaging/README.txt for the players.
+ */
+import com.github.luben.zstd.ZstdInputStream
+import java.security.MessageDigest
+import java.util.zip.ZipFile
+import javax.inject.Inject
+
+buildscript {
+    repositories {
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.github.luben:zstd-jni:1.5.7-4'
+    }
+}
+
+def title = project.ext.packageTitle
+def fileTitle = title.replace(' ', '-')
+def shared = rootProject.file('shared/packaging')
+def mainClassName = application.mainClass
+
+// Java for each system, from conda-forge: Azul Zulu for Windows and macOS, and a build for Linux that runs
+// with glibc 2.17 and newer. Update the checksums, which are in the package index of conda-forge, with the version.
+def javaVersion = '25.0.5.1'
+def systems = [
+        'windows-x64': [natives: 'windows', angle: 'windows/x86_64', saferalloc: 'windows-x86_64', java: 'win-64', build: 'h18f690b_26',
+                        sha256: '4659d6762ba36523170e5514248305935a54a6bfb8e31bf53eb90e7228120be6'],
+        'linux-x64'  : [natives: 'linux', angle: 'linux/x86_64', saferalloc: 'linux-x86_64', java: 'linux-64', build: 'h2f8d1b8_26',
+                        sha256: '7ce555b65f5145b5f5377f8c822c9afb4a11d587cb7f4ceb2ddab05902b5645f'],
+        'macos-x64'  : [natives: 'macos', angle: 'osx/x86_64', saferalloc: 'macos-x86_64', java: 'osx-64', build: 'hc439365_26',
+                        sha256: '11c9a007c1a78b544340e4acfb47b490a36f52d07e93bf5ed30a4e7dafdb5ed8'],
+        'macos-arm64': [natives: 'macos-arm64', angle: 'osx/arm64', saferalloc: 'macos-aarch64', java: 'osx-arm64', build: 'h76c2db1_26',
+                        sha256: 'ff35c73e232a90d8f83d1085f493d8974b7bb24c8e805b9c48e4ecd2cde3a9d9'],
+]
+// The parts of Java that the engine and the games use. AppSettings needs java.prefs, LWJGL jdk.unsupported.
+def javaModules = 'java.base,java.desktop,java.logging,java.management,java.prefs,jdk.unsupported,jdk.zipfs'
+
+// Every library, by the beginning of its file name: name, home page, files in packaging/licenses.
+// A library that is missing here fails the build, so that none is given away without its license.
+def libraries = [
+        'lwjgl3-awt'             : ['LWJGL3-AWT', 'https://github.com/LWJGLX/lwjgl3-awt', ['lwjgl3-awt']],
+        'lwjgl-openal'           : ['LWJGL and OpenAL Soft', 'https://openal-soft.org', ['LWJGL', 'OpenAL-Soft', 'OpenAL-Soft-PFFFT']],
+        'lwjgl-sdl'              : ['LWJGL and SDL', 'https://www.libsdl.org', ['LWJGL', 'SDL']],
+        'lwjgl-jemalloc'         : ['LWJGL and jemalloc', 'https://jemalloc.net', ['LWJGL', 'jemalloc']],
+        'lwjgl-shaderc'          : ['LWJGL, Shaderc, glslang and SPIRV-Tools', 'https://github.com/google/shaderc', ['LWJGL', 'Apache-2.0', 'glslang']],
+        'lwjgl-spvc'             : ['LWJGL and SPIRV-Cross', 'https://github.com/KhronosGroup/SPIRV-Cross', ['LWJGL', 'Apache-2.0']],
+        'lwjgl-vma'              : ['LWJGL and Vulkan Memory Allocator', 'https://gpuopen.com/vulkan-memory-allocator', ['LWJGL', 'VulkanMemoryAllocator']],
+        'lwjgl-vulkan'           : ['LWJGL and, on macOS, MoltenVK', 'https://github.com/KhronosGroup/MoltenVK', ['LWJGL', 'Apache-2.0']],
+        'lwjgl-'                 : ['LWJGL', 'https://www.lwjgl.org', ['LWJGL', 'libffi']],
+        'angle-natives'          : ['ANGLE', 'https://chromium.googlesource.com/angle/angle', ['ANGLE']],
+        'saferalloc'             : ['Saferalloc and mimalloc', 'https://github.com/NostrGameEngine/saferalloc', ['saferalloc', 'mimalloc']],
+        'native-'                : ['Native Bootstrap', 'https://github.com/jMonkeyEngine/native-bootstrap', ['native-bootstrap']],
+        'stb-image'              : ['stb-image for Java', 'https://github.com/NostrGameEngine/stb-image', ['stb-image']],
+        'image-webp-decoder'     : ['image-webp-decoder', 'https://github.com/NostrGameEngine/image-webp-decoder', ['image-webp-decoder']],
+        'drako'                  : ['drako', 'https://github.com/jMonkeyEngine/drako-java', ['drako']],
+        'j-ogg-vorbis'           : ['J-Ogg', 'https://github.com/stephengold/j-ogg-all', ['j-ogg-vorbis']],
+        'gson'                   : ['Gson', 'https://github.com/google/gson', ['Apache-2.0']],
+        'error_prone_annotations': ['Error Prone annotations', 'https://github.com/google/error-prone', ['Apache-2.0']],
+        'jme3-'                  : ['jMonkeyEngine', 'https://jmonkeyengine.org', ['jMonkeyEngine']],
+        'shared'                 : ['Parts that the sample games share', 'https://github.com/zzuegg/jmonkeyengine', ['jMonkeyEngine']],
+        (project.name)           : [title, 'https://github.com/zzuegg/jmonkeyengine', ['jMonkeyEngine']],
+]
+
+repositories {
+    exclusiveContent {
+        forRepository {
+            ivy {
+                name = 'CondaForge'
+                url = 'https://conda.anaconda.org/conda-forge'
+                patternLayout {
+                    artifact '[classifier]/[module]-[revision].[ext]'
+                }
+                metadataSources {
+                    artifact()
+                }
+            }
+        }
+        filter {
+            includeGroup 'conda-forge'
+        }
+    }
+}
+
+/** Unpacks the files of a conda package, after comparing it with its checksum. */
+abstract class UnpackConda extends DefaultTask {
+
+    @InputFiles
+    abstract ConfigurableFileCollection getArchive()
+
+    @Input
+    abstract Property<String> getSha256()
+
+    @OutputDirectory
+    abstract DirectoryProperty getFolder()
+
+    @Inject
+    abstract FileSystemOperations getFiles()
+
+    @Inject
+    abstract ArchiveOperations getArchives()
+
+    @TaskAction
+    void unpack() {
+        def digest = MessageDigest.getInstance('SHA-256')
+        archive.singleFile.eachByte(1 << 16) { buffer, length -> digest.update(buffer, 0, length) }
+        def actual = digest.digest().encodeHex().toString()
+        if (actual != sha256.get()) {
+            throw new GradleException("Wrong checksum for ${archive.singleFile.name}: $actual")
+        }
+        def tar = new File(temporaryDir, 'package.tar')
+        new ZipFile(archive.singleFile).withCloseable { zip ->
+            def content = zip.entries().find { it.name.startsWith('pkg-') && it.name.endsWith('.tar.zst') }
+            new ZstdInputStream(zip.getInputStream(content)).withCloseable { from ->
+                tar.withOutputStream { it << from }
+            }
+        }
+        files.sync {
+            from archives.tarTree(tar)
+            into folder
+        }
+        tar.delete()
+    }
+}
+
+/** Makes a small Java from the parts of a full one, which may be for another system. */
+abstract class LinkJava extends DefaultTask {
+
+    @InputDirectory
+    abstract DirectoryProperty getJdk()
+
+    @Input
+    abstract Property<String> getModules()
+
+    @Internal
+    abstract Property<String> getJlink()
+
+    @OutputDirectory
+    abstract DirectoryProperty getFolder()
+
+    @Inject
+    abstract FileSystemOperations getFiles()
+
+    @Inject
+    abstract ExecOperations getExec()
+
+    @TaskAction
+    void link() {
+        def from = jdk.get().asFile
+        if (new File(from, 'jmods').isDirectory()) {
+            files.delete { delete folder }
+            exec.exec {
+                commandLine jlink.get(), '--module-path', new File(from, 'jmods'), '--add-modules', modules.get(),
+                        '--strip-java-debug-attributes', '--no-header-files', '--no-man-pages', '--output', folder.get().asFile
+            }
+        } else {
+            // This one comes without the parts to link, so take all that a game can use.
+            files.sync {
+                it.from(from) {
+                    include 'bin/java', 'conf/**', 'legal/**', 'lib/**', 'release'
+                    exclude 'lib/src.zip', 'lib/ct.sym', 'lib/fonts/**', 'lib/libsaproc*', 'lib/server/classes_*.jsa'
+                }
+                into folder
+            }
+        }
+    }
+}
+
+def toolchainLauncher = javaToolchains.launcherFor(java.toolchain)
+def licenseFolder = layout.buildDirectory.dir('packaging/licenses')
+def libraryFiles = configurations.runtimeClasspath + files(tasks.named('jar'))
+
+def collectLicenses = tasks.register('collectLicenses', Sync) {
+    description = 'Collects the licenses of everything in the downloads.'
+    from("$shared/licenses") { into 'libraries' }
+    from("$rootDir/../LICENSE.md") { into 'libraries'; rename { 'jMonkeyEngine.txt' } }
+    from({ zipTree(libraryFiles.find { it.name.startsWith('angle-natives') }) }) {
+        include 'native/angle/linux/x86_64/LICENSE.ANGLE'
+        eachFile { it.path = 'libraries/ANGLE.txt' }
+        includeEmptyDirs = false
+    }
+    from('CREDITS.md') { rename { 'assets-of-the-game.md' } }
+    from(rootProject.file('shared/CREDITS.md')) { rename { 'assets-shared-by-both-games.md' } }
+    from(rootProject.file('shared/src/main/resources/Interface/Fonts')) {
+        include '*/OFL.txt'
+        eachFile { it.path = "fonts/OFL-${it.file.parentFile.name}.txt" }
+        includeEmptyDirs = false
+    }
+    into licenseFolder
+    inputs.files(libraryFiles)
+    doLast {
+        def used = new LinkedHashMap<String, Set<String>>()
+        libraryFiles.files*.name.sort().each { name ->
+            def key = libraries.keySet().find { name.startsWith(it) }
+            if (key == null) {
+                throw new GradleException("$name is new. Add its license to games/shared/package.gradle and packaging/licenses.")
+            }
+            used.computeIfAbsent(key) { new TreeSet<String>() } << name.replaceFirst(/-natives-(windows|linux|macos).*\.jar/, '.jar')
+        }
+        def text = new StringBuilder("Libraries in this download, with their licenses in the folder libraries.\n"
+                + "The license of Java is in the folder legal of its runtime.\n")
+        used.each { key, names ->
+            def (name, home, texts) = libraries[key]
+            texts.each {
+                if (!new File(destinationDir, "libraries/${it}.txt").isFile()) {
+                    throw new GradleException("The license $it of $name is missing in games/shared/packaging/licenses.")
+                }
+            }
+            text << "\n$name\n  $home\n  Files: ${names.join(', ')}\n  License: ${texts.collect { "${it}.txt" }.join(', ')}\n"
+        }
+        new File(destinationDir, 'libraries.txt').setText(text.toString(), 'UTF-8')
+    }
+}
+
+def packages = tasks.register('packages') {
+    group = 'distribution'
+    description = 'Builds the downloads for all systems.'
+}
+
+systems.each { system, about ->
+    def isWindows = system.startsWith('windows')
+    def isMac = system.startsWith('macos')
+    def suffix = system.split('-').collect { it.capitalize() }.join('')
+    def work = layout.buildDirectory.dir("packaging/$system")
+
+    def jdkArchive = configurations.create("jdk$suffix") {
+        canBeConsumed = false
+        transitive = false
+    }
+    dependencies.add(jdkArchive.name, "conda-forge:openjdk:$javaVersion-${about.build}:${about.java}@conda")
+
+    // All games use the same Java, but each builds its own, so that no game needs another.
+    def unpackJdk = tasks.register("unpackJdk$suffix", UnpackConda) {
+        archive.from(jdkArchive)
+        sha256 = about.sha256
+        folder = work.map { it.dir('jdk') }
+    }
+    def linkJava = tasks.register("linkJava$suffix", LinkJava) {
+        jdk = unpackJdk.flatMap { it.folder.dir(isWindows ? 'Library/lib/jvm' : 'lib/jvm') }
+        modules = javaModules
+        jlink = toolchainLauncher.map { it.metadata.installationPath.file('bin/jlink').asFile.path }
+        folder = work.map { it.dir('runtime') }
+    }
+
+    // ANGLE has all systems in one large file.
+    def angle = tasks.register("angle$suffix", Jar) {
+        archiveBaseName = 'angle-natives'
+        archiveVersion = ''
+        destinationDirectory = work.map { it.dir('angle') }
+        from({ zipTree(libraryFiles.find { it.name.startsWith('angle-natives') }) }) {
+            include "native/angle/${about.angle}/**"
+        }
+        includeEmptyDirs = false
+    }
+    def jars = libraryFiles.filter { file ->
+        def natives = file.name =~ /-natives-((?:windows|linux|macos).*)\.jar/
+        def platform = natives ? natives[0][1].replaceFirst(/-[0-9.]+$/, '') : null
+        platform == null ? !file.name.startsWith('angle-natives') : platform in [about.natives, about.saferalloc]
+    } + files(angle)
+
+    def javaOptions = ['--enable-native-access=ALL-UNNAMED']
+    if (isMac) {
+        javaOptions << '-XstartOnFirstThread' // windows belong to the first thread
+    }
+
+    def startFiles = tasks.register("startFiles$suffix") {
+        description = "Writes what starts the game on $system."
+        def output = work.map { it.dir('start') }
+        def version = project.version.toString()
+        inputs.files(jars)
+        inputs.dir(unpackJdk.flatMap { it.folder })
+        inputs.files(fileTree(shared) { include 'start.sh', 'Info.plist' })
+        inputs.property('title', title)
+        inputs.property('version', version)
+        inputs.property('options', javaOptions)
+        inputs.property('main', mainClassName)
+        outputs.dir(output)
+        doLast {
+            def folder = output.get().asFile
+            project.delete(folder)
+            folder.mkdirs()
+            if (!isWindows && !isMac) {
+                new File(folder, title).setText(new File(shared, 'start.sh').getText('UTF-8').replace('@TITLE@', title)
+                        .replace('@MAIN@', mainClassName.get()).replace('@OPTIONS@', javaOptions.join(' ')), 'UTF-8')
+                return
+            }
+            // The starter of Java's own packaging tool, which can only build for the system it runs on.
+            def launcher = isWindows ? 'jpackageapplauncherw.exe' : 'jpackageapplauncher'
+            def jdkFolder = unpackJdk.get().folder.dir(isWindows ? 'Library/lib/jvm' : 'lib/jvm').get().asFile
+            new ZipFile(new File(jdkFolder, 'jmods/jdk.jpackage.jmod')).withCloseable { zip ->
+                def entry = zip.getEntry("classes/jdk/jpackage/internal/resources/$launcher")
+                new File(folder, isWindows ? "${title}.exe" : title).bytes = zip.getInputStream(entry).bytes
+            }
+            def separator = isWindows ? '\\' : '/'
+            def config = ['[Application]']
+            config.addAll(jars.files*.name.sort().collect { "app.classpath=\$APPDIR$separator$it" })
+            config << "app.mainclass=${mainClassName.get()}"
+            config << '' << '[JavaOptions]'
+            config.addAll(javaOptions.collect { "java-options=$it" })
+            new File(folder, "${title}.cfg").setText(config.join(isWindows ? '\r\n' : '\n') + '\n', 'UTF-8')
+            if (isMac) {
+                new File(folder, 'Info.plist').setText(new File(shared, 'Info.plist').getText('UTF-8')
+                        .replace('@TITLE@', title).replace('@VERSION@', version)
+                        .replace('@ID@', "org.jmonkeyengine.games.${project.name}"), 'UTF-8')
+            }
+        }
+    }
+
+    def readme = {
+        from('packaging/README.txt') {
+            filter { line ->
+                line.replace('@START@', new File(shared, "start-${isMac ? 'macos' : system.split('-')[0]}.txt").getText('UTF-8').strip()
+                        .replace('@TITLE@', title))
+            }
+            // Old versions of the Windows editor need its own line ends.
+            filter(org.apache.tools.ant.filters.FixCrLfFilter, eol: org.apache.tools.ant.filters.FixCrLfFilter.CrLf.newInstance(isWindows ? 'crlf' : 'lf'))
+        }
+        from(collectLicenses) { into 'licenses' }
+    }
+    def content = {
+        // Gradle gives all files in an archive the same permissions.
+        filesMatching(['**/bin/java', '**/bin/keytool', '**/lib/jspawnhelper']) {
+            permissions { unix('755') }
+        }
+        into(fileTitle) {
+            with copySpec(readme)
+            if (isMac) {
+                into("${title}.app/Contents") {
+                    from(startFiles) {
+                        include 'Info.plist'
+                    }
+                    from(startFiles) {
+                        include title
+                        into 'MacOS'
+                        filePermissions { unix('755') }
+                    }
+                    from(startFiles) {
+                        include '*.cfg'
+                        into 'app'
+                    }
+                    from(jars) { into 'app' }
+                    from(linkJava) { into 'runtime/Contents/Home' }
+                }
+            } else {
+                from(startFiles) {
+                    exclude '*.cfg'
+                    filePermissions { unix('755') }
+                }
+                from(startFiles) {
+                    include '*.cfg'
+                    into 'app'
+                }
+                from(jars) { into 'app' }
+                from(linkJava) { into 'runtime' }
+            }
+        }
+    }
+    def archive = tasks.register("package$suffix", isWindows ? Zip : Tar) {
+        group = 'distribution'
+        description = "Builds the download for $system."
+        archiveFileName = "$fileTitle-${project.version}-$system.${isWindows ? 'zip' : 'tar.gz'}"
+        destinationDirectory = layout.buildDirectory.dir('packages')
+        if (!isWindows) {
+            compression = Compression.GZIP
+        }
+        with copySpec(content)
+    }
+    packages.configure { dependsOn archive }
+}
