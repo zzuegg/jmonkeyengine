@@ -38,6 +38,7 @@ import com.jme3.ui.font.Glyph;
 import com.jme3.ui.font.UiFont;
 import com.jme3.ui.style.Paint;
 import com.jme3.ui.style.Shadow;
+import com.jme3.ui.text.TextLayout;
 
 /**
  * Draws shapes into an element. Widgets get one when they paint themselves.
@@ -311,6 +312,21 @@ public final class Painter {
     }
 
     /**
+     * Draws text without outline and shadows.
+     *
+     * @param text the text
+     * @param x the left edge
+     * @param y the top edge of the first line
+     * @param color the color
+     */
+    public void text(TextLayout text, float x, float y, ColorRGBA color) {
+        for (int i = 0; i < text.getGlyphCount(); i++) {
+            glyph(text.getFont(), text.getGlyph(i), x + text.getGlyphX(i), y + text.getGlyphBaseline(i),
+                    text.getSize(), color, 0, null);
+        }
+    }
+
+    /**
      * Draws the shadow or glow of one glyph.
      *
      * @param font the font
@@ -401,6 +417,8 @@ public final class Painter {
         Paint paint = Paint.color(color);
         int segments = closed ? count : count - 1;
         float travelled = dashOffset;
+        // Transparent segments must not overlap, or their joints would be darker.
+        boolean split = color.a < 1;
         for (int i = 0; i < segments; i++) {
             float x0 = points[i * 2];
             float y0 = points[i * 2 + 1];
@@ -411,12 +429,12 @@ public final class Painter {
             float sy = 0;
             float ex = 0;
             float ey = 0;
-            if (closed || i > 0) {
+            if (split && (closed || i > 0)) {
                 int p = (i + count - 1) % count;
                 sx = bisect(points[p * 2], points[p * 2 + 1], x0, y0, x1, y1, true);
                 sy = bisect(points[p * 2], points[p * 2 + 1], x0, y0, x1, y1, false);
             }
-            if (closed || i < segments - 1) {
+            if (split && (closed || i < segments - 1)) {
                 int n = (j + 1) % count;
                 ex = bisect(x0, y0, x1, y1, points[n * 2], points[n * 2 + 1], true);
                 ey = bisect(x0, y0, x1, y1, points[n * 2], points[n * 2 + 1], false);
@@ -436,9 +454,9 @@ public final class Painter {
         float bl = Math.max(FastMath.sqrt(bx * bx + by * by), 1e-9f);
         float sum = wantX ? ax / al + bx / bl : ay / al + by / bl;
         float other = wantX ? ay / al + by / bl : ax / al + bx / bl;
-        if (sum * sum + other * other < 1e-8f) {
-            // The line turns back on itself: split along its own direction.
-            return wantX ? ax / al : ay / al;
+        if (sum * sum + other * other < 1) {
+            // In a sharp turn the parts lie over each other and can't be split.
+            return 0;
         }
         return sum;
     }
@@ -615,6 +633,27 @@ public final class Painter {
                 // Plain shapes measure gradients in the coordinates of the element.
                 list.set4(o + DrawList.GRADIENT, 0, 1 / height, -top / height, 1);
             }
+        }
+    }
+
+    /**
+     * Fills the space between two lines whose points have the same x.
+     *
+     * @param upper the points of the first line from left to right: x and y
+     *     each
+     * @param lower the points of the second line
+     * @param count the number of points of each line
+     * @param paint what fills it; only the first color of a gradient is used
+     */
+    public void band(float[] upper, float[] lower, int count, Paint paint) {
+        for (int i = 0; i + 1 < count; i++) {
+            if (upper[i * 2 + 2] <= upper[i * 2]) {
+                continue;
+            }
+            int o = list.add(DrawList.KIND_PLAIN, null);
+            list.set4(o, upper[i * 2], upper[i * 2 + 1], upper[i * 2 + 2], upper[i * 2 + 3]);
+            list.set4(o + 4, lower[i * 2 + 2], lower[i * 2 + 3], lower[i * 2], lower[i * 2 + 1]);
+            list.color(0, paint.getStart());
         }
     }
 }
