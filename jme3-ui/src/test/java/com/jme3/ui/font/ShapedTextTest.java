@@ -208,6 +208,25 @@ public class ShapedTextTest {
     }
 
     @Test
+    void leavesOutOptionalLigatures() {
+        String text = "office";
+        assertTrue(dejaVuFont.shape(text, 0, 6).getGlyphCount() < 6);
+        ShapedText apart = dejaVuFont.shape(text, 0, 6, false);
+        assertEquals(6, apart.getGlyphCount());
+        for (int i = 0; i < 6; i++) {
+            assertEquals(dejaVu.file.getGlyphIndex(text.charAt(i)), apart.getGlyph(i).getIndex());
+        }
+        // Arabic needs its ligature of lam and alef, and its joined letters.
+        String arabic = "\u0628\u0644\u0627 \u0628\u0628";
+        ShapedText expected = dejaVuFont.shape(arabic, 0, arabic.length());
+        ShapedText actual = dejaVuFont.shape(arabic, 0, arabic.length(), false);
+        assertEquals(arabic.length() - 1, actual.getGlyphCount());
+        for (int i = 0; i < actual.getGlyphCount(); i++) {
+            assertEquals(expected.getGlyph(i).getIndex(), actual.getGlyph(i).getIndex());
+        }
+    }
+
+    @Test
     void mixesFonts() {
         UiFont font = new ScalableFont(new UiFontKey("mixed"), inter.file, dejaVu.file);
         String text = "To " + SHALOM + " T.";

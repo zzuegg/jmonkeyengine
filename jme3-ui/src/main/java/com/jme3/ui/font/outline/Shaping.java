@@ -66,7 +66,8 @@ final class Shaping {
     private final SubstitutionTable substitutions;
     private final PositioningTable positions;
     private final PairKerning kerning;
-    private final Map<Integer, Plan> plans = new HashMap<>();
+    private final Map<Integer, Plan> plansWithLigatures = new HashMap<>();
+    private final Map<Integer, Plan> plansWithoutLigatures = new HashMap<>();
 
     Shaping(FontData data, int gdef, int gsub, int gpos, PairKerning kerning) {
         classes = new GlyphClasses(data, gdef);
@@ -76,14 +77,14 @@ final class Shaping {
         this.kerning = kerning;
     }
 
-    void substitute(GlyphRun run, int script) {
+    void substitute(GlyphRun run, int script, boolean ligatures) {
         for (int i = 0; i < run.length; i++) {
             classes.update(run, i);
         }
         if (substitutions == null) {
             return;
         }
-        Plan plan = getPlan(script);
+        Plan plan = getPlan(script, ligatures);
         for (int number : plan.first) {
             substitutions.apply(number, run, 0);
         }
@@ -159,7 +160,7 @@ final class Shaping {
     /** Moves the glyphs, whose advances must be set. */
     void position(GlyphRun run, int script, boolean rightToLeft) {
         if (positions != null) {
-            for (int number : getPlan(script).positioning) {
+            for (int number : getPlan(script, true).positioning) {
                 positions.apply(number, run, 0);
             }
         }
@@ -206,16 +207,17 @@ final class Shaping {
         }
     }
 
-    private Plan getPlan(int script) {
+    private Plan getPlan(int script, boolean ligatures) {
+        Map<Integer, Plan> plans = ligatures ? plansWithLigatures : plansWithoutLigatures;
         Plan plan = plans.get(script);
         if (plan == null) {
-            plan = new Plan(script);
+            plan = new Plan(script, ligatures);
             plans.put(script, plan);
         }
         return plan;
     }
 
-    /** The lookups to apply for a script. */
+    /** The lookups to apply for a script, with or without optional ligatures. */
     private final class Plan {
 
         private final int[] first;
@@ -226,7 +228,8 @@ final class Shaping {
         private final int[][] later;
         private final int[] positioning;
 
-        Plan(int script) {
+        Plan(int script, boolean ligatures) {
+            int[] optional = ligatures ? find(substitutions, script, "liga", "clig") : new int[0];
             initial = find(substitutions, script, "init");
             medial = find(substitutions, script, "medi");
             last = find(substitutions, script, "fina");
@@ -234,9 +237,11 @@ final class Shaping {
             if (isJoining()) {
                 first = find(substitutions, script, "ccmp", "locl");
                 later = new int[][] {find(substitutions, script, "rlig"),
-                    find(substitutions, script, "calt", "rclt"), find(substitutions, script, "liga", "clig")};
+                    find(substitutions, script, "calt", "rclt"), optional};
             } else {
-                first = find(substitutions, script, "ccmp", "locl", "rlig", "calt", "rclt", "liga", "clig");
+                int[] required = find(substitutions, script, "ccmp", "locl", "rlig", "calt", "rclt");
+                first = IntStream.concat(IntStream.of(required), IntStream.of(optional))
+                        .sorted().distinct().toArray();
                 later = new int[0][];
             }
             positioning = find(positions, script, "kern", "mark", "mkmk", "dist", "abvm", "blwm");

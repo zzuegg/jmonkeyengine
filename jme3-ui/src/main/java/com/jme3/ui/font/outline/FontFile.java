@@ -208,11 +208,12 @@ public final class FontFile {
      *     result, still in reading order
      * @param script the OpenType tag of the script of the text (four characters)
      * @param rightToLeft true if the text runs from right to left
+     * @param ligatures true to form optional ligatures too
      */
-    public void shape(GlyphRun run, String script, boolean rightToLeft) {
+    public void shape(GlyphRun run, String script, boolean rightToLeft, boolean ligatures) {
         int tag = FontData.tag(script);
         try {
-            shaping.substitute(run, tag);
+            shaping.substitute(run, tag, ligatures);
         } catch (IndexOutOfBoundsException ex) {
             logger.log(Level.FINE, "Damaged substitutions in font", ex);
         }
