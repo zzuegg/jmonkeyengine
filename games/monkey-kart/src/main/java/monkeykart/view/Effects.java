@@ -6,7 +6,6 @@ import com.jme3.effect.ParticleMesh;
 import com.jme3.effect.shapes.EmitterBoxShape;
 import com.jme3.effect.shapes.EmitterSphereShape;
 import com.jme3.material.Material;
-import com.jme3.material.RenderState.BlendMode;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
@@ -24,7 +23,11 @@ final class Effects {
         ParticleEmitter emitter = new ParticleEmitter(picture, ParticleMesh.Type.Triangle, count);
         Material material = new Material(assets, "Common/MatDefs/Misc/Particle.j3md");
         material.setTexture("Texture", assets.loadTexture("Textures/Effects/" + picture + ".png"));
-        material.getAdditionalRenderState().setBlendMode(glowing ? BlendMode.AlphaAdditive : BlendMode.Alpha);
+        if (glowing) {
+            Blending.glow(material);
+        } else {
+            Blending.cover(material);
+        }
         emitter.setMaterial(material);
         emitter.setInWorldSpace(true);
         emitter.setParticlesPerSec(0f);

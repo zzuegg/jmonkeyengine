@@ -727,11 +727,13 @@ public class TechniqueDef implements Savable, Cloneable {
      * this technique)
      * @param changedDefaults the parameters whose default value has changed (not
      * null)
+     * @param alternatives all techniques with this name, which materials can use if a Slang
+     *     program is missing (not null)
      * @return the shaders by their defines, for {@link #setShaders(java.util.Map)}
      * @throws RuntimeException if a shader doesn't work
      */
     Map<DefineList, Shader> compileShaders(TechniqueDef previous, Collection<MatParam> changedDefaults,
-            AssetManager assetManager, Renderer renderer) {
+            List<TechniqueDef> alternatives, AssetManager assetManager, Renderer renderer) {
         Map<DefineList, Shader> shaders = new HashMap<>();
         EnumSet<Caps> caps = renderer.getCaps();
         if (!caps.containsAll(requiredCaps)) {
@@ -756,7 +758,7 @@ public class TechniqueDef implements Savable, Cloneable {
                     }
                 }
             }
-            addShader(shaders, defines, assetManager, renderer);
+            addShader(shaders, defines, alternatives, assetManager, renderer);
             if (!changedDefaults.isEmpty()) {
                 // The shader that materials with default values will use
                 defines = defines.deepClone();
@@ -766,19 +768,24 @@ public class TechniqueDef implements Savable, Cloneable {
                         setParamDefine(defines, id, param.getVarType(), param.getValue());
                     }
                 }
-                addShader(shaders, defines, assetManager, renderer);
+                addShader(shaders, defines, alternatives, assetManager, renderer);
             }
         }
         return shaders;
     }
 
     private void addShader(Map<DefineList, Shader> shaders, DefineList defines,
-            AssetManager assetManager, Renderer renderer) {
+            List<TechniqueDef> alternatives, AssetManager assetManager, Renderer renderer) {
         if (!shaders.containsKey(defines)) {
             Shader shader;
             try {
                 shader = loadShader(assetManager, renderer.getCaps(), defines);
             } catch (SlangProgramMissingException ex) {
+                EnumSet<Caps> caps = renderer.getCaps();
+                if (alternatives.stream().noneMatch(other -> !other.requiredCaps.contains(Caps.Slang)
+                        && caps.containsAll(other.requiredCaps))) {
+                    throw ex;
+                }
                 // This is no mistake in the shader. Materials will use another technique.
                 logger.log(Level.FINE, "Skipped a shader", ex);
                 return;
@@ -792,9 +799,12 @@ public class TechniqueDef implements Savable, Cloneable {
      * Compiles the shaders that a material with the given parameters will use.
      * They are kept if all of them work.
      *
+     * @param alternatives all techniques with this name, which materials can use if a Slang
+     *     program is missing (not null)
      * @throws RuntimeException if a shader doesn't work
      */
-    void prepareShaders(Collection<MatParam> params, AssetManager assetManager, Renderer renderer) {
+    void prepareShaders(Collection<MatParam> params, List<TechniqueDef> alternatives,
+            AssetManager assetManager, Renderer renderer) {
         Map<DefineList, Shader> shaders = new HashMap<>(definesToShaderMap);
         for (DefineList usedDefines : definesToShaderMap.keySet()) {
             // Some defines don't belong to a parameter. They depend on the
@@ -809,7 +819,7 @@ public class TechniqueDef implements Savable, Cloneable {
                     setParamDefine(defines, id, param.getVarType(), param.getValue());
                 }
             }
-            addShader(shaders, defines, assetManager, renderer);
+            addShader(shaders, defines, alternatives, assetManager, renderer);
         }
         setShaders(shaders);
     }

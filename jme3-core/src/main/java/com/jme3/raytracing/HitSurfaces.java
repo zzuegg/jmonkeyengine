@@ -40,6 +40,7 @@ import com.jme3.scene.Mesh;
 import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.mesh.IndexBuffer;
 import com.jme3.shader.VarType;
+import com.jme3.shader.bufferobject.BufferObject;
 import com.jme3.texture.Texture;
 import com.jme3.texture.TextureTable;
 import com.jme3.util.BufferUtils;
@@ -55,13 +56,27 @@ import java.util.Map;
  */
 final class HitSurfaces {
 
-    /** Words for each object: indices, vertices, material, texture coordinates per length unit. */
-    private static final int OBJECT_SIZE = 4;
-    /** Words for each vertex: texture coordinates. */
-    private static final int VERTEX_SIZE = 2;
-    /** Words for each material: alpha, alpha threshold, color texture, alpha texture. */
-    private static final int MATERIAL_SIZE = 4;
+    /**
+     * Words for each object: indices, vertices, material, how often a texture repeats per length
+     * unit, deformed normals.
+     */
+    private static final int OBJECT_SIZE = 5;
+    /** Words for each vertex: texture coordinates, normal, color. */
+    private static final int VERTEX_SIZE = 4;
+    /**
+     * Words for each material: color (4), emission (3), roughness, metallic, reflectance, alpha
+     * threshold, flags, and the textures for color, alpha, roughness, metallic and emission.
+     */
+    private static final int MATERIAL_SIZE = 17;
     private static final int NO_TEXTURE = -1;
+
+    // Flags of materials
+    private static final int UNSHADED = 1;
+    /** Not physically based: the light of lamps is not divided by pi. */
+    private static final int PHONG = 2;
+    /** Roughness and metallic are the green and blue channels of the same texture. */
+    private static final int PACKED = 4;
+    private static final int VERTEX_COLOR = 8;
     /** How many frames meshes and materials are kept after their last use. */
     private static final int LIFETIME = 300;
 
@@ -75,14 +90,18 @@ final class HitSurfaces {
         VertexBuffer indices;
         int texCoordUpdates;
         int indexUpdates;
+        VertexBuffer normals;
+        VertexBuffer colors;
+        int normalUpdates;
+        int colorUpdates;
         long lastFrame = -1;
     }
 
     /** Where a material is stored. */
     private static final class Surface {
         int start;
-        Texture color;
-        Texture alpha;
+        /** Those for color, alpha, roughness, metallic and emission, or null. */
+        Texture[] textures = new Texture[5];
         long lastFrame = -1;
     }
 
@@ -98,6 +117,8 @@ final class HitSurfaces {
     private final Map<Texture, TextureUse> textureUses = new IdentityHashMap<>();
     private final Map<Mesh, Shape> shapes = new IdentityHashMap<>();
     private final Map<Material, Surface> surfaces = new IdentityHashMap<>();
+    private final SkinnedNormals skinnedNormals = new SkinnedNormals();
+    private final WordBuffer noNormals = new WordBuffer("No normals", 4);
     private long frame;
 
     /** Returns a number for a new object, for {@link RayTracingScene.Instance#setCustomId(int)}. */
@@ -109,14 +130,23 @@ final class HitSurfaces {
         objects.release(object * OBJECT_SIZE, OBJECT_SIZE);
     }
 
-    /** Stores what an object looks like, as far as that has changed. */
-    void update(int object, Mesh mesh, Material material) {
+    /**
+     * Stores what an object looks like, as far as that has changed.
+     *
+     * @param normals where its deformed normals start, or -1 to use those of the mesh
+     */
+    void update(int object, Mesh mesh, Material material, int normals) {
         Shape shape = getShape(mesh);
         int place = object * OBJECT_SIZE;
         objects.put(place, shape.start);
         objects.put(place + 1, shape.vertices);
         objects.put(place + 2, getSurface(material).start / MATERIAL_SIZE);
         objects.put(place + 3, shape.density);
+        objects.put(place + 4, normals);
+    }
+
+    SkinnedNormals getSkinnedNormals() {
+        return skinnedNormals;
     }
 
     /** Forgets meshes and materials that were not used for a while. */
@@ -136,8 +166,9 @@ final class HitSurfaces {
             Surface surface = it.next();
             if (surface.lastFrame < frame - LIFETIME) {
                 materials.release(surface.start, MATERIAL_SIZE);
-                release(surface.color);
-                release(surface.alpha);
+                for (Texture texture : surface.textures) {
+                    release(texture);
+                }
                 it.remove();
             }
         }
@@ -148,6 +179,11 @@ final class HitSurfaces {
         material.setShaderStorageBufferObject("HitObjects", objects.getBuffer());
         material.setShaderStorageBufferObject("HitGeometry", geometry.getBuffer());
         material.setShaderStorageBufferObject("HitMaterials", materials.getBuffer());
+        BufferObject normals = skinnedNormals.getBuffer();
+        // Finding holes doesn't take normals.
+        if (material.getMaterialDef().getMaterialParam("HitNormals") != null) {
+            material.setShaderStorageBufferObject("HitNormals", normals == null ? noNormals.getBuffer() : normals);
+        }
         material.setParam("Textures", VarType.TextureTable, textures);
     }
 
@@ -156,6 +192,8 @@ final class HitSurfaces {
         geometry.dispose();
         materials.dispose();
         textures.dispose();
+        skinnedNormals.dispose();
+        noNormals.dispose();
     }
 
     private Shape getShape(Mesh mesh) {
@@ -172,8 +210,18 @@ final class HitSurfaces {
         VertexBuffer indices = mesh.getBuffer(VertexBuffer.Type.Index);
         int texCoordUpdates = texCoords == null ? 0 : texCoords.getUpdateCount();
         int indexUpdates = indices == null ? 0 : indices.getUpdateCount();
+        VertexBuffer normals = mesh.getBuffer(VertexBuffer.Type.Normal);
+        VertexBuffer colors = mesh.getBuffer(VertexBuffer.Type.Color);
+        int normalUpdates = normals == null ? 0 : normals.getUpdateCount();
+        int colorUpdates = colors == null ? 0 : colors.getUpdateCount();
         if (shape.size == 0 || shape.texCoords != texCoords || shape.indices != indices
-                || shape.texCoordUpdates != texCoordUpdates || shape.indexUpdates != indexUpdates) {
+                || shape.texCoordUpdates != texCoordUpdates || shape.indexUpdates != indexUpdates
+                || shape.normals != normals || shape.colors != colors
+                || shape.normalUpdates != normalUpdates || shape.colorUpdates != colorUpdates) {
+            shape.normals = normals;
+            shape.colors = colors;
+            shape.normalUpdates = normalUpdates;
+            shape.colorUpdates = colorUpdates;
             shape.texCoords = texCoords;
             shape.indices = indices;
             shape.texCoordUpdates = texCoordUpdates;
@@ -201,46 +249,76 @@ final class HitSurfaces {
             geometry.put(shape.start + i, indices.get(i));
         }
         float[] texCoords = readTexCoords(mesh, vertexCount);
-        for (int i = 0; i < texCoords.length; i++) {
-            geometry.put(shape.vertices + i, texCoords[i]);
+        for (int i = 0; i < vertexCount; i++) {
+            int place = shape.vertices + i * VERTEX_SIZE;
+            geometry.put(place, texCoords[i * 2]);
+            geometry.put(place + 1, texCoords[i * 2 + 1]);
+            geometry.put(place + 2, readNormal(shape.normals, i));
+            int color = 0;
+            for (int c = 0; c < 4; c++) {
+                color |= Math.round(FastMath.saturate(read(shape.colors, i, c, 1f)) * 255f) << c * 8;
+            }
+            geometry.put(place + 3, color);
         }
         shape.density = findDensity(mesh.getFloatBuffer(VertexBuffer.Type.Position), indices, indexCount, texCoords);
     }
 
     private static float[] readTexCoords(Mesh mesh, int vertexCount) {
-        float[] result = new float[vertexCount * VERTEX_SIZE];
+        float[] result = new float[vertexCount * 2];
         VertexBuffer source = mesh.getBuffer(VertexBuffer.Type.TexCoord);
-        if (source == null || source.getData() == null) {
-            return result;
-        }
-        int components = Math.min(2, source.getNumComponents());
-        for (int i = 0; i < vertexCount; i++) {
-            for (int c = 0; c < components; c++) {
-                result[i * VERTEX_SIZE + c] = read(source, i, c);
-            }
+        for (int i = 0; i < result.length; i++) {
+            result[i] = read(source, i / 2, i % 2, 0f);
         }
         return result;
     }
 
-    private static float read(VertexBuffer source, int vertex, int component) {
+    /**
+     * Reads a normal and maps it to an octahedron and that to a square, with 16 bits for each
+     * axis. SkinPositions.slang does the same.
+     *
+     * @param normals the normals, or null for any direction
+     */
+    static int readNormal(VertexBuffer normals, int vertex) {
+        float x = read(normals, vertex, 0, 0f);
+        float y = read(normals, vertex, 1, 0f);
+        float z = read(normals, vertex, 2, 1f);
+        float sum = Math.abs(x) + Math.abs(y) + Math.abs(z);
+        if (!(sum > 0f)) {
+            return 0; // up the Z axis
+        }
+        x /= sum;
+        y /= sum;
+        if (z < 0f) {
+            float foldedX = (1f - Math.abs(y)) * (x >= 0f ? 1f : -1f);
+            y = (1f - Math.abs(x)) * (y >= 0f ? 1f : -1f);
+            x = foldedX;
+        }
+        return Math.round(x * 32767f) & 0xffff | Math.round(y * 32767f) << 16;
+    }
+
+    private static float read(VertexBuffer source, int vertex, int component, float missing) {
+        if (source == null || source.getData() == null || component >= source.getNumComponents()) {
+            return missing;
+        }
         if (source.getFormat() == VertexBuffer.Format.Half) {
             ByteBuffer data = (ByteBuffer) source.getDataReadOnly();
             return FastMath.convertHalfToFloat(
                     data.getShort((vertex * source.getNumComponents() + component) * 2));
         }
         float value = ((Number) source.getElementComponent(vertex, component)).floatValue();
-        float scale = source.isNormalized() ? 1f : 0f;
+        // Colors in whole numbers always mean 0 to 1.
+        boolean normalized = source.isNormalized() || source.getBufferType() == VertexBuffer.Type.Color;
         switch (source.getFormat()) {
             case UnsignedByte:
                 value = (int) value & 0xff;
-                return scale == 0f ? value : value / 255f;
+                return normalized ? value / 255f : value;
             case UnsignedShort:
                 value = (int) value & 0xffff;
-                return scale == 0f ? value : value / 65535f;
+                return normalized ? value / 65535f : value;
             case Byte:
-                return scale == 0f ? value : Math.max(-1f, value / 127f);
+                return normalized ? Math.max(-1f, value / 127f) : value;
             case Short:
-                return scale == 0f ? value : Math.max(-1f, value / 32767f);
+                return normalized ? Math.max(-1f, value / 32767f) : value;
             default:
                 return value;
         }
@@ -267,10 +345,10 @@ final class HitSurfaces {
             BufferUtils.populateFromBuffer(b, positions, ib);
             BufferUtils.populateFromBuffer(c, positions, ic);
             area += b.subtractLocal(a).crossLocal(c.subtractLocal(a)).length();
-            float u = texCoords[ia * VERTEX_SIZE];
-            float v = texCoords[ia * VERTEX_SIZE + 1];
-            textureArea += Math.abs((texCoords[ib * VERTEX_SIZE] - u) * (texCoords[ic * VERTEX_SIZE + 1] - v)
-                    - (texCoords[ic * VERTEX_SIZE] - u) * (texCoords[ib * VERTEX_SIZE + 1] - v));
+            float u = texCoords[ia * 2];
+            float v = texCoords[ia * 2 + 1];
+            textureArea += Math.abs((texCoords[ib * 2] - u) * (texCoords[ic * 2 + 1] - v)
+                    - (texCoords[ic * 2] - u) * (texCoords[ib * 2 + 1] - v));
         }
         return area > 0 ? (float) Math.sqrt(textureArea / area) : 0f;
     }
@@ -286,19 +364,84 @@ final class HitSurfaces {
             return surface;
         }
         surface.lastFrame = frame;
-        ColorRGBA color = getColor(material);
-        Texture oldColor = surface.color;
-        Texture oldAlpha = surface.alpha;
-        surface.color = getTexture(material, "BaseColorMap", "DiffuseMap", "ColorMap");
-        surface.alpha = getTexture(material, "AlphaMap");
-        materials.put(surface.start, color == null ? 1f : color.a);
-        materials.put(surface.start + 1, getAlphaThreshold(material));
-        materials.put(surface.start + 2, use(surface.color));
-        materials.put(surface.start + 3, use(surface.alpha));
-        // After the new ones, so that those that stay keep their place.
-        release(oldColor);
-        release(oldAlpha);
+        write(material, surface);
         return surface;
+    }
+
+    private void write(Material material, Surface surface) {
+        boolean physical = material.getMaterialDef().getMaterialParam("BaseColor") != null;
+        // Anything unknown is treated as a rough surface that is lit.
+        boolean unshaded = !physical && material.getMaterialDef().getMaterialParam("Diffuse") == null
+                && material.getMaterialDef().getMaterialParam("Color") != null;
+        int flags = unshaded ? UNSHADED : physical ? 0 : PHONG;
+        Texture packed = getTexture(material, "MetallicRoughnessMap");
+        if (packed != null) {
+            flags |= PACKED;
+        }
+        if (Boolean.TRUE.equals(getValue(material, "UseVertexColor"))
+                || Boolean.TRUE.equals(getValue(material, "VertexColor"))) {
+            flags |= VERTEX_COLOR;
+        }
+        Texture[] textures = {
+            getTexture(material, "BaseColorMap", "DiffuseMap", "ColorMap"),
+            getTexture(material, "AlphaMap"),
+            packed != null ? packed : getTexture(material, "RoughnessMap"),
+            packed != null ? packed : getTexture(material, "MetallicMap"),
+            getTexture(material, "EmissiveMap")
+        };
+        float roughness;
+        float metallic = 0f;
+        float reflectance = 0.04f;
+        if (Boolean.TRUE.equals(getValue(material, "UseSpecGloss"))) {
+            roughness = 1f - getFloat(material, "Glossiness", 1f);
+            Object specular = getValue(material, "Specular");
+            if (specular instanceof ColorRGBA) {
+                ColorRGBA c = (ColorRGBA) specular;
+                reflectance = Math.min(1f, (c.r + c.g + c.b) / 3f);
+            }
+        } else if (physical) {
+            roughness = getFloat(material, "Roughness", 1f);
+            metallic = getFloat(material, "Metallic", 1f);
+        } else {
+            // The width of a Phong highlight, for a similar look.
+            roughness = (float) Math.pow(2.0 / (getFloat(material, "Shininess", 1f) + 2.0), 0.25);
+        }
+
+        ColorRGBA color = getColor(material);
+        int place = surface.start;
+        place = put(place, color.r, color.g, color.b, color.a);
+        Object emissive = getValue(material, "Emissive");
+        if (emissive instanceof ColorRGBA || textures[4] != null) {
+            ColorRGBA glow = emissive instanceof ColorRGBA ? (ColorRGBA) emissive : ColorRGBA.White;
+            float strength = getFloat(material, "EmissiveIntensity", 2f)
+                    * (float) Math.pow(glow.a, getFloat(material, "EmissivePower", 3f));
+            place = put(place, glow.r * strength, glow.g * strength, glow.b * strength);
+        } else {
+            place = put(place, 0f, 0f, 0f);
+        }
+        place = put(place, roughness, metallic, reflectance, getAlphaThreshold(material));
+        materials.put(place++, flags);
+        Texture[] old = surface.textures;
+        surface.textures = textures;
+        for (Texture texture : textures) {
+            materials.put(place++, use(texture));
+        }
+        // After the new ones, so that those that stay keep their place.
+        for (Texture texture : old) {
+            release(texture);
+        }
+    }
+
+    private int put(int place, float... values) {
+        for (float value : values) {
+            materials.put(place++, value);
+        }
+        return place;
+    }
+
+    private static float getFloat(Material material, String name, float missing) {
+        Object value = getValue(material, name);
+        return value instanceof Float ? (Float) value : missing;
     }
 
     /** Returns the alpha value below which a material has holes, or 0 for none. */
@@ -315,7 +458,7 @@ final class HitSurfaces {
         if (color == null && Boolean.TRUE.equals(getValue(material, "UseMaterialColors"))) {
             color = getValue(material, "Diffuse");
         }
-        return color instanceof ColorRGBA ? (ColorRGBA) color : null;
+        return color instanceof ColorRGBA ? (ColorRGBA) color : ColorRGBA.White;
     }
 
     private static Object getValue(Material material, String name) {

@@ -22,13 +22,14 @@ final class PlayerInput implements ActionListener, AnalogListener, JoystickConne
     private static final String BRAKE = PREFIX + "Brake";
     private static final String DRIFT = PREFIX + "Drift";
     private static final String ITEM = PREFIX + "Item";
+    private static final String ABILITY = PREFIX + "Ability";
     private static final String BACK = PREFIX + "Back";
     private static final String STICK_LEFT = PREFIX + "StickLeft";
     private static final String STICK_RIGHT = PREFIX + "StickRight";
     private static final String TRIGGER_GAS = PREFIX + "TriggerGas";
     private static final String TRIGGER_BRAKE = PREFIX + "TriggerBrake";
     private static final String UNUSED = PREFIX + "Unused";
-    private static final String[] ALL = {LEFT, RIGHT, GAS, BRAKE, DRIFT, ITEM, BACK, STICK_LEFT, STICK_RIGHT,
+    private static final String[] ALL = {LEFT, RIGHT, GAS, BRAKE, DRIFT, ITEM, ABILITY, BACK, STICK_LEFT, STICK_RIGHT,
         TRIGGER_GAS, TRIGGER_BRAKE, UNUSED};
     private static final float DEAD_ZONE = 0.12f;
     /** Keys are on or off, so the wheel turns towards them at this rate per second. */
@@ -42,6 +43,7 @@ final class PlayerInput implements ActionListener, AnalogListener, JoystickConne
     private boolean drift;
     private boolean back;
     private boolean itemPressed;
+    private boolean abilityPressed;
     private float keySteer;
     /** Analog values are only reported while they are not zero, so they are collected per frame. */
     private float stick;
@@ -56,6 +58,7 @@ final class PlayerInput implements ActionListener, AnalogListener, JoystickConne
         key(BRAKE, KeyInput.KEY_DOWN, KeyInput.KEY_S);
         key(DRIFT, KeyInput.KEY_SPACE, KeyInput.KEY_LSHIFT);
         key(ITEM, KeyInput.KEY_E, KeyInput.KEY_LCONTROL, KeyInput.KEY_RETURN);
+        key(ABILITY, KeyInput.KEY_F, KeyInput.KEY_RSHIFT);
         key(BACK, KeyInput.KEY_Q, KeyInput.KEY_C);
         Joystick[] joysticks = input.getJoysticks();
         if (joysticks != null) {
@@ -91,7 +94,7 @@ final class PlayerInput implements ActionListener, AnalogListener, JoystickConne
         button(joystick, JoystickButton.BUTTON_XBOX_B, BRAKE);
         button(joystick, JoystickButton.BUTTON_XBOX_RB, DRIFT);
         button(joystick, JoystickButton.BUTTON_XBOX_LB, ITEM);
-        button(joystick, JoystickButton.BUTTON_XBOX_X, ITEM);
+        button(joystick, JoystickButton.BUTTON_XBOX_X, ABILITY);
         button(joystick, JoystickButton.BUTTON_XBOX_Y, BACK);
         button(joystick, JoystickButton.BUTTON_XBOX_DPAD_LEFT, LEFT);
         button(joystick, JoystickButton.BUTTON_XBOX_DPAD_RIGHT, RIGHT);
@@ -118,12 +121,14 @@ final class PlayerInput implements ActionListener, AnalogListener, JoystickConne
         drift = false;
         back = false;
         itemPressed = false;
+        abilityPressed = false;
         keySteer = 0f;
     }
 
     /** Forgets what happened while the game was paused. Keys and buttons stay held. */
     void resume() {
         itemPressed = false;
+        abilityPressed = false;
         stick = 0f;
         triggerGas = 0f;
         triggerBrake = 0f;
@@ -159,6 +164,9 @@ final class PlayerInput implements ActionListener, AnalogListener, JoystickConne
                 break;
             case BACK:
                 back = pressed;
+                break;
+            case ABILITY:
+                abilityPressed |= pressed;
                 break;
             case ITEM:
                 itemPressed |= pressed;
@@ -210,7 +218,9 @@ final class PlayerInput implements ActionListener, AnalogListener, JoystickConne
         controls.lookBack = back;
         // Kept until the race has taken a step with it.
         controls.useItem |= itemPressed;
+        controls.useAbility |= abilityPressed;
         itemPressed = false;
+        abilityPressed = false;
         stick = 0f;
         triggerGas = 0f;
         triggerBrake = 0f;

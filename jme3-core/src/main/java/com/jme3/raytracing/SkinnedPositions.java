@@ -40,6 +40,7 @@ import com.jme3.scene.VertexBuffer.Type;
 import com.jme3.shader.Shader;
 import com.jme3.shader.Shader.ShaderType;
 import com.jme3.shader.ShaderBufferBlock.BufferType;
+import com.jme3.shader.VarType;
 import com.jme3.shader.bufferobject.BufferObject;
 import com.jme3.shader.slang.SlangKey;
 import com.jme3.shader.slang.SlangPrograms;
@@ -60,12 +61,21 @@ final class SkinnedPositions {
     /** The compute shader, which all meshes share. */
     static final class Program {
         private final Shader shader;
+        private final SkinnedNormals normals;
 
-        Program(AssetManager assetManager, Renderer renderer) {
+        /**
+         * @param normals where to write the normals, or null to leave them out
+         */
+        Program(AssetManager assetManager, Renderer renderer, SkinnedNormals normals) {
+            this.normals = normals;
             SlangKey key = new SlangKey(
                     Collections.singletonMap(ShaderType.Compute, "Common/MatDefs/RayTracing/SkinPositions.slang"),
-                    "", SlangKey.chooseTargetLanguage(renderer.getCaps()));
+                    normals == null ? "" : "#define NORMALS 1\n", SlangKey.chooseTargetLanguage(renderer.getCaps()));
             shader = SlangPrograms.load(assetManager, key).createShader();
+        }
+
+        boolean hasNormals() {
+            return normals != null;
         }
 
         void dispose() {
@@ -80,6 +90,9 @@ final class SkinnedPositions {
     private final RayTracingMesh mesh;
     private float[] currentBones = new float[0];
     private float[] nextBones = new float[0];
+    private SkinnedNormals normals;
+    private int firstNormal = -1;
+    private int normalsVersion;
 
     SkinnedPositions(Mesh source) {
         vertexCount = source.getVertexCount();
@@ -99,7 +112,7 @@ final class SkinnedPositions {
                 && buffer.getNumComponents() == 4;
     }
 
-    /** Packs each vertex as position (3 floats), 4 unused bytes, 4 bone indices and 4 weights
+    /** Packs each vertex as position (3 floats), normal (4 bytes), 4 bone indices and 4 weights
      * (16 bits each). */
     private static BufferObject readBindPose(Mesh source) {
         VertexBuffer position = source.getBuffer(Type.Position);
@@ -115,6 +128,7 @@ final class SkinnedPositions {
             for (int c = 0; c < 3; c++) {
                 data.putFloat(start + c * 4, (Float) position.getElementComponent(i, c));
             }
+            data.putInt(start + 12, HitSurfaces.readNormal(source.getBuffer(Type.Normal), i));
             for (int c = 0; c < 4; c++) {
                 int bone = ((Number) index.getElementComponent(i, c)).intValue();
                 if (index.getFormat() == VertexBuffer.Format.UnsignedByte) {
@@ -137,6 +151,33 @@ final class SkinnedPositions {
         return mesh;
     }
 
+    /** Returns where the deformed normals start in the buffer of all, or -1 for none. */
+    int getFirstNormal() {
+        return firstNormal;
+    }
+
+    /** Finds a place for the normals if there is none. */
+    private boolean placeNormals(SkinnedNormals target) {
+        if (normals == target && (target == null || normalsVersion == target.getVersion())) {
+            return false;
+        }
+        releaseNormals();
+        normals = target;
+        if (target != null) {
+            firstNormal = target.allocate(vertexCount);
+            normalsVersion = target.getVersion();
+        }
+        return true;
+    }
+
+    private void releaseNormals() {
+        if (normals != null && normalsVersion == normals.getVersion()) {
+            normals.release(firstNormal, vertexCount);
+        }
+        normals = null;
+        firstNormal = -1;
+    }
+
     /**
      * Deforms the mesh if the bones have moved.
      *
@@ -144,7 +185,7 @@ final class SkinnedPositions {
      */
     boolean update(Renderer renderer, Program program, Matrix4f[] bones) {
         int length = bones.length * FLOATS_PER_BONE;
-        boolean changed = currentBones.length != length;
+        boolean changed = placeNormals(program.normals) || currentBones.length != length;
         if (nextBones.length != length) {
             nextBones = new float[length];
         }
@@ -171,6 +212,10 @@ final class SkinnedPositions {
         shader.getBufferBlock("m_BindPose").setBufferObject(BufferType.ShaderStorageBufferObject, bindPose);
         shader.getBufferBlock("m_Bones").setBufferObject(BufferType.ShaderStorageBufferObject, boneData);
         shader.getBufferBlock("m_Positions").setBufferObject(BufferType.ShaderStorageBufferObject, positions);
+        if (normals != null) {
+            shader.getBufferBlock("m_Normals").setBufferObject(BufferType.ShaderStorageBufferObject, normals.getBuffer());
+            shader.getUniform("m_FirstNormal").setValue(VarType.Int, firstNormal);
+        }
         renderer.dispatchCompute(shader, (vertexCount + GROUP_SIZE - 1) / GROUP_SIZE, 1, 1);
         mesh.setUpdateNeeded();
         return true;
@@ -192,6 +237,7 @@ final class SkinnedPositions {
     }
 
     void dispose() {
+        releaseNormals();
         mesh.dispose();
         bindPose.dispose();
         boneData.dispose();

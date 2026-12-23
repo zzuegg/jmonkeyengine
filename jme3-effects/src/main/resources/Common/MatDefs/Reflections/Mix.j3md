@@ -1,0 +1,26 @@
+MaterialDef Reflection Mix {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Color
+        Texture2D Reflection
+        Texture2D Surface
+        Texture2D AmbientSpecular
+        Texture2D GBufferColor
+        Texture2D GBufferMaterial
+        Texture2D Depth
+        Matrix4 InverseViewProjection
+        Vector3 CameraLocation
+        Float MaxRoughness
+        Float Intensity
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Reflections/Mix.frag
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+        }
+    }
+}

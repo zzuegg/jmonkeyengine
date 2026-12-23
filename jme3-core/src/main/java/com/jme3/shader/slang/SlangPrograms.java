@@ -115,7 +115,7 @@ public final class SlangPrograms {
             }
             return program;
         }
-        if (program != null && isPrecompiledUsable(program, assetManager, key, compiler)) {
+        if (program != null && isPrecompiledUsable(program, assetManager, compiler)) {
             return program;
         }
 
@@ -145,7 +145,7 @@ public final class SlangPrograms {
      * Tests whether to use a precompiled program although there is a compiler.
      */
     private static boolean isPrecompiledUsable(SlangProgram program, AssetManager assetManager,
-            SlangKey key, SlangCompiler compiler) {
+            SlangCompiler compiler) {
         List<String> changed = new ArrayList<>();
         List<String> missing = new ArrayList<>();
         program.getFiles().compare(assetManager, changed, missing);
@@ -154,12 +154,7 @@ public final class SlangPrograms {
         }
         // The application does not include all sources, so this cannot be compiled again. But
         // whoever edits a shader may have removed an import together with its file.
-        for (String stagePath : key.getStages().values()) {
-            if (changed.contains(SlangKey.getFile(stagePath))) {
-                return false;
-            }
-        }
-        return true;
+        return changed.isEmpty();
     }
 
     private static SlangProgram findPrecompiled(AssetManager assetManager, SlangKey key) {

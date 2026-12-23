@@ -93,7 +93,7 @@ public abstract class RayTracedTechnique extends RenderTechnique {
             RayTracingWorld created
                     = worlds.computeIfAbsent(builder.getViewPort(), key -> new RayTracingWorld(assetManager));
             builder.addPass("Ray tracing world").keep().execute(context ->
-                    created.update(context.getRenderer(), context.getViewPort().getScenes()));
+                    created.update(context.getRenderManager(), context.getViewPort()));
             builder.publish(WORLD, created);
             world = created;
         }

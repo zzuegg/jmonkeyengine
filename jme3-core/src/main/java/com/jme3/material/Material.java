@@ -989,7 +989,7 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
             List<TechniqueDef> techniqueDefs = newDef.getTechniqueDefs(usedTechnique);
             if (techniqueDefs != null) {
                 for (TechniqueDef techniqueDef : techniqueDefs) {
-                    techniqueDef.prepareShaders(newValues.values(), newDef.getAssetManager(), renderer);
+                    techniqueDef.prepareShaders(newValues.values(), techniqueDefs, newDef.getAssetManager(), renderer);
                 }
             }
         }
