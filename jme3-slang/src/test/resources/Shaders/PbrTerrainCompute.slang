@@ -11,6 +11,8 @@ void computeMain(uint3 pixel : SV_DispatchThreadID) {
     input.position = pixel;
     input.normal = float3(0, 1, 0);
     input.texCoord = TextureCoord(pixel.xy / 256.0, float2(1 / 256.0, 0), float2(0, 1 / 256.0));
+    input.positionDx = float3(1, 0, 0);
+    input.positionDy = float3(0, 0, 1);
     input.localPosition = pixel;
     input.localPositionDx = float3(1, 0, 0);
     input.localPositionDy = float3(0, 0, 1);

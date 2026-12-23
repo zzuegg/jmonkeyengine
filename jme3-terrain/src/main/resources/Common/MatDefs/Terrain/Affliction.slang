@@ -38,13 +38,14 @@ public struct Affliction {
 /**
  * Reads the affliction of a point.
  *
- * @param position a point in the world
+ * @param worldCoord the x and z coordinates of the point in the world
  * @param texCoord the texture coordinates of the terrain
  */
-public Affliction readAffliction(float3 position, TextureCoord texCoord) {
+public Affliction readAffliction(TextureCoord worldCoord, TextureCoord texCoord) {
 #ifdef TILELOCATION
-    float2 inTile = (position - m_TileLocation).xz / m_TileWidth;
-    TextureCoord mapCoord = texCoord.moveTo(float2(0.5 + inTile.x, 0.5 - inTile.y));
+    float2 scale = float2(1, -1) / m_TileWidth;
+    TextureCoord mapCoord = worldCoord.scale(scale)
+            .moveTo((worldCoord.uv - m_TileLocation.xz) * scale + 0.5);
 #else
     TextureCoord mapCoord = texCoord;
 #endif
@@ -107,10 +108,10 @@ float getThreshold(float3 position, float strength) {
  * Covers a surface with the splat.
  *
  * @param coord the point relative to the terrain
- * @param texCoord the texture coordinates of the terrain
+ * @param worldCoord the x and z coordinates of the point in the world
  */
 public void applyAffliction(inout PbrSurface surface, Affliction affliction,
-        TriPlanarCoord coord, TextureCoord texCoord) {
+        TriPlanarCoord coord, TextureCoord worldCoord) {
     float strength = affliction.strength;
     float threshold = getThreshold(surface.position, strength);
     // Outside of the threshold there is an edge that fades.
@@ -122,8 +123,9 @@ public void applyAffliction(inout PbrSurface surface, Affliction affliction,
 #ifdef TRI_PLANAR_MAPPING
     coord = coord.scale(splatScale / 256);
 #else
-    float2 repeated = surface.position.xz / splatScale;
-    TextureCoord splatCoord = texCoord.moveTo(repeated - 0.985 * floor(repeated / 0.985));
+    // Leaves out the edge of the textures.
+    TextureCoord splatCoord = worldCoord.scale(1 / splatScale);
+    float2 splatUv = splatCoord.uv - 0.985 * floor(splatCoord.uv / 0.985);
     coord = coord.scale(splatScale);
 #endif
 
@@ -132,7 +134,7 @@ public void applyAffliction(inout PbrSurface surface, Affliction affliction,
 #ifdef TRI_PLANAR_MAPPING
     albedo = coord.sample(m_SplatAlbedoMap, 1).rgb;
 #else
-    albedo = splatCoord.sample(m_SplatAlbedoMap).rgb;
+    albedo = splatCoord.sampleAt(m_SplatAlbedoMap, splatUv).rgb;
 #endif
 #endif
 
@@ -141,7 +143,7 @@ public void applyAffliction(inout PbrSurface surface, Affliction affliction,
 #ifdef TRI_PLANAR_MAPPING
     normal = coord.sample(m_SplatNormalMap, 1).rgb;
 #else
-    normal = splatCoord.sample(m_SplatNormalMap).rgb;
+    normal = splatCoord.sampleAt(m_SplatNormalMap, splatUv).rgb;
 #endif
     normal = normalize(normal * 2 - 1);
 #endif

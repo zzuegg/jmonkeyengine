@@ -73,6 +73,10 @@ public struct SurfaceInput {
     /** The position relative to the terrain, for tri-planar mapping. */
     public float3 localPosition;
 #ifdef EXPLICIT_GRADIENTS
+    /** The change of the position to the next pixel on the right. */
+    public float3 positionDx;
+    /** The change of the position to the next pixel above. */
+    public float3 positionDy;
     /** The change of the local position to the next pixel on the right. */
     public float3 localPositionDx;
     /** The change of the local position to the next pixel above. */
@@ -163,12 +167,15 @@ public bool evaluateSurface(SurfaceInput input, out PbrSurface surface, out floa
     surface.normalDy = input.normalDy;
     TriPlanarCoord fromSides = TriPlanarCoord(input.localPosition, input.localPositionDx,
             input.localPositionDy, surface.geometryNormal);
+    TextureCoord worldCoord = TextureCoord(input.position.xz, input.positionDx.xz,
+            input.positionDy.xz);
 #else
     TriPlanarCoord fromSides = TriPlanarCoord(input.localPosition, surface.geometryNormal);
+    TextureCoord worldCoord = TextureCoord(input.position.xz);
 #endif
     LayerWeights weights = LayerWeights(input.texCoord);
 #ifdef AFFLICTIONTEXTURE
-    Affliction affliction = readAffliction(input.position, input.texCoord);
+    Affliction affliction = readAffliction(worldCoord, input.texCoord);
 #endif
     alpha = 1;
     bool isVisible = true;
@@ -221,7 +228,7 @@ public bool evaluateSurface(SurfaceInput input, out PbrSurface surface, out floa
 
     surface.sunExposure = getSunExposure(input);
 #ifdef AFFLICTIONTEXTURE
-    applyAffliction(surface, affliction, fromSides, input.texCoord);
+    applyAffliction(surface, affliction, fromSides, worldCoord);
 #endif
     surface.roughness = clamp(surface.roughness, 1e-4, 1);
 
