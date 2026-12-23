@@ -1,0 +1,8 @@
+Material Beak : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 0.05 0.045 0.04 1.0
+        Metallic : 0
+        Roughness : .35
+        UseVertexColor : true
+    }
+}

@@ -1,0 +1,7 @@
+Material Thatch : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        ColorMap : Repeat Textures/Nature/Thatch_Color.png
+        SurfaceMap : Repeat Textures/Nature/Thatch_Surface.png
+        Tiling : 0.6
+    }
+}
