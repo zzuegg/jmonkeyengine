@@ -194,6 +194,7 @@ public final class SpeedReport extends BaseAppState implements ActionListener {
                 for (int id : renderer.generateProfilingTasks(QUERIES)) {
                     free.add(id);
                 }
+                renderer.isGpuTimingDisjoint(); // forgets jumps of the clock before this measurement
             }
         }
 
@@ -209,10 +210,7 @@ public final class SpeedReport extends BaseAppState implements ActionListener {
                     frames.add(now - frameStart);
                 }
                 frameStart = now;
-                while (!waiting.isEmpty() && renderer.isTaskResultAvailable(waiting.peek())) {
-                    graphics.add(renderer.getProfilingTime(waiting.peek()));
-                    free.add(waiting.remove());
-                }
+                readGraphicsTimes();
                 if (!timing && !free.isEmpty()) { // a paused application begins frames that never end
                     renderer.startProfiling(free.peek());
                     timing = true;
@@ -223,6 +221,29 @@ public final class SpeedReport extends BaseAppState implements ActionListener {
                     stop();
                 }
                 processor.add(System.nanoTime() - frameStart);
+            }
+        }
+
+        private void readGraphicsTimes() {
+            int ready = 0;
+            for (int id : waiting) {
+                if (!renderer.isTaskResultAvailable(id)) {
+                    break;
+                }
+                ready++;
+            }
+            if (ready == 0) {
+                return;
+            }
+            if (renderer.isGpuTimingDisjoint()) {
+                // The clock of the graphics card jumped, for example to save power, so these times are wrong.
+                free.addAll(waiting);
+                waiting.clear();
+                return;
+            }
+            for (; ready > 0; ready--) {
+                graphics.add(renderer.getProfilingTime(waiting.peek()));
+                free.add(waiting.remove());
             }
         }
 
