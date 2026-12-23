@@ -202,10 +202,18 @@ final class VegetationLayer {
     void cancelLoading() {
         for (VegetationCell cell : cells.values()) {
             if (cell.loading) {
-                cell.loading = false;
-                cell.outdated = true;
+                cancelLoading(cell.x, cell.z);
             }
         }
+    }
+
+    /**
+     * Forgets that a cell is being placed, so that it is requested again.
+     */
+    void cancelLoading(int x, int z) {
+        VegetationCell cell = cells.get(getKey(x, z));
+        cell.loading = false;
+        cell.outdated = true;
     }
 
     /**

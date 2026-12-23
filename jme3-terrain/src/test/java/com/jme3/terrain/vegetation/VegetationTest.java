@@ -63,6 +63,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Queue;
 import java.util.Random;
+import java.util.concurrent.RejectedExecutionException;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -437,6 +438,24 @@ public class VegetationTest extends BaseAWTTest {
                 Assertions.assertTrue(child.getWorldBound().getCenter().x < -9000f);
             }
         }
+    }
+
+    @Test
+    public void testFullExecutor() {
+        Vegetation vegetation = createVegetation(new Slope(0f), createCamera());
+        vegetation.setFadeTime(0f);
+        int[] numTasks = {0};
+        vegetation.setExecutor(task -> {
+            if (numTasks[0]++ % 3 == 2) {
+                throw new RejectedExecutionException();
+            }
+            task.run();
+        });
+        for (int i = 0; i < 1000 && !vegetation.isFullyLoaded(); i++) {
+            vegetation.updateLogicalState(0.01f);
+        }
+        Assertions.assertTrue(vegetation.isFullyLoaded());
+        Assertions.assertTrue(countShown(vegetation, 0) >= 0.25f * FastMath.PI * 40f * 40f);
     }
 
     @Test

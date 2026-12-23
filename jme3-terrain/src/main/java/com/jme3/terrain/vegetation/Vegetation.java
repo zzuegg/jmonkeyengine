@@ -57,6 +57,7 @@ import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
@@ -417,10 +418,17 @@ public class Vegetation extends Node {
             VegetationGround currentGround = ground;
             Queue<VegetationRequest> currentResults = results;
             long currentSeed = seed;
-            currentExecutor.execute(() -> {
-                request.run(currentGround, currentSeed);
-                currentResults.add(request);
-            });
+            try {
+                currentExecutor.execute(() -> {
+                    request.run(currentGround, currentSeed);
+                    currentResults.add(request);
+                });
+            } catch (RejectedExecutionException exception) {
+                // The executor is full, so ask again in the next frame.
+                numLoading--;
+                request.layer.cancelLoading(request.x, request.z);
+                break;
+            }
         }
 
         updateWind(tpf);
