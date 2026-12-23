@@ -169,8 +169,15 @@ bool isHidden(float3 center, float radius) {
     return nearest > farthest;
 }
 
-void addVisible(VisibleMeshlet visible) {
+void addVisible(VisibleMeshlet visible, uint flags) {
     uint slot;
+#ifdef MESH_SHADERS
+    if ((flags & MASKED) != 0) {
+        InterlockedAdd(m_Arguments[COUNT_VISIBLE_MASKED], 1, slot);
+        m_VisibleMeshlets[m_Arguments[FIRST_MASKED_MESHLET] + slot] = visible;
+        return;
+    }
+#endif
     InterlockedAdd(m_Arguments[COUNT_VISIBLE], 1, slot);
     m_VisibleMeshlets[slot] = visible;
 }
@@ -189,7 +196,7 @@ void main(uint3 group : SV_GroupID, uint thread : SV_GroupIndex) {
     Instance instance = m_Instances[candidate.instance];
     float4 sphere = getWorldSphere(instance, instance.world, instance.pose, Meshlet(candidate.meshlet));
     if (!isHidden(sphere.xyz, sphere.w)) {
-        addVisible(candidate);
+        addVisible(candidate, instance.flags);
     }
 #else
     if (groupIndex >= m_BatchCount) {
@@ -218,6 +225,6 @@ void main(uint3 group : SV_GroupID, uint thread : SV_GroupIndex) {
         m_HiddenMeshlets[slot] = candidate;
         return;
     }
-    addVisible(candidate);
+    addVisible(candidate, instance.flags);
 #endif
 }
