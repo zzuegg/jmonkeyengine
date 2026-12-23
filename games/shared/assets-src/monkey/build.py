@@ -128,7 +128,10 @@ class Export:
         else:
             v, t, n = part.shape
         w = part.weights(v)
-        src, t, uv = box_uv(v, t, n, MATERIALS[part.material][3], part.material == "Stripes")
+        if part.uv:
+            src, uv = np.arange(len(v)), part.uv(v)
+        else:
+            src, t, uv = box_uv(v, t, n, MATERIALS[part.material][3], part.material == "Stripes")
         ao = np.clip(occlusion(solid, v, n), part.shade, 1)[src]
         color = np.clip(part.paint(v, n), 0, 1)[src]
         fur = (np.maximum(part.fur(v), 0)[src], self.m.comb(v, w)[src]) if part.fur else None
@@ -148,9 +151,10 @@ class Export:
 
     def animations(self):
         g, m, out = self.g, self.m, []
-        for name, clip in {**CLIPS, **m.clips(), **abilities.clips(m.name)}.items():
+        for name, clip in self.clips().items():
             posture = None if name in m.own_posture() or name.startswith("Kart_") else m.posture()
             times, rot, hip = track(clip, m.rig, posture, m.kart_scale * m.size, m.size)
+            moved = m.finish(name, times, rot)
             full = g.add(f4(times), "SCALAR", None, True)
             ends = g.add(f4(times[[0, -1]]), "SCALAR", None, True)
             samplers = [dict(input=full, output=g.add(f4(hip), "VEC3"), interpolation="LINEAR")]
@@ -159,8 +163,14 @@ class Export:
                 still = np.abs(rot[:, j] - rot[0, j]).max() < 1e-5   # two keys are enough for a joint that does not move
                 samplers.append(dict(input=ends if still else full, output=g.add(f4(rot[[0, -1], j] if still else rot[:, j]), "VEC4"), interpolation="LINEAR"))
                 channels.append(dict(sampler=len(samplers) - 1, target=dict(node=j, path="rotation")))
+            for joint, move in moved.items():
+                samplers.append(dict(input=full, output=g.add(f4((m.J[joint] - m.J[PARENT[joint]] + move) * m.size), "VEC3"), interpolation="LINEAR"))
+                channels.append(dict(sampler=len(samplers) - 1, target=dict(node=INDEX[joint], path="translation")))
             out.append(dict(name=name, samplers=samplers, channels=channels))
         return out
+
+    def clips(self):
+        return {**CLIPS, **self.m.clips(), **abilities.clips(self.m.name)}
 
     def run(self, out, file):
         m, g = self.m, self.g

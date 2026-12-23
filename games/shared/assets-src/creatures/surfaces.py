@@ -55,11 +55,30 @@ def flame(n=128):
     return np.stack([np.interp(t[..., 0], [s[0] for s in stops], [s[1][c] for s in stops]) for c in range(3)], -1)
 
 
+def candy(n=128):
+    """Red and cream bands along V with a thin golden line between them."""
+    y = (np.arange(n) + .5) / n
+    edge = lambda a: np.clip((np.abs((y - a + .5) % 1 - .5) - .030) * n / 1.5 + .5, 0, 1)
+    c = mix3((.965, .905, .77), (.765, .125, .185), np.clip((.25 - np.abs(y - .5)) * n / 1.5 + .5, 0, 1))
+    for a in (.25, .75):
+        c = mix3((.886, .675, .27), c, edge(a))
+    return np.repeat(c[:, None], 16, 1)
+
+
+def harlequin(n=256):
+    """Tall diamonds in red and cream, with golden dots where they meet."""
+    y, x = (np.mgrid[0:n, 0:n] + .5) / n
+    d = np.abs(x - .5) + np.abs(y - .5) - .5
+    c = mix3((.765, .125, .185), (.965, .905, .77), np.clip(d * n / 1.5 + .5, 0, 1))
+    r = np.minimum(np.hypot((x + .5) % 1 - .5, y - .5), np.hypot(x - .5, (y + .5) % 1 - .5))
+    return mix3((.886, .675, .27), c, np.clip((r - .075) * n / 1.5 + .5, 0, 1))
+
+
 def write(out):
     os.makedirs(out, exist_ok=True)
     textures.rng = np.random.default_rng(21)
     color, normal, light = ember()
-    for name, image in (("ember_color", color), ("ember_normal", normal), ("ember_light", light), ("flame_light", flame())):
+    for name, image in (("ember_color", color), ("ember_normal", normal), ("ember_light", light), ("flame_light", flame()), ("candy_color", candy()), ("harlequin_color", harlequin())):
         save(os.path.join(out, name + ".png"), image)
     color, normal = ice()
     save(os.path.join(out, "ice_color.png"), color)

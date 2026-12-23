@@ -8,9 +8,11 @@ import multiprocessing
 import os
 from creature import OUT
 import imps
+import monkeys
 import surfaces
 
-CREATURES = {"EmberImp": lambda out: imps.build("EmberImp", out), "FrostImp": lambda out: imps.build("FrostImp", out)}
+CREATURES = {"EmberImp": lambda out: imps.build("EmberImp", out), "FrostImp": lambda out: imps.build("FrostImp", out),
+             "WindUpAcrobat": monkeys.acrobat}
 
 
 def build(job):
