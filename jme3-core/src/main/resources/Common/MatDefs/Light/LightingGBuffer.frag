@@ -28,6 +28,8 @@ varying vec3 vNormal;
 #endif
 
 uniform mat4 g_ViewMatrix;
+uniform mat4 g_ViewProjectionMatrix;
+#import "Common/ShaderLib/ViewDirection.glsllib"
 uniform float m_Shininess;
 uniform float m_AlphaDiscardThreshold;
 #ifdef MATERIAL_COLORS
@@ -75,7 +77,8 @@ void main() {
         if (!gl_FrontFacing) {
             tbnMat[2] = -tbnMat[2];
         }
-        vec3 tangentViewDir = normalize(-vPos * tbnMat);
+        vec3 toCamera = ViewDirection_isParallel(g_ViewProjectionMatrix) ? vec3(0.0, 0.0, 1.0) : -vPos;
+        vec3 tangentViewDir = normalize(toCamera * tbnMat);
     #endif
     if (!gl_FrontFacing) {
         normal = -normal;

@@ -30,7 +30,8 @@ void main() {
         normal.rg = GBuffer_packNormal(normalize(blended));
     }
     vec4 decalMaterial = texelFetch(m_DecalMaterial, pixel, 0);
-    if (decalMaterial.a > 0.0) {
+    // The older light model has no metal, and its highlights get brighter when they get wider.
+    if (decalMaterial.a > 0.0 && GBuffer_getShadingModel(material) != GBUFFER_MODEL_PHONG) {
         material.xy = material.xy * (1.0 - decalMaterial.a) + decalMaterial.yx;
         // The square root of 0.04, which is the reflectance of most materials
         material.z = mix(material.z, 0.2, decalMaterial.a);

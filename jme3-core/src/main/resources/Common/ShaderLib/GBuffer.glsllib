@@ -91,6 +91,11 @@ vec3 GBuffer_packEmission(vec3 emission, vec2 pixel) {
     return color * (1.0 + noise * vec3(0.0110, 0.0110, 0.0221));
 }
 
+/** Returns the shading model of a packed material. */
+float GBuffer_getShadingModel(vec4 material) {
+    return mod(floor(material.w * 255.0 + 0.5), 16.0);
+}
+
 GBufferSurface GBuffer_unpack(vec4 color, vec2 packedNormal, vec4 material, vec3 emission) {
     GBufferSurface surface;
     surface.baseColor = color.rgb * color.rgb;
