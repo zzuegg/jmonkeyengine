@@ -105,6 +105,7 @@ public class BufferObject extends NativeObject implements Savable {
 
     protected ByteBuffer data = null;
     private int gpuOnlySize;
+    private int updateCount;
     protected ArrayList<BufferRegion> regions = new ArrayList<BufferRegion>();
     private String name;
 
@@ -135,6 +136,18 @@ public class BufferObject extends NativeObject implements Savable {
     public void setUpdateNeeded(boolean dirtyAll) {
         if (dirtyAll) markAllRegionsDirty();
         updateNeeded = true;
+        updateCount++;
+    }
+
+    /**
+     * Returns a number that is different after every change. Unlike
+     * {@link #isUpdateNeeded()}, it doesn't depend on whether the renderer has
+     * taken the change yet.
+     *
+     * @return the number of changes so far
+     */
+    public int getUpdateCount() {
+        return updateCount;
     }
 
 
