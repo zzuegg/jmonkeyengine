@@ -1,4 +1,5 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
+#import "Common/MatDefs/Terrain/StreamingTerrain.glsllib"
 uniform mat4 g_WorldViewProjectionMatrix;
 
 attribute vec3 inPosition;
@@ -13,12 +14,18 @@ varying vec2 texCoord;
 #endif
 
 void main(){
-    gl_Position = g_WorldViewProjectionMatrix * vec4(inPosition, 1.0);
-    texCoord = inTexCoord;
+    vec3 position = inPosition;
+    vec3 normal = inNormal;
+    vec4 tangent = vec4(0.0);
+    vec2 meshTexCoord = inTexCoord;
+    StreamingTerrain_Compute(position, normal, tangent, meshTexCoord);
+
+    gl_Position = g_WorldViewProjectionMatrix * vec4(position, 1.0);
+    texCoord = meshTexCoord;
 
 #ifdef TRI_PLANAR_MAPPING
-    vVertex = vec4(inPosition,0.0);
-    vNormal = inNormal;
+    vVertex = vec4(StreamingTerrain_LocalPosition(position),0.0);
+    vNormal = normal;
 #endif
 
-}
+}

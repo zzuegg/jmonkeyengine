@@ -64,6 +64,9 @@ float linearDepth(float depth, vec2 nearFar) {
 
 // Distance from the eye to the opaque scene
 float sceneDistance(vec2 uv) {
+    // Between two pixels, a blend of their depths would be the depth of nothing.
+    vec2 size = vec2(textureSize(m_Surface, 0));
+    uv = (floor(uv * size) + 0.5) / size;
     float depth = fetchTextureSample(m_DepthTexture, uv, 0).r;
     if (depth >= 1.0) {
         return INFINITE;

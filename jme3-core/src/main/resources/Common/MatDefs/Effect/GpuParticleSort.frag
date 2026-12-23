@@ -36,15 +36,25 @@ void main() {
 
 // Bitonic sort. One pass does up to three steps, on groups of 2, 4 or 8 entries
 // whose indices differ in LEVELS neighboring bits.
+//
+// The first step that merges two sorted runs compares the first entry with the
+// last one, the second with the second to last, and so on. This way all steps
+// move large keys to the end, so whatever is missing to a power of two can be
+// treated as entries with the largest key. They never move, and cost nothing.
 const int GROUP = 1 << LEVELS;
 
 uniform sampler2D m_Order;
-uniform int m_SortBlock; // log2 of the size of the runs being merged
+uniform int m_Count;
+uniform int m_SortBlock; // log2 of the size of the merged run
 uniform int m_SortStep;  // highest index bit that this pass compares
 
 bool isAfter(vec2 a, vec2 b) {
     // ties are broken by slot, so equal distances cannot flicker
     return a.x > b.x || (a.x == b.x && a.y > b.y);
+}
+
+vec2 entryAt(int index, int width) {
+    return index < m_Count ? texelFetch(m_Order, particleTexel(index, width), 0).xy : vec2(3e30, 0.0);
 }
 
 void main() {
@@ -53,20 +63,27 @@ void main() {
     int index = texel.y * width + texel.x;
     int low = m_SortStep - LEVELS + 1;
     int self = (index >> low) & (GROUP - 1);
-    int base = index - (self << low);
-    bool ascending = ((index >> m_SortBlock) & 1) == 0;
+    int halfGroup = GROUP >> 1;
+    int restMask = (1 << low) - 1;
+    int rest = index & restMask;
+    int base = index - (self << low) - rest;
+    bool mirrored = m_SortStep == m_SortBlock - 1;
+    if (mirrored && self >= halfGroup) {
+        rest = restMask - rest;
+    }
 
     vec2 e[GROUP];
     for (int i = 0; i < GROUP; i++) {
-        e[i] = texelFetch(m_Order, particleTexel(base + (i << low), width), 0).xy;
+        e[i] = entryAt(base + (i << low) + (mirrored && i >= halfGroup ? restMask - rest : rest), width);
     }
     for (int level = LEVELS - 1; level >= 0; level--) {
         int bit = 1 << level;
         for (int i = 0; i < GROUP; i++) {
-            if ((i & bit) == 0 && isAfter(e[i], e[i + bit]) == ascending) {
+            int other = mirrored && bit == halfGroup ? GROUP - 1 - i : i + bit;
+            if ((i & bit) == 0 && isAfter(e[i], e[other])) {
                 vec2 swap = e[i];
-                e[i] = e[i + bit];
-                e[i + bit] = swap;
+                e[i] = e[other];
+                e[other] = swap;
             }
         }
     }
