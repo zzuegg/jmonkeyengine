@@ -189,8 +189,8 @@ final class EditorWindow {
         properties = new ObjectProperties(document, library, commands);
 
         view = new SceneView(renderManager, document.getStage(), 1);
-        look = new SceneLook(document, view.getViewPort(), assetManager);
-        lighting = new LightingPanel(document, look::create, app.getRenderer());
+        look = new SceneLook(document, view.getViewPort(), renderManager, assetManager);
+        lighting = new LightingPanel(document, look, app.getRenderer());
         baker = new ProbeBaker(document, files, renderManager, assetManager);
         properties.setBaker(this::bake);
         gizmo = new TransformGizmo(view.getCamera());
@@ -999,7 +999,7 @@ final class EditorWindow {
     /** Takes everything out of the scene that belongs to the editor, and puts everything in that belongs to it. */
     private void prepareToWrite() {
         document.syncLights();
-        look.hideGrid();
+        look.release();
     }
 
     void stopPlaying() {

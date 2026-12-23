@@ -40,6 +40,7 @@ import com.jme3.post.technique.GroundTruthAmbientOcclusion;
 import com.jme3.post.technique.MipBloom;
 import com.jme3.post.technique.TemporalAntiAliasing;
 import com.jme3.post.technique.ToneMapping;
+import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
@@ -55,8 +56,12 @@ import java.util.List;
  */
 final class SceneLook {
 
+    /** The name of the light that shadows get in a scene without a sun, because they can't be without a light. */
+    private static final String NO_SUN = "No sun";
+
     private final SceneDocument document;
     private final ViewPort viewPort;
+    private final RenderManager renderManager;
     private final AssetManager assetManager;
     private final GridTechnique grid = new GridTechnique();
     private final DirectionalLight studioSun = new DirectionalLight(new Vector3f(0.7f, -1, -0.3f).normalizeLocal(),
@@ -67,13 +72,18 @@ final class SceneLook {
     /** Shows the plain colors of the materials. */
     private final FrameGraph plain;
     private FrameGraph graph;
+    /** The shadows whose light is replaced while the scene is shown, the light they had, and the one they have now. */
+    private CascadedSunShadows shadows;
+    private DirectionalLight savedSun;
+    private DirectionalLight shownSun;
     private boolean modern = true;
     private boolean studio = true;
     private boolean studioShown;
 
-    SceneLook(SceneDocument document, ViewPort viewPort, AssetManager assetManager) {
+    SceneLook(SceneDocument document, ViewPort viewPort, RenderManager renderManager, AssetManager assetManager) {
         this.document = document;
         this.viewPort = viewPort;
+        this.renderManager = renderManager;
         this.assetManager = assetManager;
         studioSun.setName("Studio sun");
         viewPort.setBackgroundColor(new ColorRGBA(0.02f, 0.022f, 0.027f, 1));
@@ -89,8 +99,7 @@ final class SceneLook {
         FrameGraph result = new FrameGraph(assetManager);
         result.setTechnique(RenderSlots.LIGHTING, new DeferredLighting(), new ForwardLighting());
         result.setTechnique(RenderSlots.AMBIENT_OCCLUSION, new GroundTruthAmbientOcclusion());
-        DirectionalLight sun = document.getSun();
-        result.setTechnique(RenderSlots.SHADOWS, new CascadedSunShadows(sun == null ? studioSun : sun));
+        result.setTechnique(RenderSlots.SHADOWS, createSunShadows());
         result.addTechnique(RenderSlots.SHADOWS, new LampShadows());
         result.setTechnique(RenderSlots.BLOOM, new MipBloom());
         result.setTechnique(RenderSlots.TONE_MAPPING, new ToneMapping());
@@ -98,17 +107,73 @@ final class SceneLook {
         return result;
     }
 
+    /** Makes shadows of the sun of the scene, or of any sun that it gets later. */
+    CascadedSunShadows createSunShadows() {
+        DirectionalLight sun = document.getSun();
+        if (sun == null) {
+            sun = new DirectionalLight();
+            sun.setName(NO_SUN);
+        }
+        return new CascadedSunShadows(sun);
+    }
+
     private void show(FrameGraph next) {
-        hideGrid();
+        if (graph != null) {
+            graph.removeTechnique(grid);
+        }
+        if (shadows != null && shadows.getLight() == shownSun) {
+            shadows.setLight(savedSun);
+        }
+        shadows = null;
+        if (graph != null && graph != next) {
+            // It would keep its textures as large as the view.
+            graph.cleanup(renderManager);
+        }
         graph = next;
         viewPort.setPipeline(next);
         graph.addTechnique(RenderSlots.FINISHING, grid);
     }
 
-    /** Takes the grid out of the frame graph of the scene, before that is saved. The next frame has it again. */
-    void hideGrid() {
+    /**
+     * Takes everything out of the frame graph of the scene that belongs to the
+     * editor, before it is saved. The next frame has it again.
+     */
+    void release() {
         if (graph != null) {
             graph.removeTechnique(grid);
+        }
+        if (shadows != null && shadows.getLight() == shownSun) {
+            // If its sun has been deleted, or it never had one, it belongs to the one that is there.
+            boolean lost = NO_SUN.equals(savedSun.getName()) || document.knows(savedSun);
+            DirectionalLight sun = document.getSun();
+            shadows.setLight(isInScene(savedSun) || !lost || sun == null ? savedSun : sun);
+            shownSun = shadows.getLight();
+        }
+    }
+
+    private boolean isInScene(DirectionalLight light) {
+        return document.getLights().contains(light);
+    }
+
+    /** Lets the shadows follow the sun that is there, without changing which light the scene has chosen. */
+    private void updateSun() {
+        CascadedSunShadows now = graph.getTechnique(CascadedSunShadows.class);
+        if (now != shadows || now != null && now.getLight() != shownSun) {
+            shadows = now;
+            savedSun = now == null ? null : now.getLight();
+            shownSun = savedSun;
+        }
+        if (shadows == null) {
+            return;
+        }
+        DirectionalLight next = savedSun;
+        if (!isInScene(savedSun)) {
+            DirectionalLight sun = studioShown ? studioSun : document.getSun();
+            next = sun == null ? savedSun : sun;
+        }
+        if (next != shownSun) {
+            shownSun = next;
+            shadows.setLight(next);
         }
     }
 
@@ -147,10 +212,6 @@ final class SceneLook {
         if (next != graph || graph.getTechnique(GridTechnique.class) == null) {
             show(next);
         }
-        CascadedSunShadows shadows = graph.getTechnique(CascadedSunShadows.class);
-        DirectionalLight sun = studioShown ? studioSun : document.getSun();
-        if (shadows != null && sun != null && shadows.getLight() != sun) {
-            shadows.setLight(sun);
-        }
+        updateSun();
     }
 }

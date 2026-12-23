@@ -44,15 +44,20 @@ The settings are the frame graph itself, kept as user data of the scene. A game 
 ```java
 Spatial scene = assetManager.loadModel("Scenes/MyScene.j3o");
 FrameGraph graph = scene.getUserData("FrameGraph");
-// The loaded scene is a copy with its own lights, so tell the shadows which one is the sun.
-for (Light light : scene.getLocalLightList()) {
-    if (light instanceof DirectionalLight && graph.getTechnique(CascadedSunShadows.class) != null) {
-        graph.getTechnique(CascadedSunShadows.class).setLight((DirectionalLight) light);
+CascadedSunShadows shadows = graph.getTechnique(CascadedSunShadows.class);
+if (shadows != null) {
+    // The loaded scene is a copy with its own lights, so tell the shadows which one is their sun.
+    for (Light light : scene.getLocalLightList()) {
+        if (light instanceof DirectionalLight
+                && ((DirectionalLight) light).getDirection().equals(shadows.getLight().getDirection())) {
+            shadows.setLight((DirectionalLight) light);
+        }
     }
 }
 viewPort.setPipeline(graph);
 ```
 
+`graph` is null if the scene has no settings of its own. Lights of child nodes are in the light lists of these nodes.
 Games need the module jme3-effects for the effects. Copies of a scene from the asset manager share one frame graph.
 
 ## Own classes

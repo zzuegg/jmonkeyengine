@@ -268,7 +268,8 @@ public class SceneFilesTest {
         FrameGraph own = loaded.getUserData("FrameGraph");
         CascadedSunShadows shadows = own.getTechnique(CascadedSunShadows.class);
         for (Light light : loaded.getLocalLightList()) {
-            if (light instanceof DirectionalLight) {
+            if (light instanceof DirectionalLight
+                    && ((DirectionalLight) light).getDirection().equals(shadows.getLight().getDirection())) {
                 shadows.setLight((DirectionalLight) light);
             }
         }

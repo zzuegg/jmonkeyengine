@@ -280,6 +280,11 @@ final class SceneDocument {
         return null;
     }
 
+    /** Tells whether a light is in the scene, or was in it since it was opened. */
+    boolean knows(Light light) {
+        return allHandles.containsKey(light) || getLights().contains(light);
+    }
+
     /** Returns the frame graph of what is shown, or null if it has none. */
     FrameGraph getShownLighting() {
         return lightingOf(shown == null ? root : shown);

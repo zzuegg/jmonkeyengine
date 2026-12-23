@@ -32,6 +32,7 @@
 package com.jme3.editor;
 
 import com.jme3.light.DirectionalLight;
+import com.jme3.light.Light;
 import com.jme3.post.technique.AutoExposure;
 import com.jme3.post.technique.Bloom;
 import com.jme3.post.technique.ColorGrading;
@@ -57,8 +58,17 @@ import com.jme3.renderer.framegraph.technique.LampShadows;
 import com.jme3.renderer.framegraph.technique.ProbeGlobalIllumination;
 import com.jme3.ui.editor.PropertyPanel;
 import com.jme3.ui.widget.Button;
+import com.jme3.ui.widget.CheckBox;
+import com.jme3.ui.widget.Dropdown;
 import com.jme3.ui.widget.Label;
-import java.util.function.Consumer;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /** Chooses the techniques and effects of the frame graph that is saved with the scene. */
@@ -66,7 +76,7 @@ final class LightingPanel {
 
     /** How lights reach surfaces. */
     enum Lighting {
-        FORWARD("Forward"), FORWARD_PLUS("Forward+"), DEFERRED("Deferred");
+        FORWARD("Forward"), FORWARD_PLUS("Forward+"), DEFERRED("Deferred"), OTHER("Other");
 
         private final String text;
 
@@ -82,7 +92,7 @@ final class LightingPanel {
 
     /** Which light of bright places spreads. */
     enum Glow {
-        NONE("None"), SOFT("Soft"), LENS("Like a lens");
+        NONE("None"), SOFT("Soft"), LENS("Like a lens"), OTHER("Other");
 
         private final String text;
 
@@ -96,23 +106,30 @@ final class LightingPanel {
         }
     }
 
+    /** For values that must be more than nothing. */
+    private static final float TINY = 1e-6f;
+
     private final SceneDocument document;
-    private final Supplier<FrameGraph> creator;
+    private final SceneLook look;
     private final Renderer renderer;
     private final PropertyPanel panel = new PropertyPanel();
     /** The graph that is shown now. */
     private FrameGraph graph;
-    private int shown = -1;
+    /** What the rows are for: the techniques, and what else decides which rows there are. */
+    private TechniqueChoices choices;
+    private List<Object> shown;
+    /** The techniques that have a row. */
+    private final Set<RenderTechnique> described = Collections.newSetFromMap(new IdentityHashMap<>());
 
     /**
      * Creates it.
      *
-     * @param creator makes the frame graph that a scene starts with
+     * @param look makes the frame graph that a scene starts with
      * @param renderer tells what the hardware can do
      */
-    LightingPanel(SceneDocument document, Supplier<FrameGraph> creator, Renderer renderer) {
+    LightingPanel(SceneDocument document, SceneLook look, Renderer renderer) {
         this.document = document;
-        this.creator = creator;
+        this.look = look;
         this.renderer = renderer;
         panel.setHistory(document.getHistory());
     }
@@ -123,35 +140,41 @@ final class LightingPanel {
 
     /** Shows other rows if there are other techniques. Call it once a frame. */
     void update() {
-        FrameGraph now = SceneDocument.lightingOf(document.getRoot());
-        int state = now == null ? 0 : 1;
-        if (now != null) {
-            for (RenderSlot slot : now.getSlots()) {
-                state = state * 31 + System.identityHashCode(now.getTechnique(slot));
-            }
-            state = state * 31 + (now.getTechnique(LampShadows.class) == null ? 0 : 1);
-            state = state * 31 + (now.getTechnique(CascadedSunShadows.class) == null ? 0 : 1);
+        Object now = document.getRoot().getUserData(SceneDocument.LIGHTING);
+        TechniqueChoices next = null;
+        List<Object> state = new ArrayList<>();
+        state.add(now);
+        if (now instanceof FrameGraph) {
+            next = new TechniqueChoices((FrameGraph) now);
+            state.addAll(suns());
+            DepthOfField focus = ((FrameGraph) now).getTechnique(DepthOfField.class);
+            state.add(focus != null && focus.isAutoFocus());
         }
-        if (now == graph && state == shown) {
+        if (state.equals(shown) && (next == null || next.isSame(choices))) {
             return;
         }
-        graph = now;
         shown = state;
+        choices = next;
+        graph = next == null ? null : (FrameGraph) now;
+        described.clear();
         panel.clear();
-        if (graph == null) {
+        if (graph != null) {
+            describe();
+        } else if (now == null) {
             offer();
         } else {
-            describe();
+            panel.section("Lighting");
+            note("This scene uses the user data \"" + SceneDocument.LIGHTING
+                    + "\" for something else, so it can't have lighting settings.");
         }
     }
 
     private void offer() {
         panel.section("Lighting");
-        panel.add(new Label("This scene has no lighting settings of its own. The view shows those of the editor.")
-                .addClass("dim").css("padding: 10px 14px; white-space: normal"));
+        note("This scene has no lighting settings of its own. The view shows those of the editor.");
         Button create = new Button("Save settings with the scene");
         create.onClick(e -> {
-            FrameGraph made = creator.get();
+            FrameGraph made = look.create();
             document.getHistory().run("add lighting", () -> document.setLighting(made),
                     () -> document.setLighting(null));
         });
@@ -165,11 +188,11 @@ final class LightingPanel {
         remove.onClick(e -> document.getHistory().run("remove lighting", () -> document.setLighting(null),
                 () -> document.setLighting(g)));
         panel.row("", remove);
-        panel.choice("Technique", () -> lighting(g), next -> setLighting(g, next));
+        select("Technique", lighting(), Lighting.OTHER, RenderSlots.LIGHTING, LightingPanel::createLighting);
         GroundTruthAmbientOcclusion occlusion = effect("Ambient occlusion", RenderSlots.AMBIENT_OCCLUSION,
                 GroundTruthAmbientOcclusion.class, GroundTruthAmbientOcclusion::new);
         if (occlusion != null) {
-            panel.number("Radius", occlusion::getRadius, v -> occlusion.setRadius(atLeast(v, 0.01f))).setStep(0.01);
+            panel.number("Radius", occlusion::getRadius, v -> occlusion.setRadius(atLeast(v, TINY))).setStep(0.01);
             panel.number("Intensity", occlusion::getIntensity, v -> occlusion.setIntensity(atLeast(v, 0)));
             panel.choice("Quality", occlusion::getQuality, occlusion::setQuality);
         }
@@ -177,7 +200,7 @@ final class LightingPanel {
                 ProbeGlobalIllumination.class, ProbeGlobalIllumination::new);
         if (bounced != null) {
             panel.number("Intensity", bounced::getIntensity, v -> bounced.setIntensity(atLeast(v, 0)));
-            panel.number("Spacing", bounced::getSpacing, v -> bounced.setSpacing(atLeast(v, 0.1f)));
+            panel.number("Spacing", bounced::getSpacing, v -> bounced.setSpacing(atLeast(v, TINY)));
         }
         ScreenSpaceReflections reflections = effect("Reflections", RenderSlots.REFLECTIONS,
                 ScreenSpaceReflections.class, ScreenSpaceReflections::new);
@@ -185,15 +208,16 @@ final class LightingPanel {
             panel.number("Intensity", reflections::getIntensity,
                     v -> reflections.setIntensity(between(v, 0, 1))).setStep(0.01);
             panel.number("Max roughness", reflections::getMaxRoughness,
-                    v -> reflections.setMaxRoughness(between(v, 0.01f, 1))).setStep(0.01);
+                    v -> reflections.setMaxRoughness(between(v, TINY, 1))).setStep(0.01);
         }
 
         panel.section("Shadows");
         CascadedSunShadows sun = effect("Sun", RenderSlots.SHADOWS, CascadedSunShadows.class,
-                () -> new CascadedSunShadows(sun()));
+                look::createSunShadows);
         if (sun != null) {
-            panel.number("Distance", sun::getDistance, v -> sun.setDistance(atLeast(v, 1)));
-            panel.number("Sun angle", sun::getSunAngle, v -> sun.setSunAngle(between(v, 0, 10))).setStep(0.02);
+            chooseSun(sun);
+            panel.number("Distance", sun::getDistance, v -> sun.setDistance(atLeast(v, TINY)));
+            panel.number("Sun angle", sun::getSunAngle, v -> sun.setSunAngle(between(v, 0, 20))).setStep(0.02);
         }
         LampShadows lamps = effect("Lamps", RenderSlots.SHADOWS, LampShadows.class, LampShadows::new);
         if (lamps != null) {
@@ -206,13 +230,13 @@ final class LightingPanel {
         if (fog != null) {
             panel.color("Color", fog::getColor, fog::setColor);
             panel.number("Density", fog::getDensity, v -> fog.setDensity(atLeast(v, 0))).setStep(0.001).setDecimals(4);
-            panel.number("Distance", fog::getDistance, v -> fog.setDistance(atLeast(v, 1)));
+            panel.number("Distance", fog::getDistance, v -> fog.setDistance(atLeast(v, TINY)));
         }
 
         panel.section("Camera");
-        panel.choice("Glow", () -> glow(g), next -> setGlow(g, next));
-        if (g.getTechnique(RenderSlots.BLOOM) instanceof Bloom) {
-            Bloom bloom = (Bloom) g.getTechnique(RenderSlots.BLOOM);
+        select("Glow", glow(), Glow.OTHER, RenderSlots.BLOOM, LightingPanel::createGlow);
+        if (choices.getWanted(RenderSlots.BLOOM) instanceof Bloom) {
+            Bloom bloom = (Bloom) choices.getWanted(RenderSlots.BLOOM);
             panel.number("Glow intensity", bloom::getIntensity,
                     v -> bloom.setIntensity(between(v, 0, 1))).setStep(0.005);
         }
@@ -224,24 +248,32 @@ final class LightingPanel {
         ToneMapping tones = g.getTechnique(ToneMapping.class);
         if (tones != null) {
             panel.choice("Tone curve", tones::getCurve, tones::setCurve);
-            panel.number("Exposure", tones::getExposure, v -> tones.setExposure(atLeast(v, 0))).setStep(0.01);
+            panel.number("Exposure", tones::getExposure, v -> tones.setExposure(between(v, -32, 32))).setStep(0.01);
         }
         ColorGrading grading = effect("Color grading", RenderSlots.COLOR_GRADING, ColorGrading.class,
                 ColorGrading::new);
         if (grading != null) {
             panel.number("Temperature", grading::getTemperature,
-                    v -> grading.setTemperature(between(v, -1, 1))).setStep(0.01);
+                    v -> grading.setTemperature(between(v, 2000, 15000))).setStep(20);
             panel.number("Tint", grading::getTint, v -> grading.setTint(between(v, -1, 1))).setStep(0.01);
-            panel.number("Contrast", grading::getContrast, v -> grading.setContrast(atLeast(v, 0))).setStep(0.01);
+            panel.number("Contrast", grading::getContrast,
+                    v -> grading.setContrast(between(v, 0.5f, 2))).setStep(0.01);
             panel.number("Saturation", grading::getSaturation,
-                    v -> grading.setSaturation(atLeast(v, 0))).setStep(0.01);
+                    v -> grading.setSaturation(between(v, 0, 2))).setStep(0.01);
         }
         DepthOfField focus = effect("Depth of field", RenderSlots.DEPTH_OF_FIELD, DepthOfField.class,
                 DepthOfField::new);
         if (focus != null) {
             panel.flag("Automatic focus", focus::isAutoFocus, focus::setAutoFocus);
-            panel.number("Focus distance", focus::getFocusDistance, v -> focus.setFocusDistance(atLeast(v, 0.01f)));
-            panel.number("F-stop", focus::getFStop, v -> focus.setFStop(atLeast(v, 0.1f)));
+            if (!focus.isAutoFocus()) {
+                panel.number("Focus distance", focus::getFocusDistance, v -> {
+                    // It switches automatic focus off, but undo can get here after that is on again.
+                    boolean auto = focus.isAutoFocus();
+                    focus.setFocusDistance(atLeast(v, TINY));
+                    focus.setAutoFocus(auto);
+                });
+            }
+            panel.number("F-stop", focus::getFStop, v -> focus.setFStop(atLeast(v, TINY)));
         }
         MotionBlur motion = effect("Motion blur", RenderSlots.MOTION_BLUR, MotionBlur.class, MotionBlur::new);
         if (motion != null) {
@@ -249,6 +281,42 @@ final class LightingPanel {
                     v -> motion.setExposureTime(atLeast(v, 0))).setStep(0.001).setDecimals(4);
         }
         effect("Smooth edges", RenderSlots.ANTI_ALIASING, TemporalAntiAliasing.class, TemporalAntiAliasing::new);
+        List<String> others = new ArrayList<>();
+        for (RenderTechnique technique : choices.getWanted()) {
+            if (technique != tones && !described.contains(technique)) {
+                others.add(technique.getClass().getSimpleName());
+            }
+        }
+        if (!others.isEmpty()) {
+            panel.section("Other techniques");
+            note("These are in the scene too, and stay as they are: " + String.join(", ", others) + ".");
+        }
+    }
+
+    /** If there are several suns, only one of them casts shadows. */
+    private void chooseSun(CascadedSunShadows shadows) {
+        List<DirectionalLight> suns = suns();
+        if (suns.size() < 2) {
+            return;
+        }
+        Dropdown<DirectionalLight> choice = new Dropdown<>(suns, shadows.getLight(), light ->
+                light.getName() == null || light.getName().isEmpty() ? "Light " + (suns.indexOf(light) + 1)
+                        : light.getName());
+        choice.bind(shadows::getLight, next -> {
+            DirectionalLight before = shadows.getLight();
+            document.getHistory().run("change sun", () -> shadows.setLight(next), () -> shadows.setLight(before));
+        });
+        panel.row("Light", choice);
+    }
+
+    private List<DirectionalLight> suns() {
+        List<DirectionalLight> result = new ArrayList<>();
+        for (Light light : document.getLights()) {
+            if (light instanceof DirectionalLight) {
+                result.add((DirectionalLight) light);
+            }
+        }
+        return result;
     }
 
     /**
@@ -258,54 +326,86 @@ final class LightingPanel {
      */
     private <T extends RenderTechnique> T effect(String name, RenderSlot slot, Class<T> type, Supplier<T> maker) {
         FrameGraph g = graph;
-        T before = g.getTechnique(type);
-        // The same one again after undo, or else its values would be lost.
-        RenderTechnique[] own = {before};
-        Consumer<Boolean> setter = on -> {
-            if (!on) {
-                own[0] = g.getTechnique(type);
-                g.removeTechnique(own[0]);
-            } else if (g.getTechnique(type) == null) {
-                own[0] = own[0] == null ? maker.get() : own[0];
-                g.addTechnique(slot, own[0]);
+        T now = g.getTechnique(type);
+        boolean on = now != null && now.isEnabled();
+        CheckBox box = new CheckBox("", on);
+        box.onChange(next -> change(name, () -> {
+            if (!next) {
+                g.removeTechnique(now);
+            } else if (now != null) {
+                now.setEnabled(true);
+            } else {
+                g.addTechnique(slot, maker.get());
             }
-        };
-        panel.flag(name, () -> g.getTechnique(type) != null, setter);
-        if (before != null && !before.isSupported(renderer)) {
+        }));
+        panel.row(name, box);
+        if (now != null) {
+            described.add(now);
+        }
+        if (on && !now.isSupported(renderer)) {
             hint("This computer can't show it.");
         }
-        return before;
+        return on ? now : null;
+    }
+
+    /** Changes the techniques. Undo brings back all that were there, with their values, fallbacks and order. */
+    private void change(String name, Runnable action) {
+        TechniqueChoices before = new TechniqueChoices(graph);
+        action.run();
+        TechniqueChoices after = new TechniqueChoices(graph);
+        document.getHistory().run("change " + name.toLowerCase(Locale.ROOT), after::restore, before::restore);
+    }
+
+    /**
+     * Adds a choice between the techniques for a slot.
+     *
+     * @param other stands for a technique that this panel does not know, and is only shown if there is one
+     */
+    private <E extends Enum<E>> void select(String name, E now, E other, RenderSlot slot,
+            Function<E, RenderTechnique> maker) {
+        List<E> options = new ArrayList<>(Arrays.asList(other.getDeclaringClass().getEnumConstants()));
+        if (now != other) {
+            options.remove(other);
+            described.add(choices.getWanted(slot));
+        }
+        FrameGraph g = graph;
+        Dropdown<E> choice = new Dropdown<>(options, now, E::toString);
+        choice.onChange(next -> {
+            if (next != now && next != other) {
+                change(name, () -> g.setTechnique(slot, maker.apply(next)));
+            }
+        });
+        panel.row(name, choice);
     }
 
     private void hint(String text) {
         panel.row("", new Label(text).addClass("quiet"));
     }
 
-    private DirectionalLight sun() {
-        DirectionalLight sun = document.getSun();
-        // It follows as soon as there is one.
-        return sun == null ? new DirectionalLight() : sun;
+    private void note(String text) {
+        panel.add(new Label(text).addClass("dim").css("padding: 10px 14px; white-space: normal"));
     }
 
-    private static Lighting lighting(FrameGraph g) {
-        RenderTechnique now = g.getTechnique(RenderSlots.LIGHTING);
+    private Lighting lighting() {
+        RenderTechnique now = choices.getWanted(RenderSlots.LIGHTING);
         return now instanceof DeferredLighting ? Lighting.DEFERRED
-                : now instanceof ForwardPlusLighting ? Lighting.FORWARD_PLUS : Lighting.FORWARD;
+                : now instanceof ForwardPlusLighting ? Lighting.FORWARD_PLUS
+                : now == null || now instanceof ForwardLighting ? Lighting.FORWARD : Lighting.OTHER;
     }
 
-    private static void setLighting(FrameGraph g, Lighting next) {
-        g.setTechnique(RenderSlots.LIGHTING, next == Lighting.DEFERRED ? new DeferredLighting()
-                : next == Lighting.FORWARD_PLUS ? new ForwardPlusLighting() : new ForwardLighting());
+    private static RenderTechnique createLighting(Lighting next) {
+        return next == Lighting.DEFERRED ? new DeferredLighting()
+                : next == Lighting.FORWARD_PLUS ? new ForwardPlusLighting() : new ForwardLighting();
     }
 
-    private static Glow glow(FrameGraph g) {
-        RenderTechnique now = g.getTechnique(RenderSlots.BLOOM);
-        return now == null ? Glow.NONE : now instanceof FftBloom ? Glow.LENS : Glow.SOFT;
+    private Glow glow() {
+        RenderTechnique now = choices.getWanted(RenderSlots.BLOOM);
+        return now == null ? Glow.NONE : now instanceof FftBloom ? Glow.LENS
+                : now instanceof MipBloom ? Glow.SOFT : Glow.OTHER;
     }
 
-    private static void setGlow(FrameGraph g, Glow next) {
-        g.setTechnique(RenderSlots.BLOOM, next == Glow.NONE ? null
-                : next == Glow.LENS ? new FftBloom() : new MipBloom());
+    private static RenderTechnique createGlow(Glow next) {
+        return next == Glow.NONE ? null : next == Glow.LENS ? new FftBloom() : new MipBloom();
     }
 
     private static float atLeast(double value, float least) {

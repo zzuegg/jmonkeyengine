@@ -47,6 +47,7 @@ import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.technique.CascadedSunShadows;
+import com.jme3.renderer.framegraph.technique.DeferredLighting;
 import com.jme3.scene.AssetLinkNode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
@@ -467,6 +468,15 @@ public final class EditorPictures {
         picture("l6-foggy");
         step(() -> clickSwitch("Reflections"));
         step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL));
+        // A technique is chosen with the keys, and comes back with its fallback.
+        step(() -> clickSwitch("Technique"));
+        step(() -> key(KeyInput.KEY_UP, 0));
+        step(() -> key(KeyInput.KEY_RETURN, 0));
+        step(() -> expect(SceneDocument.lightingOf(editor.getWindow().getDocument().getRoot())
+                .getTechnique(DeferredLighting.class) == null, "The technique has not changed"));
+        step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL));
+        step(() -> expect(SceneDocument.lightingOf(editor.getWindow().getDocument().getRoot())
+                .getTechnique(DeferredLighting.class) != null, "Undo did not bring the technique back"));
         step(() -> write("Scenes/Light.j3o"));
         picture("l7-saved");
         step(() -> editor.getWindow().newScene());
