@@ -219,6 +219,7 @@ final class GpuParticleSimulation {
         disposeTrail();
         trailTiles = tiles;
         tileTimes = new double[tiles];
+        newestTile = 0;
         forgetTrail();
         if (tiles > 0) {
             int bits = 32 - Integer.numberOfLeadingZeros(tiles - 1);
