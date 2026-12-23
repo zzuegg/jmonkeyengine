@@ -32,7 +32,6 @@
 package com.jme3.shader;
 
 import java.util.Arrays;
-import java.util.BitSet;
 import java.util.List;
 
 /**
@@ -42,7 +41,10 @@ import java.util.List;
  */
 public final class DefineList {
 
-    private final BitSet isSet;
+    /**
+     * One bit for each define
+     */
+    private final long[] isSet;
     private final int[] values;
 
     public DefineList(int numValues) {
@@ -50,11 +52,11 @@ public final class DefineList {
             throw new IllegalArgumentException("numValues must be >= 0");
         }
         values = new int[numValues];
-        isSet = new BitSet(numValues);
+        isSet = new long[(numValues + 63) >> 6];
     }
 
     private DefineList(DefineList original) {
-        this.isSet = (BitSet) original.isSet.clone();
+        this.isSet = original.isSet.clone();
         this.values = new int[original.values.length];
         System.arraycopy(original.values, 0, values, 0, values.length);
     }
@@ -65,18 +67,18 @@ public final class DefineList {
 
     public boolean isSet(int id) {
         rangeCheck(id);
-        return isSet.get(id);
+        return (isSet[id >> 6] & 1L << id) != 0L;
     }
 
     public void unset(int id) {
         rangeCheck(id);
-        isSet.clear(id);
+        isSet[id >> 6] &= ~(1L << id);
         values[id] = 0;
     }
 
     public void set(int id, int val) {
         rangeCheck(id);
-        isSet.set(id, true);
+        isSet[id >> 6] |= 1L << id;
         values[id] = val;
     }
 
@@ -116,15 +118,29 @@ public final class DefineList {
     }
 
     public void setAll(DefineList other) {
-        for (int i = 0; i < other.values.length; i++) {
-            if (other.isSet(i)) {
-                set(i, other.getInt(i));
+        for (int i = 0; i < other.isSet.length; i++) {
+            for (long bits = other.isSet[i]; bits != 0L; bits &= bits - 1L) {
+                int id = (i << 6) + Long.numberOfTrailingZeros(bits);
+                set(id, other.values[id]);
             }
         }
     }
 
+    /**
+     * Makes this list equal to another one.
+     *
+     * @param other a list for the same number of defines (not null, unaffected)
+     */
+    public void copyFrom(DefineList other) {
+        if (values.length != other.values.length) {
+            throw new IllegalArgumentException("The lists must have the same size");
+        }
+        System.arraycopy(other.isSet, 0, isSet, 0, isSet.length);
+        System.arraycopy(other.values, 0, values, 0, values.length);
+    }
+
     public void clear() {
-        isSet.clear();
+        Arrays.fill(isSet, 0L);
         Arrays.fill(values, 0);
     }
 
@@ -142,7 +158,12 @@ public final class DefineList {
 
     @Override
     public int hashCode() {
-        return isSet.hashCode();
+        // The order in which materials are drawn depends on it. A BitSet has the same.
+        long hash = 1234L;
+        for (int i = 0; i < isSet.length; i++) {
+            hash ^= isSet[i] * (i + 1);
+        }
+        return (int) (hash >> 32 ^ hash);
     }
 
     @Override
@@ -154,18 +175,7 @@ public final class DefineList {
             return false;
         }
         DefineList otherDefineList = (DefineList) object;
-        if (values.length != otherDefineList.values.length) {
-            return false;
-        }
-        if (!isSet.equals(otherDefineList.isSet)) {
-            return false;
-        }
-        for (int i = 0; i < values.length; i++) {
-            if (values[i] != otherDefineList.values[i]) {
-                return false;
-            }
-        }
-        return true;
+        return Arrays.equals(isSet, otherDefineList.isSet) && Arrays.equals(values, otherDefineList.values);
     }
 
     public DefineList deepClone() {

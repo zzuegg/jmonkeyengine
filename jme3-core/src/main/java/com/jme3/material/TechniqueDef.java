@@ -176,6 +176,9 @@ public class TechniqueDef implements Savable, Cloneable {
     /** The IDs of the defines that tell whether a parameter is set. */
     private BitSet presenceDefines = new BitSet();
     private final HashMap<DefineList, Shader> definesToShaderMap;
+    /** The latest result of {@link #getShader}, or null. */
+    private Shader lastShader;
+    private DefineList lastDefines;
 
     private boolean usesNodes = false;
     private List<ShaderNode> shaderNodes;
@@ -699,11 +702,20 @@ public class TechniqueDef implements Savable, Cloneable {
     }
 
     public Shader getShader(AssetManager assetManager, EnumSet<Caps> rendererCaps, DefineList defines) {
+          if (lastShader != null && defines.equals(lastDefines)) {
+              return lastShader; // objects that are drawn one after the other often have the same
+          }
           Shader shader = definesToShaderMap.get(defines);
           if (shader == null) {
               shader = loadShader(assetManager, rendererCaps, defines);
               definesToShaderMap.put(defines.deepClone(), shader);
           }
+          if (lastShader == null) {
+              lastDefines = defines.deepClone();
+          } else {
+              lastDefines.copyFrom(defines);
+          }
+          lastShader = shader;
           return shader;
      }
 
@@ -840,6 +852,7 @@ public class TechniqueDef implements Savable, Cloneable {
     }
 
     void setShaders(Map<DefineList, Shader> shaders) {
+        lastShader = null;
         definesToShaderMap.clear();
         definesToShaderMap.putAll(shaders);
     }
