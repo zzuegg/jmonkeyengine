@@ -78,6 +78,8 @@ class TestTemporalAntiAliasing {
     private FrameGraph graph;
     private Node turning;
     private Geometry flying;
+    /** Whether everything only moves in every second frame. */
+    private boolean isUneven;
 
     /** Moves the scene inside the pixels, on a regular grid. */
     static class Shift extends RenderTechnique {
@@ -144,6 +146,9 @@ class TestTemporalAntiAliasing {
 
     /** The scene at a point in time. */
     private void move(SimpleApplication app, float time, boolean cameraMoves) {
+        if (isUneven) {
+            time = 2f * FastMath.floor(time / 2f);
+        }
         turning.setLocalRotation(new Quaternion().fromAngles(0.3f, time * 0.03f, 0f));
         flying.setLocalTranslation(time * 0.12f - 3f, 2f, 1f);
         if (cameraMoves) {
@@ -532,5 +537,12 @@ class TestTemporalAntiAliasing {
     @Test
     void moving() throws Exception {
         run("moving", 40, 1f, 1.05, 1.0);
+    }
+
+    @Test
+    void movingUnevenly() throws Exception {
+        isUneven = true;
+        run("uneven", 41, 1f, 1.05, 1.0);
+        run("slow-uneven", 41, 0.25f, 0.75, 1.0);
     }
 }

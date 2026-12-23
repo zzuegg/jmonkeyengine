@@ -18,6 +18,11 @@ MaterialDef Temporal Anti Aliasing {
         // How fast thin lines are forgotten in each frame that does not see them
         Float LineFade
         Float MaxLength
+        // The camera, to tell the movement of objects from its own
+        Matrix4 SceneProjection
+        Matrix4 ViewToClip
+        Matrix4 ViewToPreviousClip
+        Vector4 PreviousClipOffset
     }
 
     Technique {

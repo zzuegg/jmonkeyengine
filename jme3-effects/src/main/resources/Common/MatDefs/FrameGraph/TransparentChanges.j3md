@@ -8,6 +8,8 @@ MaterialDef Transparent Changes {
         Texture2D Velocity
         Texture2D History
         Boolean HistoryValid
+        // Transparent objects were there before, but their history is lost
+        Boolean HistoryLost
     }
 
     Technique {
@@ -17,6 +19,7 @@ MaterialDef Transparent Changes {
         Defines {
             BOUND_DRAW_BUFFER : BoundDrawBuffer
             HISTORY_VALID : HistoryValid
+            HISTORY_LOST : HistoryLost
         }
     }
 }

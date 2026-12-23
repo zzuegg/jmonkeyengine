@@ -62,6 +62,10 @@ void main() {
     float now = getEffect(pixel);
     vec2 uv = texCoord - texelFetch(m_Velocity, pixel, 0).rg;
     bool isVisible = all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)));
+    #ifdef HISTORY_LOST
+        // The number of pixels has changed.
+        isVisible = false;
+    #endif
     // Without a history, there were no transparent objects before.
     vec4 history = isVisible ? vec4(0.0) : vec4(now, now, now, 0.0);
     #ifdef HISTORY_VALID

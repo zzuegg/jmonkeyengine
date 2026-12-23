@@ -40,6 +40,8 @@ import com.jme3.material.Material;
 import com.jme3.math.FastMath;
 import com.jme3.math.Matrix4f;
 import com.jme3.math.Vector2f;
+import com.jme3.math.Vector3f;
+import com.jme3.math.Vector4f;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.Caps;
 import com.jme3.renderer.RenderManager;
@@ -92,17 +94,29 @@ public class TemporalAntiAliasing extends RenderTechnique {
     private static final FrameKey<FrameTexture> BRIGHTNESS = FrameKey.texture("BrightnessWithoutTransparentObjects");
     private static final FrameKey<FrameTexture> CHANGES = FrameKey.texture("TransparentChanges");
 
+    /** What is known about a view port from its last frame. */
+    private static final class View {
+        /** For how many frames transparent objects are still watched. */
+        int watched;
+        /** The last frame that has looked for changes of transparent objects. */
+        long changesFrame = -2;
+        long frame = -2;
+        final Matrix4f projection = new Matrix4f();
+        final Matrix4f rotation = new Matrix4f();
+        final Vector3f location = new Vector3f();
+    }
+
     private int frames = 16;
     private MotionVectors motionVectors;
     private Material material;
     private Material brightness;
     private Material changes;
     private Format brightnessFormat;
-    /** For how many frames each view port still watches transparent objects. */
-    private final Map<ViewPort, Integer> views = new WeakHashMap<>();
+    private final Map<ViewPort, View> views = new WeakHashMap<>();
     /** More than 1 if the result is larger than the scene. */
     private float pixelsPerSample = 1f;
     private final Matrix4f projection = new Matrix4f();
+    private final Matrix4f rotation = new Matrix4f();
     private final Vector2f jitter = new Vector2f();
 
     /**
@@ -182,16 +196,21 @@ public class TemporalAntiAliasing extends RenderTechnique {
     @Override
     protected void postQueue(ViewPort viewPort) {
         RenderQueue queue = viewPort.getQueue();
-        int before = views.getOrDefault(viewPort, 0);
+        View view = getView(viewPort);
+        int before = view.watched;
         int now = Math.max(0, before - 1);
         if (!queue.isQueueEmpty(RenderQueue.Bucket.Transparent) || !queue.isQueueEmpty(RenderQueue.Bucket.Translucent)
                 && !FrameGraph.isTranslucentLast(viewPort)) {
             now = KEEP_FRAMES;
         }
-        views.put(viewPort, now);
+        view.watched = now;
         if (before > 0 != now > 0) {
             invalidate();
         }
+    }
+
+    private View getView(ViewPort viewPort) {
+        return views.computeIfAbsent(viewPort, key -> new View());
     }
 
     @Override
@@ -201,7 +220,7 @@ public class TemporalAntiAliasing extends RenderTechnique {
     }
 
     private void rememberBrightness(FrameGraphBuilder builder) {
-        if (views.getOrDefault(builder.getViewPort(), 0) == 0 && !builder.isUsed(RenderSlots.PARTICLES)) {
+        if (getView(builder.getViewPort()).watched == 0 && !builder.isUsed(RenderSlots.PARTICLES)) {
             return;
         }
         FrameTexture result = builder.createTexture("Brightness without transparent objects",
@@ -224,8 +243,16 @@ public class TemporalAntiAliasing extends RenderTechnique {
                 .texture("Before", before)
                 .texture("Velocity", velocity)
                 .texture("History", history.previous())
-                .prepare(context -> changes.setBoolean("HistoryValid", context.isHistoryValid(history)));
+                .prepare(context -> prepareChanges(context, history));
         builder.publish(CHANGES, history.current());
+    }
+
+    private void prepareChanges(PassContext context, FrameHistory history) {
+        View view = getView(context.getViewPort());
+        boolean valid = context.isHistoryValid(history);
+        changes.setBoolean("HistoryValid", valid);
+        changes.setBoolean("HistoryLost", !valid && view.changesFrame == context.getFrame() - 1);
+        view.changesFrame = context.getFrame();
     }
 
     @Override
@@ -280,6 +307,34 @@ public class TemporalAntiAliasing extends RenderTechnique {
         // With fewer samples in each frame, it takes more frames for the same quality.
         material.setFloat("MaxLength", (frames - 1f) * Math.min(1f, 1.6f / pixelsPerSample));
         material.setBoolean("HistoryValid", context.isHistoryValid(history));
+        prepareCamera(context);
+    }
+
+    /** Sets how the camera has moved, relative to it, to stay precise far from the origin. */
+    private void prepareCamera(PassContext context) {
+        View view = getView(context.getViewPort());
+        // Without jitter
+        Camera camera = context.getViewPort().getCamera();
+        projection.set(camera.getProjectionMatrix());
+        rotation.set(camera.getViewMatrix());
+        rotation.setTranslation(0f, 0f, 0f);
+        Vector3f location = camera.getLocation();
+        if (view.frame != context.getFrame() - 1) {
+            view.projection.set(projection);
+            view.rotation.set(rotation);
+            view.location.set(location);
+        }
+        Matrix4f previous = view.projection.mult(view.rotation);
+        Vector4f offset = previous.mult(new Vector4f(location.x - view.location.x, location.y - view.location.y,
+                location.z - view.location.z, 0f));
+        material.setMatrix4("SceneProjection", context.getCamera().getProjectionMatrix());
+        material.setMatrix4("ViewToClip", projection);
+        material.setMatrix4("ViewToPreviousClip", previous.mult(rotation.transpose()));
+        material.setVector4("PreviousClipOffset", offset);
+        view.projection.set(projection);
+        view.rotation.set(rotation);
+        view.location.set(location);
+        view.frame = context.getFrame();
     }
 
     @Override
