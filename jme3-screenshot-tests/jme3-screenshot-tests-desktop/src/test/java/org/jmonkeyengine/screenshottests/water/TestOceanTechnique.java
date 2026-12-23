@@ -57,7 +57,9 @@ import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameKeys;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
+import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.scene.Geometry;
+import com.jme3.scene.Spatial;
 import com.jme3.scene.shape.Box;
 import com.jme3.system.AppSettings;
 import com.jme3.system.JmeContext;
@@ -124,6 +126,7 @@ class TestOceanTechnique {
         private final boolean below;
         private final boolean air;
         private AtmosphereState sky;
+        private Geometry dryVolume;
         private Ocean ocean;
         private FilterPostProcessor processor;
         private FrameBuffer output;
@@ -131,6 +134,7 @@ class TestOceanTechnique {
         private Thread renderThread;
         private float seaLevelError;
         private int waterPixels;
+        private int dryPixels;
         private int frame;
 
         App(boolean below, boolean air) {
@@ -164,7 +168,12 @@ class TestOceanTechnique {
             Geometry pole = new Geometry("pole", new Box(0.3f, 7f, 0.3f));
             pole.setMaterial(material);
             pole.setLocalTranslation(0f, 0f, -3f);
+            pole.setShadowMode(RenderQueue.ShadowMode.Cast);
             rootNode.attachChild(pole);
+            dryVolume = new Geometry("dry volume", new Box(0.8f, 4f, 0.8f));
+            dryVolume.setCullHint(Spatial.CullHint.Always);
+            dryVolume.setLocalTranslation(3f, 0f, 3f);
+            rootNode.attachChild(dryVolume);
             Geometry ground = new Geometry("ground", new Box(100f, 1f, 100f));
             ground.setMaterial(material);
             ground.setLocalTranslation(0f, -8f, 0f);
@@ -186,6 +195,8 @@ class TestOceanTechnique {
             // The same moment each time
             ocean = new Ocean();
             ocean.setSpeed(0f);
+            ocean.setShadowDistance(200f);
+            ocean.addDryVolume(dryVolume);
             ocean.getWaves().setTime(30.0);
             ocean.getWaves().setQueryPrecision(4, ocean.getWaves().getResolution());
             if (processor != null) {
@@ -272,6 +283,11 @@ class TestOceanTechnique {
                         // The pole, or too far away to be exact
                         continue;
                     }
+                    if (point.y < -6f) {
+                        // The ground, seen through the dry volume
+                        dryPixels++;
+                        continue;
+                    }
                     waterPixels++;
                     seaLevelError = Math.max(seaLevelError,
                             Math.abs(point.y - ocean.getWaves().getHeight(point.x, point.z)));
@@ -289,6 +305,7 @@ class TestOceanTechnique {
     void aboveWater() throws Exception {
         App app = compare("above", false, false);
         assertTrue(app.waterPixels > 1000, "water in " + app.waterPixels + " places");
+        assertTrue(app.dryPixels > 20, "no water in " + app.dryPixels + " places");
         assertEquals(0f, app.seaLevelError, 0.1f, "height of the surface in the depth");
     }
 

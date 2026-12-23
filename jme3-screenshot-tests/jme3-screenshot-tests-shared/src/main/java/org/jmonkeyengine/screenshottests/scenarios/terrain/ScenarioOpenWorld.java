@@ -36,6 +36,7 @@ import com.jme3.app.SimpleApplication;
 import com.jme3.app.state.BaseAppState;
 import com.jme3.asset.AssetManager;
 import com.jme3.atmosphere.AerialPerspectiveTechnique;
+import com.jme3.atmosphere.AirShadowTechnique;
 import com.jme3.atmosphere.AtmosphereState;
 import com.jme3.atmosphere.CloudParameters;
 import com.jme3.atmosphere.CloudsTechnique;
@@ -69,6 +70,7 @@ import com.jme3.texture.Texture;
 import com.jme3.texture.Texture2D;
 import com.jme3.texture.image.ColorSpace;
 import com.jme3.util.BufferUtils;
+import com.jme3.water.ocean.HullVolume;
 import com.jme3.water.ocean.Ocean;
 import com.jme3.water.ocean.OceanFloatControl;
 import com.jme3.water.ocean.OceanTechnique;
@@ -91,8 +93,8 @@ public class ScenarioOpenWorld {
         FLIGHT(new Vector3f(-1500f, 1100f, 6500f), -12f, -8f, 45f, 230f, 0.5f),
         /** From above the clouds. */
         HIGH(new Vector3f(-2000f, 6000f, 9000f), -12f, -25f, 30f, 60f, 0.6f),
-        /** On a slope, towards the setting sun. */
-        SUNSET(new Vector3f(700f, 700f, 3500f), 20f, 0f, 5f, 0f, 0.45f);
+        /** Along the shaded side of the mountains, with the setting sun behind them. */
+        SUNSET(new Vector3f(-2200f, 500f, 6500f), 12f, 3f, 7f, 14f, 0.45f);
 
         final Vector3f location;
         final float yaw;
@@ -121,7 +123,7 @@ public class ScenarioOpenWorld {
         return new ScreenshotTest(createState(view))
                 .setTestResolution(new TestResolution(640, 360))
                 .setBaseImageFileName("org.jmonkeyengine.screenshottests.terrain.TestOpenWorld." + view)
-                .setFramesToTakeScreenshotsOn(20);
+                .setFramesToTakeScreenshotsOn(10);
     }
 
     private static BaseAppState createState(View view) {
@@ -151,6 +153,7 @@ public class ScenarioOpenWorld {
 
                 Ocean ocean = new Ocean();
                 ocean.setAtmosphere(sky.getAtmosphere());
+                ocean.setShadowDistance(10000f);
                 ocean.setWaterType(WaterType.Tropical);
                 ocean.getWaves().getSpectrum().setWindSpeed(8f);
                 Spatial boat = assetManager.loadModel("Models/Boat/boat.j3o");
@@ -158,6 +161,7 @@ public class ScenarioOpenWorld {
                 boat.setLocalTranslation(-290f, 0f, 6570f);
                 boat.addControl(new OceanFloatControl(ocean.getWaves(), 5f, 2f));
                 rootNode.attachChild(boat);
+                ocean.addDryVolume(HullVolume.attachTo((Node) boat));
 
                 DirectionalLightShadowRenderer shadows = new DirectionalLightShadowRenderer(assetManager, 1024, 4);
                 shadows.setLight(sun);
@@ -170,8 +174,9 @@ public class ScenarioOpenWorld {
                 FrameGraph graph = new FrameGraph(assetManager);
                 graph.setTechnique(RenderSlots.REFLECTIONS, new ProcessorTechnique(shadows));
                 graph.setTechnique(RenderSlots.ATMOSPHERE, new AerialPerspectiveTechnique(sky.getAtmosphere()));
-                graph.setTechnique(view == View.HIGH ? RenderSlots.VOLUMETRICS : RenderSlots.CLOUDS,
+                graph.addTechnique(view == View.HIGH ? RenderSlots.VOLUMETRICS : RenderSlots.CLOUDS,
                         new CloudsTechnique(sky.getAtmosphere(), clouds));
+                graph.addTechnique(RenderSlots.VOLUMETRICS, new AirShadowTechnique(sky.getAtmosphere()));
                 graph.setTechnique(RenderSlots.WATER, new OceanTechnique(ocean));
                 graph.setTechnique(RenderSlots.PARTICLES, new GpuParticlesTechnique());
                 app.getViewPort().setPipeline(graph);
@@ -209,6 +214,7 @@ public class ScenarioOpenWorld {
 
         Material material = new Material(assetManager, "Common/MatDefs/Terrain/PBRTerrain.j3md");
         material.setTexture("AlphaMap", createSplatMap(heights));
+        material.setBoolean("HideTiling", true);
         String[] names = {"Ground037", "Rock035", "Snow006", "Gravel015"};
         float[] sizes = {12f, 40f, 30f, 10f};
         for (int i = 0; i < names.length; i++) {
@@ -326,6 +332,7 @@ public class ScenarioOpenWorld {
         smoke.setLit(true);
         smoke.setTranslucency(0.4f);
         smoke.setParticlesPerSec(40f);
+        smoke.setWarmUp(100f);
         return smoke;
     }
 }

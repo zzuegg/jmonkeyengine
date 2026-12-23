@@ -87,6 +87,11 @@ public class OceanRenderer {
      */
     public static final Format DISTANCE_FORMAT = Format.R32F;
 
+    /**
+     * Format of the depth buffer of {@link #renderSurface(Camera, int, int)}
+     */
+    public static final Format DEPTH_FORMAT = Format.Depth24Stencil8;
+
     private static final int SKY_SIZE = 128;
     private static final int TILE_QUADS = 32;
     /**
@@ -151,6 +156,9 @@ public class OceanRenderer {
     private ViewPort reflectionView;
     private ReflectionProcessor reflectionProcessor;
 
+    private OceanShadows shadows;
+    private final DryVolumes dryVolumes;
+
     private Atmosphere atmosphere;
     private AerialPerspective air;
 
@@ -176,6 +184,7 @@ public class OceanRenderer {
         shadingMaterial = new Material(assetManager, "Common/MatDefs/Water/Ocean/Ocean.j3md");
         shadingMaterial.setFloat("SkyMapSize", SKY_SIZE);
         surfaceCamera = new Camera(1, 1);
+        dryVolumes = new DryVolumes(assetManager, renderManager);
 
         defaultFoam = assetManager.loadTexture("Common/MatDefs/Water/Textures/foam2.jpg");
         defaultFoam.setWrap(Texture.WrapMode.Repeat);
@@ -239,6 +248,8 @@ public class OceanRenderer {
             updateSky(viewPort, tpf);
             updateAir(viewPort.getCamera());
             float seaLevel = textures.getWaves().getSeaLevel();
+            updateShadows(viewPort, seaLevel);
+            dryVolumes.prepare(ocean.getDryVolumes(), viewPort);
             // In the trough of a wave, the eye can be above the water but below sea level.
             float submerged = seaLevel - viewPort.getCamera().getLocation().y;
             if (ocean.isReflectObjects() && submerged < getWaveReach()) {
@@ -361,6 +372,24 @@ public class OceanRenderer {
         }
     }
 
+    private void updateShadows(ViewPort viewPort, float seaLevel) {
+        Vector3f toSun = shadingMaterial.getParamValue("SunDirection");
+        boolean sunVisible = !ColorRGBA.BlackNoAlpha.equals(shadingMaterial.getParamValue("SunColor"))
+                && toSun.y > 0f;
+        if (shadows != null && (ocean.getShadowDistance() <= 0f || shadows.getSize() != ocean.getShadowMapSize())) {
+            freeShadows();
+        }
+        if (ocean.getShadowDistance() > 0f && sunVisible) {
+            if (shadows == null) {
+                shadows = new OceanShadows(assetManager, ocean.getShadowMapSize());
+            }
+            shadows.update(renderManager, viewPort, toSun, ocean.getShadowDistance(), seaLevel, getWaveReach(),
+                    shadingMaterial);
+        } else {
+            shadingMaterial.clearParam("ShadowMap");
+        }
+    }
+
     private void renderReflection(ViewPort viewPort, float seaLevel, float tpf) {
         Camera camera = viewPort.getCamera();
         float across = camera.getViewPortRight() - camera.getViewPortLeft();
@@ -429,7 +458,8 @@ public class OceanRenderer {
      * same view. This changes the camera, so set it again afterwards.
      * <p>
      * The current framebuffer must have targets with {@link #SURFACE_FORMAT} and
-     * {@link #DISTANCE_FORMAT} and a depth buffer, with all colors cleared to 0.
+     * {@link #DISTANCE_FORMAT} and a depth buffer with a stencil, such as
+     * {@link #DEPTH_FORMAT}, with all colors cleared to 0.
      *
      * @param camera the camera that the scene is viewed with, in perspective
      * projection (not null, unaffected)
@@ -495,6 +525,7 @@ public class OceanRenderer {
         if (tiles > 0) {
             surface.updateGeometricState();
             renderManager.renderGeometry(surface);
+            dryVolumes.remove(renderManager, surfaceCamera);
         }
     }
 
@@ -532,7 +563,7 @@ public class OceanRenderer {
         float nearCorner = near * FastMath.sqrt(1f + FastMath.sqr(camera.getFrustumTop() / near)
                 + FastMath.sqr(camera.getFrustumRight() / near));
         int submersion = 0;
-        if (eyeHeight > reach + nearCorner) {
+        if (eyeHeight > reach + nearCorner || dryVolumes.isEyeInside()) {
             submersion = -1;
         } else if (eyeHeight < -reach - nearCorner) {
             submersion = 1;
@@ -580,6 +611,14 @@ public class OceanRenderer {
         }
     }
 
+    private void freeShadows() {
+        shadingMaterial.clearParam("ShadowMap");
+        if (shadows != null) {
+            shadows.cleanup();
+            shadows = null;
+        }
+    }
+
     private void freeReflection() {
         shadingMaterial.clearParam("ReflectionMap");
         shadingMaterial.clearParam("ReflectionDepth");
@@ -597,6 +636,7 @@ public class OceanRenderer {
     public void cleanup() {
         textures.cleanup();
         freeAir();
+        freeShadows();
         freeReflection();
         for (FrameBuffer buffer : skyBuffers) {
             buffer.dispose();

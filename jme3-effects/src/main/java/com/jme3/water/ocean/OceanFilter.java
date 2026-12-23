@@ -123,7 +123,7 @@ public class OceanFilter extends Filter {
         surfaceBuffer.setMultiTarget(true);
         surfaceBuffer.addColorTarget(FrameBufferTarget.newTarget(surfaceTexture));
         surfaceBuffer.addColorTarget(FrameBufferTarget.newTarget(distanceTexture));
-        surfaceBuffer.setDepthTarget(FrameBufferTarget.newTarget(Format.Depth));
+        surfaceBuffer.setDepthTarget(FrameBufferTarget.newTarget(OceanRenderer.DEPTH_FORMAT));
         material.setTexture("Surface", surfaceTexture);
         material.setTexture("SurfaceDistance", distanceTexture);
     }

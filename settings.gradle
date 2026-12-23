@@ -102,6 +102,7 @@ include 'jme3-plugins-json'
 include 'jme3-plugins-json-gson'
 
 include 'jme3-terrain'
+include 'jme3-ui'
 
 // Desktop dependent java classes
 include 'jme3-desktop'
