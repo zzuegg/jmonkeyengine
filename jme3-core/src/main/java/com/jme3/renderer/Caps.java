@@ -556,7 +556,13 @@ public enum Caps {
     /**
      * Supports ray tracing pipelines and the shaders that run in them.
      */
-    RayTracingPipeline
+    RayTracingPipeline,
+
+    /**
+     * Converts sRGB textures to linear colors when a shader reads them, so
+     * lighting is computed with linear colors.
+     */
+    LinearizedTextures
     ;
 
     /**

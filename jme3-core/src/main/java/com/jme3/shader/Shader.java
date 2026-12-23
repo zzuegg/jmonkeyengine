@@ -39,6 +39,7 @@ import com.jme3.util.ListMap;
 import com.jme3.util.NativeObject;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 
 public final class Shader extends NativeObject {
 
@@ -56,6 +57,12 @@ public final class Shader extends NativeObject {
      * Maps storage block name to the buffer block variables.
      */
     private final ListMap<String, ShaderBufferBlock> bufferBlocks;
+
+    /**
+     * Blocks that hold the plain uniforms. Empty if the uniforms are set one by
+     * one.
+     */
+    private UniformBlock[] uniformBlocks = new UniformBlock[0];
 
     /**
      * Uniforms bound to {@link UniformBinding}s.
@@ -442,6 +449,28 @@ public final class Shader extends NativeObject {
         }
 
         return block;
+    }
+
+    /**
+     * Declares that the shader reads its plain uniforms from uniform blocks.
+     *
+     * @param layouts the layout of each block (not null)
+     */
+    public void setUniformBlocks(List<UniformBlockLayout> layouts) {
+        uniformBlocks = new UniformBlock[layouts.size()];
+        for (int i = 0; i < uniformBlocks.length; i++) {
+            uniformBlocks[i] = new UniformBlock(layouts.get(i));
+        }
+    }
+
+    /**
+     * Returns the blocks that hold the plain uniforms.
+     *
+     * @return the pre-existing array, empty if uniforms are set one by one (not
+     *     null, do not modify)
+     */
+    public UniformBlock[] getUniformBlocks() {
+        return uniformBlocks;
     }
 
     public void removeUniform(String name){
