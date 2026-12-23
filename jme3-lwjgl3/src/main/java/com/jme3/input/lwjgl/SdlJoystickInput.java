@@ -177,6 +177,7 @@ public class SdlJoystickInput implements JoyInput, SdlEventListener {
         joystick.addAxis(povXAxisId, povX);
         joystick.povAxisX = povX;
 
+        inputManager.setJoysticks(currentJoysticks());
         inputManager.fireJoystickConnectedEvent(joystick);
 
     }
@@ -207,7 +208,9 @@ public class SdlJoystickInput implements JoyInput, SdlEventListener {
         destroyJoystick(joystick);
 
         if (listener instanceof InputManager) {
-            ((InputManager) listener).fireJoystickDisconnectedEvent(joystick);
+            InputManager inputManager = (InputManager) listener;
+            inputManager.setJoysticks(currentJoysticks());
+            inputManager.fireJoystickDisconnectedEvent(joystick);
         }
     }
 
@@ -219,10 +222,8 @@ public class SdlJoystickInput implements JoyInput, SdlEventListener {
             destroyJoystick(js);
         }
         joysticks.clear();
-
         joyButtonPressed.clear();
         joyAxisValues.clear();
-
         if (loadGamepads) {
             // load managed gamepads
             IntBuffer gamepads = SDL_GetGamepads();
