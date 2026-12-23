@@ -408,7 +408,8 @@ public interface AssetManager {
 
     /**
      * Uploads assets that were loaded in the background to the GPU, and calls
-     * the callbacks of their requests. Applications based on
+     * the callbacks of their requests. Also applies changed files if
+     * {@link #setHotReload(boolean) hot reload} is on. Applications based on
      * {@link com.jme3.app.LegacyApplication} do this at the beginning of each
      * frame. Must be called on the application thread.
      *
@@ -519,4 +520,43 @@ public interface AssetManager {
      * Clears the asset cache.
      */
     public void clearCache();
+
+    /**
+     * Turns hot reload on or off. While it is on, changes to the files of
+     * textures, materials, material definitions, shaders and models become
+     * visible in the running application within a second. This is meant for development and
+     * is off by default.
+     * <p>
+     * Only assets loaded afterwards are watched, so call this before loading them,
+     * for example at the beginning of <code>simpleInitApp()</code>. The files must be in a
+     * folder, not in a JAR. A {@link FileLocator} for the asset folder of the project,
+     * registered before the default locators, is the best source. For assets
+     * on the classpath, the build has to copy a changed file first.
+     * <p>
+     * Assets are updated in place. Values which the application has changed itself are
+     * kept, for example a color that was set on a material, or a spatial that was
+     * attached to a model or one of its bones. In models with animations, all parts
+     * and controls are replaced by new objects, so look them up again when
+     * {@link AssetEventListener#assetReloaded(com.jme3.asset.AssetKey)} is called,
+     * and set the transforms of the parts again. Assets are not updated any more once they are
+     * removed from the cache, for example by {@link #clearCache()}. Models that
+     * were batched have to be loaded again.
+     * If a file has an error, the error is logged and the previous version stays in use.
+     *
+     * @param enabled true to turn it on, false to turn it off
+     * @throws UnsupportedOperationException if this asset manager can't do it
+     */
+    public default void setHotReload(boolean enabled) {
+        if (enabled) {
+            throw new UnsupportedOperationException("Hot reload is not supported by " + getClass().getName());
+        }
+    }
+
+    /**
+     * @return true if hot reload is on
+     * @see #setHotReload(boolean)
+     */
+    public default boolean isHotReload() {
+        return false;
+    }
 }

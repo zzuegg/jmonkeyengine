@@ -922,6 +922,25 @@ public class Image extends NativeObject implements Savable /*, Cloneable*/ {
     }
     
     /**
+     * Takes over the content of an image which was loaded from the same file
+     * again. The color space is kept, because materials can change it.
+     */
+    void reloadFrom(Image other) {
+        if (data == other.data) {
+            return;
+        }
+        format = other.format;
+        width = other.width;
+        height = other.height;
+        depth = other.depth;
+        data = other.data;
+        mipMapSizes = other.mipMapSizes;
+        needGeneratedMips = other.needGeneratedMips;
+        mipsWereGenerated = other.mipsWereGenerated;
+        setUpdateNeeded();
+    }
+
+    /**
      * Determine if the image is NPOT.
      *
      * @return if the image is a non-power-of-2 image, e.g. having dimensions

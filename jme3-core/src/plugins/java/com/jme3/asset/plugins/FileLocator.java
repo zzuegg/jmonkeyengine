@@ -70,6 +70,11 @@ public class FileLocator implements AssetLocator {
         }
 
         @Override
+        public File getFile() {
+            return file;
+        }
+
+        @Override
         public InputStream openStream() {
             try{
                 return new FileInputStream(file);
