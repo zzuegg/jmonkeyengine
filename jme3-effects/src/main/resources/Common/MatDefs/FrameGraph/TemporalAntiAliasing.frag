@@ -6,7 +6,7 @@ uniform sampler2D m_Texture;
 uniform sampler2D m_Depth;
 uniform sampler2D m_Velocity;
 uniform sampler2D m_History;        // compressed colors
-uniform sampler2D m_HistoryLength;  // the number of frames, and alpha
+uniform sampler2D m_HistoryLength;  // the number of frames, alpha, thin line, speed in pixels
 uniform vec2 m_Jitter;     // how far the scene was moved on the screen, in pixels
 uniform vec2 m_Resolution; // of the result
 #ifdef UPSCALING
@@ -178,6 +178,7 @@ void main() {
         }
     #endif
     float amount = 1.0;
+    float speed = 0.0;
     vec4 result = current;
 
     #ifdef HISTORY_VALID
@@ -188,11 +189,12 @@ void main() {
         if (length((closestVelocity - velocity) * SCENE_RESOLUTION) > 0.25) {
             velocity = closestVelocity;
         }
+        speed = length(velocity * m_Resolution);
         vec2 uv = texCoord - velocity;
         if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)))) {
             vec4 history = sampleHistory(uv);
             history.rgb = toYCoCg(history.rgb);
-            vec3 oldLength = texture2D(m_HistoryLength, uv).rgb;
+            vec4 oldLength = texture2D(m_HistoryLength, uv);
             vec2 lengthAndAlpha = oldLength.rg;
             // Reading between the pixels blurs a little each time, so movement by a part of
             // a pixel must not add up over many frames.
@@ -212,12 +214,13 @@ void main() {
             // so a picture that stands still is allowed to differ more.
             mean /= 9.0;
             vec3 deviation = sqrt(max(squares / 9.0 - mean * mean, vec3(0.0)));
-            float speed = length(velocity * m_Resolution);
+            // Something else was here if it moved differently. It must not stay.
+            bool isNew = abs(oldLength.a - speed) > 0.5 + 0.25 * max(oldLength.a, speed);
             float tolerance = mix(3.0, 1.25, clamp(speed * 4.0, 0.0, 1.0));
             vec3 extent = deviation * tolerance + 1e-4;
             vec3 low = mean - extent;
             vec3 high = mean + extent;
-            if (speed > 0.25) {
+            if (speed > 0.25 || isNew) {
                 low = max(low, smallest - 1e-4);
                 high = min(high, largest + 1e-4);
             }
@@ -226,7 +229,7 @@ void main() {
             vec3 units = abs(difference / max((high - low) * 0.5, vec3(1e-5)));
             float distance = max(units.x, max(units.y, units.z));
             #ifdef UPSCALING
-                if (speed < 0.25) {
+                if (speed < 0.25 && !isNew) {
                     line = clamp(oldLength.b + line - m_LineFade, 0.0, 1.0);
                     // Sparks and rain are seen only once at the same place, and must not stay.
                     if (!lineVisible && line > LINE_KNOWN) {
@@ -240,7 +243,7 @@ void main() {
                 vec3 clipped = middle + difference / distance;
                 history.a -= luminance(fromYCoCg(clipped - history.rgb));
                 history.rgb = clipped;
-                historyLength = min(historyLength, m_MaxLength / distance);
+                historyLength = isNew ? 0.0 : min(historyLength, m_MaxLength / distance);
             }
             #ifdef UPSCALING
                 // Samples far from this pixel are only good until there are better ones.
@@ -259,5 +262,5 @@ void main() {
     vec4 compressed = vec4(max(fromYCoCg(result.rgb), vec3(0.0)), clamp(result.a, smallestScale, largestScale));
     outColor = vec4(min(compressed.rgb / compressed.a, vec3(60000.0)), alpha);
     outHistory = compressed;
-    outLength = vec4(historyLength + amount, alpha, line, 0.0);
+    outLength = vec4(historyLength + amount, alpha, line, speed);
 }

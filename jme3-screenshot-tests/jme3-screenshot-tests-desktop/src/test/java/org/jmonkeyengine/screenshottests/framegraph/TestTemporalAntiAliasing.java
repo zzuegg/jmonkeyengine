@@ -461,6 +461,67 @@ class TestTemporalAntiAliasing {
         return count;
     }
 
+    /**
+     * The sails of a wheel must not leave lines on what is behind them.
+     */
+    @Test
+    void turningWheel() throws Exception {
+        turningWheel(1f, 0.017);
+        turningWheel(0.5f, 0.035);
+    }
+
+    private void turningWheel(float scale, double allowed) throws Exception {
+        Node wheel = new Node("Wheel");
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (int i = 0; i < REFERENCE_FRAMES + 41; i++) {
+            int now = i;
+            steps.add(app -> {
+                int time = now < REFERENCE_FRAMES ? 40 : now - REFERENCE_FRAMES;
+                wheel.setLocalRotation(new Quaternion().fromAngles(0f, 0f, time * 0.15f));
+                if (now == 0) {
+                    graph.setTechnique(RenderSlots.ANTI_ALIASING, new Shift());
+                } else if (now == REFERENCE_FRAMES) {
+                    graph.setRenderScale(scale);
+                    graph.setTechnique(RenderSlots.ANTI_ALIASING, new TemporalAntiAliasing());
+                }
+            });
+        }
+        HdrRenderer.Frame reference = new HdrRenderer.Frame(WIDTH, HEIGHT);
+        HdrRenderer.Frame[] last = new HdrRenderer.Frame[1];
+        int[] next = new int[1];
+        HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            setUp(app);
+            turning.removeFromParent();
+            flying.removeFromParent();
+            Node root = app.getRootNode();
+            root.attachChild(wheel);
+            wheel.setLocalTranslation(0f, 1.3f, 2.5f);
+            add(root, material(app, new ColorRGBA(0.02f, 0.03f, 0.06f, 1f)), new Box(1f, 2f, 0.1f), 1f, 1f, 1f);
+            ColorRGBA[] colors = {ColorRGBA.Orange, ColorRGBA.Cyan, ColorRGBA.White};
+            for (int i = 0; i < 6; i++) {
+                Geometry sail = add(wheel, material(app, colors[i % 3]), new Box(0.08f, 0.35f, 0.01f), 0f, 0f, 0f);
+                sail.setLocalRotation(new Quaternion().fromAngles(0f, 0f, i * FastMath.TWO_PI / 6f));
+                sail.setLocalTranslation(sail.getLocalRotation().mult(new Vector3f(0f, 0.45f, 0f)));
+            }
+        }, steps, frame -> {
+            if (next[0]++ < REFERENCE_FRAMES) {
+                for (int i = 0; i < frame.rgba.length; i++) {
+                    reference.rgba[i] += frame.rgba[i] / (1f + frame.rgba[i]) / REFERENCE_FRAMES;
+                }
+            }
+            last[0] = frame;
+        });
+        for (int i = 0; i < reference.rgba.length; i++) {
+            reference.rgba[i] = reference.rgba[i] / Math.max(1e-6f, 1f - reference.rgba[i]);
+        }
+        String name = scale < 1f ? "-half" : "";
+        reference.save("taa-wheel-reference", 0.7f);
+        last[0].save("taa-wheel" + name, 0.7f);
+        double result = difference(reference, last[0]);
+        System.out.printf("wheel%s: difference from the reference %.4f%n", name, result);
+        assertTrue(result < allowed, "lines behind the wheel: " + result);
+    }
+
     @Test
     void upscalingWhileMovingSlowly() throws Exception {
         run("slow", 40, 0.1f, 1f, 0.7, 1.0);
