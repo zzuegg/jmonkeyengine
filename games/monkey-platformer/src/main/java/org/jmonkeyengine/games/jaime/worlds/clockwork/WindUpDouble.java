@@ -50,7 +50,7 @@ final class WindUpDouble extends Entity implements Actor {
         session.getLevel().getWorld().add(top);
     }
 
-    static Material clockwork(Material like, ColorRGBA cloth) {
+    private static Material clockwork(Material like, ColorRGBA cloth) {
         Material m = like.clone();
         String name = String.valueOf(like.getName());
         switch (name) {
