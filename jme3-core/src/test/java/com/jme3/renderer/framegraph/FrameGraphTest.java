@@ -63,6 +63,7 @@ import com.jme3.scene.Geometry;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.shape.Quad;
 import com.jme3.shader.VarType;
+import com.jme3.shadow.DirectionalLightShadowRenderer;
 import com.jme3.system.NullRenderer;
 import com.jme3.texture.FrameBuffer;
 import com.jme3.texture.Image.Format;
@@ -733,7 +734,7 @@ class FrameGraphTest {
     }
 
     @Test
-    void onlyFilterPostProcessorsMoveTheTranslucentBucketToTheEnd() {
+    void translucentBucketIsLastOnlyWithProcessorsThatDrawOverThePicture() {
         Geometry glass = new Geometry("glass", new Quad(1f, 1f));
         Material material = new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md") {
             @Override
@@ -758,6 +759,11 @@ class FrameGraphTest {
         viewPort.addProcessor(new FilterPostProcessor(assetManager));
         render();
         assertEquals(Arrays.asList("ToneMap", "glass"), log);
+
+        viewPort.clearProcessors();
+        assertFalse(FrameGraph.isTranslucentLast(viewPort));
+        viewPort.addProcessor(new DirectionalLightShadowRenderer(assetManager, 512, 1));
+        assertTrue(FrameGraph.isTranslucentLast(viewPort));
     }
 
     private static class ComposeLikeFilter extends Filter {

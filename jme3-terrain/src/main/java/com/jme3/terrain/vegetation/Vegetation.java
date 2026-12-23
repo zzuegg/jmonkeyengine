@@ -43,6 +43,8 @@ import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.math.Vector4f;
 import com.jme3.renderer.Camera;
+import com.jme3.renderer.RenderManager;
+import com.jme3.renderer.ViewPort;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.shader.VarType;
@@ -54,7 +56,9 @@ import com.jme3.util.clone.Cloner;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Queue;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -131,6 +135,8 @@ public class Vegetation extends Node {
     private Vector4f gustParam;
     private Vector4f previousWindParam;
     private Vector4f previousGustParam;
+    /** The wind and the gusts when each view port was last rendered. */
+    private Map<ViewPort, Vector4f[]> renderedWind;
 
     /**
      * For serialization only. Do not use.
@@ -180,6 +186,7 @@ public class Vegetation extends Node {
         gustParam = new Vector4f();
         previousWindParam = new Vector4f();
         previousGustParam = new Vector4f();
+        renderedWind = new WeakHashMap<>();
         setOverride("VegetationCamera", cameraParam);
         setOverride("VegetationWind", windParam);
         setOverride("VegetationGust", gustParam);
@@ -536,13 +543,23 @@ public class Vegetation extends Node {
     }
 
     private void updateWind(float tpf) {
-        previousWindParam.set(windParam);
-        previousGustParam.set(gustParam);
         windTime = (windTime + tpf) % WIND_PERIOD;
         gustX += tpf * gustSpeed * windDirection.x;
         gustZ += tpf * gustSpeed * windDirection.y;
         windParam.set(windDirection.x, windDirection.y, windStrength, windTime);
         gustParam.set(gustX, gustZ, 1f / gustSize, 0f);
+    }
+
+    @Override
+    public void runControlRender(RenderManager rm, ViewPort vp) {
+        super.runControlRender(rm, vp);
+        // Each view port has a previous picture of its own, which can be older than the last update.
+        Vector4f[] rendered = renderedWind.computeIfAbsent(vp,
+                key -> new Vector4f[]{windParam.clone(), gustParam.clone()});
+        previousWindParam.set(rendered[0]);
+        previousGustParam.set(rendered[1]);
+        rendered[0].set(windParam);
+        rendered[1].set(gustParam);
     }
 
     /**
