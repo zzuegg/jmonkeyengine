@@ -39,7 +39,9 @@ import com.jme3.anim.AnimClip;
 import com.jme3.anim.AnimTrack;
 import com.jme3.anim.Joint;
 import com.jme3.anim.MorphTrack;
+import com.jme3.anim.PropertyTrack;
 import com.jme3.anim.TransformTrack;
+import com.jme3.anim.property.AnimatedProperty;
 import com.jme3.anim.tween.action.BlendableAction;
 import com.jme3.anim.util.HasLocalTransform;
 import com.jme3.math.Transform;
@@ -52,6 +54,9 @@ public class ClipAction extends BlendableAction {
     
     private AnimClip clip;
     private Transform transform = new Transform();
+    // Values of the property that is being interpolated
+    private float[] oldValue = new float[4];
+    private float[] newValue = new float[4];
 
     public ClipAction(AnimClip clip) {
         this.clip = clip;
@@ -70,6 +75,8 @@ public class ClipAction extends BlendableAction {
                 interpolateTransformTrack(t, tt);
             } else if (track instanceof MorphTrack) {
                 interpolateMorphTrack(t, (MorphTrack) track);
+            } else if (track instanceof PropertyTrack) {
+                interpolatePropertyTrack(t, (PropertyTrack) track);
             }
         }
     }
@@ -93,6 +100,9 @@ public class ClipAction extends BlendableAction {
                 if (morphTrack.getFrameInterpolator() != null || !isPartOf(model, morphTrack.getTarget())) {
                     return false;
                 }
+            } else if (track instanceof PropertyTrack) {
+                // Several models can share a material.
+                return false;
             }
         }
         return true;
@@ -115,6 +125,26 @@ public class ClipAction extends BlendableAction {
             collectTransformDelegate.collectTransform(target, transform, getWeight(), this);
         } else {
             this.collectTransform(target, transform, getTransitionWeight(), this);
+        }
+    }
+
+    private void interpolatePropertyTrack(double t, PropertyTrack track) {
+        AnimatedProperty target = track.getTarget();
+        int size = target.getComponentCount();
+        if (newValue.length < size) {
+            oldValue = new float[size];
+            newValue = new float[size];
+        }
+        track.getDataAtTime(t, newValue);
+        float weight = collectTransformDelegate != null ? getWeight() : getTransitionWeight();
+        if (weight == 1f) {
+            target.setValue(newValue);
+        } else {
+            // Without an old value, the new one is used as it is.
+            System.arraycopy(newValue, 0, oldValue, 0, size);
+            target.getValue(oldValue);
+            target.blendValues(oldValue, newValue, weight);
+            target.setValue(oldValue);
         }
     }
 
@@ -196,5 +226,7 @@ public class ClipAction extends BlendableAction {
         super.cloneFields(cloner, original);
         clip = cloner.clone(clip);
         transform = cloner.clone(transform);
+        oldValue = oldValue.clone();
+        newValue = newValue.clone();
     }
 }

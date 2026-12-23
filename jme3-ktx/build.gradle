@@ -1,0 +1,21 @@
+dependencies {
+    api project(':jme3-core')
+
+    implementation libs.lwjgl3.base
+    implementation libs.lwjgl3.ktx
+    implementation project(':jme3-desktop')
+
+    ['windows', 'windows-arm64', 'linux', 'linux-arm64', 'macos', 'macos-arm64'].each { platform ->
+        runtimeOnly(variantOf(libs.lwjgl3.base) { classifier("natives-$platform") })
+        runtimeOnly(variantOf(libs.lwjgl3.ktx) { classifier("natives-$platform") })
+    }
+}
+
+// Example: gradlew :jme3-ktx:compressTextures --args="--encoding uastc path/to/textures"
+tasks.register('compressTextures', JavaExec) {
+    group = 'application'
+    description = 'Converts images to KTX2 textures. Pass the options and files with --args.'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.jme3.ktx.CompressTextures'
+    workingDir = rootDir
+}
