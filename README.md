@@ -4,7 +4,7 @@ jMonkeyEngine
 [![Build Status](https://github.com/jMonkeyEngine/jmonkeyengine/workflows/Build%20jMonkeyEngine/badge.svg)](https://github.com/jMonkeyEngine/jmonkeyengine/actions)
 
 jMonkeyEngine is a 3-D game engine for adventurous Java developers. It’s open-source, cross-platform, and cutting-edge.
-v3.8.0 is the latest stable version of the engine.
+This fork is based on v3.10.0 and adds the parts described [below](#new-in-this-fork).
 
 The engine is used by several commercial game studios and computer-science courses. Here's a taste:
 
@@ -55,7 +55,7 @@ Note: The master branch on GitHub is a development version of the engine and is 
  - windowed, multi-platform IDE derived from NetBeans
  - libraries for GUI, networking, physics, SFX, terrain, importing assets, etc.
  - platform-neutral core library for scene graph, animation, rendering, math, etc.
- - LWJGL v2/v3 (to access GLFW, OpenAL, OpenGL, and OpenVR) or Android or iOS
+ - LWJGL v2/v3 (to access SDL, OpenAL, OpenGL, OpenGL ES, and Vulkan) or Android or iOS
  - Java Virtual Machine (v11 or higher)
 
 Android applications must use a toolchain that supports Java 11 class files
@@ -80,6 +80,9 @@ Read our [contribution guide](https://github.com/jMonkeyEngine/jmonkeyengine/blo
 [New BSD (3-clause) License](https://github.com/jMonkeyEngine/jmonkeyengine/blob/master/LICENSE.md)
 
 ### How to Build the Engine from Source
+
+The links in these steps lead to the official engine. To get this fork, follow
+[Move an existing game over](docs/moving-a-game.md) instead of step 3.
 
 The engine artifacts require Java 11 or newer at runtime. Building this branch
 requires JDK 17 or newer to run Gradle; the build uses an Eclipse Temurin JDK 25
