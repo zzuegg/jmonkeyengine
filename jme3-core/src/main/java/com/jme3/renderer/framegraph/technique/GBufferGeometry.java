@@ -31,8 +31,11 @@
  */
 package com.jme3.renderer.framegraph.technique;
 
+import com.jme3.asset.AssetManager;
+import com.jme3.light.LightFilter;
 import com.jme3.math.ColorRGBA;
 import com.jme3.renderer.Caps;
+import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
@@ -56,6 +59,7 @@ public class GBufferGeometry extends RenderTechnique {
     private static final ColorRGBA EMPTY = new ColorRGBA(0f, 0f, 0f, 0f);
 
     private final GBufferObjects objects = new GBufferObjects();
+    private RenderManager renderManager;
 
     @Override
     public boolean isSupported(Renderer renderer) {
@@ -69,8 +73,13 @@ public class GBufferGeometry extends RenderTechnique {
     }
 
     @Override
+    protected void initialize(AssetManager assetManager, RenderManager renderManager) {
+        this.renderManager = renderManager;
+    }
+
+    @Override
     protected void postQueue(ViewPort viewPort) {
-        objects.update(viewPort);
+        objects.update(viewPort, renderManager);
     }
 
     @Override
@@ -91,7 +100,17 @@ public class GBufferGeometry extends RenderTechnique {
                 .write(material, EMPTY)
                 .write(emissive, EMPTY)
                 .clearDepth(depth)
-                .execute(context -> context.renderQueue(Bucket.Opaque, GBufferObjects.TECHNIQUE, objects));
+                .execute(context -> {
+                    // Finding the lights of each object takes long, and nothing uses them here.
+                    RenderManager renderManager = context.getRenderManager();
+                    LightFilter lightFilter = renderManager.getLightFilter();
+                    renderManager.setLightFilter(null);
+                    try {
+                        context.renderQueue(Bucket.Opaque, GBufferObjects.TECHNIQUE, objects);
+                    } finally {
+                        renderManager.setLightFilter(lightFilter);
+                    }
+                });
         builder.publish(FrameKeys.GBUFFER_COLOR, color);
         builder.publish(FrameKeys.NORMALS, normals);
         builder.publish(FrameKeys.GBUFFER_MATERIAL, material);

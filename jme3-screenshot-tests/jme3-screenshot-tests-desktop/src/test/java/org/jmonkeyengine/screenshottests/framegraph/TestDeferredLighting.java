@@ -33,15 +33,19 @@ package org.jmonkeyengine.screenshottests.framegraph;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.jme3.anim.AnimComposer;
 import com.jme3.anim.SkinningControl;
+import com.jme3.anim.crowd.CrowdNode;
 import com.jme3.anim.util.AnimMigrationUtils;
 import com.jme3.app.SimpleApplication;
 import com.jme3.asset.AssetManager;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
+import com.jme3.light.LightProbe;
 import com.jme3.light.PointLight;
 import com.jme3.light.SpotLight;
+import com.jme3.material.MatParamOverride;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
@@ -60,9 +64,11 @@ import com.jme3.renderer.framegraph.technique.GBufferGeometry;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
+import com.jme3.scene.instancing.InstancedNode;
 import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Quad;
 import com.jme3.scene.shape.Sphere;
+import com.jme3.shader.VarType;
 import com.jme3.texture.Image;
 import com.jme3.texture.Texture;
 import com.jme3.util.SkyFactory;
@@ -83,6 +89,7 @@ class TestDeferredLighting {
 
     private static final int WIDTH = 640;
     private static final int HEIGHT = 360;
+    private static final int VARIANTS = 4;
 
     private FrameGraph graph;
 
@@ -170,6 +177,49 @@ class TestDeferredLighting {
         root.attachChild(own);
         place(own, pbr(assets, ball(), ColorRGBA.White, 0f, 0.5f), -2.8f, 0.45f, 4f);
 
+        // Reaches only a few objects.
+        LightProbe large = (LightProbe) probe.getLocalLightList().get(0);
+        LightProbe local = new LightProbe();
+        local.setPrefilteredMap(large.getPrefilteredEnvMap());
+        local.setShCoeffs(large.getShCoeffs());
+        local.setNbMipMaps(large.getNbMipMaps());
+        local.setReady(true);
+        local.setPosition(new Vector3f(5f, 1f, 1.5f));
+        local.getArea().setRadius(0.8f);
+        root.addLight(local);
+
+        Geometry overridden = pbr(assets, ball(), ColorRGBA.Yellow, 0f, 0.5f);
+        overridden.addMatParamOverride(new MatParamOverride(VarType.Boolean, "UseFog", true));
+        overridden.addMatParamOverride(new MatParamOverride(VarType.Vector2, "LinearFog", new Vector2f(1f, 15f)));
+        overridden.addMatParamOverride(new MatParamOverride(VarType.Vector4, "FogColor", ColorRGBA.Blue));
+        place(root, overridden, -5f, 1.8f, 1.5f);
+
+        InstancedNode instanced = new InstancedNode("Instanced");
+        Geometry peg = pbr(assets, new Geometry("Peg", new Box(0.1f, 0.3f, 0.1f)), ColorRGBA.Pink, 0f, 0.5f);
+        peg.getMaterial().setBoolean("UseInstancing", true);
+        for (int i = 0; i < 8; i++) {
+            place(instanced, peg.clone(false), i * 1.2f - 4f, 0.3f, 4.6f);
+        }
+        instanced.instance();
+        root.attachChild(instanced);
+
+        for (CrowdNode.PaletteAccess access : new CrowdNode.PaletteAccess[]{
+                CrowdNode.PaletteAccess.Auto, CrowdNode.PaletteAccess.Texture}) {
+            CrowdNode crowd = new CrowdNode("Crowd");
+            crowd.setPaletteAccess(access);
+            Spatial oto = assets.loadModel("Models/Oto/Oto.j3o");
+            oto.setMaterial(pbr(assets, ball(), new ColorRGBA(0.4f, 0.6f, 0.9f, 1f), 0f, 0.4f).getMaterial());
+            smoothHighlights(oto, false);
+            oto.setLocalScale(0.15f);
+            oto.setLocalTranslation(access == CrowdNode.PaletteAccess.Auto ? -3.3f : 2.7f, 0.75f, -1.5f);
+            AnimComposer composer = oto.getControl(AnimComposer.class);
+            composer.setCurrentAction("Walk");
+            composer.setGlobalSpeed(0f);
+            composer.setTime(0.4);
+            root.attachChild(crowd);
+            assertTrue(crowd.addCharacter(oto));
+        }
+
         graph = new FrameGraph(assets);
         app.getViewPort().setPipeline(graph);
         app.getRenderManager().setSinglePassLightBatchSize(16);
@@ -224,8 +274,8 @@ class TestDeferredLighting {
      * Deferred lighting also smooths the reflections of light probes, so it only looks the
      * same without this.
      */
-    private static void smoothHighlights(SimpleApplication app, boolean smooth) {
-        app.getRootNode().depthFirstTraversal(spatial -> {
+    private static void smoothHighlights(Spatial scene, boolean smooth) {
+        scene.depthFirstTraversal(spatial -> {
             if (spatial instanceof Geometry && ((Geometry) spatial).getMaterial().getMaterialDef()
                     .getMaterialParam("UseSpecularAA") != null) {
                 ((Geometry) spatial).getMaterial().setBoolean("UseSpecularAA", smooth);
@@ -237,7 +287,7 @@ class TestDeferredLighting {
     void looksLikeForwardLighting() throws Exception {
         List<String> names = List.of("overview", "close", "orthographic", "distant", "many-lights", "smooth-highlights");
         List<Consumer<SimpleApplication>> views = List.of(
-                app -> smoothHighlights(app, false),
+                app -> smoothHighlights(app.getRootNode(), false),
                 app -> {
                     app.getCamera().setLocation(new Vector3f(-2.4f, 1f, 4.6f));
                     app.getCamera().lookAt(new Vector3f(0.5f, 0.6f, 0f), Vector3f.UNIT_Y);
@@ -258,7 +308,7 @@ class TestDeferredLighting {
                     overview(app);
                     manyLights(app);
                 },
-                app -> smoothHighlights(app, true));
+                app -> smoothHighlights(app.getRootNode(), true));
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         for (Consumer<SimpleApplication> view : views) {
             steps.add(view.andThen(app -> {
@@ -268,18 +318,26 @@ class TestDeferredLighting {
             // Without a technique that fills the G-buffer, and with one.
             steps.add(app -> graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting()));
             steps.add(app -> graph.setTechnique(RenderSlots.GEOMETRY, new GBufferGeometry()));
+            // The depth of the G-buffer must not hide what forward lighting draws.
+            steps.add(app -> graph.setTechnique(RenderSlots.LIGHTING, new ForwardLighting()));
         }
-        List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, this::setUp, steps);
         StringBuilder problems = new StringBuilder();
-        for (int i = 0; i < names.size(); i++) {
-            HdrRenderer.Frame forward = frames.get(i * 3);
-            forward.save("lighting-" + names.get(i) + "-forward", 0.6f);
-            frames.get(i * 3 + 1).save("lighting-" + names.get(i) + "-deferred", 0.6f);
-            for (int variant = 1; variant <= 2; variant++) {
-                compare(names.get(i) + "-" + variant, forward, frames.get(i * 3 + variant),
-                        names.get(i).startsWith("smooth") ? 0.03 : 0.005, problems);
+        HdrRenderer.Frame[] forward = new HdrRenderer.Frame[1];
+        int[] next = new int[1];
+        HdrRenderer.render(WIDTH, HEIGHT, this::setUp, steps, frame -> {
+            String name = names.get(next[0] / VARIANTS);
+            int variant = next[0]++ % VARIANTS;
+            if (variant == 0) {
+                forward[0] = frame;
+                frame.saveUnchecked("lighting-" + name + "-forward", 0.6f);
+                return;
             }
-        }
+            if (variant == 1) {
+                frame.saveUnchecked("lighting-" + name + "-deferred", 0.6f);
+            }
+            compare(name + "-" + variant, forward[0], frame, name.startsWith("smooth") ? 0.03 : 0.005, problems);
+        });
+        assertTrue(next[0] == names.size() * VARIANTS);
         assertTrue(problems.length() == 0, problems.toString());
     }
 
@@ -346,7 +404,7 @@ class TestDeferredLighting {
     }
 
     private static void compare(String name, HdrRenderer.Frame expected, HdrRenderer.Frame actual,
-            double allowed, StringBuilder problems) throws Exception {
+            double allowed, StringBuilder problems) {
         HdrRenderer.Frame difference = new HdrRenderer.Frame(expected.width, expected.height);
         double sum = 0;
         int visible = 0;
@@ -361,7 +419,7 @@ class TestDeferredLighting {
             visible += d > 0.03 ? 1 : 0;
         }
         int values = expected.width * expected.height * 3;
-        difference.save("lighting-" + name + "-difference", 1f);
+        difference.saveUnchecked("lighting-" + name + "-difference", 1f);
         String result = String.format("%s: mean difference %.5f, visible in %.3f%% of the values%n", name,
                 sum / values, visible * 100.0 / values);
         System.out.print(result);

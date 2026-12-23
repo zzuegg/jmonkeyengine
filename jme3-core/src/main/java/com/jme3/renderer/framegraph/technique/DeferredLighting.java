@@ -37,7 +37,6 @@ import com.jme3.light.Light;
 import com.jme3.light.LightList;
 import com.jme3.light.LightProbe;
 import com.jme3.material.Material;
-import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
@@ -52,9 +51,6 @@ import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.framegraph.TextureDesc;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Geometry;
-import com.jme3.util.TempVars;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -74,12 +70,18 @@ import java.util.List;
  * these are. {@link FrameKeys#SHADOW_MASK} does not affect them.
  * <p>
  * Give point and spot lights a radius. Lights without one are computed for all pixels.
- * All pixels blend the same light probes, up to {@value #MAX_PROBES}, chosen by their
- * distance from the camera.
+ * <p>
+ * What is different from forward lighting:
+ * <ul>
+ * <li>Specular anti-aliasing also smooths the reflections of light probes.</li>
+ * <li>Base colors above 1 are cut off.</li>
+ * <li>The light filter of the render manager only applies to objects outside the
+ * G-buffer.</li>
+ * <li>The scene is rendered to textures of the graph, without the samples, depth and
+ * stencil of the output.</li>
+ * </ul>
  */
 public class DeferredLighting extends RenderTechnique {
-
-    private static final int MAX_PROBES = 3;
 
     /** Used if no other technique fills a G-buffer. */
     private final GBufferObjects ownObjects = new GBufferObjects();
@@ -87,10 +89,7 @@ public class DeferredLighting extends RenderTechnique {
     private LightClusters clusters;
     private Material material;
     private final LightList indirectLights = new LightList(new Geometry("Deferred lighting"));
-    private final List<LightProbe> probes = new ArrayList<>();
-    private final Vector3f cameraPosition = new Vector3f();
-    private final Comparator<LightProbe> byDistance = Comparator.comparingDouble(
-            probe -> probe.getPosition().distanceSquared(cameraPosition));
+    private RenderManager renderManager;
 
     @Override
     public boolean isSupported(Renderer renderer) {
@@ -99,6 +98,7 @@ public class DeferredLighting extends RenderTechnique {
 
     @Override
     protected void initialize(AssetManager assetManager, RenderManager renderManager) {
+        this.renderManager = renderManager;
         material = new Material(assetManager, "Common/MatDefs/FrameGraph/DeferredLighting.j3md");
         clusters = new LightClusters();
     }
@@ -106,7 +106,7 @@ public class DeferredLighting extends RenderTechnique {
     @Override
     protected void postQueue(ViewPort viewPort) {
         if (usesOwnObjects) {
-            ownObjects.update(viewPort);
+            ownObjects.update(viewPort, renderManager);
         }
     }
 
@@ -153,24 +153,13 @@ public class DeferredLighting extends RenderTechnique {
 
         // Ambient light and probes use the same code as in forward lighting.
         indirectLights.clear();
-        probes.clear();
-        cameraPosition.set(camera.getLocation());
-        TempVars vars = TempVars.get();
-        try {
-            for (int i = 0; i < lights.size(); i++) {
-                Light light = lights.get(i);
-                if (light instanceof AmbientLight) {
-                    indirectLights.add(light);
-                } else if (light instanceof LightProbe && ((LightProbe) light).isReady()
-                        && light.intersectsFrustum(camera, vars)) {
-                    probes.add((LightProbe) light);
-                }
+        for (int i = 0; i < lights.size(); i++) {
+            if (lights.get(i) instanceof AmbientLight) {
+                indirectLights.add(lights.get(i));
             }
-        } finally {
-            vars.release();
         }
-        probes.sort(byDistance);
-        for (int i = 0; i < Math.min(MAX_PROBES, probes.size()); i++) {
+        List<LightProbe> probes = objects.getLightProbes();
+        for (int i = 0; i < probes.size(); i++) {
             indirectLights.add(probes.get(i));
         }
         return indirectLights;

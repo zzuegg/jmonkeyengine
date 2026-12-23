@@ -112,7 +112,8 @@ class LightClustersTest {
                 lights.add(randomLight(i));
             }
             clusters.update(camera, lights, null);
-            assertEquals(0, clusters.getGlobalCount());
+            // Only lights that reach most of the view are not listed.
+            assertTrue(clusters.getGlobalCount() < 10, clusters.getGlobalCount() + " are global");
             // Lights out of sight are left out, so the positions are compared.
             float[] positions = clusters.getLightData();
             for (int i = 0; i < 2000; i++) {
@@ -135,6 +136,9 @@ class LightClustersTest {
                     Vector3f position = light instanceof PointLight ? ((PointLight) light).getPosition()
                             : ((SpotLight) light).getPosition();
                     boolean isListed = false;
+                    for (int index = 0; index < clusters.getGlobalCount(); index++) {
+                        isListed |= positions[index * 12 + 4] == position.x && positions[index * 12 + 5] == position.y;
+                    }
                     for (int index : found) {
                         isListed |= positions[index * 12 + 4] == position.x && positions[index * 12 + 5] == position.y;
                     }
@@ -165,6 +169,18 @@ class LightClustersTest {
         assertEquals(Light.Type.Point.getId(), data[3]);
         assertEquals(Light.Type.Directional.getId() + 20, data[12 + 3]);
         assertEquals(Light.Type.Point.getId() + 10, data[24 + 3]);
+    }
+
+    @Test
+    void lightsThatReachEverythingAreNotListed() {
+        LightClusters clusters = new LightClusters();
+        Camera camera = new Camera(640, 360);
+        camera.setFrustumPerspective(60f, 16f / 9f, 0.1f, 100f);
+        clusters.update(camera, List.of(new PointLight(camera.getDirection().mult(5f), ColorRGBA.White, 3f),
+                new PointLight(new Vector3f(), ColorRGBA.White, 300f)), null);
+        assertEquals(1, clusters.getGlobalCount());
+        assertEquals(2, clusters.getLightCount());
+        assertEquals(1f / 300f, clusters.getLightData()[7], 1e-6f);
     }
 
     @Test

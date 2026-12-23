@@ -52,6 +52,8 @@ import java.util.logging.Logger;
 
 public class InputSystemJme implements InputSystem, RawInputListener {
 
+    private static final int WHEEL_NOTCH = 120;
+
     private final List<InputEvent> inputQueue = new ArrayList<>();
     private final InputManager inputManager;
     private final boolean[] niftyOwnsDragging = new boolean[3];
@@ -61,6 +63,8 @@ public class InputSystemJme implements InputSystem, RawInputListener {
     private boolean shiftDown = false;
     private boolean ctrlDown = false;
     private Nifty nifty;
+    // The part of a wheel notch that Nifty doesn't know about yet.
+    private int wheelRemainder;
 
     public InputSystemJme(InputManager inputManager) {
         this.inputManager = inputManager;
@@ -220,7 +224,10 @@ public class InputSystemJme implements InputSystem, RawInputListener {
     }
 
     private void onMouseMotionEventQueued(MouseMotionEvent evt, NiftyInputConsumer nic) {
-        int wheel = evt.getDeltaWheel() / 120;
+        // Precise wheels report parts of a notch.
+        wheelRemainder += evt.getDeltaWheel();
+        int wheel = wheelRemainder / WHEEL_NOTCH;
+        wheelRemainder -= wheel * WHEEL_NOTCH;
         x = evt.getX();
         y = height - evt.getY();
         nic.processMouseEvent(x, y, wheel, -1, false);

@@ -31,18 +31,27 @@
  */
 package com.jme3.renderer.framegraph;
 
+import com.jme3.bounding.BoundingBox;
+import com.jme3.bounding.BoundingSphere;
+import com.jme3.bounding.BoundingVolume;
 import com.jme3.light.Light;
 import com.jme3.light.LightList;
+import com.jme3.light.LightProbe;
 import com.jme3.material.MatParam;
+import com.jme3.material.MatParamOverride;
 import com.jme3.material.Material;
 import com.jme3.material.MaterialDef;
 import com.jme3.material.RenderState;
 import com.jme3.material.TechniqueDef;
+import com.jme3.renderer.Camera;
+import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.queue.GeometryList;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Spatial;
+import com.jme3.util.SafeArrayList;
+import com.jme3.util.TempVars;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -62,7 +71,7 @@ import java.util.function.Predicate;
  * <p>
  * In a scene graph, a light only lights the objects below the node it is attached
  * to, while a G-buffer has no nodes. Objects are therefore grouped by the lights they
- * get. The largest group goes into the G-buffer, and all others are drawn with their
+ * and light probes they get. The largest group goes into the G-buffer, and all others are drawn with their
  * own materials and lights.
  */
 public class GBufferObjects implements Predicate<Geometry> {
@@ -79,15 +88,35 @@ public class GBufferObjects implements Predicate<Geometry> {
 
     private static final String[] NO_PARAMS = new String[0];
 
+    private static final int MAX_PROBES = 3;
+
+    /** Objects with the same lights. */
+    private static final class Owner {
+        final List<LightProbe> probes = new ArrayList<>();
+        final List<Group> groups = new ArrayList<>(1);
+        LightList lights;
+    }
+
+    /** Objects with the same lights and light probes. */
     private static final class Group {
-        Geometry first;
+        final Owner owner;
+        /** One bit for each probe of the owner. */
+        final long probes;
         int size;
+
+        Group(Owner owner, long probes) {
+            this.owner = owner;
+            this.probes = probes;
+        }
     }
 
     private final Map<MaterialDef, String[]> forwardParams = new WeakHashMap<>();
-    private final Map<Spatial, Group> groups = new IdentityHashMap<>();
+    private final Map<Spatial, Owner> owners = new IdentityHashMap<>();
+    private final List<Group> groupOfObject = new ArrayList<>();
     private final Set<Geometry> others = Collections.newSetFromMap(new IdentityHashMap<>());
     private final List<Light> lights = new ArrayList<>();
+    private final List<LightProbe> probes = new ArrayList<>();
+    private RenderManager renderManager;
     private int size;
 
     /**
@@ -95,54 +124,117 @@ public class GBufferObjects implements Predicate<Geometry> {
      * G-buffer is filled.
      *
      * @param viewPort the view port (not null)
+     * @param renderManager the render manager. Its forced material parameters are taken
+     *     into account. With a forced material or technique, no object goes into the
+     *     G-buffer. (not null)
      */
-    public void update(ViewPort viewPort) {
-        groups.clear();
+    public void update(ViewPort viewPort, RenderManager renderManager) {
+        this.renderManager = renderManager;
         others.clear();
         lights.clear();
+        probes.clear();
         size = 0;
+        boolean forced = renderManager.getForcedMaterial() != null || renderManager.getForcedTechnique() != null;
         GeometryList opaque = viewPort.getQueue().getList(Bucket.Opaque);
-        Spatial largest = null;
-        Group largestGroup = null;
-        for (int i = 0; i < opaque.size(); i++) {
-            Geometry geometry = opaque.get(i);
-            if (!accepts(geometry)) {
-                others.add(geometry);
-                continue;
-            }
-            Spatial owner = findLightOwner(geometry);
-            Group group = groups.get(owner);
-            if (group == null) {
-                group = new Group();
-                group.first = geometry;
-                groups.put(owner, group);
-            }
-            group.size++;
-            if (largestGroup == null || group.size > largestGroup.size) {
-                largest = owner;
-                largestGroup = group;
-            }
-        }
-        if (largestGroup == null) {
-            return;
-        }
-        size = largestGroup.size;
-        LightList list = largestGroup.first.getWorldLightList();
-        for (int i = 0; i < list.size(); i++) {
-            if (list.get(i).isEnabled()) {
-                lights.add(list.get(i));
-            }
-        }
-        if (groups.size() > 1) {
+        Group largest = null;
+        TempVars vars = TempVars.get();
+        try {
             for (int i = 0; i < opaque.size(); i++) {
                 Geometry geometry = opaque.get(i);
-                if (findLightOwner(geometry) != largest) {
-                    others.add(geometry);
+                Group group = null;
+                if (!forced && accepts(geometry)) {
+                    group = findGroup(geometry, viewPort.getCamera(), vars);
+                    group.size++;
+                    if (largest == null || group.size > largest.size) {
+                        largest = group;
+                    }
+                }
+                groupOfObject.add(group);
+            }
+        } finally {
+            vars.release();
+        }
+        for (int i = 0; i < opaque.size(); i++) {
+            if (groupOfObject.get(i) != largest || largest == null) {
+                others.add(opaque.get(i));
+            }
+        }
+        if (largest != null) {
+            size = largest.size;
+            LightList list = largest.owner.lights;
+            for (int i = 0; i < list.size(); i++) {
+                if (list.get(i).isEnabled()) {
+                    lights.add(list.get(i));
+                }
+            }
+            for (int i = 0; i < largest.owner.probes.size(); i++) {
+                if ((largest.probes & 1L << i) != 0) {
+                    probes.add(largest.owner.probes.get(i));
                 }
             }
         }
         // Do not keep parts of the scene alive.
-        groups.clear();
+        owners.clear();
+        groupOfObject.clear();
+    }
+
+    private Group findGroup(Geometry geometry, Camera camera, TempVars vars) {
+        Spatial spatial = findLightOwner(geometry);
+        Owner owner = owners.get(spatial);
+        if (owner == null) {
+            owner = new Owner();
+            owner.lights = geometry.getWorldLightList();
+            for (int i = 0; i < owner.lights.size(); i++) {
+                Light light = owner.lights.get(i);
+                if (light instanceof LightProbe && light.isEnabled() && ((LightProbe) light).isReady()
+                        && light.intersectsFrustum(camera, vars) && owner.probes.size() < 64) {
+                    owner.probes.add((LightProbe) light);
+                }
+            }
+            owners.put(spatial, owner);
+        }
+        long probesOfObject = findProbes(geometry, owner.probes, vars);
+        for (int i = 0; i < owner.groups.size(); i++) {
+            if (owner.groups.get(i).probes == probesOfObject) {
+                return owner.groups.get(i);
+            }
+        }
+        Group group = new Group(owner, probesOfObject);
+        owner.groups.add(group);
+        return group;
+    }
+
+    /**
+     * Finds the closest probes that reach an object, like the default light filter.
+     */
+    private static long findProbes(Geometry geometry, List<LightProbe> probes, TempVars vars) {
+        BoundingVolume bound = geometry.getWorldBound();
+        long found = 0;
+        for (int i = 0; i < probes.size(); i++) {
+            LightProbe probe = probes.get(i);
+            boolean reaches = true;
+            if (bound instanceof BoundingBox) {
+                reaches = probe.intersectsBox((BoundingBox) bound, vars);
+            } else if (bound instanceof BoundingSphere && !Float.isInfinite(((BoundingSphere) bound).getRadius())) {
+                reaches = probe.intersectsSphere((BoundingSphere) bound, vars);
+            }
+            if (reaches) {
+                found |= 1L << i;
+            }
+        }
+        while (Long.bitCount(found) > MAX_PROBES) {
+            int farthest = 0;
+            float largest = -1f;
+            for (int i = 0; i < probes.size(); i++) {
+                float distance = probes.get(i).getPosition().distanceSquared(bound.getCenter());
+                if ((found & 1L << i) != 0 && distance > largest) {
+                    largest = distance;
+                    farthest = i;
+                }
+            }
+            found &= ~(1L << farthest);
+        }
+        return found;
     }
 
     /**
@@ -165,12 +257,32 @@ public class GBufferObjects implements Predicate<Geometry> {
             return false;
         }
         for (String name : params) {
-            MatParam param = material.getParam(name);
-            if (param != null && param.getValue() != null && !Boolean.FALSE.equals(param.getValue())) {
+            Object value = getValue(geometry, name);
+            if (value != null && !Boolean.FALSE.equals(value)) {
                 return false;
             }
         }
         return true;
+    }
+
+    /**
+     * Returns the value that rendering uses for a material parameter.
+     */
+    private Object getValue(Geometry geometry, String name) {
+        MatParam param = geometry.getMaterial().getParam(name);
+        param = findOverride(geometry.getWorldMatParamOverrides(), name, param);
+        param = findOverride(renderManager.getForcedMatParams(), name, param);
+        return param == null ? null : param.getValue();
+    }
+
+    private static MatParam findOverride(SafeArrayList<MatParamOverride> overrides, String name, MatParam param) {
+        for (int i = 0; i < overrides.size(); i++) {
+            MatParamOverride override = overrides.get(i);
+            if (override.isEnabled() && override.getName().equals(name)) {
+                param = override;
+            }
+        }
+        return param;
     }
 
     /**
@@ -220,6 +332,15 @@ public class GBufferObjects implements Predicate<Geometry> {
      */
     public List<Light> getLights() {
         return Collections.unmodifiableList(lights);
+    }
+
+    /**
+     * Returns the light probes for the G-buffer in this frame, up to three.
+     *
+     * @return the pre-existing list, unmodifiable
+     */
+    public List<LightProbe> getLightProbes() {
+        return Collections.unmodifiableList(probes);
     }
 
     /**

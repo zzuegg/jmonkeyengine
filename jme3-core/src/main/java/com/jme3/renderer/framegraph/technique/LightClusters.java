@@ -64,7 +64,13 @@ final class LightClusters {
     static final int ROWS = 9;
     static final int SLICES = 24;
     private static final int LIGHTS_PER_ROW = 256;
-    private static final int INDICES_PER_ROW = 1024;
+    private static final int INDICES_PER_ROW = 2048;
+    /** Fills a texture of 2048x2048, which all hardware supports. */
+    private static final int MAX_PAIRS = INDICES_PER_ROW * 2048;
+    /** Lights that reach more clusters than this are not worth listing in each. */
+    private static final int MAX_CLUSTERS_PER_LIGHT = COLUMNS * ROWS * SLICES / 2;
+    /** How many updates a texture stays larger than needed. */
+    private static final int SHRINK_DELAY = 600;
     /** The first slice reaches at least this far, as a part of the far distance. */
     private static final float FIRST_SLICE = 1f / 2000f;
 
@@ -95,6 +101,7 @@ final class LightClusters {
         final Format format;
         final Texture2D texture;
         float[] data;
+        private int oversized;
 
         DataTexture(Format format, int channels, int width) {
             this.format = format;
@@ -122,6 +129,11 @@ final class LightClusters {
 
         void upload(int values) {
             Image image = texture.getImage();
+            oversized = data.length > width * channels && values < data.length / 8 ? oversized + 1 : 0;
+            if (oversized > SHRINK_DELAY) {
+                data = Arrays.copyOf(data, data.length / 4);
+                oversized = 0;
+            }
             int height = data.length / (width * channels);
             if (image.getHeight() != height) {
                 image.dispose();
@@ -153,7 +165,12 @@ final class LightClusters {
         for (int i = 0; i < lights.size(); i++) {
             Light light = lights.get(i);
             if (getRange(light) > 0f) {
-                local.add(light);
+                int size = visitClusters(camera, getBounds(light), false);
+                if (size > MAX_CLUSTERS_PER_LIGHT) {
+                    addLight(light, shadowLights);
+                } else if (size > 0) {
+                    local.add(light);
+                }
             } else if (light instanceof DirectionalLight || light instanceof PointLight
                     || light instanceof SpotLight) {
                 addLight(light, shadowLights);
@@ -163,9 +180,8 @@ final class LightClusters {
         for (int i = 0; i < local.size(); i++) {
             Light light = local.get(i);
             float radius = getBounds(light);
-            if (assign(camera, radius)) {
-                addLight(light, shadowLights);
-            }
+            visitClusters(camera, radius, true);
+            addLight(light, shadowLights);
         }
 
         int start = 0;
@@ -298,20 +314,21 @@ final class LightClusters {
     }
 
     /**
-     * Adds the next light to the clusters that a sphere touches.
+     * Finds the clusters that a sphere around the center touches.
      *
-     * @return false if it touches none
+     * @param add true to add the next light to them
+     * @return the number of clusters
      */
-    private boolean assign(Camera camera, float radius) {
+    private int visitClusters(Camera camera, float radius, boolean add) {
         camera.getViewMatrix().mult(center, viewCenter);
         float distance = -viewCenter.z;
         if (distance + radius < camera.getFrustumNear() || distance - radius > camera.getFrustumFar()) {
-            return false;
+            return 0;
         }
         Matrix4f projection = camera.getProjectionMatrix();
         int firstSlice = getSlice(distance - radius);
         int lastSlice = getSlice(distance + radius);
-        boolean added = false;
+        int visited = 0;
         for (int slice = firstSlice; slice <= lastSlice; slice++) {
             float start = Math.max(getSliceStart(slice), distance - radius);
             float end = Math.min(slice == SLICES - 1 ? Float.MAX_VALUE : getSliceStart(slice + 1),
@@ -336,14 +353,14 @@ final class LightClusters {
                 firstRow = toCell(bottom, ROWS);
                 lastRow = toCell(top, ROWS);
             }
-            added = true;
-            for (int row = firstRow; row <= lastRow; row++) {
+            visited += (lastRow - firstRow + 1) * (lastColumn - firstColumn + 1);
+            for (int row = firstRow; add && row <= lastRow; row++) {
                 for (int column = firstColumn; column <= lastColumn; column++) {
                     addPair(column + COLUMNS * (row + ROWS * slice), lightCount);
                 }
             }
         }
-        return added;
+        return visited;
     }
 
     private static float clipX(Matrix4f p, float x, float distance) {
@@ -355,12 +372,14 @@ final class LightClusters {
     }
 
     private static int toCell(float clip, int cells) {
-        // A little wider, so that rounding in the shader cannot miss a light.
         float cell = (clip * 0.5f + 0.5f) * cells;
         return (int) FastMath.clamp(cell, 0f, cells - 1f);
     }
 
     private void addPair(int cluster, int light) {
+        if (pairCount == MAX_PAIRS) {
+            return;
+        }
         if (pairCount * 2 == pairs.length) {
             pairs = Arrays.copyOf(pairs, pairs.length * 2);
         }

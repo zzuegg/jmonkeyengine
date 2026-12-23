@@ -33,6 +33,7 @@ package com.jme3.renderer.framegraph;
 
 import com.jme3.light.LightList;
 import com.jme3.material.Material;
+import com.jme3.material.RenderState;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
@@ -185,13 +186,22 @@ public final class PassContext {
     public void drawFullscreen(Material material, LightList lights) {
         fullscreen.setMaterial(material);
         fullscreen.updateGeometricState();
-        // The filter is meant for the objects of the scene.
+        // These are meant for the objects of the scene.
         Predicate<Geometry> filter = renderManager.getRenderFilter();
+        Material forcedMaterial = renderManager.getForcedMaterial();
+        RenderState forcedState = renderManager.getForcedRenderState();
+        String forcedTechnique = renderManager.getForcedTechnique();
         renderManager.setRenderFilter(null);
+        renderManager.setForcedMaterial(null);
+        renderManager.setForcedRenderState(null);
+        renderManager.setForcedTechnique(null);
         try {
             renderManager.renderGeometry(fullscreen, lights);
         } finally {
             renderManager.setRenderFilter(filter);
+            renderManager.setForcedMaterial(forcedMaterial);
+            renderManager.setForcedRenderState(forcedState);
+            renderManager.setForcedTechnique(forcedTechnique);
         }
     }
 
