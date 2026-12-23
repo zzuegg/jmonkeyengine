@@ -32,6 +32,7 @@
 package com.jme3.anim.crowd;
 
 import com.jme3.bounding.BoundingBox;
+import com.jme3.math.FastMath;
 import com.jme3.math.Matrix4f;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Mesh;
@@ -63,6 +64,24 @@ public final class JointBounds {
      * Center and half extent of the vertices that follow no joint, or null.
      */
     private final float[] fixedBox;
+
+    /**
+     * Returns how much skinning matrices enlarge a mesh at most.
+     *
+     * @param matrices the skinning matrices (not null, unaffected)
+     * @return the largest scale of all joints and axes, or 1 if there are no matrices
+     */
+    public static float getMaxScale(Matrix4f[] matrices) {
+        float square = 0f;
+        for (Matrix4f m : matrices) {
+            if (m != null) {
+                square = Math.max(square, m.m00 * m.m00 + m.m10 * m.m10 + m.m20 * m.m20);
+                square = Math.max(square, m.m01 * m.m01 + m.m11 * m.m11 + m.m21 * m.m21);
+                square = Math.max(square, m.m02 * m.m02 + m.m12 * m.m12 + m.m22 * m.m22);
+            }
+        }
+        return square == 0f ? 1f : FastMath.sqrt(square);
+    }
 
     /**
      * Analyzes a mesh.

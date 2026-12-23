@@ -50,10 +50,20 @@ import java.util.function.Supplier;
  */
 public abstract class ValueElement<T> extends UiElement implements UiRoot.Updating {
 
+    /** What is shown instead of values that differ. */
+    static final String MIXED = "\u2014";
+
     private final List<Consumer<? super T>> listeners = new ArrayList<>();
     private T value;
     private Supplier<? extends T> source;
     private boolean ready;
+    private boolean mixed;
+    private final List<Runnable> finishListeners = new ArrayList<>();
+    private final List<Runnable> cancelListeners = new ArrayList<>();
+    /** What was there before the change that is not finished yet. */
+    private boolean changing;
+    private T start;
+    private boolean startMixed;
 
     /**
      * Creates the widget.
@@ -119,18 +129,105 @@ public abstract class ValueElement<T> extends UiElement implements UiRoot.Updati
     }
 
     /**
+     * Tells the widget that it stands for several values that differ, for
+     * example those of all selected objects. It shows a dash instead of its
+     * value and has the state "mixed" until the user enters something.
+     *
+     * @param mixed true if the values differ
+     */
+    public void setMixed(boolean mixed) {
+        if (mixed != this.mixed) {
+            this.mixed = mixed;
+            setState("mixed", mixed);
+            onValueChanged();
+        }
+    }
+
+    /**
+     * Tells whether the widget stands for several values that differ.
+     *
+     * @return true if they differ
+     */
+    public boolean isMixed() {
+        return mixed;
+    }
+
+    /**
      * Takes a value from the user and tells the listeners if it is new.
      *
      * @param next the value
      */
     protected final void edit(T next) {
         T before = value;
+        // The others get the value even if the shown one had it already.
+        boolean all = mixed;
+        if (!changing) {
+            changing = true;
+            start = value;
+            startMixed = mixed;
+        }
+        setMixed(false);
         setValue(next);
-        if (!Objects.equals(before, value)) {
+        if (all || !Objects.equals(before, value)) {
             for (Consumer<? super T> listener : new ArrayList<>(listeners)) {
                 listener.accept(value);
             }
         }
+    }
+
+    /**
+     * Calls back when a change is complete, so that the next one is a step of
+     * its own for undoing. A drag or some typed letters are one change. Widgets
+     * that change at once don't need to tell this.
+     *
+     * @param listener called after the listeners for the value
+     * @return this widget
+     */
+    public ValueElement<T> onFinish(Runnable listener) {
+        finishListeners.add(listener);
+        return this;
+    }
+
+    /**
+     * Calls back when the user gives up a change of values that differed, for
+     * example with the escape key during a drag. The listener has to restore
+     * all of them, since the widget knows only one. Without such a listener,
+     * all get the one that was shown.
+     *
+     * @param listener restores the values
+     * @return this widget
+     */
+    public ValueElement<T> onCancel(Runnable listener) {
+        cancelListeners.add(listener);
+        return this;
+    }
+
+    /**
+     * Ends a change. Widgets whose changes the user can give up call this
+     * before each of them too.
+     */
+    protected final void finishEdit() {
+        changing = false;
+        start = null;
+        new ArrayList<>(finishListeners).forEach(Runnable::run);
+    }
+
+    /**
+     * Gives up everything that was entered since the last {@link
+     * #finishEdit()}, and ends the change.
+     */
+    protected final void revert() {
+        if (changing) {
+            T old = start;
+            if (startMixed && !cancelListeners.isEmpty()) {
+                setValue(old);
+                setMixed(true);
+                new ArrayList<>(cancelListeners).forEach(Runnable::run);
+            } else {
+                edit(old);
+            }
+        }
+        finishEdit();
     }
 
     /**

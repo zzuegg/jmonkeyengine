@@ -160,7 +160,7 @@ public class Dropdown<T> extends ValueElement<T> {
 
     @Override
     protected void onValueChanged() {
-        shown.setText(getValue() == null ? "" : text.apply(getValue()));
+        shown.setText(isMixed() ? MIXED : getValue() == null ? "" : text.apply(getValue()));
     }
 
     @Override

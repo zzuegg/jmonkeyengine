@@ -91,9 +91,9 @@ class TestDeferredLighting {
     private static final int HEIGHT = 360;
     private static final int VARIANTS = 4;
 
-    private FrameGraph graph;
+    FrameGraph graph;
 
-    private void setUp(SimpleApplication app) {
+    void setUp(SimpleApplication app) {
         AssetManager assets = app.getAssetManager();
         Node root = app.getRootNode();
         root.addLight(new DirectionalLight(new Vector3f(-1f, -2f, -1.5f).normalizeLocal(), ColorRGBA.White.mult(1.5f)));
@@ -232,16 +232,16 @@ class TestDeferredLighting {
         return found[0];
     }
 
-    private static void overview(SimpleApplication app) {
+    static void overview(SimpleApplication app) {
         app.getCamera().setLocation(new Vector3f(0.5f, 3.2f, 8.5f));
         app.getCamera().lookAt(new Vector3f(0f, 0.7f, 1f), Vector3f.UNIT_Y);
     }
 
-    private static Geometry ball() {
+    static Geometry ball() {
         return new Geometry("Ball", new Sphere(32, 48, 0.45f));
     }
 
-    private static Geometry pbr(AssetManager assets, Geometry geometry, ColorRGBA color, float metallic, float roughness) {
+    static Geometry pbr(AssetManager assets, Geometry geometry, ColorRGBA color, float metallic, float roughness) {
         Material material = new Material(assets, "Common/MatDefs/Light/PBRLighting.j3md");
         material.setColor("BaseColor", color);
         material.setFloat("Metallic", metallic);
@@ -250,7 +250,7 @@ class TestDeferredLighting {
         return geometry;
     }
 
-    private static void place(Node parent, Spatial spatial, float x, float y, float z) {
+    static void place(Node parent, Spatial spatial, float x, float y, float z) {
         spatial.setLocalTranslation(x, y, z);
         parent.attachChild(spatial);
     }
@@ -274,7 +274,7 @@ class TestDeferredLighting {
      * Deferred lighting also smooths the reflections of light probes, so it only looks the
      * same without this.
      */
-    private static void smoothHighlights(Spatial scene, boolean smooth) {
+    static void smoothHighlights(Spatial scene, boolean smooth) {
         scene.depthFirstTraversal(spatial -> {
             if (spatial instanceof Geometry && ((Geometry) spatial).getMaterial().getMaterialDef()
                     .getMaterialParam("UseSpecularAA") != null) {
@@ -403,7 +403,7 @@ class TestDeferredLighting {
         assertTrue(largest < 0.001f, "differs from a scene without these lights by " + largest);
     }
 
-    private static void compare(String name, HdrRenderer.Frame expected, HdrRenderer.Frame actual,
+    static void compare(String name, HdrRenderer.Frame expected, HdrRenderer.Frame actual,
             double allowed, StringBuilder problems) {
         HdrRenderer.Frame difference = new HdrRenderer.Frame(expected.width, expected.height);
         double sum = 0;

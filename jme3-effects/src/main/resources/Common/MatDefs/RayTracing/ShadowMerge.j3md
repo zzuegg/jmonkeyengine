@@ -1,0 +1,18 @@
+MaterialDef Merge Shadow Masks {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D First
+        Texture2D Second
+        Int FirstCount
+    }
+
+    Technique {
+        VertexShader   Slang : Common/ShaderLib/Fullscreen.slang
+        FragmentShader Slang : Common/MatDefs/RayTracing/ShadowMerge.slang
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+        }
+    }
+}

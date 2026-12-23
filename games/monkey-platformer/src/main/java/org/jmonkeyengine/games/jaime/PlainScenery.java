@@ -6,6 +6,7 @@ import com.jme3.light.DirectionalLight;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
+import com.jme3.post.SceneProcessor;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.scene.Geometry;
@@ -23,7 +24,8 @@ public final class PlainScenery {
     private PlainScenery() {
     }
 
-    public static void add(AssetManager assets, Node scene, ViewPort view) {
+    /** @return the shadows, to be removed from the view when the level ends */
+    public static SceneProcessor add(AssetManager assets, Node scene, ViewPort view) {
         DirectionalLight sun = new DirectionalLight(new Vector3f(-.45f, -.8f, .4f).normalizeLocal(), new ColorRGBA(1, .93f, .80f, 1).mult(2.6f));
         scene.addLight(sun);
         Sphere ball = new Sphere(24, 32, 300, false, true);
@@ -66,5 +68,6 @@ public final class PlainScenery {
         shadows.setShadowIntensity(.55f);
         shadows.setEdgeFilteringMode(EdgeFilteringMode.PCFPOISSON);
         view.addProcessor(shadows);
+        return shadows;
     }
 }

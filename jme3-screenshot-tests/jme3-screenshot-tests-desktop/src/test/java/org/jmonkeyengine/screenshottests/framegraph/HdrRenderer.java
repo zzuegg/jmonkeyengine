@@ -128,8 +128,11 @@ final class HdrRenderer {
      */
     static List<Frame> render(int width, int height, Consumer<SimpleApplication> setup,
             List<Consumer<SimpleApplication>> steps) throws Exception {
-        List<Frame> frames = new ArrayList<>();
-        render(width, height, setup, steps, frames::add);
+        List<Frame> captured = new ArrayList<>();
+        render(width, height, setup, steps, captured::add);
+        List<Frame> frames = new ArrayList<>(captured);
+        // The application may live on for a while, and its frames would fill the memory.
+        captured.clear();
         return frames;
     }
 

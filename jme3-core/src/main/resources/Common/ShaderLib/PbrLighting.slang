@@ -205,6 +205,42 @@ float clampCosine(float cosine) {
 }
 
 /**
+ * Widens highlights where the normal changes much from pixel to pixel.
+ */
+float antiAlias(PbrSurface surface, float alpha, float3 normal) {
+#ifdef SPECULAR_AA
+#ifdef SPECULAR_AA_SCREEN_SPACE_VARIANCE
+    float strength = m_SpecularAASigma;
+#else
+    float strength = 1.0;
+#endif
+#ifdef SPECULAR_AA_THRESHOLD
+    float threshold = m_SpecularAAKappa;
+#else
+    float threshold = 0.18;
+#endif
+#ifdef EXPLICIT_GRADIENTS
+    float3 dx = surface.normalDx;
+    float3 dy = surface.normalDy;
+#else
+    float3 dx = ddx(normal);
+    float3 dy = ddy(normal);
+#endif
+    return antiAliasSpecular(dx, dy, alpha, strength, threshold);
+#else
+    return alpha;
+#endif
+}
+
+/**
+ * Returns the squared roughness, increased where the normal changes quickly
+ * from pixel to pixel if the material asks for it.
+ */
+public float getFilteredAlpha(PbrSurface surface) {
+    return antiAlias(surface, surface.roughness * surface.roughness, surface.normal);
+}
+
+/**
  * The light that the layers of a surface send to the camera.
  */
 struct Layers {
@@ -278,10 +314,10 @@ struct Shading {
 #ifdef ANISOTROPY
         anisotropicAlpha = float2(lerp(alpha, 1.0, surface.anisotropy * surface.anisotropy),
                 alpha);
-        anisotropicAlpha.x = antiAlias(anisotropicAlpha.x, surface.normal);
-        anisotropicAlpha.y = antiAlias(anisotropicAlpha.y, surface.normal);
+        anisotropicAlpha.x = antiAlias(surface, anisotropicAlpha.x, surface.normal);
+        anisotropicAlpha.y = antiAlias(surface, anisotropicAlpha.y, surface.normal);
 #endif
-        alpha = antiAlias(alpha, surface.normal);
+        alpha = getFilteredAlpha(surface);
 #ifdef SHEEN
         sheenAlbedoOfView = sheenAlbedo(normalDotView, surface.sheenRoughness);
 #endif
@@ -289,38 +325,10 @@ struct Shading {
 #ifdef CLEARCOAT
         clearcoatNormalDotView
                 = clampCosine(dot(surface.clearcoatNormal, surface.viewDirection));
-        clearcoatAlpha = antiAlias(surface.clearcoatRoughness * surface.clearcoatRoughness,
-                surface.clearcoatNormal);
+        clearcoatAlpha = antiAlias(surface,
+                surface.clearcoatRoughness * surface.clearcoatRoughness, surface.clearcoatNormal);
         belowClearcoat -= surface.clearcoat
                 * fresnel(clearcoatNormalDotView, CLEARCOAT_F0).x;
-#endif
-    }
-
-    /**
-     * Widens highlights where the normal changes much from pixel to pixel.
-     */
-    float antiAlias(float alpha, float3 normal) {
-#ifdef SPECULAR_AA
-#ifdef SPECULAR_AA_SCREEN_SPACE_VARIANCE
-        float strength = m_SpecularAASigma;
-#else
-        float strength = 1.0;
-#endif
-#ifdef SPECULAR_AA_THRESHOLD
-        float threshold = m_SpecularAAKappa;
-#else
-        float threshold = 0.18;
-#endif
-#ifdef EXPLICIT_GRADIENTS
-        float3 dx = surface.normalDx;
-        float3 dy = surface.normalDy;
-#else
-        float3 dx = ddx(normal);
-        float3 dy = ddy(normal);
-#endif
-        return antiAliasSpecular(dx, dy, alpha, strength, threshold);
-#else
-        return alpha;
 #endif
     }
 
