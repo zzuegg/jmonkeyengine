@@ -1136,7 +1136,7 @@ public abstract class LwjglWindow extends LwjglContext implements Runnable {
     private void pollEvents(boolean dispatchToInputs) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             SDL_Event event = SDL_Event.malloc(stack);
-            while (SDL_PollEvent(event)) {
+            while (pollEvent(event)) {
                 handleWindowEvent(event);
                 if (dispatchToInputs) {
                     dispatchSDLEvent(event);
@@ -1146,6 +1146,14 @@ public abstract class LwjglWindow extends LwjglContext implements Runnable {
         if (windowSizeUpdatePending) {
             windowSizeUpdatePending = false;
             updateSizes(created.get() && dispatchToInputs);
+        }
+    }
+
+    /** Reads the next event, but not while another thread opens or closes a window. */
+    private static boolean pollEvent(SDL_Event event) {
+        // On Wayland, SDL_ShowWindow waits for an event, and waits forever if another thread takes it.
+        synchronized (SDLInit.class) {
+            return SDL_PollEvent(event);
         }
     }
 
