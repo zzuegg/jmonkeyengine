@@ -179,6 +179,12 @@ final class TerrainBrush extends UiElement {
         return tool == TerrainShaper.Tool.PAINT || tool == TerrainShaper.Tool.ERASE;
     }
 
+    private boolean canChange(TerrainGround next) {
+        return next.getTerrain().getCullHint() != CullHint.Always && next.isUsable()
+                && (!isPainting() || TerrainLayers.isReady(next, document.getTerrains())
+                        && layer < TerrainLayers.count(next.getMaterial()));
+    }
+
     int getLayer() {
         return layer;
     }
@@ -223,9 +229,7 @@ final class TerrainBrush extends UiElement {
         Ray ray = new Ray(near, camera.getWorldCoordinates(screen, 1).subtractLocal(near).normalizeLocal());
         float nearest = Float.POSITIVE_INFINITY;
         for (TerrainGround next : document.getTerrains()) {
-            if (stroke != null ? stroke.getGround() != next
-                    : isPainting() && (!TerrainLayers.isReady(next)
-                            || layer >= TerrainLayers.count(next.getMaterial())) || next.getTerrain().getCullHint() == CullHint.Always || !next.isUsable()) {
+            if (stroke != null ? stroke.getGround() != next : !canChange(next)) {
                 continue;
             }
             float distance = next.hit(ray);

@@ -38,6 +38,8 @@ import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
+import com.jme3.scene.AssetLinkNode;
+import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.terrain.geomipmap.TerrainPatch;
 import com.jme3.terrain.geomipmap.TerrainQuad;
@@ -147,6 +149,11 @@ final class TerrainLayers {
             return null;
         }
         ByteBuffer data = image.getData(0);
+        for (int i = 0; i < FLAT * FLAT; i++) {
+            if (data.getInt(i * 4) != data.getInt(0) || data.get(i * 4 + 3) != -1) {
+                return null;
+            }
+        }
         return new ColorRGBA().setAsSrgb((data.get(0) & 255) / 255f, (data.get(1) & 255) / 255f,
                 (data.get(2) & 255) / 255f, 1);
     }
@@ -165,21 +172,62 @@ final class TerrainLayers {
         return material != null && DEFINITION.equals(material.getMaterialDef().getAssetName()) && count(material) > 0;
     }
 
-    /** Tells whether the terrain can be painted as it is. Others need {@link #prepare} first. */
-    static boolean isReady(TerrainGround ground) {
+    /** Tells whether there are more layers than the brush can change. */
+    static boolean hasTooMany(TerrainGround ground) {
+        return ground.getPatches().stream().map(TerrainPatch::getMaterial)
+                .anyMatch(material -> hasLayers(material) && material.getParam(picture(MOST)) != null);
+    }
+
+    /**
+     * Tells whether the terrain can be painted as it is. Others need {@link #prepare} first.
+     *
+     * @param all the terrains of the scene, because two of them may share what is painted
+     */
+    static boolean isReady(TerrainGround ground, List<TerrainGround> all) {
         Material material = ground.getMaterial();
-        if (!hasLayers(material) || material.getKey() != null || !(material.getParamValue(WEIGHTS) instanceof Texture)) {
+        if (!hasOwnWeights(material) || material.getParam(picture(MOST)) != null) {
             return false;
+        }
+        for (int i = 0; i < count(material); i++) {
+            if (material.getParam(scale(i)) == null || material.getParam(roughness(i)) == null) {
+                return false;
+            }
         }
         for (TerrainPatch patch : ground.getPatches()) {
             if (patch.getMaterial() != material) {
                 return false;
             }
         }
+        Image image = imageOf(material);
+        for (TerrainGround other : all) {
+            if (other.getTerrain() == ground.getTerrain()) {
+                continue;
+            }
+            for (TerrainPatch patch : other.getPatches()) {
+                Material next = patch.getMaterial();
+                if (next == material || hasOwnWeights(next) && imageOf(next) == image) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /** Tells whether there are weights inside of the scene that a brush can change. */
+    private static boolean hasOwnWeights(Material material) {
+        if (!hasLayers(material) || material.getKey() != null || !(material.getParamValue(WEIGHTS) instanceof Texture)) {
+            return false;
+        }
         Texture weights = material.getParamValue(WEIGHTS);
         Image image = weights.getImage();
         return weights.getKey() == null && image != null && image.getFormat() == Format.RGBA8 && !image.hasMipmaps()
-                && image.getWidth() == image.getHeight();
+                && image.getData().size() == 1 && image.getData(0) != null && image.getWidth() == image.getHeight();
+    }
+
+    /** Tells whether the picture is laid on from three sides, by the place and not by the texture coordinates. */
+    static boolean isFromThreeSides(Material material, int layer) {
+        return Boolean.TRUE.equals(material.getParamValue("useTriPlanarMapping"))
+                || Boolean.TRUE.equals(material.getParamValue("UseTriPlanarMapping_" + layer));
     }
 
     /**
@@ -205,6 +253,14 @@ final class TerrainLayers {
         Material material = old.clone();
         // A material from a file is loaded again with the scene, so what is painted would be lost.
         material.setKey(null);
+        for (int i = 0; i < count(material); i++) {
+            if (material.getParam(scale(i)) == null) {
+                material.setFloat(scale(i), isFromThreeSides(material, i) ? 1 : Math.max(1, size / 8));
+            }
+            if (material.getParam(roughness(i)) == null) {
+                material.setFloat(roughness(i), 0);
+            }
+        }
         Texture weights = old.getParamValue(WEIGHTS);
         material.setTexture(WEIGHTS, weights == null ? weights(Math.min(1024, cells * 2)) : readable(weights.getImage()));
         return material;
@@ -265,10 +321,10 @@ final class TerrainLayers {
         };
         document.getHistory().run(add ? "add a layer" : "remove a layer", () -> {
             clear.run();
+            // A new layer must not get what is left of an older one.
+            values.forEach(value -> material.clearParam(value.getName()));
             if (add) {
                 fill(material, layer, color, repeats);
-            } else {
-                values.forEach(value -> material.clearParam(value.getName()));
             }
         }, back);
     }
@@ -286,40 +342,54 @@ final class TerrainLayers {
     }
 
     /** Gives copies their own weights, or else painting one would also paint the others. */
-    static void separate(Spatial original, Spatial copy) {
-        List<TerrainPatch> from = patches(original);
-        List<TerrainPatch> to = patches(copy);
-        Map<Material, Material> materials = new IdentityHashMap<>();
-        for (int i = 0; i < from.size() && i < to.size(); i++) {
-            Material old = from.get(i).getMaterial();
-            if (old == null || old.getKey() != null) {
-                continue;
-            }
-            to.get(i).setMaterial(materials.computeIfAbsent(old, material -> {
-                Material own = material.clone();
-                MatParam weights = own.getParam(WEIGHTS);
-                if (weights != null && weights.getValue() instanceof Texture
-                        && ((Texture) weights.getValue()).getKey() == null) {
-                    Image image = ((Texture) weights.getValue()).getImage();
-                    if (image != null && image.getFormat() == Format.RGBA8 && image.getData().size() == 1
-                            && !image.hasMipmaps()) {
-                        own.setTexture(WEIGHTS, texture(new Image(Format.RGBA8, image.getWidth(), image.getHeight(),
-                                BufferUtils.clone(image.getData(0)), image.getColorSpace())));
-                    }
-                }
-                return own;
-            }));
-        }
-    }
+    static final class Separator {
+        private final Map<Image, Texture> weights = new IdentityHashMap<>();
+        /** What each material became. */
+        private final Map<Material, Material> materials = new IdentityHashMap<>();
 
-    private static List<TerrainPatch> patches(Spatial scene) {
-        List<TerrainPatch> result = new ArrayList<>();
-        scene.depthFirstTraversal(part -> {
+        /**
+         * Changes the materials of a copy.
+         *
+         * @param original what was copied
+         * @param copy the copy, which nobody has changed since
+         */
+        void separate(Spatial original, Spatial copy) {
+            List<TerrainPatch> from = new ArrayList<>();
+            List<TerrainPatch> to = new ArrayList<>();
+            collect(original, from);
+            collect(copy, to);
+            for (int i = 0; i < from.size() && i < to.size(); i++) {
+                Material old = from.get(i).getMaterial();
+                // The engine makes a new material for each patch, even if they had the same.
+                to.get(i).setMaterial(hasOwnWeights(old) ? materials.computeIfAbsent(old, this::copy) : old);
+            }
+        }
+
+        private Material copy(Material old) {
+            Image image = imageOf(old);
+            for (Map.Entry<Material, Material> other : materials.entrySet()) {
+                if (imageOf(other.getKey()) == image && other.getKey().contentEquals(old)) {
+                    return other.getValue();
+                }
+            }
+            Material own = old.clone();
+            own.setTexture(WEIGHTS, weights.computeIfAbsent(image, key -> {
+                Texture texture = old.<Texture>getParamValue(WEIGHTS).clone();
+                texture.setImage(new Image(Format.RGBA8, image.getWidth(), image.getHeight(),
+                        BufferUtils.clone(image.getData(0)), image.getColorSpace()));
+                return texture;
+            }));
+            return own;
+        }
+
+        /** Leaves out what comes from linked files, because nobody can paint it. */
+        private static void collect(Spatial part, List<TerrainPatch> result) {
             if (part instanceof TerrainPatch) {
                 result.add((TerrainPatch) part);
+            } else if (part instanceof Node && !(part instanceof AssetLinkNode)) {
+                ((Node) part).getChildren().forEach(child -> collect(child, result));
             }
-        });
-        return result;
+        }
     }
 
     /** Some of the weights, by tiles. */
@@ -420,8 +490,7 @@ final class TerrainLayers {
             for (int iy = y0; iy <= y1; iy++) {
                 for (int ix = x0; ix <= x1; ix++) {
                     float weight = share * TerrainShaper.weight((ix - x) / wide, (iy - y) / high);
-                    if (weight > 0) {
-                        paint((iy * size + ix) * 4, weight, tool == TerrainShaper.Tool.ERASE);
+                    if (weight > 0 && paint((iy * size + ix) * 4, weight, tool == TerrainShaper.Tool.ERASE)) {
                         touched[iy / Tiles.TILE * Tiles.across(size) + ix / Tiles.TILE] = true;
                         empty = false;
                     }
@@ -430,22 +499,32 @@ final class TerrainLayers {
             image.setUpdateNeeded();
         }
 
-        /** What lies above the layer has to go too, or else nobody would see it. */
-        private void paint(int pixel, float share, boolean erase) {
-            for (int i = erase ? layer : layer + 1; i < MOST; i++) {
+        /**
+         * Changes one point. What lies above the layer has to go too, or else nobody
+         * would see it.
+         *
+         * @return whether the picture is another one now
+         */
+        private boolean paint(int pixel, float share, boolean erase) {
+            if (erase) {
                 // There is nothing below the first one.
-                if (i > 0 && (!erase || i == layer)) {
-                    set(pixel + i, now[pixel + i] * (1 - share));
-                }
+                return layer > 0 && set(pixel + layer, now[pixel + layer] * (1 - share));
             }
-            if (!erase) {
-                set(pixel + layer, now[pixel + layer] + (1 - now[pixel + layer]) * share);
+            boolean changed = set(pixel + layer, now[pixel + layer] + (1 - now[pixel + layer]) * share);
+            for (int i = layer + 1; i < MOST; i++) {
+                changed |= set(pixel + i, now[pixel + i] * (1 - share));
             }
+            return changed;
         }
 
-        private void set(int index, float value) {
+        private boolean set(int index, float value) {
             now[index] = value;
-            image.getData(0).put(index, toByte(value));
+            byte next = toByte(value);
+            if (image.getData(0).get(index) == next) {
+                return false;
+            }
+            image.getData(0).put(index, next);
+            return true;
         }
 
         @Override

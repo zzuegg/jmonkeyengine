@@ -53,6 +53,7 @@ the asset manager, so choose the folder that is the root of your assets, for exa
   to four layers on each other. Each has a color or a picture, a normal map, and the size of its picture in the scene.
 - An older terrain, or one with a material from a file, gets such layers with "Give it layers". Those of `PBRTerrain`
   stay as they are. What you have painted is saved inside of the scene. A copy of a terrain has layers of its own.
+  The brush can't paint terrains with more than four layers.
 - Each stroke is one step of undo. `Esc` puts the brush away, so that a click selects again.
 - The terrain is a `TerrainQuad` with a control that draws fewer triangles far away. All brushes also work on older ones.
   A game that gives it a collision shape has to do that after loading the scene, and also `generateEntropy` if it uses

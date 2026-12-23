@@ -296,7 +296,7 @@ public class TerrainShaperTest {
         TerrainQuad same = (TerrainQuad) read.getChild("Terrain");
         assertNull(SceneComparison.compare(terrain.getParent(), read));
         assertArrayEquals(bytes(terrain), bytes(same));
-        assertTrue(TerrainLayers.isReady(TerrainGround.of(same)));
+        assertTrue(isReady(TerrainGround.of(same)));
         // Something that was painted later is a difference.
         new TerrainLayers.Stroke(TerrainGround.of(same), 2).apply(Tool.PAINT, new Vector3f(), 8, 1, 0.05f);
         assertNotNull(SceneComparison.compare(terrain.getParent(), read));
@@ -311,7 +311,7 @@ public class TerrainShaperTest {
         document.getSelection().set(terrain);
         new SceneCommands(document, assetManager).duplicate();
         TerrainGround copy = TerrainGround.of((TerrainQuad) document.getSelection().getLast());
-        assertTrue(TerrainLayers.isReady(copy));
+        assertTrue(isReady(copy));
         new TerrainLayers.Stroke(copy, 2).apply(Tool.PAINT, new Vector3f(), 8, 1, 0.05f);
         assertArrayEquals(before, bytes(terrain));
         assertFalse(Arrays.equals(before, bytes(copy.getTerrain())));
@@ -345,10 +345,10 @@ public class TerrainShaperTest {
         SceneDocument document = new SceneDocument();
         document.open(terrain.getParent(), null, List.of(), null);
         TerrainGround ground = TerrainGround.of(terrain);
-        assertFalse(TerrainLayers.isReady(ground));
+        assertFalse(isReady(ground));
         Material old = ground.getMaterial();
         TerrainLayers.use(ground, TerrainLayers.prepare(ground, assetManager), document);
-        assertTrue(TerrainLayers.isReady(ground));
+        assertTrue(isReady(ground));
         document.getHistory().undo();
         assertSame(old, ground.getMaterial());
 
@@ -357,9 +357,9 @@ public class TerrainShaperTest {
         file.setTexture("AlbedoMap_0", assetManager.loadTexture("Common/Textures/MissingTexture.png"));
         file.setTexture("AlphaMap", assetManager.loadTexture("Common/Textures/MissingTexture.png"));
         terrain.setMaterial(file);
-        assertFalse(TerrainLayers.isReady(ground));
+        assertFalse(isReady(ground));
         TerrainLayers.use(ground, TerrainLayers.prepare(ground, assetManager), document);
-        assertTrue(TerrainLayers.isReady(ground));
+        assertTrue(isReady(ground));
         assertEquals(1, TerrainLayers.count(ground.getMaterial()));
         assertSame(file.getParamValue("AlbedoMap_0"), ground.getMaterial().getParamValue("AlbedoMap_0"));
     }
@@ -369,5 +369,94 @@ public class TerrainShaperTest {
         ColorRGBA color = TerrainLayers.colorOf(TerrainLayers.flat(new ColorRGBA(0.2f, 0.4f, 0.01f, 1)));
         assertEquals(0.4f, color.g, 0.005f);
         assertEquals(color, TerrainLayers.colorOf(TerrainLayers.flat(color)));
+    }
+
+    private static boolean isReady(TerrainGround ground) {
+        return TerrainLayers.isReady(ground, List.of(ground));
+    }
+
+    @Test
+    void terrainsDoNotShareWhatIsPainted() {
+        TerrainQuad first = painted();
+        TerrainQuad second = terrain(Ground.FLAT, 1);
+        first.getParent().attachChild(second);
+        second.setMaterial(first.getMaterial());
+        SceneDocument document = new SceneDocument();
+        document.open(first.getParent(), null, List.of(), null);
+        List<TerrainGround> all = document.getTerrains();
+        assertEquals(2, all.size());
+        assertFalse(TerrainLayers.isReady(all.get(0), all));
+        TerrainLayers.use(all.get(0), TerrainLayers.prepare(all.get(0), assetManager), document);
+        assertTrue(TerrainLayers.isReady(all.get(0), all));
+        assertTrue(TerrainLayers.isReady(all.get(1), all));
+    }
+
+    @Test
+    void copiesOfCopiesHaveOnePicture() {
+        TerrainQuad terrain = painted();
+        // The engine gives each patch of a copy a material of its own.
+        TerrainQuad cloned = terrain.clone();
+        Node scene = new Node("scene");
+        scene.attachChild(cloned);
+        assertFalse(isReady(TerrainGround.of(cloned)));
+        SceneDocument document = new SceneDocument();
+        document.open(scene, null, List.of(), null);
+        document.getSelection().set(cloned);
+        new SceneCommands(document, assetManager).duplicate();
+        TerrainGround copy = TerrainGround.of((TerrainQuad) document.getSelection().getLast());
+        assertTrue(isReady(copy));
+        assertArrayEquals(bytes(terrain), bytes(copy.getTerrain()));
+    }
+
+    @Test
+    void manyLayersStay() {
+        TerrainQuad terrain = painted();
+        Material material = terrain.getMaterial();
+        for (int i = 3; i < 6; i++) {
+            material.setTexture("AlbedoMap_" + i, TerrainLayers.flat(ColorRGBA.Red));
+        }
+        TerrainGround ground = TerrainGround.of(terrain);
+        assertFalse(isReady(ground));
+        assertTrue(TerrainLayers.hasTooMany(ground));
+    }
+
+    @Test
+    void erasingTheLowestLayerIsNoStep() {
+        TerrainLayers.Stroke stroke = new TerrainLayers.Stroke(TerrainGround.of(painted()), 0);
+        stroke.apply(Tool.ERASE, new Vector3f(30, 0, -20), 8, 1, 0.05f);
+        assertTrue(stroke.isEmpty());
+    }
+
+    @Test
+    void newLayersHaveNothingOfOldOnes() {
+        TerrainQuad terrain = painted();
+        Material material = terrain.getMaterial();
+        Texture old = TerrainLayers.flat(ColorRGBA.Blue);
+        material.setTexture("NormalMap_3", old);
+        SceneDocument document = new SceneDocument();
+        document.open(terrain.getParent(), null, List.of(), null);
+        TerrainLayers.change(TerrainGround.of(terrain), document, true);
+        assertNull(material.getParam("NormalMap_3"));
+        document.getHistory().undo();
+        assertSame(old, material.getParamValue("NormalMap_3"));
+        assertNull(material.getParam("AlbedoMap_3"));
+    }
+
+    @Test
+    void smallPicturesAreNoColors() {
+        Texture picture = TerrainLayers.flat(ColorRGBA.Blue);
+        picture.getImage().getData(0).put(20, (byte) 7);
+        assertNull(TerrainLayers.colorOf(picture));
+    }
+
+    @Test
+    void missingValuesAreFilledIn() {
+        TerrainQuad terrain = painted();
+        terrain.getMaterial().clearParam("AlbedoMap_1_scale");
+        TerrainGround ground = TerrainGround.of(terrain);
+        assertFalse(isReady(ground));
+        Material material = TerrainLayers.prepare(ground, assetManager);
+        assertNotNull(material.getParam("AlbedoMap_1_scale"));
+        assertNull(terrain.getMaterial().getParam("AlbedoMap_1_scale"));
     }
 }

@@ -373,8 +373,9 @@ final class SceneCommands {
         List<Spatial> copies = new ArrayList<>();
         items.forEach(item -> copies.add(cloner.clone(item)));
         copies.forEach(SceneCommands::ownProbes);
+        TerrainLayers.Separator separator = new TerrainLayers.Separator();
         for (int i = 0; i < copies.size(); i++) {
-            TerrainLayers.separate(items.get(i), copies.get(i));
+            separator.separate(items.get(i), copies.get(i));
         }
         return copies;
     }

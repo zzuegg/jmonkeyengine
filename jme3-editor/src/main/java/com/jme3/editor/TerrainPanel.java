@@ -120,7 +120,8 @@ final class TerrainPanel {
     /** Shows other rows if there is something else to change. Call it once a frame. */
     void update() {
         TerrainGround now = find();
-        boolean ready = now != null && TerrainLayers.isReady(now);
+        boolean ready = now != null && TerrainLayers.isReady(now, document.getTerrains());
+        boolean tooMany = !ready && now != null && TerrainLayers.hasTooMany(now);
         int count = ready ? TerrainLayers.count(now.getMaterial()) : 0;
         if (ready && brush.getLayer() >= count) {
             // It was removed, or the terrain is another one.
@@ -133,7 +134,8 @@ final class TerrainPanel {
         if (choice.getValue() != brush.getLayer()) {
             choice.setValue(brush.getLayer());
         }
-        List<Object> state = Arrays.asList(now, ready ? now.getMaterial() : null, count, ready ? brush.getLayer() : 0, flat);
+        List<Object> state = Arrays.asList(now, ready ? now.getMaterial() : null, count, ready ? brush.getLayer() : 0, flat,
+                tooMany);
         if (state.equals(shown)) {
             return;
         }
@@ -147,6 +149,9 @@ final class TerrainPanel {
         describeBrush();
         if (ready) {
             describeLayers(now, count);
+        } else if (tooMany) {
+            layers.section("Layers");
+            note(layers, "This terrain has more than four layers. The brushes can shape it, but not paint it.");
         } else {
             layers.section("Layers");
             Button give = new Button("Give it layers");
@@ -203,8 +208,10 @@ final class TerrainPanel {
             }, color -> material.setTexture(TerrainLayers.picture(layer), TerrainLayers.flat(color)));
         }
         picture(material, "Normal map", TerrainLayers.normals(layer), null);
-        layers.number("Size", () -> sizeOf(of) / number(material, TerrainLayers.scale(layer), 1),
-                v -> material.setFloat(TerrainLayers.scale(layer), (float) (sizeOf(of) / v))).setRange(0.001, 1e6);
+        // From three sides, the scale is for one unit and not for the whole terrain.
+        double size = TerrainLayers.isFromThreeSides(material, layer) ? Math.abs(of.getScale().x) : sizeOf(of);
+        layers.number("Size", () -> size / number(material, TerrainLayers.scale(layer), 1),
+                v -> material.setFloat(TerrainLayers.scale(layer), (float) (size / v))).setRange(0.001, 1e6);
         layers.number("Roughness", () -> number(material, TerrainLayers.roughness(layer), 0),
                 v -> material.setFloat(TerrainLayers.roughness(layer), (float) v)).setRange(0, 1).setStep(0.01);
         Button add = new Button("Add a layer");
