@@ -9,6 +9,7 @@ import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.world.Level;
 import org.jmonkeyengine.games.jaime.worlds.caldera.CalderaRules;
 import org.jmonkeyengine.games.jaime.worlds.clockwork.CarnivalRules;
+import org.jmonkeyengine.games.shared.world.DaylightState;
 
 /**
  * What is special about one world. Every world has its own package below this one, so that worlds can be
@@ -42,6 +43,15 @@ public class WorldRules {
     /** The music that plays when the level starts, or null if the rules play their own. */
     public String music() {
         return "Sounds/MangoCove.ogg";
+    }
+
+    /**
+     * Changes the time of day. Levels that are built in code have a light of their own.
+     *
+     * @param daylight looks like a late morning if nothing is changed
+     */
+    public void light(DaylightState daylight) {
+        // nothing special
     }
 
     /**

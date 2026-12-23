@@ -63,7 +63,7 @@ class CarnivalTest {
         int steps = 0;
         while (!script.isDone()) {
             assertTrue(steps++ < 60 * 180, "the script never ends");
-            frame(in -> script.play(session, 0, in));
+            frame(in -> script.play(session, in));
             if (TRACE && steps % 12 == 0) {
                 System.out.printf("%.1f %s %s%n", steps / 60f, session.getPlayer().getMove(), session.getPlayer().getPosition());
             }
@@ -85,7 +85,7 @@ class CarnivalTest {
         Vector3f[] real = new Vector3f[Tape.LENGTH];
         Script more = new Script("go 0 0; jump 0 6; go -4 6; wait 20");
         for (int i = 0; i < Tape.LENGTH; i++) {
-            frame(in -> more.play(session, 0, in));
+            frame(in -> more.play(session, in));
             real[i] = session.getPlayer().getPosition().clone();
         }
         play("use");
