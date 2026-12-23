@@ -110,9 +110,8 @@ final class UdpClientTransport implements ClientCore.Listener {
     public void disconnected(String reason) {
         closeReason = reason;
         finished.countDown();
-        for (ChannelConnector channel : channels.values()) {
-            channel.received.add(END);
-        }
+        // Only the main channel reports this, after everything that has arrived before
+        getChannel(0).received.add(END);
         loop.shutDown();
     }
 
@@ -176,11 +175,10 @@ final class UdpClientTransport implements ClientCore.Listener {
             byte[] message = END;
             if (!closed) {
                 try {
-                    if (closeReason != null) {
-                        // Added again for channels that were created too late
-                        received.add(END);
-                    }
                     message = received.take();
+                    if (message == END) {
+                        waitForOthers();
+                    }
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }
@@ -192,6 +190,20 @@ final class UdpClientTransport implements ClientCore.Listener {
                 return null;
             }
             throw new ConnectorException("Connection to " + server + " closed: " + closeReason);
+        }
+
+        /** Gives the other channels time to handle what they have received. */
+        private void waitForOthers() throws InterruptedException {
+            for (int i = 0; i < 100 && !closed; i++) {
+                boolean empty = true;
+                for (ChannelConnector other : channels.values()) {
+                    empty &= other.received.isEmpty();
+                }
+                if (empty) {
+                    return;
+                }
+                Thread.sleep(10);
+            }
         }
 
         @Override

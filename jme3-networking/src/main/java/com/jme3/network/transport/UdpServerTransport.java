@@ -59,6 +59,9 @@ import java.util.logging.Logger;
 final class UdpServerTransport implements ServerCore.Listener {
 
     private static final Logger logger = Logger.getLogger(UdpServerTransport.class.getName());
+    private static final byte[] DRAIN = new byte[0];
+    private static final byte[] REMOVE = new byte[0];
+    private static final int VERIFIER_THREADS = 4;
 
     private final InetSocketAddress address;
     private final TransportSettings settings;
@@ -137,16 +140,17 @@ final class UdpServerTransport implements ServerCore.Listener {
             return;
         }
         if (verifier == null) {
-            verifier = Executors.newSingleThreadExecutor(task -> {
+            verifier = Executors.newFixedThreadPool(VERIFIER_THREADS, task -> {
                 Thread thread = new Thread(task, "Network client verifier");
                 thread.setDaemon(true);
                 return thread;
             });
         }
         verifier.execute(() -> {
-            String refusal;
+            String refusal = null;
             try {
-                refusal = check.verify(client, credentials);
+                // It may have waited for long
+                refusal = !connection.isOpen() ? null : check.verify(client, credentials);
             } catch (Exception e) {
                 logger.log(Level.WARNING, "Could not verify a client", e);
                 refusal = "The server could not check the credentials";
@@ -172,8 +176,10 @@ final class UdpServerTransport implements ServerCore.Listener {
         if (channels != null) {
             for (ChannelEndpoint endpoint : channels) {
                 endpoint.connected = false;
-                endpoint.kernel.remove(endpoint);
             }
+            // The first removal ends the whole connection for the server. So visit all channels
+            // before, one after the other, to let them handle what has arrived until now.
+            channels[channels.length - 1].pass(channels, DRAIN);
         }
     }
 
@@ -184,6 +190,21 @@ final class UdpServerTransport implements ServerCore.Listener {
             throw new IllegalArgumentException("Unknown channel: " + channel);
         }
         channels[channel].kernel.add(new Envelope(channels[channel], message, channel != 1));
+    }
+
+    /**
+     * Goes through the queues behind the last messages of a connection.
+     */
+    private static final class Farewell extends Envelope {
+
+        private final ChannelEndpoint[] channels;
+        private final byte[] data;
+
+        Farewell(ChannelEndpoint source, ChannelEndpoint[] channels, byte[] data) {
+            super(source, data, false);
+            this.channels = channels;
+            this.data = data;
+        }
     }
 
     /**
@@ -216,10 +237,24 @@ final class UdpServerTransport implements ServerCore.Listener {
             return endpoint;
         }
 
-        private void remove(ChannelEndpoint endpoint) {
-            addEvent(EndpointEvent.createRemove(this, endpoint));
-            // Behind all messages that have arrived before
-            addEnvelope(EVENTS_PENDING);
+        @Override
+        public Envelope read() throws InterruptedException {
+            Envelope envelope = super.read();
+            if (!(envelope instanceof Farewell)) {
+                return envelope;
+            }
+            Farewell farewell = (Farewell) envelope;
+            if (farewell.data == DRAIN && channel > 0) {
+                farewell.channels[channel - 1].pass(farewell.channels, DRAIN);
+            } else {
+                addEvent(EndpointEvent.createRemove(this, envelope.getSource()));
+                if (channel == 0) {
+                    for (int i = 1; i < farewell.channels.length; i++) {
+                        farewell.channels[i].pass(farewell.channels, REMOVE);
+                    }
+                }
+            }
+            return EVENTS_PENDING;
         }
 
         private void add(Envelope envelope) {
@@ -268,11 +303,16 @@ final class UdpServerTransport implements ServerCore.Listener {
         private final long id;
         private final TransportConnection connection;
         private volatile boolean connected = true;
+        private volatile boolean closed;
 
         ChannelEndpoint(ChannelKernel kernel, long id, TransportConnection connection) {
             this.kernel = kernel;
             this.id = id;
             this.connection = connection;
+        }
+
+        private void pass(ChannelEndpoint[] channels, byte[] data) {
+            kernel.add(new Farewell(this, channels, data));
         }
 
         private void queue(byte[] message) {
@@ -304,7 +344,7 @@ final class UdpServerTransport implements ServerCore.Listener {
 
         @Override
         public void send(ByteBuffer data) {
-            if (!connected) {
+            if (closed) {
                 throw new KernelException("Endpoint is not connected: " + this);
             }
             queue(toArray(data, true));
@@ -319,6 +359,7 @@ final class UdpServerTransport implements ServerCore.Listener {
         @Override
         public void close(boolean flushData) {
             connected = false;
+            closed = true;
             TransportLoop currentLoop = loop;
             if (currentLoop != null) {
                 currentLoop.execute(() -> connection.close("The server closed the connection", flushData,

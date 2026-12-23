@@ -154,14 +154,16 @@ final class ServerCore implements TransportLoop.Handler, TransportConnection.Lis
         long next = TransportConnection.NEVER;
         for (Iterator<Client> i = clients.values().iterator(); i.hasNext();) {
             Client client = i.next();
-            if (!client.accepted && now - client.created >= settings.getTimeout() * TransportConnection.MILLISECOND) {
+            if (!client.accepted && client.connection.isOpen()
+                    && now - client.created >= settings.getTimeout() * TransportConnection.MILLISECOND) {
                 client.connection.close("Connecting took too long", false, now);
                 client.nextPoll = now;
             }
             if (client.connection.takeChanged() || client.nextPoll <= now) {
                 client.nextPoll = client.connection.poll(link, now);
             }
-            if (client.connection.isFinished(now)) {
+            // A check takes up a place until it is done, so that nobody can pile them up
+            if (client.connection.isFinished(now) && !client.verifying) {
                 i.remove();
                 clientsByRandom.remove(client.random);
                 int left = addresses.get(client.address) - 1;
@@ -211,7 +213,12 @@ final class ServerCore implements TransportLoop.Handler, TransportConnection.Lis
     void verified(TransportConnection connection, String refusal, long now) {
         time = now;
         Client client = clients.get(connection.getId());
-        if (client == null || client.connection != connection || client.accepted || !connection.isOpen()) {
+        if (client == null || client.connection != connection) {
+            return;
+        }
+        client.verifying = false;
+        client.nextPoll = now;
+        if (!connection.isOpen()) {
             return;
         }
         if (closed) {
@@ -237,7 +244,9 @@ final class ServerCore implements TransportLoop.Handler, TransportConnection.Lis
         Client client = clients.get(connection.getId());
         if (client.accepted && channel != TransportConnection.CONTROL_CHANNEL) {
             listener.messageReceived(connection, channel, message);
-        } else if (!client.accepted && !client.verifying && channel == TransportConnection.CONTROL_CHANNEL) {
+        } else if (!client.shown && channel == TransportConnection.CONTROL_CHANNEL
+                && message.length <= TransportSettings.MAX_CREDENTIALS) {
+            client.shown = true;
             client.verifying = true;
             listener.verify(connection, client.address, message);
         } else {
@@ -261,6 +270,8 @@ final class ServerCore implements TransportLoop.Handler, TransportConnection.Lis
         private final byte[] accept;
         private final long created;
         private TransportConnection connection;
+        /** The client has shown its credentials. */
+        private boolean shown;
         private boolean verifying;
         private boolean accepted;
         private long nextPoll;

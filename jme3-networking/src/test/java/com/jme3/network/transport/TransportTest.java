@@ -188,6 +188,59 @@ public class TransportTest {
     }
 
     @Test
+    public void testLostEndOfUnorderedMessage() {
+        connect(NetworkConditions.PERFECT.withLatency(50), 1);
+        client.send(0, DeliveryMode.RELIABLE_ORDERED, new byte[1_000_000]);
+        assertTrue(network.runUntil(() -> server.get(0).size() == 1, 10_000));
+        network.run(1000);
+        // Only the last part of the large message gets lost
+        int[] count = new int[1];
+        network.observer = (data, from, to) -> !to.equals(server.address) || ++count[0] != 53;
+        client.send(3, DeliveryMode.RELIABLE_UNORDERED, new byte[1135 * 53]);
+        for (int i = 0; i < 3000; i++) {
+            client.send(3, DeliveryMode.RELIABLE_UNORDERED, new byte[30]);
+        }
+        network.runUntil(() -> server.get(3).size() == 3001, 10_000);
+        assertNull(client.reason);
+        assertEquals(3001, server.get(3).size());
+    }
+
+    @Test
+    public void testSmallPackets() {
+        clientSettings.setMaxPacketSize(500);
+        connect(NetworkConditions.PERFECT, 1);
+        client.send(1, DeliveryMode.UNRELIABLE, new byte[65_000]);
+        client.send(3, DeliveryMode.RELIABLE_UNORDERED, new byte[1_000_000]);
+        assertTrue(network.runUntil(() -> server.get(1).size() == 1 && server.get(3).size() == 1, 1000));
+    }
+
+    @Test
+    public void testSlowNetworkIsNotMistakenForQueue() {
+        connect(NetworkConditions.PERFECT.withLatency(130), 1);
+        client.send(0, DeliveryMode.RELIABLE_ORDERED, new byte[1_000_000]);
+        assertTrue(network.runUntil(() -> server.get(0).size() == 1, 3000));
+        assertEquals(260, client.connection.getStats().getRoundTripTime(), 5);
+    }
+
+    @Test
+    public void testSlowChecksKeepTheirPlace() {
+        serverSettings.setMaxConnectionsPerAddress(2);
+        start(NetworkConditions.PERFECT, 1);
+        server.checksPaused = true;
+        for (int i = 0; i < 10; i++) {
+            TestClient other = new TestClient(network, clientSettings, VirtualNetwork.address(2, 100 + i),
+                    server.address);
+            network.run(100);
+            other.core.close("Bye", network.now);
+            network.run(5000);
+        }
+        assertEquals(2, server.core.getClientCount());
+        server.checksPaused = false;
+        network.run(1000);
+        assertEquals(0, server.core.getClientCount());
+    }
+
+    @Test
     public void testSpeed() {
         // 10 MB through 5 MB/s, with 40 ms round trip time
         connect(NetworkConditions.PERFECT.withLatency(20).withBandwidth(5_000_000), 1);

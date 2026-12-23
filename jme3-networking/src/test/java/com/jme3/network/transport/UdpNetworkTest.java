@@ -240,6 +240,50 @@ public class UdpNetworkTest {
     }
 
     @Test
+    public void testNothingIsLostWhenClosing() throws Exception {
+        start();
+        Client client = connect();
+        BlockingQueue<String> reasons = watch(client);
+        BlockingQueue<String> atServer = new LinkedBlockingQueue<>();
+        BlockingQueue<String> atClient = new LinkedBlockingQueue<>();
+        // Slow listeners, so that messages pile up
+        server.addMessageListener((source, m) -> {
+            sleep();
+            atServer.add(((TextMessage) m).text);
+        }, TextMessage.class);
+        client.addMessageListener((source, m) -> {
+            sleep();
+            atClient.add(((TextMessage) m).text);
+        }, TextMessage.class);
+        HostedConnection connection = server.getConnections().iterator().next();
+        for (int i = 0; i < 20; i++) {
+            connection.send(text("" + i, true));
+        }
+        connection.close("No cheating");
+        assertEquals("No cheating", reasons.poll(5, TimeUnit.SECONDS));
+        assertEquals(20, atClient.size());
+
+        waitFor(() -> !server.hasConnections());
+        clients.clear();
+        client = connect();
+        for (int i = 0; i < 20; i++) {
+            client.send(text("" + i, true));
+        }
+        Thread.sleep(50);
+        client.close();
+        waitFor(() -> !server.hasConnections());
+        assertEquals(20, atServer.size());
+    }
+
+    private static void sleep() {
+        try {
+            Thread.sleep(10);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    @Test
     public void testServerCloses() throws Exception {
         start();
         BlockingQueue<String> reasons = watch(connect());
@@ -278,7 +322,6 @@ public class UdpNetworkTest {
 
     @Test
     public void testNoServer() {
-        settings.setTimeout(1000);
         IOException e = assertThrows(IOException.class,
                 () -> UdpNetwork.connectToServer("test", 1, "127.0.0.1", port, settings));
         assertTrue(e.getMessage().contains("doesn't answer"), e.getMessage());

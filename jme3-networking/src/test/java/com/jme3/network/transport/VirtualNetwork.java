@@ -200,6 +200,7 @@ final class VirtualNetwork {
         final Map<Integer, List<byte[]>> messages = new HashMap<>();
         final ServerCore core;
         final Node node;
+        boolean checksPaused;
         private final VirtualNetwork network;
         private final TransportSettings settings;
         private final List<Runnable> tasks = new ArrayList<>();
@@ -217,8 +218,10 @@ final class VirtualNetwork {
 
                 @Override
                 public long poll(TransportConnection.Link link, long now) {
-                    tasks.forEach(Runnable::run);
-                    tasks.clear();
+                    if (!checksPaused) {
+                        tasks.forEach(Runnable::run);
+                        tasks.clear();
+                    }
                     return core.poll(link, now);
                 }
 

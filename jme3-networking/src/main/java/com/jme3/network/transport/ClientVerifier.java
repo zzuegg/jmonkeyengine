@@ -43,8 +43,8 @@ public interface ClientVerifier {
      * Checks the credentials of a client, such as a password or a login token.
      * They have already been transferred with encryption.
      *
-     * <p>This is called on a thread of its own, one client at a time, so it may
-     * ask a database or another server.
+     * <p>This is called on threads of its own, for several clients at once, so
+     * it may ask a database or another server.
      *
      * @param address the address of the client
      * @param credentials the data from

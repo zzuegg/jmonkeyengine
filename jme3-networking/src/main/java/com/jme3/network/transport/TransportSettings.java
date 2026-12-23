@@ -40,6 +40,8 @@ public class TransportSettings implements Cloneable {
     /** The most channels that can be added to the two that always exist. */
     public static final int MAX_EXTRA_CHANNELS = 16;
 
+    static final int MAX_CREDENTIALS = 16384;
+
     private int timeout = 10_000;
     private int maxPacketSize = 1200;
     private int maxMessageSize = 1 << 20;
@@ -87,10 +89,10 @@ public class TransportSettings implements Cloneable {
      * counts as lost. This is also the longest time for connecting. Default is
      * 10 seconds.
      *
-     * @param milliseconds the time in milliseconds, at least 1000
+     * @param milliseconds the time in milliseconds, at least 3000
      */
     public void setTimeout(int milliseconds) {
-        check(milliseconds >= 1000, "The timeout must be at least a second");
+        check(milliseconds >= 3000, "The timeout must be at least 3 seconds");
         this.timeout = milliseconds;
     }
 
@@ -254,7 +256,7 @@ public class TransportSettings implements Cloneable {
      * @param credentials at most 16384 bytes, for example a password or token
      */
     public void setCredentials(byte[] credentials) {
-        check(credentials.length <= 16384, "The credentials are too long");
+        check(credentials.length <= MAX_CREDENTIALS, "The credentials are too long");
         this.credentials = credentials.clone();
     }
 

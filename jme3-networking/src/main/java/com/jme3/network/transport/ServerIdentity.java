@@ -34,7 +34,7 @@ package com.jme3.network.transport;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
 import java.security.KeyPair;
@@ -43,7 +43,6 @@ import java.security.Signature;
 import java.security.interfaces.ECPublicKey;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.util.Arrays;
-import java.util.EnumSet;
 
 /**
  * The long-lived key pair of a server. A client that knows the public key can
@@ -111,14 +110,13 @@ public final class ServerIdentity {
         byte[] secret = privateKey.getEncoded();
         byte[] data = Arrays.copyOf(publicKey, publicKey.length + secret.length);
         System.arraycopy(secret, 0, data, publicKey.length, secret.length);
-        if (!Files.exists(file)) {
-            Files.createFile(file);
-        }
+        Files.deleteIfExists(file);
         try {
-            Files.setPosixFilePermissions(file,
-                    EnumSet.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE));
+            // Nobody else may open it, not even before the key is written
+            Files.createFile(file, PosixFilePermissions.asFileAttribute(
+                    PosixFilePermissions.fromString("rw-------")));
         } catch (UnsupportedOperationException e) {
-            // Not available on this file system
+            Files.createFile(file);
         }
         Files.write(file, data);
     }

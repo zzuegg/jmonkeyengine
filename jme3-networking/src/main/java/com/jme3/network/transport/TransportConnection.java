@@ -104,7 +104,9 @@ final class TransportConnection {
 
     /** The most fragments of a channel that may be under way. */
     static final int WINDOW = 1024;
-    private static final int MAX_UNRELIABLE_FRAGMENTS = 64;
+    /** Fragments are only smaller at the end of a message. */
+    private static final int SMALLEST_FRAGMENT = 400;
+    private static final int MAX_UNRELIABLE_FRAGMENTS = 256;
     private static final int MAX_PARTIAL_MESSAGES = 8;
     private static final int MAX_UNRELIABLE_QUEUE = 1 << 18;
     private static final long MAX_UNRELIABLE_AGE = 250 * MILLISECOND;
@@ -114,7 +116,7 @@ final class TransportConnection {
     private static final long MAX_ACK_DELAY = 20 * MILLISECOND;
     private static final long GRANULARITY = MILLISECOND;
     private static final long MAX_PROBE_TIMEOUT = 1000 * MILLISECOND;
-    private static final long KEEP_ALIVE = 1000 * MILLISECOND;
+    private static final long KEEP_ALIVE = 500 * MILLISECOND;
     private static final long FLUSH_TIMEOUT = 3000 * MILLISECOND;
     static final long DRAIN_TIME = 3000 * MILLISECOND;
     private static final int MAX_REORDERING = 64;
@@ -288,14 +290,19 @@ final class TransportConnection {
                 target = new SendChannel();
                 sendChannels[channel] = target;
             }
-            int flags = FLAG_FIRST | (mode == DeliveryMode.RELIABLE_UNORDERED ? FLAG_UNORDERED : 0);
+            // A message that is almost as large as the window has to take its turn
+            boolean unordered = mode == DeliveryMode.RELIABLE_UNORDERED && length <= fragmentSize * (WINDOW / 2);
+            int flags = FLAG_FIRST | (unordered ? FLAG_UNORDERED : 0);
+            long start = target.nextNumber;
             int position = 0;
             do {
                 int size = Math.min(fragmentSize, length - position);
                 if (position + size == length) {
                     flags |= FLAG_LAST;
                 }
-                target.queue.add(new Fragment(channel, target.nextNumber++, flags, data, offset + position, size));
+                long number = target.nextNumber++;
+                target.queue.add(new Fragment(channel, number, unordered ? start : number, flags, data,
+                        offset + position, size));
                 flags &= ~FLAG_FIRST;
                 position += size;
             } while (position < length);
@@ -400,8 +407,11 @@ final class TransportConnection {
         packetsReceived++;
         bytesReceived += size;
         if (state == State.CLOSED) {
-            // The other side doesn't know yet
-            if (!remoteClosed && closePacketsToSend == 0) {
+            if (end > HEADER_SIZE && data[HEADER_SIZE] == FRAME_CLOSE) {
+                // Both sides have closed at the same time. Answering would never end.
+                remoteClosed = true;
+            } else if (!remoteClosed && closePacketsToSend == 0) {
+                // The other side doesn't know yet
                 closePacketsToSend = 1;
             }
             return;
@@ -500,6 +510,10 @@ final class TransportConnection {
         ReceiveChannel channel = getReceiveChannel(buffer);
         long number = VarInt.read(buffer);
         byte[] data = readData(buffer);
+        if (data.length < SMALLEST_FRAGMENT && (flags & FLAG_LAST) == 0) {
+            // Many tiny parts would need much more memory than the limits allow for
+            throw new IllegalArgumentException("Fragment too small");
+        }
         if (number < channel.nextFragment) {
             return;
         }
@@ -1144,7 +1158,7 @@ final class TransportConnection {
 
         boolean canSend() {
             return !queue.isEmpty() && (unacknowledged.isEmpty()
-                    || queue.peek().number < unacknowledged.peek().number + WINDOW);
+                    || queue.peek().number < unacknowledged.peek().dependsOn + WINDOW);
         }
     }
 
@@ -1152,6 +1166,8 @@ final class TransportConnection {
 
         private final int channel;
         private final long number;
+        /** The first fragment that the receiver has to keep until this one arrives. */
+        private final long dependsOn;
         private final int flags;
         private final byte[] data;
         private final int offset;
@@ -1159,9 +1175,10 @@ final class TransportConnection {
         private boolean acknowledged;
         private boolean waiting;
 
-        Fragment(int channel, long number, int flags, byte[] data, int offset, int length) {
+        Fragment(int channel, long number, long dependsOn, int flags, byte[] data, int offset, int length) {
             this.channel = channel;
             this.number = number;
+            this.dependsOn = dependsOn;
             this.flags = flags;
             this.data = data;
             this.offset = offset;
@@ -1221,7 +1238,7 @@ final class TransportConnection {
             int count = getCount(fragmentSize);
             int size = Math.min(fragmentSize, length - written);
             int flags = (count > 1 ? FLAG_FRAGMENT : 0) | (sequenced ? FLAG_SEQUENCED : 0);
-            int frameSize = 2 + (flags != 0 ? VarInt.size(number) : 0) + (count > 1 ? 2 : 0)
+            int frameSize = 2 + (flags != 0 ? VarInt.size(number) : 0) + (count > 1 ? VarInt.size(nextFragment) + VarInt.size(count) : 0)
                     + VarInt.size(size) + size;
             if (target.remaining() < frameSize) {
                 return -1;
