@@ -1,0 +1,7 @@
+Material Lake Of Light : MatDefs/Dunes/LakeOfLight.j3md {
+    MaterialParameters {
+        Color : 1.45 1.02 0.52 1.0
+        Veins : 3.4 2.9 1.9 1.0
+        CloudNoise : Repeat Textures/Nature/CloudNoise.png
+    }
+}

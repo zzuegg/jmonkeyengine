@@ -1,0 +1,33 @@
+MaterialDef Lava {
+
+    // Lava that grows a crust. It makes its own light, so no lamps are needed. Drawn from the world position.
+    MaterialParameters {
+        // r plates (0 in a crack), g flow, b slow glow, a fine grain
+        Texture2D Noise -LINEAR
+        // From 0, liquid, to 1, solid
+        Float Crust : 0.0
+        // How bright it glows
+        Float Heat : 1.0
+        // Hangs down as a curtain and falls, instead of lying flat
+        Boolean Falling
+        // The way that sunlight travels, and its color
+        Vector3 SunDirection : -0.5 -0.7 -0.4
+        Color SunColor : 2.6 1.7 1.2 1.0
+    }
+
+    Technique {
+        VertexShader GLSL300 GLSL150 : MatDefs/Caldera/Lava.vert
+        FragmentShader GLSL300 GLSL150 : MatDefs/Caldera/Lava.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldMatrix
+            CameraPosition
+            Time
+        }
+
+        Defines {
+            FALLING : Falling
+        }
+    }
+}

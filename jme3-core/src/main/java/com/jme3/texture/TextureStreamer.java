@@ -377,10 +377,10 @@ public class TextureStreamer extends BaseAppState {
             }
             float pixelsPerUnit = -1f;
             for (MatParam param : material.getParams()) {
-                pixelsPerUnit = add(param.getValue(), geometry, camera, pixelsPerUnit);
+                pixelsPerUnit = add(param.getValue(), param.getName(), geometry, camera, pixelsPerUnit);
             }
             for (MatParamOverride override : geometry.getWorldMatParamOverrides()) {
-                pixelsPerUnit = add(override.getValue(), geometry, camera, pixelsPerUnit);
+                pixelsPerUnit = add(override.getValue(), override.getName(), geometry, camera, pixelsPerUnit);
             }
         }
     }
@@ -388,10 +388,11 @@ public class TextureStreamer extends BaseAppState {
     /**
      * Adds a parameter of a material, if it is a streamed texture.
      *
+     * @param name the name of the parameter
      * @param pixelsPerUnit from the previous parameter, or -1
      * @return the new value of pixelsPerUnit
      */
-    private float add(Object value, Geometry geometry, Camera camera, float pixelsPerUnit) {
+    private float add(Object value, String name, Geometry geometry, Camera camera, float pixelsPerUnit) {
         if (!(value instanceof Texture)) {
             return pixelsPerUnit;
         }
@@ -412,7 +413,8 @@ public class TextureStreamer extends BaseAppState {
                 density = TextureDetail.getTexCoordsPerUnit(geometry.getMesh());
                 texCoordsPerUnit.put(geometry.getMesh(), density);
             }
-            level = TextureDetail.getLevel(texture.getImage(), density, pixelsPerUnit);
+            level = TextureDetail.getLevel(texture.getImage(),
+                    density * TextureDetail.getScale(geometry.getMaterial(), name), pixelsPerUnit);
         }
         if (isVisible(geometry, camera)) {
             entry.visible = true;

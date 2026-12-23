@@ -8,6 +8,7 @@ import org.jmonkeyengine.games.jaime.Sounds;
 import org.jmonkeyengine.games.jaime.entity.CrabPuppet;
 import org.jmonkeyengine.games.jaime.entity.Entity;
 import org.jmonkeyengine.games.jaime.entity.Shell;
+import org.jmonkeyengine.games.jaime.entity.Volley;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
 import org.jmonkeyengine.games.jaime.world.Level;
 
@@ -30,8 +31,7 @@ final class BowlerCrab extends CleverCrab {
     private Plan plan = Plan.WATCH;
     private float planTime;
     private Shell held;
-    private Shell thrown;                                      // on its way between the two
-    private boolean returning;                                 // Jaime has sent it back
+    private Volley thrown;                                     // on its way between the two
     private float throwSpeed;
 
     BowlerCrab(Session session, Level.Marker marker) {
@@ -49,7 +49,9 @@ final class BowlerCrab extends CleverCrab {
         PlayerBody player = session.getPlayer();
         Vector3f p = player.getPosition();
         boolean near = distanceTo(p) < SIGHT && Math.abs(p.y - walker.position.y) < 4 && session.isPlaying();
-        follow(session, player);
+        if (thrown != null && !thrown.step(session, walker.position, FASTER)) {
+            thrown = null;
+        }
         switch (plan) {
             case WATCH -> {
                 mood = near ? CrabPuppet.Mood.ANGRY : CrabPuppet.Mood.CALM;
@@ -110,44 +112,16 @@ final class BowlerCrab extends CleverCrab {
         Vector3f way = at.subtract(walker.position).setY(0).normalizeLocal();
         held.carry(walker.position.add(way.x * 1.1f, .15f, way.z * 1.1f));
         held.step(session, 0);                                 // puts it there
-        held.push(way, throwSpeed);
+        thrown = new Volley(held, way, throwSpeed);
         session.getSounds().pitch(Sounds.Id.SPIN, walker.position, .7f);
-        thrown = held;
-        returning = false;
         held = null;
         set(Plan.REST);
-    }
-
-    /** Looks after the shell that it has thrown: it hurts, unless Jaime whips it back. */
-    private void follow(Session session, PlayerBody player) {
-        if (thrown == null) {
-            return;
-        }
-        if (thrown.isRemoved() || !thrown.isSliding()) {
-            thrown = null;
-            return;
-        }
-        if (returning || !session.isPlaying()) {
-            return;
-        }
-        Vector3f d = player.getPosition().subtract(thrown.getPosition());
-        float distance = FastMath.sqrt(d.x * d.x + d.z * d.z);
-        if (player.isAttacking() && distance < 1.7f && Math.abs(d.y) < 1.2f) {
-            Vector3f v = thrown.getVelocity();
-            float speed = FastMath.sqrt(v.x * v.x + v.z * v.z) + FASTER;
-            thrown.push(walker.position.subtract(thrown.getPosition()).setY(0).normalizeLocal(), speed);
-            returning = true;
-            session.getSounds().pitch(Sounds.Id.BONK, thrown.getPosition(), 1.2f);
-            session.getEffects().sparks(thrown.getPosition().add(0, .3f, 0), 12, 4, new ColorRGBA(1, .9f, .5f, 1));
-        } else if (distance < .7f && d.y > -1 && d.y < Shell.HEIGHT * .7f && player.hurt(thrown.getPosition())) {
-            thrown = null;
-        }
     }
 
     /** The shell that slides towards it, or null. */
     private Shell findComing(Session session) {
         for (Entity e : session.getEntities()) {
-            if (e instanceof Shell s && s.isSliding() && (s != thrown || returning) && distanceTo(s.getPosition()) < SIGHT && isComing(s)) {
+            if (e instanceof Shell s && s.isSliding() && (thrown == null || s != thrown.getShell() || thrown.isReturning()) && distanceTo(s.getPosition()) < SIGHT && isComing(s)) {
                 return s;
             }
         }

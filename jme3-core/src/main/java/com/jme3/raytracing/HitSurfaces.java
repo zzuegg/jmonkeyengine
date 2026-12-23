@@ -446,6 +446,9 @@ final class HitSurfaces {
 
     /** Returns the alpha value below which a material has holes, or 0 for none. */
     static float getAlphaThreshold(Material material) {
+        if (material != null && Boolean.TRUE.equals(getValue(material, "IgnoreAlpha"))) {
+            return 0f;
+        }
         Object threshold = material == null ? null : getValue(material, "AlphaDiscardThreshold");
         return threshold instanceof Float ? (Float) threshold : 0f;
     }

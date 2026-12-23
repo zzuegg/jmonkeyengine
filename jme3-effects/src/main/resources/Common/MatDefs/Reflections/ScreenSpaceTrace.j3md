@@ -1,0 +1,36 @@
+MaterialDef Screen Space Reflections {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Depth
+        Texture2D DepthRange1
+        Texture2D DepthRange2
+        Texture2D DepthRange3
+        Texture2D Normals
+        Texture2D GBufferColor
+        Texture2D GBufferMaterial
+        Texture2D AmbientSpecular
+        Texture2D SceneColor
+        Texture2D BlueNoise -LINEAR
+        Matrix4 ViewProjection
+        Matrix4 InverseViewProjection
+        Vector3 CameraLocation
+        Vector3 CameraForward
+        Vector4 DepthToDistance
+        Float DistanceShift
+        Int Frame
+        Int MaxSteps
+        Float MaxRoughness
+        Float MaxDistance
+        Float Thickness
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Reflections/ScreenSpaceTrace.frag
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+        }
+    }
+}

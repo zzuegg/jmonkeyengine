@@ -1,0 +1,129 @@
+{
+  "cast": [
+    {
+      "name": "EmberImp",
+      "title": "Ember imp",
+      "model": "Models/Creatures/Imp/EmberImp.gltf",
+      "height": 0.991,
+      "radius": 0.27,
+      "kartScale": 1,
+      "vineDistance": 0,
+      "color": "#ffffff",
+      "clipSpeed": 1
+    },
+    {
+      "name": "FrostImp",
+      "title": "Frost imp",
+      "model": "Models/Creatures/Imp/FrostImp.gltf",
+      "height": 0.93,
+      "radius": 0.27,
+      "kartScale": 1,
+      "vineDistance": 0,
+      "color": "#ffffff",
+      "clipSpeed": 1
+    },
+    {
+      "name": "WindUpAcrobat",
+      "title": "Wind-up acrobat",
+      "model": "Models/Creatures/WindUpAcrobat/WindUpAcrobat.gltf",
+      "height": 1.368,
+      "radius": 0.147,
+      "kartScale": 1,
+      "vineDistance": 0.216,
+      "color": "#c3202f",
+      "clipSpeed": 0.935
+    },
+    {
+      "name": "BigPinch",
+      "title": "Big Pinch",
+      "model": "Models/Creatures/BigPinch/BigPinch.gltf",
+      "height": 2.34,
+      "radius": 1.6,
+      "kartScale": 1,
+      "vineDistance": 0,
+      "color": "#ffffff",
+      "clipSpeed": 1
+    },
+    {
+      "name": "Hushling",
+      "title": "Hushling",
+      "model": "Models/Creatures/Hushling/Hushling.gltf",
+      "height": 1.037,
+      "radius": 0.3,
+      "kartScale": 1,
+      "vineDistance": 0,
+      "color": "#ffffff",
+      "clipSpeed": 1
+    },
+    {
+      "name": "Howler",
+      "title": "Howler",
+      "model": "Models/Creatures/Howler/Howler.gltf",
+      "height": 1.183,
+      "radius": 0.215,
+      "kartScale": 1,
+      "vineDistance": 0.18,
+      "color": "#c8682c",
+      "clipSpeed": 1.086
+    },
+    {
+      "name": "MaestroHowl",
+      "title": "Maestro Howl",
+      "model": "Models/Creatures/MaestroHowl/MaestroHowl.gltf",
+      "height": 2.637,
+      "radius": 0.427,
+      "kartScale": 1,
+      "vineDistance": 0.364,
+      "color": "#8e2338",
+      "clipSpeed": 0.737
+    },
+    {
+      "name": "VillagerSkipper",
+      "title": "Skipper",
+      "model": "Models/Creatures/Villagers/VillagerSkipper.gltf",
+      "height": 1.079,
+      "radius": 0.26,
+      "kartScale": 1,
+      "vineDistance": 0,
+      "color": "#ffffff",
+      "clipSpeed": 1,
+      "walkSpeed": 0.429
+    },
+    {
+      "name": "VillagerLamplighter",
+      "title": "Lamplighter",
+      "model": "Models/Creatures/Villagers/VillagerLamplighter.gltf",
+      "height": 1.449,
+      "radius": 0.12,
+      "kartScale": 1,
+      "vineDistance": 0,
+      "color": "#ffffff",
+      "clipSpeed": 1,
+      "walkSpeed": 0.679
+    },
+    {
+      "name": "VillagerGranny",
+      "title": "Granny",
+      "model": "Models/Creatures/Villagers/VillagerGranny.gltf",
+      "height": 0.904,
+      "radius": 0.19,
+      "kartScale": 1,
+      "vineDistance": 0,
+      "color": "#ffffff",
+      "clipSpeed": 1,
+      "walkSpeed": 0.185
+    },
+    {
+      "name": "VillagerKid",
+      "title": "Kid",
+      "model": "Models/Creatures/Villagers/VillagerKid.gltf",
+      "height": 0.817,
+      "radius": 0.14,
+      "kartScale": 1,
+      "vineDistance": 0,
+      "color": "#ffffff",
+      "clipSpeed": 1,
+      "walkSpeed": 0.536
+    }
+  ]
+}
