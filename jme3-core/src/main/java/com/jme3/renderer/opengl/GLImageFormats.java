@@ -340,6 +340,18 @@ public final class GLImageFormats {
             format(formatToGL, Format.Depth24Stencil8, GLExt.GL_DEPTH24_STENCIL8_EXT, GLExt.GL_DEPTH_STENCIL_EXT, GLExt.GL_UNSIGNED_INT_24_8_EXT, false, true, false);
         }
         
+        // Normalized red and red-green formats
+        if (caps.contains(Caps.OpenGL30) || opengles3) {
+            format(formatToGL, Format.R8,  GL3.GL_R8,  GL3.GL_RED, GL.GL_UNSIGNED_BYTE, true, false, true);
+            format(formatToGL, Format.RG8, GL3.GL_RG8, GL3.GL_RG,  GL.GL_UNSIGNED_BYTE, true, false, true);
+        }
+        if (caps.contains(Caps.OpenGL30)) {
+            format(formatToGL, Format.R16,    GL3.GL_R16,    GL3.GL_RED, GL.GL_UNSIGNED_SHORT, true, false, true);
+            format(formatToGL, Format.RG16,   GL3.GL_RG16,   GL3.GL_RG,  GL.GL_UNSIGNED_SHORT, true, false, true);
+            format(formatToGL, Format.RGB16,  GL3.GL_RGB16,  GL.GL_RGB,  GL.GL_UNSIGNED_SHORT, true, false, true);
+            format(formatToGL, Format.RGBA16, GL3.GL_RGBA16, GL.GL_RGBA, GL.GL_UNSIGNED_SHORT, true, false, true);
+        }
+
         // Compressed formats
         if (caps.contains(Caps.TextureCompressionS3TC)) {
             formatComp(formatToGL, Format.DXT1,  GLExt.GL_COMPRESSED_RGB_S3TC_DXT1_EXT,  GL.GL_RGB,  GL.GL_UNSIGNED_BYTE, false, false, true);
@@ -359,6 +371,10 @@ public final class GLImageFormats {
             formatComp(formatToGL, Format.ETC2, GLExt.GL_COMPRESSED_RGBA8_ETC2_EAC, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, false, false, true);
             formatComp(formatToGL, Format.ETC2_ALPHA1, GLExt.GL_COMPRESSED_RGB8_PUNCHTHROUGH_ALPHA1_ETC2, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, false, false, true);
             formatComp(formatToGL, Format.ETC1, GLExt.GL_COMPRESSED_RGB8_ETC2, GL.GL_RGB, GL.GL_UNSIGNED_BYTE, false, false, true);
+            formatComp(formatToGL, Format.EAC_R11, GLExt.GL_COMPRESSED_R11_EAC, GL3.GL_RED, GL.GL_UNSIGNED_BYTE, false, false, true);
+            formatComp(formatToGL, Format.SIGNED_EAC_R11, GLExt.GL_COMPRESSED_SIGNED_R11_EAC, GL3.GL_RED, GL.GL_BYTE, false, false, true);
+            formatComp(formatToGL, Format.EAC_RG11, GLExt.GL_COMPRESSED_RG11_EAC, GL3.GL_RG, GL.GL_UNSIGNED_BYTE, false, false, true);
+            formatComp(formatToGL, Format.SIGNED_EAC_RG11, GLExt.GL_COMPRESSED_SIGNED_RG11_EAC, GL3.GL_RG, GL.GL_BYTE, false, false, true);
             if (caps.contains(Caps.Srgb)) {
                 formatCompSrgb(formatToGL, Format.ETC2, GLExt.GL_COMPRESSED_SRGB8_ALPHA8_ETC2_EAC, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, false, false, true);
                 formatCompSrgb(formatToGL, Format.ETC2_ALPHA1, GLExt.GL_COMPRESSED_SRGB8_PUNCHTHROUGH_ALPHA1_ETC2, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, false, false, true);
@@ -375,8 +391,45 @@ public final class GLImageFormats {
             formatComp(formatToGL, Format.BC6H_UF16, GLExt.GL_COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT, GL.GL_RGB, GL.GL_UNSIGNED_BYTE, false, false, true);
             formatComp(formatToGL, Format.BC7_UNORM, GLExt.GL_COMPRESSED_RGBA_BPTC_UNORM, GL.GL_RGBA, GL.GL_UNSIGNED_INT, false, false, true);
             formatComp(formatToGL, Format.BC7_UNORM_SRGB, GLExt.GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM, GL.GL_RGBA, GL.GL_UNSIGNED_INT, false, false, true);
+            if (caps.contains(Caps.Srgb)) {
+                formatCompSrgb(formatToGL, Format.BC7_UNORM, GLExt.GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM, GL.GL_RGBA, GL.GL_UNSIGNED_INT, false, false, true);
+                formatCompSrgb(formatToGL, Format.BC7_UNORM_SRGB, GLExt.GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM, GL.GL_RGBA, GL.GL_UNSIGNED_INT, false, false, true);
+            }
         }
         
+        if (caps.contains(Caps.TextureCompressionASTC)) {
+            formatComp(formatToGL, Format.ASTC_4x4, GLExt.GL_COMPRESSED_RGBA_ASTC_4x4_KHR, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, false, false, true);
+            formatComp(formatToGL, Format.ASTC_5x4, GLExt.GL_COMPRESSED_RGBA_ASTC_5x4_KHR, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, false, false, true);
+            formatComp(formatToGL, Format.ASTC_5x5, GLExt.GL_COMPRESSED_RGBA_ASTC_5x5_KHR, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, false, false, true);
+            formatComp(formatToGL, Format.ASTC_6x5, GLExt.GL_COMPRESSED_RGBA_ASTC_6x5_KHR, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, false, false, true);
+            formatComp(formatToGL, Format.ASTC_6x6, GLExt.GL_COMPRESSED_RGBA_ASTC_6x6_KHR, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, false, false, true);
+            formatComp(formatToGL, Format.ASTC_8x5, GLExt.GL_COMPRESSED_RGBA_ASTC_8x5_KHR, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, false, false, true);
+            formatComp(formatToGL, Format.ASTC_8x6, GLExt.GL_COMPRESSED_RGBA_ASTC_8x6_KHR, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, false, false, true);
+            formatComp(formatToGL, Format.ASTC_8x8, GLExt.GL_COMPRESSED_RGBA_ASTC_8x8_KHR, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, false, false, true);
+            formatComp(formatToGL, Format.ASTC_10x5, GLExt.GL_COMPRESSED_RGBA_ASTC_10x5_KHR, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, false, false, true);
+            formatComp(formatToGL, Format.ASTC_10x6, GLExt.GL_COMPRESSED_RGBA_ASTC_10x6_KHR, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, false, false, true);
+            formatComp(formatToGL, Format.ASTC_10x8, GLExt.GL_COMPRESSED_RGBA_ASTC_10x8_KHR, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, false, false, true);
+            formatComp(formatToGL, Format.ASTC_10x10, GLExt.GL_COMPRESSED_RGBA_ASTC_10x10_KHR, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, false, false, true);
+            formatComp(formatToGL, Format.ASTC_12x10, GLExt.GL_COMPRESSED_RGBA_ASTC_12x10_KHR, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, false, false, true);
+            formatComp(formatToGL, Format.ASTC_12x12, GLExt.GL_COMPRESSED_RGBA_ASTC_12x12_KHR, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, false, false, true);
+            if (caps.contains(Caps.Srgb)) {
+                formatCompSrgb(formatToGL, Format.ASTC_4x4, GLExt.GL_COMPRESSED_SRGB8_ALPHA8_ASTC_4x4_KHR, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, false, false, true);
+                formatCompSrgb(formatToGL, Format.ASTC_5x4, GLExt.GL_COMPRESSED_SRGB8_ALPHA8_ASTC_5x4_KHR, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, false, false, true);
+                formatCompSrgb(formatToGL, Format.ASTC_5x5, GLExt.GL_COMPRESSED_SRGB8_ALPHA8_ASTC_5x5_KHR, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, false, false, true);
+                formatCompSrgb(formatToGL, Format.ASTC_6x5, GLExt.GL_COMPRESSED_SRGB8_ALPHA8_ASTC_6x5_KHR, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, false, false, true);
+                formatCompSrgb(formatToGL, Format.ASTC_6x6, GLExt.GL_COMPRESSED_SRGB8_ALPHA8_ASTC_6x6_KHR, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, false, false, true);
+                formatCompSrgb(formatToGL, Format.ASTC_8x5, GLExt.GL_COMPRESSED_SRGB8_ALPHA8_ASTC_8x5_KHR, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, false, false, true);
+                formatCompSrgb(formatToGL, Format.ASTC_8x6, GLExt.GL_COMPRESSED_SRGB8_ALPHA8_ASTC_8x6_KHR, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, false, false, true);
+                formatCompSrgb(formatToGL, Format.ASTC_8x8, GLExt.GL_COMPRESSED_SRGB8_ALPHA8_ASTC_8x8_KHR, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, false, false, true);
+                formatCompSrgb(formatToGL, Format.ASTC_10x5, GLExt.GL_COMPRESSED_SRGB8_ALPHA8_ASTC_10x5_KHR, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, false, false, true);
+                formatCompSrgb(formatToGL, Format.ASTC_10x6, GLExt.GL_COMPRESSED_SRGB8_ALPHA8_ASTC_10x6_KHR, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, false, false, true);
+                formatCompSrgb(formatToGL, Format.ASTC_10x8, GLExt.GL_COMPRESSED_SRGB8_ALPHA8_ASTC_10x8_KHR, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, false, false, true);
+                formatCompSrgb(formatToGL, Format.ASTC_10x10, GLExt.GL_COMPRESSED_SRGB8_ALPHA8_ASTC_10x10_KHR, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, false, false, true);
+                formatCompSrgb(formatToGL, Format.ASTC_12x10, GLExt.GL_COMPRESSED_SRGB8_ALPHA8_ASTC_12x10_KHR, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, false, false, true);
+                formatCompSrgb(formatToGL, Format.ASTC_12x12, GLExt.GL_COMPRESSED_SRGB8_ALPHA8_ASTC_12x12_KHR, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, false, false, true);
+            }
+        }
+
         // Integer formats
         if (caps.contains(Caps.IntegerTexture)) {
             format(formatToGL, Format.R8I, GL3.GL_R8I, GL3.GL_RED_INTEGER, GL.GL_BYTE, true, false, false);

@@ -556,7 +556,13 @@ public enum Caps {
     /**
      * Supports ray tracing pipelines and the shaders that run in them.
      */
-    RayTracingPipeline
+    RayTracingPipeline,
+
+    /**
+     * Supports {@link Format#ASTC_4x4} and the other low dynamic range ASTC
+     * compressed formats.
+     */
+    TextureCompressionASTC
     ;
 
     /**
@@ -644,6 +650,34 @@ public enum Caps {
             case R32F:
             case RG32F:
                 return caps.contains(Caps.FloatTexture);
+            case R8:
+            case RG8:
+                return caps.contains(Caps.OpenGL30) || caps.contains(Caps.OpenGLES30);
+            case R16:
+            case RG16:
+            case RGB16:
+            case RGBA16:
+                return caps.contains(Caps.OpenGL30);
+            case EAC_R11:
+            case SIGNED_EAC_R11:
+            case EAC_RG11:
+            case SIGNED_EAC_RG11:
+                return caps.contains(Caps.TextureCompressionETC2);
+            case ASTC_4x4:
+            case ASTC_5x4:
+            case ASTC_5x5:
+            case ASTC_6x5:
+            case ASTC_6x6:
+            case ASTC_8x5:
+            case ASTC_8x6:
+            case ASTC_8x8:
+            case ASTC_10x5:
+            case ASTC_10x6:
+            case ASTC_10x8:
+            case ASTC_10x10:
+            case ASTC_12x10:
+            case ASTC_12x12:
+                return caps.contains(Caps.TextureCompressionASTC);
             default:
                 if (fmt.isFloatingPont()) {
                     return caps.contains(Caps.FloatTexture) || caps.contains(Caps.HalfFloatTexture);
