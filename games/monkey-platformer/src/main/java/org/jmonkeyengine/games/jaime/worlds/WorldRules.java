@@ -8,6 +8,7 @@ import org.jmonkeyengine.games.jaime.entity.Entity;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.world.Level;
 import org.jmonkeyengine.games.jaime.worlds.caldera.CalderaRules;
+import org.jmonkeyengine.games.jaime.worlds.mangocove.MangoCoveRules;
 
 /**
  * What is special about one world. Every world has its own package below this one, so that worlds can be
@@ -23,6 +24,7 @@ public class WorldRules {
         return switch (level) {
             case "EmberCaldera" -> new CalderaRules(false);
             case "ember-test" -> new CalderaRules(true);
+            case "MangoCove" -> new MangoCoveRules();
             default -> NONE;
         };
     }
