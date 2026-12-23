@@ -1,4 +1,5 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
+#import "Common/MatDefs/Terrain/TerrainWeights.glsllib"
 #import "Common/ShaderLib/BlinnPhongLighting.glsllib"
 #import "Common/ShaderLib/Lighting.glsllib"
 #import "Common/ShaderLib/ViewDirection.glsllib"
@@ -160,14 +161,14 @@ varying vec2 texCoord;
 #ifdef ALPHAMAP
 
   vec4 calculateDiffuseBlend(in vec2 texCoord) {
-    vec4 alphaBlend   = texture2D( m_AlphaMap, texCoord.xy );
+    vec4 alphaBlend   = TerrainWeights_read(m_AlphaMap, texCoord.xy);
     vec4 diffuseColor = vec4(1.0);
     
     #ifdef ALPHAMAP_1
-      vec4 alphaBlend1   = texture2D( m_AlphaMap_1, texCoord.xy );
+      vec4 alphaBlend1   = TerrainWeights_read(m_AlphaMap_1, texCoord.xy);
     #endif
     #ifdef ALPHAMAP_2
-      vec4 alphaBlend2   = texture2D( m_AlphaMap_2, texCoord.xy );
+      vec4 alphaBlend2   = TerrainWeights_read(m_AlphaMap_2, texCoord.xy);
     #endif
     #ifdef DIFFUSEMAP
         diffuseColor = texture2D(m_DiffuseMap, texCoord * m_DiffuseMap_0_scale);
@@ -268,13 +269,13 @@ varying vec2 texCoord;
     vec3 normal = vec3(0.0, 0.0, 2.0);
     vec3 n;
 
-    vec4 alphaBlend = texture2D( m_AlphaMap, texCoord.xy );
+    vec4 alphaBlend = TerrainWeights_read(m_AlphaMap, texCoord.xy);
 
     #ifdef ALPHAMAP_1
-      vec4 alphaBlend1 = texture2D( m_AlphaMap_1, texCoord.xy );
+      vec4 alphaBlend1 = TerrainWeights_read(m_AlphaMap_1, texCoord.xy);
     #endif
     #ifdef ALPHAMAP_2
-      vec4 alphaBlend2 = texture2D( m_AlphaMap_2, texCoord.xy );
+      vec4 alphaBlend2 = TerrainWeights_read(m_AlphaMap_2, texCoord.xy);
     #endif
 
     #ifdef NORMALMAP
@@ -438,13 +439,13 @@ varying vec2 texCoord;
           vec4 tex11 = getTriPlanarBlend(coords, blending, m_DiffuseMap_11, m_DiffuseMap_11_scale);
         #endif
 
-        vec4 alphaBlend   = texture2D( m_AlphaMap, texCoord.xy );
+        vec4 alphaBlend   = TerrainWeights_read(m_AlphaMap, texCoord.xy);
 
         #ifdef ALPHAMAP_1
-          vec4 alphaBlend1   = texture2D( m_AlphaMap_1, texCoord.xy );
+          vec4 alphaBlend1   = TerrainWeights_read(m_AlphaMap_1, texCoord.xy);
         #endif
         #ifdef ALPHAMAP_2
-          vec4 alphaBlend2   = texture2D( m_AlphaMap_2, texCoord.xy );
+          vec4 alphaBlend2   = TerrainWeights_read(m_AlphaMap_2, texCoord.xy);
         #endif
 
         vec4 diffuseColor = tex0 * alphaBlend.r;
@@ -499,13 +500,13 @@ varying vec2 texCoord;
 
       // texture coords
       vec4 coords = wVert;
-      vec4 alphaBlend = texture2D( m_AlphaMap, texCoord.xy );
+      vec4 alphaBlend = TerrainWeights_read(m_AlphaMap, texCoord.xy);
 
       #ifdef ALPHAMAP_1
-        vec4 alphaBlend1 = texture2D( m_AlphaMap_1, texCoord.xy );
+        vec4 alphaBlend1 = TerrainWeights_read(m_AlphaMap_1, texCoord.xy);
       #endif
       #ifdef ALPHAMAP_2
-        vec4 alphaBlend2 = texture2D( m_AlphaMap_2, texCoord.xy );
+        vec4 alphaBlend2 = TerrainWeights_read(m_AlphaMap_2, texCoord.xy);
       #endif
 
       // The layers add up to a direction, which starts out flat.

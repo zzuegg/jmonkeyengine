@@ -69,6 +69,7 @@ public final class StyleResolver {
     /** Properties that are not inherited on their own, but were with the word "inherit". */
     private final Set<StyleProperty<?>> inheritedOnDemand = new HashSet<>();
     private boolean viewportUsed;
+    private final float textScale;
 
     /**
      * Creates a resolver.
@@ -76,6 +77,17 @@ public final class StyleResolver {
      * @param sheets the style sheets, where later ones win over earlier ones
      */
     public StyleResolver(List<StyleSheet> sheets) {
+        this(sheets, 1);
+    }
+
+    /**
+     * Creates a resolver that makes texts larger.
+     *
+     * @param sheets the style sheets, where later ones win over earlier ones
+     * @param textScale the factor for font sizes and lengths in "sp"
+     */
+    public StyleResolver(List<StyleSheet> sheets, float textScale) {
+        this.textScale = textScale;
         index = new StyleSheet.Index(sheets);
     }
 
@@ -117,6 +129,11 @@ public final class StyleResolver {
             apply(inline.getWithVariables(), inline, variables, values);
         }
 
+        Object fontSize = values[FONT_SIZE.getIndex()];
+        if (textScale != 1 && fontSize instanceof Length) {
+            // The other units follow a size that is scaled already.
+            values[FONT_SIZE.getIndex()] = ((Length) fontSize).scaleText(textScale);
+        }
         List<StyleProperty<?>> all = StyleProperty.all();
         for (int i = 0; i < all.size() && i < values.length; i++) {
             if (values[i] == ComputedStyle.INHERIT && !all.get(i).isInherited()) {
@@ -241,14 +258,18 @@ public final class StyleResolver {
 
     private void makeAbsolute(Object[] values, ComputedStyle parent, ComputedStyle root, float width,
             float height) {
-        float rootFontSize = (root == null ? Styles.FONT_SIZE.getInitial() : root.get(Styles.FONT_SIZE)).getValue();
-        float parentSize = parent == null ? Styles.FONT_SIZE.getInitial().getValue()
+        float initialSize = Styles.FONT_SIZE.getInitial().getValue() * textScale;
+        if (parent == null && values[FONT_SIZE.getIndex()] == null) {
+            values[FONT_SIZE.getIndex()] = Length.px(initialSize);
+        }
+        float rootFontSize = root == null ? initialSize : root.get(Styles.FONT_SIZE).getValue();
+        float parentSize = parent == null ? initialSize
                 : parent.get(Styles.FONT_SIZE).getValue();
         int sizeIndex = FONT_SIZE.getIndex();
         float em = parentSize;
         if (values[sizeIndex] != null) {
             viewportUsed |= ((Length) values[sizeIndex]).isOfViewport();
-            Length size = ((Length) values[sizeIndex]).absolute(parentSize, rootFontSize, width, height);
+            Length size = ((Length) values[sizeIndex]).absolute(parentSize, rootFontSize, textScale, width, height);
             em = size.resolve(parentSize, parentSize);
             values[sizeIndex] = Length.px(em);
         }
@@ -258,13 +279,15 @@ public final class StyleResolver {
         for (int i = 0; i < values.length; i++) {
             if (values[i] instanceof Length) {
                 viewportUsed |= ((Length) values[i]).isOfViewport();
-                values[i] = ((Length) values[i]).absolute(em, rootFontSize, width, height);
+                values[i] = ((Length) values[i]).absolute(em, rootFontSize, textScale, width, height);
             } else if (values[i] instanceof List && !((List<?>) values[i]).isEmpty()
                     && ((List<?>) values[i]).get(0) instanceof TrackSize) {
                 List<TrackSize> tracks = new ArrayList<>();
                 for (Object track : (List<?>) values[i]) {
                     viewportUsed |= ((TrackSize) track).getLength().isOfViewport();
-                    tracks.add(((TrackSize) track).absolute(em, rootFontSize, width, height));
+                    tracks.add(
+                            ((TrackSize) track)
+                                    .absolute(em, rootFontSize, textScale, width, height));
                 }
                 values[i] = tracks;
             }

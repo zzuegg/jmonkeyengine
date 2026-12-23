@@ -85,6 +85,7 @@ class FrameGraphTest {
     private static final class RecordingRenderer extends NullRenderer {
         private FrameBuffer bound;
         private boolean reversedDepth;
+        private float textureLodBias;
         private EnumSet<Caps> missing = EnumSet.of(Caps.Slang);
         private final List<int[]> viewPorts = new ArrayList<>();
 
@@ -97,6 +98,16 @@ class FrameGraphTest {
         @Override
         public void setReversedDepth(boolean reversed) {
             reversedDepth = reversed;
+        }
+
+        @Override
+        public void setTextureLodBias(float bias) {
+            textureLodBias = bias;
+        }
+
+        @Override
+        public float getTextureLodBias() {
+            return textureLodBias;
         }
 
         @Override
@@ -835,6 +846,28 @@ class FrameGraphTest {
         assertThrows(IllegalStateException.class, this::render);
         assertFalse(renderer.reversedDepth);
         assertFalse(renderManager.isReversedDepthTexture());
+    }
+
+    @Test
+    void upscalingChangesTheResolutionAndTheTexturesOnlyWithinTheGraph() {
+        graph.setRenderScale(0.5f);
+        graph.setTechnique(RenderSlots.EFFECTS, new TestTechnique(b -> b.addPass("Before").keep()
+                .execute(ctx -> log.add("Before " + renderer.textureLodBias))));
+        graph.setTechnique(RenderSlots.ANTI_ALIASING, new TestTechnique(b -> {
+            b.setTextureLodBias(-1f);
+            b.setResolution(b.getOutputWidth(), b.getOutputHeight());
+        }));
+        graph.setTechnique(RenderSlots.BLOOM, new TestTechnique(b -> log.add("Bloom at " + b.getWidth())));
+        render();
+        assertEquals(Arrays.asList("Bloom at 320", "Before -1.0"), log);
+        assertEquals(0f, renderer.textureLodBias);
+        graph.setTechnique(RenderSlots.ANTI_ALIASING, new TestTechnique(b -> b.addPass("Fails").keep()
+                .execute(ctx -> {
+                    throw new IllegalStateException("failed");
+                })));
+        renderer.textureLodBias = 0.5f;
+        assertThrows(IllegalStateException.class, this::render);
+        assertEquals(0.5f, renderer.textureLodBias);
     }
 
     @Test

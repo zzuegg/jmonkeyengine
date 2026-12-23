@@ -54,6 +54,9 @@ public class UiContext {
     /** The asset name of the style sheet that new contexts start with. */
     public static final String DEFAULT_STYLE = "Interface/Styles/default.jss";
 
+    /** The asset name of the style sheet for {@link #setHighContrast}. */
+    public static final String HIGH_CONTRAST_STYLE = "Interface/Styles/high-contrast.jss";
+
     private final AssetManager assetManager;
     private final List<StyleSheet> sheets = new ArrayList<>();
     private final Map<String, UiFont> fonts = new HashMap<>();
@@ -61,6 +64,10 @@ public class UiContext {
     private StyleResolver resolver;
     private boolean linearOutput;
     private int version;
+    private StyleSheet contrast;
+    private float textScale = 1;
+    private boolean reducedMotion;
+    private Narrator narrator;
     private UiInput input = new UiInput();
 
     /**
@@ -164,6 +171,96 @@ public class UiContext {
         version++;
     }
 
+    /**
+     * Makes everything easier to see: black and white, strong borders and a thick ring around what
+     * has the focus. The style sheet {@link #HIGH_CONTRAST_STYLE} is then on top of all others.
+     *
+     * @param on true for more contrast
+     */
+    public void setHighContrast(boolean on) {
+        if (on != isHighContrast()) {
+            contrast =
+                    on
+                            ? assetManager.loadAsset(new AssetKey<StyleSheet>(HIGH_CONTRAST_STYLE))
+                            : null;
+            stylesChanged();
+        }
+    }
+
+    /**
+     * Tells whether everything has more contrast.
+     *
+     * @return true if it is on
+     */
+    public boolean isHighContrast() {
+        return contrast != null;
+    }
+
+    /**
+     * Makes all texts larger, and with them what is measured in "sp" by style sheets, such as the
+     * height of fields. Pictures and gaps keep their size. To make everything larger, use {@link
+     * UiState#setScale(float)}.
+     *
+     * @param scale the factor, usually from 1 to 2
+     */
+    public void setTextScale(float scale) {
+        if (!(scale > 0) || scale == Float.POSITIVE_INFINITY) {
+            throw new IllegalArgumentException("The scale " + scale + " is not above 0");
+        }
+        if (scale != textScale) {
+            textScale = scale;
+            stylesChanged();
+        }
+    }
+
+    /**
+     * Returns how much larger the texts are.
+     *
+     * @return the factor
+     */
+    public float getTextScale() {
+        return textScale;
+    }
+
+    /**
+     * Shows changes at once instead of moving and fading, for people who get sick from motion.
+     *
+     * @param on true for less motion
+     */
+    public void setReducedMotion(boolean on) {
+        reducedMotion = on;
+    }
+
+    /**
+     * Tells whether changes are shown at once.
+     *
+     * @return true for less motion
+     */
+    public boolean isReducedMotion() {
+        return reducedMotion;
+    }
+
+    /**
+     * Sets who speaks what the user does.
+     *
+     * @param narrator the narrator, or null for none
+     */
+    public void setNarrator(Narrator narrator) {
+        if (this.narrator != null && this.narrator != narrator) {
+            this.narrator.leave();
+        }
+        this.narrator = narrator;
+    }
+
+    /**
+     * Returns who speaks what the user does.
+     *
+     * @return the narrator, or null for none
+     */
+    public Narrator getNarrator() {
+        return narrator;
+    }
+
     /** Changes whenever all panels have to be done again. */
     int getVersion() {
         return version;
@@ -171,7 +268,11 @@ public class UiContext {
 
     private StyleResolver resolver() {
         if (resolver == null) {
-            resolver = new StyleResolver(sheets);
+            List<StyleSheet> all = new ArrayList<>(sheets);
+            if (contrast != null) {
+                all.add(contrast);
+            }
+            resolver = new StyleResolver(all, textScale);
         }
         return resolver;
     }

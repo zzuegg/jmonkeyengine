@@ -47,6 +47,7 @@ import com.jme3.input.event.JoyButtonEvent;
 import com.jme3.input.event.KeyInputEvent;
 import com.jme3.input.event.MouseButtonEvent;
 import com.jme3.input.event.MouseMotionEvent;
+import com.jme3.ui.Narrator;
 import com.jme3.ui.widget.Label;
 import com.jme3.ui.widget.ValueElement;
 import java.util.Objects;
@@ -220,6 +221,11 @@ public class KeyField extends ValueElement<Trigger> {
         Trigger old = getValue();
         return next != null && old != null && next.getClass() == old.getClass()
                 && next.triggerHashCode() == old.triggerHashCode() ? old : next;
+    }
+
+    @Override
+    protected String getSpokenValue(Narrator narrator) {
+        return nameOf(getValue());
     }
 
     @Override

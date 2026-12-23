@@ -15,6 +15,8 @@ public final class ComputerDriver {
     private final float skill;
     private final Random random;
     private final Vector3f target = new Vector3f();
+    private final Vector3f point = new Vector3f();
+    private final Vector3f drift = new Vector3f();
     /** Where on the road this driver likes to be, so that the field spreads out. */
     private final float preference;
     private float wander;
@@ -68,6 +70,9 @@ public final class ComputerDriver {
         float speed = kart.speed();
         float distance = chooseRoad(track, kart.place.distance);
         float look = 5f + Math.max(0f, speed) * 0.42f;
+        if (isOnGears(track, distance)) {
+            look = Math.min(look, 9f);
+        }
         float ahead = distance + look;
         float bend = averageCurvature(track, ahead, 14f);
         float half = track.halfWidth(ahead);
@@ -80,7 +85,9 @@ public final class ComputerDriver {
         // The way to a place ahead cuts the bend, which narrow roads have no room for.
         float room = Math.max(0.5f, track.barrier(ahead) - 2.2f - look * look * Math.abs(bend) / 4f);
         side = FastMath.clamp(side, -room, room);
+        side = aimForTurntable(track, side, look);
         side = avoid(track, side, half);
+        side = staySafeOnTurntable(track, side, look);
         side = aimForRamp(track, side);
         side = aimForTiles(track, side);
         side = aimForGong(track, side);
@@ -89,6 +96,7 @@ public final class ComputerDriver {
         }
 
         track.point(ahead, side, target);
+        allowForTurning(distance, look, side, look / Math.max(10f, speed));
         float wanted = FastMath.atan2(target.x - kart.position.x, target.z - kart.position.z);
         float heading = kart.yaw;
         if (kart.driftDirection != 0) {
@@ -96,13 +104,32 @@ public final class ComputerDriver {
             heading = FastMath.atan2(kart.velocity.x, kart.velocity.z);
         }
         float error = FastMath.normalize(heading - wanted, -FastMath.PI, FastMath.PI);
-        input.steer = FastMath.clamp(error * 3.2f, -1f, 1f);
+        input.steer = FastMath.clamp(error * 3.2f + 0.6f * kart.turnRate, -1f, 1f);
 
         drift(track, input, distance, speed, error);
         brakeForBends(track, input, distance, speed);
         unstick(input, dt, speed);
         useItem(track, input, dt);
         useAbility(track, input, dt);
+    }
+
+    /** Turning ground carries the kart aside on the way to the target, so the driver aims beside it. */
+    private void allowForTurning(float distance, float look, float side, float time) {
+        if (race.turntables().isEmpty() || !kart.grounded) {
+            return;
+        }
+        int parts = 4;
+        for (int i = 0; i < parts; i++) {
+            float share = (i + 0.5f) / parts;
+            float along = distance + share * look;
+            float across = FastMath.interpolateLinear(share, kart.place.side, side);
+            Turntable turntable = race.turntableAt(race.track().wrap(along), across);
+            if (turntable != null) {
+                race.track().point(along, across, point);
+                turntable.speedAt(point, drift);
+                target.subtractLocal(drift.x * time / parts, 0f, drift.z * time / parts);
+            }
+        }
     }
 
     private void useAbility(Track track, KartInput input, float dt) {
@@ -210,8 +237,13 @@ public final class ComputerDriver {
         for (Projectile p : race.projectiles()) {
             float gap = track.ahead(kart.place.distance, p.place.distance);
             if (p.resting && sameRoad(track, p.place.distance) && gap > 0f && gap < 10f + 16f * skill
-                    && Math.abs(p.place.side - result) < 1.9f) {
-                result = p.place.side + (p.place.side > 0f ? -2.6f : 2.6f);
+                    && isInTheWay(p.place.side, result)) {
+                // Past it on the side where the kart is, but always on the road.
+                float away = kart.place.side >= p.place.side ? 1f : -1f;
+                if (Math.abs(p.place.side + away * 2.6f) > half * 0.85f) {
+                    away = -away;
+                }
+                result = p.place.side + away * 2.6f;
             }
         }
         for (Creature creature : race.creatures()) {
@@ -219,15 +251,16 @@ public final class ComputerDriver {
             // Drivers cut it close at a snapvine, which often misses.
             float room = creature instanceof Snapvine ? creature.dangerReach * (0.55f + 0.35f * skill)
                     : creature.dangerReach + 0.5f;
-            float apart = creature.danger.side - result;
+            float danger = creature.dangerSide(race, Math.max(0f, gap) / Math.max(8f, kart.speed()));
+            float apart = danger - result;
             if (creature.dangerReach > 0f && creature.isOut(race) && gap > -1f && gap < 12f + 18f * skill
                     && Math.abs(apart) < room && sameRoad(track, creature.danger.distance)) {
                 // Past it on the nearer side, but always on the road.
                 float away = apart > 0f ? -1f : 1f;
-                if (Math.abs(creature.danger.side + away * room) > half * 0.9f) {
+                if (Math.abs(danger + away * room) > half * 0.9f) {
                     away = -away;
                 }
-                result = creature.danger.side + away * room;
+                result = danger + away * room;
             }
         }
         for (Kart other : race.karts()) {
@@ -240,6 +273,11 @@ public final class ComputerDriver {
             }
         }
         return FastMath.clamp(result, -half * 0.85f, half * 0.85f);
+    }
+
+    /** @return whether something is where the driver wants to be, or on the way there */
+    private boolean isInTheWay(float place, float wanted) {
+        return Math.abs(place - wanted) < 1.9f || (place - wanted) * (place - kart.place.side) < 0f;
     }
 
     private boolean sameRoad(Track track, float distance) {
@@ -259,6 +297,79 @@ public final class ComputerDriver {
         float edge = track.definition().sideRoads.get(decidedRoad - 1).fromSide
                 * track.halfWidth(track.mainDistance(fork));
         return side + (edge - side) * FastMath.clamp((60f - gap) / 35f, 0f, 1f);
+    }
+
+    /** @return whether the kart is among turning teeth, where drivers have to look closely */
+    private boolean isOnGears(Track track, float distance) {
+        for (Turntable turntable : race.turntables()) {
+            if (turntable.teeth > 0 && Math.abs(track.ahead(distance, turntable.distance)) < turntable.radius + 8f
+                    && track.roadAt(track.wrap(distance)) == 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Takes the side of a carousel or gear that turns in the direction of the race.
+     *
+     * @param look how far ahead the driver aims
+     */
+    private float aimForTurntable(Track track, float side, float look) {
+        if (track.roadAt(kart.place.distance) != 0) {
+            return side;
+        }
+        boolean middle = false;
+        for (Turntable turntable : race.turntables()) {
+            float gap = track.ahead(kart.place.distance, turntable.distance);
+            if (turntable.teeth > 0) {
+                // The way from one gear to the next is in the middle, where they touch.
+                float reach = turntable.radius + 0.5f * Turntable.TOOTH;
+                float along = (look - gap) / reach;
+                if (Math.abs(along) <= 1f) {
+                    return turntable.direction(race) * 0.3f * turntable.radius * (1f - along * along);
+                }
+                if (along > -2f && along < 1.8f) {
+                    // On the way to the first gear or from the last one.
+                    middle = true;
+                }
+                continue;
+            }
+            if (gap > turntable.radius + 28f || gap < -0.35f * turntable.radius) {
+                continue;
+            }
+            float with = turntable.direction(race);
+            if (skill < 0.4f) {
+                // Beginners do not notice which way it turns.
+                with = kart.place.side >= 0f ? 1f : -1f;
+            }
+            return with * ((turntable.hub + turntable.radius) / 2f + 0.5f) + 2f * preference;
+        }
+        return middle ? FastMath.clamp(side, -2f, 2f) : side;
+    }
+
+    /** Keeps whoever avoids something away from the middle of carousels and the edges of gears. */
+    private float staySafeOnTurntable(Track track, float side, float look) {
+        if (track.roadAt(kart.place.distance) != 0) {
+            return side;
+        }
+        for (Turntable turntable : race.turntables()) {
+            float gap = track.ahead(kart.place.distance, turntable.distance);
+            if (turntable.teeth > 0) {
+                float reach = turntable.radius + 0.5f * Turntable.TOOTH;
+                float along = Math.min(1f, Math.abs(look - gap) / reach);
+                if (along < 1f) {
+                    float room = 0.6f * turntable.radius * (1f - along * along) + 0.5f;
+                    return FastMath.clamp(side, -room, room);
+                }
+            } else if (gap < turntable.radius + 15f && gap > -turntable.hub) {
+                float room = turntable.hub + 2f;
+                if (Math.abs(side) < room) {
+                    return kart.place.side < 0f ? -room : room;
+                }
+            }
+        }
+        return side;
     }
 
     /** Drives through a gong to spoil the way of those behind, or leaves it alone. */
