@@ -49,6 +49,7 @@ import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Geometry;
+import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.shape.Box;
 import com.jme3.shader.Shader.ShaderType;
 import java.util.ArrayList;
@@ -75,10 +76,17 @@ class TestFogOnTransparentObjects {
 
     private Geometry pane;
 
-    private static Material createMaterial(SimpleApplication app, String definition, float brightness, float alpha) {
+    private Material createMaterial(SimpleApplication app, String definition, float brightness, float alpha) {
         Material material = new Material(app.getAssetManager(), definition);
         ColorRGBA color = new ColorRGBA(brightness, brightness * 0.5f, brightness * 0.25f, alpha);
-        if (definition.contains("PBR")) {
+        if (definition.contains("Particle")) {
+            // Particles have their colors in the mesh.
+            float[] colors = new float[pane.getVertexCount() * 4];
+            for (int i = 0; i < colors.length; i++) {
+                colors[i] = color.toArray(null)[i % 4];
+            }
+            pane.getMesh().setBuffer(VertexBuffer.Type.Color, 4, colors);
+        } else if (definition.contains("PBR")) {
             material.setColor("BaseColor", color);
             material.setFloat("Metallic", 0f);
             material.setFloat("Roughness", 0.7f);
@@ -93,7 +101,10 @@ class TestFogOnTransparentObjects {
     }
 
     private void show(Material material, BlendMode mode) {
-        material.getAdditionalRenderState().setBlendMode(mode);
+        if (mode != BlendMode.AlphaAdditive || !material.getMaterialDef().getAssetName().contains("Particle")) {
+            // Particles have this mode without setting it.
+            material.getAdditionalRenderState().setBlendMode(mode);
+        }
         material.getAdditionalRenderState().setDepthWrite(mode == BlendMode.Off);
         pane.setMaterial(material);
         pane.setQueueBucket(mode == BlendMode.Off ? Bucket.Opaque : Bucket.Transparent);
@@ -130,21 +141,23 @@ class TestFogOnTransparentObjects {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"Unshaded", "Unshaded parallel", "Unshaded right half", "Lighting", "Lighting MultiPass", "PBR", "PBR MultiPass"})
+    @ValueSource(strings = {"Unshaded", "Unshaded parallel", "Unshaded right half", "Lighting", "Lighting MultiPass", "PBR", "PBR MultiPass",
+        "Particle"})
     void matchesOpaqueObjects(String variant) throws Exception {
         check(variant, false);
     }
 
     /** The same shaders in the language that is used without the Slang compiler. */
     @ParameterizedTest
-    @ValueSource(strings = {"Unshaded", "Lighting", "Lighting MultiPass", "PBR", "PBR MultiPass"})
+    @ValueSource(strings = {"Unshaded", "Lighting", "Lighting MultiPass", "PBR", "PBR MultiPass",
+        "Particle"})
     void matchesOpaqueObjectsInGlsl(String variant) throws Exception {
         check(variant, true);
     }
 
     private void check(String variant, boolean glsl) throws Exception {
         String definition = "Common/MatDefs/"
-                + (variant.startsWith("PBR") ? "Light/PBRLighting.j3md"
+                + (variant.startsWith("Particle") ? "Misc/Particle.j3md" : variant.startsWith("PBR") ? "Light/PBRLighting.j3md"
                         : variant.startsWith("Lighting") ? "Light/Lighting.j3md" : "Misc/Unshaded.j3md");
         String unshaded = "Common/MatDefs/Misc/Unshaded.j3md";
         // Further light passes always multiply with alpha, so other modes have no simple result.

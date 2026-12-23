@@ -4,6 +4,7 @@
  */
 import Common.ShaderLib.World;
 import Common.ShaderLib.VertexTransform;
+import Common.ShaderLib.FogGrid;
 
 #if defined(USE_TEXTURE) || defined(HAS_GLOWMAP)
 #define USE_TEXCOORD
@@ -98,8 +99,17 @@ float4 getColor(Varyings input, float2 pointCoord) {
 }
 
 [shader("fragment")]
-float4 fragmentMain(Varyings input, float2 pointCoord : SV_PointCoord) : SV_Target {
-    return getColor(input, pointCoord);
+float4 fragmentMain(Varyings input, float2 pointCoord : SV_PointCoord
+#ifdef FOG_GRID
+        , float4 pixel : SV_Position
+#endif
+        ) : SV_Target {
+    float4 color = getColor(input, pointCoord);
+#ifdef FOG_GRID
+    // Particles are soft and overlap a lot, so the faster way is good enough.
+    color = applyFogGrid(color, pixel.xyz, true, false);
+#endif
+    return color;
 }
 
 /**
