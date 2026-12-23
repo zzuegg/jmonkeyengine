@@ -32,10 +32,17 @@
 package org.jmonkeyengine.screenshottests.post;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.asset.AssetManager;
+import com.jme3.atmosphere.AerialPerspectiveFilter;
+import com.jme3.atmosphere.AerialPerspectiveTechnique;
 import com.jme3.atmosphere.Atmosphere;
+import com.jme3.atmosphere.CloudsFilter;
+import com.jme3.atmosphere.CloudsTechnique;
+import com.jme3.export.binary.BinaryExporter;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
@@ -110,6 +117,40 @@ public class TestAtmosphereShader {
             assertArrayEquals(before, afterCleanup, 1e-4f);
             assertArrayEquals(before, afterRestart, 1e-4f);
         });
+    }
+
+    @Test
+    public void testEffectsSurviveSaving() throws Exception {
+        run((renderManager, assetManager) -> save(assetManager));
+    }
+
+    private static void save(AssetManager assetManager) {
+        Atmosphere atmosphere = new Atmosphere(assetManager);
+        atmosphere.setSunDirection(new Vector3f(0f, 0.6f, 0.8f));
+        atmosphere.setUnitsPerKilometer(100f);
+        atmosphere.getParameters().setHaze(3f);
+
+        CloudsTechnique clouds = new CloudsTechnique(atmosphere);
+        clouds.getParameters().setCoverage(0.9f);
+        clouds.setResolutionScale(0.25f);
+        CloudsTechnique loaded = BinaryExporter.saveAndLoad(assetManager, clouds);
+        assertEquals(0.9f, loaded.getParameters().getCoverage());
+        assertEquals(0.25f, loaded.getResolutionScale());
+        CloudsFilter loadedFilter = BinaryExporter.saveAndLoad(assetManager,
+                new CloudsFilter(atmosphere, clouds.getParameters()));
+        assertEquals(0.9f, loadedFilter.getParameters().getCoverage());
+
+        AerialPerspectiveTechnique air = new AerialPerspectiveTechnique(atmosphere);
+        air.setMaxDistance(50f);
+        assertEquals(50f, BinaryExporter.saveAndLoad(assetManager, air).getMaxDistance());
+        AerialPerspectiveFilter filter = new AerialPerspectiveFilter(atmosphere);
+        filter.setMaxDistance(40f);
+        assertEquals(40f, BinaryExporter.saveAndLoad(assetManager, filter).getMaxDistance());
+
+        Atmosphere loadedAtmosphere = BinaryExporter.saveAndLoad(assetManager, atmosphere);
+        assertEquals(100f, loadedAtmosphere.getUnitsPerKilometer());
+        assertEquals(0.8f, loadedAtmosphere.getSunDirection(null).z, 1e-6f);
+        assertNotNull(loadedAtmosphere.getModel());
     }
 
     private static void run(Check check) throws Exception {
