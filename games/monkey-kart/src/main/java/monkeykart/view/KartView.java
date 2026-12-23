@@ -299,7 +299,7 @@ final class KartView {
         sparks.setParticlesPerSec(level > 0 && kart.grounded ? 130f : 0f);
         if (level > 0) {
             ColorRGBA color = DRIFT_COLORS[level - 1];
-            sparks.setStartColor(color.mult(3f));
+            sparks.setStartColor(Effects.brightest(color));
             sparks.setEndColor(new ColorRGBA(color.r, color.g, color.b, 0f));
             sparks.getParticleInfluencer().setInitialVelocity(
                     vars.vect4.set(kart.velocity).multLocal(0.72f).addLocal(0f, 3.4f, 0f));

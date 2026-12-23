@@ -32,6 +32,7 @@ public final class Race {
     private final List<ItemBox> boxes = new ArrayList<>();
     private final List<Mango> mangoes = new ArrayList<>();
     private final List<Gadget> gadgets = new ArrayList<>();
+    private final List<Creature> creatures = new ArrayList<>();
     private final List<RaceEvent> events = new ArrayList<>();
     private final Random random;
     private final Vector3f temp = new Vector3f();
@@ -73,6 +74,11 @@ public final class Race {
                 track.point(distance, side, mango.position);
                 mango.position.y = track.roadHeight(distance, side) + 0.6f + row.arc * 4f * t * (1f - t);
                 mangoes.add(mango);
+            }
+        }
+        for (TrackDefinition.Creatures group : track.definition().creatures) {
+            for (int i = 0; i < group.count; i++) {
+                creatures.add(Creature.create(group, i, track));
             }
         }
     }
@@ -120,6 +126,10 @@ public final class Race {
 
     public List<Mango> mangoes() {
         return Collections.unmodifiableList(mangoes);
+    }
+
+    public List<Creature> creatures() {
+        return Collections.unmodifiableList(creatures);
     }
 
     public List<Gadget> gadgets() {
@@ -192,6 +202,7 @@ public final class Race {
         stepMangoes();
         stepGadgets();
         stepProjectiles();
+        stepCreatures();
         rank();
     }
 
@@ -368,6 +379,33 @@ public final class Race {
         }
     }
 
+    /** Gives light to a kart that has just got past a danger with little room. */
+    void passClosely(Kart kart, Vector3f danger, float reach) {
+        float ex = kart.position.x - danger.x;
+        float ez = kart.position.z - danger.z;
+        boolean leaves = ex * kart.velocity.x + ez * kart.velocity.z > 0f;
+        if (leaves && ex * ex + ez * ez < reach * reach) {
+            rewardCloseCall(kart);
+        }
+    }
+
+    void rewardCloseCall(Kart kart) {
+        if (kart.closeCallTime <= 0f && kart.grounded && kart.controllable()
+                && kart.speed() > Kart.TOP_SPEED * 0.7f) {
+            kart.closeCallTime = 1.5f;
+            kart.light(this, 0.12f);
+            emit(RaceEvent.Type.CLOSE_CALL, kart, null, kart.position, 1f);
+        }
+    }
+
+    private void stepCreatures() {
+        for (Creature creature : creatures) {
+            if (creature.isOut(this)) {
+                creature.step(this, STEP);
+            }
+        }
+    }
+
     private void stepMangoes() {
         for (Mango mango : mangoes) {
             if (mango.away > 0f) {
@@ -453,7 +491,7 @@ public final class Race {
                 reach = 40f;
                 break;
             case HAT_TRICK:
-                reach = 45f;
+                reach = 36f;
                 break;
             case SNATCH:
                 reach = 20f;
@@ -512,6 +550,12 @@ public final class Race {
                         }
                         other.slowTime = Math.max(other.slowTime, 0.7f);
                         other.endAbility(this);
+                    }
+                }
+                for (Creature creature : creatures) {
+                    if (creature.isOut(this) && creature.position.distance(kart.position) < DRUM_REACH) {
+                        temp.set(creature.position).subtractLocal(kart.position).setY(0f);
+                        creature.knock(this, temp.normalizeLocal().multLocal(12f));
                     }
                 }
                 for (Projectile p : projectiles) {
@@ -744,6 +788,13 @@ public final class Race {
             if (p.position.y < ground) {
                 p.position.y = ground;
                 p.velocity.y = 0f;
+            }
+        }
+        for (Creature creature : creatures) {
+            if (creature.isOut(this) && creature.dangerReach > 0f && !(creature instanceof Toucan)
+                    && creature.position.distanceSquared(p.position) < 3f) {
+                creature.knock(this, p.velocity.mult(0.4f));
+                p.gone = true;
             }
         }
         if (p.age > 8f || p.bounces > 5) {
