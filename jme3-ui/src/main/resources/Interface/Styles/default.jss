@@ -711,3 +711,74 @@ dock-window { z-index: 5; border-radius: 8px;
     & window-content { padding: 0; }
     & window-title { padding: 2px 3px 2px 12px; font-size: 13px; }
 }
+
+/* ------------------------------------------------------------------ games */
+
+radial-menu { size: 340px; align-items: center; justify-content: center; z-index: 850;
+    grid-color: rgba(16, 18, 24, 0.82); selection-color: var(--accent);
+    & > .text { max-width: 120px; text-align: center; font: "Interface/Fonts/Inter/Inter-Medium.ttf"; }
+}
+radial-option { font-size: 24px; color: var(--text-dim);
+    &:selected { color: var(--on-accent); }
+}
+item-grid { gap: 5px; align-self: start; }
+item-slot {
+    size: 52px;
+    align-items: center;
+    justify-content: center;
+    font-size: 22px;
+    background: var(--surface-sunken);
+    border: 1px var(--line);
+    border-radius: var(--radius);
+    transition: border-color var(--quick) ease-out, background var(--quick) ease-out;
+    &:hover { border-color: #5a6274; }
+    &:drop { border-color: var(--accent); background: rgba(76, 141, 255, 0.2); }
+    &:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+    &:held > * { opacity: 0.3; }
+}
+key-field {
+    align-items: center;
+    justify-content: center;
+    min-width: 150px;
+    padding: 6px 10px;
+    white-space: nowrap;
+    background: var(--surface-sunken);
+    border: 1px var(--line);
+    border-radius: var(--radius);
+    cursor: pointer;
+    &:hover { border-color: #4a5060; }
+    &:empty { color: var(--text-dim); }
+    &:focus-visible, &:listening { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(76, 141, 255, 0.3); }
+    &:listening { color: var(--accent-hover); }
+}
+key-cap {
+    align-items: center;
+    align-self: center;
+    min-width: 24px;
+    padding: 2px 6px;
+    font-size: 12px;
+    white-space: nowrap;
+    font: "Interface/Fonts/Inter/Inter-Medium.ttf";
+    color: #14161b;
+    background: #e8eaf0;
+    border-radius: 5px;
+    box-shadow: 0 2px 0 #9aa0b0;
+}
+marker-arrow { color: var(--accent-hover); font-size: 18px; }
+subtitles { left: 15%; right: 15%; bottom: 7%; gap: 4px; align-items: center; }
+subtitle {
+    flex-direction: row;
+    gap: 8px;
+    padding: 5px 12px;
+    font-size: 18px;
+    background: rgba(8, 9, 12, 0.72);
+    border-radius: 6px;
+    & .speaker { color: var(--warning); font: "Interface/Fonts/Inter/Inter-Medium.ttf"; white-space: nowrap; flex-shrink: 0; }
+}
+minimap { size: 180px; border: 2px var(--line); border-radius: 50%; background: var(--surface-sunken); }
+screen-keyboard { gap: 6px; padding: 10px; align-self: center; background: var(--surface); border-radius: 10px;
+    & key-row { flex-direction: row; gap: 6px; justify-content: center; }
+    & button { min-width: 44px; height: 42px; padding: 0 6px; font-size: 16px; }
+    & button.wide { min-width: 70px; }
+    & button.space { flex: 1; }
+}
