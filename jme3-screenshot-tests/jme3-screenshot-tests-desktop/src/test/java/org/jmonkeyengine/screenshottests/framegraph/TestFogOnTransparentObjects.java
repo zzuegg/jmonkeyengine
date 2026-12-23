@@ -45,6 +45,7 @@ import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
 import com.jme3.post.technique.VolumetricLight;
 import com.jme3.renderer.Caps;
+import com.jme3.renderer.Limits;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
@@ -58,6 +59,7 @@ import java.util.function.Consumer;
 import org.jmonkeyengine.screenshottests.framegraph.HdrRenderer.Frame;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -272,5 +274,42 @@ class TestFogOnTransparentObjects {
             }
         }
         assertTrue(problems.length() == 0, problems.toString());
+    }
+
+    /** Without a free texture unit, objects stay visible, but have no fog in front of them. */
+    @Test
+    void leavesFogOutWithoutFreeTextureUnit() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        steps.add(app -> pane.removeFromParent());
+        for (int i = 1; i < FRAMES; i++) {
+            steps.add(app -> { });
+        }
+        steps.add(app -> {
+            app.getRootNode().attachChild(pane);
+            show(createMaterial(app, "Common/MatDefs/Misc/Unshaded.j3md", 1f, ALPHA), BlendMode.Alpha);
+            app.getRenderer().getLimits().put(Limits.FragmentTextureUnits, 0);
+        });
+        for (int i = 1; i < FRAMES; i++) {
+            steps.add(app -> { });
+        }
+        List<Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> createScene(app, false), steps);
+        Frame empty = frames.get(FRAMES - 1);
+        Frame frame = frames.get(2 * FRAMES - 1);
+        int count = 0;
+        double worst = 0;
+        for (int y = 0; y < HEIGHT; y++) {
+            for (int x = 0; x < WIDTH; x++) {
+                float behind = empty.get(x, y, 0);
+                float result = frame.get(x, y, 0);
+                if (Math.abs(result - behind) > 0.02f) {
+                    count++;
+                    worst = Math.max(worst, Math.abs(result - (ALPHA + (1f - ALPHA) * behind)));
+                }
+            }
+        }
+        String result = String.format("fog on object without free texture unit: at most %.4f, %d pixels%n",
+                worst, count);
+        System.out.print(result);
+        assertTrue(count > 6000 && worst < 0.01, result);
     }
 }

@@ -41,7 +41,6 @@ import com.jme3.material.TechniqueDef;
 import com.jme3.math.Matrix4f;
 import com.jme3.math.Vector4f;
 import com.jme3.renderer.Camera;
-import com.jme3.renderer.Limits;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.framegraph.technique.OpaqueScene;
 import com.jme3.scene.Geometry;
@@ -76,10 +75,8 @@ public final class FogGrid {
     /** The length of the array for {@value #DATA_PARAM}. FogGrid.glsllib describes it. */
     public static final int DATA_LENGTH = 5;
 
-    /**
-     * How many textures the lights can add to those of the materials: three light probes.
-     */
-    private static final int LIGHT_TEXTURES = 3;
+    /** The texture of the fog and those of ClusteredLights. */
+    private static final String[] CLUSTER_PARAMS = {GRID_PARAM, "ClusterLights", "ClusterIndices"};
 
     private final FrameTexture texture;
     private final Vector4f[] data;
@@ -139,16 +136,14 @@ public final class FogGrid {
      * has to {@link FramePass#read read} {@link #getTexture()}.
      * <p>
      * Objects stay as they are if their material doesn't support it, if it shows the scene
-     * behind it itself (see {@link OpaqueScene}), or if it could need more textures than
-     * the graphics card can use at once.
+     * behind it itself (see {@link OpaqueScene}), or if the graphics card can't use that
+     * many textures at once (see {@link TextureUnits}).
      *
      * @param context the context of the running pass (not null)
      * @param executor draws the objects (not null)
      */
     public void render(PassContext context, PassExecutor executor) {
         RenderManager manager = context.getRenderManager();
-        Integer limit = manager.getRenderer().getLimits().get(Limits.FragmentTextureUnits);
-        int maxTextures = limit == null ? 16 : limit;
         setView(context);
         textureOverride.setValue(context.getTexture(texture));
         manager.addForcedMatParam(textureOverride);
@@ -158,7 +153,7 @@ public final class FogGrid {
             if (previous != null && !previous.test(geometry)) {
                 return false;
             }
-            boolean enabled = isSupported(geometry, manager.getForcedMatParams(), maxTextures);
+            boolean enabled = isSupported(geometry, manager);
             textureOverride.setEnabled(enabled);
             dataOverride.setEnabled(enabled);
             if (enabled) {
@@ -185,41 +180,34 @@ public final class FogGrid {
         data[3].set(p.m23 + p.m33, -2f * p.m33, p.m22 + p.m32, -2f * p.m32);
     }
 
-    private static boolean isSupported(Geometry geometry, List<MatParamOverride> forced, int maxTextures) {
+    private static boolean isSupported(Geometry geometry, RenderManager manager) {
         Material material = geometry.getMaterial();
-        if (material.getMaterialDef().getMaterialParam(GRID_PARAM) == null) {
+        if (material.getMaterialDef().getMaterialParam(GRID_PARAM) == null || showsOpaqueScene(geometry)) {
             return false;
         }
-        int textures = LIGHT_TEXTURES;
-        for (MatParam param : material.getParams()) {
-            textures += param.getVarType().isTextureType() ? 1 : 0;
-            if (isOpaqueSceneParam(param)) {
-                return false;
+        // ClusteredLights decides after this whether its textures still fit. Without a place for
+        // them, the result would depend on the object that was drawn before.
+        SafeArrayList<MatParamOverride> forced = manager.getForcedMatParams();
+        for (int i = 0; i < forced.size(); i++) {
+            if (forced.get(i).getName().equals(CLUSTER_PARAMS[1])) {
+                return TextureUnits.fit(geometry, manager, CLUSTER_PARAMS);
             }
         }
+        return TextureUnits.fit(geometry, manager, GRID_PARAM);
+    }
+
+    /** Tests whether the shader mixes the object with the scene behind it, which has its own fog. */
+    private static boolean showsOpaqueScene(Geometry geometry) {
+        MatParam param = geometry.getMaterial().getParam(OpaqueScene.USE_PARAM);
+        boolean result = param != null && Boolean.TRUE.equals(param.getValue());
         SafeArrayList<MatParamOverride> overrides = geometry.getWorldMatParamOverrides();
         for (int i = 0; i < overrides.size(); i++) {
             MatParamOverride override = overrides.get(i);
-            textures += countTexture(material, override);
-            if (override.isEnabled() && isOpaqueSceneParam(override)) {
-                return false;
+            if (override.isEnabled() && override.getName().equals(OpaqueScene.USE_PARAM)) {
+                result = Boolean.TRUE.equals(override.getValue());
             }
         }
-        // Some of them are only enabled later for this object, so count them all.
-        for (int i = 0; i < forced.size(); i++) {
-            textures += countTexture(material, forced.get(i));
-        }
-        return textures <= maxTextures;
-    }
-
-    private static boolean isOpaqueSceneParam(MatParam param) {
-        return param.getName().equals(OpaqueScene.USE_PARAM) && Boolean.TRUE.equals(param.getValue());
-    }
-
-    /** Returns 1 for a texture that the material doesn't have itself. */
-    private static int countTexture(Material material, MatParamOverride override) {
-        return override.getVarType().isTextureType() && material.getParam(override.getName()) == null
-                && material.getMaterialDef().getMaterialParam(override.getName()) != null ? 1 : 0;
+        return result;
     }
 
     private RenderState getRenderState(Material material) {
