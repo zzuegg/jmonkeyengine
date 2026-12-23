@@ -625,7 +625,8 @@ public class GlRendererStateInvalidationTest {
                             GL.GL_BACK, GL.GL_KEEP, GL.GL_KEEP, GL.GL_KEEP),
                     () -> assertFalse(enabled(GL.GL_POLYGON_OFFSET_FILL), "polygon offset"),
                     () -> assertState("glPolygonOffset", 0f, 0f),
-                    () -> assertState("glLineWidth", 1f));
+                    () -> assertState("glLineWidth", 1f),
+                    () -> assertState("glPixelStorei", GL.GL_UNPACK_ALIGNMENT, 1));
             if (surface.desktop) {
                 assertState("glPolygonMode", GL.GL_FRONT_AND_BACK, GL2.GL_FILL);
             } else {
@@ -674,6 +675,7 @@ public class GlRendererStateInvalidationTest {
             gl.glEnable(GL.GL_POLYGON_OFFSET_FILL);
             gl.glPolygonOffset(8f, 9f);
             gl.glLineWidth(3f);
+            gl.glPixelStorei(GL.GL_UNPACK_ALIGNMENT, 4);
             if (surface.desktop) {
                 ((GL2) gl).glPolygonMode(GL.GL_FRONT_AND_BACK, GL2.GL_LINE);
             }

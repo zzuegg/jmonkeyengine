@@ -1070,6 +1070,9 @@ public final class GLRenderer implements Renderer {
             gl2.glPolygonMode(GL.GL_FRONT_AND_BACK, GL2.GL_FILL);
         }
 
+        // A new OpenGL context, as after a pause on Android, starts with another alignment.
+        gl.glPixelStorei(GL.GL_UNPACK_ALIGNMENT, 1);
+
         // Establish native binding defaults without trusting the old cache.
         gl.glActiveTexture(GL.GL_TEXTURE0);
         if (caps.contains(Caps.FrameBuffer)) {
