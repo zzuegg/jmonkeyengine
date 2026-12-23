@@ -1596,7 +1596,13 @@ public class Image extends NativeObject implements Savable /*, Cloneable*/ {
      *
      */
     public void setColorSpace(ColorSpace colorSpace) {
+        // The renderer chooses the format of the texture by the color space.
+        boolean isUploadOutdated = this.colorSpace != colorSpace && id != INVALID_ID
+                && data != null && !data.isEmpty() && !data.contains(null);
         this.colorSpace = colorSpace;
+        if (isUploadOutdated) {
+            setUpdateNeeded();
+        }
     }
 
     /**
