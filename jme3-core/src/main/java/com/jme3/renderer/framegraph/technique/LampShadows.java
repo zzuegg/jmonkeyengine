@@ -45,7 +45,6 @@ import com.jme3.light.PointLight;
 import com.jme3.light.SpotLight;
 import com.jme3.material.Material;
 import com.jme3.math.FastMath;
-import com.jme3.math.Matrix4f;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
@@ -102,8 +101,14 @@ import java.util.function.Predicate;
  * more has changed than {@link #setFacesPerFrame(int)} allows, less important maps are
  * rendered some frames later.
  * <p>
+ * Besides these maps of whole lamps, the parts that the screen shows get finer maps, as fine
+ * as its pixels need if there is enough space. So the shadow of a large lamp stays sharp close
+ * to the camera. See {@link #setTiled(boolean)}.
+ * <p>
  * Things to know:
  * <ul>
+ * <li>Finer parts appear about half a second after a lamp has come into view or has stopped
+ * moving. Lamps that move all the time do not have them.</li>
  * <li>It needs {@link DeferredLighting} or {@link ForwardPlusLighting}. Lights that
  * {@link ClusteredLights} passes on as usual have no shadows on objects that are drawn
  * forward. These are lights that belong to only some of the objects, and all lights of
@@ -247,8 +252,9 @@ public class LampShadows extends RenderTechnique {
     }
 
     /**
-     * Sets the highest resolution of a lamp. A point light has 6 faces of this size, a
-     * narrow spot light has one.
+     * Sets the highest resolution of the whole maps of a lamp. A point light has 6 faces of
+     * this size, a narrow spot light has one. Finer parts can have a higher resolution, see
+     * {@link #setTiled(boolean)}.
      *
      * @param maxFaceSize the width and height, a power of two from 128 to 4096 (default=1024)
      */
@@ -266,7 +272,7 @@ public class LampShadows extends RenderTechnique {
     /**
      * Limits how many faces are rendered again in a frame. With more changes than that, the
      * shadows of less important lamps move at a lower rate. Lamps that come into view for the
-     * first time do not wait.
+     * first time do not wait. Up to 10 finer parts can be rendered for each of these faces.
      *
      * @param facesPerFrame at least 1 (default=32)
      */
@@ -339,6 +345,9 @@ public class LampShadows extends RenderTechnique {
      * the camera then, above all those of large lamps. Lamps that move use only the coarse
      * maps. It needs a renderer with a {@link com.jme3.renderer.PixelReader}, and is ignored
      * otherwise.
+     * <p>
+     * It takes some more time per pixel. With many small lamps that are seen from far away,
+     * whole maps look as good.
      *
      * @param tiled true for finer parts (default=true)
      */
@@ -561,8 +570,8 @@ public class LampShadows extends RenderTechnique {
 
     private float getWantedSize(LampShadowMap m, double scale) {
         int smallest = mapSize / TileAllocator.UNITS * 2;
-        return FastMath.clamp((float) (m.wantedSize * scale), smallest * 0.25f,
-                LampShadowMap.getInnerSize(Math.min(isTiled(m) ? Math.min(maxFaceSize, TILED_FACE) : maxFaceSize, mapSize / 4)));
+        int largest = Math.min(isTiled(m) ? Math.min(maxFaceSize, TILED_FACE) : maxFaceSize, mapSize / 4);
+        return FastMath.clamp((float) (m.wantedSize * scale), smallest * 0.25f, LampShadowMap.getInnerSize(largest));
     }
 
     private double getArea(double scale) {
@@ -1087,11 +1096,8 @@ public class LampShadows extends RenderTechnique {
         builder.addPass("Visible points").write(visible).fullscreen(pointMaterial)
                 .texture("Depth", builder.get(FrameKeys.SCENE_DEPTH))
                 .prepare(context -> {
-                    Camera camera = context.getCamera();
-                    Matrix4f clipToWorld = camera.getProjectionMatrix().invert();
-                    pointMaterial.setMatrix4("ClipToView", clipToWorld);
                     pointMaterial.setParam("ViewToWorld", VarType.Matrix3,
-                            camera.getViewMatrix().toRotationMatrix().transposeLocal());
+                            context.getCamera().getViewMatrix().toRotationMatrix().transposeLocal());
                     // Other places in each frame, so that nothing is missed for long.
                     int index = (int) (context.getFrame() % 64);
                     pointMaterial.setVector2("Offset", new Vector2f((index * 0.7548777f) % 1f,

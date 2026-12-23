@@ -100,6 +100,7 @@ class TestLampShadows {
     private float middle;
     /** Whether to wait until the visible parts of the maps are finer. */
     private boolean tiled;
+    private boolean reversedDepth;
 
     private Geometry add(SimpleApplication app, Mesh mesh, ColorRGBA color, float x, float y, float z) {
         Material material = new Material(app.getAssetManager(), matDef);
@@ -260,6 +261,7 @@ class TestLampShadows {
             shadows.setLampRadius(0f);
             // For edges that are as sharp as those of the rays.
             shadows.setDetail(tiled ? 4f : 1f);
+            graph.setReversedDepth(reversedDepth);
             addRoom(app);
             if (change != null) {
                 shadows.setFacesPerFrame(1);
@@ -369,6 +371,8 @@ class TestLampShadows {
                     new SpotLight(POSITION, down, 30f, color, 0.6f, 0.7f), POSITION);
         }
         comparePlaces("tiles-deferred", new DeferredLighting(), true, new PointLight(POSITION, color, 30f), POSITION);
+        reversedDepth = true;
+        comparePlaces("tiles-reversed", new DeferredLighting(), true, new PointLight(POSITION, color, 30f), POSITION);
     }
 
     private static final Vector3f POSITION = new Vector3f(0.1f, 0.2f, -0.1f);
@@ -822,7 +826,8 @@ class TestLampShadows {
     void shadowsMoveSteadilyWithObjects() throws Exception {
         for (boolean close : new boolean[]{false, true}) {
             middle = close ? 1.25f : 0f;
-            double[] result = measureMotion("moving-object" + (close ? "-close" : ""), 0, 120, close ? 1f : 3f, frame -> {
+            String name = "moving-object" + (close ? "-close" : "");
+            double[] result = measureMotion(name, 0, 120, close ? 1f : 3f, frame -> {
                 if (close) {
                     look(middle, 1f, 0.8f, middle, 0f, 0f);
                 } else {
