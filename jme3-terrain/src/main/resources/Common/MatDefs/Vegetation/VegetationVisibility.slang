@@ -65,7 +65,9 @@ GBufferOutput fragmentMain(float4 pixel : SV_Position) {
     result.setDiffuseAndSpecular(surface.getDiffuseColor(), surface.getSpecularColor() * 0.4);
 #endif
 #ifdef TRANSLUCENCY
-    result.setLeaf(m_Translucency.rgb);
+    if (all(result.emission == 0)) {
+        result.setLeaf(m_Translucency.rgb);
+    }
 #endif
 #ifdef EXCLUDED_DECAL_LAYERS
     result.excludedDecalLayers = m_ExcludedDecalLayers;
