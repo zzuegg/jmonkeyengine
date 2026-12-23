@@ -37,6 +37,7 @@ import com.jme3.input.MouseInput;
 import com.jme3.lwjgl3.utils.APIUtil;
 import com.jme3.renderer.Caps;
 import com.jme3.renderer.Renderer;
+import com.jme3.renderer.Limits;
 import com.jme3.renderer.RendererException;
 import com.jme3.renderer.lwjgl.LwjglGL;
 import com.jme3.renderer.lwjgl.LwjglGLES;
@@ -44,6 +45,8 @@ import com.jme3.renderer.lwjgl.LwjglGLExt;
 import com.jme3.renderer.lwjgl.LwjglGLFboEXT;
 import com.jme3.renderer.lwjgl.LwjglGLFboGL3;
 import com.jme3.renderer.opengl.*;
+import com.jme3.renderer.vulkan.VulkanRenderer;
+import com.jme3.renderer.vulkan.VulkanSurface;
 import com.jme3.system.AppSettings;
 import com.jme3.system.JmeContext;
 import com.jme3.system.SystemListener;
@@ -155,7 +158,30 @@ public abstract class LwjglContext implements JmeContext {
 
     protected abstract String getCurrentVideoDriver();
     
+    /**
+     * Tests whether the Vulkan renderer is used, so that there is no OpenGL
+     * context. The settings only decide this until the renderer is created.
+     *
+     * @return true for Vulkan, false for OpenGL
+     */
+    protected boolean isVulkan() {
+        return renderer != null ? renderer instanceof VulkanRenderer
+                : AppSettings.LWJGL_VULKAN.equals(settings.getRenderer());
+    }
+
+    /**
+     * Creates what connects the Vulkan renderer to the window.
+     *
+     * @return a new instance
+     */
+    protected VulkanSurface createVulkanSurface() {
+        throw new UnsupportedOperationException("Vulkan is not supported by " + getClass().getName());
+    }
+
     protected int determineMaxSamples() {
+        if (isVulkan()) {
+            return renderer.getLimits().getOrDefault(Limits.FrameBufferSamples, 1);
+        }
         final GLCapabilities capabilities = org.lwjgl.opengl.GL.getCapabilities();
         if (capabilities.GL_ARB_framebuffer_object) {
             return glGetInteger(ARBFramebufferObject.GL_MAX_SAMPLES);
@@ -208,7 +234,11 @@ public abstract class LwjglContext implements JmeContext {
 
         final String renderer = settings.getRenderer();
 
-        if (first) {
+        if (first && isVulkan()) {
+            VulkanRenderer vulkan = new VulkanRenderer(createVulkanSurface());
+            vulkan.setDebugEnabled(settings.isGraphicsDebug());
+            this.renderer = vulkan;
+        } else if (first) {
             GL gl;
             GLExt glext;
             GLFbo glfbo;
@@ -310,6 +340,9 @@ public abstract class LwjglContext implements JmeContext {
     }
 
     protected boolean isDefaultFramebufferSrgb() {
+        if (isVulkan()) {
+            return false;
+        }
         if (this.renderer.getCaps().contains(Caps.OpenGL30)) {
             int[] value = new int[1];
             GL30.glGetFramebufferAttachmentParameteriv(GL30.GL_FRAMEBUFFER, GL11.GL_BACK_LEFT,

@@ -31,7 +31,8 @@
  */
 /**
  * Optional animation blending: blend spaces, layers, additive animation and
- * state machines, with root motion and events. See
+ * state machines, with root motion and events, and inverse kinematics for feet,
+ * hands, heads and tails, and springs for loose parts. See
  * {@link com.jme3.anim.graph.AnimationGraphControl}.
  */
 package com.jme3.anim.graph;

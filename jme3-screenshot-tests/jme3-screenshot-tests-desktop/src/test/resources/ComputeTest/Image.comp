@@ -1,0 +1,15 @@
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(std430) readonly buffer Colors {
+    vec4 colors[8];
+};
+
+layout(rgba8) writeonly uniform image2D m_Result;
+uniform int m_Rings;
+
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    // Stripes that rise to the upper right, or rings around the lower left corner.
+    float position = m_Rings != 0 ? length(vec2(pixel)) : float(pixel.x + pixel.y);
+    imageStore(m_Result, pixel, colors[int(position / 16.0) % 8]);
+}

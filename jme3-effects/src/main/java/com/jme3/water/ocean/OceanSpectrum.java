@@ -65,7 +65,7 @@ public class OceanSpectrum implements Savable, Cloneable {
     private float swell = 0.3f;
     private float amplitude = 1f;
     private float choppiness = 1f;
-    private float shortestWave = 0.05f;
+    private float shortestWave = 0.1f;
     private int revision;
 
     /**
@@ -224,7 +224,7 @@ public class OceanSpectrum implements Savable, Cloneable {
      * Sets the wavelength below which waves fade out. Larger values give a
      * smoother surface.
      *
-     * @param shortestWave the wavelength (in m, &gt;0, default=0.05)
+     * @param shortestWave the wavelength (in m, &gt;0, default=0.1)
      */
     public void setShortestWave(float shortestWave) {
         this.shortestWave = requirePositive(shortestWave, "shortestWave");
@@ -379,7 +379,7 @@ public class OceanSpectrum implements Savable, Cloneable {
         oc.write(swell, "swell", 0.3f);
         oc.write(amplitude, "amplitude", 1f);
         oc.write(choppiness, "choppiness", 1f);
-        oc.write(shortestWave, "shortestWave", 0.05f);
+        oc.write(shortestWave, "shortestWave", 0.1f);
     }
 
     @Override
@@ -392,7 +392,7 @@ public class OceanSpectrum implements Savable, Cloneable {
         swell = ic.readFloat("swell", 0.3f);
         amplitude = ic.readFloat("amplitude", 1f);
         choppiness = ic.readFloat("choppiness", 1f);
-        shortestWave = ic.readFloat("shortestWave", 0.05f);
+        shortestWave = ic.readFloat("shortestWave", 0.1f);
         revision++;
     }
 }

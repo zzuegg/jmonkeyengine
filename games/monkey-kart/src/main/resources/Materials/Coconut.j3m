@@ -1,0 +1,8 @@
+Material Coconut : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 0.21 0.11 0.045 1.0
+        Metallic : 0
+        Roughness : .85
+        UseVertexColor : true
+    }
+}

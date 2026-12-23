@@ -52,6 +52,7 @@ public interface GL4 extends GL3 {
      */
     public static final int GL_SHADER_STORAGE_BARRIER_BIT = 0x00002000;
     public static final int GL_TEXTURE_FETCH_BARRIER_BIT = 0x00000008;
+    public static final int GL_ALL_BARRIER_BITS = 0xFFFFFFFF;
 
     /**
      * Accepted by the {@code condition} parameter of FenceSync.

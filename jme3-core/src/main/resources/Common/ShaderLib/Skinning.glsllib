@@ -1,4 +1,94 @@
-#ifdef NUM_BONES
+#if defined(JOINT_PALETTE) || defined(JOINT_PALETTE_MAP)
+
+// Instanced skinning. The joint matrices of all characters are in one palette,
+// and each instance says where its own matrices start.
+// A matrix is stored as its three upper rows, since the last one is always 0,0,0,1.
+
+// The materials call Skinning_Compute() when NUM_BONES is defined.
+#ifndef NUM_BONES
+    #define NUM_BONES 1
+#endif
+
+attribute vec4 inHWBoneWeight;
+attribute vec4 inHWBoneIndex;
+// x = first joint of the current pose, y = first joint of the previous pose
+attribute vec4 inInstanceSkin;
+
+#ifdef JOINT_PALETTE
+    layout(std430) readonly buffer m_JointPalette {
+        vec4 jointPaletteRows[];
+    };
+    #define JOINT_ROW(i) jointPaletteRows[i]
+#else
+    uniform highp sampler2D m_JointPaletteMap;
+    // Keep in sync with JointPalette.TEXTURE_WIDTH.
+    #define JOINT_ROW(i) texelFetch(m_JointPaletteMap, ivec2((i) % 1536, (i) / 1536), 0)
+#endif
+
+void Skinning_BlendRows(float firstJoint, out vec4 row0, out vec4 row1, out vec4 row2){
+    ivec4 rows = (ivec4(inHWBoneIndex) + int(firstJoint)) * 3;
+    row0 = JOINT_ROW(rows.x) * inHWBoneWeight.x;
+    row1 = JOINT_ROW(rows.x + 1) * inHWBoneWeight.x;
+    row2 = JOINT_ROW(rows.x + 2) * inHWBoneWeight.x;
+    // Many vertices follow one or two joints only.
+    if (inHWBoneWeight.y != 0.0) {
+        row0 += JOINT_ROW(rows.y) * inHWBoneWeight.y;
+        row1 += JOINT_ROW(rows.y + 1) * inHWBoneWeight.y;
+        row2 += JOINT_ROW(rows.y + 2) * inHWBoneWeight.y;
+    }
+    if (inHWBoneWeight.z != 0.0) {
+        row0 += JOINT_ROW(rows.z) * inHWBoneWeight.z;
+        row1 += JOINT_ROW(rows.z + 1) * inHWBoneWeight.z;
+        row2 += JOINT_ROW(rows.z + 2) * inHWBoneWeight.z;
+    }
+    if (inHWBoneWeight.w != 0.0) {
+        row0 += JOINT_ROW(rows.w) * inHWBoneWeight.w;
+        row1 += JOINT_ROW(rows.w + 1) * inHWBoneWeight.w;
+        row2 += JOINT_ROW(rows.w + 2) * inHWBoneWeight.w;
+    }
+}
+
+vec3 Skinning_Rotate(vec4 row0, vec4 row1, vec4 row2, vec3 v){
+    return vec3(dot(row0.xyz, v), dot(row1.xyz, v), dot(row2.xyz, v));
+}
+
+void Skinning_Compute(inout vec4 position){
+    if (inHWBoneWeight.x != 0.0) {
+        vec4 row0, row1, row2;
+        Skinning_BlendRows(inInstanceSkin.x, row0, row1, row2);
+        position.xyz = vec3(dot(row0, position), dot(row1, position), dot(row2, position));
+    }
+}
+
+void Skinning_Compute(inout vec4 position, inout vec3 normal){
+    if (inHWBoneWeight.x != 0.0) {
+        vec4 row0, row1, row2;
+        Skinning_BlendRows(inInstanceSkin.x, row0, row1, row2);
+        position.xyz = vec3(dot(row0, position), dot(row1, position), dot(row2, position));
+        normal = Skinning_Rotate(row0, row1, row2, normal);
+    }
+}
+
+void Skinning_Compute(inout vec4 position, inout vec3 normal, inout vec3 tangent){
+    if (inHWBoneWeight.x != 0.0) {
+        vec4 row0, row1, row2;
+        Skinning_BlendRows(inInstanceSkin.x, row0, row1, row2);
+        position.xyz = vec3(dot(row0, position), dot(row1, position), dot(row2, position));
+        normal = Skinning_Rotate(row0, row1, row2, normal);
+        tangent = Skinning_Rotate(row0, row1, row2, tangent);
+    }
+}
+
+// Applies the pose of the previous frame, for motion vectors.
+void Skinning_ComputePrevious(inout vec4 position){
+    if (inHWBoneWeight.x != 0.0) {
+        vec4 row0, row1, row2;
+        Skinning_BlendRows(inInstanceSkin.y, row0, row1, row2);
+        position.xyz = vec3(dot(row0, position), dot(row1, position), dot(row2, position));
+    }
+}
+
+#elif defined(NUM_BONES)
 
 #if NUM_BONES < 1 || NUM_BONES > 255
 #error NUM_BONES must be between 1 and 255.
