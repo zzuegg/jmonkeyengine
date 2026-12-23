@@ -551,8 +551,7 @@ public class GltfLoader implements AssetLoader {
                     geom.setMaterial(material);
 
                 } else {
-                    useNormalsFlag = false;
-                    Material material = readMaterial(materialIndex, useVertexColors);
+                    Material material = readMaterial(geom, materialIndex, useVertexColors);
                     geom.setMaterial(material);
                     BlendMode blendMode = material.getAdditionalRenderState().getBlendMode();
                     if (blendMode == BlendMode.Alpha || blendMode == BlendMode.AlphaAdditive) {
@@ -560,12 +559,8 @@ public class GltfLoader implements AssetLoader {
                         // transparent bucket.
                         geom.setQueueBucket(RenderQueue.Bucket.Transparent);
                     }
-                    if (useNormalsFlag && mesh.getBuffer(VertexBuffer.Type.Tangent) == null) {
-                        // No tangent buffer, but there is a normal map, we have to generate them using
-                        // MikktSpace
-                        MikktspaceTangentGenerator.generate(geom);
-                    }
                 }
+                customContentManager.readMaterialVariants(meshObject, geom, useVertexColors);
 
                 geom.setName(name + "_" + index);
 
@@ -669,6 +664,14 @@ public class GltfLoader implements AssetLoader {
         R data = populator.populate(bufferViewIndex, componentType, type, count, byteOffset, normalized);
         data = customContentManager.readExtensionAndExtras("accessor", accessor, data);
         return data;
+    }
+
+    Vector3f[] readVectors(int accessorIndex) throws IOException {
+        return readAccessorData(accessorIndex, vector3fArrayPopulator);
+    }
+
+    Quaternion[] readRotations(int accessorIndex) throws IOException {
+        return readAccessorData(accessorIndex, quaternionArrayPopulator);
     }
 
     public Object readBuffer(Integer bufferViewIndex, int byteOffset, int count, Object store,
@@ -918,6 +921,27 @@ public class GltfLoader implements AssetLoader {
             throw new AssetLoadException("Buffer " + bufferIndex + " has no uri");
         }
         return data;
+    }
+
+    /**
+     * Reads a material for a geometry, and generates tangents for the geometry if the material needs them.
+     */
+    Material readMaterial(Geometry geom, int materialIndex, boolean usesVertexColors) throws IOException {
+        useNormalsFlag = false;
+        Material material = readMaterial(materialIndex, usesVertexColors);
+        if (useNormalsFlag && geom.getMesh().getBuffer(VertexBuffer.Type.Tangent) == null) {
+            // No tangent buffer, but there is a normal map, we have to generate them using
+            // MikktSpace
+            MikktspaceTangentGenerator.generate(geom);
+        }
+        return material;
+    }
+
+    /**
+     * Requests tangents for the mesh whose material is being read.
+     */
+    void requireTangents() {
+        useNormalsFlag = true;
     }
 
     public Material readMaterial(int materialIndex, boolean usesVertexColors) throws IOException {

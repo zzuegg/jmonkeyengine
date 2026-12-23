@@ -66,6 +66,7 @@ public class PBRLightingMaterialFactory implements GltfMaterialFactory {
 
 		} else {
 			setMetallicRoughnessParams(material, gltfMaterialData);
+			PBRMaterialExtensionLoader.applyTo(material, gltfMaterialData);
 		}
 
 		return material;

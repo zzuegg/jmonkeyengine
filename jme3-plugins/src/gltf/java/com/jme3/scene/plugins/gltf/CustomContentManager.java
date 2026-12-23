@@ -47,6 +47,7 @@ import com.jme3.asset.AssetLoadException;
 import com.jme3.plugins.json.JsonArray;
 import com.jme3.plugins.json.JsonElement;
 import com.jme3.plugins.json.JsonObject;
+import com.jme3.scene.Geometry;
 
 /**
  * Created by Nehon on 20/08/2017.
@@ -78,6 +79,13 @@ public class CustomContentManager {
         defaultExtensionLoaders.put("EXT_meshopt_compression", MeshoptCompressionExtensionLoader.class);
         defaultExtensionLoaders.put("KHR_meshopt_compression", MeshoptCompressionExtensionLoader.class);
         defaultExtensionLoaders.put("KHR_mesh_quantization", MeshQuantizationExtensionLoader.class);
+        defaultExtensionLoaders.put("EXT_mesh_gpu_instancing", MeshGpuInstancingExtensionLoader.class);
+        defaultExtensionLoaders.put("KHR_node_visibility", NodeVisibilityExtensionLoader.class);
+        defaultExtensionLoaders.put(MaterialVariantsExtensionLoader.EXTENSION_NAME,
+                MaterialVariantsExtensionLoader.class);
+        for (String name : PBRMaterialExtensionLoader.getExtensionNames()) {
+            defaultExtensionLoaders.put(name, PBRMaterialExtensionLoader.class);
+        }
     }
     
     /**
@@ -256,6 +264,33 @@ public class CustomContentManager {
     }
 
     /**
+     * Reads the material variants of a mesh primitive, if it has any.
+     *
+     * @param primitive
+     *            The mesh primitive
+     * @param geometry
+     *            The geometry of the primitive, which already has its default material
+     * @param useVertexColors
+     *            Whether the materials should use vertex colors
+     * @throws IOException
+     *             If a material can't be read
+     */
+    void readMaterialVariants(JsonObject primitive, Geometry geometry, boolean useVertexColors)
+            throws IOException {
+        JsonObject extensions = primitive.getAsJsonObject("extensions");
+        JsonObject extension = extensions == null ? null
+                : extensions.getAsJsonObject(MaterialVariantsExtensionLoader.EXTENSION_NAME);
+        if (extension == null) {
+            return;
+        }
+        ExtensionLoader loader = findExtensionLoader(MaterialVariantsExtensionLoader.EXTENSION_NAME);
+        if (loader instanceof MaterialVariantsExtensionLoader) {
+            ((MaterialVariantsExtensionLoader) loader).readVariants(gltfLoader, primitive, extension, geometry,
+                    useVertexColors);
+        }
+    }
+
+    /**
      * Returns the <code>ExtensionLoader</code> for the given glTF extension name.
      * 
      * The extension name is a name like <code>KHR_texture_transform</code>. This method will first try to
@@ -284,6 +319,9 @@ public class CustomContentManager {
             Class<? extends ExtensionLoader> clz = defaultExtensionLoaders.get(extensionName);
             if (clz != null) {
                 loader = clz.getDeclaredConstructor().newInstance();
+                if (loader instanceof PBRMaterialExtensionLoader) {
+                    ((PBRMaterialExtensionLoader) loader).setExtensionName(extensionName);
+                }
                 loadedExtensionLoaders.put(extensionName, loader);
             }
         } catch (InstantiationException | IllegalAccessException | IllegalArgumentException
