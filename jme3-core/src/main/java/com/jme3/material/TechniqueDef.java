@@ -55,6 +55,12 @@ public class TechniqueDef implements Savable, Cloneable {
     public static final int SAVABLE_VERSION = 1;
 
     /**
+     * The stages that are saved under names derived from their file extension.
+     */
+    private static final EnumSet<ShaderType> ADDED_STAGES
+            = EnumSet.range(ShaderType.Compute, ShaderType.Callable);
+
+    /**
      * The default technique name.
      *
      * The technique with this name is selected if no specific technique is
@@ -544,10 +550,9 @@ public class TechniqueDef implements Savable, Cloneable {
             requiredCaps.add(cap);
             weight = Math.max(weight, cap.ordinal());
 
-            if (shaderType.equals(Shader.ShaderType.Geometry)) {
-                requiredCaps.add(Caps.GeometryShader);
-            } else if (shaderType.equals(Shader.ShaderType.TessellationControl)) {
-                requiredCaps.add(Caps.TesselationShader);
+            Caps stageCap = Caps.forShaderType(shaderType);
+            if (stageCap != null) {
+                requiredCaps.add(stageCap);
             }
         }
     }
@@ -665,6 +670,11 @@ public class TechniqueDef implements Savable, Cloneable {
         oc.write(shaderLanguages.get(Shader.ShaderType.TessellationControl), "tsctrlLanguage", null);
         oc.write(shaderLanguages.get(Shader.ShaderType.TessellationEvaluation), "tsevalLanguage", null);
 
+        for (ShaderType type : ADDED_STAGES) {
+            oc.write(shaderNames.get(type), type.getExtension() + "Name", null);
+            oc.write(shaderLanguages.get(type), type.getExtension() + "Language", null);
+        }
+
         oc.write(shaderPrologue, "shaderPrologue", null);
         oc.write(lightMode, "lightMode", LightMode.Disable);
         oc.write(shadowMode, "shadowMode", ShadowMode.Disable);
@@ -707,6 +717,14 @@ public class TechniqueDef implements Savable, Cloneable {
             shaderLanguages.put(Shader.ShaderType.Geometry,ic.readString("geomLanguage", null));
             shaderLanguages.put(Shader.ShaderType.TessellationControl,ic.readString("tsctrlLanguage", null));
             shaderLanguages.put(Shader.ShaderType.TessellationEvaluation,ic.readString("tsevalLanguage", null));
+        }
+
+        for (ShaderType type : ADDED_STAGES) {
+            String shaderName = ic.readString(type.getExtension() + "Name", null);
+            if (shaderName != null) {
+                shaderNames.put(type, shaderName);
+                shaderLanguages.put(type, ic.readString(type.getExtension() + "Language", null));
+            }
         }
 
         usesNodes = ic.readBoolean("usesNodes", false);

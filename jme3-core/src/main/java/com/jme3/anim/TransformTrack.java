@@ -32,11 +32,13 @@
 package com.jme3.anim;
 
 import com.jme3.anim.interpolator.FrameInterpolator;
+import com.jme3.anim.interpolator.KeyframeInterpolation;
 import com.jme3.anim.util.HasLocalTransform;
 import com.jme3.animation.CompactQuaternionArray;
 import com.jme3.animation.CompactVector3Array;
 import com.jme3.export.*;
 import com.jme3.math.*;
+import com.jme3.util.TempVars;
 import com.jme3.util.clone.Cloner;
 
 import java.io.IOException;
@@ -64,6 +66,20 @@ public class TransformTrack implements AnimTrack<Transform> {
     private CompactQuaternionArray rotations;
     private CompactVector3Array scales;
     private float[] times;
+
+    /**
+     * How to get the values between keyframes. The tangents are only used for
+     * cubic splines, and are null otherwise.
+     */
+    private KeyframeInterpolation translationInterpolation = KeyframeInterpolation.Linear;
+    private KeyframeInterpolation rotationInterpolation = KeyframeInterpolation.Linear;
+    private KeyframeInterpolation scaleInterpolation = KeyframeInterpolation.Linear;
+    private CompactVector3Array translationInTangents;
+    private CompactVector3Array translationOutTangents;
+    private CompactQuaternionArray rotationInTangents;
+    private CompactQuaternionArray rotationOutTangents;
+    private CompactVector3Array scaleInTangents;
+    private CompactVector3Array scaleOutTangents;
 
     /**
      * Serialization-only. Do not use.
@@ -158,6 +174,10 @@ public class TransformTrack implements AnimTrack<Transform> {
         this.translations = new CompactVector3Array();
         this.translations.add(translations);
         this.translations.freeze();
+        if (translationInterpolation == KeyframeInterpolation.CubicSpline) {
+            // The old tangents don't belong to the new keyframes.
+            setTranslationInterpolation(KeyframeInterpolation.Linear);
+        }
 
         assert times != null && times.length == translations.length;
     }
@@ -181,6 +201,10 @@ public class TransformTrack implements AnimTrack<Transform> {
         this.scales = new CompactVector3Array();
         this.scales.add(scales);
         this.scales.freeze();
+        if (scaleInterpolation == KeyframeInterpolation.CubicSpline) {
+            // The old tangents don't belong to the new keyframes.
+            setScaleInterpolation(KeyframeInterpolation.Linear);
+        }
 
         assert times != null && times.length == scales.length;
     }
@@ -204,6 +228,10 @@ public class TransformTrack implements AnimTrack<Transform> {
         this.rotations = new CompactQuaternionArray();
         this.rotations.add(rotations);
         this.rotations.freeze();
+        if (rotationInterpolation == KeyframeInterpolation.CubicSpline) {
+            // The old tangents don't belong to the new keyframes.
+            setRotationInterpolation(KeyframeInterpolation.Linear);
+        }
 
         assert times != null && times.length == rotations.length;
     }
@@ -239,6 +267,157 @@ public class TransformTrack implements AnimTrack<Transform> {
         }
     }
 
+    /**
+     * Returns how this track interpolates between translation keyframes.
+     *
+     * @return the interpolation (not null, default=Linear)
+     */
+    public KeyframeInterpolation getTranslationInterpolation() {
+        return translationInterpolation;
+    }
+
+    /**
+     * Selects linear or step interpolation between translation keyframes. For a
+     * cubic spline, use
+     * {@link #setTranslationSpline(Vector3f[], Vector3f[])} instead.
+     *
+     * @param interpolation the desired interpolation (Linear or Step)
+     */
+    public void setTranslationInterpolation(KeyframeInterpolation interpolation) {
+        checkNoTangentsNeeded(interpolation);
+        this.translationInterpolation = interpolation;
+        this.translationInTangents = null;
+        this.translationOutTangents = null;
+    }
+
+    /**
+     * Makes the translation keyframes follow a cubic Hermite spline. The
+     * keyframes themselves must already be set, and replacing them removes
+     * the spline.
+     *
+     * @param inTangents the change per second when arriving at each keyframe
+     * (same length as times, copied)
+     * @param outTangents the change per second when leaving each keyframe
+     * (same length as times, copied)
+     */
+    public void setTranslationSpline(Vector3f[] inTangents, Vector3f[] outTangents) {
+        checkSpline(translations, inTangents, outTangents);
+        this.translationInTangents = compact(inTangents);
+        this.translationOutTangents = compact(outTangents);
+        this.translationInterpolation = KeyframeInterpolation.CubicSpline;
+    }
+
+    /**
+     * Returns how this track interpolates between rotation keyframes.
+     *
+     * @return the interpolation (not null, default=Linear)
+     */
+    public KeyframeInterpolation getRotationInterpolation() {
+        return rotationInterpolation;
+    }
+
+    /**
+     * Selects linear or step interpolation between rotation keyframes. For a
+     * cubic spline, use
+     * {@link #setRotationSpline(Quaternion[], Quaternion[])} instead.
+     *
+     * @param interpolation the desired interpolation (Linear or Step)
+     */
+    public void setRotationInterpolation(KeyframeInterpolation interpolation) {
+        checkNoTangentsNeeded(interpolation);
+        this.rotationInterpolation = interpolation;
+        this.rotationInTangents = null;
+        this.rotationOutTangents = null;
+    }
+
+    /**
+     * Makes the rotation keyframes follow a cubic Hermite spline. The
+     * keyframes themselves must already be set, and replacing them removes
+     * the spline. The spline is evaluated for
+     * each quaternion component, and the result is normalized.
+     *
+     * @param inTangents the change per second when arriving at each keyframe
+     * (same length as times, copied)
+     * @param outTangents the change per second when leaving each keyframe
+     * (same length as times, copied)
+     */
+    public void setRotationSpline(Quaternion[] inTangents, Quaternion[] outTangents) {
+        checkSpline(rotations, inTangents, outTangents);
+        this.rotationInTangents = compact(inTangents);
+        this.rotationOutTangents = compact(outTangents);
+        this.rotationInterpolation = KeyframeInterpolation.CubicSpline;
+    }
+
+    /**
+     * Returns how this track interpolates between scale keyframes.
+     *
+     * @return the interpolation (not null, default=Linear)
+     */
+    public KeyframeInterpolation getScaleInterpolation() {
+        return scaleInterpolation;
+    }
+
+    /**
+     * Selects linear or step interpolation between scale keyframes. For a
+     * cubic spline, use
+     * {@link #setScaleSpline(Vector3f[], Vector3f[])} instead.
+     *
+     * @param interpolation the desired interpolation (Linear or Step)
+     */
+    public void setScaleInterpolation(KeyframeInterpolation interpolation) {
+        checkNoTangentsNeeded(interpolation);
+        this.scaleInterpolation = interpolation;
+        this.scaleInTangents = null;
+        this.scaleOutTangents = null;
+    }
+
+    /**
+     * Makes the scale keyframes follow a cubic Hermite spline. The
+     * keyframes themselves must already be set, and replacing them removes
+     * the spline.
+     *
+     * @param inTangents the change per second when arriving at each keyframe
+     * (same length as times, copied)
+     * @param outTangents the change per second when leaving each keyframe
+     * (same length as times, copied)
+     */
+    public void setScaleSpline(Vector3f[] inTangents, Vector3f[] outTangents) {
+        checkSpline(scales, inTangents, outTangents);
+        this.scaleInTangents = compact(inTangents);
+        this.scaleOutTangents = compact(outTangents);
+        this.scaleInterpolation = KeyframeInterpolation.CubicSpline;
+    }
+
+    private static void checkNoTangentsNeeded(KeyframeInterpolation interpolation) {
+        if (interpolation == null || interpolation == KeyframeInterpolation.CubicSpline) {
+            throw new IllegalArgumentException(
+                    "Interpolation must be Linear or Step. A cubic spline needs tangents.");
+        }
+    }
+
+    private void checkSpline(Object keyframes, Object[] inTangents, Object[] outTangents) {
+        if (keyframes == null) {
+            throw new IllegalStateException("Please set the keyframes before their tangents.");
+        }
+        if (inTangents.length != times.length || outTangents.length != times.length) {
+            throw new IllegalArgumentException("A cubic spline needs 2 tangents for each keyframe.");
+        }
+    }
+
+    private static CompactVector3Array compact(Vector3f[] vectors) {
+        CompactVector3Array result = new CompactVector3Array();
+        result.add(vectors);
+        result.freeze();
+        return result;
+    }
+
+    private static CompactQuaternionArray compact(Quaternion[] quaternions) {
+        CompactQuaternionArray result = new CompactQuaternionArray();
+        result.add(quaternions);
+        result.freeze();
+        return result;
+    }
+
     @Override
     public double getLength() {
         return length;
@@ -262,43 +441,93 @@ public class TransformTrack implements AnimTrack<Transform> {
             return;
         }
 
-        int startFrame = 0;
-        int endFrame = 1;
-        float blend = 0;
-        if (time >= times[lastFrame]) {
-            // extrapolate beyond the final keyframe of the animation
-            startFrame = lastFrame;
+        KeyframeSegment segment = KeyframeSegment.get();
+        segment.locate(times, time);
 
-            float inferredInterval = times[lastFrame] - times[lastFrame - 1];
-            if (inferredInterval > 0f) {
-                blend = (time - times[startFrame]) / inferredInterval;
+        // Step and spline channels don't go through the FrameInterpolator.
+        boolean linearTranslation = translations != null
+                && translationInterpolation == KeyframeInterpolation.Linear;
+        boolean linearRotation = rotations != null
+                && rotationInterpolation == KeyframeInterpolation.Linear;
+        boolean linearScale = scales != null
+                && scaleInterpolation == KeyframeInterpolation.Linear;
+
+        if (linearTranslation || linearRotation || linearScale) {
+            FrameInterpolator fi = (interpolator == null)
+                    ? FrameInterpolator.getThreadDefault() : interpolator;
+            Transform interpolated = fi.interpolate(segment.blend, segment.start,
+                    linearTranslation ? translations : null,
+                    linearRotation ? rotations : null,
+                    linearScale ? scales : null, times);
+
+            if (linearTranslation) {
+                transform.setTranslation(interpolated.getTranslation());
             }
+            if (linearRotation) {
+                transform.setRotation(interpolated.getRotation());
+            }
+            if (linearScale) {
+                transform.setScale(interpolated.getScale());
+            }
+        }
 
+        if (translations != null && !linearTranslation) {
+            interpolate(segment, translationInterpolation, translations, translationInTangents,
+                    translationOutTangents, transform.getTranslation());
+        }
+        if (rotations != null && !linearRotation) {
+            interpolateRotation(segment, transform.getRotation());
+        }
+        if (scales != null && !linearScale) {
+            interpolate(segment, scaleInterpolation, scales, scaleInTangents,
+                    scaleOutTangents, transform.getScale());
+        }
+    }
+
+    private void interpolate(KeyframeSegment segment, KeyframeInterpolation interpolation,
+            CompactVector3Array values, CompactVector3Array inTangents,
+            CompactVector3Array outTangents, Vector3f store) {
+        if (interpolation == KeyframeInterpolation.Step) {
+            values.get(segment.stepIndex(), store);
+            return;
+        }
+
+        segment.computeSplineWeights(times);
+        TempVars vars = TempVars.get();
+        Vector3f tmp = vars.vect1;
+        values.get(segment.start, store).multLocal(segment.startValue);
+        store.addLocal(outTangents.get(segment.start, tmp).multLocal(segment.startTangent));
+        store.addLocal(values.get(segment.end, tmp).multLocal(segment.endValue));
+        store.addLocal(inTangents.get(segment.end, tmp).multLocal(segment.endTangent));
+        vars.release();
+    }
+
+    private void interpolateRotation(KeyframeSegment segment, Quaternion store) {
+        if (rotationInterpolation == KeyframeInterpolation.Step) {
+            rotations.get(segment.stepIndex(), store);
+            return;
+        }
+
+        segment.computeSplineWeights(times);
+        TempVars vars = TempVars.get();
+        Quaternion tmp = vars.quat1;
+        store.set(0f, 0f, 0f, 0f);
+        addScaled(store, rotations.get(segment.start, tmp), segment.startValue);
+        addScaled(store, rotationOutTangents.get(segment.start, tmp), segment.startTangent);
+        addScaled(store, rotations.get(segment.end, tmp), segment.endValue);
+        addScaled(store, rotationInTangents.get(segment.end, tmp), segment.endTangent);
+        if (store.norm() > 1e-6f) {
+            store.normalizeLocal();
         } else {
-            // use lastFrame so we never overflow the array
-            int i;
-            for (i = 0; i < lastFrame && times[i] < time; i++) {
-                startFrame = i;
-                endFrame = i + 1;
-            }
-            blend = (time - times[startFrame])
-                    / (times[endFrame] - times[startFrame]);
+            // The spline passes through 0, which isn't a rotation.
+            rotations.get(segment.blend < 0.5f ? segment.start : segment.end, store).normalizeLocal();
         }
+        vars.release();
+    }
 
-        FrameInterpolator fi = (interpolator == null)
-                ? FrameInterpolator.getThreadDefault() : interpolator;
-        Transform interpolated = fi.interpolate(
-                blend, startFrame, translations, rotations, scales, times);
-
-        if (translations != null) {
-            transform.setTranslation(interpolated.getTranslation());
-        }
-        if (rotations != null) {
-            transform.setRotation(interpolated.getRotation());
-        }
-        if (scales != null) {
-            transform.setScale(interpolated.getScale());
-        }
+    private static void addScaled(Quaternion store, Quaternion q, float factor) {
+        store.set(store.getX() + q.getX() * factor, store.getY() + q.getY() * factor,
+                store.getZ() + q.getZ() * factor, store.getW() + q.getW() * factor);
     }
 
     /**
@@ -352,6 +581,15 @@ public class TransformTrack implements AnimTrack<Transform> {
         oc.write(times, "times", null);
         oc.write(scales, "scales", null);
         oc.write(target, "target", null);
+        oc.write(translationInterpolation, "translationInterpolation", KeyframeInterpolation.Linear);
+        oc.write(translationInTangents, "translationInTangents", null);
+        oc.write(translationOutTangents, "translationOutTangents", null);
+        oc.write(rotationInterpolation, "rotationInterpolation", KeyframeInterpolation.Linear);
+        oc.write(rotationInTangents, "rotationInTangents", null);
+        oc.write(rotationOutTangents, "rotationOutTangents", null);
+        oc.write(scaleInterpolation, "scaleInterpolation", KeyframeInterpolation.Linear);
+        oc.write(scaleInTangents, "scaleInTangents", null);
+        oc.write(scaleOutTangents, "scaleOutTangents", null);
     }
 
     /**
@@ -369,6 +607,18 @@ public class TransformTrack implements AnimTrack<Transform> {
         times = ic.readFloatArray("times", null);
         scales = (CompactVector3Array) ic.readSavable("scales", null);
         target = (HasLocalTransform) ic.readSavable("target", null);
+        translationInterpolation = ic.readEnum("translationInterpolation", KeyframeInterpolation.class,
+                KeyframeInterpolation.Linear);
+        translationInTangents = (CompactVector3Array) ic.readSavable("translationInTangents", null);
+        translationOutTangents = (CompactVector3Array) ic.readSavable("translationOutTangents", null);
+        rotationInterpolation = ic.readEnum("rotationInterpolation", KeyframeInterpolation.class,
+                KeyframeInterpolation.Linear);
+        rotationInTangents = (CompactQuaternionArray) ic.readSavable("rotationInTangents", null);
+        rotationOutTangents = (CompactQuaternionArray) ic.readSavable("rotationOutTangents", null);
+        scaleInterpolation = ic.readEnum("scaleInterpolation", KeyframeInterpolation.class,
+                KeyframeInterpolation.Linear);
+        scaleInTangents = (CompactVector3Array) ic.readSavable("scaleInTangents", null);
+        scaleOutTangents = (CompactVector3Array) ic.readSavable("scaleOutTangents", null);
         setTimes(times);
     }
 

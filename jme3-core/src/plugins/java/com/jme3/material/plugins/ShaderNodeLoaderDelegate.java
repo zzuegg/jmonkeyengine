@@ -160,7 +160,11 @@ public class ShaderNodeLoaderDelegate {
 
                 if (line.startsWith("Type")) {
                     String type = line.substring(line.lastIndexOf(':') + 1).trim();
-                    shaderNodeDefinition.setType(ShaderType.valueOf(type));
+                    ShaderType shaderType = ShaderType.valueOf(type);
+                    if (shaderType != ShaderType.Vertex && shaderType != ShaderType.Fragment) {
+                        throw new MatParseException("Shader nodes must be of type Vertex or Fragment", statement);
+                    }
+                    shaderNodeDefinition.setType(shaderType);
                 } else if (line.startsWith("Shader ")) {
                     readShaderStatement(statement);
                     shaderNodeDefinition.getShadersLanguage().add(shaderLanguage);

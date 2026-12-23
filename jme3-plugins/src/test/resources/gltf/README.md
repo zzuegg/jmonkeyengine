@@ -15,3 +15,10 @@ Used in `com.jme3.scene.plugins.gltf.GltfLoaderTest`
   `aspectRatio`, to check that the camera frustum uses the aspect ratio
   from the file.
 
+
+- `meshopt/MeshoptCubeTest.bin`, `meshopt/MeshoptCubeTestFallback.bin` and `meshopt/bufferViews.json`
+  are the buffers and buffer views of the Khronos sample asset `MeshoptCubeTest` (CC0-1.0), with
+  compressed and uncompressed data for each buffer view.
+- `meshopt/encoded.bin` contains synthetic data that was compressed with the reference encoder of
+  meshoptimizer. Each record has five little-endian integers (mode, count, stride, compressed length,
+  uncompressed length), followed by the compressed and the uncompressed data.

@@ -352,6 +352,8 @@ public class SliderJoint extends PhysicsJoint {
         capsule.write(((SliderConstraint) constraint).getUpperAngLimit(), "upperAngLimit", 0f);
         capsule.write(((SliderConstraint) constraint).getUpperLinLimit(), "upperLinLimit", 0f);
 
+        capsule.write(rotA, "rotA", new Matrix3f());
+        capsule.write(rotB, "rotB", new Matrix3f());
         capsule.write(useLinearReferenceFrameA, "useLinearReferenceFrameA", false);
     }
 
@@ -391,6 +393,8 @@ public class SliderJoint extends PhysicsJoint {
         float upperAngLimit = capsule.readFloat("upperAngLimit", 0f);
         float upperLinLimit = capsule.readFloat("upperLinLimit", 0f);
 
+        rotA = (Matrix3f) capsule.readSavable("rotA", new Matrix3f());
+        rotB = (Matrix3f) capsule.readSavable("rotB", new Matrix3f());
         useLinearReferenceFrameA = capsule.readBoolean("useLinearReferenceFrameA", false);
 
         createJoint();
