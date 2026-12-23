@@ -289,8 +289,12 @@ public class Atmosphere {
         material.setTexture("SkyViewLut", skyView.getTexture());
     }
 
-    void applyTablesTo(Material material) {
+    void applyTransmittanceTo(Material material) {
         material.setTexture("TransmittanceLut", transmittance.getTexture());
+    }
+
+    void applyTablesTo(Material material) {
+        applyTransmittanceTo(material);
         material.setTexture("MultiScatteringLut", multiScattering.getTexture());
     }
 

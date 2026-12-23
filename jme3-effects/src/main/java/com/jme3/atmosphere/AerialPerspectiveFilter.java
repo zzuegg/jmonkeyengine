@@ -33,7 +33,6 @@ package com.jme3.atmosphere;
 
 import com.jme3.asset.AssetManager;
 import com.jme3.material.Material;
-import com.jme3.math.Vector4f;
 import com.jme3.post.Filter;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
@@ -110,11 +109,7 @@ public class AerialPerspectiveFilter extends Filter {
         aerialPerspective.update(renderManager, camera);
         aerialPerspective.applyTo(material);
         aerialPerspective.applyRaysTo(material);
-        float near = camera.getFrustumNear();
-        float far = camera.getFrustumFar();
-        material.setVector4("DepthToView", camera.isParallelProjection()
-                ? new Vector4f(near, far - near, 1f, 0f)
-                : new Vector4f(near * far, 0f, far, near - far));
+        ViewRays.applyDepthTo(material, camera);
     }
 
     @Override
