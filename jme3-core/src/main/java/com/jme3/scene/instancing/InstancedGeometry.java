@@ -40,9 +40,11 @@ import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
 import com.jme3.export.Savable;
+import com.jme3.math.FastMath;
 import com.jme3.math.Matrix3f;
 import com.jme3.math.Matrix4f;
 import com.jme3.math.Quaternion;
+import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.Camera.FrustumIntersect;
 import com.jme3.scene.Geometry;
@@ -409,6 +411,37 @@ public class InstancedGeometry extends Geometry {
 
     public Geometry[] getGeometries() {
         return geometries;
+    }
+
+    /**
+     * Returns how much the largest instance is scaled, for example to choose the detail
+     * that all instances need.
+     *
+     * @return the largest scale of all instances and axes, or 0 if there are no instances
+     */
+    public float getMaxInstanceScale() {
+        float result = 0f;
+        for (int i = 0; i < firstUnusedIndex; i++) {
+            if (geometries[i] != null) {
+                Vector3f scale = geometries[i].getWorldScale();
+                result = Math.max(result, Math.max(Math.abs(scale.x),
+                        Math.max(Math.abs(scale.y), Math.abs(scale.z))));
+            }
+        }
+        if (firstUnusedIndex == 0 && transformInstanceData != null
+                && transformInstanceData.getData() instanceof FloatBuffer) {
+            // The application writes the matrices itself.
+            FloatBuffer data = (FloatBuffer) transformInstanceData.getData();
+            for (int i = 0; i + INSTANCE_SIZE <= data.limit(); i += INSTANCE_SIZE) {
+                for (int column = i; column < i + 12; column += 4) {
+                    float x = data.get(column);
+                    float y = data.get(column + 1);
+                    float z = data.get(column + 2);
+                    result = Math.max(result, FastMath.sqrt(x * x + y * y + z * z));
+                }
+            }
+        }
+        return result;
     }
 
     public VertexBuffer[] getAllInstanceData() {
