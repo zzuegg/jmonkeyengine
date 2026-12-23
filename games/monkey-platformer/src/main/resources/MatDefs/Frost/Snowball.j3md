@@ -10,6 +10,13 @@ MaterialDef Snowball {
         // Somebody behind it who should be seen through a window in it, and how much of it is left out there
         Vector3 Behind
         Float Hidden : 0.0
+        // Set by DaylightState and its frame graph, see ShaderLib/SceneLight.glsllib
+        Texture2D ClusterLights -LINEAR
+        Texture2D ClusterIndices -LINEAR
+        Matrix4 ClusterMatrix
+        Vector4 ClusterInfo
+        Texture2D SunShadowMap -LINEAR
+        Vector4Array SunShadowData
     }
 
     Technique {
@@ -27,6 +34,10 @@ MaterialDef Snowball {
             ViewMatrix
         }
 
+        Defines {
+            CLUSTERED_LIGHTS : ClusterLights
+            SUN_SHADOWS : SunShadowMap
+        }
     }
 
     Technique PreShadow {

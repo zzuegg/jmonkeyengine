@@ -6,6 +6,8 @@ MaterialDef Vein {
         Float Heat : 0.6
         Boolean UseInstancing
         Boolean UseVertexColor : true
+        // Set by the frame graph, see ShaderLib/AmbientShare.glsllib
+        Texture2D SunShadowMap -LINEAR
     }
 
     Technique {
@@ -20,6 +22,7 @@ MaterialDef Vein {
 
         Defines {
             INSTANCING : UseInstancing
+            SUN_SHADOWS : SunShadowMap
         }
     }
 }

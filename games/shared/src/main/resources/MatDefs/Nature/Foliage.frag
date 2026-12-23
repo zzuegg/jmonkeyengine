@@ -5,13 +5,11 @@
 #define ENABLE_PBRLightingUtils_computeDirectLightContribution 1
 #define ENABLE_PBRLightingUtils_computeProbesContribution 1
 #define SPECULAR_AA 1
+#import "ShaderLib/SceneShadow.glsllib"
 #import "Common/ShaderLib/module/pbrlighting/PBRLightingUtils.glsllib"
+#import "ShaderLib/SceneLight.glsllib"
 #import "ShaderLib/Nature.glsllib"
-#import "ShaderLib/AmbientShare.glsllib"
 
-uniform vec4 g_LightData[NB_LIGHTS];
-uniform int g_LightCount;
-uniform bool g_IsFirstLightPass;
 uniform vec3 g_CameraPosition;
 
 uniform vec4 m_BaseColor;
@@ -50,16 +48,11 @@ void main(){
     surface.ao = vec3(shade.a);
     PBRLightingUtils_calculatePreLightingValues(surface);
 
+    vec3 lamps = SceneLight_add(surface);
+    vec3 sky = vec3(0.0);
     vec3 through = vec3(0.0);
-    vec3 local = vec3(0.0);  // point and spot lights, which the sun's shadows leave alone
     for(int i = 0; i < NB_LIGHTS; i += 3){
         if(i >= g_LightCount * 3) break;
-        vec3 before = surface.directLightContribution;
-        PBRLightingUtils_computeDirectLightContribution(g_LightData[i], g_LightData[i+1], g_LightData[i+2], surface);
-        if(g_LightData[i].w > 0.5){
-            local += surface.directLightContribution - before;
-            surface.directLightContribution = before;
-        }
         if(g_LightData[i].w < 0.5){
             vec3 l = -normalize(g_LightData[i+1].xyz);
             float back = clamp(dot(-n, l) * 0.7 + 0.3, 0.0, 1.0);
@@ -71,10 +64,8 @@ void main(){
     surface.directLightContribution *= mix(0.45, 1.0, shade.a);
     PBRLightingUtils_computeProbesContribution(surface);
 
-    vec3 ambient = local;
     if(g_IsFirstLightPass){
-        ambient += surface.envLightContribution;
+        sky = surface.envLightContribution;
     }
-    gl_FragColor.rgb = surface.directLightContribution + ambient;
-    gl_FragColor.a = AmbientShare_encode(ambient, surface.directLightContribution);
+    gl_FragColor = SceneLight_finish(surface.directLightContribution, sky, lamps);
 }

@@ -5,6 +5,8 @@ MaterialDef Quill {
         // 1 is hot, 0 is cold
         Float Glow : 1.0
         Boolean UseVertexColor : true
+        // Set by the frame graph, see ShaderLib/AmbientShare.glsllib
+        Texture2D SunShadowMap -LINEAR
     }
 
     Technique {
@@ -13,6 +15,10 @@ MaterialDef Quill {
 
         WorldParameters {
             WorldViewProjectionMatrix
+        }
+
+        Defines {
+            SUN_SHADOWS : SunShadowMap
         }
     }
 
