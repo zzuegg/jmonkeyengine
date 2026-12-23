@@ -69,7 +69,7 @@ public class Clouds {
     private static final double SHAPE_TILE = 8.0;
     private static final double DETAIL_TILE = 1.0;
     /** Farthest visible cloud in kilometers. */
-    private static final float MAX_DISTANCE = 150f;
+    static final float MAX_DISTANCE = 150f;
     /** Weight of a new frame when the clouds have settled. */
     private static final float BLEND = 0.08f;
     /** Length of the sequence of sample positions. */

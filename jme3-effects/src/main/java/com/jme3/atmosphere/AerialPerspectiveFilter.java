@@ -32,12 +32,17 @@
 package com.jme3.atmosphere;
 
 import com.jme3.asset.AssetManager;
+import com.jme3.export.InputCapsule;
+import com.jme3.export.JmeExporter;
+import com.jme3.export.JmeImporter;
+import com.jme3.export.OutputCapsule;
 import com.jme3.material.Material;
 import com.jme3.post.Filter;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
 import com.jme3.renderer.ViewPort;
+import java.io.IOException;
 
 /**
  * Fades distant objects into the sky of an {@link Atmosphere}.
@@ -47,7 +52,7 @@ import com.jme3.renderer.ViewPort;
  */
 public class AerialPerspectiveFilter extends Filter {
 
-    private final Atmosphere atmosphere;
+    private Atmosphere atmosphere;
     private float maxDistance = 96f;
     private AerialPerspective aerialPerspective;
     private RenderManager renderManager;
@@ -65,6 +70,12 @@ public class AerialPerspectiveFilter extends Filter {
             throw new IllegalArgumentException("The atmosphere must not be null.");
         }
         this.atmosphere = atmosphere;
+    }
+
+    /**
+     * For serialization only. Do not use.
+     */
+    protected AerialPerspectiveFilter() {
     }
 
     /**
@@ -123,5 +134,21 @@ public class AerialPerspectiveFilter extends Filter {
     @Override
     protected Material getMaterial() {
         return material;
+    }
+
+    @Override
+    public void write(JmeExporter ex) throws IOException {
+        super.write(ex);
+        OutputCapsule oc = ex.getCapsule(this);
+        oc.write(atmosphere, "atmosphere", null);
+        oc.write(maxDistance, "maxDistance", 96f);
+    }
+
+    @Override
+    public void read(JmeImporter im) throws IOException {
+        super.read(im);
+        InputCapsule ic = im.getCapsule(this);
+        atmosphere = (Atmosphere) ic.readSavable("atmosphere", null);
+        maxDistance = ic.readFloat("maxDistance", 96f);
     }
 }

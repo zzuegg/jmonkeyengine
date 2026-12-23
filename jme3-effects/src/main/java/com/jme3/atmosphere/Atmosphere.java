@@ -32,11 +32,17 @@
 package com.jme3.atmosphere;
 
 import com.jme3.asset.AssetManager;
+import com.jme3.export.InputCapsule;
+import com.jme3.export.JmeExporter;
+import com.jme3.export.JmeImporter;
+import com.jme3.export.OutputCapsule;
+import com.jme3.export.Savable;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
+import java.io.IOException;
 
 /**
  * Renders the lookup tables of a physically based sky and passes them to
@@ -46,23 +52,23 @@ import com.jme3.renderer.RenderManager;
  * applications use {@link AtmosphereState} instead. The tables are only
  * rendered again when something they depend on has changed.</p>
  */
-public class Atmosphere {
+public class Atmosphere implements Savable {
 
     /** Relative change of altitude that is too small to see. */
     private static final float ALTITUDE_TOLERANCE = 1e-3f;
     /** Lowest altitude in kilometers, where the horizon is still well defined. */
     private static final float MIN_ALTITUDE = 0.5e-3f;
 
-    private final AtmosphereParameters parameters;
-    private final AtmosphereModel model;
-    private final Vector3f sunDirection = new Vector3f(0.4f, 0.6f, 0.4f).normalizeLocal();
-    private final ColorRGBA sunIlluminance = new ColorRGBA(10f, 10f, 10f, 1f);
+    private AtmosphereParameters parameters;
+    private AtmosphereModel model;
+    private Vector3f sunDirection = new Vector3f(0.4f, 0.6f, 0.4f).normalizeLocal();
+    private ColorRGBA sunIlluminance = new ColorRGBA(10f, 10f, 10f, 1f);
     private float unitsPerKilometer = 1000f;
     private float groundHeight = 0f;
 
-    private final LutPass transmittance;
-    private final LutPass multiScattering;
-    private final LutPass skyView;
+    private LutPass transmittance;
+    private LutPass multiScattering;
+    private LutPass skyView;
     private int tableVersion;
     private int skyVersion;
     private float skyAltitude;
@@ -85,6 +91,16 @@ public class Atmosphere {
      */
     public Atmosphere(AssetManager assetManager, AtmosphereParameters parameters) {
         this.parameters = parameters;
+        createTables(assetManager);
+    }
+
+    /**
+     * For serialization only. Do not use.
+     */
+    protected Atmosphere() {
+    }
+
+    private void createTables(AssetManager assetManager) {
         model = new AtmosphereModel(parameters);
         transmittance = new LutPass(assetManager, "Transmittance", 256, 64);
         multiScattering = new LutPass(assetManager, "MultiScattering", 32, 32);
@@ -314,5 +330,26 @@ public class Atmosphere {
         transmittance.cleanup();
         multiScattering.cleanup();
         skyView.cleanup();
+    }
+
+    @Override
+    public void write(JmeExporter ex) throws IOException {
+        OutputCapsule oc = ex.getCapsule(this);
+        oc.write(parameters, "parameters", null);
+        oc.write(sunDirection, "sunDirection", null);
+        oc.write(sunIlluminance, "sunIlluminance", null);
+        oc.write(unitsPerKilometer, "unitsPerKilometer", 1000f);
+        oc.write(groundHeight, "groundHeight", 0f);
+    }
+
+    @Override
+    public void read(JmeImporter im) throws IOException {
+        InputCapsule ic = im.getCapsule(this);
+        parameters = (AtmosphereParameters) ic.readSavable("parameters", null);
+        sunDirection = (Vector3f) ic.readSavable("sunDirection", sunDirection);
+        sunIlluminance = (ColorRGBA) ic.readSavable("sunIlluminance", sunIlluminance);
+        unitsPerKilometer = ic.readFloat("unitsPerKilometer", 1000f);
+        groundHeight = ic.readFloat("groundHeight", 0f);
+        createTables(im.getAssetManager());
     }
 }

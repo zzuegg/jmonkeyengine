@@ -32,12 +32,17 @@
 package com.jme3.atmosphere;
 
 import com.jme3.asset.AssetManager;
+import com.jme3.export.InputCapsule;
+import com.jme3.export.JmeExporter;
+import com.jme3.export.JmeImporter;
+import com.jme3.export.OutputCapsule;
 import com.jme3.material.Material;
 import com.jme3.post.Filter;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
 import com.jme3.renderer.ViewPort;
+import java.io.IOException;
 
 /**
  * Draws volumetric clouds, lit by the sun and the sky of an {@link Atmosphere}.
@@ -48,8 +53,8 @@ import com.jme3.renderer.ViewPort;
  */
 public class CloudsFilter extends Filter {
 
-    private final Atmosphere atmosphere;
-    private final CloudParameters parameters;
+    private Atmosphere atmosphere;
+    private CloudParameters parameters;
     private float resolutionScale = 0.5f;
     private Clouds clouds;
     private AerialPerspective aerialPerspective;
@@ -82,6 +87,12 @@ public class CloudsFilter extends Filter {
         }
         this.atmosphere = atmosphere;
         this.parameters = parameters;
+    }
+
+    /**
+     * For serialization only. Do not use.
+     */
+    protected CloudsFilter() {
     }
 
     /**
@@ -130,7 +141,7 @@ public class CloudsFilter extends Filter {
         height = h;
         clouds = new Clouds(manager, atmosphere, parameters);
         aerialPerspective = new AerialPerspective(manager, atmosphere);
-        aerialPerspective.setMaxDistance(150f);
+        aerialPerspective.setMaxDistance(Clouds.MAX_DISTANCE);
         material = new Material(manager, "Common/MatDefs/Atmosphere/CloudsComposite.j3md");
     }
 
@@ -159,5 +170,23 @@ public class CloudsFilter extends Filter {
     @Override
     protected Material getMaterial() {
         return material;
+    }
+
+    @Override
+    public void write(JmeExporter ex) throws IOException {
+        super.write(ex);
+        OutputCapsule oc = ex.getCapsule(this);
+        oc.write(atmosphere, "atmosphere", null);
+        oc.write(parameters, "parameters", null);
+        oc.write(resolutionScale, "resolutionScale", 0.5f);
+    }
+
+    @Override
+    public void read(JmeImporter im) throws IOException {
+        super.read(im);
+        InputCapsule ic = im.getCapsule(this);
+        atmosphere = (Atmosphere) ic.readSavable("atmosphere", null);
+        parameters = (CloudParameters) ic.readSavable("parameters", null);
+        resolutionScale = ic.readFloat("resolutionScale", 0.5f);
     }
 }
