@@ -55,8 +55,10 @@ public class UnshadedMaterialFactory implements GltfMaterialFactory {
 		material.setName((String) gltfMaterialData.getGltfParam(MATERIAL_NAME_PARAM));
 
 		setParam(material, "Color", gltfMaterialData.getGltfParam(BASE_COLOR_PARAM), ColorRGBA.White);
+		TextureTransform.use(gltfMaterialData, BASE_COLOR_TEXTURE_PARAM, "ColorMap");
 		setParam(material, "ColorMap", gltfMaterialData.getGltfParam(BASE_COLOR_TEXTURE_PARAM));
 		setParam(material, "GlowColor", gltfMaterialData.getGltfParam(EMISSIVE_COLOR_PARAM), ColorRGBA.Black);
+		TextureTransform.use(gltfMaterialData, EMISSIVE_TEXTURE_PARAM, "GlowMap");
 		setParam(material, "GlowMap", gltfMaterialData.getGltfParam(EMISSIVE_TEXTURE_PARAM));
 
 		if (gltfMaterialData.containsGltfParam(ALPHA_MODE_PARAM)) {

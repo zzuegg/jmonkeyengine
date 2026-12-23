@@ -76,8 +76,9 @@ public class PBRSpecGlossExtensionLoader implements ExtensionLoader {
             gltfMaterialData.setGltfParam(DIFFUSE_COLOR_PARAM, getAsColor(extensionJson, "diffuseFactor"));
             gltfMaterialData.setGltfParam(SPECULAR_COLOR_PARAM, getAsColor(extensionJson, "specularFactor"));
             gltfMaterialData.setGltfParam(GLOSSINESS_FACTOR_PARAM, getAsFloat(extensionJson, "glossinessFactor"));
-            gltfMaterialData.setGltfParam(DIFFUSE_TEXTURE_PARAM, loader.getAsTexture2D(extensionJson,"diffuseTexture"));
-            gltfMaterialData.setGltfParam(SPECULAR_GLOSSINESS_TEXTURE_PARAM, loader.getAsTexture2D(extensionJson,"specularGlossinessTexture"));
+            loader.readTexture(extensionJson.getAsJsonObject("diffuseTexture"), null, gltfMaterialData, DIFFUSE_TEXTURE_PARAM);
+            loader.readTexture(extensionJson.getAsJsonObject("specularGlossinessTexture"), null, gltfMaterialData,
+                    SPECULAR_GLOSSINESS_TEXTURE_PARAM);
 
         } else if (input instanceof MaterialAdapter) {
             return handleExtensionForMaterialAdapter(loader, parentName, parent, extension, input);

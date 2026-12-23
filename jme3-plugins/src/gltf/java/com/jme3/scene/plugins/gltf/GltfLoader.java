@@ -130,7 +130,6 @@ import com.jme3.util.BufferInputStream;
 import com.jme3.util.BufferUtils;
 import com.jme3.util.IntMap;
 import com.jme3.util.SafeArrayList;
-import com.jme3.util.mikktspace.MikktspaceTangentGenerator;
 
 /**
  * GLTF 2.0 loader Created by Nehon on 07/08/2017.
@@ -173,6 +172,12 @@ public class GltfLoader implements AssetLoader {
     @Deprecated private final Map<String, MaterialAdapter> defaultMaterialAdapters = new HashMap<>();
     private final CustomContentManager customContentManager = new CustomContentManager();
     private boolean useNormalsFlag = false;
+    // The transforms of the textures that were read for the current material, and the one of the last texture
+    private final List<TextureTransform> textureTransforms = new ArrayList<>();
+    private TextureTransform textureTransform;
+    // The materials whose texture transforms are changed by an animation, and whether the current one is
+    private Set<Integer> animatedTextures = Collections.emptySet();
+    private boolean hasAnimatedTextures;
 
     // Skins that differ, in the order of the file
     private final List<SkinData> skinDataList = new ArrayList<>();
@@ -219,6 +224,7 @@ public class GltfLoader implements AssetLoader {
             }
 
             docRoot = parse(stream);
+            animatedTextures = AnimationPointerExtensionLoader.findAnimatedTextures(docRoot);
 
             JsonObject asset = docRoot.getAsJsonObject().get("asset").getAsJsonObject();
             getAsString(asset, "generator");
@@ -987,14 +993,39 @@ public class GltfLoader implements AssetLoader {
      */
     Material readMaterial(Geometry geom, int materialIndex, boolean usesVertexColors) throws IOException {
         useNormalsFlag = false;
+        textureTransforms.clear();
+        hasAnimatedTextures = animatedTextures.contains(materialIndex);
         Material material = readMaterial(materialIndex, usesVertexColors);
+        geom.setMaterial(material);
         materialInstances.computeIfAbsent(materialIndex, index -> new ArrayList<>()).add(material);
-        if (useNormalsFlag && geom.getMesh().getBuffer(VertexBuffer.Type.Tangent) == null) {
-            // No tangent buffer, but there is a normal map, we have to generate them using
-            // MikktSpace
-            MikktspaceTangentGenerator.generate(geom);
-        }
+        TextureTransform.apply(textureTransforms, geom, useNormalsFlag);
         return material;
+    }
+
+    /**
+     * Returns the transform of the last texture that was read, or null if there was none.
+     */
+    TextureTransform getTextureTransform() {
+        return textureTransform;
+    }
+
+    /**
+     * Reads a texture for a material.
+     *
+     * @param colorSpace the color space, or null to keep the one of the image
+     * @param name the name of the texture in the material data, where its transform is stored too
+     */
+    Texture2D readTexture(JsonObject textureInfo, ColorSpace colorSpace, GltfMaterialData data, String name)
+            throws IOException {
+        Texture2D texture = colorSpace == null ? readTexture(textureInfo) : readTexture(textureInfo, colorSpace);
+        if (texture != null) {
+            if (textureTransform != null) {
+                textureTransform.setTexture(texture);
+                textureTransform.store(data, name);
+            }
+            data.setGltfParam(name, texture);
+        }
+        return texture;
     }
 
     /**
@@ -1026,26 +1057,26 @@ public class GltfLoader implements AssetLoader {
         JsonObject pbrMetallicRoughnessJson = materialJson.getAsJsonObject("pbrMetallicRoughness");
         if (pbrMetallicRoughnessJson != null) {
             gltfMaterialData.setGltfParam(BASE_COLOR_PARAM, getAsColor(pbrMetallicRoughnessJson, "baseColorFactor"));
-            gltfMaterialData.setGltfParam(BASE_COLOR_TEXTURE_PARAM, readTexture(pbrMetallicRoughnessJson.getAsJsonObject("baseColorTexture"), ColorSpace.sRGB));
+            readTexture(pbrMetallicRoughnessJson.getAsJsonObject("baseColorTexture"), ColorSpace.sRGB, gltfMaterialData, BASE_COLOR_TEXTURE_PARAM);
             gltfMaterialData.setGltfParam(METALLIC_FACTOR_PARAM, getAsFloat(pbrMetallicRoughnessJson, "metallicFactor"));
             gltfMaterialData.setGltfParam(ROUGHNESS_FACTOR_PARAM, getAsFloat(pbrMetallicRoughnessJson, "roughnessFactor"));
-            gltfMaterialData.setGltfParam(METALLIC_ROUGHNESS_TEXTURE_PARAM, readTexture(pbrMetallicRoughnessJson.getAsJsonObject("metallicRoughnessTexture"), ColorSpace.Linear));
+            readTexture(pbrMetallicRoughnessJson.getAsJsonObject("metallicRoughnessTexture"), ColorSpace.Linear, gltfMaterialData, METALLIC_ROUGHNESS_TEXTURE_PARAM);
         }
 
         JsonObject normalTextureJson = materialJson.getAsJsonObject("normalTexture");
         if (normalTextureJson != null) {
-            gltfMaterialData.setGltfParam(NORMAL_TEXTURE_PARAM, readTexture(normalTextureJson, ColorSpace.Linear));
+            readTexture(normalTextureJson, ColorSpace.Linear, gltfMaterialData, NORMAL_TEXTURE_PARAM);
             gltfMaterialData.setGltfParam(NORMAL_SCALE_PARAM, getAsFloat(normalTextureJson, "scale"));
             useNormalsFlag = true;
         }
 
         JsonObject occlusionTextureJson = materialJson.getAsJsonObject("occlusionTexture");
         if (occlusionTextureJson != null) {
-            gltfMaterialData.setGltfParam(OCCLUSION_TEXTURE_PARAM, readTexture(occlusionTextureJson, ColorSpace.Linear));
+            readTexture(occlusionTextureJson, ColorSpace.Linear, gltfMaterialData, OCCLUSION_TEXTURE_PARAM);
             gltfMaterialData.setGltfParam(OCCLUSION_TEXTURE_STRENGTH_PARAM, getAsFloat(occlusionTextureJson, "strength"));
         }
 
-        gltfMaterialData.setGltfParam(EMISSIVE_TEXTURE_PARAM, readTexture(materialJson.getAsJsonObject("emissiveTexture"), ColorSpace.sRGB));
+        readTexture(materialJson.getAsJsonObject("emissiveTexture"), ColorSpace.sRGB, gltfMaterialData, EMISSIVE_TEXTURE_PARAM);
         gltfMaterialData.setGltfParam(EMISSIVE_COLOR_PARAM, getAsColor(materialJson, "emissiveFactor"));
 
         String alphaMode = getAsString(materialJson, "alphaMode");
@@ -1247,6 +1278,7 @@ public class GltfLoader implements AssetLoader {
     }
 
     public Texture2D readTexture(JsonObject texture, boolean flip) throws IOException {
+        textureTransform = null;
         if (texture == null) {
             return null;
         }
@@ -1254,9 +1286,12 @@ public class GltfLoader implements AssetLoader {
         assertNotNull(textureIndex, "Texture has no index");
         assertNotNull(textures, "There are no textures, yet one is referenced by a material");
 
+        textureTransform = new TextureTransform(getAsInteger(texture, "texCoord", 0), hasAnimatedTextures);
+        textureTransforms.add(textureTransform);
+
         Texture2D texture2d = fetchFromCache("textures", textureIndex, Texture2D.class);
         if (texture2d != null) {
-            // The extensions belong to this reference to the texture, and may modify the current mesh.
+            // The extensions belong to this reference to the texture.
             return customContentManager.readExtensionAndExtras("texture", texture, texture2d);
         }
 
