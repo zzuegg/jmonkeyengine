@@ -57,24 +57,14 @@ public class AndroidGL implements GL, GL2, GLES_30, GLExt, GLFbo {
         return false;
     }
 
-    private static int getLimitBytes(ByteBuffer buffer) {
+    private static int getRemainingBytes(ShortBuffer buffer) {
         checkLimit(buffer);
-        return buffer.limit();
+        return checkedLongToInt((long) buffer.remaining() * 2, "buffer size");
     }
 
-    private static int getLimitBytes(ShortBuffer buffer) {
+    private static int getRemainingBytes(FloatBuffer buffer) {
         checkLimit(buffer);
-        return buffer.limit() * 2;
-    }
-
-    private static int getLimitBytes(IntBuffer buffer) {
-        checkLimit(buffer);
-        return buffer.limit() * 4;
-    }
-
-    private static int getLimitBytes(FloatBuffer buffer) {
-        checkLimit(buffer);
-        return buffer.limit() * 4;
+        return checkedLongToInt((long) buffer.remaining() * 4, "buffer size");
     }
 
     private static int getLimitCount(Buffer buffer, int elementSize) {
@@ -190,17 +180,17 @@ public class AndroidGL implements GL, GL2, GLES_30, GLExt, GLFbo {
 
     @Override
     public void glBufferData(int target, FloatBuffer data, int usage) {
-        GLES20.glBufferData(target, getLimitBytes(data), data, usage);
+        GLES20.glBufferData(target, getRemainingBytes(data), data, usage);
     }
 
     @Override
     public void glBufferData(int target, ShortBuffer data, int usage) {
-        GLES20.glBufferData(target, getLimitBytes(data), data, usage);
+        GLES20.glBufferData(target, getRemainingBytes(data), data, usage);
     }
 
     @Override
     public void glBufferData(int target, ByteBuffer data, int usage) {
-        GLES20.glBufferData(target, getLimitBytes(data), data, usage);
+        GLES20.glBufferData(target, getRemainingBytes(data), data, usage);
     }
 
     @Override
@@ -210,17 +200,17 @@ public class AndroidGL implements GL, GL2, GLES_30, GLExt, GLFbo {
 
     @Override
     public void glBufferSubData(int target, long offset, FloatBuffer data) {
-        GLES20.glBufferSubData(target, checkedLongToInt(offset, "offset"), getLimitBytes(data), data);
+        GLES20.glBufferSubData(target, checkedLongToInt(offset, "offset"), getRemainingBytes(data), data);
     }
 
     @Override
     public void glBufferSubData(int target, long offset, ShortBuffer data) {
-        GLES20.glBufferSubData(target, checkedLongToInt(offset, "offset"), getLimitBytes(data), data);
+        GLES20.glBufferSubData(target, checkedLongToInt(offset, "offset"), getRemainingBytes(data), data);
     }
 
     @Override
     public void glBufferSubData(int target, long offset, ByteBuffer data) {
-        GLES20.glBufferSubData(target, checkedLongToInt(offset, "offset"), getLimitBytes(data), data);
+        GLES20.glBufferSubData(target, checkedLongToInt(offset, "offset"), getRemainingBytes(data), data);
     }
 
     @Override
@@ -649,12 +639,12 @@ public class AndroidGL implements GL, GL2, GLES_30, GLExt, GLFbo {
 
     @Override
     public void glBufferData(int target, IntBuffer data, int usage) {
-        GLES20.glBufferData(target, getLimitBytes(data), data, usage);
+        GLES20.glBufferData(target, getRemainingBytes(data), data, usage);
     }
 
     @Override
     public void glBufferSubData(int target, long offset, IntBuffer data) {
-        GLES20.glBufferSubData(target, checkedLongToInt(offset, "offset"), getLimitBytes(data), data);
+        GLES20.glBufferSubData(target, checkedLongToInt(offset, "offset"), getRemainingBytes(data), data);
     }
 
     @Override
