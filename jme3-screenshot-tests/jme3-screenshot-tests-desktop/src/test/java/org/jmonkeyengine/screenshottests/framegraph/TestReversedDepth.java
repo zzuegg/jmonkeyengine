@@ -194,8 +194,15 @@ class TestReversedDepth {
                 changes[i / FRAMES] += countChanges(frames.get(i - 1), frames.get(i));
             }
         }
-        frames.get(0).save(name + "-ordinary", 1f);
-        frames.get(FRAMES).save(name + "-reversed", 1f);
+        // The frame in which ordinary depth is worst
+        int worst = 0;
+        for (int i = 1; i < FRAMES; i++) {
+            if (countWrong(frames.get(i)) > countWrong(frames.get(worst))) {
+                worst = i;
+            }
+        }
+        frames.get(worst).save(name + "-ordinary", 1f);
+        frames.get(worst + FRAMES).save(name + "-reversed", 1f);
         System.out.println("Coast: near " + near + ", far " + far + ", wrong pixels per frame " + (double) wrong[0] / FRAMES + " ordinary, "
                 + (double) wrong[1] / FRAMES + " reversed; changing pixels per frame "
                 + (double) changes[0] / (FRAMES - 1) + " ordinary, " + (double) changes[1] / (FRAMES - 1)
