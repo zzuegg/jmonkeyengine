@@ -7,13 +7,14 @@ import json
 import multiprocessing
 import os
 from creature import OUT
+import hushling
 import imps
 import monkeys
 import pinch
 import surfaces
 
 CREATURES = {"EmberImp": lambda out: imps.build("EmberImp", out), "FrostImp": lambda out: imps.build("FrostImp", out),
-             "WindUpAcrobat": monkeys.acrobat, "BigPinch": pinch.build}
+             "WindUpAcrobat": monkeys.acrobat, "BigPinch": pinch.build, "Hushling": hushling.build, "Howler": monkeys.howler, "MaestroHowl": monkeys.maestro}
 
 
 def build(job):

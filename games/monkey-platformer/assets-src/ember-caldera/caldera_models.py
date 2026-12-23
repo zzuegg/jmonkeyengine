@@ -1,4 +1,4 @@
-"""Models of Ember Caldera: the ember imp, the metronome golem and the mine cart.
+"""Models of Ember Caldera: the metronome golem and the mine cart.
 
 Usage: python caldera_models.py <resources directory of the platformer>
 Blender's axes; the front of every model looks along -Y, which is +Z in the game.
@@ -50,32 +50,6 @@ def prism(radius, z0, z1, at=(0, 0), top=0.92, sides=6, turn=0.0):
     return flat(p)
 
 
-def plates(radius, squash, gap, thick, detail=1):
-    """A crust that broke into plates, for a ball with a glowing core."""
-    s = icosphere(detail, 1.0)
-    out = []
-    rng = np.random.default_rng(5)
-    for t in s.tri:
-        c = s.pos[t]
-        m = c.mean(0)
-        inner = m + (c - m) * (1 - gap)
-        r = radius * rng.uniform(0.97, 1.05)
-        a, b = unit(inner) * (r - thick), unit(m + (inner - m) * 0.86) * r
-        pos = np.vstack([a, b])
-        tri = [(3, 4, 5)]
-        for i in range(3):
-            k = (i + 1) % 3
-            tri += [(i, k, 3 + k), (i, 3 + k, 3 + i)]
-        out.append(flat(Part(pos * squash, tri)).with_color(b=rng.random()))
-    return join(out)
-
-
-def horn(foot, way, length, radius, bend):
-    t = np.linspace(0, 1, 7)
-    path = np.asarray(foot) + np.outer(t * length, unit(way)) + np.outer(t ** 2, bend)
-    return tube(path, radius * (1.02 - t), 7, cap=False)
-
-
 def eye(at, size, tilt):
     """A lens that lies in the face and looks forward, cut off by an angry lid."""
     a = np.linspace(0, 2 * np.pi, 14, endpoint=False)
@@ -86,29 +60,6 @@ def eye(at, size, tilt):
     tri = [(14, i, (i + 1) % 14) for i in range(14)]
     p = Part(pos, tri)
     return p if p.normal[:, 1].mean() < 0 else Part(pos, np.array(tri)[:, ::-1])
-
-
-def imp(resources):
-    squash = np.array([1, 0.95, 1.08])
-    core = icosphere(3, 0.345)
-    core.pos = core.pos * squash
-    shell = plates(0.395, squash, 0.17, 0.07)
-    # The face stays open: no plates in front of the eyes
-    middle = shell.pos[shell.tri].mean(1)
-    keep = ~((middle[:, 1] < -0.24) & (np.abs(middle[:, 2] - 0.02) < 0.19) & (np.abs(middle[:, 0]) < 0.27))
-    shell = Part(shell.pos, shell.tri[keep], None, shell.normal, shell.color)
-    horns = [horn((s * 0.17, 0, 0.32), (s * 0.55, 0.05, 1), 0.24, 0.075, (-s * 0.05, 0.02, 0.06)) for s in (-1, 1)]
-    feet = [rock(3 + s, 0.12, (s * 0.17, -0.06, -0.37), 1) for s in (-1, 1)]
-    tail = horn((0, 0.30, -0.10), (0, 1, 0.35), 0.30, 0.09, (0, 0.02, 0.16))
-    flame = [horn((x, y, 0.33), (x * 1.2, 0.35, 1), h, 0.07, (0, 0.10, 0)) for x, y, h in ((0, 0, 0.30), (0.07, 0.06, 0.2), (-0.07, 0.05, 0.22))]
-    stone = join([shell, *map(flat, horns), *feet])
-    bake_ao([stone], 0.3, 16)
-    eyes = join([eye((s * 0.125, -0.335, 0.05), 0.085, s * 0.45) for s in (-1, 1)])
-    g = Gltf()
-    # The origin is between the feet
-    up = np.array([0, 0, 0.46])
-    g.node("Body", g.mesh("Body", [(BASALT, stone.moved(up)), (VEIN, join([core, tail, *flame]).moved(up)), (EYE, eyes.moved(up))]))
-    g.write(resources / "Models" / "Caldera" / "Imp.gltf")
 
 
 def golem(resources):
@@ -188,7 +139,6 @@ def cart(resources):
 
 def main():
     resources = Path(sys.argv[1])
-    imp(resources)
     golem(resources)
     cart(resources)
 

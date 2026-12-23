@@ -45,6 +45,11 @@ public final class Heart {
         return (float) step / length();
     }
 
+    /** How long this beat lasts. */
+    public float getSeconds() {
+        return length() / 60f;
+    }
+
     /** The place in the bar, as musicians count: 1 to just under 5. */
     public float getCount() {
         return beat % BAR + 1 + (float) (step - 1) / length();

@@ -1,7 +1,8 @@
 """The cast. Every member changes the proportions, colors, face, hair, clothes and two clips of the base character."""
 from shapes import *
+import abilities
 from anim import keys
-from clips import both as each, loop, blink, stand, squash
+from clips import both as each, loop, blink, stand, squash, walk
 
 sin, cos, pi = np.sin, np.cos, np.pi
 
@@ -382,6 +383,7 @@ class Baron(Monkey):
     ear_scale, ear_turn = (.62, .72, .8), (0, -28, -22)
     brow_y, brow_width = -.004, 1.15
     face_triangles = 13000
+    coat_length = 1.0
 
     def ear_at(self):
         return .148, .985, -.030
@@ -471,7 +473,8 @@ class Baron(Monkey):
             return rounded(.0035, lambda q: np.abs(r - .066 - .040 * t) - .0045, lambda q: top - .022 - p[:, 1], lambda q: p[:, 1] - high, lambda q: (.62 - a) * .07)(p) * .8
         y0 = waist + .010
         back = T((0, .45, -.080))[2] - .018
-        strip = spline([(.050, y0 + .02, back + .012), (.056, y0 - .10, back - .030), (.066, y0 - .26, back - .050), (.074, y0 - .42, back - .045)], 6)
+        k = self.coat_length
+        strip = spline([(.050, y0 + .02, back + .012), (.056, y0 - .10 * k, back - .030), (.066, y0 - .26 * k, back - .050), (.074, y0 - .42 * k, back - .045)], 6)
         u = np.linspace(0, 1, len(strip))
         tail_ = ribbon(strip, V(.25, .15, -1), .052 + .010 * u - .048 * smoothstep(.72, 1, u), .0055, 14, lambda a, x: -.010 * x * x + .004 * sin(5 * a + 2 * x))
         bow_c = self.front(.690, .024) + (0, .006, .004)
@@ -538,7 +541,74 @@ class Baron(Monkey):
         bow = dict(stand, **each(hp=34, sp=34, np=-6, lid=.8, brow=.3, ba=8, jaw=4, low=.4), hy=-.05, hz=-.06, lRz=-.12, aRs=62, aRo=2, aRe=96, aRt=60, fR=.4, aLs=-46, aLo=64, aLe=10,
                    fL=.1, lLz=.05)
         laugh = lambda s: dict(wide, sp=-16 + 4 * s, np=-22 + 5 * s, jaw=20 + 6 * s, hy=-.03 + .010 * s, **each(aSo=96 + 5 * s, shS=10 + 5 * s))
-        return {"Idle": loop(6.0, idle), "Victory": keys((0, stand), (.35, wide), (.75, wide), (1.15, bow), (1.65, bow), (2.05, wide),
+        # --- the finale: on the ground, with a cane in his left hand ----------------------------------
+        cane = dict(aLs=26, aLo=26, aLe=20, aLt=10, fL=.92)
+        poised = dict(stand, **each(hy=-.022, sp=-3, np=1, nw=-6, lid=.32, low=.35, brow=.35, ba=10, jaw=3), hr=-2, sr=2, lRx=.03, lRz=.05, lRw=22, aRs=6, aRo=26, aRe=40, aRt=20, fR=.45, **cane)
+
+        def leaning(u, t):
+            """One hand on the cane; the other twirls the end of his beard."""
+            b, s = sin(4 * pi * u), sin(2 * pi * u)
+            twirl = wave_between(u, .30, .72, .08)
+            p = dict(poised, hy=-.022 + .004 * b, sp=-3 - b, nw=-6 + 14 * s, nr=5 * twirl, lid=max(.32 + .2 * twirl, blink(t, .7, 3.4)), jaw=3 + 3 * twirl, ew=-10 * twirl)
+            p.update(aRs=6 + 56 * twirl, aRo=26 - 10 * twirl, aRe=40 + 78 * twirl + 8 * sin(12 * pi * u) * twirl, aRt=20 + 30 * twirl, fR=.45 + .35 * twirl)
+            return p
+
+        def strut(u, t):
+            """Long steps with a straight back; the cane comes forward with the right foot."""
+            p = walk(u, t)
+            w = cos(2 * pi * u)
+            p.update(sp=-4, np=-2, nw=-4 * w, lid=.4, low=.35, ba=8, jaw=3, aLs=24 - 20 * w, aLo=22, aLe=24 + 8 * w, fL=.92, aRs=26 * w, aRo=24, aRe=46, fR=.4)
+            return p
+
+        def cackle(u, t):
+            """Bends back and laughs at the sky, eight times."""
+            k = sin(2 * pi * u * 8)
+            a = sin(2 * pi * u)
+            return dict(poised, **each(hy=-.035 + .012 * k, hp=-6, sp=-14 + 4 * k, np=-20 + 5 * k, nr=5 * a, nw=6 * a, sr=2 * a, jaw=24 + 7 * k, lid=.75, low=.75, brow=.9, ba=10, shS=10 + 6 * k), hr=0, aRs=50, aRo=2, aRe=96, aRt=62, fR=.35, aLs=22, aLo=64 + 4 * k, aLe=26)
+
+        # TipHat: the hand is at the brim at .14 s, the hat leaves the hand at .5 s
+        brim = {k: v for k, v in abilities._brim.items() if k != "pR"}
+        tip = keys((0, dict(poised, **brim, pR=0)), (.14, dict(poised, **brim, pR=1, fR=.8, nr=5, lid=.5)), (.24, dict(poised, **brim, pR=.3, sp=-8, aRs=120, aRo=50, aRe=50, fR=.85, lid=.4)),
+                   (.38, dict(poised, **brim, pR=0, hy=-.060, hw=-16, sp=2, sw=-46, nw=44, aRs=30, aRo=84, aRe=74, aRt=-10, fR=.9, lLz=.10, lRz=-.10, brow=.0, ba=18, lid=.25, jaw=8)),
+                   (.50, dict(poised, **brim, pR=0, hy=-.070, hw=10, hp=6, sp=12, sw=34, nw=-34, aRs=88, aRo=40, aRe=4, aRt=-10, fR=.3, lLz=.17, lRz=-.13, lRp=30, lRy=.050, brow=.0, ba=18, lid=.2, jaw=24)),
+                   (.64, dict(poised, **brim, pR=0, hy=-.070, hw=16, hp=6, sp=14, sw=44, nw=-42, aRs=70, aRo=-6, aRe=30, fR=.05, lLz=.17, lRz=-.13, lRp=34, lRy=.056, brow=.2, ba=14, jaw=18)), (1.0, dict(poised, **brim, pR=0)))
+
+        # JumpIn: headfirst into a hat .8 m in front of him, and below the ground at .8 s. PopOut: up from a hat at his place
+        leap = dict(poised, **each(air=1, brow=.8, lid=.1, jaw=14, lSp=50, lSy=.02))
+        arrow = dict(leap, **each(sp=-4, np=8, aSs=172, aSo=10, aSe=6, fS=.1, lSx=-.03, lSy=-.01, lSp=66))
+        jump_in = keys((0, poised), (.16, dict(poised, **each(hy=-.170, hp=26, sp=24, np=-26, aSs=-46, aSo=30, lSk=16, brow=.2))), (.28, dict(arrow, **each(lSy=.05, lSp=40), hy=.15, hz=.10, hp=18)), (.42, dict(arrow, hy=.42, hz=.30, hp=96)),
+                       (.54, dict(arrow, hy=.40, hz=.44, hp=160)), (.66, dict(arrow, hy=-.10, hz=.50, hp=178)), (.80, dict(arrow, hy=-1.30, hz=.50, hp=180)))
+        ta_da = dict(wide, hy=-.030, fL=.92, aLs=30, aLo=74, aLe=40)
+        pop_out = keys((0, dict(leap, **each(hy=-1.45, aSs=172, aSo=10, aSe=6, sp=0))), (.20, dict(leap, **each(hy=.10, aSs=172, aSo=14, aSe=6, lSp=60))), (.34, dict(leap, **each(hy=.26, aSs=120, aSo=70, aSe=20, lSy=.12, lSz=.08, lSp=20, jaw=22), hw=180)),
+                       (.50, dict(poised, **each(hy=-.120, hp=10, sp=14, np=-10, lSx=.05, lSk=20, aSs=30, aSo=70), hw=360)), (.66, dict(ta_da, hw=360)), (.90, dict(ta_da, hw=360)), (1.10, dict(poised, hw=360)))
+
+        # Kick: the foot is farthest out at .32 s
+        chamber = dict(poised, hy=-.030, hp=-6, hr=5, sp=8, sw=-14, lRy=.26, lRz=.06, lRp=30, lRx=-.03, lRw=0, aRs=-20, aRo=60, aRe=40, ba=16, brow=.0, lid=.25)
+        out_ = dict(chamber, hy=-.020, hp=-24, sp=6, sw=16, np=10, lRy=.36, lRz=.52, lRp=-10, aRs=-40, aRo=70, aRe=16, aLs=30, aLo=70, jaw=20)
+        kick = keys((0, poised), (.18, chamber), (.32, out_), (.40, out_), (.54, dict(chamber, lRy=.14)), (.75, poised))
+
+        def reel(u, t):
+            """Hangs on his cane while the world goes round."""
+            a = 2 * pi * u
+            return dict(poised, **each(hy=-.075 + .012 * cos(2 * a), hx=.050 * sin(a), hr=-8 * sin(a), hp=5 * cos(a), sp=12 + 9 * cos(a - .4), sr=12 * sin(a - .4), np=8 + 12 * cos(a - .9), nr=18 * sin(a - .9), lSx=.06, lSk=14, low=.35, lid=.35, brow=.9, ba=-14,
+                                       jaw=14 + 4 * sin(2 * a), ep=16 * sin(2 * a), ew=22 * cos(2 * a)), aRs=24 + 20 * cos(a), aRo=48 + 14 * sin(a), aRe=30, fR=.2, aLs=36 - 12 * cos(a), aLo=30 + 14 * sin(a), aLe=26)
+        # Beaten: staggers, sinks on his seat, and then falls on his back with the legs in the air
+        struck = dict(poised, **each(hy=-.055, hz=-.05, hp=-12, sp=-20, np=-18, aSo=76, aSe=30, lid=1, low=1, jaw=28, brow=.4, ba=-10), aLs=50, aRs=60, fR=0, lLz=.12, lRz=.02)
+        wobble = dict(struck, **each(hz=-.10, sp=8, np=16, lid=.3, low=.3, brow=1.2, ba=-16, jaw=16), hr=10, sr=-14, lLz=-.10, lRz=.06, lRy=.04)
+        seat = each(hy=-.352, hz=-.20, hp=-4, sp=12, np=10, lSz=.12, lSy=.012, lSp=-34, lSk=10, lSx=.05, lSw=20, aSs=-30, aSo=62, aSe=44, fS=.1, lid=.2, brow=1.3, ba=-18, jaw=20)
+        down = each(air=1, hy=-.400, hz=-.26, hp=-88, sp=2, np=12, aSs=20, aSo=86, aSe=10, fS=.15, lid=1, low=1, brow=.6, ba=-14, jaw=14)
+        legs = lambda k: dict(down, lLy=.16 + .05 * k, lRy=.16 - .05 * k, lLz=.20, lRz=.20, lLp=10, lRp=10, lLx=.05, lRx=.05)
+        beaten = keys((0, struck), (.12, struck), (.42, wobble), (.72, dict(wobble, hz=-.14, hr=-10, sr=14, lLz=-.08, lRz=-.16, lRy=0, lLy=.04)), (1.02, dict(stand, **dict(seat, aLs=-10, aRs=-10))), (1.10, dict(stand, **dict(seat, sp=22))), (1.35, dict(stand, **dict(seat, sp=2, np=-10))),
+                      (1.62, dict(stand, **legs(1))), (1.76, dict(stand, **legs(-1))), (1.92, dict(stand, **legs(.6))), (2.2, dict(stand, **dict(down, lLz=.02, lRz=.02, lLp=30, lRp=30, lLx=.05, lRx=.05))), (2.5, dict(stand, **dict(down, lLz=.02, lRz=.02, lLp=30, lRp=30, lLx=.05, lRx=.05))))
+
+        def sulk(u, t):
+            """On the ground with his chin on his fist. The other hand rubs circles into the sand; without the cane."""
+            a, b = sin(2 * pi * u), sin(4 * pi * u)
+            sigh = wave_between(u, .55, .85, .10)
+            return dict(stand, **each(hy=-.352, hz=-.10, hp=-4, sp=30 - 8 * sigh, sr=3, np=6 + 4 * sigh, nr=8, nw=10, lSz=.155, lSy=.012, lSp=-10, lSx=-.02, lSk=52, lSw=26, lid=max(.55 + .35 * sigh, blink(t, .8)), low=.25, brow=.1 + .6 * sigh, ba=16 - 26 * sigh, jaw=1 + 8 * sigh, ew=10, ep=14),
+                        pR=1, pRx=.045, pRy=.842, pRz=.150, pRh=1, pRe=-1, fR=.95, aLs=64 + 7 * a, aLo=26 + 7 * cos(2 * pi * u), aLe=22, aLt=10, fL=.92)
+        return {"Cane_Idle": loop(5.0, leaning), "Cane_Walk": loop(.95, strut), "Laugh": loop(2.0, cackle), "TipHat": tip, "JumpIn": jump_in, "PopOut": pop_out, "Kick": kick, "Dizzy": loop(1.8, reel), "Beaten": beaten,
+                "Sulk": loop(4.0, sulk), "Idle": loop(6.0, idle), "Victory": keys((0, stand), (.35, wide), (.75, wide), (1.15, bow), (1.65, bow), (2.05, wide),
                                                          *[(2.2 + .13 * i, laugh((-1) ** i)) for i in range(7)], (3.3, wide))}
 
 

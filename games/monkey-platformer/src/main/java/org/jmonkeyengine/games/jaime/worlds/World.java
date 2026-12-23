@@ -7,8 +7,10 @@ import java.util.List;
 
 /** The worlds of the game, in the order in which they open. */
 public enum World {
+    LANTERN_HARBOR("LanternHarbor", "Lantern Harbor", "Every light brings a piece of home back", 0),
     MANGO_COVE("MangoCove", "Mango Cove", "Shells and sky", 0),
     CANOPY_CITY("CanopyCity", "Canopy City", "One city, two sizes", 4),
+    BIG_PINCH("BigPinch", "Big Pinch's Beach", "He has the biggest shell of all", 12),
     SUNKEN_TEMPLE("SunkenTemple", "Sunken Temple", "Water hangs on the walls", 14),
     EMBER_CALDERA("EmberCaldera", "Ember Caldera", "The mountain has a heartbeat", 22),
     FROSTCAP_SPRINGS("FrostcapSprings", "Frostcap Springs", "It starts with one snowball", 32),

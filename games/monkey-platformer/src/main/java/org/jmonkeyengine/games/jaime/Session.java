@@ -410,7 +410,9 @@ public final class Session implements PlayerListener {
         if (rested) {
             player.restore();
         }
-        if (checkpoint != null) {
+        if (rules.getWakePlace() != null) {
+            player.place(rules.getWakePlace(), player.getFacing());
+        } else if (checkpoint != null) {
             player.place(checkpoint.getWakePlace(), checkpoint.getYaw());
         } else {
             player.place(level.getSpawn(), level.getSpawnYaw());

@@ -11,6 +11,7 @@ import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
+import com.jme3.post.Filter;
 import com.jme3.post.FilterPostProcessor;
 import com.jme3.post.filters.FXAAFilter;
 import com.jme3.post.filters.KHRToneMapFilter;
@@ -101,6 +102,7 @@ public class DaylightState extends BaseAppState {
     private final ColorRGBA seaColor = new ColorRGBA(0.01f, 0.23f, 0.27f, 1f);
     private final ColorRGBA deepSeaColor = new ColorRGBA(0.003f, 0.045f, 0.12f, 1f);
     private final ColorRGBA seaLight = new ColorRGBA(1f, 0.95f, 0.85f, 1f);
+    private final ColorRGBA shadeColor = new ColorRGBA(1f, 1f, 1f, 1f);
     private float cloudCoverage = -1f;
     private float exposure;
     private float seaHeight;
@@ -113,6 +115,7 @@ public class DaylightState extends BaseAppState {
     private SunShadowFilter shadows;
     private SSAOFilter occlusion;
     private WaterFilter sea;
+    private Filter air;
     private KHRToneMapFilter toneMap;
     private int framesUntilSun = 2;
     private int previousBatchSize = 1;
@@ -173,6 +176,15 @@ public class DaylightState extends BaseAppState {
     }
 
     /**
+     * Sets the color that the shadows of the sun take on. Has to be called before the state is attached.
+     *
+     * @param color the color, multiplied with that of the surface; white is usual
+     */
+    public void setShadeColor(ColorRGBA color) {
+        shadeColor.set(color);
+    }
+
+    /**
      * Sets the colors of the sky, which also decide the ambient light. Has to be called before the state is attached.
      *
      * @param zenith the color straight above
@@ -218,6 +230,25 @@ public class DaylightState extends BaseAppState {
      */
     public void setExposure(float stops) {
         exposure = stops;
+    }
+
+    /**
+     * Adds a filter for the air, such as {@link FogBankFilter}. It covers land and sea, but not dust, mist and sparks.
+     * Has to be called before the state is attached.
+     *
+     * @param air the filter, or null for clear air
+     */
+    public void setAir(Filter air) {
+        this.air = air;
+    }
+
+    /**
+     * Returns the quality.
+     *
+     * @return how much work goes into the picture
+     */
+    public Quality getQuality() {
+        return quality;
     }
 
     /**
@@ -273,6 +304,7 @@ public class DaylightState extends BaseAppState {
         int shadowSize = quality == Quality.LOW ? 1024 : 2048;
         shadows = new SunShadowFilter(assets, shadowSize, quality.ordinal() + 2);
         shadows.setLight(sun);
+        shadows.setShadeColor(shadeColor);
         shadows.getRenderer().setLambda(0.72f);
         shadows.getRenderer().setShadowZExtend(140f);
         shadows.getRenderer().setShadowZFadeLength(25f);
@@ -290,6 +322,9 @@ public class DaylightState extends BaseAppState {
         if (seaEnabled) {
             sea = createSea();
             post.addFilter(sea);
+        }
+        if (air != null) {
+            post.addFilter(air);
         }
         // Dust, spray and mist come after the sea, which would paint over them.
         post.addFilter(new TranslucentBucketFilter());

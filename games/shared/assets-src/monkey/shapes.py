@@ -87,6 +87,7 @@ class Monkey:
     tail_r = (.034, .025, .021, .030, .012)
     has_tail, tail_end_tuft = True, True
     cuff_locks = True
+    coat_sleeves = False                # no locks at the elbows, which would come through
     hair_lift, hair_length = .75, 1.0   # how far locks stand off the head, and a factor on their length
 
     # head, in Jaime's head space
@@ -179,7 +180,7 @@ class Monkey:
             extra.append(both(self.cuff(rng, J["foot_L"] + (0, .018, 0), (0, -1, 0), .034 * a, 11, .040, .0165)))
         elbow = J["foreArm_L"]
         r = .031 * e
-        extra.append(both(union(lock(elbow + (0, 0, -.2 * r), elbow + (.4 * r, -.3 * r, -r - .034), .017 * e),
+        extra.append(both(union(sphere(elbow, .2 * r)) if self.coat_sleeves else union(lock(elbow + (0, 0, -.2 * r), elbow + (.4 * r, -.3 * r, -r - .034), .017 * e),
                                 lock(elbow + (.006, -.014, -.2 * r), elbow + (.5 * r, -r - .012, -r - .026), .014 * e))))
         if self.has_tail and self.tail_end_tuft:
             tip = self.rig.tail_end
@@ -672,6 +673,10 @@ class Monkey:
 
     def finish(self, name, times, rotations):
         """Last changes to a sampled clip: may turn joints further, and returns joint -> offsets [time, xyz] for joints that come loose."""
+        return {}
+
+    def swell(self, name, times):
+        """Joint -> size at every time, for joints that grow; the same joints in every clip."""
         return {}
 
     def own_posture(self):
