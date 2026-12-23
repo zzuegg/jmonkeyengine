@@ -230,6 +230,7 @@ public class InstancedNode extends GeometryGroupNode {
             ig.setUserData(UserData.JME_PHYSICSIGNORE, true);
             ig.setCullHint(CullHint.Never);
             ig.setShadowMode(RenderQueue.ShadowMode.Inherit);
+            ig.setQueueBucket(geom.getLocalQueueBucket());
             instancesMap.put(lookUp.clone(), ig);
             attachChild(ig);
         }
@@ -434,5 +435,10 @@ public class InstancedNode extends GeometryGroupNode {
     public void read(JmeImporter im) throws IOException {
         super.read(im);
         control = (InstancedNodeControl) im.getCapsule(this).readSavable("control", null);
+
+        // The InstancedGeometries don't know their instances after loading, so they have to be created again.
+        if (children.removeIf(child -> child instanceof InstancedGeometry)) {
+            instance();
+        }
     }
 }

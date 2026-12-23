@@ -34,6 +34,9 @@ package jme3test.post;
 import com.jme3.app.SimpleApplication;
 import com.jme3.atmosphere.AerialPerspectiveFilter;
 import com.jme3.atmosphere.AtmosphereState;
+import com.jme3.atmosphere.CloudParameters;
+import com.jme3.atmosphere.Clouds;
+import com.jme3.atmosphere.CloudsFilter;
 import com.jme3.environment.EnvironmentProbeControl;
 import com.jme3.input.KeyInput;
 import com.jme3.input.controls.AnalogListener;
@@ -50,11 +53,13 @@ import com.jme3.terrain.heightmap.AbstractHeightMap;
 import com.jme3.terrain.heightmap.ImageBasedHeightMap;
 
 /**
- * A physically based sky over a mountain range. The arrow keys move the sun, H
- * and J change the amount of haze.
+ * A physically based sky and volumetric clouds over a mountain range. The arrow
+ * keys move the sun, H and J change the amount of haze, and C and V the amount
+ * of clouds.
  */
 public class TestAtmosphere extends SimpleApplication {
 
+    private final CloudParameters clouds = new CloudParameters();
     private AtmosphereState sky;
     private float azimuth = -20f * FastMath.DEG_TO_RAD;
     private float elevation = 8f * FastMath.DEG_TO_RAD;
@@ -83,6 +88,9 @@ public class TestAtmosphere extends SimpleApplication {
 
         FilterPostProcessor processor = new FilterPostProcessor(assetManager);
         processor.addFilter(new AerialPerspectiveFilter(sky.getAtmosphere()));
+        if (Clouds.isSupported(renderer)) {
+            processor.addFilter(new CloudsFilter(sky.getAtmosphere(), clouds));
+        }
         processor.addFilter(new ToneMapFilter(new Vector3f(11.2f, 11.2f, 11.2f)));
         viewPort.addProcessor(processor);
 
@@ -92,8 +100,11 @@ public class TestAtmosphere extends SimpleApplication {
         inputManager.addMapping("SunRight", new KeyTrigger(KeyInput.KEY_RIGHT));
         inputManager.addMapping("HazeLess", new KeyTrigger(KeyInput.KEY_H));
         inputManager.addMapping("HazeMore", new KeyTrigger(KeyInput.KEY_J));
+        inputManager.addMapping("CloudsLess", new KeyTrigger(KeyInput.KEY_C));
+        inputManager.addMapping("CloudsMore", new KeyTrigger(KeyInput.KEY_V));
         inputManager.addListener((AnalogListener) this::onKey,
-                "SunUp", "SunDown", "SunLeft", "SunRight", "HazeLess", "HazeMore");
+                "SunUp", "SunDown", "SunLeft", "SunRight", "HazeLess", "HazeMore",
+                "CloudsLess", "CloudsMore");
     }
 
     private void onKey(String name, float value, float tpf) {
@@ -114,6 +125,11 @@ public class TestAtmosphere extends SimpleApplication {
             case "HazeMore":
                 haze = FastMath.clamp(haze * (name.equals("HazeMore") ? 1f + tpf : 1f - tpf), 0.1f, 50f);
                 sky.getAtmosphere().getParameters().setHaze(haze);
+                break;
+            case "CloudsLess":
+            case "CloudsMore":
+                float change = name.equals("CloudsMore") ? 0.2f * tpf : -0.2f * tpf;
+                clouds.setCoverage(FastMath.saturate(clouds.getCoverage() + change));
                 break;
             default:
                 break;

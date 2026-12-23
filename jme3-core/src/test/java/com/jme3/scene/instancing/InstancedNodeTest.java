@@ -34,10 +34,19 @@ package com.jme3.scene.instancing;
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.DesktopAssetManager;
 import com.jme3.export.binary.BinaryExporter;
+import com.jme3.material.Material;
+import com.jme3.math.Vector3f;
+import com.jme3.renderer.Camera;
+import com.jme3.renderer.queue.RenderQueue.Bucket;
+import com.jme3.scene.Geometry;
+import com.jme3.scene.Mesh;
+import com.jme3.scene.Spatial;
+import com.jme3.scene.shape.Box;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Verifies that the {@link InstancedNode} class works correctly.
@@ -46,7 +55,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
  */
 public class InstancedNodeTest {
 
-    private static final AssetManager assetManager = new DesktopAssetManager();
+    private static final AssetManager assetManager = new DesktopAssetManager(true);
 
     /**
      * Test that InstancedNode serialization preserves the InstanceNodeControl.
@@ -70,5 +79,47 @@ public class InstancedNodeTest {
         
         // Verify the control is the right type
         assertNotNull(loaded.getControl(0), "Control should not be null");
+    }
+
+    /**
+     * Test that a saved InstancedNode still draws its geometries as instances after loading.
+     */
+    @Test
+    public void testSerializationKeepsInstances() throws Exception {
+        Material material = new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md");
+        material.setBoolean("UseInstancing", true);
+        Mesh mesh = new Box(1f, 1f, 1f);
+        InstancedNode instancedNode = new InstancedNode("test_instanced_node");
+        for (int i = 0; i < 3; i++) {
+            Geometry geometry = new Geometry("box" + i, mesh);
+            geometry.setMaterial(material);
+            geometry.setQueueBucket(Bucket.Transparent);
+            geometry.setLocalTranslation(3f * i, 0f, 0f);
+            instancedNode.attachChild(geometry);
+        }
+        instancedNode.instance();
+        for (Spatial child : instancedNode.getChildren()) {
+            assertEquals(Bucket.Transparent, child.getQueueBucket());
+        }
+
+        InstancedNode loaded = (InstancedNode) BinaryExporter.saveAndLoad(assetManager, instancedNode);
+
+        assertEquals(4, loaded.getQuantity(), "3 geometries and 1 InstancedGeometry");
+        InstancedGeometry instances = null;
+        for (Spatial child : loaded.getChildren()) {
+            if (child instanceof InstancedGeometry) {
+                instances = (InstancedGeometry) child;
+            } else {
+                assertTrue(((Geometry) child).isGrouped());
+            }
+        }
+        assertNotNull(instances);
+        loaded.updateGeometricState();
+        Camera camera = new Camera(100, 100);
+        camera.setFrustumPerspective(45f, 1f, 1f, 100f);
+        camera.setLocation(new Vector3f(3f, 0f, -20f));
+        camera.update();
+        instances.updateInstances(camera);
+        assertEquals(3, instances.getNumVisibleInstances());
     }
 }

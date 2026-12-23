@@ -1,0 +1,87 @@
+// Draws the particles of com.jme3.effect.gpu.GpuParticleEmitter
+MaterialDef GPU Particle {
+
+    MaterialParameters {
+        Texture2D Texture
+        // for textures without an alpha channel: bright areas cover, black areas are empty
+        Boolean AlphaFromBrightness
+        // columns, rows, times the frames are played per life, frames per second
+        Vector4 Flipbook
+        Boolean FlipbookRandomStart
+        Boolean FlipbookBlend
+
+        // set by the emitter
+        Texture2D StateA -LINEAR
+        Texture2D StateB -LINEAR
+        Texture2D Order -LINEAR
+        Texture2D Curves -LINEAR
+        Int Capacity
+        Int First
+        Int Count
+        Float SizeVariation
+        Boolean RandomAngle
+        Float RotateSpeed
+        Boolean FacingVelocity
+        Float Stretch
+        Vector3 FaceNormal
+        // width and opacity at the end of trails, compared to the start
+        Vector2 TrailEnd
+        // set by the emitter: earlier positions, one tile for each point in time
+        Texture2D TrailPoints -LINEAR
+        Int TrailSegments
+        Int TrailNewest
+        // seconds, and the time between two points
+        Vector2 TrailLength
+        // how long ago each point was, starting with now, or -1
+        FloatArray TrailTimes
+        // smallest radius in pixels, and the distance in front of the camera where particles fade
+        Float MinPixelRadius
+        Float NearFade
+
+        Texture2D DepthTexture -LINEAR
+        Int NumSamplesDepth
+        Float Softness
+
+        Int NumLights
+        // color and type, view space position or direction with inverse radius, spot direction with angles
+        Vector4Array LightColors
+        Vector4Array LightPositions
+        Vector4Array LightSpots
+        // ambient light: constant part, then the change along each view space axis
+        Vector4Array Ambient
+        Float Translucency
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Effect/GpuParticle.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Effect/GpuParticle.frag
+
+        WorldParameters {
+            WorldViewMatrix
+            ProjectionMatrix
+            Resolution
+        }
+
+        Defines {
+            TEXTURE : Texture
+            ALPHA_FROM_BRIGHTNESS : AlphaFromBrightness
+            FLIPBOOK : Flipbook
+            FLIPBOOK_RANDOM : FlipbookRandomStart
+            FLIPBOOK_BLEND : FlipbookBlend
+            SORTED : Order
+            STRETCH : FacingVelocity
+            FACE_NORMAL : FaceNormal
+            TRAIL : TrailSegments
+            SOFT : DepthTexture
+            DEPTH_SAMPLES : NumSamplesDepth
+            LIT : Ambient
+            NUM_LIGHTS : NumLights
+        }
+
+        RenderState {
+            Blend PremultAlpha
+            DepthWrite Off
+            FaceCull Off
+        }
+    }
+}

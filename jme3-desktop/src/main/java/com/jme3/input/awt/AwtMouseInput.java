@@ -81,6 +81,8 @@ public class AwtMouseInput implements MouseInput, MouseListener, MouseWheelListe
 
     private Robot robot;
     private int wheelPos;
+    // The notches since the last event.
+    private float scrollY;
     private Point location;
     private Point centerLocation;
     private Point centerLocationOnScreen;
@@ -184,7 +186,9 @@ public class AwtMouseInput implements MouseInput, MouseListener, MouseWheelListe
             MouseMotionEvent evt = new MouseMotionEvent(actualX, actualY,
                                                         newX - lastEventX,
                                                         lastEventY - newY,
-                                                        wheelPos, lastEventWheel - wheelPos);
+                                                        wheelPos, lastEventWheel - wheelPos,
+                                                        0f, scrollY);
+            scrollY = 0f;
             listener.onMouseMotionEvent(evt);
 
             lastEventX = newX;
@@ -275,6 +279,7 @@ public class AwtMouseInput implements MouseInput, MouseListener, MouseWheelListe
     public void mouseWheelMoved(MouseWheelEvent awtEvt) {
         int dwheel = awtEvt.getUnitsToScroll();
         wheelPos += dwheel * WHEEL_AMP;
+        scrollY -= awtEvt.getPreciseWheelRotation();
         cursorMoved = true;
     }
 

@@ -83,6 +83,11 @@ public final class Playground {
         for (int i = 0; i < 4; i++) {
             marker(new Node("Hook"), "hook", -26, 6.5f, 2 + i * 8);
         }
+        for (int i = 0; i < 3; i++) {
+            marker(new Node("Shell"), "shell", 12 + i * 2.5f, 0, 28);
+        }
+        marker(new Node("Toucan"), "toucan", 30, 5, 6);
+        marker(new Node("Snapvine"), "snapvine", 26, 0, -8);
         marker(new Node("Scrap"), "scrap", 24, 0, -30);
         marker(new Node("Scrap"), "scrap", 30, 0, -30);
         marker(new Node("Metal"), "metal", 30, .7f, -22);

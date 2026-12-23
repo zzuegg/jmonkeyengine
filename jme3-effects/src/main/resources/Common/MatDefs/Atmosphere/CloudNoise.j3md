@@ -1,0 +1,24 @@
+MaterialDef Cloud Noise {
+    MaterialParameters {
+        // Depth of the layer to render, from 0 to 1
+        Float Layer
+        Boolean Weather
+        Boolean Detail
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Post/Post.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Atmosphere/CloudNoise.frag
+
+        Defines {
+            WEATHER : Weather
+            DETAIL : Detail
+        }
+
+        RenderState {
+            DepthTest Off
+            DepthWrite Off
+            FaceCull Off
+        }
+    }
+}
