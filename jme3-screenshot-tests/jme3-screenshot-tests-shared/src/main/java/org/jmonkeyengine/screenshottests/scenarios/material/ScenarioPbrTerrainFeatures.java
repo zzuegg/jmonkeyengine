@@ -117,14 +117,8 @@ public class ScenarioPbrTerrainFeatures {
 
         private Material addSplat() {
             Material material = addAffliction();
-            // The GLSL shader lets the GPU choose the mipmap where the texture
-            // coordinates jump.
-            Texture albedo = bricks.clone();
-            albedo.setMinFilter(MinFilter.BilinearNoMipMaps);
-            Texture normals = brickNormals.clone();
-            normals.setMinFilter(MinFilter.BilinearNoMipMaps);
-            material.setTexture("SplatAlbedoMap", albedo);
-            material.setTexture("SplatNormalMap", normals);
+            material.setTexture("SplatAlbedoMap", bricks);
+            material.setTexture("SplatNormalMap", brickNormals);
             material.setTexture("SplatRoughnessMetallicMap", packed);
             material.setTexture("SplatEmissiveMap", grass);
             material.setColor("AfflictionEmissiveColor", new ColorRGBA(0.3f, 0.1f, 0.4f, 1));

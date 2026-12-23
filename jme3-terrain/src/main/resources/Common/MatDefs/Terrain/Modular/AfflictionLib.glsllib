@@ -365,13 +365,21 @@
             #ifdef TRI_PLANAR_MAPPING
                 newAfflictionScale = newAfflictionScale / 256.0;
             #endif
-            vec2 newScaledCoords = mod(wPosition.xz / float(m_AfflictionSplatScale), 0.985);
+            // The coordinates jump back at the edges of the textures, so their own change from
+            // pixel to pixel can't tell which mip map to use.
+            vec2 splatCoords = wPosition.xz / float(m_AfflictionSplatScale);
+            vec2 newScaledCoords = mod(splatCoords, 0.985);
+            #if __VERSION__ >= 130
+                #define sampleSplat(map) textureGrad(map, newScaledCoords, dFdx(splatCoords), dFdy(splatCoords))
+            #else
+                #define sampleSplat(map) texture2D(map, newScaledCoords)
+            #endif
             
             #ifdef AFFLICTIONALBEDOMAP
                 #ifdef TRI_PLANAR_MAPPING
                     afflictionAlbedo = getTriPlanarBlend(lPosition, m_SplatAlbedoMap , newAfflictionScale);
                 #else
-                    afflictionAlbedo = texture2D(m_SplatAlbedoMap , newScaledCoords);
+                    afflictionAlbedo = sampleSplat(m_SplatAlbedoMap);
                 #endif
 
             #else
@@ -385,7 +393,7 @@
                     afflictionNormal = getTriPlanarBlend(lPosition, m_SplatNormalMap , newAfflictionScale).rgb;
 
                 #else
-                    afflictionNormal = texture2D(m_SplatNormalMap , newScaledCoords).rgb;
+                    afflictionNormal = sampleSplat(m_SplatNormalMap).rgb;
                 #endif
                 afflictionNormal = normalize((afflictionNormal * vec3(2.0,2.0, 2.0) - vec3(1.0, 1.0, 1.0)));
                 

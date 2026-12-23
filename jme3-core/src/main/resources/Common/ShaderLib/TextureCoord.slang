@@ -49,9 +49,17 @@ public struct TextureCoord {
     }
 
     /**
+     * Samples somewhere else, with the mip map that fits these coordinates.
+     * Needed where the coordinates jump between neighboring pixels.
+     */
+    public float4 sampleAt(Sampler2D texture, float2 otherUv) {
+        return texture.SampleGrad(otherUv, getDx(), getDy());
+    }
+
+    /**
      * Returns coordinates that repeat a texture more often.
      */
-    public TextureCoord scale(float factor) {
+    public TextureCoord scale(float2 factor) {
         TextureCoord result = this;
         result.uv *= factor;
 #ifdef EXPLICIT_GRADIENTS
