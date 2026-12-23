@@ -194,8 +194,7 @@ public final class ReflectionResolver {
                 .texture("Surface", surface.current())
                 .texture("AmbientSpecular", builder.get(FrameKeys.AMBIENT_SPECULAR))
                 .texture("GBufferColor", builder.get(FrameKeys.GBUFFER_COLOR))
-                .texture("GBufferMaterial", builder.get(FrameKeys.GBUFFER_MATERIAL))
-                .texture("Depth", depth);
+                .texture("GBufferMaterial", builder.get(FrameKeys.GBUFFER_MATERIAL));
         builder.publish(FrameKeys.SCENE_COLOR, result);
     }
 
@@ -217,7 +216,6 @@ public final class ReflectionResolver {
         temporal.setMatrix4("InverseViewProjection", camera.getViewProjectionMatrix().invert());
         temporal.setMatrix4("PreviousViewProjection", previous.viewProjection.clone());
         temporal.setMatrix4("PreviousInverseViewProjection", previous.viewProjection.invert());
-        temporal.setVector3("CameraLocation", camera.getLocation());
         temporal.setVector3("PreviousLocation", previous.location.clone());
         temporal.setVector3("PreviousForward", previous.direction.clone());
         temporal.setBoolean("HistoryValid", valid);
@@ -226,9 +224,7 @@ public final class ReflectionResolver {
         earlier.setVector2("JitterChange", previous.getJitterChange(camera, original));
         previous.set(camera, original, context.getFrame());
 
-        float height = (camera.getFrustumTop() - camera.getFrustumBottom()) / camera.getFrustumNear();
-        filter.setFloat("PixelSize", height / camera.getHeight());
+        filter.setFloat("PixelSize", PreviousCamera.getPixelSize(camera));
         mix.setMatrix4("InverseViewProjection", camera.getViewProjectionMatrix().invert());
-        mix.setVector3("CameraLocation", camera.getLocation());
     }
 }

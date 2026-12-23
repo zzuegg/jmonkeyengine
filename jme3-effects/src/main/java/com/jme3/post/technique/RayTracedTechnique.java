@@ -116,7 +116,7 @@ public abstract class RayTracedTechnique extends RenderTechnique {
         Camera camera = context.getCamera();
         world.apply(material);
         material.setMatrix4("InverseViewProjection", camera.getViewProjectionMatrix().invert());
-        material.setVector3("CameraLocation", camera.getLocation());
+        material.setVector3("CameraLocation", PreviousCamera.getEye(camera));
         material.setVector3("CameraForward", camera.getDirection());
         material.setInt("Frame", (int) (context.getFrame() & 1023));
     }
