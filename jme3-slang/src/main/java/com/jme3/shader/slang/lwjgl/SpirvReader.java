@@ -102,6 +102,15 @@ final class SpirvReader implements AutoCloseable {
         }
     }
 
+    /**
+     * Tests whether the native library can be loaded.
+     *
+     * @throws LinkageError if it cannot
+     */
+    static void checkLibrary() {
+        Spvc.getLibrary();
+    }
+
     private void check(int result) {
         if (result != Spvc.SPVC_SUCCESS) {
             throw new AssetLoadException("SPIRV-Cross cannot process " + name + ": "

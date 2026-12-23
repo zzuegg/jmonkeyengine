@@ -57,6 +57,7 @@ import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Geometry;
 import com.jme3.shader.*;
 import com.jme3.shader.bufferobject.BufferObject;
+import com.jme3.shader.slang.SlangKey;
 import com.jme3.shader.slang.SlangProgramMissingException;
 import com.jme3.texture.Image;
 import com.jme3.texture.Texture;
@@ -886,6 +887,7 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
      * there is no compiler and a program was not precompiled.
      */
     private void replaceSlangTechnique(RenderManager renderManager, SlangProgramMissingException reason) {
+        SlangKey.updateSupport(renderManager.getRenderer().getCaps());
         String name = technique.getDef().getName();
         TechniqueDef other = findTechniqueDef(def.getTechniqueDefs(name), renderManager, false);
         if (other == null) {

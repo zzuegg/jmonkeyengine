@@ -54,6 +54,7 @@ import java.util.TreeMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.lwjgl.PointerBuffer;
+import org.lwjgl.Version;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 
@@ -64,6 +65,14 @@ import org.lwjgl.system.MemoryUtil;
 public class LwjglSlangCompiler implements SlangCompiler {
 
     private static final Logger logger = Logger.getLogger(LwjglSlangCompiler.class.getName());
+
+    /**
+     * Everything that has an influence on the result: the Slang library, the
+     * code of this module that changes and translates its output, and LWJGL,
+     * which contains SPIRV-Cross.
+     */
+    private static final String VERSION = SlangLibrary.VERSION + "-" + SlangLibrary.TRANSLATOR
+            + "-lwjgl-" + Version.getVersion();
 
     private static final int TARGET_SPIRV = 6;
     private static final int GENERATE_SPIRV_DIRECTLY = 1 << 10;
@@ -86,27 +95,39 @@ public class LwjglSlangCompiler implements SlangCompiler {
      * Created on first use, and then kept, because starting it takes a while.
      */
     private SlangLibrary library;
-    private boolean isStarted;
+    /**
+     * False if there is no compiler for this platform, or if it cannot start.
+     */
+    private volatile boolean isSupported = SlangLibrary.isAvailable();
 
     @Override
     public boolean isSupported() {
-        return SlangLibrary.isAvailable();
+        return isSupported;
     }
 
     private void start() {
-        if (!isStarted) {
-            isStarted = true;
+        if (library == null && isSupported) {
             try {
-                library = new SlangLibrary();
+                SpirvReader.checkLibrary();
+                library = createLibrary();
             } catch (IOException | RuntimeException | LinkageError ex) {
-                logger.log(Level.WARNING, "Cannot start the Slang compiler.", ex);
+                isSupported = false;
+                logger.log(Level.WARNING, "Cannot start the Slang compiler."
+                        + " Materials use their GLSL shaders.", ex);
             }
         }
     }
 
+    /**
+     * Loads and starts the native library, which tests replace.
+     */
+    SlangLibrary createLibrary() throws IOException {
+        return new SlangLibrary();
+    }
+
     @Override
     public String getVersion() {
-        return SlangLibrary.VERSION;
+        return VERSION;
     }
 
     @Override

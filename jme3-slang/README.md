@@ -7,9 +7,9 @@ Slang shaders, or the GLSL shaders of a material.
 ## Compiled shaders are kept on disk
 
 A program is compiled when it is first used, and then kept in `~/.jme3/slang-cache`. It is compiled
-again when one of its files, its definitions or the version of the compiler changes. The compiler is
-only started when there is something to compile. `SlangCache.setFolder` chooses another folder, and
-`SlangCache.setFolder(null)` turns this off.
+again when one of its files, its definitions, or the version of the compiler, of this module or of LWJGL
+changes. The compiler is only started when there is something to compile. `SlangCache.setFolder` chooses
+another folder, and `SlangCache.setFolder(null)` turns this off.
 
 ## Precompiled shaders for Android and other platforms without the compiler
 
@@ -33,6 +33,13 @@ tasks.register('precompileShaders', JavaExec) {
 
 The default targets are `SpirV` for Vulkan, `GLSL330` for OpenGL and `GLSL300` for OpenGL ES. A later
 version, as in `--target=GLSL310`, is only needed for shaders that use its features.
+
+A game that comes with precompiled shaders does not need the `.slang` files. Without them, it uses the
+precompiled shaders on every platform. Code that loads a program itself has to call `SlangPrograms.load`
+for that, because `assetManager.loadAsset` only finds programs whose source is there.
+
+If the compiler cannot start on a player's computer, the renderer loses `Caps.Slang`, and materials use
+their GLSL shaders from then on.
 
 If a program is missing on a platform without the compiler, the engine logs its line for the list and
 draws the material with its GLSL shaders. If the material has none, it throws a

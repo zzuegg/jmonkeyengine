@@ -89,6 +89,16 @@ def nativesJars = slangBuilds.collectEntries { platform, build ->
 def generateVersion = tasks.register('generateSlangVersion', WriteProperties) {
     destinationFile = layout.buildDirectory.file('generated/slang/com/jme3/shader/slang/lwjgl/slang.properties')
     property 'version', slangVersion
+    // Programs on disk are compiled again after any change of the code that translates them.
+    def sources = fileTree('src/main/java').matching { include '**/*.java' }
+    inputs.files(sources)
+    property 'translator', provider {
+        def digest = MessageDigest.getInstance('SHA-256')
+        sources.files.sort { it.name }.each { file ->
+            digest.update(file.getText('UTF-8').replace('\r\n', '\n').getBytes('UTF-8'))
+        }
+        return digest.digest().encodeHex().toString().substring(0, 16)
+    }
 }
 sourceSets.main.output.dir(layout.buildDirectory.dir('generated/slang'), builtBy: generateVersion)
 

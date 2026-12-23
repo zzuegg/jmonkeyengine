@@ -52,6 +52,8 @@ import com.jme3.shader.slang.SlangCache;
 import com.jme3.shader.slang.SlangCompiler;
 import com.jme3.shader.slang.SlangKey;
 import com.jme3.shader.slang.SlangProgram;
+import com.jme3.shader.slang.SlangProgramMissingException;
+import com.jme3.shader.slang.SlangPrograms;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -334,6 +336,51 @@ public class LwjglSlangCompilerTest {
         stages.put(ShaderType.Vertex, "Shaders/Test.slang");
         stages.put(ShaderType.Fragment, "Shaders/Test.slang#fragmentMain");
         return assetManager.loadAsset(new SlangKey(stages, "", "GLSL330"));
+    }
+
+    @Test
+    public void testPrecompiledProgramWithoutSource() throws IOException {
+        SlangPrecompiler precompiler = new SlangPrecompiler(assetManager);
+        precompiler.compile("Fragment:Shaders/Test.slang#fragmentMain Vertex:Shaders/Test.slang",
+                Arrays.asList("GLSL330"));
+        precompiler.write(new File(folder, "assets"));
+
+        Map<ShaderType, String> stages = new EnumMap<>(ShaderType.class);
+        stages.put(ShaderType.Vertex, "Shaders/Test.slang");
+        stages.put(ShaderType.Fragment, "Shaders/Test.slang#fragmentMain");
+        AssetManager withoutSource = createAssetManager();
+        SlangProgram program = SlangPrograms.load(withoutSource, new SlangKey(stages, "", "GLSL330"));
+        assertEquals(2, program.getSources().size());
+        assertThrows(SlangProgramMissingException.class, () -> SlangPrograms.load(withoutSource,
+                new SlangKey(stages, "#define USE_DATA 1\n", "GLSL330")));
+    }
+
+    @Test
+    public void testVersionCoversTheTranslation() {
+        String version = SlangCompiler.getInstance().getVersion();
+        assertTrue(version.matches("[0-9.]+-[0-9a-f]{16}-lwjgl-.+"), version);
+        assertTrue(version.endsWith(org.lwjgl.Version.getVersion()), version);
+    }
+
+    @Test
+    public void testCompilerThatCannotStart() {
+        int[] starts = new int[1];
+        LwjglSlangCompiler compiler = new LwjglSlangCompiler() {
+            @Override
+            SlangLibrary createLibrary() {
+                starts[0]++;
+                throw new UnsatisfiedLinkError("test");
+            }
+        };
+        assertTrue(compiler.isSupported());
+        Map<ShaderType, String> stages = new EnumMap<>(ShaderType.class);
+        stages.put(ShaderType.Vertex, "Shaders/Test.slang");
+        for (int i = 0; i < 2; i++) {
+            assertThrows(SlangProgramMissingException.class,
+                    () -> compiler.compile(assetManager, new SlangKey(stages, "", "SpirV")));
+            assertFalse(compiler.isSupported());
+        }
+        assertEquals(1, starts[0]);
     }
 
     @Test

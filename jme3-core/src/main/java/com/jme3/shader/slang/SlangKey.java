@@ -167,6 +167,18 @@ public class SlangKey extends AssetKey<SlangProgram> {
     }
 
     /**
+     * Removes {@link Caps#Slang} if the compiler could not be started, which is
+     * only found out when a program has to be compiled.
+     *
+     * @param caps the capabilities of the renderer (not null, modified)
+     */
+    public static void updateSupport(Collection<Caps> caps) {
+        if (caps.contains(Caps.Slang) && SlangCompiler.getInstance() == null) {
+            caps.remove(Caps.Slang);
+        }
+    }
+
+    /**
      * Returns the path of each stage.
      *
      * @return an unmodifiable map (not null)

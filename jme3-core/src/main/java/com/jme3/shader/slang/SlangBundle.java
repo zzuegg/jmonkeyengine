@@ -32,6 +32,7 @@
 package com.jme3.shader.slang;
 
 import com.jme3.asset.AssetKey;
+import com.jme3.asset.AssetLoadException;
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.AssetNotFoundException;
 import com.jme3.shader.Shader.ShaderSource;
@@ -53,6 +54,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import java.util.zip.DeflaterOutputStream;
 import java.util.zip.InflaterInputStream;
 
@@ -67,6 +70,7 @@ public final class SlangBundle {
      */
     public static final String EXTENSION = "slangc";
 
+    private static final Logger logger = Logger.getLogger(SlangBundle.class.getName());
     private static final int MAGIC = 0x4A53_4C42;
     private static final int FORMAT_VERSION = 1;
     private static final BaseType[] BASE_TYPES = {BaseType.Float, BaseType.Int};
@@ -93,12 +97,15 @@ public final class SlangBundle {
      *
      * @param assetManager for reading the file (not null)
      * @param key describes the program (not null)
-     * @return the bundle, or null if there is none
+     * @return the bundle, or null if there is none that can be used
      */
     static SlangBundle load(AssetManager assetManager, SlangKey key) {
         try {
             return assetManager.loadAsset(new AssetKey<SlangBundle>(getName(key)));
         } catch (AssetNotFoundException ex) {
+            return null;
+        } catch (AssetLoadException ex) {
+            logger.log(Level.WARNING, "Cannot use the precompiled shaders in " + getName(key), ex);
             return null;
         }
     }

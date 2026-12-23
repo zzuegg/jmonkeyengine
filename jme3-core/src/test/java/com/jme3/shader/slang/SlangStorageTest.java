@@ -32,6 +32,7 @@
 package com.jme3.shader.slang;
 
 import com.jme3.asset.AssetManager;
+import com.jme3.asset.AssetNotFoundException;
 import com.jme3.asset.DesktopAssetManager;
 import com.jme3.asset.plugins.FileLocator;
 import com.jme3.material.Material;
@@ -204,21 +205,75 @@ public class SlangStorageTest {
     public void testMaterialWithoutCompiler() throws IOException {
         assertFalse(selectsSlang(assetManager, false), "Nothing is precompiled.");
 
-        SlangBundle bundle = new SlangBundle();
-        bundle.put(key(COLOR_DEFINES, "GLSL330"), program("first"));
-        File file = new File(folder, SlangBundle.getName(key("", "GLSL330")));
-        Files.createDirectories(file.getParentFile().toPath());
-        Files.write(file.toPath(), write(bundle));
-        AssetManager withBundle = new DesktopAssetManager(true);
-        withBundle.registerLocator(folder.getPath(), FileLocator.class);
-
+        SlangKey key = key(COLOR_DEFINES, "GLSL330");
+        AssetManager withBundle = withBundle(key, writeProgram(key));
         assertTrue(selectsSlang(withBundle, false));
         assertFalse(selectsSlang(withBundle, true), "This variant is not precompiled.");
     }
 
+    private byte[] writeProgram(SlangKey key) throws IOException {
+        SlangBundle bundle = new SlangBundle();
+        bundle.put(key, program("first"));
+        return write(bundle);
+    }
+
+    private AssetManager withBundle(SlangKey key, byte[] content) throws IOException {
+        File file = new File(folder, SlangBundle.getName(key));
+        Files.createDirectories(file.getParentFile().toPath());
+        Files.write(file.toPath(), content);
+        AssetManager result = new DesktopAssetManager(true);
+        result.registerLocator(folder.getPath(), FileLocator.class);
+        return result;
+    }
+
+    @Test
+    public void testMaterialWithDamagedBundle() throws IOException {
+        SlangKey key = key(COLOR_DEFINES, "GLSL330");
+        byte[] bytes = writeProgram(key);
+        assertFalse(selectsSlang(withBundle(key, Arrays.copyOf(bytes, bytes.length / 2)), false));
+
+        byte[] otherVersion = bytes.clone();
+        otherVersion[7]++;
+        assertFalse(selectsSlang(withBundle(key, otherVersion), false));
+        assertTrue(selectsSlang(withBundle(key, bytes), false));
+    }
+
+    @Test
+    public void testPrecompiledProgramWithoutSource() throws IOException {
+        Map<ShaderType, String> stages = new EnumMap<>(ShaderType.class);
+        stages.put(ShaderType.Vertex, "Shaders/NotIncluded.slang");
+        SlangKey key = new SlangKey(stages, "", "GLSL330");
+        assertThrows(AssetNotFoundException.class, () -> SlangPrograms.load(assetManager, key));
+
+        AssetManager withBundle = withBundle(key, writeProgram(key));
+        SlangProgram program = SlangPrograms.load(withBundle, new SlangKey(stages, "", "GLSL400"));
+        assertEquals("first", program.getSources().get(1).getSource());
+        assertThrows(SlangProgramMissingException.class, () -> SlangPrograms.load(withBundle,
+                new SlangKey(stages, "#define A 1\n", "GLSL330")));
+    }
+
+    /**
+     * The renderer has the capability until the compiler fails to start.
+     */
+    @Test
+    public void testCompilerThatCannotStart() {
+        EnumSet<Caps> caps = createCaps();
+        caps.add(Caps.Slang);
+        assertFalse(selectsSlang(assetManager, false, caps));
+        assertFalse(caps.contains(Caps.Slang));
+    }
+
+    private static EnumSet<Caps> createCaps() {
+        return EnumSet.of(Caps.OpenGL33, Caps.GLSL100, Caps.GLSL150, Caps.GLSL330, Caps.GLSL400,
+                Caps.UniformBufferObject);
+    }
+
     private static boolean selectsSlang(AssetManager assetManager, boolean vertexColor) {
-        EnumSet<Caps> caps = EnumSet.of(Caps.OpenGL33, Caps.GLSL100, Caps.GLSL150, Caps.GLSL330,
-                Caps.GLSL400, Caps.UniformBufferObject);
+        return selectsSlang(assetManager, vertexColor, createCaps());
+    }
+
+    private static boolean selectsSlang(AssetManager assetManager, boolean vertexColor,
+            EnumSet<Caps> caps) {
         RenderManager renderManager = new RenderManager(new NullRenderer() {
             @Override
             public EnumSet<Caps> getCaps() {

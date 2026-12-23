@@ -68,9 +68,10 @@ public interface SlangCompiler {
     /**
      * Tests whether there is a compiler for this platform. This does not start
      * it, because that takes a while and is not needed for programs that are
-     * already compiled.
+     * already compiled. This is called often.
      *
-     * @return true if there is one, otherwise false
+     * @return true if there is one, false if there is none or if it could not
+     *     be started
      */
     boolean isSupported();
 
@@ -80,7 +81,8 @@ public interface SlangCompiler {
      * @return the shared instance, or null if there is no usable compiler
      */
     static SlangCompiler getInstance() {
-        return Holder.INSTANCE;
+        SlangCompiler compiler = Holder.INSTANCE;
+        return compiler != null && compiler.isSupported() ? compiler : null;
     }
 
     /**

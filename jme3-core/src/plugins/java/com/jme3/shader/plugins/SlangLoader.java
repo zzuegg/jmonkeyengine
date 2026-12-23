@@ -52,7 +52,7 @@ public class SlangLoader implements AssetLoader {
     @Override
     public Object load(AssetInfo assetInfo) throws IOException {
         if (assetInfo.getKey() instanceof SlangKey) {
-            return SlangPrograms.load(assetInfo.getManager(), (SlangKey) assetInfo.getKey());
+            return SlangPrograms.loadFromSources(assetInfo.getManager(), (SlangKey) assetInfo.getKey());
         }
         if (assetInfo.getKey().getExtension().equals(SlangBundle.EXTENSION)) {
             try (InputStream in = new BufferedInputStream(assetInfo.openStream())) {

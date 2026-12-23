@@ -62,7 +62,12 @@ final class SlangLibrary {
     /**
      * The version of the native library.
      */
-    static final String VERSION = readVersion();
+    static final String VERSION = readProperty("version");
+    /**
+     * Identifies the source code of this module. The build calculates it, so
+     * that no change can be forgotten.
+     */
+    static final String TRANSLATOR = readProperty("translator");
 
     static final int OK = 0;
     static final int NOT_FOUND = 0x82000005;
@@ -153,14 +158,14 @@ final class SlangLibrary {
         return true;
     }
 
-    private static String readVersion() {
+    private static String readProperty(String name) {
         Properties properties = new Properties();
         try (InputStream in = SlangLibrary.class.getResourceAsStream("slang.properties")) {
             properties.load(in);
         } catch (IOException ex) {
             throw new IllegalStateException(ex);
         }
-        return properties.getProperty("version");
+        return properties.getProperty(name);
     }
 
     private static String getPlatformFolder() {

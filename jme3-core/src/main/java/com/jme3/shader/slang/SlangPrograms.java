@@ -31,7 +31,9 @@
  */
 package com.jme3.shader.slang;
 
+import com.jme3.asset.AssetKey;
 import com.jme3.asset.AssetManager;
+import com.jme3.asset.AssetNotFoundException;
 import com.jme3.renderer.Caps;
 import com.jme3.shader.Shader.ShaderType;
 import java.io.IOException;
@@ -53,17 +55,48 @@ public final class SlangPrograms {
     }
 
     /**
-     * Loads a program. All its source files are read through the asset manager
-     * on the calling thread, even if the program is not compiled again.
+     * Loads a program through the asset manager. Unlike
+     * {@link AssetManager#loadAsset(com.jme3.asset.AssetKey)}, this also finds
+     * precompiled programs of an application that does not include their source
+     * files.
      *
      * @param assetManager for reading files (not null)
      * @param key describes the program (not null)
      * @return a new instance (not null)
      * @throws SlangProgramMissingException if the program is not precompiled and
-     *     there is no compiler
+     *     cannot be compiled on this computer
+     * @throws AssetNotFoundException if there is neither a source file nor a
+     *     precompiled program
      * @throws com.jme3.asset.AssetLoadException if the program has errors
      */
     public static SlangProgram load(AssetManager assetManager, SlangKey key) {
+        try {
+            return assetManager.loadAsset(key);
+        } catch (AssetNotFoundException ex) {
+            if (SlangBundle.load(assetManager, key) == null) {
+                throw ex;
+            }
+            SlangProgram program = findPrecompiled(assetManager, key);
+            if (program == null) {
+                throw new SlangProgramMissingException("The source files are missing, and this"
+                        + " program is not precompiled for " + key.getTargetLanguage()
+                        + ": " + SlangVariants.format(key));
+            }
+            return program;
+        }
+    }
+
+    /**
+     * Loads a program whose first source file exists. This is what the asset
+     * manager uses, call {@link #load} instead. All source files are read
+     * through the asset manager on the calling thread, even if the program is
+     * not compiled again.
+     *
+     * @param assetManager for reading files (not null)
+     * @param key describes the program (not null)
+     * @return a new instance (not null)
+     */
+    public static SlangProgram loadFromSources(AssetManager assetManager, SlangKey key) {
         SlangCompiler compiler = SlangCompiler.getInstance();
         SlangVariants.record(key);
 
@@ -81,7 +114,8 @@ public final class SlangPrograms {
             }
             return program;
         }
-        if (isUsable(program, assetManager, compiler)) {
+        if (isUsable(program, assetManager, compiler)
+                || program != null && !hasSources(assetManager, key)) {
             return program;
         }
 
@@ -93,7 +127,7 @@ public final class SlangPrograms {
             SlangProgram compiled = compiler.compile(assetManager, key);
             SlangCache.store(key, compiled);
             return compiled;
-        } catch (SlangProgramMissingException ex) {
+        } catch (AssetNotFoundException | SlangProgramMissingException ex) {
             if (program != null) {
                 return program; // better than nothing
             }
@@ -105,6 +139,21 @@ public final class SlangPrograms {
             SlangCompiler compiler) {
         return program != null && program.getCompilerVersion().equals(compiler.getVersion())
                 && program.getFiles().findChange(assetManager, false) == null;
+    }
+
+    /**
+     * Tests whether the file of each stage is there. An application may only
+     * include precompiled programs.
+     */
+    private static boolean hasSources(AssetManager assetManager, SlangKey key) {
+        for (String stagePath : key.getStages().values()) {
+            try {
+                assetManager.loadAsset(new AssetKey<String>(SlangKey.getFile(stagePath)));
+            } catch (AssetNotFoundException ex) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static SlangProgram findPrecompiled(AssetManager assetManager, SlangKey key) {

@@ -588,7 +588,7 @@ public class TechniqueDef implements Savable, Cloneable {
         SlangKey key = new SlangKey(getSlangStages(), defines,
                 SlangKey.chooseTargetLanguage(rendererCaps));
         try {
-            return assetManager.loadAsset(key).createShader();
+            return SlangPrograms.load(assetManager, key).createShader();
         } catch (AssetNotFoundException | SlangProgramMissingException ex) {
             throw ex;
         } catch (AssetLoadException ex) {
