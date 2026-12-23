@@ -22,6 +22,7 @@ dependencies {
     implementation "org.jmonkeyengine:jme3-core:$jmeVersion"
     implementation "org.jmonkeyengine:jme3-effects:$jmeVersion"
     implementation "org.jmonkeyengine:jme3-plugins:$jmeVersion"
+    implementation project(':shared')
     implementation 'com.google.code.gson:gson:2.15.0'
     runtimeOnly "org.jmonkeyengine:jme3-plugins-json-gson:$jmeVersion"
     runtimeOnly "org.jmonkeyengine:jme3-desktop:$jmeVersion"

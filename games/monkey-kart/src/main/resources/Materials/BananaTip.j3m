@@ -1,0 +1,8 @@
+Material BananaTip : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 0.10 0.06 0.02 1.0
+        Metallic : 0
+        Roughness : .8
+        UseVertexColor : true
+    }
+}

@@ -18,6 +18,9 @@ public final class Track {
     /** The part of a ramp's length over which its base blends into the road. */
     private static final float RAMP_EASE = 0.35f;
 
+    /** The distance in metres in which a kart gets fast enough to jump a gap. */
+    private static final float RUN_UP = 48f;
+
     private final TrackDefinition definition;
     private final int count;
     private final float spacing;
@@ -314,6 +317,18 @@ public final class Track {
     /** @return whether karts can leave the track here */
     public boolean isOpenEdge(float distance) {
         return inRange(definition.openEdges, distance) || inRange(definition.gaps, distance);
+    }
+
+    /** @return where a kart lost at a distance goes on: with room for a run-up if a gap follows */
+    public float rescuePoint(float distance) {
+        for (TrackDefinition.Range gap : definition.gaps) {
+            float start = gap.from * length;
+            float room = ahead(distance, start);
+            if (room >= 0f && room < RUN_UP) {
+                return wrap(start - RUN_UP);
+            }
+        }
+        return distance;
     }
 
     public boolean isGap(float distance) {

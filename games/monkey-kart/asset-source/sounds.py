@@ -1,0 +1,369 @@
+"""Synthesizes the game's sounds and music. Everything is computed here, nothing is sampled.
+
+Usage: python sounds.py <resources directory> [effects|music]
+Needs: pip install numpy scipy, and ffmpeg with libvorbis
+"""
+import os
+import subprocess
+import sys
+
+import numpy as np
+from scipy import signal
+
+RATE = 44100
+rng = np.random.default_rng(3)
+
+
+def times(seconds):
+    return np.arange(int(seconds * RATE)) / RATE
+
+
+def noise(seconds, low=20, high=18000, seed=None):
+    source = np.random.default_rng(seed) if seed is not None else rng
+    n = int(seconds * RATE)
+    spectrum = np.fft.rfft(source.normal(size=n))
+    f = np.fft.rfftfreq(n, 1 / RATE)
+    spectrum *= 1 / (1 + (low / np.maximum(f, 1)) ** 4) / (1 + (f / high) ** 4)
+    out = np.fft.irfft(spectrum, n)
+    return out / out.std() * .3
+
+
+def sweep(start, end, seconds, curve=1.0):
+    t = times(seconds) / seconds
+    return np.cumsum(start * (end / start) ** (t ** curve)) / RATE
+
+
+def fade(x, attack=.004, release=.02):
+    a, r = int(attack * RATE), int(release * RATE)
+    x = x.copy()
+    x[:a] *= np.linspace(0, 1, a)
+    x[-r:] *= np.linspace(1, 0, r)
+    return x
+
+
+def soft(x, drive=1.0):
+    return np.tanh(x * drive) / np.tanh(drive)
+
+
+def save(out, name, x, level=.8, quality=5):
+    """Writes Ogg Vorbis. One row is mono, two rows are stereo."""
+    x = np.atleast_2d(x)
+    x = x / np.abs(x).max() * level
+    data = (x.T * 32767).astype("<i2").tobytes()
+    path = os.path.join(out, "Sounds", name + ".ogg")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "s16le", "-ar", str(RATE), "-ac", str(len(x)),
+                    "-i", "-", "-map_metadata", "-1", "-c:a", "libvorbis", "-q:a", str(quality), path],
+                   input=data, check=True)
+    print(path, os.path.getsize(path) // 1024, "KB", round(x.shape[1] / RATE, 2), "s")
+
+
+def looped(x, overlap=.15):
+    """Makes the end run into the start."""
+    n = int(overlap * RATE)
+    ramp = np.sqrt(np.linspace(0, 1, n))
+    x = x.copy()
+    x[:n] = x[:n] * ramp + x[-n:] * ramp[::-1]
+    return x[:-n]
+
+
+def bell(f, seconds, parts=((1, 1, 1), (2.76, .5, 1.7), (5.4, .25, 2.6)), decay=5):
+    t = times(seconds)
+    return sum(a * np.sin(2 * np.pi * f * k * t) * np.exp(-decay * d * t) for k, a, d in parts)
+
+
+def effects(out):
+    # The engine at a middling speed. Its length is a whole number of turns, so it loops cleanly.
+    turns, base = 84, 84
+    t = times(turns / base)
+    engine = np.zeros_like(t)
+    source = np.random.default_rng(1)
+    for k in range(1, 26):
+        # Half orders give the uneven sound of a small engine.
+        for order, share in ((k, 1.0), (k - .5, .45)):
+            wobble = source.uniform(0, 2 * np.pi)
+            engine += share / k ** .85 * np.sin(2 * np.pi * base * order * t + wobble)
+    pulse = (.5 + .5 * np.sin(2 * np.pi * base * t)) ** 3
+    hiss = np.fft.irfft(np.fft.rfft(source.normal(size=len(t)))
+                        * (np.fft.rfftfreq(len(t), 1 / RATE) < 5000), len(t))
+    engine = soft(engine * .42 + hiss * pulse * .8, 1.8)
+    b, a = signal.butter(2, 3400 / (RATE / 2))
+    engine = signal.lfilter(b, a, np.tile(engine, 3))[len(t):2 * len(t)]
+    save(out, "Engine", engine, .7)
+
+    t = times(1.6)
+    squeal = sum(np.sin(2 * np.pi * np.cumsum(f + 26 * np.sin(2 * np.pi * r * t)) / RATE) * a
+                 for f, r, a in ((930, 5, .5), (1270, 7.5, .3), (1710, 6.2, .18)))
+    save(out, "Drift", looped(squeal * .25 + noise(1.6, 500, 3200, 5) * .9), .5)
+    save(out, "Gravel", looped(noise(1.6, 90, 1500, 6) * (.7 + .5 * np.abs(noise(1.6, 3, 30, 7)))), .6)
+
+    t = times(.9)
+    whoosh = noise(.9, 250, 5200, 8) * np.exp(-3.2 * t) * np.minimum(1, t * 25)
+    roar = soft(np.sin(2 * np.pi * sweep(90, 260, .9, .6)) * 2 + whoosh * 2) * np.exp(-3.5 * t)
+    save(out, "Boost", fade(whoosh + roar * .6), .85)
+    save(out, "Hop", fade(np.sin(2 * np.pi * sweep(230, 520, .14)) * np.exp(-9 * times(.14))), .5)
+    t = times(.3)
+    save(out, "Land", fade(np.sin(2 * np.pi * sweep(130, 48, .3)) * np.exp(-14 * t)
+                           + noise(.3, 80, 900, 9) * np.exp(-24 * t)), .7)
+    t = times(.4)
+    save(out, "Bump", fade(soft(np.sin(2 * np.pi * sweep(210, 60, .4)) * np.exp(-13 * t) * 1.5
+                                + noise(.4, 200, 3500, 10) * np.exp(-30 * t) * 2)
+                           + bell(410, .4, decay=16) * .15), .8)
+    t = times(.35)
+    for level in range(3):
+        tone = 520 * 2 ** (level * 4 / 12)
+        save(out, f"DriftLevel{level + 1}",
+             fade((np.sin(2 * np.pi * tone * t) + .5 * np.sin(2 * np.pi * tone * 2 * t)) * np.exp(-11 * t)
+                  + noise(.35, 2500, 9000, 11) * np.exp(-14 * t) * .4), .45)
+
+    # A wooden crash with glitter for the item box.
+    crash = noise(.7, 700, 6000, 12) * np.exp(-16 * times(.7)) * 1.2
+    for i, f in enumerate((1318, 1760, 2217, 2637)):
+        start = int(i * .045 * RATE)
+        note = bell(f, .7 - i * .045 - .001, decay=8)
+        crash[start:start + len(note)] += note * .35
+    save(out, "BoxBreak", fade(crash), .7)
+    save(out, "ItemTick", fade(bell(1150, .09, ((1, 1, 1), (3.9, .4, 2)), 40)), .35)
+    ready = np.zeros(int(.55 * RATE))
+    for i, f in enumerate((784, 1175)):
+        note = bell(f, .4, ((1, 1, 1), (3.93, .35, 2.5)), 8)
+        start = int(i * .09 * RATE)
+        ready[start:start + len(note)] += note
+    save(out, "ItemReady", fade(ready), .55)
+
+    t = times(1.1)
+    wheel = np.sin(2 * np.pi * np.cumsum(700 - 330 * t + 210 * np.sin(2 * np.pi * 6.5 * t)) / RATE)
+    save(out, "SpinOut", fade((wheel * .5 + noise(1.1, 600, 2600, 13) * .5) * np.exp(-1.6 * t)), .7)
+    save(out, "Throw", fade(noise(.28, 500, 4500, 14) * np.sin(np.pi * times(.28) / .28) ** 2
+                            + np.sin(2 * np.pi * sweep(300, 700, .28)) * .25), .55)
+    knock = bell(620, .22, ((1, 1, 1), (2.4, .6, 1.4)), 30)
+    save(out, "Bounce", fade(knock + noise(.22, 300, 2500, 15) * np.exp(-60 * times(.22))), .7)
+    t = times(.5)
+    squawk = sum(np.sin(2 * np.pi * k * np.cumsum(780 + 240 * np.sin(2 * np.pi * 3.1 * t)
+                                                 + 150 * signal.sawtooth(2 * np.pi * 47 * t)) / RATE) / k
+                 for k in (1, 2, 3, 4))
+    gate = (np.sin(2 * np.pi * 4 * t) > -.2) * 1.0
+    gate = np.convolve(gate, np.ones(600) / 600, "same")
+    save(out, "Parrot", fade(soft(squawk, 1.4) * gate), .5)
+    t = times(2.4)
+    thunder = noise(2.4, 25, 420, 16) * np.exp(-1.7 * t) * (1 + .7 * noise(2.4, 1, 9, 17))
+    crack = noise(2.4, 600, 9000, 18) * np.exp(-19 * t) * 1.6
+    save(out, "Thunder", fade(soft(thunder * 2.2 + crack
+                                   + 1.5 * np.sin(2 * np.pi * sweep(95, 38, 2.4, .3)) * np.exp(-4 * t))), .95)
+    t = times(.6)
+    save(out, "Shield", fade(sum(np.sin(2 * np.pi * f * t) for f in (523, 659, 988)) / 3
+                             * np.sin(np.pi * t / .6) + noise(.6, 2500, 9000, 19) * .25
+                             * np.sin(np.pi * t / .6)), .5)
+    save(out, "ShieldBreak", fade(noise(.5, 900, 8000, 20) * np.exp(-12 * times(.5))
+                                  + np.sin(2 * np.pi * sweep(880, 220, .5)) * np.exp(-8 * times(.5)) * .5), .6)
+    t = times(1.0)
+    horn = sum(np.sin(2 * np.pi * k * np.cumsum(118 + 40 * np.exp(-6 * t) + 5 * np.sin(2 * np.pi * 23 * t))
+                      / RATE) / k ** .7 for k in range(1, 9))
+    save(out, "Rhino", fade(soft(horn * .5, 2) * np.minimum(1, t * 14) * np.exp(-1.8 * t), .01, .1), .8)
+    t = times(.9)
+    save(out, "Fall", fade(np.sin(2 * np.pi * sweep(980, 210, .9)) * (1 - t / .9) ** .5), .5)
+    splash = noise(1.0, 250, 5000, 21) * np.exp(-4.5 * times(1.0)) * np.minimum(1, times(1.0) * 40)
+    save(out, "Rescue", fade(splash * .6 + np.concatenate(
+        [np.zeros(int(.25 * RATE)), bell(660, .75, decay=6)[:RATE - int(.25 * RATE)]])), .6)
+
+    def drumbeat(f, seconds):
+        s = times(seconds)
+        return soft(np.sin(2 * np.pi * sweep(f * 2, f, seconds, .25)) * np.exp(-7 * s) * 1.6
+                    + noise(seconds, 300, 2500, 22) * np.exp(-60 * s))
+    count = drumbeat(98, .5) + bell(587, .5, ((1, 1, 1), (3.93, .3, 2)), 9) * .7
+    save(out, "Countdown", fade(count), .8)
+    go = drumbeat(131, 1.0)
+    for f in (587, 740, 880, 1175):
+        go = go + bell(f, 1.0, ((1, 1, 1), (3.93, .3, 2)), 4) * .4
+    save(out, "Go", fade(go), .9)
+
+    def jingle(notes, seconds):
+        x = np.zeros(int(seconds * RATE))
+        for start, f, length in notes:
+            note = marimba(f, length + .06) + flute(f, length) * .5
+            i = int(start * RATE)
+            x[i:i + len(note)] += note[:len(x) - i]
+        return x
+    save(out, "Lap", fade(jingle([(0, 659, .5), (.1, 784, .5), (.2, 1047, .8)], 1.1)), .6)
+    save(out, "FinalLap", fade(jingle([(i * .11, f, .5) for i, f in
+                                       enumerate((659, 784, 1047, 784, 1047, 1319, 1568))], 1.5)), .7)
+    save(out, "Finish", fade(jingle([(0, 523, .4), (.14, 659, .4), (.28, 784, .4), (.42, 1047, .9),
+                                     (.42, 784, .9), (.9, 880, .3), (1.05, 1047, .3), (1.2, 1319, 1.6),
+                                     (1.2, 1047, 1.6), (1.2, 784, 1.6)], 3.0)), .8)
+    save(out, "MenuMove", fade(marimba(784, .16)), .4)
+    save(out, "MenuSelect", fade(jingle([(0, 784, .3), (.07, 1175, .4)], .6)), .55)
+
+
+# --- Instruments for the music ------------------------------------------------------------------
+
+def marimba(f, seconds):
+    t = times(max(seconds, .35))
+    x = np.sin(2 * np.pi * f * t) * np.exp(-6.5 * t) + .38 * np.sin(2 * np.pi * 3.93 * f * t) * np.exp(-19 * t)
+    x += .10 * np.sin(2 * np.pi * 9.2 * f * t) * np.exp(-45 * t)
+    return fade(x, .002, .03)
+
+
+def flute(f, seconds):
+    t = times(seconds + .06)
+    vibrato = 1 + .0045 * np.sin(2 * np.pi * 5.3 * t) * np.minimum(1, t * 3)
+    p = 2 * np.pi * np.cumsum(f * vibrato) / RATE
+    x = np.sin(p) + .22 * np.sin(2 * p) + .07 * np.sin(3 * p)
+    x += noise(len(t) / RATE + .001, f * .8, f * 2.5)[:len(t)] * .10
+    return fade(x * .6, .035, .07)
+
+
+def pluck(f, seconds):
+    """A nylon string: a burst of noise circling in a delay line."""
+    n = int(seconds * RATE)
+    period = int(RATE / f)
+    source = np.random.default_rng(int(f))
+    line = signal.lfilter([.5, .5], 1, source.uniform(-1, 1, period))
+    x = np.zeros(n)
+    x[:period] = line[:n]
+    # y[i] = .497 (y[i - p] + y[i - p - 1])
+    a = np.zeros(period + 2)
+    a[0], a[period], a[period + 1] = 1, -.497, -.497
+    return fade(signal.lfilter([1], a, x), .001, .04)
+
+
+def bass(f, seconds):
+    t = times(seconds)
+    x = np.sin(2 * np.pi * f * t) + .45 * np.sin(4 * np.pi * f * t) * np.exp(-5 * t)
+    x += .2 * np.sin(6 * np.pi * f * t) * np.exp(-9 * t)
+    return fade(soft(x * np.exp(-1.6 * t), 1.3), .004, .04)
+
+
+def conga(f, seconds=.32, slap=0.0):
+    t = times(seconds)
+    x = np.sin(2 * np.pi * sweep(f * 1.35, f, seconds, .3)) * np.exp(-13 * t)
+    return fade(x + noise(seconds, 900, 5000) * np.exp(-55 * t) * (.35 + slap), .001, .03)
+
+
+def shaker(seconds=.09, strength=1.0):
+    t = times(seconds)
+    return fade(noise(seconds, 5000, 14000) * np.sin(np.pi * t / seconds) ** .7 * strength, .004, .02)
+
+
+def kick():
+    t = times(.3)
+    return fade(np.sin(2 * np.pi * sweep(125, 46, .3, .35)) * np.exp(-11 * t), .001, .04)
+
+
+NOTES = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+
+
+def hz(name):
+    """C4 is middle C. A # or b may follow the letter."""
+    n = NOTES[name[0]] + (name[1] == "#") - (name[1] == "b")
+    return 440 * 2 ** ((n + 12 * (int(name[-1]) + 1) - 69) / 12)
+
+
+class Song:
+    def __init__(self, beats, tempo):
+        self.beat = 60 / tempo
+        self.length = int(round(beats * self.beat * RATE))
+        self.sides = np.zeros((2, self.length))
+        self.cache = {}
+
+    def add(self, x, at, level, pan=0.0):
+        """Adds a sound at a beat. What rings past the end returns at the start, so the song loops."""
+        i = int(at * self.beat * RATE)
+        index = np.arange(i, i + len(x)) % self.length
+        left, right = np.cos((pan + 1) * np.pi / 4), np.sin((pan + 1) * np.pi / 4)
+        np.add.at(self.sides[0], index, x * level * left)
+        np.add.at(self.sides[1], index, x * level * right)
+
+    def room(self, amount=.16, seconds=1.1):
+        """A short echo of a room, computed around the loop."""
+        t = times(seconds)
+        for side in range(2):
+            tail = np.random.default_rng(side).normal(size=len(t)) * np.exp(-6.5 * t)
+            tail[: int(.012 * RATE)] = 0
+            padded = np.zeros(self.length)
+            padded[:len(tail)] = tail / np.sqrt((tail ** 2).sum())
+            spectrum = np.fft.rfft(padded)
+            f = np.fft.rfftfreq(self.length, 1 / RATE)
+            spectrum *= (f > 180) / (1 + (f / 5200) ** 2)
+            self.sides[side] += amount * np.fft.irfft(np.fft.rfft(self.sides[side]) * spectrum, self.length)
+
+
+CHORDS = {
+    "C": ("C2", ["E4", "G4", "C5"]), "F": ("F2", ["F4", "A4", "C5"]), "G": ("G2", ["D4", "G4", "B4"]),
+    "Am": ("A2", ["E4", "A4", "C5"]), "Dm": ("D2", ["F4", "A4", "D5"]), "Em": ("E2", ["E4", "G4", "B4"]),
+    "E7": ("E2", ["E4", "G#4", "D5"]), "Bb": ("Bb2", ["F4", "Bb4", "D5"]), "Fm": ("F2", ["F4", "Ab4", "C5"]),
+    "A7": ("A2", ["E4", "G4", "C#5"]),
+}
+
+
+def percussion(song, bars, start=0, busy=1.0):
+    for bar in range(start, start + bars):
+        at = bar * 4
+        for beat in (0, 1.5, 2, 3.5) if bar % 2 else (0, 2, 2.5):
+            song.add(kick(), at + beat, .55)
+        for i in range(8):
+            song.add(shaker(strength=1.0 if i % 2 else .55), at + i / 2, .16 * busy, .35)
+        for beat, f, slap in ((.5, 262, 0), (1, 330, .5), (1.75, 262, 0), (2.5, 196, 0), (3, 330, .6),
+                              (3.25, 262, 0), (3.75, 196, 0)):
+            song.add(conga(f, slap=slap), at + beat, .30 * busy, -.3 if f > 250 else -.1)
+        if bar % 8 == 7:
+            for i in range(6):
+                song.add(conga(392 - 36 * i, slap=.4), at + 2.5 + i / 4, .34, -.4 + .16 * i)
+
+
+def lagoon(out):
+    """A calypso in C for the beach track, 32 bars."""
+    song = Song(128, 148)
+    a = ["C", "F", "G", "C", "Am", "Dm", "G", "C"]
+    b = ["F", "G", "Em", "Am", "Dm", "G", "C", "C"]
+    c = ["Am", "Em", "F", "C", "Dm", "A7", "Dm", "G"]
+    for bar, name in enumerate(a + b + a + c):
+        root, notes = CHORDS[name]
+        at = bar * 4
+        f = hz(root)
+        for beat, k, length in ((0, 1, 1.3), (1.5, 1, .5), (2, 1.5, .9), (3, 2, .45), (3.5, 1.5, .45)):
+            song.add(bass(f * k, length * song.beat), at + beat, .42)
+        for beat in (.5, 1.5, 2.5, 3, 3.5):
+            for k, note in enumerate(notes):
+                song.add(pluck(hz(note), .32), at + beat + .012 * k, .15, .45)
+    percussion(song, 32)
+    melody_a = [(0, "G5", 1), (1, "E5", .5), (1.5, "G5", 1), (2.5, "A5", .5), (3, "G5", 1),
+                (4, "A5", 1), (5, "C6", .5), (5.5, "A5", 1), (6.5, "F5", 1.5),
+                (8, "G5", .5), (8.5, "B5", .5), (9, "D6", 1), (10, "B5", .5), (10.5, "G5", 1.5),
+                (12, "E5", .5), (12.5, "G5", .5), (13, "C6", 2),
+                (16, "C6", 1), (17, "B5", .5), (17.5, "A5", 1), (18.5, "E5", 1.5),
+                (20, "F5", .5), (20.5, "A5", .5), (21, "D6", 1), (22, "C6", .5), (22.5, "A5", 1.5),
+                (24, "B5", .5), (24.5, "A5", .5), (25, "G5", .5), (25.5, "F5", .5), (26, "D5", .5),
+                (26.5, "F5", .5), (27, "B4", 1), (28, "C5", 1), (29, "E5", .5), (29.5, "C5", 2)]
+    melody_b = [(0, "A5", 1.5), (1.5, "C6", 2.5), (4, "B5", 1.5), (5.5, "D6", 2.5), (8, "G5", .5),
+                (8.5, "B5", .5), (9, "E6", 1), (10, "D6", .5), (10.5, "B5", 1.5), (12, "C6", 1.5),
+                (13.5, "A5", 2.5), (16, "F5", .5), (16.5, "A5", .5), (17, "D6", 1), (18, "C6", 1),
+                (19, "A5", 1), (20, "B5", .5), (20.5, "G5", .5), (21, "D6", 1), (22, "F6", 1),
+                (23, "D6", 1), (24, "E6", 1.5), (25.5, "C6", 1), (26.5, "G5", 1.5), (28, "C6", 3)]
+    melody_c = [(0, "A5", 3), (3, "C6", 1), (4, "B5", 3), (7, "G5", 1), (8, "A5", 2), (10, "F5", 1),
+                (11, "A5", 1), (12, "G5", 3), (15, "E5", 1), (16, "F5", 1.5), (17.5, "A5", 1.5),
+                (19, "D6", 1), (20, "C#6", 2), (22, "E6", 2), (24, "D6", 1.5), (25.5, "A5", 1.5),
+                (27, "F5", 1), (28, "G5", 1), (29, "A5", 1), (30, "B5", 1), (31, "D6", 1)]
+    for start, melody, voice in ((0, melody_a, "marimba"), (32, melody_b, "both"), (64, melody_a, "both"),
+                                 (96, melody_c, "flute")):
+        for at, note, length in melody:
+            if voice != "flute":
+                song.add(marimba(hz(note), length * song.beat), start + at, .36, -.15)
+                song.add(marimba(hz(note) / 2, length * song.beat), start + at, .16, -.35)
+            if voice != "marimba":
+                song.add(flute(hz(note), length * song.beat * .92), start + at, .20, .15)
+    # A running marimba under the flute.
+    for bar, name in enumerate(c):
+        notes = CHORDS[name][1]
+        for i in range(8):
+            song.add(marimba(hz(notes[(i * 2 + i // 3) % 3]) * (2 if i % 3 == 2 else 1), .3),
+                     96 + bar * 4 + i / 2, .16, -.45)
+    song.room()
+    save(out, "Music/LagoonLoop", soft(song.sides / np.abs(song.sides).max() * 1.5, 1.2), .8, 5)
+
+
+if __name__ == "__main__":
+    only = sys.argv[2:]
+    if not only or "effects" in only:
+        effects(sys.argv[1])
+    if not only or "music" in only:
+        lagoon(sys.argv[1])

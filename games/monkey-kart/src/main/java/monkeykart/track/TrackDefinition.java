@@ -76,19 +76,20 @@ public final class TrackDefinition {
     }
 
     public static final class Theme {
-        public String roadMaterial;
-        public String shoulderMaterial;
-        public String terrainMaterial;
-        public String barrierMaterial;
+        /** Blends asphalt, sand, grass and rock by the vertex colour. */
+        public String groundMaterial = "Materials/JungleGround.j3m";
+        public String skyMaterial = "Materials/LagoonSky.j3m";
+        /** Null for a track without water. */
+        public String waterMaterial = "Materials/LagoonWater.j3m";
         public String music;
+        /** The direction the sunlight travels in. */
         public float[] sunDirection = {-0.5f, -0.75f, -0.4f};
-        public float[] sunColor = {3.2f, 2.9f, 2.4f};
-        public float[] skyTop = {0.10f, 0.32f, 0.75f};
-        public float[] skyHorizon = {0.62f, 0.80f, 0.95f};
-        public float[] skyGround = {0.25f, 0.33f, 0.18f};
-        public float fogDensity = 0.0016f;
-        public float waterHeight = -4f;
-        public boolean water = true;
+        public float[] sunColor = {1f, 0.92f, 0.78f};
+        public float sunBrightness = 3.4f;
+        public float[] fogColor = {0.62f, 0.76f, 0.90f};
+        public float fogDensity = 0.0021f;
+        public float waterHeight = -1.4f;
         public float hillHeight = 26f;
+        public long terrainSeed = 1;
     }
 }
