@@ -65,6 +65,7 @@ public final class ScalableFont implements UiFont {
     private final IntMap<Glyph> glyphsByCodePoint = new IntMap<>();
     private final IntMap<Glyph> glyphsById = new IntMap<>();
     private final List<AtlasFile.Entry> entries = new ArrayList<>();
+    private final TextShaper shaper;
     private final Queue<Picture> finished = new ConcurrentLinkedQueue<>();
     /** The number of pictures that are not in the atlas yet. */
     private int unfinished;
@@ -86,6 +87,7 @@ public final class ScalableFont implements UiFont {
         background = key.isBackgroundLoading();
         generator = new DistanceFieldGenerator(emSize, range);
         atlas = new GlyphAtlas(name, key.getPageSize());
+        shaper = new TextShaper(files, id -> getGlyphById(id, background));
     }
 
     /**
@@ -129,7 +131,7 @@ public final class ScalableFont implements UiFont {
     }
 
     /** Tells whether a character should take no space when the font does not know it. */
-    private static boolean isIgnorable(int codePoint) {
+    static boolean isIgnorable(int codePoint) {
         int type = Character.getType(codePoint);
         return type == Character.CONTROL || type == Character.FORMAT
                 || codePoint >= 0xfe00 && codePoint <= 0xfe0f // variation selectors
@@ -265,39 +267,16 @@ public final class ScalableFont implements UiFont {
                 / (float) file.getUnitsPerEm();
     }
 
+    @Override
+    public ShapedText shape(CharSequence text, int start, int end) {
+        return shaper.shape(text, start, end);
+    }
+
     /** Punctuation and spaces belong to the script of the letter next to them. */
     private static String scriptOf(int leftCodePoint, int rightCodePoint) {
-        Character.UnicodeScript script = Character.UnicodeScript.of(leftCodePoint);
-        if (script == Character.UnicodeScript.COMMON || script == Character.UnicodeScript.INHERITED) {
-            script = Character.UnicodeScript.of(rightCodePoint);
-        }
-        switch (script) {
-            case LATIN:
-                return "latn";
-            case GREEK:
-                return "grek";
-            case CYRILLIC:
-                return "cyrl";
-            case ARMENIAN:
-                return "armn";
-            case GEORGIAN:
-                return "geor";
-            case HEBREW:
-                return "hebr";
-            case ARABIC:
-                return "arab";
-            case THAI:
-                return "thai";
-            case HANGUL:
-                return "hang";
-            case HAN:
-                return "hani";
-            case HIRAGANA:
-            case KATAKANA:
-                return "kana";
-            default:
-                return "DFLT";
-        }
+        String script = TextShaper.scriptOf(leftCodePoint);
+        script = script == null ? TextShaper.scriptOf(rightCodePoint) : script;
+        return script == null ? "DFLT" : script;
     }
 
     @Override

@@ -32,6 +32,8 @@
 package com.jme3.ui.font.outline;
 
 import java.io.IOException;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * A scalable font file: maps characters to glyphs, and gives the metrics and
@@ -42,6 +44,8 @@ import java.io.IOException;
  * their default style.
  */
 public final class FontFile {
+
+    private static final Logger logger = Logger.getLogger(FontFile.class.getName());
 
     private static final int COLLECTION = FontData.tag("ttcf");
     private static final int USE_TYPO_METRICS = 1 << 7;
@@ -55,6 +59,7 @@ public final class FontFile {
     private final CharacterMap characters;
     private final OutlineTable outlines;
     private final PairKerning kerning;
+    private final Shaping shaping;
     private final int ascent;
     private final int descent;
     private final int lineGap;
@@ -84,6 +89,7 @@ public final class FontFile {
                     : new TrueTypeOutlines(data, requireTable("glyf"), requireTable("loca"),
                             data.u16(head + 50) != 0, numGlyphs);
             kerning = new PairKerning(data, findTable("GPOS"), findTable("kern"));
+            shaping = new Shaping(data, findTable("GDEF"), findTable("GSUB"), findTable("GPOS"), kerning);
 
             int os2 = findTable("OS/2");
             boolean hheaEmpty = data.s16(hhea + 4) == 0 && data.s16(hhea + 6) == 0;
@@ -191,6 +197,37 @@ public final class FontFile {
             return kerning.get(left, right, FontData.tag(script));
         } catch (IndexOutOfBoundsException ex) {
             return 0;
+        }
+    }
+
+    /**
+     * Chooses the final glyphs for a text and places them: joins letters, forms
+     * ligatures, kerns, and puts marks on their letters.
+     *
+     * @param run the glyphs for the characters, in reading order; receives the
+     *     result, still in reading order
+     * @param script the OpenType tag of the script of the text (four characters)
+     * @param rightToLeft true if the text runs from right to left
+     */
+    public void shape(GlyphRun run, String script, boolean rightToLeft) {
+        int tag = FontData.tag(script);
+        try {
+            shaping.substitute(run, tag);
+        } catch (IndexOutOfBoundsException ex) {
+            logger.log(Level.FINE, "Damaged substitutions in font", ex);
+        }
+        for (int i = 0; i < run.length; i++) {
+            if (run.glyphs[i] >= numGlyphs) {
+                run.glyphs[i] = 0;
+            }
+            run.advances[i] = run.glyphs[i] < 0 ? 0 : getAdvance(run.glyphs[i]);
+            run.offsetsX[i] = 0;
+            run.offsetsY[i] = 0;
+        }
+        try {
+            shaping.position(run, tag, rightToLeft);
+        } catch (IndexOutOfBoundsException ex) {
+            logger.log(Level.FINE, "Damaged positions in font", ex);
         }
     }
 
