@@ -33,6 +33,9 @@ varying vec2 texCoord;
 #endif
 
 varying vec3 AmbientSum;
+#if defined(GLOBAL_ILLUMINATION) && !defined(VERTEX_LIGHTING)
+    varying vec3 ambientColor;
+#endif
 varying vec4 DiffuseSum;
 varying vec3 SpecularSum;
 
@@ -161,6 +164,15 @@ void main(){
     #ifdef VERTEX_COLOR               
         AmbientSum *= inColor.rgb;
         DiffuseSum *= inColor;
+    #endif
+    #if defined(GLOBAL_ILLUMINATION) && !defined(VERTEX_LIGHTING)
+        ambientColor = vec3(1.0);
+        #ifdef MATERIAL_COLORS
+            ambientColor = m_Ambient.rgb;
+        #endif
+        #ifdef VERTEX_COLOR
+            ambientColor *= inColor.rgb;
+        #endif
     #endif
     #ifdef VERTEX_LIGHTING
         int i = 0;
