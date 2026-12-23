@@ -1,12 +1,14 @@
 package org.jmonkeyengine.games.jaime;
 
 import com.jme3.asset.AssetManager;
+import com.jme3.renderer.Camera;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import java.util.ArrayList;
 import java.util.List;
 import org.jmonkeyengine.games.shared.level.LevelLoader;
 import org.jmonkeyengine.games.shared.world.DaylightState;
+import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
 import org.jmonkeyengine.games.shared.world.GrassField;
 
 /** Loads the levels that were made by the art scripts, and lights them. */
@@ -23,10 +25,13 @@ final class IslandScenery {
      *
      * @param assets the asset manager
      * @param name for example "MangoCove"
+     * @param quality how much detail there is in the distance
+     * @param camera the camera of the player
      * @return the scene, with its gameplay markers
      */
-    static Node load(AssetManager assets, String name) {
+    static Node load(AssetManager assets, String name, Quality quality, Camera camera) {
         LevelLoader loader = new LevelLoader(assets);
+        loader.setFarModels(true);
         org.jmonkeyengine.games.shared.level.Level level = loader.load("Levels/" + name + "/" + name + ".gltf");
         List<Geometry> terrain = new ArrayList<>();
         for (Geometry g : level.getColliders()) {
@@ -35,7 +40,10 @@ final class IslandScenery {
             }
         }
         Geometry tuft = firstGeometry(loader.loadModel("Models/Nature/GrassTuft.gltf"));
-        level.getScene().attachChild(new GrassField(tuft.getMesh(), loader.material(GRASS, true)).grow(terrain));
+        Geometry farTuft = firstGeometry(loader.loadModel("Models/Nature/GrassTuft_Far.gltf"));
+        GrassField grass = new GrassField(tuft.getMesh(), farTuft.getMesh(), loader.material(GRASS, true));
+        grass.setDistances(camera, quality.getGrassDetailDistance(), quality.getGrassDistance());
+        level.getScene().attachChild(grass.grow(terrain));
         return level.getScene();
     }
 
@@ -43,10 +51,11 @@ final class IslandScenery {
      * Makes sun, sky, sea, shadows and post effects for a level.
      *
      * @param seaLevel the height of the sea; negative infinity for a level without one
+     * @param quality how much work goes into the picture
      * @return the state to attach
      */
-    static DaylightState daylight(float seaLevel) {
-        DaylightState daylight = new DaylightState();
+    static DaylightState daylight(float seaLevel, Quality quality) {
+        DaylightState daylight = new DaylightState(quality);
         if (Float.isInfinite(seaLevel)) {
             daylight.setSeaEnabled(false);
         } else {

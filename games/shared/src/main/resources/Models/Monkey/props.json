@@ -1,0 +1,728 @@
+{
+ "props": [
+  {
+   "name": "LeafWings",
+   "model": "Models/Monkey/Props/LeafWings.gltf",
+   "hides": [],
+   "places": {
+    "Jaime": {
+     "worn": {
+      "joint": "chest",
+      "position": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ],
+      "scale": 1.0
+     }
+    }
+   }
+  },
+  {
+   "name": "AcornRotor",
+   "model": "Models/Monkey/Props/AcornRotor.gltf",
+   "hides": [],
+   "places": {
+    "Pip": {
+     "worn": {
+      "joint": "head",
+      "position": [
+       0.0134,
+       0.3214,
+       -0.0312
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ],
+      "scale": 0.6
+     },
+     "kart": {
+      "joint": "hand_R",
+      "position": [
+       -0.0169,
+       -0.0372,
+       0.0063
+      ],
+      "rotation": [
+       0.9562,
+       -0.11443,
+       0.20555,
+       0.17419
+      ],
+      "scale": 0.594
+     }
+    }
+   }
+  },
+  {
+   "name": "AcornCap",
+   "model": "Models/Monkey/Props/AcornCap.gltf",
+   "hides": [],
+   "places": {
+    "Jaime": {
+     "worn": {
+      "joint": "head",
+      "position": [
+       0.0,
+       0.015,
+       -0.012
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ],
+      "scale": 1.1
+     }
+    }
+   }
+  },
+  {
+   "name": "NoseBalloon",
+   "model": "Models/Monkey/Props/NoseBalloon.gltf",
+   "hides": [],
+   "places": {
+    "Lulu": {
+     "worn": {
+      "joint": "head",
+      "position": [
+       0.0,
+       0.1378,
+       0.2279
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ],
+      "scale": 1.06
+     }
+    },
+    "Jaime": {
+     "worn": {
+      "joint": "head",
+      "position": [
+       0.0,
+       0.13,
+       0.215
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ],
+      "scale": 1.0
+     }
+    }
+   }
+  },
+  {
+   "name": "Hammer",
+   "model": "Models/Monkey/Props/Hammer.gltf",
+   "hides": [],
+   "places": {
+    "Jaime": {
+     "held": {
+      "joint": "hand_R",
+      "position": [
+       -0.0287,
+       -0.0633,
+       0.0106
+      ],
+      "rotation": [
+       0.22754,
+       -0.13488,
+       -0.3247,
+       0.90808
+      ],
+      "scale": 1.0
+     }
+    },
+    "NanaOrang": {
+     "held": {
+      "joint": "hand_R",
+      "position": [
+       -0.0373,
+       -0.0822,
+       0.0138
+      ],
+      "rotation": [
+       0.34195,
+       -0.20713,
+       -0.21815,
+       0.89027
+      ],
+      "scale": 1.199
+     }
+    }
+   }
+  },
+  {
+   "name": "Wrench",
+   "model": "Models/Monkey/Props/Wrench.gltf",
+   "hides": [],
+   "places": {
+    "NanaOrang": {
+     "held": {
+      "joint": "hand_R",
+      "position": [
+       -0.0373,
+       -0.0822,
+       0.0138
+      ],
+      "rotation": [
+       -0.2906,
+       0.24653,
+       -0.15965,
+       0.91065
+      ],
+      "scale": 1.199
+     }
+    }
+   }
+  },
+  {
+   "name": "Hook",
+   "model": "Models/Monkey/Props/Hook.gltf",
+   "hides": [],
+   "places": {
+    "Jaime": {
+     "held": {
+      "joint": "hand_R",
+      "position": [
+       -0.0287,
+       -0.0633,
+       0.0106
+      ],
+      "rotation": [
+       0.62177,
+       -0.45941,
+       -0.27077,
+       0.57361
+      ],
+      "scale": 1.0
+     }
+    },
+    "Kiki": {
+     "held": {
+      "joint": "hand_R",
+      "position": [
+       -0.0273,
+       -0.0601,
+       0.0101
+      ],
+      "rotation": [
+       0.6381,
+       -0.40427,
+       -0.22372,
+       0.6159
+      ],
+      "scale": 0.95
+     },
+     "kart": {
+      "joint": "hand_R",
+      "position": [
+       -0.0273,
+       -0.0601,
+       0.0101
+      ],
+      "rotation": [
+       0.76644,
+       -0.45558,
+       -0.05621,
+       0.44929
+      ],
+      "scale": 0.95
+     }
+    }
+   }
+  },
+  {
+   "name": "Rope",
+   "model": "Models/Monkey/Props/Rope.gltf",
+   "hides": [],
+   "places": {}
+  },
+  {
+   "name": "TopHat",
+   "model": "Models/Monkey/Props/TopHat.gltf",
+   "hides": [
+    "Hat",
+    "HatBand"
+   ],
+   "places": {
+    "Jaime": {
+     "worn": {
+      "joint": "head",
+      "position": [
+       0.0,
+       -0.01,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ],
+      "scale": 1.0
+     },
+     "held": {
+      "joint": "hand_R",
+      "position": [
+       0.192,
+       0.2718,
+       0.1267
+      ],
+      "rotation": [
+       0.52855,
+       -0.17398,
+       0.73122,
+       0.39457
+      ],
+      "scale": 1.0
+     }
+    },
+    "BaronMandrill": {
+     "worn": {
+      "joint": "head",
+      "position": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ],
+      "scale": 1.2444
+     },
+     "held": {
+      "joint": "hand_R",
+      "position": [
+       0.2068,
+       0.3091,
+       0.2927
+      ],
+      "rotation": [
+       0.48645,
+       -0.30141,
+       0.7601,
+       0.30785
+      ],
+      "scale": 1.2444
+     },
+     "kart": {
+      "joint": "hand_R",
+      "position": [
+       0.2032,
+       0.3146,
+       0.2894
+      ],
+      "rotation": [
+       0.4822,
+       -0.29538,
+       0.76485,
+       0.30861
+      ],
+      "scale": 1.2444
+     }
+    }
+   }
+  },
+  {
+   "name": "Sack",
+   "model": "Models/Monkey/Props/Sack.gltf",
+   "hides": [
+    "Sack",
+    "SackTie"
+   ],
+   "places": {
+    "Jaime": {
+     "worn": {
+      "joint": "chest",
+      "position": [
+       0.0,
+       0.0,
+       0.012
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ],
+      "scale": 1.0
+     }
+    },
+    "Bandit": {
+     "worn": {
+      "joint": "chest",
+      "position": [
+       0.0,
+       0.0,
+       0.0106
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ],
+      "scale": 0.88
+     }
+    }
+   }
+  },
+  {
+   "name": "Spring",
+   "model": "Models/Monkey/Props/Spring.gltf",
+   "hides": [],
+   "places": {}
+  },
+  {
+   "name": "Fan",
+   "model": "Models/Monkey/Props/Fan.gltf",
+   "hides": [],
+   "places": {}
+  },
+  {
+   "name": "Magnet",
+   "model": "Models/Monkey/Props/Magnet.gltf",
+   "hides": [],
+   "places": {}
+  },
+  {
+   "name": "KartLantern",
+   "model": "Models/Monkey/Props/KartLantern.gltf",
+   "hides": [],
+   "places": {}
+  },
+  {
+   "name": "MaskGogo",
+   "model": "Models/Monkey/Props/MaskGogo.gltf",
+   "hides": [],
+   "places": {
+    "Jaime": {
+     "worn": {
+      "joint": "head",
+      "position": [
+       0.0,
+       -0.026,
+       0.012
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ],
+      "scale": 1.13
+     },
+     "up": {
+      "joint": "head",
+      "position": [
+       0.0,
+       0.175,
+       0.165
+      ],
+      "rotation": [
+       -0.39073,
+       -0.0,
+       -0.0,
+       0.9205
+      ],
+      "scale": 1.0
+     }
+    }
+   }
+  },
+  {
+   "name": "MaskPip",
+   "model": "Models/Monkey/Props/MaskPip.gltf",
+   "hides": [],
+   "places": {
+    "Jaime": {
+     "worn": {
+      "joint": "head",
+      "position": [
+       0.0,
+       -0.026,
+       0.012
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ],
+      "scale": 1.13
+     },
+     "up": {
+      "joint": "head",
+      "position": [
+       0.0,
+       0.175,
+       0.165
+      ],
+      "rotation": [
+       -0.39073,
+       -0.0,
+       -0.0,
+       0.9205
+      ],
+      "scale": 1.0
+     }
+    }
+   }
+  },
+  {
+   "name": "MaskNanaOrang",
+   "model": "Models/Monkey/Props/MaskNanaOrang.gltf",
+   "hides": [],
+   "places": {
+    "Jaime": {
+     "worn": {
+      "joint": "head",
+      "position": [
+       0.0,
+       -0.026,
+       0.012
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ],
+      "scale": 1.13
+     },
+     "up": {
+      "joint": "head",
+      "position": [
+       0.0,
+       0.175,
+       0.165
+      ],
+      "rotation": [
+       -0.39073,
+       -0.0,
+       -0.0,
+       0.9205
+      ],
+      "scale": 1.0
+     }
+    }
+   }
+  },
+  {
+   "name": "MaskBaronMandrill",
+   "model": "Models/Monkey/Props/MaskBaronMandrill.gltf",
+   "hides": [],
+   "places": {
+    "Jaime": {
+     "worn": {
+      "joint": "head",
+      "position": [
+       0.0,
+       -0.026,
+       0.012
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ],
+      "scale": 1.13
+     },
+     "up": {
+      "joint": "head",
+      "position": [
+       0.0,
+       0.175,
+       0.165
+      ],
+      "rotation": [
+       -0.39073,
+       -0.0,
+       -0.0,
+       0.9205
+      ],
+      "scale": 1.0
+     }
+    }
+   }
+  },
+  {
+   "name": "MaskKiki",
+   "model": "Models/Monkey/Props/MaskKiki.gltf",
+   "hides": [],
+   "places": {
+    "Jaime": {
+     "worn": {
+      "joint": "head",
+      "position": [
+       0.0,
+       -0.026,
+       0.012
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ],
+      "scale": 1.13
+     },
+     "up": {
+      "joint": "head",
+      "position": [
+       0.0,
+       0.175,
+       0.165
+      ],
+      "rotation": [
+       -0.39073,
+       -0.0,
+       -0.0,
+       0.9205
+      ],
+      "scale": 1.0
+     }
+    }
+   }
+  },
+  {
+   "name": "MaskLulu",
+   "model": "Models/Monkey/Props/MaskLulu.gltf",
+   "hides": [],
+   "places": {
+    "Jaime": {
+     "worn": {
+      "joint": "head",
+      "position": [
+       0.0,
+       -0.026,
+       0.012
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ],
+      "scale": 1.13
+     },
+     "up": {
+      "joint": "head",
+      "position": [
+       0.0,
+       0.175,
+       0.165
+      ],
+      "rotation": [
+       -0.39073,
+       -0.0,
+       -0.0,
+       0.9205
+      ],
+      "scale": 1.0
+     }
+    }
+   }
+  },
+  {
+   "name": "MaskDash",
+   "model": "Models/Monkey/Props/MaskDash.gltf",
+   "hides": [],
+   "places": {
+    "Jaime": {
+     "worn": {
+      "joint": "head",
+      "position": [
+       0.0,
+       -0.026,
+       0.012
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ],
+      "scale": 1.13
+     },
+     "up": {
+      "joint": "head",
+      "position": [
+       0.0,
+       0.175,
+       0.165
+      ],
+      "rotation": [
+       -0.39073,
+       -0.0,
+       -0.0,
+       0.9205
+      ],
+      "scale": 1.0
+     }
+    }
+   }
+  },
+  {
+   "name": "MaskBandit",
+   "model": "Models/Monkey/Props/MaskBandit.gltf",
+   "hides": [],
+   "places": {
+    "Jaime": {
+     "worn": {
+      "joint": "head",
+      "position": [
+       0.0,
+       -0.026,
+       0.012
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ],
+      "scale": 1.13
+     },
+     "up": {
+      "joint": "head",
+      "position": [
+       0.0,
+       0.175,
+       0.165
+      ],
+      "rotation": [
+       -0.39073,
+       -0.0,
+       -0.0,
+       0.9205
+      ],
+      "scale": 1.0
+     }
+    }
+   }
+  }
+ ]
+}

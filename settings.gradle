@@ -110,6 +110,7 @@ include 'jme3-lwjgl'
 include 'jme3-lwjgl3'
 include 'jme3-slang'
 include 'jme3-meshopt'
+include 'jme3-ktx'
 include 'jme3-saferallocator'
 
 // Other external dependencies

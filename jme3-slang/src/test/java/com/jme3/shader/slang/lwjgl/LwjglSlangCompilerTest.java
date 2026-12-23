@@ -194,6 +194,28 @@ public class LwjglSlangCompilerTest {
         assertEquals(-1, shader.getUniformBlocks()[0].getBindingPoint());
     }
 
+    /**
+     * A visibility buffer finds surfaces without a fragment shader.
+     */
+    @Test
+    public void testPbrMaterialInComputeShader() {
+        Map<ShaderType, String> stages = new EnumMap<>(ShaderType.class);
+        stages.put(ShaderType.Compute, "Shaders/PbrCompute.slang");
+        SlangProgram program = assetManager.loadAsset(new SlangKey(stages,
+                "#define EXPLICIT_GRADIENTS 1\n#define NB_LIGHTS 12\n#define NB_PROBES 1\n"
+                        + "#define SPECULAR_AA 1\n#define BASECOLORMAP 1\n#define NORMALMAP 1\n"
+                        + "#define NORMAL_TYPE -1.0\n#define PARALLAXMAP 1\n"
+                        + "#define STEEP_PARALLAX 1\n#define DISCARD_ALPHA 1\n", "SpirV"));
+        assertNotNull(source(program, ShaderType.Compute).getByteCode());
+    }
+
+    @Test
+    public void testPositionIsInvariant() {
+        String source = source(load("Shaders/Test.slang", "Shaders/Test.slang#fragmentMain", "",
+                "GLSL330"), ShaderType.Vertex).getSource();
+        assertTrue(source.contains("invariant gl_Position;"), source);
+    }
+
     @Test
     public void testSeveralEntryPointsNeedAName() {
         AssetLoadException ex = assertThrows(AssetLoadException.class,

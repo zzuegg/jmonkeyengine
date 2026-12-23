@@ -55,7 +55,10 @@ public final class FrameKeys {
      */
     public static final FrameKey<FrameTexture> NORMALS = FrameKey.texture("Normals");
     /**
-     * Screen space motion since the previous frame, in texture coordinates.
+     * Screen space motion since the previous frame, in texture coordinates:
+     * where something is now, minus where it was, without jitter. Values above 1 mean that
+     * it was not visible. Usually made with
+     * {@link com.jme3.renderer.framegraph.technique.MotionVectors}.
      */
     public static final FrameKey<FrameTexture> VELOCITY = FrameKey.texture("Velocity");
     /**

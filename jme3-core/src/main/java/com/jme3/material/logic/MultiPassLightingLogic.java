@@ -53,15 +53,11 @@ import com.jme3.util.TempVars;
 
 public final class MultiPassLightingLogic extends DefaultTechniqueDefLogic {
 
-    private static final RenderState ADDITIVE_LIGHT = new RenderState();
+    private final RenderState additiveState = new RenderState();
     private static final Quaternion NULL_DIR_LIGHT = new Quaternion(0, -1, 0, -1);
     
     private final ColorRGBA ambientLightColor = new ColorRGBA(0, 0, 0, 1);
     
-    static {
-        ADDITIVE_LIGHT.setBlendMode(RenderState.BlendMode.AlphaAdditive);
-        ADDITIVE_LIGHT.setDepthWrite(false);
-    }
     
     public MultiPassLightingLogic(TechniqueDef techniqueDef) {
         super(techniqueDef);
@@ -93,7 +89,7 @@ public final class MultiPassLightingLogic extends DefaultTechniqueDefLogic {
             } else if (isSecondLight) {
                 ambientColor.setValue(VarType.Vector4, ColorRGBA.Black);
                 // apply additive blending for 2nd and future lights
-                r.applyRenderState(ADDITIVE_LIGHT);
+                applyAdditiveState(renderManager, geometry, additiveState);
                 isSecondLight = false;
             }
 
