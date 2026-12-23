@@ -36,6 +36,7 @@ import com.jme3.decal.Decal;
 import com.jme3.decal.DecalTechnique;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
+import com.jme3.light.Light;
 import com.jme3.light.LightProbe;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
@@ -53,6 +54,7 @@ import com.jme3.renderer.framegraph.technique.ForwardLighting;
 import com.jme3.renderer.framegraph.technique.LampShadows;
 import com.jme3.scene.Spatial;
 import java.util.List;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -88,15 +90,19 @@ final class SceneLook {
     private boolean modern = true;
     private boolean studio = true;
     private boolean studioShown;
+    private final SkyView sky;
+    /** The light that is not a part of the scene. */
+    private List<Light> added = List.of();
     private boolean playing;
 
     SceneLook(SceneDocument document, ViewPort viewPort, RenderManager renderManager, AssetManager assetManager,
-            Supplier<LightProbe> skyMaker) {
+            Supplier<LightProbe> skyMaker, Function<Spatial, LightProbe> skyLighter) {
         this.document = document;
         this.viewPort = viewPort;
         this.renderManager = renderManager;
         this.skyMaker = skyMaker;
         this.assetManager = assetManager;
+        sky = new SkyView(document, viewPort, renderManager, assetManager, skyLighter);
         studioSun.setName("Studio sun");
         viewPort.setBackgroundColor(new ColorRGBA(0.02f, 0.022f, 0.027f, 1));
         usual = create();
@@ -170,6 +176,7 @@ final class SceneLook {
      * editor, before it is saved. The next frame has it again.
      */
     void release() {
+        SceneSky.update(document);
         if (graph != null) {
             graph.removeTechnique(grid);
         }
@@ -180,6 +187,10 @@ final class SceneLook {
             shadows.setLight(isInScene(savedSun) || !lost || sun == null ? savedSun : sun);
             shownSun = shadows.getLight();
         }
+    }
+
+    SkyView getSky() {
+        return sky;
     }
 
     private LightProbe getStudioSky() {
@@ -240,10 +251,14 @@ final class SceneLook {
 
     /** Follows the lights of the scene. Call it once a frame. */
     void update() {
-        boolean wanted = studio && document.getLights().isEmpty();
-        if (wanted != studioShown) {
-            studioShown = wanted;
-            document.setStudioLights(wanted ? List.of(studioSun, studioAmbient, getStudioSky()) : List.of());
+        sky.update();
+        studioShown = studio && document.getLights().isEmpty() && SceneSky.of(document.getShown()) == null;
+        LightProbe fromSky = sky.getLight();
+        List<Light> wanted = studioShown ? List.of(studioSun, studioAmbient, getStudioSky())
+                : fromSky != null ? List.of(fromSky) : List.of();
+        if (!wanted.equals(added)) {
+            added = wanted;
+            document.setStudioLights(wanted);
         }
         if (document.getStage() != document.getRoot()) {
             // Controls of a game can add some at any time.

@@ -350,9 +350,14 @@ final class SceneDocument {
         return allHandles.containsKey(light) || getLights().contains(light);
     }
 
+    /** Returns what is shown, which is the scene or a copy of it that moves. */
+    Spatial getShown() {
+        return shown == null ? root : shown;
+    }
+
     /** Returns the frame graph of what is shown, or null if it has none. */
     FrameGraph getShownLighting() {
-        return lightingOf(shown == null ? root : shown);
+        return lightingOf(getShown());
     }
 
     /** Returns the frame graph that is saved with a scene, or null if it has none. */

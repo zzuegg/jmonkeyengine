@@ -49,6 +49,7 @@ import com.jme3.texture.TextureCubeMap;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 /** Takes the pictures of the scene with which light probes light it. */
 final class ProbeBaker {
@@ -62,8 +63,16 @@ final class ProbeBaker {
     private final SceneFiles files;
     private final RenderManager renderManager;
     private final AssetManager assetManager;
+    private final Supplier<Geometry> skyMaker;
 
-    ProbeBaker(SceneDocument document, SceneFiles files, RenderManager renderManager, AssetManager assetManager) {
+    /**
+     * Creates it.
+     *
+     * @param skyMaker creates the sky of the scene, or null if it has none
+     */
+    ProbeBaker(SceneDocument document, SceneFiles files, RenderManager renderManager, AssetManager assetManager,
+            Supplier<Geometry> skyMaker) {
+        this.skyMaker = skyMaker;
         this.document = document;
         this.files = files;
         this.renderManager = renderManager;
@@ -141,6 +150,10 @@ final class ProbeBaker {
         Node world = new Node("World");
         // First, so that the sky of the scene is drawn over it.
         world.attachChild(nothing);
+        Geometry sky = skyMaker.get();
+        if (sky != null) {
+            world.attachChild(sky);
+        }
         world.attachChild(copy);
         List<Picture> result = new ArrayList<>();
         for (LightProbe probe : probes) {

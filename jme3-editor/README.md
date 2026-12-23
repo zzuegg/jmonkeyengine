@@ -65,6 +65,9 @@ the asset manager, so choose the folder that is the root of your assets, for exa
   anything else. A model stays a link to its file.
 - "Grows on" keeps plants to one of the painted layers. They follow the brush: paint earth on the grass, and the grass is gone.
 - Everything is placed by rules: density, sizes, the steepest slope, and groups. The same scene always gets the same plants.
+- "Flat pictures far away" makes forests fast: only the trees near the camera are models, and the others are pictures of
+  them from all sides. "Models up to" says where the pictures begin. They add about 4 MB to the scene for each plant. Make
+  them again after the model has changed.
 - Plants stand on the terrain that they were made for, and are deleted with it. The terrain can be moved and scaled, but
   not turned. Plants don't take part in collisions, and baked light probes don't see them.
 - Plants only grow around a camera, and a file can't hold one. A game gives it to them after loading the scene:
@@ -119,6 +122,41 @@ viewPort.setPipeline(graph);
 `graph` is null if the scene has no settings of its own. Lights of child nodes are in the light lists of these nodes.
 Games need the module jme3-effects for the effects. Copies of a scene from the asset manager share one frame graph.
 
+## Sky
+
+"Add / Sky" gives the scene a physical sky, and a sun if there is none. Its settings are in the panel "Lighting".
+
+- "Time of day" moves the sun, which rises at 6 and sets at 18 o'clock. "Sun at noon" is its height in degrees, and with
+  more than 90 it stands on the other side. "Turned by" turns the whole path. Turning the light of the sun moves the sun too.
+- The first sun of the scene becomes the sun of the sky, and other suns stay as they are. If it is deleted, "Use the sun
+  of the scene" chooses another one.
+- The sky decides the color of the sunlight. It also lights the scene, as long as there are no light probes. Bake those
+  again when the time has changed. Old materials (`Lighting.j3md`) only get light from the sky with an ambient light.
+- "Clouds", "Their shadows" and "Haze far away" are techniques of the lighting settings, so the scene gets some if it has
+  none. In a small scene, choose fewer "Units in 1 km" to see haze.
+- At night it is dark: there is no moon and there are no stars.
+
+The sky is an `Atmosphere` in the user data of the scene, which clouds and haze share. A game shows it like this:
+
+```java
+Atmosphere atmosphere = scene.getUserData("Atmosphere");
+if (atmosphere != null) {
+    DirectionalLight sun = null;
+    for (Light light : scene.getLocalLightList()) {
+        if (light instanceof DirectionalLight && ((DirectionalLight) light).getDirection().negate()
+                .distance(atmosphere.getSunDirection(null)) < 0.001f) {
+            sun = (DirectionalLight) light;
+        }
+    }
+    AtmosphereState sky = new AtmosphereState(assetManager, sun, atmosphere);
+    // Only if the scene has no light probes.
+    EnvironmentProbeControl light = new EnvironmentProbeControl(assetManager, 128);
+    rootNode.addControl(light);
+    sky.setSkyProbe(light);
+    stateManager.attach(sky);
+}
+```
+
 ## Own classes
 
 Scenes with controls or other classes of a game need these classes. Add the jar with
@@ -155,6 +193,7 @@ keyboard, and saves pictures of every screen:
 
 Add `saves` to check that drawing a scene does not change what is saved, `first` to start without a folder, or `motion`
 for frames with a moving camera, `work` for links, the clipboard and backups, `play` for animations, `light` for
-lighting, `material` for material files, `decal` for decals, `terrain` for terrain, or `plants` for plants.
+lighting, `material` for material files, `decal` for decals, `terrain` for terrain, `plants` for plants, or
+`sky` for the sky.
 `tour path/to/assets Scenes/MyScene.j3o`
 opens a scene of your own, saves it as `Scenes/Tour.j3o` and prints how long that takes. Use a copy of the folder.

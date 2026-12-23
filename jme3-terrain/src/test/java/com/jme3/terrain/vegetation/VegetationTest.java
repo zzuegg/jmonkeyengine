@@ -926,4 +926,36 @@ public class VegetationTest extends BaseAWTTest {
         }
         Assertions.assertNull(mesh.getBuffer(VertexBuffer.Type.Index));
     }
+
+    /**
+     * Refreshing must also remove the models in front of one that can't be used.
+     */
+    @Test
+    public void testBrokenModelLeavesNothing() {
+        TerrainQuad terrain = new TerrainQuad("terrain", 17, 65, new float[65 * 65]);
+        Geometry good = new Geometry("good", new Box(1f, 1f, 1f));
+        good.setMaterial(new Material(getAssetManager(), "Common/MatDefs/Light/PBRLighting.j3md"));
+        VegetationType broken = createType(0.1f);
+        broken.addModel(good, 50f);
+        broken.addModel(new Geometry("bad", new Box(1f, 1f, 1f)), 150f);
+        Vegetation vegetation = new Vegetation("vegetation", getAssetManager(), terrain);
+        vegetation.addType(broken);
+        vegetation.setCamera(new Camera(64, 64));
+        Assertions.assertThrows(RuntimeException.class, () -> vegetation.updateLogicalState(0.1f));
+        vegetation.refresh();
+        Assertions.assertEquals(0, vegetation.getQuantity());
+
+        VegetationType repaired = createType(0.1f);
+        repaired.addModel(good, 50f);
+        vegetation.setTypes(Arrays.asList(repaired, createTypeWith(good)));
+        vegetation.updateLogicalState(0.1f);
+        Assertions.assertEquals(2, vegetation.getQuantity());
+    }
+
+    private static VegetationType createTypeWith(Geometry model) {
+        VegetationType type = new VegetationType("others");
+        type.setDensity(0.1f);
+        type.addModel(model, 50f);
+        return type;
+    }
 }

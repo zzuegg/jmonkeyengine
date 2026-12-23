@@ -36,12 +36,17 @@ has changed.
 
 - Mango Cup: four races with points against the same seven rivals, with standings and a podium.
 - Race: eight karts, three laps, three levels of difficulty.
-- Mango Heist: two teams of four and one golden mango. Whoever brings it over the line gets a point, three win.
-  Rivals steal it by touching the carrier, and the item button throws it to a partner.
+- Special races, Mango Heist: two teams of four and one golden mango. Whoever brings it over the line gets a point,
+  three win. Rivals steal it by touching the carrier, and the item button throws it to a partner.
+- Special races, Meddler: in every lap the last driver gets three cards. The light moves from card to card, and the
+  item button plays the one that is lit, for everybody: rain, moon jumps, peels, bumpers, a hot road, lanterns, or places upside down.
 - Time trial: alone, without item boxes, against the ghost of the best drive on this computer.
 - Play online: joins whoever is waiting, or waits up to a minute and then races the computer. Races start and follow
   each other by themselves.
-- Play with friends: one player hosts, others join from a list or with a code.
+- Play with friends, split screen: two to four players at one computer in all of the races above except the time trial.
+  Each has a gamepad, or a half of the keyboard: W A S D with left shift, E, F and Q, or the arrow keys with right
+  shift, Enter, Backspace and right control. The race waits if a gamepad is pulled out.
+- Play with friends, online: one player hosts, others join from a list or with a code.
 
 On the easy level carousels and gears turn slowly, gears have fences, and whoever falls is carried across the pit.
 On the other levels that happens after the second fall at the same place.

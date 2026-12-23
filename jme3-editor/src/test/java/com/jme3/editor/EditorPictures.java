@@ -130,7 +130,7 @@ public final class EditorPictures {
      * Runs all steps.
      *
      * @param args the folder for the pictures, the width, the height, and what to do:
-     *     screens, saves, first, work, play, light, material, decal or motion. Or tour, a folder with assets and a scene, for a look at your own
+     *     screens, saves, first, work, play, light, material, decal, terrain, plants, sky or motion. Or tour, a folder with assets and a scene, for a look at your own
      */
     public static void main(String[] args) throws IOException, InterruptedException {
         Path pictures = Path.of(args[0]);
@@ -185,6 +185,9 @@ public final class EditorPictures {
                 break;
             case "terrain":
                 planTerrain();
+                break;
+            case "sky":
+                planSky();
                 break;
             case "plants":
                 planPlants();
@@ -488,6 +491,9 @@ public final class EditorPictures {
         picture("l3-no-settings");
         step(() -> clickText("Save settings with the scene", 0));
         picture("l4-settings");
+        // Closed, so that all of the others can be seen without scrolling.
+        step(() -> clickText("Sky", 0));
+        step(() -> clickText("Shadows", 0));
         for (String effect : new String[]{"Color grading", "Automatic exposure", "Fog and beams", "Reflections"}) {
             step(() -> clickSwitch(effect));
         }
@@ -688,6 +694,72 @@ public final class EditorPictures {
         picture("t8-layers-again");
     }
 
+    /** From morning to night, and then with clouds and haze. */
+    private void planSky() {
+        menu("Add", "Sky");
+        menu("Add", "Terrain...");
+        step(() -> clickText("Add", 0));
+        step(() -> clickText("Lighting", 0));
+        step(() -> editor.getWindow().insert("Models/Ferrari/Car.j3o", new Vector3f(0, height(0, 0), 0)));
+        step(() -> editor.getWindow().getDocument().getSelection().clear());
+        step(() -> {
+            editor.getWindow().getView().getCamera().setLocation(new Vector3f(6, height(0, 0) + 3, 14));
+            editor.getWindow().getView().lookAt(new Vector3f(0, height(0, 0) + 2.5f, 0));
+        });
+        picture("s1-morning");
+        step(() -> setNumber("Sun at noon", "120"));
+        step(() -> setClock(12));
+        picture("s2-noon");
+        step(() -> setClock(17.3f));
+        step(() -> setNumber("Turned by", "-120"));
+        picture("s3-evening");
+        step(() -> setClock(22));
+        picture("s4-night");
+        step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL));
+        step(() -> clickSwitch("Clouds"));
+        step(() -> { });
+        step(() -> clickSwitch("Their shadows"));
+        step(() -> setClock(15));
+        step(() -> wait = 3 * FRAMES);
+        picture("s5-clouds");
+        step(() -> clickSwitch("Haze far away"));
+        step(() -> { });
+        step(() -> setNumber("Units in 1 km", "50"));
+        step(() -> setNumber("Haze", "6"));
+        step(() -> wait = 3 * FRAMES);
+        picture("s6-haze");
+        step(() -> write("Scenes/Sky.j3o"));
+        step(() -> editor.getWindow().open("Scenes/Sky.j3o"));
+        step(() -> wait = 3 * FRAMES);
+        picture("s7-opened");
+        step(() -> expectSavedUnchanged("Scenes/Sky.j3o"));
+        step(() -> key(KeyInput.KEY_F5, 0));
+        step(() -> wait = 3 * FRAMES);
+        picture("s8-playing");
+        step(() -> key(KeyInput.KEY_F5, 0));
+        menu("Add", "Light", "Light probe");
+        picture("s9-light-probe");
+        step(() -> clickText("Lighting", 0));
+        step(() -> clickText("Remove the sky", 0));
+        picture("s10-removed");
+        step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL));
+        step(() -> { });
+        step(() -> expect(SceneSky.of(editor.getWindow().getDocument()) != null, "The sky is lost"));
+    }
+
+    /** Clicks on the slider. */
+    private void setClock(float hours) {
+        UiElement slider = (UiElement) find("Time of day", 0).getParent().getChildren().get(1);
+        Vector3f corner = slider.localToWorld(Vector3f.ZERO, null);
+        float x = corner.x + slider.getWidth() * hours / 24;
+        float y = corner.y - slider.getHeight() / 2;
+        input().pointerMoved(x, y);
+        input().pointerButton(PointerEvent.PRIMARY, true, x, y);
+        input().pointerButton(PointerEvent.PRIMARY, false, x, y);
+        float time = SceneSky.getTime(editor.getWindow().getDocument());
+        expect(Math.abs(time - hours) < 1, "It is " + time + " and not " + hours);
+    }
+
     /** Grass on the first layer, and trees that stay where nobody has painted anything else. */
     private void planPlants() {
         menu("Add", "Light", "Sun");
@@ -721,6 +793,15 @@ public final class EditorPictures {
         step(() -> expect(plants().getTypes().size() == 2, "There are " + plants().getTypes().size() + " kinds of plants"));
         step(() -> plants().loadNow());
         picture("p4-trees");
+        step(() -> clickText("Flat pictures far away", 0));
+        step(() -> { });
+        step(() -> expect(plants().getTypes().get(1).getImpostor() != null, "There are no pictures"));
+        step(() -> {
+            editor.getWindow().getView().getCamera().setLocation(new Vector3f(0, height(0, 0) + 40, 130));
+            editor.getWindow().getView().lookAt(new Vector3f(0, height(0, 0), 0));
+        });
+        step(() -> plants().loadNow());
+        picture("p4b-flat-pictures");
         step(() -> write("Scenes/Plants.j3o"));
         step(() -> editor.getWindow().open("Scenes/Plants.j3o"));
         step(this::lookAtMiddle);
