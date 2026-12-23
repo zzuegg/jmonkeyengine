@@ -1,0 +1,32 @@
+// Applies the aerial perspective table to a shaded surface.
+#ifndef __AERIAL_PERSPECTIVE_GLSLLIB__
+#define __AERIAL_PERSPECTIVE_GLSLLIB__
+
+uniform sampler2D m_AerialPerspectiveLut;
+// x: width and height of a slice, y: number of slices
+uniform vec2 m_AerialPerspectiveSize;
+// Distance of the last slice in world units
+uniform float m_AerialPerspectiveDistance;
+uniform vec3 m_SunIlluminance;
+
+// Returns the light scattered towards the viewer in rgb and the transmittance in a.
+// view: position in the view port from 0 to 1, distance: world units from the camera
+vec4 AerialPerspective_sample(vec2 view, float distance) {
+    float size = m_AerialPerspectiveSize.x;
+    float slices = m_AerialPerspectiveSize.y;
+    float w = sqrt(clamp(distance / m_AerialPerspectiveDistance, 0.0, 1.0)) * slices;
+    // Slice i ends at the coordinate i + 1. In front of the first one the air fades to nothing.
+    float upper = clamp(ceil(w), 1.0, slices);
+    float blend = w - (upper - 1.0);
+    vec2 uv = clamp(view, 0.0, 1.0) * (size - 1.0) + 0.5;
+    vec2 scale = vec2(1.0 / (size * slices), 1.0 / size);
+    vec4 far = texture2D(m_AerialPerspectiveLut, vec2(uv.x + (upper - 1.0) * size, uv.y) * scale);
+    vec4 near = upper > 1.5
+            ? texture2D(m_AerialPerspectiveLut, vec2(uv.x + (upper - 2.0) * size, uv.y) * scale)
+            : vec4(0.0, 0.0, 0.0, 1.0);
+    vec4 result = mix(near, far, blend);
+    result.rgb *= m_SunIlluminance;
+    return result;
+}
+
+#endif

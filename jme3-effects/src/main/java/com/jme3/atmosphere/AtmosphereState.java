@@ -1,0 +1,359 @@
+/*
+ * Copyright (c) 2009-2026 jMonkeyEngine
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are
+ * met:
+ *
+ * * Redistributions of source code must retain the above copyright
+ *   notice, this list of conditions and the following disclaimer.
+ *
+ * * Redistributions in binary form must reproduce the above copyright
+ *   notice, this list of conditions and the following disclaimer in the
+ *   documentation and/or other materials provided with the distribution.
+ *
+ * * Neither the name of 'jMonkeyEngine' nor the names of its contributors
+ *   may be used to endorse or promote products derived from this software
+ *   without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+ * TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+ * LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+ * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+package com.jme3.atmosphere;
+
+import com.jme3.app.Application;
+import com.jme3.app.SimpleApplication;
+import com.jme3.app.state.BaseAppState;
+import com.jme3.asset.AssetManager;
+import com.jme3.bounding.BoundingSphere;
+import com.jme3.environment.EnvironmentProbeControl;
+import com.jme3.light.AmbientLight;
+import com.jme3.light.DirectionalLight;
+import com.jme3.material.Material;
+import com.jme3.math.ColorRGBA;
+import com.jme3.math.FastMath;
+import com.jme3.math.Vector3f;
+import com.jme3.post.SceneProcessor;
+import com.jme3.profile.AppProfiler;
+import com.jme3.renderer.RenderManager;
+import com.jme3.renderer.ViewPort;
+import com.jme3.renderer.queue.RenderQueue;
+import com.jme3.scene.Geometry;
+import com.jme3.scene.Node;
+import com.jme3.scene.Spatial;
+import com.jme3.scene.shape.Box;
+import com.jme3.texture.FrameBuffer;
+
+/**
+ * Draws a physically based sky and lights the scene to match it.
+ *
+ * <pre>
+ * AtmosphereState sky = new AtmosphereState(assetManager, sun);
+ * sky.setSunAngles(30 * FastMath.DEG_TO_RAD, 10 * FastMath.DEG_TO_RAD);
+ * stateManager.attach(sky);
+ * // Optional: let distant objects fade into the sky.
+ * filterPostProcessor.addFilter(new AerialPerspectiveFilter(sky.getAtmosphere()));
+ * </pre>
+ *
+ * <p>The sky is brighter than a screen can show, so add a tone mapping filter.
+ * The sky is attached to the root node of a {@link SimpleApplication} and
+ * follows the camera of its main view port. For other applications, override
+ * {@link #getSkyParent(Application)}.</p>
+ */
+public class AtmosphereState extends BaseAppState {
+
+    /** Movement of the sun that is worth baking the probe again, in radians. */
+    private static final float PROBE_SUN_TOLERANCE = 0.5f * FastMath.DEG_TO_RAD;
+    /** Movement of the camera that is worth baking the probe again, in kilometers. */
+    private static final float PROBE_ALTITUDE_TOLERANCE = 0.5f;
+
+    private final Atmosphere atmosphere;
+    private final Geometry sky;
+    private final Updater updater = new Updater();
+    private DirectionalLight sun;
+    private AmbientLight skyLight;
+    private EnvironmentProbeControl skyProbe;
+    private float sunDiskLimit = 1000f;
+    private ViewPort viewPort;
+
+    // What the lights were last calculated for.
+    private final Vector3f litSunDirection = new Vector3f();
+    private final ColorRGBA litIlluminance = new ColorRGBA();
+    private float litHeight;
+    private int litVersion;
+
+    // What the probe was last baked for.
+    private final Vector3f bakedSunDirection = new Vector3f();
+    private final ColorRGBA bakedIlluminance = new ColorRGBA();
+    private float bakedHeight;
+    private int bakedVersion;
+
+    /**
+     * Creates the sky of the Earth.
+     *
+     * @param assetManager loads the shaders (not null)
+     * @param sun the light that this state should point away from the sun and
+     *     color to match the sky, or null for none (alias created)
+     */
+    public AtmosphereState(AssetManager assetManager, DirectionalLight sun) {
+        this(assetManager, sun, new AtmosphereParameters());
+    }
+
+    /**
+     * Creates the sky of any planet.
+     *
+     * @param assetManager loads the shaders (not null)
+     * @param sun the light that this state should point away from the sun and
+     *     color to match the sky, or null for none (alias created)
+     * @param parameters describes the planet (not null, alias created)
+     */
+    public AtmosphereState(AssetManager assetManager, DirectionalLight sun, AtmosphereParameters parameters) {
+        this.sun = sun;
+        atmosphere = new Atmosphere(assetManager, parameters);
+        Material material = new Material(assetManager, "Common/MatDefs/Atmosphere/AtmosphereSky.j3md");
+        material.setFloat("SunDiskLimit", 0f);
+        sky = new Geometry("Atmosphere Sky", new Box(1f, 1f, 1f));
+        sky.setMaterial(material);
+        // Without an infinite bound the sky vanishes when the rest of the scene is out of view.
+        sky.setModelBound(new BoundingSphere(Float.POSITIVE_INFINITY, Vector3f.ZERO));
+        sky.setQueueBucket(RenderQueue.Bucket.Sky);
+        sky.setCullHint(Spatial.CullHint.Never);
+        sky.setShadowMode(RenderQueue.ShadowMode.Off);
+        if (sun != null) {
+            atmosphere.setSunDirection(sun.getDirection().negate());
+        }
+    }
+
+    /**
+     * Returns the atmosphere, which holds the settings of the sun and the planet.
+     *
+     * @return the pre-existing instance (not null)
+     */
+    public Atmosphere getAtmosphere() {
+        return atmosphere;
+    }
+
+    /**
+     * Returns the geometry that draws the sky, for example to add it to the
+     * scene of an environment probe.
+     *
+     * @return the pre-existing instance (not null)
+     */
+    public Geometry getSky() {
+        return sky;
+    }
+
+    /**
+     * Sets the position of the sun.
+     *
+     * @param azimuth the desired compass angle, from -Z (north) towards +X
+     *     (east) (in radians)
+     * @param elevation the desired angle above the horizon (in radians,
+     *     negative at night)
+     */
+    public void setSunAngles(float azimuth, float elevation) {
+        float horizontal = FastMath.cos(elevation);
+        atmosphere.setSunDirection(new Vector3f(horizontal * FastMath.sin(azimuth), FastMath.sin(elevation),
+                -horizontal * FastMath.cos(azimuth)));
+    }
+
+    /**
+     * Changes the light that represents the sun.
+     *
+     * @param sun the light to control, or null for none (alias created)
+     */
+    public void setSun(DirectionalLight sun) {
+        this.sun = sun;
+        litVersion = 0;
+    }
+
+    /**
+     * Lights physically based materials with this sky. The probe is baked
+     * again whenever the sky has changed visibly. Attach the probe to the scene
+     * as usual. Other objects may be tagged to appear in it too.
+     *
+     * @param skyProbe the probe to control, or null for none (alias created,
+     *     default=null)
+     */
+    public void setSkyProbe(EnvironmentProbeControl skyProbe) {
+        if (this.skyProbe != null) {
+            this.skyProbe.untag(sky);
+        }
+        this.skyProbe = skyProbe;
+        if (skyProbe != null) {
+            skyProbe.tag(sky);
+        }
+        bakedVersion = 0;
+    }
+
+    /**
+     * Changes the light that represents the sky for materials that do not use
+     * light probes, such as Lighting.j3md. An ambient light scales the light
+     * of probes, so do not combine it with
+     * {@link #setSkyProbe(EnvironmentProbeControl)}.
+     *
+     * @param skyLight the light to control, or null for none (alias created,
+     *     default=null)
+     */
+    public void setSkyLight(AmbientLight skyLight) {
+        this.skyLight = skyLight;
+        litVersion = 0;
+    }
+
+    /**
+     * Limits the brightness of the sun's disk. The real value is tens of
+     * thousands of times brighter than the sky, which makes bloom and
+     * anti-aliasing unstable.
+     *
+     * @param limit the desired limit, or 0 to hide the disk (default=1000)
+     */
+    public void setSunDiskLimit(float limit) {
+        if (!(limit >= 0f)) {
+            throw new IllegalArgumentException("The limit must not be negative: " + limit);
+        }
+        sunDiskLimit = limit;
+    }
+
+    /**
+     * Returns the node to which the sky is attached.
+     *
+     * @param app the application (not null)
+     * @return the node (not null)
+     */
+    protected Node getSkyParent(Application app) {
+        if (app instanceof SimpleApplication) {
+            return ((SimpleApplication) app).getRootNode();
+        }
+        throw new IllegalStateException("Override getSkyParent() to use AtmosphereState without a SimpleApplication.");
+    }
+
+    @Override
+    protected void initialize(Application app) {
+        viewPort = app.getViewPort();
+    }
+
+    @Override
+    protected void cleanup(Application app) {
+        atmosphere.cleanup();
+    }
+
+    @Override
+    protected void onEnable() {
+        getSkyParent(getApplication()).attachChild(sky);
+        viewPort.addProcessor(updater);
+        updateLights();
+    }
+
+    @Override
+    protected void onDisable() {
+        sky.removeFromParent();
+        viewPort.removeProcessor(updater);
+    }
+
+    @Override
+    public void update(float tpf) {
+        updateLights();
+        updateProbe();
+    }
+
+    private void updateProbe() {
+        if (skyProbe == null) {
+            return;
+        }
+        float height = viewPort.getCamera().getLocation().y;
+        Vector3f direction = atmosphere.getSunDirection(null);
+        ColorRGBA illuminance = atmosphere.getSunIlluminance(null);
+        int version = atmosphere.getParameters().getVersion();
+        if (bakedVersion == version && direction.distance(bakedSunDirection) < PROBE_SUN_TOLERANCE
+                && illuminance.equals(bakedIlluminance)
+                && Math.abs(height - bakedHeight) < PROBE_ALTITUDE_TOLERANCE * atmosphere.getUnitsPerKilometer()) {
+            return;
+        }
+        bakedVersion = version;
+        bakedSunDirection.set(direction);
+        bakedIlluminance.set(illuminance);
+        bakedHeight = height;
+        skyProbe.rebake();
+    }
+
+    private void updateLights() {
+        float height = viewPort.getCamera().getLocation().y;
+        Vector3f direction = atmosphere.getSunDirection(null);
+        ColorRGBA illuminance = atmosphere.getSunIlluminance(null);
+        int version = atmosphere.getParameters().getVersion();
+        float tolerance = 0.01f * atmosphere.getUnitsPerKilometer();
+        if (litVersion == version && direction.equals(litSunDirection) && illuminance.equals(litIlluminance)
+                && Math.abs(height - litHeight) < tolerance) {
+            return;
+        }
+        litVersion = version;
+        litSunDirection.set(direction);
+        litIlluminance.set(illuminance);
+        litHeight = height;
+        if (sun != null) {
+            sun.setDirection(direction.negate());
+            sun.setColor(atmosphere.getSunLightColor(height, null));
+        }
+        if (skyLight != null) {
+            skyLight.setColor(atmosphere.getSkyLightColor(height, null));
+        }
+    }
+
+    /**
+     * Renders the tables before the scene, when the camera has its final position.
+     */
+    private class Updater implements SceneProcessor {
+
+        private RenderManager renderManager;
+
+        @Override
+        public void initialize(RenderManager rm, ViewPort vp) {
+            renderManager = rm;
+        }
+
+        @Override
+        public void reshape(ViewPort vp, int w, int h) {
+        }
+
+        @Override
+        public boolean isInitialized() {
+            return renderManager != null;
+        }
+
+        @Override
+        public void preFrame(float tpf) {
+            atmosphere.update(renderManager, viewPort.getCamera());
+            atmosphere.applyToSky(sky.getMaterial());
+        }
+
+        @Override
+        public void postQueue(RenderQueue rq) {
+            // Only this view shows the disk. In a probe it would count the sunlight twice.
+            sky.getMaterial().setFloat("SunDiskLimit", sunDiskLimit);
+        }
+
+        @Override
+        public void postFrame(FrameBuffer out) {
+            sky.getMaterial().setFloat("SunDiskLimit", 0f);
+        }
+
+        @Override
+        public void cleanup() {
+            renderManager = null;
+        }
+
+        @Override
+        public void setProfiler(AppProfiler profiler) {
+        }
+    }
+}

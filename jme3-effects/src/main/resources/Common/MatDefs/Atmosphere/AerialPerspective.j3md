@@ -1,0 +1,28 @@
+MaterialDef Aerial Perspective {
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Int NumSamples
+        Int NumSamplesDepth
+        Texture2D Texture
+        Texture2D DepthTexture
+        Texture2D AerialPerspectiveLut -LINEAR
+        Vector2 AerialPerspectiveSize
+        Float AerialPerspectiveDistance
+        Vector3 SunIlluminance
+        Vector3 RayCorner
+        Vector3 RayRight
+        Vector3 RayUp
+        Vector4 DepthToView
+    }
+
+    Technique {
+        VertexShader   GLSL300 GLSL150 : Common/MatDefs/Post/Post.vert
+        FragmentShader GLSL300 GLSL150 : Common/MatDefs/Atmosphere/AerialPerspective.frag
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            RESOLVE_MS : NumSamples
+            RESOLVE_DEPTH_MS : NumSamplesDepth
+        }
+    }
+}

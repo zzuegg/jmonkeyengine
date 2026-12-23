@@ -1,0 +1,43 @@
+MaterialDef Atmosphere Sky {
+    MaterialParameters {
+        // Properties of the air, in kilometers. See AtmosphereParameters.
+        Vector3 RayleighScattering
+        Vector3 MieScattering
+        Vector3 MieExtinction
+        Vector3 OzoneAbsorption
+        Vector3 GroundAlbedo
+        Vector2 PlanetSize
+        Vector4 DensityProfile
+        Float MieAnisotropy
+        Float SunAngularRadius
+
+        Int BoundDrawBuffer
+        Texture2D TransmittanceLut -LINEAR
+        Texture2D SkyViewLut -LINEAR
+        Float CameraAltitude
+        Vector3 SunDirection
+        Vector3 SunIlluminance
+        // Brightest value of the sun's disk. 0 hides the disk.
+        Float SunDiskLimit
+    }
+
+    Technique {
+        VertexShader   GLSL300 GLSL150 : Common/MatDefs/Atmosphere/Sky.vert
+        FragmentShader GLSL300 GLSL150 : Common/MatDefs/Atmosphere/Sky.frag
+
+        WorldParameters {
+            ViewMatrix
+            ProjectionMatrix
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+        }
+
+        RenderState {
+            DepthWrite Off
+            DepthFunc LessOrEqual
+            FaceCull Off
+        }
+    }
+}
