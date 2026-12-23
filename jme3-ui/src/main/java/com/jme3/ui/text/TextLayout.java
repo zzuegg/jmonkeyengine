@@ -36,6 +36,7 @@ import com.jme3.ui.font.ShapedText;
 import com.jme3.ui.font.UiFont;
 import com.jme3.ui.style.Styles.TextAlign;
 import java.util.Arrays;
+import java.util.function.IntToDoubleFunction;
 
 /**
  * Text that has been broken into lines, with the place of every glyph. Places
@@ -163,7 +164,7 @@ public final class TextLayout {
         } else {
             int from = start;
             while (from < end) {
-                int to = findBreak(text, advances, start, from, end, maxWidth, spacing);
+                int to = findBreak(text, advances, start, from, end, maxWidth, i -> spacing);
                 int visibleEnd = to;
                 while (visibleEnd > from && isSpace(text.charAt(visibleEnd - 1))) {
                     visibleEnd--;
@@ -177,10 +178,11 @@ public final class TextLayout {
     /**
      * Returns the index after the last char that fits into a line.
      *
+     * @param spacing the space after the letter at an index, which can hang over the edge
      * @param advances the space for each char from start on, and -1 for those that belong to the one before
      */
     static int findBreak(CharSequence text, float[] advances, int start, int from, int end, float maxWidth,
-            float spacing) {
+            IntToDoubleFunction spacing) {
         float x = 0;
         int best = -1;
         int i = from;
@@ -201,7 +203,7 @@ public final class TextLayout {
                 best = i;
             }
             // Spaces may hang over the edge, because nobody sees them.
-            if (!space && i > from && x + advance - spacing > maxWidth + 0.01f) {
+            if (!space && i > from && x + advance - spacing.applyAsDouble(i) > maxWidth + 0.01f) {
                 return best > from ? best : i;
             }
             x += advance;
@@ -475,6 +477,27 @@ public final class TextLayout {
         int end = lineStart[line + 1];
         char last = end > lineStart[line] ? text.charAt(end - 1) : 'x';
         return last == '\n' || last == ' ' ? end - 1 : end;
+    }
+
+    /** Returns the index after the last char of a line that is not a space at which the line was broken. */
+    int getVisibleEnd(int line) {
+        int end = getLineEnd(line);
+        boolean broken = line < lineCount - 1 && text.charAt(lineStart[line + 1] - 1) != '\n';
+        while (broken && end > lineStart[line] && isSpace(text.charAt(end - 1))) {
+            end--;
+        }
+        return end;
+    }
+
+    /**
+     * Returns the places for a line below or through some text.
+     *
+     * @param line the line
+     * @param limit the index of the first char that is not drawn
+     * @return the left and the right edge of each place, one after the other
+     */
+    public float[] getDecorationRanges(int line, int limit) {
+        return getRanges(line, lineStart[line], Math.min(limit, getVisibleEnd(line)));
     }
 
     /**

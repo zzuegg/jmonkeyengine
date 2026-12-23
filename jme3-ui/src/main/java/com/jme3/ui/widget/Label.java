@@ -164,7 +164,7 @@ public class Label extends UiElement {
         }
         TextDecoration decoration = s.get(Styles.TEXT_DECORATION);
         for (int line = 0; line < t.getLineCount() && decoration != TextDecoration.NONE; line++) {
-            float[] ranges = t.getRanges(line, t.getLineStart(line), Math.min(limit, t.getLineEnd(line)));
+            float[] ranges = t.getDecorationRanges(line, limit);
             float thick = Math.max(1, Math.round(t.getSize() / 14));
             float y = top + line * t.getLineHeight() + t.getFirstBaseline()
                     + Math.round(t.getSize() * (decoration == TextDecoration.UNDERLINE ? 0.13f : -0.3f));

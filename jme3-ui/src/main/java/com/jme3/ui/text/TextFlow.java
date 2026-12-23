@@ -155,6 +155,24 @@ public final class TextFlow {
         }
 
         /**
+         * Returns where the piece starts.
+         *
+         * @return the index of its first char in {@link TextFlow#getText()}
+         */
+        public int getStart() {
+            return start;
+        }
+
+        /**
+         * Returns where the piece ends.
+         *
+         * @return the index after its last char in {@link TextFlow#getText()}
+         */
+        public int getEnd() {
+            return end;
+        }
+
+        /**
          * Returns the left edge.
          *
          * @return the distance from the left
@@ -254,14 +272,26 @@ public final class TextFlow {
         float[] advances = measure(start, end);
         int from = start;
         while (from < end) {
-            int to = TextLayout.findBreak(text, advances, start, from, end, maxWidth, 0);
+            int to = TextLayout.findBreak(text, advances, start, from, end, maxWidth, this::spacingAt);
             int visibleEnd = to;
-            while (to < end && visibleEnd > from && TextLayout.isSpace(text.charAt(visibleEnd - 1))) {
+            // At the end of a paragraph, spaces only count as far as they fit.
+            double length = -spacingAt(to - 1);
+            for (int i = from; i < to && to == end; i++) {
+                length += Math.max(0, advances[i - start]);
+            }
+            while (visibleEnd > from && TextLayout.isSpace(text.charAt(visibleEnd - 1))
+                    && (to < end || length > maxWidth + 0.01f)) {
                 visibleEnd--;
+                length -= Math.max(0, advances[visibleEnd - start]);
             }
             addLine(start, from, visibleEnd, bidi);
             from = to;
         }
+    }
+
+    private double spacingAt(int at) {
+        Run run = runs.get(runAt(at));
+        return run.letterSpacing * run.size;
     }
 
     /** Returns the space for each char, or -1 if it belongs to the one before. */
@@ -337,6 +367,10 @@ public final class TextFlow {
         }
         for (Piece p : line) {
             p.y += height + ascent;
+        }
+        if (!line.isEmpty()) {
+            Run last = runs.get(line.get(line.size() - 1).run);
+            x -= last.letterSpacing * last.size;
         }
         pieces.addAll(line);
         linePieces[lineCount] = first;

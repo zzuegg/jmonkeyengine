@@ -39,7 +39,10 @@ import com.jme3.ui.style.Styles;
 import com.jme3.ui.style.Styles.WhiteSpace;
 import com.jme3.ui.text.TextFlow;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -68,6 +71,8 @@ public class RichText extends UiElement implements UiRoot.Updating {
     private float flowWidth;
     /** Whether the flow was made after the last change. */
     private boolean measured;
+    /** Icons and other elements whose turn has not come yet. */
+    private final Set<UiElement> untyped = Collections.newSetFromMap(new IdentityHashMap<>());
     private int visible = Integer.MAX_VALUE;
     private float typed;
     private float speed;
@@ -92,7 +97,8 @@ public class RichText extends UiElement implements UiRoot.Updating {
     }
 
     /**
-     * Replaces everything.
+     * Replaces everything, and shows it at once. What {@link #typeOut} should
+     * call at the end of the old text is not called any more.
      *
      * @param markup the text with tags
      * @throws IllegalArgumentException if a tag is not closed or not right. The
@@ -103,17 +109,20 @@ public class RichText extends UiElement implements UiRoot.Updating {
         detachAllChildren();
         flow = null;
         add(parts.toArray(new UiElement[0]));
+        onTyped = null;
         showAll();
     }
 
     /**
-     * Makes a text safe to be a part of markup.
+     * Makes a text safe to be a part of markup, also in the quotes of an
+     * attribute.
      *
      * @param text any text
      * @return the text, which shows as it is
      */
     public static String escape(String text) {
-        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+                .replace("'", "&apos;");
     }
 
     /**
@@ -174,7 +183,9 @@ public class RichText extends UiElement implements UiRoot.Updating {
 
     /**
      * Shows the text letter by letter, as if someone was speaking. The room for
-     * all of it is taken at once, so that nothing moves.
+     * all of it is taken at once, so that nothing moves. Links and icons can be
+     * used once they can be seen. Calling this again starts anew, with another
+     * callback.
      *
      * @param lettersPerSecond the speed, for example 40
      * @param done called when everything can be seen, or null
@@ -216,22 +227,10 @@ public class RichText extends UiElement implements UiRoot.Updating {
 
     private void setVisible(int count) {
         visible = count;
-        if (flow == null) {
-            // Icons must not flash up before the first layout.
-            showBoxes(this, count > 0);
-        } else {
+        if (flow != null) {
             showVisible();
         }
-    }
-
-    private static void showBoxes(UiElement parent, boolean shown) {
-        for (UiElement e : parent.getElements()) {
-            if (e instanceof Span) {
-                showBoxes(e, shown);
-            } else {
-                e.set(Styles.OPACITY, shown ? null : Float.valueOf(0));
-            }
-        }
+        requestPaint();
     }
 
     private void showVisible() {
@@ -240,13 +239,22 @@ public class RichText extends UiElement implements UiRoot.Updating {
                 ((Span) e).setVisible(visible);
             }
         }
+        untyped.clear();
         for (TextFlow.Piece p : flow.getPieces()) {
-            if (p.getLayout() == null) {
-                UiElement e = sources.get(p.getRun());
-                Float opacity = p.getVisible(visible) > 0 ? null : Float.valueOf(0);
-                e.set(Styles.OPACITY, opacity);
+            if (p.getLayout() == null && p.getVisible(visible) == 0) {
+                untyped.add(sources.get(p.getRun()));
             }
         }
+    }
+
+    /** Tells whether an element in the text can be seen already. */
+    boolean isTyped(UiElement e) {
+        return !isTypingOut() || (e instanceof Span ? ((Span) e).isBegun() : !untyped.contains(e));
+    }
+
+    @Override
+    protected boolean shows(UiElement child) {
+        return isTyped(child);
     }
 
     @Override
@@ -266,7 +274,7 @@ public class RichText extends UiElement implements UiRoot.Updating {
         typed += tpf * speed;
         if (flow != null && typed >= flow.getText().length()) {
             showAll();
-        } else {
+        } else if ((int) typed != visible) {
             setVisible((int) typed);
         }
     }
@@ -329,7 +337,7 @@ public class RichText extends UiElement implements UiRoot.Updating {
             }
             for (UiElement s = e; s != this; s = s.getParentElement()) {
                 if (s instanceof Span) {
-                    ((Span) s).addArea(p.getX(), p.getY(), p.getWidth(), p.getHeight());
+                    ((Span) s).addArea(p);
                 }
             }
         }
@@ -337,8 +345,8 @@ public class RichText extends UiElement implements UiRoot.Updating {
             UiElement parent = e.getParentElement();
             if (e instanceof Span) {
                 Span outer = parent instanceof Span ? (Span) parent : null;
-                ((Span) e).place(outer == null ? -left : outer.getOriginX(), outer == null ? -top : outer.getOriginY(),
-                        visible);
+                ((Span) e).place(this, outer == null ? -left : outer.getOriginX(),
+                        outer == null ? -top : outer.getOriginY(), visible);
             }
         }
         for (TextFlow.Piece p : flow.getPieces()) {

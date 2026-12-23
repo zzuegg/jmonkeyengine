@@ -48,7 +48,7 @@ import java.util.regex.Pattern;
  */
 final class Markup {
 
-    private static final Pattern TAG = Pattern.compile("<(/?)([A-Za-z][\\w-]*)([^<>]*?)(/?)>");
+    private static final Pattern TAG = Pattern.compile("<(/?)([A-Za-z][\\w-]*)((?:[^<>\"'/]++|\"[^\"]*+\"|'[^']*+'|/(?!>))*+)(/?)>");
     private static final Pattern ATTRIBUTE = Pattern.compile("([\\w-]*)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"']+))\\s*");
     private static final Map<String, Function<Function<String, String>, UiElement>> MAKERS = new ConcurrentHashMap<>();
 
@@ -93,7 +93,7 @@ final class Markup {
                 throw wrong(next, "This is not a tag. Write &lt; for the sign itself");
             }
             try {
-                tag(tag.group(2), tag.group(3).trim(), !tag.group(1).isEmpty(), !tag.group(4).isEmpty());
+                tag(tag.group(2), tag.group(3), !tag.group(1).isEmpty(), !tag.group(4).isEmpty());
             } catch (IllegalArgumentException ex) {
                 throw wrong(next, ex.getMessage());
             }
@@ -120,43 +120,36 @@ final class Markup {
             open.pop();
             return;
         }
-        Map<String, String> values = read(attributes);
         Function<Function<String, String>, UiElement> maker = MAKERS.get(name);
+        // A link needs a text, so in <a href=http://a.b/> the slash belongs to the address.
+        boolean slash = alone && maker == null && attributes.matches("(?s).*[^\\s\"']") && attributes.contains("=");
+        Map<String, String> values = read((slash ? attributes + "/" : attributes).trim());
         if (maker != null) {
             append(maker.apply(values::get));
             return;
         }
         Span span = make(name, values);
         append(span);
-        if (!alone) {
+        if (!alone || slash) {
             names.push(name);
             open.push(span);
         }
     }
 
     private static Span make(String name, Map<String, String> values) {
-        switch (name) {
-            case "a":
-                return new Link(need(values::get, "href"), "");
-            case "color":
-                Span colored = new Span();
-                colored.css("color: " + need(values::get, "value"));
-                return colored;
-            case "size":
-                Span sized = new Span();
-                String size = need(values::get, "value");
-                sized.css("font-size: " + size + (size.matches("[\\d.]+") ? "px" : ""));
-                return sized;
-            default:
-                Span span = new Span();
-                if (!name.equals("span")) {
-                    span.addClass(name);
-                }
-                if (values.get("class") != null) {
-                    span.addClass(values.get("class").trim().split("\\s+"));
-                }
-                return span;
+        Span span = name.equals("a") ? new Link(need(values::get, "href"), "") : new Span();
+        if (name.equals("color")) {
+            span.css("color: " + need(values::get, "value"));
+        } else if (name.equals("size")) {
+            String size = need(values::get, "value");
+            span.css("font-size: " + size + (size.matches("[\\d.]+") ? "px" : ""));
+        } else if (!name.equals("a") && !name.equals("span")) {
+            span.addClass(name);
         }
+        if (values.get("class") != null) {
+            span.addClass(values.get("class").trim().split("\\s+"));
+        }
+        return span;
     }
 
     private static Map<String, String> read(String attributes) {
@@ -167,7 +160,7 @@ final class Markup {
             if (!m.region(at, attributes.length()).lookingAt()) {
                 throw new IllegalArgumentException("\"" + attributes + "\" is not right");
             }
-            values.put(m.group(1), m.group(2) != null ? m.group(2) : m.group(3) != null ? m.group(3) : m.group(4));
+            values.put(m.group(1), decode(m.group(2) != null ? m.group(2) : m.group(3) != null ? m.group(3) : m.group(4)));
             at = m.end();
         }
         return values;
@@ -183,8 +176,12 @@ final class Markup {
 
     private void addText(String raw) {
         if (!raw.isEmpty()) {
-            append(new Span(raw.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
-                    .replace("&nbsp;", "\u00a0").replace("&amp;", "&")));
+            append(new Span(decode(raw)));
         }
+    }
+
+    private static String decode(String s) {
+        return s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'")
+                .replace("&nbsp;", "\u00a0").replace("&amp;", "&");
     }
 }

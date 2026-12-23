@@ -58,6 +58,10 @@ public class Span extends UiElement {
     private float originX;
     private float originY;
     private int visible = Integer.MAX_VALUE;
+    /** The first and the last char of this span and what is in it, in the whole text. */
+    private int start = Integer.MAX_VALUE;
+    private int end;
+    private RichText owner;
 
     /**
      * Creates a span with a text.
@@ -107,13 +111,21 @@ public class Span extends UiElement {
     void clearPieces() {
         areas.clear();
         pieces.clear();
+        start = Integer.MAX_VALUE;
+        end = 0;
     }
 
     void addPiece(TextFlow.Piece piece) {
         pieces.add(piece);
     }
 
-    void addArea(float x, float y, float width, float height) {
+    void addArea(TextFlow.Piece p) {
+        start = Math.min(start, p.getStart());
+        end = Math.max(end, p.getEnd());
+        float x = p.getX();
+        float y = p.getY();
+        float width = p.getWidth();
+        float height = p.getHeight();
         float[] last = areas.isEmpty() ? null : areas.get(areas.size() - 1);
         if (last != null && last[1] == y && last[3] == height && Math.abs(last[0] + last[2] - x) < 0.01f) {
             last[2] += width;
@@ -123,7 +135,7 @@ public class Span extends UiElement {
     }
 
     /** Takes the place of all areas together, in a parent whose corner is given. */
-    void place(float parentX, float parentY, int visibleChars) {
+    void place(RichText richText, float parentX, float parentY, int visibleChars) {
         float left = Float.POSITIVE_INFINITY;
         float top = Float.POSITIVE_INFINITY;
         float right = Float.NEGATIVE_INFINITY;
@@ -142,17 +154,27 @@ public class Span extends UiElement {
         }
         originX = parentX + getX();
         originY = parentY + getY();
+        owner = richText;
         visible = visibleChars;
         requestPaint();
     }
 
     void setVisible(int visibleChars) {
-        if (visible != visibleChars) {
-            visible = visibleChars;
-            if (!pieces.isEmpty()) {
-                requestPaint();
-            }
+        int before = Math.max(start, Math.min(end, visible));
+        visible = visibleChars;
+        if (before != Math.max(start, Math.min(end, visible))) {
+            requestPaint();
         }
+    }
+
+    /** Tells whether some of the text has been typed. */
+    boolean isBegun() {
+        return visible > start || areas.isEmpty();
+    }
+
+    @Override
+    protected boolean shows(UiElement child) {
+        return owner == null || owner.isTyped(child);
     }
 
     float getOriginX() {
@@ -176,7 +198,7 @@ public class Span extends UiElement {
     @Override
     protected void paintBox(Painter painter) {
         Paint background = getStyle(Styles.BACKGROUND);
-        if (!background.isVisible() || visible != Integer.MAX_VALUE) {
+        if (!background.isVisible() || visible < end) {
             return;
         }
         float more = padding(Styles.PADDING_LEFT);

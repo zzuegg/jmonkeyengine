@@ -199,13 +199,13 @@ public class RichTextTest {
         panel.getRoot().add(text);
         panel.update(1);
         UiElement icon = panel.find("icon", 0);
-        assertEquals(0, icon.getStyle(Styles.OPACITY));
+        assertFalse(text.isTyped(icon));
         assertTrue(text.isTypingOut());
         float width = text.getWidth();
-        for (int i = 0; i < 100 && icon.getStyle(Styles.OPACITY) == 0; i++) {
+        for (int i = 0; i < 100 && !text.isTyped(icon); i++) {
             panel.update(1);
         }
-        assertEquals(1, icon.getStyle(Styles.OPACITY));
+        assertTrue(text.isTyped(icon));
         assertTrue(text.isTypingOut());
         panel.update(20);
         assertFalse(text.isTypingOut());
@@ -217,7 +217,7 @@ public class RichTextTest {
         text.showAll();
         panel.update(2);
         assertEquals(List.of("done", "again"), events);
-        assertEquals(1, icon.getStyle(Styles.OPACITY));
+        assertTrue(text.isTyped(icon));
     }
 
     @Test
