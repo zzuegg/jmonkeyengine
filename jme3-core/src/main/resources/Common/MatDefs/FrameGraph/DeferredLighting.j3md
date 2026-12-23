@@ -12,6 +12,7 @@ MaterialDef Deferred Lighting {
         Texture2D AmbientOcclusion
         Texture2D BentNormals
         Texture2D ShadowMask
+        Texture2D LampVisibility
         // Set by IlluminationGrid
         Texture2D IlluminationMap
         Texture2D IlluminationDistance
@@ -54,6 +55,7 @@ MaterialDef Deferred Lighting {
             AMBIENT_OCCLUSION : AmbientOcclusion
             BENT_NORMALS : BentNormals
             SHADOW_MASK : ShadowMask
+            LAMP_VISIBILITY : LampVisibility
             GLOBAL_ILLUMINATION : IlluminationMap
             LAMP_SHADOWS : LampShadowMap
             LOCAL_REFLECTIONS : LocalReflectionMap
