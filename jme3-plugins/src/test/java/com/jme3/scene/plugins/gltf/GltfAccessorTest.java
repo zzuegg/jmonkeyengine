@@ -31,7 +31,11 @@
  */
 package com.jme3.scene.plugins.gltf;
 
+import com.jme3.anim.AnimClip;
+import com.jme3.anim.AnimComposer;
+import com.jme3.anim.TransformTrack;
 import com.jme3.asset.AssetManager;
+import com.jme3.math.Vector3f;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Spatial;
@@ -88,6 +92,28 @@ public class GltfAccessorTest {
         assertFloats(meshes.get(1), VertexBuffer.Type.TexCoord, 0, 0, 2, 0, 0, 2);
         assertFloats(meshes.get(2), VertexBuffer.Type.TexCoord, 2, 2, 4, 2, 2, 4);
         assertFloats(meshes.get(3), VertexBuffer.Type.TexCoord, 0, 0, 1, 0, 0, 1);
+    }
+
+    /**
+     * An accessor without a buffer view contains zeros.
+     */
+    @Test
+    public void readsAnimationWithoutBufferViewAsZeros() {
+        Spatial scene = load("\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0}}]}],"
+                + "\"animations\":[{\"name\":\"move\",\"channels\":[{\"sampler\":0,"
+                + "\"target\":{\"node\":0,\"path\":\"translation\"}}],\"samplers\":[{\"input\":1,\"output\":2}]}]",
+                POSITION_ACCESSOR + "," + accessor(1, 5126, 2, "SCALAR")
+                + ",{\"componentType\":5126,\"count\":2,\"type\":\"VEC3\"}",
+                POSITIONS, floats(0, 1));
+        AnimClip[] clip = new AnimClip[1];
+        scene.depthFirstTraversal(spatial -> {
+            AnimComposer composer = spatial.getControl(AnimComposer.class);
+            if (composer != null) {
+                clip[0] = composer.getAnimClip("move");
+            }
+        });
+        TransformTrack track = (TransformTrack) clip[0].getTracks()[0];
+        Assertions.assertArrayEquals(new Vector3f[]{new Vector3f(), new Vector3f()}, track.getTranslations());
     }
 
     private static String accessor(int bufferView, int componentType, int count, String type) {

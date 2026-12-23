@@ -1737,12 +1737,11 @@ public class GltfLoader implements AssetLoader {
         public Vector3f[] populate(Integer bufferViewIndex, int componentType, String type, int count,
                 int byteOffset, boolean normalized) throws IOException {
             int numComponents = getNumberOfComponents(type);
-            int dataSize = numComponents * count;
             Vector3f[] data = new Vector3f[count];
 
             if (bufferViewIndex == null) {
                 // no referenced buffer, specs say to pad the data with zeros.
-                padBuffer(data, dataSize);
+                padBuffer(data, count);
             } else {
                 readBuffer(bufferViewIndex, byteOffset, count, data, numComponents,
                         getVertexBufferFormat(componentType));
@@ -1757,12 +1756,11 @@ public class GltfLoader implements AssetLoader {
         public Quaternion[] populate(Integer bufferViewIndex, int componentType, String type, int count,
                 int byteOffset, boolean normalized) throws IOException {
             int numComponents = getNumberOfComponents(type);
-            int dataSize = numComponents * count;
             Quaternion[] data = new Quaternion[count];
 
             if (bufferViewIndex == null) {
                 // no referenced buffer, specs say to pad the data with zeros.
-                padBuffer(data, dataSize);
+                padBuffer(data, count);
             } else {
                 readBuffer(bufferViewIndex, byteOffset, count, data, numComponents,
                         getVertexBufferFormat(componentType));
@@ -1778,12 +1776,11 @@ public class GltfLoader implements AssetLoader {
         public Matrix4f[] populate(Integer bufferViewIndex, int componentType, String type, int count,
                 int byteOffset, boolean normalized) throws IOException {
             int numComponents = getNumberOfComponents(type);
-            int dataSize = numComponents * count;
             Matrix4f[] data = new Matrix4f[count];
 
             if (bufferViewIndex == null) {
                 // no referenced buffer, specs says to pad the data with zeros.
-                padBuffer(data, dataSize);
+                padBuffer(data, count);
             } else {
                 readBuffer(bufferViewIndex, byteOffset, count, data, numComponents,
                         getVertexBufferFormat(componentType));
