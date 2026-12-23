@@ -73,6 +73,7 @@ public class OrientedBoxProbeArea implements ProbeArea {
     @Override
     public void setRadius(float radius) {
         transform.setScale(radius, radius, radius);
+        updateMatrix();
     }
 
     @Override
