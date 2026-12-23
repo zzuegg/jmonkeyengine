@@ -84,12 +84,19 @@ class FrameGraphTest {
 
     private static final class RecordingRenderer extends NullRenderer {
         private FrameBuffer bound;
+        private boolean reversedDepth;
+        private EnumSet<Caps> missing = EnumSet.of(Caps.Slang);
         private final List<int[]> viewPorts = new ArrayList<>();
 
         @Override
         public EnumSet<Caps> getCaps() {
             // There is no Slang compiler here.
-            return EnumSet.complementOf(EnumSet.of(Caps.Slang));
+            return EnumSet.complementOf(missing);
+        }
+
+        @Override
+        public void setReversedDepth(boolean reversed) {
+            reversedDepth = reversed;
         }
 
         @Override
@@ -764,6 +771,65 @@ class FrameGraphTest {
         protected Material getMaterial() {
             return null;
         }
+    }
+
+    private void recordDepth(String name) {
+        log.add(name + (renderer.reversedDepth ? " draws reversed" : " draws ordinary")
+                + (renderManager.isReversedDepthTexture() ? ", reads reversed" : ", reads ordinary"));
+    }
+
+    @Test
+    void onlyPassesThatDrawTheSceneUseReversedDepth() {
+        graph.setReversedDepth(true);
+        Material material = blitMaterial();
+        graph.setTechnique(RenderSlots.EFFECTS, new TestTechnique(b -> {
+            FrameTexture color = b.get(FrameKeys.SCENE_COLOR);
+            FrameTexture depth = b.get(FrameKeys.SCENE_DEPTH);
+            FrameTexture shadowMap = b.createTexture("ShadowMap", TextureDesc.fixed(Format.Depth16, 64, 64));
+            assertEquals(Format.Depth32F, depth.getDesc().getFormat());
+            b.addPass("Scene").modify(color).modify(depth).execute(ctx -> {
+                recordDepth("Scene");
+                ctx.drawFullscreen(material);
+                recordDepth("Scene after");
+            });
+            b.addPass("Shadows").read(depth).clearDepth(shadowMap).keep().execute(ctx -> recordDepth("Shadows"));
+            b.addPass("Compare").modify(color).read(depth).execute(ctx -> recordDepth("Compare"));
+            b.addPass("Simulate").read(depth).keep().execute(ctx -> recordDepth("Simulate"));
+            b.addPass("Fullscreen").modify(color).read(depth).fullscreen(material)
+                    .prepare(ctx -> recordDepth("Fullscreen"));
+        }));
+        render();
+        recordDepth("Outside");
+        assertEquals(Arrays.asList(
+                "Scene draws reversed, reads reversed",
+                "Scene after draws reversed, reads reversed",
+                "Shadows draws ordinary, reads reversed",
+                "Compare draws reversed, reads reversed",
+                "Simulate draws ordinary, reads reversed",
+                "Fullscreen draws ordinary, reads reversed",
+                "Outside draws ordinary, reads ordinary"), log);
+        assertTrue(passNames().contains("Present"), "the output has ordinary depth");
+    }
+
+    @Test
+    void reversedDepthEndsWithAFailedPass() {
+        graph.setReversedDepth(true);
+        graph.setTechnique(RenderSlots.EFFECTS, new TestTechnique(b -> b.addPass("Fails")
+                .modify(b.get(FrameKeys.SCENE_COLOR)).modify(b.get(FrameKeys.SCENE_DEPTH)).execute(ctx -> {
+                    throw new IllegalStateException("failed");
+                })));
+        assertThrows(IllegalStateException.class, this::render);
+        assertFalse(renderer.reversedDepth);
+        assertFalse(renderManager.isReversedDepthTexture());
+    }
+
+    @Test
+    void reversedDepthNeedsSupport() {
+        renderer.missing.add(Caps.ReversedDepth);
+        graph.setReversedDepth(true);
+        render();
+        assertEquals(Arrays.asList("Opaque", "Sky", "Transparent"), passNames());
+        assertFalse(renderer.reversedDepth);
     }
 
     @Test

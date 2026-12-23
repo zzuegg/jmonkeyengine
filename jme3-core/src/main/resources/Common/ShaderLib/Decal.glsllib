@@ -1,6 +1,8 @@
 #ifndef __DECAL_LIB__
 #define __DECAL_LIB__
 
+#import "Common/ShaderLib/Depth.glsllib"
+
 // Finds the surface behind a pixel from the depth of the scene.
 
 #ifdef DEPTH_SAMPLES
@@ -10,7 +12,7 @@
     uniform sampler2D m_DepthTexture;
     #define DECAL_DEPTH_SIZE textureSize(m_DepthTexture, 0)
 #endif
-uniform mat4 m_ClipToView;
+uniform mat4 m_ViewToClip;
 uniform mat3 m_ViewToWorld;
 
 struct DecalSurface {
@@ -25,8 +27,7 @@ float Decal_getDepth(ivec2 pixel) {
 }
 
 vec3 Decal_getViewPosition(ivec2 pixel, vec2 size, float depth) {
-    vec4 view = m_ClipToView * vec4(vec3((vec2(pixel) + 0.5) / size, depth) * 2.0 - 1.0, 1.0);
-    return view.xyz / view.w;
+    return Depth_toViewPosition(depth, (vec2(pixel) + 0.5) / size, m_ViewToClip);
 }
 
 /**

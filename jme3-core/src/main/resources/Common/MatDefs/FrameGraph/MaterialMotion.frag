@@ -10,7 +10,8 @@ varying vec4 motionBefore;
 void main() {
     // Only where this object is the visible one, as in ObjectMotion.frag.
     float depth = texelFetch(m_MotionDepth, ivec2(gl_FragCoord.xy), 0).r;
-    float tolerance = fwidth(gl_FragCoord.z) + 1e-6;
+    // Rounding is relative to the value, and reversed depth has tiny ones far away.
+    float tolerance = fwidth(gl_FragCoord.z) + min(1e-6, 1e-5 * depth);
     if (abs(gl_FragCoord.z - depth) > tolerance || motionBefore.w <= 1e-6) {
         discard;
     }

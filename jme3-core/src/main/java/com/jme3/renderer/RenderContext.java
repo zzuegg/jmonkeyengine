@@ -391,6 +391,13 @@ public class RenderContext {
     public RenderState.TestFunction depthFunc;
 
     /**
+     * Whether the depth buffer is 1 at the near plane.
+     *
+     * @see com.jme3.renderer.Renderer#setReversedDepth(boolean)
+     */
+    public boolean reversedDepth;
+
+    /**
      * Alpha test function.
      */
     public RenderState.TestFunction alphaFunc;
@@ -465,6 +472,7 @@ public class RenderContext {
         backStencilMask = -1;
 
         depthFunc = RenderState.TestFunction.Less;
+        reversedDepth = false;
         alphaFunc = RenderState.TestFunction.Greater;
         cullMode = RenderState.FaceCullMode.Off;
 

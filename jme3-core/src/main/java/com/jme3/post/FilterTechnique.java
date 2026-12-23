@@ -250,7 +250,7 @@ public class FilterTechnique extends RenderTechnique {
         update(instance, builder);
 
         FrameTexture color = builder.get(FrameKeys.SCENE_COLOR);
-        FrameTexture depth = needsDepth(f) ? builder.get(FrameKeys.SCENE_DEPTH) : null;
+        FrameTexture depth = needsDepth(f) ? getOrdinaryDepth(builder) : null;
         FrameTexture result = builder.createTexture(f.getName(), TextureDesc.screen(builder.getColorFormat()));
         FramePass pass = builder.addPass(f.getName()).read(color).write(result);
         if (depth != null) {
@@ -259,6 +259,22 @@ public class FilterTechnique extends RenderTechnique {
         Instance current = instance;
         pass.execute(context -> render(context, current, color, depth));
         builder.publish(FrameKeys.SCENE_COLOR, result);
+    }
+
+    /** Filters only know ordinary depth. */
+    private FrameTexture getOrdinaryDepth(FrameGraphBuilder builder) {
+        FrameTexture depth = builder.get(FrameKeys.SCENE_DEPTH);
+        if (!builder.isReversedDepth()) {
+            return depth;
+        }
+        FrameTexture result = builder.createTexture("Ordinary depth", depth.getDesc());
+        Material material = new Material(assetManager, "Common/MatDefs/FrameGraph/OrdinaryDepth.j3md");
+        // Not fullscreen(), which turns the depth buffer off.
+        builder.addPass("Ordinary depth").write(result).read(depth).execute(context -> {
+            material.setTexture("Depth", context.getTexture(depth));
+            context.drawFullscreen(material);
+        });
+        return result;
     }
 
     private Instance createInstance(ViewPort viewPort) {
@@ -313,6 +329,8 @@ public class FilterTechnique extends RenderTechnique {
     }
 
     private void render(PassContext context, Instance instance, FrameTexture color, FrameTexture depth) {
+        // The graph turns this on again for the next pass.
+        renderManager.setReversedDepthTexture(false);
         Filter f = instance.filter;
         FrameBuffer target = context.getFrameBuffer();
         Texture2D colorTexture = context.getTexture(color);

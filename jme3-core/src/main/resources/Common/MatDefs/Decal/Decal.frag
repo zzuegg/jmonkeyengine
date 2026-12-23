@@ -78,7 +78,7 @@ void main() {
     float depth = Decal_getDepth(pixel);
     vec3 offset = Decal_getPosition(pixel, depth) - centerLayer.xyz;
     vec3 local = vec3(dot(offset, axisX), dot(offset, axisY), dot(offset, axisZ)) / halfSize;
-    if (depth == 1.0 || any(greaterThan(abs(local), vec3(1.0)))) {
+    if (Depth_isBackground(depth) || any(greaterThan(abs(local), vec3(1.0)))) {
         discard;
     }
 

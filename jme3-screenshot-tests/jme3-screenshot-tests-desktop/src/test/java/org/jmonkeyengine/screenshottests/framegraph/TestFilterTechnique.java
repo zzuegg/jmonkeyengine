@@ -151,6 +151,7 @@ class TestFilterTechnique {
             graph.setTechnique(RenderSlots.EFFECTS, new FilterTechnique(create.apply(app)));
             app.getViewPort().setPipeline(graph);
         });
+        addSteps(steps, app -> graph.setReversedDepth(true));
         List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, this::setUp, steps);
         HdrRenderer.Frame plain = frames.get(FRAMES - 1);
         HdrRenderer.Frame expected = frames.get(2 * FRAMES - 1);
@@ -163,6 +164,12 @@ class TestFilterTechnique {
         assertTrue(effect > 0.002, name + " has no effect: " + effect);
         // Rounded differently: bloom makes the picture much brighter than the others.
         assertTrue(error < Math.max(0.0005, effect * 0.002), name + " differs by " + error);
+
+        HdrRenderer.Frame reversed = frames.get(4 * FRAMES - 1);
+        reversed.save("filter-" + name + "-reversed-depth", 1f);
+        error = difference(expected, reversed);
+        System.out.printf("%s differs by %.6f with reversed depth%n", name, error);
+        assertTrue(error < Math.max(0.0005, effect * 0.002), name + " differs by " + error + " with reversed depth");
     }
 
     @Test
