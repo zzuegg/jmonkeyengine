@@ -1,0 +1,7 @@
+#import "Common/MatDefs/FrameGraph/CleanColor.glsllib"
+
+/** Returns the luminance as a value below 1, similar to what is seen on a display. */
+float getCompressedBrightness(vec3 color) {
+    float luminance = dot(cleanColor(color), vec3(0.2126, 0.7152, 0.0722));
+    return luminance / (1.0 + luminance);
+}

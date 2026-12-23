@@ -5,6 +5,7 @@ import com.jme3.app.state.BaseAppState;
 import com.jme3.audio.AudioData.DataType;
 import com.jme3.audio.AudioNode;
 import com.jme3.renderer.Camera;
+import com.jme3.scene.Spatial;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.UiState;
 import com.jme3.ui.event.EventType;
@@ -17,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.Consumer;
+import monkeykart.MonkeyKart;
 import monkeykart.race.Ability;
 import monkeykart.race.Kart;
 import monkeykart.race.KartStats;
@@ -40,6 +42,8 @@ public final class Menus extends BaseAppState {
     private final RaceSetup first;
     private UiElement page;
     private float pageAge;
+    /** Whether the mouse was used last, and not the keyboard or a gamepad. */
+    private boolean pointing = true;
     private Backdrop backdrop;
     private RaceState race;
     private Runnable work;
@@ -237,7 +241,19 @@ public final class Menus extends BaseAppState {
         if (chosen != null) {
             ui.getInput().setFocus(chosen, true);
         }
-        getApplication().getInputManager().setCursorVisible(true);
+        getApplication().getInputManager().setCursorVisible(pointing);
+    }
+
+    /**
+     * Shows the mouse pointer in the menus only to those who use it.
+     *
+     * @param pointing true after the mouse moved, false after a key or a button of a gamepad
+     */
+    public void setPointing(boolean pointing) {
+        this.pointing = pointing;
+        if (page != null && isInitialized()) {
+            getApplication().getInputManager().setCursorVisible(pointing);
+        }
     }
 
     private static UiElement page(String style) {
@@ -316,6 +332,7 @@ public final class Menus extends BaseAppState {
         UiElement choices = new UiElement().addClass("choices").add(go,
                 button("Single race", () -> chooseDriver(RaceSetup.Mode.RACE)),
                 button("Time trial", () -> chooseDriver(RaceSetup.Mode.TIME_TRIAL)),
+                button("Controls", () -> showControls(this::showTitle)),
                 button("Options", () -> showOptions(this::showTitle)),
                 button("Quit", () -> getApplication().stop()));
         UiElement logo = new UiElement().add(label("Canopy", "logo"), label("Kart", "logo", "second"));
@@ -346,9 +363,36 @@ public final class Menus extends BaseAppState {
         UiElement content = panel().add(label("Options", "heading"),
                 new UiElement().addClass("setting").add(label("Music"), musicVolume),
                 new UiElement().addClass("setting").add(label("Sounds"), effectVolume),
-                help("High contrast", "contrast"), help("Large texts", "large"), help("Less motion", "calm"),
-                button("Back", done));
+                help("High contrast", "contrast"), help("Large texts", "large"), help("Less motion", "calm"));
+        if (getApplication() instanceof MonkeyKart) {
+            Switch whole = new Switch("Full screen", records.isOn("full"));
+            whole.onChange(on -> {
+                records.setOn("full", on);
+                play(select);
+                ((MonkeyKart) getApplication()).setFullScreen(on);
+            });
+            whole.on(EventType.FOCUS, event -> play(move));
+            content.add(whole);
+        }
+        content.add(button("Back", done));
         open(page("shade").add(content), done, musicVolume);
+    }
+
+    /** What the keys and the buttons of a gamepad do in a race. */
+    private void showControls(Runnable back) {
+        UiElement table = new UiElement().addClass("controls");
+        for (String[] line : PlayerInput.CONTROLS) {
+            table.add(new UiElement().addClass("control")
+                    .add(label(line[0], "what"), label(line[1], "key"), label(line[2], "key")));
+        }
+        Button done = button("Back", back);
+        done.addClass("primary");
+        UiElement content = panel().add(label("Controls", "heading"), table,
+                label("Hold the drift button in a bend: the sparks turn green, gold and pink, and letting go gives a boost.",
+                        "small"),
+                label("Drifts, mangoes, jumps and close calls fill the lantern, which powers the ability of your driver.",
+                        "small"), row(done));
+        open(page("shade").add(content), back, done);
     }
 
     private Switch help(String text, String setting) {
@@ -534,6 +578,8 @@ public final class Menus extends BaseAppState {
         TrackMap map = new TrackMap();
         UiElement list = new UiElement().addClass("tracks");
         List<Button> buttons = new ArrayList<>();
+        // Whether the focus is beside the tracks, on what comes next.
+        boolean[] beside = {false};
         Consumer<String> look = chosen -> {
             track = chosen;
             for (int i = 0; i < buttons.size(); i++) {
@@ -544,22 +590,30 @@ public final class Menus extends BaseAppState {
             name.setText(loaded.definition().name);
             idea.setText(loaded.definition().idea);
             Records.Trial best = records.trial(chosen, loaded);
-            trial.setText(best == null ? "no time yet"
+            trial.setText(best == null ? "none yet"
                     : RaceDisplay.formatTime(best.time) + " by " + best.driver.label);
             float bestLap = records.bestLap(chosen, loaded);
-            lap.setText(bestLap > 0f ? RaceDisplay.formatTime(bestLap) : "no time yet");
+            lap.setText(bestLap > 0f ? RaceDisplay.formatTime(bestLap) : "none yet");
         };
+        // What a click on a track leads to.
+        Button[] after = new Button[1];
         for (String each : tracks) {
             Button button = new Button(load(each).definition().name);
+            button.on(EventType.POINTER_ENTER, event -> beside[0] = false);
             button.on(EventType.FOCUS, event -> {
+                if (beside[0] && !each.equals(track)) {
+                    // The way back leads to the chosen track, not to the nearest one.
+                    ui.getInput().setFocus(buttons.get(tracks.indexOf(track)), true);
+                    return;
+                }
+                beside[0] = false;
                 play(move);
                 look.accept(each);
             });
-            focusWhenPointedAt(button);
             button.onClick(event -> {
                 play(select);
                 look.accept(each);
-                begin();
+                ui.getInput().setFocus(after[0], !pointing);
             });
             buttons.add(button);
             list.add(button);
@@ -567,11 +621,19 @@ public final class Menus extends BaseAppState {
         UiElement facts = panel().add(name, idea, map.css("align-self: center"),
                 new UiElement().addClass("record").add(label("Best trial", "small"), trial),
                 new UiElement().addClass("record").add(label("Best lap", "small"), lap));
+        Consumer<Spatial> leaveTracks = next -> ((UiElement) next).on(EventType.FOCUS, event -> beside[0] = true);
         if (mode == RaceSetup.Mode.RACE) {
-            facts.add(levels(() -> { }));
+            UiElement levels = levels(() -> ui.getInput().setFocus(after[0], !pointing));
+            levels.getChildren().forEach(leaveTracks);
+            facts.add(levels);
         }
         Runnable back = () -> chooseDriver(mode);
-        facts.add(row(button("Back", back), button("Go!", this::begin).addClass("primary")));
+        Button go = button("Go!", this::begin);
+        go.addClass("primary");
+        after[0] = go;
+        Button leave = button("Back", back);
+        List.of(leave, go).forEach(leaveTracks);
+        facts.add(row(leave, go));
         UiElement content = page("choice").add(
                 label(mode == RaceSetup.Mode.RACE ? "Choose a track" : "Time trial", "heading"),
                 row(list, facts).css("gap: 22px; align-items: start; margin: 14px 0 0 0"));
@@ -633,7 +695,9 @@ public final class Menus extends BaseAppState {
             // In a cup every race counts.
             content.add(button("Start again", this::again));
         }
-        content.add(button("Options", () -> showOptions(this::showPause)), button(cup == null ? "Leave" : "Give up the cup", this::showTitleSoon));
+        content.add(button("Controls", () -> showControls(this::showPause)),
+                button("Options", () -> showOptions(this::showPause)),
+                button(cup == null ? "Leave" : "Give up the cup", this::showTitleSoon));
         open(page("shade").add(content), this::resume, go);
     }
 
@@ -803,6 +867,9 @@ public final class Menus extends BaseAppState {
                 break;
             case "options":
                 showOptions(this::showTitle);
+                break;
+            case "controls":
+                showControls(this::showTitle);
                 break;
             case "pause":
                 togglePause();

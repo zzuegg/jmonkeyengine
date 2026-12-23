@@ -25,7 +25,12 @@ public final class Race {
     private static final float PARROT_SPEED = 38f;
     /** How much faster the music and everything that moves with it is on the last lap. */
     private static final float LAST_LAP_PACE = 1.122f;
+    private static final float EASY_TURNING = 0.35f;
     private static final float DRUM_REACH = 14f;
+    private static final float GUM_REACH = 45f;
+    private static final float GUM_TIME = 5f;
+    /** How fast an echo drives compared with its owner. */
+    private static final float ECHO_PACE = 0.75f;
 
     private final Track track;
     private final List<Kart> karts = new ArrayList<>();
@@ -51,8 +56,11 @@ public final class Race {
     private int openRoads;
     /** Whether the second road of each switch is open instead of the first. */
     private final boolean[] turned;
+    /** The one that is ticking, or null. */
+    private Parcel parcel;
     private final List<Gong> gongs = new ArrayList<>();
     private final List<Turntable> turntables = new ArrayList<>();
+    private boolean easy;
 
     public Race(Track track, long seed) {
         this(track, seed, true);
@@ -100,6 +108,64 @@ public final class Race {
                 creatures.add(Creature.create(group, i, track));
             }
         }
+    }
+
+    /** Makes the race easier for beginners: gears turn slowly behind fences, and whoever falls is carried across. */
+    public void makeEasy() {
+        easy = true;
+        for (Turntable turntable : turntables) {
+            if (turntable.teeth > 0) {
+                turntable.fence(fenceStart(turntable, -1f), neighbour(turntable, -1f) == null,
+                        fenceStart(turntable, 1f), neighbour(turntable, 1f) == null);
+            }
+        }
+        slowTurntables(EASY_TURNING);
+    }
+
+    /** @param share how fast carousels and gears turn, compared to what the track asks for */
+    public void slowTurntables(float share) {
+        for (Turntable turntable : turntables) {
+            turntable.slowDown(share);
+        }
+    }
+
+    /** @return whether beginners get help */
+    public boolean isEasy() {
+        return easy;
+    }
+
+    /** @return how far beside the road the fence of a gear begins, at its near side for -1 or its far side for 1 */
+    private float fenceStart(Turntable turntable, float end) {
+        Turntable other = neighbour(turntable, end);
+        if (other == null) {
+            return Math.min(track.barrier(track.wrap(turntable.distance + end * turntable.reach())),
+                    0.9f * turntable.reach());
+        }
+        // Where the fences of the two meet.
+        float gap = track.ahead(turntable.distance, other.distance);
+        float along = (gap * gap + turntable.reach() * turntable.reach() - other.reach() * other.reach())
+                / (2f * Math.abs(gap));
+        return FastMath.sqrt(turntable.reach() * turntable.reach() - along * along);
+    }
+
+    /** @return the gear that touches another one, before it for -1 or behind it for 1, or null */
+    private Turntable neighbour(Turntable turntable, float end) {
+        for (Turntable other : turntables) {
+            float gap = track.ahead(turntable.distance, other.distance) * end;
+            if (other.teeth > 0 && gap > 0f && gap < turntable.reach() + other.reach()) {
+                return other;
+            }
+        }
+        return null;
+    }
+
+    private boolean isApron(float distance, float side) {
+        for (Turntable turntable : turntables) {
+            if (turntable.isApron(distance, side)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Adds a kart on the next free starting place. */
@@ -155,6 +221,11 @@ public final class Race {
         return Collections.unmodifiableList(gadgets);
     }
 
+    /** @return the parcel that is on its way or ticking, or null */
+    public Parcel parcel() {
+        return parcel;
+    }
+
     /** @return what happened since the last {@link #clearEvents()} */
     public List<RaceEvent> events() {
         return Collections.unmodifiableList(events);
@@ -208,7 +279,7 @@ public final class Race {
             }
         }
         Surface surface = track.surface(distance, side);
-        if (surface == Surface.NONE && turntableAt(distance, side) != null
+        if (surface == Surface.NONE && (turntableAt(distance, side) != null || isApron(distance, side))
                 && height > track.roadHeight(distance, side) - 1.2f) {
             return Surface.ROAD;
         }
@@ -283,6 +354,9 @@ public final class Race {
             countLaps(kart);
         }
         collideKarts();
+        if (parcel != null && parcel.step(this, STEP)) {
+            parcel = null;
+        }
         stepBoxes();
         stepMangoes();
         stepGadgets();
@@ -310,7 +384,7 @@ public final class Race {
                 best = Math.max(best, other.progress);
             }
         }
-        float pace = 0.93f + 0.07f * driver.skill();
+        float pace = 0.875f + 0.125f * driver.skill();
         if (best == Float.NEGATIVE_INFINITY) {
             return pace;
         }
@@ -448,6 +522,9 @@ public final class Race {
                 closeCall(a, b);
             }
             return;
+        }
+        if (parcel != null) {
+            parcel.touch(this, a, b);
         }
         if (distance < 1e-3f) {
             ex = 1f;
@@ -779,6 +856,10 @@ public final class Race {
             return;
         }
         if (kart.input.useItem && kart.controllable() && isRunning() && !kart.finished) {
+            if (!canUse(kart, kart.item)) {
+                emit(RaceEvent.Type.ABILITY_REFUSED, kart, kart.item, kart.position, 1f);
+                return;
+            }
             ItemType item = kart.item;
             kart.item = null;
             use(kart, item);
@@ -800,10 +881,64 @@ public final class Race {
         kart.input.useAbility = false;
     }
 
+    /** Uses an item at once, for tests and debugging. */
+    public void useItem(Kart kart, ItemType item) {
+        give(kart, item);
+        kart.input.useItem = true;
+        stepItem(kart);
+        kart.input.useItem = false;
+    }
+
     /** Gives a kart an item at once, for tests and debugging. */
     public void give(Kart kart, ItemType item) {
         kart.item = item;
         kart.itemRoll = 0f;
+    }
+
+    /** @return whether an item would do something now. Otherwise the kart keeps it. */
+    boolean canUse(Kart kart, ItemType item) {
+        switch (item) {
+            case STICKY_GUM:
+                return kart.gummed == null && gumTarget(kart) != null;
+            case TICKING_PARCEL:
+                return parcel == null && parcelTarget(kart) != null;
+            case ECHO_MASK:
+                return kart.recent.seconds() >= 1f;
+            default:
+                return true;
+        }
+    }
+
+    /** @return the next kart ahead, or if there is none the next one behind */
+    private Kart gumTarget(Kart kart) {
+        Kart best = null;
+        float shortest = Float.MAX_VALUE;
+        for (Kart other : karts) {
+            float gap = track.ahead(kart.place.distance, other.place.distance);
+            // Two parts of a track can lie close to each other.
+            float distance = Math.max(Math.abs(gap), kart.position.distance(other.position));
+            if (other == kart || other.finished || other.rescueTime > 0f || other.gummed != null || distance > GUM_REACH) {
+                continue;
+            }
+            if (gap < 0f) {
+                distance += GUM_REACH;
+            }
+            if (distance < shortest) {
+                shortest = distance;
+                best = other;
+            }
+        }
+        return best;
+    }
+
+    /** @return the first kart that still drives, except for the one that sends the parcel */
+    private Kart parcelTarget(Kart sender) {
+        for (Kart kart : standings) {
+            if (kart != sender && !kart.finished) {
+                return kart;
+            }
+        }
+        return null;
     }
 
     private void use(Kart kart, ItemType item) {
@@ -833,6 +968,23 @@ public final class Race {
                         }
                     }
                 }
+                break;
+            case STICKY_GUM:
+                Kart other = gumTarget(kart);
+                kart.tie(other, GUM_TIME);
+                emit(RaceEvent.Type.GUMMED, other, item, other.position, 1f);
+                break;
+            case TICKING_PARCEL:
+                parcel = new Parcel(kart, parcelTarget(kart));
+                emit(RaceEvent.Type.PARCEL_SENT, parcel.holder, item, kart.position, 1f);
+                break;
+            case ECHO_MASK:
+                Projectile echo = new Projectile(item, kart, null);
+                echo.path = kart.recent.backwards();
+                echo.position.set(kart.position);
+                echo.place.distance = kart.place.distance;
+                projectiles.add(echo);
+                stepEcho(echo);
                 break;
             default:
                 launch(kart, item);
@@ -876,6 +1028,9 @@ public final class Race {
                     break;
                 case COCONUT:
                     stepCoconut(p);
+                    break;
+                case ECHO_MASK:
+                    stepEcho(p);
                     break;
                 default:
                     stepParrot(p);
@@ -958,6 +1113,27 @@ public final class Race {
         }
     }
 
+    /** An echo goes wherever its owner went, even where there is no road any more. */
+    private void stepEcho(Projectile p) {
+        float at = p.age * RecentPath.RATE * ECHO_PACE;
+        int last = p.path.length / RecentPath.SIZE - 1;
+        if (at >= last) {
+            p.gone = true;
+            return;
+        }
+        int a = (int) at * RecentPath.SIZE;
+        int b = a + RecentPath.SIZE;
+        temp.set(p.path[a], p.path[a + 1], p.path[a + 2]);
+        temp2.set(p.path[b], p.path[b + 1], p.path[b + 2]);
+        p.velocity.set(temp2).subtractLocal(temp).multLocal(RecentPath.RATE * ECHO_PACE);
+        p.position.interpolateLocal(temp, temp2, at - (int) at);
+        float turned = FastMath.normalize(p.path[b + 3] - p.path[a + 3], -FastMath.PI, FastMath.PI);
+        p.yaw = FastMath.normalize(p.path[a + 3] + turned * (at - (int) at) + FastMath.PI, -FastMath.PI, FastMath.PI);
+        track.locate(p.position, p.place.distance, p.place);
+        // Also onto a bridge that was closed in the meantime.
+        track.changeRoad(p.position, p.place, ~0);
+    }
+
     private void stepParrot(Projectile p) {
         float side;
         float gap = p.target == null ? Float.MAX_VALUE
@@ -1036,8 +1212,9 @@ public final class Race {
     }
 
     private void hitKarts(Projectile p) {
+        boolean echo = p.type == ItemType.ECHO_MASK;
         for (Kart kart : karts) {
-            boolean justLaunched = kart == p.owner && p.age < 0.6f;
+            boolean justLaunched = kart == p.owner && (p.age < 0.6f || echo);
             if (justLaunched || kart.rescueTime > 0f) {
                 continue;
             }
@@ -1045,8 +1222,10 @@ public final class Race {
             float ey = kart.position.y + 0.4f - p.position.y;
             float ez = kart.position.z - p.position.z;
             float reach = p.resting ? 0.95f : 1.3f;
-            if (ex * ex + ez * ez < 1.6f && Math.abs(ey) < reach) {
-                if (kart.uses(Ability.NOSE_BALLOON)) {
+            if (ex * ex + ez * ez < (echo ? 2.9f : 1.6f) && Math.abs(ey) < reach) {
+                if (echo) {
+                    emit(RaceEvent.Type.BOUNCE, null, p.type, p.position, 1f);
+                } else if (kart.uses(Ability.NOSE_BALLOON)) {
                     // Back to where it came from.
                     p.velocity.multLocal(-1f, 1f, -1f).addLocal((kart.velocity.x + kart.carried.x) * 1.4f, 0f,
                             (kart.velocity.z + kart.carried.z) * 1.4f);

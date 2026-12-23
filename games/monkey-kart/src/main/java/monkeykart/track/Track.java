@@ -30,6 +30,7 @@ public final class Track {
     private static final float RUN_UP = 48f;
     /** Room between a gap and the place where a kart is put down behind it. */
     private static final float LANDING = 4f;
+    private static final float LONGEST_PIT = 160f;
     /** Room between the numbers for the distances of different roads. */
     private static final float ROAD_MARGIN = 1000f;
     /** The distance from the main road over which a side road gets a height of its own. */
@@ -735,6 +736,33 @@ public final class Track {
         }
         float result = distance + room - back;
         return roadAt(distance) == 0 ? wrap(result) : Math.max(result, at(roadAt(distance), 0f));
+    }
+
+    /**
+     * Finds where to go on for whoever keeps falling.
+     *
+     * @param distance the last safe place before the pit
+     * @return the road behind the pit, or the same place if there is no such road
+     */
+    public float pointAfterPit(float distance) {
+        int road = roadAt(distance);
+        float ahead = 0f;
+        while (!isOpenEdge(distance + ahead)) {
+            ahead += 1f;
+            if (ahead > RUN_UP) {
+                return distance;
+            }
+        }
+        float firm = 0f;
+        // Solid ground that is long enough to go on from.
+        while (firm < LANDING) {
+            ahead += 1f;
+            firm = isOpenEdge(distance + ahead) ? 0f : firm + 1f;
+            if (ahead > LONGEST_PIT || roadAt(wrap(distance + ahead)) != road) {
+                return distance;
+            }
+        }
+        return road == 0 ? wrap(distance + ahead) : distance + ahead;
     }
 
     public boolean isGap(float distance) {

@@ -20,6 +20,15 @@
  *                  shading model (lower 4 bits) and excluded decal layers (upper 4 bits)
  *   3 RGB111110F   emission and baked light
  *
+ * The shading models from 8 to 15 are for surfaces that light enters and leaves in other
+ * places, such as skin. The lower 3 bits hold the profile, which says how far the light gets.
+ * These surfaces are never metallic and have a reflectance of 0.04. Their texture 2 holds
+ *
+ *   2 RGBA8        translucency, roughness, strength of the scattering, shading model as above
+ *
+ * Use GBuffer_unpack() or GBuffer_getMetallic() and GBuffer_getReflectance() instead of
+ * reading the channels.
+ *
  * Surfaces of the Phong model, of the Lighting material, have the diffuse color as base color,
  * the strength of ambient light as occlusion, and the specular color as emission. The roughness
  * stands for the shininess. See GBuffer_setPhong.
@@ -35,11 +44,17 @@ struct GBufferSurface {
     float shadingModel; // one of the constants below, up to 15
     float excludedDecalLayers; // one bit for each of 4 layers that do not reach this surface
     vec3 emission;      // light that is added as it is, including baked light
+    float subsurface;   // strength of the scattering below the surface, 0 for none
+    float translucency; // 0 where the object is thick, 1 where it is very thin
+    float subsurfaceProfile; // 0 to 7
 };
 
 const float GBUFFER_MODEL_NONE = 0.0;
 const float GBUFFER_MODEL_STANDARD = 1.0;
 const float GBUFFER_MODEL_PHONG = 2.0;
+/** The first of 8 models, one for each profile. */
+const float GBUFFER_MODEL_SUBSURFACE = 8.0;
+const float GBUFFER_SUBSURFACE_REFLECTANCE = 0.04;
 
 GBufferSurface GBuffer_newSurface(vec3 normal) {
     GBufferSurface surface;
@@ -52,6 +67,9 @@ GBufferSurface GBuffer_newSurface(vec3 normal) {
     surface.shadingModel = GBUFFER_MODEL_STANDARD;
     surface.excludedDecalLayers = 0.0;
     surface.emission = vec3(0.0);
+    surface.subsurface = 0.0;
+    surface.translucency = 0.0;
+    surface.subsurfaceProfile = 0.0;
     return surface;
 }
 
@@ -77,6 +95,14 @@ vec4 GBuffer_packColor(GBufferSurface surface) {
 }
 
 vec4 GBuffer_packMaterial(GBufferSurface surface) {
+    // Light does not get into metal. There is no room for both, so it fades out early.
+    float subsurface = surface.subsurface * clamp(1.0 - 2.0 * surface.metallic, 0.0, 1.0);
+    // Weaker scattering would be stored as 0.
+    if (subsurface * 255.0 >= 0.5) {
+        return vec4(surface.translucency, surface.roughness, subsurface,
+                (GBUFFER_MODEL_SUBSURFACE + clamp(surface.subsurfaceProfile, 0.0, 7.0)
+                + surface.excludedDecalLayers * 16.0) / 255.0);
+    }
     return vec4(surface.metallic, surface.roughness, sqrt(clamp(surface.reflectance, 0.0, 1.0)),
             (surface.shadingModel + surface.excludedDecalLayers * 16.0) / 255.0);
 }
@@ -91,9 +117,21 @@ vec3 GBuffer_packEmission(vec3 emission, vec2 pixel) {
     return color * (1.0 + noise * vec3(0.0110, 0.0110, 0.0221));
 }
 
-/** Returns the shading model of a packed material. */
+/** Returns the number of the shading model from texture 2. */
 float GBuffer_getShadingModel(vec4 material) {
     return mod(floor(material.w * 255.0 + 0.5), 16.0);
+}
+
+bool GBuffer_isSubsurface(vec4 material) {
+    return GBuffer_getShadingModel(material) >= GBUFFER_MODEL_SUBSURFACE;
+}
+
+float GBuffer_getMetallic(vec4 material) {
+    return GBuffer_isSubsurface(material) ? 0.0 : material.x;
+}
+
+float GBuffer_getReflectance(vec4 material) {
+    return GBuffer_isSubsurface(material) ? GBUFFER_SUBSURFACE_REFLECTANCE : material.z * material.z;
 }
 
 GBufferSurface GBuffer_unpack(vec4 color, vec2 packedNormal, vec4 material, vec3 emission) {
@@ -101,13 +139,17 @@ GBufferSurface GBuffer_unpack(vec4 color, vec2 packedNormal, vec4 material, vec3
     surface.baseColor = color.rgb * color.rgb;
     surface.occlusion = color.a;
     surface.normal = GBuffer_unpackNormal(packedNormal);
-    surface.metallic = material.x;
+    surface.metallic = GBuffer_getMetallic(material);
     surface.roughness = material.y;
-    surface.reflectance = material.z * material.z;
+    surface.reflectance = GBuffer_getReflectance(material);
     float flags = floor(material.w * 255.0 + 0.5);
     surface.excludedDecalLayers = floor(flags / 16.0);
     surface.shadingModel = flags - surface.excludedDecalLayers * 16.0;
     surface.emission = emission;
+    bool isSubsurface = surface.shadingModel >= GBUFFER_MODEL_SUBSURFACE;
+    surface.subsurface = isSubsurface ? material.z : 0.0;
+    surface.translucency = isSubsurface ? material.x : 0.0;
+    surface.subsurfaceProfile = isSubsurface ? surface.shadingModel - GBUFFER_MODEL_SUBSURFACE : 0.0;
     return surface;
 }
 

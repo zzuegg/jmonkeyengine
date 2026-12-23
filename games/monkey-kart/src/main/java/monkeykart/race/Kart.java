@@ -22,7 +22,14 @@ public final class Kart {
     private static final float[] DRIFT_BOOSTS = {0.7f, 1.2f, 1.9f};
     private static final float GRAVITY = 26f;
     private static final float SPIN_TIME = 1.1f;
-    private static final float RESCUE_TIME = 1.6f;
+    /** How long a lost kart is out of sight. */
+    private static final float LOST_TIME = 0.64f;
+    /** How long it takes to lower a kart back onto the road, also when it is carried across the pit. */
+    private static final float LOWER_TIME = 0.96f;
+    private static final float CARRY_TIME = 2f;
+    /** Falls at the same place after which a kart is carried across. */
+    private static final int MOST_FALLS = 2;
+    private static final float SAME_PLACE = 120f;
     /** Karts drive over steps up to this height. Higher ones are walls. */
     private static final float STEP_HEIGHT = 0.35f;
     /** How fast drums throw karts up, on their beat and otherwise, and the least speed forward. */
@@ -62,6 +69,13 @@ public final class Kart {
     public float chargeTime;
     public float safeTime;
     public float rescueTime;
+    /** Where the kart fell last, and how often it did there. */
+    private float fellAt = Float.NEGATIVE_INFINITY;
+    private int falls;
+    /** The road behind the pit it fell into. */
+    private float pitEnd;
+    private float rescuePlace;
+    private float lowerTime = LOWER_TIME;
     public boolean shield;
     public boolean rescued;
 
@@ -79,6 +93,10 @@ public final class Kart {
     /** While positive, a kart in front with Stripe Rush pulls this one along. */
     public float draftTime;
     float closeCallTime;
+    /** The kart at the other end of the gum, or null. */
+    public Kart gummed;
+    float gumTime;
+    final RecentPath recent = new RecentPath();
 
     /** Laps begun, 0 before the start line is crossed for the first time. */
     public int lap;
@@ -196,6 +214,8 @@ public final class Kart {
         other.surface = under;
         endDrift();
         other.endDrift();
+        recent.clear();
+        other.recent.clear();
     }
 
     private static void swap(Vector3f a, Vector3f b) {
@@ -217,6 +237,7 @@ public final class Kart {
     }
 
     void placeAt(Track track, float distance, float side) {
+        recent.clear();
         track.point(distance, side, position);
         track.direction(distance, forward);
         yaw = FastMath.atan2(forward.x, forward.z);
@@ -234,7 +255,40 @@ public final class Kart {
         driftLevel = 0;
     }
 
+    /** Ties two karts together. */
+    void tie(Kart other, float seconds) {
+        gummed = other;
+        gumTime = seconds;
+        other.gummed = this;
+        other.gumTime = seconds;
+    }
+
+    void tearGum(Race race) {
+        if (gummed != null) {
+            race.emit(RaceEvent.Type.GUM_TORN, this, null, position, 1f);
+            gummed.gummed = null;
+            gummed = null;
+        }
+    }
+
+    /** @return how much the gum changes the top speed: it pulls the one behind and holds the one in front */
+    private float pullOfGum(Track track) {
+        if (gummed == null) {
+            return 1f;
+        }
+        float gap = track.ahead(place.distance, gummed.place.distance);
+        float pull = FastMath.clamp((Math.abs(gap) - 5f) / 18f, 0f, 1f);
+        return gap > 0f ? 1f + 0.24f * pull : 1f - 0.14f * pull;
+    }
+
     void boost(Race race, float seconds) {
+        boostAlone(race, seconds);
+        if (gummed != null && gummed.controllable()) {
+            gummed.boostAlone(race, seconds);
+        }
+    }
+
+    private void boostAlone(Race race, float seconds) {
         if (seconds > boostTime) {
             if (boostTime <= 0f) {
                 race.emit(RaceEvent.Type.BOOST, this, null, position, seconds);
@@ -251,6 +305,14 @@ public final class Kart {
 
     /** @return whether the hit had an effect */
     boolean hit(Race race) {
+        boolean spins = hitAlone(race);
+        if (spins && gummed != null) {
+            gummed.hitAlone(race);
+        }
+        return spins;
+    }
+
+    private boolean hitAlone(Race race) {
         if (uses(Ability.NOSE_BALLOON) || safeTime > 0f || chargeTime > 0f || rescueTime > 0f) {
             return false;
         }
@@ -292,12 +354,18 @@ public final class Kart {
             endAbility(race);
         }
         abilityTime = Math.max(0f, abilityTime - dt);
+        if (gummed != null) {
+            gumTime -= dt;
+            if (gumTime <= 0f || rescueTime > 0f || finished || position.distanceSquared(gummed.position) > 60f * 60f) {
+                tearGum(race);
+            }
+        }
 
         if (rescueTime > 0f) {
             rescueTime -= dt;
-            if (!rescued && rescueTime < RESCUE_TIME * 0.6f) {
+            if (!rescued && rescueTime < lowerTime) {
                 rescued = true;
-                float target = track.rescuePoint(lastSafeDistance);
+                float target = rescuePlace;
                 progress += track.ahead(place.distance, target);
                 placeAt(track, target, 0f);
                 safeTime = 2.5f;
@@ -383,6 +451,7 @@ public final class Kart {
             } else if (draftTime > 0f) {
                 top *= 1.12f;
             }
+            top *= pullOfGum(track);
             if (hooked != null) {
                 top = Math.max(top, hooked.speed() + 14f);
             }
@@ -444,6 +513,7 @@ public final class Kart {
         velocity.z = forward.z * ahead + right.z * slip;
 
         move(race, track, dt);
+        recent.record(this, dt);
     }
 
     /**
@@ -479,7 +549,8 @@ public final class Kart {
     private void collideWithHub(Race race, Track track) {
         for (Turntable turntable : race.turntables()) {
             // The ground there never moves inwards, so the frame of the velocity does not matter.
-            float inward = turntable.keepOut(position, velocity, RADIUS, 0.3f);
+            float inward = Math.max(turntable.keepOut(position, velocity, RADIUS, 0.3f),
+                    turntable.keepIn(position, velocity, RADIUS, 0.1f));
             if (inward < 0f) {
                 continue;
             }
@@ -516,8 +587,7 @@ public final class Kart {
             fall(dt);
             if (position.y < track.definition().rescueHeight
                     || position.y < track.roadHeight(place.distance, 0f) - 14f) {
-                rescueTime = RESCUE_TIME;
-                rescued = false;
+                startRescue(race, track);
                 endDrift();
                 boostTime = 0f;
                 chargeTime = 0f;
@@ -576,6 +646,25 @@ public final class Kart {
         }
         float follow = Math.min(1f, dt * (grounded ? 14f : 2f));
         up.interpolateLocal(normal, follow).normalizeLocal();
+    }
+
+    /** Whoever falls into the same pit again, or any beginner, goes on behind it. */
+    private void startRescue(Race race, Track track) {
+        // The last safe place may be far away for whoever flew here, or behind the pit for whoever rolled back.
+        float start = track.isOpenEdge(place.distance) ? place.distance : lastSafeDistance;
+        float behind = track.pointAfterPit(start);
+        boolean samePit = progress - fellAt < SAME_PLACE && Math.abs(track.ahead(pitEnd, behind)) < 3f;
+        falls = samePit ? falls + 1 : 1;
+        fellAt = progress;
+        pitEnd = behind;
+        boolean carried = falls >= (race.isEasy() ? 1 : MOST_FALLS) && behind != start;
+        lowerTime = carried ? CARRY_TIME : LOWER_TIME;
+        rescuePlace = carried ? behind : track.rescuePoint(track.isGap(place.distance) ? place.distance : lastSafeDistance);
+        if (carried) {
+            falls = 0;
+        }
+        rescueTime = LOST_TIME + lowerTime;
+        rescued = false;
     }
 
     /** A drum throws the kart up, always far enough for the pit behind it. */

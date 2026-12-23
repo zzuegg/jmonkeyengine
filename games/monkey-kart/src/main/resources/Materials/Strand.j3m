@@ -1,0 +1,10 @@
+Material Strand : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 0.95 0.22 0.45 1.0
+        Metallic : 0
+        Roughness : .18
+        Emissive : 0.95 0.15 0.35 1.0
+        EmissivePower : 1.0
+        EmissiveIntensity : 0.12
+    }
+}

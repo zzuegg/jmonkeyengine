@@ -34,7 +34,10 @@ Menus work with the mouse, with the arrow keys, Enter and Escape, and with a con
 - Race: eight karts, three laps, three levels of difficulty.
 - Time trial: alone, without item boxes, against the ghost of the best drive on this computer.
 
-The options include high contrast, larger texts and less motion.
+On the easy level carousels and gears turn slowly, gears have fences, and whoever falls is carried across the pit.
+On the other levels that happens after the second fall at the same place.
+
+The options include full screen, high contrast, larger texts and less motion. The controls are also shown in the menus.
 
 Records and options are kept in the folder `CanopyKart` of the user's application data.
 

@@ -42,12 +42,15 @@ The abilities are the same as in the platformer, seen from the driver's seat.
 
 The basic set is banana peel, coconut, chili, leaf shield, parrot and thunder drum. The items of our own:
 
-- **Ticking parcel.** A toucan delivers a parcel to the leader. Whoever holds it passes it on by touching another kart. It bursts
-  after 12 seconds, so the leader wants company and the others want distance.
-- **Echo mask.** A solid copy of the kart repeats the last 5 seconds of its driving, on the line that was just driven. A good line
-  becomes a road block for those behind.
-- **Sticky gum.** Ties the kart to the one ahead for 5 seconds. Both share every boost and every spin.
-- **Rhino charge.** For the last places: the kart becomes a rhino that pushes everyone aside.
+- **Ticking parcel.** *Done.* A parrot flies a parcel to the leader. Whoever has it passes it on by touching another kart. After 12
+  seconds it bursts and hits everyone within 6 m, so its holder wants company and the others want distance. There is only one at a time.
+- **Echo mask.** *Done.* A solid copy of the kart drives the line of its last 6 seconds backwards, towards everyone who follows. Taking
+  another line than the kart in front is safe.
+- **Sticky gum.** *Done.* Ties the kart to the one ahead for 5 seconds, or to the one behind if nobody is ahead. It pulls the one behind and
+  holds the one in front, and both share every boost and every spin.
+- **Rhino charge.** *Done.* For the last places: the kart becomes a rhino that pushes everyone aside.
+
+An item that would do nothing at the moment, such as gum with nobody near, stays with the kart.
 
 ## Tracks
 

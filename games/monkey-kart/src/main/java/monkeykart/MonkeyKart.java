@@ -7,7 +7,10 @@ import com.jme3.input.KeyInput;
 import com.jme3.input.RawInputListenerAdapter;
 import com.jme3.input.controls.ActionListener;
 import com.jme3.input.controls.KeyTrigger;
+import com.jme3.input.event.JoyAxisEvent;
 import com.jme3.input.event.JoyButtonEvent;
+import com.jme3.input.event.KeyInputEvent;
+import com.jme3.input.event.MouseMotionEvent;
 import com.jme3.system.AppSettings;
 import com.jme3.system.JmeSystem;
 import com.jme3.ui.UiState;
@@ -28,6 +31,8 @@ public class MonkeyKart extends SimpleApplication implements ActionListener {
     private static final String PAUSE = "Game.Pause";
     /** More than that of the user interface, which is 100. */
     private static final int START_PRIORITY = 200;
+    private static final int WIDTH = 1280;
+    private static final int HEIGHT = 720;
 
     private final RaceSetup first;
     private final Path folder;
@@ -51,6 +56,7 @@ public class MonkeyKart extends SimpleApplication implements ActionListener {
     private static void play(Path folder) {
         MonkeyKart game = new MonkeyKart(null, folder);
         AppSettings settings = settings();
+        fillScreen(settings, new Records(folder).isOn("full"));
         settings.setResizable(true);
         settings.setVSync(true);
         settings.setUseJoysticks(true);
@@ -72,9 +78,27 @@ public class MonkeyKart extends SimpleApplication implements ActionListener {
     public static AppSettings settings() {
         AppSettings settings = new AppSettings(true);
         settings.setTitle(TITLE);
-        settings.setResolution(1280, 720);
+        settings.setResolution(WIDTH, HEIGHT);
         settings.setGammaCorrection(true);
         return settings;
+    }
+
+    private static void fillScreen(AppSettings settings, boolean full) {
+        settings.setFullscreen(full);
+        // No size means the size of the screen.
+        settings.setResolution(full ? -1 : WIDTH, full ? -1 : HEIGHT);
+        settings.setWindowSize(settings.getWidth(), settings.getHeight());
+    }
+
+    /** Fills the whole screen, or goes back to a window. */
+    public void setFullScreen(boolean full) {
+        if (context.getSettings().isFullscreen() != full) {
+            AppSettings changed = new AppSettings(false);
+            changed.copyFrom(context.getSettings());
+            fillScreen(changed, full);
+            setSettings(changed);
+            restart();
+        }
     }
 
     @Override
@@ -92,7 +116,31 @@ public class MonkeyKart extends SimpleApplication implements ActionListener {
         // Before the menus, which take all buttons of a gamepad while they are open.
         inputManager.addRawInputListener(new RawInputListenerAdapter() {
             @Override
+            public void onMouseMotionEvent(MouseMotionEvent event) {
+                if (Math.abs(event.getDX()) + Math.abs(event.getDY()) > 1) {
+                    menus.setPointing(true);
+                }
+            }
+
+            @Override
+            public void onKeyEvent(KeyInputEvent event) {
+                if (event.isPressed()) {
+                    menus.setPointing(false);
+                }
+            }
+
+            @Override
+            public void onJoyAxisEvent(JoyAxisEvent event) {
+                if (Math.abs(event.getValue()) > 0.5f) {
+                    menus.setPointing(false);
+                }
+            }
+
+            @Override
             public void onJoyButtonEvent(JoyButtonEvent event) {
+                if (event.isPressed()) {
+                    menus.setPointing(false);
+                }
                 if (event.isPressed() && JoystickButton.BUTTON_XBOX_START.equals(event.getButton().getLogicalId())) {
                     menus.togglePause();
                     event.setConsumed();

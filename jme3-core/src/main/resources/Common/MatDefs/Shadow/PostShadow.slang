@@ -19,6 +19,7 @@ struct Varyings {
     float depth;
 #ifndef BACKFACE_SHADOWS
     float facing; // positive if the surface faces away from the light
+    nointerpolation int mirrored;
 #endif
     Cutout cutout;
 };
@@ -45,19 +46,49 @@ VertexOutput vertexMain(VertexInput input, VertexTransform transform, CutoutVert
 #ifndef BACKFACE_SHADOWS
     output.varyings.facing = dot(transform.normalToWorld(normal),
             getShadowLightDirection(output.varyings.worldPosition));
+    // A mirrored scale swaps the front and back of triangles.
+    output.varyings.mirrored = transform.isMirrored() ? 1 : 0;
 #endif
     output.varyings.cutout = cutout.interpolate();
     return output;
 }
 
-[shader("fragment")]
-float4 fragmentMain(Varyings input, float4 pixel : SV_Position) : SV_Target {
+float4 getShadowColor(Varyings input, float4 pixel, bool isBack) {
     input.cutout.discardNotAbove();
-#ifndef BACKFACE_SHADOWS
-    if (input.facing > 0) {
+    // Light shines through thin surfaces, so shadows are visible on both sides.
+#if !defined(BACKFACE_SHADOWS) && !defined(DIFFUSE_TRANSMISSION)
+    if ((isBack ? -input.facing : input.facing) > 0) {
         discard;
     }
 #endif
     float shadow = getShadow(input.worldPosition, input.depth, pixel.xy);
     return float4(shadow.xxx, 1);
+}
+
+/** For materials that light the back of a surface with the normal of its front. */
+[shader("fragment")]
+float4 fragmentMain(Varyings input, float4 pixel : SV_Position) : SV_Target {
+    return getShadowColor(input, pixel, false);
+}
+
+/** For Lighting, which lights the back of a surface like that of one that faces the other way. */
+[shader("fragment")]
+float4 twoSidedFragmentMain(Varyings input, float4 pixel : SV_Position,
+        bool isFrontFace : SV_IsFrontFace) : SV_Target {
+#if !defined(BACKFACE_SHADOWS) && !defined(VERTEX_LIGHTING)
+    return getShadowColor(input, pixel, isFrontFace == (input.mirrored != 0));
+#else
+    return getShadowColor(input, pixel, false);
+#endif
+}
+
+/** For PBRLighting, whose parameters decide. */
+[shader("fragment")]
+float4 pbrFragmentMain(Varyings input, float4 pixel : SV_Position,
+        bool isFrontFace : SV_IsFrontFace) : SV_Target {
+#if !defined(BACKFACE_SHADOWS) && (defined(TWO_SIDED) || defined(TRANSMISSION))
+    return getShadowColor(input, pixel, isFrontFace == (input.mirrored != 0));
+#else
+    return getShadowColor(input, pixel, false);
+#endif
 }

@@ -332,23 +332,35 @@
     }
 
     #ifdef ENABLE_PBRLightingUtils_readPBRSurface
-        
+
+        #ifdef TWO_SIDED
+            // Negative if the scale mirrors the object, which swaps the front and back of its triangles.
+            varying float vMirrored;
+        #endif
+
         void PBRLightingUtils_readPBRSurface(inout PBRSurface surface){
 
             surface.bakedLightContribution = vec3(0.0);
             surface.directLightContribution = vec3(0.0);
             surface.envLightContribution = vec3(0.0);
 
+            // The light on the back is that of a surface that faces the other way.
+            float side = 1.0;
+            #ifdef TWO_SIDED
+                side = gl_FrontFacing == (vMirrored > 0.0) ? 1.0 : -1.0;
+                surface.geometryNormal *= side;
+            #endif
+
             #ifdef ENABLE_PBRLightingUtils_getWorldTangent
                 vec3 n = normalize(surface.geometryNormal);
-                vec3 tangent = wTangent.xyz - n * dot(wTangent.xyz, n);
+                vec3 tangent = side * (wTangent.xyz - n * dot(wTangent.xyz, n));
                 float tangentLen2 = dot(tangent, tangent);
                 if (tangentLen2 > 1e-8) {
                     vec3 tan = tangent * inversesqrt(tangentLen2);
                     vec3 bitangent = cross(n, tan);
                     float bitangentLen2 = dot(bitangent, bitangent);
                     if (bitangentLen2 > 1e-8) {
-                        vec3 bitan = bitangent * (wTangent.w * inversesqrt(bitangentLen2));
+                        vec3 bitan = bitangent * (side * wTangent.w * inversesqrt(bitangentLen2));
                         surface.tbnMat = mat3(tan, bitan, n);
                         surface.hasTangents = true;
                     }
@@ -633,6 +645,10 @@
             float hdotv;
             PBRLightingUtils_computeDirectLight(light, surface, directDiffuse, directSpecular, hdotv); 
 
+            #ifdef PBRLightingUtils_onDirectLight
+                // Defined by shaders that need the light without the color of the surface.
+                PBRLightingUtils_onDirectLight(light, surface, directDiffuse);
+            #endif
             vec3 directLighting = surface.diffuseColor.rgb * directDiffuse + directSpecular;
 
             #if defined(EXPOSUREMAP) || defined(STATIC_SUN_INTENSITY) || defined(USE_VERTEX_COLORS_AS_SUN_INTENSITY) || defined(STATIC_SUN_EXPOSURE) || defined(USE_VERTEX_COLORS_AS_SUN_EXPOSURE)

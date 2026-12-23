@@ -524,7 +524,9 @@ public class J3MLoader implements AssetLoader {
     }
 
     private void readForcedRenderState(List<Statement> renderStates) throws IOException{
-        renderState = new RenderState();
+        // Has the defaults, but knows which of them the statements replace. Without
+        // FaceCull, the technique draws the same sides as the material.
+        renderState = RenderState.ADDITIONAL.clone();
         for (Statement statement : renderStates){
             readRenderStateStatement(statement);
         }
