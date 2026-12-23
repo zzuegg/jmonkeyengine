@@ -1,0 +1,7 @@
+Material MothFur : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.78 0.70 0.62 1.0
+        SecondColor : 0.32 0.24 0.27 1.0
+        Roughness : 0.95
+    }
+}

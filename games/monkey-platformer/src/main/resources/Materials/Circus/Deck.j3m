@@ -1,0 +1,10 @@
+Material Deck : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 1.25 0.8 0.5 1.0
+        Roughness : 0.9
+        Metallic : 0.0
+        ColorMap : Repeat Textures/Carnival/Boards.png
+        SurfaceMap : Repeat Textures/Nature/Planks_Surface.png
+        TintVariation : 0.14
+    }
+}

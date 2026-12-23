@@ -102,6 +102,11 @@ public final class OrbitCamera {
         sightShare = 0;
     }
 
+    /** Jumps along with somebody who is suddenly somewhere else, so that he stays at the same place in the picture. */
+    public void shift(Vector3f by) {
+        focus.addLocal(by);
+    }
+
     public void update(Camera cam, CollisionWorld world, PlayerBody body, Vector3f target, float tpf) {
         handled += tpf;
         boolean flying = body.getMove() == Move.WINGS;

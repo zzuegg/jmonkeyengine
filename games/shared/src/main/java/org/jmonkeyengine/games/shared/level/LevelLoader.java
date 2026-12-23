@@ -137,6 +137,8 @@ public class LevelLoader {
                 if (both) {
                     attach(node, loadModel(far), InstanceCulling.FAR, scene, areas, colliders);
                 }
+            } else if (Boolean.FALSE.equals(node.getUserData(SHADOW))) {
+                node.setShadowMode(ShadowMode.Receive);
             }
         }
         for (Node area : areas.values()) {
