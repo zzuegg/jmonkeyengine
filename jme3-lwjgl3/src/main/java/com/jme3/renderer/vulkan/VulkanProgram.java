@@ -83,9 +83,12 @@ final class VulkanProgram {
         final int flag;
         final String entryPoint;
         final ByteBuffer code;
+        /** True if the application compiled the stage, so the locations of its variables are final. */
+        final boolean precompiled;
         long module;
 
-        Stage(ShaderType type, String entryPoint, ByteBuffer code) {
+        Stage(ShaderType type, String entryPoint, ByteBuffer code, boolean precompiled) {
+            this.precompiled = precompiled;
             this.type = type;
             this.flag = stageFlag(type);
             this.entryPoint = entryPoint;
@@ -335,7 +338,7 @@ final class VulkanProgram {
             long context = pp.get(0);
             try {
                 Map<String, Varying> previousOutputs = null;
-                ByteBuffer previousCode = null;
+                Stage previous = null;
                 for (Stage stage : stages) {
                     Reflection reflection = new Reflection(context, stage);
                     reflection.readUniforms();
@@ -343,14 +346,14 @@ final class VulkanProgram {
                     if (stage.flag == VK_SHADER_STAGE_VERTEX_BIT) {
                         reflection.readInputs();
                     }
-                    if (previousOutputs != null) {
-                        assignLocations(previousCode, previousOutputs, stage.code,
+                    if (previousOutputs != null && !(previous.precompiled && stage.precompiled)) {
+                        assignLocations(previous.code, previousOutputs, stage.code,
                                 reflection.readVaryings(SPVC_RESOURCE_TYPE_STAGE_INPUT,
                                         stage.flag != VK_SHADER_STAGE_FRAGMENT_BIT));
                     }
                     previousOutputs = reflection.readVaryings(SPVC_RESOURCE_TYPE_STAGE_OUTPUT,
                             stage.flag == VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT);
-                    previousCode = stage.code;
+                    previous = stage;
                     if (stage.flag == VK_SHADER_STAGE_FRAGMENT_BIT) {
                         for (Varying output : previousOutputs.values()) {
                             int location = stage.code.getInt(output.decorationWord * 4);
@@ -370,7 +373,7 @@ final class VulkanProgram {
     }
 
     /**
-     * The stages are compiled one by one, so the compiler can't make their
+     * The stages of GLSL shaders are compiled one by one, so the compiler can't make their
      * locations agree. OpenGL matches them by name, which is done here.
      */
     private static void assignLocations(ByteBuffer outCode, Map<String, Varying> outputs,
@@ -438,7 +441,8 @@ final class VulkanProgram {
                     inputs.add(new Input(variable.nameString(),
                             spvc_compiler_get_decoration(compiler, variable.id(), SpvDecorationLocation),
                             spvc_type_get_basetype(type), spvc_type_get_vector_size(type),
-                            spvc_type_get_columns(type)));
+                            // Slang declares matrices as arrays of vectors.
+                            Math.max(spvc_type_get_columns(type), arrayLength(type))));
                 }
             }
         }

@@ -159,6 +159,21 @@ public class VulkanRendererTest {
     }
 
     @Test
+    public void mainFrameBufferIsReadAsTheScreenShowsIt() {
+        FrameBuffer linear = frameBuffer(Format.RGBA16F, 1);
+        clear(linear, new ColorRGBA(0.5f, 0.25f, 2f, 1f));
+        renderer.setMainFrameBufferOverride(linear);
+        renderer.setLinearizeSrgbImages(true);
+        try {
+            assertPixel(0xbc, 0x89, 0xff, null);
+            assertPixel(0x80, 0x40, 0xff, linear);
+        } finally {
+            renderer.setLinearizeSrgbImages(false);
+            renderer.setMainFrameBufferOverride(null);
+        }
+    }
+
+    @Test
     public void slicesOf3dTexturesCanBeRenderedTo() {
         ArrayList<ByteBuffer> data = new ArrayList<>();
         data.add(null);

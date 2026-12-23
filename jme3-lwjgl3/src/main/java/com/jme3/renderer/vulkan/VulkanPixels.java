@@ -83,21 +83,26 @@ final class VulkanPixels {
      * @param format the engine format to store
      * @param dst the buffer to write to
      * @param count the number of pixels
+     * @param encodeSrgb true to convert the colors from linear to sRGB
      */
-    static void read(int source, long src, Image.Format format, ByteBuffer dst, int count) {
+    static void read(int source, long src, Image.Format format, ByteBuffer dst, int count, boolean encodeSrgb) {
         long out = MemoryUtil.memAddress(dst);
         long bytes = (long) count * format.getBitsPerPixel() / 8;
         if (bytes > dst.remaining()) {
             throw new RendererException("The buffer is too small, " + bytes + " bytes are needed");
         }
         Integer same = SAME.get(format);
-        if (same != null && same == source) {
+        if (!encodeSrgb && same != null && same == source) {
             MemoryUtil.memCopy(src, out, bytes);
             return;
         }
         float[] c = new float[4];
         for (int i = 0; i < count; i++) {
             src = load(source, src, c);
+            for (int j = 0; encodeSrgb && j < 3; j++) {
+                float value = c[j] > 0f ? Math.min(c[j], 1f) : 0f; // 0 for NaN too
+                c[j] = value <= 0.0031308f ? value * 12.92f : 1.055f * FastMath.pow(value, 1f / 2.4f) - 0.055f;
+            }
             out = store(format, out, c);
         }
     }

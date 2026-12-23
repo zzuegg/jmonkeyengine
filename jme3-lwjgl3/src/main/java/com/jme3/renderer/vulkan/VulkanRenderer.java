@@ -52,6 +52,7 @@ import com.jme3.shader.Uniform;
 import com.jme3.shader.bufferobject.BufferObject;
 import com.jme3.shader.bufferobject.BufferRegion;
 import com.jme3.shader.bufferobject.DirtyRegionsIterator;
+import com.jme3.shader.slang.SlangKey;
 import com.jme3.texture.FrameBuffer;
 import com.jme3.texture.FrameBuffer.RenderBuffer;
 import com.jme3.texture.Image;
@@ -393,6 +394,13 @@ public final class VulkanRenderer implements Renderer {
         }
         if (device.samplerAnisotropy) {
             caps.add(Caps.TextureFilterAnisotropic);
+        }
+
+        if (linearizeSrgbImages) {
+            caps.add(Caps.LinearizedTextures);
+        }
+        if (SlangKey.isSupported(caps)) {
+            caps.add(Caps.Slang);
         }
 
         int colorSamples = Integer.highestOneBit(device.colorSampleCounts);
@@ -1482,6 +1490,9 @@ public final class VulkanRenderer implements Renderer {
             throw new IllegalArgumentException("Specified framebuffer does not have a colorbuffer");
         }
         setFrameBuffer(fb);
+        // Pixels of the main frame buffer are returned as the screen shows them.
+        boolean encodeSrgb = fb == null && mainOverride != null && linearizeSrgbImages && !mainOverride.isSrgb()
+                && (format == Image.Format.RGBA8 || format == Image.Format.BGRA8);
         VulkanTarget t = target();
         flushClears();
         endRendering();
@@ -1514,7 +1525,7 @@ public final class VulkanRenderer implements Renderer {
                     VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT);
             commands.submitAndWait();
             forgetRecordedState();
-            VulkanPixels.read(image.format.linearFormat, buffer.address, format, byteBuf, pixels);
+            VulkanPixels.read(image.format.linearFormat, buffer.address, format, byteBuf, pixels, encodeSrgb);
         } finally {
             buffer.destroy();
         }
@@ -2396,7 +2407,8 @@ public final class VulkanRenderer implements Renderer {
                 code = ByteBuffer.allocateDirect(bytes.length).order(ByteOrder.nativeOrder());
                 code.put(bytes).flip();
             }
-            stages.add(new VulkanProgram.Stage(source.getType(), source.getEntryPoint(), code));
+            stages.add(new VulkanProgram.Stage(source.getType(), source.getEntryPoint(), code,
+                    bytes != null));
             source.clearUpdateNeeded();
         }
         stages.sort((a, b) -> Integer.compare(a.flag, b.flag));
@@ -3079,6 +3091,11 @@ public final class VulkanRenderer implements Renderer {
     @Override
     public void setLinearizeSrgbImages(boolean linearize) {
         linearizeSrgbImages = linearize;
+        if (linearize) {
+            caps.add(Caps.LinearizedTextures);
+        } else {
+            caps.remove(Caps.LinearizedTextures);
+        }
     }
 
     @Override
