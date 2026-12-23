@@ -1,0 +1,37 @@
+MaterialDef Air Shadow {
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Int NumSamplesDepth
+        Texture2D DepthTexture
+        // The sunlight without what was scattered more than once
+        Texture2D AerialPerspectiveLut -LINEAR
+        Vector2 AerialPerspectiveSize
+        Vector2 AerialPerspectiveRange
+        Vector3 SunIlluminance
+        Texture2D SunOcclusionMap -LINEAR
+        Matrix4 SunOcclusionMatrix
+        Vector4 SunOcclusionRange
+        Float SunOcclusionBias
+        Vector3 CameraPosition
+        Vector3 RayCorner
+        Vector3 RayRight
+        Vector3 RayUp
+        Vector4 DepthToView
+    }
+
+    Technique {
+        VertexShader   GLSL300 GLSL150 : Common/MatDefs/Post/Post.vert
+        FragmentShader GLSL300 GLSL150 : Common/MatDefs/Atmosphere/AirShadow.frag
+
+        RenderState {
+            DepthTest Off
+            DepthWrite Off
+            FaceCull Off
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            RESOLVE_DEPTH_MS : NumSamplesDepth
+        }
+    }
+}
