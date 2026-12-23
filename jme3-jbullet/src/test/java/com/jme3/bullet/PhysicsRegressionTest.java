@@ -35,6 +35,7 @@ import com.jme3.asset.DesktopAssetManager;
 import com.jme3.bullet.collision.shapes.BoxCollisionShape;
 import com.jme3.bullet.joints.PhysicsJoint;
 import com.jme3.bullet.joints.Point2PointJoint;
+import com.jme3.bullet.joints.SixDofJoint;
 import com.jme3.bullet.joints.SliderJoint;
 import com.jme3.bullet.objects.PhysicsRigidBody;
 import com.jme3.export.Savable;
@@ -102,6 +103,22 @@ public class PhysicsRegressionTest {
         Assertions.assertEquals(0.7f, copy.getDamping(), 0f);
         Assertions.assertEquals(0.2f, copy.getTau(), 0f);
         Assertions.assertEquals(5f, copy.getImpulseClamp(), 0f);
+    }
+
+    /**
+     * A SixDofJoint used to lose its frame orientations when saved. Here the
+     * joint only allows motion along the X axis of its frame, which is the
+     * world Z axis.
+     */
+    @Test
+    public void testSixDofJointOrientation() {
+        Matrix3f rotation = new Quaternion().fromAngles(0f, -FastMath.HALF_PI, 0f).toRotationMatrix();
+        SixDofJoint joint = new SixDofJoint(box(0f), box(1f), new Vector3f(), new Vector3f(),
+                rotation, rotation, true);
+        joint.setLinearLowerLimit(new Vector3f(-5f, 0f, 0f));
+        joint.setLinearUpperLimit(new Vector3f(5f, 0f, 0f));
+
+        assertSlidesAlongZ(copy(joint));
     }
 
     /**
