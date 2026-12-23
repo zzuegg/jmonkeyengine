@@ -113,6 +113,7 @@ float3 shadeHit(RayHit hit, float3 position, float3 direction, float width, floa
         // The normals between vertices can point away although the triangle doesn't.
         normal = normalize(normal - direction * (facing + 0.01));
     }
+    float3 litNormal = !hit.isFront && surface.isBackLitAsFront() ? -normal : normal;
     bool isPhong = (surface.flags & PHONG) != 0;
     float3 diffuseColor = surface.color * (1.0 - surface.metallic);
     float3 specularColor = lerp(surface.reflectance, surface.color, surface.metallic);
@@ -129,10 +130,10 @@ float3 shadeHit(RayHit hit, float3 position, float3 direction, float width, floa
     for (int i = 0; i < min(m_LightCount, MAX_LIGHTS); i++) {
         LightData data = getLight(i);
         LightSample light = sampleLight(data, position);
-        Reflection reflection = reflectLight(normal, light.direction, -direction, normalDotView,
+        Reflection reflection = reflectLight(litNormal, light.direction, -direction, normalDotView,
                 specularColor, alpha);
         float3 arriving = light.color * light.attenuation
-                * (isPhong ? diffuseColor * saturate(dot(normal, light.direction))
+                * (isPhong ? diffuseColor * saturate(dot(litNormal, light.direction))
                         : diffuseColor * reflection.diffuse + reflection.specular);
         float weight = luminance(arriving);
         if (weight <= 0.0) {
