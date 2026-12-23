@@ -1147,7 +1147,8 @@ public class GltfUtils {
         for (VertexBuffer buffer : mesh1.getBufferList().getArray()) {
             VertexBuffer.Type type = buffer.getBufferType();
             // Tangents are generated from the texture coordinates if needed.
-            if (type == VertexBuffer.Type.Tangent && mesh2.getBuffer(type) == null) {
+            if (type == VertexBuffer.Type.Tangent && (mesh2.getBuffer(type) == null
+                    || !buffer.getData().equals(mesh2.getBuffer(type).getData()))) {
                 return false;
             }
             if (isTextureCoordinate(type) && !buffer.getData().equals(mesh2.getBuffer(type).getData())) {
