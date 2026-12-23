@@ -3,6 +3,7 @@ package org.jmonkeyengine.games.jaime;
 import com.jme3.asset.AssetManager;
 import com.jme3.audio.AudioData.DataType;
 import com.jme3.audio.AudioNode;
+import com.jme3.audio.AudioSource;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Node;
@@ -33,6 +34,7 @@ public final class Sounds {
     private final AssetManager assets;
     private final boolean silent;
     private AudioNode music;
+    private float musicTime;
     private float volume = 1;
     private float musicVolume = .5f;
 
@@ -82,9 +84,23 @@ public final class Sounds {
     }
 
     public void music(String file) {
+        music(file, DataType.Stream, 0);
+    }
+
+    /**
+     * Plays music that starts, or goes on, at an exact place. Rules that move with the music change between tracks
+     * this way. The whole track is loaded, so call this once for each track before it matters.
+     */
+    public void music(String file, float second) {
+        music(file, DataType.Buffer, second);
+    }
+
+    private void music(String file, DataType type, float second) {
         stopMusic();
+        musicTime = second;
         if (!silent) {
-            music = new AudioNode(assets, file, DataType.Stream);
+            music = new AudioNode(assets, file, type);
+            music.setTimeOffset(second);
             music.setPositional(false);
             music.setLooping(true);
             music.setVolume(musicVolume);
@@ -97,6 +113,41 @@ public final class Sounds {
             music.stop();
             music = null;
         }
+    }
+
+    /** Where the music is, in seconds. Follows the time of the game when there is no audio device. */
+    public float getMusicTime() {
+        return musicTime;
+    }
+
+    /**
+     * Keeps the music at the time of the game: a small difference is caught up with a pitch that nobody hears, a
+     * large one with a jump. Call it once per picture for music that was started at a second.
+     *
+     * @param second where the music should be
+     */
+    public void keepMusicAt(float second) {
+        if (music == null) {
+            musicTime = second;
+            return;
+        }
+        float length = music.getAudioData().getDuration();
+        float late = second - musicTime;
+        late -= length * Math.round(late / length);
+        if (Math.abs(late) > .12f) {
+            music.stop();
+            music.setTimeOffset(FastMath.clamp(second % length, 0, length - .01f));
+            music.setPitch(1);
+            music.play();
+            musicTime = second;
+        } else {
+            music.setPitch(Math.abs(late) < .012f ? 1 : 1 + FastMath.clamp(late * .2f, -.012f, .012f));
+        }
+    }
+
+    /** Called once per picture. */
+    void update(float tpf) {
+        musicTime = music != null && music.getStatus() == AudioSource.Status.Playing ? music.getPlaybackTime() : musicTime + tpf;
     }
 
     public Node getNode() {

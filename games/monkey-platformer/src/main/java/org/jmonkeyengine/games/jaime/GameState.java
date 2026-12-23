@@ -43,13 +43,14 @@ public final class GameState extends BaseAppState {
     protected void initialize(Application application) {
         app = (SimpleApplication) application;
         AssetManager assets = app.getAssetManager();
-        if (levelName.equals("playground")) {
-            scene = Playground.build(assets);
-        } else {
+        WorldRules rules = WorldRules.of(levelName);
+        scene = levelName.equals("playground") ? Playground.build(assets) : rules.scene(assets);
+        boolean plain = scene != null;
+        if (!plain) {
             scene = IslandScenery.load(assets, levelName);
         }
         Level level = new Level(scene);
-        if (levelName.equals("playground")) {
+        if (plain) {
             PlainScenery.add(assets, scene, app.getViewPort());
         } else {
             daylight = IslandScenery.daylight(level.getSeaLevel());
@@ -57,7 +58,7 @@ public final class GameState extends BaseAppState {
         }
         sounds = new Sounds(assets, app.getAudioRenderer() == null);
         hud = new Hud(assets);
-        session = new Session(assets, level, WorldRules.of(levelName), app.getCamera(), sounds, hud);
+        session = new Session(assets, level, rules, app.getCamera(), sounds, hud);
         app.getCamera().setFrustumPerspective(58, (float) app.getCamera().getWidth() / app.getCamera().getHeight(), .1f, 1200);
         controls = new Controls();
     }
@@ -68,7 +69,9 @@ public final class GameState extends BaseAppState {
         app.getGuiNode().attachChild(hud.getNode());
         app.getInputManager().addRawInputListener(controls);
         app.getInputManager().setCursorVisible(false);
-        sounds.music("Sounds/MangoCove.ogg");
+        if (session.getRules().music() != null) {
+            sounds.music(session.getRules().music());
+        }
     }
 
     @Override
