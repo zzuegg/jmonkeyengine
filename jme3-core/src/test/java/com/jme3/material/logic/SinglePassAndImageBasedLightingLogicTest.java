@@ -131,7 +131,11 @@ public class SinglePassAndImageBasedLightingLogicTest {
         RenderState state = fixture.renderer.renderState;
         assertEquals(RenderState.FaceCullMode.Off, state.getFaceCullMode());
         assertEquals(2f, state.getPolyOffsetUnits());
-        assertEquals(RenderState.BlendMode.Additive, state.getBlendMode());
+        assertEquals(RenderState.BlendMode.Custom, state.getBlendMode());
+        assertEquals(RenderState.BlendFunc.One, state.getCustomSfactorRGB());
+        assertEquals(RenderState.BlendFunc.One, state.getCustomDfactorRGB());
+        assertEquals(RenderState.BlendFunc.Zero, state.getCustomSfactorAlpha());
+        assertEquals(RenderState.BlendFunc.One, state.getCustomDfactorAlpha());
         assertEquals(false, state.isDepthWrite());
 
         fixture.render(1, false);

@@ -1385,7 +1385,7 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
      * <li>{@link LightMode#MultiPass multi pass light mode} light mode renders the model multiple times,
      * for the first light it is rendered opaque, on subsequent lights it is
      * rendered with additive blending and depth writing disabled. The blending is
-     * {@link BlendMode#Additive additive} for opaque materials and
+     * additive without alpha for opaque materials and
      * {@link BlendMode#AlphaAdditive alpha-additive} for those that blend.</li>
      * </ul>
      * <li>For techniques that do not use shaders,
