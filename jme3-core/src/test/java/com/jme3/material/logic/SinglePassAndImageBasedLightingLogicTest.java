@@ -39,6 +39,7 @@ import com.jme3.light.DirectionalLight;
 import com.jme3.light.LightList;
 import com.jme3.light.LightProbe;
 import com.jme3.material.Material;
+import com.jme3.material.RenderState;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
@@ -120,6 +121,30 @@ public class SinglePassAndImageBasedLightingLogicTest {
                 Arrays.asList(1, 1, 1, 0, 1));
     }
 
+    /** All lights reach the same faces, also in the passes that add light. */
+    @Test
+    public void additionalBatchesKeepTheRenderState() {
+        Fixture fixture = new Fixture(1);
+        fixture.material.getAdditionalRenderState().setFaceCullMode(RenderState.FaceCullMode.Off);
+        fixture.material.getAdditionalRenderState().setPolyOffset(1f, 2f);
+        fixture.render(2, false);
+        RenderState state = fixture.renderer.renderState;
+        assertEquals(RenderState.FaceCullMode.Off, state.getFaceCullMode());
+        assertEquals(2f, state.getPolyOffsetUnits());
+        assertEquals(RenderState.BlendMode.AlphaAdditive, state.getBlendMode());
+        assertEquals(false, state.isDepthWrite());
+
+        fixture.render(1, false);
+        assertEquals(RenderState.BlendMode.Off, fixture.renderer.renderState.getBlendMode());
+
+        // Mirrored geometries show their back faces.
+        fixture.material.getAdditionalRenderState().setFaceCullMode(RenderState.FaceCullMode.Back);
+        fixture.geometry.setLocalScale(-1f, 1f, 1f);
+        fixture.geometry.updateGeometricState();
+        fixture.render(2, false);
+        assertEquals(RenderState.FaceCullMode.Front, fixture.renderer.renderState.getFaceCullMode());
+    }
+
     private static class Fixture {
         final RecordingRenderer renderer = new RecordingRenderer();
         final RenderManager manager = new RenderManager(renderer);
@@ -171,6 +196,12 @@ public class SinglePassAndImageBasedLightingLogicTest {
         final List<Boolean> firstPasses = new ArrayList<>();
         final List<Integer> lightCounts = new ArrayList<>();
         Shader currentShader;
+        RenderState renderState;
+
+        @Override
+        public void applyRenderState(RenderState state) {
+            renderState = state.clone();
+        }
 
         @Override
         public EnumSet<Caps> getCaps() {
