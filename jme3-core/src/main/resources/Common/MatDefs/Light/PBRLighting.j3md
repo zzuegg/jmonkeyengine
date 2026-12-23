@@ -140,6 +140,8 @@ MaterialDef PBR Lighting {
         Color AttenuationColor : 1.0 1.0 1.0 1.0
         Float AttenuationDistance
         Float Dispersion
+        // Takes the alpha of all colors and textures as 1. Only Slang shaders do.
+        Boolean IgnoreAlpha
         // Lets glass bend and blur what is behind it. Needs a frame graph, which
         // sets the other three. Without one, glass is blended.
         Boolean UseOpaqueColorMap
@@ -165,6 +167,64 @@ MaterialDef PBR Lighting {
 
         //Horizon fade
         Boolean HorizonFade
+
+        // Lets each texture lie on the surface in its own way. The matrices are
+        // multiplied with (u, v, 1), and the numbers choose the first (0) or second
+        // (1) texture coordinates. Textures without a matrix are not moved. Parallax
+        // mapping doesn't know them. Only Slang shaders do. The tangents of the
+        // mesh have to fit the coordinates that the NormalMap ends up with.
+        Boolean UseTextureTransforms
+        Matrix3 BaseColorMapTransform
+        Int BaseColorMapTexCoord
+        Matrix3 MetallicMapTransform
+        Int MetallicMapTexCoord
+        Matrix3 RoughnessMapTransform
+        Int RoughnessMapTexCoord
+        Matrix3 MetallicRoughnessMapTransform
+        Int MetallicRoughnessMapTexCoord
+        Matrix3 SpecularMapTransform
+        Int SpecularMapTexCoord
+        Matrix3 GlossinessMapTransform
+        Int GlossinessMapTexCoord
+        Matrix3 SpecularGlossinessMapTransform
+        Int SpecularGlossinessMapTexCoord
+        Matrix3 NormalMapTransform
+        Int NormalMapTexCoord
+        Matrix3 EmissiveMapTransform
+        Int EmissiveMapTexCoord
+        Matrix3 SunLightExposureMapTransform
+        Int SunLightExposureMapTexCoord
+        Matrix3 SpecularFactorMapTransform
+        Int SpecularFactorMapTexCoord
+        Matrix3 SpecularColorMapTransform
+        Int SpecularColorMapTexCoord
+        Matrix3 ClearcoatMapTransform
+        Int ClearcoatMapTexCoord
+        Matrix3 ClearcoatRoughnessMapTransform
+        Int ClearcoatRoughnessMapTexCoord
+        Matrix3 ClearcoatNormalMapTransform
+        Int ClearcoatNormalMapTexCoord
+        Matrix3 SheenColorMapTransform
+        Int SheenColorMapTexCoord
+        Matrix3 SheenRoughnessMapTransform
+        Int SheenRoughnessMapTexCoord
+        Matrix3 AnisotropyMapTransform
+        Int AnisotropyMapTexCoord
+        Matrix3 IridescenceMapTransform
+        Int IridescenceMapTexCoord
+        Matrix3 IridescenceThicknessMapTransform
+        Int IridescenceThicknessMapTexCoord
+        Matrix3 DiffuseTransmissionMapTransform
+        Int DiffuseTransmissionMapTexCoord
+        Matrix3 DiffuseTransmissionColorMapTransform
+        Int DiffuseTransmissionColorMapTexCoord
+        Matrix3 RetroreflectionMapTransform
+        Int RetroreflectionMapTexCoord
+        Matrix3 TransmissionMapTransform
+        Int TransmissionMapTexCoord
+        Matrix3 ThicknessMapTransform
+        Int ThicknessMapTexCoord
+        Matrix3 LightMapTransform
 
         // Set to Use Lightmap
         Texture2D LightMap
@@ -347,6 +407,8 @@ MaterialDef PBR Lighting {
             THICKNESS_MAP : ThicknessMap
             DISPERSION : isSet(Dispersion)
             USE_OPAQUE_COLOR_MAP : UseOpaqueColorMap
+            IGNORE_ALPHA : IgnoreAlpha
+            TEXTURE_TRANSFORMS : UseTextureTransforms
         }
     }
 
@@ -489,6 +551,8 @@ MaterialDef PBR Lighting {
             FORWARD_ONLY_DIFFUSE_TRANSMISSION : isSet(DiffuseTransmission)
             FORWARD_ONLY_RETROREFLECTION : isSet(Retroreflection)
             FORWARD_ONLY_TRANSMISSION : isSet(Transmission)
+            FORWARD_ONLY_TEXTURE_TRANSFORMS : UseTextureTransforms
+            FORWARD_ONLY_IGNORE_ALPHA : IgnoreAlpha
         }
     }
 
@@ -532,6 +596,30 @@ MaterialDef PBR Lighting {
     }
 
     // Draws which layers of decals the object does not receive.
+    Technique DecalMask {
+        VertexShader   Slang : Common/MatDefs/Decal/DecalMask.slang
+        FragmentShader Slang : Common/MatDefs/Decal/DecalMask.slang
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            EXCLUDED_DECAL_LAYERS : ExcludedDecalLayers
+            BASECOLORMAP : BaseColorMap
+            DISCARD_ALPHA : AlphaDiscardThreshold
+            VERTEX_COLOR : UseVertexColor
+            BASE_COLOR : BaseColor
+            NUM_BONES : NumberOfBones
+            INSTANCING : UseInstancing
+            JOINT_PALETTE : JointPalette
+            JOINT_PALETTE_MAP : JointPaletteMap
+            BAKED_JOINTS : BakedJoints
+            BAKED_JOINTS_MAP : BakedJointsMap
+            NUM_MORPH_TARGETS : NumberOfMorphTargets
+            NUM_TARGETS_BUFFERS : NumberOfTargetsBuffers
+            TEXTURE_TRANSFORMS : UseTextureTransforms
+            IGNORE_ALPHA : IgnoreAlpha
+        }
+    }
+
     Technique DecalMask {
 
         VertexShader   GLSL310 GLSL300 GLSL150 : Common/MatDefs/Decal/DecalMask.vert
@@ -578,6 +666,8 @@ MaterialDef PBR Lighting {
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
             BASECOLORMAP : BaseColorMap
+            TEXTURE_TRANSFORMS : UseTextureTransforms
+            IGNORE_ALPHA : IgnoreAlpha
         }
 
         ForcedRenderState {
@@ -649,6 +739,8 @@ MaterialDef PBR Lighting {
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
             BASECOLORMAP : BaseColorMap
+            TEXTURE_TRANSFORMS : UseTextureTransforms
+            IGNORE_ALPHA : IgnoreAlpha
         }
 
         ForcedRenderState {
@@ -713,6 +805,8 @@ MaterialDef PBR Lighting {
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
             BASECOLORMAP : BaseColorMap
+            TEXTURE_TRANSFORMS : UseTextureTransforms
+            IGNORE_ALPHA : IgnoreAlpha
         }
     }
 
@@ -760,6 +854,7 @@ MaterialDef PBR Lighting {
             BAKED_JOINTS_MAP : BakedJointsMap
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
+            TEXTURE_TRANSFORMS : UseTextureTransforms
         }
     }
 
