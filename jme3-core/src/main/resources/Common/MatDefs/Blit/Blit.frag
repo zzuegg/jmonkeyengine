@@ -13,7 +13,7 @@ vec3 linearToSrgb(vec3 color) {
 
 void main() {
     vec4 color = getColor(m_Texture, texCoord);
-    #ifdef SRGB
+    #ifdef ENCODE_SRGB
         gl_FragColor = vec4(linearToSrgb(color.rgb), color.a);
     #else
         gl_FragColor = color;

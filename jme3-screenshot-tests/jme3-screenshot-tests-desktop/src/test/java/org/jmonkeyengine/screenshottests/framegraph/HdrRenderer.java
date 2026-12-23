@@ -41,6 +41,7 @@ import com.jme3.util.BufferUtils;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
@@ -88,6 +89,15 @@ final class HdrRenderer {
             return new double[]{sum, sumX / sum, sumY / sum};
         }
 
+        /** Like {@link #save(String, float)}, for use in a lambda. */
+        void saveUnchecked(String name, float scale) {
+            try {
+                save(name, scale);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+
         /** Saves the frame for a visual review, with gamma correction. */
         void save(String name, float scale) throws IOException {
             BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
@@ -118,9 +128,23 @@ final class HdrRenderer {
      */
     static List<Frame> render(int width, int height, Consumer<SimpleApplication> setup,
             List<Consumer<SimpleApplication>> steps) throws Exception {
-        CompletableFuture<List<Frame>> result = new CompletableFuture<>();
+        List<Frame> frames = new ArrayList<>();
+        render(width, height, setup, steps, frames::add);
+        return frames;
+    }
+
+    /**
+     * Runs an application and hands over one frame after each step, for tests with more
+     * frames than fit into memory.
+     *
+     * @param setup called once, when the application has started
+     * @param steps change the scene before each frame that is captured
+     * @param consumer gets the frames, in the order of the steps
+     */
+    static void render(int width, int height, Consumer<SimpleApplication> setup,
+            List<Consumer<SimpleApplication>> steps, Consumer<Frame> consumer) throws Exception {
+        CompletableFuture<Void> result = new CompletableFuture<>();
         SimpleApplication app = new SimpleApplication(new AppState[0]) {
-            private final List<Frame> frames = new ArrayList<>();
             private FrameBuffer output;
             private int next;
 
@@ -150,9 +174,9 @@ final class HdrRenderer {
                 Frame frame = new Frame(width, height);
                 pixels.order(ByteOrder.nativeOrder()).asFloatBuffer().get(frame.rgba);
                 BufferUtils.destroyDirectBuffer(pixels);
-                frames.add(frame);
+                consumer.accept(frame);
                 if (next == steps.size()) {
-                    result.complete(frames);
+                    result.complete(null);
                 }
             }
 
@@ -173,7 +197,7 @@ final class HdrRenderer {
         app.setDisplayFps(false);
         try {
             app.start();
-            return result.get(100, TimeUnit.SECONDS);
+            result.get(100, TimeUnit.SECONDS);
         } finally {
             // Waiting for the context could block forever if a frame has failed.
             app.stop(false);
