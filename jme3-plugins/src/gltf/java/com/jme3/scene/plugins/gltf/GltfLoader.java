@@ -64,9 +64,11 @@ import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
@@ -164,7 +166,7 @@ public class GltfLoader implements AssetLoader {
     private final CustomContentManager customContentManager = new CustomContentManager();
     private boolean useNormalsFlag = false;
 
-    Map<SkinData, List<Spatial>> skinnedSpatials = new HashMap<>();
+    Map<SkinData, List<Spatial>> skinnedSpatials = new LinkedHashMap<>();
     private final IntMap<SkinBuffers> skinBuffers = new IntMap<>();
 
     private static SafeArrayList<GltfMaterialFactory> materialFactoryList = new SafeArrayList<>(GltfMaterialFactory.class);
@@ -386,6 +388,7 @@ public class GltfLoader implements AssetLoader {
             if (skinData != null) {
                 List<Spatial> spatials = skinnedSpatials.get(skinData);
                 spatials.add(spatial);
+                skinData.meshNodes.add((Node) spatial);
                 skinData.used = true;
             }
         }
@@ -551,6 +554,9 @@ public class GltfLoader implements AssetLoader {
 
                 // Read mesh extras
                 mesh = customContentManager.readExtensionAndExtras("primitive", meshObject, mesh);
+                if (mesh.getBuffer(VertexBuffer.Type.Normal) == null && !isUnlit(meshObject)) {
+                    GltfUtils.generateFlatNormals(mesh);
+                }
                 Geometry geom = new Geometry(null, mesh);
 
                 Integer materialIndex = getAsInteger(meshObject, "material");
@@ -589,6 +595,15 @@ public class GltfLoader implements AssetLoader {
             geoms[i] = geomArray[i].clone(false);
         }
         return geoms;
+    }
+
+    private boolean isUnlit(JsonObject primitive) {
+        Integer materialIndex = getAsInteger(primitive, "material");
+        if (materialIndex == null || materials == null) {
+            return false;
+        }
+        JsonObject extensions = materials.get(materialIndex).getAsJsonObject().getAsJsonObject("extensions");
+        return extensions != null && extensions.has(UnlitExtensionLoader.EXTENSION_NAME);
     }
 
     SkinBuffers getSkinBuffers(String bufferType) {
@@ -1146,7 +1161,8 @@ public class GltfLoader implements AssetLoader {
 
     /**
      * Reads a texture that contains colors (sRGB) or other data (linear). If the file uses the same image for both,
-     * the second use gets a copy, because an image can only have one color space.
+     * the second use gets a copy, because an image can only have one color space. Colors also get a copy if the format
+     * of the image can't store them in sRGB.
      */
     Texture2D readTexture(JsonObject textureInfo, ColorSpace colorSpace) throws IOException {
         Texture2D texture = readTexture(textureInfo);
@@ -1155,19 +1171,26 @@ public class GltfLoader implements AssetLoader {
         }
         Image image = texture.getImage();
         ColorSpace firstColorSpace = imageColorSpaces.putIfAbsent(image, colorSpace);
-        if (firstColorSpace == null) {
-            if (colorSpace == ColorSpace.Linear) {
-                image.setColorSpace(colorSpace);
-            }
+        boolean unsuitableFormat = colorSpace == ColorSpace.sRGB && !GltfUtils.supportsSrgb(image.getFormat());
+        if (firstColorSpace == null && !unsuitableFormat) {
+            image.setColorSpace(colorSpace);
             return texture;
         }
-        if (firstColorSpace == colorSpace) {
+        if (firstColorSpace == colorSpace && !unsuitableFormat) {
             return texture;
         }
         Texture2D copy = convertedTextures.get(texture);
         if (copy == null) {
-            Image imageCopy = convertedImages.computeIfAbsent(image, Image::clone);
-            imageCopy.setColorSpace(colorSpace);
+            Image imageCopy = convertedImages.get(image);
+            if (imageCopy == null) {
+                if (unsuitableFormat) {
+                    imageCopy = GltfUtils.convertSrgbImage(image);
+                } else {
+                    imageCopy = image.clone();
+                    imageCopy.setColorSpace(colorSpace);
+                }
+                convertedImages.put(image, imageCopy);
+            }
             copy = (Texture2D) texture.clone();
             copy.setImage(imageCopy);
             convertedTextures.put(texture, copy);
@@ -1655,6 +1678,7 @@ public class GltfLoader implements AssetLoader {
             if (spatial == null) {
                 spatial = rootNode;
             }
+            alignSkin(skinData, (Node) spatial);
             // if (spatial != skinData.parent) {
             // skinData.rootBoneTransformOffset = spatial.getWorldTransform().invert();
             // if (skinData.parent != null) {
@@ -1664,7 +1688,17 @@ public class GltfLoader implements AssetLoader {
             if (skinData.animComposer != null && skinData.animComposer.getSpatial() == null) {
                 spatial.addControl(skinData.animComposer);
             }
-            spatial.addControl(skinData.skinningControl);
+            if (containsOtherSkin(skinData, (Node) spatial)) {
+                // A SkinningControl applies to all skinned meshes below its spatial, so this one has to be added
+                // to the meshes themselves. They have the same world transform as the spatial.
+                SkinningControl control = skinData.skinningControl;
+                for (Node meshNode : skinData.meshNodes) {
+                    meshNode.getChild(0).addControl(control);
+                    control = new SkinningControl(control.getArmature());
+                }
+            } else {
+                spatial.addControl(skinData.skinningControl);
+            }
             if (skinData.morphControl != null) {
                 spatial.addControl(skinData.morphControl);
             }
@@ -1689,6 +1723,80 @@ public class GltfLoader implements AssetLoader {
                 attachmentNode.attachChild(attachedSpatial);
             }
         }
+    }
+
+    private boolean containsOtherSkin(SkinData skinData, Node spatial) {
+        for (SkinData other : skinnedSpatials.keySet()) {
+            if (other != skinData) {
+                for (Node meshNode : other.meshNodes) {
+                    if (meshNode == spatial || meshNode.hasAncestor(spatial)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * A skinned mesh is placed only by its joints, and not by the node that contains it. In the engine, the
+     * transforms of the joints start at the spatial of the SkinningControl, and the mesh is placed like any other.
+     * This makes up for the transforms of the nodes in between.
+     *
+     * @param skinData the skin
+     * @param spatial the spatial that will get the SkinningControl
+     */
+    private void alignSkin(SkinData skinData, Node spatial) {
+        Transform toSpatial = spatial.getWorldTransform().invert();
+        for (Node meshNode : skinData.meshNodes) {
+            if (meshNode != spatial && meshNode.hasAncestor(spatial) && meshNode.getQuantity() > 0) {
+                Transform offset = spatial.getWorldTransform().clone();
+                offset.combineWithParent(meshNode.getWorldTransform().invert());
+                if (!isIdentity(offset)) {
+                    // The loader puts the geometries of the mesh into a node of their own.
+                    meshNode.getChild(0).setLocalTransform(offset);
+                }
+            }
+        }
+
+        Spatial parent = skinData.parent;
+        if (parent == null || parent == spatial || !parent.hasAncestor(rootNode)) {
+            return;
+        }
+        Transform offset = parent.getWorldTransform().clone();
+        offset.combineWithParent(toSpatial);
+        if (isIdentity(offset)) {
+            return;
+        }
+        // An additional joint that never moves takes the place of the nodes above the skeleton. It is the last
+        // one, so the indices of the other joints stay the same.
+        Armature armature = skinData.skinningControl.getArmature();
+        Joint base = new Joint(parent.getName() != null ? parent.getName() : "SkeletonBase");
+        base.setLocalTransform(offset);
+        base.setInverseModelBindMatrix(new Matrix4f());
+        for (Joint root : armature.getRoots()) {
+            base.addChild(root);
+        }
+        List<Joint> joints = new ArrayList<>(armature.getJointList());
+        joints.add(base);
+        Armature aligned = new Armature(joints.toArray(new Joint[0]));
+        aligned.update();
+        aligned.saveInitialPose();
+        skinData.skinningControl = new SkinningControl(aligned);
+
+        for (AnimClip clip : skinData.animComposer.getAnimClips()) {
+            AnimTrack[] tracks = Arrays.copyOf(clip.getTracks(), clip.getTracks().length + 1);
+            tracks[tracks.length - 1] = new TransformTrack(base, new float[] {0},
+                    new Vector3f[] {base.getLocalTranslation()}, new Quaternion[] {base.getLocalRotation()},
+                    new Vector3f[] {base.getLocalScale()});
+            clip.setTracks(tracks);
+        }
+    }
+
+    private static boolean isIdentity(Transform transform) {
+        return transform.getTranslation().isSimilar(Vector3f.ZERO, 1e-5f)
+                && Math.abs(transform.getRotation().dot(Quaternion.IDENTITY)) > 1 - 1e-7f
+                && transform.getScale().isSimilar(Vector3f.UNIT_XYZ, 1e-5f);
     }
 
     private String readMeshName(int meshIndex) {
@@ -1846,6 +1954,8 @@ public class GltfLoader implements AssetLoader {
         Spatial parent;
         Transform rootBoneTransformOffset;
         Joint[] joints;
+        // The nodes whose meshes use this skin
+        final List<Node> meshNodes = new ArrayList<>();
         boolean used = false;
     }
 

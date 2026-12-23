@@ -57,7 +57,7 @@ import java.io.IOException;
  * and will update the spatial's LOD if the camera has moved by a specified
  * amount.
  */
-public class LodControl extends AbstractControl implements Cloneable, JmeCloneable {
+public class LodControl extends AbstractControl implements ParallelControl, Cloneable, JmeCloneable {
 
     private float trisPerPixel = 1f;
     private float distTolerance = 1f;
@@ -125,6 +125,8 @@ public class LodControl extends AbstractControl implements Cloneable, JmeCloneab
         }
 
         super.setSpatial(spatial);
+        lastDistance = 0f;
+        lastLevel = 0;
         
         if(spatial != null) {
             Geometry geom = (Geometry) spatial;
@@ -150,6 +152,11 @@ public class LodControl extends AbstractControl implements Cloneable, JmeCloneab
     }     
 
     @Override
+    public boolean canUpdateInParallel() {
+        return getClass() == LodControl.class;
+    }
+
+    @Override
     protected void controlUpdate(float tpf) {
     }
 
@@ -158,7 +165,10 @@ public class LodControl extends AbstractControl implements Cloneable, JmeCloneab
         BoundingVolume bv = spatial.getWorldBound();
 
         Camera cam = vp.getCamera();
-        float atanNH = FastMath.atan(cam.getFrustumNear() * cam.getFrustumTop());
+        float near = cam.getFrustumNear();
+        // For a perspective camera, this is half of its vertical field of view.
+        float atanNH = FastMath.atan(cam.isParallelProjection()
+                ? near * cam.getFrustumTop() : cam.getFrustumTop() / near);
         float ratio = (FastMath.PI / (8f * atanNH));
         float newDistance = bv.distanceTo(vp.getCamera().getLocation()) / ratio;
         int level;

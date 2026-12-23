@@ -32,16 +32,23 @@
 package com.jme3.scene.plugins.gltf;
 
 import com.jme3.anim.AnimComposer;
+import com.jme3.anim.Armature;
 import com.jme3.anim.SkinningControl;
 import com.jme3.asset.AssetManager;
 import com.jme3.light.Light;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.Vector3f;
 import com.jme3.scene.Geometry;
+import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
+import com.jme3.scene.VertexBuffer;
 import com.jme3.system.JmeSystem;
+import com.jme3.texture.Image;
 import com.jme3.texture.image.ColorSpace;
+import com.jme3.texture.image.ImageRaster;
+import com.jme3.util.BufferUtils;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -117,6 +124,128 @@ public class GltfSceneTest {
     }
 
     /**
+     * Joints place a skinned mesh relative to the nodes above the skeleton. The node of the mesh has no influence.
+     */
+    @Test
+    public void placesSkinnedMeshByItsJoints() {
+        Spatial scene = load(skinnedScene("{\"rotation\":[0,0.7071068,0,0.7071068],\"children\":[1,2]},"
+                + "{\"translation\":[7,8,9],\"mesh\":0,\"skin\":0},"
+                + "{\"translation\":[1,0,0],\"scale\":[2,2,2],\"children\":[3]},{\"translation\":[0,1,0]}", "[3]"));
+        assertSkinOrigins(scene, new Vector3f(0, 2, -1));
+    }
+
+    /**
+     * Skins whose meshes have the same parent don't influence each other.
+     */
+    @Test
+    public void separatesSkinsWithCommonParent() {
+        Spatial scene = load(skinnedScene("{\"children\":[1,2,3,4,5]},{\"mesh\":0,\"skin\":0},"
+                + "{\"translation\":[7,8,9],\"mesh\":0,\"skin\":1},{\"mesh\":0,\"skin\":0},"
+                + "{\"translation\":[1,0,0]},{\"translation\":[2,0,0]}", "[4]", "[5]"));
+        assertSkinOrigins(scene, new Vector3f(1, 0, 0), new Vector3f(2, 0, 0), new Vector3f(1, 0, 0));
+    }
+
+    private static String skinnedScene(String nodes, String... joints) {
+        StringBuilder skins = new StringBuilder();
+        for (String skinJoints : joints) {
+            skins.append(skins.length() == 0 ? "" : ",").append("{\"joints\":").append(skinJoints).append('}');
+        }
+        return "\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[" + nodes + "],\"skins\":[" + skins + "],"
+                + "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"JOINTS_0\":1,\"WEIGHTS_0\":2}}]}],"
+                + "\"accessors\":[{\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"},"
+                + "{\"componentType\":5121,\"count\":3,\"type\":\"VEC4\"},"
+                + "{\"componentType\":5126,\"count\":3,\"type\":\"VEC4\"}]";
+    }
+
+    /**
+     * Checks where the first joint of its skin moves the origin of each mesh.
+     */
+    private static void assertSkinOrigins(Spatial scene, Vector3f... expected) {
+        List<Vector3f> origins = new ArrayList<>();
+        scene.breadthFirstTraversal(spatial -> {
+            if (spatial instanceof Geometry) {
+                int count = 0;
+                for (Spatial ancestor = spatial; ancestor != null; ancestor = ancestor.getParent()) {
+                    for (int i = 0; i < ancestor.getNumControls(); i++) {
+                        if (ancestor.getControl(i) instanceof SkinningControl) {
+                            Armature armature = ((SkinningControl) ancestor.getControl(i)).getArmature();
+                            armature.update();
+                            Vector3f origin = armature.computeSkinningMatrices()[0].mult(Vector3f.ZERO);
+                            origins.add(spatial.localToWorld(origin, null));
+                            count++;
+                        }
+                    }
+                }
+                Assertions.assertEquals(1, count);
+            }
+        });
+        Assertions.assertEquals(expected.length, origins.size());
+        for (int i = 0; i < expected.length; i++) {
+            Assertions.assertTrue(expected[i].isSimilar(origins.get(i), 1e-4f), origins.toString());
+        }
+    }
+
+    /**
+     * A lit mesh without normals gets flat ones, so each triangle needs its own vertices.
+     */
+    @Test
+    public void createsFlatNormals() {
+        List<Mesh> meshes = new ArrayList<>();
+        load(foldedStrip("{}")).depthFirstTraversal(spatial -> {
+            if (spatial instanceof Geometry) {
+                meshes.add(((Geometry) spatial).getMesh());
+            }
+        });
+        Mesh mesh = meshes.get(0);
+        Assertions.assertEquals(Mesh.Mode.Triangles, mesh.getMode());
+        Assertions.assertEquals(6, mesh.getVertexCount());
+        Assertions.assertEquals(2, mesh.getTriangleCount());
+        Vector3f[] normals = BufferUtils.getVector3Array(mesh.getFloatBuffer(VertexBuffer.Type.Normal));
+        Vector3f[] offsets = BufferUtils.getVector3Array(
+                mesh.getMorphTargets()[0].getBuffer(VertexBuffer.Type.Position));
+        Vector3f folded = new Vector3f(1, 1, 1).normalizeLocal();
+        for (int i = 0; i < 3; i++) {
+            Assertions.assertTrue(normals[i].isSimilar(Vector3f.UNIT_Z, 1e-6f), normals[i].toString());
+            Assertions.assertTrue(normals[i + 3].isSimilar(folded, 1e-6f), normals[i + 3].toString());
+        }
+        // The second triangle has the vertices 2, 1 and 3.
+        Assertions.assertArrayEquals(new Vector3f[]{Vector3f.ZERO, Vector3f.ZERO, Vector3f.UNIT_Z,
+            Vector3f.UNIT_Z, Vector3f.ZERO, new Vector3f(0, 0, 2)}, offsets);
+    }
+
+    /**
+     * Unlit materials don't need normals, so the mesh stays as small as it is.
+     */
+    @Test
+    public void keepsUnlitMeshWithoutNormals() {
+        load(foldedStrip("{\"extensions\":{\"KHR_materials_unlit\":{}}}")).depthFirstTraversal(spatial -> {
+            if (spatial instanceof Geometry) {
+                Mesh mesh = ((Geometry) spatial).getMesh();
+                Assertions.assertEquals(4, mesh.getVertexCount());
+                Assertions.assertNull(mesh.getBuffer(VertexBuffer.Type.Normal));
+            }
+        });
+    }
+
+    /**
+     * Two triangles as an indexed strip, with a morph target.
+     */
+    private static String foldedStrip(String material) {
+        return "\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}],\"materials\":[" + material + "],"
+                + "\"meshes\":[{\"primitives\":[{\"mode\":5,\"attributes\":{\"POSITION\":0},\"indices\":2,"
+                + "\"material\":0,\"targets\":[{\"POSITION\":1}]}]}],"
+                + "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":4,\"type\":\"VEC3\"},"
+                + "{\"bufferView\":1,\"componentType\":5126,\"count\":4,\"type\":\"VEC3\"},"
+                + "{\"bufferView\":2,\"componentType\":5121,\"count\":4,\"type\":\"SCALAR\"}],"
+                + "\"bufferViews\":[{\"buffer\":0,\"byteLength\":48},"
+                + "{\"buffer\":0,\"byteOffset\":48,\"byteLength\":48},"
+                + "{\"buffer\":0,\"byteOffset\":96,\"byteLength\":4}],"
+                + "\"buffers\":[{\"byteLength\":100,\"uri\":\"data:application/octet-stream;base64,"
+                + "AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAACAPwAAgD8AAIC/AAAA"
+                + "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAABAAAECAw==\"}]";
+    }
+
+    /**
      * Colors are in sRGB and other textures are linear, also if they use the same image.
      */
     @Test
@@ -139,6 +268,44 @@ public class GltfSceneTest {
                 Assertions.assertEquals(ColorSpace.Linear, getColorSpace(material, "LightMap"));
             }
         });
+    }
+
+    /**
+     * Gray images and images with 16 bits per channel also contain sRGB colors.
+     */
+    @Test
+    public void readsColorsInUnusualFormats() {
+        Image gray = loadBaseColor("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNo"
+                + "AAAAggCBd81ytgAAAABJRU5ErkJggg==");
+        Assertions.assertEquals(ColorSpace.sRGB, gray.getColorSpace());
+        Assertions.assertEquals(Image.Format.RGB8, gray.getFormat());
+        for (int i = 0; i < 3; i++) {
+            Assertions.assertEquals((byte) 128, gray.getData(0).get(i));
+        }
+
+        Image deep = loadBaseColor("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABEAYAAABPhRjKAAAAC0lEQVR4nGNo"
+                + "gAIAEgkEAbbL+QwAAAAASUVORK5CYII=");
+        Assertions.assertEquals(ColorSpace.Linear, deep.getColorSpace());
+        ColorRGBA color = ImageRaster.create(deep).getPixel(0, 0);
+        Assertions.assertEquals(0.216f, color.r, 0.001f);
+        Assertions.assertEquals(0.216f, color.b, 0.001f);
+        Assertions.assertEquals(0.502f, color.a, 0.001f);
+    }
+
+    private Image loadBaseColor(String png) {
+        Image[] result = new Image[1];
+        load("\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}],"
+                + "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"material\":0}]}],"
+                + "\"images\":[{\"uri\":\"data:image/png;base64," + png + "\"}],\"textures\":[{\"source\":0}],"
+                + "\"materials\":[{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0}}}],"
+                + "\"accessors\":[{\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"}]")
+                .depthFirstTraversal(spatial -> {
+                    if (spatial instanceof Geometry) {
+                        result[0] = ((Geometry) spatial).getMaterial().getTextureParam("BaseColorMap")
+                                .getTextureValue().getImage();
+                    }
+                });
+        return result[0];
     }
 
     private static ColorSpace getColorSpace(Material material, String name) {

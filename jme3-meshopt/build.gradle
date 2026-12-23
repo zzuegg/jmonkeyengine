@@ -1,0 +1,14 @@
+dependencies {
+    api project(':jme3-core')
+
+    implementation libs.lwjgl3.base
+    implementation libs.lwjgl3.meshoptimizer
+
+    ['windows', 'windows-arm64', 'linux', 'linux-arm64', 'macos', 'macos-arm64'].each { platform ->
+        runtimeOnly(variantOf(libs.lwjgl3.base) { classifier("natives-$platform") })
+        runtimeOnly(variantOf(libs.lwjgl3.meshoptimizer) { classifier("natives-$platform") })
+    }
+
+    testImplementation project(':jme3-plugins')
+    testRuntimeOnly project(':jme3-desktop')
+}

@@ -89,7 +89,6 @@ public class DesktopRunner implements AppRunner {
                 logger.warning("Test driver did not exit in " + maxWaitTimeMilliseconds + "ms. Timed out");
             }
             application.stop(true);
-            Thread.sleep(1000); //give time for openGL is fully released before starting a new test (get random JVM crashes without this)
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new RuntimeException(e);
