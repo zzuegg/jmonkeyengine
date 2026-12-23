@@ -154,7 +154,7 @@ public class Fur extends AbstractControl {
     }
 
     /** The same mesh, drawn once per layer. */
-    private static Mesh layered(Mesh skin, int layers) {
+    static Mesh layered(Mesh skin, int layers) {
         Mesh mesh = new Mesh();
         for (VertexBuffer b : skin.getBufferList()) {
             mesh.setBuffer(b);

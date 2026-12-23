@@ -1,0 +1,7 @@
+Material Night : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.045 0.035 0.10 1.0
+        Roughness : 0.5
+        Metallic : 0.0
+    }
+}

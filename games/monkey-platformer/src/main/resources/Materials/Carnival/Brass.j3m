@@ -1,0 +1,7 @@
+Material Brass : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.86 0.52 0.16 1.0
+        Roughness : 0.30
+        Metallic : 1.0
+    }
+}

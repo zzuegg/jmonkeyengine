@@ -52,6 +52,7 @@ application {
 
 test {
     useJUnitPlatform()
+    maxParallelForks = Math.max(1, (int) (Runtime.runtime.availableProcessors() / 2))
 }
 
 // Plays a scripted run without a player and saves pictures, for reviewing how the game looks and moves.
@@ -70,6 +71,15 @@ tasks.register('flyThrough', JavaExec) {
     mainClass = 'org.jmonkeyengine.games.jaime.FlyThrough'
     jvmArgs = ['--enable-native-access=ALL-UNNAMED']
     args = (project.findProperty('fly') ?: '').tokenize()
+}
+
+// Goes to the sights of Shifting Dunes, saves pictures and, with "noise", counts flickering pixels.
+// Example: ../gradlew :monkey-platformer:dunesTour -Ptour="960 540 build/dunes pictures market"
+tasks.register('dunesTour', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'org.jmonkeyengine.games.jaime.worlds.dunes.DunesTour'
+    jvmArgs = ['--enable-native-access=ALL-UNNAMED']
+    args = (project.findProperty('tour') ?: '').tokenize()
 }
 
 // Goes through the menus with the keyboard and saves a picture of each.

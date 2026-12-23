@@ -1,0 +1,7 @@
+Material NightFur : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.030 0.016 0.075 1.0
+        Roughness : 0.7
+        Emissive : 0.05 0.02 0.13 0.5
+    }
+}
