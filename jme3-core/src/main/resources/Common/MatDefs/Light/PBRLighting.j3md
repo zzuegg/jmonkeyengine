@@ -342,6 +342,10 @@ MaterialDef PBR Lighting {
         // The light of the sun that gets through the clouds, see SunLightMap.glsllib
         Texture2D SunLightMap -LINEAR
         Vector4Array SunLightMapData
+
+        // Fog in front of transparent objects, set by the frame graph
+        Texture2D FogGrid
+        Vector4Array FogGridData
     }
 
     Technique {
@@ -430,6 +434,7 @@ MaterialDef PBR Lighting {
             LAMP_SHADOWS : LampShadowMap
             AREA_LIGHTS : AreaLightTable
             SUN_LIGHT_MAP : SunLightMap
+            FOG_GRID : FogGrid
             IGNORE_ALPHA : IgnoreAlpha
             TEXTURE_TRANSFORMS : UseTextureTransforms
         }
@@ -504,6 +509,7 @@ MaterialDef PBR Lighting {
             LAMP_SHADOWS : LampShadowMap
             AREA_LIGHTS : AreaLightTable
             SUN_LIGHT_MAP : SunLightMap
+            FOG_GRID : FogGrid
         }
     }
 

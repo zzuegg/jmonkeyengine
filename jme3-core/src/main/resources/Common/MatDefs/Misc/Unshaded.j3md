@@ -75,6 +75,10 @@ MaterialDef Unshaded {
         
         // 1.0 indicates 100% desaturation
         Float DesaturationValue
+
+        // Fog in front of transparent objects, set by the frame graph
+        Texture2D FogGrid
+        Vector4Array FogGridData
     }
 
     Technique {
@@ -100,6 +104,7 @@ MaterialDef Unshaded {
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers            
             DESATURATION : DesaturationValue
             HSV_OFFSET : HSVOffset
+            FOG_GRID : FogGrid
         }
     }
 
@@ -132,6 +137,7 @@ MaterialDef Unshaded {
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers            
             DESATURATION : DesaturationValue
             HSV_OFFSET : HSVOffset
+            FOG_GRID : FogGrid
         }
     }
 

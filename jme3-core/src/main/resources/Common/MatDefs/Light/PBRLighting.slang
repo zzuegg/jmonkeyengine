@@ -4,6 +4,7 @@ import Common.ShaderLib.Lights;
 import Common.ShaderLib.PbrLighting;
 import Common.ShaderLib.TextureCoord;
 import Common.ShaderLib.Fog;
+import Common.ShaderLib.FogGrid;
 import Common.ShaderLib.GBuffer;
 import Common.MatDefs.Light.PbrMaterial;
 import Common.MatDefs.Light.PbrGBuffer;
@@ -130,6 +131,9 @@ float4 fragmentMain(Varyings input
 #if defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
         , bool isFrontFace : SV_IsFrontFace
 #endif
+#ifdef FOG_GRID
+        , float4 pixel : SV_Position
+#endif
         ) : SV_Target {
     SurfaceInput point = getSurfaceInput(input);
 #if defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
@@ -173,6 +177,9 @@ float4 fragmentMain(Varyings input
     if (behind.isKnown) {
         color = float4(color.rgb + behind.light * alpha, alpha);
     }
+#endif
+#ifdef FOG_GRID
+    color = applyFogGrid(color, pixel.xyz, g_IsFirstLightPass, true);
 #endif
 #ifdef DEBUG_VALUES_MODE
     color = float4(debugColor(surface, alpha, color.rgb),
