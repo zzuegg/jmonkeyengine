@@ -205,7 +205,7 @@ public class DracoMeshCompressionExtensionLoader implements ExtensionLoader {
             ByteBuffer attributeData = readByteDracoAttribute(pointAttribute, count, componentCount);
             short array[] = new short[attributeData.capacity()];
             for (int i = 0; i < array.length; i++) {
-                array[i] = attributeData.get(i);
+                array[i] = (short) (attributeData.get(i) & 0xff);
             }
             SkinBuffers buffs = loader.getSkinBuffers(attributeName);
             buffs.componentSize = 2;
