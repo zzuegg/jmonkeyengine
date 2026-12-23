@@ -586,6 +586,10 @@ public class DracoMeshCompressionExtensionLoader implements ExtensionLoader {
             } else {
                 resultAttributeData = BufferQuantization.dequantizeUnsignedByteBuffer(attributeData);
             }
+        } else {
+            // KHR_mesh_quantization: the engine expects vertex attributes as floats.
+            resultFormat = VertexBuffer.Format.Float;
+            resultAttributeData = GltfUtils.toFloatBuffer(attributeData, originalFormat);
         }
 
         vb.setupData(VertexBuffer.Usage.Dynamic, numComponents, resultFormat, resultAttributeData);
@@ -627,6 +631,10 @@ public class DracoMeshCompressionExtensionLoader implements ExtensionLoader {
             } else {
                 resultAttributeData = BufferQuantization.dequantizeUnsignedShortBuffer(attributeData);
             }
+        } else {
+            // KHR_mesh_quantization: the engine expects vertex attributes as floats.
+            resultFormat = VertexBuffer.Format.Float;
+            resultAttributeData = GltfUtils.toFloatBuffer(attributeData, originalFormat);
         }
 
         vb.setupData(VertexBuffer.Usage.Dynamic, numComponents, resultFormat, resultAttributeData);

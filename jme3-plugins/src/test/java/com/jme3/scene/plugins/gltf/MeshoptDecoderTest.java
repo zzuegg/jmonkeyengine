@@ -106,6 +106,9 @@ public class MeshoptDecoderTest {
 
             ByteBuffer actual = MeshoptDecoder.decode(encoded, elements, stride, mode, "NONE");
             Assertions.assertEquals(-1, expected.mismatch(actual), "record " + count);
+            // An implausible element count must not allocate memory for it.
+            Assertions.assertThrows(AssetLoadException.class,
+                    () -> MeshoptDecoder.decode(encoded, 402653184, 4, mode, "NONE"));
             // Any truncated stream must be reported, never decoded or read out of bounds.
             for (int length = 0; length < encodedLength; length += 1 + encodedLength / 50) {
                 ByteBuffer truncated = GltfUtils.slice(encoded, 0, length);

@@ -74,7 +74,8 @@ public class TextureTransformExtensionLoader implements ExtensionLoader {
         if (!transform.isIdentity()) { // if transform is the identity matrix, there's nothing to do
             VertexBuffer tc = mesh.getBuffer(verType);
             if (tc == null) {
-                throw new IllegalStateException("The mesh has no texture coordinates");
+                logger.log(Level.WARNING, "KHR_texture_transform is ignored, because the mesh has no texture coordinates.");
+                return;
             }
             if (tc.getFormat() != VertexBuffer.Format.Float) {
                 throw new UnsupportedOperationException("Only float texture coord format is supported");

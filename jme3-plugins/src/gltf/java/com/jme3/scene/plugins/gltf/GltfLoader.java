@@ -716,6 +716,7 @@ public class GltfLoader implements AssetLoader {
         if (decoded == null) {
             ByteBuffer data = customContentManager.readCompressedBufferView(bufferView);
             if (data != null) {
+                data = customContentManager.readExtensionAndExtras("bufferView", bufferView, data);
                 decoded = new BufferViewData(data, 0, data.limit(), byteStride);
                 addToCache("decodedBufferViews", index, decoded, jsonCount);
             }

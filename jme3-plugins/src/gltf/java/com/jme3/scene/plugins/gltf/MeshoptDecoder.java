@@ -129,11 +129,17 @@ final class MeshoptDecoder {
         int baseline = data.length - channelCount - stride;
         int channels = data.length - channelCount;
 
+        int maxBlockElements = Math.min((MAX_BLOCK_BYTES / stride) & ~(GROUP_SIZE - 1), MAX_BLOCK_ELEMENTS);
+        // Every block needs at least its control bytes, or in version 0 one header byte per byte of the stride.
+        long minLength = ((long) count + maxBlockElements - 1) / maxBlockElements * (version == 0 ? stride : channelCount);
+        if (tailStart - 1 < minLength) {
+            throw new AssetLoadException("Meshopt data ended prematurely");
+        }
+
         byte[] last = new byte[stride];
         System.arraycopy(data, baseline, last, 0, stride);
 
         byte[] result = new byte[count * stride];
-        int maxBlockElements = Math.min((MAX_BLOCK_BYTES / stride) & ~(GROUP_SIZE - 1), MAX_BLOCK_ELEMENTS);
         // The deltas of the 4 bytes of a channel, each with room for a complete block.
         byte[][] deltas = new byte[4][MAX_BLOCK_ELEMENTS];
 
@@ -416,6 +422,10 @@ final class MeshoptDecoder {
         checkIndexStride(stride);
         if ((data[0] & 0xff) != INDEX_HEADER) {
             throw new AssetLoadException("Invalid header for meshopt indices: " + (data[0] & 0xff));
+        }
+        if (count > data.length - 5) {
+            // Every index takes at least one byte.
+            throw new AssetLoadException("Meshopt data ended prematurely");
         }
         IndexReader reader = new IndexReader(data, 1, data.length - 4);
         byte[] out = new byte[count * stride];
