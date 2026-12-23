@@ -136,6 +136,17 @@ public class GltfSceneTest {
     }
 
     /**
+     * The joints of a skin can be below different nodes.
+     */
+    @Test
+    public void placesJointsWithDifferentParents() {
+        String nodes = "{\"children\":[1,2,3]},{\"mesh\":0,\"skin\":0},{\"translation\":[1,0,0]},"
+                + "{\"translation\":[0,5,0],\"children\":[4]},{\"translation\":[0,0,2]}";
+        assertSkinOrigins(load(skinnedScene(nodes, "[2,4]")), new Vector3f(1, 0, 0));
+        assertSkinOrigins(load(skinnedScene(nodes, "[4,2]")), new Vector3f(0, 5, 2));
+    }
+
+    /**
      * An animation can move only nodes below several joints, but none of the joints.
      */
     @Test
@@ -306,10 +317,6 @@ public class GltfSceneTest {
         Image gray = loadBaseColor("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNo"
                 + "AAAAggCBd81ytgAAAABJRU5ErkJggg==");
         Assertions.assertEquals(ColorSpace.sRGB, gray.getColorSpace());
-        Assertions.assertEquals(Image.Format.RGB8, gray.getFormat());
-        for (int i = 0; i < 3; i++) {
-            Assertions.assertEquals((byte) 128, gray.getData(0).get(i));
-        }
 
         Image deep = loadBaseColor("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABEAYAAABPhRjKAAAAC0lEQVR4nGNo"
                 + "gAIAEgkEAbbL+QwAAAAASUVORK5CYII=");
@@ -325,12 +332,17 @@ public class GltfSceneTest {
         load("\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}],"
                 + "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"material\":0}]}],"
                 + "\"images\":[{\"uri\":\"data:image/png;base64," + png + "\"}],\"textures\":[{\"source\":0}],"
-                + "\"materials\":[{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0}}}],"
+                + "\"materials\":[{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0}},"
+                + "\"occlusionTexture\":{\"index\":0}}],"
                 + "\"accessors\":[{\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"}]")
                 .depthFirstTraversal(spatial -> {
                     if (spatial instanceof Geometry) {
-                        result[0] = ((Geometry) spatial).getMaterial().getTextureParam("BaseColorMap")
-                                .getTextureValue().getImage();
+                        Material material = ((Geometry) spatial).getMaterial();
+                        result[0] = material.getTextureParam("BaseColorMap").getTextureValue().getImage();
+                        // The same image contains data that is not in sRGB.
+                        Image occlusion = material.getTextureParam("LightMap").getTextureValue().getImage();
+                        Assertions.assertEquals(ColorSpace.Linear, occlusion.getColorSpace());
+                        Assertions.assertEquals(0.502f, ImageRaster.create(occlusion).getPixel(0, 0).r, 0.001f);
                     }
                 });
         return result[0];

@@ -62,7 +62,6 @@ import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.HashMap;
@@ -162,6 +161,8 @@ public class GltfLoader implements AssetLoader {
     private boolean useNormalsFlag = false;
 
     Map<SkinData, List<Spatial>> skinnedSpatials = new LinkedHashMap<>();
+    // The nodes above the skeletons
+    private final Map<Joint, Spatial> jointParents = new IdentityHashMap<>();
     private final IntMap<SkinBuffers> skinBuffers = new IntMap<>();
 
     private static SafeArrayList<GltfMaterialFactory> materialFactoryList = new SafeArrayList<>(GltfMaterialFactory.class);
@@ -260,6 +261,7 @@ public class GltfLoader implements AssetLoader {
             convertedTextures.clear();
             skinBuffers.clear();
             skinnedSpatials.clear();
+            jointParents.clear();
             info = null;
             docRoot = null;
             rootNode = null;
@@ -415,11 +417,7 @@ public class GltfLoader implements AssetLoader {
             // parent is the Armature Node, we have to apply its transforms to the root bone's animation data
             JointWrapper bw = (JointWrapper) loaded;
             bw.isRoot = true;
-            SkinData skinData = fetchFromCache("skins", bw.skinIndex, SkinData.class);
-            if (skinData == null) {
-                return;
-            }
-            skinData.parent = parent;
+            jointParents.put(bw.joint, parent);
         }
     }
 
@@ -1045,20 +1043,22 @@ public class GltfLoader implements AssetLoader {
             return texture;
         }
         Image image = texture.getImage();
-        ColorSpace firstColorSpace = imageColorSpaces.putIfAbsent(image, colorSpace);
-        boolean unsuitableFormat = colorSpace == ColorSpace.sRGB && !GltfUtils.supportsSrgb(image.getFormat());
-        if (firstColorSpace == null && !unsuitableFormat) {
-            image.setColorSpace(colorSpace);
-            return texture;
+        boolean convert = colorSpace == ColorSpace.sRGB && !GltfUtils.supportsSrgb(image.getFormat());
+        if (!convert) {
+            ColorSpace firstColorSpace = imageColorSpaces.putIfAbsent(image, colorSpace);
+            if (firstColorSpace == null) {
+                image.setColorSpace(colorSpace);
+            }
+            if (firstColorSpace == null || firstColorSpace == colorSpace) {
+                return texture;
+            }
         }
-        if (firstColorSpace == colorSpace && !unsuitableFormat) {
-            return texture;
-        }
+        // All copies of an image have the same color space, because the original is used for the other one.
         Texture2D copy = convertedTextures.get(texture);
         if (copy == null) {
             Image imageCopy = convertedImages.get(image);
             if (imageCopy == null) {
-                if (unsuitableFormat) {
+                if (convert) {
                     imageCopy = GltfUtils.convertSrgbImage(image);
                 } else {
                     imageCopy = image.clone();
@@ -1068,6 +1068,9 @@ public class GltfLoader implements AssetLoader {
             }
             copy = (Texture2D) texture.clone();
             copy.setImage(imageCopy);
+            // Without a key, the copy is saved with the model. Otherwise the original would be loaded instead.
+            copy.setName(texture.getName());
+            copy.setKey(null);
             convertedTextures.put(texture, copy);
         }
         return copy;
@@ -1647,37 +1650,47 @@ public class GltfLoader implements AssetLoader {
             }
         }
 
-        Spatial parent = skinData.parent;
-        if (parent == null || parent == spatial || !parent.hasAncestor(rootNode)) {
-            return;
-        }
-        Transform offset = parent.getWorldTransform().clone();
-        offset.combineWithParent(toSpatial);
-        if (isIdentity(offset)) {
-            return;
-        }
-        // An additional joint that never moves takes the place of the nodes above the skeleton. It is the last
-        // one, so the indices of the other joints stay the same.
         Armature armature = skinData.skinningControl.getArmature();
-        Joint base = new Joint(parent.getName() != null ? parent.getName() : "SkeletonBase");
-        base.setLocalTransform(offset);
-        base.setInverseModelBindMatrix(new Matrix4f());
+        // Additional joints that never move take the place of the nodes above the skeleton. They are the last ones,
+        // so the indices of the other joints stay the same.
+        Map<Spatial, Joint> bases = new LinkedHashMap<>();
         for (Joint root : armature.getRoots()) {
+            Spatial parent = jointParents.get(root);
+            if (parent == null || parent == spatial || !parent.hasAncestor(rootNode)) {
+                continue;
+            }
+            Joint base = bases.get(parent);
+            if (base == null) {
+                Transform offset = parent.getWorldTransform().clone();
+                offset.combineWithParent(toSpatial);
+                if (isIdentity(offset)) {
+                    continue;
+                }
+                base = new Joint(parent.getName() != null ? parent.getName() : "SkeletonBase");
+                base.setLocalTransform(offset);
+                base.setInverseModelBindMatrix(new Matrix4f());
+                bases.put(parent, base);
+            }
             base.addChild(root);
         }
+        if (bases.isEmpty()) {
+            return;
+        }
         List<Joint> joints = new ArrayList<>(armature.getJointList());
-        joints.add(base);
+        joints.addAll(bases.values());
         Armature aligned = new Armature(joints.toArray(new Joint[0]));
         aligned.update();
         aligned.saveInitialPose();
         skinData.skinningControl = new SkinningControl(aligned);
 
         for (AnimClip clip : skinData.animComposer.getAnimClips()) {
-            AnimTrack[] tracks = Arrays.copyOf(clip.getTracks(), clip.getTracks().length + 1);
-            tracks[tracks.length - 1] = new TransformTrack(base, new float[] {0},
-                    new Vector3f[] {base.getLocalTranslation()}, new Quaternion[] {base.getLocalRotation()},
-                    new Vector3f[] {base.getLocalScale()});
-            clip.setTracks(tracks);
+            List<AnimTrack> tracks = new ArrayList<>(Arrays.asList(clip.getTracks()));
+            for (Joint base : bases.values()) {
+                tracks.add(new TransformTrack(base, new float[] {0},
+                        new Vector3f[] {base.getLocalTranslation()}, new Quaternion[] {base.getLocalRotation()},
+                        new Vector3f[] {base.getLocalScale()}));
+            }
+            clip.setTracks(tracks.toArray(new AnimTrack[0]));
         }
     }
 
@@ -1801,7 +1814,6 @@ public class GltfLoader implements AssetLoader {
         MorphControl morphControl;
         AnimComposer animComposer;
         Spatial spatial;
-        Spatial parent;
         Transform rootBoneTransformOffset;
         Joint[] joints;
         // The nodes whose meshes use this skin
