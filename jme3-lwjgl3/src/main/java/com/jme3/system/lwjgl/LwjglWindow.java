@@ -1248,11 +1248,14 @@ public abstract class LwjglWindow extends LwjglContext implements Runnable {
     protected void deinitInThread() {
         listener.destroy();
         destroyContext();
-        super.internalDestroy();
 
         if ((SDL_WasInit(SDL_WINDOW_SUBSYSTEM_FLAGS) & SDL_WINDOW_SUBSYSTEM_FLAGS) != 0) {
             SDL_QuitSubSystem(SDL_WINDOW_SUBSYSTEM_FLAGS);
         }
+
+        // Wakes up threads that wait for the end of this context and may create the next one,
+        // so nothing may use SDL after this.
+        super.internalDestroy();
 
         LOGGER.fine("Display destroyed.");
     }
