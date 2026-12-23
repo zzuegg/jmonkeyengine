@@ -84,6 +84,7 @@ public final class GameState extends BaseAppState {
     @Override
     protected void onDisable() {
         sounds.stopMusic();
+        sounds.stopLoops();
         app.getInputManager().removeRawInputListener(controls);
         app.getInputManager().setCursorVisible(true);
         hud.getNode().removeFromParent();

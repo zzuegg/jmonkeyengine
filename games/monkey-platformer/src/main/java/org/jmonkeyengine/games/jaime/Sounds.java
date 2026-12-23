@@ -7,7 +7,9 @@ import com.jme3.audio.AudioSource;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Node;
+import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 
 /** Plays sound effects and music. Without an audio device everything is silent but keeps working. */
@@ -33,6 +35,7 @@ public final class Sounds {
     private final Node node = new Node("Sounds");
     private final AssetManager assets;
     private final boolean silent;
+    private final List<AudioNode> loops = new ArrayList<>();
     private AudioNode music;
     private float musicTime;
     private float volume = 1;
@@ -81,6 +84,40 @@ public final class Sounds {
         n.setVolume(id.volume * volume);
         n.setPitch(FastMath.clamp(pitch, .5f, 2));
         n.playInstance();
+    }
+
+    /**
+     * Plays a sound without end, such as falling water. It stops with the level.
+     *
+     * @param at where it comes from, or null if it is everywhere
+     * @param reach how far away it has half its loudness
+     */
+    public void loop(String file, Vector3f at, float loudness, float reach) {
+        if (silent) {
+            return;
+        }
+        AudioNode n = new AudioNode(assets, "Sounds/" + file + ".ogg", DataType.Buffer);
+        n.setPositional(at != null);
+        if (at != null) {
+            n.setLocalTranslation(at);
+            n.setRefDistance(reach);
+            n.setMaxDistance(reach * 12);
+        }
+        n.setReverbEnabled(false);
+        n.setLooping(true);
+        n.setVolume(loudness * volume);
+        node.attachChild(n);
+        node.updateGeometricState();
+        loops.add(n);
+        n.play();
+    }
+
+    public void stopLoops() {
+        for (AudioNode n : loops) {
+            n.stop();
+            n.removeFromParent();
+        }
+        loops.clear();
     }
 
     public void music(String file) {
