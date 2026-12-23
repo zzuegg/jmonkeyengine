@@ -6,6 +6,8 @@ MaterialDef Occlusion Apply {
         Texture2D Occlusion
         // Darken only the part of the color that its alpha says is ambient light
         Boolean AmbientShareInAlpha
+        // The share where the alpha is 1
+        Float UnknownShare : 1.0
         Texture2D Depth
     }
 

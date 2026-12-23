@@ -15,6 +15,7 @@ import monkeykart.race.RaceEvent;
 import monkeykart.track.Track;
 import monkeykart.view.Driver;
 import monkeykart.view.RaceView;
+import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
 
 /** What happens behind the menus: a race of the computer, or a driver to look at. */
 final class Backdrop {
@@ -42,11 +43,15 @@ final class Backdrop {
     private final Vector3f forward = new Vector3f();
     private boolean drawn;
 
-    Backdrop(Application app, Track track) {
+    Backdrop(Application app, Track track, Quality quality) {
         this.app = app;
         this.track = track;
-        scene = new TrackScene(app, track);
+        scene = new TrackScene(app, track, quality);
         scene.show(((SimpleApplication) app).getRootNode());
+    }
+
+    void setQuality(Quality quality) {
+        scene.setQuality(quality);
     }
 
     void dispose() {

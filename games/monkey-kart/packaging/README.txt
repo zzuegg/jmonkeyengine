@@ -18,6 +18,11 @@ Ability, lantern full    F or right shift        X
 Look back                Q or C                  Y
 Pause                    P or Escape             Start
 
+PICTURE
+
+The options have the picture settings Fast, Good and Best. The game starts with Best. If it does not run smoothly,
+choose Good or Fast.
+
 SPEED REPORT
 
 Press F9 while playing. The game measures its speed for ten seconds and adds the result, with the name of the

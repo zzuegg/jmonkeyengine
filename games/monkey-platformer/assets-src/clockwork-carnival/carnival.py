@@ -632,7 +632,7 @@ def fairground(v):
     s.light((0, 5.0, -1.0), 10, 9, 5, 2)
     s.finish(0.8)
     v.marker("checkpoint", clock(6.25, 38), np.pi + 0.3)
-    v.marker("travel", clock(5.7, 38), 0.0, world="MangoCove")
+    v.marker("travel", clock(5.7, 38), 0.0, world="LanternHarbor")
     # the first acrobat stands where nothing depends on it
     v.marker("acrobat", clock(5.6, 14), 0.0, radius=8.0, signal="none")
     # the hand sweeps the face once in 12 seconds
@@ -655,8 +655,8 @@ def fairground(v):
     v.marker("chime", clock(6.5, 40) + [0, 4.6, 0], note=2)
     v.marker("chime", clock(9.75, 41.0) + [0, 8.2, 0], note=4)
     v.marker("scrap", clock(9.75, 41.0) + [0, 0.02, 0], 0.0)
-    v.marker("lantern", clock(6, 66.5) + [1.1, 1.0, 0], id="mangoes", name="A Hundred Mangoes", group="mangoes")
-    v.marker("lantern", clock(6, 24) + [0, 1.0, 0], id="chimes", name="Music in the Air", group="chimes")
+    v.marker("lantern", clock(6, 66.5) + [1.1, 1.0, 0], id="mangoes", name="A Hundred Prizes", group="mangoes")
+    v.marker("lantern", clock(6, 24) + [0, 1.0, 0], id="chimes", name="Five Notes from the Fair", group="chimes")
     # steps lead out of the sea
     for h in (1.4, 4.2, 7.9, 10.2):
         steps = []

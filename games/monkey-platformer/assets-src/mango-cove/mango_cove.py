@@ -614,7 +614,7 @@ def gameplay(level, rng):
                    x=round(move[0], 2), y=round(move[2], 2), z=round(-move[1], 2), period=period)
 
     # Crabs patrol the beaches
-    for x, y, r in ((-12, -44, 3), (7, -44, 3), (-30, -36, 3), (40, -30, 2.5), (-31, -4, 2.5), (-8, 48, 3), (43, 16, 2.5)):
+    for x, y, r in ((-20, -42, 2.5), (10, -44, 2), (-30, -36, 3), (40, -30, 2.5), (-31, -4, 2.5), (-8, 48, 3), (43, 16, 2.5)):
         level.marker("crab", "crab", (x, y, g(x, y)), radius=float(r))
     # Lantern posts light the way
     for x, y in ((-5.4, -31.5), (5.8, -19.6), (22.5, -21.5), (-16.5, -19.0), (-14.7, 6.2), (32.8, 12.5)):

@@ -100,6 +100,9 @@ slider:focus-visible thumb { background: var(--accent); }
 .setting { flex-direction: row; align-items: center; gap: 20px; }
 .setting label { width: 150sp; }
 .setting slider { width: 260px; }
+.setting radio-group.segmented { align-self: center; border-radius: 12px; padding: 4px; gap: 4px;
+    & radio { width: 82sp; font-size: 20px; padding: 6px 0; border-radius: 9px; text-align: center; }
+    & radio:checked { background: var(--accent); color: var(--on-accent); } }
 .controls { gap: 2px; }
 .control { flex-direction: row; gap: 20px; padding: 4px 12px; border-radius: 10px; }
 .control .what { width: 280sp; }

@@ -150,7 +150,8 @@ public class MonkeyKart extends SimpleApplication implements ActionListener {
     }
 
     private String describePicture() {
-        return menus.race() == null ? "menu" : menus.race().trackName();
+        return menus.race() == null ? "menu"
+                : menus.race().trackName() + ", picture quality " + menus.race().quality();
     }
 
     protected final Menus menus() {

@@ -101,6 +101,7 @@ public final class Script {
                 in.moveX = FastMath.clamp(-turn * 2.5f, -1, 1);
                 in.moveY = FastMath.clamp((-.09f - climb) / .9f, -1, 1);
                 in.jump = presses++ % 30 == 29 && body.getGlow() > .15f && body.getVelocity().length() < 11 && climb > -.12f;
+                in.jump |= body.isGrounded() && session.getOffer() != null;      // starts in a glow flower
                 yield body.isGrounded() && presses > 90;
             }
             case "chase" -> {                                    // chase Kind: runs after the nearest one and hits it

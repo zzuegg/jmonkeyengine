@@ -22,6 +22,11 @@ Pause                         Escape                       Start
 
 The options have a page "Easier to see and play".
 
+PICTURE
+
+The options have the picture settings Fast, Good and Best. The game starts with Best. If it does not run smoothly,
+choose Good or Fast.
+
 SPEED REPORT
 
 Press F9 while playing. The game measures its speed for ten seconds and adds the result, with the name of the

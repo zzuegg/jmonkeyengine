@@ -1,0 +1,12 @@
+// The first half of SceneLight.glsllib. Import it before PBRLightingUtils.glsllib, which would otherwise ask for the
+// sun's shadows itself, without telling how much they took away.
+#ifndef __SCENE_SHADOW_GLSLLIB__
+#define __SCENE_SHADOW_GLSLLIB__
+
+#ifdef SUN_SHADOWS
+    #undef SUN_SHADOWS
+    #define SCENE_SHADOWS
+    #import "Common/ShaderLib/SunShadows.glsllib"
+#endif
+
+#endif

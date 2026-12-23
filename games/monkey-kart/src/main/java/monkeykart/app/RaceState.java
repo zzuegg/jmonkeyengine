@@ -16,6 +16,7 @@ import monkeykart.view.ChaseView;
 import monkeykart.view.Driver;
 import monkeykart.view.GhostView;
 import monkeykart.view.RaceView;
+import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
 
 /** Runs and shows one race. */
 public final class RaceState extends BaseAppState {
@@ -74,7 +75,7 @@ public final class RaceState extends BaseAppState {
         }
         player = karts.get(karts.size() - 1);
 
-        scene = new TrackScene(app, track);
+        scene = new TrackScene(app, track, records.quality());
         view = new RaceView(app.getAssetManager(), race, drivers);
         scene.node().attachChild(view.node());
         Camera camera = app.getCamera();
@@ -105,6 +106,16 @@ public final class RaceState extends BaseAppState {
     /** @return the name of the track's file */
     public String trackName() {
         return setup.track;
+    }
+
+    /** @return how much work goes into the picture */
+    public Quality quality() {
+        return records.quality();
+    }
+
+    /** Draws the race with the quality from the options. */
+    void updateQuality() {
+        scene.setQuality(records.quality());
     }
 
     public Race race() {

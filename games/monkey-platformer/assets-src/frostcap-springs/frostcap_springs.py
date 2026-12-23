@@ -324,6 +324,7 @@ def caves(level, rng):
 
 def landing(level, rng):
     level.marker("spawn", 0, level.ground(0, 86) + 0.02, 86, turn=np.pi)
+    level.marker("travel", -5, 1.7, 83.5, turn=1.57, world="LanternHarbor")
     level.on("checkpoint", 5, 66.5)
     level.line((0, 82), (0, 76), 4)
     level.line((8, 84), (14, 80), 4)
@@ -450,8 +451,8 @@ def peak(level, rng):
     for s in np.linspace(0.06, 0.94, 15):
         p = TRACK[int(s * (len(TRACK) - 1))]
         level.on("mango", p[0], p[1], 0.8)
-    level.on("lantern", 9, 48, 1.2, id="mangoes", name="A Hundred Mangoes", group="mangoes")
-    level.on("lantern", -9, 48, 1.2, id="chimes", name="Music in the Air", group="chimes")
+    level.on("lantern", 9, 48, 1.2, id="mangoes", name="A Hundred Frozen Mangoes", group="mangoes")
+    level.on("lantern", -9, 48, 1.2, id="chimes", name="Icicles in Tune", group="chimes")
 
 
 def whole(pos, tri):
