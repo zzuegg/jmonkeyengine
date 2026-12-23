@@ -188,6 +188,17 @@ public class AudioRendererTest {
     }
 
     @Test
+    public void timeOffsetOfAStreamIsAppliedOnce() {
+        AudioNode node = node(stream(level(0.5f, 3f), true));
+        node.setTimeOffset(0.5f);
+        node.play();
+
+        alc.render(0.1f);
+
+        assertEquals(0.6f, node.getPlaybackTime(), 0.03f);
+    }
+
+    @Test
     public void loopingStreamHasNoGaps() throws Exception {
         AudioNode node = node(stream(level(0.5f, 0.33f), true));
         node.setLooping(true);
