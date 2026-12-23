@@ -52,7 +52,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 public class CrowdMaterialsTest {
 
     private static final String[] MATERIALS = {"Common/MatDefs/Light/PBRLighting.j3md",
-        "Common/MatDefs/Light/Lighting.j3md", "Common/MatDefs/Misc/Unshaded.j3md"};
+        "Common/MatDefs/Light/Lighting.j3md", "Common/MatDefs/Misc/Unshaded.j3md",
+        "Common/MatDefs/FrameGraph/ObjectMotion.j3md"};
     private static final String[][] PARAMETERS = {{"JointPalette", "JOINT_PALETTE"},
         {"JointPaletteMap", "JOINT_PALETTE_MAP"}, {"BakedJoints", "BAKED_JOINTS"},
         {"BakedJointsMap", "BAKED_JOINTS_MAP"}};
