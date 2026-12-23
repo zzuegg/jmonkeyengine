@@ -95,12 +95,12 @@ import java.util.function.Predicate;
  * {@link Geometry#setLodLevel(int)} has no effect.
  * <p>
  * This is for materials whose definition has a technique named
- * {@value #TECHNIQUE}, such as PBRLighting. Objects can be animated by
- * {@link com.jme3.anim.SkinningControl} with hardware skinning. Those with
- * morph targets, or that use something else that this doesn't support, are
- * drawn into the same G-buffer as GBufferGeometry does it. Materials with
- * holes, such as leaves, are among them if the renderer doesn't have
- * {@link Caps#BindlessTexture}.
+ * {@value #TECHNIQUE}, such as PBRLighting and Lighting. Objects can be
+ * animated by {@link com.jme3.anim.SkinningControl} with hardware skinning.
+ * Those with morph targets, or that use something else that this doesn't
+ * support, are drawn into the same G-buffer as GBufferGeometry does it.
+ * Materials with holes, such as leaves, are among them if the renderer doesn't
+ * have {@link Caps#BindlessTexture}.
  */
 public class VisibilityBuffer extends RenderTechnique {
 
