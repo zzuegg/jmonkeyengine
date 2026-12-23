@@ -17,5 +17,5 @@ void main(){
     float rim = smoothstep(0.05, 0.85, abs(facing.x) / max(facing.y, 0.001));       // soft sides
     float ends = smoothstep(0.0, 0.06, at.y) * smoothstep(1.0, 0.45, at.y + 0.25 * (a - 0.5));
     vec3 color = mix(m_Foot.rgb, m_Color.rgb, smoothstep(0.0, 0.55, at.y)) * (0.65 + 0.6 * b);
-    gl_FragColor = vec4(color, clamp(body * rim * ends * m_Strength, 0.0, 1.0));
+    gl_FragColor = vec4(color, clamp(body * rim * ends * m_Strength, 0.0, 0.9));
 }

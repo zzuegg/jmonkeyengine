@@ -99,11 +99,22 @@ public class Subtitles extends UiElement implements UiRoot.Updating {
      * @param seconds how long it stays, for example the length of the sound
      */
     public void show(String speaker, String text, float seconds) {
+        show(speaker, new Label(text), seconds);
+    }
+
+    /**
+     * Shows a text with several looks.
+     *
+     * @param speaker who says it, or null
+     * @param text the text, for example a {@link com.jme3.ui.widget.RichText}
+     * @param seconds how long it stays
+     */
+    public void show(String speaker, UiElement text, float seconds) {
         UiElement element = new UiElement("subtitle");
         if (speaker != null) {
             element.add(new Label(speaker).addClass("speaker"));
         }
-        element.add(new Label(text));
+        element.add(text);
         lines.add(new Line(element, seconds));
         add(element);
         setMost(most);

@@ -1,0 +1,10 @@
+Material Cloud : MatDefs/Monastery/Cloud.j3md {
+    MaterialParameters {
+        BaseColor : .92 .90 .92 1.0
+        Lining : 1.0 .80 .58 1.0
+        Softness : 0.42
+    }
+    AdditionalRenderState {
+        Blend Alpha
+    }
+}

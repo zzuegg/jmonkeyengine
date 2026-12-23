@@ -1,0 +1,8 @@
+Material TempleWater : MatDefs/Lagoon.j3md {
+    MaterialParameters {
+        Ripples : Repeat Textures/Water/Ripples.png
+        SkyMap : Textures/Sky/Dusk.hdr
+        ShallowColor : 0.10 0.30 0.20 1.0
+        DeepColor : 0.01 0.07 0.07 1.0
+    }
+}

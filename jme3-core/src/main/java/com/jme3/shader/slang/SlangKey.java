@@ -49,7 +49,8 @@ import java.util.Objects;
  * Requests a compiled Slang program from the asset manager.
  *
  * <p>A stage is named by the path of its .slang file. The file must define one
- * entry point for that stage, or the path must name the function, as in
+ * entry point for that stage or call one of them vertexMain, fragmentMain and so
+ * on, or the path must name the function, as in
  * "Shaders/Water.slang#foamFragment". Ray tracing shaders can have several
  * stages of the same type, whose paths are separated by commas. Their order gives
  * them the numbers that rays use to find them, see {@link ShaderSource#setGroup(int)}.

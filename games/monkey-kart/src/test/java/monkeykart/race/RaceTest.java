@@ -45,7 +45,7 @@ class RaceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"LagoonLoop"})
+    @ValueSource(strings = {"LagoonLoop", "DrumTemple"})
     void computerDriversFinishTheRace(String name) {
         Track track = load(name);
         for (long seed = 1; seed <= 6; seed++) {

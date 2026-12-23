@@ -1,0 +1,6 @@
+Material Ink : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : .012 .012 .022 1.0
+        Roughness : .22
+    }
+}

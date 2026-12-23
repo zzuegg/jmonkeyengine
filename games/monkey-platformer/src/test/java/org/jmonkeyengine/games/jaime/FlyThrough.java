@@ -77,6 +77,21 @@ public final class FlyThrough extends SimpleApplication {
         new Sight("fog", new float[] {-46, 2.4f, -9}, new float[] {-50, 1, -24}),
         new Sight("berth", new float[] {37, 3, 18}, new float[] {42, 1, 34}),
     };
+    private static final Sight[] FROSTCAP = {
+        new Sight("springs", new float[] {-60, 62, 125}, new float[] {0, 8, 5}),
+        new Sight("landing", new float[] {3, 4.4f, 92}, new float[] {-4, 5, 60}),
+        new Sight("meadow", new float[] {4, 9.5f, 70}, new float[] {-2, 5, 40}),
+        new Sight("steam", new float[] {-31, 11.5f, 52}, new float[] {-50, 8, 36}),
+        new Sight("gate", new float[] {20, 8, 48}, new float[] {33, 7, 46}),
+        new Sight("grotto", new float[] {37, 8, 43}, new float[] {56, 8, 47}),
+        new Sight("lake", new float[] {-9, 11, 7}, new float[] {3, 6.5f, -25}),
+        new Sight("court", new float[] {30, 14, 21}, new float[] {40, 11, 12}),
+        new Sight("camp", new float[] {38, 19, 6}, new float[] {52, 15, -6}),
+        new Sight("friend", new float[] {-34, 18, 2}, new float[] {-48, 16, -16}),
+        new Sight("horn", new float[] {-4, 37, -57}, new float[] {5, 34.5f, -66}),
+        new Sight("trays", new float[] {-2, 37, -60}, new float[] {-20, 31, -78}),
+        new Sight("track", new float[] {-68, 20, -2}, new float[] {-72, 12, 28}),
+    };
     private static final Sight[] CITY = {
         new Sight("city", new float[] {-34, 26, -62}, new float[] {0, 6, 0}),
         new Sight("arrival", new float[] {0, 3, -38}, new float[] {0, 3.5f, 0}),
@@ -90,6 +105,32 @@ public final class FlyThrough extends SimpleApplication {
         new Sight("market", new float[] {-6, 15, 11}, new float[] {0, 13, 3}),
         new Sight("crown", new float[] {-9, 28, -10}, new float[] {2, 24, 2}),
         new Sight("moss", new float[] {-3.6f, .35f, -31.6f}, new float[] {-3, .25f, -28}),
+    };
+    private static final Sight[] MONASTERY = {
+        new Sight("islands", new float[] {30, 46, 112}, new float[] {0, 4, 0}),
+        new Sight("arrival", new float[] {1.5f, 3, 102}, new float[] {0, 7, 40}),
+        new Sight("courtyard", new float[] {-7, 11, 19}, new float[] {2, 12, -14}),
+        new Sight("goat", new float[] {-4, 9.6f, 6}, new float[] {0, 9, 0}),
+        new Sight("hall", new float[] {4, 11, -14}, new float[] {-2, 10, -20}),
+        new Sight("pagoda", new float[] {12, 12, 2}, new float[] {27, 22, -21}),
+        new Sight("bamboo", new float[] {-4, 11, -58}, new float[] {-11, 11, -74}),
+        new Sight("ferry", new float[] {63, 6, 60}, new float[] {56, 2, 30}),
+        new Sight("sleeper", new float[] {52, 8, -4}, new float[] {58, -10, -30}),
+        new Sight("storm", new float[] {-36, 12, 6}, new float[] {-62, 10, 2}),
+        new Sight("cloud", new float[] {-36, 5, 62}, new float[] {-70, 8, 62}),
+        new Sight("bridge", new float[] {3, 4, 52}, new float[] {40, 2, 58}),
+        new Sight("sea", new float[] {-30, 6, 80}, new float[] {-90, -14, 130}),
+    };
+    private static final Sight[] STAGE = {
+        new Sight("landing", new float[] {0, 5, 47}, new float[] {0, 4, 0}),
+        new Sight("stage", new float[] {0, 7.5f, 12}, new float[] {0, 5, -10}),
+        new Sight("audience", new float[] {4, 5, 0}, new float[] {-20, 4, -8}),
+        new Sight("organ", new float[] {-5, 5, 0}, new float[] {12, 7, -17}),
+    };
+    private static final Sight[] BEACH = {
+        new Sight("pier", new float[] {-1.5f, 4.5f, 54}, new float[] {-1, 2, 20}),
+        new Sight("arena", new float[] {2, 6, 14}, new float[] {0, 2, -10}),
+        new Sight("castle", new float[] {-6, 5, -14}, new float[] {0, 5, -29}),
     };
     private static final int WARM_UP = 4;
     private static final int FROZEN = 2;
@@ -158,7 +199,17 @@ public final class FlyThrough extends SimpleApplication {
         File out = new File(args.length > 2 ? args[2] : "build/fly-through");
         out.mkdirs();
         List<String> names = Arrays.asList(args).subList(Math.min(args.length, 4), args.length);
-        List<Sight> sights = Arrays.stream(sightsOf(LEVEL)).filter(s -> names.isEmpty() || names.contains(s.name)).toList();
+        Sight[] all = switch (LEVEL) {
+            case "MangoCove" -> COVE;
+            case "LanternHarbor" -> HARBOR;
+            case "FrostcapSprings" -> FROSTCAP;
+            case "CanopyCity" -> CITY;
+            case "CloudMonastery" -> MONASTERY;
+            case "MoonStage" -> STAGE;
+            case "BigPinch" -> BEACH;
+            default -> CARNIVAL;
+        };
+        List<Sight> sights = Arrays.stream(all).filter(s -> names.isEmpty() || names.contains(s.name)).toList();
         FlyThrough app = new FlyThrough(out, Quality.valueOf(args.length > 3 ? args[3] : "HIGH"), sights);
         AppSettings settings = new AppSettings(true);
         settings.setResolution(args.length > 1 ? Integer.parseInt(args[0]) : 640, args.length > 1 ? Integer.parseInt(args[1]) : 360);
@@ -169,15 +220,6 @@ public final class FlyThrough extends SimpleApplication {
         app.setShowSettings(false);
         app.setTimer(app.clock);
         app.start(JmeContext.Type.OffscreenSurface, true);
-    }
-
-    private static Sight[] sightsOf(String level) {
-        return switch (level) {
-            case "MangoCove" -> COVE;
-            case "LanternHarbor" -> HARBOR;
-            case "CanopyCity" -> CITY;
-            default -> CARNIVAL;
-        };
     }
 
     /** The harbor is shown with lanterns in most places and the lighthouse on, because light is what moves there. */

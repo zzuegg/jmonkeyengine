@@ -49,6 +49,10 @@ COLOURS = {
     "FeatherRed": (0.80, 0.04, 0.03, 0.0, 0.6, 0),
     "FeatherBlue": (0.03, 0.20, 0.75, 0.0, 0.6, 0),
     "FeatherYellow": (0.95, 0.65, 0.04, 0.0, 0.6, 0),
+    "TempleStone": (0.52, 0.42, 0.33, 0.0, 0.9, 0),
+    "TemplePaint": (0.55, 0.10, 0.05, 0.0, 0.8, 0),
+    "Fire": (1.0, 0.45, 0.08, 0.0, 1.0, 4.0),
+    "DrumSkin": (0.9, 0.8, 0.6, 0.0, 0.6, 0),
     "Ruin": (0.46, 0.43, 0.35, 0.0, 0.9, 0),
     "SignPaint": (1.0, 0.62, 0.06, 0.0, 0.6, 0.8),
     "MangoSkin": (0.95, 0.42, 0.05, 0.0, 0.4, 0),
@@ -941,7 +945,183 @@ def rhino():
     bake_occlusion([join("Rhino", parts)], .3, .5)
 
 
+# --- Drum Temple --------------------------------------------------------------------------------
+
+
+def lay_stones(obj, size):
+    """Gives the stone faces texture coordinates in metres divided by a size, from the side that they face."""
+    mesh = obj.data
+    layer = mesh.uv_layers.active.data
+    for polygon in mesh.polygons:
+        if not mesh.materials[polygon.material_index].name.startswith("TempleStone"):
+            continue
+        n = polygon.normal
+        for index in polygon.loop_indices:
+            c = mesh.vertices[mesh.loops[index].vertex_index].co
+            if abs(n.z) > .8:
+                uv = (c.x, c.y)
+            elif abs(n.x) > abs(n.y):
+                uv = (c.y, c.z)
+            else:
+                uv = (c.x, c.z)
+            layer[index].uv = (uv[0] / size, uv[1] / size)
+
+
+def floor_drum():
+    """A giant drum set into the road, 9 m wide and 8 m long. The skin is a part of its own."""
+    segments = 48
+    v, uv, f = [], [], []
+    for i, r in enumerate((0, .25, .5, .75, .95, 1.0)):
+        for s in range(segments):
+            a = 2 * math.pi * s / segments
+            v.append((4.1 * r * math.cos(a), 3.6 * r * math.sin(a), .10 - .06 * r * r))
+            uv.append((.5 + .5 * r * math.cos(a), .5 + .5 * r * math.sin(a)))
+            if i:
+                k, n = (i - 1) * segments, (s + 1) % segments
+                f.append((k + s, k + segments + s, k + segments + n, k + n))
+    skin = join("Skin", [mesh_object("skin", v, f, "DrumSkin", uv)])
+    parts = []
+    rim = [(4.12 * math.cos(2 * math.pi * i / 48), 3.62 * math.sin(2 * math.pi * i / 48), .02) for i in range(49)]
+    parts.append(tube(rim, .13, "FeatherRed", 10, caps=False, uv_length=.5))
+    for i in range(24):
+        a = 2 * math.pi * i / 24
+        parts.append(ball(.10, "Gold", (4.30 * math.cos(a), 3.80 * math.sin(a), .03), segments=10, rings=6,
+                          scale=(1, 1, .6)))
+    # The frame between the round drum and the square opening.
+    v, f = [], []
+    for s in range(segments):
+        a = 2 * math.pi * s / segments
+        x, y = math.cos(a), math.sin(a)
+        k = 1 / max(abs(x), abs(y))
+        v += [(4.12 * x, 3.62 * y, .035), (4.49 * x * k, 3.99 * y * k, .035), (4.49 * x * k, 3.99 * y * k, -.6)]
+        a, b = 3 * s, 3 * ((s + 1) % segments)
+        f += [(a, a + 1, b + 1, b), (a + 1, a + 2, b + 2, b + 1)]
+    parts.append(mesh_object("frame", v, f, "TempleStone", [(p[0] * .3, p[1] * .3) for p in v], smooth=False))
+    frame = join("Frame", parts)
+    lay_stones(frame, 5)
+    bake_occlusion([frame, skin], .5, .55)
+
+
+def step_block(width, depth, height, z, taper=.92):
+    """One step of a pyramid with leaning sides and a ledge on top."""
+    w, d = width / 2, depth / 2
+    v = [(-w, -d, z), (w, -d, z), (w, d, z), (-w, d, z)]
+    t = [(x * taper, y * taper, z + height * .82) for x, y, _ in v]
+    f = [(0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
+    uv = [(0, 0), (width / 5, 0), (width / 5 + depth / 5, 0), (2 * width / 5 + depth / 5, 0)]
+    uv += [(u, height / 5) for u, _ in uv]
+    body = mesh_object("step", v + t, f, "TempleStone", uv, smooth=False)
+    top = box((width * taper + .8, depth * taper + .8, height * .18), "TempleStone", (0, 0, z + height * .91),
+              round_edges=.12)
+    return [body, top]
+
+
+def pyramid():
+    """The temple: a stepped pyramid 76 m wide with stairs on two sides and a shrine with a drum on top."""
+    parts, z, width = [], -14, 84
+    for k in range(7):
+        height = 14 if k == 0 else 6.2 - .35 * k
+        parts += step_block(width, width, height, z)
+        z += height
+        width = width * .92 - 6.5
+        if k:
+            # Painted band with round reliefs below each ledge.
+            reach = (width + 6.5) / 2 + .35
+            for s in range(4):
+                for i in range(-3, 4):
+                    a = s * math.pi / 2
+                    along = i * reach / 4
+                    x, y = along * math.cos(a) + reach * math.sin(a), along * math.sin(a) - reach * math.cos(a)
+                    parts.append(place(box((1.7, .5, 1.7), "TemplePaint", (0, 0, 0), round_edges=.1),
+                                       (x, y, z - height * .5), (0, 0, math.degrees(a))))
+    top = z
+    for s in (0, 180):
+        a = math.radians(s)
+        steps = 34
+        for i in range(steps):
+            t = i / (steps - 1)
+            out = 40 - (40 - width / 2 - 3.2) * t
+            high = top * (i + 1) / steps
+            y = -out
+            parts.append(place(box((9, 1.6, top / steps + .8), "TempleStone", (0, 0, 0), round_edges=0),
+                               (-y * math.sin(a), y * math.cos(a), high - .5), (0, 0, s)))
+        for side in (-5.2, 5.2):
+            points = [(side, -41, -1), (side, -width / 2 - 3, top + .4)]
+            rail = tube(points, .8, "TemplePaint", 4)
+            parts.append(place(rail, turn=(0, 0, s)))
+    # The shrine.
+    w = width * .78
+    for x in (-1, 0, 1):
+        for y in (-1, 1):
+            parts.append(box((1.6, 1.6, 6.5), "TempleStone", (x * w * .42, y * w * .42, top + 3.2), round_edges=.15))
+    parts += [place(o, (0, 0, top + 6.4)) for o in step_block(w + 3, w + 3, 3.2, 0, .8)]
+    parts += [place(o, (0, 0, top + 9.6)) for o in step_block(w * .72, w * .72, 2.6, 0, .8)]
+    main = join("Pyramid", parts)
+    lay_stones(main, 7)
+    bake_occlusion([main], 4.0, .35)
+    drum_body = place(lathe([(2.2, -1.5), (2.7, -1.1), (2.9, 0), (2.7, 1.1), (2.2, 1.5)], "TemplePaint", 36))
+    drum_body.data.flip_normals()
+    fires = []
+    for x in (-1, 1):
+        for y in (-1, 1):
+            fires.append(ball(1.0, "Fire", (x * width * .46, y * width * .46, top + 1.6), scale=(1, 1, 1.6),
+                              segments=12, rings=8))
+    join("Fires", fires)
+    drum = join("Drum", [drum_body])
+    drum.rotation_euler = (0, 0, math.pi / 2)
+    drum.location = (0, 0, top + 3.2)
+
+
+def brazier():
+    """A stone post with a bowl of fire, 3.4 m high."""
+    parts = [box((1.0, 1.0, .5), "TempleStone", (0, 0, .1), round_edges=.06),
+             box((.66, .66, 1.7), "TempleStone", (0, 0, 1.1), round_edges=.05),
+             box((.80, .80, .22), "TemplePaint", (0, 0, 1.55), round_edges=.03),
+             box((.92, .92, .2), "TempleStone", (0, 0, 2.0), round_edges=.04)]
+    bowl = place(lathe([(0, 0), (.35, .02), (.62, .25), (.74, .55), (.64, .52), (.3, .35), (0, .32)],
+                       "DarkMetal", 24), (0, 0, 2.1), (0, -90, 0))
+    bowl.data.flip_normals()
+    main = join("Brazier", parts + [bowl])
+    lay_stones(main, 3)
+    bake_occlusion([main], .5, .4)
+    flames = []
+    random.seed(5)
+    for i in range(7):
+        a = i * 2.4
+        r = 0 if i == 0 else .28
+        h = 1.15 if i == 0 else random.uniform(.5, .85)
+        x, y = r * math.cos(a), r * math.sin(a)
+        points = [(x, y, 2.45), (x * .9 + .04, y * .9, 2.45 + h * .35), (x * .4 - .03, y * .4, 2.45 + h * .75),
+                  (x * .2, y * .2, 2.45 + h)]
+        flames.append(tube(curve(points, 4), [.17, .19, .21, .21, .20, .17, .14, .11, .08, .06, .04, .02, .005], "Fire", 8))
+    join("Flames", flames)
+
+
+def wall_block():
+    """A piece of temple wall, 8 m long and 7 m high, with painted steps and a round drum sign."""
+    parts = [box((8.05, 1.6, 9), "TempleStone", (0, 0, 1.5), round_edges=.08),
+             box((8.2, 2.0, .7), "TempleStone", (0, 0, 6.2), round_edges=.1),
+             box((8.1, 1.85, .5), "TemplePaint", (0, 0, 1.0), round_edges=.05)]
+    for x in (-2.7, 0, 2.7):
+        parts.append(box((1.5, 1.7, 1.1), "TempleStone", (x, 0, 7.0), round_edges=.08))
+    for y in (-.84, .84):
+        ring = [(1.25 * math.cos(2 * math.pi * i / 28), y, 3.6 + 1.25 * math.sin(2 * math.pi * i / 28))
+                for i in range(29)]
+        parts.append(tube(ring, .17, "TemplePaint", 8, caps=False))
+        parts.append(ball(.45, "Gold", (0, y, 3.6), scale=(1, .35, 1), segments=16, rings=8))
+        for x in (-2.7, 2.7):
+            for k in range(3):
+                parts.append(box((1.5 - .4 * k, .3, .5), "TempleStone", (x, y, 2.9 + .5 * k), round_edges=.04))
+    main = join("Wall", parts)
+    lay_stones(main, 5)
+    bake_occlusion([main], .9, .35)
+
+
 MODELS = {
+    "Scenery/FloorDrum": floor_drum,
+    "Scenery/Pyramid": pyramid,
+    "Scenery/Brazier": brazier,
+    "Scenery/TempleWall": wall_block,
     "Karts/Kart": kart,
     "Scenery/Palm": palm,
     "Scenery/Bush": bush,

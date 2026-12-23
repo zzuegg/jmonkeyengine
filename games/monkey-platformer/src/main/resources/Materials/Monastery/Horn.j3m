@@ -1,0 +1,7 @@
+Material Horn : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : .70 .44 .16 1.0
+        SecondColor : .28 .13 .05 1.0
+        Roughness : .5
+    }
+}

@@ -163,6 +163,16 @@ public final class Styles {
         ELLIPSIS
     }
 
+    /** A line along the text. */
+    public enum TextDecoration {
+        /** There is no line. */
+        NONE,
+        /** The line is below the letters. */
+        UNDERLINE,
+        /** The line strikes the letters out. */
+        LINE_THROUGH
+    }
+
     /** How an element reacts to the pointer. */
     public enum PointerEvents {
         /** It reacts where it draws something or has listeners. */
@@ -344,6 +354,9 @@ public final class Styles {
     /** How text ends when it does not fit. */
     public static final StyleProperty<TextOverflow> TEXT_OVERFLOW
             = constant("text-overflow", TextOverflow.CLIP, Effect.LAYOUT);
+    /** A line below or through the text. */
+    public static final StyleProperty<TextDecoration> TEXT_DECORATION = StyleProperty.create("text-decoration",
+            TextDecoration.NONE, true, Effect.PAINT, s -> Values.constant(TextDecoration.class, s), null);
     /** The width of the line around letters. */
     public static final StyleProperty<Float> TEXT_OUTLINE_WIDTH = StyleProperty.create("text-outline-width", 0f,
             true, Effect.PAINT, Values::pixels, Styles::mixNumbers);

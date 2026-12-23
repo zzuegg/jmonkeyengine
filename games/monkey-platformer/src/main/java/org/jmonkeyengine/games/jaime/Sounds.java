@@ -22,9 +22,9 @@ public final class Sounds {
         MANGO("mango", .5f), LANTERN("lantern", .9f), CHECKPOINT("checkpoint", .7f), SPIN("spin", .5f), POUND("pound", .5f),
         POUND_HIT("poundhit", 1), HURT("hurt", .7f), SLEEP("sleep", .7f), BONK("bonk", .8f), CRAB("crab", .7f), SPLASH("splash", .8f),
         SKID("skid", .4f), VINE("vine", .6f), MENU("menu", .5f), CHIME("chime", .6f),
-        GEYSER("geyser", .7f), SIZZLE("sizzle", .7f), WIND("wind", .6f),
+        GEYSER("geyser", .7f), SIZZLE("sizzle", .7f), WIND("wind", .6f), SNOW("snow", .5f),
         GONG("gong", 1), RUSH("rush", .9f), SPIT("spit", .7f), JELLY("jelly", .7f),
-        HOOT("hoot", .8f), HOWL("howl", 1), CHEER("cheer", .7f);
+        HOOT("hoot", .8f), HOWL("howl", 1), CHEER("cheer", .7f), GUST("gust", .7f), BLEAT("bleat", .6f);
 
         final String file;
         final float volume;

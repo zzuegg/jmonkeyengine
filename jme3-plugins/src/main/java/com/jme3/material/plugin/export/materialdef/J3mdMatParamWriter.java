@@ -89,6 +89,13 @@ public class J3mdMatParamWriter {
                     Vector4f v4 = (Vector4f) value;
                     return v4.getX() + " " + v4.getY() + " " + v4.getZ() + " " + v4.getW();
                 }
+            case Matrix3:
+                Matrix3f matrix = (Matrix3f) value;
+                StringBuilder entries = new StringBuilder();
+                for (int i = 0; i < 9; i++) {
+                    entries.append(i == 0 ? "" : " ").append(matrix.get(i / 3, i % 3));
+                }
+                return entries.toString();
             default:
                 return value.toString();
 

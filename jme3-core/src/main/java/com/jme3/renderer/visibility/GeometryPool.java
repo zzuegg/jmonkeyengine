@@ -31,6 +31,7 @@
  */
 package com.jme3.renderer.visibility;
 
+import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.VertexBuffer;
@@ -44,6 +45,7 @@ import java.lang.ref.WeakReference;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.TreeMap;
@@ -61,6 +63,12 @@ final class GeometryPool {
     static final int POSITION_SIZE = 3;
     static final int ATTRIBUTE_SIZE = 5;
     private static final int MESHLET_SIZE = MeshletData.MESHLET_STRIDE / 4;
+    /** For each vertex, four bones and four weights, with 16 bits each. */
+    private static final int SKIN_SIZE = 4;
+    /** The word of a meshlet that tells where the list of its bones is. */
+    private static final int MESHLET_BONES = 22;
+    /** In that list, for vertices without a bone. */
+    private static final int NO_BONE = 0xffff;
     private static final int MIN_CAPACITY = 1 << 18;
     /** Meshes that changed this often are left out, because storing them takes long. */
     private static final int MAX_CHANGES = 3;
@@ -75,6 +83,8 @@ final class GeometryPool {
         int size;
         int positions;
         int attributes;
+        /** Where the bones and weights of the vertices are, or 0 without bones. */
+        int skin;
         int meshlets;
         int meshletCount;
         /** The number of triangles in all levels of detail together. */
@@ -218,8 +228,12 @@ final class GeometryPool {
         int vertexCount = mesh.getVertexCount();
         entry.meshletCount = data.getNumMeshlets();
         entry.triangleCount = triangles.remaining() / 4;
+        int[] skin = hasSkin(mesh) ? readSkin(mesh, vertexCount) : null;
+        int[] boneStarts = new int[entry.meshletCount];
+        int[] bones = skin == null ? new int[0] : findBones(data, skin, boneStarts);
         int size = vertexCount * (POSITION_SIZE + ATTRIBUTE_SIZE) + (meshlets.remaining()
-                + vertices.remaining() + triangles.remaining()) / 4;
+                + vertices.remaining() + triangles.remaining()) / 4
+                + (skin == null ? 0 : skin.length) + bones.length;
         int start = allocate(size);
         if (start < 0) {
             return false;
@@ -231,6 +245,8 @@ final class GeometryPool {
         entry.meshlets = entry.attributes + vertexCount * ATTRIBUTE_SIZE;
         int firstVertex = entry.meshlets + entry.meshletCount * MESHLET_SIZE;
         int firstTriangle = firstVertex + vertices.remaining() / 4;
+        int firstBone = firstTriangle + triangles.remaining() / 4;
+        entry.skin = skin == null ? 0 : firstBone + bones.length;
 
         ByteBuffer out = buffer.getData();
         writeVertices(out, entry, mesh, vertexCount);
@@ -238,7 +254,20 @@ final class GeometryPool {
         for (int i = 0; i < entry.meshletCount; i++) {
             for (int word = 0; word < MESHLET_SIZE; word++) {
                 int value = meshlets.getInt();
-                out.putInt(word == 0 ? value + firstVertex : word == 1 ? value + firstTriangle : value);
+                switch (word) {
+                    case 0:
+                        value += firstVertex;
+                        break;
+                    case 1:
+                        value += firstTriangle;
+                        break;
+                    case MESHLET_BONES:
+                        value = firstBone + boneStarts[i];
+                        break;
+                    default:
+                        break;
+                }
+                out.putInt(value);
             }
         }
         while (vertices.hasRemaining()) {
@@ -247,10 +276,89 @@ final class GeometryPool {
         while (triangles.hasRemaining()) {
             out.putInt(triangles.getInt());
         }
+        for (int bone : bones) {
+            out.putInt(bone);
+        }
+        if (skin != null) {
+            for (int value : skin) {
+                out.putInt(value);
+            }
+        }
         out.rewind();
         dirtyStart = Math.min(dirtyStart, entry.start);
         dirtyEnd = Math.max(dirtyEnd, entry.start + entry.size);
         return true;
+    }
+
+    /** Tests whether a mesh has the vertex buffers for hardware skinning. */
+    static boolean hasSkin(Mesh mesh) {
+        return isAvailable(mesh.getBuffer(Type.HWBoneIndex)) && isAvailable(mesh.getBuffer(Type.HWBoneWeight));
+    }
+
+    private static boolean isAvailable(VertexBuffer buffer) {
+        return buffer != null && buffer.getUsage() != VertexBuffer.Usage.CpuOnly && buffer.getData() != null
+                && buffer.getNumComponents() == 4;
+    }
+
+    /** Returns the bones and weights of the vertices, as the shaders read them. */
+    private static int[] readSkin(Mesh mesh, int vertexCount) {
+        VertexBuffer indices = mesh.getBuffer(Type.HWBoneIndex);
+        VertexBuffer weights = mesh.getBuffer(Type.HWBoneWeight);
+        boolean bytes = indices.getFormat() == VertexBuffer.Format.UnsignedByte;
+        int[] result = new int[vertexCount * SKIN_SIZE];
+        for (int i = 0; i < vertexCount; i++) {
+            for (int c = 0; c < 4; c++) {
+                int bone = ((Number) indices.getElementComponent(i, c)).intValue() & (bytes ? 0xff : 0xffff);
+                int weight = Math.round(FastMath.clamp(element(weights, i, c, 0f), 0f, 1f) * 65535f);
+                int shift = (c & 1) * 16;
+                result[i * SKIN_SIZE + c / 2] |= bone << shift;
+                result[i * SKIN_SIZE + 2 + c / 2] |= weight << shift;
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Lists the bones that move each meshlet.
+     *
+     * @param starts receives where the list of each meshlet starts
+     * @return the lists, each with its length first
+     */
+    private static int[] findBones(MeshletData data, int[] skin, int[] starts) {
+        ByteBuffer meshlets = data.getMeshlets();
+        ByteBuffer vertices = data.getVertices();
+        int[] result = new int[starts.length * 8];
+        int end = 0;
+        BitSet bones = new BitSet();
+        for (int i = 0; i < starts.length; i++) {
+            int meshlet = i * MeshletData.MESHLET_STRIDE;
+            int first = meshlets.getInt(meshlet + MeshletData.OFFSET_VERTEX_OFFSET);
+            int count = meshlets.getInt(meshlet + MeshletData.OFFSET_COUNTS) & 0xffff;
+            bones.clear();
+            for (int v = first; v < first + count; v++) {
+                int vertex = vertices.getInt(v * 4) * SKIN_SIZE;
+                if ((skin[vertex + 2] & 0xffff) == 0) {
+                    bones.set(NO_BONE); // shaders ignore the others too then
+                    continue;
+                }
+                for (int c = 0; c < 4; c++) {
+                    int shift = (c & 1) * 16;
+                    if ((skin[vertex + 2 + c / 2] >>> shift & 0xffff) != 0) {
+                        bones.set(skin[vertex + c / 2] >>> shift & 0xffff);
+                    }
+                }
+            }
+            int length = bones.cardinality();
+            if (end + length + 1 > result.length) {
+                result = Arrays.copyOf(result, Math.max(result.length * 2, end + length + 1));
+            }
+            starts[i] = end;
+            result[end++] = length;
+            for (int bone = bones.nextSetBit(0); bone >= 0; bone = bones.nextSetBit(bone + 1)) {
+                result[end++] = bone;
+            }
+        }
+        return Arrays.copyOf(result, end);
     }
 
     /** Tests for vertex colors that don't fit into 8 bits for each component. */
