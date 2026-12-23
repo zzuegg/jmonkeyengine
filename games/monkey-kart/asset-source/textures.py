@@ -1,0 +1,337 @@
+"""Paints the game's textures with numpy. Every texture is made here from scratch and tiles.
+
+Usage: python textures.py <resources directory> <Lilita One font file>
+Needs: pip install numpy scipy pillow bpy==5.3.1 (bpy only for the sky's colours)
+"""
+import math
+import os
+import sys
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+from scipy import ndimage
+
+SIZE = 1024
+rng = np.random.default_rng(7)
+
+
+def spectrum(low, high, slope=1.0, stretch=(1, 1), size=SIZE, seed=None):
+    """Tiling noise with features between size/high and size/low pixels, from 0 to 1."""
+    source = np.random.default_rng(seed) if seed is not None else rng
+    fy = np.fft.fftfreq(size)[:, None] * size * stretch[1]
+    fx = np.fft.rfftfreq(size)[None, :] * size * stretch[0]
+    f = np.sqrt(fx * fx + fy * fy)
+    gain = np.where((f >= low) & (f <= high), 1 / np.maximum(f, 1e-6) ** slope, 0)
+    phase = source.uniform(0, 2 * np.pi, gain.shape)
+    noise = np.fft.irfft2(gain * np.exp(1j * phase), (size, size))
+    noise = noise / noise.std()
+    return np.clip(noise * 0.18 + 0.5, 0, 1)
+
+
+def cells(count, seed, size=SIZE):
+    """Distances to the nearest and second nearest of some points, and the nearest one's number."""
+    source = np.random.default_rng(seed)
+    points = source.uniform(0, size, (count, 2))
+    tiled = np.concatenate([points + (dy * size, dx * size) for dy in (-1, 0, 1) for dx in (-1, 0, 1)])
+    from scipy.spatial import cKDTree
+    grid = np.stack(np.meshgrid(np.arange(size), np.arange(size), indexing="ij"), -1).reshape(-1, 2)
+    d, i = cKDTree(tiled).query(grid, k=2, workers=-1)
+    scale = size / math.sqrt(count)
+    return (d[:, 0].reshape(size, size) / scale, d[:, 1].reshape(size, size) / scale,
+            (i[:, 0] % count).reshape(size, size))
+
+
+def smooth(a, b, x):
+    t = np.clip((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def mix(a, b, t):
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    if t.ndim == 2:
+        t = t[..., None]
+    return a + (b - a) * t
+
+
+def slopes(height, strength):
+    dx = (np.roll(height, -1, 1) - np.roll(height, 1, 1)) * strength
+    dy = (np.roll(height, -1, 0) - np.roll(height, 1, 0)) * strength
+    length = np.sqrt(dx * dx + dy * dy + 1)
+    # Rows run downwards in the image and upwards in the texture.
+    return -dx / length, dy / length, 1 / length
+
+
+def save(path, pixels, **options):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    Image.fromarray((np.clip(pixels, 0, 1) * 255 + .5).astype(np.uint8)).save(path, **options)
+    print(path, os.path.getsize(path) // 1024, "KB")
+
+
+def ground(out, name, colour, height, roughness, strength):
+    """A colour image and a detail image: normal x and y, roughness, height."""
+    occlusion = np.clip(1 - (ndimage.gaussian_filter(height, 6, mode="wrap") - height) * 1.6, .55, 1)
+    save(f"{out}/Textures/Ground/{name}.jpg", colour * occlusion[..., None], quality=92)
+    nx, ny, _ = slopes(height, strength)
+    save(f"{out}/Textures/Ground/{name}Detail.png",
+         np.dstack([nx * .5 + .5, ny * .5 + .5, roughness, height]))
+
+
+def surface(out, name, colour, height, strength, quality=92):
+    save(f"{out}/Textures/Props/{name}.jpg", colour, quality=quality)
+    nx, ny, nz = slopes(height, strength)
+    save(f"{out}/Textures/Props/{name}Normal.jpg", np.dstack([nx * .5 + .5, ny * .5 + .5, nz * .5 + .5]),
+         quality=94)
+
+
+def grounds(out):
+    # Asphalt: small stones in dark binder, worn patches.
+    near, second, which = cells(26000, 1)
+    stone = smooth(.62, .30, near)
+    tone = np.random.default_rng(2).uniform(.55, 1.15, 26000)[which]
+    patches = spectrum(2, 10, 1.2)
+    fine = spectrum(80, 500, .3)
+    colour = mix((.115, .115, .125), (.30, .29, .29), stone * tone * (.45 + .4 * patches))
+    colour *= (.80 + .4 * patches)[..., None]
+    height = np.clip(stone * .55 * tone + fine * .25 + patches * .1, 0, 1)
+    ground(out, "Asphalt", colour, height, .92 - .22 * patches * stone, 2.0)
+
+    # Sand: ripples bent by noise, and grains.
+    bend = spectrum(2, 7, 1.5)
+    rows = np.arange(SIZE)[:, None] / SIZE
+    ripple = .5 + .5 * np.sin(2 * np.pi * (rows * 16 + (bend - .5) * 6))
+    ripple = ripple ** 1.5 * smooth(.30, .65, spectrum(2, 6, 1.0))
+    grain = spectrum(150, 512, 0)
+    lumps = spectrum(6, 40, 1.2)
+    colour = mix((.74, .60, .40), (.93, .82, .60), np.clip(.25 + .35 * ripple + .5 * (lumps - .3), 0, 1))
+    colour *= (.90 + .2 * grain)[..., None]
+    height = np.clip(.45 * ripple + .4 * lumps + .15 * grain, 0, 1)
+    ground(out, "Sand", colour, height, .93 - .08 * grain, 3.2)
+
+    # Grass: thousands of short strokes, from dark to light.
+    image = Image.new("RGB", (SIZE, SIZE), (24, 40, 12))
+    depth = Image.new("L", (SIZE, SIZE), 0)
+    draw, draw_depth = ImageDraw.Draw(image), ImageDraw.Draw(depth)
+    source = np.random.default_rng(3)
+    clumps = spectrum(3, 14, 1.1, seed=4)
+    dry = spectrum(2, 8, 1.1, seed=5)
+    count = 52000
+    for i in range(count):
+        t = i / count
+        x, y = source.uniform(0, SIZE, 2)
+        a = source.normal(-math.pi / 2, .75)
+        length = source.uniform(14, 34)
+        k = clumps[int(y), int(x)]
+        light = (.35 + .75 * t) * (.65 + .7 * k) * source.uniform(.8, 1.2)
+        d = np.clip((dry[int(y), int(x)] - .45) * 2.2, 0, 1) * source.uniform(.4, 1)
+        c = (np.array([58, 104, 26]) * (1 - d) + np.array([132, 134, 50]) * d) * light
+        c = tuple(int(v) for v in np.clip(c, 0, 255))
+        ex, ey = x + math.cos(a) * length, y + math.sin(a) * length
+        z = int(255 * min(1, t * .75 + .25 * k))
+        for ox in (-SIZE, 0, SIZE):
+            for oy in (-SIZE, 0, SIZE):
+                if -40 < x + ox < SIZE + 40 and -40 < y + oy < SIZE + 40:
+                    line = (x + ox, y + oy, ex + ox, ey + oy)
+                    draw.line(line, fill=c, width=3)
+                    draw_depth.line(line, fill=z, width=3)
+    height = ndimage.gaussian_filter(np.asarray(depth) / 255, .8, mode="wrap")
+    ground(out, "Grass", np.asarray(image) / 255, height, np.full((SIZE, SIZE), .82), 1.6)
+
+    # Rock: broken slabs with cracks and layers.
+    near, second, which = cells(70, 6)
+    edge = second - near
+    tilt = np.random.default_rng(8).uniform(.45, 1, 70)[which]
+    rough = spectrum(4, 300, 1.15)
+    layers = spectrum(2, 60, 1.0, stretch=(6, 1))
+    height = np.clip(tilt * .35 + rough * .45 + layers * .25 - .35 * smooth(.10, 0, edge), 0, 1)
+    colour = mix((.20, .185, .165), (.52, .475, .41), np.clip(height * 1.1 + (rough - .5) * .5, 0, 1))
+    moss = smooth(.55, .75, spectrum(3, 30, 1.0)) * smooth(.35, .6, height)
+    colour = mix(colour, (.20, .26, .09), moss * .55)
+    ground(out, "Rock", colour, height, .88 - .1 * rough, 5.0)
+
+
+def props(out):
+    rows = np.arange(SIZE)[:, None] / SIZE * np.ones((1, SIZE))
+    columns = rows.T
+    # Palm bark: rings with fibres.
+    wave = (rows * 14 + (spectrum(2, 6, 1.3) - .5) * .55) % 1
+    ring = smooth(0, .75, wave) * smooth(1, .9, wave)
+    fibre = spectrum(10, 300, .7, stretch=(1, 7))
+    height = np.clip(.6 * ring + .4 * fibre, 0, 1)
+    surface(out, "Bark", mix((.17, .12, .08), (.56, .46, .34), np.clip(height * .9 + .1 * fibre, 0, 1)),
+            height, 5)
+    # Planks.
+    plank = np.floor(columns * 6)
+    within = columns * 6 - plank
+    gap = smooth(.0, .035, within) * smooth(1, .965, within)
+    shift = np.random.default_rng(9).uniform(0, 1, 6)[plank.astype(int)]
+    grain = spectrum(3, 260, .85, stretch=(9, 1))
+    tone = np.clip(.25 + grain * .75 + (shift - .5) * .35, 0, 1)
+    surface(out, "Wood", mix((.20, .11, .05), (.66, .43, .22), tone) * (.25 + .75 * gap)[..., None],
+            np.clip(gap * .6 + grain * .4, 0, 1), 3.5)
+    # Bamboo with joints.
+    joint = np.abs(((rows * 2) % 1) - .5)
+    groove = smooth(.0, .012, joint)
+    swell = np.exp(-((joint - .02) / .012) ** 2)
+    streak = spectrum(6, 200, .8, stretch=(1, 14))
+    colour = mix((.50, .40, .13), (.84, .72, .36), np.clip(streak * .9 + .1, 0, 1))
+    colour = mix(colour, (.33, .42, .12), smooth(.55, .8, spectrum(2, 5, 1.0)) * .5)
+    surface(out, "Bamboo", colour * (.35 + .65 * groove)[..., None],
+            np.clip(.45 * groove + .4 * swell + .12 * streak, 0, 1), 4)
+    # Kerb stripes along the road, a bit worn.
+    stripe = smooth(.49, .51, (rows * 2) % 1) * smooth(1, .98, (rows * 2) % 1)
+    worn = smooth(.62, .8, spectrum(4, 120, .8))
+    colour = mix(mix((.93, .69, .08), (.10, .36, .13), stripe), (.42, .40, .36), worn * .7)
+    surface(out, "Kerb", colour, 1 - worn * .5, 2.5)
+    # Ripples for the water.
+    waves = sum(spectrum(lo, hi, s, seed=20 + i) * w for i, (lo, hi, s, w) in
+                enumerate([(3, 12, 1.6, .5), (10, 60, 1.6, .5)]))
+    nx, ny, nz = slopes(ndimage.gaussian_filter(waves, 1.5, mode="wrap"), 14)
+    save(f"{out}/Textures/Water/Ripples.png", np.dstack([nx * .5 + .5, ny * .5 + .5, nz * .5 + .5]))
+    # Clouds: large shapes, detail and foam bubbles.
+    near, _, _ = cells(900, 30)
+    save(f"{out}/Textures/Sky/CloudNoise.png",
+         np.dstack([spectrum(2, 40, 1.75, seed=31), spectrum(12, 300, 1.2, seed=32),
+                    np.clip(1 - near, 0, 1)]))
+
+
+def banner(out, font_file):
+    w, h = 2048, 192
+    image = Image.new("RGB", (w, h), (214, 62, 20))
+    draw = ImageDraw.Draw(image)
+    for i in range(-4, 40):
+        draw.polygon([(i * 110, 0), (i * 110 + 55, 0), (i * 110 - 5, h), (i * 110 - 60, h)],
+                     fill=(196, 48, 14))
+    for x in range(0, w, 48):
+        for k in range(2):
+            for y in (0, h - 24):
+                draw.rectangle((x + ((k + (y > 0)) % 2) * 24, y + k * 12,
+                                x + ((k + (y > 0)) % 2) * 24 + 23, y + k * 12 + 11), fill=(20, 20, 22))
+                draw.rectangle((x + ((k + 1 + (y > 0)) % 2) * 24, y + k * 12,
+                                x + ((k + 1 + (y > 0)) % 2) * 24 + 23, y + k * 12 + 11),
+                               fill=(240, 236, 226))
+    font = ImageFont.truetype(font_file, 132)
+    for text, x in (("CANOPY KART", w // 2),):
+        draw.text((x, h // 2 + 2), text, font=font, anchor="mm", fill=(255, 226, 92),
+                  stroke_width=9, stroke_fill=(74, 24, 8))
+    # Bananas on both sides.
+    for x, flip in ((330, 1), (w - 330, -1)):
+        points = []
+        for t in np.linspace(0, 1, 30):
+            a = math.pi * (.12 + .76 * t)
+            points.append((x + flip * math.cos(a) * 92, 42 + math.sin(a) * 88))
+        for t in np.linspace(1, 0, 30):
+            a = math.pi * (.12 + .76 * t)
+            points.append((x + flip * math.cos(a) * 80, 30 + math.sin(a) * 58))
+        draw.polygon(points, fill=(255, 212, 48), outline=(74, 24, 8), width=5)
+    path = f"{out}/Textures/Props/Banner.jpg"
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    image.save(path, quality=93)
+
+
+def write_hdr(path, pixels):
+    """Writes a Radiance file without compression."""
+    brightest = np.maximum(pixels.max(-1), 1e-9)
+    mantissa, exponent = np.frexp(brightest)
+    scaled = pixels * (mantissa * 256 / brightest)[..., None]
+    data = np.dstack([np.clip(scaled, 0, 255), exponent + 128]).astype(np.uint8)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y %d +X %d\n" % pixels.shape[:2])
+        f.write(data.tobytes())
+    print(path, os.path.getsize(path) // 1024, "KB")
+
+
+def sky(out, name, sun_direction, air=1.0, haze=1.0, tint=(1, 1, 1)):
+    """Renders a clear sky with Blender, turned so that its sun matches the engine's light."""
+    import bpy
+    x, y, z = -np.array(sun_direction, float) / np.linalg.norm(sun_direction)
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    scene.cycles.samples = 4
+    scene.render.resolution_x, scene.render.resolution_y = 512, 256
+    world = bpy.data.worlds.new("Sky")
+    scene.world = world
+    world.use_nodes = True
+    node = world.node_tree.nodes.new("ShaderNodeTexSky")
+    node.sun_disc = False
+    node.sun_elevation = math.asin(y)
+    node.sun_rotation = 0
+    node.air_density = air
+    node.aerosol_density = haze
+    world.node_tree.links.new(node.outputs[0], world.node_tree.nodes["Background"].inputs[0])
+    camera = bpy.data.cameras.new("Camera")
+    camera.type = "PANO"
+    camera.panorama_type = "EQUIRECTANGULAR"
+    holder = bpy.data.objects.new("Camera", camera)
+    holder.rotation_euler = (math.pi / 2, 0, 0)
+    scene.collection.objects.link(holder)
+    scene.camera = holder
+    scene.render.image_settings.file_format = "OPEN_EXR"
+    scene.view_settings.view_transform = "Raw"
+    scene.render.filepath = "/tmp/sky.exr"
+    bpy.ops.render.render(write_still=True)
+    loaded = bpy.data.images.load("/tmp/sky.exr")
+    pixels = np.array(loaded.pixels[:], dtype=np.float32).reshape(256, 512, -1)[::-1, :, :3].copy()
+    # The brightest column is the sun's. The engine looks up u = (atan2(z, x) + pi) / 2 pi.
+    column = ndimage.gaussian_filter1d(pixels[:120].sum((0, 2)), 9, mode="wrap").argmax()
+    wanted = int((math.atan2(z, x) + math.pi) / (2 * math.pi) * 512)
+    pixels = np.roll(pixels, wanted - column, 1)
+    pixels = ndimage.gaussian_filter(pixels, (1.5, 3, 0), mode=("nearest", "wrap", "nearest"))
+    pixels[129:] = pixels[127]
+    # Scale so that the upper sky has a brightness of about 0.75.
+    pixels *= .75 / pixels[:110].mean() * np.array(tint)
+    write_hdr(f"{out}/Textures/Sky/{name}.hdr", pixels)
+    print(name, "horizon", pixels[126].mean(0), "zenith", pixels[2].mean(0))
+
+
+def font(out, font_file, name, size, stroke, fill, outline, characters):
+    """An AngelCode font of outlined letters."""
+    face = ImageFont.truetype(font_file, size)
+    ascent, descent = face.getmetrics()
+    line = ascent + descent + 2 * stroke
+    sheet = Image.new("RGBA", (1024, 1024))
+    draw = ImageDraw.Draw(sheet)
+    x = y = 2
+    rows = []
+    for c in characters:
+        advance = face.getlength(c)
+        w = int(math.ceil(advance)) + 2 * stroke + 2
+        if x + w > 1022:
+            x, y = 2, y + line + 3
+        if c != " ":
+            draw.text((x + stroke, y + stroke), c, font=face, fill=fill, stroke_width=stroke,
+                      stroke_fill=outline)
+        rows.append(f"char id={ord(c)} x={x} y={y} width={w} height={line} xoffset={-stroke} yoffset=0 "
+                    f"xadvance={round(advance)} page=0 chnl=0")
+        x += w + 3
+    bottom = y + line + 2
+    height = 2 ** math.ceil(math.log2(bottom))
+    # Clear pixels take the colour of the outline, so that filtering leaves no fringe.
+    pixels = np.asarray(sheet)[:height].copy()
+    pixels[pixels[..., 3] == 0, :3] = outline[:3]
+    os.makedirs(f"{out}/Interface/Fonts", exist_ok=True)
+    Image.fromarray(pixels).save(f"{out}/Interface/Fonts/{name}.png")
+    with open(f"{out}/Interface/Fonts/{name}.fnt", "w") as f:
+        f.write(f'info face="{name}" size={size} bold=0 italic=0 charset="" unicode=1 stretchH=100 '
+                f'smooth=1 aa=1 padding=0,0,0,0 spacing=1,1\n'
+                f"common lineHeight={line} base={ascent + stroke} scaleW=1024 scaleH={height} pages=1 "
+                f"packed=0\npage id=0 file=\"{name}.png\"\nchars count={len(rows)}\n")
+        f.write("\n".join(rows) + "\n")
+
+
+if __name__ == "__main__":
+    out, font_file = sys.argv[1:3]
+    only = sys.argv[3:]
+    if not only or "ground" in only:
+        grounds(out)
+    if not only or "props" in only:
+        props(out)
+    if not only or "font" in only:
+        banner(out, font_file)
+        text = "".join(chr(c) for c in range(32, 127)) + "×°–’“”•ÄÖÜäöüßéèàçñ"
+        font(out, font_file, "Lilita48", 48, 4, (255, 255, 255, 255), (38, 20, 10, 255), text)
+        font(out, font_file, "Lilita120", 120, 8, (255, 255, 255, 255), (38, 20, 10, 255),
+             "0123456789stndrhGO!: ")
+    if not only or "sky" in only:
+        sky(out, "Lagoon", (-.5, -.75, -.4))

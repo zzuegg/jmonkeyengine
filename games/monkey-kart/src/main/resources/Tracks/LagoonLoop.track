@@ -1,0 +1,55 @@
+{
+  "name": "Lagoon Loop",
+  "laps": 3,
+  "rescueHeight": -4.2,
+  "theme": {
+    "roadMaterial": "Materials/Road.j3m",
+    "shoulderMaterial": "Materials/Sand.j3m",
+    "terrainMaterial": "Materials/JungleTerrain.j3m",
+    "barrierMaterial": "Materials/Barrier.j3m",
+    "music": "Sounds/Music/LagoonLoop.ogg"
+  },
+  "road": [
+    {"x": 0,    "y": 0,    "z": -40,  "width": 17, "shoulder": 5},
+    {"x": 0,    "y": 0,    "z": 30,   "width": 17, "shoulder": 5},
+    {"x": 4,    "y": 0.5,  "z": 100,  "width": 16, "shoulder": 5},
+    {"x": 38,   "y": 3,    "z": 158,  "width": 16, "shoulder": 6, "bank": 9},
+    {"x": 100,  "y": 6,    "z": 172,  "width": 15, "shoulder": 5, "bank": 7},
+    {"x": 146,  "y": 8,    "z": 134,  "width": 15, "shoulder": 5, "bank": 6},
+    {"x": 158,  "y": 9,    "z": 78,   "width": 15, "shoulder": 5, "bank": -3},
+    {"x": 196,  "y": 10,   "z": 36,   "width": 15, "shoulder": 5, "bank": -4},
+    {"x": 252,  "y": 10,   "z": 18,   "width": 16, "shoulder": 5, "bank": 5},
+    {"x": 286,  "y": 9,    "z": -28,  "width": 16, "shoulder": 5, "bank": 8},
+    {"x": 280,  "y": 7.5,  "z": -90,  "width": 16, "shoulder": 4},
+    {"x": 262,  "y": 5,    "z": -150, "width": 16, "shoulder": 4, "bank": 4},
+    {"x": 216,  "y": 2.5,  "z": -190, "width": 16, "shoulder": 6, "bank": 9},
+    {"x": 158,  "y": 1.2,  "z": -176, "width": 15, "shoulder": 6, "bank": 5},
+    {"x": 118,  "y": 1,    "z": -130, "width": 15, "shoulder": 5, "bank": -5},
+    {"x": 66,   "y": 0.6,  "z": -126, "width": 15, "shoulder": 6, "bank": 0},
+    {"x": 16,   "y": 0,    "z": -106, "width": 16, "shoulder": 6, "bank": -4}
+  ],
+  "boostPads": [
+    {"at": 0.135, "side": 0.0, "width": 4.5, "length": 7},
+    {"at": 0.500, "side": 0.0, "width": 6, "length": 7},
+    {"at": 0.865, "side": 0.5, "width": 4, "length": 7}
+  ],
+  "ramps": [
+    {"at": 0.515, "side": 0, "width": 14, "length": 12, "height": 1.8}
+  ],
+  "gaps": [
+    {"from": 0.5265, "to": 0.5405}
+  ],
+  "openEdges": [
+    {"from": 0.523, "to": 0.546}
+  ],
+  "itemBoxes": [
+    {"at": 0.11, "count": 5},
+    {"at": 0.40, "count": 5},
+    {"at": 0.74, "count": 5}
+  ],
+  "scenery": [
+    {"model": "Models/Scenery/Palm.j3o", "count": 170, "minDistance": 3.5, "maxDistance": 50, "minScale": 0.8, "maxScale": 1.35, "seed": 3},
+    {"model": "Models/Scenery/Bush.j3o", "count": 260, "minDistance": 1.6, "maxDistance": 34, "minScale": 0.7, "maxScale": 1.5, "seed": 5},
+    {"model": "Models/Scenery/Rock.j3o", "count": 70, "minDistance": 2.5, "maxDistance": 45, "minScale": 0.5, "maxScale": 1.8, "seed": 7}
+  ]
+}
