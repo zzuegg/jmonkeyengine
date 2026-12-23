@@ -4,7 +4,11 @@ MaterialDef Occlusion Depth {
         Int BoundDrawBuffer
         Texture2D Texture
         Boolean FromDepth
+        Boolean HalfPrecision
         Matrix4 ClipToView
+        // Only for a parallel projection
+        Float DepthRange
+        Float DepthError
         Vector4 ViewScaleOffset
         Vector2 TexelOffset
         Float Radius
@@ -22,6 +26,7 @@ MaterialDef Occlusion Depth {
         Defines {
             BOUND_DRAW_BUFFER : BoundDrawBuffer
             FROM_DEPTH : FromDepth
+            HALF_PRECISION : HalfPrecision
             ORTHOGRAPHIC : Orthographic
         }
     }

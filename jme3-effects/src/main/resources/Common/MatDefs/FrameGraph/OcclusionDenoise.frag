@@ -3,31 +3,15 @@
 
 // Blurs occlusion along surfaces. Several of these with a growing step make a wide blur.
 
+// Visibility, and for bent normals the mean visible direction.
 uniform sampler2D m_Texture;
-#ifdef BENT_NORMALS
-    uniform sampler2D m_Distance;
-#endif
+uniform sampler2D m_Distance;
 uniform int m_Step;
 
 ivec2 size;
 
-/** Returns visibility and distance, or visibility and direction. */
-vec4 fetch(ivec2 texel, out float distance) {
-    vec4 value = texelFetch(m_Texture, texel, 0);
-    #ifdef BENT_NORMALS
-        distance = texelFetch(m_Distance, texel, 0).r;
-    #else
-        distance = value.g;
-    #endif
-    return value;
-}
-
 float fetchDistance(ivec2 texel) {
-    #ifdef BENT_NORMALS
-        return texelFetch(m_Distance, texel, 0).r;
-    #else
-        return texelFetch(m_Texture, texel, 0).g;
-    #endif
+    return texelFetch(m_Distance, texel, 0).r;
 }
 
 /** Returns a value that changes linearly along a flat surface. */
@@ -57,8 +41,8 @@ float slope(ivec2 texel, ivec2 direction, float center) {
 void main() {
     size = textureSize(m_Texture, 0);
     ivec2 texel = ivec2(gl_FragCoord.xy);
-    float distance;
-    vec4 center = fetch(texel, distance);
+    float distance = fetchDistance(texel);
+    vec4 center = texelFetch(m_Texture, texel, 0);
     if (distance == 0.0) {
         gl_FragColor = center;
         return;
@@ -79,21 +63,17 @@ void main() {
             if (offset == ivec2(0) || any(lessThan(other, ivec2(0))) || any(greaterThanEqual(other, size))) {
                 continue;
             }
-            float otherDistance;
-            vec4 value = fetch(other, otherDistance);
+            float otherDistance = fetchDistance(other);
             if (otherDistance == 0.0) {
                 continue;
             }
             float expected = linear + dot(slopes, vec2(offset));
             float weight = Occlusion_depthWeight(linearize(otherDistance) - expected, tolerance)
                     * float((2 - abs(x)) * (2 - abs(y)));
-            sum += value * weight;
+            sum += texelFetch(m_Texture, other, 0) * weight;
             weights += weight;
         }
     }
     sum /= weights;
-    #ifndef BENT_NORMALS
-        sum.g = distance;
-    #endif
     gl_FragColor = vec4(Occlusion_round(sum.r), sum.gba);
 }

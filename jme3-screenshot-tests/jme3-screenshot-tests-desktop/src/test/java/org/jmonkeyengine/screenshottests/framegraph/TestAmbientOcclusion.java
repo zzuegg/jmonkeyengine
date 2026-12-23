@@ -59,10 +59,12 @@ import com.jme3.renderer.framegraph.technique.GBufferGeometry;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
+import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Cylinder;
 import com.jme3.scene.shape.Sphere;
 import com.jme3.texture.Image.Format;
+import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
@@ -149,14 +151,23 @@ class TestAmbientOcclusion {
     }
 
     private static void orthographic(Camera camera, float halfHeight) {
+        orthographic(camera, halfHeight, 0.1f, 100f);
+    }
+
+    private static void orthographic(Camera camera, float halfHeight, float near, float far) {
         camera.setParallelProjection(true);
         float halfWidth = halfHeight * WIDTH / HEIGHT;
-        camera.setFrustum(0.1f, 100f, -halfWidth, halfWidth, halfHeight, -halfHeight);
+        camera.setFrustum(near, far, -halfWidth, halfWidth, halfHeight, -halfHeight);
     }
 
     private static void look(Camera camera, float x, float y, float z, float tx, float ty, float tz) {
         camera.setLocation(new Vector3f(x, y, z));
         camera.lookAt(new Vector3f(tx, ty, tz), Vector3f.UNIT_Y);
+    }
+
+    /** Moves the camera away from what it looks at, which does not change a parallel projection. */
+    private static void moveBack(Camera camera, float distance) {
+        camera.setLocation(camera.getLocation().subtract(camera.getDirection().mult(distance)));
     }
 
     private static void repeat(List<Consumer<SimpleApplication>> steps, int count) {
@@ -178,7 +189,17 @@ class TestAmbientOcclusion {
                     orthographic(app.getCamera(), 3f);
                     look(app.getCamera(), 3f, 2f, 5f, 0f, 0f, 0f);
                 },
-                app -> useGBuffer(false));
+                app -> useGBuffer(false),
+                // Most of the scene is behind the camera.
+                app -> {
+                    useGBuffer(true);
+                    orthographic(app.getCamera(), 3f, -1000f, 1000f);
+                    look(app.getCamera(), 0f, 0f, 0f, -3f, -2f, -5f);
+                },
+                app -> {
+                    orthographic(app.getCamera(), 3f, 0.1f, 2000f);
+                    moveBack(app.getCamera(), 1500f);
+                });
         List<Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
             start(app, FrameKeys.AMBIENT_OCCLUSION);
             perspective(app.getCamera());
@@ -211,7 +232,8 @@ class TestAmbientOcclusion {
      */
     @Test
     void wallMatchesExactSolution() throws Exception {
-        List<String> names = List.of("perspective", "from depth", "orthographic", "orthographic from depth");
+        List<String> names = List.of("perspective", "from depth", "orthographic", "orthographic from depth",
+                "orthographic, negative near", "orthographic, far camera");
         List<Consumer<SimpleApplication>> views = List.of(
                 app -> useGBuffer(true),
                 app -> useGBuffer(false),
@@ -219,7 +241,16 @@ class TestAmbientOcclusion {
                     useGBuffer(true);
                     orthographic(app.getCamera(), 2.5f);
                 },
-                app -> useGBuffer(false));
+                app -> useGBuffer(false),
+                app -> {
+                    useGBuffer(true);
+                    moveBack(app.getCamera(), -6f);
+                    orthographic(app.getCamera(), 2.5f, -1000f, 1000f);
+                },
+                app -> {
+                    moveBack(app.getCamera(), 1500f);
+                    orthographic(app.getCamera(), 2.5f, 0.1f, 2000f);
+                });
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         for (Consumer<SimpleApplication> view : views) {
             steps.add(view);
@@ -276,7 +307,12 @@ class TestAmbientOcclusion {
     void bentNormalsPointToTheOpenSide() throws Exception {
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         repeat(steps, 32);
-        steps.add(app -> useGBuffer(false));
+        // Derives the normals from the depth, which only exists after forward lighting.
+        steps.add(app -> {
+            useGBuffer(false);
+            graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, null);
+            graph.setTechnique(RenderSlots.REFLECTIONS, occlusion);
+        });
         repeat(steps, 31);
         steps.add(app -> occlusion.setTemporal(false));
         Camera[] camera = new Camera[1];
@@ -429,18 +465,36 @@ class TestAmbientOcclusion {
     }
 
     /** The picture moves by exactly one pixel per frame, so everything else that changes is flicker. */
+    private void pan(String name, float near, float far, float back) throws Exception {
+        Camera[] camera = new Camera[1];
+        Vector3f[] start = new Vector3f[1];
+        Frame[] frames = compareWithReference(name, app -> {
+            camera[0] = app.getCamera();
+            orthographic(camera[0], 2.5f, near, far);
+            moveBack(camera[0], back);
+            start[0] = camera[0].getLocation().clone();
+        }, 40, frame -> camera[0].setLocation(
+                start[0].add(camera[0].getLeft().mult(-5f / HEIGHT * frame))));
+        StringBuilder problems = new StringBuilder();
+        check(problems, name + ", flicker", difference(frames[1], frames[0], 1, 2), 0.002, 0.02);
+        check(problems, name + ", noise", difference(frames[1], frames[2], 0, 0), 0.023, 0.12);
+        assertTrue(problems.length() == 0, problems.toString());
+    }
+
     @Test
     void movingCameraDoesNotFlicker() throws Exception {
-        Camera[] camera = new Camera[1];
-        Frame[] frames = compareWithReference("panning", app -> {
-            camera[0] = app.getCamera();
-            orthographic(camera[0], 2.5f);
-        }, 40, frame -> camera[0].setLocation(
-                new Vector3f(0f, 3f, 6f).addLocal(camera[0].getLeft().mult(-5f / HEIGHT * frame))));
-        StringBuilder problems = new StringBuilder();
-        check(problems, "panning, flicker", difference(frames[1], frames[0], 1, 2), 0.002, 0.02);
-        check(problems, "panning, noise", difference(frames[1], frames[2], 0, 0), 0.023, 0.12);
-        assertTrue(problems.length() == 0, problems.toString());
+        pan("panning", 0.1f, 100f, 0f);
+    }
+
+    /** Common for games with a parallel view. The camera is in the middle of the scene. */
+    @Test
+    void movingCameraWithNegativeNearPlaneDoesNotFlicker() throws Exception {
+        pan("panning-negative-near", -1000f, 1000f, -6f);
+    }
+
+    @Test
+    void movingFarCameraDoesNotFlicker() throws Exception {
+        pan("panning-far", 0.1f, 2000f, 1500f);
     }
 
     @Test
@@ -495,7 +549,98 @@ class TestAmbientOcclusion {
         assertTrue(sum / values.size() < 1.5 && worst < 25f, result);
     }
 
+    /** The history of the bent normals is empty at first, even if the one of the occlusion is not. */
+    @Test
+    void bentNormalsCanBeTurnedOnLater() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        repeat(steps, 30);
+        steps.add(app -> {
+            occlusion.setBentNormals(true);
+            graph.setTechnique(RenderSlots.FINISHING, new Show(FrameKeys.BENT_NORMALS));
+        });
+        // Close to the direction that an empty texture stands for.
+        float angle = 10f * FastMath.DEG_TO_RAD;
+        List<Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            start(app, FrameKeys.AMBIENT_OCCLUSION);
+            perspective(app.getCamera());
+            look(app.getCamera(), 0f, 0f, 5f, 0f, 0f, 0f);
+            add(app, "Wall", new Box(60f, 60f, 0.1f), 0f, 0f, 0f).rotate(0f, angle, 0f);
+        }, steps);
+        Frame last = frames.get(frames.size() - 1);
+        Vector3f normal = unpack(last.get(WIDTH / 2, HEIGHT / 2, 0), last.get(WIDTH / 2, HEIGHT / 2, 1));
+        float degrees = normal.angleBetween(new Vector3f(FastMath.sin(angle), 0f, FastMath.cos(angle)))
+                * FastMath.RAD_TO_DEG;
+        System.out.printf("bent normals turned on: %.2f degrees off%n", degrees);
+        assertTrue(degrees < 0.5f, "bent normal is " + normal + ", " + degrees + " degrees off");
+    }
+
+    /** A mesh without usable normals must not break its surroundings. */
+    @Test
+    void brokenNormalsDoNotSpread() throws Exception {
+        occlusion.setBentNormals(true);
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        repeat(steps, 20);
+        steps.add(app -> graph.setTechnique(RenderSlots.FINISHING, new Show(FrameKeys.BENT_NORMALS)));
+        List<Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            start(app, FrameKeys.AMBIENT_OCCLUSION);
+            createObjects(app);
+            perspective(app.getCamera());
+            look(app.getCamera(), 0f, 3f, 6f, 0f, 0.5f, -1f);
+            Mesh mesh = new Box(0.4f, 0.4f, 0.4f);
+            FloatBuffer normals = (FloatBuffer) mesh.getBuffer(VertexBuffer.Type.Normal).getData();
+            for (int i = 0; i < normals.limit(); i++) {
+                normals.put(i, 0f);
+            }
+            add(app, "Broken", mesh, 1.5f, 0.4f, 1.5f);
+        }, steps);
+        int[] broken = new int[2];
+        for (int i = 0; i < broken.length; i++) {
+            for (float value : frames.get(19 + i).rgba) {
+                broken[i] += Float.isFinite(value) ? 0 : 1;
+            }
+        }
+        String result = String.format("broken values: %d in the occlusion, %d in the bent normals%n", broken[0],
+                broken[1]);
+        System.out.print(result);
+        assertTrue(broken[0] == 0 && broken[1] == 0, result);
+    }
+
     // ----------------------------------------------------------------- lighting
+
+    /** Stands for another way to get the occlusion. */
+    private static class OtherOcclusion extends RenderTechnique {
+        @Override
+        protected void initialize(AssetManager assetManager, RenderManager renderManager) {
+        }
+
+        @Override
+        protected void build(FrameGraphBuilder builder) {
+            FrameTexture white = builder.createTexture("White", TextureDesc.screen(Format.RGBA16F));
+            builder.addPass("White").write(white, ColorRGBA.White).execute(context -> { });
+            builder.publish(FrameKeys.AMBIENT_OCCLUSION, white);
+        }
+    }
+
+    @Test
+    void replacedOcclusionDoesNotDarkenTheImage() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        repeat(steps, 4);
+        steps.add(app -> occlusion.setEnabled(false));
+        repeat(steps, 3);
+        List<Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            start(app, FrameKeys.SCENE_COLOR);
+            useGBuffer(false);
+            graph.setTechnique(RenderSlots.GEOMETRY, new GBufferGeometry());
+            graph.addTechnique(RenderSlots.AMBIENT_OCCLUSION, new OtherOcclusion());
+            app.getRootNode().addLight(new DirectionalLight(new Vector3f(-1f, -2f, -1.5f).normalizeLocal()));
+            createObjects(app);
+            perspective(app.getCamera());
+            look(app.getCamera(), 0f, 3f, 6f, 0f, 0.5f, -1f);
+        }, steps);
+        double[] difference = difference(frames.get(3), frames.get(7), 0, 0);
+        System.out.printf("replaced occlusion: %.4f%n", difference[0]);
+        assertTrue(difference[0] < 1e-4, "the image differs by " + difference[0]);
+    }
 
     /** Deferred lighting only darkens indirect light, and forward lighting the finished image. */
     @Test

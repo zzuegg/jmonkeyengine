@@ -85,12 +85,10 @@ vec2 meanDirection(float h0, float h1, float n) {
 }
 
 /** The mean visible direction is relative to the surface, and gets shorter where less is visible. */
-void write(float visibility, float distance, vec3 direction) {
-    #ifdef BENT_NORMALS
-        gl_FragColor = vec4(Occlusion_round(visibility), direction);
-    #else
-        gl_FragColor = vec4(Occlusion_round(visibility), distance, 0.0, 1.0);
-    #endif
+void write(float visibility, vec3 direction) {
+    vec4 result = vec4(Occlusion_round(visibility), direction);
+    // Would spread to its surroundings and stay in the history.
+    gl_FragColor = any(isnan(result)) ? vec4(1.0, OPEN_DIRECTION) : result;
 }
 
 void main() {
@@ -102,7 +100,7 @@ void main() {
     ivec2 texel = ivec2(gl_FragCoord.xy);
     float distance = texelFetch(m_Distance0, texel, 0).r;
     if (distance == 0.0) {
-        write(1.0, 0.0, OPEN_DIRECTION);
+        write(1.0, OPEN_DIRECTION);
         return;
     }
     vec3 position = fetchPosition(texel, 0);
@@ -121,13 +119,17 @@ void main() {
     // Too small to be measured. Fades out before that.
     float fade = smoothstep(1.5, 4.0, pixels);
     if (fade == 0.0) {
-        write(1.0, distance, OPEN_DIRECTION);
+        write(1.0, OPEN_DIRECTION);
         return;
     }
     // The nearest samples would hit the pixel itself.
     float nearest = 1.3 / pixels;
     // Hides rounding errors of the depth buffer.
-    float bias = distance * 2e-4;
+    #ifdef ORTHOGRAPHIC
+        float bias = 0.08 * m_PixelSize + m_DepthError;
+    #else
+        float bias = distance * 2e-4;
+    #endif
 
     vec2 random = noise(texel);
     float occluded = 0.0;
@@ -185,5 +187,5 @@ void main() {
     }
     float visibility = 1.0 - fade * clamp(occluded / float(SLICES), 0.0, 1.0);
     // Relative to the surface, so that blurring does not mix the directions of its sides at an edge.
-    write(visibility, distance, OPEN_DIRECTION + bent * Occlusion_basis(normal) * fade / float(SLICES));
+    write(visibility, OPEN_DIRECTION + bent * Occlusion_basis(normal) * fade / float(SLICES));
 }

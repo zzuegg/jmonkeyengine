@@ -17,10 +17,14 @@ MaterialDef Occlusion Resolve {
         Texture2D BentNormalHistory
         Texture2D Velocity
         Boolean UseHistory
+        Boolean UseBentHistory
         Float MaxFrames
         Matrix4 ViewToPreviousView
         Vector4 PreviousViewScaleOffset
         Matrix4 ClipToView
+        // Only for a parallel projection
+        Float DepthRange
+        Float DepthError
         Vector4 ViewScaleOffset
         Vector2 TexelOffset
         Float Radius
@@ -40,6 +44,7 @@ MaterialDef Occlusion Resolve {
             BENT_NORMALS : BentNormals
             NORMALS : Normals
             HISTORY : UseHistory
+            BENT_HISTORY : UseBentHistory
             ORTHOGRAPHIC : Orthographic
         }
     }

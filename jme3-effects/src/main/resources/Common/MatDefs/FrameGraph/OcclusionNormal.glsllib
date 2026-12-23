@@ -53,6 +53,10 @@ vec3 Occlusion_normal(ivec2 pixel, vec3 position) {
     #else
         vec3 view = normalize(-position);
     #endif
+    // Also catches NaN, from meshes without normals or with triangles without an area.
+    if (!(dot(normal, normal) > 0.5)) {
+        return view;
+    }
     // Normal maps and smooth normals can point away from the camera.
     return normalize(normal + view * max(0.01 - dot(normal, view), 0.0));
 }

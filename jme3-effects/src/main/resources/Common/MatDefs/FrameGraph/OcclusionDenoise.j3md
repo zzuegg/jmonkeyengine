@@ -3,11 +3,12 @@ MaterialDef Occlusion Denoise {
     MaterialParameters {
         Int BoundDrawBuffer
         Texture2D Texture
-        // Selects visibility with directions, whose distances are in another texture
-        Boolean BentNormals
         Texture2D Distance
         Int Step
         Matrix4 ClipToView
+        // Only for a parallel projection
+        Float DepthRange
+        Float DepthError
         Vector4 ViewScaleOffset
         Vector2 TexelOffset
         Float Radius
@@ -24,7 +25,6 @@ MaterialDef Occlusion Denoise {
 
         Defines {
             BOUND_DRAW_BUFFER : BoundDrawBuffer
-            BENT_NORMALS : BentNormals
             ORTHOGRAPHIC : Orthographic
         }
     }

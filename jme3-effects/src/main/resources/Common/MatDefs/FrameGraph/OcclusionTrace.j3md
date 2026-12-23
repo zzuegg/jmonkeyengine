@@ -15,6 +15,9 @@ MaterialDef Occlusion Trace {
         Int Steps
         Boolean BentNormals
         Matrix4 ClipToView
+        // Only for a parallel projection
+        Float DepthRange
+        Float DepthError
         Vector4 ViewScaleOffset
         Vector2 TexelOffset
         Float Radius
