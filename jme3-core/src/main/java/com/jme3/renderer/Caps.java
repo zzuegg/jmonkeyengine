@@ -573,6 +573,12 @@ public enum Caps {
     RayQuery,
 
     /**
+     * Supports {@link com.jme3.texture.TextureTable} as a material parameter, for shaders
+     * that read any of many textures by number.
+     */
+    BindlessTexture,
+
+    /**
      * Converts sRGB textures to linear colors when a shader reads them, so
      * lighting is computed with linear colors.
      */

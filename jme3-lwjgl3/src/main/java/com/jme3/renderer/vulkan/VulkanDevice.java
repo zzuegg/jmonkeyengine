@@ -53,6 +53,9 @@ import org.lwjgl.vulkan.VkApplicationInfo;
 import org.lwjgl.vulkan.VkDebugUtilsMessengerCallbackDataEXT;
 import org.lwjgl.vulkan.VkDebugUtilsMessengerCallbackEXT;
 import org.lwjgl.vulkan.VkDebugUtilsMessengerCreateInfoEXT;
+import org.lwjgl.vulkan.VkDescriptorSetLayoutBinding;
+import org.lwjgl.vulkan.VkDescriptorSetLayoutBindingFlagsCreateInfo;
+import org.lwjgl.vulkan.VkDescriptorSetLayoutCreateInfo;
 import org.lwjgl.vulkan.VkDevice;
 import org.lwjgl.vulkan.VkDeviceCreateInfo;
 import org.lwjgl.vulkan.VkDeviceQueueCreateInfo;
@@ -75,6 +78,7 @@ import org.lwjgl.vulkan.VkPhysicalDeviceRayQueryFeaturesKHR;
 import org.lwjgl.vulkan.VkPhysicalDeviceVertexAttributeDivisorFeaturesEXT;
 import org.lwjgl.vulkan.VkPhysicalDeviceVulkan11Features;
 import org.lwjgl.vulkan.VkPhysicalDeviceVulkan12Features;
+import org.lwjgl.vulkan.VkPhysicalDeviceVulkan12Properties;
 import org.lwjgl.vulkan.VkPhysicalDeviceVulkan13Features;
 import org.lwjgl.vulkan.VkQueue;
 import org.lwjgl.vulkan.VkQueueFamilyProperties;
@@ -132,6 +136,10 @@ final class VulkanDevice {
     final boolean debugUtils;
     /** Whether shaders can trace rays with ray queries. */
     final boolean rayQuery;
+    final boolean bindlessTextures;
+    final int maxTextureTableSize;
+    /** The layout of the descriptor set of all texture tables, or 0 if they are not supported. */
+    final long textureTableLayout;
 
     final boolean wideLines;
     final boolean fillModeNonSolid;
@@ -323,6 +331,22 @@ final class VulkanDevice {
             vertexAttributeDivisor = hasDivisor.vertexAttributeInstanceRateDivisor();
             rayQuery = hasRayQuery.rayQuery() && hasStructures.accelerationStructure()
                     && has12.bufferDeviceAddress();
+            bindlessTextures = has12.runtimeDescriptorArray() && has12.descriptorBindingPartiallyBound()
+                    && has12.descriptorBindingVariableDescriptorCount()
+                    && has12.descriptorBindingSampledImageUpdateAfterBind()
+                    && has12.descriptorBindingUpdateUnusedWhilePending()
+                    && has12.shaderSampledImageArrayNonUniformIndexing();
+            VkPhysicalDeviceVulkan12Properties limits12
+                    = VkPhysicalDeviceVulkan12Properties.calloc(stack).sType$Default();
+            vkGetPhysicalDeviceProperties2(physicalDevice, VkPhysicalDeviceProperties2.calloc(stack)
+                    .sType$Default().pNext(limits12));
+            // Some of the stage's textures are in other sets.
+            maxTextureTableSize = Math.min(1 << 16, Math.min(
+                    Math.min(clampUnsigned(limits12.maxDescriptorSetUpdateAfterBindSampledImages()),
+                            clampUnsigned(limits12.maxDescriptorSetUpdateAfterBindSamplers())),
+                    Math.min(clampUnsigned(limits12.maxPerStageDescriptorUpdateAfterBindSampledImages()),
+                            Math.min(clampUnsigned(limits12.maxPerStageDescriptorUpdateAfterBindSamplers()),
+                                    clampUnsigned(limits12.maxPerStageUpdateAfterBindResources())))) / 2);
             VkPhysicalDeviceAccelerationStructurePropertiesKHR structureLimits
                     = VkPhysicalDeviceAccelerationStructurePropertiesKHR.calloc(stack).sType$Default();
             if (rayQuery) {
@@ -342,7 +366,14 @@ final class VulkanDevice {
                             .timelineSemaphore(true).hostQueryReset(true)
                             .scalarBlockLayout(has12.scalarBlockLayout())
                             .bufferDeviceAddress(has12.bufferDeviceAddress())
-                            .samplerFilterMinmax(has12.samplerFilterMinmax());
+                            .samplerFilterMinmax(has12.samplerFilterMinmax())
+                            .descriptorIndexing(has12.descriptorIndexing())
+                            .runtimeDescriptorArray(bindlessTextures)
+                            .descriptorBindingPartiallyBound(bindlessTextures)
+                            .descriptorBindingVariableDescriptorCount(bindlessTextures)
+                            .descriptorBindingSampledImageUpdateAfterBind(bindlessTextures)
+                            .descriptorBindingUpdateUnusedWhilePending(bindlessTextures)
+                            .shaderSampledImageArrayNonUniformIndexing(bindlessTextures);
             VkPhysicalDeviceVulkan11Features use11
                     = VkPhysicalDeviceVulkan11Features.calloc(stack).sType$Default()
                             .shaderDrawParameters(has11.shaderDrawParameters())
@@ -407,10 +438,28 @@ final class VulkanDevice {
                     .pVulkanFunctions(VmaVulkanFunctions.calloc(stack).set(instance, device));
             check(vmaCreateAllocator(allocatorInfo, pp), "create the memory allocator");
             allocator = pp.get(0);
+            textureTableLayout = bindlessTextures ? createTextureTableLayout(stack) : VK_NULL_HANDLE;
         } catch (RuntimeException | Error exception) {
             undo.forEach(Runnable::run);
             throw exception;
         }
+    }
+
+    private long createTextureTableLayout(MemoryStack stack) {
+        VkDescriptorSetLayoutBinding.Buffer binding = VkDescriptorSetLayoutBinding.calloc(1, stack)
+                .descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(maxTextureTableSize)
+                .stageFlags(VK_SHADER_STAGE_ALL);
+        VkDescriptorSetLayoutBindingFlagsCreateInfo flags = VkDescriptorSetLayoutBindingFlagsCreateInfo
+                .calloc(stack).sType$Default().bindingCount(1)
+                .pBindingFlags(stack.ints(VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT
+                        | VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT
+                        | VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT
+                        | VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT));
+        LongBuffer layout = stack.mallocLong(1);
+        check(vkCreateDescriptorSetLayout(device, VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default()
+                .pNext(flags).flags(VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT)
+                .pBindings(binding), null, layout), "create the layout of texture tables");
+        return layout.get(0);
     }
 
     private static int clampUnsigned(int value) {
@@ -668,6 +717,9 @@ final class VulkanDevice {
                 formatProperties[i].free();
                 formatProperties[i] = null;
             }
+        }
+        if (textureTableLayout != VK_NULL_HANDLE) {
+            vkDestroyDescriptorSetLayout(device, textureTableLayout, null);
         }
         vmaDestroyAllocator(allocator);
         vkDestroyDevice(device, null);

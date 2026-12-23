@@ -47,6 +47,7 @@ import com.jme3.texture.Image;
 import com.jme3.texture.Image.Format;
 import com.jme3.texture.Texture;
 import com.jme3.texture.TextureImage;
+import com.jme3.texture.TextureTable;
 import com.jme3.util.NativeObject;
 import java.nio.ByteBuffer;
 import java.util.EnumMap;
@@ -636,6 +637,15 @@ public interface Renderer {
      * @param mesh the mesh (not null)
      */
     public default void deleteRayTracingMesh(RayTracingMesh mesh) {
+    }
+
+    /**
+     * Frees what the renderer created for a texture table, but not its textures. The
+     * table can be used again afterwards.
+     *
+     * @param table the table (not null)
+     */
+    public default void deleteTextureTable(TextureTable table) {
     }
 
     /**

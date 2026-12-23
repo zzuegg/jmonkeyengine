@@ -42,6 +42,7 @@ import com.jme3.scene.VertexBuffer;
 import com.jme3.shader.Shader.ShaderType;
 import com.jme3.shader.Uniform;
 import com.jme3.shader.VarType;
+import com.jme3.texture.TextureTable;
 import com.jme3.shader.bufferobject.BufferObject;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
@@ -78,6 +79,7 @@ final class VulkanProgram {
 
     static final int UNIFORM_SET = 0;
     static final int RESOURCE_SET = 1;
+    static final int TEXTURE_TABLE_SET = 2;
 
     /** One shader stage before and after linking. */
     static final class Stage {
@@ -141,7 +143,7 @@ final class VulkanProgram {
     }
 
     enum ResourceKind {
-        Texture, StorageImage, UniformBuffer, StorageBuffer, AccelerationStructure
+        Texture, StorageImage, UniformBuffer, StorageBuffer, AccelerationStructure, TextureTable
     }
 
     /** A texture, image or buffer that the shader reads. */
@@ -165,6 +167,7 @@ final class VulkanProgram {
         BufferObject buffer;
         /** For acceleration structures. */
         RayTracingScene scene;
+        TextureTable table;
 
         Resource(String name, ResourceKind kind, int binding, int count, int viewType, int baseType,
                 boolean shadow, boolean multisampled, boolean readOnly, int declaredBinding) {
@@ -254,6 +257,9 @@ final class VulkanProgram {
     boolean usesBuffers;
     boolean uniformsDirty = true;
     boolean usesTextures;
+
+    /** The textures that are read by number, or null. They are not among the resources. */
+    Resource textureTable;
 
     long uniformSetLayout;
     long resourceSetLayout;
@@ -593,6 +599,10 @@ final class VulkanProgram {
             for (int i = 0; i < images.capacity(); i++) {
                 SpvcReflectedResource image = images.get(i);
                 String name = image.nameString();
+                if (isUnsized(spvc_compiler_get_type_handle(compiler, image.type_id()))) {
+                    addTextureTable(image, kind);
+                    continue;
+                }
                 Resource resource = resourcesByName.get(name);
                 if (resource == null) {
                     long type = spvc_compiler_get_type_handle(compiler, image.type_id());
@@ -623,6 +633,30 @@ final class VulkanProgram {
                 resource.stages |= stage.flag;
                 bind(image.id(), RESOURCE_SET, resource.binding);
             }
+        }
+
+        private boolean isUnsized(long type) {
+            return spvc_type_get_num_array_dimensions(type) == 1 && spvc_type_get_array_dimension(type, 0) == 0;
+        }
+
+        private void addTextureTable(SpvcReflectedResource image, ResourceKind kind) {
+            String name = image.nameString();
+            long type = spvc_compiler_get_type_handle(compiler, image.type_id());
+            if (!device.bindlessTextures) {
+                throw new RendererException("Textures can't be read by number with " + device.deviceName);
+            }
+            if (kind != ResourceKind.Texture || textureTable != null && !textureTable.name.equals(name)
+                    || spvc_type_get_image_dimension(type) != SpvDim2D || spvc_type_get_image_arrayed(type)) {
+                throw new RendererException(name + " has no size. Only one array of two-dimensional textures"
+                        + " can be without.");
+            }
+            if (textureTable == null) {
+                textureTable = new Resource(name, ResourceKind.TextureTable, 0, 1, VK_IMAGE_VIEW_TYPE_2D,
+                        SPVC_BASETYPE_FP32, false, false, true, 0);
+                resourcesByName.put(name, textureTable);
+                usesTextures = true;
+            }
+            bind(image.id(), TEXTURE_TABLE_SET, 0);
         }
 
         private void addBuffer(SpvcReflectedResource block, ResourceKind kind) {
@@ -749,7 +783,9 @@ final class VulkanProgram {
             resourceSetLayout = createSetLayout(stack, bindings);
 
             VkPipelineLayoutCreateInfo info = VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
-                    .setLayoutCount(2).pSetLayouts(stack.longs(uniformSetLayout, resourceSetLayout));
+                    .pSetLayouts(textureTable == null ? stack.longs(uniformSetLayout, resourceSetLayout)
+                            : stack.longs(uniformSetLayout, resourceSetLayout, device.textureTableLayout));
+            info.setLayoutCount(info.pSetLayouts().remaining());
             LongBuffer pLayout = stack.mallocLong(1);
             VulkanDevice.check(vkCreatePipelineLayout(device.device, info, null, pLayout),
                     "create a pipeline layout");
@@ -808,6 +844,8 @@ final class VulkanProgram {
         if (value instanceof RayTracingScene) {
             changed = resource.scene != value;
             resource.scene = (RayTracingScene) value;
+        } else if (value instanceof TextureTable) {
+            resource.table = (TextureTable) value; // checked before each use
         } else if (value instanceof Integer) {
             int unit = (Integer) value;
             changed = resource.units[0] != unit;

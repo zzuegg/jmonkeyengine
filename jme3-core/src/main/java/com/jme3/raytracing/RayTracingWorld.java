@@ -36,6 +36,7 @@ import com.jme3.material.MatParam;
 import com.jme3.material.MatParamOverride;
 import com.jme3.material.Material;
 import com.jme3.math.Matrix4f;
+import com.jme3.renderer.Caps;
 import com.jme3.renderer.Renderer;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
@@ -45,6 +46,7 @@ import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.instancing.InstancedGeometry;
+import com.jme3.shader.VarType;
 import com.jme3.util.SafeArrayList;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
@@ -58,8 +60,12 @@ import java.util.Map;
  * Contains all opaque triangles, including those of instanced objects and of
  * models with hardware skinning. Objects that are hidden with
  * {@link com.jme3.scene.Spatial.CullHint#Always} are left out, and so are
- * the sky, transparent objects, and materials that cut holes with an alpha
- * threshold.
+ * the sky and transparent objects.
+ * <p>
+ * Materials with an {@code AlphaDiscardThreshold} have holes for rays too, if the
+ * renderer supports {@link Caps#BindlessTexture}. Without that they are left out.
+ * The texture is the one named BaseColorMap, DiffuseMap or ColorMap, and the
+ * alpha of vertex colors has no effect.
  */
 public class RayTracingWorld {
 
@@ -88,6 +94,8 @@ public class RayTracingWorld {
         RayTracingScene.Instance instance;
         /** Null without skinning. */
         SkinnedPositions skin;
+        /** The number in {@link HitSurfaces}, or -1 without holes. */
+        int surface = -1;
         long lastFrame;
     }
 
@@ -96,6 +104,9 @@ public class RayTracingWorld {
     private final Map<Geometry, Entry> entries = new IdentityHashMap<>();
     private final Map<Mesh, SharedMesh> meshes = new IdentityHashMap<>();
     private SkinnedPositions.Program skinning;
+    private HitSurfaces surfaces;
+    /** True if the renderer can find holes in textures. */
+    private boolean bindless;
     private long frame;
     private int visited;
 
@@ -118,6 +129,28 @@ public class RayTracingWorld {
     }
 
     /**
+     * Passes the scene to a material that traces rays. Its definition needs the
+     * parameter {@code AccelerationStructure Scene}. For rays that go through the
+     * holes of leaves and fences, add
+     * <pre>
+     * ShaderStorageBufferObject HitObjects
+     * ShaderStorageBufferObject HitGeometry
+     * ShaderStorageBufferObject HitMaterials
+     * TextureTable Textures
+     * </pre>
+     * to the parameters, and {@code HAS_HIT_SURFACES : HitObjects} to the
+     * defines. The functions in Common/ShaderLib/RayTracing.slang do the rest.
+     *
+     * @param material the material (not null, modified)
+     */
+    public void apply(Material material) {
+        material.setParam("Scene", VarType.AccelerationStructure, scene);
+        if (surfaces != null && material.getMaterialDef().getMaterialParam("HitObjects") != null) {
+            surfaces.apply(material);
+        }
+    }
+
+    /**
      * Applies all changes since the last call. Call it once in every frame, after
      * the scene graph was updated.
      *
@@ -127,6 +160,7 @@ public class RayTracingWorld {
     public void update(Renderer renderer, List<? extends Spatial> roots) {
         frame++;
         visited = 0;
+        bindless = renderer.getCaps().contains(Caps.BindlessTexture);
         for (int i = 0; i < roots.size(); i++) {
             visit(renderer, roots.get(i));
         }
@@ -148,6 +182,9 @@ public class RayTracingWorld {
                 }
             }
         }
+        if (surfaces != null) {
+            surfaces.endFrame();
+        }
         if (scene.isUpdateNeeded()) {
             renderer.updateRayTracingScene(scene);
         }
@@ -166,6 +203,10 @@ public class RayTracingWorld {
         }
         meshes.clear();
         scene.dispose();
+        if (surfaces != null) {
+            surfaces.dispose();
+            surfaces = null;
+        }
         if (skinning != null) {
             skinning.dispose();
             skinning = null;
@@ -202,22 +243,24 @@ public class RayTracingWorld {
     }
 
     /** Returns which rays can hit a geometry, or 0 for none. */
-    private static int getMask(Geometry geometry) {
+    private int getMask(Geometry geometry) {
         Mesh mesh = geometry.getMesh();
         Bucket bucket = geometry.getQueueBucket();
         if (mesh == null || mesh.getTriangleCount() == 0 || !RayTracingMesh.isSupported(mesh)
-                || bucket == Bucket.Gui || bucket == Bucket.Sky || bucket == Bucket.Transparent
-                || bucket == Bucket.Translucent) {
+                || bucket == Bucket.Gui || bucket == Bucket.Sky || bucket == Bucket.Translucent) {
             return 0;
         }
-        Material material = geometry.getMaterial();
-        MatParam threshold = material == null ? null : material.getParam("AlphaDiscardThreshold");
-        if (threshold != null && threshold.getValue() instanceof Float && (Float) threshold.getValue() > 0f) {
+        // Leaves are often in the transparent bucket for smooth edges, but still mostly opaque.
+        if (hasHoles(geometry) ? !bindless : bucket == Bucket.Transparent) {
             return 0;
         }
         ShadowMode shadows = geometry.getShadowMode();
         return shadows == ShadowMode.Cast || shadows == ShadowMode.CastAndReceive
                 ? CASTS_SHADOW | VISIBLE : VISIBLE;
+    }
+
+    private static boolean hasHoles(Geometry geometry) {
+        return HitSurfaces.getAlphaThreshold(geometry.getMaterial()) > 0f;
     }
 
     /**
@@ -260,8 +303,28 @@ public class RayTracingWorld {
         } else {
             notice(share(mesh));
         }
+        updateSurface(entry, drawn);
         entry.instance.setMask(mask);
         entry.instance.setTransform(placed.isIgnoreTransform() ? Matrix4f.IDENTITY : placed.getWorldMatrix());
+    }
+
+    /** Lets shaders find the holes in an object if it has any. */
+    private void updateSurface(Entry entry, Geometry drawn) {
+        boolean holes = hasHoles(drawn);
+        if (holes) {
+            if (surfaces == null) {
+                surfaces = new HitSurfaces();
+            }
+            if (entry.surface < 0) {
+                entry.surface = surfaces.createObject();
+                entry.instance.setCustomId(entry.surface);
+            }
+            surfaces.update(entry.surface, entry.mesh, drawn.getMaterial());
+        } else if (entry.surface >= 0) {
+            surfaces.releaseObject(entry.surface);
+            entry.surface = -1;
+        }
+        entry.instance.setOpaque(!holes);
     }
 
     private SharedMesh share(Mesh mesh) {
@@ -314,6 +377,9 @@ public class RayTracingWorld {
 
     private void release(Entry entry) {
         scene.remove(entry.instance);
+        if (entry.surface >= 0) {
+            surfaces.releaseObject(entry.surface);
+        }
         if (entry.skin != null) {
             entry.skin.dispose();
         }
