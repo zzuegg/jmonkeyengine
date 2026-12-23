@@ -33,7 +33,9 @@ package com.jme3.renderer.lwjgl;
 
 import com.jme3.renderer.opengl.GLExt;
 import org.lwjgl.opengl.*;
+import org.lwjgl.system.MemoryUtil;
 
+import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 
@@ -128,6 +130,29 @@ public class LwjglGLExt extends LwjglRender implements GLExt {
         } else {
             return ARBUniformBufferObject.glGetUniformBlockIndex(program, uniformBlockName);
         }
+    }
+
+    @Override
+    public boolean supportsBufferRanges() {
+        // Both are core since OpenGL 3.0 and 3.1.
+        return GL.getCapabilities().OpenGL31;
+    }
+
+    @Override
+    public void glBindBufferRange(int target, int index, int buffer, long offset, long size) {
+        GL30.glBindBufferRange(target, index, buffer, offset, size);
+    }
+
+    @Override
+    public boolean glWriteUnusedBufferRange(int target, long offset, ByteBuffer data) {
+        int access = GL30.GL_MAP_WRITE_BIT | GL30.GL_MAP_INVALIDATE_RANGE_BIT
+                | GL30.GL_MAP_UNSYNCHRONIZED_BIT;
+        long address = GL30.nglMapBufferRange(target, offset, data.limit(), access);
+        if (address == MemoryUtil.NULL) {
+            return false;
+        }
+        MemoryUtil.memCopy(MemoryUtil.memAddress0(data), address, data.limit());
+        return GL15.glUnmapBuffer(target);
     }
 
     @Override
