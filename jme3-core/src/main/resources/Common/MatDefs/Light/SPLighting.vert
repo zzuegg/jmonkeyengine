@@ -47,6 +47,7 @@ attribute vec3 inNormal;
 #ifndef VERTEX_LIGHTING
     varying vec3 vNormal;
     varying vec3 vPos;
+    varying float vMirrored;
     #if defined(NORMALMAP) || defined(PARALLAXMAP)
         attribute vec4 inTangent;
         varying vec4 vTangent;
@@ -139,6 +140,12 @@ void main(){
     #elif !defined(VERTEX_LIGHTING)
       vNormal = wvNormal;          
       vPos = wvPosition;
+    #endif
+    #ifndef VERTEX_LIGHTING
+      vec3 worldAxisX = TransformWorld(vec4(1.0, 0.0, 0.0, 0.0)).xyz;
+      vec3 worldAxisY = TransformWorld(vec4(0.0, 1.0, 0.0, 0.0)).xyz;
+      vec3 worldAxisZ = TransformWorld(vec4(0.0, 0.0, 1.0, 0.0)).xyz;
+      vMirrored = dot(cross(worldAxisX, worldAxisY), worldAxisZ) < 0.0 ? -1.0 : 1.0;
     #endif
    
     #ifdef MATERIAL_COLORS

@@ -33,6 +33,7 @@ package com.jme3.shader;
 
 import com.jme3.math.FastMath;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -357,5 +358,36 @@ public class DefineListTest {
         assertEquals(STR_BOOL, doLookup(map, true, null, null));
         assertEquals(STR_BOOL_INT, doLookup(map, true, 123, null));
         assertEquals(STR_BOOL_INT_FLOAT, doLookup(map, true, 123, FastMath.PI));
+    }
+
+    @Test
+    public void testManyDefines() {
+        DefineList list = new DefineList(130);
+        list.set(63, 1);
+        list.set(64, 2);
+        list.set(129, 0);
+        assertTrue(list.isSet(63) && list.isSet(64) && list.isSet(129));
+        BitSet bits = new BitSet();
+        bits.set(63, 65);
+        bits.set(129);
+        assertEquals(bits.hashCode(), list.hashCode(), "decides the order of materials");
+        assertFalse(list.isSet(0) || list.isSet(1) || list.isSet(65) || list.isSet(128));
+
+        DefineList copy = new DefineList(130);
+        copy.set(5, 7);
+        copy.copyFrom(list);
+        assertEquals(list, copy);
+        assertFalse(copy.isSet(5));
+
+        DefineList merged = new DefineList(130);
+        merged.set(5, 7);
+        merged.setAll(list);
+        assertEquals(7, merged.getInt(5));
+        assertEquals(2, merged.getInt(64));
+        assertTrue(merged.isSet(129));
+        assertNotEquals(list, merged);
+
+        copy.unset(129); // 0 and not set are different
+        assertNotEquals(list, copy);
     }
 }
