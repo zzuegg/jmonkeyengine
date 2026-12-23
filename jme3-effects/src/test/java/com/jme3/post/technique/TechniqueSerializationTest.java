@@ -37,6 +37,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.DesktopAssetManager;
 import com.jme3.export.binary.BinaryExporter;
+import com.jme3.light.DirectionalLight;
+import com.jme3.light.PointLight;
+import com.jme3.math.Vector3f;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
 import org.junit.jupiter.api.Test;
@@ -60,10 +63,30 @@ class TechniqueSerializationTest {
         toneMapping.setExposure(-1f);
         toneMapping.setDithered(false);
 
+        PointLight lamp = new PointLight(new Vector3f(1f, 2f, 3f));
+        RayTracedShadows shadows = new RayTracedShadows(new DirectionalLight(), lamp);
+        shadows.setSunAngle(2f);
+        shadows.setLampRadius(0.3f);
+        shadows.setIntensity(0.9f);
+
+        RayTracedAmbientOcclusion occlusion = new RayTracedAmbientOcclusion();
+        occlusion.setRadius(2f);
+        occlusion.setIntensity(1.5f);
+
         TemporalAntiAliasing antiAliasing = new TemporalAntiAliasing();
         antiAliasing.setFrames(8);
 
+        AutoExposure autoExposure = new AutoExposure();
+        autoExposure.setLimits(-2f, 3f);
+        autoExposure.setStrength(0.9f);
+        autoExposure.setAdaptationTime(0.1f, 0.2f);
+        autoExposure.setIgnoredParts(0.3f, 0.4f);
+        autoExposure.setCenterWeight(0.6f);
+
         FrameGraph graph = new FrameGraph(assetManager);
+        graph.setTechnique(RenderSlots.SHADOWS, shadows);
+        graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, occlusion);
+        graph.setTechnique(RenderSlots.EXPOSURE, autoExposure);
         graph.setTechnique(RenderSlots.ANTI_ALIASING, antiAliasing);
         graph.setTechnique(RenderSlots.BLOOM, fft, mip);
         graph.setTechnique(RenderSlots.TONE_MAPPING, toneMapping);
@@ -79,10 +102,27 @@ class TechniqueSerializationTest {
         assertEquals(1f, loadedFft.getStreakRotation());
         assertFalse(loadedFft.isStabilized());
         assertEquals(0.4f, loaded.getTechnique(MipBloom.class).getSpread());
+        RayTracedShadows loadedShadows = loaded.getTechnique(RayTracedShadows.class);
+        assertEquals(2f, loadedShadows.getSunAngle());
+        assertEquals(0.3f, loadedShadows.getLampRadius());
+        assertEquals(0.9f, loadedShadows.getIntensity());
+        assertEquals(lamp.getPosition(), ((PointLight) loadedShadows.getLights()[1]).getPosition());
+        RayTracedAmbientOcclusion loadedOcclusion = loaded.getTechnique(RayTracedAmbientOcclusion.class);
+        assertEquals(2f, loadedOcclusion.getRadius());
+        assertEquals(1.5f, loadedOcclusion.getIntensity());
         ToneMapping loadedToneMapping = loaded.getTechnique(ToneMapping.class);
         assertEquals(ToneMapping.Curve.NEUTRAL, loadedToneMapping.getCurve());
         assertEquals(-1f, loadedToneMapping.getExposure());
         assertFalse(loadedToneMapping.isDithered());
+        AutoExposure loadedExposure = loaded.getTechnique(AutoExposure.class);
+        assertEquals(-2f, loadedExposure.getMinExposure());
+        assertEquals(3f, loadedExposure.getMaxExposure());
+        assertEquals(0.9f, loadedExposure.getStrength());
+        assertEquals(0.1f, loadedExposure.getDarkeningTime());
+        assertEquals(0.2f, loadedExposure.getBrighteningTime());
+        assertEquals(0.3f, loadedExposure.getDarkestPart());
+        assertEquals(0.4f, loadedExposure.getBrightestPart());
+        assertEquals(0.6f, loadedExposure.getCenterWeight());
         assertEquals(8, loaded.getTechnique(TemporalAntiAliasing.class).getFrames());
     }
 }

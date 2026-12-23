@@ -7,7 +7,10 @@ import com.jme3.audio.AudioSource;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Node;
+import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /** Plays sound effects and music. Without an audio device everything is silent but keeps working. */
@@ -33,10 +36,13 @@ public final class Sounds {
     private final Node node = new Node("Sounds");
     private final AssetManager assets;
     private final boolean silent;
+    /** The sounds without end, with how loud each is. */
+    private final Map<AudioNode, Float> loops = new LinkedHashMap<>();
     private AudioNode music;
     private float musicTime;
     private float volume = 1;
     private float musicVolume = .5f;
+    private float musicFade = 1;
 
     public Sounds(AssetManager assets, boolean silent) {
         this.assets = assets;
@@ -83,6 +89,40 @@ public final class Sounds {
         n.playInstance();
     }
 
+    /**
+     * Plays a sound without end, such as falling water. It stops with the level.
+     *
+     * @param at where it comes from, or null if it is everywhere
+     * @param reach how far away it has half its loudness
+     */
+    public void loop(String file, Vector3f at, float loudness, float reach) {
+        if (silent) {
+            return;
+        }
+        AudioNode n = new AudioNode(assets, "Sounds/" + file + ".ogg", DataType.Buffer);
+        n.setPositional(at != null);
+        if (at != null) {
+            n.setLocalTranslation(at);
+            n.setRefDistance(reach);
+            n.setMaxDistance(reach * 12);
+        }
+        n.setReverbEnabled(false);
+        n.setLooping(true);
+        n.setVolume(loudness * volume * musicFade);
+        node.attachChild(n);
+        node.updateGeometricState();
+        loops.put(n, loudness);
+        n.play();
+    }
+
+    public void stopLoops() {
+        for (AudioNode n : loops.keySet()) {
+            n.stop();
+            n.removeFromParent();
+        }
+        loops.clear();
+    }
+
     public void music(String file) {
         music(file, DataType.Stream, 0);
     }
@@ -103,8 +143,24 @@ public final class Sounds {
             music.setTimeOffset(second);
             music.setPositional(false);
             music.setLooping(true);
-            music.setVolume(musicVolume);
+            music.setVolume(musicVolume * musicFade);
             music.play();
+        }
+    }
+
+    /** Sets how loud everything is, from 0 to 1. */
+    public void setVolumes(float effects, float music) {
+        volume = effects;
+        musicVolume = music;
+        fadeMusic(musicFade);
+    }
+
+    /** Makes music and surroundings quieter for a while, for example behind a menu. 1 is as loud as the player wants. */
+    public void fadeMusic(float share) {
+        musicFade = share;
+        loops.forEach((loop, loudness) -> loop.setVolume(loudness * volume * share));
+        if (music != null) {
+            music.setVolume(musicVolume * share);
         }
     }
 

@@ -109,8 +109,8 @@ checkbox:hover mark, radio:hover mark { border-color: var(--accent); }
 checkbox:focus-visible mark, radio:focus-visible mark { box-shadow: 0 0 0 2px rgba(76, 141, 255, 0.5); }
 checkbox mark icon { opacity: 0; scale: 0.5; color: var(--on-accent); font-size: 13px;
     transition: opacity var(--quick), scale var(--quick) ease-out; }
-checkbox:checked mark { background: var(--accent); border-color: var(--accent); }
-checkbox:checked mark icon { opacity: 1; scale: 1; }
+checkbox:checked mark, checkbox:mixed mark { background: var(--accent); border-color: var(--accent); }
+checkbox:checked mark icon, checkbox:mixed mark icon { opacity: 1; scale: 1; }
 
 radio mark { border-radius: 50%; }
 radio mark dot { size: 8px; border-radius: 50%; background: var(--accent); opacity: 0; scale: 0.4;
@@ -263,6 +263,21 @@ dropdown {
 option { padding: 6px 10px; }
 option:checked { font: "Interface/Fonts/Inter/Inter-Bold.ttf"; }
 
+drag-label {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    background: rgba(13, 15, 19, 0.92);
+    border: 1px #3f4553;
+    border-radius: 6px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+    font-size: 13px;
+    white-space: nowrap;
+    opacity: 0.75;
+    &:accepted { opacity: 1; border-color: var(--accent); }
+}
+
 tooltip {
     padding: 5px 9px;
     max-width: 280px;
@@ -303,7 +318,9 @@ tree-item {
     & .arrow:expanded { rotate: 90deg; }
     & .arrow:leaf { opacity: 0; }
     & .symbol { color: var(--text-dim); }
-    &:drop { border-radius: 4px; box-shadow: 0 0 0 1.5px var(--accent); }
+    &:into { border-radius: 4px; box-shadow: 0 0 0 1.5px var(--accent); }
+    &:above { box-shadow: 0 -2px 0 var(--accent); }
+    &:below { box-shadow: 0 2px 0 var(--accent); }
 }
 
 table {
@@ -344,7 +361,10 @@ split-pane.horizontal > divider { width: 4px; cursor: ew-resize; }
 split-pane.vertical > divider { height: 4px; cursor: ns-resize; }
 
 tab-pane { background: var(--surface); border-radius: var(--radius); overflow: hidden; min-height: 0; }
-tab-bar { flex-direction: row; background: var(--surface-sunken); min-height: 30px; overflow: hidden; }
+tab-header { flex-direction: row; background: var(--surface-sunken); min-height: 30px;
+    & > button { padding: 4px 8px; border-radius: 0; }
+}
+tab-bar { flex-direction: row; flex: 1; min-width: 0; overflow: hidden; & > tab { flex-shrink: 0; } }
 tab {
     flex-direction: row;
     align-items: center;
@@ -489,7 +509,7 @@ vector-field { flex-direction: row; gap: 4px;
     & .number { padding: 0 4px; }
 }
 
-dock-preview { background: rgba(76, 141, 255, 0.25); border: 2px var(--accent); border-radius: 4px; }
+dock-preview { z-index: 10; background: rgba(76, 141, 255, 0.25); border: 2px var(--accent); border-radius: 4px; }
 
 node-graph { background: #14161a; grid-color: rgba(255, 255, 255, 0.09); }
 graph-node {
@@ -525,8 +545,169 @@ socket { size: 11px; margin: 0 -6px; cursor: crosshair; transition: scale var(--
 port:drop socket { scale: 1.35; }
 selection-box { background: rgba(76, 141, 255, 0.14); border: 1px var(--accent); }
 
+scene-selector { color: #ffb454; }
 gizmo { cursor: grab; }
 view-gizmo { position: absolute; right: 12px; top: 12px; size: 84px; border-radius: 50%; cursor: pointer;
     transition: background 0.12s ease-out;
     &:hover { background: rgba(255, 255, 255, 0.08); }
+}
+
+/* ------------------------------------------------------------------ assets */
+
+asset-browser { min-height: 0; background: var(--surface);
+    & tree-view { background: var(--surface-sunken); }
+    & list-view { border-width: 0; border-radius: 0; }
+}
+asset-tools {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 8px;
+    & text-field { width: 180px; padding: 4px 8px; font-size: 13px; }
+    & slider { width: 90px; }
+    & button { padding: 4px 6px; }
+}
+asset-path { flex: 1; min-width: 0; flex-direction: row; align-items: center; overflow: hidden; font-size: 13px;
+    & icon { color: var(--text-dim); font-size: 11px; }
+}
+.asset-status { padding: 4px 10px; font-size: 12px; color: var(--text-dim); }
+.tiles list-row { padding: 4px; border-radius: 6px; }
+asset-tile { align-self: stretch; align-items: center; gap: 4px; min-width: 0; font-size: 12px;
+    & asset-preview { flex: 1; align-self: stretch; min-height: 0; }
+    & label { max-width: 100%; text-overflow: ellipsis; }
+}
+asset-preview { align-items: center; justify-content: center; border-radius: 5px;
+    & icon { font-size: 30px; color: var(--text-dim); }
+}
+asset-field {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 2px 3px 2px 6px;
+    background: var(--surface-sunken);
+    border: 1px var(--line);
+    border-radius: var(--radius);
+    white-space: nowrap;
+    cursor: pointer;
+    &:hover { border-color: #4a5060; }
+    &:focus-visible, &:open, &:drop { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(76, 141, 255, 0.3); }
+    &:empty { color: #6b7284; }
+    & asset-preview { size: 22px; border-radius: 3px; }
+    & asset-preview icon { font-size: 14px; }
+    & button { padding: 3px; font-size: 11px; color: var(--text-dim); }
+    & label { text-overflow: ellipsis; min-width: 0; }
+}
+property asset-field { height: 28px; }
+.asset-popup { padding: 0; margin: 4px 0; & asset-browser { size: 620px 380px; border-radius: 7px; } }
+asset-path button { flex-shrink: 0; }
+
+/* --------------------------------------------------------- curves and times */
+
+curve-editor { background: #14161a; min-height: 80px; grid-color: rgba(255, 255, 255, 0.07);
+    &:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+}
+timeline { background: #14161a; min-height: 0; grid-color: rgba(255, 255, 255, 0.07); }
+timeline-tools {
+    flex-direction: row;
+    align-items: center;
+    gap: 2px;
+    padding: 4px 6px;
+    background: var(--surface);
+    border-width: 0 0 1px 0;
+    border-color: var(--line);
+    & button { padding: 5px 7px; min-width: 0; }
+    & button:checked { background: transparent; border-color: transparent; color: var(--accent-hover); }
+    & > label { min-width: 72px; padding: 0 8px; font: "Interface/Fonts/Inter/Inter-Medium.ttf"; }
+}
+track-list { width: 170px; flex-shrink: 0; padding: 26px 0 0 0; background: var(--surface);
+    border-width: 0 1px 0 0; border-color: var(--line); }
+track { flex-direction: row; align-items: center; gap: 8px; padding: 0 10px; font-size: 13px; white-space: nowrap;
+    cursor: pointer;
+    &:hover { background: rgba(255, 255, 255, 0.05); }
+    &:selected { background: rgba(76, 141, 255, 0.28); }
+}
+track-color { size: 8px; border-radius: 50%; }
+gradient-editor { width: 240px; gap: 8px; }
+gradient-bar { height: 46px; cursor: pointer; }
+
+/* ------------------------------------------------- dialogs and tool bars */
+
+menu-item mark icon.symbol { opacity: 0.8; }
+message-icon { font-size: 26px; flex-shrink: 0; color: var(--accent-hover);
+    &.success { color: var(--good); }
+    &.warning { color: var(--warning); }
+    &.error { color: var(--bad); }
+}
+message-box { width: 420px;
+    & window-content { padding: 18px 18px 14px 18px; gap: 18px; }
+}
+message-row { flex-direction: row; gap: 14px; }
+message-content { flex: 1; min-width: 0; gap: 10px; padding: 5px 0 0 0; }
+dialog-buttons { flex-direction: row; justify-content: end; gap: 8px;
+    & button { min-width: 84px; }
+}
+file-dialog { size: 760px 480px; }
+file-tools, file-choice { flex-direction: row; gap: 6px; align-items: center;
+    & > text-field { flex: 1; min-width: 0; }
+}
+file-body { flex: 1; min-height: 0; flex-direction: row; gap: 10px;
+    & > table { flex: 1; min-width: 0; }
+    & > places { width: 140px; gap: 1px; }
+    & > places button { justify-content: start; padding: 5px 8px; font: "Interface/Fonts/Inter/Inter-Regular.ttf"; }
+}
+file-name { flex-direction: row; gap: 8px; align-items: center; white-space: nowrap;
+    & icon { color: var(--text-dim); }
+}
+file-dialog .problem { color: var(--bad); }
+
+tool-bar {
+    flex-direction: row;
+    align-items: center;
+    gap: 2px;
+    padding: 4px 6px;
+    background: var(--surface);
+    overflow: hidden;
+    & > * { flex-shrink: 0; }
+    & > button { padding: 6px 8px; }
+    & > button:checked { background: rgba(76, 141, 255, 0.28); border-color: transparent; }
+    & > separator { width: 1px; height: 18px; margin: 0 5px; background: var(--line); }
+    & > space { flex: 1; }
+}
+status-bar {
+    flex-direction: row;
+    align-items: center;
+    gap: 14px;
+    padding: 3px 10px;
+    min-height: 24px;
+    font-size: 12px;
+    color: var(--text-dim);
+    white-space: nowrap;
+    background: var(--surface);
+    & progress { width: 120px; height: 6px; }
+}
+notifications { right: 16px; bottom: 16px; width: 330px; gap: 8px; z-index: 800; }
+notification {
+    flex-direction: row;
+    gap: 10px;
+    padding: 10px 8px 12px 12px;
+    background: #262a33;
+    border: 1px #3f4553;
+    border-radius: 8px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+    opacity: 0;
+    translate: 30px 0;
+    transition: opacity 0.18s ease-out, translate 0.18s ease-out;
+    &:shown { opacity: 1; translate: 0 0; }
+    & message-icon { font-size: 19px; align-self: start; }
+    & > button { padding: 3px; align-self: start; }
+}
+notification-text { flex: 1; min-width: 0; gap: 6px; font-size: 13px;
+    & .notification-title { font: "Interface/Fonts/Inter/Inter-Medium.ttf"; font-size: 14px; }
+    & button { align-self: start; padding: 3px 10px; }
+    & .message { color: var(--text-dim); }
+}
+dock-window { z-index: 5; border-radius: 8px;
+    & window-content { padding: 0; }
+    & window-title { padding: 2px 3px 2px 12px; font-size: 13px; }
 }

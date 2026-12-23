@@ -1,0 +1,20 @@
+MaterialDef Denoise Filter {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Signal
+        Texture2D Length
+        Texture2D Surface
+        Int Step
+        Float PixelSize
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Denoise/Filter.frag
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+        }
+    }
+}

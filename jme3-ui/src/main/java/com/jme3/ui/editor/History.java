@@ -59,8 +59,8 @@ public final class History {
     }
 
     private final List<Step> steps = new ArrayList<>();
-    private final UiAction undoAction = new UiAction("Undo", this::undo).shortcut("ctrl+z");
-    private final UiAction redoAction = new UiAction("Redo", this::redo).shortcut("ctrl+shift+z");
+    private final UiAction undoAction = new UiAction("Undo", this::undo).icon("undo").shortcut("ctrl+z");
+    private final UiAction redoAction = new UiAction("Redo", this::redo).icon("redo").shortcut("ctrl+shift+z");
     private final int limit;
     private int done;
     private int saved;

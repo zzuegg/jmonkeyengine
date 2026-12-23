@@ -31,6 +31,7 @@
  */
 package com.jme3.ui.editor;
 
+import com.jme3.asset.TextureKey;
 import com.jme3.light.Light;
 import com.jme3.material.MatParam;
 import com.jme3.material.Material;
@@ -43,6 +44,7 @@ import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Spatial;
 import com.jme3.shader.VarType;
+import com.jme3.texture.Texture;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.event.EventType;
 import com.jme3.ui.widget.CheckBox;
@@ -58,14 +60,22 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
 import java.util.function.DoubleSupplier;
 import java.util.function.Supplier;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * Shows the properties of something and lets the user change them. The values
@@ -75,8 +85,56 @@ import java.util.function.Supplier;
  */
 public class PropertyPanel extends UiElement {
 
+    /**
+     * A property of several objects. The widget shows the one of the last
+     * object, and what the user enters goes to all of them.
+     */
+    private static final class Shared<T> {
+        private final List<Supplier<T>> getters = new ArrayList<>();
+        private final List<Consumer<T>> setters = new ArrayList<>();
+        private Class<?> widget;
+        /** The row that shows it. */
+        private UiElement row;
+
+        T get() {
+            return getters.get(getters.size() - 1).get();
+        }
+
+        boolean isMixed() {
+            T value = get();
+            for (int i = 0; i < getters.size() - 1; i++) {
+                if (!Objects.equals(getters.get(i).get(), value)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        List<T> getAll() {
+            List<T> values = new ArrayList<>();
+            getters.forEach(getter -> values.add(getter.get()));
+            return values;
+        }
+
+        void setAll(List<T> values) {
+            for (int i = 0; i < setters.size(); i++) {
+                setters.get(i).accept(values.get(i));
+            }
+        }
+    }
+
+    private static final Logger LOGGER = Logger.getLogger(PropertyPanel.class.getName());
+
     private History history;
+    private AssetLibrary assets;
     private UiElement section;
+    /** The properties of the objects that {@link #each} describes, by section and name, or null. */
+    private Map<String, Shared<?>> shared;
+    private List<Shared<?>> pending = new ArrayList<>();
+    private String sectionTitle = "";
+    /** How often each name was used for the current object, because two lights can have the same one. */
+    private final Map<String, Integer> used = new HashMap<>();
+    private int pass;
 
     /**
      * Creates an empty panel.
@@ -98,6 +156,34 @@ public class PropertyPanel extends UiElement {
     }
 
     /**
+     * Lets the user choose textures and other assets. Set this before adding
+     * properties.
+     *
+     * @param assets the assets to choose from, or null
+     * @return this panel
+     */
+    public PropertyPanel setAssets(AssetLibrary assets) {
+        this.assets = assets;
+        return this;
+    }
+
+    /**
+     * Adds the name of an asset, which needs {@link #setAssets}.
+     *
+     * @param name the name of the property
+     * @param kind which assets are possible, or null for all
+     * @param getter reads the name of the asset, or an empty string for none
+     * @param setter writes the name of the asset, or an empty string for none
+     * @return this panel
+     */
+    public PropertyPanel asset(String name, Asset.Kind kind, Supplier<String> getter, Consumer<String> setter) {
+        if (assets == null) {
+            throw new IllegalStateException("The panel needs a library to choose assets from");
+        }
+        return row(name, bind(name, new AssetField(assets, kind, getter.get()), getter, setter));
+    }
+
+    /**
      * Takes all properties out.
      */
     public void clear() {
@@ -112,6 +198,10 @@ public class PropertyPanel extends UiElement {
      * @return this panel
      */
     public PropertyPanel section(String title) {
+        sectionTitle = unique(title);
+        if (pass > 0) {
+            return this;
+        }
         UiElement body = new UiElement("section-body");
         Icon arrow = new Icon("chevron-down");
         UiElement head = new UiElement("section-title").add(arrow, new Label(title));
@@ -135,31 +225,146 @@ public class PropertyPanel extends UiElement {
      * @return this panel
      */
     public PropertyPanel row(String name, UiElement editor) {
+        List<Shared<?>> properties = pending;
+        pending = new ArrayList<>();
+        if (pass > 0) {
+            return this;
+        }
         UiElement row = new UiElement("property").add(new Label(name).addClass("name"), editor.addClass("editor"));
+        if (shared != null) {
+            properties.forEach(property -> property.row = row);
+        }
+        if (shared != null && properties.isEmpty()) {
+            // Nothing is known about an element of the application, so it can only be for one object.
+            Shared<?> element = new Shared<>();
+            element.row = row;
+            shared.put(unique(sectionTitle + '/' + name + "/element"), element);
+        }
         (section == null ? this : section).add(row);
         return this;
     }
 
+    /**
+     * Adds the properties that several objects have in common. What the user
+     * enters goes to all of them. While they differ, a dash is shown, and the
+     * widget has the state "mixed".
+     *
+     * <pre>panel.each(lights, light -&gt; panel.section("Light").bean(light));</pre>
+     *
+     * @param <O> the type of the objects
+     * @param objects the objects
+     * @param describe adds the properties of one object to this panel;
+     *     properties are the same if their sections, names and types are
+     * @return this panel
+     */
+    public <O> PropertyPanel each(Collection<? extends O> objects, Consumer<? super O> describe) {
+        if (shared != null) {
+            throw new IllegalStateException("The properties of several objects are being added already");
+        }
+        shared = new LinkedHashMap<>();
+        try {
+            for (O object : objects) {
+                sectionTitle = "";
+                used.clear();
+                describe.accept(object);
+                pass++;
+            }
+            for (Shared<?> property : shared.values()) {
+                if (property.getters.size() != objects.size() && objects.size() > 1) {
+                    property.row.removeFromParent();
+                }
+            }
+        } finally {
+            // The history keeps the properties, but must not keep the panel.
+            shared.values().forEach(property -> property.row = null);
+            shared = null;
+            pass = 0;
+        }
+        for (UiElement group : new ArrayList<>(getElements())) {
+            boolean isSection = group.getElements().size() == 2 && group.getElements().get(1).getChildren().isEmpty();
+            if (isSection && objects.size() > 1) {
+                group.removeFromParent();
+            }
+        }
+        return this;
+    }
+
+    private String unique(String name) {
+        return shared == null ? name : name + '#' + used.merge(name, 1, Integer::sum);
+    }
+
+    /** Collects the property if there are several objects. */
+    @SuppressWarnings("unchecked")
+    private <T> Shared<T> share(String name, ValueElement<T> widget, Supplier<T> getter, Consumer<T> setter) {
+        Shared<T> property = null;
+        if (shared != null) {
+            String key = unique(sectionTitle + '/' + name + '/' + pending.size());
+            if (pass == 0) {
+                property = new Shared<>();
+                shared.put(key, property);
+            } else {
+                property = (Shared<T>) shared.get(key);
+                if (property == null || property.getters.size() != pass || property.widget != widget.getClass()) {
+                    // Another object before does not have it.
+                    property = new Shared<>();
+                }
+            }
+        }
+        if (property == null) {
+            property = new Shared<>();
+        }
+        property.widget = widget.getClass();
+        property.getters.add(getter);
+        property.setters.add(setter);
+        pending.add(property);
+        return property;
+    }
+
     /** Connects a widget, and remembers its changes if there is a history. */
     private <T, W extends ValueElement<T>> W bind(String name, W widget, Supplier<T> getter, Consumer<T> setter) {
+        Shared<T> property = share(name, widget, getter, setter);
+        if (pass > 0) {
+            return widget;
+        }
         // One key press or click chooses these. Others change step by step.
         boolean atOnce = widget instanceof CheckBox || widget instanceof Dropdown;
         History h = history;
-        if (h == null) {
-            widget.bind(getter, setter);
-        } else {
-            widget.bind(getter, value -> {
-                T before = getter.get();
-                setter.accept(value);
-                h.changed(name, widget, before, value, setter);
-                if (atOnce) {
-                    h.finish();
-                }
-            });
-            widget.on(EventType.POINTER_CANCEL, e -> h.finish());
-            widget.on(EventType.POINTER_UP, e -> h.finish());
-            widget.on(EventType.BLUR, e -> h.finish());
-        }
+        Supplier<T> source = () -> {
+            widget.setMixed(property.isMixed());
+            return property.get();
+        };
+        // What the objects had before the change that is not finished yet.
+        AtomicReference<List<T>> first = new AtomicReference<>();
+        Consumer<List<T>> change = values -> {
+            List<T> before = property.getAll();
+            first.compareAndSet(null, before);
+            property.setAll(values);
+            if (h != null) {
+                // The setter can have refused the value.
+                h.changed(name, widget, before, property.getAll(), property::setAll);
+            }
+        };
+        Runnable finish = () -> {
+            first.set(null);
+            if (h != null) {
+                h.finish();
+            }
+        };
+        widget.bind(source, value -> {
+            change.accept(Collections.nCopies(property.setters.size(), value));
+            if (atOnce) {
+                finish.run();
+            }
+        });
+        widget.onFinish(finish);
+        widget.onCancel(() -> {
+            if (first.get() != null) {
+                change.accept(first.get());
+            }
+        });
+        widget.on(EventType.POINTER_CANCEL, e -> finish.run());
+        widget.on(EventType.POINTER_UP, e -> finish.run());
+        widget.on(EventType.BLUR, e -> finish.run());
         return widget;
     }
 
@@ -227,6 +432,18 @@ public class PropertyPanel extends UiElement {
         // The widget shows sRGB. Only new values are converted back, so nothing drifts.
         return row(name, bind(name, new ColorField(getter.get().getAsSrgb()), () -> getter.get().getAsSrgb(),
                 c -> setter.accept(new ColorRGBA().setAsSrgb(c.r, c.g, c.b, c.a))));
+    }
+
+    /**
+     * Adds colors along a line.
+     *
+     * @param name the name
+     * @param getter reads the gradient
+     * @param setter writes the gradient
+     * @return this panel
+     */
+    public PropertyPanel gradient(String name, Supplier<Gradient> getter, Consumer<Gradient> setter) {
+        return row(name, bind(name, new GradientField(getter.get()), getter, setter));
     }
 
     /**
@@ -311,6 +528,16 @@ public class PropertyPanel extends UiElement {
     }
 
     /**
+     * Adds what several parts of a scene have in common.
+     *
+     * @param spatials the parts of the scene
+     * @return this panel
+     */
+    public PropertyPanel spatials(Collection<? extends Spatial> spatials) {
+        return each(spatials, this::spatial);
+    }
+
+    /**
      * Adds the parameters of a material that have a number, a switch, a vector
      * or a color.
      *
@@ -325,7 +552,9 @@ public class PropertyPanel extends UiElement {
             String name = definition.getName();
             VarType type = definition.getVarType();
             Object value = material.getParamValue(name);
-            if (value == null) {
+            if (type == VarType.Texture2D && assets != null) {
+                texture(material, name);
+            } else if (value == null) {
                 // Setting an unused parameter would switch on a feature of the shader.
                 continue;
             }
@@ -345,6 +574,42 @@ public class PropertyPanel extends UiElement {
             }
         }
         return this;
+    }
+
+    private void texture(Material material, String name) {
+        // Textures inside of models can't be loaded again, so all that were used are kept.
+        Map<String, Texture> known = new HashMap<>();
+        // The coordinates of a model fit to textures that were loaded the same way.
+        boolean[] flipped = {true};
+        asset(words(name), Asset.Kind.IMAGE, () -> {
+            Texture texture = material.getParamValue(name);
+            if (texture == null) {
+                return "";
+            }
+            String key = texture.getKey() == null ? words(name) + " (no file)" : texture.getKey().getName();
+            known.put(key, texture);
+            if (texture.getKey() instanceof TextureKey) {
+                flipped[0] = ((TextureKey) texture.getKey()).isFlipY();
+            }
+            return key;
+        }, asset -> {
+            if (asset.isEmpty()) {
+                material.clearParam(name);
+                return;
+            }
+            Texture texture = known.get(asset);
+            if (texture == null) {
+                try {
+                    texture = assets.getAssetManager().loadTexture(new TextureKey(asset, flipped[0]));
+                } catch (RuntimeException ex) {
+                    // A damaged file must not stop the editor. The field shows the old one again.
+                    LOGGER.log(Level.WARNING, "Cannot use the texture " + asset, ex);
+                    return;
+                }
+                texture.setWrap(Texture.WrapMode.Repeat);
+            }
+            material.setTexture(name, texture);
+        });
     }
 
     /** Reads a parameter. The last value stays while the parameter is cleared. */

@@ -56,6 +56,7 @@ import org.lwjgl.vulkan.VkSemaphoreWaitInfo;
 import org.lwjgl.vulkan.VkSubmitInfo2;
 
 import static org.lwjgl.system.MemoryStack.stackPush;
+import static org.lwjgl.vulkan.KHRAccelerationStructure.VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
 import static org.lwjgl.vulkan.VK13.*;
 
 /**
@@ -346,12 +347,15 @@ final class VulkanCommands {
 
     static long createDescriptorPool(VulkanDevice device, int sets) {
         try (MemoryStack stack = stackPush()) {
-            VkDescriptorPoolSize.Buffer sizes = VkDescriptorPoolSize.calloc(5, stack);
+            VkDescriptorPoolSize.Buffer sizes = VkDescriptorPoolSize.calloc(device.rayQuery ? 6 : 5, stack);
             sizes.get(0).set(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, sets * 8);
             sizes.get(1).set(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, sets * 2);
             sizes.get(2).set(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, sets * 2);
             sizes.get(3).set(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, sets);
             sizes.get(4).set(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, sets * 2);
+            if (device.rayQuery) {
+                sizes.get(5).set(VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, sets);
+            }
             LongBuffer pPool = stack.mallocLong(1);
             VulkanDevice.check(vkCreateDescriptorPool(device.device,
                     VkDescriptorPoolCreateInfo.calloc(stack).sType$Default().maxSets(sets).pPoolSizes(sizes),
