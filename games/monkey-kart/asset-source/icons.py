@@ -22,6 +22,7 @@ ICONS = {
     "ECHO_MASK": ("EchoMask", -72, .10),
     "STICKY_GUM": ("GumStick", -80, .15),
     "TICKING_PARCEL": ("Parcel", -62, .45),
+    "GOLDEN_MANGO": ("Mango", -80, .15),
     "RHINO_CHARGE": ("Rhino", -62, .22),
 }
 
@@ -76,6 +77,11 @@ def photograph(resources, name, model, angle, height):
     bpy.ops.render.render(write_still=True)
 
     picture = Image.open(scene.render.filepath).convert("RGBA")
+    if name.startswith("GOLDEN"):
+        # Between orange and yellow, unlike the fruit on the road.
+        red, green, blue, alpha = picture.split()
+        picture = Image.merge("RGBA", (red.point(lambda v: min(255, int(v * 1.12))),
+                                       green.point(lambda v: min(255, int(v * 1.28))), blue, alpha))
     # A dark outline keeps the icon readable on any background.
     outline = picture.getchannel("A").filter(ImageFilter.MaxFilter(15)).filter(ImageFilter.GaussianBlur(2))
     result = Image.new("RGBA", picture.size, (38, 20, 10, 0))

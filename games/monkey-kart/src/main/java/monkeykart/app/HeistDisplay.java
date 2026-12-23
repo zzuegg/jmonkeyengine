@@ -1,0 +1,310 @@
+package monkeykart.app;
+
+import com.jme3.asset.AssetManager;
+import com.jme3.font.BitmapFont;
+import com.jme3.font.BitmapText;
+import com.jme3.material.Material;
+import com.jme3.material.RenderState.FaceCullMode;
+import com.jme3.math.ColorRGBA;
+import com.jme3.math.FastMath;
+import com.jme3.math.Quaternion;
+import com.jme3.math.Vector3f;
+import com.jme3.renderer.Camera;
+import com.jme3.scene.Geometry;
+import com.jme3.scene.Mesh;
+import com.jme3.scene.Node;
+import com.jme3.scene.Spatial.CullHint;
+import com.jme3.scene.VertexBuffer.Type;
+import com.jme3.ui.Picture;
+import com.jme3.util.BufferUtils;
+import java.util.List;
+import java.util.function.Function;
+import monkeykart.race.Heist;
+import monkeykart.race.Kart;
+import monkeykart.race.Race;
+import monkeykart.view.Driver;
+
+/** What only Mango Heist shows: points, the way to the mango, and who belongs to which team. */
+final class HeistDisplay {
+
+    /** The player's own team, and the others. Their marks differ in shape as well. */
+    static final ColorRGBA OURS = new ColorRGBA().setAsSrgb(0.30f, 0.93f, 0.86f, 1f);
+    static final ColorRGBA THEIRS = new ColorRGBA().setAsSrgb(1f, 0.45f, 0.38f, 1f);
+
+    private static final String PICTURE = "Interface/Items/GOLDEN_MANGO.png";
+    private static final float PAGE_HEIGHT = 720f;
+    private static final float ICON = 84f;
+    private static final float POINTER = 46f;
+    /** How close the pointer comes to the edges. */
+    private static final float EDGE = 78f;
+    /** Farther away a mark begins to fade, and is gone at twice this distance. */
+    private static final float FAR = 45f;
+    private static final ColorRGBA GOLD = new ColorRGBA().setAsSrgb(1f, 0.8f, 0.24f, 1f);
+    private static final ColorRGBA CREAM = new ColorRGBA().setAsSrgb(1f, 0.96f, 0.86f, 1f);
+    private static final ColorRGBA DARK = new ColorRGBA().setAsSrgb(0.15f, 0.08f, 0.04f, 1f);
+
+    private final AssetManager assets;
+    private final Race race;
+    private final Heist heist;
+    private final Kart player;
+    private final int team;
+    private final List<Driver> drivers;
+    private final Node node = new Node("Mango Heist");
+    private final BitmapText[] points = new BitmapText[2];
+    private final BitmapText[] sides = new BitmapText[2];
+    private final Picture icon;
+    private final BitmapText way;
+    private final BitmapText goal;
+    private final BitmapText hint;
+    private final Node pointer = new Node("Pointer");
+    private final Mark arrow;
+    private final BitmapText distance;
+    private final Mark[] marks;
+    private final Vector3f point = new Vector3f();
+    private float textScale = 1f;
+    private float pop;
+    private int popping;
+
+    /** A flat shape with a dark edge. */
+    private static final class Mark {
+        private final Node node = new Node("Mark");
+        private final Material face;
+        private final Material edge;
+
+        private Mark(AssetManager assets, float[] corners, ColorRGBA color) {
+            edge = add(assets, corners, 1.45f, DARK, 0f);
+            face = add(assets, corners, 1f, color, 0.5f);
+        }
+
+        private Material add(AssetManager assets, float[] corners, float scale, ColorRGBA color, float layer) {
+            Mesh mesh = new Mesh();
+            float[] positions = new float[corners.length / 2 * 3];
+            for (int i = 0; i < corners.length / 2; i++) {
+                positions[i * 3] = corners[i * 2] * scale;
+                positions[i * 3 + 1] = corners[i * 2 + 1] * scale;
+                positions[i * 3 + 2] = layer;
+            }
+            mesh.setMode(Mesh.Mode.TriangleFan);
+            mesh.setBuffer(Type.Position, 3, BufferUtils.createFloatBuffer(positions));
+            mesh.updateBound();
+            Material material = new Material(assets, "Common/MatDefs/Misc/Unshaded.j3md");
+            material.setColor("Color", color.clone());
+            material.getAdditionalRenderState().setBlendMode(com.jme3.material.RenderState.BlendMode.Alpha);
+            material.getAdditionalRenderState().setFaceCullMode(FaceCullMode.Off);
+            Geometry geometry = new Geometry("Mark", mesh);
+            geometry.setMaterial(material);
+            node.attachChild(geometry);
+            return material;
+        }
+
+        private void setAlpha(float alpha) {
+            ((ColorRGBA) face.getParamValue("Color")).a = alpha;
+            ((ColorRGBA) edge.getParamValue("Color")).a = alpha;
+        }
+    }
+
+    HeistDisplay(AssetManager assets, Race race, Kart player, List<Driver> drivers) {
+        this.assets = assets;
+        this.race = race;
+        this.heist = race.heist();
+        this.player = player;
+        this.team = Heist.teamOf(player);
+        this.drivers = drivers;
+        BitmapFont font = assets.loadFont("Interface/Fonts/Lilita48.fnt");
+        BitmapFont largeFont = assets.loadFont("Interface/Fonts/Lilita120.fnt");
+        for (int i = 0; i < 2; i++) {
+            points[i] = text(largeFont, 86f, i == 0 ? OURS : THEIRS, node);
+            sides[i] = text(font, 24f, i == 0 ? OURS : THEIRS, node);
+            sides[i].setText(i == 0 ? "YOUR TEAM" : "RIVALS");
+        }
+        icon = picture(ICON);
+        node.attachChild(icon);
+        way = text(font, 26f, CREAM, node);
+        goal = text(font, 34f, CREAM, node);
+        hint = text(font, 26f, GOLD, node);
+        pointer.attachChild(picture(POINTER));
+        distance = text(font, 24f, GOLD, pointer);
+        arrow = new Mark(assets, new float[]{0f, -9f, 10f, 7f, -10f, 7f}, GOLD);
+        pointer.attachChild(arrow.node);
+        node.attachChild(pointer);
+        marks = new Mark[race.karts().size()];
+        for (Kart kart : race.karts()) {
+            if (kart == player) {
+                continue;
+            }
+            float[] shape = isOurs(kart) ? new float[]{0f, -9f, 11f, 8f, -11f, 8f}
+                    : new float[]{0f, -10f, 10f, 0f, 0f, 10f, -10f, 0f};
+            Mark mark = new Mark(assets, shape, isOurs(kart) ? OURS : THEIRS);
+            marks[kart.index] = mark;
+            node.attachChild(mark.node);
+        }
+    }
+
+    Node node() {
+        return node;
+    }
+
+    boolean isOurs(Kart kart) {
+        return Heist.teamOf(kart) == team;
+    }
+
+    static BitmapText text(BitmapFont font, float size, ColorRGBA color, Node parent) {
+        BitmapText text = new BitmapText(font);
+        text.setSize(size);
+        text.setColor(color);
+        parent.attachChild(text);
+        return text;
+    }
+
+    Picture picture(float size) {
+        Picture picture = new Picture(PICTURE);
+        picture.setImage(assets, PICTURE, true);
+        picture.setWidth(size);
+        picture.setHeight(size);
+        return picture;
+    }
+
+    /** A team has got a point. */
+    void scored(Kart kart) {
+        popping = isOurs(kart) ? 0 : 1;
+        pop = 1f;
+    }
+
+    void setTextScale(float scale) {
+        if (scale == textScale) {
+            return;
+        }
+        textScale = scale;
+        for (BitmapText side : sides) {
+            side.setSize(24f * scale);
+        }
+        way.setSize(26f * scale);
+        goal.setSize(34f * scale);
+        hint.setSize(26f * scale);
+        distance.setSize(24f * scale);
+    }
+
+    /** @return what the clock shows */
+    String clock() {
+        float now = player.finished ? player.finishTime : race.clock();
+        return now < Heist.LIMIT ? RaceDisplay.formatTime(Heist.LIMIT - Math.max(0f, now))
+                : "NEXT POINT WINS  " + RaceDisplay.formatTime(Math.max(0f, Heist.LAST_LIMIT - now));
+    }
+
+    /** @param width the width of the page */
+    void update(float tpf, float width) {
+        pop = Math.max(0f, pop - tpf * 1.6f);
+        float middle = width / 2f;
+        for (int i = 0; i < 2; i++) {
+            points[i].setText(Integer.toString(heist.points(i == 0 ? team : 1 - team)));
+            float grow = i == popping ? 1f + 0.5f * pop : 1f;
+            points[i].setLocalScale(grow);
+            float x = middle + (i == 0 ? -84f : 84f);
+            points[i].setLocalTranslation(x - points[i].getLineWidth() * grow / 2f, PAGE_HEIGHT - 10f, 0f);
+            float half = sides[i].getLineWidth() / 2f;
+            sides[i].setLocalTranslation(middle + (i == 0 ? -122f - 2f * half : 122f), PAGE_HEIGHT - 42f, 0f);
+        }
+        icon.setPosition(middle - ICON / 2f, PAGE_HEIGHT - ICON - 14f);
+
+        Kart carrier = heist.carrier();
+        String words = "";
+        if (carrier != null) {
+            words = nameOf(carrier) + ": " + Math.max(0, (int) heist.distanceLeft()) + " m to the line";
+        } else if (heist.winner() < 0) {
+            words = heist.isFlying() ? "In the air!" : "Who gets it?";
+        }
+        way.setText(words);
+        way.setColor(carrier == null ? CREAM : isOurs(carrier) ? OURS : THEIRS);
+        way.setLocalTranslation(middle - way.getLineWidth() / 2f, PAGE_HEIGHT - ICON - 18f, 0f);
+
+        goal.setText("Bring the golden mango over the line.\nTouch rivals to steal it. " + Heist.GOAL + " points win.");
+        goal.setCullHint(race.clock() < 1.5f ? CullHint.Never : CullHint.Always);
+        goal.setLocalTranslation(middle - goal.getLineWidth() / 2f, 250f, 0f);
+
+        hint.setCullHint(carrier == player ? CullHint.Never : CullHint.Always);
+        if (carrier == player) {
+            Kart partner = heist.partnerOf(player);
+            hint.setText(partner != null ? "Item button: throw to " + nameOf(partner)
+                    : player.input.lookBack ? "Item button: throw back" : "Item button: throw ahead");
+            hint.setLocalTranslation(28f, PAGE_HEIGHT - 226f, 0f);
+        }
+    }
+
+    private String nameOf(Kart kart) {
+        return kart == player ? "You" : drivers.get(kart.index).label.split(" ")[0];
+    }
+
+    /**
+     * Points at things in the race.
+     *
+     * @param positions where each kart is drawn
+     * @param mango where the mango is drawn
+     * @param scale the size of a unit of the page in pixels
+     */
+    void point(Camera camera, Function<Kart, Vector3f> positions, Vector3f mango, float scale) {
+        for (Kart kart : race.karts()) {
+            Mark mark = marks[kart.index];
+            if (mark == null) {
+                continue;
+            }
+            // Above the mango, if this kart has it.
+            point.set(positions.apply(kart)).addLocal(0f, kart == heist.carrier() ? 3.4f : 2.2f, 0f);
+            float ahead = ahead(camera, point);
+            boolean seen = ahead > 1f && ahead < 2f * FAR && kart.rescueTime <= 0f && !race.isOver();
+            mark.node.setCullHint(seen ? CullHint.Never : CullHint.Always);
+            if (seen) {
+                camera.getScreenCoordinates(point, point);
+                mark.node.setLocalTranslation(point.x / scale, point.y / scale, -1f);
+                mark.node.setLocalScale(textScale * FastMath.clamp(18f / ahead, 0.7f, 1.2f));
+                mark.setAlpha(FastMath.clamp(2f - ahead / FAR, 0f, 1f) * 0.95f);
+            }
+        }
+        boolean isNeeded = heist.carrier() != player && heist.winner() < 0;
+        pointer.setCullHint(isNeeded ? CullHint.Never : CullHint.Always);
+        if (isNeeded) {
+            pointAt(camera, mango, scale);
+        }
+    }
+
+    private static float ahead(Camera camera, Vector3f place) {
+        return (place.x - camera.getLocation().x) * camera.getDirection().x
+                + (place.y - camera.getLocation().y) * camera.getDirection().y
+                + (place.z - camera.getLocation().z) * camera.getDirection().z;
+    }
+
+    private void pointAt(Camera camera, Vector3f mango, float scale) {
+        float width = camera.getWidth() / scale;
+        float ahead = ahead(camera, mango);
+        point.set(mango).addLocal(0f, 1.6f, 0f);
+        float x;
+        float y;
+        if (ahead > 0.5f) {
+            camera.getScreenCoordinates(point, point);
+            x = point.x / scale;
+            y = point.y / scale + 44f;
+        } else {
+            // Behind the camera, so it is shown at the bottom, on the side where it is.
+            point.subtractLocal(camera.getLocation());
+            float right = -point.dot(camera.getLeft());
+            x = width / 2f + width / 2f * FastMath.clamp(right / Math.max(1f, -ahead), -1f, 1f);
+            y = -EDGE;
+        }
+        // Below the points and above the lower edge.
+        float shownY = FastMath.clamp(y, EDGE, PAGE_HEIGHT - 235f);
+        // At the lower right is the map.
+        float shownX = FastMath.clamp(x, EDGE, width - (shownY < 270f ? 270f : EDGE));
+        // The pointer keeps this distance from what it points at.
+        float target = y - 44f;
+        boolean isAbove = shownX == x && target < shownY && target > 0f;
+        float angle = isAbove ? 0f : FastMath.atan2(target - shownY, x - shownX) + FastMath.HALF_PI;
+        pointer.setLocalTranslation(shownX, shownY, 0f);
+        pointer.getChild(PICTURE).setLocalTranslation(-POINTER / 2f, -POINTER / 2f, 0f);
+        arrow.node.setLocalRotation(new Quaternion().fromAngleAxis(angle, Vector3f.UNIT_Z));
+        arrow.node.setLocalTranslation(FastMath.sin(angle) * 36f, -FastMath.cos(angle) * 36f, 0f);
+        int metres = Math.round(mango.distance(player.position));
+        distance.setText(metres + " m");
+        // Beside the picture, where there is room.
+        boolean onRight = shownX > width - 180f;
+        distance.setLocalTranslation(onRight ? -30f - distance.getLineWidth() : 30f, distance.getLineHeight() / 2f, 0f);
+    }
+}

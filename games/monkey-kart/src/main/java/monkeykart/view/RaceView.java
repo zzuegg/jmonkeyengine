@@ -53,6 +53,8 @@ public final class RaceView {
     private final List<GongView> gongs = new ArrayList<>();
     private final Spatial gadgetModel;
     private final ParcelView parcel;
+    /** Null without a heist. */
+    private final HeistView heist;
     private final List<GumView> gums = new ArrayList<>();
     /** One kart of the pair that each strand is between, or null. */
     private final List<Kart> gumOwners = new ArrayList<>();
@@ -111,6 +113,7 @@ public final class RaceView {
         gadgetModel = models.load("Models/Items/QuickFix.glb");
         gadgetModel.setShadowMode(ShadowMode.CastAndReceive);
         parcel = new ParcelView(models, node);
+        heist = race.heist() == null ? null : new HeistView(models, node, race.heist());
         for (int i = 0; i < race.karts().size() / 2; i++) {
             GumView gum = new GumView(models);
             gums.add(gum);
@@ -208,6 +211,19 @@ public final class RaceView {
                 burst(event.position, 1.1f, new ColorRGBA(1f, 0.85f, 0.3f, 1f));
                 burst(event.position, 0.5f, new ColorRGBA(0.75f, 0.55f, 0.35f, 1f));
                 break;
+            case HEIST_TAKEN:
+            case HEIST_STOLEN:
+                heist.taken();
+                burst(event.position, 0f, new ColorRGBA(1f, 0.75f, 0.2f, 1f));
+                break;
+            case HEIST_DROPPED:
+                burst(event.position, 0.3f, new ColorRGBA(1f, 0.75f, 0.2f, 1f));
+                break;
+            case HEIST_DELIVERED:
+                burst(event.position, 1.2f, new ColorRGBA(1f, 0.75f, 0.2f, 1f));
+                burst(event.position, 2f, new ColorRGBA(1f, 0.5f, 0.12f, 1f));
+                burst(event.position, 2.6f, new ColorRGBA(1f, 0.9f, 0.5f, 1f));
+                break;
             case GUMMED:
             case GUM_TORN:
                 burst(event.position, 0.6f, new ColorRGBA(1f, 0.3f, 0.55f, 1f));
@@ -253,6 +269,10 @@ public final class RaceView {
         }
         updateBridges(tpf);
         updateMangoes();
+        if (heist != null) {
+            Kart carrier = race.heist().carrier();
+            heist.update(tpf, carrier == null ? null : position(carrier));
+        }
         for (CreatureView creature : creatures) {
             creature.update(race, tpf, time, ahead, timeAhead);
         }
@@ -295,6 +315,11 @@ public final class RaceView {
         if (bridge != null) {
             bridge.hide(model);
         }
+    }
+
+    /** @return where the golden mango of a heist is drawn */
+    public Vector3f goldenMango() {
+        return heist.position();
     }
 
     private void updateMangoes() {

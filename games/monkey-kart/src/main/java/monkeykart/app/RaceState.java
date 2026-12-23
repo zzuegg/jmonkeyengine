@@ -205,8 +205,10 @@ public final class RaceState extends BaseAppState {
         race.clearEvents();
         if (player.finished && !lapOffered) {
             lapOffered = true;
-            records.offerLap(setup.track, race.track(), player.bestLap);
-            records.save();
+            if (race.heist() == null) {
+                records.offerLap(setup.track, race.track(), player.bestLap);
+                records.save();
+            }
         }
         if (recording != null) {
             updateTrial(tpf);
@@ -232,6 +234,9 @@ public final class RaceState extends BaseAppState {
     private void updateDisplay(float tpf) {
         display.setTextScale(records.isOn("large") ? Menus.LARGE_TEXT : 1f);
         display.update(tpf, getApplication().getCamera().getWidth(), getApplication().getCamera().getHeight());
+        if (race.heist() != null) {
+            display.point(getApplication().getCamera(), view::position, view.goldenMango());
+        }
     }
 
     private void updateTrial(float tpf) {

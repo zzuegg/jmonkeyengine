@@ -22,6 +22,7 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 import monkeykart.MonkeyKart;
 import monkeykart.race.Ability;
+import monkeykart.race.Heist;
 import monkeykart.race.Kart;
 import monkeykart.race.KartStats;
 import monkeykart.track.Track;
@@ -410,6 +411,7 @@ public final class Menus extends BaseAppState {
         go.addClass("primary");
         UiElement choices = new UiElement().addClass("choices").add(go,
                 button("Single race", () -> chooseDriver(RaceSetup.Mode.RACE)),
+                button("Mango Heist", () -> chooseDriver(RaceSetup.Mode.HEIST)),
                 button("Time trial", () -> chooseDriver(RaceSetup.Mode.TIME_TRIAL)),
                 button("Play online", () -> playOnline(false)),
                 button("Play with friends", () -> playOnline(true)),
@@ -734,7 +736,7 @@ public final class Menus extends BaseAppState {
                 new UiElement().addClass("record").add(label("Best trial", "small"), trial),
                 new UiElement().addClass("record").add(label("Best lap", "small"), lap));
         Consumer<Spatial> leaveTracks = next -> ((UiElement) next).on(EventType.FOCUS, event -> beside[0] = true);
-        if (mode == RaceSetup.Mode.RACE) {
+        if (mode != RaceSetup.Mode.TIME_TRIAL) {
             UiElement levels = levels(() -> ui.getInput().setFocus(after[0], !pointing));
             levels.getChildren().forEach(leaveTracks);
             facts.add(levels);
@@ -747,7 +749,8 @@ public final class Menus extends BaseAppState {
         List.of(leave, go).forEach(leaveTracks);
         facts.add(row(leave, go));
         UiElement content = page("choice").add(
-                label(mode == RaceSetup.Mode.RACE ? "Choose a track" : "Time trial", "heading"),
+                label(mode == RaceSetup.Mode.RACE ? "Choose a track" : mode == RaceSetup.Mode.HEIST ? "Mango Heist"
+                        : "Time trial", "heading"),
                 row(list, facts).css("gap: 22px; align-items: start; margin: 14px 0 0 0"));
         open(content, back, null);
         look.accept(track);
@@ -759,7 +762,7 @@ public final class Menus extends BaseAppState {
     private void begin() {
         records.save();
         start(mode == RaceSetup.Mode.TIME_TRIAL ? RaceSetup.timeTrial(track, driver)
-                : RaceSetup.forPlayer(track, driver, SKILLS[level], System.nanoTime()));
+                : RaceSetup.forPlayer(mode, track, driver, SKILLS[level], System.nanoTime()));
     }
 
     private void start(RaceSetup setup) {
@@ -813,7 +816,7 @@ public final class Menus extends BaseAppState {
     private void again() {
         RaceSetup setup = race.setup();
         start(setup.mode == RaceSetup.Mode.TIME_TRIAL ? setup
-                : RaceSetup.forPlayer(setup.track, setup.drivers.get(0), setup.difficulty, System.nanoTime()));
+                : RaceSetup.forPlayer(setup.mode, setup.track, setup.drivers.get(0), setup.difficulty, System.nanoTime()));
     }
 
     private void showPause() {
@@ -839,6 +842,8 @@ public final class Menus extends BaseAppState {
         String title = "Results";
         if (race.setup().mode == RaceSetup.Mode.TIME_TRIAL) {
             title = race.isNewRecord() ? "New record!" : "Time trial";
+        } else if (race.race().heist() != null) {
+            title = isOurs(race.race().heist().winner()) ? "Your team won!" : "The rivals won";
         } else if (race.player().finishPlace == 1) {
             title = "You won!";
         }
@@ -879,6 +884,17 @@ public final class Menus extends BaseAppState {
             Records.Trial best = race.best();
             if (best != null) {
                 line("", "Ghost of " + best.driver.label, RaceDisplay.formatTime(best.time), false);
+            }
+            return;
+        }
+        Heist heist = race.race().heist();
+        if (heist != null) {
+            int team = Heist.teamOf(player);
+            fillTeam(heist, team, "Your team");
+            fillTeam(heist, 1 - team, "Rivals");
+            if (heist.points(0) == heist.points(1)) {
+                resultLines.add(label("Even on points. " + (isOurs(heist.winner()) ? "You" : "They")
+                        + " were closest to the mango at the end.", "small"));
             }
             return;
         }
@@ -967,6 +983,23 @@ public final class Menus extends BaseAppState {
         String title = place == 1 ? "You won the " + done.name + "!" : placeText(place) + " in the " + done.name;
         open(page("choice").add(label(title, "heading"), facts.css("margin: 14px 0 0 0; align-self: start")),
                 this::showTitle, again);
+    }
+
+    private boolean isOurs(int team) {
+        return team == Heist.teamOf(race.player());
+    }
+
+    /** Shows the points of a team and who has made them. */
+    private void fillTeam(Heist heist, int team, String name) {
+        UiElement head = resultLine("", name, heist.points(team) + (heist.points(team) == 1 ? " point" : " points"), false);
+        resultLines.add(head.addClass(isOurs(team) ? "ours" : "theirs"));
+        for (Kart kart : race.race().standings()) {
+            if (Heist.teamOf(kart) == team) {
+                int count = heist.deliveries(kart);
+                line("", race.nameOf(kart), count == 0 ? "" : count == 1 ? "1 mango" : count + " mangoes",
+                        kart == race.player());
+            }
+        }
     }
 
     private void line(String rank, String name, String time, boolean highlighted) {

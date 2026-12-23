@@ -17,7 +17,7 @@ public final class Heist {
     /** After this many seconds the team with more points wins, or whoever gets the next one. */
     public static final float LIMIT = 240f;
     /** If it is still a draw then, the team wins that has the mango or is closest to it. */
-    static final float LAST_LIMIT = 360f;
+    public static final float LAST_LIMIT = 360f;
     /** How fast the carrier drives, compared to everybody else. */
     static final float CARRIER_PACE = 0.91f;
     /** Metres above a kart. */
@@ -96,11 +96,6 @@ public final class Heist {
     /** @return the team that has won, or -1 */
     public int winner() {
         return winner;
-    }
-
-    /** @return the seconds until the time is up, or 0 if the next point decides */
-    public float timeLeft() {
-        return Math.max(0f, LIMIT - Math.max(0f, race.clock()));
     }
 
     /** @return how far the mango still is from the line, in metres */

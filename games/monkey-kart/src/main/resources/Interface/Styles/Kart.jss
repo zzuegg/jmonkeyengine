@@ -18,6 +18,9 @@ root {
     --chosen: #3f8f86;
     --chosen-edge: #a6efe2;
     --mine: rgba(255, 200, 61, 0.22);
+    /* The teams of a heist. */
+    --ours: #4dedda;
+    --theirs: #ff8576;
     --radius: 16px;
 
     font: "Interface/Fonts/LilitaOne-Regular.ttf";
@@ -60,9 +63,10 @@ button {
 .logo { font-size: 112px; line-height: 0.86; color: var(--accent); letter-spacing: 0;
     text-outline-width: 5; text-outline-color: #4a1d05; text-shadow: 0 9px 0 rgba(48, 18, 3, 0.85); }
 .logo.second { color: #ff7a2e; margin: 0 0 0 74px; }
-.large .logo { font-size: 96px; }
+.large .logo { font-size: 72px; }
 .choices { gap: 9px; width: 330sp; }
 .choices button { font-size: 27px; padding: 9px 24px; justify-content: start; }
+.large .choices button { padding: 6px 24px; }
 .choices .less { gap: 9px; margin: 8px 0 0 0; }
 .choices .less button { font-size: 20px; padding: 6px 16px; }
 
@@ -94,6 +98,10 @@ track-map { size: 230px 190px; }
 .line .rank { width: 36sp; text-align: end; }
 .line .name { flex: 1; }
 .line.player { background: var(--mine); color: var(--accent); }
+
+.large .line { padding: 3px 14px; }
+.line.ours { color: var(--ours); font-size: 28px; }
+.line.theirs { color: var(--theirs); font-size: 28px; margin: 8px 0 0 0; }
 
 .narrow .line { width: 400sp; font-size: 22px; padding: 3px 10px; }
 .narrow .wrap { width: 400sp; }

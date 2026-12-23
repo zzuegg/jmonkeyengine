@@ -65,3 +65,6 @@
     border-radius: 6px;
     pointer-events: none;
 }
+terrain-brush {
+    color: #ffffff;
+}
