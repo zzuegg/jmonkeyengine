@@ -143,7 +143,7 @@ public class WAVLoader implements AssetLoader {
         }
 
         @Override
-        public int read(byte[] buf, int off, int len) throws IOException {
+        public synchronized int read(byte[] buf, int off, int len) throws IOException {
             if (remaining <= 0) {
                 return -1;
             }
@@ -155,13 +155,14 @@ public class WAVLoader implements AssetLoader {
         }
 
         @Override
-        public void setTime(float time) {
+        public synchronized void setTime(float time) {
             if (time != 0f) {
                 throw new UnsupportedOperationException("Seeking WAV files not supported");
             }
             InputStream newStream = info.openStream();
             try {
                 ByteUtils.skipFully(newStream, resetOffset);
+                this.in.close();
                 this.in = new BufferedInputStream(newStream);
                 this.remaining = dataSize;
             } catch (IOException ex) {
