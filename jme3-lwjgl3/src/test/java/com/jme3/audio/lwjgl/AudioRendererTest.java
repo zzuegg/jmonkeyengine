@@ -47,14 +47,18 @@ import com.jme3.util.BufferUtils;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.time.Duration;
 import java.util.Arrays;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.anyInt;
 import static org.mockito.Mockito.spy;
@@ -264,11 +268,187 @@ public class AudioRendererTest {
         verify(efx).alEffecti(anyInt(), eq(EFX.AL_REVERB_DECAY_HFLIMIT), eq(0));
     }
 
+    @Test
+    public void soundsContinueAfterTheDeviceWasReplaced() throws Exception {
+        AudioNode looping = node(buffer(level(0.25f, 1f)));
+        looping.setLooping(true);
+        looping.play();
+        AudioNode streaming = node(stream(level(0.25f, 3f), true));
+        streaming.play();
+        AudioNode paused = node(buffer(level(0.25f, 1f)));
+        paused.play();
+        paused.pause();
+        renderer.setEnvironment(new Environment());
+        alc.render(0.5f);
+        waitForDecoder();
+        assertEquals(0.5f, loudest(alc.render(0.1f)), TOLERANCE);
+        clearInvocations(efx);
+
+        replaceDevice();
+
+        assertEquals(0.5f, loudest(alc.render(0.1f)), TOLERANCE);
+        assertEquals(AudioSource.Status.Playing, looping.getStatus());
+        assertEquals(AudioSource.Status.Paused, paused.getStatus());
+        assertEquals(0.7f, looping.getPlaybackTime(), 0.05f);
+        assertEquals(0.7f, streaming.getPlaybackTime(), 0.05f);
+        verify(efx).alEffectf(anyInt(), eq(EFX.AL_REVERB_DENSITY), eq(1f));
+
+        looping.stop();
+        streaming.stop();
+        paused.play();
+        alc.render(0.05f); // The stopped sounds fade out.
+        assertEquals(0.25f, loudest(alc.render(0.1f)), TOLERANCE);
+    }
+
+    @Test
+    public void soundsWaitForADeviceToReturn() throws Exception {
+        AudioNode kept = node(buffer(level(0.25f, 1f)));
+        kept.setLooping(true);
+        kept.play();
+        AudioNode stopped = node(buffer(level(0.25f, 1f)));
+        stopped.setLooping(true);
+        stopped.play();
+        alc.render(0.1f);
+        waitForDecoder();
+
+        alc.available = false;
+        alc.connected = false;
+        waitForDecoder();
+        Listener listener = new Listener();
+        listener.setVolume(0.5f);
+        renderer.setListener(listener);
+        renderer.update(0.1f);
+        stopped.stop();
+        assertEquals(AudioSource.Status.Playing, kept.getStatus());
+        assertEquals(AudioSource.Status.Stopped, stopped.getStatus());
+
+        int before = alc.numCreated;
+        alc.available = true;
+        waitForNewDevice(before);
+        assertEquals(0.125f, loudest(alc.render(0.1f)), TOLERANCE);
+    }
+
+    @Test
+    public void soundsCanStartAfterTheDeviceWasReplaced() throws Exception {
+        AudioNode node = node(buffer(level(0.5f, 0.2f)));
+        node.play();
+        alc.render(0.3f);
+        renderer.update(0.3f);
+
+        replaceDevice();
+        node.play();
+
+        assertEquals(0.5f, loudest(alc.render(0.1f)), TOLERANCE);
+    }
+
+    @Test
+    public void soundsStartedWithoutADeviceAreHeardLater() throws Exception {
+        AudioNode restarted = node(buffer(level(0.5f, 1f)));
+        restarted.setLooping(true);
+        restarted.play();
+        alc.available = false;
+        alc.connected = false;
+        waitForDecoder();
+
+        restarted.setTimeOffset(0.5f);
+        assertEquals(AudioSource.Status.Playing, restarted.getStatus());
+
+        int before = alc.numCreated;
+        alc.available = true;
+        waitForNewDevice(before);
+        assertEquals(0.5f, loudest(alc.render(0.1f)), TOLERANCE);
+        assertEquals(0.6f, restarted.getPlaybackTime(), 0.05f);
+    }
+
+    @Test
+    public void soundsThatWouldBeOverAreNotHeardLater() throws Exception {
+        AudioNode started = node(buffer(level(0.5f, 1f)));
+        started.play();
+        alc.available = false;
+        alc.connected = false;
+        waitForDecoder();
+        AudioNode added = node(stream(level(0.5f, 1f), true));
+        added.play();
+        assertEquals(AudioSource.Status.Playing, added.getStatus());
+
+        renderer.update(1.1f);
+        assertEquals(AudioSource.Status.Stopped, started.getStatus());
+        assertEquals(AudioSource.Status.Stopped, added.getStatus());
+
+        int before = alc.numCreated;
+        alc.available = true;
+        waitForNewDevice(before);
+        assertEquals(0f, loudest(alc.render(0.1f)), TOLERANCE);
+    }
+
+    @Test
+    public void streamsContinueWhereTheyWereMovedTo() throws Exception {
+        AudioNode late = node(stream(level(0.5f, 9f), true));
+        late.setTimeOffset(4f);
+        late.play();
+        AudioNode moved = node(stream(level(0.25f, 9f), true));
+        moved.play();
+        alc.render(0.5f);
+        waitForDecoder();
+        assertEquals(4.5f, late.getPlaybackTime(), 0.05f);
+
+        moved.setTimeOffset(6f);
+        replaceDevice();
+        alc.render(0.1f);
+
+        assertEquals(4.6f, late.getPlaybackTime(), 0.05f);
+        assertTrue(moved.getPlaybackTime() >= 6f, "time is " + moved.getPlaybackTime());
+    }
+
+    @Test
+    public void newDeviceStaysPaused() throws Exception {
+        renderer.pauseAll();
+        replaceDevice();
+        assertTrue(alc.paused);
+
+        renderer.resumeAll();
+        assertFalse(alc.paused);
+    }
+
+    @Test
+    public void openingADeviceDoesNotBlockTheGame() throws Exception {
+        AudioNode node = node(buffer(level(0.5f, 1f)));
+        node.setLooping(true);
+        node.play();
+        alc.openTime = 1000;
+        alc.connected = false;
+        waitForDecoder();
+
+        long start = System.nanoTime();
+        renderer.update(0.01f);
+        node.setVolume(0.5f);
+        assertTrue(System.nanoTime() - start < 500_000_000L);
+
+        // It also doesn't keep the decoder thread from ending.
+        assertTimeoutPreemptively(Duration.ofSeconds(5), renderer::cleanup);
+    }
+
     private void renderInSteps(float seconds) throws InterruptedException {
         for (float time = 0; time < seconds; time += 0.25f) {
             alc.render(0.25f);
             waitForDecoder();
         }
+    }
+
+    private void replaceDevice() throws InterruptedException {
+        int before = alc.numCreated;
+        alc.connected = false;
+        waitForNewDevice(before);
+    }
+
+    private void waitForNewDevice(int before) throws InterruptedException {
+        long deadline = System.nanoTime() + 5_000_000_000L;
+        while (alc.numCreated == before && System.nanoTime() < deadline) {
+            Thread.sleep(5);
+        }
+        waitForDecoder();
+        assertTrue(alc.numCreated > before);
+        renderer.update(0.01f);
     }
 
     /** Lets the decoder thread, which runs every 50 ms, do its work at least once. */
