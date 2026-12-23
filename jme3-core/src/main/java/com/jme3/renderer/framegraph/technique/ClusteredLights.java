@@ -413,7 +413,7 @@ public final class ClusteredLights {
      *     and light probes are ignored. (not null)
      */
     public void apply(Material material, Camera camera, List<Light> lights) {
-        clusters.update(camera, lights, null);
+        clusters.update(camera, lights, null, null);
         material.setTexture(LIGHTS_PARAM, clusters.lightTexture.texture);
         material.setTexture("ClusterIndices", clusters.indexTexture.texture);
         material.setMatrix4("ClusterMatrix", clusters.viewToCluster);
