@@ -6,6 +6,7 @@ import org.jmonkeyengine.games.jaime.Script;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.player.Ability;
+import org.jmonkeyengine.games.jaime.player.Move;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
 
 /** The words that scripts use in Canopy City, for films and tests. */
@@ -44,6 +45,16 @@ final class CanopyWords {
                 boolean done = still > 8 && player.isGrounded();
                 still = done ? 0 : still;
                 return done;
+            }
+            case "hoist" -> {                                  // hoist y: from hook to hook, until he hangs above y
+                if (player.getMove() == Move.HOOKED) {
+                    float dx = player.getHook().position.x - p.x;
+                    float dz = player.getHook().position.z - p.z;
+                    in.jump = player.getMoveTime() > .8f && dx * dx + dz * dz < .09f;
+                    return player.getHook().position.y > f(w, 1);
+                }
+                in.ability = still++ % 4 == 1;
+                return false;
             }
             case "push" -> {                                   // push x z: goes there until something stops him
                 Script.steer(session, in, f(w, 1), f(w, 2), 1);
@@ -99,7 +110,7 @@ final class CanopyWords {
             case "over" -> {                                   // jumps straight up from an ant and lands on it again
                 in.jump = onAnt(player) && still == 0;
                 in.jumpHeld = player.getVelocity().y > 0;
-                Vector3f ahead = ant(p);
+                Vector3f ahead = ant(p, onAnt(player));
                 near(session, in, ahead.x, ahead.z);
                 still++;
                 boolean done = still > 8 && player.isGrounded();
@@ -142,10 +153,11 @@ final class CanopyWords {
         return player.isGrounded() && player.getGround().getVelocity().lengthSquared() > 0;
     }
 
-    private Vector3f ant(Vector3f p) {
+    private Vector3f ant(Vector3f p, boolean standing) {
         Vector3f ant = null;
         for (AntTrail trail : rules.getTrails()) {
-            for (Vector3f a : trail.getPlaces()) {
+            // on the ant he moves with it, but from the ground or the air he has to aim ahead of it
+            for (Vector3f a : trail.getPlaces(standing ? 0 : .2f)) {
                 ant = ant == null || a.distanceSquared(p) < ant.distanceSquared(p) ? a : ant;
             }
         }
@@ -156,7 +168,7 @@ final class CanopyWords {
     private boolean board(Session session, InputFrame in) {
         PlayerBody player = session.getPlayer();
         Vector3f p = player.getPosition();
-        Vector3f ant = ant(p);
+        Vector3f ant = ant(p, onAnt(player));
         near(session, in, ant.x, ant.z);
         if (onAnt(player)) {
             return true;

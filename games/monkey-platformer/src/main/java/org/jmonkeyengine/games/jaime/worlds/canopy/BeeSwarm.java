@@ -24,10 +24,12 @@ import org.jmonkeyengine.games.shared.level.LevelLoader;
 final class BeeSwarm extends Entity {
 
     private static final int COUNT = 22;
+    private static final float SIZE = .62f;
     private static final float SIGHT = 11;
-    private static final float SPEED = 1.8f;                   // a little slower than he runs
-    private static final float BEHIND = .75f;
-    private static final float TOUCH = .8f;
+    private static final float SPEED = 2.1f;                   // a little slower than he runs
+    private static final float AHEAD = .7f;                    // they fly where he looks, so that they do not hide him
+    private static final float TOUCH = .95f;
+    private static final float LEFT = 1.7f;                    // farther away, they have left a flower
 
     private final CanopyRules rules;
     private final String group;
@@ -74,15 +76,15 @@ final class BeeSwarm extends Entity {
     public void step(Session session, float dt) {
         before.set(at);
         PlayerBody player = session.getPlayer();
-        Vector3f way = player.getPosition().add(0, .4f, 0).subtractLocal(at);
+        Vector3f way = player.getPosition().add(AHEAD * FastMath.sin(player.getFacing()), .6f, AHEAD * FastMath.cos(player.getFacing())).subtractLocal(at);
         float distance = way.length();
         boolean follows = player.isTiny() && distance < SIGHT && session.isPlaying();
         if (follows && !following) {
             session.getSounds().pitch(Sounds.Id.SPIN, at, 1.9f);
         }
         following = follows;
-        if (follows && distance > BEHIND) {
-            at.addLocal(way.multLocal(Math.min(SPEED * dt, distance - BEHIND) / distance));
+        if (follows && distance > .01f) {
+            at.addLocal(way.multLocal(Math.min(SPEED * dt, distance) / distance));
         }
         hum -= dt;
         if (following && hum < 0) {
@@ -100,7 +102,9 @@ final class BeeSwarm extends Entity {
             session.getSounds().pitch(Sounds.Id.MANGO, at, 1.6f);
             session.getEffects().sparks(at, 24, 2, hue.color);
         }
-        last = here;
+        if (here != null || last != null && !touches(last.getMiddle(), LEFT)) {
+            last = here;                                       // hovering at the edge of a flower is one visit
+        }
         if (hue == null) {
             return;
         }
@@ -120,7 +124,11 @@ final class BeeSwarm extends Entity {
     }
 
     private boolean touches(Vector3f p) {
-        return FastMath.sqr(p.x - at.x) + FastMath.sqr(p.z - at.z) < TOUCH * TOUCH && Math.abs(p.y - at.y) < 1.4f;
+        return touches(p, TOUCH);
+    }
+
+    private boolean touches(Vector3f p, float reach) {
+        return FastMath.sqr(p.x - at.x) + FastMath.sqr(p.z - at.z) < reach * reach && Math.abs(p.y - at.y) < 1.4f;
     }
 
     @Override
@@ -141,6 +149,9 @@ final class BeeSwarm extends Entity {
             Vector3f move = wanted.subtract(p).multLocal(1 - (float) Math.exp(-(4 + i % 5) * tpf));
             p.addLocal(move);
             bees[i].setLocalTranslation(p);
+            // whoever flies into the camera gets out of the way
+            float close = p.distance(session.getCamera().getLocation());
+            bees[i].setLocalScale(SIZE * FastMath.clamp((close - .35f) / .5f, .001f, 1));
             if (move.lengthSquared() > 1e-9f) {
                 Quaternion turn = new Quaternion().fromAngleAxis(FastMath.atan2(move.x, move.z), Vector3f.UNIT_Y);
                 bees[i].setLocalRotation(new Quaternion().slerp(bees[i].getLocalRotation(), turn, Math.min(1, 12 * tpf)));

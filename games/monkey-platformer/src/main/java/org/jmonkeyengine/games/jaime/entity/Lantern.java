@@ -12,6 +12,7 @@ import com.jme3.scene.SceneGraphVisitorAdapter;
 import com.jme3.scene.Spatial;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.Sounds;
+import org.jmonkeyengine.games.jaime.world.CollisionWorld;
 
 /** What it is all about: a lost sky lantern. */
 public final class Lantern extends Entity {
@@ -88,10 +89,19 @@ public final class Lantern extends Entity {
         boolean tiny = session.getPlayer().isTiny();
         float dy = p.y + (tiny ? .1f : .6f) - home.y;
         float reach = tiny ? .45f : 1;
-        if (session.isPlaying() && dx * dx + dz * dz < reach * reach && Math.abs(dy) < (tiny ? .7f : 1.15f)) {
+        if (session.isPlaying() && dx * dx + dz * dz < reach * reach && Math.abs(dy) < (tiny ? .7f : 1.15f)
+                && !isBehindWall(session.getLevel().getWorld(), p, tiny ? .1f : .6f, home)) {
             takenTime = 0;
             session.collectLantern(this);
         }
+    }
+
+    /** Nobody reaches through walls: whether something solid is between the chest of Jaime and a lantern. */
+    public static boolean isBehindWall(CollisionWorld world, Vector3f feet, float chest, Vector3f lantern) {
+        Vector3f from = feet.add(0, chest, 0);
+        Vector3f way = lantern.subtract(from);
+        float distance = way.length();
+        return distance > .3f && world.ray(from, way.divideLocal(distance), distance - .25f, new CollisionWorld.Hit());
     }
 
     @Override

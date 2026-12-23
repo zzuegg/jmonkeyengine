@@ -227,20 +227,20 @@ def boughs(v):
 def far_trees(v):
     """More giants all around, which fade away in the haze."""
     rng = v.rng
-    parts = []
     for k in range(20):
         a = k * 2 * np.pi / 20 + rng.uniform(-0.12, 0.12)
         dist = (72, 105, 88, 140)[k % 4] * rng.uniform(0.9, 1.1)
         x, y = np.cos(a) * dist, np.sin(a) * dist
         r = rng.uniform(2.6, 4.6)
         height = rng.uniform(28, 46)
-        parts.append(tube([(x, y, -36), (x, y, -12), (x + rng.normal(0, 1), y, height * 0.5), (x + rng.normal(0, 2), y + rng.normal(0, 2), height)],
-                          [r * 1.7, r * 1.1, r * 0.85, r * 0.6], 14, (9, 0.42), cap=False))
+        # each on its own, because one big object would be reached by every lamp of the city
+        trunk = tube([(x, y, -36), (x, y, -12), (x + rng.normal(0, 1), y, height * 0.5), (x + rng.normal(0, 2), y + rng.normal(0, 2), height)],
+                     [r * 1.7, r * 1.1, r * 0.85, r * 0.6], 14, (9, 0.42), cap=False)
+        v.meshes("far trunk", [(BARK, trunk)], collide=False)
         v.prop("Canopy/LeafCloudA", (x, height + 1.5, -y), None, 2.0, collide=False, shadow=False)
         for _ in range(5):
             b, q = rng.uniform(0, 6.28), rng.uniform(2, 11)
             v.prop("Canopy/LeafCloud" + "AB"[rng.integers(2)], (x + np.cos(b) * q, height + rng.uniform(-6, 5), -y - np.sin(b) * q), None, rng.uniform(1.5, 2.4), collide=False, shadow=False)
-    v.meshes("far trunks", [(BARK, join(parts))], collide=False)
 
 
 def small_tree(v, x, z, y0, out, r=1.35):
@@ -598,7 +598,7 @@ def bees(v, gaps):
         bands, material = colors[c]
         v.meshes("flower pot", m.flower_pot(rng, bands, material), (x + a, g, z + b))
         v.marker("blossom", (x + a, g + 0.42, z + b), parts=m.tulip(rng, 0.62, 0.32), wants=c, group="garden")
-    v.marker("lantern", (x + 0.3, g + 1.0, z - 4.6), id="garden", name="The Bees' Painting", group="garden")
+    v.marker("lantern", (x + 0.3, g + 0.72, z - 4.6), id="garden", name="The Bees' Painting", group="garden")
     v.ring(x - 3.4, g, z - 4.0, 0.85)
     v.litter((x, g, z), 6.0, 34, lambda a, b: min(np.hypot(a - p, b - q) for p, q in ((-3.4, -4.0), (4.4, -1.4), (3.2, -0.7), (-2.6, 3.4), (-1.0, -2.6), (1.4, 2.6), (3.6, 3.0), (0.4, 0.2), (-4.6, 0.6), (0.3, -4.6))) > 0.95)
     for k in range(26):
@@ -713,8 +713,8 @@ def crown(v):
     v.meshes("crown struts", [(WOOD, join(struts))], collide=False)
     d = np.array([np.cos(a0), 0, -np.sin(a0)])
     p = d * 7.45
-    v.marker("vine", (p[0], y + 0.5, p[2]), length=11.4)
-    arm = [tube([up(*(d * 6.9 + [0, 0.0, 0])), up(*(d * 7.0 + [0, 1.6, 0])), up(*(d * 7.45 + [0, 1.9, 0])), up(*(d * 7.45 + [0, 0.5, 0]))], [0.08, 0.07, 0.05, 0.03], 8, (1, 0.6))]
+    v.marker("vine", (p[0], y + 1.4, p[2]), length=12.3)
+    arm = [tube([up(*(d * 6.9 + [0, 0.0, 0])), up(*(d * 7.0 + [0, 2.1, 0])), up(*(d * 7.45 + [0, 2.4, 0])), up(*(d * 7.45 + [0, 1.4, 0]))], [0.08, 0.07, 0.05, 0.03], 8, (1, 0.6))]
     v.meshes("vine arm", [(WOOD, join(arm))], (0, y, 0), collide=False)
     v.mango_line(p + [0, 13.5, 0] + d * 0.6, p + [0, 22.5, 0] + d * 0.6, 5)
     v.mango_ring((0, y + 0.9, 0), 5.6, 10)

@@ -12,8 +12,17 @@ import org.junit.jupiter.api.Test;
 /** Searches Canopy City at big size and without any mask, to find what is out of reach and what is too easy. */
 class CanopyCityReachTest {
 
-    /** What nobody gets at big size alone. The other lanterns only appear when their puzzle is solved. */
-    private static final Set<String> ONLY_SMALL = Set.of("shelf", "ants", "armour", "lid", "chimney");
+    /** What nobody gets at big size alone. Other lanterns appear when their puzzle is solved, or are under the lid. */
+    private static final Set<String> ONLY_SMALL = Set.of("shelf", "ants", "armour", "chimney");
+
+    /** With more lights an object is drawn in a second pass, which the shadows of the sun do not support. */
+    @Test
+    void fewLightsReachEachObject() {
+        Level level = TestIsland.level("CanopyCity");
+        TestIsland.session(level);
+        List<String> tooMany = MangoCoveTest.overlit(level);
+        assertTrue(tooMany.isEmpty(), () -> "Too many lights: " + tooMany);
+    }
 
     @Test
     void bigJaimeGetsAlmostEverywhere() {
@@ -23,11 +32,13 @@ class CanopyCityReachTest {
         assertEquals(9, lanterns.size());
         explorer.run(20_000_000);
         Set<String> tooEasy = lanterns.stream().filter(g -> g.reached).map(g -> g.marker.text("id", "")).filter(ONLY_SMALL::contains).collect(Collectors.toSet());
-        assertTrue(tooEasy.isEmpty(), () -> "Found without shrinking: " + tooEasy);
+        assertTrue(tooEasy.isEmpty(), () -> "Found without shrinking: " + lanterns);
         List<?> missed = explorer.getGoals().stream().filter(g -> !g.reached).filter(g -> !ONLY_SMALL.contains(g.marker.text("id", ""))).toList();
         long mangoes = explorer.getGoals().stream().filter(g -> g.reached && g.marker.kind().equals("mango")).count();
         System.out.println("mangoes for big Jaime: " + mangoes + ", out of reach: " + missed);
-        assertTrue(explorer.getHoles().isEmpty(), () -> "Fell through the ground at " + explorer.getHoles());
+        // the search counts a fall between the bridges as a hole, but here that is only the way into the fog
+        List<?> holes = explorer.getHoles().stream().filter(h -> h.y > -12).toList();
+        assertTrue(holes.isEmpty(), () -> "Fell through the ground at " + holes);
         List<?> traps = explorer.findTraps();
         assertTrue(traps.isEmpty(), () -> "No way back from " + traps);
         assertTrue(mangoes >= 100, () -> "Only " + mangoes + " mangoes");

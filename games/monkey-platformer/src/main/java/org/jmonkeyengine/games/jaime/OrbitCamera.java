@@ -185,7 +185,7 @@ public final class OrbitCamera {
     private float reach(CollisionWorld world, int side, int up, float cp, float distance) {
         float across = side * CLEARANCE * tiny / Math.max(cp, .2f);
         at.set(from).addLocal(back.z * across, up * CLEARANCE * tiny, -back.x * across);
-        return world.ray(at, back, distance + CLEARANCE * tiny, hit) ? hit.distance - CLEARANCE * tiny : distance;
+        return world.view(at, back, distance + CLEARANCE * tiny, hit) ? hit.distance - CLEARANCE * tiny : distance;
     }
 
     /** 1, or less while everything has to be seen from close by because he is tiny. */

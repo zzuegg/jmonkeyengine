@@ -31,6 +31,7 @@ public final class CollisionMesh {
     final Quaternion rotation = new Quaternion();
     private final Vector3f velocity = new Vector3f();
     private boolean enabled = true;
+    private boolean hidingView = true;
 
     private final float[] vertices;      // 9 floats per triangle
     private float[] bounds = new float[6 * 64];
@@ -52,6 +53,15 @@ public final class CollisionMesh {
         for (int i = 0; i < count; i++) {
             System.arraycopy(triangles, order[i] * 9, vertices, i * 9, 9);
         }
+    }
+
+    /** Whether the camera stays in front of it. False for small moving things, which would push the camera to and fro. */
+    public void setHidingView(boolean hidingView) {
+        this.hidingView = hidingView;
+    }
+
+    boolean isHidingView() {
+        return hidingView;
     }
 
     /** Collects every geometry below a spatial, except those marked with the user data "collide" = false. */

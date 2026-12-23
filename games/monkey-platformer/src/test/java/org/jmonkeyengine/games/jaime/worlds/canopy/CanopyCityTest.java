@@ -15,7 +15,7 @@ class CanopyCityTest {
 
     static final String SHELF = "at 23.6 3 -17.5; go 23.6 -15.32; push 29 -15.32; go 26 -18; go 31.2 -17.3; shrink; near 28.7 -16.8; leap 28.6 -15.75; "
             + "leap 28.6 -15.05; leap 28.4 -14.45; near 28 -14.45; near 28 -13.4; near 28.9 -12.4; wait 1";
-    static final String ANTS = "at 3 0 -9; shrink; near -.42 -8.4; board; carried -.42 -4.1; over; carried -.42 .9; carried 3 1.42; near 3.6 1.1; wait 1";
+    static final String ANTS = "at 3 0 -9; shrink; near -.7 -8.2; board; carried -.42 -4.1; over; carried -.42 .9; carried 3 1.42; near 3.6 1.1; wait 1";
     static final String KNIGHT = "at -27 1 -10; go -27 -11.4; shrink; near -27 -13; knight -27 -21 3; near -27 -21.5; wait 1";
     static final String LID = "at -25.2 2 13; shrink; tiny -26.8 13; tiny -30 14; bait; near -29.2 14.4; wait 1.5; tiny -30 14; wait 1";
     static final String BUMP = "at -25.2 2 13; shrink; tiny -26.8 13; tiny -28.6 15.6; bait; grow; wait 1.5";
@@ -23,9 +23,11 @@ class CanopyCityTest {
             + "stroll 3.1 35.7; stroll 4.6 36.3; stroll 6.2 36.4; stroll 7.4 35.7; stroll 8.1 35.05; wait 1; near 7.4 33.8; wait 1";
     // yellow for two pots, blue on top of it makes green for two more, and a second visit to the blue flower is for the last
     static final String GARDEN = "at 27.6 6.04 10; shrink; bees 27.6 10; near 25.6 14.8; wait .6; near 26.8 17.4; near 28.9 18.1; near 29.4 15.9; near 31.9 13.6; "
-            + "near 33.2 13.7; bounce 34.2 13.3 35.2 12.3; wait 1.2; near 35.6 15.0; near 35.2 17.6; wait .5; near 35.4 15.0; near 33 11.8; near 30.4 10.8; wait .5; "
-            + "near 33 11.8; near 33.2 13; bounce 34.2 13.3 35.2 12.3; wait 1.2; near 35.4 15.0; near 33.6 15.6; near 32.2 17.2; wait 1; near 30.6 17.8; near 28.4 13; near 31.3 9.4; wait 1";
-    static final String CHIMNEY = "at 0 12 5; wear TAIL_HOOK; go 0 .3; swing 0 -1; swing 0 -1.75; go 0 -1.75; wait 1";
+            + "near 33.2 13.7; bounce 34.2 13.3 35.2 12.3; wait 1.2; near 35.6 15.0; near 35.2 17.6; wait .5; near 35.4 15.0; near 33 11.8; near 29.4 10.8; wait .8; near 30.4 10.4; "
+            + "near 33 11.8; near 33.2 13; bounce 34.2 13.3 35.2 12.3; wait 1.2; near 35.4 15.0; near 33.6 15.6; near 32.2 17.2; wait 1; near 33.4 15.2; near 33.2 11.5; near 31.3 9.4; wait 1";
+    static final String CHIMNEY = "at 0 12 5; wear TAIL_HOOK; go 0 0; hoist 24; swing 0 -1.75; go 0 -1.75; wait 1";
+
+    static final String CROWN = "at -3.4 12 -4.7; vine -4.38 -6.02 22.9; jump -3 -4.1; go -3 -4.1";
 
     private static final boolean TRACE = System.getenv("TRACE") != null;
     private CanopyRules rules;
@@ -116,5 +118,11 @@ class CanopyCityTest {
     void theChimneyNeedsTheTailHook() {
         play(CHIMNEY);
         assertFound("chimney");
+    }
+
+    @Test
+    void aVineLeadsToTheCrown() {
+        play(CROWN);
+        assertTrue(session.getPlayer().isGrounded() && session.getPlayer().getPosition().y > 23.9f, () -> "He is at " + session.getPlayer().getPosition());
     }
 }

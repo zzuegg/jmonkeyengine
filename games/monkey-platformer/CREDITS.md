@@ -16,6 +16,10 @@ BSD-3-Clause.
 | `Levels/EmberCaldera/*`, `Models/Caldera/*`, `Textures/Caldera/*` | `ember-caldera/ember_caldera.py`, `caldera_models.py` and `caldera_textures.py` |
 | `Materials/Caldera/*` | written by hand |
 | `Sounds/Ember*`, `Sounds/geyser.ogg`, `Sounds/sizzle.ogg` | `ember-caldera/music.py` |
+| `Levels/CanopyCity/*`, `Models/Canopy/*`, `Textures/Canopy/*` | `canopy-city/canopy_city.py`, `canopy_models.py` and `canopy_textures.py` |
+| `Levels/CanopyTest/*` | `canopy-city/grey_test.py` |
+| `Materials/Canopy/*`, `MatDefs/Canopy/*` | written by hand |
+| `Sounds/CanopyBig.ogg`, `Sounds/CanopySmall.ogg` | `canopy-city/music.py` |
 | `Interface/*.png` | `interface.py` |
 | `Interface/jaime.jss` | written by hand |
 | all other `Sounds/*`, music included | `sounds.py` |
@@ -26,3 +30,4 @@ To rebuild the island (15 seconds): `cd assets-src/mango-cove && pip install -r 
 python mango_cove.py ../../src/main/resources`. The plants, rocks and ground textures come from `games/shared`, too.
 
 The carnival is rebuilt the same way: `cd assets-src/clockwork-carnival && python carnival.py ../../src/main/resources`.
+So is Canopy City: `cd assets-src/canopy-city && python canopy_city.py ../../src/main/resources`.
