@@ -52,13 +52,24 @@ const mat4 biasMat = mat4(0.5, 0.0, 0.0, 0.0,
 
 void main(){
    vec4 modelSpacePos = vec4(inPosition, 1.0);
+   #ifndef BACKFACE_SHADOWS
+       vec3 modelSpaceNorm = inNormal;
+   #endif
 
    #ifdef NUM_MORPH_TARGETS
-       Morph_Compute(modelSpacePos);
+       #ifndef BACKFACE_SHADOWS
+           Morph_Compute(modelSpacePos, modelSpaceNorm);
+       #else
+           Morph_Compute(modelSpacePos);
+       #endif
    #endif
 
    #ifdef NUM_BONES
-       Skinning_Compute(modelSpacePos);
+       #ifndef BACKFACE_SHADOWS
+           Skinning_Compute(modelSpacePos, modelSpaceNorm);
+       #else
+           Skinning_Compute(modelSpacePos);
+       #endif
    #endif
     gl_Position = TransformWorldViewProjection(modelSpacePos);
     vec3 lightDir;
@@ -93,7 +104,7 @@ void main(){
     #endif
 
     #ifndef BACKFACE_SHADOWS
-        vec3 normal = normalize(TransformWorld(vec4(inNormal,0.0))).xyz;
+        vec3 normal = normalize(TransformWorld(vec4(modelSpaceNorm,0.0))).xyz;
         #ifdef POINTLIGHT
             lightDir = worldPos.xyz - m_LightPos;
         #else
