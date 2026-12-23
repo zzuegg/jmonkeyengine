@@ -10,6 +10,7 @@ import com.jme3.post.SceneProcessor;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import java.util.function.Consumer;
+import org.jmonkeyengine.games.jaime.input.Action;
 import org.jmonkeyengine.games.jaime.input.Controls;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.save.Options;
@@ -122,7 +123,7 @@ public final class GameState extends BaseAppState {
         }
         Level level = new Level(scene);
         sounds = new Sounds(assets, app.getAudioRenderer() == null);
-        hud = new Hud(controls::isGamepad);
+        hud = new Hud(controls);
         session = new Session(assets, level, rules, app.getCamera(), sounds, hud, progress, levelName);
         if (plain && !rules.wantsDaylight()) {
             shadows = PlainScenery.add(assets, scene, app.getViewPort());
@@ -199,12 +200,12 @@ public final class GameState extends BaseAppState {
             camera.portrait(cam, session.getView().getNode().getLocalTranslation(), session.getPlayer().getFacing(), portraitTime);
             return;
         }
-        if (controls.take(Controls.Action.CENTER)) {
+        if (controls.take(Action.CENTER)) {
             camera.placeBehind(session.getPlayer().getFacing());
         }
         camera.turn(controls.takeLookX(tpf), controls.takeLookY(tpf));
         camera.zoom(controls.takeZoom());
-        if (controls.take(Controls.Action.ZOOM)) {
+        if (controls.take(Action.ZOOM)) {
             camera.changeDistance();
         }
         session.update(tpf, player, camera.getYaw());

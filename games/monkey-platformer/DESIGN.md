@@ -114,15 +114,17 @@ Friendly: the seven mask owners above, the villagers of the harbor and the snow 
 
 ## Controls
 
+These are the first ones. Players change them on the page "Controls"; `input.Action` lists them, and texts name the player's own choice with `{jump}` and so on.
+
 | | Keyboard and mouse | Gamepad |
 | --- | --- | --- |
 | Move | WASD or arrows | Left stick |
-| Camera | Mouse, wheel to zoom, Q to center | Right stick, press to center |
+| Camera | Mouse, wheel or C to zoom, Q to center | Right stick, press to center, press the left one to zoom |
 | Jump | Space | A |
 | Tail whip, dive when running | Left mouse button or J | X |
 | Crouch, pound in the air | Shift or K | Triggers |
 | Use ability | F or right mouse button | Y |
-| Change mask | Tab | Bumpers |
+| Change mask | Tab, R | Bumpers |
 | Talk, grab | E | B |
 | Pause | Esc | Start |
 
