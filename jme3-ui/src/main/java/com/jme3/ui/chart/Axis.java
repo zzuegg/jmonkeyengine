@@ -48,6 +48,8 @@ public final class Axis {
     private String unit = "";
     private boolean shown = true;
     private boolean logarithmic;
+    /** Whether so little of a logarithmic axis is shown that powers of ten say nothing. */
+    private boolean closeUp;
     private DoubleFunction<String> format;
     private int version;
 
@@ -137,6 +139,11 @@ public final class Axis {
         return logarithmic ? (float) Math.pow(10, scaled) : scaled;
     }
 
+    /** Returns how far two values are from each other along the axis. */
+    float distance(float a, float b) {
+        return a == b ? 0 : Math.abs(scale(a) - scale(b));
+    }
+
     /** Returns where a value is, from 0 to 1 for those that are shown. */
     float toPart(float value) {
         float low = scale(min);
@@ -157,7 +164,7 @@ public final class Axis {
 
     /** Returns the values that get a line and a text. */
     float[] ticks() {
-        if (logarithmic) {
+        if (logarithmic && !closeUp) {
             return logTicks();
         }
         int first = (int) Math.ceil(min / step - 1e-3f);
@@ -228,6 +235,12 @@ public final class Axis {
             low = 0;
             high = 1;
         }
+        show(low, high, steps, round);
+    }
+
+    /** Shows a range without regard to a fixed one. */
+    void show(float low, float high, int steps, boolean round) {
+        closeUp = false;
         if (logarithmic) {
             fitPowers(low, high, steps, round);
             return;
@@ -250,6 +263,10 @@ public final class Axis {
             max = Float.isNaN(fixedMax) ? (float) Math.pow(10, Math.ceil(Math.log10(max) - 1e-4)) : max;
         }
         step = (float) Math.ceil((Math.log10(max) - Math.log10(min)) / Math.max(1, steps));
+        if (logTicks().length < 2) {
+            closeUp = true;
+            step = niceStep((max - min) / Math.max(1, steps));
+        }
     }
 
     /** Rounds up to 1, 2 or 5 times a power of ten. */
@@ -264,13 +281,13 @@ public final class Axis {
 
     /** Returns the text of a line of the grid. */
     String tickText(float value) {
-        return format != null ? format.apply(value) : logarithmic ? single(value, 1) + unit
+        return format != null ? format.apply(value) : logarithmic && !closeUp ? single(value, 1) + unit
                 : number(value, step) + unit;
     }
 
     /** Returns the text of a value of the data, which is more exact than those of the grid. */
     String valueText(float value) {
-        return format != null ? format.apply(value) : logarithmic ? single(value, 3) + unit
+        return format != null ? format.apply(value) : logarithmic && !closeUp ? single(value, 3) + unit
                 : number(value, step * 0.1f) + unit;
     }
 

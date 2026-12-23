@@ -111,7 +111,8 @@ public class Minimap extends UiElement implements UiRoot.Updating {
     /**
      * Chooses what is in the middle.
      *
-     * @param center returns the place of the player in the world
+     * @param center returns the place of the player in the world, or null to
+     *     leave the map where it is
      * @return this map
      */
     public Minimap follow(Supplier<Vector3f> center) {
@@ -183,6 +184,9 @@ public class Minimap extends UiElement implements UiRoot.Updating {
             return;
         }
         Vector3f middle = center.get();
+        if (middle == null) {
+            return;
+        }
         Vector3f look = direction == null ? null : direction.get();
         float angle = look == null ? 0 : -FastMath.atan2(look.x, -look.z);
         float cos = FastMath.cos(angle);

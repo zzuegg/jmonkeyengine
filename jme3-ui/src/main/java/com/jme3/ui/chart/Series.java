@@ -312,21 +312,21 @@ public final class Series {
     }
 
     /** Finds the point whose x is closest, or -1. */
-    int nearest(float x) {
+    int nearest(float x, Axis axis) {
         if (count == 0) {
             return -1;
         }
+        int best = 0;
         if (kind == Kind.POINT || kind == Kind.BAR) {
-            int best = 0;
             for (int i = 1; i < count; i++) {
-                if (Math.abs(getX(i) - x) < Math.abs(getX(best) - x)) {
+                if (axis.distance(getX(i), x) < axis.distance(getX(best), x)) {
                     best = i;
                 }
             }
             return best;
         }
         int i = lowerBound(x);
-        if (i == count || i > 0 && x - getX(i - 1) < getX(i) - x) {
+        if (i == count || i > 0 && axis.distance(getX(i - 1), x) < axis.distance(getX(i), x)) {
             i--;
         }
         return i;

@@ -556,7 +556,9 @@ socket { size: 11px; margin: 0 -6px; cursor: crosshair; transition: scale var(--
     &:hover { scale: 1.35; }
 }
 port:drop socket { scale: 1.35; }
-graph-frame { background: rgba(120, 140, 180, 0.13); border: 1px rgba(150, 170, 210, 0.35); border-radius: 8px; }
+graph-frame { background: rgba(120, 140, 180, 0.13); border: 1px rgba(150, 170, 210, 0.35); border-radius: 8px;
+    &:selected { border-color: var(--accent); }
+}
 frame-title { padding: 4px 10px; min-height: 27px; font-size: 13px; background: rgba(120, 140, 180, 0.2); border-radius: 8px 8px 0 0; cursor: move; pointer-events: all;
     & text-field { padding: 0 4px; align-self: start; min-width: 140px; }
 }

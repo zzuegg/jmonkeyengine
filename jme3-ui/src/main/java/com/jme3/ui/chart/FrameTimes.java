@@ -154,6 +154,10 @@ final class FrameTimes implements AppProfiler {
             step = null;
             views.clear();
         }
+        if (listeners.isEmpty()) {
+            // Nothing is measured until the next one starts.
+            last = 0;
+        }
         if (!listeners.isEmpty() || !spanListeners.isEmpty()) {
             return;
         }
@@ -178,9 +182,16 @@ final class FrameTimes implements AppProfiler {
             return;
         }
         long now = System.nanoTime();
-        if (last != 0) {
-            nanos[part] += now - last;
+        if (last == 0) {
+            // The first frame is only measured if it is a whole one.
+            if (step == AppStep.BeginFrame) {
+                Arrays.fill(nanos, 0);
+                part = REST;
+                last = now;
+            }
+            return;
         }
+        nanos[part] += now - last;
         last = now;
         switch (step) {
             case BeginFrame:

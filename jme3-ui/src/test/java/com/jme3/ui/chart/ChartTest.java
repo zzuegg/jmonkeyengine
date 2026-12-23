@@ -172,7 +172,7 @@ public class ChartTest {
         chart.remove(a);
         panel.update(2);
         assertEquals(List.of(b), chart.getSeries());
-        assertEquals(chart.getStyle(com.jme3.ui.style.Styles.SERIES_COLORS).get(1), b.getColor());
+        assertEquals(chart.getStyle(com.jme3.ui.style.Styles.SERIES_COLORS).get(1), chart.colorOf(b));
         chart.remove(a);
         assertEquals(1, chart.getSeries().size());
     }

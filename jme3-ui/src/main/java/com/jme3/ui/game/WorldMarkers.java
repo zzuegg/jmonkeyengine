@@ -137,7 +137,8 @@ public class WorldMarkers extends UiElement implements UiRoot.Updating {
     }
 
     /**
-     * Lets an element follow a spatial. The marker goes away with the spatial.
+     * Lets an element follow a spatial. The marker is hidden while the spatial
+     * or a group that it is in is taken out of the world.
      *
      * @param target the spatial
      * @param height how far above its origin the marker is, in the world
@@ -145,14 +146,37 @@ public class WorldMarkers extends UiElement implements UiRoot.Updating {
      * @return the marker
      */
     public Marker follow(Spatial target, float height, UiElement content) {
+        List<Spatial> path = new ArrayList<>();
         return add(() -> {
-            if (target.getParent() == null) {
+            if (target.getParent() == null || isTakenOut(target, path)) {
                 return null;
             }
             Vector3f p = target.getWorldTranslation().clone();
             p.y += height;
             return p;
         }, content);
+    }
+
+    /**
+     * Tells whether the spatial or a group that it is in has lost its parent.
+     *
+     * @param path the spatial and all groups that it was in, which is kept up
+     *     to date
+     */
+    private static boolean isTakenOut(Spatial target, List<Spatial> path) {
+        Spatial top = target;
+        while (top.getParent() != null) {
+            top = top.getParent();
+        }
+        int known = path.indexOf(top);
+        if (known >= 0 && known < path.size() - 1) {
+            return true;
+        }
+        path.clear();
+        for (Spatial s = target; s != null; s = s.getParent()) {
+            path.add(s);
+        }
+        return false;
     }
 
     /**
@@ -194,15 +218,21 @@ public class WorldMarkers extends UiElement implements UiRoot.Updating {
         boolean shown = world != null && marker.distance >= marker.near && marker.distance <= marker.far;
         if (shown && getWidth() > 0) {
             Vector3f p = camera.getScreenCoordinates(world);
-            // Behind the camera, everything is mirrored.
-            boolean behind = camera.getDirection().dot(world.subtract(camera.getLocation())) <= 0;
+            Vector3f there = world.subtract(camera.getLocation());
+            boolean behind = camera.getDirection().dot(there) <= 0 || !Vector3f.isValidVector(p);
             float x = p.x / camera.getWidth() * getWidth();
             float y = (1 - p.y / camera.getHeight()) * getHeight();
             if (marker.edge >= 0) {
-                keepInside(marker, x, y, behind);
+                // Behind the camera and beside it there is no place on the screen, only a direction.
+                float dx = behind ? -camera.getLeft().dot(there) : x - getWidth() / 2;
+                float dy = behind ? Math.abs(camera.getUp().dot(there))
+                        : y - marker.getHeight() / 2 - getHeight() / 2;
+                keepInside(marker, dx, dy, behind);
             } else {
                 shown = !behind;
-                place(marker, x, y);
+                if (shown) {
+                    place(marker, x, y);
+                }
             }
         }
         if (marker.isShown() != shown) {
@@ -221,16 +251,10 @@ public class WorldMarkers extends UiElement implements UiRoot.Updating {
         marker.set(Styles.TRANSLATE_Y, moves ? top : (float) Math.round(top));
     }
 
-    private void keepInside(Marker marker, float x, float y, boolean behind) {
+    /** Places a marker, given from the middle of the screen to the middle of the marker. */
+    private void keepInside(Marker marker, float dx, float dy, boolean behind) {
         float halfWidth = Math.max(1, getWidth() / 2 - marker.edge - marker.getWidth() / 2);
         float halfHeight = Math.max(1, getHeight() / 2 - marker.edge - marker.getHeight() / 2);
-        // From the middle of the screen to the middle of the marker.
-        float dx = x - getWidth() / 2;
-        float dy = y - marker.getHeight() / 2 - getHeight() / 2;
-        if (behind) {
-            dx = -dx;
-            dy = Math.abs(dy);
-        }
         float over = Math.max(Math.abs(dx) / halfWidth, Math.abs(dy) / halfHeight);
         boolean outside = behind || over > 1;
         if (outside) {

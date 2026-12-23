@@ -64,6 +64,7 @@ public class HeatMap extends UiElement {
     private float bottom;
     private int column = -1;
     private int row = -1;
+    private Vector2f pointer;
 
     /**
      * Creates a map without values.
@@ -101,6 +102,7 @@ public class HeatMap extends UiElement {
             }
         }
         this.values = values;
+        updateTip();
         requestPaint();
         return this;
     }
@@ -127,6 +129,7 @@ public class HeatMap extends UiElement {
      */
     public HeatMap setUnit(String unit) {
         this.unit = unit;
+        updateTip();
         requestPaint();
         return this;
     }
@@ -164,6 +167,15 @@ public class HeatMap extends UiElement {
         }
         column = c;
         row = r;
+        pointer = p;
+        updateTip();
+        requestPaint();
+    }
+
+    private void updateTip() {
+        int c = column;
+        int r = row;
+        Vector2f p = pointer;
         boolean shown = c >= 0 && Float.isFinite(values[r][c]);
         tip.setShown(shown);
         if (shown) {
@@ -173,7 +185,6 @@ public class HeatMap extends UiElement {
             tip.css("top: " + Math.max(0, p.y - 20) + "px; left: " + (right ? p.x + 16 + "px" : "auto") + "; right: "
                     + (right ? "auto" : getWidth() - p.x + 16 + "px"));
         }
-        requestPaint();
     }
 
     @Override

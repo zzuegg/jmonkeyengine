@@ -87,6 +87,8 @@ public class Table<T> extends UiElement {
     private UiElement fieldRow;
     private T fieldItem;
     private Column<T> fieldColumn;
+    /** A typed text has been stored while the list was placing its rows. */
+    private boolean refreshLater;
     private final UiElement head = new UiElement("table-head");
     private final ColumnLayout columnLayout = new ColumnLayout();
     private final ListView<T> list;
@@ -154,6 +156,9 @@ public class Table<T> extends UiElement {
             @Override
             protected void onScrolled() {
                 super.onScrolled();
+                if (refreshLater) {
+                    refresh();
+                }
                 headView.setScroll(getScroll(false), 0);
                 if (pinned > 0) {
                     arrangeAgain();
@@ -225,8 +230,9 @@ public class Table<T> extends UiElement {
     }
 
     private void bindRow(UiElement row, T item) {
-        if (row == fieldRow && item != fieldItem) {
-            stopTyping(true);
+        if (row == fieldRow && item != fieldItem && storeTyped()) {
+            // Not now, because the list is going through its items.
+            refreshLater = true;
         }
         for (int i = 0; i < columns.size(); i++) {
             columns.get(i).binder.accept(row.getElements().get(i).getElements().get(0), item);
@@ -449,6 +455,8 @@ public class Table<T> extends UiElement {
      */
     public void restoreColumns(String text) {
         List<Column<T>> known = new ArrayList<>();
+        Column<T> sorted = null;
+        boolean down = false;
         for (String line : text.split("\n")) {
             String[] parts = line.split(" ", 4);
             for (Column<T> column : columns) {
@@ -458,11 +466,15 @@ public class Table<T> extends UiElement {
                     column.width = Math.max(MIN_WIDTH, Integer.parseInt(parts[0]));
                     column.shown = !parts[1].equals("hidden");
                     if (column.order != null && !parts[2].equals("-")) {
-                        sortBy(column, parts[2].equals("down"));
+                        sorted = column;
+                        down = parts[2].equals("down");
                     }
                     break;
                 }
             }
+        }
+        if (!known.isEmpty()) {
+            sortBy(sorted, down);
         }
         order.removeAll(known);
         order.addAll(0, known);
@@ -522,7 +534,8 @@ public class Table<T> extends UiElement {
     }
 
     /**
-     * Lets the user type in a cell, as a double click does.
+     * Lets the user type in a cell, as a double click does. Nothing happens
+     * while the row or the column is not shown.
      *
      * @param item the row
      * @param column the index of a column that can be changed, in the order in
@@ -537,13 +550,13 @@ public class Table<T> extends UiElement {
 
     private void edit(T item, Column<T> column) {
         int index = list.getItems().indexOf(item);
-        if (index < 0 || getRoot() == null) {
+        if (index < 0 || getRoot() == null || !column.shown) {
             return;
         }
         // At once, because there is no cell to type in before the row can be seen.
         float top = index * list.getRowHeight();
         float now = list.getScrollTop();
-        list.jumpTo(list.getScroll(false), Math.max(top + list.getRowHeight() - list.getViewHeight(),
+        list.jumpTo(scrollTo(column), Math.max(top + list.getRowHeight() - list.getViewHeight(),
                 Math.min(top, now)));
         getRoot().update(0);
         for (UiElement row : list.getContent().getElements()) {
@@ -554,6 +567,23 @@ public class Table<T> extends UiElement {
         }
     }
 
+    /** Returns how far to scroll to the side so that a column can be seen beside the pinned ones. */
+    private float scrollTo(Column<T> column) {
+        float now = list.getScroll(false);
+        float left = 0;
+        float covered = 0;
+        List<Column<T>> shown = shownColumns();
+        int index = shown.indexOf(column);
+        if (index < pinned) {
+            return now;
+        }
+        for (int i = 0; i < index; i++) {
+            left += shown.get(i).width;
+            covered += i < pinned ? shown.get(i).width : 0;
+        }
+        return Math.min(left - covered, Math.max(now, left + column.width - list.getViewWidth()));
+    }
+
     private void startTyping(UiElement row, T item, Column<T> column) {
         stopTyping(true);
         field = new TextField(column.text.apply(item));
@@ -562,6 +592,8 @@ public class Table<T> extends UiElement {
         fieldColumn = column;
         row.getElements().get(columns.indexOf(column)).add(field);
         field.on(EventType.KEY_DOWN, this::fieldKey);
+        // A double click selects a word, and must not start to type again.
+        field.onClick(PointerEvent::consume);
         field.onSubmit(text -> {
             stopTyping(true);
             focusList();
@@ -585,22 +617,39 @@ public class Table<T> extends UiElement {
     }
 
     private void stopTyping(boolean keep) {
-        if (field == null) {
-            return;
+        if (keep) {
+            if (storeTyped()) {
+                refresh();
+            }
+        } else if (field != null) {
+            closeField();
         }
-        TextField old = field;
+    }
+
+    /** Ends typing and writes the text into the row. Returns false if nothing has changed. */
+    private boolean storeTyped() {
+        if (field == null) {
+            return false;
+        }
+        String text = field.getValue();
         T item = fieldItem;
         Column<T> column = fieldColumn;
+        closeField();
+        if (text.equals(column.text.apply(item))) {
+            return false;
+        }
+        column.setter.accept(item, text);
+        return true;
+    }
+
+    private void closeField() {
+        TextField old = field;
         // First, because taking the field out takes the focus from it.
         field = null;
         fieldRow = null;
         fieldItem = null;
         fieldColumn = null;
         old.removeFromParent();
-        if (keep && !old.getValue().equals(column.text.apply(item))) {
-            column.setter.accept(item, old.getValue());
-            refresh();
-        }
     }
 
     @Override
@@ -611,13 +660,16 @@ public class Table<T> extends UiElement {
 
     // ----------------------------------------------------------------- rows
 
+    /** Sorts by a column, or not at all if it is null. */
     private void sortBy(Column<T> column, boolean down) {
         sortColumn = column;
         descending = down;
         for (Column<T> c : columns) {
             c.arrow.setShown(c == column);
         }
-        column.arrow.setSymbol(down ? "chevron-down" : "chevron-up");
+        if (column != null) {
+            column.arrow.setSymbol(down ? "chevron-down" : "chevron-up");
+        }
         refresh();
     }
 
@@ -675,6 +727,7 @@ public class Table<T> extends UiElement {
      * Shows changes of the rows and sorts them again.
      */
     public void refresh() {
+        refreshLater = false;
         List<T> sorted = new ArrayList<>(source);
         sorted.removeIf(filter.negate());
         if (sortColumn != null) {

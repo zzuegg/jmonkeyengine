@@ -82,10 +82,12 @@ public class ItemGrid<T> extends UiElement {
     private static final class Held {
         private final ItemGrid<?> grid;
         private final int index;
+        private final Object item;
 
         Held(ItemGrid<?> grid, int index) {
             this.grid = grid;
             this.index = index;
+            item = grid.items.get(index);
         }
     }
 
@@ -215,7 +217,8 @@ public class ItemGrid<T> extends UiElement {
             return false;
         }
         T item = type.cast(held.grid.items.get(held.index));
-        return item != null && filter.test(index, item);
+        // The game can have put something else there since.
+        return item != null && item.equals(held.item) && filter.test(index, item);
     }
 
     @SuppressWarnings("unchecked")
@@ -268,6 +271,9 @@ public class ItemGrid<T> extends UiElement {
      */
     public void setItem(int index, T item) {
         items.set(index, item);
+        if (taken != null && taken.grid == this && taken.index == index && !taken.item.equals(item)) {
+            putBack();
+        }
         UiElement slot = getElements().get(index);
         slot.detachAllChildren();
         slot.setState("empty", item == null);
