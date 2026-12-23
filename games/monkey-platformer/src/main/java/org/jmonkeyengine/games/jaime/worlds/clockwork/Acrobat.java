@@ -28,7 +28,8 @@ final class Acrobat extends Entity {
     private static final ColorRGBA SUIT = new ColorRGBA(.75f, .03f, .10f, 1);
     private static final float SEES_JUMPS = 18;
     private static final float KEEPS = 2.6f;                    // the distance at which it stands and poses
-    private static final float DEEP = 7;
+    private static final float DEEP = 7;                        // a fall this deep breaks it, even over the sea
+    private static final float HARD = 3;                        // so does landing this far below its home
 
     private final Vector3f home;
     private final float homeYaw;
@@ -103,7 +104,7 @@ final class Acrobat extends Entity {
         } else {
             walk(session, dt);
         }
-        if (at.y < home.y - DEEP) {
+        if (at.y < home.y - DEEP || !flying && at.y < home.y - HARD) {
             broken = true;
             session.getSounds().play(Sounds.Id.BONK, at);
             session.getEffects().sparks(before, 30, 6, new ColorRGBA(1, .8f, .3f, 1));

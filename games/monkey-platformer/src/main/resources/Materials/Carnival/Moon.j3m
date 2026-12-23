@@ -1,0 +1,8 @@
+Material Moon : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 1.0 0.80 0.42 1.0
+        Roughness : 0.6
+        Metallic : 0.0
+        Emissive : 1.0 0.62 0.20 0.8
+    }
+}

@@ -1,0 +1,7 @@
+Material Enamel : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.86 0.80 0.66 1.0
+        Roughness : 0.32
+        Metallic : 0.0
+    }
+}

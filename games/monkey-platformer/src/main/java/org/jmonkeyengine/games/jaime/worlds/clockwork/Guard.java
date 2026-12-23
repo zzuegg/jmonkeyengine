@@ -6,6 +6,7 @@ import com.jme3.math.Vector3f;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.Sounds;
 import org.jmonkeyengine.games.jaime.entity.Entity;
+import org.jmonkeyengine.games.jaime.player.Move;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
 import org.jmonkeyengine.games.jaime.world.CollisionWorld;
 import org.jmonkeyengine.games.jaime.world.Level;
@@ -55,6 +56,9 @@ final class Guard extends Entity {
         before.set(at);
         yawBefore = yaw;
         dazed -= dt;
+        if (!session.isPlaying() && session.getPlayer().getMove() == Move.CELEBRATE) {
+            dazed = 6;                                         // whoever carries a lantern may walk out
+        }
         if (dazed > 0) {
             return;
         }
