@@ -21,6 +21,7 @@ public final class OrbitCamera {
     private float pitch = .30f;
     private float distance = 5f;
     private float shownDistance = 5f;
+    private float extra;                          // that the world asks for
     private float far;                            // extra distance while flying
     private float small = 1;                      // comes closer when he is small
     private float tiny = 1;                       // the same, but only for sizes at which the world grows around him
@@ -68,6 +69,11 @@ public final class OrbitCamera {
         sightWanted = true;
     }
 
+    /** @param extra how much further back than the player set it, for a world with something big in front of him */
+    public void setExtraDistance(float extra) {
+        this.extra = extra;
+    }
+
     /** Shows him from the front, on one side of the picture, for the title screen. It sways a little. */
     public void portrait(Camera cam, Vector3f target, float facing, float time) {
         float sway = facing + .42f + .22f * FastMath.sin(time * .21f);
@@ -95,7 +101,7 @@ public final class OrbitCamera {
         far += ((flying ? 1.3f + body.getVelocity().length() * .06f : 0) - far) * (1 - (float) Math.exp(-2 * tpf));
         small += ((body.isTiny() ? body.getSize() * 1.15f : body.getSize() < 1 ? .52f : 1) - small) * (1 - (float) Math.exp(-4 * tpf));
         tiny += ((body.isTiny() ? body.getSize() * 1.15f : 1) - tiny) * (1 - (float) Math.exp(-4 * tpf));
-        float distance = (this.distance + far) * small;
+        float distance = (this.distance + far + extra) * small;
         if (!placed) {
             focus.set(target);
             shownDistance = distance;

@@ -214,7 +214,7 @@ public final class Session implements PlayerListener {
         for (Level.MovingPlatform p : level.getPlatforms()) {
             p.show(alpha);
         }
-        view.setCarrying(held != null);
+        view.setCarrying(held != null || rules.isCarrying());
         view.setRiding(isRiding());
         view.update(player, previous, previousFacing, alpha, tpf);
         for (Entity e : entities) {
