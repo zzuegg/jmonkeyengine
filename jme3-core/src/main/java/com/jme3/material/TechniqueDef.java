@@ -41,6 +41,8 @@ import com.jme3.renderer.RendererException;
 import com.jme3.shader.*;
 import com.jme3.shader.Shader.ShaderType;
 import com.jme3.shader.slang.SlangKey;
+import com.jme3.shader.slang.SlangProgramMissingException;
+import com.jme3.shader.slang.SlangPrograms;
 
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
@@ -71,6 +73,12 @@ public class TechniqueDef implements Savable, Cloneable {
      * requested by the user. Currently set to "Default".
      */
     public static final String DEFAULT_TECHNIQUE_NAME = "Default";
+
+    /**
+     * Returned if a material parameter does not influence a define.
+     */
+    static final int NO_DEFINE = -1;
+    private static final int UNKNOWN_DEFINE = -2;
 
     /**
      * Describes light rendering mode.
@@ -154,11 +162,21 @@ public class TechniqueDef implements Savable, Cloneable {
     private ArrayList<String> defineNames;
     private ArrayList<VarType> defineTypes;
     private HashMap<String, Integer> paramToDefineId;
+    /**
+     * The same map as an array, by the index of the {@link UniformName} of a
+     * parameter. It is filled when parameters are looked up.
+     */
+    private int[] defineIdByParam = new int[0];
     private final HashMap<DefineList, Shader> definesToShaderMap;
 
     private boolean usesNodes = false;
     private List<ShaderNode> shaderNodes;
     private ShaderGenerationInfo shaderGenerationInfo;
+
+    /**
+     * Whether there are precompiled Slang shaders, or null if that is not known.
+     */
+    private Boolean isPrecompiled;
 
     private boolean noRender = false;
     private RenderState renderState;
@@ -407,6 +425,29 @@ public class TechniqueDef implements Savable, Cloneable {
     }
 
     /**
+     * Returns the define ID which the given material parameter influences. This
+     * is faster than {@link #getShaderParamDefineId(String)}.
+     *
+     * @param param the parameter to look up (not null)
+     * @return the define ID, or {@link #NO_DEFINE} if there is none
+     */
+    int getShaderParamDefineId(MatParam param) {
+        int index = param.getUniformName().getIndex();
+        int defineId = index < defineIdByParam.length ? defineIdByParam[index] : UNKNOWN_DEFINE;
+        if (defineId == UNKNOWN_DEFINE) {
+            Integer found = paramToDefineId.get(param.getName());
+            defineId = found == null ? NO_DEFINE : found;
+            if (index >= defineIdByParam.length) {
+                int oldLength = defineIdByParam.length;
+                defineIdByParam = Arrays.copyOf(defineIdByParam, index + 16);
+                Arrays.fill(defineIdByParam, oldLength, defineIdByParam.length, UNKNOWN_DEFINE);
+            }
+            defineIdByParam[index] = defineId;
+        }
+        return defineId;
+    }
+
+    /**
      * Get the type of a particular define.
      *
      * @param defineId The define ID to lookup.
@@ -433,6 +474,7 @@ public class TechniqueDef implements Savable, Cloneable {
         int defineId = defineNames.size();
 
         paramToDefineId.put(paramName, defineId);
+        defineIdByParam = new int[0];
         defineNames.add(defineName);
         defineTypes.add(paramType);
     }
@@ -488,7 +530,40 @@ public class TechniqueDef implements Savable, Cloneable {
         return new DefineList(defineNames.size());
     }
 
-    private Shader loadSlangShader(AssetManager assetManager, EnumSet<Caps> rendererCaps, String defines) {
+    /**
+     * Tests whether the shaders of this technique are written in Slang.
+     */
+    boolean isUsingSlang() {
+        return shaderLanguages.containsValue(Caps.Slang.name());
+    }
+
+    /**
+     * Tests whether a renderer can run this technique.
+     *
+     * @param assetManager for finding precompiled shaders (not null)
+     * @param rendererCaps the capabilities of the renderer (not null)
+     * @return true if the renderer has the required capabilities. Precompiled
+     *     Slang shaders do not need {@link Caps#Slang}.
+     */
+    boolean isSupported(AssetManager assetManager, EnumSet<Caps> rendererCaps) {
+        if (rendererCaps.containsAll(requiredCaps)) {
+            return true;
+        }
+        if (!isUsingSlang()) {
+            return false;
+        }
+        EnumSet<Caps> otherCaps = EnumSet.copyOf(requiredCaps);
+        otherCaps.remove(Caps.Slang);
+        if (!rendererCaps.containsAll(otherCaps)) {
+            return false;
+        }
+        if (isPrecompiled == null) { // because looking for a file takes a while
+            isPrecompiled = SlangPrograms.isPrecompiled(assetManager, getSlangStages(), rendererCaps);
+        }
+        return isPrecompiled;
+    }
+
+    private EnumMap<ShaderType, String> getSlangStages() {
         EnumMap<ShaderType, String> stages = new EnumMap<>(ShaderType.class);
         for (ShaderType type : ShaderType.values()) {
             String language = shaderLanguages.get(type);
@@ -502,13 +577,18 @@ public class TechniqueDef implements Savable, Cloneable {
             }
             stages.put(type, stagePath);
         }
+        return stages;
+    }
+
+    private Shader loadSlangShader(AssetManager assetManager, EnumSet<Caps> rendererCaps, String defines) {
         if (rendererCaps.contains(Caps.LinearizedTextures)) {
             defines += "#define SRGB 1\n";
         }
-        SlangKey key = new SlangKey(stages, defines, SlangKey.chooseTargetLanguage(rendererCaps));
+        SlangKey key = new SlangKey(getSlangStages(), defines,
+                SlangKey.chooseTargetLanguage(rendererCaps));
         try {
             return assetManager.loadAsset(key).createShader();
-        } catch (AssetNotFoundException ex) {
+        } catch (AssetNotFoundException | SlangProgramMissingException ex) {
             throw ex;
         } catch (AssetLoadException ex) {
             // The same exception as for GLSL shaders with errors.
@@ -531,7 +611,7 @@ public class TechniqueDef implements Savable, Cloneable {
             }
             shaderGenerator.initialize(this);
             shader = shaderGenerator.generateShader(definesSourceCode);
-        } else if (shaderLanguages.containsValue(Caps.Slang.name())) {
+        } else if (isUsingSlang()) {
             shader = loadSlangShader(assetManager, rendererCaps, definesSourceCode);
         } else {
             shader = new Shader();

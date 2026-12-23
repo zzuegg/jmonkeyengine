@@ -31,7 +31,6 @@
  */
 package com.jme3.shader.slang.lwjgl;
 
-import com.jme3.asset.AssetKey;
 import com.jme3.asset.AssetLoadException;
 import com.jme3.asset.AssetManager;
 import com.jme3.shader.Shader.ShaderSource;
@@ -40,6 +39,9 @@ import com.jme3.shader.UniformBlockLayout;
 import com.jme3.shader.slang.SlangCompiler;
 import com.jme3.shader.slang.SlangKey;
 import com.jme3.shader.slang.SlangProgram;
+import com.jme3.shader.slang.SlangProgramMissingException;
+import com.jme3.shader.slang.SlangSources;
+import com.jme3.shader.slang.SlangVariants;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
@@ -84,32 +86,40 @@ public class LwjglSlangCompiler implements SlangCompiler {
      * Created on first use, and then kept, because starting it takes a while.
      */
     private SlangLibrary library;
-    private boolean isLoaded;
+    private boolean isStarted;
 
     @Override
-    public synchronized boolean isSupported() {
-        if (!isLoaded) {
-            isLoaded = true;
-            if (SlangLibrary.isAvailable()) {
-                try {
-                    library = new SlangLibrary();
-                } catch (IOException | RuntimeException | LinkageError ex) {
-                    logger.log(Level.WARNING,
-                            "Cannot start the Slang compiler, so GLSL shaders are used.", ex);
-                }
+    public boolean isSupported() {
+        return SlangLibrary.isAvailable();
+    }
+
+    private void start() {
+        if (!isStarted) {
+            isStarted = true;
+            try {
+                library = new SlangLibrary();
+            } catch (IOException | RuntimeException | LinkageError ex) {
+                logger.log(Level.WARNING, "Cannot start the Slang compiler.", ex);
             }
         }
-        return library != null;
+    }
+
+    @Override
+    public String getVersion() {
+        return SlangLibrary.VERSION;
     }
 
     @Override
     public synchronized SlangProgram compile(AssetManager assetManager, SlangKey key) {
-        if (!isSupported()) {
-            throw new AssetLoadException("The Slang compiler cannot run on this platform.");
+        start();
+        if (library == null) {
+            throw new SlangProgramMissingException("The Slang compiler cannot run on this computer,"
+                    + " and this program is not precompiled: " + SlangVariants.format(key));
         }
 
         Map<ShaderType, byte[]> modules;
-        try (Compilation compilation = new Compilation(assetManager, key)) {
+        SlangSources files = new SlangSources();
+        try (Compilation compilation = new Compilation(assetManager, key, files)) {
             modules = compilation.run();
         }
 
@@ -135,7 +145,7 @@ public class LwjglSlangCompiler implements SlangCompiler {
             }
             sources.add(source);
         }
-        return new SlangProgram(sources, new ArrayList<>(blocks.values()));
+        return new SlangProgram(sources, new ArrayList<>(blocks.values()), files, getVersion());
     }
 
     /**
@@ -157,16 +167,18 @@ public class LwjglSlangCompiler implements SlangCompiler {
 
         private final AssetManager assetManager;
         private final SlangKey key;
+        private final SlangSources files;
         private final AssetFileSystem fileSystem;
         private final MemoryStack stack = MemoryStack.stackPush();
         private final PointerBuffer out = stack.callocPointer(1);
         private final PointerBuffer diagnostics = stack.callocPointer(1);
         private final Deque<Long> objects = new ArrayDeque<>();
 
-        Compilation(AssetManager assetManager, SlangKey key) {
+        Compilation(AssetManager assetManager, SlangKey key, SlangSources files) {
             this.assetManager = assetManager;
             this.key = key;
-            this.fileSystem = new AssetFileSystem(library, assetManager);
+            this.files = files;
+            this.fileSystem = new AssetFileSystem(library, assetManager, files);
         }
 
         @Override
@@ -245,8 +257,9 @@ public class LwjglSlangCompiler implements SlangCompiler {
         }
 
         private long loadModule(long session, String file) {
-            String text = assetManager.loadAsset(new AssetKey<String>(file));
-            ByteBuffer content = MemoryUtil.memUTF8(text, false);
+            byte[] bytes = files.load(assetManager, file);
+            ByteBuffer content = MemoryUtil.memAlloc(Math.max(bytes.length, 1));
+            content.put(bytes).flip();
             long blob = library.createBlob(content);
             MemoryUtil.memFree(content);
 

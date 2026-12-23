@@ -1,0 +1,39 @@
+# jme3-slang
+
+Compiles the Slang shaders of materials while a game runs, on Windows, Linux and macOS. Add the library
+and the natives jar of each desktop platform to the game. Without them, the engine uses precompiled
+Slang shaders, or the GLSL shaders of a material.
+
+## Compiled shaders are kept on disk
+
+A program is compiled when it is first used, and then kept in `~/.jme3/slang-cache`. It is compiled
+again when one of its files, its definitions or the version of the compiler changes. The compiler is
+only started when there is something to compile. `SlangCache.setFolder` chooses another folder, and
+`SlangCache.setFolder(null)` turns this off.
+
+## Precompiled shaders for Android and other platforms without the compiler
+
+1. Make a list of the programs that the game uses: run it on a desktop computer with
+   `-Djme3.slang.record=shaders.txt`, and visit everything there is to see. New programs are added to the
+   file, so this can be repeated. Keep the file under version control.
+2. Compile the list into the assets when the game is built:
+
+```groovy
+tasks.register('precompileShaders', JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.jme3.shader.slang.lwjgl.SlangPrecompiler'
+    args '--variants=shaders.txt', '--assets=src/main/resources',
+            "--output=${layout.buildDirectory.dir('precompiled').get()}"
+}
+```
+
+   The output folder has to become part of the assets. It holds one `.slangc` file next to where each
+   `.slang` file belongs. In the engine's own build, the task is `:jme3-slang:precompileShaders`, with the
+   properties `slang.variants`, `slang.output`, `slang.assets` and `slang.targets`.
+
+The default targets are `SpirV` for Vulkan, `GLSL330` for OpenGL and `GLSL300` for OpenGL ES. A later
+version, as in `--target=GLSL310`, is only needed for shaders that use its features.
+
+If a program is missing on a platform without the compiler, the engine logs its line for the list and
+draws the material with its GLSL shaders. If the material has none, it throws a
+`SlangProgramMissingException`.

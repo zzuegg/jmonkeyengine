@@ -59,6 +59,11 @@ import org.lwjgl.system.SharedLibrary;
  */
 final class SlangLibrary {
 
+    /**
+     * The version of the native library.
+     */
+    static final String VERSION = readVersion();
+
     static final int OK = 0;
     static final int NOT_FOUND = 0x82000005;
     static final int NO_INTERFACE = 0x80004002;
@@ -148,13 +153,12 @@ final class SlangLibrary {
         return true;
     }
 
-    /**
-     * Returns the version of the native library.
-     */
-    static String getVersion() throws IOException {
+    private static String readVersion() {
         Properties properties = new Properties();
         try (InputStream in = SlangLibrary.class.getResourceAsStream("slang.properties")) {
             properties.load(in);
+        } catch (IOException ex) {
+            throw new IllegalStateException(ex);
         }
         return properties.getProperty("version");
     }
@@ -176,20 +180,14 @@ final class SlangLibrary {
      * Returns the files to unpack, the compiler first.
      */
     private static String[] getFileNames() {
-        String version;
-        try {
-            version = getVersion();
-        } catch (IOException ex) {
-            throw new IllegalStateException(ex);
-        }
         switch (Platform.get()) {
             case WINDOWS:
                 return new String[]{"slang-compiler.dll", "slang-glslang.dll"};
             case MACOSX:
                 return new String[]{"libslang-compiler.dylib",
-                    "libslang-glslang-" + version + ".dylib"};
+                    "libslang-glslang-" + VERSION + ".dylib"};
             default:
-                return new String[]{"libslang-compiler.so", "libslang-glslang-" + version + ".so"};
+                return new String[]{"libslang-compiler.so", "libslang-glslang-" + VERSION + ".so"};
         }
     }
 
@@ -199,7 +197,7 @@ final class SlangLibrary {
             return folder;
         }
         // The compiler library has no version in its name.
-        folder = new File(folder, "slang-" + getVersion());
+        folder = new File(folder, "slang-" + VERSION);
         Files.createDirectories(folder.toPath());
         for (String fileName : getFileNames()) {
             File file = new File(folder, fileName);

@@ -290,6 +290,13 @@ public class RenderContext {
      */
     public final int[] boundUniformBlocks = new int[maxBufferObjectUnits];
 
+    /**
+     * Which part of each buffer in {@link #boundUniformBlocks} is bound: the
+     * offset in the upper half and the size in the lower half, or 0 for the whole
+     * buffer.
+     */
+    public final long[] boundUniformBlockRanges = new long[maxBufferObjectUnits];
+
     /** Shader-storage indexed bindings, independent of uniform-buffer bindings. */
     public final WeakReference<BufferObject>[] boundSsbo = newWeakReferenceArray(maxBufferObjectUnits);
 

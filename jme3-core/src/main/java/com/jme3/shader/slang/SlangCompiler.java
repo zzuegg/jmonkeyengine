@@ -52,14 +52,25 @@ public interface SlangCompiler {
      * @param assetManager for reading source files (not null)
      * @param key describes the program (not null)
      * @return a new instance (not null)
+     * @throws SlangProgramMissingException if the compiler cannot be started
      * @throws com.jme3.asset.AssetLoadException if the program has errors
      */
     SlangProgram compile(AssetManager assetManager, SlangKey key);
 
     /**
-     * Tests whether the compiler can run on this platform.
+     * Returns the version of the compiler. Programs that were compiled by
+     * another version are compiled again.
      *
-     * @return true if it can run, otherwise false
+     * @return the version (not null)
+     */
+    String getVersion();
+
+    /**
+     * Tests whether there is a compiler for this platform. This does not start
+     * it, because that takes a while and is not needed for programs that are
+     * already compiled.
+     *
+     * @return true if there is one, otherwise false
      */
     boolean isSupported();
 
