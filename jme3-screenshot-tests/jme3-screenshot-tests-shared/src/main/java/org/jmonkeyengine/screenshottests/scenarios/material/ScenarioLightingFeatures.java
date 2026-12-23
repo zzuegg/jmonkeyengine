@@ -206,6 +206,12 @@ public class ScenarioLightingFeatures {
             withoutTangents.setTexture("ParallaxMap", brickHeights);
             getLast().getMesh().clearBuffer(VertexBuffer.Type.Tangent);
 
+            Material bumpsWithoutTangents = addShiny();
+            bumpsWithoutTangents.setTexture("DiffuseMap", bricks);
+            bumpsWithoutTangents.setTexture("NormalMap", brickNormals);
+            bumpsWithoutTangents.setTexture("ParallaxMap", brickHeights);
+            getLast().getMesh().clearBuffer(VertexBuffer.Type.Tangent);
+
             Material packedParallax = addShiny();
             packedParallax.setTexture("DiffuseMap", bricks);
             packedParallax.setTexture("NormalMap", normalsAndHeights);
