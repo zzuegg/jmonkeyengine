@@ -16,11 +16,15 @@ public final class OrbitCamera {
     private static final float HEIGHT = .95f;
     private static final float CLEARANCE = .25f;
     private static final float PORTRAIT_SIDE = 1;
+    private static final float CROWDED = 2.6f;    // closer than this, he would hide everything else
+    private static final float OVER = .8f;        // how much steeper it looks down when a wall is right behind it
 
     private float yaw;
     private float pitch = .30f;
     private float distance = 5f;
     private float shownDistance = 5f;
+    private float over;                           // 0 to 1, looks down from above because a wall is behind it
+    private float extra;                          // that the world asks for
     private float far;                            // extra distance while flying
     private float small = 1;                      // comes closer when he is small
     private float tiny = 1;                       // the same, but only for sizes at which the world grows around him
@@ -72,6 +76,11 @@ public final class OrbitCamera {
         sightWanted = true;
     }
 
+    /** @param extra how much further back than the player set it, for a world with something big in front of him */
+    public void setExtraDistance(float extra) {
+        this.extra = extra;
+    }
+
     /** Shows him from the front, on one side of the picture, for the title screen. It sways a little. */
     public void portrait(Camera cam, Vector3f target, float facing, float time) {
         float sway = facing + .42f + .22f * FastMath.sin(time * .21f);
@@ -99,7 +108,7 @@ public final class OrbitCamera {
         far += ((flying ? 1.3f + body.getVelocity().length() * .06f : 0) - far) * (1 - (float) Math.exp(-2 * tpf));
         small += ((body.isTiny() ? body.getSize() * 1.15f : body.getSize() < 1 ? .52f : 1) - small) * (1 - (float) Math.exp(-4 * tpf));
         tiny += ((body.isTiny() ? body.getSize() * 1.15f : 1) - tiny) * (1 - (float) Math.exp(-4 * tpf));
-        float distance = (this.distance + far) * small;
+        float distance = (this.distance + far + extra) * small;
         if (!placed) {
             focus.set(target);
             shownDistance = distance;
@@ -153,7 +162,24 @@ public final class OrbitCamera {
         float cp = FastMath.cos(pitch);
         back.set(-FastMath.sin(yaw) * cp, FastMath.sin(pitch), -FastMath.cos(yaw) * cp);
         from.set(focus).addLocal(lift.x * HEIGHT * small, lift.y * HEIGHT * small, lift.z * HEIGHT * small);
-
+        // with a wall right behind it, it rises and looks down on him, if there is room above
+        float crowded = CROWDED * small;
+        float level = reach(world, 0, 0, cp, distance);
+        float wantedOver = 0;
+        if (level < crowded && pitch > -.1f && lift.y > .9f) {
+            float steep = Math.min(pitch + OVER, 1.25f);
+            float sp = FastMath.cos(steep);
+            back.set(-FastMath.sin(yaw) * sp, FastMath.sin(steep), -FastMath.cos(yaw) * sp);
+            if (reach(world, 0, 0, sp, distance) > level * 1.15f) {
+                wantedOver = Math.min(1, (crowded - level) / (crowded * .6f));
+            }
+        }
+        over += (wantedOver - over) * (1 - (float) Math.exp((wantedOver > over ? -7 : -2.5f) * tpf));
+        if (pitch > -.1f) {
+            pitch = Math.max(pitch, Math.min(pitch + OVER * over, 1.25f));
+        }
+        cp = FastMath.cos(pitch);
+        back.set(-FastMath.sin(yaw) * cp, FastMath.sin(pitch), -FastMath.cos(yaw) * cp);
         // Looks back along three columns and takes the middle result: a wall blocks at least two of them, while a post
         // blocks only one and is not worth coming closer for.
         float left = reach(world, 1, 0, cp, distance);

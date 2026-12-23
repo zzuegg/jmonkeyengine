@@ -13,6 +13,7 @@ import org.jmonkeyengine.games.jaime.worlds.canopy.CanopyRules;
 import org.jmonkeyengine.games.jaime.worlds.mangocove.MangoCoveRules;
 import org.jmonkeyengine.games.jaime.worlds.clockwork.CarnivalRules;
 import org.jmonkeyengine.games.jaime.worlds.monastery.MonasteryRules;
+import org.jmonkeyengine.games.jaime.worlds.frostcap.FrostRules;
 import org.jmonkeyengine.games.jaime.worlds.pinch.PinchRules;
 import org.jmonkeyengine.games.jaime.worlds.temple.TempleRules;
 import org.jmonkeyengine.games.shared.world.DaylightState;
@@ -41,6 +42,8 @@ public class WorldRules {
             case "temple-test" -> new TempleRules(true);
             case "CloudMonastery" -> new MonasteryRules(false);
             case "monastery-test" -> new MonasteryRules(true);
+            case "FrostcapSprings" -> new FrostRules(false);
+            case "frost-test" -> new FrostRules(true);
             case "MangoCove" -> new MangoCoveRules();
             default -> NONE;
         };
@@ -121,6 +124,11 @@ public class WorldRules {
     /** The Chest Drum was played. */
     public void drummed(Session session, Vector3f from, float radius) {
         // nothing special
+    }
+
+    /** How much further away than usual the camera should be, in metres, because something big is in front of him. */
+    public float getCameraDistance() {
+        return 0;
     }
 
     /** Called once per picture. */
