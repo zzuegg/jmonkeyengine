@@ -1198,7 +1198,7 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
         if (count != appliedOverrides.size() || !updateAppliedParameters(renderer, shader)) {
             appliedShader = null;
             appliedOverrides.clear();
-            remember = rememberOverrides(worldOverrides) && rememberOverrides(forcedOverrides);
+            remember = ownsAllParameters() && rememberOverrides(worldOverrides) && rememberOverrides(forcedOverrides);
             clearUniformsSetByCurrent(shader);
             updateShaderMaterialParameters(renderer, shader, worldOverrides, forcedOverrides);
             resetUniformsNotSetByCurrent(shader);
@@ -1207,6 +1207,19 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
         appliedChangeCount = shader.getParameterChangeCount();
         appliedParamCount = paramValues.size();
         return bindUnits;
+    }
+
+    /**
+     * Tests whether this material notices all changes of its parameters. It
+     * doesn't if the application has added one to the map directly.
+     */
+    private boolean ownsAllParameters() {
+        for (int i = 0; i < paramValues.size(); i++) {
+            if (paramValues.getValue(i).getOwner() != this) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -1271,16 +1284,13 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
      */
     private boolean updateAppliedParameters(Renderer renderer, Shader shader) {
         if (shader != appliedShader || shader.getParameterChangeCount() != appliedChangeCount
-                || paramValues.size() != appliedParamCount) {
+                || paramValues.size() != appliedParamCount || !ownsAllParameters()) {
             return false;
         }
         bindUnits.textureUnit = 0;
         bindUnits.bufferUnit = 0;
         for (int i = 0; i < paramValues.size(); i++) {
             MatParam param = paramValues.getValue(i);
-            if (param.getOwner() != this) {
-                return false; // added to the map by the application
-            }
             VarType type = param.getVarType();
             if (!isNumber(type)) {
                 updateShaderMaterialParameter(renderer, type, shader, param, bindUnits, true);

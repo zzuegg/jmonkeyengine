@@ -710,7 +710,8 @@ public class TechniqueDef implements Savable, Cloneable {
               shader = loadShader(assetManager, rendererCaps, defines);
               definesToShaderMap.put(defines.deepClone(), shader);
           }
-          if (lastShader == null) {
+          if (lastDefines == null || lastDefines.size() != defines.size()) {
+              // A define can be added after the first use.
               lastDefines = defines.deepClone();
           } else {
               lastDefines.copyFrom(defines);

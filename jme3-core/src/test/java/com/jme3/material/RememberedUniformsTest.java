@@ -65,7 +65,9 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -310,6 +312,38 @@ public class RememberedUniformsTest {
             s.draw(0);
         });
         assertEquals("9.0", scene.last().get("m_Shininess"));
+    }
+
+    @Test
+    public void testParameterIsPutBackIntoTheMap() {
+        Scene scene = compare(s -> {
+            s.materials[0].setFloat("Shininess", 5f);
+            s.draw(0);
+            MatParam original = s.materials[0].getParam("Shininess");
+            s.materials[0].getParamsMap().put("Shininess", new MatParam(VarType.Float, "Shininess", 8f));
+            s.draw(0);
+            s.materials[0].getParamsMap().put("Shininess", original);
+            s.draw(0);
+        });
+        assertEquals("5.0", scene.last().get("m_Shininess"));
+    }
+
+    @Test
+    public void testDefineIsAddedAfterTheFirstUse() {
+        Scene scene = new Scene(LIGHTING, LightMode.SinglePass, false);
+        scene.draw(0);
+        Shader shader = scene.renderer.shader;
+        TechniqueDef def = scene.materials[0].getActiveTechnique().getDef();
+        def.addShaderUnmappedDefine("ADDED_LATER", VarType.Boolean);
+        scene.materials[1] = scene.materials[0].clone();
+        scene.geometries[2].setMaterial(scene.materials[1]);
+        scene.draw(2);
+        Shader newShader = scene.renderer.shader;
+        assertNotSame(shader, newShader);
+        scene.draw(0);
+        assertSame(shader, scene.renderer.shader);
+        scene.draw(2);
+        assertSame(newShader, scene.renderer.shader);
     }
 
     @Test

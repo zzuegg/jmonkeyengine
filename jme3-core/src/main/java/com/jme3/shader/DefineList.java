@@ -65,6 +65,15 @@ public final class DefineList {
         assert 0 <= id && id < values.length;
     }
 
+    /**
+     * Returns the number of defines, whether they are set or not.
+     *
+     * @return the number (not negative)
+     */
+    public int size() {
+        return values.length;
+    }
+
     public boolean isSet(int id) {
         rangeCheck(id);
         return (isSet[id >> 6] & 1L << id) != 0L;
