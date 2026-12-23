@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import monkeykart.race.Ability;
 import monkeykart.race.ItemType;
+import monkeykart.race.Heist;
 import monkeykart.race.Kart;
 import monkeykart.race.Parcel;
 import monkeykart.race.Race;
@@ -160,6 +161,22 @@ final class RaceSounds {
                     play("Mango", 0.5f, FastMath.pow(2f, Math.min(mangoRow, 9) * 2f / 12f), null);
                 }
                 break;
+            case HEIST_TAKEN:
+                play("HeistTaken", own ? 0.9f : 0.5f, isOurs(event.kart) ? 1f : 0.84f, own ? null : event.position);
+                break;
+            case HEIST_STOLEN:
+                // Everybody has to know at once who has it now.
+                play(isOurs(event.kart) ? "HeistStolen" : "HeistLost", own ? 0.9f : 0.7f, 1f, null);
+                break;
+            case HEIST_THROWN:
+                play("Throw", own ? 0.9f : 0.6f, event);
+                break;
+            case HEIST_DROPPED:
+                play("HeistDropped", own ? 0.8f : 0.5f, event);
+                break;
+            case HEIST_DELIVERED:
+                play(isOurs(event.kart) ? "HeistPoint" : "HeistAgainst", 0.9f, 1f, null);
+                break;
             case PARCEL_SENT:
                 play("Toucan", own ? 0.8f : 0.5f, event);
                 break;
@@ -252,6 +269,10 @@ final class RaceSounds {
             default:
                 break;
         }
+    }
+
+    private boolean isOurs(Kart kart) {
+        return Heist.isTogether(kart, player);
     }
 
     private static String soundOf(Ability ability) {

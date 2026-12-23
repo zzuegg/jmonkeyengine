@@ -13,6 +13,7 @@ import java.util.Map;
 import monkeykart.MonkeyKart;
 import monkeykart.race.ItemType;
 import monkeykart.race.Kart;
+import monkeykart.track.TrackPosition;
 import monkeykart.view.Driver;
 
 /**
@@ -21,7 +22,7 @@ import monkeykart.view.Driver;
  *
  * <p>Options, as name=value: track, out (directory), size (1280x720), start (seconds into the
  * race), frames, every (saves each n-th frame), fps, view (chase, side, front, back, wide, above), seed,
- * mode (race or trial), records (directory), driver, ability=1 (uses it at the start), item (its name, and after
+ * mode (race, heist or trial), mango=1 (the player gets it), records (directory), driver, ability=1 (uses it at the start), item (its name, and after
  * a colon the place of the kart that uses it), after (seconds from then to the first picture), at (road:fraction:side, where the kart is put), and page (title, driver,
  * track, cup, options, controls, pause, results, standings, podium) for the menus. The level goes from 0 to 1.
  */
@@ -51,7 +52,8 @@ public final class Capture {
         Driver driver = Driver.valueOf(options.getOrDefault("driver", "JAIME"));
         float level = Float.parseFloat(options.getOrDefault("level", "0.6"));
         RaceSetup setup = "trial".equals(options.get("mode")) ? RaceSetup.timeTrial(track, driver)
-                : RaceSetup.forPlayer(track, driver, level, seed);
+                : RaceSetup.forPlayer("heist".equals(options.get("mode")) ? RaceSetup.Mode.HEIST : RaceSetup.Mode.RACE,
+                        track, driver, level, seed);
         Path records = options.containsKey("records") ? Path.of(options.get("records")) : null;
         RaceSetup demo = new RaceSetup(setup.mode, setup.track, setup.drivers, 0, level, seed);
         String page = options.get("page");
@@ -87,6 +89,12 @@ public final class Capture {
                                 place.length > 2 ? Float.parseFloat(place[2]) : 0f);
                         state.race().step();
                         state.skipTo(state.race().clock());
+                    }
+                    if (options.containsKey("mango")) {
+                        // The player gets it.
+                        TrackPosition mango = state.race().heist().place;
+                        state.race().moveTo(state.player(), mango.distance, mango.side);
+                        state.skipTo(state.race().clock() + Float.parseFloat(options.getOrDefault("after", "0.1")));
                     }
                     if (options.containsKey("item")) {
                         // The item and who uses it: the player, or whoever has a place in the race.

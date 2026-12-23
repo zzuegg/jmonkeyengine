@@ -12,7 +12,7 @@ import monkeykart.view.Driver;
 /** What to race: the track, the drivers and who controls them. */
 public final class RaceSetup {
     /** What the race is about. */
-    public enum Mode { RACE, TIME_TRIAL, CUP, ONLINE }
+    public enum Mode { RACE, TIME_TRIAL, CUP, ONLINE, HEIST }
 
     /** How many karts race. */
     public static final int FIELD = 8;
@@ -78,6 +78,9 @@ public final class RaceSetup {
         for (Driver driver : grid()) {
             race.addKart(driver.stats, driver.ability);
         }
+        if (mode == Mode.HEIST) {
+            race.startHeist();
+        }
         return race;
     }
 
@@ -116,10 +119,15 @@ public final class RaceSetup {
 
     /** One player against everyone else. */
     public static RaceSetup forPlayer(String track, Driver player, float difficulty, long seed) {
+        return forPlayer(Mode.RACE, track, player, difficulty, seed);
+    }
+
+    /** One player and seven others, for a race or a heist. */
+    static RaceSetup forPlayer(Mode mode, String track, Driver player, float difficulty, long seed) {
         List<Driver> drivers = new ArrayList<>(List.of(Driver.values()));
         drivers.remove(player);
         Collections.shuffle(drivers, new Random(seed));
         drivers.add(0, player);
-        return new RaceSetup(Mode.RACE, track, drivers.subList(0, FIELD), 1, difficulty, seed);
+        return new RaceSetup(mode, track, drivers.subList(0, FIELD), 1, difficulty, seed);
     }
 }
