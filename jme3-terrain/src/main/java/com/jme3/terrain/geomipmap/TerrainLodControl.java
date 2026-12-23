@@ -399,6 +399,7 @@ public class TerrainLodControl extends AbstractControl {
         super.cloneFields(cloner, original);
 
         this.lodCalculator = cloner.clone(lodCalculator);
+        this.terrain = cloner.clone(terrain);
         this.cameras = new SafeArrayList<>(Camera.class, cameras);
         this.cameraLocations = new SafeArrayList<>(Vector3f.class);
         this.lastCameraLocations = new SafeArrayList<>(Vector3f.class);
