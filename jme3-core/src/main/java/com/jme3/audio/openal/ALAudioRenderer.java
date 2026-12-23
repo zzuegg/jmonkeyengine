@@ -33,6 +33,7 @@ package com.jme3.audio.openal;
 
 import com.jme3.audio.AudioBuffer;
 import com.jme3.audio.AudioData;
+import com.jme3.audio.AudioGroup;
 import com.jme3.audio.AudioParam;
 import com.jme3.audio.AudioRenderer;
 import com.jme3.audio.AudioSource;
@@ -43,6 +44,7 @@ import com.jme3.audio.AudioStream;
 import com.jme3.audio.BandPassFilter;
 import com.jme3.audio.Environment;
 import com.jme3.audio.Filter;
+import com.jme3.audio.HeadphoneMode;
 import com.jme3.audio.HighPassFilter;
 import com.jme3.audio.Listener;
 import com.jme3.audio.ListenerParam;
@@ -92,12 +94,14 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     private final FloatBuffer fb = BufferUtils.createVector3Buffer(2); // For listener orientation
     private final ByteBuffer nativeBuf = BufferUtils.createByteBuffer(BUFFER_SIZE); // For streaming data
     private final byte[] arrayBuf = new byte[BUFFER_SIZE]; // Intermediate array buffer for streaming
+    private final byte[] decoderBuf = new byte[BUFFER_SIZE]; // The same for the decoder thread
 
     // Channel management
     private int[] channels; // OpenAL source IDs
     private AudioSource[] channelSources; // jME source associated with each channel
     private StreamQueue[] streamQueues; // Queued buffers of each channel that plays a stream
     private float[] playbackTimes; // Last known playback time of each channel, in seconds
+    private ChannelMix[] channelMixes; // How the source of each channel is changed by its surroundings
     private int nextChannelIndex = 0; // Next available channel index
     private final ArrayDeque<Integer> freeChannels = new ArrayDeque<>(); // Pool of freed channels
 
@@ -110,13 +114,22 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     // State and capabilities
     private boolean audioDisabled = false;
     private boolean supportEfx = false;
+    // Filters that have to be attached again to all sources which use them.
+    private final List<Filter> changedFilters = new ArrayList<>();
+    private final ChannelMix candidateMix = new ChannelMix(); // Used to compare sounds
     private boolean supportPauseDevice = false;
     private boolean supportDisconnect = false;
     private boolean devicePaused = false;
+    private boolean supportDirectChannels = false;
+    // Whether the sound is rendered for headphones, which stereo sounds don't need.
+    private boolean renderingForHeadphones = false;
+    private static final int AL_DIRECT_CHANNELS_SOFT = 0x1033;
 
-    // Sounds which continue as soon as a device can be opened again,
-    // or null if the device isn't lost.
-    private List<InterruptedSound> interruptedSounds;
+    // Sounds that are playing or paused without a channel, because all of them
+    // are needed for more important ones or because the device is lost.
+    private final List<VirtualSound> virtualSounds = new ArrayList<>();
+    // Whether the device was lost and has to be opened again.
+    private boolean deviceLost;
     private int updatesUntilRestart;
     private boolean restartFailed;
     // Whether there is a new device on which the sounds can continue.
@@ -127,6 +140,8 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     private static final float UPDATE_RATE = 0.05f; // Update streaming sources every 50ms
     private final Thread decoderThread = new Thread(this, THREAD_NAME);
     private volatile boolean stopDecoderThread = false;
+    private final Object decoderSignal = new Object();
+    private boolean decoderNeeded; // Whether a stream needs more data now, guarded by decoderSignal
     private final Object threadLock = new Object(); // Lock for thread safety
 
     // OpenAL API interfaces
@@ -184,6 +199,9 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
             logger.log(Level.INFO, "Device disconnect detection not supported (ALC_EXT_disconnect).");
         }
 
+        supportDirectChannels = (" " + al.alGetString(AL_EXTENSIONS) + " ").contains(" AL_SOFT_direct_channels ");
+        renderingForHeadphones = alc.isRenderingForHeadphones();
+
         initEfx();
     }
 
@@ -233,6 +251,10 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
         channelSources = new AudioSource[channels.length];
         streamQueues = new StreamQueue[channels.length];
         playbackTimes = new float[channels.length];
+        channelMixes = new ChannelMix[channels.length];
+        for (int i = 0; i < channels.length; i++) {
+            channelMixes[i] = new ChannelMix();
+        }
     }
 
     /**
@@ -311,6 +333,10 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
 
         // Delete EFX objects if they were created
         if (supportEfx) {
+            for (ChannelMix mix : channelMixes) {
+                deleteFilter(mix.dryFilter);
+                deleteFilter(mix.reverbFilter);
+            }
             if (reverbFx != -1) {
                 ib.clear().limit(1);
                 ib.put(0, reverbFx);
@@ -395,24 +421,35 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
             if (openDevice) {
                 reopenDevice();
             }
-
-            long endTime = System.nanoTime();
-            long diffTime = endTime - startTime;
+            if (alc.followDefaultDevice()) {
+                synchronized (threadLock) {
+                    updateDirectChannels();
+                }
+            }
+            decodeStreams();
 
             // Sleep to maintain the desired update rate
-            if (diffTime < updateRateNanos) {
-                long desiredEndTime = startTime + updateRateNanos;
-                while (System.nanoTime() < desiredEndTime) {
-                    try {
-                        Thread.sleep(1);
-                    } catch (InterruptedException ex) {
-                        logger.fine("Audio decoder thread interrupted during sleep, exiting.");
-                        break mainloop;
-                    }
-                }
+            try {
+                waitUntil(startTime + updateRateNanos);
+            } catch (InterruptedException ex) {
+                logger.fine("Audio decoder thread interrupted during sleep, exiting.");
+                break mainloop;
             }
         }
         logger.fine("Audio decoder thread finished.");
+    }
+
+    /**
+     * Waits until the given time or until a stream needs data.
+     */
+    private void waitUntil(long nanoTime) throws InterruptedException {
+        synchronized (decoderSignal) {
+            long remaining;
+            while (!decoderNeeded && (remaining = nanoTime - System.nanoTime()) > 0) {
+                decoderSignal.wait(remaining / 1_000_000L + 1);
+            }
+            decoderNeeded = false;
+        }
     }
 
     /**
@@ -493,9 +530,12 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     public float getSourcePlaybackTime(AudioSource src) {
         checkDead();
         synchronized (threadLock) {
+            VirtualSound virtual = findVirtualSound(src);
+            if (virtual != null) {
+                return virtual.time;
+            }
             if (audioDisabled) {
-                InterruptedSound sound = findInterruptedSound(src);
-                return sound == null ? 0 : sound.time;
+                return 0;
             }
 
             if (src.getChannel() < 0) {
@@ -540,7 +580,12 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     public void updateSourceParam(AudioSource src, AudioParam param) {
         checkDead();
         synchronized (threadLock) {
-            if (audioDisabled) {
+            VirtualSound virtual = findVirtualSound(src);
+            if (virtual != null && param == AudioParam.TimeOffset) {
+                virtual.time = src.getTimeOffset();
+            }
+            if (virtual != null || audioDisabled) {
+                // It gets the current parameters together with a channel.
                 return;
             }
 
@@ -587,7 +632,7 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
                     break;
 
                 case IsPositional:
-                    applySourcePositionalState(sourceId, src);
+                    applySourcePositionalState(channel, src);
                     break;
 
                 case Direction:
@@ -614,12 +659,12 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
                     break;
 
                 case DryFilter:
-                    applySourceDryFilter(sourceId, src);
+                    applySourceDryFilter(channel, src);
                     break;
 
                 case ReverbFilter:
                     if (src.isPositional()) {
-                        applySourceReverbFilter(sourceId, src);
+                        applySourceReverbFilter(channel, src);
                     }
                     break;
 
@@ -628,7 +673,7 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
                         if (!src.isReverbEnabled()) {
                             al.alSource3i(sourceId, EFX.AL_AUXILIARY_SEND_FILTER, 0, 0, EFX.AL_FILTER_NULL);
                         } else {
-                            applySourceReverbFilter(sourceId, src);
+                            applySourceReverbFilter(channel, src);
                         }
                     }
                     break;
@@ -638,11 +683,15 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
                     break;
 
                 case Volume:
-                    al.alSourcef(sourceId, AL_GAIN, src.getVolume());
+                    applySourceVolume(channel, src);
                     break;
 
                 case Pitch:
                     al.alSourcef(sourceId, AL_PITCH, src.getPitch());
+                    break;
+
+                case TimeOffset:
+                    applyTimeOffset(channel, src);
                     break;
 
                 default:
@@ -653,16 +702,18 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     }
 
     /**
-     * Applies all parameters from the AudioSource to the specified OpenAL source ID.
+     * Applies all parameters from the AudioSource to a channel.
      * Used when initially playing a source or instance.
      *
-     * @param sourceId     The OpenAL source ID.
+     * @param index        The channel.
      * @param src          The jME AudioSource.
      * @param forceNonLoop If true, looping will be disabled regardless of source setting (used for instances).
      */
-    private void setSourceParams(int sourceId, AudioSource src, boolean forceNonLoop) {
+    private void setSourceParams(int index, AudioSource src, boolean forceNonLoop) {
+        int sourceId = channels[index];
+        channelMixes[index].update(src);
 
-        al.alSourcef(sourceId, AL_GAIN, src.getVolume());
+        applySourceVolume(index, src);
         al.alSourcef(sourceId, AL_PITCH, src.getPitch());
         if (src.getAudioData() instanceof AudioBuffer) {
             // Streams are already at their time offset.
@@ -670,40 +721,173 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
         }
 
         applySourceLooping(sourceId, src, forceNonLoop);
-        applySourcePositionalState(sourceId, src);
+        applySourceDirectChannels(sourceId, src);
+        applySourcePositionalState(index, src);
         applySourceDirectionalState(sourceId, src);
-        applySourceDryFilter(sourceId, src);
+        applySourceDryFilter(index, src);
     }
 
     // --- Source Parameter Helper Methods ---
 
-    private void applySourceDryFilter(int sourceId, AudioSource src) {
-        if (supportEfx) {
-            int filterId = EFX.AL_FILTER_NULL;
-            if (src.getDryFilter() != null) {
-                Filter f = src.getDryFilter();
-                if (f.isUpdateNeeded()) {
-                    updateFilter(f);
-                }
-                filterId = f.getId();
+    /**
+     * Applies the filters that were changed since they were attached.
+     */
+    private void applyChangedFilters() {
+        if (!supportEfx) {
+            return;
+        }
+
+        for (AudioSource src : channelSources) {
+            if (src != null) {
+                addIfChanged(src.getDryFilter());
+                addIfChanged(src.getReverbFilter());
             }
-            // NOTE: must re-attach filter for changes to apply.
-            al.alSourcei(sourceId, EFX.AL_DIRECT_FILTER, filterId);
+        }
+        if (changedFilters.isEmpty()) {
+            return;
+        }
+
+        // Several sources can have the same filter, and OpenAL copies it to each of them.
+        for (int i = 0; i < channels.length; i++) {
+            AudioSource src = channelSources[i];
+            if (src == null) {
+                continue;
+            }
+            if (changedFilters.contains(src.getDryFilter())) {
+                applySourceDryFilter(i, src);
+            }
+            if (src.isPositional() && src.isReverbEnabled() && changedFilters.contains(src.getReverbFilter())) {
+                applySourceReverbFilter(i, src);
+            }
+        }
+        changedFilters.clear();
+    }
+
+    private void addIfChanged(Filter filter) {
+        if (filter != null && filter.isUpdateNeeded() && !changedFilters.contains(filter)) {
+            changedFilters.add(filter);
         }
     }
 
-    private void applySourceReverbFilter(int sourceId, AudioSource src) {
-        if (supportEfx) {
-            int filterId = EFX.AL_FILTER_NULL;
-            if (src.isReverbEnabled() && src.getReverbFilter() != null) {
-                Filter f = src.getReverbFilter();
-                if (f.isUpdateNeeded()) {
-                    updateFilter(f);
-                }
-                filterId = f.getId();
-            }
-            al.alSource3i(sourceId, EFX.AL_AUXILIARY_SEND_FILTER, reverbFxSlot, 0, filterId);
+    /**
+     * Stereo music is made for both ears already. It shouldn't sound as if it
+     * came from speakers in front of the listener.
+     */
+    private void applySourceDirectChannels(int sourceId, AudioSource src) {
+        if (supportDirectChannels) {
+            boolean direct = renderingForHeadphones && src.getAudioData().getChannels() == 2;
+            al.alSourcei(sourceId, AL_DIRECT_CHANNELS_SOFT, direct ? AL_TRUE : AL_FALSE);
         }
+    }
+
+    @Override
+    public void setHeadphoneMode(HeadphoneMode mode) {
+        synchronized (threadLock) {
+            alc.setHeadphoneMode(mode);
+            updateDirectChannels();
+        }
+    }
+
+    private void updateDirectChannels() {
+        if (audioDisabled || channels == null) {
+            return;
+        }
+
+        renderingForHeadphones = alc.isRenderingForHeadphones();
+        for (int i = 0; i < channels.length; i++) {
+            if (channelSources[i] != null) {
+                applySourceDirectChannels(channels[i], channelSources[i]);
+            }
+        }
+    }
+
+    @Override
+    public boolean isRenderingForHeadphones() {
+        synchronized (threadLock) {
+            return !audioDisabled && channels != null && alc.isRenderingForHeadphones();
+        }
+    }
+
+    private void applySourceVolume(int index, AudioSource src) {
+        al.alSourcef(channels[index], AL_GAIN, getMixedVolume(index, src));
+    }
+
+    private float getMixedVolume(int index, AudioSource src) {
+        ChannelMix mix = channelMixes[index];
+        float volume = src.getVolume() * mix.volume;
+        // Otherwise the filter does it, and only for the direct sound.
+        return supportEfx ? volume : volume * mix.getDryVolume();
+    }
+
+    /**
+     * Applies what changed in the group of a source and between it and the listener.
+     */
+    private void updateMix(int index, AudioSource src) {
+        ChannelMix mix = channelMixes[index];
+        if (mix.update(src)) {
+            applySourceVolume(index, src);
+            applySourceDryFilter(index, src);
+            if (src.isPositional() && src.isReverbEnabled()) {
+                applySourceReverbFilter(index, src);
+            }
+        }
+    }
+
+    private void applySourceDryFilter(int index, AudioSource src) {
+        if (supportEfx) {
+            ChannelMix mix = channelMixes[index];
+            int filterId = getMixedFilter(src.getDryFilter(), mix.dryFilter,
+                    mix.getDryVolume(), mix.getDryHighFreqVolume());
+            // NOTE: must re-attach filter for changes to apply.
+            al.alSourcei(channels[index], EFX.AL_DIRECT_FILTER, filterId);
+        }
+    }
+
+    private void applySourceReverbFilter(int index, AudioSource src) {
+        if (supportEfx) {
+            ChannelMix mix = channelMixes[index];
+            int filterId = getMixedFilter(src.getReverbFilter(), mix.reverbFilter,
+                    mix.getReverbVolume(), mix.getReverbHighFreqVolume());
+            al.alSource3i(channels[index], EFX.AL_AUXILIARY_SEND_FILTER, reverbFxSlot, 0, filterId);
+        }
+    }
+
+    /**
+     * Combines the filter of a source with other changes of its sound.
+     *
+     * @param filter         The filter of the source, or null.
+     * @param mixed          The filter to use if there is something to combine.
+     * @param volume         How much to reduce the volume.
+     * @param highFreqVolume How much to reduce high frequencies in addition.
+     * @return The ID of the OpenAL filter.
+     */
+    private int getMixedFilter(Filter filter, BandPassFilter mixed, float volume, float highFreqVolume) {
+        if (filter != null && filter.isUpdateNeeded()) {
+            // Other sources with this filter need it again, too.
+            addIfChanged(filter);
+            updateFilter(filter);
+        }
+        if (volume == 1f && highFreqVolume == 1f) {
+            return filter == null ? EFX.AL_FILTER_NULL : filter.getId();
+        }
+
+        float lowFreqVolume = 1f;
+        if (filter instanceof LowPassFilter) {
+            volume *= ((LowPassFilter) filter).getVolume();
+            highFreqVolume *= ((LowPassFilter) filter).getHighFreqVolume();
+        } else if (filter instanceof HighPassFilter) {
+            volume *= ((HighPassFilter) filter).getVolume();
+            lowFreqVolume = ((HighPassFilter) filter).getLowFreqVolume();
+        } else if (filter instanceof BandPassFilter) {
+            volume *= ((BandPassFilter) filter).getVolume();
+            highFreqVolume *= ((BandPassFilter) filter).getHighFreqVolume();
+            lowFreqVolume = ((BandPassFilter) filter).getLowFreqVolume();
+        }
+        mixed.setVolume(volume);
+        mixed.setHighFreqVolume(highFreqVolume);
+        mixed.setLowFreqVolume(lowFreqVolume);
+        updateFilter(mixed);
+        return mixed.getId();
     }
 
     private void applySourceLooping(int sourceId, AudioSource src, boolean forceNonLoop) {
@@ -716,7 +900,8 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     }
 
     /** Sets AL_SOURCE_RELATIVE and applies position/velocity/distance accordingly */
-    private void applySourcePositionalState(int sourceId, AudioSource src) {
+    private void applySourcePositionalState(int index, AudioSource src) {
+        int sourceId = channels[index];
         if (src.isPositional()) {
             // Play in world space: absolute position/velocity
             Vector3f pos = src.getPosition();
@@ -731,7 +916,7 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
                 if (!src.isReverbEnabled()) {
                     al.alSource3i(sourceId, EFX.AL_AUXILIARY_SEND_FILTER, 0, 0, EFX.AL_FILTER_NULL);
                 } else {
-                    applySourceReverbFilter(sourceId, src);
+                    applySourceReverbFilter(index, src);
                 }
             }
         } else {
@@ -895,125 +1080,171 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     }
 
     /**
-     * Fills a single OpenAL buffer with data from the audio stream.
-     * Uses the shared nativeBuf and arrayBuf.
+     * Reads the next part of a stream. Unlike everything else, the decoder
+     * thread does this without holding the lock, because it takes long enough
+     * to delay a frame.
      *
-     * @param stream   The AudioStream to read from.
-     * @param bufferId The OpenAL buffer ID to fill.
-     * @return The number of bytes, 0 if stream EOF was reached before filling.
+     * @param queue  The queue for which the part is meant.
+     * @param target Where to store it.
+     * @return The number of bytes, 0 at the end of the stream or if the queue isn't used anymore.
      */
-    private int fillBuffer(AudioStream stream, int bufferId) {
+    private static int readNextPart(StreamQueue queue, byte[] target) {
+        AudioStream stream = queue.stream;
+        synchronized (stream) {
+            if (queue.closed) {
+                return 0;
+            }
+
+            queue.nextPosition = stream.getUnqueuedBufferBytes();
+            int size = readUntilFull(stream, target);
+            if (size == 0 && queue.src.isLooping() && stream.isSeekable()) {
+                stream.setTime(0);
+                queue.nextPosition = 0;
+                size = readUntilFull(stream, target);
+            }
+            stream.setUnqueuedBufferBytes(queue.nextPosition + size);
+            return size;
+        }
+    }
+
+    private static int readUntilFull(AudioStream stream, byte[] target) {
         int totalBytesRead = 0;
-        int bytesRead;
-
-        while (totalBytesRead < arrayBuf.length) {
-            bytesRead = stream.readSamples(arrayBuf, totalBytesRead, arrayBuf.length - totalBytesRead);
-
-            if (bytesRead > 0) {
-                totalBytesRead += bytesRead;
-            } else {
+        while (totalBytesRead < target.length) {
+            int bytesRead = stream.readSamples(target, totalBytesRead, target.length - totalBytesRead);
+            if (bytesRead <= 0) {
                 break;
             }
+            totalBytesRead += bytesRead;
         }
-
-        if (totalBytesRead == 0) {
-            return 0;
-        }
-
-        // Copy data from arrayBuf to nativeBuf
-        nativeBuf.clear();
-        nativeBuf.put(arrayBuf, 0, totalBytesRead);
-        nativeBuf.flip();
-
-        // Upload data to the OpenAL buffer
-        int format = getOpenALFormat(stream);
-        int sampleRate = stream.getSampleRate();
-        al.alBufferData(bufferId, format, nativeBuf, totalBytesRead, sampleRate);
-
         return totalBytesRead;
     }
 
     /**
-     * Fills a buffer with the next part of a stream and queues it.
+     * Queues the part of a stream that was read last.
      *
-     * @param sourceId The OpenAL source ID.
-     * @param bufferId The OpenAL buffer ID, which isn't queued.
-     * @param stream   The AudioStream.
-     * @param queue    The queue of the source.
-     * @param looping  Whether to start over at the end of the stream.
-     * @return True if there was data left.
+     * @param queue The queue, which has an unused buffer.
+     * @param data  The part.
+     * @param size  Its size in bytes.
      */
-    private boolean queueNextBuffer(int sourceId, int bufferId, AudioStream stream, StreamQueue queue,
-            boolean looping) {
-        int position = stream.getUnqueuedBufferBytes();
-        int size = fillBuffer(stream, bufferId);
-        if (size == 0 && looping && stream.isSeekable()) {
-            stream.setTime(0);
-            position = 0;
-            size = fillBuffer(stream, bufferId);
-        }
+    private void queueNextPart(StreamQueue queue, byte[] data, int size) {
+        nativeBuf.clear();
+        nativeBuf.put(data, 0, size);
+        nativeBuf.flip();
 
-        if (size == 0) {
-            return false;
-        }
+        int bufferId = queue.unusedBuffers.remove();
+        al.alBufferData(bufferId, getOpenALFormat(queue.stream), nativeBuf, size, queue.stream.getSampleRate());
 
         ib.clear().limit(1);
         ib.put(0, bufferId);
-        al.alSourceQueueBuffers(sourceId, 1, ib);
-        queue.add(position, size);
-        stream.setUnqueuedBufferBytes(position + size);
-        return true;
+        al.alSourceQueueBuffers(queue.sourceId, 1, ib);
+        queue.add(size);
     }
 
     /**
-     * Unqueues processed buffers from a streaming source and refills/requeues them.
-     *
-     * @param sourceId The OpenAL source ID.
-     * @param stream   The AudioStream.
-     * @param queue    The queue of the source.
-     * @param looping  Whether the stream should loop internally.
-     * @return True if at least one buffer was successfully refilled and requeued.
+     * Removes the buffers that were played from the queue of a stream.
      */
-    private boolean fillStreamingSource(int sourceId, AudioStream stream, StreamQueue queue, boolean looping) {
-        boolean success = false;
-        int processed = al.alGetSourcei(sourceId, AL_BUFFERS_PROCESSED);
-
+    private void unqueuePlayedBuffers(StreamQueue queue) {
+        int processed = al.alGetSourcei(queue.sourceId, AL_BUFFERS_PROCESSED);
         for (int i = 0; i < processed; i++) {
             ib.clear().limit(1);
-            al.alSourceUnqueueBuffers(sourceId, 1, ib);
-            int buffer = ib.get(0);
-            queue.remove();
-
-            if (!queueNextBuffer(sourceId, buffer, stream, queue, looping)) {
-                // No more data left to process.
-                break;
-            }
-            // At least one buffer enqueued = success.
-            success = true;
+            al.alSourceUnqueueBuffers(queue.sourceId, 1, ib);
+            queue.remove(ib.get(0));
         }
-
-        return success;
     }
 
-    private void attachStreamToSource(int sourceId, AudioStream stream, StreamQueue queue, boolean looping) {
-        boolean success = false;
+    /**
+     * Fills the unused buffers of all streams, those of the stream that would
+     * run out first at the beginning. Called from the decoder thread without the lock.
+     */
+    private void decodeStreams() {
+        Set<StreamQueue> finished = new HashSet<>();
+        while (!stopDecoderThread) {
+            StreamQueue queue;
+            synchronized (threadLock) {
+                queue = findShortestQueue(finished);
+                if (queue == null) {
+                    return;
+                }
+                queue.decoding = true;
+            }
 
-        // Reset the stream. Typically, happens if it finished playing on its own and got reclaimed.
-        // Note that AudioNode.stop() already resets the stream since it might not be at the EOF when stopped.
-        if (stream.isEOF() && stream.isSeekable()) {
-            stream.setTime(0);
-        }
+            int size = 0;
+            try {
+                size = readNextPart(queue, decoderBuf);
+            } catch (RuntimeException ex) {
+                logger.log(Level.WARNING, "Can't read the stream of " + queue.src, ex);
+            }
 
-        for (int id : stream.getIds()) {
-            if (queueNextBuffer(sourceId, id, stream, queue, looping)) {
-                success = true;
+            synchronized (threadLock) {
+                queue.decoding = false;
+                if (size == 0) {
+                    finished.add(queue);
+                } else if (!queue.closed) {
+                    continueStream(queue, size);
+                }
             }
         }
+    }
 
-        if (!success) {
-            throw new IllegalStateException("No data could be read from the stream."
-                    + (stream.isSeekable() ? "" : " It can only be played once, unless it is"
-                    + " loaded with the streamCache option set to true."));
+    private StreamQueue findShortestQueue(Set<StreamQueue> finished) {
+        if (audioDisabled) {
+            return null;
+        }
+
+        StreamQueue shortest = null;
+        for (StreamQueue queue : streamQueues) {
+            if (queue != null && !queue.unusedBuffers.isEmpty() && !finished.contains(queue)
+                    && (shortest == null || queue.unusedBuffers.size() > shortest.unusedBuffers.size())) {
+                shortest = queue;
+            }
+        }
+        return shortest;
+    }
+
+    private void continueStream(StreamQueue queue, int size) {
+        boolean starved = queue.src.getStatus() == Status.Playing
+                && convertStatus(al.alGetSourcei(queue.sourceId, AL_SOURCE_STATE)) == Status.Stopped;
+        if (starved) {
+            // They would be played again.
+            unqueuePlayedBuffers(queue);
+        }
+        queueNextPart(queue, decoderBuf, size);
+        if (starved) {
+            logger.log(Level.WARNING, "Buffer starvation detected for stream {0}. Restarting playback.", queue.src);
+            al.alSourcePlay(queue.sourceId);
+        }
+    }
+
+    /**
+     * Queues the beginning of a stream. The decoder thread adds the rest.
+     */
+    private void attachStreamToSource(StreamQueue queue) {
+        AudioStream stream = queue.stream;
+        int size = readNextPart(queue, arrayBuf);
+        if (size == 0 && stream.isSeekable()) {
+            // Typically, it finished playing on its own.
+            stream.setTime(0);
+            size = readNextPart(queue, arrayBuf);
+        }
+
+        if (size == 0) {
+            if (!stream.isSeekable()) {
+                throw new IllegalStateException("No data could be read from the stream."
+                        + " It can only be played once, unless it is loaded with the streamCache option"
+                        + " set to true.");
+            }
+            // The sound is empty, so it ends with the next update.
+            logger.log(Level.WARNING, "There is nothing to play in the stream of {0}", queue.src);
+            return;
+        }
+        queueNextPart(queue, arrayBuf, size);
+        wakeDecoderThread();
+    }
+
+    private void wakeDecoderThread() {
+        synchronized (decoderSignal) {
+            decoderNeeded = true;
+            decoderSignal.notifyAll();
         }
     }
 
@@ -1021,13 +1252,14 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
         al.alSourcei(sourceId, AL_BUFFER, buffer.getId());
     }
 
-    private void attachAudioToSource(int index, AudioData data, boolean looping) {
+    private void attachAudioToSource(int index, AudioSource src) {
+        AudioData data = src.getAudioData();
         int sourceId = channels[index];
         if (data instanceof AudioBuffer) {
             attachBufferToSource(sourceId, (AudioBuffer) data);
         } else if (data instanceof AudioStream) {
-            streamQueues[index] = new StreamQueue();
-            attachStreamToSource(sourceId, (AudioStream) data, streamQueues[index], looping);
+            streamQueues[index] = new StreamQueue(sourceId, src, (AudioStream) data);
+            attachStreamToSource(streamQueues[index]);
             playbackTimes[index] = getChannelPlaybackTime(index, data);
         } else {
             throw new UnsupportedOperationException();
@@ -1052,10 +1284,8 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
             al.alSourcei(sourceId, AL_BUFFER, 0);
 
             if (supportEfx) {
-                if (src.getDryFilter() != null) {
-                    // detach direct filter
-                    al.alSourcei(sourceId, EFX.AL_DIRECT_FILTER, EFX.AL_FILTER_NULL);
-                }
+                // detach direct filter
+                al.alSourcei(sourceId, EFX.AL_DIRECT_FILTER, EFX.AL_FILTER_NULL);
 
                 if (src.isPositional() && src.isReverbEnabled()) {
                     // Detach auxiliary send filter (reverb)
@@ -1064,8 +1294,15 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
             }
 
             channelSources[index] = null;
-            streamQueues[index] = null;
+            closeStreamQueue(index);
             playbackTimes[index] = 0;
+        }
+    }
+
+    private void closeStreamQueue(int index) {
+        if (streamQueues[index] != null) {
+            streamQueues[index].closed = true;
+            streamQueues[index] = null;
         }
     }
 
@@ -1097,14 +1334,15 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
      * @return True if it is time to open another device.
      */
     private boolean checkDevice() {
-        if (interruptedSounds != null) {
+        if (deviceLost) {
             updatesUntilRestart--;
             return !deviceReopened && updatesUntilRestart <= 0;
         }
 
         if (isDeviceDisconnected()) {
             logger.log(Level.WARNING, "Audio device disconnected! Attempting to restart audio renderer...");
-            interruptedSounds = collectActiveSounds();
+            deviceLost = true;
+            collectActiveSounds();
             destroyOpenAL();
             audioDisabled = true;
             restartFailed = false;
@@ -1146,20 +1384,16 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
         return ib.get(0) == 0;
     }
 
-    private List<InterruptedSound> collectActiveSounds() {
-        List<InterruptedSound> sounds = new ArrayList<>();
+    private void collectActiveSounds() {
         for (int i = 0; i < channels.length; i++) {
             AudioSource src = channelSources[i];
-            if (src == null) {
-                continue;
+            if (src != null) {
+                updatePlaybackTime(i);
+                int readPosition = streamQueues[i] == null ? 0 : streamQueues[i].end;
+                // The status remains, since the sound will continue.
+                virtualSounds.add(new VirtualSound(src, i != src.getChannel(), playbackTimes[i], readPosition));
             }
-
-            updatePlaybackTime(i);
-            int readPosition = streamQueues[i] == null ? 0 : streamQueues[i].end;
-            // The status remains, since the sound will continue.
-            sounds.add(new InterruptedSound(src, i != src.getChannel(), playbackTimes[i], readPosition));
         }
-        return sounds;
     }
 
     /**
@@ -1179,11 +1413,12 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     }
 
     /**
-     * Continues the interrupted sounds on the new device. Called from the
-     * render thread, which owns the positions of the sounds.
+     * Uses the new device, on which the sounds get channels again. Called from
+     * the render thread, which owns the positions of the sounds.
      */
     private void restartAudioRenderer() {
         deviceReopened = false;
+        deviceLost = false;
         audioDisabled = false;
         initOpenAL();
 
@@ -1197,33 +1432,169 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
             setEnvironment(environment);
         }
 
-        List<InterruptedSound> sounds = interruptedSounds;
-        interruptedSounds = null;
-        for (InterruptedSound sound : sounds) {
-            try {
-                continueSound(sound);
-            } catch (RuntimeException ex) {
-                logger.log(Level.WARNING, "Can't continue " + sound.src + " on the new audio device.", ex);
+        for (VirtualSound sound : virtualSounds) {
+            if (!sound.instance) {
+                bindToChannel(sound.src, -1);
             }
         }
+        // Those that were paused get a channel when they are resumed.
         logger.info("Audio renderer restarted.");
     }
 
-    private void continueSound(InterruptedSound sound) {
+    /**
+     * Changes the channel of a sound that is playing or paused.
+     */
+    private static void bindToChannel(AudioSource src, int index) {
+        Status status = src.getStatus();
+        src.setStatus(Status.Stopped); // The channel can't be changed otherwise.
+        src.setChannel(index);
+        src.setStatus(status);
+    }
+
+    /**
+     * Gives the channels to the sounds that are the most important ones now.
+     */
+    private void continueVirtualSounds() {
+        while (!virtualSounds.isEmpty()) {
+            VirtualSound best = null;
+            for (VirtualSound sound : virtualSounds) {
+                if (!isPaused(sound.src, sound.instance)
+                        && (best == null || isMoreImportant(sound.src, best.src, 1f))) {
+                    best = sound;
+                }
+            }
+            if (best == null || !continueVirtualSound(best)) {
+                return;
+            }
+        }
+    }
+
+    /**
+     * Gives a channel to a sound that is playing without one.
+     *
+     * @return False if there is no channel for it.
+     */
+    private boolean continueVirtualSound(VirtualSound sound) {
+        int index = findChannel(sound.src);
+        if (index == -1) {
+            return false;
+        }
+
+        virtualSounds.remove(sound);
+        try {
+            continueSound(sound, index);
+        } catch (RuntimeException ex) {
+            logger.log(Level.WARNING, "Can't continue " + sound.src, ex);
+        }
+        return true;
+    }
+
+    /**
+     * Finds a channel for a sound, if necessary that of a less important sound.
+     *
+     * @return The channel, which plays nothing, or -1.
+     */
+    private int findChannel(AudioSource src) {
+        int index = newChannel();
+        if (index != -1) {
+            return index;
+        }
+
+        for (int i = 0; i < channels.length; i++) {
+            AudioSource other = channelSources[i];
+            // A stream would have to look for its position again.
+            if (other.getAudioData() instanceof AudioStream) {
+                continue;
+            }
+            if (isPaused(other, i != other.getChannel())) {
+                // It doesn't need the channel until it is resumed.
+                releaseChannel(i);
+                return i;
+            }
+            if (index == -1 || isMoreImportant(channelSources[index], other, 1f)) {
+                index = i;
+            }
+        }
+        // Without the factor, sounds of about the same volume would alternate.
+        if (index == -1 || !isMoreImportant(src, channelSources[index], 1.2f)) {
+            return -1;
+        }
+
+        releaseChannel(index);
+        return index;
+    }
+
+    /**
+     * Takes a sound from its channel. It continues without it.
+     */
+    private void releaseChannel(int index) {
+        AudioSource src = channelSources[index];
+        boolean instance = index != src.getChannel();
+        boolean finished = convertStatus(al.alGetSourcei(channels[index], AL_SOURCE_STATE)) == Status.Stopped;
+        float time = getChannelPlaybackTime(index, src.getAudioData());
+        if (isDeviceDisconnected()) {
+            // This stopped all sources, which then have no position.
+            finished = false;
+            time = playbackTimes[index];
+        }
+        clearChannel(index);
+
+        if (!instance) {
+            bindToChannel(src, -1);
+        }
+        if (!finished) {
+            virtualSounds.add(new VirtualSound(src, instance, time, 0));
+        } else if (!instance) {
+            src.setStatus(Status.Stopped);
+        }
+    }
+
+    private boolean isMoreImportant(AudioSource a, AudioSource b, float gainFactor) {
+        if (a.getPriority() != b.getPriority()) {
+            return a.getPriority() > b.getPriority();
+        }
+        return getGain(a) > getGain(b) * gainFactor;
+    }
+
+    /**
+     * Whether a sound is held, by itself or together with its group.
+     */
+    private static boolean isPaused(AudioSource src, boolean instance) {
+        return !instance && src.getStatus() == Status.Paused
+                || src.getGroup() != null && src.getGroup().isAnyPaused();
+    }
+
+    /**
+     * Estimates how loud a sound is for the listener.
+     */
+    private float getGain(AudioSource src) {
+        candidateMix.update(src);
+        float gain = src.getVolume() * candidateMix.volume * candidateMix.getDryVolume();
+        if (src.isPositional() && listener != null) {
+            // The default distance model of OpenAL.
+            float distance = src.getPosition().distance(listener.getLocation());
+            distance = Math.max(src.getRefDistance(), Math.min(distance, src.getMaxDistance()));
+            if (distance > 0) {
+                gain *= src.getRefDistance() / distance;
+            }
+        }
+        return gain;
+    }
+
+    /**
+     * Continues a sound at its current time.
+     *
+     * @param sound The sound.
+     * @param index A channel that plays nothing.
+     */
+    private void continueSound(VirtualSound sound, int index) {
         AudioSource src = sound.src;
-        boolean paused = !sound.instance && src.getStatus() == Status.Paused;
         if (!sound.instance) {
             // Unless it can continue.
             src.setStatus(Status.Stopped);
-            src.setChannel(-1);
         }
 
         AudioData data = src.getAudioData();
-        int index = data == null ? -1 : newChannel();
-        if (index == -1) {
-            return;
-        }
-
         int sourceId = channels[index];
         channelSources[index] = src;
         try {
@@ -1241,8 +1612,8 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
                 return;
             }
 
-            setSourceParams(sourceId, src, sound.instance);
-            attachAudioToSource(index, data, !sound.instance && src.isLooping());
+            setSourceParams(index, src, sound.instance);
+            attachAudioToSource(index, src);
             if (data instanceof AudioBuffer) {
                 al.alSourcef(sourceId, AL_SEC_OFFSET, sound.time);
                 playbackTimes[index] = sound.time;
@@ -1253,6 +1624,15 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
             throw ex;
         }
 
+        startSource(index, src, isPaused(src, true));
+        if (!sound.instance) {
+            src.setChannel(index);
+            src.setStatus(Status.Playing);
+        }
+    }
+
+    private void startSource(int index, AudioSource src, boolean paused) {
+        int sourceId = channels[index];
         if (paused) {
             // Only a playing source can be paused.
             al.alSourcef(sourceId, AL_GAIN, 0);
@@ -1260,13 +1640,46 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
         al.alSourcePlay(sourceId);
         if (paused) {
             al.alSourcePause(sourceId);
-            al.alSourcef(sourceId, AL_GAIN, src.getVolume());
+            applySourceVolume(index, src);
+        }
+    }
+
+    /**
+     * Moves a playing or paused sound to its time offset.
+     */
+    private void applyTimeOffset(int index, AudioSource src) {
+        AudioData data = src.getAudioData();
+        float time = src.getTimeOffset();
+        if (data.getDuration() > 0 && time >= data.getDuration()) {
+            time = 0; // As when it is played from there.
         }
 
-        if (!sound.instance) {
-            src.setChannel(index);
-            src.setStatus(paused ? Status.Paused : Status.Playing);
+        int sourceId = channels[index];
+        if (data instanceof AudioBuffer) {
+            boolean finished = convertStatus(al.alGetSourcei(sourceId, AL_SOURCE_STATE)) == Status.Stopped;
+            al.alSourcef(sourceId, AL_SEC_OFFSET, time);
+            if (finished) {
+                // It reached its end since the last update.
+                startSource(index, src, isPaused(src, false));
+            }
+        } else {
+            // Without this, the buffers in the queue would be heard first.
+            closeStreamQueue(index);
+            al.alSourceStop(sourceId);
+            al.alSourcei(sourceId, AL_BUFFER, 0);
+            ((AudioStream) data).setTime(time);
+            try {
+                attachAudioToSource(index, src);
+            } catch (RuntimeException | Error ex) {
+                src.setStatus(Status.Stopped);
+                src.setChannel(-1);
+                clearChannel(index);
+                freeChannel(index);
+                throw ex;
+            }
+            startSource(index, src, isPaused(src, false));
         }
+        playbackTimes[index] = time;
     }
 
     /**
@@ -1276,7 +1689,7 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
      *
      * @return False if there is nothing left to play.
      */
-    private boolean seekStream(AudioStream stream, InterruptedSound sound, boolean looping) {
+    private boolean seekStream(AudioStream stream, VirtualSound sound, boolean looping) {
         if (stream.getUnqueuedBufferBytes() != sound.readPosition) {
             return true;
         }
@@ -1290,52 +1703,64 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     }
 
     /**
-     * Ends the interrupted sounds that would be over by now. Nobody expects to
-     * hear them when a device returns much later.
+     * Continues the sounds without a channel, and ends those that are over.
      */
-    private void endMissedSounds(float tpf) {
-        for (Iterator<InterruptedSound> it = interruptedSounds.iterator(); it.hasNext();) {
-            InterruptedSound sound = it.next();
+    private void updateVirtualSounds(float tpf) {
+        for (Iterator<VirtualSound> it = virtualSounds.iterator(); it.hasNext();) {
+            VirtualSound sound = it.next();
             AudioSource src = sound.src;
             AudioData data = src.getAudioData();
-            if (!sound.instance && (src.isLooping() || src.getStatus() == Status.Paused)) {
+            if (devicePaused || isPaused(src, sound.instance)) {
                 continue;
             }
 
-            sound.missedTime += tpf * src.getPitch();
+            sound.time += tpf * src.getPitch();
             // The duration of some streams isn't known.
-            if (data == null || data.getDuration() > 0 && sound.time + sound.missedTime >= data.getDuration()) {
-                it.remove();
-                if (!sound.instance) {
-                    src.setStatus(Status.Stopped);
-                    src.setChannel(-1);
-                    if (data instanceof AudioStream && ((AudioStream) data).isSeekable()) {
-                        ((AudioStream) data).setTime(0);
-                    }
+            if (data != null && (data.getDuration() <= 0 || sound.time < data.getDuration())) {
+                continue;
+            }
+            if (data != null && !sound.instance && src.isLooping()) {
+                sound.time %= data.getDuration();
+                continue;
+            }
+
+            it.remove();
+            if (!sound.instance) {
+                src.setStatus(Status.Stopped);
+                src.setChannel(-1);
+                if (data instanceof AudioStream && ((AudioStream) data).isSeekable()) {
+                    ((AudioStream) data).setTime(0);
                 }
             }
         }
     }
 
     /**
-     * Remembers a sound that was started while the device is lost.
+     * Starts a sound without a channel.
      */
-    private boolean playWhenDeviceReturns(AudioSource src) {
-        if (interruptedSounds == null || src.getAudioData() == null) {
-            return false;
+    private void addVirtualSound(AudioSource src, boolean instance) {
+        float time = src.getTimeOffset();
+        int readPosition = 0;
+        AudioData data = src.getAudioData();
+        if (data instanceof AudioStream) {
+            // Streams start from wherever they are.
+            AudioStream stream = (AudioStream) data;
+            if (stream.isEOF() && stream.isSeekable()) {
+                stream.setTime(0);
+            }
+            readPosition = stream.getUnqueuedBufferBytes();
+            time = (float) readPosition / getBytesPerSecond(stream);
         }
-
-        // Streams start from wherever they are.
-        interruptedSounds.add(new InterruptedSound(src, false, src.getTimeOffset(), -1));
-        return true;
+        if (data.getDuration() > 0 && time >= data.getDuration()) {
+            time = 0;
+        }
+        virtualSounds.add(new VirtualSound(src, instance, time, readPosition));
     }
 
-    private InterruptedSound findInterruptedSound(AudioSource src) {
-        if (interruptedSounds != null) {
-            for (InterruptedSound sound : interruptedSounds) {
-                if (sound.src == src && !sound.instance) {
-                    return sound;
-                }
+    private VirtualSound findVirtualSound(AudioSource src) {
+        for (VirtualSound sound : virtualSounds) {
+            if (sound.src == src && !sound.instance) {
+                return sound;
             }
         }
         return null;
@@ -1345,18 +1770,18 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
      * Internal update logic called from the render thread within the lock.
      * Checks source statuses and reclaims finished channels.
      *
-     * @param tpf Time per frame (currently unused).
+     * @param tpf Time per frame, by which the sounds without a channel continue.
      */
     public void updateInRenderThread(float tpf) {
-        if (interruptedSounds != null) {
-            endMissedSounds(tpf);
-        }
+        updateVirtualSounds(tpf);
         if (deviceReopened) {
             restartAudioRenderer();
         }
         if (audioDisabled) {
             return;
         }
+
+        applyChangedFilters();
 
         for (int i = 0; i < channels.length; i++) {
             AudioSource src = channelSources[i];
@@ -1387,81 +1812,88 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
                     }
                     clearChannel(i); // Stop source, detach buffer/filter
                     freeChannel(i);  // Add channel back to the free pool
-                } else if (openALStatus == Status.Paused) {
-                    throw new AssertionError("Instanced audio source on channel " + i + " cannot be paused.");
+                } else {
+                    updateMix(i, src);
+                    updatePaused(sourceId, openALStatus, isPaused(src, true));
                 }
-
-                // If Playing, do nothing, let it finish.
                 continue;
             }
 
             // --- Handle Bound Playback (Normal play/pause/stop) ---
             Status jmeStatus = src.getStatus();
 
-            // Check if we need to sync JME status with OpenAL status.
-            if (openALStatus != jmeStatus) {
-                if (openALStatus == Status.Stopped && jmeStatus != Status.Stopped) {
+            if (openALStatus == Status.Stopped && jmeStatus != Status.Stopped) {
+                // Source stopped playing unexpectedly (finished or starved)
+                if (src.getAudioData() instanceof AudioStream) {
+                    AudioStream stream = (AudioStream) src.getAudioData();
 
-                    // Source stopped playing unexpectedly (finished or starved)
-                    if (src.getAudioData() instanceof AudioStream) {
-                        AudioStream stream = (AudioStream) src.getAudioData();
-
-                        if (stream.isEOF() && !(src.isLooping() && stream.isSeekable())) {
-                            // Stream reached EOF and can't continue.
-                            if (logger.isLoggable(Level.FINE)) {
-                                logger.log(Level.FINE, "Stream source on channel {0} finished.", i);
-                            }
-                            reclaimChannel = true;
-                        } else {
-                            // Stream still has data or is looping, but stopped.
-                            // This indicates buffer starvation. The decoder thread will handle restarting it.
-                            if (logger.isLoggable(Level.FINE)) {
-                                logger.log(Level.FINE, "Stream source on channel {0} likely starved.", i);
-                            }
-                            // Don't reclaim channel here, let decoder thread refill and restart.
-                        }
-                    } else {
-                        // Buffer finished playing.
-                        if (src.isLooping()) {
-                            // This is unexpected for looping buffers unless the device was disconnected/reset.
-                            logger.log(Level.WARNING, "Looping buffer source on channel {0} stopped unexpectedly.", i);
-                        }  else {
-                            // Non-looping buffer finished normally.
-                            if (logger.isLoggable(Level.FINE)) {
-                                logger.log(Level.FINE, "Buffer source on channel {0} finished.", i);
-                            }
-                        }
-
-                        reclaimChannel = true;
-                    }
-
-                    if (reclaimChannel) {
+                    if (stream.isEOF() && !streamQueues[i].decoding
+                            && !(src.isLooping() && stream.isSeekable())) {
+                        // Stream reached EOF and can't continue.
                         if (logger.isLoggable(Level.FINE)) {
-                            logger.log(Level.FINE, "Reclaiming channel {0} from finished source.", i);
+                            logger.log(Level.FINE, "Stream source on channel {0} finished.", i);
                         }
-                        src.setStatus(Status.Stopped);
-                        src.setChannel(-1);
-                        clearChannel(i); // Stop AL source, detach buffers/filters
-                        freeChannel(i);  // Add channel back to the free pool
+                        reclaimChannel = true;
+                    } else {
+                        // Stream still has data or is looping, but stopped.
+                        // This indicates buffer starvation. The decoder thread will handle restarting it.
+                        if (logger.isLoggable(Level.FINE)) {
+                            logger.log(Level.FINE, "Stream source on channel {0} likely starved.", i);
+                        }
+                        // Don't reclaim channel here, let decoder thread refill and restart.
                     }
                 } else {
-                    // jME3 state does not match OpenAL state.
-                    // This is only relevant for bound sources.
-                    throw new AssertionError("Unexpected sound status. "
-                            + "OpenAL: " + openALStatus + ", JME: " + jmeStatus);
+                    // Buffer finished playing.
+                    if (src.isLooping()) {
+                        // This is unexpected for looping buffers unless the device was disconnected/reset.
+                        logger.log(Level.WARNING, "Looping buffer source on channel {0} stopped unexpectedly.", i);
+                    }  else {
+                        // Non-looping buffer finished normally.
+                        if (logger.isLoggable(Level.FINE)) {
+                            logger.log(Level.FINE, "Buffer source on channel {0} finished.", i);
+                        }
+                    }
+
+                    reclaimChannel = true;
                 }
+
+                if (reclaimChannel) {
+                    if (logger.isLoggable(Level.FINE)) {
+                        logger.log(Level.FINE, "Reclaiming channel {0} from finished source.", i);
+                    }
+                    src.setStatus(Status.Stopped);
+                    src.setChannel(-1);
+                    clearChannel(i); // Stop AL source, detach buffers/filters
+                    freeChannel(i);  // Add channel back to the free pool
+                }
+            } else if (jmeStatus == Status.Stopped) {
+                // Something else than this renderer changed the status.
+                src.setChannel(-1);
+                clearChannel(i);
+                freeChannel(i);
             } else {
-                // Stopped channel was not cleared correctly.
-                if (openALStatus == Status.Stopped) {
-                    throw new AssertionError("Channel " + i + " was not reclaimed");
-                }
+                updateMix(i, src);
+                updatePaused(sourceId, openALStatus, isPaused(src, false));
             }
+        }
+
+        continueVirtualSounds();
+    }
+
+    /**
+     * Holds or continues a source, for example because its group was paused.
+     */
+    private void updatePaused(int sourceId, Status openALStatus, boolean paused) {
+        if (paused && openALStatus == Status.Playing) {
+            al.alSourcePause(sourceId);
+        } else if (!paused && openALStatus == Status.Paused) {
+            al.alSourcePlay(sourceId);
         }
     }
 
     /**
      * Internal update logic called from the decoder thread within the lock.
-     * Fills streaming buffers and restarts starved sources. Deletes unused objects.
+     * Finds streaming buffers which can be filled again. Deletes unused objects.
      *
      * @param tpf Time per frame (currently unused).
      */
@@ -1470,33 +1902,9 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
             return;
         }
 
-        for (int i = 0; i < channels.length; i++) {
-            AudioSource src = channelSources[i];
-
-            // Only process streaming sources associated with this channel
-            if (src == null || !(src.getAudioData() instanceof AudioStream)) {
-                continue;
-            }
-
-            int sourceId = channels[i];
-            AudioStream stream = (AudioStream) src.getAudioData();
-
-            // Get current AL state, primarily to check if we need to restart playback
-            int openALState = al.alGetSourcei(sourceId, AL_SOURCE_STATE);
-            Status openALStatus = convertStatus(openALState);
-            Status jmeStatus = src.getStatus();
-
-            // Keep filling data (even if we are stopped / paused)
-            boolean buffersWereFilled = fillStreamingSource(sourceId, stream, streamQueues[i], src.isLooping());
-
-            // Check if the source stopped due to buffer starvation while it was supposed to be playing
-            if (buffersWereFilled
-                    && openALStatus == Status.Stopped
-                    && jmeStatus == Status.Playing) {
-                // The source got stopped due to buffer starvation.
-                // Start it again.
-                logger.log(Level.WARNING, "Buffer starvation detected for stream on channel {0}. Restarting playback.", i);
-                al.alSourcePlay(sourceId);
+        for (StreamQueue queue : streamQueues) {
+            if (queue != null) {
+                unqueuePlayedBuffers(queue);
             }
         }
 
@@ -1589,16 +1997,16 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
      * @param src The audio source to play.
      */
     @Override
-    public void playSourceInstance(AudioSource src) {
+    public void playSourceInstance(AudioSource node) {
         checkDead();
         synchronized (threadLock) {
             if (audioDisabled) {
                 return;
             }
 
-            AudioData audioData = src.getAudioData();
+            AudioData audioData = node.getAudioData();
             if (audioData == null) {
-                logger.log(Level.WARNING, "playSourceInstance called on source with null AudioData: {0}", src);
+                logger.log(Level.WARNING, "playSourceInstance called on source with null AudioData: {0}", node);
                 return;
             }
             if (audioData instanceof AudioStream) {
@@ -1610,10 +2018,13 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
                 updateAudioData(audioData);
             }
 
+            AudioSource src = new SoundInstance(node);
+
             // Allocate a temporary channel
-            int index = newChannel();
+            int index = findChannel(src);
             if (index == -1) {
-                logger.log(Level.WARNING, "No channel available to play instance of {0}", src);
+                // It is heard when a channel gets free in time.
+                addVirtualSound(src, true);
                 return;
             }
 
@@ -1624,8 +2035,8 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
             channelSources[index] = src;
             try {
                 // Set parameters for this specific instance (force non-looping)
-                setSourceParams(sourceId, src, true);
-                attachAudioToSource(index, audioData, false);
+                setSourceParams(index, src, true);
+                attachAudioToSource(index, src);
                 playbackTimes[index] = src.getTimeOffset();
             } catch (RuntimeException | Error ex) {
                 clearChannel(index);
@@ -1633,8 +2044,7 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
                 throw ex;
             }
 
-            // play the channel
-            al.alSourcePlay(sourceId);
+            startSource(index, src, isPaused(src, true));
         }
     }
 
@@ -1647,15 +2057,21 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     public void playSource(AudioSource src) {
         checkDead();
         synchronized (threadLock) {
-            if (audioDisabled) {
-                if (findInterruptedSound(src) != null || playWhenDeviceReturns(src)) {
-                    src.setStatus(Status.Playing);
-                }
+            if (audioDisabled && !deviceLost) {
                 return;
             }
 
             if (src.getStatus() == Status.Playing) {
                 // Already playing, do nothing.
+                return;
+            }
+
+            VirtualSound virtual = findVirtualSound(src);
+            if (virtual != null) {
+                src.setStatus(Status.Playing);
+                if (!deviceLost) {
+                    continueVirtualSound(virtual);
+                }
                 return;
             }
 
@@ -1667,10 +2083,10 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
                     return;
                 }
 
-                // Allocate a temporary channel
-                int index = newChannel();
+                int index = deviceLost ? -1 : findChannel(src);
                 if (index == -1) {
-                    logger.log(Level.WARNING, "No channel available to play instance of {0}", src);
+                    addVirtualSound(src, false);
+                    src.setStatus(Status.Playing);
                     return;
                 }
 
@@ -1686,8 +2102,8 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
                     }
 
                     // Set all source parameters and attach the audio data
-                    setSourceParams(sourceId, src, false);
-                    attachAudioToSource(index, audioData, src.isLooping());
+                    setSourceParams(index, src, false);
+                    attachAudioToSource(index, src);
                     if (audioData instanceof AudioBuffer) {
                         playbackTimes[index] = src.getTimeOffset();
                     }
@@ -1699,10 +2115,13 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
                 }
             }
 
-            // play the channel
-            int sourceId = channels[src.getChannel()];
-            al.alSourcePlay(sourceId);
+            boolean resumed = src.getStatus() == Status.Paused;
             src.setStatus(Status.Playing); // Update JME status
+            if (!isPaused(src, false)) {
+                al.alSourcePlay(channels[src.getChannel()]);
+            } else if (!resumed) {
+                startSource(src.getChannel(), src, true);
+            }
         }
     }
 
@@ -1714,10 +2133,11 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     public void pauseSource(AudioSource src) {
         checkDead();
         synchronized (threadLock) {
+            if (findVirtualSound(src) != null) {
+                src.setStatus(Status.Paused);
+                return;
+            }
             if (audioDisabled) {
-                if (findInterruptedSound(src) != null) {
-                    src.setStatus(Status.Paused);
-                }
                 return;
             }
 
@@ -1745,14 +2165,14 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     @Override
     public void stopSource(AudioSource src) {
         synchronized (threadLock) {
-            if (audioDisabled) {
-                InterruptedSound sound = findInterruptedSound(src);
-                if (sound != null) {
-                    interruptedSounds.remove(sound);
-                    src.setStatus(Status.Stopped);
-                    src.setChannel(-1);
-                    resetStream(src.getAudioData());
-                }
+            VirtualSound virtual = findVirtualSound(src);
+            if (virtual != null) {
+                virtualSounds.remove(virtual);
+                src.setStatus(Status.Stopped);
+                src.setChannel(-1);
+                resetStream(src.getAudioData());
+            }
+            if (virtual != null || audioDisabled) {
                 return;
             }
 
@@ -1929,25 +2349,252 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     }
 
     /**
-     * A sound that was playing or paused when the device was lost.
+     * A sound that is playing or paused, but which has no channel.
      */
-    private static class InterruptedSound {
+    private static class VirtualSound {
 
         private final AudioSource src;
         /** Whether it was started by playSourceInstance(). */
         private final boolean instance;
         /** The playback time in seconds. */
-        private final float time;
-        /** Up to where a stream was read, in bytes, or -1 if it wasn't playing. */
+        private float time;
+        /** Up to where a stream was read, in bytes. */
         private final int readPosition;
-        /** How long the sound couldn't be heard, in seconds of the sound. */
-        private float missedTime;
 
-        InterruptedSound(AudioSource src, boolean instance, float time, int readPosition) {
+        VirtualSound(AudioSource src, boolean instance, float time, int readPosition) {
             this.src = src;
             this.instance = instance;
             this.time = time;
             this.readPosition = readPosition;
+        }
+    }
+
+    /**
+     * Keeps the parameters that a source has when an instance of it is
+     * started, because later changes don't affect the instance. Only its group
+     * and its filters can still change it.
+     */
+    private static class SoundInstance implements AudioSource {
+
+        private final String name;
+        private final AudioData data;
+        private final Filter dryFilter;
+        private final Filter reverbFilter;
+        private final AudioGroup group;
+        private final int priority;
+        private final float occlusion;
+        private final float volume;
+        private final float pitch;
+        private final float timeOffset;
+        private final Vector3f position;
+        private final Vector3f velocity;
+        private final Vector3f direction;
+        private final boolean positional;
+        private final boolean directional;
+        private final boolean reverbEnabled;
+        private final float maxDistance;
+        private final float refDistance;
+        private final float innerAngle;
+        private final float outerAngle;
+
+        SoundInstance(AudioSource src) {
+            name = src.toString();
+            data = src.getAudioData();
+            dryFilter = src.getDryFilter();
+            reverbFilter = src.getReverbFilter();
+            group = src.getGroup();
+            priority = src.getPriority();
+            occlusion = src.getOcclusion();
+            volume = src.getVolume();
+            pitch = src.getPitch();
+            timeOffset = src.getTimeOffset();
+            position = src.getPosition().clone();
+            velocity = src.getVelocity().clone();
+            direction = src.getDirection().clone();
+            positional = src.isPositional();
+            directional = src.isDirectional();
+            reverbEnabled = src.isReverbEnabled();
+            maxDistance = src.getMaxDistance();
+            refDistance = src.getRefDistance();
+            innerAngle = src.getInnerAngle();
+            outerAngle = src.getOuterAngle();
+        }
+
+        @Override
+        public void setChannel(int channel) {
+        }
+
+        @Override
+        public int getChannel() {
+            return -1;
+        }
+
+        @Override
+        public Filter getDryFilter() {
+            return dryFilter;
+        }
+
+        @Override
+        public AudioData getAudioData() {
+            return data;
+        }
+
+        @Override
+        public void setStatus(Status status) {
+        }
+
+        @Override
+        public Status getStatus() {
+            return Status.Playing;
+        }
+
+        @Override
+        public boolean isLooping() {
+            return false;
+        }
+
+        @Override
+        public float getPitch() {
+            return pitch;
+        }
+
+        @Override
+        public float getVolume() {
+            return volume;
+        }
+
+        @Override
+        public float getTimeOffset() {
+            return timeOffset;
+        }
+
+        @Override
+        public float getPlaybackTime() {
+            return 0f;
+        }
+
+        @Override
+        public Vector3f getPosition() {
+            return position;
+        }
+
+        @Override
+        public Vector3f getVelocity() {
+            return velocity;
+        }
+
+        @Override
+        public boolean isReverbEnabled() {
+            return reverbEnabled;
+        }
+
+        @Override
+        public Filter getReverbFilter() {
+            return reverbFilter;
+        }
+
+        @Override
+        public float getMaxDistance() {
+            return maxDistance;
+        }
+
+        @Override
+        public float getRefDistance() {
+            return refDistance;
+        }
+
+        @Override
+        public boolean isDirectional() {
+            return directional;
+        }
+
+        @Override
+        public Vector3f getDirection() {
+            return direction;
+        }
+
+        @Override
+        public float getInnerAngle() {
+            return innerAngle;
+        }
+
+        @Override
+        public float getOuterAngle() {
+            return outerAngle;
+        }
+
+        @Override
+        public boolean isPositional() {
+            return positional;
+        }
+
+        @Override
+        public int getPriority() {
+            return priority;
+        }
+
+        @Override
+        public AudioGroup getGroup() {
+            return group;
+        }
+
+        @Override
+        public float getOcclusion() {
+            return occlusion;
+        }
+
+        @Override
+        public String toString() {
+            return "instance of " + name;
+        }
+    }
+
+    /**
+     * How a sound is changed by its group and by what is between it and the
+     * listener, in addition to its own parameters.
+     */
+    private static class ChannelMix {
+
+        private float volume = 1f;
+        private float highFreqVolume = 1f;
+        private float occlusion;
+        private final BandPassFilter dryFilter = new BandPassFilter();
+        private final BandPassFilter reverbFilter = new BandPassFilter();
+
+        /**
+         * @return True if something changed.
+         */
+        boolean update(AudioSource src) {
+            AudioGroup group = src.getGroup();
+            float newVolume = group == null ? 1f : group.getTotalVolume();
+            float newHighFreqVolume = group == null ? 1f : group.getTotalHighFreqVolume();
+            float newOcclusion = src.isPositional() ? src.getOcclusion() : 0f;
+            if (newVolume == volume && newHighFreqVolume == highFreqVolume && newOcclusion == occlusion) {
+                return false;
+            }
+
+            volume = newVolume;
+            highFreqVolume = newHighFreqVolume;
+            occlusion = newOcclusion;
+            return true;
+        }
+
+        // Walls absorb high frequencies most. The reverberation finds other ways to the listener.
+
+        float getDryVolume() {
+            return 1f - 0.7f * occlusion;
+        }
+
+        float getDryHighFreqVolume() {
+            return highFreqVolume * (1f - 0.97f * occlusion);
+        }
+
+        float getReverbVolume() {
+            return 1f - 0.3f * occlusion;
+        }
+
+        float getReverbHighFreqVolume() {
+            return highFreqVolume * (1f - 0.5f * occlusion);
         }
     }
 
@@ -1970,20 +2617,40 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
      */
     private static class StreamQueue {
 
+        private final int sourceId;
+        private final AudioSource src;
+        private final AudioStream stream;
+        private final ArrayDeque<Integer> unusedBuffers = new ArrayDeque<>();
+        /** Where the part begins that was read last, in bytes. */
+        private int nextPosition;
+        /** Whether the decoder thread is reading a part which isn't in the queue yet. */
+        private boolean decoding;
+        /** Whether the source plays something else now. */
+        private volatile boolean closed;
         // Alternates the position of a buffer in the stream and its size, both in bytes.
         private final ArrayDeque<Integer> buffers = new ArrayDeque<>();
         /** The position in the stream at the end of the last buffer. */
         private int end;
 
-        void add(int position, int size) {
-            buffers.add(position);
-            buffers.add(size);
-            end = position + size;
+        StreamQueue(int sourceId, AudioSource src, AudioStream stream) {
+            this.sourceId = sourceId;
+            this.src = src;
+            this.stream = stream;
+            for (int id : stream.getIds()) {
+                unusedBuffers.add(id);
+            }
         }
 
-        void remove() {
+        void add(int size) {
+            buffers.add(nextPosition);
+            buffers.add(size);
+            end = nextPosition + size;
+        }
+
+        void remove(int bufferId) {
             buffers.remove();
             buffers.remove();
+            unusedBuffers.add(bufferId);
         }
 
         /**

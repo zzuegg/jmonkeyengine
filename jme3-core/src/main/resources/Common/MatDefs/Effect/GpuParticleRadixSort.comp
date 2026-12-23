@@ -1,0 +1,192 @@
+// Stable radix sort of particles, from far to near. For com.jme3.effect.gpu.ParticleRadixSort,
+// which runs these stages:
+//   KEYS     writes a 24 bit key and the slot of each particle
+//   then for each digit of 4 bits, beginning with the lowest:
+//     COUNT    counts how often each digit occurs in each block of 256 entries
+//     SCAN     replaces counts by the sum of all before them, in groups of 256, ...
+//     ADD      ... and adds the sums of the groups before
+//     SCATTER  moves each entry to its place
+//   ORDER    writes the slots to the texture that the particles are drawn with
+
+layout(local_size_x = 256) in;
+
+const uint BLOCK = 256u;
+const uint DIGITS = 16u;
+const uint DEAD = 0xFFFFFFu;
+
+uniform int m_Count;  // entries, or values to scan
+uniform int m_Blocks; // blocks of entries
+
+#if defined(KEYS) || defined(COUNT) || defined(SCATTER) || defined(ORDER)
+layout(std430) buffer m_Source {
+    uvec2 source[]; // key, slot
+};
+#endif
+
+#ifdef KEYS
+
+uniform sampler2D m_StateA;
+uniform sampler2D m_StateB;
+uniform int m_Capacity;
+uniform int m_First;
+uniform vec4 m_DepthPlane;
+
+void main() {
+    int index = int(gl_GlobalInvocationID.x);
+    if (index >= m_Count) {
+        return;
+    }
+    int width = textureSize(m_StateA, 0).x;
+    int slot = (m_First + index) % m_Capacity;
+    ivec2 texel = ivec2(slot % width, slot / width);
+    vec4 a = texelFetch(m_StateA, texel, 0);
+    uint key = DEAD;
+    if (a.w < texelFetch(m_StateB, texel, 0).w) {
+        // The bits of a float have the order of its value, if the sign is taken care of.
+        // Without the lowest 8, distances still differ by less than 1/30000.
+        uint bits = floatBitsToUint(dot(m_DepthPlane, vec4(a.xyz, 1.0)));
+        bits = (bits >> 31u) != 0u ? ~bits : bits | 0x80000000u;
+        key = min(0xFFFFFFu - (bits >> 8u), DEAD - 1u); // far to near, then the dead
+    }
+    source[index] = uvec2(key, uint(slot));
+}
+
+#endif
+
+#if defined(COUNT) || defined(SCAN) || defined(ADD) || defined(SCATTER)
+layout(std430) buffer m_Counts {
+    uint counts[];
+};
+#endif
+
+#ifdef COUNT
+
+uniform int m_Shift;
+shared uint found[DIGITS];
+
+void main() {
+    if (gl_LocalInvocationID.x < DIGITS) {
+        found[gl_LocalInvocationID.x] = 0u;
+    }
+    barrier();
+    uint index = gl_GlobalInvocationID.x;
+    if (index < uint(m_Count)) {
+        atomicAdd(found[(source[index].x >> uint(m_Shift)) & (DIGITS - 1u)], 1u);
+    }
+    barrier();
+    if (gl_LocalInvocationID.x < DIGITS) {
+        counts[gl_LocalInvocationID.x * uint(m_Blocks) + gl_WorkGroupID.x] = found[gl_LocalInvocationID.x];
+    }
+}
+
+#endif
+
+#ifdef SCAN
+
+uniform int m_Offset; // where the values start
+uniform int m_Totals; // where the sum of each group goes, or -1
+shared uint sums[BLOCK];
+
+void main() {
+    uint self = gl_LocalInvocationID.x;
+    uint index = gl_GlobalInvocationID.x;
+    uint value = index < uint(m_Count) ? counts[uint(m_Offset) + index] : 0u;
+    sums[self] = value;
+    barrier();
+    // sums of 2, 4, 8 ... values up to and including this one
+    for (uint size = 1u; size < BLOCK; size <<= 1u) {
+        if ((self & size) != 0u) {
+            sums[self] += sums[(self & ~(size - 1u)) - 1u];
+        }
+        barrier();
+    }
+    if (index < uint(m_Count)) {
+        counts[uint(m_Offset) + index] = sums[self] - value;
+    }
+    if (self == 0u && m_Totals >= 0) {
+        counts[uint(m_Totals) + gl_WorkGroupID.x] = sums[BLOCK - 1u];
+    }
+}
+
+#endif
+
+#ifdef ADD
+
+uniform int m_Offset;
+uniform int m_Totals;
+
+void main() {
+    uint index = gl_GlobalInvocationID.x;
+    if (index < uint(m_Count)) {
+        counts[uint(m_Offset) + index] += counts[uint(m_Totals) + gl_WorkGroupID.x];
+    }
+}
+
+#endif
+
+#ifdef SCATTER
+
+layout(std430) buffer m_Target {
+    uvec2 target[];
+};
+
+uniform int m_Shift;
+// How many entries up to this one have each digit, 16 bits for each of the 16
+shared uvec4 lower[BLOCK];
+shared uvec4 upper[BLOCK];
+
+void main() {
+    uint self = gl_LocalInvocationID.x;
+    uint index = gl_GlobalInvocationID.x;
+    bool used = index < uint(m_Count);
+    uvec2 entry = used ? source[index] : uvec2(0u);
+    uint digit = (entry.x >> uint(m_Shift)) & (DIGITS - 1u);
+    uvec4 low = uvec4(0u);
+    uvec4 high = uvec4(0u);
+    if (used) {
+        uint one = 1u << ((digit & 1u) * 16u);
+        if (digit < 8u) {
+            low[digit >> 1u] = one;
+        } else {
+            high[(digit >> 1u) - 4u] = one;
+        }
+    }
+    lower[self] = low;
+    upper[self] = high;
+    barrier();
+    for (uint size = 1u; size < BLOCK; size <<= 1u) {
+        if ((self & size) != 0u) {
+            uint other = (self & ~(size - 1u)) - 1u;
+            lower[self] += lower[other];
+            upper[self] += upper[other];
+        }
+        barrier();
+    }
+    if (used) {
+        uint pair = digit < 8u ? lower[self][digit >> 1u] : upper[self][(digit >> 1u) - 4u];
+        uint before = ((pair >> ((digit & 1u) * 16u)) & 0xFFFFu) - 1u;
+        target[counts[digit * uint(m_Blocks) + gl_WorkGroupID.x] + before] = entry;
+    }
+}
+
+#endif
+
+#ifdef ORDER
+
+layout(rg32f) writeonly uniform image2D m_Order;
+
+void main() {
+    int index = int(gl_GlobalInvocationID.x);
+    // The same as the sort without compute shaders: a huge key hides the particle.
+    // Particles are drawn in blocks, so some places after the last one are read too.
+    vec4 result = vec4(3e30, 0.0, 0.0, 0.0);
+    if (index < m_Count) {
+        uvec2 entry = source[index];
+        result.x = entry.x == DEAD ? 2e30 : float(entry.x);
+        result.y = float(entry.y);
+    }
+    int width = imageSize(m_Order).x;
+    imageStore(m_Order, ivec2(index % width, index / width), result);
+}
+
+#endif
