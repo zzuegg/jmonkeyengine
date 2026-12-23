@@ -31,7 +31,7 @@ import org.jmonkeyengine.games.jaime.worlds.WorldRules;
  * <li>screen: where shadows become solid, "width" by "height" around the marker, facing its +Z; "rise", "sink", "light".
  * One that faces up is a lake that swallows whoever steps off the shadow
  * <li>lamp: "id", and a rail "x", "y", "z"
- * <li>dial: turns "light" by hand
+ * <li>dial: turns "light" by hand; the camera then shows the place "lookX", "lookY", "lookZ" away from it
  * <li>hourglass: lets "light" travel "from" one place "to" another and back, "seconds" each way
  * <li>eye: "group", "wants" shade or light. A gate or a lantern of the group opens when all eyes are content
  * <li>gate: "group", "height"
@@ -110,7 +110,7 @@ public final class DunesRules extends WorldRules {
                 return new Gate(this, session, m);
             }
             case "dial" -> {
-                return new Dial(this, session, m.position(), courses.get(light));
+                return new Dial(this, session, m, courses.get(light));
             }
             case "hourglass" -> {
                 return new Hourglass(session, m, courses.get(light));

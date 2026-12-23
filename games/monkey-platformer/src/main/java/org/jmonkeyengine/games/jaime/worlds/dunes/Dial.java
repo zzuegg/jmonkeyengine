@@ -9,6 +9,7 @@ import org.jmonkeyengine.games.jaime.Sounds;
 import org.jmonkeyengine.games.jaime.entity.Entity;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
+import org.jmonkeyengine.games.jaime.world.Level;
 
 /** A sundial that Jaime holds on to and turns, and the light turns with it. */
 final class Dial extends Entity {
@@ -23,14 +24,22 @@ final class Dial extends Entity {
     private final Quaternion q = new Quaternion();
     private float speed;
     private float clicked;
+    private final Vector3f sight;                              // what the light changes, or null
 
-    Dial(DunesRules rules, Session session, Vector3f at, Course course) {
+    Dial(DunesRules rules, Session session, Level.Marker m, Course course) {
         this.rules = rules;
-        this.at = at;
+        at = m.position();
+        sight = sight(m);
         this.course = course;
         plate = Props.dial(session.getAssets());
         node.attachChild(plate);
         node.setLocalTranslation(at);
+    }
+
+    /** Dials and hourglasses can say what to look at: "lookX", "lookY" and "lookZ" away from them. */
+    static Vector3f sight(Level.Marker m) {
+        Vector3f away = new Vector3f(m.number("lookX", 0), m.number("lookY", 0), m.number("lookZ", 0));
+        return away.lengthSquared() == 0 ? null : away.addLocal(m.position());
     }
 
     @Override
@@ -56,6 +65,9 @@ final class Dial extends Entity {
         if (away) {
             rules.hold(null);
             return;
+        }
+        if (sight != null) {
+            session.keepInView(sight);
         }
         speed += FastMath.clamp(wanted - speed, -.5f * dt, .5f * dt);
         course.move(course.getPlace() + speed * dt);

@@ -40,14 +40,14 @@ final class DunesPlayground {
         lake("lake one", 6, 20.5f, 34);
         caster("Obelisk", box(6, 6, 4, 1, 6, 1, STONE));
         caster("Statue", box(-9, 2.5f, 3, .8f, 2.5f, .8f, STONE));
-        marker("dial", 0, 0, 2);
+        look(marker("dial", 0, 0, 2), 0, 0, 18);
         marker("cat", 1.7f, 0, 13);
         mangoes(4.6f, 6.9f, -1.6f, 19.3f, 6);
         marker("checkpoint", 9, 0, 22);
 
         // 2. The gate: the eye sleeps only in the shade. A scarab guards the bank.
         bank(20.5f, 32, 34);
-        marker("dial", 4, 0, 24.5f);
+        look(marker("dial", 4, 0, 24.5f), -14, 1, 2);
         caster("Statue", box(-4, 2.5f, 22, .9f, 2.5f, .9f, STONE));
         Node eye = marker("eye", -10.2f, 0, 25.2f);
         eye.setUserData("group", "gate");
@@ -98,7 +98,7 @@ final class DunesPlayground {
         lamp.setUserData("y", -2.2f);
         Node figure = caster("Figure", box(60, 1.2f, -1.4f, .45f, 1.2f, .25f, STONE));
         figure.setUserData("light", "lamp");
-        marker("dial", 56, 0, -4).setUserData("light", "lamp");
+        look(marker("dial", 56, 0, -4), 4, 0, 14).setUserData("light", "lamp");
         Node cat = marker("cat", 60, 0, 8);
         cat.setUserData("group", "cat");
         cat.setUserData("z", -5.5f);
@@ -152,6 +152,13 @@ final class DunesPlayground {
 
     private void solid(Geometry g) {
         root.attachChild(g);
+    }
+
+    private static Node look(Node dial, float x, float y, float z) {
+        dial.setUserData("lookX", x);
+        dial.setUserData("lookY", y);
+        dial.setUserData("lookZ", z);
+        return dial;
     }
 
     private Node marker(String kind, float x, float y, float z) {
