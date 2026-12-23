@@ -1,0 +1,237 @@
+"""Builds the small things of the platformer: python props.py [name ...]. Uses the shape toolkit of games/shared."""
+import json, os, sys
+import numpy as np
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "../../shared/assets-src/monkey"))
+from sdf import *
+
+OUT = os.path.join(HERE, "../src/main/resources/Models")
+rng = np.random.default_rng(5)
+
+
+def linear(h):
+    c = np.array([int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)])
+    return np.where(c <= .04045, c / 12.92, ((c + .055) / 1.055) ** 2.4)
+
+
+def material(color, rough=.7, metal=0., glow=None, alpha=None):
+    m = dict(pbrMetallicRoughness=dict(baseColorFactor=[*map(float, linear(color)), 1.0], roughnessFactor=rough, metallicFactor=metal))
+    if glow:
+        m["emissiveFactor"] = [float(x) for x in linear(glow[0])]
+        m["extensions"] = {"KHR_materials_emissive_strength": {"emissiveStrength": glow[1]}}
+    return m
+
+
+def smoothstep(a, b, x):
+    t = np.clip((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+class Model:
+    """Collects parts into named nodes and writes them as glTF."""
+
+    def __init__(self, name):
+        self.name, self.bin = name, bytearray()
+        self.views, self.acc, self.meshes, self.mats, self.nodes, self.names = [], [], [], [], [], {}
+
+    def node(self, name, at=(0, 0, 0), parent=None):
+        self.nodes.append(dict(name=name, translation=[float(x) for x in at]))
+        self.names[name] = len(self.nodes) - 1
+        if parent:
+            self.nodes[self.names[parent]].setdefault("children", []).append(self.names[name])
+        else:
+            self.nodes[-1]["_top"] = True
+        return name
+
+    def data(self, a, kind, comp, target):
+        while len(self.bin) % 4:
+            self.bin.append(0)
+        self.views.append(dict(buffer=0, byteOffset=len(self.bin), byteLength=a.nbytes, target=target))
+        self.bin += a.tobytes()
+        self.acc.append(dict(bufferView=len(self.views) - 1, componentType=comp, count=len(a), type=kind))
+        if kind == "VEC3":
+            self.acc[-1].update(min=a.min(0).tolist(), max=a.max(0).tolist())
+        return len(self.acc) - 1
+
+    def part(self, node, f, lo, hi, step, tris, mat, tint=None, field=None):
+        """Adds a shape to a node. tint(p, n) gives a color factor per point; field is what darkens corners."""
+        v, t, n = mesh(f, lo, hi, step, tris)
+        self.raw(node, v, t, n, mat, tint, field or f)
+
+    def raw(self, node, v, t, n, mat, tint=None, field=None):
+        ao = np.clip(occlusion(field, v, n, .12), .3, 1) if field else np.ones(len(v))
+        c = ao[:, None] * (tint(v, n) if tint else 1) * np.ones((len(v), 3))
+        c = np.concatenate([np.clip(c, 0, 1), np.ones((len(v), 1))], 1)
+        f4 = lambda a: np.ascontiguousarray(a, "<f4")
+        key = json.dumps(mat, sort_keys=True)
+        ids = [json.dumps(m, sort_keys=True) for m in self.mats]
+        if key not in ids:
+            self.mats.append(mat)
+            ids.append(key)
+        prim = dict(attributes=dict(POSITION=self.data(f4(v), "VEC3", 5126, 34962), NORMAL=self.data(f4(n), "VEC3", 5126, 34962),
+                                    COLOR_0=self.data(f4(c), "VEC4", 5126, 34962)),
+                    indices=self.data(np.ascontiguousarray(t.ravel(), "<u2"), "SCALAR", 5123, 34963), material=ids.index(key))
+        nd = self.nodes[self.names[node]]
+        if "mesh" in nd:
+            self.meshes[nd["mesh"]]["primitives"].append(prim)
+        else:
+            self.meshes.append(dict(name=node, primitives=[prim]))
+            nd["mesh"] = len(self.meshes) - 1
+
+    def save(self):
+        out = os.path.join(OUT, self.name)
+        os.makedirs(out, exist_ok=True)
+        top = [i for i, n in enumerate(self.nodes) if n.pop("_top", False)]
+        for i, m in enumerate(self.mats):
+            m["name"] = self.name + str(i)
+        doc = dict(asset=dict(version="2.0", generator="games/monkey-platformer/assets-src/props.py"), scene=0,
+                   scenes=[dict(name=self.name, nodes=top)], nodes=self.nodes, meshes=self.meshes, materials=self.mats, accessors=self.acc,
+                   bufferViews=self.views, buffers=[dict(uri=self.name + ".bin", byteLength=len(self.bin))])
+        if any("extensions" in m for m in self.mats):
+            doc["extensionsUsed"] = ["KHR_materials_emissive_strength"]
+        open(os.path.join(out, self.name + ".bin"), "wb").write(self.bin)
+        json.dump(doc, open(os.path.join(out, self.name + ".gltf"), "w"), separators=(",", ":"))
+        print(self.name, sum(self.acc[p["indices"]]["count"] // 3 for m in self.meshes for p in m["primitives"]), "triangles")
+
+
+def leaf(a, b, width, thick=.005, bend=.05):
+    """A pointed leaf from a to b, curved upwards in the middle."""
+    a, b = V(*a), V(*b)
+    d = b - a
+    L = np.linalg.norm(d)
+    d = d / L
+    side = np.cross((0, 1, 0), d)
+    side /= np.linalg.norm(side) + 1e-9
+    up = np.cross(d, side)
+
+    def f(p):
+        q = p - a
+        u, s = q @ d / L, q @ side
+        h = q @ up - bend * np.sin(np.pi * np.clip(u, 0, 1)) + 1.6 * np.abs(s) * bend
+        w = width * np.sqrt(np.clip(np.sin(np.pi * np.clip(u, 0.0, 1) ** .8), 0, 1)) * (1 - .4 * np.clip(u, 0, 1))
+        return np.maximum(np.maximum(np.abs(h) - thick, np.abs(s) - w), np.maximum(-u, u - 1) * L) * .7
+    return f
+
+
+def mango():
+    m = Model("Mango")
+    m.node("Mango")
+    body = smooth(.06, ellipsoid((0, 0, 0), (.150, .195, .135)), ellipsoid((.045, -.085, 0), (.105, .115, .105)), ellipsoid((-.03, .09, 0), (.105, .10, .10)))
+    red, gold, green = linear("#f0502a"), linear("#ffb81e"), linear("#a8c43a")
+
+    def tint(p, n):
+        t = smoothstep(-.12, .16, p[:, 1] + p[:, 0] * .9)[:, None]
+        c = gold * (1 - t) + red * t
+        g = smoothstep(.12, .20, p[:, 1] - p[:, 0] * .4)[:, None]
+        return c * (1 - g) + green * g
+    m.part("Mango", body, (-.25, -.3, -.25), (.25, .3, .25), .012, 900, material("#ffffff", .32), tint)
+    stem = cone((-.03, .17, 0), (-.045, .245, .01), .014, .011)
+    m.part("Mango", stem, (-.1, .13, -.05), (.0, .29, .06), .006, 90, material("#6b4526", .8))
+    m.part("Mango", leaf((-.045, .235, 0), (.17, .285, .06), .055), (-.1, .15, -.1), (.22, .38, .16), .005, 260, material("#3f8f2c", .5))
+    m.save()
+
+
+def lantern():
+    """A paper lantern: glowing ribs between two wooden caps, with a tassel."""
+    m = Model("Lantern")
+    m.node("Lantern")
+
+    def paper(p):
+        r = np.hypot(p[:, 0], p[:, 2])
+        profile = .36 * np.sqrt(np.clip(1 - (p[:, 1] / .40) ** 2 * .80, 0, 1)) * (1 + .030 * np.abs(np.cos(p[:, 1] * 34)))
+        return np.maximum(r - profile, np.abs(p[:, 1]) - .335) * .75
+    warm, deep = linear("#ffd08a"), linear("#ff7a2e")
+
+    def tint(p, n):
+        t = smoothstep(.0, .33, np.abs(p[:, 1]))[:, None]
+        return warm * (1 - t) + deep * t
+    m.part("Lantern", paper, (-.45, -.42, -.45), (.45, .42, .45), .014, 3600, material("#ffffff", .75, glow=("#ff9a3c", 2.4)), tint, field=lambda p: np.full(len(p), 1.))
+    wood = material("#7a2f1c", .45)
+    gold = material("#f0bb4a", .28, 1)
+    for s in (1, -1):
+        ring = lambda p, s=s: np.maximum(np.hypot(p[:, 0], p[:, 2]) - .200, np.abs(p[:, 1] - s * .355) - .030) - .012
+        m.part("Lantern", ring, (-.26, s * .355 - .08, -.26), (.26, s * .355 + .08, .26), .011, 420, wood)
+        m.part("Lantern", torus((0, s * .318, 0), .205, .014), (-.26, s * .318 - .05, -.26), (.26, s * .318 + .05, .26), .008, 600, gold)
+    m.part("Lantern", lambda p: np.hypot(np.hypot(p[:, 0], p[:, 1] - .475) - .065, p[:, 2]) - .013, (-.1, .37, -.04), (.1, .57, .04), .006, 420, gold)
+    tassel = smooth(.02, ellipsoid((0, -.425, 0), (.040, .036, .040)), cone((0, -.45, 0), (0, -.66, 0), .030, .052))
+    m.part("Lantern", lambda p: tassel(p) + .006 * np.sin(np.arctan2(p[:, 0], p[:, 2]) * 12) * (p[:, 1] < -.46), (-.1, -.75, -.1), (.1, -.37, .1), .007, 900, material("#c8321e", .8))
+    m.save()
+
+
+def crab():
+    """The coconut crab: half a coconut for a shell, big claws, eyes on stalks. Its parts are nodes that the game moves."""
+    m = Model("Crab")
+    husk, skin, white = material("#6a4426", .9), material("#d9562c", .45), material("#f6f1e4", .25)
+    m.node("Crab")
+    m.node("Body", (0, .20, 0), "Crab")
+    shell = lambda p: (np.maximum(ellipsoid((0, .10, -.03), (.36, .34, .36))(p), -.045 - p[:, 1] + .0)
+                       + .010 * np.sin(p[:, 0] * 60 + 6 * np.sin(p[:, 2] * 14)) * np.sin(p[:, 1] * 17 + 2))
+    three = [sphere((x, y, z), .045) for x, y, z in ((-.09, .335, .185), (.09, .335, .185), (0, .415, .10))]
+    m.part("Body", cut(shell, *three, k=.02), (-.42, -.1, -.45), (.42, .5, .4), .017, 2600, husk,
+           lambda p, n: (.82 + .18 * np.sin(p[:, 0] * 60 + 6 * np.sin(p[:, 2] * 14)))[:, None])
+    face = smooth(.05, ellipsoid((0, -.02, .10), (.29, .11, .25)), ellipsoid((0, -.02, .28), (.19, .085, .10)))
+    grin = lambda p: np.maximum(np.maximum(np.abs(p[:, 1] + .045 - 1.6 * p[:, 0] ** 2) - .009, np.abs(p[:, 0]) - .11), .25 - p[:, 2])
+    m.part("Body", cut(face, grin), (-.35, -.2, -.2), (.35, .15, .45), .012, 2200, skin)
+    for s, side in ((1, "L"), (-1, "R")):
+        eye = "Eye" + side
+        m.node(eye, (s * .095, .05, .27), "Body")
+        m.part(eye, cone((0, -.02, 0), (s * .02, .135, .03), .026, .022), (-.08, -.06, -.06), (.08, .19, .09), .009, 200, skin)
+        c = (s * .022, .175, .035)
+        m.part(eye, sphere(c, .066), (c[0] - .08, .09, -.05), (c[0] + .08, .26, .12), .010, 420, white)
+        m.part(eye, sphere((c[0] - s * .006, .178, .082), .030), (c[0] - .05, .13, .04), (c[0] + .05, .22, .13), .006, 260, material("#15100c", .12))
+        m.part(eye, cut(sphere(c, .073), below(.176, (s * .42, 1, -.25))), (c[0] - .09, .09, -.06), (c[0] + .09, .27, .13), .008, 420, skin)
+        claw = "Claw" + side
+        m.node(claw, (s * .27, .0, .20), "Body")
+        m.part(claw, smooth(.03, cone((0, 0, 0), (s * .11, .0, .10), .040, .048), ellipsoid((s * .15, .03, .24), (.085, .105, .13))),
+               (min(0, s * .3) - .06, -.12, -.08), (max(0, s * .3) + .06, .18, .40), .011, 900, skin)
+        m.node(claw + "Jaw", (s * .15, .0, .32), claw)
+        m.part(claw, path([(s * .19, .07, .32), (s * .20, .09, .42), (s * .14, .05, .50)], [.045, .036, .010]),
+               (min(0, s * .3) - .03, -.02, .22), (max(0, s * .3) + .03, .18, .54), .009, 320, skin)
+        m.part(claw + "Jaw", path([(0, -.02, 0), (s * -.04, -.03, .10), (s * -.01, .01, .17)], [.040, .032, .010]),
+               (-.12, -.1, -.06), (.12, .08, .22), .009, 300, skin)
+        for i in range(3):
+            leg = "Leg%s%d" % (side, i)
+            z = .06 - i * .13
+            m.node(leg, (s * .24, -.03, z), "Body")
+            m.part(leg, path([(0, 0, 0), (s * .13, .07, -i * .02), (s * .20, -.165, -i * .035)], [.032, .030, .012]),
+                   (min(0, s * .25) - .05, -.20, -.12), (max(0, s * .25) + .05, .12, .06), .009, 340, skin)
+    m.save()
+
+
+def torch():
+    """Checkpoint: a carved post with a bowl. The game lights the fire."""
+    m = Model("Torch")
+    m.node("Torch")
+    post = lambda p: np.maximum(np.hypot(p[:, 0], p[:, 2]) - (.105 + .014 * np.cos(p[:, 1] * 26)), np.abs(p[:, 1] - .55) - .55) * .8
+    ang = lambda p: np.arctan2(p[:, 0], p[:, 2])
+    eyes = both(sphere((.052, .80, .115), .032))
+    mouth = lambda p: np.maximum(np.maximum(np.abs(p[:, 1] - .67) - .032, np.abs(p[:, 0]) - .062), .06 - p[:, 2])
+    nose = ellipsoid((0, .745, .115), (.022, .045, .03))
+    m.part("Torch", smooth(.01, cut(post, eyes, mouth, k=.008), nose), (-.2, -.02, -.2), (.2, 1.12, .2), .011, 3200, material("#8a5a34", .85),
+           lambda p, n: (.80 + .2 * np.sin(p[:, 1] * 70 + 3 * np.sin(ang(p) * 3)))[:, None])
+    bowl = cut(ellipsoid((0, 1.22, 0), (.22, .15, .22)), ellipsoid((0, 1.29, 0), (.185, .13, .185)), below(-1.22, (0, -1, 0)), k=.01)
+    m.part("Torch", bowl, (-.25, 1.02, -.25), (.25, 1.3, .25), .011, 1500, material("#4d5258", .5, .6))
+    m.part("Torch", torus((0, 1.035, 0), .11, .028), (-.16, .98, -.16), (.16, 1.1, .16), .010, 500, material("#e8b84a", .3, 1))
+    m.save()
+
+
+def vine():
+    """One metre of vine that repeats; the origin is at its top."""
+    m = Model("Vine")
+    m.node("Vine")
+    tw = 2 * np.pi
+
+    def strand(phase):
+        return lambda p: np.hypot(p[:, 0] - .022 * np.cos(tw * 2 * p[:, 1] + phase), p[:, 2] - .022 * np.sin(tw * 2 * p[:, 1] + phase)) * .92 - .027
+    rope = lambda p: np.maximum(union(strand(0), strand(tw / 3), strand(2 * tw / 3))(p), np.maximum(p[:, 1] - .0, -1 - p[:, 1]))
+    m.part("Vine", rope, (-.08, -1.03, -.08), (.08, .03, .08), .009, 1100, material("#55702c", .75), field=lambda p: union(strand(0), strand(tw / 3), strand(2 * tw / 3))(p))
+    for i in range(5):
+        a, y = i * 2.4, -.1 - i * .19
+        d = V(np.sin(a), 0, np.cos(a))
+        m.part("Vine", leaf(tuple(d * .03 + (0, y, 0)), tuple(d * .20 + (0, y - .07, 0)), .050, .004, .02), (-.24, y - .13, -.24), (.24, y + .08, .24), .0055, 150, material("#4b9a35", .5))
+    m.save()
+
+
+ALL = dict(mango=mango, lantern=lantern, crab=crab, torch=torch, vine=vine)
+for name in sys.argv[1:] or ALL:
+    ALL[name]()

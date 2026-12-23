@@ -1,0 +1,31 @@
+plugins {
+    id 'java-library'
+}
+
+group = 'org.jmonkeyengine.games'
+version = '0.1.0'
+
+// Replaced by the engine sources unless -PjmeVersion is given, see settings.gradle.
+def jmeVersion = providers.gradleProperty('jmeVersion').getOrElse('3.10.0-stable')
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    api "org.jmonkeyengine:jme3-core:$jmeVersion"
+    api "org.jmonkeyengine:jme3-effects:$jmeVersion"
+    api "org.jmonkeyengine:jme3-plugins:$jmeVersion"
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 17
+    options.compilerArgs << '-Xlint:all,-serial,-processing,-classfile'
+}
