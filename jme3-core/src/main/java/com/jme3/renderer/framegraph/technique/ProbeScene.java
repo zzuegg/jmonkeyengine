@@ -73,6 +73,9 @@ final class ProbeScene {
     /** How many instances are compared in a frame. More take turns. */
     private static final int INSTANCES_PER_FRAME = 4000;
 
+    /** How bright a small object has to be to count as a lamp. */
+    private static final float FAINTEST_GLOW = 0.5f;
+
     /** An opaque object. */
     static final class Item {
         final Geometry geometry;
@@ -468,16 +471,31 @@ final class ProbeScene {
         return bound instanceof BoundingSphere ? ((BoundingSphere) bound).getRadius() : Float.POSITIVE_INFINITY;
     }
 
-    /** Whether an object gives light of its own. Simple materials with a color are unlit. */
+    /**
+     * Whether an object gives enough light of its own to light up others. Simple materials with a
+     * color are unlit.
+     */
     private static boolean isGlowing(Material material) {
-        MatParam emissive = material.getParam("Emissive");
-        if (emissive != null && emissive.getValue() instanceof ColorRGBA) {
-            ColorRGBA color = (ColorRGBA) emissive.getValue();
-            if (color.r > 0f || color.g > 0f || color.b > 0f) {
-                return true;
-            }
+        if (material.getMaterialDef().getMaterialParam("Color") != null) {
+            return true;
         }
-        return material.getParam("EmissiveMap") != null || material.getMaterialDef().getMaterialParam("Color") != null;
+        ColorRGBA color = getValue(material, "Emissive", null);
+        if (color == null) {
+            if (material.getParam("EmissiveMap") == null) {
+                return false;
+            }
+            color = ColorRGBA.White;
+        }
+        // Like the material PBRLighting. Others may not have the last two.
+        float strength = FastMath.pow(color.a, getValue(material, "EmissivePower", 1f))
+                * getValue(material, "EmissiveIntensity", 1f);
+        return Math.max(color.r, Math.max(color.g, color.b)) * strength >= FAINTEST_GLOW;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> T getValue(Material material, String name, T other) {
+        MatParam param = material.getParam(name);
+        return param == null || param.getValue() == null ? other : (T) param.getValue();
     }
 
     private void addChange(Item item, Vector3f center, float radius) {

@@ -466,6 +466,10 @@ class ProbeLevelsTest {
         assertFalse(scene.changes.isEmpty());
         // Or else the shadows of the sun keep showing it.
         assertNotEquals(state, scene.state);
+        // Such as a fish that shines a bit. A school of them must not keep all probes busy.
+        lantern.getMaterial().setColor("Emissive", ColorRGBA.Yellow);
+        lantern.getMaterial().setFloat("EmissiveIntensity", 0.1f);
+        assertEquals(Set.of(large), findReflecting());
         scene.smallestObject = 0f;
         assertEquals(Set.of(large, small, lantern), findReflecting());
         assertFalse(scene.changes.isEmpty());

@@ -365,7 +365,7 @@ public class ProbeGlobalIllumination extends RenderTechnique {
      * with many plants, small props or small moving objects this saves most of the work, so that
      * the light is complete much sooner. Of instanced geometries the largest instance counts.
      * Glowing geometries always give light: those with the material parameters Emissive or
-     * EmissiveMap, and unlit ones with a Color.
+     * EmissiveMap and a brightness of at least 0.5, and unlit ones with a Color.
      * <p>
      * Each geometry is measured alone, so a house of many small parts can disappear as a whole.
      * Join its parts, or choose a smaller radius.
