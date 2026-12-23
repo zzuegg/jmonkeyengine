@@ -79,7 +79,6 @@ public class AutoExposure extends RenderTechnique {
 
     private Material metering;
     private Material adaptation;
-    private Format format;
     private int resets;
     private final Map<ViewPort, Integer> seenResets = new WeakHashMap<>();
 
@@ -199,7 +198,8 @@ public class AutoExposure extends RenderTechnique {
     @Override
     public boolean isSupported(Renderer renderer) {
         return (renderer.getCaps().contains(Caps.GLSL330) || renderer.getCaps().contains(Caps.OpenGLES30))
-                && renderer.getCaps().contains(Caps.HalfFloatColorBufferRG);
+                && renderer.getCaps().contains(Caps.HalfFloatColorBufferRG)
+                && renderer.getCaps().contains(Caps.FloatColorBufferRGBA);
     }
 
     @Override
@@ -207,9 +207,6 @@ public class AutoExposure extends RenderTechnique {
         metering = new Material(assetManager, "Common/MatDefs/FrameGraph/Metering.j3md");
         metering.setVector2("Step", new Vector2f(1f / (WIDTH * SAMPLES), 1f / (HEIGHT * SAMPLES)));
         adaptation = new Material(assetManager, "Common/MatDefs/FrameGraph/AutoExposure.j3md");
-        // At high frame rates, the steps are too small for half floats.
-        format = renderManager.getRenderer().getCaps().contains(Caps.FloatColorBufferRGBA)
-                ? Format.RGBA32F : Format.RGBA16F;
     }
 
     @Override
@@ -218,8 +215,9 @@ public class AutoExposure extends RenderTechnique {
                 TextureDesc.fixed(Format.RG16F, WIDTH, HEIGHT).withLinearFilter(false));
         builder.addPass("Metering").write(brightness).fullscreen(metering)
                 .texture("Texture", builder.get(FrameKeys.SCENE_COLOR));
+        // At high frame rates, the steps are too small for half floats.
         FrameHistory exposure = builder.createHistory("Exposure",
-                TextureDesc.fixed(format, 1, 1).withLinearFilter(false));
+                TextureDesc.fixed(Format.RGBA32F, 1, 1).withLinearFilter(false));
         builder.addPass("Auto exposure").write(exposure.current()).fullscreen(adaptation)
                 .texture("Metering", brightness)
                 .texture("Previous", exposure.previous())

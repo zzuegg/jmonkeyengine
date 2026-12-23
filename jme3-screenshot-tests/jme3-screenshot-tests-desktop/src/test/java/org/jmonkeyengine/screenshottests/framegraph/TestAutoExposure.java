@@ -146,6 +146,13 @@ class TestAutoExposure {
         // Nothing to measure, so it stays as it is.
         steps.add(app -> setBrightness(app, 0f));
         steps.add(app -> setBrightness(app, 0.18f / 16f));
+        // Adapts at once after a reset, even if nothing is visible at first.
+        steps.add(app -> {
+            setBrightness(app, 0f);
+            exposure.setStrength(1f);
+            exposure.reset();
+        });
+        steps.add(app -> setBrightness(app, 0.18f * 16f));
         List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, this::setUp, steps);
         for (int i = 0; i < 120; i++) {
             assertEquals(0.18f, center(frames.get(i)), 0.002f, "frame " + i);
@@ -160,6 +167,7 @@ class TestAutoExposure {
         assertEquals(0.18f / 4f, center(frames.get(242)), 0.001f, "half the strength");
         assertEquals(0f, center(frames.get(243)), 0f);
         assertEquals(0.18f / 4f, center(frames.get(244)), 0.001f, "after a black frame");
+        assertEquals(0.18f, center(frames.get(246)), 0.002f, "after a reset in the dark");
     }
 
     /**

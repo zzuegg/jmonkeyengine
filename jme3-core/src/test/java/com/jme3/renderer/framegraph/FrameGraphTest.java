@@ -495,6 +495,21 @@ class FrameGraphTest {
     }
 
     @Test
+    void slotsThatAreMissingInAnOldFileAreAdded() {
+        List<RenderSlot> slots = new ArrayList<>(RenderSlots.STANDARD);
+        slots.removeAll(Arrays.asList(RenderSlots.GEOMETRY, RenderSlots.EXPOSURE, RenderSlots.BLOOM));
+        slots.add(slots.indexOf(RenderSlots.TONE_MAPPING), new RenderSlot("Custom"));
+        for (RenderSlot slot : RenderSlots.STANDARD) {
+            if (!slots.contains(slot)) {
+                slots.add(FrameGraph.findPlace(slots, slot), slot);
+            }
+        }
+        assertEquals(slots.indexOf(RenderSlots.ANTI_ALIASING) + 1, slots.indexOf(RenderSlots.EXPOSURE));
+        slots.remove(new RenderSlot("Custom"));
+        assertEquals(RenderSlots.STANDARD, slots);
+    }
+
+    @Test
     void cleanupFreesEverythingAndTheGraphStaysUsable() {
         TestTechnique technique = effect("E");
         graph.setTechnique(RenderSlots.EFFECTS, technique);

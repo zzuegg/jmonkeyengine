@@ -39,7 +39,9 @@ void main() {
     }
 
     vec4 previous = texelFetch(m_Previous, ivec2(0), 0);
-    float exposure = m_PreviousValid ? previous.g : 0.0;
+    // The third value tells whether there was anything to measure yet.
+    bool known = m_PreviousValid && previous.b > 0.5;
+    float exposure = known ? previous.g : clamp(0.0, m_Limits.x, m_Limits.y);
     if (total > 0.0) {
         // The mean brightness without the darkest and the brightest parts.
         float low = total * m_Range.x;
@@ -56,13 +58,14 @@ void main() {
             }
             start = end;
         }
-        float brightness = sum / max(count, 1e-6);
+        float brightness = count > 0.0 ? sum / count : MIDDLE_GRAY;
         float wanted = clamp((MIDDLE_GRAY - brightness) * m_Strength, m_Limits.x, m_Limits.y);
-        if (m_PreviousValid) {
+        if (known) {
             exposure += (wanted - exposure) * (wanted < exposure ? m_Adaptation.x : m_Adaptation.y);
         } else {
             exposure = wanted;
         }
+        known = true;
     }
-    gl_FragColor = vec4(exp2(exposure), exposure, 0.0, 1.0);
+    gl_FragColor = vec4(exp2(exposure), exposure, known ? 1.0 : 0.0, 1.0);
 }
