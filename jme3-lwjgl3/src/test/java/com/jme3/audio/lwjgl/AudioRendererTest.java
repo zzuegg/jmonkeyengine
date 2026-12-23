@@ -40,6 +40,7 @@ import com.jme3.audio.AudioSource;
 import com.jme3.audio.AudioStream;
 import com.jme3.audio.Environment;
 import com.jme3.audio.Listener;
+import com.jme3.audio.LowPassFilter;
 import com.jme3.audio.SeekableStream;
 import com.jme3.audio.openal.ALAudioRenderer;
 import com.jme3.audio.openal.EFX;
@@ -365,6 +366,23 @@ public class AudioRendererTest {
         }
 
         assertTrue(highest <= 50, "highest buffer is " + highest);
+    }
+
+    @Test
+    public void filtersCanChangeWhileSoundsPlay() {
+        LowPassFilter filter = new LowPassFilter(1f, 1f);
+        for (int i = 0; i < 2; i++) {
+            AudioNode node = node(buffer(level(0.25f, 2f)));
+            node.setDryFilter(filter);
+            node.play();
+        }
+        assertEquals(0.5f, loudest(alc.render(0.1f)), TOLERANCE);
+
+        filter.setVolume(0.2f);
+        renderer.update(0.01f);
+
+        alc.render(0.05f);
+        assertEquals(0.1f, loudest(alc.render(0.1f)), TOLERANCE);
     }
 
     @Test
