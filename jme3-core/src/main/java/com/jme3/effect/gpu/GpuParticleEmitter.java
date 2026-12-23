@@ -119,6 +119,7 @@ public class GpuParticleEmitter extends Geometry {
     private static final int TRAIL_BOXES = 8;
     private static final float MAX_TIME_STEP = 1f / 30f;
     private static final int MAX_STEPS = 48;
+    private static final int NO_UPDATE = -1;
     /**
      * Lifetimes are made up to 1/4096 longer in the shader.
      */
@@ -203,6 +204,8 @@ public class GpuParticleEmitter extends Geometry {
     private Vector3f boundPosition;
     private double trailTime;
     private boolean deferred;
+    private int updateCount;
+    private int depthUpdate = NO_UPDATE;
     private boolean unsupportedReported;
 
     /**
@@ -1023,6 +1026,7 @@ public class GpuParticleEmitter extends Geometry {
     // --------------------------------------------------------------- update
 
     private void updateEmitter(float tpf) {
+        updateCount = (updateCount + 1) & Integer.MAX_VALUE;
         if (enabled) {
             pendingTime += tpf;
         }
@@ -1214,7 +1218,19 @@ public class GpuParticleEmitter extends Geometry {
         }
         Camera camera = viewPort.getCamera();
 
-        simulate(renderManager, camera, sceneDepth, depthSamples);
+        // Views without depth, for example reflections, are often drawn before
+        // the main view. They must not use up the time that has passed, or
+        // particles would never collide.
+        if (sceneDepth != null) {
+            depthUpdate = updateCount;
+        }
+        boolean waitForDepth = collisionEnabled && sceneDepth == null && depthUpdate != NO_UPDATE
+                && updateCount - depthUpdate >= 0 && updateCount - depthUpdate <= 1;
+        if (!waitForDepth) {
+            simulate(renderManager, camera, sceneDepth, depthSamples);
+        } else if (simulation.isLost()) {
+            ring.clear();
+        }
 
         int count = ring.getCount();
         boolean sorted = count > 1 && (sorting == Sorting.Always
@@ -1629,6 +1645,7 @@ public class GpuParticleEmitter extends Geometry {
         simulationSettingsChanged = true;
         pendingTime = 0;
         deferred = false;
+        depthUpdate = NO_UPDATE;
         detachState();
     }
 
