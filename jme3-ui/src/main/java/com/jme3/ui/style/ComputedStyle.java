@@ -107,10 +107,11 @@ public final class ComputedStyle {
      * transitions that this style asks for.
      *
      * @param before the previous style, or null for a new element
+     * @param animated false to change at once
      * @return the most that has to be redone
      */
     @SuppressWarnings("unchecked")
-    public StyleProperty.Effect startFrom(ComputedStyle before) {
+    public StyleProperty.Effect startFrom(ComputedStyle before, boolean animated) {
         if (before == null) {
             return StyleProperty.Effect.LAYOUT;
         }
@@ -120,7 +121,7 @@ public final class ComputedStyle {
             StyleProperty<Object> property = (StyleProperty<Object>) p;
             Object from = before.get(property);
             Object to = get(property);
-            Animation running = before.findAnimation(property);
+            Animation running = animated ? before.findAnimation(property) : null;
             if (running != null && running.to.equals(to)) {
                 // The goal is still the same: keep going from where it is.
                 values[property.getIndex()] = from;
@@ -130,7 +131,7 @@ public final class ComputedStyle {
             if (from == to || from.equals(to)) {
                 continue;
             }
-            Transition transition = find(transitions, property);
+            Transition transition = animated ? find(transitions, property) : null;
             if (transition != null && transition.getDuration() + transition.getDelay() > 0
                     && property.mix(from, to, 0.5f) != null) {
                 values[property.getIndex()] = from;

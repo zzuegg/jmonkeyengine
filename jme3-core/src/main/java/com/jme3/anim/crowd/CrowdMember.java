@@ -40,6 +40,7 @@ import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.util.TempVars;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.stream.IntStream;
 
@@ -54,11 +55,28 @@ final class CrowdMember {
     final SkinningControl skinning;
     final List<CrowdPart> parts = new ArrayList<>();
     private final JointPalette palette;
+    private final int numJoints;
     /**
-     * The number of joints of a pose, or 1 for the samples of a baked pose.
+     * Where the block of this member starts. It contains two poses, or two
+     * lists of baked samples, or three poses to blend and two lists of them. A
+     * list takes the space of one joint.
      */
-    private int poseSize;
     private int firstJoint;
+    private int blockSize;
+    /**
+     * True if the shaders blend the last two poses of the armature.
+     */
+    private boolean blended = false;
+    /**
+     * The position of the latest pose to blend: 0, 1 or 2.
+     */
+    private int newest = 0;
+    /**
+     * What the two lists contain while poses are blended.
+     */
+    private final int[] listedPose = new int[2];
+    private final int[] listedOlderPose = new int[2];
+    private final float[] listedWeight = new float[2];
     private ClipFollower follower;
     private BakedClips.Skeleton skeleton;
     private int firstBakedJoint;
@@ -76,8 +94,9 @@ final class CrowdMember {
     CrowdMember(SkinningControl skinning, JointPalette palette) {
         this.skinning = skinning;
         this.palette = palette;
-        this.poseSize = skinning.getArmature().getJointCount();
-        this.firstJoint = palette.allocate(poseSize * 2);
+        this.numJoints = skinning.getArmature().getJointCount();
+        this.blockSize = numJoints * 2;
+        this.firstJoint = palette.allocate(blockSize);
     }
 
     /**
@@ -89,7 +108,8 @@ final class CrowdMember {
         this.follower = follower;
         this.skeleton = skeleton;
         this.firstBakedJoint = firstBakedJoint;
-        setPoseSize(1);
+        blended = false;
+        setBlockSize(2);
         skinning.setArmatureUpdated(false);
     }
 
@@ -100,15 +120,61 @@ final class CrowdMember {
         follower = null;
         skeleton = null;
         numChildren = -1;
-        setPoseSize(skinning.getArmature().getJointCount());
+        setBlockSize(numJoints * 2);
         skinning.setArmatureUpdated(true);
     }
 
-    private void setPoseSize(int size) {
+    private void setBlockSize(int size) {
         dispose();
-        poseSize = size;
-        firstJoint = palette.allocate(size * 2);
+        blockSize = size;
+        firstJoint = palette.allocate(size);
         resetMotion();
+    }
+
+    /**
+     * Selects whether the shaders blend the last two poses of the armature. The
+     * pose that is shown at the moment stays the same.
+     */
+    void setBlended(boolean blended) {
+        if (this.blended == blended || isBaked()) {
+            return;
+        }
+        int oldFirstJoint = firstJoint;
+        int oldBlockSize = blockSize;
+        int shownPose = blended ? getCurrentPose() : firstJoint + newest * numJoints;
+        blockSize = blended ? numJoints * 3 + 2 : numJoints * 2;
+        firstJoint = palette.allocate(blockSize);
+        this.blended = blended;
+        current = 0;
+        newest = 0;
+        palette.copy(shownPose, firstJoint, numJoints);
+        if (blended) {
+            listPoses(0, 1f);
+        }
+        palette.free(oldFirstJoint, oldBlockSize);
+    }
+
+    boolean isBlended() {
+        return blended;
+    }
+
+    /**
+     * Writes one of the two lists: the last two poses with their weights.
+     */
+    private void listPoses(int olderPose, float weight) {
+        listedOlderPose[current] = olderPose;
+        listedPose[current] = newest;
+        listedWeight[current] = weight;
+        writeList(current);
+    }
+
+    private void writeList(int index) {
+        Arrays.fill(record, 0f);
+        record[0] = firstJoint + listedOlderPose[index] * numJoints;
+        record[1] = firstJoint + listedPose[index] * numJoints;
+        record[2] = 1f - listedWeight[index];
+        record[3] = listedWeight[index];
+        palette.write(firstJoint + numJoints * 3 + index, record, 0, record.length);
     }
 
     boolean isBaked() {
@@ -129,16 +195,20 @@ final class CrowdMember {
      * @param old the old content of the palette
      */
     void relocate(float[] old) {
-        int length = poseSize * 2 * JointPalette.FLOATS_PER_JOINT;
+        int length = blockSize * JointPalette.FLOATS_PER_JOINT;
         int offset = firstJoint * JointPalette.FLOATS_PER_JOINT;
-        firstJoint = palette.allocate(poseSize * 2);
+        firstJoint = palette.allocate(blockSize);
         palette.write(firstJoint, old, offset, length);
+        if (blended) {
+            writeList(0);
+            writeList(1);
+        }
     }
 
     /**
-     * Moves what is attached to the joints, since the armature stands still.
+     * Moves what is attached to the joints to the pose that the shaders blend.
      */
-    void updateBakedAttachments() {
+    void updateAttachments() {
         Armature armature = skinning.getArmature();
         Spatial spatial = skinning.getSpatial();
         int count = spatial instanceof Node ? ((Node) spatial).getQuantity() : 0;
@@ -150,17 +220,25 @@ final class CrowdMember {
         if (attachmentJoints.length == 0) {
             return;
         }
-        follower.getSamples(samples, weights);
+        if (isBaked()) {
+            follower.getSamples(samples, weights);
+        }
         TempVars vars = TempVars.get();
         Matrix4f matrix = vars.tempMat4;
         Matrix4f bind = vars.tempMat42;
         for (int index : attachmentJoints) {
             matrix.zero();
             matrix.m33 = 1f;
-            for (int i = 0; i < samples.length; i++) {
-                if (weights[i] != 0f) {
-                    skeleton.addMatrix(samples[i], index, weights[i], matrix);
+            if (isBaked()) {
+                for (int i = 0; i < samples.length; i++) {
+                    if (weights[i] != 0f) {
+                        skeleton.addMatrix(samples[i], index, weights[i], matrix);
+                    }
                 }
+            } else {
+                float weight = listedWeight[current];
+                palette.addMatrix(firstJoint + listedOlderPose[current] * numJoints + index, 1f - weight, matrix);
+                palette.addMatrix(firstJoint + listedPose[current] * numJoints + index, weight, matrix);
             }
             Joint joint = armature.getJoint(index);
             joint.getInverseModelBindMatrix().invert(bind);
@@ -172,24 +250,51 @@ final class CrowdMember {
     }
 
     /**
-     * Takes over the pose of the armature. Different members may do this at the
-     * same time.
+     * Takes over the pose of the armature or of the baked clips. Different
+     * members may do this at the same time.
      */
     void updatePose() {
-        previous = current;
-        current = 1 - current;
+        beginPose();
         if (isBaked()) {
             writeSamples();
         } else {
             skinningMatrices = skinning.getArmature().computeSkinningMatrices();
             palette.write(getCurrentPose(), skinningMatrices);
         }
+        for (CrowdPart part : parts) {
+            part.updateModelBound();
+        }
+    }
+
+    /**
+     * Blends the last two poses.
+     *
+     * @param isUpdated true to take over a new pose of the armature first
+     * @param weight the weight of the latest pose
+     */
+    void blendPoses(boolean isUpdated, float weight) {
+        beginPose();
+        int older = (newest + 2) % 3;
+        if (isUpdated) {
+            older = newest;
+            // Not one of the two poses that the previous frame shows.
+            newest = (newest + 1) % 3;
+            skinningMatrices = skinning.getArmature().computeSkinningMatrices();
+            palette.write(firstJoint + newest * numJoints, skinningMatrices);
+            for (CrowdPart part : parts) {
+                part.blendModelBound();
+            }
+        }
+        listPoses(older, weight);
+        updateAttachments();
+    }
+
+    private void beginPose() {
+        previous = current;
+        current = 1 - current;
         if (!motionValid) {
             previous = current;
             motionValid = true;
-        }
-        for (CrowdPart part : parts) {
-            part.updateModelBound();
         }
     }
 
@@ -207,6 +312,22 @@ final class CrowdMember {
         palette.write(getCurrentPose(), record, 0, record.length);
     }
 
+    /**
+     * Returns how much the pose enlarges a mesh at most. For baked clips, this is
+     * the largest scale at any time of the clips that are shown. Blending two
+     * poses can't exceed the larger scale of both.
+     */
+    float getMaxScale() {
+        if (!isBaked()) {
+            return JointBounds.getMaxScale(skinningMatrices);
+        }
+        float result = skeleton.getMaxScale(follower.getClip());
+        if (follower.getPreviousClip() != null) {
+            result = Math.max(result, skeleton.getMaxScale(follower.getPreviousClip()));
+        }
+        return result;
+    }
+
     Matrix4f[] getSkinningMatrices() {
         return skinningMatrices;
     }
@@ -219,14 +340,21 @@ final class CrowdMember {
     }
 
     int getCurrentPose() {
-        return firstJoint + current * poseSize;
+        return getPose(current);
     }
 
     int getPreviousPose() {
-        return firstJoint + previous * poseSize;
+        return getPose(previous);
+    }
+
+    private int getPose(int index) {
+        if (blended) {
+            return firstJoint + numJoints * 3 + index;
+        }
+        return firstJoint + index * (blockSize / 2);
     }
 
     void dispose() {
-        palette.free(firstJoint, poseSize * 2);
+        palette.free(firstJoint, blockSize);
     }
 }

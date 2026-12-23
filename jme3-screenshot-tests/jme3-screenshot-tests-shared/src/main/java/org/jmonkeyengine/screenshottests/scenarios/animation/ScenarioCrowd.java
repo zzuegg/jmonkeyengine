@@ -34,6 +34,7 @@ package org.jmonkeyengine.screenshottests.scenarios.animation;
 import com.jme3.anim.AnimComposer;
 import com.jme3.anim.SkinningControl;
 import com.jme3.anim.crowd.BakedClips;
+import com.jme3.anim.crowd.CrowdLevel;
 import com.jme3.anim.crowd.CrowdNode;
 import com.jme3.anim.tween.action.BlendableAction;
 import com.jme3.anim.util.AnimMigrationUtils;
@@ -125,17 +126,31 @@ public class ScenarioCrowd {
     }
 
     /**
+     * Unshaded characters whose joints are updated in every fourth frame, with
+     * the GLSL shaders and with the Slang shaders.
+     */
+    public static ScreenshotTest testUnshadedCrowdLevels() {
+        return new ScreenshotTest(
+                new Scenario("GLSL", new CrowdState(CrowdNode.PaletteAccess.Auto, false).setInterval(4)),
+                new Scenario("Slang", new CrowdState(CrowdNode.PaletteAccess.Auto, true).setInterval(4)),
+                new Scenario("SlangWithTexture",
+                        new CrowdState(CrowdNode.PaletteAccess.Texture, true).setInterval(4))
+        ).setFramesToTakeScreenshotsOn(3, 41, 42);
+    }
+
+    /**
      * Characters with a physically based material and deferred lighting. They
-     * hold a pose, so baked clips have to look the same as joints.
+     * hold a pose, so baked clips and blended poses have to look the same as joints.
      */
     public static ScreenshotTest testDeferredCrowd() {
         return new ScreenshotTest(
                 new Scenario("OneByOne", new CrowdState(null).setDeferred()),
                 new Scenario("Crowd", new CrowdState(CrowdNode.PaletteAccess.Auto).setDeferred()),
+                new Scenario("Levels", new CrowdState(CrowdNode.PaletteAccess.Auto).setDeferred().setInterval(4)),
                 new Scenario("Baked", new CrowdState(CrowdNode.PaletteAccess.Auto).setDeferred().setBaked()),
                 new Scenario("BakedWithTexture",
                         new CrowdState(CrowdNode.PaletteAccess.Texture).setDeferred().setBaked())
-        ).setFramesToTakeScreenshotsOn(3);
+        ).setFramesToTakeScreenshotsOn(10);
     }
 
     private static class CrowdState extends BaseAppState {
@@ -144,6 +159,7 @@ public class ScenarioCrowd {
         private final Boolean useSlang;
         private boolean baked = false;
         private boolean deferred = false;
+        private int interval = 0;
 
         /**
          * @param access how the crowd passes the pose to the shaders, or null
@@ -169,6 +185,14 @@ public class ScenarioCrowd {
          */
         CrowdState setBaked() {
             baked = true;
+            return this;
+        }
+
+        /**
+         * Updates the joints only once in so many frames.
+         */
+        CrowdState setInterval(int interval) {
+            this.interval = interval;
             return this;
         }
 
@@ -246,6 +270,9 @@ public class ScenarioCrowd {
             CrowdNode crowd = new CrowdNode("crowd");
             if (access != null) {
                 crowd.setPaletteAccess(access);
+            }
+            if (interval > 0) {
+                crowd.setLevels(app.getCamera(), new CrowdLevel(0f, interval, false));
             }
             crowd.setShadowMode(RenderQueue.ShadowMode.CastAndReceive);
             rootNode.attachChild(crowd);

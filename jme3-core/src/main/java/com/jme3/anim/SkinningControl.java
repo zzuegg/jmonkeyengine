@@ -279,7 +279,8 @@ public class SkinningControl extends AbstractControl implements ParallelControl,
     /**
      * Selects whether this control updates its armature in each frame. A
      * {@link com.jme3.anim.crowd.CrowdNode} switches this off for characters
-     * that it draws from baked clips. The setting is neither cloned nor saved.
+     * that it draws from baked clips, or for some of the frames. The setting is
+     * neither cloned nor saved.
      *
      * @param armatureUpdated true to update the armature (default=true)
      */

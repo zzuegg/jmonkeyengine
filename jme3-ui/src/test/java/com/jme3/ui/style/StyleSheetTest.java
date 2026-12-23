@@ -191,20 +191,20 @@ public class StyleSheetTest {
                 + " button:hover { opacity: 1; width: 5px }");
         ComputedStyle before = resolve(r, new Fake("button", null), null, null);
         ComputedStyle after = resolve(r, new Fake("button", null, ":hover"), null, null);
-        assertEquals(StyleProperty.Effect.LAYOUT, after.startFrom(before));
+        assertEquals(StyleProperty.Effect.LAYOUT, after.startFrom(before, true));
         assertEquals(0f, after.get(Styles.OPACITY));
         assertEquals(StyleProperty.Effect.PAINT, after.animate(0.25f));
         assertEquals(0.25f, after.get(Styles.OPACITY), 1e-6f);
 
         // Resolving again with the same goal must not restart the transition.
         ComputedStyle again = resolve(r, new Fake("button", null, ":hover"), null, null);
-        again.startFrom(after);
+        again.startFrom(after, true);
         again.animate(0.25f);
         assertEquals(0.5f, again.get(Styles.OPACITY), 1e-6f);
 
         // Going back starts from the current value.
         ComputedStyle back = resolve(r, new Fake("button", null), null, null);
-        back.startFrom(again);
+        back.startFrom(again, true);
         assertEquals(0.5f, back.get(Styles.OPACITY), 1e-6f);
         back.animate(2);
         assertEquals(0f, back.get(Styles.OPACITY));
