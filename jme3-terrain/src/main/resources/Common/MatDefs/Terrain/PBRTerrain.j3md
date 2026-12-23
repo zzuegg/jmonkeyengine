@@ -2,6 +2,15 @@
 MaterialDef PBR Terrain {
 
     MaterialParameters {
+        // Set by com.jme3.terrain.streaming.StreamingTerrain
+        Texture2D TerrainHeights
+        Vector4 TerrainPatch
+        Vector4 TerrainAtlas
+        Vector4 TerrainMorph
+        Vector4 TerrainCenter
+        Vector4 TerrainTexCoord
+        Vector4 TerrainOrigin
+
         Int BoundDrawBuffer
 
         Texture2D SunLightExposureMap
@@ -270,6 +279,7 @@ MaterialDef PBR Terrain {
         }
 
         Defines {
+            STREAMING_TERRAIN : TerrainHeights
             BOUND_DRAW_BUFFER: BoundDrawBuffer
                 
             TILELOCATION : TileLocation
@@ -368,7 +378,7 @@ MaterialDef PBR Terrain {
 
     Technique PreShadow {
 
-        VertexShader   GLSL300 GLSL150 GLSL100:   Common/MatDefs/Shadow/PreShadow.vert
+        VertexShader   GLSL300 GLSL150 GLSL100:   Common/MatDefs/Terrain/TerrainPreShadow.vert
         FragmentShader GLSL300 GLSL150 GLSL100: Common/MatDefs/Shadow/PreShadow.frag
 
         WorldParameters {
@@ -379,6 +389,7 @@ MaterialDef PBR Terrain {
         }
 
         Defines {
+            STREAMING_TERRAIN : TerrainHeights
             BOUND_DRAW_BUFFER: BoundDrawBuffer
             DISCARD_ALPHA : AlphaDiscardThreshold
             NUM_BONES : NumberOfBones
@@ -397,7 +408,7 @@ MaterialDef PBR Terrain {
 
 
     Technique PostShadow{
-        VertexShader     GLSL300 GLSL150 GLSL100:   Common/MatDefs/Shadow/PostShadow.vert
+        VertexShader     GLSL300 GLSL150 GLSL100:   Common/MatDefs/Terrain/TerrainPostShadow.vert
         FragmentShader   GLSL300 GLSL150 GLSL100:   Common/MatDefs/Shadow/PostShadow.frag
 
         WorldParameters {
@@ -408,6 +419,7 @@ MaterialDef PBR Terrain {
         }
 
         Defines {
+            STREAMING_TERRAIN : TerrainHeights
             BOUND_DRAW_BUFFER: BoundDrawBuffer
             HARDWARE_SHADOWS : HardwareShadows
             FILTER_MODE : FilterMode

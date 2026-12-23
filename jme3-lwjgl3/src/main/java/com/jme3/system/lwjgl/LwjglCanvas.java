@@ -1095,6 +1095,10 @@ public class LwjglCanvas extends LwjglWindow implements JmeCanvasContext, Runnab
             
             LOGGER.log(Level.WARNING, String.valueOf(buffer));
             settings.setRenderer(AppSettings.LWJGL_OPENGL32);
+        } else if (AppSettings.LWJGL_VULKAN.equals(settings.getRenderer())) {
+            LOGGER.log(Level.WARNING, "Vulkan cannot draw into an AWT canvas yet, {0} is used instead.",
+                    AppSettings.LWJGL_OPENGL45);
+            settings.setRenderer(AppSettings.LWJGL_OPENGL45);
         }
 
         if (isGLInitAPI() && JmeSystem.isWaylandSession()

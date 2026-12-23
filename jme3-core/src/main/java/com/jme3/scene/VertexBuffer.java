@@ -227,6 +227,14 @@ public class VertexBuffer extends NativeObject implements Savable, Cloneable {
         MorphTarget11,
         MorphTarget12,
         MorphTarget13,
+        /**
+         * Tells each instance of a skinned mesh where its joint matrices are.
+         * <p>
+         * Format should be {@link Format#Float} and number of components
+         * should be 4: the first joint of the current pose, the first joint of
+         * the previous pose, and two reserved values.
+         */
+        InstanceSkin,
     }
 
     /**

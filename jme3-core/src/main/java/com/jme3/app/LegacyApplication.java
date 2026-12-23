@@ -57,6 +57,7 @@ import com.jme3.system.JmeSystem;
 import com.jme3.system.NanoTimer;
 import com.jme3.system.SystemListener;
 import com.jme3.system.Timer;
+import com.jme3.texture.CompressedTextureSupport;
 import com.jme3.util.res.Resources;
 import java.net.MalformedURLException;
 import java.net.URL;
@@ -682,6 +683,8 @@ public class LegacyApplication implements Application, SystemListener {
         }
 
         initDisplay();
+        // Lets the loaders convert textures to formats that the GPU supports.
+        CompressedTextureSupport.register(assetManager, renderer.getCaps());
         initCamera();
 
         if (inputEnabled) {
@@ -816,6 +819,9 @@ public class LegacyApplication implements Application, SystemListener {
             prof.appStep(AppStep.QueuedTasks);
         }
         runQueuedTasks();
+        if (assetManager != null) {
+            assetManager.updateAsyncLoading(renderManager);
+        }
 
         if (speed == 0 || paused) {
             if (audioRenderer != null) {
