@@ -35,7 +35,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.jme3.asset.DesktopAssetManager;
 import com.jme3.input.KeyInput;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector2f;
@@ -67,7 +66,7 @@ public class NodeGraphTest {
     /** Makes a graph of two boxes with a wire. */
     @BeforeEach
     public void setUp() {
-        panel = new TestPanel(new DesktopAssetManager(true), 800, 600);
+        panel = new TestPanel(TestPanel.ASSETS, 800, 600);
         graph = new NodeGraph().add(a).add(b).setHistory(history);
         graph.css("size: 800px 600px");
         graph.connect(out, in);

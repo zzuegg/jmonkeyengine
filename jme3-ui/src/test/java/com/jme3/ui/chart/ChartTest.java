@@ -38,7 +38,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.app.LegacyApplication;
 import com.jme3.app.SimpleApplication;
-import com.jme3.asset.DesktopAssetManager;
 import com.jme3.profile.AppStep;
 import com.jme3.profile.SpStep;
 import com.jme3.profile.VpStep;
@@ -61,7 +60,7 @@ public class ChartTest {
 
     @BeforeEach
     public void setUp() {
-        panel = new TestPanel(new DesktopAssetManager(true), 800, 600);
+        panel = new TestPanel(TestPanel.ASSETS, 800, 600);
     }
 
     private Chart show(Chart chart) {

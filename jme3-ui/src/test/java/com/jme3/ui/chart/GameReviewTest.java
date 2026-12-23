@@ -34,7 +34,6 @@ package com.jme3.ui.chart;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.jme3.app.Application;
-import com.jme3.asset.DesktopAssetManager;
 import com.jme3.input.InputManager;
 import com.jme3.input.KeyInput;
 import com.jme3.input.RawInputListener;
@@ -69,7 +68,7 @@ public class GameReviewTest {
 
     @BeforeEach
     public void setUp() {
-        panel = new TestPanel(new DesktopAssetManager(true), 800, 600);
+        panel = new TestPanel(TestPanel.ASSETS, 800, 600);
     }
 
     static Object get(Object o, String name) throws Exception {

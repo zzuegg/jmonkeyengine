@@ -36,7 +36,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.jme3.asset.DesktopAssetManager;
 import com.jme3.input.InputManager;
 import com.jme3.input.KeyInput;
 import com.jme3.input.controls.JoyAxisTrigger;
@@ -81,7 +80,7 @@ public class GameWidgetsTest {
     /** Makes a panel. */
     @BeforeEach
     public void setUp() {
-        panel = new TestPanel(new DesktopAssetManager(true), 800, 600);
+        panel = new TestPanel(TestPanel.ASSETS, 800, 600);
     }
 
     private RadialMenu menu() {
