@@ -32,6 +32,8 @@
 package com.jme3.input.lwjgl;
 
 import com.jme3.input.InputManager;
+import com.jme3.input.Joystick;
+import com.jme3.input.JoystickButton;
 import com.jme3.input.RawInputListenerAdapter;
 import com.jme3.input.dummy.DummyKeyInput;
 import com.jme3.input.dummy.DummyMouseInput;
@@ -39,6 +41,8 @@ import com.jme3.input.event.JoyAxisEvent;
 import com.jme3.input.event.JoyButtonEvent;
 import com.jme3.system.AppSettings;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -52,13 +56,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.sdl.SDLEvents.SDL_PollEvent;
 import static org.lwjgl.sdl.SDLGamepad.SDL_GAMEPAD_AXIS_COUNT;
 import static org.lwjgl.sdl.SDLGamepad.SDL_GAMEPAD_BUTTON_COUNT;
+import static org.lwjgl.sdl.SDLGamepad.SDL_GAMEPAD_BUTTON_SOUTH;
 import static org.lwjgl.sdl.SDLInit.SDL_INIT_EVENTS;
 import static org.lwjgl.sdl.SDLInit.SDL_INIT_JOYSTICK;
 import static org.lwjgl.sdl.SDLInit.SDL_InitSubSystem;
 import static org.lwjgl.sdl.SDLInit.SDL_QuitSubSystem;
 import static org.lwjgl.sdl.SDLJoystick.SDL_AttachVirtualJoystick;
+import static org.lwjgl.sdl.SDLJoystick.SDL_CloseJoystick;
 import static org.lwjgl.sdl.SDLJoystick.SDL_DetachVirtualJoystick;
 import static org.lwjgl.sdl.SDLJoystick.SDL_JOYSTICK_TYPE_GAMEPAD;
+import static org.lwjgl.sdl.SDLJoystick.SDL_OpenJoystick;
+import static org.lwjgl.sdl.SDLJoystick.SDL_SetJoystickVirtualButton;
 
 /**
  * Tests {@link SdlJoystickInput} with the virtual devices of SDL.
@@ -97,6 +105,39 @@ public class SdlJoystickInputTest {
         detach(first);
         frame();
         assertEquals(1, inputManager.getJoysticks().length);
+    }
+
+    @Test
+    public void joystickGetsItsIdBackAfterReconnecting() {
+        int first = attachGamepad();
+        attachGamepad();
+        start();
+
+        detach(first);
+        frame();
+        long device = open(attachGamepad());
+        frame();
+        received.clear();
+        SDL_SetJoystickVirtualButton(device, SDL_GAMEPAD_BUTTON_SOUTH, true);
+        frame();
+        SDL_CloseJoystick(device);
+
+        assertEquals(Arrays.asList(0, 1), connectedIds());
+        assertEquals(Collections.singletonList("0:" + JoystickButton.BUTTON_XBOX_A + "+"), received);
+    }
+
+    @Test
+    public void onScreenJoystickNeverSharesItsId() {
+        AppSettings settings = new AppSettings(true);
+        settings.setUseJoysticks(true);
+        settings.setVirtualJoystick(AppSettings.VIRTUAL_JOYSTICK_ENABLED);
+        attachGamepad();
+        start(settings);
+
+        attachGamepad();
+        frame();
+
+        assertEquals(Arrays.asList(0, 1, 2), connectedIds());
     }
 
     private void start() {
@@ -140,6 +181,14 @@ public class SdlJoystickInputTest {
         inputManager.update(0.01f);
     }
 
+    private List<Integer> connectedIds() {
+        List<Integer> ids = new ArrayList<>();
+        for (Joystick joystick : inputManager.getJoysticks()) {
+            ids.add(joystick.getJoyId());
+        }
+        return ids;
+    }
+
     private int attachGamepad() {
         return attach(SDL_JOYSTICK_TYPE_GAMEPAD, SDL_GAMEPAD_AXIS_COUNT, SDL_GAMEPAD_BUTTON_COUNT, 0);
     }
@@ -163,5 +212,11 @@ public class SdlJoystickInputTest {
     private void detach(int device) {
         SDL_DetachVirtualJoystick(device);
         attached.remove((Integer) device);
+    }
+
+    private static long open(int device) {
+        long joystick = SDL_OpenJoystick(device);
+        assertTrue(joystick != 0L);
+        return joystick;
     }
 }

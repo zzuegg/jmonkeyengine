@@ -9,6 +9,7 @@ import com.jme3.system.AppSettings;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -32,6 +33,7 @@ public class SdlJoystickInput implements JoyInput, SdlEventListener {
 
     private static final Logger LOGGER = Logger.getLogger(SdlJoystickInput.class.getName());
     private final AppSettings settings;
+    // By SDL instance id, which SDL never uses twice.
     private final Map<Integer, SdlJoystick> joysticks = new HashMap<>();
     private final Map<JoystickButton, Boolean> joyButtonPressed = new HashMap<>();
     private final Map<JoystickAxis, Float> joyAxisValues = new HashMap<>();
@@ -112,7 +114,7 @@ public class SdlJoystickInput implements JoyInput, SdlEventListener {
 
             String name = SDL_GetGamepadName(gamepad);
 
-            joystick = new SdlJoystick(inputManager, this, deviceIndex, name, gamepad, 0L);
+            joystick = new SdlJoystick(inputManager, this, nextFreeJoyId(), name, gamepad, 0L);
             joysticks.put(deviceIndex, joystick);
 
             // Managed axes (standard layout)
@@ -144,7 +146,7 @@ public class SdlJoystickInput implements JoyInput, SdlEventListener {
             if (joy == 0L) return;
 
             String name = SDL_GetJoystickName(joy);
-            joystick = new SdlJoystick(inputManager, this, deviceIndex, name, 0L, joy);
+            joystick = new SdlJoystick(inputManager, this, nextFreeJoyId(), name, 0L, joy);
             joysticks.put(deviceIndex, joystick);
 
             int numAxes = SDL_GetNumJoystickAxes(joy);
@@ -224,6 +226,7 @@ public class SdlJoystickInput implements JoyInput, SdlEventListener {
         joysticks.clear();
         joyButtonPressed.clear();
         joyAxisValues.clear();
+        virtualJoystick = null;
         if (loadGamepads) {
             // load managed gamepads
             IntBuffer gamepads = SDL_GetGamepads();
@@ -258,7 +261,7 @@ public class SdlJoystickInput implements JoyInput, SdlEventListener {
 
         if (settings.useJoysticks()
                 && AppSettings.VIRTUAL_JOYSTICK_ENABLED.equals(settings.getVirtualJoystickMode())) {
-            virtualJoystick = new VirtualJoystick(inputManager, this, nextVirtualJoyId());
+            virtualJoystick = new VirtualJoystick(inputManager, this, nextFreeJoyId());
             virtualJoystick.setLayout(VirtualJoystick.createLayout(settings.getVirtualJoystickDefaultLayout()));
         } else {
             virtualJoystick = null;
@@ -406,20 +409,35 @@ public class SdlJoystickInput implements JoyInput, SdlEventListener {
         if (joystick != null) {
             current.add(joystick);
         }
+        current.sort(Comparator.comparingInt(Joystick::getJoyId));
         return current.toArray(new Joystick[0]);
     }
 
-    private int nextVirtualJoyId() {
+    /**
+     * Finds the lowest id that no connected joystick uses. A joystick that was
+     * unplugged and plugged in again gets its old id back, which keeps the
+     * mappings to its buttons and axes working.
+     */
+    private int nextFreeJoyId() {
         int id = 0;
-        for (Integer joystickId : joysticks.keySet()) {
-            id = Math.max(id, joystickId + 1);
+        while (findJoystick(id) != null || (virtualJoystick != null && virtualJoystick.getJoyId() == id)) {
+            id++;
         }
         return id;
     }
 
+    private SdlJoystick findJoystick(int joyId) {
+        for (SdlJoystick joystick : joysticks.values()) {
+            if (joystick.getJoyId() == joyId) {
+                return joystick;
+            }
+        }
+        return null;
+    }
+
     @Override
     public void setJoyRumble(int joyId, float amountHigh, float amountLow, float duration) {
-        SdlJoystick js = joysticks.get(joyId);
+        SdlJoystick js = findJoystick(joyId);
         if (js == null) return;
 
         amountHigh = FastMath.clamp(amountHigh, 0f, 1f);
@@ -445,7 +463,7 @@ public class SdlJoystickInput implements JoyInput, SdlEventListener {
 
     @Override
     public void stopJoyRumble(int joyId) {
-        SdlJoystick js = joysticks.get(joyId);
+        SdlJoystick js = findJoystick(joyId);
         if (js == null) return;
         if (js.isGamepad() && js.gamepad != 0L) {
             SDL_RumbleGamepad(js.gamepad, (short) 0, (short) 0, 0);
