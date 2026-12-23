@@ -5,7 +5,6 @@ MaterialDef Occlusion Depth {
         Texture2D Texture
         Boolean FromDepth
         Boolean HalfPrecision
-        Matrix4 ClipToView
         // Only for a parallel projection
         Float DepthRange
         Float DepthError
@@ -21,6 +20,8 @@ MaterialDef Occlusion Depth {
         FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/OcclusionDepth.frag
 
         WorldParameters {
+            ProjectionMatrix
+            DepthToDistance
         }
 
         Defines {

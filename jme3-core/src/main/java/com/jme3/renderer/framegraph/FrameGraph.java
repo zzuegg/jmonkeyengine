@@ -45,6 +45,7 @@ import com.jme3.profile.AppProfiler;
 import com.jme3.profile.SpStep;
 import com.jme3.profile.VpStep;
 import com.jme3.renderer.Camera;
+import com.jme3.renderer.Caps;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
 import com.jme3.renderer.ViewPort;
@@ -65,6 +66,7 @@ import com.jme3.texture.Image.Format;
 import com.jme3.util.SafeArrayList;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
@@ -72,6 +74,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.WeakHashMap;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * Renders view ports with techniques that can be swapped at any time.
@@ -92,6 +96,8 @@ import java.util.WeakHashMap;
  * @see RenderTechnique
  */
 public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
+
+    private static final Logger logger = Logger.getLogger(FrameGraph.class.getName());
 
     /** After this many frames without rendering a view port, its textures are freed. */
     private static final int MAX_IDLE_FRAMES = 120;
@@ -122,6 +128,8 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
     private Format depthFormat = Format.Depth;
     private float renderScale = 1f;
     private boolean depthOutput;
+    private boolean reversedDepth;
+    private boolean usesReversedDepth;
 
     private final Map<ViewPort, GraphInstance> instances = new IdentityHashMap<>();
     private final Map<Material, BoundTextures> boundTextures = new WeakHashMap<>();
@@ -164,10 +172,16 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
      * @param slot the slot (not null)
      * @param technique the technique, or null to leave the slot empty
      * @param alternatives used instead, in this order, if the hardware does not
-     *     support the technique. If it supports none of them, the slot stays empty.
+     *     support the technique. If it supports none of them, the slot stays empty, except
+     *     {@link RenderSlots#LIGHTING}, which then gets {@link ForwardLighting}.
      */
     public void setTechnique(RenderSlot slot, RenderTechnique technique, RenderTechnique... alternatives) {
         Slot s = findSlot(slot);
+        if (slot.equals(RenderSlots.LIGHTING)) {
+            // Without lighting there is no picture.
+            alternatives = Arrays.copyOf(alternatives, alternatives.length + 1);
+            alternatives[alternatives.length - 1] = new ForwardLighting();
+        }
         RenderTechnique[] choice = technique == null ? null : attach(technique, alternatives, s);
         for (RenderTechnique[] old : s.choices) {
             for (RenderTechnique t : old) {
@@ -395,6 +409,46 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
     }
 
     /**
+     * Uses a depth buffer that is 1 at the near plane and 0 at the far plane, in 32 bit
+     * floating point. Objects in the distance then no longer flicker through each other,
+     * even if the near plane is close and the far plane is very far away. Cameras, render
+     * states and materials stay as they are.
+     * <p>
+     * The scene is then always rendered to textures of the graph. Shaders that read
+     * {@link FrameKeys#SCENE_DEPTH} must do so with Common/ShaderLib/Depth.glsllib
+     * or Depth.slang. Everything after the graph, such as a
+     * {@link com.jme3.post.FilterPostProcessor}, gets an ordinary depth buffer.
+     * <p>
+     * Without {@link com.jme3.renderer.Caps#ReversedDepth} this has no effect. If the
+     * depth format has a stencil, it is kept, which makes the depth less precise.
+     *
+     * @param reversedDepth true to use reversed depth (default is false)
+     */
+    public void setReversedDepth(boolean reversedDepth) {
+        this.reversedDepth = reversedDepth;
+        choicesChanged = true;
+        invalidate();
+    }
+
+    /**
+     * Tests whether reversed depth was asked for.
+     *
+     * @return the value from {@link #setReversedDepth(boolean)}
+     */
+    public boolean isReversedDepth() {
+        return reversedDepth;
+    }
+
+    /** Tests whether the depth is really reversed, which depends on the hardware. */
+    boolean usesReversedDepth() {
+        return usesReversedDepth;
+    }
+
+    Format getUsedDepthFormat() {
+        return usesReversedDepth && depthFormat != Format.Depth24Stencil8 ? Format.Depth32F : depthFormat;
+    }
+
+    /**
      * Sets the resolution of the scene relative to the output. Values below 1 render
      * faster, and values above 1 look smoother.
      *
@@ -544,6 +598,10 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
                     }
                 }
             }
+        }
+        usesReversedDepth = reversedDepth && rm.getRenderer().getCaps().contains(Caps.ReversedDepth);
+        if (reversedDepth && !usesReversedDepth) {
+            logger.log(Level.WARNING, "The hardware does not support reversed depth. Using ordinary depth.");
         }
         choicesChanged = false;
         // The choices can have changed after this frame was built.
@@ -812,6 +870,7 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
         oc.write(depthFormat, "depthFormat", Format.Depth);
         oc.write(renderScale, "renderScale", 1f);
         oc.write(depthOutput, "depthOutput", false);
+        oc.write(reversedDepth, "reversedDepth", false);
         String[] names = new String[slots.size()];
         for (int i = 0; i < names.length; i++) {
             Slot s = slots.get(i);
@@ -832,6 +891,7 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
         depthFormat = ic.readEnum("depthFormat", Format.class, Format.Depth);
         renderScale = ic.readFloat("renderScale", 1f);
         depthOutput = ic.readBoolean("depthOutput", false);
+        reversedDepth = ic.readBoolean("reversedDepth", false);
         String[] names = ic.readStringArray("slots", new String[0]);
         slots.clear();
         for (int i = 0; i < names.length; i++) {

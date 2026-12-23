@@ -1,0 +1,380 @@
+/*
+ * Copyright (c) 2026 jMonkeyEngine
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are
+ * met:
+ *
+ * * Redistributions of source code must retain the above copyright
+ *   notice, this list of conditions and the following disclaimer.
+ *
+ * * Redistributions in binary form must reproduce the above copyright
+ *   notice, this list of conditions and the following disclaimer in the
+ *   documentation and/or other materials provided with the distribution.
+ *
+ * * Neither the name of 'jMonkeyEngine' nor the names of its contributors
+ *   may be used to endorse or promote products derived from this software
+ *   without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+ * TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+ * LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+ * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+package com.jme3.renderer.framegraph.technique;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.jme3.light.DirectionalLight;
+import com.jme3.light.PointLight;
+import com.jme3.material.Material;
+import com.jme3.math.FastMath;
+import com.jme3.math.Vector3f;
+import com.jme3.renderer.Camera;
+import com.jme3.renderer.ViewPort;
+import com.jme3.scene.Geometry;
+import com.jme3.scene.Node;
+import com.jme3.scene.VertexBuffer;
+import com.jme3.scene.instancing.InstancedNode;
+import com.jme3.scene.shape.Box;
+import com.jme3.system.TestUtil;
+import com.jme3.util.BufferUtils;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+
+class ProbeLevelsTest {
+
+    private final ProbeLevels levels = new ProbeLevels(16, 8, 16, 3, 1f, 32);
+    private final ProbeBatch batch = new ProbeBatch(32, levels.getColumns());
+    private final Node root = new Node("Root");
+    private final ViewPort viewPort = new ViewPort("Test", new Camera(16, 16));
+    private final ProbeScene scene = new ProbeScene();
+
+    ProbeLevelsTest() {
+        viewPort.attachScene(root);
+    }
+
+    private Geometry add(float x, float y, float z, float size) {
+        Geometry geometry = new Geometry("Box", new Box(size, size, size));
+        geometry.setMaterial(new Material(TestUtil.createAssetManager(), "Common/MatDefs/Misc/Unshaded.j3md"));
+        geometry.setLocalTranslation(x, y, z);
+        root.attachChild(geometry);
+        return geometry;
+    }
+
+    private int update(Vector3f camera) {
+        root.updateGeometricState();
+        scene.update(viewPort);
+        levels.update(camera, Vector3f.UNIT_Z);
+        levels.findRelevant(scene.items);
+        levels.markOutdated(scene.changes);
+        batch.clear(100f);
+        levels.select(batch, 0);
+        levels.markCaptured(batch);
+        return batch.size();
+    }
+
+    private void captureAll(Vector3f camera) {
+        int frames = 0;
+        while (update(camera) > 0) {
+            assertTrue(frames++ < 1000, "never ends");
+        }
+    }
+
+    @Test
+    void movingKeepsTheProbesThatStayInTheGrid() {
+        captureAll(new Vector3f(1.2f, 0f, 0f));
+        assertEquals(0, levels.movedCount);
+        // One step of the first level.
+        levels.update(new Vector3f(1.4f, 0f, 0f), Vector3f.UNIT_Z);
+        assertEquals(8 * 16, levels.movedCount);
+        levels.update(new Vector3f(1.4f, 0f, 0f), Vector3f.UNIT_Z);
+        assertEquals(0, levels.movedCount);
+    }
+
+    @Test
+    void eachProbeIsSelectedOnce() {
+        Set<Integer> seen = new HashSet<>();
+        Vector3f camera = new Vector3f(-1234.5f, 17f, 99999f);
+        while (update(camera) > 0) {
+            for (int i = 0; i < batch.size(); i++) {
+                assertTrue(seen.add(batch.tiles[i]));
+                Vector3f position = batch.getPosition(i);
+                assertTrue(position.distance(camera) < 4 * 16f, position + " is outside of the grid");
+            }
+        }
+        assertEquals(16 * 8 * 16 * 3, seen.size());
+    }
+
+    @Test
+    void probesAroundObjectsComeFirst() {
+        add(5f, 0f, 0f, 0.5f);
+        update(Vector3f.ZERO);
+        for (int i = 0; i < batch.size(); i++) {
+            Vector3f position = batch.getPosition(i);
+            float spacing = (float) levels.getSpacing(batch.tiles[i] / levels.tilesPerLevel);
+            assertTrue(Math.abs(position.x - 5f) < 0.5f + 2.5f * spacing, position + " with spacing " + spacing);
+        }
+    }
+
+    @Test
+    void movingAnObjectUpdatesTheProbesAroundIt() {
+        Geometry box = add(3f, 0f, 0f, 0.4f);
+        add(-3f, 0f, 0f, 0.2f);
+        captureAll(Vector3f.ZERO);
+        assertEquals(0, levels.countWaiting());
+        box.setLocalTranslation(3.5f, 0f, 0f);
+        assertTrue(update(Vector3f.ZERO) > 0);
+        assertEquals(1, scene.changes.stream().filter(change -> change.center.x == 3f).count());
+        for (int i = 0; i < batch.size(); i++) {
+            assertTrue(batch.getPosition(i).distance(new Vector3f(3.25f, 0f, 0f)) < 4f);
+        }
+        captureAll(Vector3f.ZERO);
+        assertEquals(0, levels.countWaiting());
+        box.removeFromParent();
+        assertTrue(update(Vector3f.ZERO) > 0);
+    }
+
+    @Test
+    void sceneStateChangesOnlyWithTheObjects() {
+        Geometry box = add(0f, 0f, 0f, 1f);
+        root.updateGeometricState();
+        scene.update(viewPort);
+        long state = scene.state;
+        scene.update(viewPort);
+        assertEquals(state, scene.state);
+        assertTrue(scene.changes.isEmpty());
+        box.move(1f, 0f, 0f);
+        root.updateGeometricState();
+        scene.update(viewPort);
+        assertFalse(state == scene.state);
+        assertEquals(List.of(0f, 1f), List.of(scene.changes.get(0).center.x, scene.changes.get(1).center.x));
+    }
+
+    /** Tests that a single change reaches from one place to another. */
+    private void assertCovers(float from, float to) {
+        assertEquals(1, scene.changes.size());
+        ProbeScene.Change change = scene.changes.get(0);
+        assertTrue(change.center.x - change.radius <= from && change.center.x + change.radius >= to,
+                change.center + " " + change.radius);
+    }
+
+    @Test
+    void spinningObjectsAreReportedNowAndThen() {
+        Geometry box = add(0f, 0f, 0f, 1f);
+        root.updateGeometricState();
+        scene.update(viewPort);
+        int changes = 0;
+        for (int i = 0; i < 100; i++) {
+            // A quarter turn, so that the bounds stay the same.
+            box.rotate(0f, FastMath.HALF_PI, 0f);
+            root.updateGeometricState();
+            scene.update(viewPort);
+            changes += scene.changes.size();
+        }
+        assertTrue(changes >= 4 && changes <= 10, changes + " changes");
+    }
+
+    @Test
+    void growingObjectsAreReported() {
+        Geometry box = add(0f, 0f, 0f, 1f);
+        root.updateGeometricState();
+        scene.update(viewPort);
+        box.setLocalScale(2f);
+        root.updateGeometricState();
+        scene.update(viewPort);
+        assertCovers(-2f, 2f);
+    }
+
+    @Test
+    void animatedMeshesAreReportedNowAndThen() {
+        Geometry box = add(0f, 0f, 0f, 1f);
+        VertexBuffer joints = new VertexBuffer(VertexBuffer.Type.HWBoneIndex);
+        joints.setupData(VertexBuffer.Usage.Static, 4, VertexBuffer.Format.UnsignedByte,
+                BufferUtils.createByteBuffer(4 * 24));
+        box.getMesh().setBuffer(joints);
+        root.updateGeometricState();
+        scene.update(viewPort);
+        long state = scene.state;
+        int changes = 0;
+        for (int i = 0; i < 90; i++) {
+            scene.update(viewPort);
+            changes += scene.changes.size();
+        }
+        assertTrue(changes >= 2 && changes <= 4, changes + " changes");
+        assertFalse(state == scene.state);
+    }
+
+    @Test
+    void movedInstancesAreReported() {
+        InstancedNode node = new InstancedNode("Instances");
+        Geometry box = add(0f, 0f, 0f, 1f);
+        box.getMaterial().setBoolean("UseInstancing", true);
+        Geometry other = box.clone(false);
+        node.attachChild(box);
+        node.attachChild(other);
+        node.instance();
+        root.attachChild(node);
+        root.updateGeometricState();
+        scene.update(viewPort);
+        assertEquals(1, scene.items.size());
+        other.setLocalTranslation(50f, 0f, 0f);
+        root.updateGeometricState();
+        scene.update(viewPort);
+        // Only the one that has moved, and not all in between.
+        assertEquals(List.of(0f, 50f), List.of(scene.changes.get(0).center.x, scene.changes.get(1).center.x));
+        assertEquals(2, scene.changes.size());
+        assertTrue(scene.changes.get(1).radius < 2f);
+        scene.update(viewPort);
+        scene.update(viewPort);
+        assertTrue(scene.changes.isEmpty());
+
+        // The first one moves between them, so that the bounds of all stay the same.
+        Geometry third = box.clone(false);
+        node.attachChild(third);
+        node.instance();
+        root.updateGeometricState();
+        scene.update(viewPort);
+        scene.update(viewPort);
+        long state = scene.state;
+        third.setLocalTranslation(20f, 0f, 0f);
+        root.updateGeometricState();
+        scene.update(viewPort);
+        assertTrue(scene.changes.stream().anyMatch(change -> change.center.x == 20f));
+        assertFalse(state == scene.state);
+
+        third.removeFromParent();
+        root.updateGeometricState();
+        scene.update(viewPort);
+        assertTrue(scene.changes.stream().anyMatch(change -> change.center.x == 20f));
+    }
+
+    /** There are more instances than are compared in a frame, in several geometries. */
+    @Test
+    void allInstancesGetTheirTurn() {
+        InstancedNode node = new InstancedNode("Instances");
+        Material material = add(0f, 0f, 0f, 1f).getMaterial();
+        root.detachAllChildren();
+        material.setBoolean("UseInstancing", true);
+        Geometry[] last = new Geometry[5];
+        for (int i = 0; i < last.length; i++) {
+            Geometry box = new Geometry("Box", new Box(1f, 1f, 1f));
+            box.setMaterial(material);
+            for (int j = 0; j < 3000; j++) {
+                last[i] = box.clone(false);
+                node.attachChild(last[i]);
+            }
+        }
+        node.instance();
+        root.attachChild(node);
+        root.updateGeometricState();
+        scene.update(viewPort);
+        assertEquals(last.length, scene.items.size());
+        for (int i = 0; i < last.length; i++) {
+            last[i].setLocalTranslation(100f + i, 0f, 0f);
+        }
+        root.updateGeometricState();
+        Set<Float> places = new HashSet<>();
+        for (int i = 0; i < 4; i++) {
+            long state = scene.state;
+            scene.update(viewPort);
+            for (ProbeScene.Change change : scene.changes) {
+                places.add(change.center.x);
+            }
+            assertEquals(scene.changes.isEmpty(), state == scene.state);
+        }
+        assertEquals(Set.of(0f, 100f, 101f, 102f, 103f, 104f), places);
+    }
+
+    /** So much moves that all probes are outdated in each frame. */
+    @Test
+    void refreshingInEachFrameReachesAllProbes() {
+        add(0f, 0f, 0f, 1f);
+        add(20f, 0f, 0f, 1f);
+        captureAll(Vector3f.ZERO);
+        Set<Integer> waiting = new HashSet<>();
+        for (int tile = 0; tile < 16 * 8 * 16 * 3; tile++) {
+            // The others light nothing.
+            if (levels.isRelevant(tile)) {
+                waiting.add(tile);
+            }
+        }
+        assertTrue(waiting.size() > 32 * 5, waiting.size() + " probes");
+        int frames = 0;
+        while (!waiting.isEmpty()) {
+            assertTrue(frames++ < 200, waiting.size() + " left");
+            levels.update(Vector3f.ZERO, Vector3f.UNIT_Z);
+            levels.refresh();
+            batch.clear(100f);
+            levels.select(batch, 0);
+            levels.markCaptured(batch);
+            for (int i = 0; i < batch.size(); i++) {
+                waiting.remove(batch.tiles[i]);
+            }
+        }
+    }
+
+    /** Something always moves, and the source only gets to a part of each batch. */
+    @Test
+    void newProbesDoNotWaitForever() {
+        for (int limit : new int[]{1, 7, 32}) {
+            levels.reset();
+            root.detachAllChildren();
+            Geometry box = add(3f, 0f, 0f, 1f);
+            int frames = 0;
+            int stillNew = Integer.MAX_VALUE;
+            while (stillNew > 0) {
+                assertTrue(frames++ < 16 * 8 * 16 * 3 * 5 / limit, limit + " per frame: " + stillNew + " left");
+                box.setLocalTranslation(3f * FastMath.sin(frames * 0.1f), 0f, 0f);
+                root.updateGeometricState();
+                scene.update(viewPort);
+                levels.update(Vector3f.ZERO, Vector3f.UNIT_Z);
+                levels.updateRelevant(scene);
+                levels.markOutdated(scene.changes);
+                batch.clear(100f);
+                levels.select(batch, 0);
+                batch.limit(Math.min(limit, batch.size()));
+                levels.markCaptured(batch);
+                stillNew = 0;
+                for (int tile = 0; tile < 16 * 8 * 16 * 3; tile++) {
+                    stillNew += levels.isCaptured(tile) ? 0 : 1;
+                }
+            }
+        }
+    }
+
+    @Test
+    void lightsDependOnTheObjectsBelowThem() {
+        Node large = new Node("Large");
+        Node small = new Node("Small");
+        root.attachChild(large);
+        root.attachChild(small);
+        large.attachChild(add(0f, 0f, 0f, 1f));
+        large.attachChild(add(3f, 0f, 0f, 1f));
+        small.attachChild(add(6f, 0f, 0f, 1f));
+        PointLight lamp = new PointLight(Vector3f.ZERO);
+        PointLight candle = new PointLight(Vector3f.UNIT_X);
+        PointLight off = new PointLight(Vector3f.UNIT_Y);
+        off.setEnabled(false);
+        DirectionalLight sun = new DirectionalLight();
+        root.addLight(sun);
+        root.addLight(off);
+        large.addLight(lamp);
+        small.addLight(candle);
+        root.updateGeometricState();
+        scene.update(viewPort);
+        assertEquals(List.of(sun, lamp), scene.lights);
+    }
+}

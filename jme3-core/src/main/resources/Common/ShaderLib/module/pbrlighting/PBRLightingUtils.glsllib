@@ -598,6 +598,28 @@
     #endif
 
 
+    #if defined(ENABLE_PBRLightingUtils_computeDirectLightContribution) && defined(AREA_LIGHTS)
+        /** Returns the roughness with the specular anti-aliasing of the material. */
+        float PBRLightingUtils_getFilteredRoughness(PBRSurface surface) {
+            #ifdef SPECULAR_AA
+                #ifdef SPECULAR_AA_SCREEN_SPACE_VARIANCE
+                    float sigma = m_SpecularAASigma;
+                #else
+                    float sigma = 1.0;
+                #endif
+                #ifdef SPECULAR_AA_THRESHOLD
+                    float kappa = m_SpecularAAKappa;
+                #else
+                    float kappa = 0.18;
+                #endif
+                return sqrt(Specular_Anti_Aliasing(surface.normal, surface.normal,
+                        surface.roughness * surface.roughness, sigma, kappa));
+            #else
+                return surface.roughness;
+            #endif
+        }
+    #endif
+
     #ifdef ENABLE_PBRLightingUtils_computeDirectLightContribution
         void PBRLightingUtils_computeDirectLightContribution(
             in vec4 lightData0, 

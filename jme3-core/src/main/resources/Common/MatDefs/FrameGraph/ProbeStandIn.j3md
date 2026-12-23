@@ -1,0 +1,31 @@
+MaterialDef Probe Stand In {
+
+    MaterialParameters {
+        Color Color
+        Texture2D ColorMap
+        Boolean Unshaded
+        Boolean UseInstancing
+        // Set by the control that moves the skin.
+        Int NumberOfBones
+        Matrix4Array BoneMatrices
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/FrameGraph/ProbeStandIn.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/ProbeStandIn.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldMatrix
+            WorldNormalMatrix
+            ViewProjectionMatrix
+        }
+
+        Defines {
+            COLORMAP : ColorMap
+            UNSHADED : Unshaded
+            INSTANCING : UseInstancing
+            NUM_BONES : NumberOfBones
+        }
+    }
+}

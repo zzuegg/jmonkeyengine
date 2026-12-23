@@ -35,6 +35,7 @@ import com.jme3.renderer.Caps;
 import com.jme3.renderer.RendererException;
 import com.jme3.texture.Image;
 import com.jme3.texture.Image.Format;
+import com.jme3.texture.Texture;
 import com.jme3.texture.image.ColorSpace;
 import com.jme3.util.BufferUtils;
 import java.nio.ByteBuffer;
@@ -63,6 +64,22 @@ public final class TextureUtil {
     private boolean opengles;
     private ByteBuffer packedPixelBuffer;
     
+    /**
+     * Tests whether {@link com.jme3.renderer.Renderer#setTextureLodBias(float)} changes a texture.
+     *
+     * @param texture the texture, with an image
+     * @return false for cube maps, for three-dimensional textures, and for images that the
+     *     video hardware has drawn
+     */
+    public static boolean takesLodBias(Texture texture) {
+        Texture.Type type = texture.getType();
+        if (type != Texture.Type.TwoDimensional && type != Texture.Type.TwoDimensionalArray) {
+            return false;
+        }
+        List<ByteBuffer> data = texture.getImage().getData();
+        return data != null && !data.isEmpty() && data.get(0) != null;
+    }
+
     public TextureUtil(GL gl, GL2 gl2, GLExt glext) {
         this.gl = gl;
         this.gl2 = gl2;

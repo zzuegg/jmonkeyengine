@@ -151,6 +151,8 @@ MaterialDef Phong Lighting {
         Vector4 ClusterInfo
         // Set by LampShadows, see LampShadows.glsllib
         Texture2D LampShadowMap -LINEAR
+        // Set if there are area lights, see AreaLights.glsllib
+        Texture2D AreaLightTable
 
         // Set by VisibilityBuffer.
         ShaderStorageBufferObject VisibilityGeometry
@@ -213,6 +215,7 @@ MaterialDef Phong Lighting {
 
             SUN_SHADOWS : SunShadowMap
             LAMP_SHADOWS : LampShadowMap
+            AREA_LIGHTS : AreaLightTable
             SUN_LIGHT_MAP : SunLightMap
         }
     }
@@ -271,6 +274,7 @@ MaterialDef Phong Lighting {
 
             SUN_SHADOWS : SunShadowMap
             LAMP_SHADOWS : LampShadowMap
+            AREA_LIGHTS : AreaLightTable
             SUN_LIGHT_MAP : SunLightMap
 
         }
@@ -587,6 +591,7 @@ MaterialDef Phong Lighting {
         FragmentShader GLSL310 GLSL300 GLSL150 GLSL100: Common/MatDefs/Shadow/PostShadowTwoSided.frag
 
         WorldParameters {
+            DepthToDistance
             WorldViewProjectionMatrix
             WorldMatrix
             ViewProjectionMatrix

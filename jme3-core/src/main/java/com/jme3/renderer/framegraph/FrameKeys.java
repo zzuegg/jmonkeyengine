@@ -46,7 +46,9 @@ public final class FrameKeys {
      */
     public static final FrameKey<FrameTexture> SCENE_COLOR = FrameKey.texture("SceneColor");
     /**
-     * The depth buffer of the scene.
+     * The depth buffer of the scene. Read it with Common/ShaderLib/Depth.glsllib, because
+     * it can be {@link FrameGraph#setReversedDepth(boolean) reversed}. A technique that
+     * publishes another depth texture has to fill it in the same way.
      */
     public static final FrameKey<FrameTexture> SCENE_DEPTH = FrameKey.texture("SceneDepth");
     /**
@@ -148,6 +150,13 @@ public final class FrameKeys {
      */
     public static final FrameKey<ClusteredLights> CLUSTERED_LIGHTS =
             FrameKey.of("ClusteredLights", ClusteredLights.class);
+
+    /**
+     * Light that bounces between surfaces. Replaces the diffuse light of light probes where
+     * it is known.
+     */
+    public static final FrameKey<IlluminationGrid> GLOBAL_ILLUMINATION =
+            FrameKey.of("GlobalIllumination", IlluminationGrid.class);
 
     /**
      * The shadow maps of the sun, for what {@link #SHADOW_MASK} does not cover.
