@@ -147,7 +147,7 @@ Keep obstacles out of the scenes that you add, or else their first place stays b
 their own. `addScene` can be called at any time to add another part of the level, or to read one again that you have
 changed, and `removeScene` takes it out.
 
-An endless `StreamingTerrain` needs a range. The navigation mesh then follows the camera, or the players:
+An endless `StreamingTerrain` needs a range. The navigation mesh then follows the players that you add, or else the camera:
 
 <!-- given: NavigationState navigation, com.jme3.terrain.streaming.StreamingTerrain terrain, Spatial player, BoundingBox crater -->
 ```java
@@ -159,7 +159,7 @@ navigation.invalidate(crater);   // after the terrain was edited there
 ```
 
 To start with a navigation mesh that you saved, name what it was built from: `new NavigationState(navMesh, level)`.
-Then only changes are built.
+Then only changes are built. Add volumes and sources again, because it doesn't know them.
 
 ## More questions to ask
 
@@ -188,6 +188,7 @@ NavMesh loaded = (NavMesh) assetManager.loadAsset("Scenes/Level1-navigation.j3o"
 
 * The corners of a path are on the ground, but the straight line between two of them can pass above or below it, for
   example across a hill. Take the height of a character from the ground.
+* Objects are hollow. The floor inside a closed building or a large box counts as walkable, although no path leads there.
 * Heights are rounded to steps of `NavMeshSettings.getCellHeight()`, and on steep slopes they are a bit too high.
 * Positions are floats. Beyond some 10,000 units from the origin, small characters get inexact edges.
 * Not tried on Android and iOS yet.

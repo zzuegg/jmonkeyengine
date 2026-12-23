@@ -50,6 +50,7 @@ import com.jme3.terrain.streaming.StreamingTerrain;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -343,5 +344,128 @@ public class NavigationStateTest {
         state.finishUpdates();
         assertNotNull(state.getNavMesh().findNearest(START, 1f));
         updateUntilDone();
+    }
+
+    @Test
+    public void testRangeWithoutCenter() {
+        Node scene = room();
+        NavMesh navMesh = NavMeshTest.build(scene);
+        state = new NavigationState(navMesh, scene);
+        state.setRange(100f);
+        assertTrue(state.getPendingTiles() > 0);
+        state.update(0.1f);
+        assertFalse(navMesh.isEmpty());
+        assertThrows(IllegalStateException.class, () -> state.finishUpdates());
+        state.addCenter(new Node("Player"));
+        state.finishUpdates();
+        assertEquals(0, state.getPendingTiles());
+        assertTrue(navMesh.findPath(START, GOAL).isComplete());
+    }
+
+    @Test
+    public void testObstacleWithMovingParts() {
+        create().addScene(NavMeshTest.floor());
+        Node gate = new Node("Gate");
+        gate.attachChild(NavMeshTest.box(-20f, 0f, -0.5f, -1.5f, 3f, 0.5f));
+        gate.attachChild(NavMeshTest.box(1.5f, 0f, -0.5f, 20f, 3f, 0.5f));
+        Geometry leaf = NavMeshTest.box(-1.5f, 0f, -0.2f, 1.5f, 3f, 0.2f);
+        gate.attachChild(leaf);
+        NavArea.set(gate, NavArea.NOT_WALKABLE);
+        state.addObstacle(gate);
+        state.finishUpdates();
+        NavMesh navMesh = state.getNavMesh();
+        assertFalse(navMesh.findPath(START, GOAL).isComplete());
+        leaf.move(3f, 0f, 0f); // inside the bounds of the gate
+        state.finishUpdates();
+        assertTrue(navMesh.findPath(START, GOAL).isComplete());
+
+        // Other triangles in the same mesh
+        ((com.jme3.scene.shape.Box) leaf.getMesh()).updateGeometry(
+                new Vector3f(-4.5f, 0f, -0.2f), new Vector3f(1.5f, 3f, 0.2f));
+        leaf.updateModelBound();
+        state.finishUpdates();
+        assertFalse(navMesh.findPath(START, GOAL).isComplete());
+        leaf.removeFromParent();
+        state.finishUpdates();
+        assertTrue(navMesh.findPath(START, GOAL).isComplete());
+        NavArea.set(gate, NavArea.IGNORED);
+        state.finishUpdates();
+        assertNotNull(navMesh.findNearest(new Vector3f(10f, 0f, 0f), 0.2f));
+    }
+
+    @Test
+    public void testExecutors() {
+        create().addScene(NavMeshTest.floor());
+        AtomicInteger tasks = new AtomicInteger();
+        state.setExecutor(task -> {
+            if (tasks.getAndIncrement() == 3) {
+                throw new RejectedExecutionException("This is a test");
+            }
+            task.run();
+        });
+        assertThrows(RejectedExecutionException.class, () -> state.finishUpdates());
+        state.finishUpdates();
+        assertEquals(17, tasks.get());
+        assertEquals(0, state.getPendingTiles());
+        state.setExecutor(null);
+        state.invalidate(null);
+        state.stop();
+        state.finishUpdates();
+        assertEquals(17, tasks.get());
+    }
+
+    @Test
+    public void testShorterRangeMakesSpace() {
+        NavMeshSettings settings = new NavMeshSettings();
+        settings.setMaxTiles(6);
+        state = new NavigationState(settings);
+        state.addScene(NavMeshTest.floor());
+        Node player = new Node("Player");
+        state.addCenter(player);
+        state.setRange(40f);
+        state.finishUpdates();
+        player.setLocalTranslation(-15f, 0f, -15f);
+        state.setRange(1f);
+        state.finishUpdates();
+        assertNotNull(state.getNavMesh().findNearest(player.getLocalTranslation(), 1f));
+    }
+
+    @Test
+    public void testMeshOfAPart() {
+        Node scene = NavMeshTest.floor();
+        NavMeshBuilder builder = new NavMeshBuilder(new NavMeshSettings());
+        builder.addScene(scene);
+        NavMesh navMesh = builder.build(new BoundingBox(START, 1f, 1f, 1f));
+        state = new NavigationState(navMesh, scene);
+        state.finishUpdates();
+        assertSameMesh(NavMeshTest.build(scene), navMesh);
+    }
+
+    @Test
+    public void testReadErrorIsTriedAgain() throws Exception {
+        create();
+        AtomicInteger calls = new AtomicInteger();
+        SceneSource floor = new SceneSource(NavMeshTest.floor());
+        state.addSource(new NavMeshSource() {
+            @Override
+            public BoundingBox getBounds() {
+                return floor.getBounds();
+            }
+
+            @Override
+            public void collect(BoundingBox region, NavGeometry geometry) throws java.io.IOException {
+                if (calls.incrementAndGet() <= 16) {
+                    throw new java.io.IOException("This is a test");
+                }
+                floor.collect(region, geometry);
+            }
+        });
+        state.finishUpdates();
+        assertTrue(state.getNavMesh().isEmpty());
+        for (int i = 0; i < 20; ++i) {
+            state.update(0.2f);
+        }
+        state.finishUpdates();
+        assertSameMesh(NavMeshTest.build(NavMeshTest.floor()), state.getNavMesh());
     }
 }

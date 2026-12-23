@@ -34,25 +34,35 @@ package com.jme3.navigation;
 import com.jme3.app.Application;
 import com.jme3.app.state.BaseAppState;
 import com.jme3.bounding.BoundingBox;
+import com.jme3.bounding.BoundingSphere;
 import com.jme3.bounding.BoundingVolume;
 import com.jme3.math.FastMath;
-import com.jme3.math.Quaternion;
+import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
+import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
+import com.jme3.scene.SceneGraphVisitorAdapter;
 import com.jme3.scene.Spatial;
+import com.jme3.scene.VertexBuffer;
 import java.io.IOException;
+import java.nio.Buffer;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.PriorityQueue;
+import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.recast4j.detour.MeshData;
@@ -88,6 +98,10 @@ public class NavigationState extends BaseAppState {
     private static final float OBSTACLE_INTERVAL = 0.1f;
     /** How long putting tiles into the navigation mesh may take in each frame. */
     private static final long NANOS_PER_FRAME = 1_000_000L;
+    /** Waiting for a second counts as much as being this much closer to a center. */
+    private static final float DISTANCE_PER_SECOND = 20f;
+    /** How often to build a tile again if it failed. */
+    private static final int MAX_RETRIES = 5;
 
     /**
      * A tile that exists or should exist.
@@ -95,11 +109,14 @@ public class NavigationState extends BaseAppState {
     private static final class Tile {
         final int x;
         final int z;
-        /** Whether something changed since the last time that building it began. */
-        boolean dirty = true;
         boolean building;
-        /** Whether it was in the navigation mesh once. */
+        /** Whether the navigation mesh has a version of it, maybe an old one. */
         boolean built;
+        int failures;
+        /** When building it began the last time, or when it was created. */
+        double buildTime;
+        /** When to try again after a failure. */
+        double retryTime;
         float priority;
 
         Tile(int x, int z) {
@@ -129,53 +146,102 @@ public class NavigationState extends BaseAppState {
     private static final class Obstacle {
         final Spatial spatial;
         final Map<Mesh, SceneSource.LocalMesh> meshes = new IdentityHashMap<>();
-        final Vector3f center = new Vector3f();
-        final Vector3f extent = new Vector3f();
-        final Quaternion rotation = new Quaternion();
+        List<Shape> shapes;
         SceneSource source;
         float age;
 
         Obstacle(Spatial spatial) {
             this.spatial = spatial;
-            remember();
+            shapes = getShapes();
             source = new SceneSource(spatial, meshes);
         }
 
-        void remember() {
-            readBounds(spatial, center, extent);
-            rotation.set(spatial.getWorldRotation());
+        List<Shape> getShapes() {
+            List<Shape> result = new ArrayList<>();
+            spatial.depthFirstTraversal(new SceneGraphVisitorAdapter() {
+                @Override
+                public void visit(Geometry geometry) {
+                    if (geometry.getMesh() != null) {
+                        result.add(new Shape(geometry));
+                    }
+                }
+            });
+            return result;
         }
 
-        boolean hasMoved(float tolerance) {
-            Vector3f newCenter = new Vector3f();
-            Vector3f newExtent = new Vector3f();
-            readBounds(spatial, newCenter, newExtent);
-            return newCenter.distance(center) > tolerance || newExtent.distance(extent) > tolerance
-                    || getAngle(rotation, spatial.getWorldRotation()) * extent.length() > tolerance;
-        }
-
-        /** The angle between two rotations. It is exact for small ones, unlike an arc cosine. */
-        private static float getAngle(Quaternion a, Quaternion b) {
-            float sign = a.dot(b) < 0f ? -1f : 1f;
-            float x = a.getX() - sign * b.getX();
-            float y = a.getY() - sign * b.getY();
-            float z = a.getZ() - sign * b.getZ();
-            float w = a.getW() - sign * b.getW();
-            return 4f * FastMath.asin(FastMath.sqrt(x * x + y * y + z * z + w * w) / 2f);
-        }
-
-        private static void readBounds(Spatial spatial, Vector3f center, Vector3f extent) {
-            BoundingVolume bounds = spatial.getWorldBound();
-            if (bounds == null) {
-                center.set(spatial.getWorldTranslation());
-                extent.set(0f, 0f, 0f);
-                return;
+        /**
+         * Reads the obstacle again if it has changed.
+         *
+         * @return true if it has changed
+         */
+        boolean update(float tolerance) {
+            List<Shape> newShapes = getShapes();
+            boolean sameMeshes = newShapes.size() == shapes.size();
+            boolean samePlace = true;
+            for (int i = 0; i < shapes.size() && sameMeshes; ++i) {
+                sameMeshes = newShapes.get(i).hasSameMesh(shapes.get(i));
+                samePlace &= newShapes.get(i).isClose(shapes.get(i), tolerance);
             }
-            BoundingBox box = new BoundingBox();
-            box.setCenter(bounds.getCenter());
-            box.mergeLocal(bounds);
-            center.set(box.getCenter());
-            box.getExtent(extent);
+            if (sameMeshes && samePlace) {
+                return false;
+            }
+            if (!sameMeshes) {
+                meshes.clear();
+            }
+            shapes = newShapes;
+            source = new SceneSource(spatial, meshes);
+            return true;
+        }
+    }
+
+    /**
+     * What is remembered of a geometry to find out whether it has changed.
+     */
+    private static final class Shape {
+        final Mesh mesh;
+        final Buffer positions;
+        final Integer area;
+        final Vector3f center = new Vector3f();
+        final Vector3f extent = new Vector3f();
+        /** Four corners of the bounds in world space, which no movement leaves in place. */
+        final Vector3f[] corners = new Vector3f[4];
+
+        Shape(Geometry geometry) {
+            mesh = geometry.getMesh();
+            VertexBuffer buffer = mesh.getBuffer(VertexBuffer.Type.Position);
+            positions = buffer == null ? null : buffer.getData();
+            area = NavArea.get(geometry);
+            BoundingVolume bounds = mesh.getBound();
+            if (bounds instanceof BoundingBox) {
+                center.set(bounds.getCenter());
+                ((BoundingBox) bounds).getExtent(extent);
+            } else if (bounds instanceof BoundingSphere) {
+                float radius = ((BoundingSphere) bounds).getRadius();
+                center.set(bounds.getCenter());
+                extent.set(radius, radius, radius);
+            }
+            Transform transform = geometry.getWorldTransform();
+            for (int i = 0; i < corners.length; ++i) {
+                corners[i] = transform.transformVector(new Vector3f(
+                        center.x + (i == 1 ? -extent.x : extent.x),
+                        center.y + (i == 2 ? -extent.y : extent.y),
+                        center.z + (i == 3 ? -extent.z : extent.z)), null);
+            }
+        }
+
+        boolean hasSameMesh(Shape other) {
+            return mesh == other.mesh && positions == other.positions
+                    && center.equals(other.center) && extent.equals(other.extent)
+                    && Objects.equals(area, other.area);
+        }
+
+        boolean isClose(Shape other, float tolerance) {
+            for (int i = 0; i < corners.length; ++i) {
+                if (corners[i].distance(other.corners[i]) > tolerance) {
+                    return false;
+                }
+            }
+            return true;
         }
     }
 
@@ -190,16 +256,28 @@ public class NavigationState extends BaseAppState {
     private final Map<Spatial, Obstacle> obstacles = new IdentityHashMap<>();
     private final Map<Long, Tile> tiles = new HashMap<>();
     private final ConcurrentLinkedQueue<BuiltTile> results = new ConcurrentLinkedQueue<>();
-    private int numDirty;
+    /** The tiles that changed since the last time that building them began. */
+    private final Set<Tile> dirtyTiles = new LinkedHashSet<>();
+    private final List<Tile> failedTiles = new ArrayList<>();
+    /** Tiles for which there was no space. */
+    private final List<Tile> missingTiles = new ArrayList<>();
+    /** Tiles that are out of range and still have to be removed. */
+    private final ArrayDeque<Tile> obsoleteTiles = new ArrayDeque<>();
+    /** Sources for which there may be no tiles yet. */
+    private final List<NavMeshSource> newSources = new ArrayList<>();
     private int numBuilding;
+    private double time;
 
     private float range = Float.POSITIVE_INFINITY;
     private final List<Spatial> centers = new ArrayList<>();
     private List<Vector3f> lastCenters = List.of();
     private boolean rangeChanged = true;
+    private boolean waitingForCenter;
     private boolean fullWarning;
 
     private Executor executor;
+    /** What is used until the next stop. */
+    private Executor currentExecutor;
     private ExecutorService ownExecutor;
     private int numThreads;
 
@@ -214,11 +292,13 @@ public class NavigationState extends BaseAppState {
 
     /**
      * Creates a state that continues with a navigation mesh that was built before, for example one
-     * that was loaded with the level. Only what changes from now on is built again.
+     * that was loaded with the level. Only what
+     * changes from now on, and tiles that it doesn't have, are built.
      *
      * @param navMesh the navigation mesh to change (not null, alias created)
      * @param builtFrom the scenes that it was built from (not null). They are treated like those
-     *     from {@link #addScene(Spatial)}.
+     *     from {@link #addScene(Spatial)}. If it was also built from volumes or sources, add those
+     *     again.
      */
     public NavigationState(NavMesh navMesh, Spatial... builtFrom) {
         this.navMesh = navMesh;
@@ -227,7 +307,6 @@ public class NavigationState extends BaseAppState {
         tileSize = settings.getTileSize();
         navMesh.forEachTilePosition((x, z) -> {
             Tile tile = new Tile(x, z);
-            tile.dirty = false;
             tile.built = true;
             tiles.put(key(x, z), tile);
         });
@@ -235,9 +314,6 @@ public class NavigationState extends BaseAppState {
             SceneSource source = new SceneSource(scene);
             scenes.put(scene, source);
             sources = with(sources, source);
-            if (source.getBounds() != null) {
-                createTiles(source.getBounds(), false); // those without a place to walk
-            }
         }
     }
 
@@ -279,8 +355,9 @@ public class NavigationState extends BaseAppState {
     }
 
     /**
-     * Adds something that may move, turn or change its size, such as a door or a crate. It counts
-     * until it is removed, also if it isn't attached to the scene. Characters can walk on it if it
+     * Adds something that may move, turn or change its size, such as a door or a crate, or a node
+     * with parts that do. It counts until it is removed, also if it isn't attached to the scene.
+     * If you change the vertices of a mesh in place, add the obstacle again. Characters can walk on it if it
      * is large and flat enough. Use {@link NavArea#set} to forbid that.
      *
      * <p>Don't add obstacles that are also below a scene that was added, or their old place would
@@ -416,7 +493,8 @@ public class NavigationState extends BaseAppState {
 
     /**
      * Adds something that the range is measured from, such as a player. What is close to a center
-     * is also built first. Without any, the camera of the application is used.
+     * is also built first. Without any, the camera of the application is used, as soon as the
+     * state is initialized. That happens in the first frame after it was attached.
      *
      * @param center the spatial (not null, alias created)
      */
@@ -478,31 +556,42 @@ public class NavigationState extends BaseAppState {
     }
 
     private void updateRange() {
-        boolean everything = Float.isInfinite(range);
-        List<Vector3f> positions = getCenters();
-        if (!rangeChanged && (everything || !haveCentersMoved(positions))) {
-            return;
-        }
-        rangeChanged = false;
-        lastCenters = positions;
-        if (everything) {
-            for (NavMeshSource source : sources) {
+        waitingForCenter = false;
+        if (Float.isInfinite(range)) {
+            if (rangeChanged) {
+                newSources.clear();
+                newSources.addAll(sources);
+            }
+            for (NavMeshSource source : newSources) {
                 if (source.getBounds() == null) {
                     throw new IllegalStateException(
                             "The world is endless. Use setRange to choose a part of it.");
                 }
-                createTiles(source.getBounds(), true);
+                createTiles(source.getBounds());
             }
+            newSources.clear();
+            rangeChanged = false;
             return;
         }
 
+        newSources.clear();
+        List<Vector3f> positions = getCenters();
+        if (positions.isEmpty()) {
+            waitingForCenter = true; // keeps what there is
+            return;
+        }
+        if (!rangeChanged && !haveCentersMoved(positions)) {
+            return;
+        }
+        rangeChanged = false;
+        lastCenters = positions;
         for (Iterator<Tile> it = tiles.values().iterator(); it.hasNext();) {
             Tile tile = it.next();
             if (getDistance(tile, positions, tileSize) > range + tileSize) {
                 it.remove();
-                numDirty -= tile.dirty ? 1 : 0;
+                dirtyTiles.remove(tile);
                 if (tile.built) {
-                    navMesh.setTile(tile.x, tile.z, null);
+                    obsoleteTiles.add(tile);
                 }
             }
         }
@@ -515,7 +604,7 @@ public class NavigationState extends BaseAppState {
             for (int z = minZ; z <= maxZ; ++z) {
                 for (int x = minX; x <= maxX; ++x) {
                     if (getDistance(x, z, List.of(position), tileSize) <= range) {
-                        createTile(x, z, true);
+                        createTile(x, z);
                     }
                 }
             }
@@ -529,7 +618,7 @@ public class NavigationState extends BaseAppState {
         }
     }
 
-    private void createTiles(BoundingBox bounds, boolean dirty) {
+    private void createTiles(BoundingBox bounds) {
         Vector3f min = bounds.getMin(null);
         Vector3f max = bounds.getMax(null);
         checkSize((Math.floor(max.x / tileSize) - Math.floor(min.x / tileSize) + 1.0)
@@ -537,28 +626,29 @@ public class NavigationState extends BaseAppState {
         for (int z = (int) Math.floor(min.z / tileSize); z <= Math.floor(max.z / tileSize); ++z) {
             for (int x = (int) Math.floor(min.x / tileSize); x <= Math.floor(max.x / tileSize);
                     ++x) {
-                createTile(x, z, dirty);
+                createTile(x, z);
             }
         }
     }
 
-    private void createTile(int x, int z, boolean dirty) {
+    private void createTile(int x, int z) {
         Long key = key(x, z);
         if (!tiles.containsKey(key)) {
             Tile tile = new Tile(x, z);
-            tile.dirty = dirty;
+            tile.buildTime = time;
             tiles.put(key, tile);
-            numDirty += dirty ? 1 : 0;
+            dirtyTiles.add(tile);
         }
     }
 
     private void changed(NavMeshSource source) {
-        BoundingBox bounds = source.getBounds();
-        if (Float.isInfinite(range)) {
+        if (sources.contains(source)) {
             // Creating tiles waits until the next update, because the range may be set until then
-            rangeChanged = true;
+            newSources.add(source);
+        } else {
+            newSources.remove(source);
         }
-        markDirty(bounds);
+        markDirty(source.getBounds());
     }
 
     /**
@@ -568,9 +658,7 @@ public class NavigationState extends BaseAppState {
      */
     private void markDirty(BoundingBox bounds) {
         if (bounds == null) {
-            for (Tile tile : tiles.values()) {
-                markDirty(tile);
-            }
+            dirtyTiles.addAll(tiles.values());
             return;
         }
         BoundingBox region = builder.getRegion(0, 0); // larger than the tile
@@ -582,22 +670,18 @@ public class NavigationState extends BaseAppState {
         if ((maxX - minX + 1.0) * (maxZ - minZ + 1.0) <= tiles.size()) {
             for (int z = (int) minZ; z <= maxZ; ++z) {
                 for (int x = (int) minX; x <= maxX; ++x) {
-                    markDirty(tiles.get(key(x, z)));
+                    Tile tile = tiles.get(key(x, z));
+                    if (tile != null) {
+                        dirtyTiles.add(tile);
+                    }
                 }
             }
         } else {
             for (Tile tile : tiles.values()) {
                 if (tile.x >= minX && tile.x <= maxX && tile.z >= minZ && tile.z <= maxZ) {
-                    markDirty(tile);
+                    dirtyTiles.add(tile);
                 }
             }
-        }
-    }
-
-    private void markDirty(Tile tile) {
-        if (tile != null && !tile.dirty) {
-            tile.dirty = true;
-            ++numDirty;
         }
     }
 
@@ -609,22 +693,24 @@ public class NavigationState extends BaseAppState {
 
     /**
      * Sets what builds the tiles. By default, the state has some threads of its own with low
-     * priority. It takes effect when the state is attached the next time.
+     * priority. Set it before the state is attached, or call {@link #stop()} to change it later.
      *
-     * @param executor the executor to use (alias created), or null for the default
+     * @param executor the executor to use (alias created), or null for the default. It must run
+     *     everything that it accepts.
      */
     public void setExecutor(Executor executor) {
         this.executor = executor;
     }
 
     /**
-     * Returns how many tiles still have to be built, for example for a loading screen.
+     * Returns how many tiles still have to be built, for example for a loading screen. A tile for
+     * which a source couldn't be read isn't counted. It is tried again some times later.
      *
-     * @return the number of tiles, or 0 if the navigation mesh is up to date
+     * @return the number of tiles, or 0 if there is nothing to wait for
      */
     public int getPendingTiles() {
         updateRange();
-        return numDirty + numBuilding;
+        return dirtyTiles.size() + numBuilding + (waitingForCenter ? 1 : 0);
     }
 
     /**
@@ -635,19 +721,28 @@ public class NavigationState extends BaseAppState {
      */
     @Override
     public void update(float tpf) {
+        time += tpf;
         watchObstacles(tpf, OBSTACLE_INTERVAL);
         updateRange();
+        retryFailedTiles();
         applyResults(NANOS_PER_FRAME);
-        startBuilding();
+        startBuilding(4);
     }
 
     /**
      * Waits until the navigation mesh is up to date.
+     *
+     * @throws IllegalStateException if there is a range, but neither a center nor a camera
      */
     public void finishUpdates() {
         watchObstacles(0f, 0f);
         updateRange();
-        startBuilding();
+        if (waitingForCenter) {
+            throw new IllegalStateException("The range needs a center. Use addCenter, or wait for "
+                    + "the first frame, so that the camera is known.");
+        }
+        applyResults(Long.MAX_VALUE);
+        startBuilding(64);
         while (numBuilding > 0) {
             synchronized (results) {
                 while (results.isEmpty()) {
@@ -660,57 +755,131 @@ public class NavigationState extends BaseAppState {
                 }
             }
             applyResults(Long.MAX_VALUE);
-            startBuilding();
+            startBuilding(64);
         }
     }
 
     private void watchObstacles(float tpf, float interval) {
         for (Obstacle obstacle : obstacles.values()) {
             obstacle.age += tpf;
-            if (obstacle.age >= interval && obstacle.hasMoved(settings.getCellSize() / 2f)) {
+            if (obstacle.age >= interval) {
                 obstacle.age = 0f;
                 NavMeshSource old = obstacle.source;
-                obstacle.remember();
-                obstacle.source = new SceneSource(obstacle.spatial, obstacle.meshes);
-                removeSource(old);
-                addSource(obstacle.source);
+                if (obstacle.update(settings.getCellSize() / 2f)) {
+                    removeSource(old);
+                    addSource(obstacle.source);
+                }
+            }
+        }
+    }
+
+    private boolean isKnown(Tile tile) {
+        return tiles.get(key(tile.x, tile.z)) == tile;
+    }
+
+    private void retryFailedTiles() {
+        for (Iterator<Tile> it = failedTiles.iterator(); it.hasNext();) {
+            Tile tile = it.next();
+            if (time >= tile.retryTime) {
+                it.remove();
+                if (isKnown(tile)) {
+                    dirtyTiles.add(tile);
+                }
             }
         }
     }
 
     private void applyResults(long nanos) {
         long start = System.nanoTime();
-        BuiltTile result;
-        while ((result = results.poll()) != null) {
+        boolean removed = false;
+        while (!obsoleteTiles.isEmpty() && System.nanoTime() - start <= nanos) {
+            Tile tile = obsoleteTiles.poll();
+            Tile successor = tiles.get(key(tile.x, tile.z));
+            if (successor == null) {
+                navMesh.setTile(tile.x, tile.z, null);
+                removed = true;
+            } else {
+                successor.built = true; // came back into range before it was removed
+            }
+        }
+
+        while (System.nanoTime() - start <= nanos) {
+            BuiltTile result = results.poll();
+            if (result == null) {
+                break;
+            }
             --numBuilding;
             Tile tile = result.tile;
             tile.building = false;
-            if (tiles.get(key(tile.x, tile.z)) != tile || result.failed) {
-                continue; // out of range meanwhile, or better the old one than none
+            if (!isKnown(tile)) {
+                continue; // out of range meanwhile
             }
-            if (navMesh.hasSpace(tile.x, tile.z)) {
+            if (result.failed) {
+                // Better the old one than none
+                if (++tile.failures <= MAX_RETRIES) {
+                    tile.retryTime = time + (1 << tile.failures);
+                    failedTiles.add(tile);
+                }
+                continue;
+            }
+            tile.failures = 0;
+            if (result.data == null) {
+                if (tile.built) {
+                    navMesh.setTile(tile.x, tile.z, null);
+                    tile.built = false;
+                    removed = true;
+                }
+                forgetIfUnused(tile);
+            } else if (navMesh.hasSpace(tile.x, tile.z)) {
                 navMesh.setTile(tile.x, tile.z, result.data);
                 tile.built = true;
-            } else if (!fullWarning) {
-                fullWarning = true;
-                logger.log(Level.WARNING, "The navigation mesh is full, so parts of it are missing."
-                        + " Raise NavMeshSettings.setMaxTiles, which is {0}, or use a shorter range.",
-                        settings.getMaxTiles());
+            } else {
+                missingTiles.add(tile);
+                if (!fullWarning) {
+                    fullWarning = true;
+                    logger.log(Level.WARNING, "The navigation mesh is full, so parts of it are "
+                            + "missing. Raise NavMeshSettings.setMaxTiles, which is {0}, or use a "
+                            + "shorter range.", settings.getMaxTiles());
+                }
             }
-            if (System.nanoTime() - start > nanos) {
-                break;
+        }
+        if (removed && !missingTiles.isEmpty()) {
+            for (Tile tile : missingTiles) {
+                if (isKnown(tile)) {
+                    dirtyTiles.add(tile);
+                }
             }
+            missingTiles.clear();
         }
     }
 
-    private void startBuilding() {
-        if (numDirty == 0) {
+    /**
+     * Without a range, obstacles that travel far would leave more and more empty tiles behind.
+     */
+    private void forgetIfUnused(Tile tile) {
+        if (Float.isInfinite(range) && !dirtyTiles.contains(tile)) {
+            BoundingBox region = builder.getRegion(tile.x, tile.z);
+            for (NavMeshSource source : sources) {
+                BoundingBox bounds = source.getBounds();
+                if (bounds == null || SceneSource.overlaps(region, bounds)) {
+                    return;
+                }
+            }
+            tiles.remove(key(tile.x, tile.z));
+        }
+    }
+
+    /**
+     * @param tilesPerThread how many tiles may wait for each thread
+     */
+    private void startBuilding(int tilesPerThread) {
+        if (dirtyTiles.isEmpty()) {
             return;
         }
-        if (numThreads == 0) {
+        if (currentExecutor == null) {
             start();
         }
-        int free = numThreads * 4 - numBuilding;
+        int free = numThreads * tilesPerThread - numBuilding;
         if (free <= 0) {
             return;
         }
@@ -718,13 +887,15 @@ public class NavigationState extends BaseAppState {
         PriorityQueue<Tile> next = new PriorityQueue<>(
                 Comparator.comparingDouble((Tile tile) -> -tile.priority));
         List<Vector3f> positions = getCenters();
-        for (Tile tile : tiles.values()) {
-            if (tile.dirty && !tile.building) {
+        for (Tile tile : dirtyTiles) {
+            if (!tile.building) {
                 tile.priority = positions.isEmpty() ? 0f : getDistance(tile, positions, tileSize);
                 if (tile.built) {
                     // A wrong tile is worse than none
                     tile.priority *= 0.25f;
                 }
+                // Obstacles that always move close to a center must not hold up everything else
+                tile.priority -= (float) (time - tile.buildTime) * DISTANCE_PER_SECOND;
                 next.add(tile);
                 if (next.size() > free) {
                     next.poll();
@@ -739,10 +910,6 @@ public class NavigationState extends BaseAppState {
     }
 
     private void build(Tile tile) {
-        tile.dirty = false;
-        tile.building = true;
-        --numDirty;
-        ++numBuilding;
         List<NavMeshSource> currentSources = sources;
         List<NavVolume> currentVolumes = volumes;
         Runnable task = () -> {
@@ -760,13 +927,25 @@ public class NavigationState extends BaseAppState {
                 }
             }
         };
-        Executor target = executor != null ? executor : ownExecutor;
-        target.execute(task);
+        // Before the task starts, because some executors run it at once
+        dirtyTiles.remove(tile);
+        tile.building = true;
+        tile.buildTime = time;
+        ++numBuilding;
+        try {
+            currentExecutor.execute(task);
+        } catch (RejectedExecutionException exception) {
+            tile.building = false;
+            --numBuilding;
+            dirtyTiles.add(tile);
+            throw exception;
+        }
     }
 
     private void start() {
         // One processor is left to the application
         numThreads = Math.max(1, Math.min(8, Runtime.getRuntime().availableProcessors() - 1));
+        currentExecutor = executor;
         if (executor == null) {
             ownExecutor = Executors.newFixedThreadPool(numThreads, runnable -> {
                 Thread thread = new Thread(runnable, "Navigation mesh");
@@ -774,6 +953,7 @@ public class NavigationState extends BaseAppState {
                 thread.setPriority(Thread.MIN_PRIORITY);
                 return thread;
             });
+            currentExecutor = ownExecutor;
         }
     }
 
@@ -782,7 +962,7 @@ public class NavigationState extends BaseAppState {
      * detached. They start again when they are needed.
      */
     public void stop() {
-        numThreads = 0;
+        currentExecutor = null;
         if (ownExecutor != null) {
             ownExecutor.shutdown(); // finishes the tiles that it already has
             ownExecutor = null;
