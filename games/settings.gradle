@@ -1,0 +1,22 @@
+/*
+ * Sample games. This is a separate Gradle build, so that the games can be built and
+ * released without touching the engine's own build.
+ *
+ * By default the games compile against the engine sources in the parent directory.
+ * To build against published engine jars instead: ../gradlew -PjmeVersion=3.10.0-stable build
+ */
+plugins {
+    id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
+}
+
+rootProject.name = 'jme-games'
+
+if (!settings.providers.gradleProperty('jmeVersion').present) {
+    includeBuild '..'
+}
+
+// Every directory with a build.gradle is a project.
+rootDir.listFiles()
+        .findAll { new File(it, 'build.gradle').isFile() }
+        .sort { it.name }
+        .each { include it.name }
