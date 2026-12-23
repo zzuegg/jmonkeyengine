@@ -42,11 +42,18 @@ import com.jme3.export.JmeImporter;
 import com.jme3.export.binary.BinaryExporter;
 import com.jme3.light.AreaLight;
 import com.jme3.light.DirectionalLight;
+import com.jme3.light.Light;
 import com.jme3.light.SpotLight;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Ray;
 import com.jme3.math.Vector3f;
+import com.jme3.post.technique.ColorGrading;
+import com.jme3.renderer.framegraph.FrameGraph;
+import com.jme3.renderer.framegraph.RenderSlots;
+import com.jme3.renderer.framegraph.technique.CascadedSunShadows;
+import com.jme3.renderer.framegraph.technique.DeferredLighting;
+import com.jme3.renderer.framegraph.technique.LampShadows;
 import com.jme3.scene.AssetLinkNode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
@@ -79,6 +86,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -238,6 +246,43 @@ public class SceneFilesTest {
         assertNotSame(one.getMesh(), other.getMesh());
         assertNotSame(one.getMaterial(), other.getMaterial());
         assertNull(SceneComparison.compare(one, other));
+    }
+
+    @Test
+    void lightingIsSavedWithTheScene() throws Exception {
+        Node scene = new Node("Scene");
+        DirectionalLight sun = new DirectionalLight(new Vector3f(1, -1, 0).normalizeLocal());
+        scene.addLight(sun);
+        FrameGraph graph = new FrameGraph(assetManager);
+        graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
+        graph.setTechnique(RenderSlots.SHADOWS, new CascadedSunShadows(sun));
+        graph.addTechnique(RenderSlots.SHADOWS, new LampShadows());
+        ColorGrading grading = new ColorGrading();
+        grading.setSaturation(0.2f);
+        graph.setTechnique(RenderSlots.COLOR_GRADING, grading);
+        scene.setUserData(SceneDocument.LIGHTING, graph);
+        files.save(scene, folder.resolve("Lit.j3o"), List.of());
+
+        // This is how the readme tells games to use it.
+        Spatial loaded = assetManager.loadModel("Lit.j3o");
+        FrameGraph own = loaded.getUserData("FrameGraph");
+        CascadedSunShadows shadows = own.getTechnique(CascadedSunShadows.class);
+        for (Light light : loaded.getLocalLightList()) {
+            if (light instanceof DirectionalLight
+                    && ((DirectionalLight) light).getDirection().equals(shadows.getLight().getDirection())) {
+                shadows.setLight((DirectionalLight) light);
+            }
+        }
+        assertSame(loaded.getLocalLightList().get(0), shadows.getLight());
+        assertTrue(own.getTechnique(RenderSlots.LIGHTING) instanceof DeferredLighting);
+        assertNotNull(own.getTechnique(LampShadows.class));
+        assertEquals(0.2f, own.getTechnique(ColorGrading.class).getSaturation());
+
+        // A lost value is found.
+        Spatial other = files.duplicate(scene);
+        assertNull(SceneComparison.compare(scene, other));
+        SceneDocument.lightingOf(other).getTechnique(ColorGrading.class).setSaturation(1);
+        assertNotNull(SceneComparison.compare(scene, other));
     }
 
     @Test
