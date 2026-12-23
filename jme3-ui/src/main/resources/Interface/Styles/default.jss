@@ -464,6 +464,10 @@ pie-chart { flex-direction: row; align-items: center; gap: 20px;
     & pie-legend { gap: 6px; min-width: 120px; }
 }
 
+heat-map { min-height: 60px; selection-color: #5aa2ff; grid-color: #1d2735; }
+flame-graph { min-height: 60px; font-size: 13px; }
+profile { padding: 10px; gap: 10px; }
+profile-tools { flex-direction: row; align-items: center; gap: 14px; }
 performance { gap: 12px;
     & chart { height: 150px; }
 }

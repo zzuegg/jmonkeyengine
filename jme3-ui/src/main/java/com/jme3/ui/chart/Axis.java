@@ -47,6 +47,7 @@ public final class Axis {
     private float step = 1;
     private String unit = "";
     private boolean shown = true;
+    private boolean logarithmic;
     private DoubleFunction<String> format;
     private int version;
 
@@ -105,6 +106,86 @@ public final class Axis {
         return this;
     }
 
+    /**
+     * Gives each power of ten the same room, for values of very different size.
+     * Values that are not above zero are left out then.
+     *
+     * @param logarithmic true for a logarithmic axis
+     * @return this axis
+     */
+    public Axis setLogarithmic(boolean logarithmic) {
+        this.logarithmic = logarithmic;
+        version++;
+        return this;
+    }
+
+    /**
+     * Tells whether the axis is logarithmic.
+     *
+     * @return true if each power of ten has the same room
+     */
+    public boolean isLogarithmic() {
+        return logarithmic;
+    }
+
+    /** Converts a value to a number that is even along the axis. */
+    float scale(float value) {
+        return !logarithmic ? value : value > 0 ? (float) Math.log10(value) : Float.NEGATIVE_INFINITY;
+    }
+
+    float unscale(float scaled) {
+        return logarithmic ? (float) Math.pow(10, scaled) : scaled;
+    }
+
+    /** Returns where a value is, from 0 to 1 for those that are shown. */
+    float toPart(float value) {
+        float low = scale(min);
+        float part = (scale(value) - low) / (scale(max) - low);
+        // Bars start here if there is no zero.
+        return Float.isInfinite(part) ? -0.01f : part;
+    }
+
+    float fromPart(float part) {
+        float low = scale(min);
+        return unscale(low + part * (scale(max) - low));
+    }
+
+    /** Tells whether the axis can show a value at all. */
+    boolean accepts(float value) {
+        return Float.isFinite(value) && (!logarithmic || value > 0);
+    }
+
+    /** Returns the values that get a line and a text. */
+    float[] ticks() {
+        if (logarithmic) {
+            return logTicks();
+        }
+        int first = (int) Math.ceil(min / step - 1e-3f);
+        int last = (int) Math.floor(max / step + 1e-3f);
+        float[] result = new float[Math.max(0, Math.min(200, last - first + 1))];
+        for (int i = 0; i < result.length; i++) {
+            result[i] = (first + i) * step;
+        }
+        return result;
+    }
+
+    private float[] logTicks() {
+        // The step counts powers of ten here. With little to show, there are lines between them too.
+        int every = Math.max(1, Math.round(step));
+        float[] parts = scale(max) - scale(min) < 2.5f ? new float[]{1, 2, 5} : new float[]{1};
+        float[] result = new float[200];
+        int count = 0;
+        for (int e = (int) Math.floor(scale(min)); e <= scale(max) + 1e-3f && count < result.length - 3; e++) {
+            for (float part : parts) {
+                float v = (float) (part * Math.pow(10, e));
+                if (Math.floorMod(e, every) == 0 && v >= min * 0.999f && v <= max * 1.001f) {
+                    result[count++] = v;
+                }
+            }
+        }
+        return java.util.Arrays.copyOf(result, count);
+    }
+
     float getFixedMin() {
         return fixedMin;
     }
@@ -139,11 +220,6 @@ public final class Axis {
         return max;
     }
 
-    /** Returns the distance between two lines of the grid. */
-    float getStep() {
-        return step;
-    }
-
     /** Finds the range for data, with whole steps at the ends if there is room for them. */
     void fit(float dataMin, float dataMax, int steps, boolean round) {
         float low = Float.isNaN(fixedMin) ? dataMin : fixedMin;
@@ -151,6 +227,10 @@ public final class Axis {
         if (!(low <= high)) {
             low = 0;
             high = 1;
+        }
+        if (logarithmic) {
+            fitPowers(low, high, steps, round);
+            return;
         }
         if (high - low <= Math.abs(high) * 1e-6f) {
             float extra = high == 0 ? 1 : Math.abs(high) * 0.5f;
@@ -160,6 +240,16 @@ public final class Axis {
         step = niceStep((high - low) / Math.max(1, steps));
         min = round && Float.isNaN(fixedMin) ? (float) Math.floor(low / step + 1e-4f) * step : low;
         max = round && Float.isNaN(fixedMax) ? (float) Math.ceil(high / step - 1e-4f) * step : high;
+    }
+
+    private void fitPowers(float low, float high, int steps, boolean round) {
+        min = low > 0 ? low : high > 0 ? high * 1e-3f : 1;
+        max = high > min ? high : min * 10;
+        if (round) {
+            min = Float.isNaN(fixedMin) ? (float) Math.pow(10, Math.floor(Math.log10(min) + 1e-4)) : min;
+            max = Float.isNaN(fixedMax) ? (float) Math.pow(10, Math.ceil(Math.log10(max) - 1e-4)) : max;
+        }
+        step = (float) Math.ceil((Math.log10(max) - Math.log10(min)) / Math.max(1, steps));
     }
 
     /** Rounds up to 1, 2 or 5 times a power of ten. */
@@ -174,12 +264,26 @@ public final class Axis {
 
     /** Returns the text of a line of the grid. */
     String tickText(float value) {
-        return format != null ? format.apply(value) : number(value, step) + unit;
+        return format != null ? format.apply(value) : logarithmic ? single(value, 1) + unit
+                : number(value, step) + unit;
     }
 
     /** Returns the text of a value of the data, which is more exact than those of the grid. */
     String valueText(float value) {
-        return format != null ? format.apply(value) : number(value, step * 0.1f) + unit;
+        return format != null ? format.apply(value) : logarithmic ? single(value, 3) + unit
+                : number(value, step * 0.1f) + unit;
+    }
+
+    /** Writes a number without looking at the others of the axis, which can have any size. */
+    static String single(float value, int digits) {
+        float size = Math.abs(value);
+        float divisor = size >= 1e9f ? 1e9f : size >= 1e6f ? 1e6f : size >= 1e4f ? 1e3f : 1;
+        String suffix = size >= 1e9f ? "B" : size >= 1e6f ? "M" : size >= 1e4f ? "K" : "";
+        if (size == 0 || !Float.isFinite(value)) {
+            return size == 0 ? "0" : "" + value;
+        }
+        int decimals = Math.max(0, Math.min(6, digits - 1 - (int) Math.floor(Math.log10(size / divisor) + 1e-5)));
+        return String.format(Locale.ROOT, "%,." + decimals + "f", value / divisor) + suffix;
     }
 
     private String number(float value, float exactness) {

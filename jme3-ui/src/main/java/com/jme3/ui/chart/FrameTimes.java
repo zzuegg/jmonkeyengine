@@ -41,6 +41,7 @@ import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
@@ -63,6 +64,13 @@ final class FrameTimes implements AppProfiler {
     private final long[] nanos = new long[4];
     private int part = REST;
     private long last;
+    private final List<Consumer<FlameGraph.Span>> spanListeners = new CopyOnWriteArrayList<>();
+    /** The frame that is measured, and the innermost spans that are open. */
+    private FlameGraph.Span root;
+    private FlameGraph.Span step;
+    private FlameGraph.Span view;
+    private FlameGraph.Span detail;
+    private long frameStart;
 
     private FrameTimes(Application app) {
         this.app = app;
@@ -82,6 +90,19 @@ final class FrameTimes implements AppProfiler {
      * @return what to give to {@link #stop}
      */
     static FrameTimes start(Application app, Consumer<long[]> listener) {
+        FrameTimes times = of(app);
+        times.listeners.add(listener);
+        return times;
+    }
+
+    /** Like start(), but the listener gets each step of a frame. */
+    static FrameTimes startSpans(Application app, Consumer<FlameGraph.Span> listener) {
+        FrameTimes times = of(app);
+        times.spanListeners.add(listener);
+        return times;
+    }
+
+    private static FrameTimes of(Application app) {
         FrameTimes times;
         if (app.getAppProfiler() instanceof FrameTimes) {
             times = (FrameTimes) app.getAppProfiler();
@@ -92,7 +113,6 @@ final class FrameTimes implements AppProfiler {
         if (times.statistics() != null) {
             times.statistics().setEnabled(true);
         }
-        times.listeners.add(listener);
         return times;
     }
 
@@ -101,9 +121,10 @@ final class FrameTimes implements AppProfiler {
      *
      * @param listener the listener
      */
-    void stop(Consumer<long[]> listener) {
+    void stop(Consumer<?> listener) {
         listeners.remove(listener);
-        if (!listeners.isEmpty()) {
+        spanListeners.remove(listener);
+        if (!listeners.isEmpty() || !spanListeners.isEmpty()) {
             return;
         }
         // Another profiler that was set since then stays, and can still call this one.
@@ -119,6 +140,9 @@ final class FrameTimes implements AppProfiler {
     public void appStep(AppStep step) {
         if (before != null) {
             before.appStep(step);
+        }
+        if (!spanListeners.isEmpty()) {
+            recordStep(step);
         }
         if (listeners.isEmpty()) {
             return;
@@ -158,6 +182,61 @@ final class FrameTimes implements AppProfiler {
         }
     }
 
+    private float now() {
+        return (System.nanoTime() - frameStart) / 1e6f;
+    }
+
+    private static void close(FlameGraph.Span span, float now) {
+        if (span != null) {
+            span.setDuration(now - span.getStart());
+        }
+    }
+
+    private void recordStep(AppStep next) {
+        float now = root == null ? 0 : now();
+        close(detail, now);
+        close(view, now);
+        close(step, now);
+        detail = null;
+        view = null;
+        step = null;
+        if (next == AppStep.BeginFrame) {
+            if (root != null) {
+                close(root, now);
+                for (Consumer<FlameGraph.Span> listener : spanListeners) {
+                    listener.accept(root);
+                }
+            }
+            frameStart = System.nanoTime();
+            root = new FlameGraph.Span("Frame", 0, 0);
+        } else if (root != null) {
+            step = new FlameGraph.Span(next == AppStep.EndFrame ? "Show and wait" : words(next.name()), now, 0);
+            root.add(step);
+        }
+    }
+
+    private void recordView(VpStep next, ViewPort vp, Bucket bucket) {
+        float now = now();
+        close(detail, now);
+        detail = null;
+        if (next == VpStep.BeginRender) {
+            close(view, now);
+            view = new FlameGraph.Span(vp == null ? "View" : vp.getName(), now, 0);
+            step.add(view);
+        } else if (next == VpStep.EndRender) {
+            close(view, now);
+            view = null;
+        } else if (view != null) {
+            detail = new FlameGraph.Span(next == VpStep.RenderBucket ? bucket + " bucket" : words(next.name()), now, 0);
+            view.add(detail);
+        }
+    }
+
+    /** Turns "RenderFrame" into "Render frame". */
+    private static String words(String name) {
+        return name.charAt(0) + name.substring(1).replaceAll("([A-Z])", " $1").toLowerCase(Locale.ROOT);
+    }
+
     @Override
     public void appSubStep(String... additionalInfo) {
         if (before != null) {
@@ -169,6 +248,9 @@ final class FrameTimes implements AppProfiler {
     public void vpStep(VpStep step, ViewPort vp, Bucket bucket) {
         if (before != null) {
             before.vpStep(step, vp, bucket);
+        }
+        if (root != null && this.step != null) {
+            recordView(step, vp, bucket);
         }
     }
 

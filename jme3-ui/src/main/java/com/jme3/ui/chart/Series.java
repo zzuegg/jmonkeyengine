@@ -64,6 +64,48 @@ public final class Series {
     private ColorRGBA color;
     private boolean shown = true;
     private int version;
+    private boolean histogram;
+
+    /**
+     * Counts how many values lie in each of some equal ranges, and makes a
+     * series of bars that touch each other.
+     *
+     * @param name the name in the legend
+     * @param values the values; those that are not finite are left out
+     * @param bars the number of ranges
+     * @return a new series, where x is the middle of a range and y the number
+     */
+    public static Series histogram(String name, float[] values, int bars) {
+        float min = Float.POSITIVE_INFINITY;
+        float max = Float.NEGATIVE_INFINITY;
+        for (float value : values) {
+            if (Float.isFinite(value)) {
+                min = Math.min(min, value);
+                max = Math.max(max, value);
+            }
+        }
+        Series series = new Series(name, Kind.BAR);
+        series.histogram = true;
+        if (!(min <= max)) {
+            return series;
+        }
+        float width = max > min ? (max - min) / bars : 1;
+        float[] x = new float[bars];
+        float[] y = new float[bars];
+        for (int i = 0; i < bars; i++) {
+            x[i] = min + width * (i + 0.5f);
+        }
+        for (float value : values) {
+            if (Float.isFinite(value)) {
+                y[Math.min(bars - 1, (int) ((value - min) / width))]++;
+            }
+        }
+        return series.setPoints(x, y);
+    }
+
+    boolean isHistogram() {
+        return histogram;
+    }
 
     /**
      * Creates a series without points that can grow.
