@@ -474,9 +474,8 @@ public final class HostedGame implements AutoCloseable {
             result.add(open);
         }
         result.addAll(publicAddress.get());
-        InetSocketAddress local = neighbor ? publicAddress.getLocal() : null;
-        if (local != null) {
-            result.add(local);
+        if (neighbor) {
+            result.addAll(publicAddress.getLocal());
         }
         return result;
     }

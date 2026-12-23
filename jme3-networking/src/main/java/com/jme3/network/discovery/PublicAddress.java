@@ -69,6 +69,7 @@ final class PublicAddress implements UdpSideChannel.Receiver {
     private static final int XOR_MAPPED = 0x0020;
     private static final int HEADER = 20;
     private static final int MAX_CHOSEN = 5;
+    private static final int MAX_LOCAL = 4;
     /** The router may use one port for the host, and tell each STUN server another one. */
     private static final int MAX_PORTS = 3;
 
@@ -203,10 +204,10 @@ final class PublicAddress implements UdpSideChannel.Receiver {
     }
 
     /**
-     * Returns the address in the local network that leads to the internet, or
-     * null. Others, for example of a VPN, are nobody's business.
+     * Returns the address in the local network that leads to the internet.
+     * Others, for example of a VPN, are only returned if none does.
      */
-    InetSocketAddress getLocal() {
+    List<InetSocketAddress> getLocal() {
         List<InetSocketAddress> targets = new ArrayList<>(servers);
         // One that belongs to nobody. Nothing is sent, so that doesn't matter.
         targets.add(new InetSocketAddress("192.0.2.1", 9));
@@ -216,19 +217,20 @@ final class PublicAddress implements UdpSideChannel.Receiver {
                 socket.connect(server);
                 InetAddress address = socket.getLocalAddress();
                 if (address instanceof Inet4Address && isInside(address)) {
-                    return new InetSocketAddress(address, channel.getPort());
+                    return Collections.singletonList(new InetSocketAddress(address, channel.getPort()));
                 }
             } catch (SocketException | UncheckedIOException e) {
                 logger.log(Level.FINE, "No way to {0}: {1}", new Object[]{server, e});
             }
         }
-        // a network without a way out
+        // In a network without a way out, nobody can tell which one is right
+        List<InetSocketAddress> result = new ArrayList<>();
         for (InetAddress address : localAddresses()) {
-            if (isInside(address)) {
-                return new InetSocketAddress(address, channel.getPort());
+            if (isInside(address) && result.size() < MAX_LOCAL) {
+                result.add(new InetSocketAddress(address, channel.getPort()));
             }
         }
-        return null;
+        return result;
     }
 
     /** Returns all IPv4 addresses of this computer, except for the loopback. */

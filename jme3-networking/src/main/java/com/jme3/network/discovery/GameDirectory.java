@@ -622,8 +622,10 @@ public final class GameDirectory implements AutoCloseable {
     private static GameListing collect(GameListing first, BlockingQueue<GameListing> results)
             throws InterruptedException {
         Set<InetSocketAddress> addresses = new LinkedHashSet<>(first.addresses);
-        for (GameListing next = first; next != null; next = results.poll(150, TimeUnit.MILLISECONDS)) {
-            if (next.getId().equals(first.getId()) && addresses.size() < MAX_LOCAL_ADDRESSES) {
+        long end = System.nanoTime() + 150_000_000;
+        while (addresses.size() < MAX_LOCAL_ADDRESSES && System.nanoTime() - end < 0) {
+            GameListing next = results.poll(Math.max(0, end - System.nanoTime()), TimeUnit.NANOSECONDS);
+            if (next != null && next.getId().equals(first.getId())) {
                 addresses.addAll(next.addresses);
             }
         }
