@@ -4,7 +4,8 @@
 // Texture lookups that hide how often a texture repeats, if HIDE_TILING is defined. The ground is
 // covered with triangles, and each of their corners shows the texture with an offset of its own.
 // The three are blended, mostly near the edges, so that contrast is kept. Normal maps
-// need no special treatment, because the texture is never rotated.
+// need no special treatment, because the texture is never rotated. The pattern repeats only after
+// 128 textures, so texture coordinates must continue where one mesh meets the next.
 //
 // Based on "Practical Real-Time Hex-Tiling" by Morten S. Mikkelsen, JCGT 2022.
 

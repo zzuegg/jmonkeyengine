@@ -119,6 +119,11 @@ void main(){
         //blends this layer
         PBRTerrainUtils_blendPBRTerrainLayer(surface, terrainTextureLayer_$i);
     #endfor                     
+
+    #if defined(HIDE_TILING) && __VERSION__ >= 130
+        // What follows doesn't belong to a layer.
+        HideTiling_visibility = 1.0;
+    #endif
     
     #ifdef DISCARD_ALPHA
         if(surface.alpha < m_AlphaDiscardThreshold){
