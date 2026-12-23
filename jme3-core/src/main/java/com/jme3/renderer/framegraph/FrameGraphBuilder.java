@@ -125,6 +125,9 @@ public final class FrameGraphBuilder {
      */
     public <T> void publish(FrameKey<T> key, T value) {
         published.put(key, key.getType().cast(Objects.requireNonNull(value, "value")));
+        if (key.equals(FrameKeys.SCENE_DEPTH)) {
+            ((FrameTexture) value).sceneDepth = true;
+        }
     }
 
     /**
@@ -297,7 +300,7 @@ public final class FrameGraphBuilder {
      * @return the format (not null)
      */
     public Format getDepthFormat() {
-        return graph.getDepthFormat();
+        return graph.getUsedDepthFormat();
     }
 
     /**

@@ -201,7 +201,6 @@ public final class MotionVectors {
         Vector4f offset = previousProjection.mult(previousRotation).mult(
                 new Vector4f(location.x - previousLocation.x, location.y - previousLocation.y,
                         location.z - previousLocation.z, 0f));
-        cameraMotion.setMatrix4("ClipToView", context.getCamera().getProjectionMatrix().invert());
         cameraMotion.setMatrix4("ViewToClip", projection);
         cameraMotion.setMatrix4("ViewToPreviousClip", viewToPreviousClip);
         cameraMotion.setVector4("PreviousClipOffset", offset);

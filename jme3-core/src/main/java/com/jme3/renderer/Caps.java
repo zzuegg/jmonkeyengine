@@ -575,7 +575,14 @@ public enum Caps {
      * Supports {@link Format#ASTC_4x4} and the other low dynamic range ASTC
      * compressed formats.
      */
-    TextureCompressionASTC
+    TextureCompressionASTC,
+
+    /**
+     * Supports a depth buffer that is 1 at the near plane and 0 at the far plane.
+     *
+     * @see Renderer#setReversedDepth(boolean)
+     */
+    ReversedDepth
     ;
 
     /**

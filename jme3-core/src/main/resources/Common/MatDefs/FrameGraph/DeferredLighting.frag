@@ -1,4 +1,5 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
+#import "Common/ShaderLib/Depth.glsllib"
 #import "Common/ShaderLib/GBuffer.glsllib"
 
 #ifndef NB_PROBES
@@ -31,7 +32,7 @@ uniform int m_GlobalLightCount;
 uniform vec3 m_ClusterCount;
 uniform vec2 m_ClusterDepth;
 
-uniform mat4 m_ClipToView;
+uniform mat4 g_ProjectionMatrix;
 uniform mat3 m_ViewToWorld;
 uniform vec3 g_CameraPosition;
 
@@ -60,7 +61,7 @@ void addLight(int index, inout PBRSurface surface) {
 void main() {
     float depth = texture2D(m_Depth, texCoord).r;
     vec4 material = texture2D(m_GBufferMaterial, texCoord);
-    if (depth == 1.0 || material.w == 0.0) {
+    if (Depth_isBackground(depth) || material.w == 0.0) {
         // Nothing was drawn here.
         discard;
     }
@@ -68,9 +69,8 @@ void main() {
             texture2D(m_Normals, texCoord).rg, material, texture2D(m_GBufferEmissive, texCoord).rgb);
 
     // Relative to the camera, to stay precise far from the origin of the world.
-    vec4 view = m_ClipToView * vec4(vec3(texCoord, depth) * 2.0 - 1.0, 1.0);
-    view.xyz /= view.w;
-    vec3 fromCamera = m_ViewToWorld * view.xyz;
+    vec3 view = Depth_toViewPosition(depth, texCoord, g_ProjectionMatrix);
+    vec3 fromCamera = m_ViewToWorld * view;
 
     wPosition = g_CameraPosition + fromCamera;
     wNormal = data.normal;

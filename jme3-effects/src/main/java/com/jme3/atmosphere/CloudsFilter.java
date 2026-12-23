@@ -172,7 +172,6 @@ public class CloudsFilter extends Filter {
         aerialPerspective.update(renderManager, camera);
         aerialPerspective.applyTo(material);
         aerialPerspective.applyRaysTo(material);
-        ViewRays.applyDepthTo(material, camera);
     }
 
     @Override

@@ -145,6 +145,31 @@ public interface Renderer {
     public void setDepthRange(float start, float end);
 
     /**
+     * Makes everything that follows work with a depth buffer that is 1 at the near
+     * plane and 0 at the far plane. Together with a floating point depth buffer this
+     * is far more precise in the distance.
+     * <p>
+     * While this is on, shaders must write clip coordinates with a z of w at the near
+     * plane and 0 at the far plane. Everything else is converted: depth functions,
+     * polygon offsets, the depth range and the value that clears the depth buffer are
+     * still given as for an ordinary depth buffer. The stored depth is 1 minus the
+     * ordinary one.
+     * <p>
+     * Applications use {@link com.jme3.renderer.framegraph.FrameGraph#setReversedDepth(boolean)},
+     * or {@link RenderManager#setReversedDepth(boolean)}, which also takes care of the
+     * matrices.
+     *
+     * @param reversed true for a reversed depth buffer (default is false)
+     * @throws UnsupportedOperationException if this is turned on without
+     *     {@link Caps#ReversedDepth}
+     */
+    public default void setReversedDepth(boolean reversed) {
+        if (reversed) {
+            throw new UnsupportedOperationException("This renderer does not support a reversed depth buffer");
+        }
+    }
+
+    /**
      * Called when a new frame has been rendered.
      *
      * Currently, this will simply delete any OpenGL objects from the GPU

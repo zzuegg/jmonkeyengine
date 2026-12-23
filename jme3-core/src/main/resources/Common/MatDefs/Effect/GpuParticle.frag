@@ -31,8 +31,8 @@ uniform sampler2DMS m_DepthTexture;
 #else
 uniform sampler2D m_DepthTexture;
 #endif
-uniform mat4 g_ProjectionMatrix;
 uniform float m_Softness;
+#import "Common/ShaderLib/Depth.glsllib"
 #endif
 
 #ifdef LIT
@@ -81,7 +81,7 @@ void main() {
     color *= vColor;
 
 #ifdef SOFT
-    float sceneZ = particleDepthToViewZ(texelFetch(m_DepthTexture, ivec2(gl_FragCoord.xy), 0).r, g_ProjectionMatrix);
+    float sceneZ = -Depth_toDistance(texelFetch(m_DepthTexture, ivec2(gl_FragCoord.xy), 0).r);
     color.a *= smoothstep(0.0, 1.0, (vViewZ - sceneZ) / max(m_Softness, 1e-5));
 #endif
     if (color.a <= 0.0) {

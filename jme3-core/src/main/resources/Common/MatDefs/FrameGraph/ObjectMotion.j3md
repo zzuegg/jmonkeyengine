@@ -26,6 +26,7 @@ MaterialDef Object Motion {
             WorldViewProjectionMatrix
             ViewProjectionMatrix
             ViewMatrix
+            DepthToDistance
         }
 
         Defines {

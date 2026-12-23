@@ -5,6 +5,8 @@
 // rendered so far. Light follows the conventions of the engine's other
 // materials: a white surface facing a light has the color of that light.
 
+#import "Common/ShaderLib/Depth.glsllib"
+
 uniform COLORTEXTURE m_Texture;
 uniform DEPTHTEXTURE m_DepthTexture;
 uniform sampler2D m_Surface;
@@ -58,20 +60,16 @@ vec3 rayThrough(vec2 uv) {
     return m_RayCorner + uv.x * m_RayAcross + uv.y * m_RayUp;
 }
 
-float linearDepth(float depth, vec2 nearFar) {
-    return nearFar.x * nearFar.y / (nearFar.y - depth * (nearFar.y - nearFar.x));
-}
-
 // Distance from the eye to the opaque scene
 float sceneDistance(vec2 uv) {
     // Between two pixels, a blend of their depths would be the depth of nothing.
     vec2 size = vec2(textureSize(m_Surface, 0));
     uv = (floor(uv * size) + 0.5) / size;
     float depth = fetchTextureSample(m_DepthTexture, uv, 0).r;
-    if (depth >= 1.0) {
+    if (Depth_isBackground(depth)) {
         return INFINITE;
     }
-    return linearDepth(depth, m_NearFar) * length(rayThrough(uv));
+    return Depth_toDistance(depth) * length(rayThrough(uv));
 }
 
 vec3 sky(vec3 direction, float spread) {

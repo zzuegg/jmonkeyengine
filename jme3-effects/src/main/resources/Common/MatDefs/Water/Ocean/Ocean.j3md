@@ -59,6 +59,7 @@ MaterialDef Ocean Shading {
         FragmentShader GLSL330 GLSL310 GLSL300 : Common/MatDefs/Water/Ocean/Ocean.frag
 
         WorldParameters {
+            DepthToDistance
         }
 
         Defines {

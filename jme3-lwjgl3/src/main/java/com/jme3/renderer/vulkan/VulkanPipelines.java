@@ -59,6 +59,8 @@ import org.lwjgl.vulkan.VkPipelineVertexInputDivisorStateCreateInfoEXT;
 import org.lwjgl.vulkan.VkPipelineVertexInputStateCreateInfo;
 import org.lwjgl.vulkan.VkPipelineViewportDepthClipControlCreateInfoEXT;
 import org.lwjgl.vulkan.VkPipelineViewportStateCreateInfo;
+import org.lwjgl.vulkan.VkSpecializationInfo;
+import org.lwjgl.vulkan.VkSpecializationMapEntry;
 import org.lwjgl.vulkan.VkVertexInputAttributeDescription;
 import org.lwjgl.vulkan.VkVertexInputBindingDescription;
 import org.lwjgl.vulkan.VkVertexInputBindingDivisorDescriptionEXT;
@@ -86,6 +88,8 @@ final class VulkanPipelines {
         int patchVertices;
         boolean wireframe;
         boolean colorWrite = true;
+        /** Clip space goes from 0 to 1 instead of -1 to 1. */
+        boolean reversedDepth;
         boolean alphaToCoverage;
         boolean blend;
         int srcColor;
@@ -212,7 +216,8 @@ final class VulkanPipelines {
             int h = program.id;
             h = h * 31 + topologyClass;
             h = h * 31 + patchVertices;
-            h = h * 31 + (wireframe ? 1 : 0) + (colorWrite ? 2 : 0) + (alphaToCoverage ? 4 : 0) + (blend ? 8 : 0);
+            h = h * 31 + (wireframe ? 1 : 0) + (colorWrite ? 2 : 0) + (alphaToCoverage ? 4 : 0) + (blend ? 8 : 0)
+                    + (reversedDepth ? 16 : 0);
             h = h * 31 + (srcColor | dstColor << 5 | srcAlpha << 10 | dstAlpha << 15 | colorOp << 20 | alphaOp << 23);
             h = h * 31 + samples;
             h = h * 31 + depthFormat;
@@ -233,7 +238,8 @@ final class VulkanPipelines {
             Key k = (Key) other;
             return program == k.program && topologyClass == k.topologyClass
                     && patchVertices == k.patchVertices && wireframe == k.wireframe
-                    && colorWrite == k.colorWrite && alphaToCoverage == k.alphaToCoverage
+                    && colorWrite == k.colorWrite && reversedDepth == k.reversedDepth
+                    && alphaToCoverage == k.alphaToCoverage
                     && blend == k.blend && srcColor == k.srcColor && dstColor == k.dstColor
                     && srcAlpha == k.srcAlpha && dstAlpha == k.dstAlpha && colorOp == k.colorOp
                     && alphaOp == k.alphaOp && samples == k.samples && depthFormat == k.depthFormat
@@ -313,6 +319,13 @@ final class VulkanPipelines {
                     = VkPipelineShaderStageCreateInfo.calloc(program.stages.length, stack);
             for (int i = 0; i < program.stages.length; i++) {
                 fillStage(stack, stages.get(i), program.stages[i]);
+                if (key.reversedDepth && !device.depthClipControl) {
+                    // Leaves out what the shader compiler has added.
+                    VkSpecializationMapEntry.Buffer entry = VkSpecializationMapEntry.calloc(1, stack);
+                    entry.get(0).set(VulkanShaderCompiler.CONVERT_DEPTH_CONSTANT, 0, 4);
+                    stages.get(i).pSpecializationInfo(VkSpecializationInfo.calloc(stack)
+                            .pMapEntries(entry).pData(stack.calloc(4)));
+                }
             }
 
             VkPipelineInputAssemblyStateCreateInfo assembly = VkPipelineInputAssemblyStateCreateInfo
@@ -324,7 +337,7 @@ final class VulkanPipelines {
 
             VkPipelineViewportStateCreateInfo viewport = VkPipelineViewportStateCreateInfo.calloc(stack)
                     .sType$Default().viewportCount(1).scissorCount(1);
-            if (device.depthClipControl) {
+            if (device.depthClipControl && !key.reversedDepth) {
                 viewport.pNext(VkPipelineViewportDepthClipControlCreateInfoEXT.calloc(stack).sType$Default()
                         .negativeOneToOne(true));
             }

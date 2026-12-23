@@ -1368,7 +1368,7 @@ public class GpuParticleEmitter extends Geometry {
         }
         updateSimulationSettings();
         Material material = simulation.getMaterial();
-        simulation.setDepth(collisionEnabled ? sceneDepth : null, depthSamples, camera, simToWorld());
+        simulation.setDepth(renderManager, collisionEnabled ? sceneDepth : null, depthSamples, camera, simToWorld());
 
         Vector3f carried = new Vector3f();
         if (inheritedVelocity != 0f && pendingTime > 0) {

@@ -90,7 +90,8 @@ final class GpuParticleSimulation {
     private final Geometry triangle = new Geometry("GPU particle pass", new FullscreenTriangle());
     private final Camera passCamera = new Camera(1, 1);
     private final Matrix4f simToClip = new Matrix4f();
-    private final Matrix4f clipToSim = new Matrix4f();
+    private final Matrix4f viewToSim = new Matrix4f();
+    private final Vector4f depthToDistance = new Vector4f();
     private final Vector3f simCamera = new Vector3f();
     private final Vector4f depthPlane = new Vector4f();
 
@@ -175,7 +176,7 @@ final class GpuParticleSimulation {
     /**
      * Prepares to read the depth of the scene in the next steps.
      */
-    void setDepth(Texture depth, int samples, Camera camera, Matrix4f simToWorld) {
+    void setDepth(RenderManager renderManager, Texture depth, int samples, Camera camera, Matrix4f simToWorld) {
         if (depth == null) {
             simulate.clearParam("DepthTexture");
             simulate.clearParam("NumSamplesDepth");
@@ -188,10 +189,13 @@ final class GpuParticleSimulation {
             simulate.clearParam("NumSamplesDepth");
         }
         camera.getViewProjectionMatrix().mult(simToWorld, simToClip);
-        simToClip.invert(clipToSim);
+        camera.getViewMatrix().mult(simToWorld, viewToSim).invertLocal();
+        renderManager.getDepthToDistance(camera, depthToDistance);
         simToWorld.invert().mult(camera.getLocation(), simCamera);
         simulate.setMatrix4("SimToClip", simToClip);
-        simulate.setMatrix4("ClipToSim", clipToSim);
+        simulate.setMatrix4("ViewToSim", viewToSim);
+        simulate.setMatrix4("DepthProjection", camera.getProjectionMatrix());
+        simulate.setVector4("DepthToDistance", depthToDistance);
         simulate.setVector3("SimCamera", simCamera);
     }
 

@@ -81,7 +81,6 @@ final class LightClusters {
 
     private final Vector3f center = new Vector3f();
     private final Vector3f viewCenter = new Vector3f();
-    private final Matrix4f clipToView = new Matrix4f();
     private final Matrix4f viewToWorld = new Matrix4f();
     private final Vector2f depthScale = new Vector2f();
     private boolean linear;
@@ -94,7 +93,6 @@ final class LightClusters {
      * @param shadowLights the lights of the shadow mask, or null
      */
     void update(Camera camera, List<Light> lights, Light[] shadowLights) {
-        camera.getProjectionMatrix().invert(clipToView);
         camera.getViewMatrix().invert(viewToWorld);
         updateSlices(camera);
         local.clear();
@@ -151,7 +149,6 @@ final class LightClusters {
         material.setVector3("ClusterCount", new Vector3f(COLUMNS, ROWS, SLICES));
         material.setVector2("ClusterDepth", depthScale);
         material.setBoolean("LinearClusters", linear);
-        material.setMatrix4("ClipToView", clipToView);
         material.setParam("ViewToWorld", viewToWorld.toRotationMatrix());
     }
 

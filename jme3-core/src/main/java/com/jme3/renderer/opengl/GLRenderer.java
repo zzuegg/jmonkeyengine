@@ -99,6 +99,8 @@ public final class GLRenderer implements Renderer {
     private final IntBuffer intBuf1 = BufferUtils.createIntBuffer(1);
     private final IntBuffer intBuf16 = BufferUtils.createIntBuffer(16);
     private final RenderContext context = new RenderContext();
+    private float depthRangeStart = 0f;
+    private float depthRangeEnd = 1f;
     private final boolean[] vertexAttribDivisorsInvalid = new boolean[context.boundAttribs.length];
     private final NativeObjectManager objManager = new NativeObjectManager();
     private final EnumSet<Caps> caps = EnumSet.noneOf(Caps.class);
@@ -776,6 +778,11 @@ public final class GLRenderer implements Renderer {
             caps.add(Caps.SrgbWriteControl);
         }
 
+        if (glext != null && glext.hasClipControl() && caps.contains(Caps.FloatDepthBuffer)
+                && (caps.contains(Caps.OpenGL45) || hasAnyExtension("GL_ARB_clip_control", "GL_EXT_clip_control"))) {
+            caps.add(Caps.ReversedDepth);
+        }
+
         // Supports seamless cubemap
         if (hasExtension("GL_ARB_seamless_cube_map") || caps.contains(Caps.OpenGL32)) {
             caps.add(Caps.SeamlessCubemap);
@@ -1028,6 +1035,11 @@ public final class GLRenderer implements Renderer {
         gl.glColorMask(true, true, true, true);
         gl.glDisable(GL.GL_POLYGON_OFFSET_FILL);
         gl.glPolygonOffset(0f, 0f);
+        if (context.reversedDepth) {
+            glext.glClipControl(GLExt.GL_LOWER_LEFT, GLExt.GL_NEGATIVE_ONE_TO_ONE);
+            glext.glClearDepth(1f);
+            gl.glDepthRange(depthRangeStart, depthRangeEnd);
+        }
         gl.glDisable(GL.GL_CULL_FACE);
         gl.glCullFace(GL.GL_BACK);
         gl.glDisable(GL.GL_BLEND);
@@ -1096,7 +1108,46 @@ public final class GLRenderer implements Renderer {
      \*********************************************************************/
     @Override
     public void setDepthRange(float start, float end) {
-        gl.glDepthRange(start, end);
+        depthRangeStart = start;
+        depthRangeEnd = end;
+        if (context.reversedDepth) {
+            gl.glDepthRange(1f - end, 1f - start);
+        } else {
+            gl.glDepthRange(start, end);
+        }
+    }
+
+    @Override
+    public void setReversedDepth(boolean reversed) {
+        if (reversed == context.reversedDepth) {
+            return;
+        }
+        if (!caps.contains(Caps.ReversedDepth)) {
+            throw new UnsupportedOperationException("This renderer does not support a reversed depth buffer");
+        }
+        context.reversedDepth = reversed;
+        glext.glClipControl(GLExt.GL_LOWER_LEFT, reversed ? GLExt.GL_ZERO_TO_ONE : GLExt.GL_NEGATIVE_ONE_TO_ONE);
+        glext.glClearDepth(reversed ? 0f : 1f);
+        setDepthRange(depthRangeStart, depthRangeEnd);
+        gl.glDepthFunc(convertDepthFunction(context.depthFunc));
+        if (context.polyOffsetEnabled) {
+            setPolygonOffset(context.polyOffsetFactor, context.polyOffsetUnits);
+        }
+    }
+
+    private int convertDepthFunction(TestFunction function) {
+        if (context.reversedDepth) {
+            function = function.mirrored();
+        }
+        return convertTestFunction(function);
+    }
+
+    private void setPolygonOffset(float factor, float units) {
+        if (context.reversedDepth) {
+            gl.glPolygonOffset(-factor, -units);
+        } else {
+            gl.glPolygonOffset(factor, units);
+        }
     }
 
     @Override
@@ -1178,7 +1229,7 @@ public final class GLRenderer implements Renderer {
             context.depthTestEnabled = false;
         }
         if (state.isDepthTest() && state.getDepthFunc() != context.depthFunc) {
-            gl.glDepthFunc(convertTestFunction(state.getDepthFunc()));
+            gl.glDepthFunc(convertDepthFunction(state.getDepthFunc()));
             context.depthFunc = state.getDepthFunc();
         }
 
@@ -1201,7 +1252,7 @@ public final class GLRenderer implements Renderer {
         if (state.isPolyOffset()) {
             if (!context.polyOffsetEnabled) {
                 gl.glEnable(GL.GL_POLYGON_OFFSET_FILL);
-                gl.glPolygonOffset(state.getPolyOffsetFactor(),
+                setPolygonOffset(state.getPolyOffsetFactor(),
                         state.getPolyOffsetUnits());
                 context.polyOffsetEnabled = true;
                 context.polyOffsetFactor = state.getPolyOffsetFactor();
@@ -1209,7 +1260,7 @@ public final class GLRenderer implements Renderer {
             } else {
                 if (state.getPolyOffsetFactor() != context.polyOffsetFactor
                         || state.getPolyOffsetUnits() != context.polyOffsetUnits) {
-                    gl.glPolygonOffset(state.getPolyOffsetFactor(),
+                    setPolygonOffset(state.getPolyOffsetFactor(),
                             state.getPolyOffsetUnits());
                     context.polyOffsetFactor = state.getPolyOffsetFactor();
                     context.polyOffsetUnits = state.getPolyOffsetUnits();

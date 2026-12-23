@@ -80,6 +80,9 @@ public class UniformBindingManager {
     private final Vector2f resolution = new Vector2f();
     private final Vector2f resolutionInv = new Vector2f();
     private final Vector2f nearFar = new Vector2f();
+    private final Vector4f depthToDistance = new Vector4f();
+    private boolean reversedProjection;
+    private boolean reversedDepthTexture;
 
     /**
      * Internal use only.
@@ -196,6 +199,9 @@ public class UniformBindingManager {
                     nearFar.set(near, far);
                     u.setValue(VarType.Vector2, nearFar);
                     break;
+                case DepthToDistance:
+                    u.setValue(VarType.Vector4, depthToDistance);
+                    break;
                 case CameraPosition:
                     u.setValue(VarType.Vector3, camLoc);
                     break;
@@ -246,6 +252,11 @@ public class UniformBindingManager {
         this.viewMatrix.set(viewMatrix);
         this.projMatrix.set(projMatrix);
         this.viewProjMatrix.set(viewProjMatrix);
+        if (reversedProjection) {
+            ReversedDepth.convertProjection(cam, this.projMatrix);
+            this.viewProjMatrix.set(this.projMatrix).multLocal(viewMatrix);
+        }
+        ReversedDepth.getDepthToDistance(cam, projMatrix, reversedDepthTexture, depthToDistance);
 
         camLoc.set(cam.getLocation());
         cam.getLeft(camLeft);
@@ -254,6 +265,32 @@ public class UniformBindingManager {
 
         near = cam.getFrustumNear();
         far = cam.getFrustumFar();
+    }
+
+    /**
+     * Internal use only. Use {@link RenderManager#getDepthToDistance(Camera, Vector4f)}.
+     *
+     * @param camera the camera that has rendered the depth texture (not null)
+     * @param reversed true if the depth is reversed
+     * @param store storage for the result (not null, modified)
+     * @return store
+     */
+    public static Vector4f getDepthToDistance(Camera camera, boolean reversed, Vector4f store) {
+        ReversedDepth.getDepthToDistance(camera, camera.getProjectionMatrix(), reversed, store);
+        return store;
+    }
+
+    /**
+     * Internal use only. Takes effect with the next call to setCamera().
+     *
+     * @param projection true if the matrices are for drawing with
+     *     {@link com.jme3.renderer.Renderer#setReversedDepth(boolean) reversed depth}
+     * @param texture true if the shaders read the depth of the scene from a reversed
+     *     depth buffer
+     */
+    public void setReversedDepth(boolean projection, boolean texture) {
+        reversedProjection = projection;
+        reversedDepthTexture = texture;
     }
 
     public void setViewPort(int viewX, int viewY, int viewWidth, int viewHeight) {

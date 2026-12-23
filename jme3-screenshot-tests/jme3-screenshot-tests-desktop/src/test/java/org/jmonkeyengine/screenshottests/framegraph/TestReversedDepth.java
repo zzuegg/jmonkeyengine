@@ -1,0 +1,404 @@
+/*
+ * Copyright (c) 2026 jMonkeyEngine
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are
+ * met:
+ *
+ * * Redistributions of source code must retain the above copyright
+ *   notice, this list of conditions and the following disclaimer.
+ *
+ * * Redistributions in binary form must reproduce the above copyright
+ *   notice, this list of conditions and the following disclaimer in the
+ *   documentation and/or other materials provided with the distribution.
+ *
+ * * Neither the name of 'jMonkeyEngine' nor the names of its contributors
+ *   may be used to endorse or promote products derived from this software
+ *   without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+ * TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+ * LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+ * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+package org.jmonkeyengine.screenshottests.framegraph;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.jme3.app.SimpleApplication;
+import com.jme3.asset.AssetManager;
+import com.jme3.light.AmbientLight;
+import com.jme3.light.DirectionalLight;
+import com.jme3.material.Material;
+import com.jme3.material.RenderState;
+import com.jme3.math.ColorRGBA;
+import com.jme3.math.FastMath;
+import com.jme3.math.Vector3f;
+import com.jme3.post.FilterPostProcessor;
+import com.jme3.post.filters.FogFilter;
+import com.jme3.post.technique.TemporalAntiAliasing;
+import com.jme3.renderer.Camera;
+import com.jme3.renderer.Caps;
+import com.jme3.renderer.framegraph.FrameGraph;
+import com.jme3.renderer.framegraph.FrameGraphBuilder;
+import com.jme3.renderer.framegraph.FrameKeys;
+import com.jme3.renderer.framegraph.FrameTexture;
+import com.jme3.renderer.framegraph.RenderSlots;
+import com.jme3.renderer.framegraph.RenderTechnique;
+import com.jme3.renderer.framegraph.TextureDesc;
+import com.jme3.renderer.framegraph.technique.DeferredLighting;
+import com.jme3.renderer.framegraph.technique.ForwardLighting;
+import com.jme3.renderer.queue.RenderQueue;
+import com.jme3.scene.Geometry;
+import com.jme3.scene.shape.Box;
+import com.jme3.scene.shape.Quad;
+import com.jme3.scene.shape.Sphere;
+import com.jme3.texture.Image.Format;
+import com.jme3.util.SkyFactory;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+import org.jmonkeyengine.screenshottests.framegraph.HdrRenderer.Frame;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Reversed depth must look the same as ordinary depth nearby, and stay precise far away.
+ */
+@Tag("integration")
+class TestReversedDepth {
+
+    private static final int WIDTH = 320;
+    private static final int HEIGHT = 180;
+    private static final int FRAMES = 24;
+
+    private FrameGraph graph;
+    private boolean supported;
+
+    private void createGraph(SimpleApplication app) {
+        graph = new FrameGraph(app.getAssetManager());
+        app.getViewPort().setPipeline(graph);
+        supported = app.getRenderer().getCaps().contains(Caps.ReversedDepth);
+    }
+
+    private static Geometry unshaded(AssetManager assets, Geometry geometry, ColorRGBA color) {
+        Material material = new Material(assets, "Common/MatDefs/Misc/Unshaded.j3md");
+        material.setColor("Color", color);
+        geometry.setMaterial(material);
+        return geometry;
+    }
+
+    private static Geometry pbr(AssetManager assets, Geometry geometry, ColorRGBA color) {
+        Material material = new Material(assets, "Common/MatDefs/Light/PBRLighting.j3md");
+        material.setColor("BaseColor", color);
+        material.setFloat("Metallic", 0f);
+        material.setFloat("Roughness", 0.6f);
+        geometry.setMaterial(material);
+        return geometry;
+    }
+
+    // ------------------------------------------------------------------- far away
+
+    /** Green land that rises one meter for every 5 km out of a red sea, 10 km away. */
+    private void coast(SimpleApplication app) {
+        createGraph(app);
+        AssetManager assets = app.getAssetManager();
+        app.getCamera().setFrustumPerspective(1f, (float) WIDTH / HEIGHT, 1f, 60000f);
+        Geometry sea = unshaded(assets, new Geometry("Sea", new Quad(40000f, 40000f)), ColorRGBA.Red);
+        sea.rotate(-FastMath.HALF_PI, 0f, 0f);
+        sea.setLocalTranslation(-20000f, 0f, 1000f);
+        app.getRootNode().attachChild(sea);
+        Geometry land = unshaded(assets, new Geometry("Land", new Quad(40000f, 28000f)), ColorRGBA.Green);
+        land.rotate(-FastMath.HALF_PI + 0.0002f, 0f, 0f);
+        land.setLocalTranslation(-20000f, 0f, -10000f);
+        app.getRootNode().attachChild(land);
+    }
+
+    private static void moveAlongCoast(SimpleApplication app, int frame) {
+        // Slowly, like a ship
+        app.getCamera().setLocation(new Vector3f(frame * 0.31f, 200f, frame * 0.17f));
+        app.getCamera().lookAt(new Vector3f(frame * 0.31f, 0f, -10000f), Vector3f.UNIT_Y);
+    }
+
+    /**
+     * Counts the pixels with the wrong surface. The camera looks at the coast, so it is
+     * the horizontal line in the middle of the picture.
+     */
+    private static int countWrong(Frame frame) {
+        int wrong = 0;
+        for (int y = 0; y < frame.height; y++) {
+            if (Math.abs(y - frame.height / 2) <= 2) {
+                continue;
+            }
+            for (int x = 0; x < frame.width; x++) {
+                boolean land = frame.get(x, y, 1) > 0.5f;
+                if (land != y > frame.height / 2) {
+                    wrong++;
+                }
+            }
+        }
+        return wrong;
+    }
+
+    private static int countChanges(Frame before, Frame after) {
+        int changes = 0;
+        for (int i = 0; i < before.rgba.length; i += 4) {
+            if (Math.abs(before.rgba[i] - after.rgba[i]) > 0.1f) {
+                changes++;
+            }
+        }
+        return changes;
+    }
+
+    @Test
+    void distantCoastDoesNotFlicker() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (int i = 0; i < 2 * FRAMES; i++) {
+            int frame = i;
+            steps.add(app -> {
+                graph.setReversedDepth(frame >= FRAMES);
+                moveAlongCoast(app, frame % FRAMES);
+            });
+        }
+        List<Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, this::coast, steps);
+        int[] wrong = new int[2];
+        int[] changes = new int[2];
+        for (int i = 0; i < 2 * FRAMES; i++) {
+            wrong[i / FRAMES] += countWrong(frames.get(i));
+            if (i % FRAMES > 0) {
+                changes[i / FRAMES] += countChanges(frames.get(i - 1), frames.get(i));
+            }
+        }
+        frames.get(0).save("coast-ordinary", 1f);
+        frames.get(FRAMES).save("coast-reversed", 1f);
+        System.out.println("Coast: wrong pixels per frame " + (double) wrong[0] / FRAMES + " ordinary, "
+                + (double) wrong[1] / FRAMES + " reversed; changing pixels per frame "
+                + (double) changes[0] / (FRAMES - 1) + " ordinary, " + (double) changes[1] / (FRAMES - 1)
+                + " reversed; supported: " + supported);
+        assertTrue(wrong[0] > 100 * FRAMES, "ordinary depth must fail here, or this tests nothing");
+        Assumptions.assumeTrue(supported);
+        assertEquals(0, wrong[1]);
+        // Only the line itself may move, by one pixel.
+        assertTrue(changes[1] <= WIDTH * (FRAMES - 1) / 4, changes[1] + " pixels changed");
+    }
+
+    // ------------------------------------------------------------- reading the depth
+
+    /** Shows positions that were calculated from the depth. */
+    private static final class ShowPositions extends RenderTechnique {
+        private Material material;
+
+        @Override
+        protected void initialize(AssetManager assetManager, com.jme3.renderer.RenderManager renderManager) {
+            material = new Material(assetManager, "TestMatDefs/DepthToDistance.j3md");
+        }
+
+        @Override
+        protected void build(FrameGraphBuilder builder) {
+            FrameTexture out = builder.createTexture("Positions", TextureDesc.screen(Format.RGBA32F));
+            builder.addPass("Positions").write(out).fullscreen(material)
+                    .texture("Depth", builder.get(FrameKeys.SCENE_DEPTH));
+            builder.publish(FrameKeys.SCENE_COLOR, out);
+        }
+    }
+
+    private void wall(SimpleApplication app) {
+        createGraph(app);
+        graph.setTechnique(RenderSlots.EFFECTS, new ShowPositions());
+        Geometry wall = unshaded(app.getAssetManager(), new Geometry("Wall", new Quad(1f, 1f)), ColorRGBA.White);
+        app.getRootNode().attachChild(wall);
+        app.getCamera().lookAtDirection(Vector3f.UNIT_Z.negate(), Vector3f.UNIT_Y);
+        app.getCamera().setLocation(Vector3f.ZERO);
+    }
+
+    private static void placeWall(SimpleApplication app, float distance, boolean parallel) {
+        Camera camera = app.getCamera();
+        camera.setParallelProjection(parallel);
+        if (parallel) {
+            camera.setFrustum(1f, 60000f, -16f, 16f, 9f, -9f);
+        } else {
+            camera.setFrustumPerspective(45f, (float) WIDTH / HEIGHT, 1f, 60000f);
+        }
+        Geometry wall = (Geometry) app.getRootNode().getChild("Wall");
+        // Covers the right half
+        wall.setLocalScale(distance * 2f + 100f);
+        wall.setLocalTranslation(0f, -distance - 50f, -distance);
+    }
+
+    @Test
+    void positionsArePreciseFarAway() throws Exception {
+        float[] distances = {2f, 100f, 10000f, 50000f};
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (int i = 0; i < distances.length * 4; i++) {
+            float distance = distances[i % distances.length];
+            boolean reversed = i % (2 * distances.length) >= distances.length;
+            boolean parallel = i >= 2 * distances.length;
+            steps.add(app -> {
+                graph.setReversedDepth(reversed);
+                placeWall(app, distance, parallel);
+            });
+        }
+        List<Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, this::wall, steps);
+        for (int i = 0; i < steps.size(); i++) {
+            float distance = distances[i % distances.length];
+            boolean reversed = i % (2 * distances.length) >= distances.length;
+            boolean parallel = i >= 2 * distances.length;
+            Frame frame = frames.get(i);
+            int x = WIDTH * 3 / 4;
+            int y = HEIGHT / 4;
+            double error = Math.abs(frame.get(x, y, 2) + distance);
+            String name = (parallel ? "parallel" : "perspective") + (reversed ? ", reversed" : ", ordinary")
+                    + " at " + distance;
+            System.out.println("Error of the distance, " + name + ": " + error);
+            assertEquals(0f, frame.get(WIDTH / 4, y, 2), name + " must see the background");
+            double scale = parallel ? 1 : Math.tan(Math.toRadians(22.5)) * distance / 9;
+            double expectedX = ((x + 0.5) / WIDTH * 2 - 1) * 16 * scale;
+            double expectedY = ((y + 0.5) / HEIGHT * 2 - 1) * 9 * scale;
+            // Parallel projection spreads the precision evenly.
+            double allowed = reversed && supported && !parallel ? distance * 1e-6 + 1e-6
+                    : parallel ? 0.02 : distance * (1e-5 + distance * 2e-7);
+            assertEquals(0, error, allowed, name);
+            double sideways = Math.max(1e-3, allowed) + distance * 1e-5;
+            assertEquals(expectedX, frame.get(x, y, 0), sideways, name);
+            assertEquals(expectedY, frame.get(x, y, 1), sideways, name);
+            assertEquals(distance, frame.get(x, y, 3), 2 * allowed, name + ", written and read again");
+        }
+    }
+
+    // --------------------------------------------------------------------- nearby
+
+    private void scene(SimpleApplication app) {
+        createGraph(app);
+        AssetManager assets = app.getAssetManager();
+        app.getRootNode().addLight(new DirectionalLight(new Vector3f(-1f, -2f, -1f).normalizeLocal(),
+                ColorRGBA.White.mult(1.5f)));
+        app.getRootNode().addLight(new AmbientLight(ColorRGBA.White.mult(0.4f)));
+        app.getRootNode().attachChild(SkyFactory.createSky(assets, "Textures/Sky/Path.hdr",
+                SkyFactory.EnvMapType.EquirectMap));
+        add(app, pbr(assets, new Geometry("Floor", new Box(8f, 0.1f, 8f)), ColorRGBA.Gray), 0f, -0.1f, 0f);
+        for (int i = 0; i < 5; i++) {
+            add(app, pbr(assets, new Geometry("Ball", new Sphere(24, 32, 0.7f)),
+                    new ColorRGBA(0.2f * i, 0.5f, 1f - 0.2f * i, 1f)), i * 1.1f - 2.2f, 0.5f, i % 2);
+        }
+        // Lies exactly on the floor, and wins because of its offset.
+        Geometry mark = unshaded(assets, new Geometry("Mark", new Quad(5f, 1.5f)), ColorRGBA.Yellow);
+        mark.rotate(-FastMath.HALF_PI, 0f, 0f);
+        mark.getMaterial().getAdditionalRenderState().setPolyOffset(-2f, -2f);
+        add(app, mark, -2.5f, 0f, 4f);
+        // The same with an offset to the back, which must stay hidden.
+        Geometry hidden = unshaded(assets, new Geometry("Hidden", new Quad(5f, 1f)), ColorRGBA.Magenta);
+        hidden.rotate(-FastMath.HALF_PI, 0f, 0f);
+        hidden.getMaterial().getAdditionalRenderState().setPolyOffset(2f, 2f);
+        add(app, hidden, -2.5f, 0f, 5.2f);
+        Geometry glass = unshaded(assets, new Geometry("Glass", new Quad(2f, 2f)), new ColorRGBA(0f, 1f, 1f, 0.4f));
+        glass.getMaterial().getAdditionalRenderState().setBlendMode(RenderState.BlendMode.Alpha);
+        glass.setQueueBucket(RenderQueue.Bucket.Transparent);
+        add(app, glass, -1f, 0f, 0.5f);
+        // Only visible through other objects
+        Geometry xRay = unshaded(assets, new Geometry("X-ray", new Sphere(16, 16, 0.3f)), ColorRGBA.Red);
+        xRay.getMaterial().getAdditionalRenderState().setDepthFunc(RenderState.TestFunction.Greater);
+        xRay.getMaterial().getAdditionalRenderState().setDepthWrite(false);
+        xRay.setQueueBucket(RenderQueue.Bucket.Transparent);
+        add(app, xRay, 2f, 0.6f, -1.5f);
+        Geometry translucent = unshaded(assets, new Geometry("Translucent", new Quad(1f, 1f)),
+                new ColorRGBA(1f, 0f, 1f, 0.5f));
+        translucent.getMaterial().getAdditionalRenderState().setBlendMode(RenderState.BlendMode.Alpha);
+        translucent.setQueueBucket(RenderQueue.Bucket.Translucent);
+        add(app, translucent, 1f, 0.2f, 0.3f);
+        app.getCamera().setLocation(new Vector3f(0.5f, 2.5f, 8f));
+        app.getCamera().lookAt(new Vector3f(0f, 0.7f, 0f), Vector3f.UNIT_Y);
+    }
+
+    private static void add(SimpleApplication app, Geometry geometry, float x, float y, float z) {
+        geometry.setLocalTranslation(x, y, z);
+        app.getRootNode().attachChild(geometry);
+    }
+
+    private static void addFog(SimpleApplication app) {
+        FilterPostProcessor fpp = new FilterPostProcessor(app.getAssetManager());
+        fpp.addFilter(new FogFilter(ColorRGBA.White, 1.5f, 30f));
+        app.getViewPort().addProcessor(fpp);
+    }
+
+    @Test
+    void looksTheSameNearby() throws Exception {
+        List<String> names = List.of("forward", "deferred", "parallel", "fog filter", "low resolution");
+        List<Consumer<SimpleApplication>> changes = List.of(
+                app -> graph.setTechnique(RenderSlots.LIGHTING, new ForwardLighting()),
+                app -> graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting(), new ForwardLighting()),
+                app -> {
+                    app.getCamera().setParallelProjection(true);
+                    app.getCamera().setFrustum(-20f, 50f, -8f, 8f, 4.5f, -4.5f);
+                },
+                app -> {
+                    app.getCamera().setParallelProjection(false);
+                    app.getCamera().setFrustumPerspective(45f, 16f / 9f, 0.1f, 1000f);
+                    addFog(app);
+                },
+                app -> {
+                    app.getViewPort().clearProcessors();
+                    graph.setRenderScale(0.5f);
+                });
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (Consumer<SimpleApplication> change : changes) {
+            steps.add(app -> {
+                graph.setReversedDepth(false);
+                change.accept(app);
+            });
+            steps.add(app -> graph.setReversedDepth(true));
+        }
+        List<Frame> frames = HdrRenderer.render(WIDTH * 2, HEIGHT * 2, this::scene, steps);
+        for (int i = 0; i < names.size(); i++) {
+            compare(names.get(i), frames.get(2 * i), frames.get(2 * i + 1));
+        }
+    }
+
+    /** Frames that depend on the ones before, with a moving camera and a moving object. */
+    @Test
+    void temporalAntiAliasingLooksTheSame() throws Exception {
+        List<List<Frame>> results = new ArrayList<>();
+        for (boolean reversed : new boolean[]{false, true}) {
+            List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+            for (int i = 0; i < 12; i++) {
+                float t = i * 0.05f;
+                steps.add(app -> {
+                    app.getCamera().setLocation(new Vector3f(0.5f + t, 2.5f, 8f));
+                    app.getRootNode().getChild("Ball").setLocalTranslation(-2.2f, 0.5f + t, 0f);
+                });
+            }
+            results.add(HdrRenderer.render(WIDTH * 2, HEIGHT * 2, app -> {
+                scene(app);
+                graph.setReversedDepth(reversed);
+                graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting(), new ForwardLighting());
+                graph.setTechnique(RenderSlots.ANTI_ALIASING, new TemporalAntiAliasing());
+            }, steps));
+        }
+        for (int i = 0; i < results.get(0).size(); i++) {
+            compare("anti-aliasing " + i, results.get(0).get(i), results.get(1).get(i));
+        }
+    }
+
+    private static void compare(String name, Frame ordinary, Frame reversed) throws Exception {
+        ordinary.save("near-" + name + "-ordinary", 1f);
+        reversed.save("near-" + name + "-reversed", 1f);
+        int different = 0;
+        for (int i = 0; i < ordinary.rgba.length; i++) {
+            if (Math.abs(ordinary.rgba[i] - reversed.rgba[i]) > 0.01 * (1 + Math.abs(ordinary.rgba[i]))) {
+                different++;
+            }
+        }
+        System.out.println("Nearby, " + name + ": " + different + " values differ");
+        // Single pixels along lines where objects cross can flip.
+        assertTrue(different < ordinary.rgba.length / 2000, name + ": " + different);
+    }
+}

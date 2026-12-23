@@ -59,6 +59,7 @@ MaterialDef GPU Particle {
         WorldParameters {
             WorldViewMatrix
             ProjectionMatrix
+            DepthToDistance
             Resolution
         }
 
