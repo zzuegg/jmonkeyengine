@@ -210,6 +210,22 @@ public class LwjglSlangCompilerTest {
     }
 
     @Test
+    public void testPhongMaterialInComputeShader() {
+        String defines = "#define EXPLICIT_GRADIENTS 1\n#define SINGLE_PASS_LIGHTING 1\n"
+                + "#define NB_LIGHTS 12\n#define DIFFUSEMAP 1\n#define NORMALMAP 1\n"
+                + "#define PARALLAXMAP 1\n#define STEEP_PARALLAX 1\n#define SPECULARMAP 1\n"
+                + "#define ALPHAMAP 1\n#define LIGHTMAP 1\n#define COLORRAMP 1\n"
+                + "#define USE_REFLECTION 1\n#define DISCARD_ALPHA 1\n";
+        Map<ShaderType, String> stages = new EnumMap<>(ShaderType.class);
+        stages.put(ShaderType.Compute, "Shaders/PhongCompute.slang");
+        for (String environment : new String[] {"", "#define SPHERE_MAP 1\n"}) {
+            SlangProgram program = assetManager.loadAsset(
+                    new SlangKey(stages, defines + environment, "SpirV"));
+            assertNotNull(source(program, ShaderType.Compute).getByteCode());
+        }
+    }
+
+    @Test
     public void testSeveralEntryPointsNeedAName() {
         AssetLoadException ex = assertThrows(AssetLoadException.class,
                 () -> load("Shaders/Test.slang", "Shaders/Test.slang", "", "SpirV"));

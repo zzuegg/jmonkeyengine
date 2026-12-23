@@ -46,6 +46,7 @@ import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.scene.Mesh;
+import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.shape.Box;
 import com.jme3.texture.Texture;
 import com.jme3.texture.Texture.WrapMode;
@@ -199,6 +200,11 @@ public class ScenarioLightingFeatures {
             Material onlyParallax = addShiny();
             onlyParallax.setTexture("DiffuseMap", bricks);
             onlyParallax.setTexture("ParallaxMap", brickHeights);
+
+            Material withoutTangents = addShiny();
+            withoutTangents.setTexture("DiffuseMap", bricks);
+            withoutTangents.setTexture("ParallaxMap", brickHeights);
+            getLast().getMesh().clearBuffer(VertexBuffer.Type.Tangent);
 
             Material packedParallax = addShiny();
             packedParallax.setTexture("DiffuseMap", bricks);
