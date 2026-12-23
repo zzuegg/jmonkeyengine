@@ -42,13 +42,7 @@ import com.jme3.math.Matrix4f;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
-import com.jme3.texture.Image;
 import com.jme3.texture.Image.Format;
-import com.jme3.texture.Texture;
-import com.jme3.texture.Texture2D;
-import com.jme3.texture.image.ColorSpace;
-import com.jme3.util.BufferUtils;
-import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -69,8 +63,6 @@ final class LightClusters {
     private static final int MAX_PAIRS = INDICES_PER_ROW * 2048;
     /** Lights that reach more clusters than this are not worth listing in each. */
     private static final int MAX_CLUSTERS_PER_LIGHT = COLUMNS * ROWS * SLICES / 2;
-    /** How many updates a texture stays larger than needed. */
-    private static final int SHRINK_DELAY = 600;
     /** The first slice reaches at least this far, as a part of the far distance. */
     private static final float FIRST_SLICE = 1f / 2000f;
 
@@ -93,59 +85,6 @@ final class LightClusters {
     private final Matrix4f viewToWorld = new Matrix4f();
     private final Vector2f depthScale = new Vector2f();
     private boolean linear;
-
-    /** A texture that shaders read as an array of numbers. */
-    private static final class DataTexture {
-        final int channels;
-        final int width;
-        final Format format;
-        final Texture2D texture;
-        float[] data;
-        private int oversized;
-
-        DataTexture(Format format, int channels, int width) {
-            this.format = format;
-            this.channels = channels;
-            this.width = width;
-            data = new float[width * channels];
-            texture = new Texture2D(createImage(1));
-            texture.setMinFilter(Texture.MinFilter.NearestNoMipMaps);
-            texture.setMagFilter(Texture.MagFilter.Nearest);
-            texture.setWrap(Texture.WrapMode.EdgeClamp);
-        }
-
-        private Image createImage(int height) {
-            return new Image(format, width, height,
-                    BufferUtils.createByteBuffer(width * height * channels * 4), null, ColorSpace.Linear);
-        }
-
-        void reserve(int values) {
-            if (values > data.length) {
-                int rows = (values + width * channels - 1) / (width * channels);
-                // Doubling keeps the number of new textures low when lights are added one by one.
-                data = Arrays.copyOf(data, FastMath.nearestPowerOfTwo(rows) * width * channels);
-            }
-        }
-
-        void upload(int values) {
-            Image image = texture.getImage();
-            oversized = data.length > width * channels && values < data.length / 8 ? oversized + 1 : 0;
-            if (oversized > SHRINK_DELAY) {
-                data = Arrays.copyOf(data, data.length / 4);
-                oversized = 0;
-            }
-            int height = data.length / (width * channels);
-            if (image.getHeight() != height) {
-                image.dispose();
-                image = createImage(height);
-                texture.setImage(image);
-            }
-            ByteBuffer bytes = image.getData(0);
-            bytes.clear();
-            bytes.asFloatBuffer().put(data, 0, values);
-            image.setUpdateNeeded();
-        }
-    }
 
     /**
      * Assigns lights to clusters and fills the textures.
@@ -217,9 +156,9 @@ final class LightClusters {
     }
 
     void dispose() {
-        lightTexture.texture.getImage().dispose();
-        clusterTexture.texture.getImage().dispose();
-        indexTexture.texture.getImage().dispose();
+        lightTexture.dispose();
+        clusterTexture.dispose();
+        indexTexture.dispose();
     }
 
     int getGlobalCount() {

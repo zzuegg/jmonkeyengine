@@ -77,14 +77,18 @@ public final class JointPalette {
     private FloatBuffer floats;
     private int capacity;
     private int size;
+    private int numUsed;
     private boolean updateNeeded;
 
     /**
      * Creates an empty palette.
+     *
+     * @param name the name of the buffer and the texture
+     * @param accessHint how often the content changes
      */
-    public JointPalette() {
-        bufferObject.setName("JointPalette");
-        bufferObject.setAccessHint(BufferObject.AccessHint.Stream);
+    JointPalette(String name, BufferObject.AccessHint accessHint) {
+        bufferObject.setName(name);
+        bufferObject.setAccessHint(accessHint);
         grow(JOINTS_PER_TEXTURE_ROW);
     }
 
@@ -94,10 +98,11 @@ public final class JointPalette {
      * @param numJoints the number of joints (&gt;0)
      * @return the index of the first joint
      */
-    public int allocate(int numJoints) {
+    int allocate(int numJoints) {
         if (numJoints < 1) {
             throw new IllegalArgumentException("numJoints must be 1 or higher");
         }
+        numUsed += numJoints;
         Deque<Integer> free = freeBlocks.get(numJoints);
         if (free != null && !free.isEmpty()) {
             return free.pop();
@@ -116,8 +121,36 @@ public final class JointPalette {
      * @param firstJoint the index that allocate() returned
      * @param numJoints the number of joints that was passed to allocate()
      */
-    public void free(int firstJoint, int numJoints) {
+    void free(int firstJoint, int numJoints) {
+        numUsed -= numJoints;
         freeBlocks.computeIfAbsent(numJoints, n -> new ArrayDeque<>()).push(firstJoint);
+    }
+
+    /**
+     * Tests whether most of the memory in use belongs to blocks that were freed.
+     */
+    boolean isSparse() {
+        return size > 4 * JOINTS_PER_TEXTURE_ROW && numUsed < size / 2;
+    }
+
+    /**
+     * Frees all blocks, and gives back the memory that is not needed for the
+     * same number of joints.
+     *
+     * @return the old content
+     */
+    float[] clear() {
+        float[] old = new float[size * FLOATS_PER_JOINT];
+        floats.clear();
+        floats.get(old);
+        floats = null;
+        int minCapacity = Math.max(numUsed, JOINTS_PER_TEXTURE_ROW);
+        size = 0;
+        numUsed = 0;
+        capacity = 0;
+        freeBlocks.clear();
+        grow(minCapacity);
+        return old;
     }
 
     private void grow(int minCapacity) {
@@ -150,7 +183,7 @@ public final class JointPalette {
      * @param firstJoint the index of the first joint to write
      * @param matrices the matrices of that joint and the ones after it
      */
-    public void write(int firstJoint, Matrix4f[] matrices) {
+    void write(int firstJoint, Matrix4f[] matrices) {
         FloatBuffer out = floats;
         int i = firstJoint * FLOATS_PER_JOINT;
         for (Matrix4f m : matrices) {
@@ -167,6 +200,42 @@ public final class JointPalette {
             out.put(i + 10, m.m22);
             out.put(i + 11, m.m23);
             i += FLOATS_PER_JOINT;
+        }
+    }
+
+    /**
+     * Writes floats of any meaning.
+     *
+     * @param firstJoint the index of the joint to start at
+     * @param source the array to copy from
+     * @param offset the first element to copy
+     * @param length the number of elements
+     */
+    void write(int firstJoint, float[] source, int offset, int length) {
+        int start = firstJoint * FLOATS_PER_JOINT;
+        for (int i = 0; i < length; i++) {
+            floats.put(start + i, source[offset + i]);
+        }
+    }
+
+    /**
+     * Stores matrices in an array, in the layout of this palette.
+     */
+    static void copy(Matrix4f[] matrices, float[] store, int offset) {
+        int i = offset;
+        for (Matrix4f m : matrices) {
+            store[i++] = m.m00;
+            store[i++] = m.m01;
+            store[i++] = m.m02;
+            store[i++] = m.m03;
+            store[i++] = m.m10;
+            store[i++] = m.m11;
+            store[i++] = m.m12;
+            store[i++] = m.m13;
+            store[i++] = m.m20;
+            store[i++] = m.m21;
+            store[i++] = m.m22;
+            store[i++] = m.m23;
         }
     }
 
@@ -193,7 +262,7 @@ public final class JointPalette {
     /**
      * Marks the content as changed, so that it is uploaded before the next draw.
      */
-    public void setUpdateNeeded() {
+    void setUpdateNeeded() {
         updateNeeded = true;
     }
 
@@ -236,7 +305,7 @@ public final class JointPalette {
             image.setFormat(Image.Format.RGBA32F);
             image.setColorSpace(ColorSpace.Linear);
             texture = new Texture2D(image);
-            texture.setName("JointPalette");
+            texture.setName(bufferObject.getName());
             texture.setMinFilter(Texture.MinFilter.NearestNoMipMaps);
             texture.setMagFilter(Texture.MagFilter.Nearest);
             updateImage();

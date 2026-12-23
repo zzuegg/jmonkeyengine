@@ -31,7 +31,12 @@
  */
 package com.jme3.anim.crowd;
 
+import com.jme3.anim.AnimClip;
+import com.jme3.anim.AnimComposer;
+import com.jme3.anim.AnimTrack;
+import com.jme3.anim.Armature;
 import com.jme3.anim.SkinningControl;
+import com.jme3.anim.TransformTrack;
 import com.jme3.animation.SkeletonControl;
 import com.jme3.export.InputCapsule;
 import com.jme3.export.JmeExporter;
@@ -54,12 +59,14 @@ import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.VertexBuffer;
+import com.jme3.shader.bufferobject.BufferObject;
 import com.jme3.util.SafeArrayList;
 import com.jme3.util.clone.CloneFunction;
 import com.jme3.util.clone.Cloner;
 import com.jme3.util.clone.IdentityCloneFunction;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -101,6 +108,10 @@ import java.util.logging.Logger;
  *
  * <p>Models can be attached to a character and detached from it at any time, for
  * example weapons. Those without a skeleton may use any material.
+ *
+ * <p>The animation of a character still costs time on the CPU. For characters
+ * that are far away, {@link #setBakedClips(Spatial, BakedClips)} avoids nearly
+ * all of it.
  */
 public class CrowdNode extends GeometryGroupNode {
 
@@ -134,9 +145,99 @@ public class CrowdNode extends GeometryGroupNode {
          * draw themselves.
          */
         final List<Geometry> geometries = new ArrayList<>();
+        /**
+         * The baked clips to use if possible, or null.
+         */
+        BakedClips clips;
+        AnimComposer composer;
+        ClipFollower follower;
+        /**
+         * The members that show the baked clips at the moment.
+         */
+        final List<CrowdMember> bakedMembers = new ArrayList<>();
+        /**
+         * The result of {@link #hasMatchingClips()}, or null if unknown.
+         */
+        private Boolean isMatching;
 
         Character(Spatial spatial) {
             this.spatial = spatial;
+        }
+
+        boolean isBaked() {
+            return !bakedMembers.isEmpty();
+        }
+
+        /**
+         * Tests whether the baked clips contain all armatures that the composer
+         * moves. Otherwise, the others would stand still.
+         */
+        boolean hasMatchingClips() {
+            if (isMatching == null) {
+                List<BakedClips.Skeleton> skeletons = new ArrayList<>(clips.getSkeletons());
+                isMatching = true;
+                for (CrowdMember member : members) {
+                    Armature armature = member.skinning.getArmature();
+                    if (!takeMatch(skeletons, armature) && isMoved(armature)) {
+                        isMatching = false;
+                    }
+                }
+                isMatching &= skeletons.size() < clips.getSkeletons().size();
+                if (!isMatching) {
+                    logger.log(Level.WARNING, "{0} can't play its baked clips, because they were baked "
+                            + "from a model with other armatures.", spatial);
+                }
+            }
+            return isMatching;
+        }
+
+        private static boolean takeMatch(List<BakedClips.Skeleton> skeletons, Armature armature) {
+            for (BakedClips.Skeleton skeleton : skeletons) {
+                if (skeleton.matches(armature)) {
+                    return skeletons.remove(skeleton);
+                }
+            }
+            return false;
+        }
+
+        private boolean isMoved(Armature armature) {
+            for (AnimClip clip : composer.getAnimClips()) {
+                for (AnimTrack<?> track : clip.getTracks()) {
+                    if (track instanceof TransformTrack
+                            && armature.getJointList().contains(((TransformTrack) track).getTarget())) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        void startBaked(int firstJoint) {
+            List<BakedClips.Skeleton> skeletons = new ArrayList<>(clips.getSkeletons());
+            for (CrowdMember member : members) {
+                int skipped = 0;
+                for (BakedClips.Skeleton skeleton : clips.getSkeletons()) {
+                    if (skeletons.contains(skeleton) && skeleton.matches(member.skinning.getArmature())) {
+                        skeletons.remove(skeleton);
+                        member.startBaked(follower, skeleton, firstJoint + skipped);
+                        bakedMembers.add(member);
+                        break;
+                    }
+                    skipped += skeleton.rows.length / JointPalette.FLOATS_PER_JOINT;
+                }
+            }
+            composer.setClipsApplied(!isBaked());
+        }
+
+        void stopBaked() {
+            composer.setClipsApplied(true);
+            follower.applyToJoints();
+            for (CrowdMember member : bakedMembers) {
+                member.stopBaked();
+                // Its control is done for this frame.
+                member.skinning.getArmature().update();
+            }
+            bakedMembers.clear();
         }
     }
 
@@ -152,9 +253,22 @@ public class CrowdNode extends GeometryGroupNode {
      * How many parts use each mesh.
      */
     private Map<Mesh, Integer> meshUsers = new IdentityHashMap<>();
-    private JointPalette palette = new JointPalette();
+    private JointPalette palette = createPalette();
+    /**
+     * The samples of baked clips, or null if none were used yet.
+     */
+    private JointPalette bakedPalette;
+    /**
+     * Where the samples of the baked clips start.
+     */
+    private Map<BakedClips, Integer> bakedJoints = new IdentityHashMap<>();
+    /**
+     * The baked clips of pending characters.
+     */
+    private Map<Spatial, BakedClips> pendingClips = new IdentityHashMap<>();
     private PaletteAccess paletteAccess = PaletteAccess.Auto;
     private boolean posesNeedUpdate = false;
+    private float lastTpf;
     /**
      * Until the first rendering tells what the renderer supports, use what works
      * everywhere. The crowd may cast shadows before a camera sees it.
@@ -179,6 +293,10 @@ public class CrowdNode extends GeometryGroupNode {
      */
     public CrowdNode(String name) {
         super(name);
+    }
+
+    private static JointPalette createPalette() {
+        return new JointPalette("JointPalette", BufferObject.AccessHint.Stream);
     }
 
     /**
@@ -307,6 +425,9 @@ public class CrowdNode extends GeometryGroupNode {
     }
 
     private void unregister(Character entry) {
+        if (entry.isBaked()) {
+            entry.stopBaked();
+        }
         characters.remove(entry.spatial);
         for (Geometry geometry : entry.geometries) {
             if (partMap.containsKey(geometry)) {
@@ -400,6 +521,10 @@ public class CrowdNode extends GeometryGroupNode {
         unregister(entry);
         if (problem == null && !geometries.isEmpty()) {
             register(updated, geometries);
+            // Baked clips continue in this update.
+            updated.clips = entry.clips;
+            updated.composer = entry.composer;
+            updated.follower = entry.follower;
         } else {
             logger.log(Level.WARNING, "{0} is no longer instanced because {1}.",
                     new Object[]{entry.spatial, problem == null ? "it has no geometry left" : problem});
@@ -408,6 +533,136 @@ public class CrowdNode extends GeometryGroupNode {
             if (!partMap.containsKey(geometry)) {
                 stopSharingMesh(geometry);
             }
+        }
+    }
+
+    /**
+     * Lets the shaders animate a character from baked clips, or stops that. This
+     * is meant for characters that are far away.
+     *
+     * <p>The {@link AnimComposer} of the character stays in charge: start clips
+     * and change their speed as usual. The baked clips are used while it plays a
+     * single clip that was baked. For everything else, such as several layers,
+     * blend spaces, or a clip that starts in the middle of a transition, the
+     * character uses its joints until the baked clips can take over again.
+     * {@link #isBaked(Spatial)} tells.
+     *
+     * <p>While the baked clips are used, the joints of the character stand
+     * still, but the models attached to them move as usual. Transitions between
+     * clips blend matrices, which is less exact than blending joints. Changes
+     * that anything but the composer makes to the joints are not visible. What
+     * clips change beside joints, such as morph targets, still works. The
+     * baked clips of a crowd are cloned with it, but not saved.
+     *
+     * @param character a character of this crowd
+     * @param clips the clips, baked from the model that the character was cloned
+     * from, or null to use the joints
+     * @return true if successful, false if the crowd doesn't draw the character
+     */
+    public boolean setBakedClips(Spatial character, BakedClips clips) {
+        addPendingCharacters();
+        Character entry = characters.get(character);
+        if (entry == null) {
+            return false;
+        }
+        if (entry.clips == clips) {
+            return true;
+        }
+        if (clips == null) {
+            if (entry.isBaked()) {
+                entry.stopBaked();
+            }
+            entry.clips = null;
+            entry.follower = null;
+            return true;
+        }
+
+        AnimComposer composer = BakedClips.findComposer(character);
+        if (composer == null) {
+            throw new IllegalArgumentException(character + " has no AnimComposer");
+        }
+        boolean isMatching = false;
+        for (CrowdMember member : entry.members) {
+            for (BakedClips.Skeleton skeleton : clips.getSkeletons()) {
+                isMatching |= skeleton.matches(member.skinning.getArmature());
+            }
+        }
+        if (!isMatching) {
+            throw new IllegalArgumentException("The clips were baked from another model than " + character);
+        }
+        if (entry.isBaked()) {
+            entry.stopBaked();
+        }
+        addBakedClips(clips);
+        entry.clips = clips;
+        entry.composer = composer;
+        entry.isMatching = null;
+        entry.follower = new ClipFollower(composer, clips);
+        return true;
+    }
+
+    private void addBakedClips(BakedClips clips) {
+        if (bakedJoints.containsKey(clips)) {
+            return;
+        }
+        if (bakedPalette == null) {
+            bakedPalette = new JointPalette("BakedJoints", BufferObject.AccessHint.Static);
+            for (CrowdGeometry group : groups.getArray()) {
+                group.enableBakedClips();
+            }
+        }
+        int numJoints = 0;
+        for (BakedClips.Skeleton skeleton : clips.getSkeletons()) {
+            numJoints += skeleton.rows.length / JointPalette.FLOATS_PER_JOINT;
+        }
+        int first = bakedPalette.allocate(numJoints);
+        bakedJoints.put(clips, first);
+        for (BakedClips.Skeleton skeleton : clips.getSkeletons()) {
+            bakedPalette.write(first, skeleton.rows, 0, skeleton.rows.length);
+            first += skeleton.rows.length / JointPalette.FLOATS_PER_JOINT;
+        }
+        bakedPalette.setUpdateNeeded();
+    }
+
+    /**
+     * Looks up the baked clips of a character.
+     *
+     * @param character the character to look up
+     * @return the clips from {@link #setBakedClips(Spatial, BakedClips)}, or null
+     */
+    public BakedClips getBakedClips(Spatial character) {
+        addPendingCharacters();
+        Character entry = characters.get(character);
+        return entry == null ? null : entry.clips;
+    }
+
+    /**
+     * Tells whether a character is animated from baked clips at the moment.
+     *
+     * @param character the character to look up
+     * @return true if the shaders animate it, false if its joints do
+     */
+    public boolean isBaked(Spatial character) {
+        Character entry = characters.get(character);
+        return entry != null && entry.isBaked();
+    }
+
+    /**
+     * Switches between baked clips and joints, after the controls of the
+     * characters were updated.
+     */
+    private void updateBakedClips(Character entry, float tpf) {
+        if (entry.follower == null) {
+            return;
+        }
+        boolean isPossible = entry.follower.update(tpf) && entry.hasMatchingClips();
+        if (isPossible && !entry.isBaked()) {
+            entry.startBaked(bakedJoints.get(entry.clips));
+        } else if (!isPossible && entry.isBaked()) {
+            entry.stopBaked();
+        }
+        for (CrowdMember member : entry.bakedMembers) {
+            member.updateBakedAttachments();
         }
     }
 
@@ -569,7 +824,9 @@ public class CrowdNode extends GeometryGroupNode {
             if (skinning == null) {
                 return name + " has no SkinningControl";
             }
-            if (def.getMaterialParam("JointPalette") == null || def.getMaterialParam("JointPaletteMap") == null) {
+            if (def.getMaterialParam("JointPalette") == null || def.getMaterialParam("JointPaletteMap") == null
+                    || def.getMaterialParam("BakedJoints") == null
+                    || def.getMaterialParam("BakedJointsMap") == null) {
                 return "the material " + def.getName() + " does not support instanced skinning";
             }
             if (mesh.getBuffer(VertexBuffer.Type.HWBoneIndex) == null
@@ -588,6 +845,9 @@ public class CrowdNode extends GeometryGroupNode {
             }
         }
         CrowdGeometry group = new CrowdGeometry(geometry, skinned);
+        if (bakedPalette != null) {
+            group.enableBakedClips();
+        }
         groups.add(group);
         attachChild(group);
         return group;
@@ -650,8 +910,13 @@ public class CrowdNode extends GeometryGroupNode {
         for (Spatial character : pending) {
             if (character.getParent() == this) {
                 addCharacter(character);
+                BakedClips clips = pendingClips.remove(character);
+                if (clips != null) {
+                    setBakedClips(character, clips);
+                }
             }
         }
+        pendingClips.clear();
     }
 
     /**
@@ -676,6 +941,7 @@ public class CrowdNode extends GeometryGroupNode {
         for (Character character : characters.values().toArray(new Character[0])) {
             updateCharacter(character);
         }
+        lastTpf = tpf;
         // Also makes sure that updateGeometricState() gets here.
         for (CrowdGeometry group : groups.getArray()) {
             group.refreshBound();
@@ -689,6 +955,15 @@ public class CrowdNode extends GeometryGroupNode {
         if (posesNeedUpdate) {
             // All controls are done now, so the armatures have their final pose.
             posesNeedUpdate = false;
+            for (Character character : characters.values()) {
+                updateBakedClips(character, lastTpf);
+            }
+            if (palette.isSparse()) {
+                float[] old = palette.clear();
+                for (CrowdMember member : members.getArray()) {
+                    member.relocate(old);
+                }
+            }
             for (CrowdMember member : members.getArray()) {
                 member.updatePose();
             }
@@ -696,8 +971,11 @@ public class CrowdNode extends GeometryGroupNode {
         }
         super.updateGeometricState();
         palette.flush();
+        if (bakedPalette != null) {
+            bakedPalette.flush();
+        }
         for (CrowdGeometry group : groups.getArray()) {
-            group.setPalette(palette, textureUsed);
+            group.setPalette(palette, bakedPalette, textureUsed);
             group.beginFrame();
         }
     }
@@ -713,7 +991,7 @@ public class CrowdNode extends GeometryGroupNode {
         }
         textureUsed = isTextureUsed(renderer);
         for (CrowdGeometry group : groups.getArray()) {
-            group.setPalette(palette, textureUsed);
+            group.setPalette(palette, bakedPalette, textureUsed);
             group.updateInstances(vp.getCamera());
         }
     }
@@ -728,7 +1006,8 @@ public class CrowdNode extends GeometryGroupNode {
             return true;
         }
         Integer blocks = renderer.getLimits().get(Limits.ShaderStorageBufferObjectMaxVertexBlocks);
-        return blocks != null && blocks < 1;
+        // One for the poses, one for baked clips.
+        return blocks != null && blocks < 2;
     }
 
     /**
@@ -782,7 +1061,12 @@ public class CrowdNode extends GeometryGroupNode {
             removeCharacter(character);
         }
         palette.dispose();
-        palette = new JointPalette();
+        palette = createPalette();
+        if (bakedPalette != null) {
+            bakedPalette.dispose();
+            bakedPalette = null;
+        }
+        bakedJoints.clear();
     }
 
     @Override
@@ -837,22 +1121,36 @@ public class CrowdNode extends GeometryGroupNode {
                 originalCharacters.add(child);
             }
         }
+        Collection<Character> originalEntries = characters.values();
         // The clone makes its own groups.
         children = getChildrenWithoutGroups();
         characters = new IdentityHashMap<>();
         partMap = new HashMap<>();
         members = new SafeArrayList<>(CrowdMember.class);
         groups = new SafeArrayList<>(CrowdGeometry.class);
+        Map<Spatial, BakedClips> originalClips = new IdentityHashMap<>(pendingClips);
+        for (Character entry : originalEntries) {
+            if (entry.clips != null) {
+                originalClips.put(entry.spatial, entry.clips);
+            }
+        }
         meshUsers = new IdentityHashMap<>();
         pendingCharacters = new ArrayList<>();
-        palette = new JointPalette();
+        pendingClips = new IdentityHashMap<>();
+        palette = createPalette();
+        bakedPalette = null;
+        bakedJoints = new IdentityHashMap<>();
         posesNeedUpdate = false;
 
         super.cloneFields(cloner, original);
 
         for (Spatial character : originalCharacters) {
             // It may be incomplete, for example if the cloning started there.
-            pendingCharacters.add(cloner.clone(character));
+            Spatial clone = cloner.clone(character);
+            pendingCharacters.add(clone);
+            if (originalClips.containsKey(character)) {
+                pendingClips.put(clone, originalClips.get(character));
+            }
         }
     }
 

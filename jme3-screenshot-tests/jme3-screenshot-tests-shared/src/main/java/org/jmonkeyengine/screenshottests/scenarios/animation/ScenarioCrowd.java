@@ -33,7 +33,9 @@ package org.jmonkeyengine.screenshottests.scenarios.animation;
 
 import com.jme3.anim.AnimComposer;
 import com.jme3.anim.SkinningControl;
+import com.jme3.anim.crowd.BakedClips;
 import com.jme3.anim.crowd.CrowdNode;
+import com.jme3.anim.tween.action.BlendableAction;
 import com.jme3.anim.util.AnimMigrationUtils;
 import com.jme3.app.Application;
 import com.jme3.app.SimpleApplication;
@@ -46,6 +48,10 @@ import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Caps;
+import com.jme3.renderer.framegraph.FrameGraph;
+import com.jme3.renderer.framegraph.RenderSlots;
+import com.jme3.renderer.framegraph.technique.DeferredLighting;
+import com.jme3.renderer.framegraph.technique.GBufferGeometry;
 import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
@@ -65,6 +71,8 @@ import org.jmonkeyengine.screenshottests.testframework.ScreenshotTest;
  * the same.
  */
 public class ScenarioCrowd {
+
+    private static final float SAMPLES_PER_SECOND = 30f;
 
     /**
      * Unshaded characters with the GLSL shaders and with the Slang shaders, one
@@ -91,10 +99,51 @@ public class ScenarioCrowd {
         ).setFramesToTakeScreenshotsOn(1, 2, 3, 40);
     }
 
+    /**
+     * The same characters as in {@link #testCrowd()}, playing baked clips. While
+     * clips blend, they look a little different from the joints, so this
+     * compares the ways to read the samples with each other.
+     */
+    public static ScreenshotTest testBakedCrowd() {
+        return new ScreenshotTest(
+                new Scenario("Baked", new CrowdState(CrowdNode.PaletteAccess.Auto).setBaked()),
+                new Scenario("BakedWithTexture", new CrowdState(CrowdNode.PaletteAccess.Texture).setBaked())
+        ).setFramesToTakeScreenshotsOn(1, 3, 40);
+    }
+
+    /**
+     * Unshaded characters that play baked clips, with the GLSL shaders and with
+     * the Slang shaders.
+     */
+    public static ScreenshotTest testUnshadedBakedCrowd() {
+        return new ScreenshotTest(
+                new Scenario("GLSL", new CrowdState(CrowdNode.PaletteAccess.Auto, false).setBaked()),
+                new Scenario("Slang", new CrowdState(CrowdNode.PaletteAccess.Auto, true).setBaked()),
+                new Scenario("SlangWithTexture",
+                        new CrowdState(CrowdNode.PaletteAccess.Texture, true).setBaked())
+        ).setFramesToTakeScreenshotsOn(1, 3, 40);
+    }
+
+    /**
+     * Characters with a physically based material and deferred lighting. They
+     * hold a pose, so baked clips have to look the same as joints.
+     */
+    public static ScreenshotTest testDeferredCrowd() {
+        return new ScreenshotTest(
+                new Scenario("OneByOne", new CrowdState(null).setDeferred()),
+                new Scenario("Crowd", new CrowdState(CrowdNode.PaletteAccess.Auto).setDeferred()),
+                new Scenario("Baked", new CrowdState(CrowdNode.PaletteAccess.Auto).setDeferred().setBaked()),
+                new Scenario("BakedWithTexture",
+                        new CrowdState(CrowdNode.PaletteAccess.Texture).setDeferred().setBaked())
+        ).setFramesToTakeScreenshotsOn(3);
+    }
+
     private static class CrowdState extends BaseAppState {
 
         private final CrowdNode.PaletteAccess access;
         private final Boolean useSlang;
+        private boolean baked = false;
+        private boolean deferred = false;
 
         /**
          * @param access how the crowd passes the pose to the shaders, or null
@@ -113,6 +162,22 @@ public class ScenarioCrowd {
         CrowdState(CrowdNode.PaletteAccess access, Boolean useSlang) {
             this.access = access;
             this.useSlang = useSlang;
+        }
+
+        /**
+         * Makes the characters play baked clips.
+         */
+        CrowdState setBaked() {
+            baked = true;
+            return this;
+        }
+
+        /**
+         * Uses deferred lighting without shadows, and stops the animations.
+         */
+        CrowdState setDeferred() {
+            deferred = true;
+            return this;
         }
 
         @Override
@@ -136,10 +201,17 @@ public class ScenarioCrowd {
             rootNode.addLight(ambient);
             DirectionalLight sun = new DirectionalLight(new Vector3f(-1f, -1.5f, -0.7f).normalizeLocal());
             rootNode.addLight(sun);
-            DirectionalLightShadowRenderer shadows = new DirectionalLightShadowRenderer(assetManager, 1024, 2);
-            shadows.setLight(sun);
-            shadows.setEdgeFilteringMode(EdgeFilteringMode.Nearest);
-            app.getViewPort().addProcessor(shadows);
+            if (deferred) {
+                FrameGraph graph = new FrameGraph(assetManager);
+                graph.setTechnique(RenderSlots.GEOMETRY, new GBufferGeometry());
+                graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
+                app.getViewPort().setPipeline(graph);
+            } else {
+                DirectionalLightShadowRenderer shadows = new DirectionalLightShadowRenderer(assetManager, 1024, 2);
+                shadows.setLight(sun);
+                shadows.setEdgeFilteringMode(EdgeFilteringMode.Nearest);
+                app.getViewPort().addProcessor(shadows);
+            }
 
             Geometry floor = new Geometry("floor", new Box(20f, 0.1f, 20f));
             Material floorMaterial = new Material(assetManager, "Common/MatDefs/Light/Lighting.j3md");
@@ -184,7 +256,18 @@ public class ScenarioCrowd {
                     makeUnshaded(assetManager, model);
                 }
             }
-            for (int i = 0; i < 24; i++) {
+            BakedClips[] clipsOfModels = new BakedClips[models.length];
+            if (baked) {
+                for (int i = 0; i < models.length; i++) {
+                    clipsOfModels[i] = BakedClips.bake(models[i], SAMPLES_PER_SECOND);
+                }
+            }
+            if (deferred) {
+                jaime.setMaterial(plastic);
+                sinbad.setMaterial(plastic);
+            }
+            int numCharacters = deferred ? 12 : 24;
+            for (int i = 0; i < numCharacters; i++) {
                 Node model = models[i % models.length];
                 // The two ways to clone have to look the same too.
                 Spatial character = i % 2 == 0 ? model.clone() : CrowdNode.cloneCharacter(model);
@@ -194,11 +277,22 @@ public class ScenarioCrowd {
                 String[] clips = composer.getAnimClipsNames().toArray(new String[0]);
                 Arrays.sort(clips);
                 composer.setCurrentAction(clips[i % clips.length]);
-                composer.setTime((i * 0.37 % 1.0) * composer.getCurrentAction().getLength());
+                double length = composer.getCurrentAction().getLength();
+                if (deferred) {
+                    // Exactly at a sample, and after the transition.
+                    ((BlendableAction) composer.getCurrentAction()).setTransitionLength(0.01);
+                    double numIntervals = Math.ceil(length * SAMPLES_PER_SECOND - 0.001);
+                    composer.setTime(Math.ceil(0.75 * numIntervals) / numIntervals * length);
+                    composer.setGlobalSpeed(0f);
+                } else {
+                    composer.setTime((i * 0.37 % 1.0) * length);
+                }
                 if (access == null) {
                     crowd.attachChild(character);
                 } else if (!crowd.addCharacter(character)) {
                     throw new IllegalStateException(character + " is not instanced");
+                } else if (baked && !crowd.setBakedClips(character, clipsOfModels[i % models.length])) {
+                    throw new IllegalStateException(character + " cannot play baked clips");
                 }
             }
         }

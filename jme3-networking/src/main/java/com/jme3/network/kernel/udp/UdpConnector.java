@@ -48,7 +48,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 public class UdpConnector implements Connector
 {
-    private DatagramSocket sock = new DatagramSocket();
+    private DatagramSocket sock;
     private SocketAddress remoteAddress;
     private byte[] buffer = new byte[65535];
     private AtomicBoolean connected = new AtomicBoolean(false);

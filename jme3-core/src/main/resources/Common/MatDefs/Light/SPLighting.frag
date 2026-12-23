@@ -9,7 +9,13 @@
 // fog - jayfella
 #ifdef USE_FOG
     #import "Common/ShaderLib/MaterialFog.glsllib"
+    uniform bool g_IsFirstLightPass;
 #endif 
+
+#ifdef HSV_OFFSET
+    #import "Common/ShaderLib/HSVUtils.glsllib"
+    uniform vec3 m_HSVOffset;
+#endif
 
 varying vec2 texCoord;
 #ifdef SEPARATE_TEXCOORD
@@ -48,6 +54,8 @@ varying vec3 SpecularSum;
   
 #ifdef NORMALMAP
   uniform sampler2D m_NormalMap;   
+#endif
+#if defined(NORMALMAP) || defined(PARALLAXMAP)
   varying vec4 vTangent;
 #endif
 varying vec3 vNormal;
@@ -80,10 +88,14 @@ uniform float m_Shininess;
 
 void main(){
     #if !defined(VERTEX_LIGHTING)
-        #if defined(NORMALMAP)
+        #if defined(NORMALMAP) || defined(PARALLAXMAP)
             vec3 tbnNormal = normalize(vNormal.xyz);
-            vec3 tbnTangent = normalize(vTangent.xyz - tbnNormal * dot(vTangent.xyz, tbnNormal));
-            vec3 tbnBinormal = normalize(cross(tbnNormal, tbnTangent)) * vTangent.w;
+            vec3 tbnTangent = vTangent.xyz - tbnNormal * dot(vTangent.xyz, tbnNormal);
+            // Without tangents, no direction leans to a side of the texture.
+            // Large objects have short tangents.
+            float tangentLength = length(tbnTangent);
+            tbnTangent = tangentLength > 0.0001 * length(vTangent.xyz) ? tbnTangent / tangentLength : vec3(0.0);
+            vec3 tbnBinormal = cross(tbnNormal, tbnTangent) * vTangent.w;
             mat3 tbnMat = mat3(tbnTangent, tbnBinormal, tbnNormal);
 
             if (!gl_FrontFacing)
@@ -91,7 +103,10 @@ void main(){
                 tbnMat[2] = -tbnMat[2];
             }
 
-            vec3 viewDir = normalize(-vPos.xyz * tbnMat);
+            vec3 tangentViewDir = normalize(-vPos.xyz * tbnMat);
+        #endif
+        #if defined(NORMALMAP)
+            vec3 viewDir = tangentViewDir;
         #else
             vec3 viewDir = normalize(-vPos.xyz);
         #endif
@@ -104,18 +119,18 @@ void main(){
        #ifdef STEEP_PARALLAX
            #ifdef NORMALMAP_PARALLAX
                //parallax map is stored in the alpha channel of the normal map         
-               newTexCoord = steepParallaxOffset(m_NormalMap, viewDir, texCoord, m_ParallaxHeight);
+               newTexCoord = steepParallaxOffset(m_NormalMap, tangentViewDir, texCoord, m_ParallaxHeight);
            #else
                //parallax map is a texture
-               newTexCoord = steepParallaxOffset(m_ParallaxMap, viewDir, texCoord, m_ParallaxHeight);         
+               newTexCoord = steepParallaxOffset(m_ParallaxMap, tangentViewDir, texCoord, m_ParallaxHeight);         
            #endif
        #else
            #ifdef NORMALMAP_PARALLAX
                //parallax map is stored in the alpha channel of the normal map         
-               newTexCoord = classicParallaxOffset(m_NormalMap, viewDir, texCoord, m_ParallaxHeight);
+               newTexCoord = classicParallaxOffset(m_NormalMap, tangentViewDir, texCoord, m_ParallaxHeight);
            #else
                //parallax map is a texture
-               newTexCoord = classicParallaxOffset(m_ParallaxMap, viewDir, texCoord, m_ParallaxHeight);
+               newTexCoord = classicParallaxOffset(m_ParallaxMap, tangentViewDir, texCoord, m_ParallaxHeight);
            #endif
        #endif
     #else
@@ -126,6 +141,10 @@ void main(){
       vec4 diffuseColor = texture2D(m_DiffuseMap, newTexCoord);
     #else
       vec4 diffuseColor = vec4(1.0);
+    #endif
+
+    #ifdef HSV_OFFSET
+        diffuseColor.rgb = alterColorWithHsvOffset(diffuseColor.rgb, m_HSVOffset);
     #endif
 
     float alpha = DiffuseSum.a * diffuseColor.a;
@@ -219,10 +238,13 @@ void main(){
 
             // Workaround, since it is not possible to modify varying variables
             vec4 SpecularSum2 = vec4(SpecularSum, 1.0);
+            // Each light must start from the color of the material, not from
+            // the reflection that the previous light has added.
+            vec4 specularColor2 = specularColor;
             #ifdef USE_REFLECTION                    
                  // Interpolate light specularity toward reflection color
                  // Multiply result by specular map
-                 specularColor = mix(SpecularSum2 * light.y, refColor, refVec.w) * specularColor;
+                 specularColor2 = mix(SpecularSum2 * light.y, refColor, refVec.w) * specularColor;
 
                  SpecularSum2 = vec4(1.0);
                  light.y = 1.0;
@@ -236,7 +258,7 @@ void main(){
             #endif
 
             gl_FragColor.rgb += DiffuseSum2.rgb   * lightColor.rgb * diffuseColor.rgb  * vec3(light.x) +
-                                SpecularSum2.rgb * lightColor.rgb * specularColor.rgb * vec3(light.y);
+                                SpecularSum2.rgb * lightColor.rgb * specularColor2.rgb * vec3(light.y);
         }
            
      #endif
@@ -244,7 +266,7 @@ void main(){
     // add fog after the lighting because shadows will cause the fog to darken
     // which just results in the geometry looking like it's changed color
     #ifdef USE_FOG
-        gl_FragColor = MaterialFog_calculateFogColor(vec4(gl_FragColor));
+        gl_FragColor = MaterialFog_calculateFogColor(vec4(gl_FragColor), g_IsFirstLightPass);
     #endif
 
     gl_FragColor.a = alpha;

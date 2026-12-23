@@ -69,7 +69,7 @@ void main(){
     gl_FragColor.a = surface.alpha;    
 
     #ifdef USE_FOG
-        gl_FragColor = MaterialFog_calculateFogColor(vec4(gl_FragColor));
+        gl_FragColor = MaterialFog_calculateFogColor(vec4(gl_FragColor), g_IsFirstLightPass);
     #endif
     
    //outputs the final value of the selected layer as a color for debug purposes. 

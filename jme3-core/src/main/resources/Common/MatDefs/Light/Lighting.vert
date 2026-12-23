@@ -69,20 +69,20 @@ varying vec3 lightVec;
     /**
      * Input:
      * attribute inPosition
-     * attribute inNormal
+     * modelSpaceNorm
      * uniform g_WorldMatrix
      * uniform g_CameraPosition
      *
      * Output:
      * varying refVec
      */
-    void computeRef(in vec4 modelSpacePos){
+    void computeRef(in vec4 modelSpacePos, in vec3 modelSpaceNorm){
         // vec3 worldPos = (g_WorldMatrix * modelSpacePos).xyz;
         vec3 worldPos = TransformWorld(modelSpacePos).xyz;
 
         vec3 I = normalize( g_CameraPosition - worldPos  ).xyz;
         // vec3 N = normalize( (g_WorldMatrix * vec4(inNormal, 0.0)).xyz );
-        vec3 N = normalize( TransformWorld(vec4(inNormal, 0.0)).xyz );
+        vec3 N = normalize( TransformWorld(vec4(modelSpaceNorm, 0.0)).xyz );
 
         refVec.xyz = reflect(I, N);
         refVec.w   = m_FresnelParams.x + m_FresnelParams.y * pow(1.0 + dot(I, N), m_FresnelParams.z);
@@ -129,9 +129,14 @@ void main(){
 
    #if (defined(NORMALMAP) || defined(PARALLAXMAP)) && !defined(VERTEX_LIGHTING)
      vec3 tbnNormal = normalize(wvNormal);
-     vec3 wvTangent = normalize(TransformNormal(modelSpaceTan));
-     wvTangent = normalize(wvTangent - tbnNormal * dot(wvTangent, tbnNormal));
-     vec3 wvBinormal = normalize(cross(tbnNormal, wvTangent)) * inTangent.w;
+     vec3 wvTangent = TransformNormal(modelSpaceTan);
+     // Large objects have short tangents.
+     float shortestTangent = 0.0001 * length(wvTangent);
+     wvTangent = wvTangent - tbnNormal * dot(wvTangent, tbnNormal);
+     // Without tangents, no direction leans to a side of the texture.
+     float tangentLength = length(wvTangent);
+     wvTangent = tangentLength > shortestTangent ? wvTangent / tangentLength : vec3(0.0);
+     vec3 wvBinormal = cross(tbnNormal, wvTangent) * inTangent.w;
      mat3 tbnMat = mat3(wvTangent, wvBinormal, tbnNormal);
    #endif
  
@@ -184,7 +189,7 @@ void main(){
     #endif
 
     #ifdef USE_REFLECTION 
-        computeRef(modelSpacePos);
+        computeRef(modelSpacePos, modelSpaceNorm);
     #endif
 
     #ifdef USE_FOG

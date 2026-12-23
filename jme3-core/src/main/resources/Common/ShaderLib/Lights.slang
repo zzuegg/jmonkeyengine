@@ -18,6 +18,12 @@ uniform float4 g_LightData[NB_LIGHTS];
 uniform int g_LightCount;
 #endif
 
+/**
+ * False in passes that add more lights to an object. What does not depend on
+ * lights, such as emission or the color of fog, belongs to the first pass.
+ */
+public uniform bool g_IsFirstLightPass;
+
 public enum LightType {
     Directional = 0,
     Point = 1,
@@ -42,6 +48,34 @@ public int getLightCount() {
 #else
     return 0;
 #endif
+}
+
+/**
+ * The values of a light as the engine sends them.
+ */
+public struct LightData {
+    /** The color, and in w the number of the {@link LightType}. */
+    public float4 colorAndType;
+    /** The position and 1 / radius, or the direction of a directional light. */
+    public float4 position;
+    /** The direction of a spotlight and its packed angles, or 0. */
+    public float4 spot;
+}
+
+/**
+ * Returns a light in the space that the light mode uses: SinglePass sends the
+ * lights relative to the camera, SinglePassAndImageBased in the world.
+ *
+ * @param index 0 to getLightCount() - 1
+ */
+public LightData getLightData(int index) {
+    LightData result = {};
+#ifdef NB_LIGHTS
+    result.colorAndType = g_LightData[index * 3];
+    result.position = g_LightData[index * 3 + 1];
+    result.spot = g_LightData[index * 3 + 2];
+#endif
+    return result;
 }
 
 /**
