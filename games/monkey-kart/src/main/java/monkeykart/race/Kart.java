@@ -3,6 +3,7 @@ package monkeykart.race;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import monkeykart.track.Surface;
+import monkeykart.track.Tile;
 import monkeykart.track.Track;
 import monkeykart.track.TrackPosition;
 
@@ -24,6 +25,12 @@ public final class Kart {
     private static final float RESCUE_TIME = 1.6f;
     /** Karts drive over steps up to this height. Higher ones are walls. */
     private static final float STEP_HEIGHT = 0.35f;
+    /** How fast drums throw karts up, on their beat and otherwise, and the least speed forward. */
+    private static final float HIGH_JUMP = 14.5f;
+    private static final float LOW_JUMP = 10.5f;
+    private static final float JUMP_SPEED = 24f;
+    /** How high above a drum a kart still feels it. */
+    private static final float DRUM_REACH = 2.5f;
     /** A jump that ends this little below the far side of a gap still counts. */
     private static final float GAP_HELP = 1.5f;
     /** The steepest slope that throws a kart into the air. */
@@ -88,6 +95,8 @@ public final class Kart {
     float lapStart;
 
     private boolean driftHeld;
+    /** Seconds until a drum works again. */
+    private float drumPause;
     private float airTime;
     private int driftLevel;
     private float lastSafeDistance;
@@ -257,6 +266,7 @@ public final class Kart {
         safeTime = Math.max(0f, safeTime - dt);
         draftTime = Math.max(0f, draftTime - dt);
         closeCallTime = Math.max(0f, closeCallTime - dt);
+        drumPause = Math.max(0f, drumPause - dt);
         if (abilityTime > 0f && abilityTime <= dt) {
             endAbility(race);
         }
@@ -427,7 +437,7 @@ public final class Kart {
         collideWithStep(race, track, before, sideBefore);
 
         progress += track.ahead(before, place.distance);
-        surface = track.surface(place.distance, place.side);
+        surface = race.surface(place.distance, place.side, position.y);
         if (isHovering()) {
             hover(track, dt);
             return;
@@ -492,8 +502,28 @@ public final class Kart {
         } else {
             normal.set(Vector3f.UNIT_Y);
         }
+        // Drums also catch karts that hop or bounce over them, which would land in the pit.
+        Tile tile = track.tileAt(place.distance, place.side);
+        if (tile != null && tile.kind == Tile.Kind.DRUM && drumPause <= 0f && position.y - ground < DRUM_REACH) {
+            jump(race, track, tile.isOn(race.beat()));
+        }
         float follow = Math.min(1f, dt * (grounded ? 14f : 2f));
         up.interpolateLocal(normal, follow).normalizeLocal();
+    }
+
+    /** A drum throws the kart up, always far enough for the pit behind it. */
+    private void jump(Race race, Track track, boolean onBeat) {
+        velocity.y = onBeat ? HIGH_JUMP : LOW_JUMP;
+        drumPause = 0.6f;
+        grounded = false;
+        airTime = 0f;
+        endDrift();
+        track.direction(place.distance, normal);
+        float missing = JUMP_SPEED - velocity.x * normal.x - velocity.z * normal.z;
+        if (missing > 0f) {
+            velocity.addLocal(normal.x * missing, 0f, normal.z * missing);
+        }
+        race.emit(RaceEvent.Type.DRUM_HIT, this, null, position, onBeat ? 1f : 0f);
     }
 
     /** Turns the kart to a line that passes beside the kart at the other end of the rope. */
@@ -532,7 +562,7 @@ public final class Kart {
 
     /** Stops the kart at the side of a ramp and at the far side of a gap. */
     private void collideWithStep(Race race, Track track, float distance, float side) {
-        if (track.surface(place.distance, place.side) == Surface.NONE) {
+        if (race.surface(place.distance, place.side, position.y) == Surface.NONE) {
             return;
         }
         float allowed = track.isGap(distance) ? GAP_HELP : STEP_HEIGHT;

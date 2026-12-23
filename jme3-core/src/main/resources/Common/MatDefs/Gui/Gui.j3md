@@ -8,6 +8,17 @@ MaterialDef Default GUI {
     }
 
     Technique {
+        VertexShader   Slang : Common/MatDefs/Gui/Gui.slang
+        FragmentShader Slang : Common/MatDefs/Gui/Gui.slang
+
+        Defines {
+            BOUND_DRAW_BUFFER: BoundDrawBuffer
+            TEXTURE : Texture
+            VERTEX_COLOR : VertexColor
+        }
+    }
+
+    Technique {
         VertexShader GLSL300 GLSL150 GLSL100:   Common/MatDefs/Gui/Gui.vert
         FragmentShader GLSL300 GLSL150 GLSL100: Common/MatDefs/Gui/Gui.frag
 

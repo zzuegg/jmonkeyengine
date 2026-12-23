@@ -22,7 +22,7 @@ class TrackTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"LagoonLoop"})
+    @ValueSource(strings = {"LagoonLoop", "DrumTemple"})
     void placesSurviveTheRoundTripThroughTheWorld(String name) {
         Track track = load(name);
         Vector3f point = new Vector3f();
@@ -39,7 +39,7 @@ class TrackTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"LagoonLoop"})
+    @ValueSource(strings = {"LagoonLoop", "DrumTemple"})
     void bendsAreWiderThanTheRoad(String name) {
         Track track = load(name);
         for (float d = 0f; d < track.length(); d += 1f) {
