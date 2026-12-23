@@ -34,7 +34,6 @@ package com.jme3.shader;
 import com.jme3.material.Material.BindUnits;
 import com.jme3.math.*;
 import com.jme3.util.BufferUtils;
-import com.jme3.util.TempVars;
 import java.lang.reflect.InvocationTargetException;
 import java.nio.*;
 
@@ -352,8 +351,6 @@ public class Uniform extends ShaderVariable {
                     return;
                 }
 
-                TempVars vars = TempVars.get();
-                Vector4f vec4 = vars.vect4f1;
                 //handle the null case
                 if (this.value == null) {
                     try {
@@ -364,26 +361,35 @@ public class Uniform extends ShaderVariable {
                         throw new IllegalArgumentException("Cannot instantiate param of class " + value.getClass().getCanonicalName(), e);
                     }
                 }
-                //feed the pivot vec 4 with the correct value
+                float x, y, z, w;
                 if (value instanceof ColorRGBA) {
                     ColorRGBA c = (ColorRGBA) value;
-                    vec4.set(c.r, c.g, c.b, c.a);
+                    x = c.r;
+                    y = c.g;
+                    z = c.b;
+                    w = c.a;
                 } else if (value instanceof Vector4f) {
-                    vec4.set((Vector4f) value);
+                    Vector4f v = (Vector4f) value;
+                    x = v.x;
+                    y = v.y;
+                    z = v.z;
+                    w = v.w;
                 } else {
                     Quaternion q = (Quaternion) value;
-                    vec4.set(q.getX(), q.getY(), q.getZ(), q.getW());
+                    x = q.getX();
+                    y = q.getY();
+                    z = q.getZ();
+                    w = q.getW();
                 }
 
                 //feed this.value with the collected values.
                 if (this.value instanceof ColorRGBA) {
-                    ((ColorRGBA) this.value).set(vec4.x, vec4.y, vec4.z, vec4.w);
+                    ((ColorRGBA) this.value).set(x, y, z, w);
                 } else if (this.value instanceof Vector4f) {
-                    ((Vector4f) this.value).set(vec4);
+                    ((Vector4f) this.value).set(x, y, z, w);
                 } else {
-                    ((Quaternion) this.value).set(vec4.x, vec4.y, vec4.z, vec4.w);
+                    ((Quaternion) this.value).set(x, y, z, w);
                 }
-                vars.release();
                 break;
                 // Only use check if equals optimization for primitive values
             case Int:

@@ -35,7 +35,6 @@ import com.jme3.export.*;
 import com.jme3.scene.Spatial;
 import com.jme3.util.clone.Cloner;
 import com.jme3.util.clone.JmeCloneable;
-import com.jme3.util.SortUtil;
 import java.io.IOException;
 import java.util.*;
 import java.util.function.Predicate;
@@ -49,26 +48,15 @@ import java.util.function.Predicate;
 public final class LightList implements Iterable<Light>, Savable, Cloneable, JmeCloneable {
 
     private Light[] list, tlist;
-    private float[] distToOwner;
+    /**
+     * Distance of each light to the owner, or negative infinity if unknown.
+     */
+    private float[] distToOwner, tdist;
     private int listSize;
     private Spatial owner;
 
     private static final int DEFAULT_SIZE = 1;
-
-    private static final Comparator<Light> c = new Comparator<Light>() {
-        /**
-         * This assumes lastDistance have been computed in a previous step.
-         */
-        @Override
-        public int compare(Light l1, Light l2) {
-            if (l1.lastDistance < l2.lastDistance)
-                return -1;
-            else if (l1.lastDistance > l2.lastDistance)
-                return 1;
-            else
-                return 0;
-        }
-    };
+    private static final int INSERTION_SORT_SIZE = 16;
 
     /**
      * constructor for serialization. Do not use
@@ -138,6 +126,7 @@ public final class LightList implements Iterable<Light>, Savable, Cloneable, Jme
 
         for (int i = index; i < listSize; i++) {
             list[i] = list[i+1];
+            distToOwner[i] = distToOwner[i+1];
         }
         list[listSize] = null;
     }
@@ -204,23 +193,72 @@ public final class LightList implements Iterable<Light>, Savable, Cloneable, Jme
      */
     public void sort(boolean transformChanged) {
         if (listSize > 1) {
-            // resize or populate our temporary array as necessary
-            if (tlist == null || tlist.length != list.length) {
-                tlist = list.clone();
-            } else {
-                System.arraycopy(list, 0, tlist, 0, list.length);
-            }
-
-            if (transformChanged) {
-                // check distance of each light
-                for (int i = 0; i < listSize; i++) {
-                    list[i].computeLastDistance(owner);
+            for (int i = 0; i < listSize; i++) {
+                if (transformChanged || distToOwner[i] == Float.NEGATIVE_INFINITY) {
+                    distToOwner[i] = list[i].computeSortDistance(owner);
                 }
             }
 
-            // now merge sort tlist into list
-            SortUtil.msort(tlist, list, 0, listSize - 1, c);
+            // The distances are not kept in the lights, because the same light
+            // can be sorted into the lists of several spatials concurrently.
+            if (listSize > INSERTION_SORT_SIZE && (tlist == null || tlist.length < listSize)) {
+                tlist = new Light[list.length];
+                tdist = new float[list.length];
+            }
+            for (int from = 0; from < listSize; from += INSERTION_SORT_SIZE) {
+                insertionSort(from, Math.min(from + INSERTION_SORT_SIZE, listSize));
+            }
+            for (int width = INSERTION_SORT_SIZE; width < listSize; width *= 2) {
+                for (int from = 0; from + width < listSize; from += 2 * width) {
+                    merge(from, from + width, Math.min(from + 2 * width, listSize));
+                }
+            }
         }
+    }
+
+    /**
+     * Sorts a part of the list. Lights at the same distance keep their order.
+     */
+    private void insertionSort(int from, int to) {
+        for (int i = from + 1; i < to; i++) {
+            Light light = list[i];
+            float distance = distToOwner[i];
+            int j = i;
+            while (j > from && distToOwner[j - 1] > distance) {
+                list[j] = list[j - 1];
+                distToOwner[j] = distToOwner[j - 1];
+                j--;
+            }
+            list[j] = light;
+            distToOwner[j] = distance;
+        }
+    }
+
+    /**
+     * Merges two adjacent sorted parts of the list. Lights at the same distance
+     * keep their order.
+     */
+    private void merge(int from, int middle, int to) {
+        if (distToOwner[middle - 1] <= distToOwner[middle]) {
+            return;
+        }
+        int length = middle - from;
+        System.arraycopy(list, from, tlist, 0, length);
+        System.arraycopy(distToOwner, from, tdist, 0, length);
+        int left = 0;
+        int right = middle;
+        int out = from;
+        while (left < length && right < to) {
+            if (tdist[left] <= distToOwner[right]) {
+                list[out] = tlist[left];
+                distToOwner[out++] = tdist[left++];
+            } else {
+                list[out] = list[right];
+                distToOwner[out++] = distToOwner[right++];
+            }
+        }
+        System.arraycopy(tlist, left, list, out, length - left);
+        System.arraycopy(tdist, left, distToOwner, out, length - left);
     }
 
     /**
@@ -321,6 +359,7 @@ public final class LightList implements Iterable<Light>, Savable, Cloneable, Jme
             clone.list = list.clone();
             clone.distToOwner = distToOwner.clone();
             clone.tlist = null; // list used for sorting only
+            clone.tdist = null;
 
             return clone;
         } catch (CloneNotSupportedException ex) {
@@ -333,6 +372,7 @@ public final class LightList implements Iterable<Light>, Savable, Cloneable, Jme
         try {
             LightList clone = (LightList)super.clone();
             clone.tlist = null; // list used for sorting only
+            clone.tdist = null;
             return clone;
         } catch (CloneNotSupportedException ex) {
             throw new AssertionError();
