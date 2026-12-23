@@ -151,6 +151,9 @@ class TestMsaaFilterSampling {
                 if (samples > 1 && renderer.getCaps().contains(Caps.OpenGL32)) {
                     assertTrue(actualSamples > 1, "desktop regression must exercise multisample textures");
                 }
+                if (renderer.getCaps().contains(Caps.Vulkan)) {
+                    return; // the check below reads OpenGL state
+                }
                 verifySampler(renderer.getCaps().contains(Caps.OpenGLES20), actualSamples);
             }
 

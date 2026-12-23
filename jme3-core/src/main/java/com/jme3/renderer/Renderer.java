@@ -589,6 +589,36 @@ public interface Renderer {
     public void setShaderStorageBufferObject(int bindingPoint, BufferObject bufferObject) ;
     public void setUniformBufferObject(int bindingPoint, BufferObject bufferObject) ;
 
+    /**
+     * Runs the compute stage of a shader. Uniforms, textures, images and buffer
+     * blocks are set on the shader and on this renderer exactly as for a draw.
+     * What the shader writes is visible to all later draws, copies and
+     * dispatches, no explicit synchronization is needed.
+     * <p>
+     * Requires {@link Caps#ComputeShader}.
+     *
+     * @param shader the shader, which must have a compute stage (not null)
+     * @param groupsX the number of work groups along X
+     * @param groupsY the number of work groups along Y
+     * @param groupsZ the number of work groups along Z
+     */
+    public default void dispatchCompute(Shader shader, int groupsX, int groupsY, int groupsZ) {
+        throw new RendererException("Compute shaders are not supported by this renderer");
+    }
+
+    /**
+     * Tells the renderer that the contents of a framebuffer are not needed
+     * anymore, which saves memory bandwidth on some hardware. The contents are
+     * undefined afterwards, until they are cleared or drawn again. This is a
+     * hint that renderers may ignore.
+     *
+     * @param fb the framebuffer, or null for the main framebuffer
+     * @param color true to discard all color targets
+     * @param depth true to discard the depth and stencil target
+     */
+    public default void invalidateFrameBuffer(FrameBuffer fb, boolean color, boolean depth) {
+    }
+
     public void deleteFence(GLFence fence);
 
     /**

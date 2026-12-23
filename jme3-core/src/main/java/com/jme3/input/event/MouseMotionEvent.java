@@ -40,15 +40,46 @@ package com.jme3.input.event;
  */
 public class MouseMotionEvent extends InputEvent {
 
+    /** The change of the wheel value for one notch. */
+    private static final float WHEEL_NOTCH = 120f;
+
     private final int x, y, dx, dy, wheel, deltaWheel;
+    private final float scrollX, scrollY;
 
     public MouseMotionEvent(int x, int y, int dx, int dy, int wheel, int deltaWheel) {
+        this(x, y, dx, dy, wheel, deltaWheel, 0f, deltaWheel / WHEEL_NOTCH);
+    }
+
+    public MouseMotionEvent(int x, int y, int dx, int dy, int wheel, int deltaWheel, float scrollX, float scrollY) {
         this.x = x;
         this.y = y;
         this.dx = dx;
         this.dy = dy;
         this.wheel = wheel;
         this.deltaWheel = deltaWheel;
+        this.scrollX = scrollX;
+        this.scrollY = scrollY;
+    }
+
+    /**
+     * How far to scroll horizontally. Touchpads and precise wheels also report
+     * parts of a notch.
+     *
+     * @return the number of notches, positive to the right
+     */
+    public float getScrollX() {
+        return scrollX;
+    }
+
+    /**
+     * How far to scroll vertically. Touchpads and precise wheels also report
+     * parts of a notch.
+     *
+     * @return the number of notches, positive if the wheel is turned away from
+     * the user, which usually means to scroll up
+     */
+    public float getScrollY() {
+        return scrollY;
     }
 
     /**
