@@ -161,7 +161,8 @@ float sunVisible() {
 // Share of the sunlight that gets through the clouds above a point
 float throughClouds(vec3 point) {
     #ifdef SUN_LIGHT_MAP
-        return SunLightMap_getLight(point - m_EyePosition);
+        vec3 fromEye = point - m_EyePosition;
+        return SunLightMap_getLight(fromEye, abs(fromEye.y) / max(length(fromEye), 1e-6));
     #else
         return 1.0;
     #endif

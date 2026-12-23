@@ -231,7 +231,8 @@ float SunShadows_getLightPastObjects(vec3 fromCamera, vec3 normal, float error) 
 float SunShadows_getLight(vec3 fromCamera, vec3 normal, float error) {
     float light = SunShadows_getLightPastObjects(fromCamera, normal, error);
     #ifdef SUN_LIGHT_MAP
-        light *= SunLightMap_getLight(fromCamera);
+        light *= SunLightMap_getLight(fromCamera,
+            abs(dot(normal, fromCamera)) / max(length(fromCamera), 1e-6));
     #endif
     return light;
 }

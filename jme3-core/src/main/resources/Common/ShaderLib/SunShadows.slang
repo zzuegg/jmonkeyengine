@@ -208,7 +208,8 @@ float getSunLightPastObjects(float3 fromCamera, float3 normal, float error) {
 public float getSunLight(float3 fromCamera, float3 normal, float error) {
     float light = getSunLightPastObjects(fromCamera, normal, error);
 #ifdef SUN_LIGHT_MAP
-    light *= getLightThroughClouds(fromCamera);
+    light *= getLightThroughClouds(fromCamera,
+            abs(dot(normal, fromCamera)) / max(length(fromCamera), 1e-6));
 #endif
     return light;
 }

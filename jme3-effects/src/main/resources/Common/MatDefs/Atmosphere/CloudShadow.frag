@@ -25,7 +25,8 @@ void main() {
     float depth = 0.0;
     for (int i = 0; i < steps; i++) {
         float height = (float(i) + 0.5) / float(steps) * m_CloudLayer.y;
-        depth += Clouds_extinction(start + m_SunSlope * height, m_CloudLayer.x + height, 0.5);
+        // Coarser levels have less detail, which makes clouds larger.
+        depth += Clouds_extinction(start + m_SunSlope * height, m_CloudLayer.x + height, 0.0);
     }
     depth *= slope * m_CloudLayer.y / float(steps);
     outColor = vec4(exp(-depth));

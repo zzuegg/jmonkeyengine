@@ -137,6 +137,7 @@ public class TestCloudShadows {
 
         List<HdrRenderer.Frame> frames = HdrRenderer.render(SIZE, SIZE, setup, steps);
         double difference = 0;
+        double brighter = 0;
         int shaded = 0;
         int lit = 0;
         int wrong = 0;
@@ -144,15 +145,18 @@ public class TestCloudShadows {
             double visible = frame.measure(0)[0] / (SIZE * SIZE);
             double light = frame.get(0, 0, 1);
             difference += Math.abs(visible - light) / frames.size();
+            brighter += (light - visible) / frames.size();
             shaded += visible < 0.1 ? 1 : 0;
             lit += visible > 0.9 ? 1 : 0;
             wrong += Math.abs(visible - light) > 0.5 ? 1 : 0;
         }
-        String message = "difference " + difference + ", " + lit + " in the sun, " + shaded
+        String message = "difference " + difference + ", brighter by " + brighter + ", " + lit + " in the sun, " + shaded
                 + " in the shadow, " + wrong + " wrong";
         System.out.println(message);
         assertTrue(lit > 15 && shaded > 15, message);
+        // The clouds have a little noise, and the map has less detail at their edges.
         assertEquals(0.0, difference, 0.05, message);
+        assertEquals(0.0, brighter, 0.03, message);
         assertTrue(wrong <= 3, message);
     }
 }

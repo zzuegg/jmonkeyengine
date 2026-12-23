@@ -60,8 +60,8 @@ final class CloudShadow {
      * outline of the clouds is late.
      */
     private static final float SUN_TOLERANCE = 0.004f;
-    /** Size of a pixel relative to its distance, for a surface seen at a low angle. */
-    private static final float PIXEL_SIZE = 0.004f;
+    /** Size of a pixel relative to its distance, with some reserve. */
+    private static final float PIXEL_SIZE = 0.002f;
 
     private final Material material;
     private final Vector4f[] data = new Vector4f[SunLightMap.DATA_LENGTH];
