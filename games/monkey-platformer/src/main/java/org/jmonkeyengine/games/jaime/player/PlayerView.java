@@ -12,9 +12,11 @@ import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
+import com.jme3.renderer.Camera;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import java.util.List;
+import org.jmonkeyengine.games.shared.monkey.Fur;
 
 /** Shows Jaime: picks the animation for what the body does, and adds leaning and a soft step up. */
 public final class PlayerView {
@@ -48,7 +50,7 @@ public final class PlayerView {
     private float blink;
     private Runnable onStep = () -> { };
 
-    public PlayerView(AssetManager assets) {
+    public PlayerView(AssetManager assets, Camera camera) {
         model = assets.loadModel("Models/Monkey/Monkey.gltf");
         model.setShadowMode(ShadowMode.CastAndReceive);
         AnimComposer composer = composer(model);
@@ -76,6 +78,7 @@ public final class PlayerView {
             }
         });
         model.addControl(animation);
+        model.addControl(new Fur(assets, camera));
         lean.attachChild(model);
         node.attachChild(lean);
     }

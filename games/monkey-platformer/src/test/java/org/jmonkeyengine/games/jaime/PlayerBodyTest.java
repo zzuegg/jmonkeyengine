@@ -269,4 +269,17 @@ class PlayerBodyTest {
         assertEquals(Move.GROUND, body.getMove());
         assertTrue(body.getPosition().x < -1);
     }
+
+    @Test
+    void nothingWakesHimWhenHisHealthIsGone() {
+        at(0, 0, 0, 0);
+        for (int i = 0; i < 4; i++) {
+            body.hurt(new Vector3f(1, 0, 0));
+            run(180);
+        }
+        assertEquals(0, body.getHealth());
+        body.bounce(true);
+        run(60);
+        assertEquals(Move.SLEEP, body.getMove());
+    }
 }

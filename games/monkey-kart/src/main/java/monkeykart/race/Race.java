@@ -149,6 +149,8 @@ public final class Race {
         for (Kart kart : karts) {
             kart.step(this, STEP);
             stepItem(kart);
+            // One press uses one item, however many steps a frame takes.
+            kart.input.useItem = false;
             countLaps(kart);
         }
         collideKarts();
@@ -208,6 +210,7 @@ public final class Race {
             kart.item = null;
             kart.itemRoll = 0f;
             finishers++;
+            kart.finishPlace = finishers;
             emit(RaceEvent.Type.FINISH, kart, null, kart.position, finishers);
             if (computerOf(kart) == null) {
                 addComputer(kart, 0.6f);
@@ -220,7 +223,7 @@ public final class Race {
     private void rank() {
         standings.sort(Comparator
                 .comparing((Kart k) -> !k.finished)
-                .thenComparing(k -> k.finished ? k.finishTime : 0f)
+                .thenComparing(k -> k.finishPlace)
                 .thenComparing(k -> -k.progress));
         for (int i = 0; i < standings.size(); i++) {
             standings.get(i).rank = i + 1;

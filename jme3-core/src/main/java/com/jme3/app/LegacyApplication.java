@@ -818,6 +818,10 @@ public class LegacyApplication implements Application, SystemListener {
         runQueuedTasks();
 
         if (speed == 0 || paused) {
+            if (audioRenderer != null) {
+                // Sounds can still be heard, for example those of a menu.
+                audioRenderer.update(0);
+            }
             return;
         }
 

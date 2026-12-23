@@ -1,0 +1,8 @@
+Material Pupil : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 0.012 0.009 0.007 1.0
+        Metallic : 0
+        Roughness : .1
+        UseVertexColor : true
+    }
+}

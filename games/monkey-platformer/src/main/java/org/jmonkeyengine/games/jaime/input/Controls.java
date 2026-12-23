@@ -118,9 +118,10 @@ public final class Controls implements RawInputListener {
         return pressed.remove(action);
     }
 
-    /** Forgets presses, for example those made in a menu. */
+    /** Forgets presses and mouse movement, for example those made in a menu. */
     public void flush() {
         pressed.clear();
+        mouseX = mouseY = wheel = 0;
     }
 
     /** How far the camera should turn in this frame, in radians. */

@@ -31,12 +31,16 @@
  */
 package com.jme3.material;
 
+import com.jme3.asset.AssetLoadException;
 import com.jme3.asset.AssetManager;
+import com.jme3.asset.AssetNotFoundException;
 import com.jme3.export.*;
 import com.jme3.material.logic.TechniqueDefLogic;
 import com.jme3.renderer.Caps;
+import com.jme3.renderer.RendererException;
 import com.jme3.shader.*;
 import com.jme3.shader.Shader.ShaderType;
+import com.jme3.shader.slang.SlangKey;
 
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
@@ -484,6 +488,34 @@ public class TechniqueDef implements Savable, Cloneable {
         return new DefineList(defineNames.size());
     }
 
+    private Shader loadSlangShader(AssetManager assetManager, EnumSet<Caps> rendererCaps, String defines) {
+        EnumMap<ShaderType, String> stages = new EnumMap<>(ShaderType.class);
+        for (ShaderType type : ShaderType.values()) {
+            String language = shaderLanguages.get(type);
+            String stagePath = shaderNames.get(type);
+            if (language == null || stagePath == null) {
+                continue;
+            }
+            if (!language.equals(Caps.Slang.name())) {
+                throw new UnsupportedOperationException("Technique " + name
+                        + " mixes Slang with " + language + " shaders.");
+            }
+            stages.put(type, stagePath);
+        }
+        if (rendererCaps.contains(Caps.LinearizedTextures)) {
+            defines += "#define SRGB 1\n";
+        }
+        SlangKey key = new SlangKey(stages, defines, SlangKey.chooseTargetLanguage(rendererCaps));
+        try {
+            return assetManager.loadAsset(key).createShader();
+        } catch (AssetNotFoundException ex) {
+            throw ex;
+        } catch (AssetLoadException ex) {
+            // The same exception as for GLSL shaders with errors.
+            throw new RendererException(ex);
+        }
+    }
+
     private Shader loadShader(AssetManager assetManager, EnumSet<Caps> rendererCaps, DefineList defines) {
         StringBuilder sb = new StringBuilder();
         sb.append(shaderPrologue);
@@ -499,6 +531,8 @@ public class TechniqueDef implements Savable, Cloneable {
             }
             shaderGenerator.initialize(this);
             shader = shaderGenerator.generateShader(definesSourceCode);
+        } else if (shaderLanguages.containsValue(Caps.Slang.name())) {
+            shader = loadSlangShader(assetManager, rendererCaps, definesSourceCode);
         } else {
             shader = new Shader();
             for (ShaderType type : ShaderType.values()) {

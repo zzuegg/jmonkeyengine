@@ -38,9 +38,15 @@ tasks.withType(JavaCompile).configureEach {
     options.compilerArgs << '-Xlint:all,-serial,-processing,-classfile'
 }
 
+// On a Mac, windows belong to the first thread.
+def gameJvmArgs = ['--enable-native-access=ALL-UNNAMED']
+if (org.gradle.internal.os.OperatingSystem.current().isMacOsX()) {
+    gameJvmArgs << '-XstartOnFirstThread'
+}
+
 application {
     mainClass = 'org.jmonkeyengine.games.jaime.JaimeGame'
-    applicationDefaultJvmArgs = ['--enable-native-access=ALL-UNNAMED']
+    applicationDefaultJvmArgs = gameJvmArgs
 }
 
 test {
@@ -52,6 +58,6 @@ test {
 tasks.register('film', JavaExec) {
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'org.jmonkeyengine.games.jaime.Film'
-    jvmArgs = ['--enable-native-access=ALL-UNNAMED']
+    jvmArgs = gameJvmArgs
     args = (project.findProperty('film') ?: '').tokenize()
 }

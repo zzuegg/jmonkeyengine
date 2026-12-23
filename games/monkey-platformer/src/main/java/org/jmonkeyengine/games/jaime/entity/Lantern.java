@@ -42,7 +42,7 @@ public final class Lantern extends Entity {
         float dx = p.x - home.x;
         float dz = p.z - home.z;
         float dy = p.y + .6f - home.y;
-        if (dx * dx + dz * dz < 1 && Math.abs(dy) < 1.15f) {
+        if (session.isPlaying() && dx * dx + dz * dz < 1 && Math.abs(dy) < 1.15f) {
             takenTime = 0;
             session.collectLantern(this);
         }

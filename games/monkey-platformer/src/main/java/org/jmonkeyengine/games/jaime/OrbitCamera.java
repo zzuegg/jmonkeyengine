@@ -76,21 +76,24 @@ public final class OrbitCamera {
         float cp = FastMath.cos(pitch);
         back.set(-FastMath.sin(yaw) * cp, FastMath.sin(pitch), -FastMath.cos(yaw) * cp);
         from.set(focus).addLocal(0, HEIGHT, 0);
-        float free = distance;
-        // the centre and four corners, so that the edge of the picture does not cut into walls either
-        for (int i = 0; i < 5; i++) {
-            float side = i == 1 ? CLEARANCE : i == 2 ? -CLEARANCE : 0;
-            float up = i == 3 ? CLEARANCE : i == 4 ? -CLEARANCE : 0;
-            at.set(from).addLocal(back.z * side / Math.max(cp, .2f), up, -back.x * side / Math.max(cp, .2f));
-            if (world.ray(at, back, distance + CLEARANCE, hit)) {
-                free = Math.min(free, hit.distance - CLEARANCE);
-            }
-        }
+        // Looks back along three columns and takes the middle result: a wall blocks at least two of them, while a post
+        // blocks only one and is not worth coming closer for.
+        float left = reach(world, 1, 0, cp);
+        float right = reach(world, -1, 0, cp);
+        float middle = Math.min(reach(world, 0, 0, cp), Math.min(reach(world, 0, 1, cp), reach(world, 0, -1, cp)));
+        float free = Math.max(Math.min(left, right), Math.min(Math.max(left, right), middle));
         free = Math.max(free, .9f);
         shownDistance = free < shownDistance ? free : shownDistance + (free - shownDistance) * (1 - (float) Math.exp(-4 * tpf));
         at.set(back).multLocal(shownDistance).addLocal(from);
         cam.setLocation(at);
         cam.lookAtDirection(back.negate(), Vector3f.UNIT_Y);
+    }
+
+    /** How far back the camera can go from a point beside the focus. */
+    private float reach(CollisionWorld world, int side, int up, float cp) {
+        float across = side * CLEARANCE / Math.max(cp, .2f);
+        at.set(from).addLocal(back.z * across, up * CLEARANCE, -back.x * across);
+        return world.ray(at, back, distance + CLEARANCE, hit) ? hit.distance - CLEARANCE : distance;
     }
 
     public float getYaw() {

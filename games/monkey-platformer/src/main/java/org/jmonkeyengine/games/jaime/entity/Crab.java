@@ -189,7 +189,7 @@ public final class Crab extends Entity {
 
     private void touch(Session session, PlayerBody player, float distance, float dy) {
         float reach = SIZE + (player.isAttacking() ? .85f : .32f);
-        if (distance > reach || dy < -1.1f || dy > .95f) {
+        if (!session.isPlaying() || distance > reach || dy < -1.1f || dy > .95f) {
             return;
         }
         Vector3f p = player.getPosition();

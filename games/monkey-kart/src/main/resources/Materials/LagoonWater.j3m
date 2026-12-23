@@ -1,0 +1,6 @@
+Material LagoonWater : MatDefs/Lagoon.j3md {
+    MaterialParameters {
+        Ripples : Repeat Textures/Water/Ripples.png
+        SkyMap : Textures/Sky/Lagoon.hdr
+    }
+}

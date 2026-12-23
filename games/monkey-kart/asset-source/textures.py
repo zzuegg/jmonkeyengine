@@ -90,10 +90,12 @@ def grounds(out):
     tone = np.random.default_rng(2).uniform(.55, 1.15, 26000)[which]
     patches = spectrum(2, 10, 1.2)
     fine = spectrum(80, 500, .3)
-    colour = mix((.115, .115, .125), (.30, .29, .29), stone * tone * (.45 + .4 * patches))
-    colour *= (.80 + .4 * patches)[..., None]
+    colour = mix((.49, .485, .48), (.57, .56, .54), stone * tone * (.45 + .4 * patches))
+    colour *= (.86 + .28 * patches)[..., None]
     height = np.clip(stone * .55 * tone + fine * .25 + patches * .1, 0, 1)
-    ground(out, "Asphalt", colour, height, .92 - .22 * patches * stone, 2.0)
+    # Strong grain flickers at speed, so the road is nearly flat.
+    height = .55 + .3 * height
+    ground(out, "Asphalt", colour, height, .92 - .12 * patches * stone, 1.0)
 
     # Sand: ripples bent by noise, and grains.
     bend = spectrum(2, 7, 1.5)
@@ -123,7 +125,7 @@ def grounds(out):
         k = clumps[int(y), int(x)]
         light = (.35 + .75 * t) * (.65 + .7 * k) * source.uniform(.8, 1.2)
         d = np.clip((dry[int(y), int(x)] - .45) * 2.2, 0, 1) * source.uniform(.4, 1)
-        c = (np.array([58, 104, 26]) * (1 - d) + np.array([132, 134, 50]) * d) * light
+        c = (np.array([72, 124, 32]) * (1 - d) + np.array([150, 150, 58]) * d) * light
         c = tuple(int(v) for v in np.clip(c, 0, 255))
         ex, ey = x + math.cos(a) * length, y + math.sin(a) * length
         z = int(255 * min(1, t * .75 + .25 * k))
@@ -285,6 +287,47 @@ def sky(out, name, sun_direction, air=1.0, haze=1.0, tint=(1, 1, 1)):
     print(name, "horizon", pixels[126].mean(0), "zenith", pixels[2].mean(0))
 
 
+def particles(out):
+    """Soft pictures for smoke, sparks, flames and stars. White, so that the game can colour them."""
+    n = 256
+    y, x = np.mgrid[-1:1:n * 1j, -1:1:n * 1j]
+    r = np.hypot(x, y)
+    noise = spectrum(3, 24, 1.3, size=n, seed=40)
+
+    def write(name, alpha, light=None):
+        light = np.ones((n, n)) if light is None else light
+        save(f"{out}/Textures/Effects/{name}.png", np.dstack([light, light, light, alpha]))
+
+    write("Smoke", smooth(1, .15, r + (noise - .5) * .9) * .8, .78 + .22 * smooth(.6, -.6, y + noise * .5))
+    write("Spark", np.clip(np.exp(-(r / .16) ** 2) + .55 * np.exp(-(r / .4) ** 2) - .003, 0, 1))
+    write("Flame", smooth(1, .1, r * 1.05 + (noise - .5) * .7))
+    a = np.arctan2(y, x) + math.pi / 2
+    point = np.abs(((a / (2 * math.pi) * 5) % 1) - .5) * 2
+    write("Star", smooth(.02, -.02, r - (.42 + .48 * point ** 1.4)))
+
+
+def interface(out):
+    """Pictures for the race display, drawn large and scaled down for smooth edges."""
+    def write(name, size, draw_it):
+        big = Image.new("RGBA", (size[0] * 4, size[1] * 4), (38, 20, 10, 0))
+        draw_it(ImageDraw.Draw(big), size[0] * 4, size[1] * 4)
+        os.makedirs(f"{out}/Interface/Race", exist_ok=True)
+        big.resize(size, Image.LANCZOS).save(f"{out}/Interface/Race/{name}.png")
+
+    def slot(d, w, h):
+        d.rounded_rectangle((8, 8, w - 8, h - 8), 150, fill=(38, 20, 10, 235))
+        d.rounded_rectangle((32, 32, w - 32, h - 32), 128, fill=(255, 200, 60, 255))
+        d.rounded_rectangle((68, 68, w - 68, h - 68), 96, fill=(28, 74, 60, 205))
+    write("Slot", (160, 160), slot)
+    write("Panel", (512, 512), lambda d, w, h: (
+        d.rounded_rectangle((8, 8, w - 8, h - 8), 170, fill=(255, 200, 60, 255)),
+        d.rounded_rectangle((40, 40, w - 40, h - 40), 140, fill=(24, 56, 48, 236))))
+    write("Dot", (64, 64), lambda d, w, h: (
+        d.ellipse((8, 8, w - 8, h - 8), fill=(38, 20, 10, 255)),
+        d.ellipse((44, 44, w - 44, h - 44), fill=(255, 255, 255, 255))))
+    write("Bar", (512, 64), lambda d, w, h: d.rounded_rectangle((0, 0, w, h), 128, fill=(255, 255, 255, 255)))
+
+
 def font(out, font_file, name, size, stroke, fill, outline, characters):
     """An AngelCode font of outlined letters."""
     face = ImageFont.truetype(font_file, size)
@@ -327,6 +370,10 @@ if __name__ == "__main__":
         grounds(out)
     if not only or "props" in only:
         props(out)
+    if not only or "particles" in only:
+        particles(out)
+    if not only or "interface" in only:
+        interface(out)
     if not only or "font" in only:
         banner(out, font_file)
         text = "".join(chr(c) for c in range(32, 127)) + "×°–’“”•ÄÖÜäöüßéèàçñ"

@@ -628,6 +628,9 @@ public final class PlayerBody {
 
     /** Bounces off something he jumped on. Holding jump bounces higher. */
     public void bounce(boolean high) {
+        if (move == Move.SLEEP || move == Move.CELEBRATE) {
+            return;
+        }
         leaveGround();
         set(Move.JUMP);
         chain = 1;
