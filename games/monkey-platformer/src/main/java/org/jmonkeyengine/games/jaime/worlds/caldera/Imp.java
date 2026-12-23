@@ -4,11 +4,10 @@ import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
-import com.jme3.renderer.queue.RenderQueue.ShadowMode;
-import com.jme3.scene.Node;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.Sounds;
 import org.jmonkeyengine.games.jaime.entity.Entity;
+import org.jmonkeyengine.games.jaime.entity.Puppet;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
 import org.jmonkeyengine.games.jaime.world.CollisionWorld;
 import org.jmonkeyengine.games.jaime.world.Level;
@@ -26,6 +25,9 @@ final class Imp extends Entity implements Beating {
     private static final float HOP = 1.5f;
     private static final float SIGHT = 7;
     private static final float SIZE = .38f;
+    // When the feet leave the ground and land again, as shares of the beat. The clip "Hop" lasts a whole beat.
+    private static final float LEAVES = .15f / .7f;
+    private static final float LANDS = .5f / .7f;
     private static final Vector3f DOWN = new Vector3f(0, -1, 0);
 
     private final Vector3f home;
@@ -34,7 +36,8 @@ final class Imp extends Entity implements Beating {
     private final Vector3f to;
     private final Vector3f before;
     private final Vector3f now;
-    private final Node model;
+    private final Puppet puppet;
+    private final org.jmonkeyengine.games.shared.monkey.Glow embers;
     private boolean stone;
     private boolean racing;
     private int dizzyUntil;
@@ -43,9 +46,8 @@ final class Imp extends Entity implements Beating {
     private int awayUntil = -1;
     private float yaw;
     private float shownYaw;
-    private float lying;
-    private float gone;
-    private float heat;
+    private float heat = 1;
+    private int shownBeat = -1;
 
     Imp(Session session, Level.Marker marker) {
         home = marker.position().clone();
@@ -55,10 +57,10 @@ final class Imp extends Entity implements Beating {
         to = home.clone();
         before = home.clone();
         now = home.clone();
-        model = (Node) session.getAssets().loadModel("Models/Caldera/Imp.gltf");
-        Looks.dress(session.getAssets(), model);
-        model.setShadowMode(ShadowMode.CastAndReceive);
-        node.attachChild(model);
+        puppet = new Puppet(session.getAssets(), session.getCamera(), "EmberImp");
+        puppet.getModel().setLocalScale(1.1f);
+        embers = new org.jmonkeyengine.games.shared.monkey.Glow(puppet.getModel());
+        node.attachChild(puppet.getModel());
     }
 
     /** Where its feet are. */
@@ -111,7 +113,7 @@ final class Imp extends Entity implements Beating {
             }
         }
         before.set(now);
-        float t = Math.min(1, heart.getPhase() * 1.6f);
+        float t = FastMath.clamp((heart.getPhase() - LEAVES) / (LANDS - LEAVES), 0, 1);
         now.interpolateLocal(from, to, t);
         now.y += from.equals(to) ? 0 : 4 * t * (1 - t) * .8f;
     }
@@ -169,19 +171,36 @@ final class Imp extends Entity implements Beating {
 
     @Override
     public void show(Session session, float alpha, float tpf) {
+        Heart heart = ((CalderaRules) session.getRules()).getHeart();
         node.setLocalTranslation(new Vector3f().interpolateLocal(before, now, alpha));
-        gone += ((isAway() ? 1 : 0) - gone) * (1 - (float) Math.exp(-14 * tpf));
-        float phase = ((CalderaRules) session.getRules()).getHeart().getPhase();
-        // squashed when it lands and stretched while it flies, and on its back while it is dizzy
-        float squash = stone || dizzy ? 0 : phase < .62f ? .16f * FastMath.sin(phase / .62f * FastMath.PI) : -.22f * (1 - phase) / .38f;
-        float size = 1.15f * (1 - gone);
-        model.setLocalScale(size * (1 - squash * .5f), Math.max(.001f, size * (1 + squash)), size * (1 - squash * .5f));
-        lying += ((dizzy ? 1 : 0) - lying) * (1 - (float) Math.exp(-12 * tpf));
         shownYaw += FastMath.normalize(yaw - shownYaw, -FastMath.PI, FastMath.PI) * (1 - (float) Math.exp(-14 * tpf));
-        float wriggle = lying * .25f * FastMath.sin(session.getTime() * 16);
-        model.setLocalRotation(new Quaternion().fromAngles(-1.5f * lying, shownYaw + wriggle, wriggle));
-        model.setLocalTranslation(0, .42f * lying, 0);
-        heat += ((stone ? 0 : dizzy ? .5f : 1.5f) - heat) * (1 - (float) Math.exp(-18 * tpf));
-        Looks.heat(model, heat);
+        node.setLocalRotation(new Quaternion().fromAngles(0, shownYaw, 0));
+        move(heart);
+        heat += ((stone || isAway() ? 0 : dizzy ? .5f : .45f + .9f * heart.getSwell()) - heat) * (1 - (float) Math.exp(-18 * tpf));
+        embers.set(heat);
+    }
+
+    private void move(Heart heart) {
+        float left = (1 - heart.getPhase()) * heart.getSeconds();
+        if (isAway()) {
+            puppet.play("Beaten", .05f);
+        } else if (dizzy) {
+            if (heart.getBeat() == dizzyUntil - 1 && left < .56f) {
+                puppet.play("GetUp", .05f);
+            } else if (!puppet.isPlaying("Trip") && !puppet.isPlaying("Dizzy")) {
+                puppet.play("Trip", .05f);
+            } else if (puppet.isFinished()) {
+                puppet.play("Dizzy", .1f);
+            }
+        } else if (stone) {
+            // it opens a little early, as a warning
+            puppet.play(left < .2f ? "Uncurl" : "Curl", .05f);
+        } else if (from.equals(to)) {
+            puppet.play("Idle", .1f);
+        } else if (shownBeat != heart.getBeat()) {
+            puppet.replay("Hop", .06f);
+            puppet.setSpeed(.7f / heart.getSeconds());
+        }
+        shownBeat = heart.getBeat();
     }
 }
