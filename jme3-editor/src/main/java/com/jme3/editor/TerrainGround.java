@@ -31,6 +31,7 @@
  */
 package com.jme3.editor;
 
+import com.jme3.material.Material;
 import com.jme3.math.FastMath;
 import com.jme3.math.Ray;
 import com.jme3.math.Vector2f;
@@ -42,6 +43,7 @@ import com.jme3.terrain.geomipmap.TerrainPatch;
 import com.jme3.terrain.geomipmap.TerrainQuad;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -102,6 +104,32 @@ final class TerrainGround {
 
     TerrainQuad getTerrain() {
         return terrain;
+    }
+
+    List<TerrainPatch> getPatches() {
+        List<TerrainPatch> result = new ArrayList<>();
+        for (TerrainPatch[] row : patches) {
+            result.addAll(Arrays.asList(row));
+        }
+        return result;
+    }
+
+    /** Returns the material of the first patch. Usually all have the same. */
+    Material getMaterial() {
+        return patches[0][0].getMaterial();
+    }
+
+    /**
+     * Finds where the points are in a texture that covers the terrain once.
+     *
+     * @param origin gets the place of the first point, from 0 to 1
+     * @param step gets how far it is to the next column and row
+     */
+    void findTexture(Vector2f origin, Vector2f step) {
+        FloatBuffer places = (FloatBuffer) patches[0][0].getMesh().getBuffer(VertexBuffer.Type.TexCoord).getData();
+        int last = (cells + 1) * cells;
+        origin.set(places.get(0), places.get(1));
+        step.set((places.get(cells * 2) - origin.x) / cells, (places.get(last * 2 + 1) - origin.y) / cells);
     }
 
     /** Returns how many points there are on each side. */

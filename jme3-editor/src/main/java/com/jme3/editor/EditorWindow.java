@@ -91,6 +91,7 @@ import com.jme3.ui.widget.MessageBox;
 import com.jme3.ui.widget.MessageKind;
 import com.jme3.ui.widget.Notifications;
 import com.jme3.ui.widget.RadioGroup;
+import com.jme3.ui.widget.ScrollPane;
 import com.jme3.ui.widget.StatusBar;
 import com.jme3.ui.widget.TabPane.Tab;
 import com.jme3.ui.widget.Toolbar;
@@ -215,14 +216,14 @@ final class EditorWindow {
         animation = new AnimationPanel(player, this::finishTyping, this::stopPlaying, this::fail);
         selector = new SceneSelector(view, document.getSelection());
         brush = new TerrainBrush(view, document);
-        terrain = new TerrainPanel(document, brush, (cells, cell, ground) -> {
+        terrain = new TerrainPanel(document, library, brush, (cells, cell, ground) -> {
             stopPlaying();
             check(commands.addTerrain(cells, cell, ground));
             // The camera can be inside of a hill.
             document.updateGeometry();
             focus();
-        });
-        terrainTab = new Tab("Terrain", terrain.getPanel().scrolling());
+        }, this::fail);
+        terrainTab = new Tab("Terrain", new ScrollPane(terrain.getContent()).css("flex: 1"));
         fillView();
 
         tree = new TreeView<>(document::childrenOf, item -> item.getName() == null ? "(no name)" : item.getName());
@@ -1262,7 +1263,7 @@ final class EditorWindow {
         tree.setEnabled(!playing);
         properties.getPanel().setEnabled(!playing);
         lighting.getPanel().setEnabled(!playing);
-        terrain.getPanel().setEnabled(!playing);
+        terrain.setEnabled(!playing);
     }
 
     private void play(float tpf) {
