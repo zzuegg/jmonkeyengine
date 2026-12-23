@@ -1,0 +1,18 @@
+MaterialDef Ray Pipeline {
+    MaterialParameters {
+        AccelerationStructure Scene
+        Image2D Target
+        Vector3 LightDirection
+        Color MatteColor
+        Color SkyColor
+    }
+
+    Technique {
+        RayGenerationShader Slang : TestMatDefs/RayPipeline.slang
+        // The numbers that TraceRay gets
+        MissShader Slang : TestMatDefs/RayPipeline.slang#missSky, TestMatDefs/RayPipeline.slang#missLight
+        // The hit groups of the instances. Only the last one has an any-hit shader.
+        ClosestHitShader Slang : TestMatDefs/RayPipeline.slang#hitMatte, TestMatDefs/RayPipeline.slang#hitMirror, TestMatDefs/RayPipeline.slang#hitMatte
+        AnyHitShader Slang : -, -, TestMatDefs/RayPipeline.slang#cutHoles
+    }
+}

@@ -97,6 +97,7 @@ public class SlangStorageTest {
         vertex.setName("a");
         vertex.setByteCode(new byte[]{3, 2, 35, 7});
         vertex.setEntryPoint("start");
+        vertex.setGroup(2);
         ShaderSource fragment = new ShaderSource(ShaderType.Fragment);
         fragment.setName("b");
         fragment.setSource(text);
@@ -128,6 +129,7 @@ public class SlangStorageTest {
         assertEquals(ShaderType.Vertex, vertex.getType());
         assertArrayEquals(new byte[]{3, 2, 35, 7}, vertex.getByteCode());
         assertEquals("start", vertex.getEntryPoint());
+        assertEquals(2, vertex.getGroup());
         ShaderSource fragment = result.getSources().get(1);
         assertEquals("second", fragment.getSource());
         assertEquals("GLSL330", fragment.getLanguage());

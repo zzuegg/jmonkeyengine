@@ -96,7 +96,8 @@ import java.util.function.Predicate;
  * This is for materials whose definition has a technique named
  * {@value #TECHNIQUE}, such as PBRLighting. Objects that are animated, or use
  * something else that this doesn't support, are drawn into the same G-buffer
- * as GBufferGeometry does it.
+ * as GBufferGeometry does it. Materials with holes, such as leaves, are among
+ * them if the renderer doesn't have {@link Caps#BindlessTexture}.
  */
 public class VisibilityBuffer extends RenderTechnique {
 
@@ -245,6 +246,10 @@ public class VisibilityBuffer extends RenderTechnique {
         List<String> params = rasterParams.computeIfAbsent(material.getMaterialDef(),
                 VisibilityBuffer::findRasterParams);
         if (params.contains(TECHNIQUE)) {
+            return false;
+        }
+        if (VisibilityScene.isMasked(material)
+                && !VisibilityScene.isMaskSupported(material, renderManager.getRenderer())) {
             return false;
         }
         for (String name : params) {

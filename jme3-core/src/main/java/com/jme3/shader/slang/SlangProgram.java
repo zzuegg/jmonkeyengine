@@ -109,13 +109,17 @@ public class SlangProgram {
     public Shader createShader() {
         Shader shader = new Shader();
         for (ShaderSource source : sources) {
+            ShaderSource copy = new ShaderSource(source.getType());
+            copy.setName(source.getName());
             if (source.getByteCode() != null) {
-                shader.addByteCode(source.getType(), source.getName(), source.getByteCode(),
-                        source.getEntryPoint());
+                copy.setByteCode(source.getByteCode());
+                copy.setEntryPoint(source.getEntryPoint());
             } else {
-                shader.addSource(source.getType(), source.getName(), source.getSource(), "",
-                        source.getLanguage());
+                copy.setSource(source.getSource());
+                copy.setDefines("");
+                copy.setLanguage(source.getLanguage());
             }
+            shader.addSource(copy, source.getGroup());
         }
         shader.setUniformBlocks(uniformBlocks);
         for (UniformBlockLayout block : uniformBlocks) {

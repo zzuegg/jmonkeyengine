@@ -72,7 +72,7 @@ public final class SlangBundle {
 
     private static final Logger logger = Logger.getLogger(SlangBundle.class.getName());
     private static final int MAGIC = 0x4A53_4C42;
-    private static final int FORMAT_VERSION = 1;
+    private static final int FORMAT_VERSION = 2;
     private static final BaseType[] BASE_TYPES = {BaseType.Float, BaseType.Int};
 
     /**
@@ -222,6 +222,7 @@ public final class SlangBundle {
         out.writeInt(program.getSources().size());
         for (ShaderSource source : program.getSources()) {
             out.writeUTF(source.getType().name());
+            out.writeInt(source.getGroup());
             out.writeUTF(source.getName());
             out.writeUTF(source.getLanguage());
             out.writeUTF(source.getEntryPoint());
@@ -256,6 +257,7 @@ public final class SlangBundle {
         int sourceCount = in.readInt();
         for (int i = 0; i < sourceCount; i++) {
             ShaderSource source = new ShaderSource(ShaderType.valueOf(in.readUTF()));
+            source.setGroup(in.readInt());
             source.setName(in.readUTF());
             String language = in.readUTF();
             source.setEntryPoint(in.readUTF());

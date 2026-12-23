@@ -76,6 +76,8 @@ import org.lwjgl.vulkan.VkPhysicalDeviceLimits;
 import org.lwjgl.vulkan.VkPhysicalDeviceProperties;
 import org.lwjgl.vulkan.VkPhysicalDeviceProperties2;
 import org.lwjgl.vulkan.VkPhysicalDeviceRayQueryFeaturesKHR;
+import org.lwjgl.vulkan.VkPhysicalDeviceRayTracingPipelineFeaturesKHR;
+import org.lwjgl.vulkan.VkPhysicalDeviceRayTracingPipelinePropertiesKHR;
 import org.lwjgl.vulkan.VkPhysicalDeviceVertexAttributeDivisorFeaturesEXT;
 import org.lwjgl.vulkan.VkPhysicalDeviceVulkan11Features;
 import org.lwjgl.vulkan.VkPhysicalDeviceVulkan12Features;
@@ -94,6 +96,7 @@ import static org.lwjgl.vulkan.KHRDeferredHostOperations.VK_KHR_DEFERRED_HOST_OP
 import static org.lwjgl.vulkan.KHRPortabilityEnumeration.*;
 import static org.lwjgl.vulkan.KHRMaintenance5.VK_KHR_MAINTENANCE_5_EXTENSION_NAME;
 import static org.lwjgl.vulkan.KHRRayQuery.VK_KHR_RAY_QUERY_EXTENSION_NAME;
+import static org.lwjgl.vulkan.KHRRayTracingPipeline.VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME;
 import static org.lwjgl.vulkan.KHRSurface.*;
 import static org.lwjgl.vulkan.KHRSwapchain.VK_KHR_SWAPCHAIN_EXTENSION_NAME;
 import static org.lwjgl.vulkan.VK13.*;
@@ -104,6 +107,8 @@ import static org.lwjgl.vulkan.VK13.*;
  */
 final class VulkanDevice {
 
+    /** How deep hit shaders can trace further rays, if the device supports it. */
+    private static final int RAY_RECURSION = 2;
     private static final Set<String> RAY_QUERY_EXTENSIONS = Set.of(
             VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME, VK_KHR_RAY_QUERY_EXTENSION_NAME,
             VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME);
@@ -138,6 +143,12 @@ final class VulkanDevice {
     final boolean debugUtils;
     /** Whether shaders can trace rays with ray queries. */
     final boolean rayQuery;
+    final boolean rayTracingPipeline;
+    /** The size of the handle of a group of shaders in a ray tracing pipeline, in bytes. */
+    final int shaderGroupHandleSize;
+    final int shaderGroupHandleAlignment;
+    final int shaderGroupBaseAlignment;
+    final int maxRayRecursion;
     final boolean bindlessTextures;
     final int maxTextureTableSize;
     /** The layout of the descriptor set of all texture tables, or 0 if they are not supported. */
@@ -332,6 +343,11 @@ final class VulkanDevice {
             if (rayExtensions) {
                 has.pNext(hasStructures).pNext(hasRayQuery);
             }
+            VkPhysicalDeviceRayTracingPipelineFeaturesKHR hasRayPipeline
+                    = VkPhysicalDeviceRayTracingPipelineFeaturesKHR.calloc(stack).sType$Default();
+            if (rayExtensions && deviceExtensions.contains(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME)) {
+                has.pNext(hasRayPipeline);
+            }
             vkGetPhysicalDeviceFeatures2(physicalDevice, has);
 
             VkPhysicalDeviceFeatures f = has.features();
@@ -348,6 +364,7 @@ final class VulkanDevice {
             vertexAttributeDivisor = hasDivisor.vertexAttributeInstanceRateDivisor();
             rayQuery = hasRayQuery.rayQuery() && hasStructures.accelerationStructure()
                     && has12.bufferDeviceAddress();
+            rayTracingPipeline = rayQuery && hasRayPipeline.rayTracingPipeline();
             bindlessTextures = has12.runtimeDescriptorArray() && has12.descriptorBindingPartiallyBound()
                     && has12.descriptorBindingVariableDescriptorCount()
                     && has12.descriptorBindingSampledImageUpdateAfterBind()
@@ -370,6 +387,16 @@ final class VulkanDevice {
                 vkGetPhysicalDeviceProperties2(physicalDevice, VkPhysicalDeviceProperties2.calloc(stack)
                         .sType$Default().pNext(structureLimits));
             }
+            VkPhysicalDeviceRayTracingPipelinePropertiesKHR pipelineLimits
+                    = VkPhysicalDeviceRayTracingPipelinePropertiesKHR.calloc(stack).sType$Default();
+            if (rayTracingPipeline) {
+                vkGetPhysicalDeviceProperties2(physicalDevice, VkPhysicalDeviceProperties2.calloc(stack)
+                        .sType$Default().pNext(pipelineLimits));
+            }
+            shaderGroupHandleSize = pipelineLimits.shaderGroupHandleSize();
+            shaderGroupHandleAlignment = pipelineLimits.shaderGroupHandleAlignment();
+            shaderGroupBaseAlignment = pipelineLimits.shaderGroupBaseAlignment();
+            maxRayRecursion = Math.min(RAY_RECURSION, pipelineLimits.maxRayRecursionDepth());
             scratchAlignment = Math.max(1, structureLimits.minAccelerationStructureScratchOffsetAlignment());
             maxInstanceCount = (int) Math.min(Integer.MAX_VALUE, structureLimits.maxInstanceCount() & Long.MAX_VALUE);
 
@@ -438,6 +465,11 @@ final class VulkanDevice {
                 use.pNext(VkPhysicalDeviceAccelerationStructureFeaturesKHR.calloc(stack).sType$Default()
                         .accelerationStructure(true));
                 use.pNext(VkPhysicalDeviceRayQueryFeaturesKHR.calloc(stack).sType$Default().rayQuery(true));
+            }
+            if (rayTracingPipeline) {
+                enabled.add(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME);
+                use.pNext(VkPhysicalDeviceRayTracingPipelineFeaturesKHR.calloc(stack).sType$Default()
+                        .rayTracingPipeline(true));
             }
 
             VkDeviceCreateInfo deviceInfo = VkDeviceCreateInfo.calloc(stack).sType$Default()

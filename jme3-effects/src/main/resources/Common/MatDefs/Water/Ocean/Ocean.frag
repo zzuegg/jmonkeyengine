@@ -20,6 +20,7 @@ uniform sampler2DArray m_Derivatives;
 #ifdef REFLECT_OBJECTS
 uniform sampler2D m_ReflectionMap;
 uniform sampler2D m_ReflectionDepth;
+uniform sampler2D m_ReflectionCoverage;
 uniform mat4 m_ReflectionViewProjection;
 uniform mat4 m_ReflectionInverse;
 #endif
@@ -89,6 +90,24 @@ float sceneDistance(vec2 uv) {
         return INFINITE;
     }
     return linearDepth(depth, m_NearFar) * length(rayThrough(uv));
+}
+
+// Color of the scene at a distance found by sceneDistance. Next to the edge of
+// an object, this doesn't blend it with what is behind it.
+vec3 sceneAt(vec2 uv, float d) {
+    vec2 size = vec2(textureSize(m_Surface, 0));
+    vec2 corner = floor(uv * size - 0.5) + 0.5;
+    float closest = d;
+    float farthest = d;
+    for (int i = 0; i < 4; i++) {
+        float other = sceneDistance((corner + vec2(float(i % 2), float(i / 2))) / size);
+        closest = min(closest, other);
+        farthest = max(farthest, other);
+    }
+    if (farthest > 1.1 * closest) {
+        uv = (floor(uv * size) + 0.5) / size;
+    }
+    return getColor(m_Texture, uv).rgb;
 }
 
 vec3 sky(vec3 direction, float spread) {
@@ -330,7 +349,10 @@ vec3 reflection(vec3 position, vec3 direction, float deviation) {
     direction = normalize(vec3(direction.x, sqrt(direction.y * direction.y + spread * spread), direction.z));
     vec3 color = sky(direction, spread);
     #ifdef REFLECT_OBJECTS
-        // Look up how far away the reflected object is, then aim at it.
+        // Look up how far away the reflected object is, then aim at it. The
+        // picture is blurred, so blur the outline of the objects too. Otherwise
+        // each pixel shows either an object or the sky.
+        float lod = clamp(log2(deviation * float(textureSize(m_ReflectionMap, 0).y)), 0.0, 5.0);
         float reach = 10.0;
         vec2 uv = vec2(0.5);
         float hit = 0.0;
@@ -340,21 +362,22 @@ vec3 reflection(vec3 position, vec3 direction, float deviation) {
                 return color;
             }
             uv = clip.xy / clip.w * 0.5 + 0.5;
-            float depth = textureLod(m_ReflectionDepth, uv, 0.0).r;
-            hit = 0.0;
-            if (depth < 1.0) {
-                vec4 mirroredPoint = m_ReflectionInverse * vec4(vec3(uv, depth) * 2.0 - 1.0, 1.0);
-                float ahead = dot(mirroredPoint.xyz / mirroredPoint.w - position, direction);
-                // An object in front of this spot can't be reflected in it.
-                hit = smoothstep(0.0, 0.2, ahead);
-                reach = max(ahead, 0.1);
+            vec2 covered = textureLod(m_ReflectionCoverage, uv, lod).rg;
+            hit = covered.r;
+            if (hit > 0.0) {
+                reach = max(covered.g / hit - distance(position, m_EyePosition), 0.1);
             }
         }
+        float depth = textureLod(m_ReflectionDepth, uv, 0.0).r;
+        if (depth < 1.0) {
+            vec4 mirroredPoint = m_ReflectionInverse * vec4(vec3(uv, depth) * 2.0 - 1.0, 1.0);
+            float ahead = dot(mirroredPoint.xyz / mirroredPoint.w - position, direction);
+            // An object in front of this spot can't be reflected in it.
+            hit *= smoothstep(0.0, 0.2, ahead);
+        }
         vec2 border = smoothstep(vec2(0.0), vec2(0.05), uv) * smoothstep(vec2(0.0), vec2(0.05), 1.0 - uv);
-        float height = float(textureSize(m_ReflectionMap, 0).y);
-        float lod = max(log2(deviation * height), 0.0);
         // The mirrored scene has no air in it.
-        vec3 object = throughAir(textureLod(m_ReflectionMap, uv, min(lod, 5.0)).rgb, texCoord, reach);
+        vec3 object = throughAir(textureLod(m_ReflectionMap, uv, lod).rgb, texCoord, reach);
         color = mix(color, object, hit * border.x * border.y);
     #endif
     return color;
@@ -408,7 +431,7 @@ vec3 seaFromAbove(vec3 sceneColor, vec3 direction, float hit, vec4 surface) {
         // Ripples on the surface blur what is below. So does looking at a flat angle.
         float pixel = bentBehind * length(m_RayUp) / float(textureSize(m_Surface, 0).y);
         float blur = pixel / max(-direction.y, 0.05) + 0.25 * deviation * thickness;
-        vec3 ground = withoutAir(getColor(m_Texture, uv).rgb, uv, bentBehind);
+        vec3 ground = withoutAir(sceneAt(uv, bentBehind), uv, bentBehind);
         below = throughWater(ground, bottomDepth, thickness) * caustics(bottom, blur);
     }
     below += scatteredLight(0.0, bent, thickness, sunlitAlong(position, bent, thickness));
@@ -429,13 +452,28 @@ vec3 seaFromAbove(vec3 sceneColor, vec3 direction, float hit, vec4 surface) {
 
     // Foam from breaking waves and along the shore
     float foam = surface.w;
-    float waterDepth = position.y - (m_EyePosition + direction * min(behind, 1e5)).y;
-    if (waterDepth > 0.0 && waterDepth < m_ShoreFoamDepth) {
+    float bottomHeight = (m_EyePosition + direction * min(behind, 1e5)).y;
+    float waterDepth = position.y - bottomHeight;
+    if (waterDepth > 0.0 && waterDepth < 4.0 * m_ShoreFoamDepth) {
         // Something far behind a crest is no shore.
         float close = clamp(2.0 - (behind - hit) / (10.0 * m_ShoreFoamDepth), 0.0, 1.0);
-        float shore = (1.0 - waterDepth / m_ShoreFoamDepth) * close;
+        float shore = max(1.0 - waterDepth / m_ShoreFoamDepth, 0.0) * close;
         float pattern = texture2D(m_FoamMap, position.xz * m_FoamScale).r;
-        foam = max(foam, shore * smoothstep(0.6 - 0.6 * shore, 1.1 - 0.6 * shore, pattern));
+        float detailed = shore * smoothstep(0.6 - 0.6 * shore, 1.1 - 0.6 * shore, pattern);
+
+        // From far away, the foam is narrower than a pixel. Then find out which
+        // share of the pixel it covers.
+        vec2 pixel = 1.0 / vec2(textureSize(m_Surface, 0));
+        float range = 1e-3;
+        for (int i = 0; i < 4; i++) {
+            vec2 beside = texCoord + (i < 2 ? vec2(pixel.x, 0.0) : vec2(0.0, pixel.y)) * float(i % 2 * 2 - 1);
+            vec3 other = m_EyePosition + normalize(rayThrough(beside)) * min(sceneDistance(beside), 1e5);
+            range = max(range, abs(other.y - bottomHeight) / m_ShoreFoamDepth);
+        }
+        vec2 ends = 1.0 - clamp(waterDepth / m_ShoreFoamDepth + vec2(-0.5, 0.5) * range, 0.0, 1.0);
+        ends *= ends * ends;
+        float covered = 0.6 * close * (ends.x - ends.y) / (3.0 * range);
+        foam = max(foam, mix(detailed, covered, smoothstep(0.2, 0.8, range)));
     }
     color = mix(color, foamColor(normal, lit), foam);
 
