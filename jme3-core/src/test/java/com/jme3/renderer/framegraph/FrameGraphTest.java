@@ -563,7 +563,7 @@ class FrameGraphTest {
                 slots.add(FrameGraph.findPlace(slots, slot), slot);
             }
         }
-        assertEquals(slots.indexOf(RenderSlots.ANTI_ALIASING) + 1, slots.indexOf(RenderSlots.EXPOSURE));
+        assertEquals(slots.indexOf(RenderSlots.EXPOSURE) + 1, slots.indexOf(RenderSlots.BLOOM));
         slots.remove(new RenderSlot("Custom"));
         assertEquals(RenderSlots.STANDARD, slots);
     }
