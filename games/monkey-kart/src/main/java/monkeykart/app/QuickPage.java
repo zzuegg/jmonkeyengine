@@ -68,8 +68,10 @@ final class QuickPage {
         words.setText(!hasOthers ? "If nobody comes in time, you race the computer."
                 : isLate ? "You are part of the next race, which starts when this one is over."
                 : "The race starts by itself. Others can still join.");
-        alone.setCullHint(hasOthers && !isLate ? CullHint.Always
-                : CullHint.Inherit);
+        boolean isUseful = !hasOthers || isLate;
+        alone.setCullHint(isUseful ? CullHint.Inherit : CullHint.Always);
+        // Otherwise it could still be pressed, if it has the focus.
+        alone.setEnabled(isUseful);
         players.detachAllChildren();
         if (isKnown) {
             // Somebody else may have taken the chosen one before.

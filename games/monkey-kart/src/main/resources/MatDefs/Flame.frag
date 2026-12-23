@@ -37,7 +37,7 @@ void main() {
     float h = up / height;
     float body = 0.80 * sqrt(clamp(h * 5.0 + 0.25, 0.0, 1.0)) * (1.0 - h * h * 0.75) - h * 0.32;
     float inside = body - abs(x) - (fine - 0.35) * 0.75 * h;
-    float shape = smoothstep(0.0, 0.16, inside) * smoothstep(1.0, 0.85, up) * smoothstep(0.0, 0.05, up);
+    float shape = smoothstep(0.0, 0.16, inside) * (1.0 - smoothstep(0.85, 1.0, up)) * smoothstep(0.0, 0.05, up);
     float heat = clamp(inside * 1.7 - h * 0.35 + (wide - 0.5) * 0.3, 0.0, 1.0);
     vec3 color = mix(m_Tip, m_Core, heat);
     vec2 away = vec2(place.x, (up - 0.4) * 1.65);

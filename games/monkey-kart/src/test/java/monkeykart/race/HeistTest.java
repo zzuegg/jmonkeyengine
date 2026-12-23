@@ -137,6 +137,26 @@ class HeistTest {
     }
 
     @Test
+    void itsWayStartsWhereItAppears() {
+        Race race = race("LagoonLoop", 1L, 2);
+        Heist heist = race.heist();
+        float before = heist.place.distance;
+        while (heist.place.distance == before) {
+            assertTrue(race.clock() < 30f);
+            race.step();
+        }
+        assertEquals(race.track().length() - heist.place.distance, heist.distanceLeft(), 0.1f);
+    }
+
+    @Test
+    void aHeistWithoutDriversEnds() {
+        Race race = race("LagoonLoop", 1L, 2);
+        run(race, Heist.LAST_LIMIT + 5f);
+        assertTrue(race.heist().winner() >= 0);
+        assertTrue(race.karts().stream().allMatch(kart -> kart.finished));
+    }
+
+    @Test
     void computersPlayItToTheEndOnAllTracks() {
         for (String track : new String[]{"LagoonLoop", "DrumTemple", "CanopySwitchyard", "ClockworkCarnival"}) {
             int[] wins = new int[2];

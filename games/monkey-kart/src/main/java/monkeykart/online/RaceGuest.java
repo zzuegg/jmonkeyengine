@@ -240,6 +240,9 @@ public final class RaceGuest extends OnlineGame {
         difficulty = in.readFloat();
         racing = in.readBoolean();
         untilStart = in.readFloat();
+        if (!(untilStart >= -1f && untilStart <= QuickRace.PATIENCE)) {
+            throw new IOException("No time to start: " + untilStart);
+        }
         self = in.readByte();
         players.clear();
         readPlayers(in, players);

@@ -16,6 +16,8 @@ public final class Heist {
     public static final int GOAL = 3;
     /** After this many seconds the team with more points wins, or whoever gets the next one. */
     public static final float LIMIT = 240f;
+    /** If it is still a draw then, the team wins that has the mango or is closest to it. */
+    static final float LAST_LIMIT = 360f;
     /** How fast the carrier drives, compared to everybody else. */
     static final float CARRIER_PACE = 0.91f;
     /** Metres above a kart. */
@@ -233,6 +235,10 @@ public final class Heist {
             fly(dt);
         } else {
             wait(dt);
+            if (carrier == null) {
+                // It may have appeared somewhere else, which is not a part of the way.
+                before = track.mainDistance(place.distance);
+            }
         }
         // Whoever goes back has to bring it here again.
         way += track.ahead(before, track.mainDistance(place.distance));
@@ -242,6 +248,19 @@ public final class Heist {
         if (winner < 0 && race.clock() > LIMIT && points[0] != points[1]) {
             end(points[0] > points[1] ? 0 : 1);
         }
+        if (winner < 0 && race.clock() > LAST_LIMIT) {
+            end(teamOf(carrier != null ? carrier : nearest()));
+        }
+    }
+
+    private Kart nearest() {
+        Kart best = race.karts().get(0);
+        for (Kart kart : race.karts()) {
+            if (kart.position.distanceSquared(position) < best.position.distanceSquared(position)) {
+                best = kart;
+            }
+        }
+        return best;
     }
 
     private void carry() {
@@ -302,7 +321,8 @@ public final class Heist {
     private void wait(float dt) {
         lying += dt;
         for (Kart kart : race.karts()) {
-            if (isReached(kart, 2f, 2.2f) && (kart != thrower || pause <= 0f)) {
+            // Whoever is slowed would only drop it again.
+            if (kart.slowTime <= 0f && isReached(kart, 2f, 2.2f) && (kart != thrower || pause <= 0f)) {
                 take(kart, false);
                 return;
             }

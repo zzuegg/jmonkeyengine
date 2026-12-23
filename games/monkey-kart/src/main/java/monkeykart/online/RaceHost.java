@@ -148,6 +148,12 @@ public final class RaceHost extends OnlineGame {
         Message.register(true);
     }
 
+    /** @return whether an earlier race is still being closed, so that {@link #prepareNetwork()} would have to wait */
+    public static boolean isClosing() {
+        Thread thread = closing;
+        return thread != null && thread.isAlive();
+    }
+
     /** Waits until the last race that this computer has hosted is closed for everybody. */
     public static void awaitClosed() {
         Thread thread = closing;

@@ -23,12 +23,17 @@ public final class QuickRace {
     private static final float RESULTS = 12f;
     /** Nobody has to wait longer than this for those who are still driving. */
     private static final float STRAGGLERS = 45f;
+    /** The race ends then, even if no player has come home. */
+    private static final float LONGEST_RACE = 600f;
+    /** After this many seconds with others, new ones do not put off the start any more. */
+    private static final float LONGEST_GATHERING = 40f;
 
     private final RaceHost host;
     private final List<String> tracks;
     private final Random random;
     private int players = 1;
     private float alone;
+    private float together;
     private float sinceFirst;
     private float sinceLast;
 
@@ -55,6 +60,11 @@ public final class QuickRace {
         host.choose(tracks.get(next), host.difficulty());
     }
 
+    /** @return for how many seconds the player has been waiting for somebody else */
+    public float waited() {
+        return alone;
+    }
+
     /** @return whether nobody has come in time, so that the player should race the computer */
     public boolean isGivenUp() {
         return host.race() == null && host.players().size() == 1 && alone >= PATIENCE;
@@ -73,16 +83,19 @@ public final class QuickRace {
             }
             alone += seconds;
         } else {
+            together += seconds;
+            boolean isLong = together > LONGEST_GATHERING;
             if (players == 1) {
-                host.setUntilStart(GATHERING);
+                host.setUntilStart(isLong ? LAST_MOMENT : GATHERING);
             }
-            if (now > players && host.untilStart() < LAST_MOMENT) {
+            if (now > players && !isLong && host.untilStart() < LAST_MOMENT) {
                 host.setUntilStart(LAST_MOMENT);
             }
             if (now == OnlineGame.MOST_PLAYERS && host.untilStart() > FULL) {
                 host.setUntilStart(FULL);
             }
             if (host.untilStart() <= 0f) {
+                together = 0f;
                 sinceFirst = 0f;
                 sinceLast = 0f;
                 host.startRace(random.nextLong());
@@ -94,7 +107,7 @@ public final class QuickRace {
     private void updateRace(float seconds) {
         sinceFirst = host.isAnybodyHome() ? sinceFirst + seconds : 0f;
         sinceLast = host.isEverybodyHome() ? sinceLast + seconds : 0f;
-        if (sinceLast > RESULTS || sinceFirst > STRAGGLERS) {
+        if (sinceLast > RESULTS || sinceFirst > STRAGGLERS || host.race().clock() > LONGEST_RACE) {
             host.endRace();
             chooseTrack();
             alone = 0f;

@@ -791,7 +791,8 @@ public final class TrackView {
 
     /** Lets fires flare up with the music. */
     public void setBeat(float beat) {
-        float flare = FastMath.exp(-3.5f * (beat - FastMath.floor(beat)));
+        // They burn calmly until the music begins.
+        float flare = beat > 0f ? FastMath.exp(-3.5f * (beat - FastMath.floor(beat))) : 0.15f;
         if (fire != null) {
             fire.setFloat("Flare", flare);
         }
