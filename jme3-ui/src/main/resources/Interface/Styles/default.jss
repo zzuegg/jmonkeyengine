@@ -23,6 +23,9 @@ root {
     color: var(--text);
     font-size: 14px;
     selection-color: rgba(76, 141, 255, 0.4);
+    /* Checked for color blindness and contrast on dark surfaces, in this order. */
+    series-colors: #338ced, #e76624, #00a888, #d28e05, #e24d8b, #0aac23, #9887ef, #eb6263;
+    grid-color: rgba(255, 255, 255, 0.09);
 }
 
 .dim { color: var(--text-dim); }
@@ -402,4 +405,49 @@ color-button {
     &:hover { border-color: #4a5060; }
     &:focus-visible, &:open { border-color: var(--accent); }
     & swatch { flex: 1; border-radius: 3px; }
+}
+
+/* ------------------------------------------------------------------ charts */
+
+chart { min-height: 60px; }
+chart-legend { flex-direction: row; flex-wrap: wrap; gap: 4px 16px; }
+legend-item {
+    flex-direction: row;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+    white-space: nowrap;
+    color: var(--text-dim);
+    cursor: pointer;
+    &:hover { color: var(--text); }
+    &:off { opacity: 0.4; }
+    & .value { color: var(--text); }
+}
+swatch { size: 12px; }
+chart-tip {
+    min-width: 130px;
+    padding: 7px 10px;
+    gap: 3px;
+    background: rgba(13, 15, 19, 0.94);
+    border: 1px #3f4553;
+    border-radius: 6px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+    font-size: 13px;
+    white-space: nowrap;
+    z-index: 5;
+    & .value { font: "Interface/Fonts/Inter/Inter-Medium.ttf"; margin-left: 12px; }
+}
+tip-row { flex-direction: row; align-items: center; gap: 7px; }
+
+pie-chart { flex-direction: row; align-items: center; gap: 20px;
+    & pie { size: 150px; align-items: center; justify-content: center; }
+    & pie-legend { gap: 6px; min-width: 120px; }
+}
+
+performance { gap: 12px;
+    & chart { height: 150px; }
+}
+stat-tiles { flex-direction: row; flex-wrap: wrap; gap: 10px 22px; }
+stat-tile { gap: 1px; min-width: 70px; white-space: nowrap; font-size: 12px;
+    & .value { font: "Interface/Fonts/Inter/Inter-Bold.ttf"; font-size: 19px; }
 }

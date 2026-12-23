@@ -38,6 +38,7 @@ import com.jme3.ui.font.Glyph;
 import com.jme3.ui.font.UiFont;
 import com.jme3.ui.style.Paint;
 import com.jme3.ui.style.Shadow;
+import com.jme3.ui.text.TextLayout;
 
 /**
  * Draws shapes into an element. Widgets get one when they paint themselves.
@@ -307,6 +308,21 @@ public final class Painter {
             float limit = list.data()[o + DrawList.SOFT] * 0.48f;
             list.data()[o + DrawList.EXTRA] = Math.min(outlineWidth, limit);
             list.color(2, outlineColor);
+        }
+    }
+
+    /**
+     * Draws text without outline and shadows.
+     *
+     * @param text the text
+     * @param x the left edge
+     * @param y the top edge of the first line
+     * @param color the color
+     */
+    public void text(TextLayout text, float x, float y, ColorRGBA color) {
+        for (int i = 0; i < text.getGlyphCount(); i++) {
+            glyph(text.getFont(), text.getGlyph(i), x + text.getGlyphX(i), y + text.getGlyphBaseline(i),
+                    text.getSize(), color, 0, null);
         }
     }
 
@@ -615,6 +631,27 @@ public final class Painter {
                 // Plain shapes measure gradients in the coordinates of the element.
                 list.set4(o + DrawList.GRADIENT, 0, 1 / height, -top / height, 1);
             }
+        }
+    }
+
+    /**
+     * Fills the space between two lines whose points have the same x.
+     *
+     * @param upper the points of the first line from left to right: x and y
+     *     each
+     * @param lower the points of the second line
+     * @param count the number of points of each line
+     * @param paint what fills it; only the first color of a gradient is used
+     */
+    public void band(float[] upper, float[] lower, int count, Paint paint) {
+        for (int i = 0; i + 1 < count; i++) {
+            if (upper[i * 2 + 2] <= upper[i * 2]) {
+                continue;
+            }
+            int o = list.add(DrawList.KIND_PLAIN, null);
+            list.set4(o, upper[i * 2], upper[i * 2 + 1], upper[i * 2 + 2], upper[i * 2 + 3]);
+            list.set4(o + 4, lower[i * 2 + 2], lower[i * 2 + 3], lower[i * 2], lower[i * 2 + 1]);
+            list.color(0, paint.getStart());
         }
     }
 }

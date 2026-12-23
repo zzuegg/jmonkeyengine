@@ -352,6 +352,12 @@ public final class Styles {
     /** The color behind selected text. */
     public static final StyleProperty<ColorRGBA> SELECTION_COLOR
             = color("selection-color", new ColorRGBA(0.2f, 0.45f, 0.9f, 0.6f), true);
+    /** The colors that charts give to their series, in this order. */
+    public static final StyleProperty<List<ColorRGBA>> SERIES_COLORS = StyleProperty.create("series-colors",
+            Collections.singletonList(ColorRGBA.White), true, Effect.PAINT, Styles::colors, null);
+    /** The color of thin lines that help to read something, such as the grid of a chart. */
+    public static final StyleProperty<ColorRGBA> GRID_COLOR
+            = color("grid-color", new ColorRGBA(1, 1, 1, 0.1f), true);
 
     /** Moves the element without changing the layout: x to the right, y down, z to the viewer. */
     public static final StyleProperty<Float> TRANSLATE_X = number("translate-x", 0, false, Effect.TRANSFORM);
@@ -419,6 +425,18 @@ public final class Styles {
      */
     public static StyleProperty<ColorRGBA> color(String name, ColorRGBA initial, boolean inherited) {
         return StyleProperty.create(name, initial, inherited, Effect.PAINT, Values::color, Paint::mix);
+    }
+
+    private static List<ColorRGBA> colors(String text) {
+        List<ColorRGBA> result = new ArrayList<>();
+        for (String part : Values.split(text, ',')) {
+            ColorRGBA color = Values.color(part);
+            if (color == null) {
+                return null;
+            }
+            result.add(color);
+        }
+        return result.isEmpty() ? null : Collections.unmodifiableList(result);
     }
 
     private static StyleProperty<Float> angle(String name) {
