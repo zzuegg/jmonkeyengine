@@ -328,6 +328,8 @@ public class ImageToAwt {
         if (inParams == null || outParams == null)
             throw new UnsupportedOperationException();
 
+        input.loadAllLevels();
+
         int width  = input.getWidth();
         int height = input.getHeight();
 
@@ -392,6 +394,8 @@ public class ImageToAwt {
         DecodeParams p = params.get(image.getFormat());
         if (p == null)
             throw new UnsupportedOperationException();
+
+        image.loadAllLevels();
 
         int width = image.getWidth();
         int height = image.getHeight();

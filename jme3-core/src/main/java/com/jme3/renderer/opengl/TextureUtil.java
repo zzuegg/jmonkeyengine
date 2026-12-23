@@ -443,17 +443,18 @@ public final class TextureUtil {
                 && !image.getData().contains(null);
     }
 
-    private void uploadCompressedArray(Image image, int target, GLImageFormat format) {
+    private void uploadCompressedArray(Image image, int target, GLImageFormat format, int endLevel) {
         List<ByteBuffer> slices = image.getData();
         int[] mipSizes = image.getMipMapSizes();
         if (mipSizes == null) {
             mipSizes = new int[]{slices.get(0).capacity()};
         }
         // The levels get smaller, so the buffer of the first one fits all of them.
-        ByteBuffer level = BufferUtils.createByteBuffer(Math.multiplyExact(mipSizes[0], slices.size()));
+        int firstLevel = image.getFirstLevel();
+        ByteBuffer level = BufferUtils.createByteBuffer(Math.multiplyExact(mipSizes[firstLevel], slices.size()));
         try {
             int pos = 0;
-            for (int i = 0; i < mipSizes.length; i++) {
+            for (int i = firstLevel; i < Math.min(mipSizes.length, endLevel); i++) {
                 level.clear();
                 for (ByteBuffer slice : slices) {
                     ByteBuffer source = slice.duplicate();
@@ -477,13 +478,21 @@ public final class TextureUtil {
                               int target,
                               int index,
                               boolean linearizeSrgb) {
+        uploadTexture(image, target, index, linearizeSrgb, Integer.MAX_VALUE);
+    }
 
+    /**
+     * Uploads the mipmap levels from the first one in memory up to an end.
+     *
+     * @param endLevel the index after the last level to upload
+     */
+    void uploadTexture(Image image, int target, int index, boolean linearizeSrgb, int endLevel) {
         boolean getSrgbFormat = image.getColorSpace() == ColorSpace.sRGB && linearizeSrgb;
         Image.Format jmeFormat = image.getFormat();
         final GLImageFormat oglFormat = getImageFormatWithError(jmeFormat, getSrgbFormat);
 
         if (index == -1 && target == GLExt.GL_TEXTURE_2D_ARRAY_EXT && isArrayUploadedWithStorage(image)) {
-            uploadCompressedArray(image, target, oglFormat);
+            uploadCompressedArray(image, target, oglFormat, endLevel);
             return;
         }
 
@@ -524,7 +533,7 @@ public final class TextureUtil {
             setupTextureSwizzle(target, jmeFormat);
         }
 
-        for (int i = 0; i < mipSizes.length; i++) {
+        for (int i = image.getFirstLevel(); i < Math.min(mipSizes.length, endLevel); i++) {
             int mipWidth = Math.max(1, width >> i);
             int mipHeight = Math.max(1, height >> i);
             int mipDepth = Math.max(1, depth >> i);

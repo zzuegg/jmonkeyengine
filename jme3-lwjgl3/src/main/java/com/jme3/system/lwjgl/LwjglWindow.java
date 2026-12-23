@@ -839,7 +839,8 @@ public abstract class LwjglWindow extends LwjglContext implements Runnable {
     }
 
     private boolean canUseBlitFramebuffer() {
-        return (type == Type.Display || type == Type.Canvas) && listener instanceof Application;
+        return (type == Type.Display || type == Type.Canvas || type == Type.OffscreenSurface)
+                && listener instanceof Application;
     }
 
     protected boolean useBlitFramebuffer() {

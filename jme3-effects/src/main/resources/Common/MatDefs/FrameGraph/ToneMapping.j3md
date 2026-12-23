@@ -5,6 +5,7 @@ MaterialDef ToneMapping {
         Texture2D Texture
         Int Curve
         Float Exposure
+        Texture2D SceneExposure
         Boolean Dither
     }
 
@@ -19,6 +20,7 @@ MaterialDef ToneMapping {
             BOUND_DRAW_BUFFER : BoundDrawBuffer
             CURVE : Curve
             DITHER : Dither
+            SCENE_EXPOSURE : SceneExposure
         }
     }
 }
