@@ -26,6 +26,7 @@ import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageOutputStream;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
+import org.jmonkeyengine.games.jaime.player.Ability;
 import org.jmonkeyengine.games.jaime.player.Move;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
 
@@ -83,6 +84,19 @@ public final class Film extends SimpleApplication {
                     }
                     yield presses > 14 && body.isGrounded();
                 }
+                case "fly" -> {                                      // fly turn dive seconds, flapping when slow
+                    in.moveX = f(w, 1);
+                    in.moveY = f(w, 2);
+                    in.jump = body.getVelocity().length() < 7;
+                    yield wait >= f(w, 3) || body.isGrounded();
+                }
+                case "drum" -> {
+                    if (presses == 0) {
+                        body.wear(Ability.CHEST_DRUM);
+                    }
+                    in.ability = presses++ == 1;
+                    yield presses > 60;
+                }
                 case "pound" -> {
                     in.jump = presses == 0;
                     in.jumpHeld = true;
@@ -94,6 +108,10 @@ public final class Film extends SimpleApplication {
                     in.attack = presses == 0;
                     presses++;
                     yield presses > 28;
+                }
+                case "use" -> {
+                    in.interact = presses == 0;
+                    yield presses++ > 10;
                 }
                 case "vine" -> {                                     // vine x z height: jumps at a vine and climbs it
                     if (body.getMove() == Move.CLIMB) {

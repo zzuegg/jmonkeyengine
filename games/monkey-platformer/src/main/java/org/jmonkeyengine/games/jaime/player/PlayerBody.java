@@ -2,7 +2,9 @@ package org.jmonkeyengine.games.jaime.player;
 
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.player.PlayerListener.Event;
 import org.jmonkeyengine.games.jaime.world.CollisionMesh;
@@ -32,6 +34,10 @@ public final class PlayerBody {
     private static final float STEP = .22f;                     // free space below the lower sphere on the ground
     private static final float FLOOR = FastMath.cos(50 * FastMath.DEG_TO_RAD);
     private static final float SWIM_DEPTH = .72f;
+    private static final float DRUM_COST = .25f;
+    private static final float FLAP_COST = .10f;
+    private static final float GLIDE_COST = .015f;             // per second
+    private static final float[] DRUM_HITS = {.25f, .45f, .60f};
 
     private static final CollisionWorld.ContactFilter WALLS = n -> n.y < FLOOR && n.y > -.35f;
     private static final CollisionWorld.ContactFilter CEILINGS = n -> n.y <= -.35f;
@@ -68,6 +74,16 @@ public final class PlayerBody {
     private int health = MAX_HEALTH;
     private float safeTime;
 
+    private final Set<Ability> abilities = EnumSet.noneOf(Ability.class);
+    private Ability ability;
+    private float glow = 1;
+    private float flySpeed;
+    private float flyPitch;                                     // positive is up
+    private float flyTurn;
+    private float flyLift;
+    private int drumHits;
+    private boolean launched;
+
     // the wanted direction in the world for this step
     private float wishX;
     private float wishZ;
@@ -92,6 +108,9 @@ public final class PlayerBody {
         safeTime = Math.max(0, safeTime - dt);
         vineCooldown -= dt;
         controlLock -= dt;
+        if (grounded) {
+            glow = Math.min(1, glow + .35f * dt);
+        }
         float sin = FastMath.sin(cameraYaw);
         float cos = FastMath.cos(cameraYaw);
         // yaw 0 looks along +Z, where the player's right is -X
@@ -117,8 +136,16 @@ public final class PlayerBody {
             return;
         } else if (move == Move.SWIM) {
             swim(in, dt);
+        } else if (move == Move.DRUM) {
+            drum(dt);
+        } else if (in.ability && useAbility()) {
+            if (!grounded) {
+                fall(dt);
+            }
         } else if (grounded) {
             walk(in, dt);
+        } else if (move == Move.WINGS) {
+            glide(in, dt);
         } else {
             fly(in, dt);
         }
@@ -267,6 +294,14 @@ public final class PlayerBody {
             controlLock = .16f;
             return;
         }
+        if (launched && velocity.y < 7) {
+            launched = false;
+            if (abilities.contains(Ability.LANTERN_WINGS) && move == Move.TRIPLE_JUMP) {
+                ability = Ability.LANTERN_WINGS;
+                openWings();
+                return;
+            }
+        }
         switch (move) {
             case POUND_START -> {
                 velocity.set(0, moveTime < .12f ? 2.2f : 0, 0);
@@ -348,13 +383,147 @@ public final class PlayerBody {
         }
     }
 
+    // --- abilities -------------------------------------------------------------------------------------
+
+    /** Starts the ability of the mask he wears, if that is possible now. */
+    private boolean useAbility() {
+        if (ability == null) {
+            return false;
+        }
+        switch (ability) {
+            case LANTERN_WINGS -> {
+                if (move != Move.TRIPLE_JUMP && move != Move.BACKFLIP || glow < .1f) {
+                    return false;
+                }
+                openWings();
+                return true;
+            }
+            case CHEST_DRUM -> {
+                if (!grounded || glow < DRUM_COST || move != Move.GROUND && move != Move.CROUCH && move != Move.SKID) {
+                    return false;
+                }
+                glow -= DRUM_COST;
+                drumHits = 0;
+                set(Move.DRUM);
+                return true;
+            }
+            default -> {
+                return false;
+            }
+        }
+    }
+
+    private void openWings() {
+        float speed = velocity.length();
+        flySpeed = Math.max(speed, 9);
+        flyPitch = speed < .1f ? 0 : FastMath.asin(FastMath.clamp(velocity.y / speed, -.8f, .8f));
+        flyTurn = 0;
+        flyLift = 0;
+        if (horizontalSpeed() > 1) {
+            facing = FastMath.atan2(velocity.x, velocity.z);
+        }
+        set(Move.WINGS);
+        listener.onPlayer(Event.WINGS_OPEN, 1);
+    }
+
+    /** Throws him up, with his wings open at the top if he has them. */
+    public void launch(float up) {
+        glow = 1;
+        float forward = Math.min(horizontalSpeed(), RUN_SPEED);
+        jump(Move.TRIPLE_JUMP, up, forward);
+        launched = true;
+    }
+
+    /** Flight: height becomes speed and speed becomes height; only flapping adds to them, and costs glow. */
+    private void glide(InputFrame in, float dt) {
+        glow -= GLIDE_COST * dt;
+        if (glow <= 0 || in.crouch || in.ability) {
+            glow = Math.max(glow, 0);
+            set(Move.FALL);
+            listener.onPlayer(Event.WINGS_CLOSE, 1);
+            return;
+        }
+        float wanted = in.moveY > 0 ? -.09f - .92f * in.moveY : -.09f - .85f * in.moveY;
+        if (flySpeed < 6) {
+            wanted = Math.min(wanted, -.45f);                 // too slow to stay up
+        }
+        flyPitch += FastMath.clamp(wanted - flyPitch, -2.4f * dt, 2.4f * dt);
+        flyTurn += (-in.moveX * 2.0f - flyTurn) * Math.min(1, 7 * dt);
+        facing = FastMath.normalize(facing + flyTurn * dt, -FastMath.PI, FastMath.PI);
+        if (in.jump && glow > FLAP_COST && moveTime > .15f) {
+            glow -= FLAP_COST;
+            jumpBuffer = 0;
+            flySpeed += 2.5f;
+            flyLift = 6.5f;
+            listener.onPlayer(Event.FLAP, 1);
+        }
+        flyLift *= (float) Math.exp(-2.2f * dt);
+        float up = FastMath.sin(flyPitch);
+        flySpeed = Math.max(3, flySpeed + (-17 * up - .018f * flySpeed * flySpeed - .4f * Math.abs(flyTurn)) * dt);
+        float along = FastMath.cos(flyPitch) * flySpeed;
+        velocity.set(FastMath.sin(facing) * along, up * flySpeed + flyLift, FastMath.cos(facing) * along);
+    }
+
+    private void drum(float dt) {
+        brake(60, dt);
+        for (int i = drumHits; i < DRUM_HITS.length && moveTime >= DRUM_HITS[i]; i++) {
+            drumHits++;
+            listener.onPlayer(drumHits == DRUM_HITS.length ? Event.DRUM : Event.DRUM_HIT, 1);
+        }
+        if (moveTime > .8f) {
+            set(Move.GROUND);
+        }
+    }
+
+    public void learn(Ability learned) {
+        abilities.add(learned);
+        if (ability == null) {
+            ability = learned;
+        }
+    }
+
+    public Set<Ability> getAbilities() {
+        return abilities;
+    }
+
+    /** Puts on another mask. Ignored for abilities that he has not learned. */
+    public void wear(Ability next) {
+        if (abilities.contains(next)) {
+            ability = next;
+        }
+    }
+
+    /** The mask that he wears, or null. */
+    public Ability getAbility() {
+        return ability;
+    }
+
+    /** What abilities use up, from 0 to 1. */
+    public float getGlow() {
+        return glow;
+    }
+
+    public void addGlow(float amount) {
+        glow = Math.min(1, glow + amount);
+    }
+
+    /** How far the nose points up while flying, in radians. */
+    public float getFlyPitch() {
+        return flyPitch;
+    }
+
+    /** How fast he turns while flying, in radians per second. */
+    public float getFlyTurn() {
+        return flyTurn;
+    }
+
     private void fall(float dt) {
         float g = move == Move.LONG_JUMP ? 22 : gravity;
         velocity.y = Math.max(velocity.y - g * dt, -MAX_FALL);
     }
 
     private boolean canWallJump() {
-        return move != Move.POUND_START && move != Move.POUND_FALL && move != Move.HURT && move != Move.DIVE;
+        return move != Move.POUND_START && move != Move.POUND_FALL && move != Move.HURT && move != Move.DIVE && move != Move.WINGS;
     }
 
     private void jump(Move kind, float up, float forward) {
@@ -530,7 +699,16 @@ public final class PlayerBody {
         if (into < 0) {
             velocity.x -= nx * into;
             velocity.z -= nz * into;
-            if (!grounded && Math.abs(n.y) < .25f) {
+            if (move == Move.WINGS) {
+                if (into < -.55f * flySpeed) {
+                    velocity.set(nx * 4, 2, nz * 4);           // bonk
+                    set(Move.FALL);
+                    listener.onPlayer(Event.WINGS_CLOSE, 1);
+                    return true;
+                }
+                flySpeed *= .97f;                              // scrapes along
+                turnTo(FastMath.atan2(velocity.x, velocity.z), .1f, 1);
+            } else if (!grounded && Math.abs(n.y) < .25f) {
                 wallNormal.set(nx, 0, nz);
                 if (canWallJump()) {
                     wallTime = 0;
@@ -562,7 +740,7 @@ public final class PlayerBody {
             }
             return;
         }
-        if (!grounded && velocity.y > .01f) {
+        if (!grounded && velocity.y > .01f && move != Move.WINGS) {
             return;
         }
         float above = .5f;
@@ -603,7 +781,14 @@ public final class PlayerBody {
         velocity.y = 0;
         landedTime = 0;
         airSpinUsed = false;
+        launched = false;
         switch (move) {
+            case WINGS -> {
+                chain = 0;
+                listener.onPlayer(Event.WINGS_CLOSE, 1);
+                listener.onPlayer(impact > 14 ? Event.HARD_LAND : Event.LAND, Math.min(1, impact / 14));
+                set(horizontalSpeed() > 10 ? Move.SLIDE : Move.GROUND);
+            }
             case SLEEP, CELEBRATE -> {
             }
             case POUND_FALL -> {
@@ -693,6 +878,7 @@ public final class PlayerBody {
         leaveGround();
         airTime = 1;
         chain = 0;
+        launched = false;
         set(Move.FALL);
     }
 

@@ -24,7 +24,7 @@ import java.util.Set;
 public final class Controls implements RawInputListener {
 
     /** Everything a button can do. */
-    public enum Action { UP, DOWN, LEFT, RIGHT, JUMP, ATTACK, CROUCH, INTERACT, CENTER, PAUSE, CONFIRM, BACK }
+    public enum Action { UP, DOWN, LEFT, RIGHT, JUMP, ATTACK, CROUCH, INTERACT, ABILITY, NEXT_MASK, PREVIOUS_MASK, CENTER, PAUSE, CONFIRM, BACK }
 
     private static final float DEAD_ZONE = .22f;
     private static final float MOUSE_SPEED = .0022f;
@@ -61,18 +61,21 @@ public final class Controls implements RawInputListener {
         key(KeyInput.KEY_LSHIFT, Action.CROUCH);
         key(KeyInput.KEY_K, Action.CROUCH);
         key(KeyInput.KEY_E, Action.INTERACT);
+        key(KeyInput.KEY_F, Action.ABILITY);
+        key(KeyInput.KEY_TAB, Action.NEXT_MASK);
         key(KeyInput.KEY_RETURN, Action.CONFIRM);
         key(KeyInput.KEY_Q, Action.CENTER);
         key(KeyInput.KEY_ESCAPE, Action.PAUSE, Action.BACK);
         bind("mouse " + MouseInput.BUTTON_LEFT, Action.ATTACK);
-        bind("mouse " + MouseInput.BUTTON_RIGHT, Action.CROUCH);
+        bind("mouse " + MouseInput.BUTTON_RIGHT, Action.ABILITY);
         bind("pad " + JoystickButton.BUTTON_XBOX_A, Action.JUMP, Action.CONFIRM);
         bind("pad " + JoystickButton.BUTTON_XBOX_X, Action.ATTACK);
         bind("pad " + JoystickButton.BUTTON_XBOX_B, Action.INTERACT, Action.BACK);
+        bind("pad " + JoystickButton.BUTTON_XBOX_Y, Action.ABILITY);
         bind("pad " + JoystickButton.BUTTON_XBOX_LT, Action.CROUCH);
         bind("pad " + JoystickButton.BUTTON_XBOX_RT, Action.CROUCH);
-        bind("pad " + JoystickButton.BUTTON_XBOX_LB, Action.CROUCH);
-        bind("pad " + JoystickButton.BUTTON_XBOX_RB, Action.CENTER);
+        bind("pad " + JoystickButton.BUTTON_XBOX_LB, Action.PREVIOUS_MASK);
+        bind("pad " + JoystickButton.BUTTON_XBOX_RB, Action.NEXT_MASK);
         bind("pad " + JoystickButton.BUTTON_XBOX_R3, Action.CENTER);
         bind("pad " + JoystickButton.BUTTON_XBOX_START, Action.PAUSE);
         bind("pad " + JoystickButton.BUTTON_XBOX_DPAD_UP, Action.UP);
@@ -105,6 +108,8 @@ public final class Controls implements RawInputListener {
         out.attack = pressed.remove(Action.ATTACK);
         out.crouch = pressed.remove(Action.CROUCH);
         out.interact = pressed.remove(Action.INTERACT);
+        out.ability = pressed.remove(Action.ABILITY);
+        out.nextMask = (pressed.remove(Action.NEXT_MASK) ? 1 : 0) - (pressed.remove(Action.PREVIOUS_MASK) ? 1 : 0);
         out.jumpHeld = held(Action.JUMP);
         out.crouchHeld = held(Action.CROUCH);
     }

@@ -1,5 +1,6 @@
 package org.jmonkeyengine.games.jaime.entity;
 
+import com.jme3.math.Vector3f;
 import com.jme3.scene.Node;
 import org.jmonkeyengine.games.jaime.Session;
 
@@ -15,6 +16,11 @@ public abstract class Entity {
     /** Called once per picture. */
     public void show(Session session, float alpha, float tpf) {
         // most things have nothing extra to show
+    }
+
+    /** The Chest Drum was played nearby. */
+    public void drummed(Session session, Vector3f from, float radius) {
+        // most things do not care
     }
 
     public void remove() {

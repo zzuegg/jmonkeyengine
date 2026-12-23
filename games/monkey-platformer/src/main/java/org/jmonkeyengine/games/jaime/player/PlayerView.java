@@ -38,6 +38,11 @@ public final class PlayerView {
     private final ClipNode run = new ClipNode("Run");
     private final float walkLength;
     private final float runLength;
+    private final Spatial wings;
+    private final Spatial[] wing = new Spatial[2];
+    private float wingsOpen;
+    private float flap;
+    private float flapTime;
     private String playing = "";
     private boolean finished;
     private final Vector3f shown = new Vector3f();
@@ -80,6 +85,12 @@ public final class PlayerView {
         model.addControl(animation);
         model.addControl(new Fur(assets, camera));
         lean.attachChild(model);
+        wings = assets.loadModel("Models/Wings/Wings.gltf");
+        wings.setShadowMode(ShadowMode.Cast);
+        wings.setLocalTranslation(0, .62f, -.10f);
+        wing[0] = ((Node) wings).getChild("WingL");
+        wing[1] = ((Node) wings).getChild("WingR");
+        lean.attachChild(wings);
         node.attachChild(lean);
     }
 
@@ -155,6 +166,11 @@ public final class PlayerView {
             pitchTarget = -FastMath.atan(x * FastMath.sin(yaw) + z * FastMath.cos(yaw));
             rollTarget = FastMath.atan(x * FastMath.cos(yaw) - z * FastMath.sin(yaw));
         }
+        if (body.getMove() == Move.WINGS) {
+            pitchTarget = -body.getFlyPitch();
+            rollTarget = FastMath.clamp(-body.getFlyTurn() * .5f, -.9f, .9f);
+        }
+        showWings(body.getMove() == Move.WINGS, tpf);
         float k = 1 - (float) Math.exp(-10 * tpf);
         roll += (rollTarget - roll) * k;
         pitch += (pitchTarget - pitch) * k;
@@ -164,6 +180,26 @@ public final class PlayerView {
         blink += tpf;
         boolean visible = !body.isSafe() || body.getMove() == Move.HURT || blink % .16f < .10f;
         model.setCullHint(visible ? Spatial.CullHint.Inherit : Spatial.CullHint.Always);
+    }
+
+    private void showWings(boolean open, float tpf) {
+        wingsOpen = open ? Math.min(1, wingsOpen + tpf * 5) : Math.max(0, wingsOpen - tpf * 6);
+        wings.setCullHint(wingsOpen > 0 ? Spatial.CullHint.Inherit : Spatial.CullHint.Always);
+        flap = Math.max(0, flap - tpf * 2.4f);
+        flapTime += tpf;
+        // one strong beat when he flaps, a slight flutter otherwise
+        float beat = FastMath.sin(flap * FastMath.TWO_PI) * .9f * flap + .05f * FastMath.sin(flapTime * 11);
+        float size = .2f + .8f * wingsOpen;
+        wings.setLocalScale(size);
+        for (int s = 0; s < 2; s++) {
+            float side = s == 0 ? 1 : -1;
+            wing[s].setLocalRotation(new Quaternion().fromAngles(0, side * (1 - wingsOpen) * 1.2f, side * (beat + .12f)));
+        }
+    }
+
+    /** Beats the wings once. */
+    public void flap() {
+        flap = 1;
     }
 
     private void animate(PlayerBody body, float speed, float tpf) {
@@ -193,7 +229,8 @@ public final class PlayerView {
                 if (started) {
                     restart(switch (move) {
                         case SKID -> "Skid";
-                        case SLIDE, DIVE -> "Dive";
+                        case SLIDE, DIVE, WINGS -> "Dive";
+                        case DRUM -> "Victory";
                         case POUND_LAND -> "PoundLand";
                         case SPIN, AIR_SPIN -> "Spin";
                         case DOUBLE_JUMP -> "DoubleJump";

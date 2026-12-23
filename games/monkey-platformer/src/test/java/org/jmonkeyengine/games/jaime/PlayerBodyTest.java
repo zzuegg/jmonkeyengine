@@ -10,6 +10,7 @@ import java.util.EnumSet;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
+import org.jmonkeyengine.games.jaime.player.Ability;
 import org.jmonkeyengine.games.jaime.player.Move;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
 import org.jmonkeyengine.games.jaime.world.Level;
@@ -45,7 +46,7 @@ class PlayerBodyTest {
     private void step() {
         level.step(DT);
         body.step(in, 0, DT);
-        in.jump = in.attack = in.crouch = in.interact = false;
+        in.jump = in.attack = in.crouch = in.interact = in.ability = false;
         seen.add(body.getMove());
         highest = Math.max(highest, body.getPosition().y);
         Vector3f p = body.getPosition();
@@ -281,5 +282,61 @@ class PlayerBodyTest {
         body.bounce(true);
         run(60);
         assertEquals(Move.SLEEP, body.getMove());
+    }
+
+    @Test
+    void fliesByTradingHeightForSpeed() {
+        body.learn(Ability.LANTERN_WINGS);
+        at(-30, 0, -30, 0);
+        body.launch(17);
+        assertTrue(runUntil(90, () -> body.getMove() == Move.WINGS), state());
+        run(30);
+        float start = body.getPosition().y;
+        run(120);
+        float glided = start - body.getPosition().y;
+        assertTrue(glided > .3f && glided < 5, "sinks " + glided + " m in two seconds");
+        // dives, and gets part of the height back
+        body.place(new Vector3f(-30, 60, -30), 0);
+        body.launch(12);
+        assertTrue(runUntil(90, () -> body.getMove() == Move.WINGS), state());
+        in.moveY = 1;
+        run(100);
+        float fast = body.getVelocity().length();
+        in.moveY = -1;
+        assertTrue(runUntil(90, () -> body.getVelocity().y > 0), state());
+        float low = body.getPosition().y;
+        float top = 60 - low;
+        highest = low;
+        run(180);
+        float climbed = highest - low;
+        assertTrue(climbed > top * .35f && climbed < top * .9f, "climbs " + climbed + " after falling " + top);
+    }
+
+    @Test
+    void flightEndsWithTheGlow() {
+        body.learn(Ability.LANTERN_WINGS);
+        body.place(new Vector3f(0, 500, 0), 0);
+        body.launch(12);
+        assertTrue(runUntil(90, () -> body.getMove() == Move.WINGS), state());
+        for (int i = 0; i < 40; i++) {
+            in.jump = true;
+            run(20);
+        }
+        assertTrue(body.getGlow() < .11f, "glow " + body.getGlow());
+        assertTrue(runUntil(900, () -> body.getMove() == Move.FALL), state());
+    }
+
+    @Test
+    void drumsOnlyWithEnoughGlow() {
+        body.learn(Ability.CHEST_DRUM);
+        int drums = 0;
+        for (int i = 0; i < 6; i++) {
+            in.ability = true;
+            step();
+            drums += body.getMove() == Move.DRUM ? 1 : 0;
+            run(54);
+        }
+        assertTrue(drums >= 4, "drums " + drums);
+        assertEquals(Move.GROUND, body.getMove());
     }
 }

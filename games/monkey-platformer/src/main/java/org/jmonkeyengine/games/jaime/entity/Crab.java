@@ -209,6 +209,13 @@ public final class Crab extends Entity {
         }
     }
 
+    @Override
+    public void drummed(Session session, Vector3f from, float radius) {
+        if (mood != Mood.BEATEN && position.distance(from) < radius) {
+            set(Mood.TIRED);
+        }
+    }
+
     private void beat(Session session) {
         set(Mood.BEATEN);
         session.getEffects().sparks(position.add(0, .6f, 0), 10, 4, new ColorRGBA(1, .9f, .5f, 1));

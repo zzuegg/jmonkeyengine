@@ -110,7 +110,7 @@ Friendly: the seven mask owners above, the villagers of the harbor and the snow 
 | Tail whip, dive when running | Left mouse button or J | X |
 | Crouch, pound in the air | Shift or K | Triggers |
 | Use ability | F or right mouse button | Y |
-| Change mask | 1 to 7 | Bumpers or D-pad |
+| Change mask | Tab | Bumpers |
 | Talk, grab | E | B |
 | Pause | Esc | Start |
 

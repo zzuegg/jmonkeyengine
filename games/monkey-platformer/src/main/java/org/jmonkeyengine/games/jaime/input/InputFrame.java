@@ -10,13 +10,17 @@ public final class InputFrame {
     public boolean attack;
     public boolean crouch;
     public boolean interact;
+    public boolean ability;
+    /** Changes the mask: 1 for the next one, -1 for the previous one. */
+    public int nextMask;
     /** True for as long as the button is down. */
     public boolean jumpHeld;
     public boolean crouchHeld;
 
     public InputFrame clear() {
         moveX = moveY = 0;
-        jump = attack = crouch = interact = jumpHeld = crouchHeld = false;
+        nextMask = 0;
+        jump = attack = crouch = interact = ability = jumpHeld = crouchHeld = false;
         return this;
     }
 }

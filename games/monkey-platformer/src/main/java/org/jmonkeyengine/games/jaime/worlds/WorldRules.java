@@ -1,5 +1,6 @@
 package org.jmonkeyengine.games.jaime.worlds;
 
+import com.jme3.math.Vector3f;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.entity.Entity;
 import org.jmonkeyengine.games.jaime.world.Level;
@@ -36,6 +37,11 @@ public class WorldRules {
 
     /** One simulation step, before Jaime and the entities move. */
     public void step(Session session, float dt) {
+        // nothing special
+    }
+
+    /** The Chest Drum was played. */
+    public void drummed(Session session, Vector3f from, float radius) {
         // nothing special
     }
 
