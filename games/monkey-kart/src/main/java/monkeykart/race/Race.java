@@ -45,10 +45,16 @@ public final class Race {
     private int openRoads;
 
     public Race(Track track, long seed) {
+        this(track, seed, true);
+    }
+
+    /** @param withItems false for a race against the clock, where luck would be unfair */
+    public Race(Track track, long seed, boolean withItems) {
         this.track = track;
         this.random = new Random(seed);
         openRoads = roadsOpenIn(1);
-        for (TrackDefinition.BoxRow row : track.definition().itemBoxes) {
+        for (TrackDefinition.BoxRow row : withItems ? track.definition().itemBoxes
+                : List.<TrackDefinition.BoxRow>of()) {
             float distance = track.at(row.sideRoad, row.at);
             float half = track.halfWidth(distance);
             for (int i = 0; i < row.count; i++) {

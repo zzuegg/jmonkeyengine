@@ -39,8 +39,8 @@ final class RaceDisplay {
     private static final float MAP_SIZE = 190f;
     private static final float LANTERN_WIDTH = 93f;
     private static final float LANTERN_HEIGHT = 120f;
-    private static final ColorRGBA GOLD = new ColorRGBA(1f, 0.82f, 0.25f, 1f);
-    private static final ColorRGBA CREAM = new ColorRGBA(1f, 0.96f, 0.86f, 1f);
+    private static final ColorRGBA GOLD = new ColorRGBA().setAsSrgb(1f, 0.8f, 0.24f, 1f);
+    private static final ColorRGBA CREAM = new ColorRGBA().setAsSrgb(1f, 0.96f, 0.86f, 1f);
     private static final String[] ORDINALS = {"st", "nd", "rd", "th"};
 
     private final AssetManager assets;
@@ -62,9 +62,11 @@ final class RaceDisplay {
     private final Node lantern = new Node("Lantern");
     private final Picture lanternFull;
     private final BitmapText abilityName;
+    /** The times of the laps so far, in a time trial. */
+    private final BitmapText lapTimes;
+    private float lapStart;
     private final Node map = new Node("Map");
     private final List<Picture> dots = new ArrayList<>();
-    private final Node results = new Node("Results");
     private float width = 1280f;
     private float mapScale;
     private float mapX;
@@ -73,15 +75,14 @@ final class RaceDisplay {
     private float countAge = 10f;
     private float placePop;
     private int shownPlace;
-    /** What the results panel lists, which is only rebuilt when this changes. */
-    private String shownResults;
+    private float lanternLeft = MARGIN + 140f;
     private float iconPop;
     private float shownLantern;
-    private float finishAge = -1f;
+    private float finishAge;
     private float clock;
 
     /** @param drivers the driver of each kart, by the kart's index */
-    RaceDisplay(AssetManager assets, Race race, Kart player, List<Driver> drivers) {
+    RaceDisplay(AssetManager assets, Race race, Kart player, List<Driver> drivers, RaceSetup.Mode mode) {
         this.assets = assets;
         this.race = race;
         this.player = player;
@@ -117,7 +118,15 @@ final class RaceDisplay {
         abilityName = text(font, 26f, GOLD);
         abilityName.setText(player.ability.label);
         buildMap();
-        node.attachChild(results);
+        lapTimes = text(font, 26f, GOLD);
+        if (mode == RaceSetup.Mode.TIME_TRIAL) {
+            slot.setCullHint(CullHint.Always);
+            place.setCullHint(CullHint.Always);
+            placeEnding.setCullHint(CullHint.Always);
+            lanternLeft = MARGIN;
+        } else {
+            lapTimes.setCullHint(CullHint.Always);
+        }
     }
 
     Node node() {
@@ -158,10 +167,10 @@ final class RaceDisplay {
         mapScale = MAP_SIZE / Math.max(maxX - minX, maxZ - minZ);
         mapX = (minX + maxX) / 2f;
         mapZ = (minZ + maxZ) / 2f;
-        ColorRGBA outline = new ColorRGBA(0.15f, 0.08f, 0.04f, 0.9f);
+        ColorRGBA outline = new ColorRGBA().setAsSrgb(0.15f, 0.08f, 0.04f, 0.9f);
         for (int road = track.sideRoadCount(); road > 0; road--) {
             mapLine(track, road, 60, 3.4f, outline, 0f);
-            mapLine(track, road, 60, 1.6f, new ColorRGBA(1f, 0.78f, 0.4f, 1f), 0.5f);
+            mapLine(track, road, 60, 1.6f, new ColorRGBA().setAsSrgb(1f, 0.6f, 0.2f, 1f), 0.5f);
         }
         mapLine(track, 0, steps, 5.5f, outline, 0f);
         mapLine(track, 0, steps, 3f, CREAM, 1f);
@@ -222,6 +231,10 @@ final class RaceDisplay {
                 countAge = 0f;
                 break;
             case LAP:
+                if (event.kart == player) {
+                    lapTimes.setText(lapTimes.getText() + formatTime(race.clock() - lapStart) + "\n");
+                    lapStart = race.clock();
+                }
                 if (event.kart == player && event.value == race.track().definition().laps) {
                     show("FINAL LAP!");
                 }
@@ -236,7 +249,6 @@ final class RaceDisplay {
             case FINISH:
                 if (event.kart == player) {
                     show("FINISH!");
-                    finishAge = 0f;
                 }
                 break;
             case ITEM_READY:
@@ -284,6 +296,7 @@ final class RaceDisplay {
         time.setText(formatTime(player.finished ? player.finishTime : race.clock()));
         time.setLocalTranslation(width - MARGIN - time.getLineWidth(), PAGE_HEIGHT - 66f, 0f);
 
+        lapTimes.setLocalTranslation(width - MARGIN - lapTimes.getLineWidth(), PAGE_HEIGHT - 104f, 0f);
         updateItem(tpf);
         updateLantern(tpf);
         updateMap();
@@ -298,11 +311,8 @@ final class RaceDisplay {
         center(count, 470f, 1f + 0.8f * FastMath.pow(Math.max(0f, 1f - countAge * 5f), 2f));
         count.setAlpha(FastMath.clamp((0.95f - countAge) * 5f, 0f, 1f));
 
-        if (finishAge >= 0f) {
+        if (player.finished) {
             finishAge += tpf;
-            if (finishAge > 2.6f) {
-                updateResults();
-            }
         }
     }
 
@@ -351,10 +361,10 @@ final class RaceDisplay {
         boolean ready = player.lantern >= 1f;
         float grow = ready ? 1.06f + 0.05f * FastMath.sin(clock * 7f) : 1f;
         lantern.setLocalScale(grow);
-        lantern.setLocalTranslation(MARGIN + 140f - LANTERN_WIDTH * (grow - 1f) / 2f,
+        lantern.setLocalTranslation(lanternLeft - LANTERN_WIDTH * (grow - 1f) / 2f,
                 PAGE_HEIGHT - 142f - LANTERN_HEIGHT * (grow - 1f) / 2f, 0f);
         abilityName.setCullHint(ready || active ? CullHint.Never : CullHint.Always);
-        abilityName.setLocalTranslation(MARGIN + 142f + LANTERN_WIDTH, PAGE_HEIGHT - 66f, 0f);
+        abilityName.setLocalTranslation(lanternLeft + 2f + LANTERN_WIDTH, PAGE_HEIGHT - 66f, 0f);
     }
 
     private void updateMap() {
@@ -367,47 +377,7 @@ final class RaceDisplay {
         }
     }
 
-    private void updateResults() {
-        StringBuilder content = new StringBuilder().append(width);
-        for (Kart kart : race.standings()) {
-            content.append(' ').append(kart.index).append(':').append(kart.finishPlace);
-        }
-        if (content.toString().equals(shownResults)) {
-            return;
-        }
-        shownResults = content.toString();
-        results.detachAllChildren();
-        float w = 560f;
-        float row = 46f;
-        float h = race.karts().size() * row + 130f;
-        float x = (width - w) / 2f;
-        float y = (PAGE_HEIGHT - h) / 2f;
-        Picture panel = picture("Interface/Race/Panel.png", w, h);
-        panel.setLocalTranslation(x, y, 5f);
-        results.attachChild(panel);
-        resultText("RESULTS", 46f, GOLD, x + 36f, y + h - 18f);
-        for (Kart kart : race.standings()) {
-            float line = y + h - 78f - (kart.rank - 1) * row;
-            ColorRGBA color = kart == player ? GOLD : CREAM;
-            resultText(kart.rank + ".", 34f, color, x + 40f, line);
-            resultText(drivers.get(kart.index).label, 34f, color, x + 92f, line);
-            BitmapText end = resultText(kart.finished ? formatTime(kart.finishTime) : "...", 34f, color, 0f, line);
-            end.setLocalTranslation(x + w - 40f - end.getLineWidth(), line, 6f);
-        }
-        resultText("Enter / Start: race again", 24f, CREAM, x + 40f, y + 44f);
-    }
-
-    private BitmapText resultText(String words, float size, ColorRGBA color, float x, float y) {
-        BitmapText text = new BitmapText(font);
-        text.setSize(size);
-        text.setColor(color);
-        text.setText(words);
-        text.setLocalTranslation(x, y, 6f);
-        results.attachChild(text);
-        return text;
-    }
-
-    /** @return whether the results are showing */
+    /** @return whether it is time for the results */
     boolean isDone() {
         return finishAge > 2.6f;
     }

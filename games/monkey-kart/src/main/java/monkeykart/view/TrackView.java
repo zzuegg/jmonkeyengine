@@ -24,6 +24,8 @@ import monkeykart.track.TrackPosition;
 
 /** Everything of a track that can be seen: road, land, water, sky, plants and the sun. */
 public final class TrackView {
+    /** The wheels of a kart reach a little further than the circle that it collides with. */
+    private static final float FENCE_GAP = 0.45f;
 
     private static final float ROW = 1f;
     private static final float SCENERY_CELL = 90f;
@@ -370,8 +372,8 @@ public final class TrackView {
                     continue;
                 }
                 for (int s = -1; s <= 1; s += 2) {
-                    float side = s * (track.barrier(d) + 0.15f);
-                    float sideNext = s * (track.barrier(next) + 0.15f);
+                    float side = s * (track.barrier(d) + FENCE_GAP);
+                    float sideNext = s * (track.barrier(next) + FENCE_GAP);
                     surface(d, side, 0f, a);
                     int fork = track.otherRoadAt(a, d, 0.3f);
                     if (fork < 0) {

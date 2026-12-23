@@ -29,11 +29,13 @@ final class RaceSounds {
     private final AudioNode drift;
     private final AudioNode gravel;
     private final AudioNode music;
+    private final float effectVolume;
     private float rollTick;
     private int mangoRow;
     private float lastMango = -10f;
 
-    RaceSounds(AssetManager assets, Race race, Kart player) {
+    RaceSounds(AssetManager assets, Race race, Kart player, float musicVolume, float effectVolume) {
+        this.effectVolume = effectVolume;
         this.assets = assets;
         this.race = race;
         this.player = player;
@@ -49,7 +51,7 @@ final class RaceSounds {
         if (music != null) {
             music.setPositional(false);
             music.setLooping(true);
-            music.setVolume(0.38f);
+            music.setVolume(0.54f * musicVolume);
             node.attachChild(music);
         }
     }
@@ -82,7 +84,7 @@ final class RaceSounds {
             sound.setLocalTranslation(position);
             sound.updateGeometricState();
         }
-        sound.setVolume(volume);
+        sound.setVolume(volume * effectVolume);
         sound.setPitch(FastMath.clamp(pitch, 0.5f, 2f));
         sound.playInstance();
     }
@@ -245,7 +247,7 @@ final class RaceSounds {
                 pitch = 0.6f + 0.35f * load;
             }
             engine.setPitch(FastMath.clamp(pitch + 0.02f * (kart.index % 4), 0.5f, 2f));
-            engine.setVolume(kart == player ? 0.13f + 0.10f * load : 0.38f);
+            engine.setVolume((kart == player ? 0.13f + 0.10f * load : 0.38f) * effectVolume);
             engine.setLocalTranslation(kart.position);
             engine.play();
         }
@@ -261,8 +263,8 @@ final class RaceSounds {
         }
     }
 
-    private static void fadeTo(AudioNode sound, float volume, float tpf) {
-        float now = sound.getVolume() + (volume - sound.getVolume()) * Math.min(1f, tpf * 12f);
+    private void fadeTo(AudioNode sound, float volume, float tpf) {
+        float now = sound.getVolume() + (volume * effectVolume - sound.getVolume()) * Math.min(1f, tpf * 12f);
         sound.setVolume(now);
         if (now > 0.01f) {
             sound.play();

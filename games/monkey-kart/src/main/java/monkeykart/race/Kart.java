@@ -89,7 +89,7 @@ public final class Kart {
     private final Vector3f right = new Vector3f();
     private final Vector3f normal = new Vector3f();
 
-    Kart(int index, KartStats stats, Ability ability) {
+    public Kart(int index, KartStats stats, Ability ability) {
         this.index = index;
         this.stats = stats;
         this.ability = ability;

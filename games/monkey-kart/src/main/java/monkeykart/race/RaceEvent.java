@@ -21,7 +21,7 @@ public final class RaceEvent {
     /** Depends on the type: a strength, a level or a count. */
     public final float value;
 
-    RaceEvent(Type type, Kart kart, ItemType item, Vector3f position, float value) {
+    public RaceEvent(Type type, Kart kart, ItemType item, Vector3f position, float value) {
         this.type = type;
         this.kart = kart;
         this.item = item;

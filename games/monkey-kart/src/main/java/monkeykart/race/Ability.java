@@ -32,4 +32,9 @@ public enum Ability {
         this.seconds = seconds;
         this.height = height;
     }
+
+    /** @return how high above the ground the kart floats meanwhile, or 0 */
+    public float height() {
+        return height;
+    }
 }

@@ -1,6 +1,7 @@
 package monkeykart;
 
 import com.jme3.app.SimpleApplication;
+import com.jme3.app.state.AppState;
 import com.jme3.input.Joystick;
 import com.jme3.input.JoystickButton;
 import com.jme3.input.JoystickConnectionListener;
@@ -8,23 +9,38 @@ import com.jme3.input.KeyInput;
 import com.jme3.input.controls.ActionListener;
 import com.jme3.input.controls.KeyTrigger;
 import com.jme3.system.AppSettings;
+import com.jme3.system.JmeSystem;
+import com.jme3.ui.UiState;
+import java.io.File;
+import java.nio.file.Path;
 import java.util.List;
+import monkeykart.app.Menus;
 import monkeykart.app.RaceSetup;
-import monkeykart.app.RaceState;
+import monkeykart.app.Records;
 import monkeykart.track.TrackLoader;
 
 /** Canopy Kart: monkeys race karts through the jungle. */
 public class MonkeyKart extends SimpleApplication implements ActionListener, JoystickConnectionListener {
 
-    private final RaceSetup setup;
+    private static final String PAUSE = "Game.Pause";
 
-    public MonkeyKart(RaceSetup setup) {
-        super(new com.jme3.app.state.AppState[0]);
-        this.setup = setup;
+    private final RaceSetup first;
+    private final Path folder;
+    private Menus menus;
+
+    /**
+     * @param first a race to begin with, or null for the title
+     * @param folder where to keep records and options, or null to forget them
+     */
+    public MonkeyKart(RaceSetup first, Path folder) {
+        super(new AppState[0]);
+        this.first = first;
+        this.folder = folder;
     }
 
     public static void main(String[] args) {
-        MonkeyKart game = new MonkeyKart(RaceSetup.quickRace("LagoonLoop"));
+        File storage = JmeSystem.getStorageFolder(JmeSystem.StorageFolderType.Internal);
+        MonkeyKart game = new MonkeyKart(null, storage.toPath().resolve("CanopyKart"));
         AppSettings settings = settings();
         settings.setResizable(true);
         settings.setVSync(true);
@@ -44,10 +60,15 @@ public class MonkeyKart extends SimpleApplication implements ActionListener, Joy
     @Override
     public void simpleInitApp() {
         assetManager.registerLoader(TrackLoader.class, "track");
-        stateManager.attach(new RaceState(setup));
-        inputManager.addMapping("Game.Pause", new KeyTrigger(KeyInput.KEY_P));
-        inputManager.addMapping("Game.Again", new KeyTrigger(KeyInput.KEY_RETURN));
-        inputManager.addListener(this, "Game.Pause", "Game.Again");
+        if (inputManager.hasMapping(INPUT_MAPPING_EXIT)) {
+            // Escape opens the pause menu instead.
+            inputManager.deleteMapping(INPUT_MAPPING_EXIT);
+        }
+        UiState ui = new UiState();
+        menus = new Menus(ui, new Records(folder), tracks(), first);
+        stateManager.attachAll(ui, menus);
+        inputManager.addMapping(PAUSE, new KeyTrigger(KeyInput.KEY_P), new KeyTrigger(KeyInput.KEY_ESCAPE));
+        inputManager.addListener(this, PAUSE);
         Joystick[] joysticks = inputManager.getJoysticks();
         if (joysticks != null) {
             for (Joystick joystick : joysticks) {
@@ -57,12 +78,15 @@ public class MonkeyKart extends SimpleApplication implements ActionListener, Joy
         inputManager.addJoystickConnectionListener(this);
     }
 
+    protected final Menus menus() {
+        return menus;
+    }
+
     @Override
     public void onConnected(Joystick joystick) {
         JoystickButton start = joystick.getButton(JoystickButton.BUTTON_XBOX_START);
         if (start != null) {
-            start.assignButton("Game.Pause");
-            start.assignButton("Game.Again");
+            start.assignButton(PAUSE);
         }
     }
 
@@ -73,17 +97,8 @@ public class MonkeyKart extends SimpleApplication implements ActionListener, Joy
 
     @Override
     public void onAction(String name, boolean pressed, float tpf) {
-        RaceState race = stateManager.getState(RaceState.class);
-        if (!pressed || race == null || !race.isInitialized()) {
-            return;
-        }
-        if (race.isDone()) {
-            if (name.equals("Game.Again")) {
-                stateManager.detach(race);
-                stateManager.attach(new RaceState(RaceSetup.quickRace(setup.track)));
-            }
-        } else if (name.equals("Game.Pause")) {
-            race.setPaused(!race.isPaused());
+        if (pressed) {
+            menus.togglePause();
         }
     }
 

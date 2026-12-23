@@ -18,7 +18,7 @@ public enum Driver {
 
     public final String label;
     /** The name in the shared cast. */
-    final String character;
+    public final String character;
     public final KartStats stats;
     public final Ability ability;
     final ColorRGBA paint;

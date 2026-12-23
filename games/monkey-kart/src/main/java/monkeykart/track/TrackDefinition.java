@@ -10,6 +10,8 @@ import java.util.List;
 public final class TrackDefinition {
 
     public String name;
+    /** What is special about it, in one sentence. */
+    public String idea = "";
     public int laps = 3;
     /** Height at which a kart that left the road is picked up. */
     public float rescueHeight = -5f;
