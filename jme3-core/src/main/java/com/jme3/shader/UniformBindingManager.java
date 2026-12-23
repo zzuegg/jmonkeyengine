@@ -290,6 +290,23 @@ public class UniformBindingManager {
     }
 
     /**
+     * Internal use only. Calculates the same view projection matrix that shaders get.
+     *
+     * @param camera the camera (not null)
+     * @param reversed true if it is for reversed depth
+     * @param store storage for the result (not null, modified)
+     * @return store
+     */
+    public static Matrix4f getViewProjection(Camera camera, boolean reversed, Matrix4f store) {
+        if (!reversed) {
+            return store.set(camera.getViewProjectionMatrix());
+        }
+        store.set(camera.getProjectionMatrix());
+        ReversedDepth.convertProjection(camera, store);
+        return store.multLocal(camera.getViewMatrix());
+    }
+
+    /**
      * Internal use only. Takes effect with the next call to setCamera().
      *
      * @param projection true if the matrices are for drawing with

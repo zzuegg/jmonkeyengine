@@ -404,8 +404,7 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
      * <p>
      * The scene is then always rendered to textures of the graph. Shaders that read
      * {@link FrameKeys#SCENE_DEPTH} must do so with Common/ShaderLib/Depth.glsllib
-     * or Depth.slang. {@link com.jme3.renderer.visibility.VisibilityBuffer} does not do so
-     * yet, use another geometry technique. Everything after the graph, such as a
+     * or Depth.slang. Everything after the graph, such as a
      * {@link com.jme3.post.FilterPostProcessor}, gets an ordinary depth buffer.
      * <p>
      * Without {@link com.jme3.renderer.Caps#ReversedDepth} this has no effect. If the
