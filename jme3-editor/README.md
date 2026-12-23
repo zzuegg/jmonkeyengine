@@ -20,7 +20,7 @@ the asset manager, so choose the folder that is the root of your assets, for exa
 - Hold `Ctrl` while you drag a handle to move in steps. `End` puts what is selected on what is below it.
 - Nodes without anything in them, which games use to mark places, are shown as small squares. Click one to select it.
 - "User data" holds the values that games read, such as what a marker is for. Extras of glTF files are kept there.
-- Select a model and open the panel "Animation" to play its clips, also those of old models.
+- Select a model and open the panel "Animation" to play its clips, also those of old models with a skeleton.
 - `F5` plays the scene: all controls, animations and particles run as in a game. What moves is a copy, so nothing of it
   gets into the scene. `F5` again goes back to it. Controls that need more of the game than the scene stop playing with
   a message.

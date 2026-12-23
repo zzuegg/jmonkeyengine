@@ -36,6 +36,7 @@ import com.jme3.anim.AnimComposer;
 import com.jme3.anim.AnimTrack;
 import com.jme3.anim.TransformTrack;
 import com.jme3.asset.AssetManager;
+import com.jme3.light.PointLight;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Node;
@@ -95,14 +96,14 @@ public class ScenePlayerTest {
         player.playClip(animated, "open");
         assertEquals(2, player.getLength(), 1e-6);
         for (int i = 0; i < 10; i++) {
-            player.update(0.1f);
+            player.update(0.1f, null, null);
         }
         assertEquals(2, shown("Door").getLocalTranslation().x, 1e-4f);
         assertTrue(shown("Other").getLocalRotation().isIdentity());
         assertEquals(0, door.getLocalTranslation().x);
 
         player.setTime(0.5);
-        player.update(0.1f);
+        player.update(0.1f, null, null);
         assertTrue(player.isPaused());
         assertEquals(1, shown("Door").getLocalTranslation().x, 1e-4f);
 
@@ -116,22 +117,31 @@ public class ScenePlayerTest {
         player.setRepeating(false);
         player.playClip(door.getParent(), "open");
         for (int i = 0; i < 25; i++) {
-            player.update(0.1f);
+            player.update(0.1f, null, null);
         }
         assertTrue(player.isPaused());
         assertEquals(2, player.getTime(), 1e-6);
         assertEquals(4, shown("Door").getLocalTranslation().x, 1e-3f);
         player.setPaused(false);
-        player.update(0.1f);
+        player.update(0.1f, null, null);
         assertEquals(0.2f, shown("Door").getLocalTranslation().x, 1e-3f);
     }
 
     @Test
     void playingTheSceneRunsItsControls() throws Exception {
         player.playScene();
-        player.update(0.1f);
+        player.update(0.1f, null, null);
         assertFalse(shown("Other").getLocalRotation().isIdentity());
         assertEquals(new Quaternion(), root.getChild("Other").getLocalRotation());
+        // Controls can put things beside the scene and light it.
+        document.getStage().attachChild(new Node("Bullet"));
+        document.getStage().addLight(new PointLight());
+        document.update();
+        assertEquals(1, document.getLights().size());
+        player.stop();
+        assertEquals(List.of(root), document.getStage().getChildren());
+        assertEquals(0, document.getStage().getLocalLightList().size());
+        player.playScene();
         // Opening another scene ends it.
         document.open(new Node("Next"), "next.j3o", List.of(), null);
         player.stop();

@@ -394,6 +394,11 @@ public final class EditorPictures {
         step(() -> part("Floor").addControl(new RotateControl()));
         step(() -> key(KeyInput.KEY_F5, 0));
         picture("a5-play-mode");
+        // A click must not reach the copy.
+        step(() -> editor.getWindow().getDocument().getSelection().clear());
+        step(() -> click(editor.getWindow().getView()));
+        step(() -> expect(editor.getWindow().getDocument().getSelection().isEmpty(), "A part of the copy is selected"));
+        step(() -> editor.getWindow().getDocument().getSelection().set(part("Oto")));
         step(() -> key(KeyInput.KEY_F5, 0));
         step(() -> expect(part("Floor").getLocalRotation().isIdentity(), "Playing has changed the scene"));
         picture("a6-back");
@@ -404,6 +409,13 @@ public final class EditorPictures {
         step(() -> part("Floor").addControl(new FailingControl()));
         step(() -> key(KeyInput.KEY_F5, 0));
         picture("a8-failed");
+        step(() -> clickText("OK", 0));
+        step(() -> part("Floor").removeControl(FailingControl.class));
+        step(() -> part("Floor").addControl(new FailingRenderControl()));
+        step(() -> key(KeyInput.KEY_F5, 0));
+        step(() -> clickText("OK", 0));
+        step(() -> click(editor.getWindow().getView()));
+        step(() -> expect(selected() == part("Floor"), "The floor can't be selected after playing"));
     }
 
     /** Turns something, as a game could do. */
@@ -429,6 +441,23 @@ public final class EditorPictures {
         @Override
         protected void controlRender(RenderManager rm, ViewPort vp) {
             // It never gets here.
+        }
+    }
+
+    /** A control that fails while it is drawn, once it was updated. */
+    public static final class FailingRenderControl extends AbstractControl {
+        private boolean updated;
+
+        @Override
+        protected void controlUpdate(float tpf) {
+            updated = true;
+        }
+
+        @Override
+        protected void controlRender(RenderManager rm, ViewPort vp) {
+            if (updated) {
+                throw new IllegalStateException("There is no game to draw");
+            }
         }
     }
 

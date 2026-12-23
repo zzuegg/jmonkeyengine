@@ -48,6 +48,7 @@ import java.util.function.BiConsumer;
 final class AnimationPanel extends UiElement {
 
     private final ScenePlayer player;
+    private final Runnable prepare;
     private final Runnable stop;
     private final BiConsumer<String, Exception> fail;
     private final Label nothing = new Label("Select a model with animations to play them.");
@@ -61,12 +62,14 @@ final class AnimationPanel extends UiElement {
     /**
      * Creates it.
      *
+     * @param prepare makes the scene ready to be copied
      * @param stop ends playing and shows the scene again
      * @param fail tells the user what went wrong
      */
-    AnimationPanel(ScenePlayer player, Runnable stop, BiConsumer<String, Exception> fail) {
+    AnimationPanel(ScenePlayer player, Runnable prepare, Runnable stop, BiConsumer<String, Exception> fail) {
         super("animation-panel");
         this.player = player;
+        this.prepare = prepare;
         this.stop = stop;
         this.fail = fail;
         css("padding: 12px; gap: 10px");
@@ -129,6 +132,7 @@ final class AnimationPanel extends UiElement {
 
     private void start() {
         try {
+            prepare.run();
             player.playClip(animated, clips.getValue());
         } catch (IOException | RuntimeException | LinkageError ex) {
             stop.run();

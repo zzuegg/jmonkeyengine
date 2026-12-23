@@ -44,6 +44,7 @@ import com.jme3.light.SpotLight;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
+import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
@@ -56,6 +57,7 @@ import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Cylinder;
 import com.jme3.scene.shape.Sphere;
 import com.jme3.ui.UiElement;
+import com.jme3.ui.UiInput;
 import com.jme3.ui.UiRoot;
 import com.jme3.ui.UiState;
 import com.jme3.ui.editor.Asset;
@@ -153,6 +155,7 @@ final class EditorWindow {
     private final GameClasses gameClasses = new GameClasses(getClass().getClassLoader());
     private final AssetFolders folders;
     private final ScenePlayer player;
+    private final UiInput input;
     private final AnimationPanel animation;
     private final SceneSelector selector;
     private final Label playNote = new Label("This is a copy that moves. F5 goes back to the scene.");
@@ -169,6 +172,7 @@ final class EditorWindow {
     EditorWindow(SceneEditor app, UiState ui) {
         this.app = app;
         screen = ui.getScreen();
+        input = ui.getInput();
         ui.getContext().addStyleSheet("com/jme3/editor/editor.jss");
         assetManager = app.getAssetManager();
         files = new SceneFiles(assetManager);
@@ -186,7 +190,7 @@ final class EditorWindow {
         gizmo = new TransformGizmo(view.getCamera());
         gizmo.setHistory(document.getHistory());
         markers = new WorldMarkers(view.getCamera());
-        animation = new AnimationPanel(player, this::stopPlaying, this::fail);
+        animation = new AnimationPanel(player, this::finishTyping, this::stopPlaying, this::fail);
         selector = new SceneSelector(view, document.getSelection());
         fillView();
 
@@ -392,6 +396,9 @@ final class EditorWindow {
             return;
         }
         e.consume();
+        // Or else it would land on the copy.
+        stopPlaying();
+        document.updateGeometry();
         Asset asset = (Asset) e.getDragData();
         if (asset.getKind() == Asset.Kind.MODEL) {
             Vector3f point = view.pickPoint(e);
@@ -439,6 +446,7 @@ final class EditorWindow {
             } else {
                 model = files.openPart(name);
             }
+            checkDrawing(model);
             check(commands.add(model, SceneCommands.standOn(model, point)));
         } catch (SceneFileException ex) {
             fail("The model can't be added", ex);
@@ -687,7 +695,30 @@ final class EditorWindow {
         offerAutosave(name, found, losses);
     }
 
-    private void show(Spatial scene, List<String> losses, String name, Path from, FileTime time) {
+    /**
+     * Controls also run while something is drawn. If one fails then, the editor could not go on.
+     *
+     * @throws SceneFileException if one does
+     */
+    private void checkDrawing(Spatial scene) throws SceneFileException {
+        Map<Spatial, Transform> before = new IdentityHashMap<>();
+        scene.depthFirstTraversal(part -> before.put(part, part.getLocalTransform().clone()));
+        try {
+            scene.updateGeometricState();
+            scene.depthFirstTraversal(part -> part.runControlRender(app.getRenderManager(), view.getViewPort()));
+        } catch (RuntimeException | Error ex) {
+            throw new SceneFileException("One of its controls fails while it is drawn: " + ex, List.of(), ex);
+        }
+        before.forEach((part, transform) -> {
+            if (!part.getLocalTransform().equals(transform)) {
+                part.setLocalTransform(transform);
+            }
+        });
+    }
+
+    private void show(Spatial scene, List<String> losses, String name, Path from, FileTime time)
+            throws SceneFileException {
+        checkDrawing(scene);
         stopPlaying();
         document.open(scene, name, losses, time);
         file = from;
@@ -907,12 +938,18 @@ final class EditorWindow {
             return;
         }
         try {
-            document.syncLights();
+            finishTyping();
             player.playScene();
         } catch (IOException | RuntimeException | LinkageError ex) {
             stopPlaying();
             fail("The scene can't be played", ex);
         }
+    }
+
+    /** What is being typed now belongs to the scene too. */
+    private void finishTyping() {
+        input.setFocus(null, false);
+        document.syncLights();
     }
 
     void stopPlaying() {
@@ -928,8 +965,14 @@ final class EditorWindow {
         }
         playNote.setShown(playing);
         needPlaying.forEach(action -> action.setEnabled(playing));
-        for (UiElement tool : List.of(selector, markers, gizmo, modes)) {
+        for (UiElement tool : List.of(markers, gizmo, modes)) {
             tool.setShown(!playing);
+        }
+        if (playing) {
+            // It listens to the view, and would select parts of the copy.
+            selector.removeFromParent();
+        } else {
+            view.attachChildAt(selector, view.getChildIndex(markers));
         }
         tree.setEnabled(!playing);
         properties.getPanel().setEnabled(!playing);
@@ -937,8 +980,8 @@ final class EditorWindow {
 
     private void play(float tpf) {
         try {
-            player.update(tpf);
-        } catch (RuntimeException | LinkageError | StackOverflowError ex) {
+            player.update(tpf, app.getRenderManager(), view.getViewPort());
+        } catch (RuntimeException | Error ex) {
             stopPlaying();
             fail("Playing has stopped, because a part of the scene has failed", ex);
         }

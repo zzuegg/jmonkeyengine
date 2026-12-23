@@ -38,6 +38,8 @@ import com.jme3.anim.tween.action.Action;
 import com.jme3.anim.tween.action.BlendableAction;
 import com.jme3.anim.util.AnimMigrationUtils;
 import com.jme3.animation.AnimControl;
+import com.jme3.renderer.RenderManager;
+import com.jme3.renderer.ViewPort;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.control.Control;
@@ -150,7 +152,7 @@ final class ScenePlayer {
     }
 
     void setPaused(boolean paused) {
-        if (!paused && isPlayingClip() && composer.getCurrentAction() == null) {
+        if (!paused && isPlayingClip() && !repeating && getTime() > getLength() - 1e-3) {
             // It was at its end.
             start();
         }
@@ -171,10 +173,8 @@ final class ScenePlayer {
 
     void setRepeating(boolean repeating) {
         this.repeating = repeating;
-        if (isPlayingClip() && composer.getCurrentAction() != null) {
-            double time = getTime();
-            start();
-            composer.setTime(time);
+        if (isPlayingClip()) {
+            composer.getLayer(AnimComposer.DEFAULT_LAYER).setLooping(repeating);
         }
     }
 
@@ -204,8 +204,13 @@ final class ScenePlayer {
         }
     }
 
-    /** Moves on. Controls of a game can throw anything. */
-    void update(float tpf) {
+    /**
+     * Moves on. Controls of a game can throw anything.
+     *
+     * @param renderManager will draw the copy
+     * @param viewPort will show it
+     */
+    void update(float tpf, RenderManager renderManager, ViewPort viewPort) {
         if (copy == null || paused) {
             return;
         }
@@ -218,6 +223,9 @@ final class ScenePlayer {
         } else {
             // Only the outermost node updates everything below it.
             document.getStage().updateLogicalState(Math.min(tpf, LONGEST_STEP));
+            document.getStage().updateGeometricState();
+            // Some only fail when they are drawn, and then it is too late to go on.
+            document.getStage().depthFirstTraversal(part -> part.runControlRender(renderManager, viewPort));
         }
     }
 
@@ -270,6 +278,7 @@ final class ScenePlayer {
             return new ArrayList<>(new TreeSet<>(composer.getAnimClipsNames()));
         }
         AnimControl old = part.getControl(AnimControl.class);
-        return old == null ? Collections.emptyList() : new ArrayList<>(new TreeSet<>(old.getAnimationNames()));
+        // Others move whole objects. The engine can't turn them into clips of today.
+        return old == null || old.getSkeleton() == null ? Collections.emptyList() : new ArrayList<>(new TreeSet<>(old.getAnimationNames()));
     }
 }
