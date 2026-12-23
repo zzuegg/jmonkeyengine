@@ -46,6 +46,8 @@ import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.nio.LongBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -291,6 +293,16 @@ final class VulkanProgram {
         } catch (RendererException exception) {
             throw new RendererException("Unable to link " + name + ": " + exception.getMessage());
         }
+    }
+
+    /** @return a name that programs in other runs share if their shaders are identical */
+    String contentName() {
+        MessageDigest digest = VulkanCache.digest();
+        for (Stage stage : stages) {
+            digest.update((stage.type + " " + stage.entryPoint + "\n").getBytes(StandardCharsets.UTF_8));
+            digest.update(stage.code.duplicate());
+        }
+        return VulkanCache.name(digest);
     }
 
     static int stageFlag(ShaderType type) {

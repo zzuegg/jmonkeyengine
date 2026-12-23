@@ -64,6 +64,7 @@ import com.jme3.util.ListMap;
 import com.jme3.util.MipMapGenerator;
 import com.jme3.util.NativeObject;
 import com.jme3.util.NativeObjectManager;
+import java.io.File;
 import java.nio.Buffer;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -170,6 +171,7 @@ public final class VulkanRenderer implements Renderer {
     private VulkanDescriptors descriptors;
     private VulkanShaderCompiler compiler;
     private boolean debug;
+    private File cacheFolder;
 
     private int nextId = 1;
     private final IntMap<VulkanImage> images = new IntMap<>();
@@ -275,6 +277,16 @@ public final class VulkanRenderer implements Renderer {
         this.debug = debug;
     }
 
+    /**
+     * Chooses where compiled shaders and pipelines are kept for the next run. Must
+     * be called before {@link #initialize()}.
+     *
+     * @param folder the folder, or null to keep nothing, which is the default
+     */
+    public void setCacheFolder(File folder) {
+        this.cacheFolder = folder;
+    }
+
     @Override
     public void initialize() {
         if (device != null) {
@@ -282,9 +294,10 @@ public final class VulkanRenderer implements Renderer {
         }
         device = new VulkanDevice(window, debug);
         commands = new VulkanCommands(device);
-        pipelines = new VulkanPipelines(device);
+        VulkanCache cache = new VulkanCache(cacheFolder);
+        pipelines = new VulkanPipelines(device, cache);
         descriptors = new VulkanDescriptors(device);
-        compiler = new VulkanShaderCompiler();
+        compiler = new VulkanShaderCompiler(cache);
         swapchain = device.surface == 0L ? null : new VulkanSwapchain(device, window);
         loadCapabilities();
 
@@ -469,6 +482,7 @@ public final class VulkanRenderer implements Renderer {
         objects.deleteUnused(this);
         commands.nextFrame();
         descriptors.nextFrame();
+        pipelines.saveIfNeeded();
         forgetRecordedState();
     }
 
@@ -2382,6 +2396,7 @@ public final class VulkanRenderer implements Renderer {
             releaseProgram(shader.getId());
         }
         programs.put(shader.getId(), created);
+        pipelines.prepare(created);
         ListMap<String, Uniform> uniforms = shader.getUniformMap();
         for (int i = 0; i < uniforms.size(); i++) {
             // The new program has none of the values yet.

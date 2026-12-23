@@ -144,8 +144,8 @@ public final class DrawBenchmark extends SimpleApplication {
         Arrays.sort(app.wallTimes);
         double median = app.cpuTimes[app.frames / 2] / 1e6;
         System.out.printf(Locale.ROOT, "%-9s %-15s %6d draws  %7.3f ms CPU per frame, %7.3f ms elapsed  %6.3f us CPU per draw"
-                + "  %7d bytes garbage per frame%n", scene, renderer, app.objects, median,
-                app.wallTimes[app.frames / 2] / 1e6, median * 1000 / app.objects, app.allocated / app.frames);
+                + "  %7d bytes garbage per frame,  %.0f ms for the first frame%n", scene, renderer, app.objects, median,
+                app.wallTimes[app.frames / 2] / 1e6, median * 1000 / app.objects, app.allocated / app.frames, app.firstFrame / 1e6);
         app.stop(true);
     }
 
@@ -191,6 +191,7 @@ public final class DrawBenchmark extends SimpleApplication {
             group.attachChild(geometry);
         }
         rootNode.setQueueBucket(Bucket.Opaque);
+        startWall = System.nanoTime();
 
         if (scene == Scene.lit || scene == Scene.shadows || scene == Scene.pbr) {
             DirectionalLight sun = new DirectionalLight(new Vector3f(-0.3f, -0.4f, -1f).normalizeLocal());
@@ -261,6 +262,7 @@ public final class DrawBenchmark extends SimpleApplication {
         super.update();
     }
 
+    private long firstFrame;
     private long startCpu;
     private long startWall;
     private long startAllocated;
@@ -268,6 +270,9 @@ public final class DrawBenchmark extends SimpleApplication {
     @Override
     public void simpleRender(RenderManager manager) {
         // The scene was drawn since the last call.
+        if (firstFrame == 0) {
+            firstFrame = System.nanoTime() - startWall;
+        }
         if (frame >= 0 && frame < frames) {
             cpuTimes[frame] = threads.getCurrentThreadCpuTime() - startCpu;
             wallTimes[frame] = System.nanoTime() - startWall;

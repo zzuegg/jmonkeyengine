@@ -107,7 +107,8 @@ public class VulkanShaderCompilerTest {
         assertTrue(sources.size() > 500, "only " + sources.size() + " shaders found");
 
         Map<String, String> failures = new ConcurrentHashMap<>();
-        ThreadLocal<VulkanShaderCompiler> compilers = ThreadLocal.withInitial(VulkanShaderCompiler::new);
+        ThreadLocal<VulkanShaderCompiler> compilers = ThreadLocal.withInitial(
+                () -> new VulkanShaderCompiler(new VulkanCache(null)));
         sources.entrySet().parallelStream().forEach(entry -> {
             try {
                 compilers.get().compile(entry.getValue(), true, false);
