@@ -15,6 +15,7 @@ import com.jme3.scene.instancing.InstancedNode;
 import com.jme3.scene.mesh.IndexBuffer;
 import com.jme3.util.BufferUtils;
 import java.nio.FloatBuffer;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +34,7 @@ public class GrassField {
     /** The share of tufts that is left in the distance, where each one covers more ground on the screen. */
     private static final float FAR_SHARE = 0.65f;
 
+    private final List<Vector3f> free = new ArrayList<>();      // y is the radius
     private final Mesh tuft;
     private final Mesh farTuft;
     private final Material material;
@@ -76,6 +78,16 @@ public class GrassField {
         this.detailDistance = detailDistance;
         this.distance = distance;
         material.setVector2("FadeDistance", new Vector2f(distance * 0.74f, distance));
+    }
+
+    /**
+     * Keeps a round place free of grass, for something that stands on the ground and has a floor of its own.
+     *
+     * @param place the middle, of which only x and z count
+     * @param radius the radius in world units
+     */
+    public void keepFree(Vector3f place, float radius) {
+        free.add(new Vector3f(place.x, radius, place.z));
     }
 
     /**
@@ -130,6 +142,14 @@ public class GrassField {
             v = 1 - v;
         }
         Vector3f at = p[0].mult(1 - u - v).addLocal(p[1].mult(u)).addLocal(p[2].mult(v));
+        float angle = random.nextFloat() * FastMath.TWO_PI;
+        float size = random.nextFloat();
+        boolean detailOnly = camera == null || random.nextFloat() >= FAR_SHARE;
+        for (Vector3f f : free) {
+            if (FastMath.sqr(at.x - f.x) + FastMath.sqr(at.z - f.z) < f.y * f.y) {
+                return;                                        // after the random numbers, so that the rest stays as it was
+            }
+        }
         long column = (long) Math.floor(at.x / PATCH_SIZE);
         long row = (long) Math.floor(at.z / PATCH_SIZE);
         Patch patch = patches.computeIfAbsent(column << 32 ^ (row & 0xffffffffL), k -> {
@@ -137,10 +157,10 @@ public class GrassField {
             field.attachChild(created);
             return created;
         });
-        Quaternion turn = new Quaternion().fromAngleAxis(random.nextFloat() * FastMath.TWO_PI, Vector3f.UNIT_Y);
-        float scale = (0.65f + 0.6f * random.nextFloat()) * (0.45f + 0.55f * weight);
+        Quaternion turn = new Quaternion().fromAngleAxis(angle, Vector3f.UNIT_Y);
+        float scale = (0.65f + 0.6f * size) * (0.45f + 0.55f * weight);
         patch.near.attachChild(blade(tuft, at, turn, scale));
-        if (camera != null && random.nextFloat() < FAR_SHARE) {
+        if (!detailOnly) {
             patch.far.attachChild(blade(farTuft, at, turn, scale * 1.1f));
         }
     }

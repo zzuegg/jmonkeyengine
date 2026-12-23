@@ -473,7 +473,7 @@ public class DaylightState extends BaseAppState {
         filter.setWaveScale(0.012f);
         filter.setSpeed(0.55f);
         // only at the edge of the water: with more, a swimmer just below the surface turns white
-        filter.setFoamExistence(new Vector3f(0.05f, 0.32f, 0.6f));
+        filter.setFoamExistence(new Vector3f(0.02f, 0.13f, 0.6f));
         filter.setFoamIntensity(0.32f);
         filter.setShoreHardness(0.8f);
         filter.setRefractionStrength(0.05f);
