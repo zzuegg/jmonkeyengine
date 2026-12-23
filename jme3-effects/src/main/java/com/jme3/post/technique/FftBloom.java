@@ -40,6 +40,7 @@ import com.jme3.material.Material;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector2f;
 import com.jme3.renderer.Caps;
+import com.jme3.renderer.Limits;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
@@ -65,6 +66,8 @@ import java.util.function.BooleanSupplier;
  */
 public class FftBloom extends Bloom {
 
+    private static final int MAX_SIZE = 4096;
+
     private int resolution = 256;
     private float radius = 0.5f;
     private float coreSize = 0.01f;
@@ -72,6 +75,7 @@ public class FftBloom extends Bloom {
     private float streakStrength = 0.3f;
     private float rotation = 0.2f;
     private long kernelVersion;
+    private int maxSize = MAX_SIZE;
     private Material pad;
     private Material kernel;
     private Material fft;
@@ -79,7 +83,8 @@ public class FftBloom extends Bloom {
 
     /**
      * Sets the number of rows of the transformed image. Higher values make the
-     * streaks sharper.
+     * streaks sharper, and need much more video memory: about 60 MB for 512, and four
+     * times as much for each doubling.
      *
      * @param resolution a power of two between 64 and 2048 (default 256)
      */
@@ -88,8 +93,10 @@ public class FftBloom extends Bloom {
             throw new IllegalArgumentException("resolution must be a power of two between 64 and 2048: "
                     + resolution);
         }
-        this.resolution = resolution;
-        invalidate();
+        if (this.resolution != resolution) {
+            this.resolution = resolution;
+            invalidate();
+        }
     }
 
     public int getResolution() {
@@ -106,8 +113,10 @@ public class FftBloom extends Bloom {
         if (!(radius >= 0.05f && radius <= 1f)) {
             throw new IllegalArgumentException("radius must be between 0.05 and 1: " + radius);
         }
-        this.radius = radius;
-        invalidate();
+        if (this.radius != radius) {
+            this.radius = radius;
+            invalidate();
+        }
     }
 
     public float getRadius() {
@@ -118,11 +127,11 @@ public class FftBloom extends Bloom {
      * Sets the size of the bright center of the glow.
      *
      * @param coreSize the size relative to the height of the screen (greater than 0,
-     *     default 0.01)
+     *     at most 1, default 0.01)
      */
     public void setCoreSize(float coreSize) {
-        if (!(coreSize > 0f)) {
-            throw new IllegalArgumentException("coreSize must be greater than 0: " + coreSize);
+        if (!(coreSize > 0f && coreSize <= 1f)) {
+            throw new IllegalArgumentException("coreSize must be greater than 0 and at most 1: " + coreSize);
         }
         this.coreSize = coreSize;
         kernelVersion++;
@@ -148,6 +157,9 @@ public class FftBloom extends Bloom {
         if (!(strength >= 0f && strength <= 1f)) {
             throw new IllegalArgumentException("strength must be between 0 and 1: " + strength);
         }
+        if (Float.isNaN(rotation) || Float.isInfinite(rotation)) {
+            throw new IllegalArgumentException("rotation must be finite: " + rotation);
+        }
         this.streaks = count;
         this.streakStrength = strength;
         this.rotation = rotation;
@@ -168,14 +180,16 @@ public class FftBloom extends Bloom {
 
     @Override
     public boolean isSupported(Renderer renderer) {
-        return renderer.getCaps().contains(Caps.FloatTexture)
-                && renderer.getCaps().contains(Caps.FloatColorBufferRGBA)
-                && (renderer.getCaps().contains(Caps.OpenGL32) || renderer.getCaps().contains(Caps.OpenGLES30));
+        return super.isSupported(renderer)
+                && renderer.getCaps().contains(Caps.FloatTexture)
+                && renderer.getCaps().contains(Caps.FloatColorBufferRGBA);
     }
 
     @Override
     protected void initialize(AssetManager assetManager, RenderManager renderManager) {
         super.initialize(assetManager, renderManager);
+        maxSize = Math.min(MAX_SIZE, renderManager.getRenderer().getLimits()
+                .getOrDefault(Limits.TextureSize, MAX_SIZE));
         pad = new Material(assetManager, "Common/MatDefs/FrameGraph/FftPad.j3md");
         kernel = new Material(assetManager, "Common/MatDefs/FrameGraph/FftKernel.j3md");
         fft = new Material(assetManager, "Common/MatDefs/FrameGraph/Fft.j3md");
@@ -206,8 +220,9 @@ public class FftBloom extends Bloom {
         // The transform treats the image as endlessly repeating. An empty border of the
         // size of the glow keeps light from appearing on the opposite side.
         float aspect = scene.getWidth() / (float) scene.getHeight();
-        int rows = resolution;
-        int columns = nearestPowerOfTwo(rows * (aspect + radius) / (1f + radius));
+        int rows = Math.min(resolution, maxSize);
+        // Very wide view ports get wider pixels instead of more of them.
+        int columns = Math.min(maxSize, nearestPowerOfTwo(rows * (aspect + radius) / (1f + radius)));
         int areaWidth = Math.max(1, (int) (columns * aspect / (aspect + radius)));
         int areaHeight = Math.max(1, (int) (rows / (1f + radius)));
         TextureDesc desc = TextureDesc.fixed(Format.RGBA32F, columns, rows).withLinearFilter(false);
@@ -219,6 +234,7 @@ public class FftBloom extends Bloom {
         FrameTexture image = builder.createTexture("Bloom input", desc);
         builder.addPass("Bloom input").write(image).fullscreen(pad)
                 .texture("Texture", small)
+                .param("Stabilize", small == scene && isStabilized())
                 .param("AreaSize", new Vector2f(areaWidth, areaHeight));
 
         FrameTexture shape = buildKernel(builder, desc, areaWidth, areaHeight, aspect);

@@ -175,7 +175,8 @@ final class HdrRenderer {
             app.start();
             return result.get(100, TimeUnit.SECONDS);
         } finally {
-            app.stop(true);
+            // Waiting for the context could block forever if a frame has failed.
+            app.stop(false);
         }
     }
 }

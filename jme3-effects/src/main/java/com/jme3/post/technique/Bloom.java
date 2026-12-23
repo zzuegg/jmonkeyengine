@@ -38,7 +38,9 @@ import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
 import com.jme3.material.Material;
 import com.jme3.math.Vector2f;
+import com.jme3.renderer.Caps;
 import com.jme3.renderer.RenderManager;
+import com.jme3.renderer.Renderer;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameKeys;
 import com.jme3.renderer.framegraph.FramePass;
@@ -101,8 +103,15 @@ public abstract class Bloom extends RenderTechnique {
      *     light (default true)
      */
     public void setStabilized(boolean stabilized) {
-        this.stabilized = stabilized;
-        invalidate();
+        if (this.stabilized != stabilized) {
+            this.stabilized = stabilized;
+            invalidate();
+        }
+    }
+
+    @Override
+    public boolean isSupported(Renderer renderer) {
+        return renderer.getCaps().contains(Caps.GLSL150) || renderer.getCaps().contains(Caps.OpenGLES30);
     }
 
     @Override

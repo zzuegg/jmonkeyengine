@@ -41,7 +41,8 @@ void main() {
     vec2 offset = gl_FragCoord.xy - 0.5;
     offset -= size * step(size * 0.5, offset);
     vec2 p = offset * m_TexelSize;
-    // Diffraction spreads long wavelengths further. Red and green are stored as one
-    // complex number, and blue as another.
-    gl_FragColor = vec4(glow(p / 1.06), glow(p), glow(p / 0.94), 0.0);
+    // Diffraction spreads long wavelengths further. Alpha is for the coverage, see
+    // FftPad.frag. Two channels are stored as one complex number.
+    float green = glow(p);
+    gl_FragColor = vec4(glow(p / 1.06), green, glow(p / 0.94), green);
 }

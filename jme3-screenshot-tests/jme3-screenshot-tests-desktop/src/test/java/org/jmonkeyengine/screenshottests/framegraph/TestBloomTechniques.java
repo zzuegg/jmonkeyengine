@@ -169,4 +169,57 @@ class TestBloomTechniques {
             assertTrue(max / min < 1.1, name + " flickers");
         }
     }
+
+    @Test
+    void evenImageStaysEvenUpToTheBorders() throws Exception {
+        List<Supplier<Bloom>> blooms = List.of(MipBloom::new, FftBloom::new);
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (Supplier<Bloom> bloom : blooms) {
+            steps.add(app -> {
+                light(320f, 180f, 1000f, 2f);
+                use(bloom.get(), true);
+            });
+        }
+        List<Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, this::setUp, steps);
+        for (int i = 0; i < blooms.size(); i++) {
+            for (int p = 0; p < WIDTH * HEIGHT; p++) {
+                // The FFT bloom has slightly tinted corners, at most 0.2% at its default intensity.
+                assertEquals(2f, frames.get(i).rgba[p * 4], 0.07f, blooms.get(i).get() + " at pixel " + p);
+            }
+        }
+    }
+
+    @Test
+    void brokenPixelsDoNotSpread() throws Exception {
+        List<Supplier<Bloom>> blooms = List.of(MipBloom::new, FftBloom::new);
+        // The first one becomes infinite in a 16 bit texture.
+        float[] broken = {1e30f, -1f};
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (Supplier<Bloom> bloom : blooms) {
+            for (float value : broken) {
+                steps.add(app -> {
+                    light(320f, 180f, 4f, value);
+                    use(bloom.get(), true);
+                });
+            }
+        }
+        for (Frame frame : HdrRenderer.render(WIDTH, HEIGHT, this::setUp, steps)) {
+            for (float value : frame.rgba) {
+                assertTrue(value >= 0f && value < 61000f, "value " + value);
+            }
+        }
+    }
+
+    @Test
+    void extremeViewPortShapes() throws Exception {
+        for (int[] size : new int[][]{{1200, 4}, {4, 400}, {1, 1}}) {
+            List<Frame> frames = HdrRenderer.render(size[0], size[1], this::setUp, List.of(
+                    app -> {
+                        light(320f, 180f, 1000f, 2f);
+                        use(new MipBloom(), true);
+                    },
+                    app -> use(new FftBloom(), true)));
+            assertEquals(2, frames.size());
+        }
+    }
 }

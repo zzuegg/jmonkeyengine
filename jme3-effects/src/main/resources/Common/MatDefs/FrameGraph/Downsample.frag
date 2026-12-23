@@ -1,4 +1,5 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
+#import "Common/MatDefs/FrameGraph/CleanColor.glsllib"
 
 // Halves an image with 13 bilinear samples, which avoids flicker from small lights.
 // See Jimenez, "Next Generation Post Processing in Call of Duty: Advanced Warfare".
@@ -9,9 +10,7 @@ varying vec2 texCoord;
 vec3 fetch(vec2 offset, vec2 texel) {
     vec3 color = texture2D(m_Texture, texCoord + offset * texel).rgb;
     #ifdef FIRST
-        // One broken pixel would otherwise spread over the whole screen.
-        color = mix(color, vec3(0.0), vec3(isnan(color.r) || isnan(color.g) || isnan(color.b)));
-        color = clamp(color, 0.0, 60000.0);
+        color = cleanColor(color);
     #endif
     return color;
 }

@@ -38,7 +38,9 @@ import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
 import com.jme3.material.Material;
 import com.jme3.math.FastMath;
+import com.jme3.renderer.Caps;
 import com.jme3.renderer.RenderManager;
+import com.jme3.renderer.Renderer;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameKeys;
 import com.jme3.renderer.framegraph.FrameTexture;
@@ -99,9 +101,13 @@ public class ToneMapping extends RenderTechnique {
     /**
      * Sets how bright the image is.
      *
-     * @param exposure in stops: 1 doubles the brightness, -1 halves it (default 0)
+     * @param exposure in stops: 1 doubles the brightness, -1 halves it (between -32 and
+     *     32, default 0)
      */
     public void setExposure(float exposure) {
+        if (!(exposure >= -32f && exposure <= 32f)) {
+            throw new IllegalArgumentException("exposure must be between -32 and 32: " + exposure);
+        }
         this.exposure = exposure;
         updateMaterial();
     }
@@ -127,6 +133,11 @@ public class ToneMapping extends RenderTechnique {
             material.setBoolean("Dither", dithered);
             material.setFloat("Exposure", FastMath.pow(2f, exposure));
         }
+    }
+
+    @Override
+    public boolean isSupported(Renderer renderer) {
+        return renderer.getCaps().contains(Caps.GLSL150) || renderer.getCaps().contains(Caps.OpenGLES30);
     }
 
     @Override

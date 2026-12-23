@@ -4,6 +4,7 @@ MaterialDef FftPad {
         Int BoundDrawBuffer
         Texture2D Texture
         Vector2 AreaSize
+        Boolean Stabilize
     }
 
     Technique {
@@ -15,6 +16,7 @@ MaterialDef FftPad {
 
         Defines {
             BOUND_DRAW_BUFFER : BoundDrawBuffer
+            STABILIZE : Stabilize
         }
     }
 }

@@ -1,12 +1,29 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
+#import "Common/MatDefs/FrameGraph/CleanColor.glsllib"
 
 uniform sampler2D m_Texture;
 uniform float m_Exposure;
 varying vec2 texCoord;
 
+// The MIT License applies to the parts that are marked with it below:
+// Permission is hereby granted, free of charge, to any person obtaining a copy of this
+// software and associated documentation files (the "Software"), to deal in the Software
+// without restriction, including without limitation the rights to use, copy, modify,
+// merge, publish, distribute, sublicense, and/or sell copies of the Software, and to
+// permit persons to whom the Software is furnished to do so, subject to the following
+// conditions: The above copyright notice and this permission notice shall be included in
+// all copies or substantial portions of the Software.
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+// INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR
+// PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE
+// FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+// OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+// DEALINGS IN THE SOFTWARE.
+
 #if CURVE == 0
-    // AgX by Troy Sobotka, with the polynomial fit by Benjamin Wrensch (MIT license),
+    // AgX by Troy Sobotka. Adapted from the minimal version,
     // https://iolite-engine.com/blog_posts/minimal_agx_implementation
+    // MIT License, Copyright (c) 2024 Missing Deadlines (Benjamin Wrensch)
     vec3 toneMap(vec3 color) {
         const mat3 inset = mat3(
             0.842479062253094, 0.0423282422610123, 0.0423756549057051,
@@ -27,8 +44,8 @@ varying vec2 texCoord;
         return pow(max(outset * x, 0.0), vec3(2.2));
     }
 #elif CURVE == 1
-    // Fit of the ACES film curve by Stephen Hill (MIT license),
-    // https://github.com/TheRealMJP/BakingLab/blob/master/BakingLab/ACES.hlsl
+    // Fit of the ACES film curve by Stephen Hill. Adapted from Baking Lab by MJP and
+    // David Neubelt, https://github.com/TheRealMJP/BakingLab, MIT License
     vec3 toneMap(vec3 color) {
         const mat3 inputMatrix = mat3(
             0.59719, 0.07600, 0.02840,
@@ -69,7 +86,7 @@ varying vec2 texCoord;
 
 void main() {
     vec4 color = texture2D(m_Texture, texCoord);
-    vec3 mapped = toneMap(clamp(color.rgb * m_Exposure, 0.0, 60000.0));
+    vec3 mapped = toneMap(cleanColor(cleanColor(color.rgb) * m_Exposure));
     #ifdef DITHER
         // Moves each pixel by up to half a step of an 8 bit display, which turns the
         // edges of smooth gradients into a fine pattern that is not visible. Adapted from

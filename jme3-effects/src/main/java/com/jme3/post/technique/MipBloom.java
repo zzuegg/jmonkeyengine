@@ -48,7 +48,7 @@ import java.util.List;
 
 /**
  * A soft round glow, made by repeatedly shrinking the image and blending the results
- * back together. Fast on all hardware.
+ * back together. The fastest bloom. Needs OpenGL 3.2 or OpenGL ES 3.0.
  */
 public class MipBloom extends Bloom {
 

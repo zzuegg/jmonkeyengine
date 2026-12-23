@@ -1,7 +1,7 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
 
 // Multiplies the transformed image with the transformed glow shape, which equals a
-// convolution of the originals. Red and green share a complex number and are separated
+// convolution of the originals. Two channels share a complex number and are separated
 // first, using that the transform of real numbers is symmetric.
 
 uniform sampler2D m_Texture;
@@ -11,11 +11,23 @@ vec2 multiply(vec2 a, vec2 b) {
     return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
 }
 
-void separate(vec2 value, vec2 opposite, out vec2 red, out vec2 green) {
+void separate(vec2 value, vec2 opposite, out vec2 first, out vec2 second) {
     opposite.y = -opposite.y;
-    red = (value + opposite) * 0.5;
+    first = (value + opposite) * 0.5;
     vec2 difference = (value - opposite) * 0.5;
-    green = vec2(difference.y, -difference.x);
+    second = vec2(difference.y, -difference.x);
+}
+
+vec2 convolve(vec2 image, vec2 imageOpposite, vec2 kernel, vec2 kernelOpposite, vec2 total) {
+    vec2 image1;
+    vec2 image2;
+    vec2 kernel1;
+    vec2 kernel2;
+    separate(image, imageOpposite, image1, image2);
+    separate(kernel, kernelOpposite, kernel1, kernel2);
+    vec2 result1 = multiply(image1, kernel1) / total.x;
+    vec2 result2 = multiply(image2, kernel2) / total.y;
+    return vec2(result1.x - result2.y, result1.y + result2.x);
 }
 
 void main() {
@@ -24,19 +36,13 @@ void main() {
     ivec2 mirrored = (size - pixel) % size;
 
     vec4 image = texelFetch(m_Texture, pixel, 0);
+    vec4 imageOpposite = texelFetch(m_Texture, mirrored, 0);
     vec4 kernel = texelFetch(m_Kernel, pixel, 0);
+    vec4 kernelOpposite = texelFetch(m_Kernel, mirrored, 0);
     // The first value is the sum of the shape. Dividing by it keeps the amount of light.
-    vec3 total = texelFetch(m_Kernel, ivec2(0), 0).xyz;
+    vec4 total = texelFetch(m_Kernel, ivec2(0), 0);
 
-    vec2 imageRed;
-    vec2 imageGreen;
-    vec2 kernelRed;
-    vec2 kernelGreen;
-    separate(image.xy, texelFetch(m_Texture, mirrored, 0).xy, imageRed, imageGreen);
-    separate(kernel.xy, texelFetch(m_Kernel, mirrored, 0).xy, kernelRed, kernelGreen);
-
-    vec2 red = multiply(imageRed, kernelRed) / total.r;
-    vec2 green = multiply(imageGreen, kernelGreen) / total.g;
-    vec2 blue = multiply(image.zw, kernel.zw) / total.b;
-    gl_FragColor = vec4(red.x - green.y, red.y + green.x, blue);
+    gl_FragColor = vec4(
+        convolve(image.xy, imageOpposite.xy, kernel.xy, kernelOpposite.xy, total.xy),
+        convolve(image.zw, imageOpposite.zw, kernel.zw, kernelOpposite.zw, total.zw));
 }
