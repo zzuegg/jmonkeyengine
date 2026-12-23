@@ -15,6 +15,9 @@ BSD-3-Clause.
 | `Sounds/ClockworkCarnival.ogg`, `Sounds/wind.ogg` | `clockwork-carnival/music.py` |
 | `Levels/EmberCaldera/*`, `Models/Caldera/*`, `Textures/Caldera/*` | `ember-caldera/ember_caldera.py`, `caldera_models.py` and `caldera_textures.py` |
 | `Materials/Caldera/*` | written by hand |
+| `Levels/FrostcapSprings/*`, `Models/Frost/*`, `Textures/Frost/*` | `frostcap-springs/frostcap_springs.py`, `frost_models.py` and `frost_textures.py` |
+| `Materials/Frost/*`, `MatDefs/Frost/*` | written by hand |
+| `Sounds/FrostcapSprings.ogg`, `Sounds/snow.ogg` | `frostcap-springs/music.py` |
 | `Sounds/Ember*`, `Sounds/geyser.ogg`, `Sounds/sizzle.ogg` | `ember-caldera/music.py` |
 | `Levels/SunkenTemple/*`, `Models/Temple/*`, `Textures/Temple/*` | `sunken-temple/sunken_temple.py`, `temple_models.py` and `temple_textures.py` |
 | `Materials/Temple/*`, `MatDefs/Temple/*` | written by hand |

@@ -1,5 +1,8 @@
 package org.jmonkeyengine.games.jaime.worlds.frostcap;
 
+import com.jme3.asset.AssetManager;
+import com.jme3.material.MatParam;
+import com.jme3.material.MatParamTexture;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
@@ -8,6 +11,7 @@ import com.jme3.math.Vector3f;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.shape.Sphere;
+import com.jme3.texture.Texture;
 import java.util.ArrayList;
 import java.util.List;
 import org.jmonkeyengine.games.jaime.Session;
@@ -58,6 +62,7 @@ final class Snowball extends Entity {
     private float meshRadius;
     private float radius;
     private float shownRadius;
+    private float hidden;
     private State state = State.FREE;
     private boolean grounded;
     private boolean afloat;
@@ -83,15 +88,23 @@ final class Snowball extends Entity {
         position = middle.clone();
         previous = middle.clone();
         model = new Geometry("Snowball", new Sphere(24, 32, 1));
-        Material m = new Material(session.getAssets(), "Common/MatDefs/Light/PBRLighting.j3md");
-        m.setTexture("BaseColorMap", session.getAssets().loadTexture("Textures/Frost/ball-test.png"));
-        m.setFloat("Metallic", 0);
-        m.setFloat("Roughness", .85f);
-        model.setMaterial(m);
+        model.setMaterial(material(session.getAssets()));
         model.setShadowMode(ShadowMode.CastAndReceive);
         node.attachChild(model);
         node.setLocalTranslation(position);
         fitCollision(session.getLevel().getWorld());
+    }
+
+    /** Packed snow for a ball of radius 1. */
+    static Material material(AssetManager assets) {
+        Material m = assets.loadMaterial("Materials/Frost/Snowball.j3m");
+        for (MatParam p : m.getParams()) {
+            if (p instanceof MatParamTexture t) {
+                t.getTextureValue().setMinFilter(Texture.MinFilter.Trilinear);
+                t.getTextureValue().setAnisotropicFilter(8);
+            }
+        }
+        return m;
     }
 
     /** The solid part follows the size in small steps, because its triangles cannot be scaled. */
@@ -402,7 +415,7 @@ final class Snowball extends Entity {
         rolled += grounded ? flat * dt : 0;
         if (rolled > 1.1f * radius + .5f) {
             rolled = 0;
-            session.getSounds().pitch(Sounds.Id.STEP_2, position, pitch());
+            session.getSounds().pitch(Sounds.Id.SNOW, position, pitch());
         }
     }
 
@@ -636,6 +649,26 @@ final class Snowball extends Entity {
         shownRotation.slerp(turned, rotation, alpha);
         model.setLocalRotation(shownRotation);
         model.setLocalScale(shownRadius);
+        model.getMaterial().setFloat("Radius", shownRadius);
+        // a ball between him and the camera is seen through
+        float wanted = state == State.HELD || ridden ? 0 : cover(session);
+        hidden += (wanted - hidden) * (1 - (float) Math.exp(-9 * tpf));
+        model.getMaterial().setFloat("Hidden", hidden < .02f ? 0 : hidden);
+    }
+
+    /** How much of Jaime it hides from the camera. */
+    private float cover(Session session) {
+        Vector3f eye = session.getCamera().getLocation();
+        Vector3f to = session.getView().getNode().getLocalTranslation().add(0, .6f, 0).subtractLocal(eye);
+        float far = to.length();
+        to.divideLocal(Math.max(.01f, far));
+        Vector3f d = node.getLocalTranslation().subtract(eye);
+        float along = d.dot(to);
+        if (along > far - .2f || along < 0) {
+            return 0;
+        }
+        float beside = d.subtractLocal(to.multLocal(along)).length();
+        return .6f * FastMath.clamp((shownRadius + .15f - beside) / .5f, 0, 1);
     }
 
     // --- access ------------------------------------------------------------------------------------------

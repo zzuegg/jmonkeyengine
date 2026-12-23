@@ -1,0 +1,34 @@
+MaterialDef Snowfall {
+
+    // Flakes in a box around the camera, see the class Snowfall
+    MaterialParameters {
+        Float Box : 26.0
+        Color Tint : 0.95 0.98 1.05 0.85
+        Vector3 ShelterMin
+        Vector3 ShelterMax
+    }
+
+    Technique {
+        VertexShader GLSL300 GLSL150 : MatDefs/Frost/Snowfall.vert
+        FragmentShader GLSL300 GLSL150 : MatDefs/Frost/Snowfall.frag
+
+        WorldParameters {
+            ViewProjectionMatrix
+            ViewMatrix
+            ProjectionMatrix
+            CameraPosition
+            Resolution
+            Time
+        }
+
+        Defines {
+            SHELTER : ShelterMin
+        }
+
+        RenderState {
+            Blend Alpha
+            DepthWrite Off
+            FaceCull Off
+        }
+    }
+}
