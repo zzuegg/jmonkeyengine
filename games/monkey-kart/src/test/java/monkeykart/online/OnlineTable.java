@@ -5,6 +5,7 @@ import com.jme3.asset.DesktopAssetManager;
 import com.jme3.asset.plugins.ClasspathLocator;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
+import com.jme3.network.Client;
 import com.jme3.network.transport.NetworkConditions;
 import com.jme3.network.transport.TransportSettings;
 import com.jme3.network.transport.UdpNetwork;
@@ -100,6 +101,18 @@ final class OnlineTable implements AutoCloseable {
                 "127.0.0.1", port, settings), assets, name, driver));
         seats.add(seat);
         return seat;
+    }
+
+    /** @return somebody who is connected but does not play along */
+    Client connect() throws Exception {
+        RaceGuest.prepareNetwork();
+        Client client = UdpNetwork.connectToServer(OnlineGame.GAME, OnlineGame.VERSION, "127.0.0.1", port,
+                new TransportSettings());
+        client.start();
+        while (!client.isConnected()) {
+            Thread.sleep(5);
+        }
+        return client;
     }
 
     /** Lets everybody play until something is true. @return whether it came true in time */

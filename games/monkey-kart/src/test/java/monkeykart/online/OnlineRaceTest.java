@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.math.Vector3f;
+import com.jme3.network.Client;
 import com.jme3.network.transport.NetworkConditions;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -56,6 +57,11 @@ class OnlineRaceTest {
             lastTime = OnlineTable.now();
             for (Kart kart : race.karts()) {
                 boolean isOwn = kart == guest.kart();
+                if (!isOwn && kart.turnRate != 0f) {
+                    // It is where the ground has carried it meanwhile.
+                    last[kart.index] = null;
+                    continue;
+                }
                 double time = isOwn ? ownTime : otherTime;
                 Vector3f shown = kart.position.clone();
                 if (last[kart.index] != null && !isOwn && lastTime - time0 < 0.05 && kart.rescueTime <= 0f) {
@@ -168,6 +174,7 @@ class OnlineRaceTest {
                 Race shown = table.seats.get(i + 1).game.race();
                 for (Kart kart : race.karts()) {
                     assertEquals(kart.finishPlace, shown.karts().get(kart.index).finishPlace);
+                    assertEquals(kart.index, shown.standings().get(kart.rank - 1).index);
                     assertEquals(kart.finishTime, shown.karts().get(kart.index).finishTime, 0.01f);
                 }
                 assertTrue(Watcher.share(watchers.get(i).own, 0.95) < 0.5f);
@@ -197,6 +204,51 @@ class OnlineRaceTest {
             OnlineGame rest = table.seats.get(0).game;
             assertTrue(table.play(5, () -> rest.failure() != null));
             assertEquals("The host has closed the race.", rest.failure());
+        }
+    }
+
+    @Test
+    void whoeverLeavesWhileTheRaceLoadsIsReplaced() throws Exception {
+        try (OnlineTable table = new OnlineTable("LagoonLoop")) {
+            OnlineTable.Seat leaver = table.join("Leaver", Driver.PIP, NetworkConditions.PERFECT);
+            assertTrue(table.play(5, () -> table.host.players().size() == 2));
+            table.host.startRace(3);
+            table.seats.remove(leaver);
+            leaver.game.close();
+            assertTrue(table.play(5, () -> !table.host.isWaiting()));
+            table.play(6);
+            assertTrue(table.host.race().karts().get(6).speed() > 5f);
+        }
+    }
+
+    /** Whatever a guest sends, the host goes on. */
+    @Test
+    void aBrokenGuestDoesNotStopTheHost() throws Exception {
+        try (OnlineTable table = new OnlineTable("LagoonLoop")) {
+            table.join("Good", Driver.PIP, NetworkConditions.PERFECT);
+            assertTrue(table.play(5, () -> table.host.players().size() == 2));
+            Message wrong = new Message(Message.Kind.HELLO, out -> out.writeUTF("No driver"));
+            Message greeting = new Message(Message.Kind.HELLO, out -> {
+                out.writeUTF("Bad");
+                out.writeUTF("KIKI");
+            });
+            Client twice = table.connect();
+            twice.send(wrong);
+            twice.send(greeting);
+            twice.send(wrong);
+            Client talker = table.connect();
+            for (int i = 0; i < 200; i++) {
+                talker.send(greeting);
+            }
+            Client large = table.connect();
+            large.send(new Message(Message.Kind.HELLO, out -> out.write(new byte[20_000])));
+            Client silent = table.connect();
+            table.host.startRace(3);
+            assertTrue(table.play(20, () -> !twice.isConnected() && !talker.isConnected() && !large.isConnected()
+                    && !silent.isConnected()));
+            assertEquals(2, table.host.players().size());
+            assertNull(table.seats.get(1).game.failure());
+            assertTrue(table.seats.get(1).game.race().isRunning());
         }
     }
 

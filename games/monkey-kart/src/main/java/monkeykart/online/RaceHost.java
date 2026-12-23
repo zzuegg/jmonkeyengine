@@ -1,13 +1,14 @@
 package monkeykart.online;
 
 import com.jme3.asset.AssetManager;
+import com.jme3.math.Vector3f;
 import com.jme3.network.ConnectionListener;
 import com.jme3.network.HostedConnection;
 import com.jme3.network.Server;
+import com.jme3.network.kernel.KernelException;
 import com.jme3.network.sync.HostedObject;
 import com.jme3.network.sync.SyncHostedService;
 import com.jme3.network.sync.SyncValues;
-import com.jme3.math.Vector3f;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -16,6 +17,10 @@ import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import monkeykart.app.RaceSetup;
@@ -39,6 +44,11 @@ public final class RaceHost extends OnlineGame {
     private static final float LONGEST_WAIT = 25f;
     /** After a long frame the race continues instead of catching up. */
     private static final float MOST_CATCH_UP = 0.25f;
+    /** Whoever connects has to say hello within this time. */
+    private static final float LONGEST_SILENCE = 10f;
+    /** Guests have little to say. Whoever sends more than this is broken or means harm. */
+    private static final int LARGEST_MESSAGE = 1000;
+    private static final int MOST_WAITING = 50;
     /** Nobody drives so far in a step. */
     private static final float JUMP = 3f;
 
@@ -61,6 +71,12 @@ public final class RaceHost extends OnlineGame {
     private final SyncHostedService sync;
     private final List<Member> members = new ArrayList<>();
     private final Member own;
+    /** Connections that have not said hello yet, and for how many seconds. */
+    private final Map<HostedConnection, Float> silent = new HashMap<>();
+    /** How many messages of each connection wait for the thread of the game. */
+    private final Map<HostedConnection, AtomicInteger> waiting = new ConcurrentHashMap<>();
+    /** Whose messages do not count any more. */
+    private final Set<HostedConnection> dismissed = Collections.newSetFromMap(new WeakHashMap<>());
     private boolean lobbyChanged;
     private List<String> racers = List.of();
     private float waited;
@@ -101,17 +117,25 @@ public final class RaceHost extends OnlineGame {
         members.add(own);
         sync = new SyncHostedService(Fields.createProtocol());
         server.getServices().addService(sync);
-        server.addMessageListener((source, message) -> arrived.add(() -> receive(source, (Message) message)),
-                Message.class);
+        // Strangers and those who only wait for the next race get nothing of this one.
+        sync.setFilter((object, connection) -> {
+            Member member = memberOf(connection);
+            return member == null || member.kart == null ? 0f : 1f;
+        });
+        server.addMessageListener((source, message) -> enqueue(source, (Message) message), Message.class);
         server.addConnectionListener(new ConnectionListener() {
             @Override
             public void connectionAdded(Server from, HostedConnection connection) {
-                // It says hello when it is ready.
+                arrived.add(() -> silent.put(connection, 0f));
             }
 
             @Override
             public void connectionRemoved(Server from, HostedConnection connection) {
-                arrived.add(() -> remove(connection));
+                arrived.add(() -> {
+                    silent.remove(connection);
+                    waiting.remove(connection);
+                    remove(connection);
+                });
             }
         });
         server.start();
@@ -177,7 +201,47 @@ public final class RaceHost extends OnlineGame {
         return null;
     }
 
+    /** Runs on a thread of the network. */
+    private void enqueue(HostedConnection source, Message message) {
+        AtomicInteger count = waiting.computeIfAbsent(source, s -> new AtomicInteger());
+        if (message.size() > LARGEST_MESSAGE || count.get() >= MOST_WAITING) {
+            if (count.getAndSet(Integer.MAX_VALUE / 2) < Integer.MAX_VALUE / 2) {
+                arrived.add(() -> dismiss(source, "The other computer sent too much."));
+            }
+            return;
+        }
+        count.incrementAndGet();
+        arrived.add(() -> {
+            count.decrementAndGet();
+            receive(source, message);
+        });
+    }
+
+    /** Ends a connection, which may have ended by itself already. */
+    private void dismiss(HostedConnection connection, String reason) {
+        silent.remove(connection);
+        dismissed.add(connection);
+        remove(connection);
+        try {
+            connection.close(reason);
+        } catch (KernelException e) {
+            LOG.log(Level.FINE, "Already closed", e);
+        }
+    }
+
+    private void dismissSilent(float seconds) {
+        silent.replaceAll((connection, time) -> time + Math.min(seconds, MOST_CATCH_UP));
+        for (HostedConnection connection : new ArrayList<>(silent.keySet())) {
+            if (silent.get(connection) > LONGEST_SILENCE) {
+                dismiss(connection, "This computer said nothing.");
+            }
+        }
+    }
+
     private void receive(HostedConnection source, Message message) {
+        if (dismissed.contains(source)) {
+            return;
+        }
         try {
             Member member = memberOf(source);
             if (message.kind() == Message.Kind.HELLO) {
@@ -187,7 +251,7 @@ public final class RaceHost extends OnlineGame {
             }
         } catch (IOException | IllegalArgumentException e) {
             LOG.log(Level.INFO, "A guest sent something wrong", e);
-            source.close("The other computer did not understand this one.");
+            dismiss(source, "The other computer did not understand this one.");
         }
     }
 
@@ -196,7 +260,7 @@ public final class RaceHost extends OnlineGame {
         Member member = known;
         if (member == null) {
             if (members.size() == MOST_PLAYERS) {
-                source.close("This race is full.");
+                dismiss(source, "This race is full.");
                 return;
             }
             if (server.getConnection(source.getId()) == null) {
@@ -205,6 +269,7 @@ public final class RaceHost extends OnlineGame {
             }
             member = new Member(source, cleanName(name), free(driver));
             members.add(member);
+            silent.remove(source);
         } else if (race == null) {
             member.name = cleanName(name);
             if (!drivers(members).contains(driver)) {
@@ -222,8 +287,11 @@ public final class RaceHost extends OnlineGame {
         members.remove(member);
         lobbyChanged = true;
         if (member.kart != null && race != null) {
-            karts.get(member.kart.index).setOwner(null);
-            race.letComputerDrive(member.kart, difficulty);
+            if (started) {
+                karts.get(member.kart.index).setOwner(null);
+                riders.get(member.kart.index).setOwner(null);
+            }
+            race.letComputerDrive(member.kart, setup.difficulty);
         }
     }
 
@@ -246,7 +314,12 @@ public final class RaceHost extends OnlineGame {
 
     private static void send(Member receiver, Message message) {
         if (receiver.connection != null) {
-            receiver.connection.send(message);
+            try {
+                receiver.connection.send(message);
+            } catch (KernelException e) {
+                // The news that it has gone is on the way.
+                LOG.log(Level.FINE, "Can't send", e);
+            }
         }
     }
 
@@ -385,6 +458,7 @@ public final class RaceHost extends OnlineGame {
         if (closed) {
             return;
         }
+        dismissSilent(seconds);
         if (race != null && !started) {
             waited += seconds;
             if (own.ready && (isEverybodyReady() || waited > LONGEST_WAIT)) {
@@ -519,9 +593,9 @@ public final class RaceHost extends OnlineGame {
             return;
         }
         closed = true;
-        for (Member member : members) {
+        for (Member member : new ArrayList<>(members)) {
             if (member.connection != null) {
-                member.connection.close("The host has closed the race.");
+                dismiss(member.connection, "The host has closed the race.");
             }
         }
         if (server.isRunning()) {

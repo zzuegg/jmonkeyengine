@@ -72,6 +72,11 @@ public final class Message extends AbstractMessage {
         }
     }
 
+    /** @return the number of bytes in it */
+    int size() {
+        return content == null ? 0 : content.length;
+    }
+
     /** @return what it is about, or null if this version of the game does not know it */
     Kind kind() {
         return kind < 0 || kind >= Kind.values().length ? null : Kind.values()[kind];

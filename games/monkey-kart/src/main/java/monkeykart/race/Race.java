@@ -595,6 +595,12 @@ public final class Race {
 
     /** Lets everything that follows the time or the music catch up with {@link #setMoment}. */
     public void followMoment(float seconds) {
+        // The other computer has told the places.
+        standings.sort(Comparator.comparingInt(k -> k.rank));
+        finishers = 0;
+        for (Kart kart : karts) {
+            finishers += kart.finished ? 1 : 0;
+        }
         for (Creature creature : creatures) {
             creature.follow(this);
         }

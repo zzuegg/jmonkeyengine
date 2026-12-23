@@ -46,6 +46,9 @@ public final class RaceGuest extends OnlineGame {
     private static final Logger LOG = Logger.getLogger(RaceGuest.class.getName());
     /** For how many seconds a mango stays away that the own kart has touched, until the host has confirmed it. */
     private static final float BELIEF = 0.6f;
+    /** How fast time goes on while the others catch up with it, and the share of the way back that is left after a second. */
+    private static final float SLOW = 0.6f;
+    private static final float SLIDE = 0.05f;
 
     private final Client client;
     private final SyncClientService sync;
@@ -70,6 +73,8 @@ public final class RaceGuest extends OnlineGame {
     private int abilities;
     /** What the race shows now, in steps. Only grows. */
     private double moment;
+    /** How far the own kart is still ahead of where the host drives it since the finish. */
+    private final Vector3f handover = new Vector3f();
     private float ahead;
     private final Deque<News> news = new ArrayDeque<>();
     private final KartState state = new KartState();
@@ -293,6 +298,7 @@ public final class RaceGuest extends OnlineGame {
         moment = 0;
         ahead = 0f;
         news.clear();
+        handover.zero();
         race = null;
         kart = null;
         setup = null;
@@ -370,7 +376,9 @@ public final class RaceGuest extends OnlineGame {
         ClientPrediction prediction = predicts ? sync.getPrediction() : null;
         boolean isAhead = prediction != null && prediction.getTick() > 0;
         // Goes on without a jump back when the host takes over after the finish.
-        moment = Math.max(moment, isAhead ? prediction.getViewTick() - startTick : view);
+        double wanted = isAhead ? prediction.getViewTick() - startTick : view;
+        moment = isAhead || wanted > moment ? Math.max(moment, wanted) : moment
+                + Math.min(seconds, 0.1f) * SLOW / Race.STEP;
         int step = (int) Math.floor(moment);
         ahead = (float) (moment - step) * Race.STEP;
         race.setMoment(step);
@@ -420,6 +428,11 @@ public final class RaceGuest extends OnlineGame {
             if (shown != kart || !predicts) {
                 showOther(object, shown);
             }
+            if (shown == kart && !predicts) {
+                // Not back at once to where the host has it.
+                handover.multLocal(FastMath.pow(SLIDE, seconds));
+                shown.position.addLocal(handover);
+            }
         } else if (schema == Fields.RIDER) {
             Kart shown = race.karts().get(Fields.indexOf(values));
             boolean isOwn = shown == kart;
@@ -465,9 +478,14 @@ public final class RaceGuest extends OnlineGame {
             kart.save(race, exact);
             sync.predict(object, simulation).setSmoothing(0.08, 3);
             predicts = true;
+            handover.zero();
         } else if (!object.isOwned() && predicts) {
             sync.stopPrediction();
             predicts = false;
+            kart.save(race, state);
+            handover.set(state.position);
+            Fields.read(object.getValues(), state);
+            handover.subtractLocal(state.position);
         }
     }
 
