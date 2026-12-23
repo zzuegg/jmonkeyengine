@@ -351,6 +351,15 @@ table-grip { position: absolute; right: 0; top: 0; bottom: 0; width: 7px; pointe
     &:hover { border-color: var(--accent); border-right-width: 2px; }
 }
 table-cell { padding: 0 8px; justify-content: center; text-overflow: ellipsis; overflow: hidden; }
+table-cell > text-field { position: absolute; inset: 0; padding: 0 7px; border-radius: 0;
+    justify-content: center; }
+/* What scrolls below them must not shine through. */
+table-cell.pinned { z-index: 1; background: #16181d; border-width: 0 1px 0 0; border-color: var(--line); }
+table-title.pinned { z-index: 1; background: var(--surface); }
+table list-row:hover table-cell.pinned { background: #1e2025; }
+table list-row:selected table-cell.pinned { background: #223659; }
+table list-view:focus list-row:selected table-cell.pinned { background: #2c4a80; }
+table-title:dragging { background: var(--accent); color: var(--text); }
 
 /* ------------------------------------------------ panes, tabs and windows */
 

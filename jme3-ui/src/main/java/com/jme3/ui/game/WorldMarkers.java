@@ -67,6 +67,8 @@ public class WorldMarkers extends UiElement implements UiRoot.Updating {
         private float near;
         private float far = Float.POSITIVE_INFINITY;
         private float distance;
+        private float left;
+        private float top;
         private UiElement arrow;
 
         private Marker(Supplier<Vector3f> place, UiElement content) {
@@ -209,9 +211,14 @@ public class WorldMarkers extends UiElement implements UiRoot.Updating {
     }
 
     private static void place(Marker marker, float x, float y) {
-        // Whole pixels, so that the text stays sharp and calm.
-        marker.set(Styles.TRANSLATE_X, (float) Math.round(x - marker.getWidth() / 2));
-        marker.set(Styles.TRANSLATE_Y, (float) Math.round(y - marker.getHeight()));
+        float left = x - marker.getWidth() / 2;
+        float top = y - marker.getHeight();
+        // Whole pixels make the text sharp, but slow movements would become jumps.
+        boolean moves = Math.abs(left - marker.left) + Math.abs(top - marker.top) > 1e-3f;
+        marker.left = left;
+        marker.top = top;
+        marker.set(Styles.TRANSLATE_X, moves ? left : (float) Math.round(left));
+        marker.set(Styles.TRANSLATE_Y, moves ? top : (float) Math.round(top));
     }
 
     private void keepInside(Marker marker, float x, float y, boolean behind) {
