@@ -17,3 +17,21 @@ public uniform float3 g_CameraDirection;
 public uniform float2 g_Resolution;
 public uniform float2 g_FrustumNearFar;
 public uniform float g_Time;
+
+/** Returns whether the camera has a parallel projection. */
+public bool isParallelProjection() {
+    return all(g_ViewProjectionMatrix[3] == float4(0.0, 0.0, 0.0, 1.0));
+}
+
+/**
+ * Returns the direction from a position in world space to the camera, with a
+ * length of 1. With a parallel projection it is the same everywhere.
+ */
+public float3 getDirectionToCamera(float3 position) {
+    return normalize(isParallelProjection() ? g_ViewMatrix[2].xyz : g_CameraPosition - position);
+}
+
+/** Like getDirectionToCamera(), but in the space of the view. */
+public float3 getViewDirectionToCamera(float3 viewPosition) {
+    return isParallelProjection() ? float3(0.0, 0.0, 1.0) : normalize(-viewPosition);
+}

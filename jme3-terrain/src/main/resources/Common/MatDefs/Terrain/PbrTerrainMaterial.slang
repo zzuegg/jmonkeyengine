@@ -109,7 +109,7 @@ float getSunExposure(SurfaceInput input) {
  * @return false if the material leaves out this point
  */
 public bool evaluateSurface(SurfaceInput input, out PbrSurface surface, out float alpha) {
-    surface = PbrSurface(input.position, input.normal, g_CameraPosition);
+    surface = PbrSurface(input.position, input.normal, getDirectionToCamera(input.position));
 #ifdef EXPLICIT_GRADIENTS
     surface.normalDx = input.normalDx;
     surface.normalDy = input.normalDy;
