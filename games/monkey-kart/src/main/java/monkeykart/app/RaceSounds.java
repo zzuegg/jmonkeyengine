@@ -191,6 +191,12 @@ final class RaceSounds {
             case GOURD_BURST:
                 play("GourdBursts", 1f, event);
                 break;
+            case TOTEM_LANDED:
+                play("Stomp", 0.8f, event);
+                break;
+            case DRUM_HIT:
+                play(event.value > 0f ? "DrumHigh" : "DrumLow", own ? 0.9f : 0.5f, event);
+                break;
             case BOUNCE:
                 play("Bounce", 0.8f, event);
                 break;
@@ -206,7 +212,7 @@ final class RaceSounds {
                 if (own) {
                     boolean last = event.value == race.track().definition().laps;
                     play(last ? "FinalLap" : "Lap", 0.8f, event);
-                    if (last && music != null) {
+                    if (last && music != null && race.beatRate() == 0f) {
                         music.setPitch(1.09f);
                     }
                 }
@@ -272,6 +278,9 @@ final class RaceSounds {
             engine.setLocalTranslation(kart.position);
             engine.play();
         }
+        if (music != null && race.isRunning() && race.beatRate() > 0f) {
+            followBeat();
+        }
         boolean rolling = player.grounded && Math.abs(player.speed()) > 4f;
         fadeTo(drift, rolling && player.driftDirection != 0 && player.surface != Surface.SHOULDER ? 0.28f : 0f, tpf);
         fadeTo(gravel, rolling && player.surface == Surface.SHOULDER ? 0.5f : 0f, tpf);
@@ -282,6 +291,16 @@ final class RaceSounds {
                 play("ItemTick", 0.4f, 1f, null);
             }
         }
+    }
+
+    /** Keeps the music together with the race, which counts the beats by itself. */
+    private void followBeat() {
+        float length = music.getAudioData().getDuration();
+        float wanted = race.beat() * 60f / race.track().definition().tempo;
+        float behind = wanted - music.getPlaybackTime();
+        behind -= length * Math.round(behind / length);
+        // What is off by a little is caught up without anyone hearing it.
+        music.setPitch(race.musicPace() * (1f + FastMath.clamp(behind * 0.4f, -0.03f, 0.03f)));
     }
 
     private void fadeTo(AudioNode sound, float volume, float tpf) {

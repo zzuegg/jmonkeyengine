@@ -151,6 +151,62 @@ def grounds(out):
     ground(out, "Rock", colour, height, .88 - .1 * rough, 5.0)
 
 
+def temple(out):
+    """The Drum Temple: paving, the stone of the moving floor and the skin of the giant drums."""
+    # Paving: stones in shifted rows, each a little different, with moss in the joints.
+    y, x = np.mgrid[0:SIZE, 0:SIZE] / SIZE
+    bend = (spectrum(3, 9, 1.4, seed=41) - .5) * .008
+    rows = (y + bend) * 6
+    row = np.floor(rows).astype(int) % 6
+    columns = (x + np.roll(bend, 200, 0)) * 4 + (row % 2) * .5
+    stone = row * 4 + np.floor(columns).astype(int) % 4
+    fy, fx = rows % 1, columns % 1
+    edge = np.minimum(np.minimum(fy, 1 - fy) / 6, np.minimum(fx, 1 - fx) / 4)
+    joint = smooth(.004, .014, edge)
+    source = np.random.default_rng(42)
+    tone = source.uniform(0, 1, 24)[stone]
+    warm = source.uniform(0, 1, 24)[stone]
+    rough = spectrum(5, 260, 1.0, seed=43)
+    worn = spectrum(2, 9, 1.2, seed=44)
+    colour = mix((.50, .42, .34), (.74, .63, .50), np.clip(.15 + .55 * tone + .5 * (rough - .4), 0, 1))
+    colour = mix(colour, (.60, .40, .30), .35 * warm)
+    colour = mix(colour, (.27, .27, .15), (1 - joint) * (.45 + .4 * smooth(.35, .6, worn)))
+    height = np.clip(.45 + joint * (.22 + .08 * tone) + .12 * rough, 0, 1)
+    ground(out, "Paving", colour, height, .86 - .10 * worn * joint, 2.2)
+
+    # One floor stone with a carved spiral drum sign. The second picture says where it glows.
+    x, y = x * 2 - 1, y * 2 - 1
+    r, a = np.hypot(x, y), np.arctan2(y, x)
+    side = np.maximum(np.abs(x), np.abs(y))
+
+    def line(distance, width):
+        return smooth(width, width * .55, np.abs(distance))
+    carved = line(side - .86, .035) + line(r - .66, .035) + line(r - .16, .06)
+    spiral = (r - .24) / .36 - ((a / (2 * np.pi)) * 3 % 1)
+    carved += line(spiral, .16) * smooth(.24, .27, r) * smooth(.61, .58, r)
+    corner = np.hypot(np.abs(x) - .70, np.abs(y) - .70)
+    carved = np.clip(carved + line(corner - .06, .03), 0, 1)
+    wear = spectrum(4, 200, 1.0, seed=45)
+    block = smooth(1.0, .955, side)
+    colour = mix((.40, .33, .28), (.62, .53, .43), np.clip(.2 + .8 * wear, 0, 1)) * (.45 + .55 * block)[..., None]
+    surface(out, "FloorStone", colour * (1 - .55 * carved)[..., None],
+            ndimage.gaussian_filter(np.clip(.75 * block + .15 * wear - .5 * carved, 0, 1), 1.2), 3.5)
+    halo = ndimage.gaussian_filter(carved, 14)
+    save(f"{out}/Textures/Props/FloorStoneGlow.jpg", np.dstack([carved * .9 + halo * .35] * 3), quality=90)
+
+    # Hide with a painted sun.
+    veins = spectrum(3, 120, 1.2, seed=46)
+    colour = mix((.80, .66, .46), (.95, .86, .68), np.clip(veins * 1.1, 0, 1))
+    rays = smooth(.42, .58, .5 + .5 * np.cos(a * 16)) * smooth(.44, .47, r) * smooth(.80 - .05, .72, r)
+    paint = np.clip(rays + line(r - .38, .05) + line(r - .88, .035) + smooth(.17, .15, r), 0, 1)
+    scratched = paint * (1 - .5 * smooth(.6, .75, spectrum(8, 200, .7, seed=47)))
+    colour = mix(colour, (.62, .10, .05), scratched)
+    colour *= (1 - .35 * smooth(.85, 1.0, r))[..., None]
+    surface(out, "DrumSkin", colour, .5 + .3 * veins, 1.0)
+    ring = smooth(.98, .70, r) * (.35 + .65 * paint)
+    save(f"{out}/Textures/Props/DrumSkinGlow.jpg", np.dstack([ring] * 3), quality=90)
+
+
 def props(out):
     rows = np.arange(SIZE)[:, None] / SIZE * np.ones((1, SIZE))
     columns = rows.T
@@ -386,6 +442,8 @@ if __name__ == "__main__":
     only = sys.argv[3:]
     if not only or "ground" in only:
         grounds(out)
+    if not only or "temple" in only:
+        temple(out)
     if not only or "props" in only:
         props(out)
     if not only or "particles" in only:
@@ -400,3 +458,5 @@ if __name__ == "__main__":
              "0123456789stndrhGO!: ")
     if not only or "sky" in only:
         sky(out, "Lagoon", (-.5, -.75, -.4))
+    if not only or "sky" in only or "dusk" in only:
+        sky(out, "Dusk", (.75, -.15, .45), haze=2.5, tint=(1.25, .70, .62))
