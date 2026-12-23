@@ -156,6 +156,12 @@ MaterialDef PBR Lighting {
         // Only affects the minimum probe brightness when a sunlight exposure input is enabled.
         Boolean BrightenIndoorShadows
 
+        // Set by ForwardPlusLighting, see ClusteredLights.glsllib
+        Texture2D ClusterLights -LINEAR
+        Texture2D ClusterIndices -LINEAR
+        Matrix4 ClusterMatrix
+        Vector4 ClusterInfo
+
          // debug the final value of the selected layer as a color output            
         Int DebugValuesMode
             // Layers:
@@ -223,6 +229,7 @@ MaterialDef PBR Lighting {
             FOG_EXP : ExpFog
             FOG_EXPSQ : ExpSqFog
             HSV_OFFSET : HSVOffset
+            CLUSTERED_LIGHTS : ClusterLights
         }
     }
 
@@ -288,6 +295,7 @@ MaterialDef PBR Lighting {
             FOG_EXP : ExpFog
             FOG_EXPSQ : ExpSqFog
             HSV_OFFSET : HSVOffset
+            CLUSTERED_LIGHTS : ClusterLights
         }
     }
 

@@ -32,6 +32,7 @@
 package com.jme3.renderer.framegraph;
 
 import com.jme3.light.Light;
+import com.jme3.renderer.framegraph.technique.ClusteredLights;
 import com.jme3.texture.Image.Format;
 
 /**
@@ -115,6 +116,13 @@ public final class FrameKeys {
      * The lights of the channels of {@link #SHADOW_MASK}, in order.
      */
     public static final FrameKey<Light[]> SHADOW_LIGHTS = FrameKey.of("ShadowLights", Light[].class);
+    /**
+     * Point and spot lights for objects that are drawn with their own materials. A
+     * technique that draws lit objects should do so through
+     * {@link ClusteredLights#render}, if a lighting technique has published this.
+     */
+    public static final FrameKey<ClusteredLights> CLUSTERED_LIGHTS =
+            FrameKey.of("ClusteredLights", ClusteredLights.class);
 
     private FrameKeys() {
     }

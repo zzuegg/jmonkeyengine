@@ -35,6 +35,7 @@ import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameKeys;
 import com.jme3.renderer.framegraph.FramePass;
 import com.jme3.renderer.framegraph.FrameTexture;
+import com.jme3.renderer.framegraph.PassExecutor;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.framegraph.TextureDesc;
@@ -56,7 +57,9 @@ public class ForwardLighting extends RenderTechnique {
         FrameTexture depth = builder.createTexture("SceneDepth",
                 TextureDesc.screen(builder.getDepthFormat()));
         FramePass pass = builder.addPass("Opaque").write(color, builder.getClearColor()).clearDepth(depth);
-        pass.execute(context -> context.renderQueue(Bucket.Opaque));
+        ClusteredLights lights = builder.find(FrameKeys.CLUSTERED_LIGHTS);
+        PassExecutor draw = context -> context.renderQueue(Bucket.Opaque);
+        pass.execute(lights == null ? draw : context -> lights.render(context, draw));
         builder.publish(FrameKeys.SCENE_COLOR, color);
         builder.publish(FrameKeys.SCENE_DEPTH, depth);
     }

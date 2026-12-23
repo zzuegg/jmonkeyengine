@@ -1,5 +1,6 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
 #import "Common/ShaderLib/GBuffer.glsllib"
+#import "Common/ShaderLib/ClusteredLights.glsllib"
 
 #ifndef NB_PROBES
     #define NB_PROBES 0
@@ -24,28 +25,17 @@ uniform sampler2D m_Depth;
     vec4 shadowMask;
 #endif
 
-uniform sampler2D m_LightTexture;
-uniform sampler2D m_ClusterTexture;
-uniform sampler2D m_LightIndexTexture;
-uniform int m_GlobalLightCount;
-uniform vec3 m_ClusterCount;
-uniform vec2 m_ClusterDepth;
-
 uniform mat4 m_ClipToView;
 uniform mat3 m_ViewToWorld;
 uniform vec3 g_CameraPosition;
 
 in vec2 texCoord;
 
-// Must match LightClusters.
-const int LIGHTS_PER_ROW = 256;
-const int INDICES_PER_ROW = 2048;
-
 void addLight(int index, inout PBRSurface surface) {
-    ivec2 texel = ivec2((index % LIGHTS_PER_ROW) * 3, index / LIGHTS_PER_ROW);
-    vec4 light0 = texelFetch(m_LightTexture, texel, 0);
-    vec4 light1 = texelFetch(m_LightTexture, texel + ivec2(1, 0), 0);
-    vec4 light2 = texelFetch(m_LightTexture, texel + ivec2(2, 0), 0);
+    vec4 light0;
+    vec4 light1;
+    vec4 light2;
+    ClusteredLights_read(index, light0, light1, light2);
     // Tens hold the channel of the shadow mask plus one, the rest is the type.
     float shadowChannel = floor(light0.w * 0.1);
     light0.w -= shadowChannel * 10.0;
@@ -90,24 +80,9 @@ void main() {
         shadowMask = texture2D(m_ShadowMask, texCoord);
     #endif
 
-    // Lights without a limited range come first.
-    for (int i = 0; i < m_GlobalLightCount; i++) {
-        addLight(i, surface);
-    }
-    float distance = -view.z;
-    #ifndef LINEAR_CLUSTERS
-        distance = log2(max(distance, 1e-6));
-    #endif
-    ivec3 count = ivec3(m_ClusterCount);
-    ivec3 cluster = ivec3(vec3(texCoord * m_ClusterCount.xy,
-            max(distance * m_ClusterDepth.x + m_ClusterDepth.y, 0.0)));
-    cluster = min(cluster, count - 1);
-    vec2 range = texelFetch(m_ClusterTexture, ivec2(cluster.x + cluster.y * count.x, cluster.z), 0).rg;
-    int first = int(range.x);
-    int end = first + int(range.y);
-    for (int i = first; i < end; i++) {
-        addLight(int(texelFetch(m_LightIndexTexture, ivec2(i % INDICES_PER_ROW, i / INDICES_PER_ROW), 0).r),
-                surface);
+    ClusterRange lights = ClusteredLights_find(view.xyz);
+    for (int i = 0; i < lights.count; i++) {
+        addLight(ClusteredLights_getIndex(lights, i), surface);
     }
 
     PBRLightingUtils_computeProbesContribution(surface);

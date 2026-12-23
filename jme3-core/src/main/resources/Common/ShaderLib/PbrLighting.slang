@@ -127,8 +127,9 @@ public float3 shade(PbrSurface surface) {
 
     float3 result = 0.0;
     float strongestLocalLight = 0.0;
-    for (int i = 0; i < getLightCount(); i++) {
-        LightSample light = sampleLight(i, surface.position);
+    LightRange lights = findLights(surface.position);
+    for (int i = 0; i < lights.count; i++) {
+        LightSample light = lights.sample(i, surface.position);
         Reflection reflection = reflectLight(surface.normal, light.direction,
                 surface.viewDirection, normalDotView, specularColor, alpha);
         float3 reflected = diffuseColor * reflection.diffuse + reflection.specular;

@@ -319,8 +319,9 @@ public float3 shade(PhongSurface surface, float3 lightColor, float2 amount) {
  */
 public float3 shade(PhongSurface surface) {
     float3 color = shadeAmbient(surface);
-    for (int i = 0; i < getLightCount(); i++) {
-        LightData light = getLightData(i);
+    LightRange lights = findViewLights(surface.position);
+    for (int i = 0; i < lights.count; i++) {
+        LightData light = lights.getViewData(i);
         color += shade(surface, light.colorAndType.rgb,
                 getLightAmount(surface.position, surface.normal, light));
     }
