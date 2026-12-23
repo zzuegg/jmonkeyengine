@@ -540,7 +540,7 @@ def far_dunes(level):
     if Part(pos.reshape(-1, 3), grid_faces(n, n)).normal[:, 2].mean() < 0:
         raise ValueError("The desert is upside down")
     normal = smooth_normals(pos.reshape(-1, 3), grid_faces(n, n)).reshape(pos.shape)
-    step = 20
+    step = 28
     for i in range(0, n - 1, step):                            # in tiles, so that few lights reach each of them
         for j in range(0, n - 1, step):
             tile = np.s_[i:i + step + 1, j:j + step + 1]
@@ -556,6 +556,7 @@ def main():
     rng = np.random.default_rng(7)
     v = sculpt()
     pos, tri = v.mesh()
+    tri = tri[pos[tri][:, :, 2].max(1) > -1.6]                 # nobody sees the beds of the lakes or the underside
     normal = unit(0.6 * smooth_normals(pos, tri) + 0.4 * v.gradient(pos))
     terrain = Part(pos, tri, None, normal, paint(v, pos, normal))
     level = Level(v)

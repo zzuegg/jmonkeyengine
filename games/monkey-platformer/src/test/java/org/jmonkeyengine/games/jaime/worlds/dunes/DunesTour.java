@@ -4,6 +4,7 @@ import com.jme3.app.SimpleApplication;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.RenderManager;
+import com.jme3.renderer.Statistics;
 import com.jme3.system.AppSettings;
 import com.jme3.system.JmeContext;
 import com.jme3.system.NanoTimer;
@@ -194,7 +195,14 @@ public final class DunesTour extends SimpleApplication {
                 measure(s, part);
             }
         }
-        System.out.printf("%s %d: %,d ms%n", s.name, frame % film(), (System.nanoTime() - last) / 1_000_000);
+        Statistics all = renderer.getStatistics();
+        int[] data = new int[all.getLabels().length];
+        all.getData(data);
+        List<String> labels = Arrays.asList(all.getLabels());
+        System.out.printf("%s %d: %,d objects, %,d triangles, %,d ms%n", s.name, frame % film(), data[labels.indexOf("Objects")],
+                data[labels.indexOf("Triangles")], (System.nanoTime() - last) / 1_000_000);
+        all.clearFrame();
+        all.setEnabled(true);                                  // the statistics view turns it off
         last = System.nanoTime();
         if (++frame >= sights.size() * film()) {
             stop();
