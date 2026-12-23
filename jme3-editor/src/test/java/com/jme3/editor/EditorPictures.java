@@ -112,7 +112,7 @@ public final class EditorPictures {
      * Runs all steps.
      *
      * @param args the folder for the pictures, the width, the height, and what to do:
-     *     screens, saves, first, work, play, light or motion. Or tour, a folder with assets and a scene, for a look at your own
+     *     screens, saves, first, work, play, light, material or motion. Or tour, a folder with assets and a scene, for a look at your own
      */
     public static void main(String[] args) throws IOException, InterruptedException {
         Path pictures = Path.of(args[0]);
@@ -161,6 +161,9 @@ public final class EditorPictures {
                 break;
             case "light":
                 planLight();
+                break;
+            case "material":
+                planMaterial();
                 break;
             case "motion":
                 planMotion();
@@ -495,6 +498,38 @@ public final class EditorPictures {
         step(() -> key(KeyInput.KEY_F5, 0));
         step(() -> clickText("Remove these settings", 0));
         picture("l10-removed");
+    }
+
+    /** Makes a material file, and changes one that two objects use. */
+    private void planMaterial() {
+        menu("Add", "Shape", "Sphere");
+        step(() -> selected().setLocalTranslation(-1, 1, 0));
+        step(() -> ((Geometry) selected()).getMaterial().setColor("BaseColor", ColorRGBA.Orange));
+        step(() -> clickText("Make a material file", 0));
+        picture("j1-name");
+        step(() -> key(KeyInput.KEY_ESCAPE, 0));
+        step(() -> editor.getWindow().writeMaterial(List.of((Geometry) selected()), "Materials/Orange.j3m",
+                assets.get(0).resolve("Materials/Orange.j3m")));
+        menu("Add", "Shape", "Box");
+        step(() -> selected().setLocalTranslation(1, 0.5f, 0));
+        step(() -> editor.getWindow().paint((Geometry) part("Box"), "Materials/Orange.j3m"));
+        picture("j2-two-objects-one-file");
+        step(() -> clickText("Edit the file", 0));
+        step(() -> { });
+        step(() -> {
+            Material shared = ((Geometry) part("Box")).getMaterial();
+            expect(shared == ((Geometry) part("Sphere")).getMaterial(), "The objects do not share the file");
+            shared.setFloat("Metallic", 1);
+            shared.setFloat("Roughness", 0.2f);
+        });
+        picture("j3-edited");
+        step(() -> clickText("Save the file", 0));
+        step(() -> expect(editor.getAssetManager().loadMaterial("Materials/Orange.j3m")
+                .<Float>getParamValue("Roughness") == 0.2f, "The file was not saved"));
+        step(() -> write("Scenes/Orange.j3o"));
+        step(() -> editor.getWindow().open("Scenes/Orange.j3o"));
+        picture("j4-opened");
+        step(() -> expectSavedUnchanged("Scenes/Orange.j3o"));
     }
 
     private void clickSwitch(String name) {

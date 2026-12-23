@@ -34,6 +34,7 @@ package com.jme3.editor;
 import com.jme3.asset.AssetManager;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
+import com.jme3.light.LightProbe;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
 import com.jme3.post.technique.GroundTruthAmbientOcclusion;
@@ -49,6 +50,7 @@ import com.jme3.renderer.framegraph.technique.DeferredLighting;
 import com.jme3.renderer.framegraph.technique.ForwardLighting;
 import com.jme3.renderer.framegraph.technique.LampShadows;
 import java.util.List;
+import java.util.function.Supplier;
 
 /**
  * How the view shows the scene: its lighting, the grid, and light for scenes
@@ -66,7 +68,7 @@ final class SceneLook {
     private final GridTechnique grid = new GridTechnique();
     private final DirectionalLight studioSun = new DirectionalLight(new Vector3f(0.7f, -1, -0.3f).normalizeLocal(),
             ColorRGBA.White.mult(2.2f));
-    private final AmbientLight studioAmbient = new AmbientLight(new ColorRGBA(0.45f, 0.48f, 0.55f, 1));
+    private final AmbientLight studioAmbient = new AmbientLight(new ColorRGBA(0.4f, 0.42f, 0.48f, 1));
     /** For scenes without a frame graph of their own. */
     private final FrameGraph usual;
     /** Shows the plain colors of the materials. */
@@ -76,14 +78,18 @@ final class SceneLook {
     private CascadedSunShadows shadows;
     private DirectionalLight savedSun;
     private DirectionalLight shownSun;
+    private final Supplier<LightProbe> skyMaker;
+    private LightProbe studioSky;
     private boolean modern = true;
     private boolean studio = true;
     private boolean studioShown;
 
-    SceneLook(SceneDocument document, ViewPort viewPort, RenderManager renderManager, AssetManager assetManager) {
+    SceneLook(SceneDocument document, ViewPort viewPort, RenderManager renderManager, AssetManager assetManager,
+            Supplier<LightProbe> skyMaker) {
         this.document = document;
         this.viewPort = viewPort;
         this.renderManager = renderManager;
+        this.skyMaker = skyMaker;
         this.assetManager = assetManager;
         studioSun.setName("Studio sun");
         viewPort.setBackgroundColor(new ColorRGBA(0.02f, 0.022f, 0.027f, 1));
@@ -151,6 +157,13 @@ final class SceneLook {
         }
     }
 
+    private LightProbe getStudioSky() {
+        if (studioSky == null) {
+            studioSky = skyMaker.get();
+        }
+        return studioSky;
+    }
+
     private boolean isInScene(DirectionalLight light) {
         return document.getLights().contains(light);
     }
@@ -205,7 +218,7 @@ final class SceneLook {
         boolean wanted = studio && document.getLights().isEmpty();
         if (wanted != studioShown) {
             studioShown = wanted;
-            document.setStudioLights(wanted ? List.of(studioSun, studioAmbient) : List.of());
+            document.setStudioLights(wanted ? List.of(studioSun, studioAmbient, getStudioSky()) : List.of());
         }
         FrameGraph own = document.getShownLighting();
         FrameGraph next = !modern ? plain : own != null ? own : usual;

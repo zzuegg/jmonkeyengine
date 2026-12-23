@@ -466,7 +466,8 @@ final class SceneFiles {
         return file.resolveSibling('.' + file.getFileName().toString() + ".autosave");
     }
 
-    private static void replace(Path file, byte[] data, boolean keepBefore) throws IOException {
+    /** Replaces a file at once, so that there is always a complete one. */
+    static void replace(Path file, byte[] data, boolean keepBefore) throws IOException {
         Path folder = file.toAbsolutePath().getParent();
         Path part = folder.resolve('.' + file.getFileName().toString() + ".part");
         try {
