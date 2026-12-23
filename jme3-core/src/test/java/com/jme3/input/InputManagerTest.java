@@ -125,6 +125,50 @@ public class InputManagerTest {
     }
 
     @Test
+    public void axisPressedExactlyAtTheDeadZoneIsReleased() {
+        inputManager.setAxisDeadZone(0.5f);
+        inputManager.addMapping("Move", new JoyAxisTrigger(0, 0, false));
+        inputManager.addListener(recordAction, "Move");
+
+        axis(0.5f);
+        frame(10);
+        axis(0f);
+        frame(10);
+
+        assertEquals(Arrays.asList("Move+", "Move-"), actions);
+    }
+
+    @Test
+    public void axisIsReleasedAfterTheDeadZoneGrows() {
+        inputManager.addMapping("Move", new JoyAxisTrigger(0, 0, false));
+        inputManager.addListener(recordAction, "Move");
+
+        axis(0.3f);
+        frame(10);
+        inputManager.setAxisDeadZone(0.5f);
+        axis(0f);
+        frame(10);
+
+        assertEquals(Arrays.asList("Move+", "Move-"), actions);
+    }
+
+    @Test
+    public void axisFlippedThroughCenterSwitchesDirection() {
+        inputManager.addMapping("Right", new JoyAxisTrigger(0, 0, false));
+        inputManager.addMapping("Left", new JoyAxisTrigger(0, 0, true));
+        inputManager.addListener(recordAction, "Left", "Right");
+
+        axis(1f);
+        frame(10);
+        axis(-1f);
+        frame(10);
+        axis(0f);
+        frame(10);
+
+        assertEquals(Arrays.asList("Right+", "Right-", "Left+", "Left-"), actions);
+    }
+
+    @Test
     public void heldKeyAddsUpToTheTimeItWasHeldAtAnyFrameRate() {
         inputManager.addMapping("Walk", new KeyTrigger(KeyInput.KEY_W));
         inputManager.addListener(recordAnalog, "Walk");
