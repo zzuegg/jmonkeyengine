@@ -34,6 +34,11 @@ on:
 permissions:
   contents: read
 
+# A new push makes the results of the previous one obsolete, so don't keep others waiting for them.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   screenshot-test-android:
     runs-on: ubuntu-latest

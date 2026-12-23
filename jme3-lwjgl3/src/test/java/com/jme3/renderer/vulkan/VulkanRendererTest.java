@@ -53,10 +53,17 @@ import com.jme3.texture.Image.Format;
 import com.jme3.texture.Texture;
 import com.jme3.texture.Texture2D;
 import com.jme3.texture.Texture3D;
+import com.jme3.texture.TextureArray;
+import com.jme3.texture.TextureCubeMap;
 import com.jme3.texture.TextureImage;
 import com.jme3.texture.image.ColorSpace;
 import com.jme3.util.BufferUtils;
+import java.nio.Buffer;
 import java.nio.ByteBuffer;
+import java.nio.DoubleBuffer;
+import java.nio.FloatBuffer;
+import java.nio.IntBuffer;
+import java.nio.ShortBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -69,6 +76,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.lwjgl.vulkan.KHRSurface;
+import org.lwjgl.vulkan.VK10;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -230,6 +239,95 @@ public class VulkanRendererTest {
     }
 
     @Test
+    public void interleavedAttributesOfEveryFormatCanBeRead() {
+        String fragment = "flat in vec4 value;\nout vec4 color;\nvoid main() { color = value; }";
+        Shader shader = shader(ShaderType.Vertex, "in vec3 inPosition;\nin vec3 inTexCoord;\n"
+                + "flat out vec4 value;\nvoid main() { value = vec4(inTexCoord / 255.0, 1.0);"
+                + " gl_Position = vec4(inPosition, 1.0); }", ShaderType.Fragment, fragment);
+        for (VertexBuffer.Format format : VertexBuffer.Format.values()) {
+            if (format == VertexBuffer.Format.Half) {
+                continue; // Mesh.setInterleaved() can't store it
+            }
+            VertexBuffer values = new VertexBuffer(Type.TexCoord);
+            Buffer data = VertexBuffer.createBuffer(format, 3, 3);
+            for (int i = 0; i < 9; i++) {
+                put(data, i, 20 + 40 * (i % 3));
+            }
+            values.setupData(VertexBuffer.Usage.Static, 3, format, data);
+            Mesh mesh = new Mesh();
+            mesh.setBuffer(values);
+            // Comes last, so that 3 bytes per vertex put it where GPUs can't read floats.
+            mesh.setBuffer(Type.Position, 3, new float[]{-1, -1, 0, 3, -1, 0, -1, 3, 0});
+            mesh.updateCounts();
+            mesh.setInterleaved();
+            drawToMain(shader, mesh);
+            assertPixel(20, 60, 100, null);
+        }
+    }
+
+    private static void put(Buffer data, int index, int value) {
+        if (data instanceof ByteBuffer) {
+            ((ByteBuffer) data).put(index, (byte) value);
+        } else if (data instanceof ShortBuffer) {
+            ((ShortBuffer) data).put(index, (short) value);
+        } else if (data instanceof IntBuffer) {
+            ((IntBuffer) data).put(index, value);
+        } else if (data instanceof DoubleBuffer) {
+            ((DoubleBuffer) data).put(index, value);
+        } else {
+            ((FloatBuffer) data).put(index, value);
+        }
+    }
+
+    @Test
+    public void layersCanBeCopiedToThemselves() {
+        ArrayList<Image> layers = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            layers.add(new Image(Format.RGBA8, 16, 16, BufferUtils.createByteBuffer(16 * 16 * 4), null,
+                    ColorSpace.Linear));
+        }
+        FrameBuffer target = new FrameBuffer(16, 16, 1);
+        target.addColorTarget(FrameBufferTarget.newTarget(new TextureArray(layers)).layer(1));
+        clear(target, ColorRGBA.Green);
+        renderer.copyFrameBuffer(target, target, true, false);
+        assertPixel(0, 0xff, 0, target);
+    }
+
+    @Test
+    public void geometryShadersEmitVerticesConditionally() {
+        String geometry = "layout(triangles) in;\nlayout(triangle_strip, max_vertices = 3) out;\n"
+                + "uniform int m_Emit;\nvoid main() { for (int i = 0; i < 3; i++) {"
+                + " gl_Position = gl_in[i].gl_Position;"
+                + " if (m_Emit == 1) EmitVertex(); else gl_Position = vec4(0.0); } EndPrimitive(); }";
+        Shader shader = shader(ShaderType.Vertex, "in vec3 inPosition;\n"
+                + "void main() { gl_Position = vec4(inPosition, 1.0); }", ShaderType.Geometry, geometry,
+                ShaderType.Fragment, "out vec4 color;\nvoid main() { color = vec4(0.0, 1.0, 0.0, 1.0); }");
+        shader.getUniform("m_Emit").setValue(VarType.Int, 1);
+        drawToMain(shader, triangle());
+        assertPixel(0, 0xff, 0, null);
+    }
+
+    @Test
+    public void pointsHaveASizeOfOne() {
+        Mesh points = new Mesh();
+        points.setMode(Mesh.Mode.Points);
+        points.setBuffer(Type.Position, 3, new float[]{3f / SIZE - 1f, 3f / SIZE - 1f, 0});
+        points.updateCounts();
+        drawToMain(shader(ShaderType.Vertex, VERTEX, ShaderType.Fragment,
+                "out vec4 color;\nvoid main() { color = vec4(0.0, 1.0, 0.0, 1.0); }"), points);
+        assertPixel(0, 0xff, 0, null);
+    }
+
+    @Test
+    public void windowsShowColorsUnchanged() {
+        int srgb = KHRSurface.VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+        int plain = VulkanSwapchain.rate(VK10.VK_FORMAT_B8G8R8A8_UNORM, srgb);
+        int deep = VulkanSwapchain.rate(VK10.VK_FORMAT_A2B10G10R10_UNORM_PACK32, srgb);
+        int converting = VulkanSwapchain.rate(VK10.VK_FORMAT_B8G8R8A8_SRGB, srgb);
+        assertTrue(plain > deep && deep > converting);
+    }
+
+    @Test
     public void textureCanBeSampledAndWrittenByOneShader() throws TextureUnitException {
         Texture2D texture = new Texture2D(SIZE, SIZE, Format.RGBA8);
         texture.setMinFilter(Texture.MinFilter.Trilinear);
@@ -376,6 +474,119 @@ public class VulkanRendererTest {
         renderer.setBackgroundColor(ColorRGBA.Blue);
         renderer.clearBuffers(true, false, false);
         assertPixel(0, 0, 0xff, target);
+    }
+
+    /**
+     * Creates the data of an image whose largest levels are missing. Red tells the level, green the
+     * layer and blue the version.
+     */
+    private static ArrayList<ByteBuffer> coloredLevels(int[] sizes, int firstLevel, int layers, int version) {
+        ArrayList<ByteBuffer> result = new ArrayList<>();
+        for (int layer = 0; layer < layers; layer++) {
+            int size = 0;
+            for (int level = firstLevel; level < sizes.length; level++) {
+                size += sizes[level];
+            }
+            ByteBuffer data = BufferUtils.createByteBuffer(size);
+            for (int level = firstLevel; level < sizes.length; level++) {
+                for (int i = 0; i < sizes[level]; i += 4) {
+                    data.put((byte) (level * 40)).put((byte) (layer * 40)).put((byte) version).put((byte) -1);
+                }
+            }
+            data.flip();
+            result.add(data);
+        }
+        return result;
+    }
+
+    private static void drawLevel(Shader shader, Texture texture, float lod) throws TextureUnitException {
+        renderer.setTexture(0, texture);
+        shader.getUniform("m_Lod").setValue(VarType.Float, lod);
+        drawToMain(shader, triangle());
+    }
+
+    @Test
+    public void mipmapLevelsCanBeAddedAndRemoved() throws TextureUnitException {
+        // Not a power of two, so the sizes of the levels are rounded.
+        int[] sizes = new int[6];
+        for (int i = 0; i < sizes.length; i++) {
+            sizes[i] = Math.max(1, 50 >> i) * Math.max(1, 50 >> i) * 4;
+        }
+        for (Texture.Type type : new Texture.Type[]{Texture.Type.TwoDimensional, Texture.Type.TwoDimensionalArray,
+            Texture.Type.CubeMap}) {
+            boolean cube = type == Texture.Type.CubeMap;
+            int layers = type == Texture.Type.TwoDimensional ? 1 : cube ? 6 : 3;
+            Image image = new Image(Format.RGBA8, 50, 50, 1, coloredLevels(sizes, 0, layers, 0), sizes,
+                    ColorSpace.Linear);
+            image.setLevels(3, coloredLevels(sizes, 3, layers, 0));
+            Texture texture = cube ? new TextureCubeMap(image)
+                    : layers == 1 ? new Texture2D(image) : new TextureArray();
+            texture.setImage(image);
+            texture.setMinFilter(Texture.MinFilter.Trilinear);
+            // The last layer, or the face at negative Z
+            Shader shader = shader(ShaderType.Vertex, VERTEX, ShaderType.Fragment, "uniform "
+                    + (cube ? "samplerCube" : layers == 1 ? "sampler2D" : "sampler2DArray") + " m_Map;\n"
+                    + "uniform float m_Lod;\nin vec2 texCoord;\nout vec4 color;\n"
+                    + "void main() { color = textureLod(m_Map, "
+                    + (cube ? "vec3(texCoord * 0.01 - 0.005, -1.0)" : layers == 1 ? "texCoord" : "vec3(texCoord, 2.0)")
+                    + ", m_Lod); }");
+            shader.getUniform("m_Map").setValue(VarType.Int, 0);
+            int green = (layers - 1) * 40;
+
+            drawLevel(shader, texture, 0f);
+            assertPixel(3 * 40, green, 0, null);
+            // Another version shows that only new levels are uploaded. All of this is one frame.
+            image.setLevels(1, coloredLevels(sizes, 1, layers, 99));
+            for (int lod = 0; lod < 5; lod++) {
+                drawLevel(shader, texture, lod);
+                assertPixel((1 + lod) * 40, green, lod < 2 ? 99 : 0, null);
+            }
+            image.setLevels(2, coloredLevels(sizes, 2, layers, 50));
+            drawLevel(shader, texture, 0f);
+            assertPixel(2 * 40, green, 99, null);
+            drawLevel(shader, texture, 3f);
+            assertPixel(5 * 40, green, 0, null);
+
+            for (int first : new int[]{0, 5, 4, 0, 3}) {
+                renderer.postFrame();
+                image.setLevels(first, coloredLevels(sizes, first, layers, 0));
+                drawLevel(shader, texture, 0f);
+                assertPixel(first * 40, green, 0, null);
+            }
+            // The largest level is relative to the complete image.
+            image.setMinLod(3.5f);
+            drawLevel(shader, texture, 0f);
+            assertPixel(140, green, 0, null);
+            image.setMinLod(0f);
+            drawLevel(shader, texture, 0f);
+            assertPixel(120, green, 0, null);
+        }
+    }
+
+    @Test
+    public void earlierDrawsKeepTheirMipmapLevels() throws TextureUnitException {
+        int[] sizes = {16, 4};
+        Image image = new Image(Format.RGBA8, 2, 2, 1, coloredLevels(sizes, 0, 1, 0), sizes, ColorSpace.Linear);
+        image.setLevels(1, coloredLevels(sizes, 1, 1, 0));
+        Texture2D texture = new Texture2D(image);
+        texture.setMinFilter(Texture.MinFilter.Trilinear);
+        Shader shader = shader(ShaderType.Vertex, VERTEX, ShaderType.Fragment, "uniform sampler2D m_Map;\n"
+                + "uniform float m_Lod;\nout vec4 color;\n"
+                + "void main() { color = textureLod(m_Map, vec2(0.5), m_Lod); }");
+        shader.getUniform("m_Map").setValue(VarType.Int, 0);
+        shader.getUniform("m_Lod").setValue(VarType.Float, 0f);
+        FrameBuffer first = frameBuffer(Format.RGBA8, 1);
+        FrameBuffer second = frameBuffer(Format.RGBA8, 1);
+        for (FrameBuffer target : new FrameBuffer[]{first, second}) {
+            renderer.setFrameBuffer(target);
+            renderer.setViewPort(0, 0, SIZE, SIZE);
+            renderer.setTexture(0, texture);
+            renderer.setShader(shader);
+            renderer.renderMesh(triangle(), 0, 1, null);
+            image.setLevels(0, coloredLevels(sizes, 0, 1, 0));
+        }
+        assertPixel(40, 0, 0, first);
+        assertPixel(0, 0, 0, second);
     }
 
     @Test

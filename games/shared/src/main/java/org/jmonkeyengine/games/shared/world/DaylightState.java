@@ -38,16 +38,56 @@ public class DaylightState extends BaseAppState {
 
     /** How much work goes into the picture. */
     public enum Quality {
-        /** Two shadow maps of 1024, no ambient occlusion. */
-        LOW,
+        /** Two shadow maps of 1024, no ambient occlusion, light models and little grass. */
+        LOW(14f, 9f, 22f, 1),
         /** Three shadow maps of 2048. */
-        MEDIUM,
-        /** Four shadow maps of 2048, finer sea reflections. */
-        HIGH
+        MEDIUM(24f, 14f, 34f, 1),
+        /** Four shadow maps of 2048, multisampling, finer sea reflections, grass far into the distance. */
+        HIGH(38f, 20f, 46f, 4);
+
+        private final float detailDistance;
+        private final float grassDetailDistance;
+        private final float grassDistance;
+        private final int samples;
+
+        Quality(float detailDistance, float grassDetailDistance, float grassDistance, int samples) {
+            this.detailDistance = detailDistance;
+            this.grassDetailDistance = grassDetailDistance;
+            this.grassDistance = grassDistance;
+            this.samples = samples;
+        }
+
+        /**
+         * Returns how far away full models are used.
+         *
+         * @return the distance in world units
+         */
+        public float getDetailDistance() {
+            return detailDistance;
+        }
+
+        /**
+         * Returns how far away full tufts of grass are used.
+         *
+         * @return the distance in world units
+         */
+        public float getGrassDetailDistance() {
+            return grassDetailDistance;
+        }
+
+        /**
+         * Returns where the grass ends.
+         *
+         * @return the distance in world units
+         */
+        public float getGrassDistance() {
+            return grassDistance;
+        }
     }
 
     /** More lights than this on one geometry need a second pass, which SunShadowFilter can't tell from the first. */
-    private static final int LIGHTS_PER_PASS = 8;
+    /** The most lights that may reach one object. More need a second pass, which breaks the shadows of the sun. */
+    public static final int LIGHTS_PER_PASS = 8;
     private static final float AMBIENT_BOOST = 1.25f;
     private static final float SHADOW_REACH = 25f;
 
@@ -165,10 +205,12 @@ public class DaylightState extends BaseAppState {
         shadows.getRenderer().setEdgesThickness(3);
 
         post = new FilterPostProcessor(assets);
+        post.setNumSamples(quality.samples);
         post.setFrameBufferFormat(Image.Format.RGBA16F); // alpha carries the share of ambient light
         post.addFilter(shadows);
         if (quality != Quality.LOW) {
             occlusion = new SSAOFilter(1.1f, 2.0f, 0.35f, 0.12f);
+            occlusion.setApproximateNormals(true); // saves drawing the whole scene once more
             post.addFilter(occlusion);
         }
         if (seaEnabled) {
@@ -221,7 +263,8 @@ public class DaylightState extends BaseAppState {
         previousBatchSize = renderManager.getSinglePassLightBatchSize();
         renderManager.setSinglePassLightBatchSize(LIGHTS_PER_PASS);
         previousCulling = InstancedGeometry.getInstanceCullingFunction();
-        InstancedGeometry.setInstanceCullingFunction(new ShadowAwareCulling(sunDirection, SHADOW_REACH));
+        InstancedGeometry.setInstanceCullingFunction(new InstanceCulling(
+                getApplication().getCamera(), sunDirection, SHADOW_REACH, quality.getDetailDistance()));
         root.addLight(sun);
         root.attachChild(sky);
         root.addControl(probe);

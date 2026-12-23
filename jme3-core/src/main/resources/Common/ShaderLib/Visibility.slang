@@ -18,8 +18,8 @@ public struct Instance {
 
 /** Drop the triangles that face away from the camera. */
 public static const uint CULL_BACK_FACES = 1;
-/** The transform keeps the winding, so whole meshlets can be found to face away. */
-public static const uint CULL_CONES = 2;
+/** The transform mirrors the object, which reverses the order of the corners. */
+public static const uint MIRRORED = 2;
 
 /** A meshlet of one object that will be drawn. */
 public struct VisibleMeshlet {
@@ -116,6 +116,9 @@ public static const uint COUNT_VISIBLE = 19;
 public static const uint COUNT_FIRST_ROUND = 20;
 /** The number of meshlets that seemed hidden in the first round. */
 public static const uint COUNT_HIDDEN = 21;
+
+/** The size in pixels of the squares that materials are drawn in. */
+public static const int MATERIAL_TILE_SIZE = 16;
 
 /** Groups are laid out in rows, because no dimension can have more than 65535. */
 public static const uint GROUPS_PER_ROW = 1024;

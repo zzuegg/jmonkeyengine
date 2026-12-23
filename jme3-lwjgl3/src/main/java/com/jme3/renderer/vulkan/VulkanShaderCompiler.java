@@ -214,7 +214,9 @@ final class VulkanShaderCompiler {
         if (convertDepth) {
             String fix = "gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;";
             if (type == ShaderType.Geometry) {
-                code = EMIT_VERTEX.matcher(code).replaceAll("{ " + fix + " EmitVertex(); }");
+                code = EMIT_VERTEX.matcher(code).replaceAll(
+                        // Stays a single statement, also between "if" and "else".
+                        "do { " + fix + " EmitVertex(); } while (false)");
             } else {
                 code = MAIN.matcher(code).replaceAll("void jme_main()")
                         + "\nvoid main() {\n    jme_main();\n    " + fix + "\n}\n";

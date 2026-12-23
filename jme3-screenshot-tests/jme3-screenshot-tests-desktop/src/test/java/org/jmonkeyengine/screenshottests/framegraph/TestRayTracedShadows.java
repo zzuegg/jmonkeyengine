@@ -49,9 +49,12 @@ import com.jme3.math.Vector3f;
 import com.jme3.post.technique.RayTracedShadows;
 import com.jme3.renderer.Caps;
 import com.jme3.renderer.framegraph.FrameGraph;
+import com.jme3.renderer.framegraph.technique.DeferredLighting;
+import com.jme3.renderer.framegraph.technique.GBufferGeometry;
 import com.jme3.renderer.framegraph.technique.ProcessorTechnique;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
+import com.jme3.renderer.visibility.VisibilityBuffer;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Spatial;
@@ -62,12 +65,15 @@ import com.jme3.shadow.DirectionalLightShadowRenderer;
 import com.jme3.system.AppSettings;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Consumer;
 import org.jmonkeyengine.screenshottests.framegraph.HdrRenderer.Frame;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * Checks ray traced shadows by measuring them: where they are, how much noise is left, and
@@ -84,6 +90,12 @@ class TestRayTracedShadows {
     private Geometry ball;
     private Spatial model;
     private boolean supported = true;
+    /** How the scene is lit, and what fills the G-buffer. */
+    enum Lighting {
+        FORWARD, DEFERRED, VISIBILITY_BUFFER
+    }
+
+    private Lighting lighting = Lighting.FORWARD;
 
     @BeforeEach
     void requireVulkan() {
@@ -113,16 +125,33 @@ class TestRayTracedShadows {
         shadows = new RayTracedShadows(sun);
         graph = new FrameGraph(app.getAssetManager());
         graph.setTechnique(RenderSlots.SHADOWS, shadows);
+        if (lighting != Lighting.FORWARD) {
+            graph.setTechnique(RenderSlots.GEOMETRY, lighting == Lighting.DEFERRED
+                    ? new GBufferGeometry() : new VisibilityBuffer());
+            graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
+        }
         app.getViewPort().setPipeline(graph);
     }
 
-    private static Geometry add(SimpleApplication app, Mesh mesh, ColorRGBA color) {
-        Material material = new Material(app.getAssetManager(), "Common/MatDefs/Light/Lighting.j3md");
-        material.setBoolean("UseMaterialColors", true);
-        material.setColor("Diffuse", color);
-        material.setColor("Ambient", color);
+    private Material createMaterial(SimpleApplication app, ColorRGBA color) {
+        // Only PBR materials go into the G-buffer.
+        Material material = new Material(app.getAssetManager(), lighting != Lighting.FORWARD ? "Common/MatDefs/Light/PBRLighting.j3md"
+                : "Common/MatDefs/Light/Lighting.j3md");
+        if (lighting != Lighting.FORWARD) {
+            material.setColor("BaseColor", color);
+            material.setFloat("Metallic", 0f);
+            material.setFloat("Roughness", 1f);
+        } else {
+            material.setBoolean("UseMaterialColors", true);
+            material.setColor("Diffuse", color);
+            material.setColor("Ambient", color);
+        }
+        return material;
+    }
+
+    private Geometry add(SimpleApplication app, Mesh mesh, ColorRGBA color) {
         Geometry geometry = new Geometry("Object", mesh);
-        geometry.setMaterial(material);
+        geometry.setMaterial(createMaterial(app, color));
         app.getRootNode().attachChild(geometry);
         return geometry;
     }
@@ -159,12 +188,22 @@ class TestRayTracedShadows {
      * Moves the ball, then the camera, and compares each last moving frame with the same view
      * after it had time to settle.
      */
-    @Test
-    void movingShadowsMatchSettledOnes() throws Exception {
+    @ParameterizedTest
+    @EnumSource
+    void movingShadowsMatchSettledOnes(Lighting lighting) throws Exception {
+        this.lighting = lighting;
+        String name = "rt-shadows-" + lighting.name().toLowerCase(Locale.ROOT);
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        Vector3f shadow = new Vector3f();
         for (int i = 0; i < 130; i++) {
             int frame = i;
             steps.add(app -> {
+                if (frame == 79) {
+                    // The sun shines along (-1, -1.6, -0.7).
+                    Vector3f center = ball.getWorldTranslation();
+                    app.getCamera().getScreenCoordinates(new Vector3f(center.x - center.y / 1.6f, 0f,
+                            center.z - center.y * 0.7f / 1.6f), shadow);
+                }
                 shadows.setSunAngle(3f);
                 model.removeFromParent(); // its animation depends on the time
                 if (frame >= 30 && frame < 50) {
@@ -177,13 +216,14 @@ class TestRayTracedShadows {
         }
         List<Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, this::setUp, steps);
         assertTrue(supported, "The driver can't trace rays");
-        frames.get(49).save("rt-shadows-ball-moving", 1f);
-        frames.get(79).save("rt-shadows-ball-settled", 1f);
-        frames.get(99).save("rt-shadows-camera-moving", 1f);
-        frames.get(129).save("rt-shadows-camera-settled", 1f);
-        saveDifference(frames.get(49), frames.get(79), "rt-shadows-ball-difference");
-        saveDifference(frames.get(99), frames.get(129), "rt-shadows-camera-difference");
+        frames.get(49).save(name + "-ball-moving", 1f);
+        frames.get(79).save(name + "-ball-settled", 1f);
+        frames.get(99).save(name + "-camera-moving", 1f);
+        frames.get(129).save(name + "-camera-settled", 1f);
+        saveDifference(frames.get(49), frames.get(79), name + "-ball-difference");
+        saveDifference(frames.get(99), frames.get(129), name + "-camera-difference");
 
+        assertTrue(get(frames.get(79), shadow) < 0.8f * frames.get(79).get(10, 10, 1), "No shadow: " + name);
         double flicker = 0;
         for (int i = 70; i < 79; i++) {
             flicker = Math.max(flicker, getDifference(frames.get(i), frames.get(i + 1)));
@@ -191,17 +231,21 @@ class TestRayTracedShadows {
         double ballError = getDifference(frames.get(49), frames.get(79));
         double cameraError = getDifference(frames.get(99), frames.get(129));
         String values = "still " + flicker + ", ball moving " + ballError + ", camera moving " + cameraError;
-        assertTrue(flicker < 0.006, "Noise in a still picture: " + values);
-        assertTrue(ballError < 0.04, "A moving shadow trails or is blurred: " + values);
-        assertTrue(cameraError < 0.03, "Shadows blur while the camera moves: " + values);
+        assertTrue(flicker < 0.01, "Noise in a still picture: " + values);
+        assertTrue(ballError < 0.09, "A moving shadow trails or is blurred: " + values);
+        assertTrue(cameraError < 0.07, "Shadows blur while the camera moves: " + values);
     }
 
     /** A sun, a lamp and a spot light at the same time, with instanced boxes that cast the shadows. */
-    @Test
-    void lampsAndInstances() throws Exception {
-        PointLight lamp = new PointLight(new Vector3f(-4f, 4f, 0f), ColorRGBA.White.mult(0.5f), 30f);
+    @ParameterizedTest
+    @EnumSource
+    void lampsAndInstances(Lighting lighting) throws Exception {
+        this.lighting = lighting;
+        // PBR materials get less light with the distance.
+        ColorRGBA color = ColorRGBA.White.mult(lighting != Lighting.FORWARD ? 30f : 0.5f);
+        PointLight lamp = new PointLight(new Vector3f(-4f, 4f, 0f), color, 30f);
         SpotLight spot = new SpotLight(new Vector3f(4f, 5f, 0f), Vector3f.UNIT_Y.negate(), 30f,
-                ColorRGBA.White.mult(0.5f), FastMath.PI / 8f, FastMath.PI / 6f);
+                color, FastMath.PI / 8f, FastMath.PI / 6f);
         Vector3f lampShadow = new Vector3f();
         Vector3f spotShadow = new Vector3f();
         Vector3f unshadowed = new Vector3f();
@@ -220,12 +264,17 @@ class TestRayTracedShadows {
             app.getRootNode().addLight(lamp);
             app.getRootNode().addLight(spot);
             shadows.setLights(lamp, spot);
+            if (lighting != Lighting.FORWARD) {
+                // Two techniques share the shadow mask.
+                shadows.setLights(lamp);
+                graph.addTechnique(RenderSlots.SHADOWS, new RayTracedShadows(spot));
+            }
             shadows.setIntensity(1f);
             model.removeFromParent();
             ball.removeFromParent();
             InstancedNode boxes = new InstancedNode("Boxes");
             Mesh mesh = new Box(0.3f, 0.3f, 0.3f);
-            Material material = new Material(app.getAssetManager(), "Common/MatDefs/Light/Lighting.j3md");
+            Material material = createMaterial(app, ColorRGBA.White);
             material.setBoolean("UseInstancing", true);
             // Halfway between the lights and the places on the floor
             for (Vector3f place : new Vector3f[]{new Vector3f(-3.5f, 2f, 0f), new Vector3f(4f, 2.5f, 0.3f)}) {
@@ -239,7 +288,7 @@ class TestRayTracedShadows {
         }, steps);
         assertTrue(supported, "The driver can't trace rays");
         Frame last = frames.get(frames.size() - 1);
-        last.save("rt-shadows-lamps", 1f);
+        last.save("rt-shadows-lamps-" + lighting.name().toLowerCase(Locale.ROOT), 1f);
         assertTrue(get(last, lampShadow) < 0.8f * get(last, unshadowed), "No shadow from the lamp");
         assertTrue(get(last, spotShadow) < 0.8f * get(last, behindLamp), "No shadow from the spot light");
     }
@@ -272,7 +321,7 @@ class TestRayTracedShadows {
         assertTrue(get(last, center) < 0.8f * last.get(10, 10, 1), "No shadow map");
     }
 
-    /** Returns the square root of the mean squared difference of the green channel, among the pixels in shadow. */
+    /** Returns the root mean square difference of the pixels in shadow, relative to the floor in the light. */
     private static double getDifference(Frame a, Frame b) {
         float lit = b.get(10, 10, 1);
         double sum = 0;
@@ -287,7 +336,7 @@ class TestRayTracedShadows {
                 }
             }
         }
-        return Math.sqrt(sum / Math.max(1, count));
+        return Math.sqrt(sum / Math.max(1, count)) / lit;
     }
 
     private static boolean isShadow(float value) {

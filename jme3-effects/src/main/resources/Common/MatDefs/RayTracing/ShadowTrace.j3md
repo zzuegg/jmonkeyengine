@@ -4,6 +4,7 @@ MaterialDef Ray Traced Shadows {
         Int BoundDrawBuffer
         AccelerationStructure Scene
         Texture2D Depth
+        Texture2D Normals
         Texture2D BlueNoise -LINEAR
         Matrix4 InverseViewProjection
         Vector3 CameraLocation
@@ -21,6 +22,7 @@ MaterialDef Ray Traced Shadows {
 
         Defines {
             BOUND_DRAW_BUFFER : BoundDrawBuffer
+            HAS_NORMALS : Normals
         }
     }
 }

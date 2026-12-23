@@ -37,12 +37,12 @@ import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
 import com.jme3.light.LightFilter;
-import com.jme3.light.LightList;
 import com.jme3.material.MatParam;
 import com.jme3.material.MatParamOverride;
 import com.jme3.material.Material;
 import com.jme3.material.MaterialDef;
 import com.jme3.material.RenderState;
+import com.jme3.material.Technique;
 import com.jme3.material.TechniqueDef;
 import com.jme3.math.ColorRGBA;
 import com.jme3.renderer.Caps;
@@ -60,7 +60,6 @@ import com.jme3.renderer.framegraph.TextureDesc;
 import com.jme3.renderer.queue.GeometryList;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Geometry;
-import com.jme3.scene.shape.FullscreenTriangle;
 import com.jme3.shader.VarType;
 import com.jme3.texture.Image.Format;
 import java.io.IOException;
@@ -120,8 +119,6 @@ public class VisibilityBuffer extends RenderTechnique {
     private RenderManager renderManager;
     private VisibilityScene scene;
     private Material materialDepth;
-    private final Geometry fullscreen = new Geometry("Visibility buffer", new FullscreenTriangle());
-    private final LightList noLights = new LightList(fullscreen);
     private final RenderState materialState = new RenderState();
     private final MatParamOverride geometryParam
             = new MatParamOverride(VarType.ShaderStorageBufferObject, "VisibilityGeometry", null);
@@ -131,6 +128,8 @@ public class VisibilityBuffer extends RenderTechnique {
             = new MatParamOverride(VarType.ShaderStorageBufferObject, "VisibilityMeshlets", null);
     private final MatParamOverride trianglesParam
             = new MatParamOverride(VarType.ShaderStorageBufferObject, "VisibilityTriangles", null);
+    private final MatParamOverride tilesParam
+            = new MatParamOverride(VarType.ShaderStorageBufferObject, "VisibilityTiles", null);
     private final MatParamOverride textureParam
             = new MatParamOverride(VarType.Texture2D, "VisibilityTexture", null);
     private final MatParamOverride materialParam
@@ -316,6 +315,10 @@ public class VisibilityBuffer extends RenderTechnique {
                     context.drawFullscreen(materialDepth);
                 });
 
+        builder.addPass("Material tiles").read(visibility).read(depth).keep()
+                .execute(context -> scene.findMaterialTiles(context.getRenderManager(),
+                        context.getTexture(visibility), context.getTexture(depth)));
+
         FrameTexture color = builder.createTexture("GBufferColor", desc(Format.RGBA8));
         FrameTexture normals = builder.createTexture("Normals", desc(Format.RG16F));
         FrameTexture material = builder.createTexture("GBufferMaterial", desc(Format.RGBA8));
@@ -342,6 +345,11 @@ public class VisibilityBuffer extends RenderTechnique {
         builder.publish(FrameKeys.GBUFFER_OBJECTS, objects);
     }
 
+    /** For tests. */
+    VisibilityScene getScene() {
+        return scene;
+    }
+
     private static TextureDesc desc(Format format) {
         return TextureDesc.screen(format).withLinearFilter(false);
     }
@@ -355,37 +363,32 @@ public class VisibilityBuffer extends RenderTechnique {
         instancesParam.setValue(scene.getInstances());
         meshletsParam.setValue(scene.getVisibleMeshlets());
         trianglesParam.setValue(scene.getTriangleIndices());
+        tilesParam.setValue(scene.getMaterialTiles());
         textureParam.setValue(context.getTexture(visibility));
 
         RenderManager renderManager = context.getRenderManager();
         MatParamOverride[] params = {geometryParam, instancesParam, meshletsParam, trianglesParam,
-            textureParam, materialParam};
-        Predicate<Geometry> filter = renderManager.getRenderFilter();
+            tilesParam, textureParam, materialParam};
         RenderState state = renderManager.getForcedRenderState();
-        String technique = renderManager.getForcedTechnique();
-        LightFilter lightFilter = renderManager.getLightFilter();
-        renderManager.setRenderFilter(null);
         renderManager.setForcedRenderState(materialState);
-        renderManager.setForcedTechnique(TECHNIQUE);
-        renderManager.setLightFilter(null);
         for (MatParamOverride param : params) {
             renderManager.addForcedMatParam(param);
         }
         try {
             for (int i = 0; i < materials.size(); i++) {
                 materialParam.setValue(i + 1);
-                fullscreen.setMaterial(materials.get(i));
-                fullscreen.updateGeometricState();
-                renderManager.renderGeometry(fullscreen, noLights);
+                Material material = materials.get(i);
+                Technique previous = material.getActiveTechnique();
+                material.selectTechnique(TECHNIQUE, renderManager);
+                scene.drawMaterial(renderManager, i);
+                material.selectTechnique(previous == null ? TechniqueDef.DEFAULT_TECHNIQUE_NAME
+                        : previous.getDef().getName(), renderManager);
             }
         } finally {
             for (MatParamOverride param : params) {
                 renderManager.removeForcedMatParam(param);
             }
-            renderManager.setRenderFilter(filter);
             renderManager.setForcedRenderState(state);
-            renderManager.setForcedTechnique(technique);
-            renderManager.setLightFilter(lightFilter);
         }
     }
 

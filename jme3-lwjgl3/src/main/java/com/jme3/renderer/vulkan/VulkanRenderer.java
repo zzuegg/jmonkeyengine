@@ -134,6 +134,8 @@ public final class VulkanRenderer implements Renderer {
     private static final int QUERY_COUNT = 256;
     /** Where the integer values start in the buffer for missing attributes. */
     private static final int DEFAULT_INTEGERS = 64;
+    /** How many steps each mipmap level has when it fades in. */
+    private static final int LOD_STEPS = 8;
 
     /** A vertex or index buffer on the GPU. */
     private static final class GeometryBuffer {
@@ -141,10 +143,8 @@ public final class VulkanRenderer implements Renderer {
         final int indexType;
         /** True if the GPU can't read the components as floats itself. */
         final boolean needsFloats;
-        /** The components as 32-bit floats, created when a shader reads them so. */
-        VulkanBuffer floats;
-        /** The components as 32-bit integers, for shaders that disagree about the sign. */
-        VulkanBuffer integers;
+        /** Attributes as 32-bit floats or integers, created when a shader can't read the original. */
+        final Map<Integer, VulkanBuffer> converted = new HashMap<>(2);
 
         GeometryBuffer(VulkanBuffer buffer, int indexType, boolean needsFloats) {
             this.buffer = buffer;
@@ -164,11 +164,8 @@ public final class VulkanRenderer implements Renderer {
         }
 
         private void destroyConverted() {
-            if (floats != null) {
-                floats.destroy();
-            }
-            if (integers != null) {
-                integers.destroy();
+            for (VulkanBuffer copy : converted.values()) {
+                copy.destroy();
             }
         }
     }
@@ -358,7 +355,7 @@ public final class VulkanRenderer implements Renderer {
                 Caps.TextureArray, Caps.FrameBuffer, Caps.FrameBufferBlit, Caps.FrameBufferMultisample,
                 Caps.TextureMultisample, Caps.FrameBufferMRT, Caps.Multisample, Caps.MeshInstancing,
                 Caps.IntegerIndexBuffer, Caps.Srgb, Caps.SeamlessCubemap, Caps.UniformBufferObject,
-                Caps.ShaderStorageBufferObject, Caps.UnpackRowLength));
+                Caps.ShaderStorageBufferObject, Caps.UnpackRowLength, Caps.TextureLevelStreaming));
         caps.addAll(EnumSet.of(Caps.HalfFloatTexture, Caps.HalfFloatTextureFilter, Caps.TextureShadowCompare,
                 Caps.Rgba8, Caps.Depth32, Caps.SrgbWriteControl,
                 Caps.FloatColorBufferR, Caps.FloatColorBufferRG, Caps.FloatColorBufferRGB,
@@ -1323,6 +1320,7 @@ public final class VulkanRenderer implements Renderer {
             copyRect(source, level, layer, slice, 0, 0, copy, 0, 0, 0, 0, 0, copy.width, copy.height);
             source = copy;
             level = 0;
+            layer = 0;
             slice = 0;
         }
         if (raw) {
@@ -1605,6 +1603,9 @@ public final class VulkanRenderer implements Renderer {
         VulkanImage gpu = image.getId() == NativeObject.INVALID_ID ? null : images.get(image.getId());
         boolean generate = image.isGeneratedMipmapsRequired() && !image.hasMipmaps();
         if (gpu != null && !image.isUpdateNeeded()) {
+            if (gpu.firstLevel != image.getFirstLevel()) {
+                gpu = replaceLevels(image, gpu);
+            }
             boolean addLevels = generate && gpu.levels == 1 && gpu.samples == 1 && canGenerateMipmaps(gpu.format)
                     && fullLevelCount(gpu.width, gpu.height, gpu.depth) > 1;
             return (gpu.usage & usage) == usage && !addLevels ? gpu : extendImage(image, gpu, usage, addLevels);
@@ -1643,7 +1644,11 @@ public final class VulkanRenderer implements Renderer {
         } else if (type == Texture.Type.TwoDimensionalArray) {
             layers = Math.max(1, hasData ? data.size() : image.getDepth());
         }
-        int levels = source.hasMipmaps() ? source.getMipMapSizes().length
+        int firstLevel = source.getFirstLevel();
+        int width = Math.max(1, image.getWidth() >> firstLevel);
+        int height = Math.max(1, image.getHeight() >> firstLevel);
+        depth = Math.max(1, depth >> firstLevel);
+        int levels = source.hasMipmaps() ? source.getMipMapSizes().length - firstLevel
                 : generate ? fullLevelCount(image.getWidth(), image.getHeight(), depth) : 1;
         if (!hasData) {
             // Images without data are filled by the GPU.
@@ -1655,14 +1660,13 @@ public final class VulkanRenderer implements Renderer {
         }
 
         boolean reuse = gpu != null && gpu.format.format == format.format && gpu.viewType == viewType(type)
-                && gpu.width == image.getWidth() && gpu.height == image.getHeight() && gpu.depth == depth
+                && gpu.width == width && gpu.height == height && gpu.depth == depth
                 && gpu.levels == levels && gpu.layers == layers && gpu.samples == samples
                 && (gpu.usage & usage) == usage;
         if (!reuse) {
             checkSize(image, type);
             VulkanImage old = gpu;
-            gpu = createImage(format, viewType(type), image.getWidth(), image.getHeight(), depth, levels, layers,
-                    samples, usage, !hasData);
+            gpu = createImage(format, viewType(type), width, height, depth, levels, layers, samples, usage, !hasData);
             if (image.getId() == NativeObject.INVALID_ID) {
                 image.setId(nextId++);
                 objects.registerObject(image);
@@ -1673,9 +1677,10 @@ public final class VulkanRenderer implements Renderer {
                 replaceImage(old, gpu);
             }
         }
+        gpu.firstLevel = firstLevel;
         if (hasData) {
             boolean early = canUploadEarly(gpu);
-            upload(source, gpu, early);
+            upload(source, gpu, early, levels);
             if (generate && levels > 1) {
                 generateMipmaps(gpu, early);
                 image.setMipmapsGenerated(true);
@@ -1718,6 +1723,7 @@ public final class VulkanRenderer implements Renderer {
         int levels = addLevels ? fullLevelCount(old.width, old.height, old.depth) : old.levels;
         VulkanImage gpu = createImage(old.format, old.viewType, old.width, old.height, old.depth, levels,
                 old.layers, old.samples, old.usage | usage, false);
+        gpu.firstLevel = old.firstLevel;
         for (int level = 0; level < old.levels; level++) {
             for (int layer = 0; layer < old.layers; layer++) {
                 copyLevel(old, level, layer, gpu, level, layer);
@@ -1729,6 +1735,36 @@ public final class VulkanRenderer implements Renderer {
             generateMipmaps(gpu, false);
             image.setMipmapsGenerated(true);
         }
+        return gpu;
+    }
+
+    /**
+     * Adds or removes the largest mipmap levels. The size of an image is fixed, so this
+     * creates another one, and copies the levels that both have. Draws that were recorded
+     * before keep the old one.
+     */
+    private VulkanImage replaceLevels(Image image, VulkanImage old) {
+        flushClears();
+        endRendering();
+        flushStorageBarrier();
+        int first = image.getFirstLevel();
+        int levels = image.getMipMapSizes().length - first;
+        int depth = old.viewType == VK_IMAGE_VIEW_TYPE_3D ? Math.max(1, image.getDepth() >> first) : 1;
+        VulkanImage gpu = createImage(old.format, old.storedFormat, old.viewType,
+                Math.max(1, image.getWidth() >> first), Math.max(1, image.getHeight() >> first), depth, levels,
+                old.layers, old.samples, old.usage, false);
+        gpu.firstLevel = first;
+        int added = Math.max(0, old.firstLevel - first);
+        if (added > 0) {
+            upload(image, gpu, true, added);
+        }
+        for (int level = added; level < levels; level++) {
+            for (int layer = 0; layer < old.layers; layer++) {
+                copyLevel(old, level + first - old.firstLevel, layer, gpu, level, layer);
+            }
+        }
+        images.put(image.getId(), gpu);
+        replaceImage(old, gpu);
         return gpu;
     }
 
@@ -1749,14 +1785,18 @@ public final class VulkanRenderer implements Renderer {
         commands.whenUnused(old::destroy);
     }
 
-    private void upload(Image image, VulkanImage gpu, boolean early) {
+    /**
+     * @param early true to use the upload commands, see {@link #canUploadEarly}
+     * @param levels the number of levels to upload, starting with the largest one
+     */
+    private void upload(Image image, VulkanImage gpu, boolean early, int levels) {
         VulkanFormat format = gpu.format;
         if (!format.isUploadable() || gpu.samples > 1) {
             throw new RendererException("Image data cannot be uploaded to " + image);
         }
         VkCommandBuffer cmd;
         if (early) {
-            commands.transitionUpload(gpu, 0, gpu.levels, gpu.getUse(),
+            commands.transitionUpload(gpu, 0, image.hasMipmaps() ? levels : gpu.levels, gpu.getUse(),
                     VulkanImage.Use.CopyDestination);
             cmd = commands.uploads();
         } else {
@@ -1769,7 +1809,7 @@ public final class VulkanRenderer implements Renderer {
             cmd = commands.main();
         }
         int[] mipSizes = image.getMipMapSizes();
-        int levels = mipSizes == null ? 1 : mipSizes.length;
+        int numUploads = mipSizes == null ? 1 : levels;
         List<ByteBuffer> data = image.getData();
         try (MemoryStack stack = stackPush()) {
             VkBufferImageCopy.Buffer region = VkBufferImageCopy.calloc(1, stack);
@@ -1779,7 +1819,7 @@ public final class VulkanRenderer implements Renderer {
                     continue;
                 }
                 int offset = 0;
-                for (int level = 0; level < levels; level++) {
+                for (int level = 0; level < numUploads; level++) {
                     int w = gpu.levelWidth(level);
                     int h = gpu.levelHeight(level);
                     int d = gpu.levelDepth(level);
@@ -1794,12 +1834,12 @@ public final class VulkanRenderer implements Renderer {
                     region.imageExtent().set(w, h, d);
                     vkCmdCopyBufferToImage(cmd, commands.chunk.buffer.handle, gpu.handle,
                             VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, region);
-                    offset += mipSizes == null ? 0 : mipSizes[level];
+                    offset += mipSizes == null ? 0 : mipSizes[gpu.firstLevel + level];
                 }
             }
         }
         if (early) {
-            commands.transitionUpload(gpu, 0, gpu.levels, VulkanImage.Use.CopyDestination,
+            commands.transitionUpload(gpu, 0, image.hasMipmaps() ? levels : gpu.levels, VulkanImage.Use.CopyDestination,
                     VulkanImage.Use.Sampled);
         }
     }
@@ -1999,7 +2039,11 @@ public final class VulkanRenderer implements Renderer {
         if (!device.samplerAnisotropy || (key & 8) == 0) {
             anisotropy = 1;
         }
-        return key | clamp(anisotropy, 1, Math.max(1, (int) device.maxSamplerAnisotropy)) << 12;
+        if (tex.getImage().getMinLod() > gpu.firstLevel && (key & 32) != 0) {
+            // Each value needs another sampler, so there are only some steps.
+            key |= clamp((int) Math.ceil((tex.getImage().getMinLod() - gpu.firstLevel) * LOD_STEPS), 0, 127) << 17;
+        }
+        return key | clamp(anisotropy, 1, clamp((int) device.maxSamplerAnisotropy, 1, 31)) << 12;
     }
 
     private static int wrap(Texture.WrapMode mode) {
@@ -2017,7 +2061,7 @@ public final class VulkanRenderer implements Renderer {
         Long sampler = samplers.get(key);
         if (sampler == null) {
             try (MemoryStack stack = stackPush()) {
-                int anisotropy = key >>> 12;
+                int anisotropy = key >> 12 & 31;
                 VkSamplerCreateInfo info = VkSamplerCreateInfo.calloc(stack).sType$Default()
                         .magFilter((key & 4) != 0 ? VK_FILTER_LINEAR : VK_FILTER_NEAREST)
                         .minFilter((key & 8) != 0 ? VK_FILTER_LINEAR : VK_FILTER_NEAREST)
@@ -2026,6 +2070,7 @@ public final class VulkanRenderer implements Renderer {
                         .anisotropyEnable(anisotropy > 1).maxAnisotropy(anisotropy)
                         .compareEnable((key & 3) != 0)
                         .compareOp((key & 3) == 2 ? VK_COMPARE_OP_GREATER_OR_EQUAL : VK_COMPARE_OP_LESS_OR_EQUAL)
+                        .minLod((float) (key >>> 17) / LOD_STEPS)
                         // A quarter selects the first level, but still allows different min and mag filters.
                         .maxLod((key & 32) != 0 ? VK_LOD_CLAMP_NONE : 0.25f);
                 LongBuffer lp = stack.mallocLong(1);
@@ -2105,33 +2150,61 @@ public final class VulkanRenderer implements Renderer {
     }
 
     /** Returns a buffer with the components converted to 32-bit floats or integers. */
-    private VulkanBuffer convertedBuffer(VertexBuffer vb, GeometryBuffer buffer, boolean integers) {
-        VulkanBuffer result = integers ? buffer.integers : buffer.floats;
+    private VulkanBuffer convertedBuffer(VertexBuffer vb, VertexBuffer storage, GeometryBuffer buffer,
+            boolean integers) {
+        int key = vb.getOffset() << 6 | vb.getFormat().ordinal() << 2 | (vb.isNormalized() ? 2 : 0)
+                | (integers ? 1 : 0);
+        VulkanBuffer result = buffer.converted.get(key);
         if (result != null) {
             return result;
         }
-        Buffer data = vb.getData();
-        int count = data instanceof ByteBuffer ? data.limit() / vb.getFormat().getComponentSize() : data.limit();
-        long source = MemoryUtil.memAddress0(data);
-        long size = count * 4L;
+        Buffer data = storage.getData();
+        long source = MemoryUtil.memAddress0(data) + vb.getOffset();
+        int components = vb.getNumComponents();
+        int vertexSize = components * vb.getFormat().getComponentSize();
+        int stride = vb.getStride() != 0 ? vb.getStride() : vertexSize;
+        long bytes = (long) data.limit() * (data instanceof ByteBuffer ? 1 : storage.getFormat().getComponentSize());
+        int vertices = (int) Math.max(0L, (bytes - vb.getOffset() - vertexSize + stride) / stride);
+        long size = Math.max(1, vertices) * components * 4L;
         result = new VulkanBuffer(device, size, VulkanBuffer.GEOMETRY_USAGE,
-                vb.getUsage() == VertexBuffer.Usage.Static ? VulkanBuffer.Memory.Device
+                storage.getUsage() == VertexBuffer.Usage.Static ? VulkanBuffer.Memory.Device
                         : VulkanBuffer.Memory.Upload);
         long address = result.address != 0L ? result.address : commands.allocate(size, 16);
-        for (int i = 0; i < count; i++) {
-            if (integers) {
-                MemoryUtil.memPutInt(address + i * 4L, (int) component(vb, source, i));
-            } else {
-                MemoryUtil.memPutFloat(address + i * 4L, component(vb, source, i));
+        for (int vertex = 0, i = 0; vertex < vertices; vertex++) {
+            for (int component = 0; component < components; component++, i++) {
+                if (integers) {
+                    MemoryUtil.memPutInt(address + i * 4L,
+                            integerComponent(vb.getFormat(), source + (long) vertex * stride, component));
+                } else {
+                    MemoryUtil.memPutFloat(address + i * 4L,
+                            component(vb, source + (long) vertex * stride, component));
+                }
             }
         }
         finishUpload(result, size);
-        if (integers) {
-            buffer.integers = result;
-        } else {
-            buffer.floats = result;
-        }
+        buffer.converted.put(key, result);
         return result;
+    }
+
+    private static int integerComponent(VertexBuffer.Format format, long source, int i) {
+        switch (format) {
+            case Byte:
+                return MemoryUtil.memGetByte(source + i);
+            case UnsignedByte:
+                return MemoryUtil.memGetByte(source + i) & 0xff;
+            case Short:
+                return MemoryUtil.memGetShort(source + i * 2L);
+            case UnsignedShort:
+                return MemoryUtil.memGetShort(source + i * 2L) & 0xffff;
+            default:
+                return MemoryUtil.memGetInt(source + i * 4L);
+        }
+    }
+
+    /** Returns true if the components of an interleaved buffer are not where the GPU can read them. */
+    private static boolean isMisaligned(VertexBuffer vb) {
+        int size = vb.getFormat().getComponentSize();
+        return vb.getOffset() % size != 0 || vb.getStride() % size != 0;
     }
 
     private static boolean isUnsigned(VertexBuffer.Format format) {
@@ -2710,13 +2783,17 @@ public final class VulkanRenderer implements Renderer {
                 vertexOffsets[i] = vb.getOffset();
                 int components = vb.getNumComponents();
                 int columnComponents = Math.min(4, components);
-                if (buffer.needsFloats && !input.isInteger()) {
-                    vertexHandles[i] = convertedBuffer(vb, buffer, false).handle;
+                boolean misaligned = isMisaligned(vb);
+                boolean needsFloats = storage == vb ? buffer.needsFloats : needsConversion(vb);
+                if ((needsFloats || misaligned) && !input.isInteger()) {
+                    vertexHandles[i] = convertedBuffer(vb, storage, buffer, false).handle;
+                    vertexOffsets[i] = 0;
                     format = vertexFormat(VertexBuffer.Format.Float, columnComponents, false, false);
                     stride = components * 4;
-                } else if (input.isInteger() && isSmallInteger(vb.getFormat())
-                        && vb.getStride() == 0 && isUnsigned(vb.getFormat()) != isUnsigned(input)) {
-                    vertexHandles[i] = convertedBuffer(vb, buffer, true).handle;
+                } else if (input.isInteger() && (misaligned || isSmallInteger(vb.getFormat())
+                        && isUnsigned(vb.getFormat()) != isUnsigned(input))) {
+                    vertexHandles[i] = convertedBuffer(vb, storage, buffer, true).handle;
+                    vertexOffsets[i] = 0;
                     format = vertexFormat(isUnsigned(input) ? VertexBuffer.Format.UnsignedInt
                             : VertexBuffer.Format.Int, columnComponents, false, true);
                     stride = components * 4;

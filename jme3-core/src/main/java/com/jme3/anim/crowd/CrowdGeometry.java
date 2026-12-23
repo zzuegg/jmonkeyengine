@@ -80,6 +80,7 @@ class CrowdGeometry extends InstancedGeometry {
     private final MatParamOverride paletteMapParam;
     private final JointBounds jointBounds;
     private VertexBuffer skinData;
+    private final List<Geometry> visible = new ArrayList<>();
     private int numVisible = 0;
 
     /**
@@ -268,6 +269,7 @@ class CrowdGeometry extends InstancedGeometry {
 
     private void clearInstances() {
         numVisible = 0;
+        visible.clear();
         for (CrowdPart part : parts) {
             part.included = false;
         }
@@ -323,6 +325,7 @@ class CrowdGeometry extends InstancedGeometry {
                 skin[1] = member.getPreviousPose();
                 skins.put(skin);
             }
+            visible.add(geometry);
             numVisible++;
         }
         if (cam != null) {
@@ -369,6 +372,20 @@ class CrowdGeometry extends InstancedGeometry {
     }
 
     @Override
+    public float getMaxInstanceScale() {
+        float result = 0f;
+        for (CrowdPart part : parts) {
+            Vector3f scale = part.geometry.getWorldScale();
+            float partScale = Math.max(Math.abs(scale.x), Math.max(Math.abs(scale.y), Math.abs(scale.z)));
+            if (part.member != null) {
+                partScale *= JointBounds.getMaxScale(part.member.getSkinningMatrices());
+            }
+            result = Math.max(result, partScale);
+        }
+        return result;
+    }
+
+    @Override
     protected void updateWorldBound() {
         refreshFlags &= ~RF_BOUND;
         BoundingVolume result = null;
@@ -392,6 +409,11 @@ class CrowdGeometry extends InstancedGeometry {
     @Override
     public int getNumVisibleInstances() {
         return numVisible;
+    }
+
+    @Override
+    public Geometry getVisibleInstance(int index) {
+        return visible.get(index);
     }
 
     @Override

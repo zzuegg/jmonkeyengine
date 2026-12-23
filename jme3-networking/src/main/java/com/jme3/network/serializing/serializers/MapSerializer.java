@@ -147,20 +147,16 @@ public class MapSerializer extends Serializer {
         Iterator<Entry> it = entries.iterator();
 
         Entry entry = it.next();
-        Class keyClass = entry.getKey().getClass();
-        Class valClass = entry.getValue().getClass();
-        while (it.hasNext()) {
+        Class keyClass = getClass(entry.getKey());
+        Class valClass = getClass(entry.getValue());
+        while ((keyClass != null || valClass != null) && it.hasNext()) {
             entry = it.next();
 
-            if (entry.getKey().getClass() != keyClass){
+            if (getClass(entry.getKey()) != keyClass){
                 keyClass = null;
-                if (valClass == null)
-                    break;
             }
-            if (entry.getValue().getClass() != valClass){
+            if (getClass(entry.getValue()) != valClass){
                 valClass = null;
-                if (keyClass == null)
-                    break;
             }
         }
 
@@ -195,5 +191,9 @@ public class MapSerializer extends Serializer {
                 valSerial.writeObject(buffer, entry.getValue());
             }
         }
+    }
+
+    private static Class getClass(Object element) {
+        return element == null ? null : element.getClass();
     }
 }
