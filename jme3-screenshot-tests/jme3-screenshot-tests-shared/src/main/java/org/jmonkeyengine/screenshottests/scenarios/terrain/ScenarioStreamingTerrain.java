@@ -125,6 +125,7 @@ public class ScenarioStreamingTerrain {
                 material.setFloat("terrainSize", 512f);
                 material.setTexture("slopeColorMap", loadTexture(assetManager, "Rock2/rock.jpg"));
                 material.setFloat("slopeTileFactor", 8f);
+                material.setBoolean("HideTiling", true);
                 String[] names = {"dirt", "grass", "grass", "road"};
                 for (int i = 0; i < names.length; i++) {
                     material.setTexture("region" + (i + 1) + "ColorMap",

@@ -151,6 +151,9 @@ public class CompoundCollisionShape extends CollisionShape {
         if (children.isEmpty()) {
             return new EmptyShape().toRefC();
         }
+        for (ChildCollisionShape child : children) {
+            child.shape.addParent(this);
+        }
         Quaternion rotation = new Quaternion();
         if (children.size() == 1) {
             ChildCollisionShape child = children.get(0);

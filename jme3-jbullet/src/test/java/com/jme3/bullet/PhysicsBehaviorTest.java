@@ -1032,6 +1032,42 @@ public class PhysicsBehaviorTest {
         assertEquals(0.5f, body.getPhysicsLocation().y, 0.1f);
     }
 
+    @Test
+    public void testWarpOfMovingKinematicBody() {
+        PhysicsRigidBody body = addBody(new BoxCollisionShape(HALF), 1f, 0f, 0f, 0f);
+        PhysicsRigidBody target = addBody(new BoxCollisionShape(HALF), 0f, 1000f, 0f, 0f);
+        body.setKinematic(true);
+        for (int i = 1; i <= 10; ++i) {
+            body.setPhysicsLocation(new Vector3f(0f, 0f, 0.1f * i));
+            step(1);
+        }
+        body.setPhysicsLocation(new Vector3f(1000f, 5f, 0f));
+        step(120);
+        assertVector(1000f, 5f, 0f, body.getPhysicsLocation(), 0.001f);
+        List<PhysicsRayTestResult> hits
+                = space.rayTest(new Vector3f(1000f, 10f, 0f), new Vector3f(1000f, 2f, 0f));
+        assertEquals(1, hits.size());
+        assertTrue(hits.get(0).getCollisionObject() == body);
+        assertVector(1000f, 0f, 0f, target.getPhysicsLocation(), 0.001f);
+    }
+
+    @Test
+    public void testVelocityAfterKinematicMode() {
+        space.setGravity(new Vector3f());
+        PhysicsRigidBody body = addBody(new BoxCollisionShape(HALF), 1f, 0f, 0f, 0f);
+        body.setLinearVelocity(new Vector3f(10f, 0f, 0f));
+        body.setAngularVelocity(new Vector3f(0f, 3f, 0f));
+        step(1);
+        body.setKinematic(true);
+        step(10);
+        Vector3f location = body.getPhysicsLocation();
+        body.setKinematic(false);
+        body.activate();
+        step(30);
+        assertVector(location.x, location.y, location.z, body.getPhysicsLocation(), 0.01f);
+        assertEquals(0f, body.getAngularVelocity().length(), 0.01f);
+    }
+
     /**
      * Bodies that aren't linked any more must collide again.
      */
