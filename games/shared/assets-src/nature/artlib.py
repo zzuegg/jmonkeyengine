@@ -10,12 +10,16 @@ Vertex colors carry shading data, not paint:
 """
 import json
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import bpy  # must come first, it provides the other Blender modules
 import bmesh
 import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
+from scipy.spatial import cKDTree
 
 
 @dataclass
@@ -208,6 +212,58 @@ def decimate(part, ratio):
     return Part(pos, tri)
 
 
+def distant(part, keep=0.45, ratio=0.3, small=16):
+    """A light version of a part for the distance.
+
+    Pieces of a few triangles, such as leaves, become two triangles each, and only some of them stay and grow to cover
+    the same area. Bigger pieces are collapsed and take the colors of the nearest original vertex.
+    """
+    n = len(part.pos)
+    edge = np.concatenate([part.tri[:, :2], part.tri[:, 1:]])
+    _, label = connected_components(coo_matrix((np.ones(len(edge)), edge.T), (n, n)), directed=False)
+    size = np.bincount(label[part.tri[:, 0]], minlength=label.max() + 1)
+    out = []
+    order = np.argsort(label, kind="stable")
+    groups = np.split(order, np.flatnonzero(np.diff(label[order])) + 1)
+    grow = 1 / np.sqrt(keep)
+    for i, v in enumerate(g for g in groups if 0 < size[label[g[0]]] <= small):
+        if int(i * keep) == int((i + 1) * keep):
+            continue
+        p = part.pos[v]
+        middle = p.mean(0)
+        _, _, axes = np.linalg.svd(p - middle, full_matrices=False)
+        along, across = (p - middle) @ axes[0], (p - middle) @ axes[1]
+        c = v[[along.argmin(), across.argmin(), along.argmax(), across.argmax()]]
+        q = Part(middle + (part.pos[c] - middle) * grow, [(0, 1, 2), (0, 2, 3)], part.uv[c], part.normal[c], part.color[c])
+        face = np.cross(q.pos[1] - q.pos[0], q.pos[2] - q.pos[0])
+        out.append(q if face @ q.normal.sum(0) > 0 else Part(q.pos, q.tri[:, ::-1], q.uv, q.normal, q.color))
+    big = size[label[part.tri[:, 0]]] > small
+    if big.any():
+        tree = cKDTree(part.pos)
+        q = decimate(Part(part.pos, part.tri[big]), ratio)
+        q = Part(q.pos, q.tri[np.linalg.norm(np.cross(q.pos[q.tri[:, 1]] - q.pos[q.tri[:, 0]],
+                                                      q.pos[q.tri[:, 2]] - q.pos[q.tri[:, 0]]), axis=1) > 1e-9])
+        used, tri = np.unique(q.tri, return_inverse=True)
+        q = Part(q.pos[used], tri.reshape(-1, 3))
+        near = tree.query(q.pos)[1]
+        out.append(Part(q.pos, q.tri, part.uv[near], part.normal[near], part.color[near]))
+    return join(out)
+
+
+def write_model(path, nodes, far=True):
+    """Writes a model and, unless far is false, a light version for the distance with _Far at the end of its name.
+
+    Each node is a name, whether it is solid, and its parts with their materials.
+    """
+    for end, change in ("", lambda p: p), ("_Far", distant):
+        if end and not far:
+            continue
+        g = Gltf()
+        for name, solid, parts in nodes:
+            g.node(name, g.mesh(name, [(m, change(p)) for m, p in parts]), extras=None if solid else {"collide": False})
+        g.write(Path(path).with_name(Path(path).name + end + ".gltf"))
+
+
 def bake_ao(parts, distance=1.5, rays=40, ground=None, channel=0, floor=0.2, extra=()):
     """Writes ray-cast ambient occlusion into a vertex color channel."""
     every = join(list(parts) + list(extra))
@@ -303,8 +359,8 @@ class Gltf:
         prims = []
         for material, part in parts:
             attributes = {
-                "POSITION": self.accessor(y_up(part.pos).astype("<f4"), "VEC3", 5126, 34962, bounds=True),
-                "NORMAL": self.accessor(unit(y_up(part.normal)).astype("<f4"), "VEC3", 5126, 34962),
+                "POSITION": self.accessor(np.round(y_up(part.pos), 4).astype("<f4"), "VEC3", 5126, 34962, bounds=True),
+                "NORMAL": self.accessor(np.round(unit(y_up(part.normal)), 3).astype("<f4"), "VEC3", 5126, 34962),
                 "COLOR_0": self.accessor((np.clip(part.color, 0, 1) * 255 + 0.5).astype("u1"), "VEC4", 5121, 34962,
                                          normalized=True)}
             if part.uv is not None and len(part.uv) and np.ptp(part.uv) > 0:

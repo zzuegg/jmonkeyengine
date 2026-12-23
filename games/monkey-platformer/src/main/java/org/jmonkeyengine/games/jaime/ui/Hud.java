@@ -8,6 +8,8 @@ import com.jme3.math.FastMath;
 import com.jme3.scene.Node;
 import com.jme3.ui.Picture;
 import org.jmonkeyengine.games.jaime.Session;
+import org.jmonkeyengine.games.jaime.player.Move;
+import org.jmonkeyengine.games.jaime.player.PlayerBody;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
 
 /** What is shown over the picture: health, mangoes, lanterns and messages. */
@@ -29,6 +31,9 @@ public final class Hud implements Session.Messages {
     private float width = 1280;
     private float messageTime = 99;
     private float messageLength;
+    private final Picture[] glow = new Picture[8];
+    private float shownGlow = 1;
+    private float glowTime;
     private int shownMangoes = -1;
     private int shownLanterns = -1;
     private float mangoPop;
@@ -75,6 +80,9 @@ public final class Hud implements Session.Messages {
         for (int i = 0; i < HEALTH_FRAMES; i++) {
             health[i] = picture(assets, "Interface/health" + (i + 1) + ".png", 13);
             health[i].setCullHint(com.jme3.scene.Spatial.CullHint.Always);
+        }
+        for (int i = 0; i < glow.length; i++) {
+            glow[i] = picture(assets, "Effects/spark.png", 7);
         }
         mangoIcon = picture(assets, "Interface/mango.png", 7);
         lanternIcon = picture(assets, "Interface/lantern.png", 7);
@@ -157,6 +165,18 @@ public final class Hud implements Session.Messages {
             p.setWidth(s);
             p.setHeight(s);
             p.setPosition(4 * unit, top - 6.5f * unit - s / 2);
+        }
+        // the fireflies of the glow; they appear while it is used and leave when it is full
+        PlayerBody player = session.getPlayer();
+        glowTime = player.getGlow() < 1 || player.getMove() == Move.WINGS ? 1.5f : glowTime - tpf;
+        shownGlow += (player.getGlow() - shownGlow) * Math.min(1, 12 * tpf);
+        for (int i = 0; i < glow.length; i++) {
+            float lit = FastMath.clamp(shownGlow * glow.length - i, 0, 1);
+            float seen = FastMath.clamp(glowTime * 2, 0, 1);
+            glow[i].getMaterial().setColor("Color", new ColorRGBA(.35f + .65f * lit, .30f + .48f * lit, .25f, seen * (.35f + .65f * lit)));
+            float angle = (-.1f - i * .2f) * FastMath.HALF_PI;
+            glow[i].setPosition(10.5f * unit + FastMath.sin(angle + FastMath.PI) * 10 * unit - 3.5f * unit,
+                    top - 6.5f * unit - FastMath.cos(angle) * 10 * unit - 3.5f * unit);
         }
         float right = width - 4 * unit;
         mangoes.node.setLocalTranslation(right - 12 * unit, top - .7f * unit, 0);

@@ -160,6 +160,7 @@ public final class FramePass {
 
     private Material material;
     private Function<PassContext, LightList> lights;
+    private PassExecutor preparation;
     private FrameGraph.BoundTextures boundTextures;
     private final List<TextureBinding> textureBindings = new ArrayList<>(4);
     private final List<ParamBinding> paramBindings = new ArrayList<>(4);
@@ -297,6 +298,9 @@ public final class FramePass {
         disableDepth(material);
         return execute(context -> {
             applyBindings(context);
+            if (preparation != null) {
+                preparation.execute(context);
+            }
             if (lights == null) {
                 context.drawFullscreen(material);
             } else {
@@ -337,6 +341,18 @@ public final class FramePass {
     public FramePass param(String param, Object value) {
         requireMaterialParam(param);
         paramBindings.add(new ParamBinding(param, Objects.requireNonNull(value, param)));
+        return this;
+    }
+
+    /**
+     * Updates the material given to {@link #fullscreen(Material)} with values that are
+     * different in every frame.
+     *
+     * @param preparation called right before the material is drawn (not null)
+     * @return this pass
+     */
+    public FramePass prepare(PassExecutor preparation) {
+        this.preparation = Objects.requireNonNull(preparation, "preparation");
         return this;
     }
 
@@ -383,8 +399,7 @@ public final class FramePass {
 
     /**
      * Provides lights to the material given to {@link #fullscreen(Material)}, for a
-     * technique with a light mode. Can also be used to update the material right
-     * before it is drawn.
+     * technique with a light mode.
      *
      * @param lights called each time this pass runs. Rendering may remove lights from
      *     the list it returns. (not null)

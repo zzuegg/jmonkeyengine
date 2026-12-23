@@ -1,5 +1,6 @@
 package org.jmonkeyengine.games.shared.level;
 
+import com.jme3.asset.AssetKey;
 import com.jme3.asset.AssetManager;
 import com.jme3.light.PointLight;
 import com.jme3.material.MatParam;
@@ -22,6 +23,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.jmonkeyengine.games.shared.world.InstanceCulling;
 
 /**
  * Loads a level made by the art scripts through the asset manager.
@@ -52,7 +54,9 @@ public class LevelLoader {
 
     private final AssetManager assetManager;
     private final Map<String, Material> materials = new HashMap<>();
+    private final Map<String, Boolean> hasFarModel = new HashMap<>();
     private float areaSize = 40f;
+    private boolean farModels;
 
     /**
      * Creates a loader.
@@ -70,6 +74,16 @@ public class LevelLoader {
      */
     public void setAreaSize(float areaSize) {
         this.areaSize = areaSize;
+    }
+
+    /**
+     * Also loads the light version of every model that has one, which is the file whose name ends with {@code _Far}.
+     * The level then needs {@link InstanceCulling}, which {@code DaylightState} sets up, or both versions are drawn.
+     *
+     * @param farModels true to load the light versions
+     */
+    public void setFarModels(boolean farModels) {
+        this.farModels = farModels;
     }
 
     /**
@@ -116,7 +130,13 @@ public class LevelLoader {
             }
             String asset = node.getUserData(ASSET);
             if (asset != null) {
-                attach(node, loadModel(asset), scene, areas, colliders);
+                String far = asset.replace(".gltf", "_Far.gltf");
+                boolean both = farModels && !Boolean.TRUE.equals(node.getUserData(MOVES)) && hasFarModel.computeIfAbsent(far,
+                        k -> assetManager.locateAsset(new AssetKey<>(k)) != null);
+                attach(node, loadModel(asset), both ? InstanceCulling.NEAR : 0, scene, areas, colliders);
+                if (both) {
+                    attach(node, loadModel(far), InstanceCulling.FAR, scene, areas, colliders);
+                }
             }
         }
         for (Node area : areas.values()) {
@@ -133,12 +153,13 @@ public class LevelLoader {
         return new Level(scene, markers, colliders);
     }
 
-    private void attach(Node place, Node model, Node scene, Map<String, Node> areas, List<Geometry> colliders) {
+    private void attach(Node place, Node model, int detail, Node scene, Map<String, Node> areas,
+            List<Geometry> colliders) {
         if (Boolean.TRUE.equals(place.getUserData(MOVES))) {
             place.attachChild(model);
             return;
         }
-        boolean solid = !Boolean.FALSE.equals(place.getUserData(COLLIDE));
+        boolean solid = !Boolean.FALSE.equals(place.getUserData(COLLIDE)) && detail != InstanceCulling.FAR;
         boolean shadow = !Boolean.FALSE.equals(place.getUserData(SHADOW));
         Vector3f at = place.getWorldTranslation();
         String area = Math.round(at.x / areaSize) + "," + Math.round(at.z / areaSize) + (shadow ? "" : ",flat");
@@ -149,8 +170,13 @@ public class LevelLoader {
             return node;
         });
         model.depthFirstTraversal(spatial -> {
-            if (spatial instanceof Geometry && solid && collides(spatial)) {
-                colliders.add((Geometry) spatial);
+            if (spatial instanceof Geometry) {
+                if (solid && collides(spatial)) {
+                    colliders.add((Geometry) spatial);
+                }
+                if (detail != 0) {
+                    spatial.setUserData(InstanceCulling.DETAIL, detail);
+                }
             }
         });
         if (!solid) {
@@ -177,10 +203,9 @@ public class LevelLoader {
                 Material material = material(geometry.getMaterial().getName(), instanced);
                 if (material != null) {
                     geometry.setMaterial(material);
-                    boolean blended = material.getAdditionalRenderState().getBlendMode() != RenderState.BlendMode.Off
-                            || material.getMaterialDef().getName().equals("Cascade");
+                    boolean blended = material.getAdditionalRenderState().getBlendMode() != RenderState.BlendMode.Off;
                     geometry.setQueueBucket(blended ? RenderQueue.Bucket.Transparent : RenderQueue.Bucket.Opaque);
-                    if (blended) {
+                    if (blended || material.getMaterialDef().getName().equals("Cascade")) {
                         geometry.setShadowMode(ShadowMode.Off);
                     }
                 }
