@@ -202,6 +202,18 @@ public struct VertexTransform {
     }
 
     /**
+     * Tells whether the scale mirrors the object. That swaps the front and
+     * back of its triangles.
+     */
+    public bool isMirrored() {
+        float3 origin = toWorld(float3(0, 0, 0));
+        float3 axisX = toWorld(float3(1, 0, 0)) - origin;
+        float3 axisY = toWorld(float3(0, 1, 0)) - origin;
+        float3 axisZ = toWorld(float3(0, 0, 1)) - origin;
+        return dot(cross(axisX, axisY), axisZ) < 0;
+    }
+
+    /**
      * Returns the position relative to the camera.
      */
     public float3 toView(float3 position) {
