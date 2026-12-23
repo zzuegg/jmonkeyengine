@@ -98,9 +98,9 @@ public class Decal extends Node {
     private float age;
 
     /** Tells which one of two decals is newer. */
-    long sequence = CreationOrder.next();
+    CreationOrder.Place sequence = CreationOrder.next();
     /** Groups decals that can be drawn together. */
-    CreationOrder.MaterialOrder materialOrder;
+    CreationOrder.Place materialOrder;
 
     /**
      * Creates a decal.
@@ -477,9 +477,9 @@ public class Decal extends Node {
         color = color.clone();
         atlasRect = atlasRect.clone();
         CreationOrder.Copy copy = CreationOrder.copyOf(cloner);
-        sequence = copy.map(sequence);
+        sequence = copy.add(sequence.getNumber());
         material = cloner.clone(material);
-        materialOrder = CreationOrder.of(material, copy, materialOrder.order);
+        materialOrder = CreationOrder.of(material, copy, materialOrder.getNumber());
     }
 
     @Override
@@ -501,8 +501,8 @@ public class Decal extends Node {
         oc.write(fadeInTime, "fadeInTime", 0f);
         oc.write(fadeOutTime, "fadeOutTime", 0f);
         oc.write(age, "age", 0f);
-        oc.write(sequence, "sequence", Long.MIN_VALUE);
-        oc.write(materialOrder.order, "materialOrder", Long.MIN_VALUE);
+        oc.write(sequence.getNumber(), "sequence", Long.MIN_VALUE);
+        oc.write(materialOrder.getNumber(), "materialOrder", Long.MIN_VALUE);
     }
 
     @Override
@@ -517,7 +517,7 @@ public class Decal extends Node {
         }
         long savedSequence = ic.readLong("sequence", Long.MIN_VALUE);
         if (savedSequence != Long.MIN_VALUE) {
-            sequence = copy.map(savedSequence);
+            sequence = copy.add(savedSequence);
         }
         long savedOrder = ic.readLong("materialOrder", Long.MIN_VALUE);
         materialOrder = savedOrder != Long.MIN_VALUE
