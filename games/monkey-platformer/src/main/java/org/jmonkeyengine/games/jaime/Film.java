@@ -25,6 +25,7 @@ import javax.imageio.ImageIO;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageOutputStream;
+import org.jmonkeyengine.games.jaime.entity.Entity;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.player.Ability;
 import org.jmonkeyengine.games.jaime.player.Move;
@@ -90,6 +91,30 @@ public final class Film extends SimpleApplication {
                     in.jump = body.getVelocity().length() < 7;
                     yield wait >= f(w, 3) || body.isGrounded();
                 }
+                case "flyto" -> {                                    // flyto x y z
+                    Vector3f d = new Vector3f(f(w, 1), f(w, 2), f(w, 3)).subtractLocal(body.getPosition());
+                    float flat = FastMath.sqrt(d.x * d.x + d.z * d.z);
+                    float turn = FastMath.normalize(FastMath.atan2(d.x, d.z) - body.getFacing(), -FastMath.PI, FastMath.PI);
+                    in.moveX = FastMath.clamp(-turn * 2.5f, -1, 1);
+                    in.moveY = FastMath.clamp(-FastMath.atan2(d.y, flat) * 1.6f, -1, 1);
+                    in.jump = body.getVelocity().length() < 7;
+                    yield flat < 1 || body.isGrounded();
+                }
+                case "chase" -> {                                    // chase Kind: runs after the nearest one and hits it
+                    Entity prey = null;
+                    for (Entity e : state.getSession().getEntities()) {
+                        if (e.getClass().getSimpleName().equals(w[1]) && (prey == null || distance(e, body) < distance(prey, body))) {
+                            prey = e;
+                        }
+                    }
+                    if (prey == null) {
+                        yield true;
+                    }
+                    Vector3f there = prey.getNode().getLocalTranslation();
+                    go(in, body, there.x, there.z, 1);
+                    in.attack = distance(prey, body) < 1.6f && presses++ % 20 == 0;
+                    yield false;
+                }
                 case "drum" -> {
                     if (presses == 0) {
                         body.wear(Ability.CHEST_DRUM);
@@ -133,6 +158,10 @@ public final class Film extends SimpleApplication {
                 wait = 0;
                 presses = 0;
             }
+        }
+
+        private float distance(Entity e, PlayerBody body) {
+            return e.getNode().getLocalTranslation().distance(body.getPosition());
         }
 
         private float f(String[] w, int i) {
