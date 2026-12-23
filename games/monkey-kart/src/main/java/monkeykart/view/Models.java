@@ -27,10 +27,15 @@ final class Models {
             if (spatial instanceof Geometry) {
                 Geometry geometry = (Geometry) spatial;
                 String material = geometry.getMaterial().getName();
-                geometry.setMaterial(materials.computeIfAbsent(material, this::find));
+                geometry.setMaterial(material(material));
             }
         });
         return model;
+    }
+
+    /** @return a material of the game, which all models share */
+    Material material(String name) {
+        return materials.computeIfAbsent(name, this::find);
     }
 
     /** Gives a model its own copy of one material, so that it can be changed. */

@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import monkeykart.race.ItemType;
 import monkeykart.race.Kart;
+import monkeykart.race.Parcel;
 import monkeykart.race.Race;
 import monkeykart.race.RaceEvent;
 import monkeykart.track.Track;
@@ -44,6 +45,7 @@ final class RaceDisplay {
     private static final ColorRGBA CLOSED_ROAD = new ColorRGBA().setAsSrgb(0.45f, 0.38f, 0.34f, 0.8f);
     private static final ColorRGBA GOLD = new ColorRGBA().setAsSrgb(1f, 0.8f, 0.24f, 1f);
     private static final ColorRGBA CREAM = new ColorRGBA().setAsSrgb(1f, 0.96f, 0.86f, 1f);
+    private static final String TOUCH = "TOUCH SOMEONE!";
     private static final String[] ORDINALS = {"st", "nd", "rd", "th"};
 
     private final AssetManager assets;
@@ -69,6 +71,9 @@ final class RaceDisplay {
     private final BitmapText abilityName;
     /** The times of the laps so far, in a time trial. */
     private final BitmapText lapTimes;
+    /** The seconds that are left, while the player has the parcel. */
+    private final Node parcel = new Node("Parcel");
+    private final BitmapText fuse;
     private final Node map = new Node("Map");
     private final List<Picture> dots = new ArrayList<>();
     /** How much larger small texts are than usual. */
@@ -127,6 +132,10 @@ final class RaceDisplay {
         abilityName = text(font, 26f, GOLD);
         abilityName.setText(player.ability.label);
         buildMap();
+        parcel.attachChild(picture("Interface/Items/" + ItemType.TICKING_PARCEL.name() + ".png", 96f, 96f));
+        fuse = text(font, 58f, GOLD);
+        parcel.attachChild(fuse);
+        node.attachChild(parcel);
         lapTimes = text(font, 26f, GOLD);
         if (mode == RaceSetup.Mode.TIME_TRIAL) {
             slot.setCullHint(CullHint.Always);
@@ -271,6 +280,31 @@ final class RaceDisplay {
                     show("FINISH!");
                 }
                 break;
+            case PARCEL_SENT:
+                if (event.kart == player) {
+                    show("PARCEL FOR YOU!");
+                }
+                break;
+            case PARCEL_TAKEN:
+                if (event.kart == player) {
+                    show(TOUCH);
+                }
+                break;
+            case PARCEL_BURST:
+                nextMessages.remove(TOUCH);
+                break;
+            case PARCEL_GIVEN:
+                if (event.kart == player) {
+                    messageTime = 0f;
+                    nextMessages.remove(TOUCH);
+                    show("PASSED ON!");
+                }
+                break;
+            case GUMMED:
+                if (event.kart == player || event.kart.gummed == player) {
+                    show("STUCK TOGETHER!");
+                }
+                break;
             case ITEM_READY:
                 if (event.kart == player) {
                     iconPop = 1f;
@@ -342,6 +376,7 @@ final class RaceDisplay {
         updateItem(tpf);
         updateLantern(tpf);
         updateMap();
+        updateParcel();
 
         messageTime -= tpf;
         if (messageTime <= 0f && !nextMessages.isEmpty()) {
@@ -410,6 +445,19 @@ final class RaceDisplay {
                 PAGE_HEIGHT - 142f - LANTERN_HEIGHT * (grow - 1f) / 2f, 0f);
         abilityName.setCullHint(ready || active ? CullHint.Never : CullHint.Always);
         abilityName.setLocalTranslation(lanternLeft + 2f + LANTERN_WIDTH, PAGE_HEIGHT - 66f, 0f);
+    }
+
+    private void updateParcel() {
+        Parcel ticking = race.parcel();
+        boolean mine = ticking != null && ticking.isDelivered() && ticking.holder == player;
+        parcel.setCullHint(mine ? CullHint.Never : CullHint.Always);
+        if (mine) {
+            fuse.setText(Integer.toString((int) FastMath.ceil(ticking.fuse)));
+            fuse.setLocalTranslation(108f, 82f, 1f);
+            float grow = ticking.fuse < 6f ? 1.05f + 0.07f * FastMath.sin(clock * 14f) : 1f;
+            parcel.setLocalScale(grow);
+            parcel.setLocalTranslation(width / 2f - 80f * grow, PAGE_HEIGHT - 116f, 0f);
+        }
     }
 
     private void updateMap() {

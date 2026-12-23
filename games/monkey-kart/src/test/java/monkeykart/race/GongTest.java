@@ -119,6 +119,23 @@ class GongTest {
     }
 
     @Test
+    void echoLeavesTheGongAlone() {
+        Gong gong = gongOnMainRoad(0);
+        driveThrough(gong.distance(), gong.side());
+        for (int i = 0; i < 180; i++) {
+            race.step();
+        }
+        race.clearEvents();
+        race.useItem(kart, ItemType.ECHO_MASK);
+        Projectile echo = race.projectiles().get(0);
+        while (!race.projectiles().isEmpty()) {
+            race.step();
+        }
+        assertTrue(track.ahead(echo.place.distance, gong.distance()) > -1f, "the echo did not get there");
+        assertTrue(gongEvents().isEmpty());
+    }
+
+    @Test
     void whoeverIsOnAClosedBridgeMayFinishIt() {
         for (int number = 0; number < track.definition().switches.size(); number++) {
             TrackDefinition.Switch each = track.definition().switches.get(number);

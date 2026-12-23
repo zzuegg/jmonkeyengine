@@ -717,6 +717,37 @@ def clockwork(out):
     save(out, "Clang", fade(bell(196, 1.3, ((1, 1, 1), (2.4, .7, 1.3), (3.9, .5, 1.9), (6.1, .3, 3)), 4), .001, .2), .85)
 
 
+def items(out):
+    """The parcel, the gum and the echo."""
+    def at(parts, seconds):
+        x = np.zeros(int(seconds * RATE))
+        for start, part in parts:
+            i = int(start * RATE)
+            part = part[:len(x) - i]
+            x[i:i + len(part)] += part
+        return x
+
+    save(out, "ParcelTick", fade(bell(2300, .07, ((1, 1, 1), (1.62, .6, 1.4)), 70), .001, .01), .5)
+    t = times(.9)
+    ring = bell(1480, .35, ((1, 1, 1), (2.1, .5, 1.6)), 9) * (.5 + .5 * np.sin(2 * np.pi * 26 * times(.35)))
+    pop = noise(.9, 60, 5000, 91) * np.exp(-7 * t) * 1.5 + np.sin(2 * np.pi * sweep(150, 38, .9)) * np.exp(-5 * t) * 1.8
+    save(out, "ParcelBurst", fade(soft(at([(0, ring * .5), (.25, pop)], 1.2), 1.5)), .95)
+    paper = noise(.18, 1500, 9000, 92) * np.sin(np.pi * times(.18) / .18)
+    save(out, "ParcelGiven", fade(at([(0, paper * .8), (.08, bell(1175, .3, decay=12) * .6),
+                                      (.17, bell(1568, .3, decay=12) * .6)], .5)), .65)
+    t = times(.55)
+    pull = np.sin(2 * np.pi * np.cumsum(130 + 420 * (t / .55) ** 2 + 24 * np.sin(2 * np.pi * 31 * t)) / RATE)
+    save(out, "Gum", fade(soft(at([(0, noise(.1, 200, 1800, 93) * np.exp(-30 * times(.1)) * 1.5),
+                                   (.06, pull * np.sin(np.pi * t / .55) * .7)], .65), 1.3)), .7)
+    t = times(.3)
+    save(out, "GumTears", fade(np.sin(2 * np.pi * np.cumsum(640 * np.exp(-9 * t) + 90) / RATE) * np.exp(-9 * t)
+                               + noise(.3, 800, 5000, 94) * np.exp(-60 * t)), .6)
+    # A voice that comes back again and again, played backwards.
+    voice = choir(196, .55) * np.minimum(1, times(.55) * 14)[:int(.55 * RATE)]
+    echo = at([(.17 * i, voice * .75 ** i) for i in range(5)], 1.3)
+    save(out, "Echo", fade(soft(echo[::-1] * 1.3, 1.3), .05, .08), .7)
+
+
 if __name__ == "__main__":
     only = sys.argv[2:]
     if not only or "effects" in only:
@@ -737,5 +768,7 @@ if __name__ == "__main__":
         carnival(sys.argv[1])
     if "clockwork" in only:
         clockwork(sys.argv[1])
+    if "items" in only:
+        items(sys.argv[1])
     if "bridges" in only:
         bridges(sys.argv[1])
