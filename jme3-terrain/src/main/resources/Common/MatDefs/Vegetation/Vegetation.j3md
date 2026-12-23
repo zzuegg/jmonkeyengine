@@ -216,6 +216,7 @@ MaterialDef Vegetation {
             ProjectionMatrix
             CameraPosition
             Resolution
+            DepthToDistance
         }
 
         Defines {

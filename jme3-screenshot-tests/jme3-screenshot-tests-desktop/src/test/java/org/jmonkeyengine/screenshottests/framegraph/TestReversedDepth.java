@@ -37,6 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.jme3.app.SimpleApplication;
 import com.jme3.asset.AssetManager;
 import com.jme3.decal.Decal;
+import com.jme3.decal.DecalLayers;
 import com.jme3.decal.DecalTechnique;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
@@ -48,6 +49,7 @@ import com.jme3.math.FastMath;
 import com.jme3.math.Plane;
 import com.jme3.math.Vector3f;
 import com.jme3.post.FilterPostProcessor;
+import com.jme3.post.SceneProcessor;
 import com.jme3.post.filters.FogFilter;
 import com.jme3.post.technique.GroundTruthAmbientOcclusion;
 import com.jme3.post.technique.RayTracedReflections;
@@ -56,6 +58,7 @@ import com.jme3.post.technique.VolumetricLight;
 import com.jme3.post.technique.TemporalAntiAliasing;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.Caps;
+import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameKeys;
@@ -80,7 +83,9 @@ import com.jme3.terrain.vegetation.ImpostorBaker;
 import com.jme3.terrain.vegetation.Vegetation;
 import com.jme3.terrain.vegetation.VegetationGround;
 import com.jme3.terrain.vegetation.VegetationType;
+import com.jme3.texture.FrameBuffer;
 import com.jme3.texture.Image.Format;
+import com.jme3.texture.Texture2D;
 import com.jme3.util.SkyFactory;
 import java.util.ArrayList;
 import java.util.List;
@@ -532,6 +537,57 @@ class TestReversedDepth {
         assertTrue(worst < frames.get(0).rgba.length / 2000, "holes in shadows: " + worst);
     }
 
+    /** Renders an ordinary view port in the middle of a pass that draws the scene. */
+    private static final class ShowOtherView extends RenderTechnique {
+        private final ViewPort other;
+        private final Texture2D picture;
+        private Material copy;
+
+        ShowOtherView(ViewPort other, Texture2D picture) {
+            this.other = other;
+            this.picture = picture;
+        }
+
+        @Override
+        protected void initialize(AssetManager assetManager, com.jme3.renderer.RenderManager renderManager) {
+            copy = new Material(assetManager, "Common/MatDefs/Blit/Blit.j3md");
+            copy.setTexture("Texture", picture);
+        }
+
+        @Override
+        protected void build(FrameGraphBuilder builder) {
+            FrameTexture color = builder.get(FrameKeys.SCENE_COLOR);
+            builder.addPass("Other view").modify(color).modify(builder.get(FrameKeys.SCENE_DEPTH))
+                    .execute(context -> context.getRenderManager().renderViewPort(other, 0f));
+            FrameTexture out = builder.createTexture("Other view", TextureDesc.screen(Format.RGBA32F));
+            builder.addPass("Show other view").write(out).read(color).execute(context -> context.drawFullscreen(copy));
+            builder.publish(FrameKeys.SCENE_COLOR, out);
+        }
+    }
+
+    @Test
+    void otherViewPortInAPassLooksTheSame() throws Exception {
+        List<Frame> frames = HdrRenderer.render(WIDTH * 2, HEIGHT * 2, app -> {
+            scene(app);
+            addFog(app);
+            // The fog reads the depth of the inner view port, which is ordinary.
+            SceneProcessor fog = app.getViewPort().getProcessors().get(0);
+            app.getViewPort().removeProcessor(fog);
+            ViewPort other = new ViewPort("Other", app.getCamera().clone());
+            other.setClearFlags(true, true, true);
+            other.attachScene(app.getRootNode());
+            Texture2D picture = new Texture2D(WIDTH * 2, HEIGHT * 2, Format.RGBA32F);
+            FrameBuffer target = new FrameBuffer(WIDTH * 2, HEIGHT * 2, 1);
+            target.addColorTarget(FrameBuffer.FrameBufferTarget.newTarget(picture));
+            target.setDepthTarget(FrameBuffer.FrameBufferTarget.newTarget(Format.Depth));
+            other.setOutputFrameBuffer(target);
+            other.addProcessor(fog);
+            graph.setTechnique(RenderSlots.EFFECTS, new ShowOtherView(other, picture));
+        }, List.of(app -> { }, app -> graph.setReversedDepth(true)));
+        compare("other view port", frames.get(0), frames.get(1));
+        assertTrue(countDifferent(frames.get(0), new Frame(WIDTH * 2, HEIGHT * 2)) > 100000, "nothing visible");
+    }
+
     private static void addDecals(SimpleApplication app) {
         Material material = new Material(app.getAssetManager(), "Common/MatDefs/Decal/Decal.j3md");
         material.setColor("Color", new ColorRGBA(0.9f, 0.1f, 0.1f, 0.8f));
@@ -639,11 +695,28 @@ class TestReversedDepth {
                     graph.setReversedDepth(false);
                     graph.setTechnique(RenderSlots.EFFECTS, null);
                 },
-                app -> app.getRootNode().getChild("Trees").removeFromParent());
+                app -> {
+                    // Its box reaches through the trees, which do not receive it.
+                    Material material = new Material(app.getAssetManager(), "Common/MatDefs/Decal/Decal.j3md");
+                    material.setColor("Color", ColorRGBA.Blue);
+                    Decal decal = new Decal("Decal", material, 100f, 100f, 20f);
+                    decal.placeOn(Vector3f.ZERO, Vector3f.UNIT_Y, 0f);
+                    app.getRootNode().attachChild(decal);
+                    DecalLayers.receiveNone(app.getRootNode().getChild("Trees"));
+                    graph.setTechnique(RenderSlots.DECALS, new DecalTechnique());
+                },
+                app -> graph.setReversedDepth(true),
+                app -> {
+                    graph.setReversedDepth(false);
+                    graph.setTechnique(RenderSlots.DECALS, null);
+                    app.getRootNode().getChild("Trees").removeFromParent();
+                });
         List<Frame> frames = HdrRenderer.render(WIDTH * 2, HEIGHT * 2, this::forest, steps);
         frames.get(2).save("near-flat trees-without shadows", 1f);
         compare("flat trees", frames.get(0), frames.get(1));
-        assertTrue(countDifferent(frames.get(2), frames.get(3)) > 10000, "no trees");
+        compare("flat trees without decals", frames.get(3), frames.get(4));
+        assertTrue(countDifferent(frames.get(2), frames.get(3)) > 10000, "no decal");
+        assertTrue(countDifferent(frames.get(2), frames.get(5)) > 10000, "no trees");
         assertTrue(countDifferent(frames.get(0), frames.get(2)) > 5000, "no shadows");
     }
 

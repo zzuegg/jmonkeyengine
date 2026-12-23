@@ -1552,7 +1552,17 @@ public class RenderManager {
             pipeline.startRenderFrame(this);
         }
 
-        pipeline.pipelineRender(this, context, vp, tpf);
+        // A pass with reversed depth can render another view port, which must not inherit that.
+        boolean outerReversed = reversedDepth;
+        boolean outerReversedTexture = reversedDepthTexture;
+        setReversedDepth(false);
+        setReversedDepthTexture(false);
+        try {
+            pipeline.pipelineRender(this, context, vp, tpf);
+        } finally {
+            setReversedDepth(outerReversed);
+            setReversedDepthTexture(outerReversedTexture);
+        }
         context.endViewPortRender(this, vp);
     }
 
