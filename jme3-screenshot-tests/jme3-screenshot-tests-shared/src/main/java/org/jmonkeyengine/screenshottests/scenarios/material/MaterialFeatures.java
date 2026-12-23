@@ -53,6 +53,7 @@ import com.jme3.scene.shape.Sphere;
 import com.jme3.shader.VarType;
 import com.jme3.util.BufferUtils;
 import com.jme3.util.TangentBinormalGenerator;
+import java.nio.FloatBuffer;
 import java.util.function.Function;
 import org.jmonkeyengine.screenshottests.testframework.Scenario;
 import org.jmonkeyengine.screenshottests.testframework.ScreenshotTest;
@@ -137,6 +138,20 @@ abstract class MaterialFeatures extends BaseAppState {
         geometry.rotate(0.4f, 0.5f, 0);
         place(geometry);
         root.attachChild(geometry);
+        return material;
+    }
+
+    /**
+     * Adds a box with a tiny mesh that is scaled up, as large objects are.
+     */
+    protected Material addScaled() {
+        Material material = add();
+        FloatBuffer positions = getLast().getMesh().getFloatBuffer(VertexBuffer.Type.Position);
+        for (int i = 0; i < positions.limit(); i++) {
+            positions.put(i, positions.get(i) / 20000);
+        }
+        getLast().getMesh().updateBound();
+        getLast().setLocalScale(20000);
         return material;
     }
 

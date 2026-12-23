@@ -271,6 +271,7 @@ public class ScenarioLightingFeatures {
             setReflecting(addSkinned(), false);
             addMorphed(2, 2).setTexture("DiffuseMap", monkey);
             addMorphed(1, 3).setTexture("NormalMap", brickNormals);
+            addScaled().setTexture("NormalMap", brickNormals);
             // The poles of a sphere have no tangents, so this uses boxes.
             Mesh box = new Box(0.25f, 0.25f, 0.25f);
             TangentBinormalGenerator.generate(box);
