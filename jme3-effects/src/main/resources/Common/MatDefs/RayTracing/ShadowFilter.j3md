@@ -1,0 +1,20 @@
+MaterialDef Ray Traced Shadows Filter {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Visibility
+        Texture2D Length
+        Texture2D Surface
+        Int Step
+        Float PixelSize
+    }
+
+    Technique {
+        VertexShader   Slang : Common/ShaderLib/Fullscreen.slang
+        FragmentShader Slang : Common/MatDefs/RayTracing/ShadowFilter.slang
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+        }
+    }
+}

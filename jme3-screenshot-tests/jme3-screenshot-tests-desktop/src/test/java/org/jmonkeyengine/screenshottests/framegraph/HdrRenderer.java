@@ -173,7 +173,11 @@ final class HdrRenderer {
         app.setDisplayFps(false);
         try {
             app.start();
-            return result.get(100, TimeUnit.SECONDS);
+            List<Frame> captured = result.get(100, TimeUnit.SECONDS);
+            List<Frame> frames = new ArrayList<>(captured);
+            // The application may live on for a while, and its frames would fill the memory.
+            captured.clear();
+            return frames;
         } finally {
             // Waiting for the context could block forever if a frame has failed.
             app.stop(false);
