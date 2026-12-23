@@ -19,6 +19,9 @@ ICONS = {
     "CHILI": ("Chili", -90, .10),
     "LEAF_SHIELD": ("LeafShield", -90, .55),
     "THUNDER_DRUM": ("Drum", -90, .45),
+    "ECHO_MASK": ("EchoMask", -72, .10),
+    "STICKY_GUM": ("GumStick", -80, .15),
+    "TICKING_PARCEL": ("Parcel", -62, .45),
     "RHINO_CHARGE": ("Rhino", -62, .22),
 }
 

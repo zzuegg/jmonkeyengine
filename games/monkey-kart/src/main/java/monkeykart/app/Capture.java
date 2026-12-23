@@ -11,6 +11,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import monkeykart.MonkeyKart;
+import monkeykart.race.ItemType;
+import monkeykart.race.Kart;
 import monkeykart.view.Driver;
 
 /**
@@ -19,8 +21,9 @@ import monkeykart.view.Driver;
  *
  * <p>Options, as name=value: track, out (directory), size (1280x720), start (seconds into the
  * race), frames, every (saves each n-th frame), fps, view (chase, side, front, back, wide, above), seed,
- * mode (race or trial), records (directory), driver, ability=1 (uses it at the start), at (road:fraction, where the kart is put), and page (title,
- * driver, track, options, pause, results) for the menus.
+ * mode (race or trial), records (directory), driver, ability=1 (uses it at the start), item (its name, and after
+ * a colon the place of the kart that uses it), after (seconds from then to the first picture), at (road:fraction, where the kart is put), and page (title, driver,
+ * track, cup, options, pause, results, standings, podium) for the menus.
  */
 public final class Capture {
 
@@ -80,7 +83,16 @@ public final class Capture {
                         String[] place = options.get("at").split(":");
                         state.race().moveTo(state.player(), state.race().track().at(
                                 Integer.parseInt(place[0]), Float.parseFloat(place[1])), 0f);
+                        state.race().step();
                         state.skipTo(state.race().clock());
+                    }
+                    if (options.containsKey("item")) {
+                        // The item and who uses it: the player, or whoever has a place in the race.
+                        String[] item = options.get("item").split(":");
+                        Kart user = item.length > 1 ? state.race().standings().get(Integer.parseInt(item[1]) - 1)
+                                : state.player();
+                        state.race().useItem(user, ItemType.valueOf(item[0]));
+                        state.skipTo(state.race().clock() + Float.parseFloat(options.getOrDefault("after", "0")));
                     }
                     if (options.containsKey("ability")) {
                         state.race().useAbility(state.player());

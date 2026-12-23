@@ -13,6 +13,7 @@ import java.util.Map;
 import monkeykart.race.Ability;
 import monkeykart.race.ItemType;
 import monkeykart.race.Kart;
+import monkeykart.race.Parcel;
 import monkeykart.race.Race;
 import monkeykart.race.RaceEvent;
 import monkeykart.track.Surface;
@@ -33,6 +34,7 @@ final class RaceSounds {
     private final AudioNode music;
     private float effectVolume;
     private float rollTick;
+    private float parcelTick;
     private int mangoRow;
     private float lastMango = -10f;
 
@@ -158,6 +160,18 @@ final class RaceSounds {
                     play("Mango", 0.5f, FastMath.pow(2f, Math.min(mangoRow, 9) * 2f / 12f), null);
                 }
                 break;
+            case PARCEL_SENT:
+                play("Toucan", own ? 0.8f : 0.5f, event);
+                break;
+            case PARCEL_TAKEN:
+                play("ParcelGiven", own ? 0.9f : 0.5f, event);
+                break;
+            case PARCEL_BURST:
+                play("ParcelBurst", own ? 1f : 0.8f, event);
+                break;
+            case GUM_TORN:
+                play("GumTears", 0.6f, event);
+                break;
             case ABILITY_READY:
                 if (own) {
                     play("LanternFull", 0.75f, event);
@@ -271,6 +285,10 @@ final class RaceSounds {
                 return "Rhino";
             case LEAF_SHIELD:
                 return "Shield";
+            case ECHO_MASK:
+                return "Echo";
+            case STICKY_GUM:
+                return "Gum";
             default:
                 return "Throw";
         }
@@ -299,6 +317,15 @@ final class RaceSounds {
         fadeTo(gravel, rolling && player.surface == Surface.SHOULDER ? 0.5f : 0f, tpf);
         if (gears != null) {
             fadeTo(gears, player.turnRate != 0f ? 0.7f : 0f, tpf);
+        }
+        Parcel parcel = race.parcel();
+        if (parcel != null && parcel.isDelivered()) {
+            parcelTick -= tpf;
+            if (parcelTick <= 0f) {
+                parcelTick = 1f / parcel.tickRate();
+                boolean own = parcel.holder == player;
+                play("ParcelTick", own ? 0.8f : 0.6f, 1f, own ? null : parcel.holder.position);
+            }
         }
         if (player.item != null && player.itemRoll > 0f) {
             rollTick -= tpf;
