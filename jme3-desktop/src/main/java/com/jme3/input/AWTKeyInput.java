@@ -162,7 +162,7 @@ public class AWTKeyInput extends AWTInput implements KeyInput, KeyListener{
         KEY_CODE_TO_JME.put(KeyEvent.VK_INSERT, KEY_INSERT);
         KEY_CODE_TO_JME.put(KeyEvent.VK_DELETE, KEY_DELETE);
         KEY_CODE_TO_JME.put(KeyEvent.VK_ALT, KEY_LMENU);
-        KEY_CODE_TO_JME.put(KeyEvent.VK_META, KEY_RCONTROL);
+        KEY_CODE_TO_JME.put(KeyEvent.VK_META, KEY_LMETA);
     }
 
     private final Deque<KeyInputEvent> keyInputEvents;

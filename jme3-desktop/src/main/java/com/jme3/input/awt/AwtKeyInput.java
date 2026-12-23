@@ -381,6 +381,9 @@ public class AwtKeyInput implements KeyInput, KeyListener {
                 return KeyEvent.VK_ALT; //todo: location left
             case KEY_RMENU:
                 return KeyEvent.VK_ALT; //todo: location right
+            case KEY_LMETA:
+            case KEY_RMETA:
+                return KeyEvent.VK_META;
             case KEY_PRTSCR:
                 return KeyEvent.VK_PRINTSCREEN;
         }
@@ -611,7 +614,7 @@ public class AwtKeyInput implements KeyInput, KeyListener {
             case KeyEvent.VK_ALT:
                 return KEY_LMENU; //Left vs. Right need to improve
             case KeyEvent.VK_META:
-                return KEY_RCONTROL;
+                return KEY_LMETA;
             case KeyEvent.VK_PRINTSCREEN:
                 return KEY_PRTSCR;
 
