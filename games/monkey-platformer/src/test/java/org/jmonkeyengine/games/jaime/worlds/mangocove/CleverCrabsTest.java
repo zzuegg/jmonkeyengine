@@ -4,23 +4,17 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.jme3.asset.AssetManager;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
-import com.jme3.renderer.Camera;
-import com.jme3.system.JmeSystem;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import org.jmonkeyengine.games.jaime.Session;
-import org.jmonkeyengine.games.jaime.Sounds;
+import org.jmonkeyengine.games.jaime.TestIsland;
 import org.jmonkeyengine.games.jaime.entity.Entity;
 import org.jmonkeyengine.games.jaime.entity.Shell;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
-import org.jmonkeyengine.games.jaime.world.Level;
-import org.jmonkeyengine.games.jaime.worlds.WorldRules;
-import org.jmonkeyengine.games.shared.level.LevelLoader;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -32,19 +26,7 @@ class CleverCrabsTest {
 
     @BeforeEach
     void setUp() {
-        AssetManager assets = JmeSystem.newAssetManager(JmeSystem.getPlatformAssetConfigURL());
-        Level level = new Level(new LevelLoader(assets).load("Levels/MangoCove/MangoCove.gltf").getScene());
-        session = new Session(assets, level, WorldRules.of("MangoCove"), new Camera(640, 360), new Sounds(assets, true), new Session.Messages() {
-            @Override
-            public void lantern(String title) {
-                // nobody watches
-            }
-
-            @Override
-            public void hint(String text) {
-                // nobody watches
-            }
-        });
+        session = TestIsland.session(TestIsland.level());
         body = session.getPlayer();
         step(in -> { });
     }
