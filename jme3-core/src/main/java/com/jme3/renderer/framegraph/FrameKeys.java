@@ -62,7 +62,8 @@ public final class FrameKeys {
      */
     public static final FrameKey<FrameTexture> VELOCITY = FrameKey.texture("Velocity");
     /**
-     * Ambient occlusion in the red channel. 1 means not occluded.
+     * Ambient occlusion in the red channel, at the resolution of the scene. 1 means not
+     * occluded.
      */
     public static final FrameKey<FrameTexture> AMBIENT_OCCLUSION = FrameKey.texture("AmbientOcclusion");
     /**

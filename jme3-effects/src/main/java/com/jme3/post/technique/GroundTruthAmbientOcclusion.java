@@ -334,14 +334,16 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
         TextureDesc desc = TextureDesc.screen(Format.RGBA16F).withLinearFilter(false);
         TextureDesc bentDesc = desc.withFormat(Format.RG16F);
         FrameHistory history = temporal ? builder.createHistory(name, desc) : null;
-        FrameHistory bentHistory = temporal && bentNormals ? builder.createHistory(name + " bent normals", bentDesc) : null;
+        FrameHistory bentHistory = temporal && bentNormals
+                ? builder.createHistory(name + " bent normals", bentDesc) : null;
 
         FrameTexture velocity = temporal ? motionVectors.build(builder) : null;
 
         FrameTexture output = temporal ? history.current() : builder.createTexture(name, desc);
         FramePass resolve = builder.addPass(name + " resolve").write(output);
         if (bentNormals) {
-            FrameTexture bent = temporal ? bentHistory.current() : builder.createTexture(name + " bent normals", bentDesc);
+            FrameTexture bent = temporal ? bentHistory.current()
+                    : builder.createTexture(name + " bent normals", bentDesc);
             resolve.write(bent);
             builder.publish(FrameKeys.BENT_NORMALS, bent);
         }
@@ -400,7 +402,8 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
 
     private void updateNormal(Material material, PassContext context) {
         material.setParam("WorldToView", VarType.Matrix3, current.worldToView);
-        pixelsPerUnit.set(context.getWidth() / current.viewScaleOffset.x, context.getHeight() / current.viewScaleOffset.y);
+        pixelsPerUnit.set(context.getWidth() / current.viewScaleOffset.x,
+                context.getHeight() / current.viewScaleOffset.y);
         material.setVector2("PixelsPerUnit", pixelsPerUnit);
     }
 
