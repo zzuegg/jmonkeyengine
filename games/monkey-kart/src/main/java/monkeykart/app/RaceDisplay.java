@@ -66,6 +66,8 @@ final class RaceDisplay {
     private float countAge = 10f;
     private float placePop;
     private int shownPlace;
+    /** What the results panel lists, which is only rebuilt when this changes. */
+    private String shownResults;
     private float iconPop;
     private float finishAge = -1f;
     private float clock;
@@ -311,6 +313,14 @@ final class RaceDisplay {
     }
 
     private void updateResults() {
+        StringBuilder content = new StringBuilder().append(width);
+        for (Kart kart : race.standings()) {
+            content.append(' ').append(kart.index).append(':').append(kart.finishPlace);
+        }
+        if (content.toString().equals(shownResults)) {
+            return;
+        }
+        shownResults = content.toString();
         results.detachAllChildren();
         float w = 560f;
         float row = 46f;

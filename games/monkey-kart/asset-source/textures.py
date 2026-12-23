@@ -90,10 +90,12 @@ def grounds(out):
     tone = np.random.default_rng(2).uniform(.55, 1.15, 26000)[which]
     patches = spectrum(2, 10, 1.2)
     fine = spectrum(80, 500, .3)
-    colour = mix((.36, .355, .355), (.56, .545, .525), stone * tone * (.45 + .4 * patches))
-    colour *= (.80 + .4 * patches)[..., None]
+    colour = mix((.49, .485, .48), (.57, .56, .54), stone * tone * (.45 + .4 * patches))
+    colour *= (.86 + .28 * patches)[..., None]
     height = np.clip(stone * .55 * tone + fine * .25 + patches * .1, 0, 1)
-    ground(out, "Asphalt", colour, height, .92 - .22 * patches * stone, 2.0)
+    # Strong grain flickers at speed, so the road is nearly flat.
+    height = .55 + .3 * height
+    ground(out, "Asphalt", colour, height, .92 - .12 * patches * stone, 1.0)
 
     # Sand: ripples bent by noise, and grains.
     bend = spectrum(2, 7, 1.5)

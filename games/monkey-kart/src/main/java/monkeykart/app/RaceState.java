@@ -30,7 +30,13 @@ import monkeykart.view.TrackView;
 public final class RaceState extends BaseAppState {
 
     private final RaceSetup setup;
-    private final Node scene = new Node("Race scene");
+    private final Node scene = new Node("Race scene") {
+        @Override
+        public void updateLogicalState(float tpf) {
+            // Holds animations and particles while the race is paused.
+            super.updateLogicalState(paused ? 0f : tpf);
+        }
+    };
     private Race race;
     private RaceView view;
     private ChaseView chase;
@@ -193,8 +199,8 @@ public final class RaceState extends BaseAppState {
             return;
         }
         paused = pause;
-        if (input != null) {
-            input.release();
+        if (input != null && !pause) {
+            input.resume();
         }
         if (sounds != null) {
             if (pause) {

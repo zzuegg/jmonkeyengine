@@ -18,6 +18,12 @@ public final class Kart {
     private static final float GRAVITY = 26f;
     private static final float SPIN_TIME = 1.1f;
     private static final float RESCUE_TIME = 1.6f;
+    /** Karts drive over steps up to this height. Higher ones are walls. */
+    private static final float STEP_HEIGHT = 0.35f;
+    /** A jump that ends this little below the far side of a gap still counts. */
+    private static final float GAP_HELP = 1.5f;
+    /** The steepest slope that throws a kart into the air. */
+    private static final float MAX_SLOPE = 0.6f;
 
     public final int index;
     public final KartStats stats;
@@ -59,6 +65,8 @@ public final class Kart {
     public int rank;
     public boolean finished;
     public float finishTime;
+    /** The final place, or 0 while still racing. */
+    public int finishPlace;
     public float bestLap = Float.MAX_VALUE;
     float lapStart;
 
@@ -164,7 +172,9 @@ public final class Kart {
             rescueTime -= dt;
             if (!rescued && rescueTime < RESCUE_TIME * 0.6f) {
                 rescued = true;
-                placeAt(track, lastSafeDistance, 0f);
+                float target = track.rescuePoint(lastSafeDistance);
+                progress += track.ahead(place.distance, target);
+                placeAt(track, target, 0f);
                 safeTime = 2.5f;
                 race.emit(RaceEvent.Type.RESCUED, this, null, position, 1f);
             }
@@ -287,16 +297,20 @@ public final class Kart {
 
     private void move(Race race, Track track, float dt) {
         float before = place.distance;
+        float sideBefore = place.side;
         position.x += velocity.x * dt;
         position.z += velocity.z * dt;
         track.locate(position, before, place);
 
         collideWithBarrier(race, track);
+        collideWithStep(race, track, before, sideBefore);
 
         progress += track.ahead(before, place.distance);
         surface = track.surface(place.distance, place.side);
         if (surface == Surface.NONE) {
             grounded = false;
+        }
+        if (!grounded) {
             fall(dt);
             if (position.y < track.definition().rescueHeight
                     || position.y < track.roadHeight(place.distance, 0f) - 14f) {
@@ -306,7 +320,10 @@ public final class Kart {
                 boostTime = 0f;
                 chargeTime = 0f;
                 race.emit(RaceEvent.Type.FELL, this, null, position, 1f);
+                return;
             }
+        }
+        if (surface == Surface.NONE) {
             return;
         }
 
@@ -318,18 +335,12 @@ public final class Kart {
                 airTime = 0f;
                 fall(dt);
             } else {
-                velocity.y = FastMath.clamp((ground - position.y) / dt, -16f, 16f);
+                float pace = FastMath.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
+                velocity.y = FastMath.clamp((ground - position.y) / dt, -16f, pace * MAX_SLOPE);
                 position.y = ground;
             }
         } else {
-            fall(dt);
-            float under = ground - position.y;
-            if (under > 2.5f) {
-                // The far side of a gap was hit from below.
-                velocity.x *= -0.2f;
-                velocity.z *= -0.2f;
-                position.y = Math.min(position.y, ground - 2.5f);
-            } else if (under >= 0f) {
+            if (position.y <= ground) {
                 float impact = -velocity.y;
                 position.y = ground;
                 velocity.y = 0f;
@@ -361,6 +372,40 @@ public final class Kart {
         airTime += dt;
         velocity.y -= GRAVITY * dt;
         position.y += velocity.y * dt;
+    }
+
+    /** Stops the kart at the side of a ramp and at the far side of a gap. */
+    private void collideWithStep(Race race, Track track, float distance, float side) {
+        if (track.surface(place.distance, place.side) == Surface.NONE) {
+            return;
+        }
+        float allowed = track.isGap(distance) ? GAP_HELP : STEP_HEIGHT;
+        if (track.height(place.distance, place.side) - position.y <= allowed) {
+            return;
+        }
+        float impact;
+        if (!track.isGap(distance) && track.height(place.distance, side) - position.y <= allowed) {
+            // Only the sideways motion runs into the step, so the kart slides along it.
+            track.direction(place.distance, normal);
+            float outward = -velocity.x * normal.z + velocity.z * normal.x;
+            velocity.x += normal.z * outward * 1.2f;
+            velocity.z -= normal.x * outward * 1.2f;
+            impact = Math.abs(outward);
+            place.side = side;
+        } else {
+            impact = FastMath.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
+            velocity.x *= -0.2f;
+            velocity.z *= -0.2f;
+            place.distance = distance;
+            place.side = side;
+        }
+        track.point(place.distance, place.side, normal);
+        position.x = normal.x;
+        position.z = normal.z;
+        if (impact > 3f) {
+            endDrift();
+            race.emit(RaceEvent.Type.WALL_HIT, this, null, position, impact);
+        }
     }
 
     private void collideWithBarrier(Race race, Track track) {

@@ -27,8 +27,9 @@ final class PlayerInput implements ActionListener, AnalogListener, JoystickConne
     private static final String STICK_RIGHT = PREFIX + "StickRight";
     private static final String TRIGGER_GAS = PREFIX + "TriggerGas";
     private static final String TRIGGER_BRAKE = PREFIX + "TriggerBrake";
+    private static final String UNUSED = PREFIX + "Unused";
     private static final String[] ALL = {LEFT, RIGHT, GAS, BRAKE, DRIFT, ITEM, BACK, STICK_LEFT, STICK_RIGHT,
-        TRIGGER_GAS, TRIGGER_BRAKE};
+        TRIGGER_GAS, TRIGGER_BRAKE, UNUSED};
     private static final float DEAD_ZONE = 0.12f;
     /** Keys are on or off, so the wheel turns towards them at this rate per second. */
     private static final float KEY_TURN_RATE = 7f;
@@ -80,11 +81,11 @@ final class PlayerInput implements ActionListener, AnalogListener, JoystickConne
         }
         JoystickAxis gasTrigger = joystick.getAxis(JoystickAxis.AXIS_XBOX_RIGHT_TRIGGER);
         if (gasTrigger != null) {
-            gasTrigger.assignAxis(TRIGGER_GAS, PREFIX + "Unused");
+            gasTrigger.assignAxis(TRIGGER_GAS, UNUSED);
         }
         JoystickAxis brakeTrigger = joystick.getAxis(JoystickAxis.AXIS_XBOX_LEFT_TRIGGER);
         if (brakeTrigger != null) {
-            brakeTrigger.assignAxis(TRIGGER_BRAKE, PREFIX + "Unused");
+            brakeTrigger.assignAxis(TRIGGER_BRAKE, UNUSED);
         }
         button(joystick, JoystickButton.BUTTON_XBOX_A, GAS);
         button(joystick, JoystickButton.BUTTON_XBOX_B, BRAKE);
@@ -108,7 +109,7 @@ final class PlayerInput implements ActionListener, AnalogListener, JoystickConne
         release();
     }
 
-    /** Forgets everything that is held, for when the game pauses. */
+    /** Forgets everything that is held, for when a controller is gone. */
     void release() {
         left = false;
         right = false;
@@ -118,6 +119,14 @@ final class PlayerInput implements ActionListener, AnalogListener, JoystickConne
         back = false;
         itemPressed = false;
         keySteer = 0f;
+    }
+
+    /** Forgets what happened while the game was paused. Keys and buttons stay held. */
+    void resume() {
+        itemPressed = false;
+        stick = 0f;
+        triggerGas = 0f;
+        triggerBrake = 0f;
     }
 
     void dispose() {

@@ -3,6 +3,7 @@ package monkeykart;
 import com.jme3.app.SimpleApplication;
 import com.jme3.input.Joystick;
 import com.jme3.input.JoystickButton;
+import com.jme3.input.JoystickConnectionListener;
 import com.jme3.input.KeyInput;
 import com.jme3.input.controls.ActionListener;
 import com.jme3.input.controls.KeyTrigger;
@@ -13,7 +14,7 @@ import monkeykart.app.RaceState;
 import monkeykart.track.TrackLoader;
 
 /** Canopy Kart: monkeys race karts through the jungle. */
-public class MonkeyKart extends SimpleApplication implements ActionListener {
+public class MonkeyKart extends SimpleApplication implements ActionListener, JoystickConnectionListener {
 
     private final RaceSetup setup;
 
@@ -50,13 +51,24 @@ public class MonkeyKart extends SimpleApplication implements ActionListener {
         Joystick[] joysticks = inputManager.getJoysticks();
         if (joysticks != null) {
             for (Joystick joystick : joysticks) {
-                JoystickButton start = joystick.getButton(JoystickButton.BUTTON_XBOX_START);
-                if (start != null) {
-                    start.assignButton("Game.Pause");
-                    start.assignButton("Game.Again");
-                }
+                onConnected(joystick);
             }
         }
+        inputManager.addJoystickConnectionListener(this);
+    }
+
+    @Override
+    public void onConnected(Joystick joystick) {
+        JoystickButton start = joystick.getButton(JoystickButton.BUTTON_XBOX_START);
+        if (start != null) {
+            start.assignButton("Game.Pause");
+            start.assignButton("Game.Again");
+        }
+    }
+
+    @Override
+    public void onDisconnected(Joystick joystick) {
+        // The keyboard still works.
     }
 
     @Override
