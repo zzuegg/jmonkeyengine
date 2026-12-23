@@ -253,8 +253,10 @@ public interface Renderer {
      * Only color pixels are transferred, the format is RGBA with 8 bits
      * per component. The given byte buffer should have at least
      * fb.getWidth() * fb.getHeight() * 4 bytes remaining.
+     * With gamma correction, the pixels of the main framebuffer are returned in
+     * sRGB, as the screen shows them.
      *
-     * @param fb The framebuffer to read from
+     * @param fb The framebuffer to read from, or null for the main framebuffer
      * @param byteBuf The bytebuffer to transfer color data to
      */
     public void readFrameBuffer(FrameBuffer fb, ByteBuffer byteBuf);

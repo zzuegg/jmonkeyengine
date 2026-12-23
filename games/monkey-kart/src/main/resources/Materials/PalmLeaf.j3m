@@ -1,0 +1,11 @@
+Material PalmLeaf : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 0.13 0.31 0.045 1.0
+        Metallic : 0
+        Roughness : .5
+        UseVertexColor : true
+    }
+    AdditionalRenderState {
+        FaceCull Off
+    }
+}

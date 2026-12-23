@@ -107,6 +107,20 @@ public abstract class PoseNode implements Savable, JmeCloneable {
      */
     protected abstract float getProgress();
 
+    /**
+     * Tests whether this node and its inputs only use the graph, its clips and
+     * the model, so that several models can be updated at the same time. See
+     * {@link com.jme3.scene.control.ParallelControl}.
+     *
+     * <p>Subclasses of nodes that return true have to do so again themselves,
+     * after checking everything they add.
+     *
+     * @return true if they do, false (default) if they may use anything else
+     */
+    protected boolean canUpdateInParallel() {
+        return false;
+    }
+
     @Override
     public PoseNode jmeClone() {
         try {
