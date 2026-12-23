@@ -71,7 +71,7 @@ class ProbeLevelsTest {
     private int update(Vector3f camera) {
         root.updateGeometricState();
         scene.update(viewPort);
-        levels.update(camera);
+        levels.update(camera, Vector3f.UNIT_Z);
         levels.findRelevant(scene.items);
         levels.markOutdated(scene.changes);
         batch.clear(100f);
@@ -92,9 +92,9 @@ class ProbeLevelsTest {
         captureAll(new Vector3f(1.2f, 0f, 0f));
         assertEquals(0, levels.movedCount);
         // One step of the first level.
-        levels.update(new Vector3f(1.4f, 0f, 0f));
+        levels.update(new Vector3f(1.4f, 0f, 0f), Vector3f.UNIT_Z);
         assertEquals(8 * 16, levels.movedCount);
-        levels.update(new Vector3f(1.4f, 0f, 0f));
+        levels.update(new Vector3f(1.4f, 0f, 0f), Vector3f.UNIT_Z);
         assertEquals(0, levels.movedCount);
     }
 

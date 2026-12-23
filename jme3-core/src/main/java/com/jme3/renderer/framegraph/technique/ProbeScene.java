@@ -58,7 +58,7 @@ import java.util.Map;
 final class ProbeScene {
 
     /** How far an object can move before it is reported, as a part of its radius. */
-    private static final float SMALL_STEP = 0.25f;
+    private static final float SMALL_STEP = 0.1f;
 
     /** An opaque object. */
     static final class Item {

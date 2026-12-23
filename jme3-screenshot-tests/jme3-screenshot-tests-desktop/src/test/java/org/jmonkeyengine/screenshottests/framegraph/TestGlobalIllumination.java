@@ -396,6 +396,7 @@ class TestGlobalIllumination {
     /**
      * Slides a red wall through a white room with the default settings. The light it reflects
      * and takes away has to follow without jumps, and has to be complete soon after it stops.
+     * The wall is outside of the view, so that only its light changes the picture.
      */
     @Test
     void followsMovingObjects() throws Exception {
@@ -419,10 +420,11 @@ class TestGlobalIllumination {
         int[] index = new int[1];
         HdrRenderer.render(WIDTH, HEIGHT, app -> {
             app.setTimer(new SteadyTimer());
-            setUp(app, scene, new Vector3f(-3.6f, 1.9f, 3.6f), new Vector3f(1f, 1.4f, -1.5f));
+            setUp(app, scene, new Vector3f(0.3f, 1.9f, 3.7f), new Vector3f(-4f, 1.4f, 0f));
             wall.setLocalTranslation(3.5f, 0f, 1f);
             wall.attachChild(new PathTracedBoxes().add(-0.15, 0, -1.5, 0.15, 3, 1.5, RED).createNode(app.getAssetManager()));
-            app.getRootNode().attachChild(wall);
+            // Below the node with the sun, because deferred lighting needs the same lights for all.
+            ((Node) app.getRootNode().getChild("Boxes")).attachChild(wall);
             illumination = new ProbeGlobalIllumination();
             graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, illumination);
         }, steps, frame -> {
@@ -441,16 +443,19 @@ class TestGlobalIllumination {
         HdrRenderer.Frame rested = frames.get(frames.size() - 1);
         arrived.save("gi-object-arrived", 0.8f);
         rested.save("gi-object-rested", 0.8f);
-        double late = getDifference(arrived, rested);
+        // How much of all that the wall changes is still missing.
+        double whole = getDifference(frames.get(0), rested);
+        double late = getDifference(arrived, rested) / whole;
         int reaction = 0;
-        while (getDifference(frames.get(moving - 1 + reaction), rested) > 0.001) {
+        while (getDifference(frames.get(moving - 1 + reaction), rested) > whole * 0.1) {
             reaction++;
         }
         System.out.printf("object: usual change %.5f, largest %.5f%n", usual, worst);
-        System.out.printf("object: %.5f different from the finished light, below 0.001 after %d frames%n", late, reaction);
-        assertTrue(worst < usual * 3, "the picture jumps while an object moves: " + worst + " instead of " + usual);
-        assertTrue(late < 0.01, "the light is late: " + late);
-        assertTrue(reaction < 90, "the light follows slowly: " + reaction + " frames");
+        System.out.printf("object: %.0f %% of the change %.5f is late, 90 %% done after %d frames%n", late * 100, whole, reaction);
+        // A display shows steps of 0.004.
+        assertTrue(worst < 0.001, "the picture jumps while an object moves: " + worst);
+        assertTrue(late < 0.4, "the light is late: " + late);
+        assertTrue(reaction < 60, "the light follows slowly: " + reaction + " frames");
     }
 
     /** Returns the mean difference as seen on a display. */

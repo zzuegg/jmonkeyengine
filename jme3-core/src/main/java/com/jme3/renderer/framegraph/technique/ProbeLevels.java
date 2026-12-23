@@ -51,6 +51,12 @@ final class ProbeLevels {
     private static final double REACH = 4.0;
     /** The part of a frame for probes that see something move, while others are still new. */
     private static final double OUTDATED_SHARE = 0.5;
+    /** By how many probes a large change close to a probe brings it forward. */
+    private static final double URGENCY = 20.0;
+    /** Probes that the camera does not look at come later by this many probes. */
+    private static final double UNSEEN = 12.0;
+    /** The cosine of the angle from the middle of the view to its corners and a bit more. */
+    private static final double VIEW_CONE = 0.45;
     /** Refreshing a probe that is probably still right has to wait for all others. */
     private static final double REFRESH = 1e9;
     /** Probes without an object close to them only light the air. */
@@ -78,7 +84,8 @@ final class ProbeLevels {
     private final long[] origin;
     private final long[] places;
     private final boolean[] captured;
-    private final boolean[] outdated;
+    /** How large the changes look that a probe has not seen yet, 0 to 1. */
+    private final float[] urgency;
     private final boolean[] relevant;
     private final long[] captureTime;
     private boolean started;
@@ -86,6 +93,7 @@ final class ProbeLevels {
     private double cameraX;
     private double cameraY;
     private double cameraZ;
+    private final Vector3f viewDirection = new Vector3f();
     private final int[] selection;
     private final double[] scores;
     private int selected;
@@ -104,7 +112,7 @@ final class ProbeLevels {
         origin = new long[levels * 3];
         places = new long[tiles * 3];
         captured = new boolean[tiles];
-        outdated = new boolean[tiles];
+        urgency = new float[tiles];
         relevant = new boolean[tiles];
         captureTime = new long[tiles];
         moved = new int[tiles];
@@ -133,7 +141,8 @@ final class ProbeLevels {
     /**
      * Moves the levels along with the camera.
      */
-    void update(Vector3f camera) {
+    void update(Vector3f camera, Vector3f direction) {
+        viewDirection.set(direction);
         time++;
         cameraX = camera.x;
         cameraY = camera.y;
@@ -180,7 +189,7 @@ final class ProbeLevels {
                         moved[movedCount++] = tile;
                     }
                     captured[tile] = false;
-                    outdated[tile] = false;
+                    urgency[tile] = 0f;
                 }
             }
         }
@@ -203,14 +212,16 @@ final class ProbeLevels {
     void reset() {
         started = false;
         Arrays.fill(captured, false);
-        Arrays.fill(outdated, false);
+        Arrays.fill(urgency, 0f);
     }
 
     /**
      * Looks at all probes again, but uses their old contents until then.
      */
     void refresh() {
-        System.arraycopy(captured, 0, outdated, 0, outdated.length);
+        for (int i = 0; i < urgency.length; i++) {
+            urgency[i] = captured[i] ? 1f : 0f;
+        }
     }
 
     /**
@@ -260,11 +271,16 @@ final class ProbeLevels {
             ProbeScene.Change change = changes.get(i);
             double reach = change.radius * REACH;
             for (int tile = 0; tile < captured.length; tile++) {
-                if (captured[tile] && !outdated[tile]) {
+                if (captured[tile]) {
                     double x = getCoordinate(tile, 0) - change.center.x;
                     double y = getCoordinate(tile, 1) - change.center.y;
                     double z = getCoordinate(tile, 2) - change.center.z;
-                    outdated[tile] = !(x * x + y * y + z * z > reach * reach);
+                    double distance = Math.sqrt(x * x + y * y + z * z);
+                    if (!(distance > reach)) {
+                        // An object without bounds changes everything.
+                        double size = change.radius < distance ? change.radius / distance : 1;
+                        urgency[tile] = (float) Math.max(urgency[tile], size);
+                    }
                 }
             }
         }
@@ -292,7 +308,7 @@ final class ProbeLevels {
             return 0;
         }
         for (int tile = 0; tile < captured.length; tile++) {
-            if (outdated[tile] != onlyOutdated || batch.contains(tile)) {
+            if (isOutdated(tile) != onlyOutdated || batch.contains(tile)) {
                 continue;
             }
             double s = spacing[tile / tilesPerLevel];
@@ -300,10 +316,16 @@ final class ProbeLevels {
             double y = (getCoordinate(tile, 1) - cameraY) / s;
             double z = (getCoordinate(tile, 2) - cameraZ) / s;
             // In units of the spacing, so that the coarse levels, which cover much, come early.
-            double score = Math.sqrt(x * x + y * y + z * z);
+            double distance = Math.sqrt(x * x + y * y + z * z);
+            double score = distance;
+            // The ones next to the camera light what it sees too.
+            if (distance > 2 && x * viewDirection.x + y * viewDirection.y + z * viewDirection.z
+                    < distance * VIEW_CONE) {
+                score += UNSEEN;
+            }
             if (captured[tile]) {
                 double age = time - captureTime[tile];
-                score = outdated[tile] ? score - age * 0.2 : REFRESH - age;
+                score = isOutdated(tile) ? score - URGENCY * urgency[tile] - age * 0.2 : REFRESH - age;
             }
             if (!relevant[tile]) {
                 score += IRRELEVANT;
@@ -340,9 +362,13 @@ final class ProbeLevels {
         for (int i = 0; i < batch.size(); i++) {
             int tile = batch.tiles[i];
             captured[tile] = true;
-            outdated[tile] = false;
+            urgency[tile] = 0f;
             captureTime[tile] = time;
         }
+    }
+
+    private boolean isOutdated(int tile) {
+        return urgency[tile] > 0f;
     }
 
     boolean isCaptured(int tile) {
@@ -355,7 +381,7 @@ final class ProbeLevels {
     int countWaiting() {
         int count = 0;
         for (int i = 0; i < captured.length; i++) {
-            if (relevant[i] && (!captured[i] || outdated[i])) {
+            if (relevant[i] && (!captured[i] || isOutdated(i))) {
                 count++;
             }
         }

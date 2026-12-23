@@ -61,6 +61,7 @@ import com.jme3.renderer.framegraph.IlluminationGrid;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.framegraph.TextureDesc;
+import com.jme3.scene.Geometry;
 import com.jme3.scene.Spatial;
 import com.jme3.texture.Image.Format;
 import com.jme3.texture.Texture;
@@ -99,6 +100,9 @@ import java.util.WeakHashMap;
  * <li>The brightest directional light has shadows. Light of lamps bounces from all surfaces
  * in their range, also from those behind a wall.</li>
  * <li>Lights that are attached to only a part of the scene are ignored.</li>
+ * <li>Only what {@link DeferredLighting} lights receives the light. Objects that are drawn
+ * forward, for example those with other lights than the rest of the scene, look the same as
+ * without this technique.</li>
  * </ul>
  * Walls should be at least a fifth as thick as {@link #setSpacing(float)}, or light may come
  * through.
@@ -157,7 +161,7 @@ public class ProbeGlobalIllumination extends RenderTechnique {
     private float spacing = 1f;
     private float intensity = 1f;
     private float reactionTime = 0.1f;
-    private int probesPerFrame = 16;
+    private int probesPerFrame = 32;
     private int drawCallsPerFrame = 400;
     private int litProbesPerFrame = 2048;
 
@@ -290,7 +294,7 @@ public class ProbeGlobalIllumination extends RenderTechnique {
      * Limits around how many probes the scene is drawn in a frame. More react faster to
      * moving objects and a fast camera, for more work.
      *
-     * @param probes 1 to 320 (default=16)
+     * @param probes 1 to 320 (default=32)
      * @see #setDrawCallsPerFrame(int)
      */
     public void setProbesPerFrame(int probes) {
@@ -444,7 +448,7 @@ public class ProbeGlobalIllumination extends RenderTechnique {
         }
         view.frame++;
         view.scene.update(viewPort);
-        view.levels.update(viewPort.getCamera().getLocation());
+        view.levels.update(viewPort.getCamera().getLocation(), viewPort.getCamera().getDirection());
         view.levels.data[1].w = intensity;
         view.levels.findRelevant(view.scene.items);
         view.levels.markOutdated(view.scene.changes);
@@ -540,7 +544,8 @@ public class ProbeGlobalIllumination extends RenderTechnique {
             if (view.texture != null) {
                 // The textures are new, so what was captured in earlier frames is gone.
                 view.reset();
-                levels.update(context.getViewPort().getCamera().getLocation());
+                levels.update(context.getViewPort().getCamera().getLocation(),
+                        context.getViewPort().getCamera().getDirection());
             }
             view.texture = target;
         }
@@ -812,7 +817,7 @@ public class ProbeGlobalIllumination extends RenderTechnique {
         oc.write(spacing, "spacing", 1f);
         oc.write(intensity, "intensity", 1f);
         oc.write(reactionTime, "reactionTime", 0.1f);
-        oc.write(probesPerFrame, "probesPerFrame", 16);
+        oc.write(probesPerFrame, "probesPerFrame", 32);
         oc.write(drawCallsPerFrame, "drawCallsPerFrame", 400);
         oc.write(litProbesPerFrame, "litProbesPerFrame", 2048);
     }
@@ -828,7 +833,7 @@ public class ProbeGlobalIllumination extends RenderTechnique {
         spacing = ic.readFloat("spacing", 1f);
         intensity = ic.readFloat("intensity", 1f);
         reactionTime = ic.readFloat("reactionTime", 0.1f);
-        probesPerFrame = ic.readInt("probesPerFrame", 16);
+        probesPerFrame = ic.readInt("probesPerFrame", 32);
         drawCallsPerFrame = ic.readInt("drawCallsPerFrame", 400);
         litProbesPerFrame = ic.readInt("litProbesPerFrame", 2048);
     }
