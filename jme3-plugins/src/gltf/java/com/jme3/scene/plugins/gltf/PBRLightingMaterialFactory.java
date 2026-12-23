@@ -123,8 +123,8 @@ public class PBRLightingMaterialFactory implements GltfMaterialFactory {
 		if (gltfMaterialData.containsGltfParam(DOUBLE_SIDED_PARAM)) {
 			boolean doubleSided = (boolean) gltfMaterialData.getGltfParam(DOUBLE_SIDED_PARAM);
 			if (doubleSided) {
-				//Note that this is not completely right as normals on the back side will be in the wrong direction.
 				material.getAdditionalRenderState().setFaceCullMode(RenderState.FaceCullMode.Off);
+				setParam(material, "TwoSidedLighting", true);
 			}
 		}
 
