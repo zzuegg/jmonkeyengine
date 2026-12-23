@@ -1,0 +1,8 @@
+Material GoldLeaf : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 1.0 0.62 0.2 1.0
+        Metallic : 1.0
+        Roughness : 0.35
+        Emissive : 0.9 0.42 0.08 1.0
+    }
+}

@@ -11,10 +11,10 @@ public interface Water {
     /** True if a point is in the water. */
     boolean contains(Vector3f point);
 
-    /** The direction from its bed to its surface; up for a pond, down for water on a ceiling. A unit vector. */
-    Vector3f getOut();
+    /** The direction from its bed to its surface at a point; up for a pond, down for water on a ceiling. A unit vector. */
+    Vector3f getOut(Vector3f point);
 
-    /** How far a point is below the surface, measured against {@link #getOut()}. */
+    /** How far a point is below the surface, measured against {@link #getOut}. */
     float getDepth(Vector3f point);
 
     /** How deep the water is from its surface to its bed. */

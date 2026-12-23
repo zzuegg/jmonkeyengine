@@ -88,4 +88,32 @@ class TempleTestLevelTest {
         assertTrue(player.isGrounded(), "at " + player.getPosition());
         assertTrue(player.getPosition().z < 19.5f);
     }
+
+    @Test
+    void aJellyWithoutWaterIsATrampoline() {
+        player.place(new Vector3f(4.6f, 8, 29.6f), 0);
+        run.play("wait .2; go 5.5 30.2; hit; wait 4; hit; wait 4", 20);  // down to the jellies' bed and away from them again
+        Jelly jelly = find(Jelly.class);
+        assertTrue(jelly.isDry(), "the jelly went with the water");
+        player.place(jelly.getPosition().add(0, 2.5f, 0), 0);
+        float top = 0;
+        for (int i = 0; i < 20; i++) {
+            run.play("wait .05", 1);
+            top = Math.max(top, player.getVelocity().y);
+        }
+        assertTrue(top > 12, "thrown up with " + top + " m/s");
+        assertEquals(PlayerBody.MAX_HEALTH, player.getHealth());
+    }
+
+    @Test
+    void aJellyInWaterHurts() {
+        run.play("wait .1", 1);
+        player.place(find(Jelly.class).getPosition().add(.5f, -.5f, 0), 0);
+        run.play("wait .5", 2);
+        assertTrue(player.getHealth() < PlayerBody.MAX_HEALTH);
+    }
+
+    private <T> T find(Class<T> kind) {
+        return run.getSession().getEntities().stream().filter(kind::isInstance).map(kind::cast).findFirst().orElseThrow();
+    }
 }

@@ -259,7 +259,7 @@ public final class PlayerView {
         Water water = body.getWater();
         floating += ((water == null ? 0 : 1) - floating) * (1 - (float) Math.exp(-(water == null ? 12 : 9) * tpf));
         if (water != null) {
-            Quaternion wanted = new Quaternion().lookAt(body.getHeading(), water.getOut());
+            Quaternion wanted = new Quaternion().lookAt(body.getHeading(), body.getWaterOut());
             wanted = node.getLocalRotation().inverse().multLocal(wanted);
             lying.slerp(wanted, 1 - (float) Math.exp(-9 * tpf));
         }
