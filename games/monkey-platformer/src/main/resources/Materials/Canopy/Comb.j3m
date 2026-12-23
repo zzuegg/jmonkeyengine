@@ -1,7 +1,7 @@
 Material Comb : MatDefs/Nature/Solid.j3md {
     MaterialParameters {
-        ColorMap : Repeat Textures/Canopy/Comb_Color.png
-        SurfaceMap : Repeat Textures/Canopy/Comb_Surface.png
+        ColorMap : Repeat Textures/Canopy/Comb_Color.ktx2
+        SurfaceMap : Repeat Textures/Canopy/Comb_Surface.ktx2
         Triplanar : true
         Tiling : 1.1
         Emissive : 0.10 0.045 0.006 1.0

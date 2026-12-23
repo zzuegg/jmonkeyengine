@@ -48,7 +48,6 @@ def ring():
 
 
 def shadow():
-    save("blob", np.zeros(3), np.clip(1 - r, 0, 1) ** 1.2 * .75)
 
 
 for f in (puff, spark, flame, ring, shadow):

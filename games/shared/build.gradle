@@ -18,7 +18,20 @@ repositories {
     mavenCentral()
 }
 
+// Programs for whoever changes the art. They are not part of the games.
+sourceSets {
+    tools
+}
+
 dependencies {
+    toolsImplementation "org.jmonkeyengine:jme3-meshopt:$jmeVersion"
+    toolsImplementation "org.jmonkeyengine:jme3-ktx:$jmeVersion"
+    toolsImplementation "org.jmonkeyengine:jme3-core:$jmeVersion"
+    toolsImplementation "org.jmonkeyengine:jme3-desktop:$jmeVersion"
+    toolsImplementation 'org.lwjgl:lwjgl:3.4.3'
+    toolsImplementation 'org.lwjgl:lwjgl-meshoptimizer:3.4.3'
+    toolsImplementation 'com.google.code.gson:gson:2.15.0'
+
     api "org.jmonkeyengine:jme3-core:$jmeVersion"
     api "org.jmonkeyengine:jme3-effects:$jmeVersion"
     api "org.jmonkeyengine:jme3-plugins:$jmeVersion"
@@ -28,6 +41,8 @@ dependencies {
 
     testImplementation platform('org.junit:junit-bom:6.1.3')
     testImplementation 'org.junit.jupiter:junit-jupiter'
+    testImplementation sourceSets.tools.output
+    testRuntimeOnly 'org.lwjgl:lwjgl-meshoptimizer:3.4.3'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     testRuntimeOnly "org.jmonkeyengine:jme3-desktop:$jmeVersion"
 }
@@ -58,4 +73,23 @@ tasks.register('reviewClasspath') {
     inputs.files(cp)
     outputs.file(out)
     doLast { out.get().asFile.text = cp.asPath }
+}
+
+// Makes models smaller, without a visible difference. Run it after the art scripts, files that are compressed already stay.
+// Example: ../gradlew :shared:compressModels -Pmodels="shared/src/main/resources monkey-platformer/src/main/resources"
+tasks.register('compressModels', JavaExec) {
+    classpath = sourceSets.tools.runtimeClasspath
+    mainClass = 'org.jmonkeyengine.games.shared.tools.CompressModels'
+    jvmArgs = ['--enable-native-access=ALL-UNNAMED']
+    workingDir = rootDir
+    args = (project.findProperty('models') ?: 'shared/src/main/resources monkey-platformer/src/main/resources').tokenize()
+}
+
+// Turns large textures into KTX2 files. Run it after the art scripts, and write .ktx2 into new materials.
+tasks.register('compressTextures', JavaExec) {
+    classpath = sourceSets.tools.runtimeClasspath
+    mainClass = 'org.jmonkeyengine.games.shared.tools.CompressTextures'
+    jvmArgs = ['--enable-native-access=ALL-UNNAMED']
+    workingDir = rootDir
+    args = (project.findProperty('textures') ?: 'shared/src/main/resources monkey-platformer/src/main/resources').tokenize()
 }

@@ -1,8 +1,8 @@
 Material Plaster : MatDefs/Nature/Solid.j3md {
     MaterialParameters {
         BaseColor : 1.9 1.8 1.65 1.0
-        ColorMap : Repeat Textures/Nature/RuinStone_Color.png
-        SurfaceMap : Repeat Textures/Nature/RuinStone_Surface.png
+        ColorMap : Repeat Textures/Nature/RuinStone_Color.ktx2
+        SurfaceMap : Repeat Textures/Nature/RuinStone_Surface.ktx2
         Triplanar : true
         Tiling : 0.3
     }
