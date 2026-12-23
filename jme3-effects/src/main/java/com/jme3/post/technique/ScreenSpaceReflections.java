@@ -131,11 +131,11 @@ public class ScreenSpaceReflections extends RenderTechnique {
     /**
      * Sets how far away an object can be from the surface that reflects it.
      *
-     * @param maxDistance in world units (more than 0, default 1000)
+     * @param maxDistance in world units (more than 0, up to 1e9, default 1000)
      */
     public void setMaxDistance(float maxDistance) {
-        if (!(maxDistance > 0f)) {
-            throw new IllegalArgumentException("maxDistance must be positive: " + maxDistance);
+        if (!(maxDistance > 0f && maxDistance <= 1e9f)) {
+            throw new IllegalArgumentException("maxDistance must be more than 0 and up to 1e9: " + maxDistance);
         }
         this.maxDistance = maxDistance;
     }

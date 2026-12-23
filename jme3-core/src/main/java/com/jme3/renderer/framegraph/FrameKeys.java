@@ -148,6 +148,10 @@ public final class FrameKeys {
      * The shadow maps of the sun, for what {@link #SHADOW_MASK} does not cover.
      */
     public static final FrameKey<SunShadows> SUN_SHADOWS = FrameKey.of("SunShadows", SunShadows.class);
+    /**
+     * Fog and the light in it, for what is drawn after the opaque scene.
+     */
+    public static final FrameKey<FogGrid> FOG_GRID = FrameKey.of("FogGrid", FogGrid.class);
 
     private FrameKeys() {
     }

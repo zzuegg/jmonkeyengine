@@ -50,10 +50,12 @@ import com.jme3.renderer.framegraph.technique.GBufferGeometry;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
+import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Quad;
 import com.jme3.scene.shape.Sphere;
 import com.jme3.texture.Texture;
+import com.jme3.util.TangentBinormalGenerator;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -224,7 +226,63 @@ class TestScreenSpaceReflections {
         }
         System.out.println("measure " + name + " found " + (double) found / count + ", wrong " + (double) wrong / found);
         assertTrue(found > 0.8 * count, "Found too little: " + found + " of " + count);
-        assertTrue(wrong < 0.1 * found, "The mirror shows something else: " + wrong + " of " + found);
+        assertTrue(wrong < 0.03 * found, "The mirror shows something else: " + wrong + " of " + found);
+    }
+
+    /**
+     * A bumpy floor alone in the dark, seen at a flat angle. It has nothing to reflect, not even
+     * itself, and an object with normals without a length must not spread through the picture.
+     */
+    @Test
+    void bumpyFloorReflectsNothing() throws Exception {
+        List<Frame> pictures = new ArrayList<>();
+        for (boolean reflections : new boolean[]{false, true}) {
+            List<Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+                app.getCamera().setLocation(new Vector3f(0f, 0.6f, 7f));
+                app.getCamera().lookAt(new Vector3f(0f, 0f, 0f), Vector3f.UNIT_Y);
+                Node root = app.getRootNode();
+                root.addLight(new DirectionalLight(new Vector3f(-0.4f, -1f, -0.2f).normalizeLocal(),
+                        ColorRGBA.White.mult(3f)));
+                Quad quad = new Quad(40f, 40f);
+                quad.scaleTextureCoordinates(new Vector2f(10f, 10f));
+                TangentBinormalGenerator.generate(quad);
+                Geometry floor = add(app, root, quad, ColorRGBA.White, 0.3f, 0.1f);
+                Texture bumps = app.getAssetManager().loadTexture("Textures/Terrain/BrickWall/BrickWall_normal.jpg");
+                bumps.setWrap(Texture.WrapMode.Repeat);
+                floor.getMaterial().setTexture("NormalMap", bumps);
+                floor.rotate(-FastMath.HALF_PI, 0f, 0f);
+                floor.setLocalTranslation(-20f, 0f, 20f);
+                Mesh broken = new Quad(0.3f, 0.3f);
+                broken.setBuffer(VertexBuffer.Type.Normal, 3, new float[12]);
+                add(app, root, broken, ColorRGBA.Black, 0f, 0.2f).setLocalTranslation(2f, 0.8f, 1f);
+                setPipeline(app, reflections ? new ScreenSpaceReflections() : null);
+            }, wait(20));
+            pictures.add(frames.get(19));
+        }
+        Frame difference = new Frame(WIDTH, HEIGHT);
+        for (int i = 0; i < difference.rgba.length; i++) {
+            difference.rgba[i] = pictures.get(1).rgba[i] - pictures.get(0).rgba[i];
+        }
+        pictures.get(1).save("ss-reflections-bumpy", 1f);
+        difference.save("ss-reflections-bumpy-difference", 1f);
+        int broken = 0;
+        int changed = 0;
+        int lit = 0;
+        for (int i = 0; i < pictures.get(0).rgba.length; i++) {
+            float before = pictures.get(0).rgba[i];
+            float after = pictures.get(1).rgba[i];
+            if (Float.isNaN(after) || Float.isInfinite(after)) {
+                broken++;
+            } else if (i % 4 != 3) {
+                changed += Math.abs(after - before) > 0.02f ? 1 : 0;
+                lit += before > 0.1f ? 1 : 0;
+            }
+        }
+        System.out.println("measure bumpy broken " + broken + ", changed " + changed + " of " + lit);
+        assertTrue(lit > 10000, "No floor");
+        // The quad itself is lit with its broken normals, and nothing around it.
+        assertTrue(broken < 4 * 1000, broken + " broken values");
+        assertTrue(changed < 0.01 * lit, "The floor reflects itself: " + changed + " of " + lit);
     }
 
     /** Adds a wall and some objects above the mirror (side = 1) or below it (-1). */

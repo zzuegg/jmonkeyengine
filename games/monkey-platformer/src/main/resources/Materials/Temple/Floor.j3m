@@ -1,0 +1,11 @@
+Material Floor : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        ColorMap : Repeat Textures/Temple/Floor_Color.png
+        SurfaceMap : Repeat Textures/Temple/Floor_Surface.png
+        Triplanar : true
+        Tiling : .16
+        TopColor : Repeat Textures/Nature/Grass_Color.png
+        TopSurface : Repeat Textures/Nature/Grass_Surface.png
+        TopTiling : 0.35
+    }
+}

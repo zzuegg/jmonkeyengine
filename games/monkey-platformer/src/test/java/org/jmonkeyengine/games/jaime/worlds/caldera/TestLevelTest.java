@@ -18,7 +18,7 @@ class TestLevelTest {
             jump 0 29; hop 0 32; wait .3; go 0 32.7; beat 2.95; jump 0 41; jump 0 45
             """;
     private static final String IMPS_AND_COLUMNS = """
-            go 0 43.8; drum; go -1 47; hit; chase Imp; chase Imp; chase Imp; go -4.5 51; drum; go -4.5 51.7; beat 1.2;
+            go 0 43.8; drum; wait .2; go -1 47; hit; chase Imp; chase Imp; chase Imp; go -4.5 51; drum; go -4.5 51.7; beat 1.2;
             beat 2.12; jump -4.5 57; go -7 58.5; wait 3.4
             """;
     private static final String HIGH_LEDGE = """

@@ -18,7 +18,7 @@ struct VertexInput {
     float3 inNormal;
     float4 inTangent;
     float2 inTexCoord;
-#ifdef SEPARATE_TEXCOORD
+#if defined(SEPARATE_TEXCOORD) || defined(TEXTURE_TRANSFORMS)
     float2 inTexCoord2;
 #endif
 #if defined(VERTEX_COLOR) || defined(USE_VERTEX_COLORS_AS_SUN_INTENSITY)
@@ -31,7 +31,7 @@ struct Varyings {
     float3 normal;
     float4 tangent;
     float2 texCoord;
-#ifdef SEPARATE_TEXCOORD
+#if defined(SEPARATE_TEXCOORD) || defined(TEXTURE_TRANSFORMS)
     float2 texCoord2;
 #endif
     float4 color;
@@ -65,7 +65,7 @@ VertexOutput vertexMain(VertexInput input, VertexTransform transform) {
     output.varyings.normal = transform.normalToWorld(normal);
     output.varyings.tangent = float4(transform.normalToWorld(tangent), input.inTangent.w);
     output.varyings.texCoord = input.inTexCoord;
-#ifdef SEPARATE_TEXCOORD
+#if defined(SEPARATE_TEXCOORD) || defined(TEXTURE_TRANSFORMS)
     output.varyings.texCoord2 = input.inTexCoord2;
 #endif
     output.varyings.color = m_BaseColor;
@@ -114,7 +114,7 @@ float4 fragmentMain(Varyings input
     point.normal = input.normal;
     point.tangent = input.tangent;
     point.texCoord = TextureCoord(input.texCoord);
-#ifdef SEPARATE_TEXCOORD
+#if defined(SEPARATE_TEXCOORD) || defined(TEXTURE_TRANSFORMS)
     point.texCoord2 = TextureCoord(input.texCoord2);
 #endif
     point.color = input.color;

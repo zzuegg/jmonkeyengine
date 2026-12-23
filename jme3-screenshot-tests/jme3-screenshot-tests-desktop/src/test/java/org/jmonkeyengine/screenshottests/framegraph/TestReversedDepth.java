@@ -51,6 +51,7 @@ import com.jme3.post.filters.FogFilter;
 import com.jme3.post.technique.GroundTruthAmbientOcclusion;
 import com.jme3.post.technique.RayTracedReflections;
 import com.jme3.post.technique.ScreenSpaceReflections;
+import com.jme3.post.technique.VolumetricLight;
 import com.jme3.post.technique.TemporalAntiAliasing;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.Caps;
@@ -511,17 +512,34 @@ class TestReversedDepth {
         }
     }
 
-    /** The history is made of random rays, which are the same in both pictures. */
+    /** Effects that average random rays or places over the last frames. */
+    enum Averaged {
+        RAY_TRACED_REFLECTIONS, SCREEN_SPACE_REFLECTIONS, VOLUMETRIC_LIGHT;
+
+        void addTo(FrameGraph target) {
+            if (this == VOLUMETRIC_LIGHT) {
+                VolumetricLight fog = new VolumetricLight();
+                fog.setDensity(0.05f);
+                target.setTechnique(RenderSlots.VOLUMETRICS, fog);
+            } else {
+                target.setTechnique(RenderSlots.REFLECTIONS, this == RAY_TRACED_REFLECTIONS
+                        ? new RayTracedReflections() : new ScreenSpaceReflections());
+            }
+        }
+    }
+
+    /** The random numbers are the same in both pictures. */
     @ParameterizedTest
-    @CsvSource({"true, false", "false, false", "false, true"})
-    void reflectionsLookTheSame(boolean rayTraced, boolean parallel) throws Exception {
-        Assumptions.assumeTrue(!rayTraced
+    @CsvSource({"RAY_TRACED_REFLECTIONS, false", "SCREEN_SPACE_REFLECTIONS, false", "SCREEN_SPACE_REFLECTIONS, true",
+        "VOLUMETRIC_LIGHT, false", "VOLUMETRIC_LIGHT, true"})
+    void averagedEffectsLookTheSame(Averaged effect, boolean parallel) throws Exception {
+        Assumptions.assumeTrue(effect != Averaged.RAY_TRACED_REFLECTIONS
                 || AppSettings.LWJGL_VULKAN.equals(System.getProperty("jme.screenshot.renderer")));
         List<Frame> results = new ArrayList<>();
-        // The last one has no reflections.
+        // The last one is without the effect.
         for (int mode = 0; mode < 3; mode++) {
             boolean reversed = mode == 1;
-            boolean reflections = mode < 2;
+            boolean hasEffect = mode < 2;
             List<Consumer<SimpleApplication>> steps = new ArrayList<>();
             for (int i = 0; i < 12; i++) {
                 float x = 0.5f + 0.05f * i;
@@ -539,16 +557,14 @@ class TestReversedDepth {
                 }
                 graph.setReversedDepth(reversed);
                 graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
-                if (reflections) {
-                    graph.setTechnique(RenderSlots.REFLECTIONS,
-                            rayTraced ? new RayTracedReflections() : new ScreenSpaceReflections());
+                if (hasEffect) {
+                    effect.addTo(graph);
                 }
             }, steps);
             results.add(frames.get(frames.size() - 1));
         }
-        assertTrue(countDifferent(results.get(0), results.get(2)) > 2000, "no reflections");
-        compare((rayTraced ? "ray traced" : "screen space") + " reflections" + (parallel ? " parallel" : ""),
-                results.get(0), results.get(1));
+        assertTrue(countDifferent(results.get(0), results.get(2)) > 2000, effect + " is not visible");
+        compare(effect + (parallel ? " parallel" : ""), results.get(0), results.get(1));
     }
 
     /** Flat pictures of trees write their own depth, also into shadow maps. */
