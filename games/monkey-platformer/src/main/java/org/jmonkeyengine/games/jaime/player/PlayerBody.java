@@ -35,6 +35,7 @@ public final class PlayerBody {
     private static final float STEP = .22f;                     // free space below the lower sphere on the ground
     private static final float FLOOR = FastMath.cos(50 * FastMath.DEG_TO_RAD);
     private static final float SWIM_DEPTH = .72f;
+    private static final float GENTLE_GLOW = .4f;
     private static final float DRUM_COST = .25f;
     private static final float HOOK_COST = .06f;
     private static final float ROPE = 3.6f;
@@ -83,6 +84,7 @@ public final class PlayerBody {
     private float vineDown;
     private float vineCooldown;
     private int health = MAX_HEALTH;
+    private boolean gentle;
     private float safeTime;
 
     private final Set<Ability> abilities = EnumSet.noneOf(Ability.class);
@@ -124,6 +126,14 @@ public final class PlayerBody {
 
     /** Advances the simulation. The stick is relative to a camera that looks along the given yaw. */
     public void step(InputFrame in, float cameraYaw, float dt) {
+        float glowBefore = glow;
+        move(in, cameraYaw, dt);
+        if (gentle && glow < glowBefore) {
+            glow = glowBefore - (glowBefore - glow) * GENTLE_GLOW;
+        }
+    }
+
+    private void move(InputFrame in, float cameraYaw, float dt) {
         moveTime += dt;
         landedTime += dt;
         wallTime += dt;
@@ -1253,7 +1263,9 @@ public final class PlayerBody {
         if (safeTime > 0 || move == Move.SLEEP || move == Move.CELEBRATE) {
             return false;
         }
-        health--;
+        if (!gentle) {
+            health--;
+        }
         safeTime = 1.8f;
         rushing = false;
         onWall = false;
@@ -1274,6 +1286,11 @@ public final class PlayerBody {
             listener.onPlayer(Event.HURT, 1);
         }
         return true;
+    }
+
+    /** Hits cost no health then, and abilities need less glow. */
+    public void setGentle(boolean gentle) {
+        this.gentle = gentle;
     }
 
     public void heal(int parts) {

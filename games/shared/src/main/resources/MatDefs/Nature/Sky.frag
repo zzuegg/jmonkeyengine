@@ -7,6 +7,8 @@ uniform float m_Brightness;
 uniform vec4 m_Zenith;
 uniform vec4 m_Horizon;
 uniform vec4 m_Sea;
+uniform vec4 m_CloudLight;
+uniform vec4 m_CloudShade;
 uniform sampler2D m_CloudNoise;
 uniform float m_Coverage;
 uniform float m_CloudSpeed;
@@ -48,8 +50,8 @@ void main(){
         }
         float light = exp(-shade * 2.4);
         float body = smoothstep(0.0, 0.45, density);
-        vec3 bright = vec3(1.02, 1.0, 0.97) * 1.05;
-        vec3 dark = mix(m_Horizon.rgb, vec3(0.42, 0.51, 0.66), 0.65);
+        vec3 bright = m_CloudLight.rgb;
+        vec3 dark = mix(m_Horizon.rgb, m_CloudShade.rgb, 0.65);
         vec3 cloud = mix(dark, bright, light * (1.0 - 0.25 * body));
         cloud += m_SunColor.rgb * pow(toSun, 12.0) * (1.0 - body) * 0.5;
         float haze = smoothstep(0.02, 0.30, d.y);

@@ -61,6 +61,7 @@ import com.jme3.scene.shape.Sphere;
 import com.jme3.shadow.DirectionalLightShadowFilter;
 import com.jme3.shadow.DirectionalLightShadowRenderer;
 import com.jme3.shadow.EdgeFilteringMode;
+import com.jme3.texture.Texture;
 import com.jme3.util.SkyFactory;
 import com.jme3.util.mikktspace.MikktspaceTangentGenerator;
 import java.util.LinkedHashMap;
@@ -77,6 +78,7 @@ public final class Scenes {
 
     static {
         SCENES.put("pbr", Pbr::new);
+        SCENES.put("layers", Layers::new);
         SCENES.put("shadows", Shadows::new);
         SCENES.put("post", Post::new);
         SCENES.put("detail", Detail::new);
@@ -176,6 +178,75 @@ public final class Scenes {
         @Override
         public void update(SceneContext context, float time) {
             orbit(context, new Vector3f(0, 2.4f, 0), 13, 2, time);
+        }
+    }
+
+    /**
+     * Bumpy spheres with the layers that physically based materials can have: a clear coat, fibers, brushed
+     * metal, a thin film and reflectors. Engine versions without them show the spheres below.
+     */
+    private static final class Layers implements QualityScene {
+        @Override
+        public void init(SceneContext context) {
+            AssetManager assets = context.getAssetManager();
+            Node root = context.getRootNode();
+            Spatial sky = SkyFactory.createSky(assets, "Textures/Sky/Path.hdr", SkyFactory.EnvMapType.EquirectMap);
+            root.attachChild(sky);
+            EnvironmentProbeControl probe = new EnvironmentProbeControl(assets, 64);
+            root.addControl(probe);
+            probe.tag(sky);
+            addSun(context);
+
+            Sphere sphere = new Sphere(48, 64, 0.9f);
+            sphere.setTextureMode(Sphere.TextureMode.Projected);
+            sphere.scaleTextureCoordinates(new Vector2f(3, 3));
+            Texture normals = assets.loadTexture("Textures/Terrain/BrickWall/BrickWall_normal.jpg");
+            normals.setWrap(Texture.WrapMode.Repeat);
+            for (int i = 0; i < 10; i++) {
+                Material material = new Material(assets, "Common/MatDefs/Light/PBRLighting.j3md");
+                material.setColor("BaseColor", new ColorRGBA(0.6f, 0.2f, 0.1f, 1));
+                material.setFloat("Metallic", i % 5 < 2 ? 0 : 1);
+                material.setFloat("Roughness", 0.4f);
+                if (i >= 5) {
+                    material.setTexture("NormalMap", normals);
+                }
+                addLayer(material, i % 5);
+                Geometry geometry = new Geometry("Sphere " + i, sphere);
+                MikktspaceTangentGenerator.generate(geometry);
+                geometry.setMaterial(material);
+                geometry.setLocalTranslation((i % 5 - 2) * 2, i < 5 ? 1.2f : 3.2f, 0);
+                root.attachChild(geometry);
+            }
+        }
+
+        private static void addLayer(Material material, int layer) {
+            if (material.getMaterialDef().getMaterialParam("Clearcoat") == null) {
+                return;
+            }
+            switch (layer) {
+                case 0:
+                    material.setFloat("Clearcoat", 1);
+                    material.setFloat("ClearcoatRoughness", 0.05f);
+                    break;
+                case 1:
+                    material.setColor("SheenColor", ColorRGBA.White);
+                    material.setFloat("SheenRoughness", 0.3f);
+                    break;
+                case 2:
+                    material.setFloat("AnisotropyStrength", 0.9f);
+                    break;
+                case 3:
+                    material.setFloat("Iridescence", 1);
+                    material.setFloat("IridescenceThicknessMax", 450);
+                    break;
+                default:
+                    material.setFloat("Retroreflection", 0.8f);
+            }
+        }
+
+        @Override
+        public void update(SceneContext context, float time) {
+            orbit(context, new Vector3f(0, 2.2f, 0), 11, 1, time);
         }
     }
 

@@ -78,6 +78,7 @@ public class J3MLoader implements AssetLoader {
     private final List<EnumMap<Shader.ShaderType, String>> shaderLanguages;
     private final EnumMap<Shader.ShaderType, String> shaderNames;
 
+    private static final Pattern IS_SET_PATTERN = Pattern.compile("isSet\\s*\\(\\s*(\\w+)\\s*\\)");
     private static final String whitespacePattern = "\\p{javaWhitespace}+";
 
     public J3MLoader() {
@@ -521,7 +522,7 @@ public class J3MLoader implements AssetLoader {
         renderState = null;
     }
 
-    // <DEFINENAME> [ ":" <PARAMNAME> ]
+    // <DEFINENAME> [ ":" ( <PARAMNAME> | "isSet(" <PARAMNAME> ")" ) ]
     private void readDefine(String statement) throws IOException{
         String[] split = statement.split(":");
         if (split.length == 1){
@@ -530,6 +531,11 @@ public class J3MLoader implements AssetLoader {
         }else if (split.length == 2){
             String defineName = split[0].trim();
             String paramName = split[1].trim();
+            Matcher isSet = IS_SET_PATTERN.matcher(paramName);
+            boolean isPresenceDefine = isSet.matches();
+            if (isPresenceDefine) {
+                paramName = isSet.group(1);
+            }
             MatParam param = materialDef.getMaterialParam(paramName);
             if (param == null) {
                 logger.log(Level.WARNING, "In technique ''{0}'':\n"
@@ -540,7 +546,11 @@ public class J3MLoader implements AssetLoader {
             }
 
             VarType paramType = param.getVarType();
-            technique.addShaderParamDefine(paramName, paramType, defineName);
+            if (isPresenceDefine) {
+                technique.addShaderParamSetDefine(paramName, paramType, defineName);
+            } else {
+                technique.addShaderParamDefine(paramName, paramType, defineName);
+            }
         }else{
             throw new IOException("Define syntax incorrect");
         }
@@ -558,7 +568,8 @@ public class J3MLoader implements AssetLoader {
                 split[0].equals("FragmentShader") ||
                 split[0].equals("GeometryShader") ||
                 split[0].equals("TessellationControlShader") ||
-                split[0].equals("TessellationEvaluationShader")) {
+                split[0].equals("TessellationEvaluationShader") ||
+                split[0].equals("ComputeShader")) {
             readShaderStatement(statement.getLine());
         }else if (split[0].equals("LightMode")){
             readLightMode(statement.getLine());
@@ -678,7 +689,8 @@ public class J3MLoader implements AssetLoader {
             // is now done by TechniqueDef.
             technique.setShaderFile(technique.hashCode() + "", technique.hashCode() + "", "GLSL100", "GLSL100");
             techniqueDefs.add(technique);
-        }else if (shaderNames.containsKey(Shader.ShaderType.Vertex) && shaderNames.containsKey(Shader.ShaderType.Fragment)) {
+        }else if (shaderNames.containsKey(Shader.ShaderType.Vertex) && shaderNames.containsKey(Shader.ShaderType.Fragment)
+                || shaderNames.containsKey(Shader.ShaderType.Compute)) {
             if (shaderLanguages.size() > 1) {
                 for (int i = 1; i < shaderLanguages.size(); i++) {
                     cloner.clearIndex();
@@ -860,7 +872,8 @@ public class J3MLoader implements AssetLoader {
 
     protected void initNodesLoader() {
         if (!isUseNodes) {
-            isUseNodes = shaderNames.get(Shader.ShaderType.Vertex) == null && shaderNames.get(Shader.ShaderType.Fragment) == null;
+            isUseNodes = shaderNames.get(Shader.ShaderType.Vertex) == null && shaderNames.get(Shader.ShaderType.Fragment) == null
+                    && shaderNames.get(Shader.ShaderType.Compute) == null;
             if (isUseNodes) {
                 if (nodesLoaderDelegate == null) {
                     nodesLoaderDelegate = new ShaderNodeLoaderDelegate();

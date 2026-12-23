@@ -12,6 +12,8 @@ public final class KartInput {
     public boolean drift;
     /** True for one step to use the held item. */
     public boolean useItem;
+    /** True for one step to use the driver's ability. */
+    public boolean useAbility;
     /** Drops or throws items backwards, and shows the view behind. */
     public boolean lookBack;
 
@@ -21,6 +23,7 @@ public final class KartInput {
         steer = 0f;
         drift = false;
         useItem = false;
+        useAbility = false;
         lookBack = false;
     }
 }

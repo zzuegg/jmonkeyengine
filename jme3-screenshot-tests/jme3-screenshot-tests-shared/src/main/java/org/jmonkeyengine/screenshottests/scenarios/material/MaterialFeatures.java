@@ -105,7 +105,7 @@ abstract class MaterialFeatures extends BaseAppState {
         addFeatures();
 
         int rows = (count + COLUMNS - 1) / COLUMNS;
-        app.getCamera().setLocation(new Vector3f(3.75f, 0.5f - rows, 3 * rows));
+        app.getCamera().setLocation(new Vector3f(3.75f, 0.5f - rows, 3 * Math.max(rows, 4)));
     }
 
     /**

@@ -1,0 +1,23 @@
+MaterialDef Ray Traced Shadows Apply {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Color
+        Texture2D Visibility
+        Texture2D Surface
+        Texture2D Depth
+        Matrix4 InverseViewProjection
+        Int LightCount
+        Vector4Array LightPositions
+        Float Intensity
+    }
+
+    Technique {
+        VertexShader   Slang : Common/ShaderLib/Fullscreen.slang
+        FragmentShader Slang : Common/MatDefs/RayTracing/ShadowApply.slang
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+        }
+    }
+}

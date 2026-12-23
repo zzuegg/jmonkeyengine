@@ -11,6 +11,9 @@ import Common.ShaderLib.TextureCoord;
 import Common.ShaderLib.TangentFrame;
 import Common.ShaderLib.ColorAdjust;
 import Common.ShaderLib.Parallax;
+#ifdef TRANSMISSION
+import Common.ShaderLib.Refraction;
+#endif
 
 #if defined(NORMALMAP) && defined(NORMALMAP_PARALLAX)
 #define HEIGHT_MAP m_NormalMap
@@ -34,6 +37,29 @@ uniform float m_EmissivePower;
 uniform float m_EmissiveIntensity;
 uniform float m_StaticSunIntensity;
 
+uniform float m_Ior;
+uniform float m_SpecularFactor;
+uniform float4 m_SpecularColor;
+uniform float m_Clearcoat;
+uniform float m_ClearcoatRoughness;
+uniform float m_ClearcoatNormalScale;
+uniform float4 m_SheenColor;
+uniform float m_SheenRoughness;
+uniform float m_AnisotropyStrength;
+uniform float m_AnisotropyRotation;
+uniform float m_Iridescence;
+uniform float m_IridescenceIor;
+uniform float m_IridescenceThicknessMin;
+uniform float m_IridescenceThicknessMax;
+uniform float m_DiffuseTransmission;
+uniform float4 m_DiffuseTransmissionColor;
+uniform float m_Retroreflection;
+uniform float m_Transmission;
+uniform float m_Thickness;
+uniform float4 m_AttenuationColor;
+uniform float m_AttenuationDistance;
+uniform float m_Dispersion;
+
 Sampler2D m_BaseColorMap;
 Sampler2D m_MetallicMap;
 Sampler2D m_RoughnessMap;
@@ -46,6 +72,21 @@ Sampler2D m_ParallaxMap;
 Sampler2D m_LightMap;
 Sampler2D m_EmissiveMap;
 Sampler2D m_SunLightExposureMap;
+Sampler2D m_SpecularFactorMap;
+Sampler2D m_SpecularColorMap;
+Sampler2D m_ClearcoatMap;
+Sampler2D m_ClearcoatRoughnessMap;
+Sampler2D m_ClearcoatNormalMap;
+Sampler2D m_SheenColorMap;
+Sampler2D m_SheenRoughnessMap;
+Sampler2D m_AnisotropyMap;
+Sampler2D m_IridescenceMap;
+Sampler2D m_IridescenceThicknessMap;
+Sampler2D m_DiffuseTransmissionMap;
+Sampler2D m_DiffuseTransmissionColorMap;
+Sampler2D m_RetroreflectionMap;
+Sampler2D m_TransmissionMap;
+Sampler2D m_ThicknessMap;
 
 /**
  * A point on a mesh, as interpolated between its vertices. The directions are
@@ -72,6 +113,14 @@ public struct SurfaceInput {
     public float3 normalDx;
     /** The change of the normal to the next pixel above. */
     public float3 normalDy;
+#endif
+#ifdef TRANSMISSION
+    /** The size of the object in the world, relative to that of its mesh. */
+    public float scale;
+#endif
+#if defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
+    /** False if the camera sees the back of the mesh. */
+    public bool isFrontFace;
 #endif
 }
 
@@ -101,19 +150,173 @@ float4 getBaseColor(SurfaceInput input, TextureCoord texCoord) {
     return color;
 }
 
+float3 readNormal(TangentFrame frame, float3 texel, float scale) {
+    float3 normal = texel * 2.0 - 1.0;
+#ifdef NORMAL_TYPE
+    // The type is -1 for DirectX maps, whose green channel points down.
+    normal.y *= NORMAL_TYPE;
+#endif
+    normal.xy *= scale;
+    return frame.isValid ? normalize(frame.fromTangent(normalize(normal))) : frame.normal;
+}
+
 float3 getNormal(TangentFrame frame, TextureCoord texCoord) {
 #ifdef NORMALMAP
-    if (frame.isValid) {
-        // The type is -1 for DirectX maps, whose green channel points down.
-        float3 normal = texCoord.sample(m_NormalMap).xyz * 2.0 - 1.0;
-        normal.y *= NORMAL_TYPE;
 #ifdef NORMALSCALE
-        normal.xy *= m_NormalScale;
+    float scale = m_NormalScale;
+#else
+    float scale = 1.0;
 #endif
-        return normalize(frame.fromTangent(normalize(normal)));
-    }
-#endif
+    return readNormal(frame, texCoord.sample(m_NormalMap).xyz, scale);
+#else
     return frame.normal;
+#endif
+}
+
+float getIor() {
+#ifdef IOR
+    return m_Ior;
+#else
+    return 1.5;
+#endif
+}
+
+/**
+ * Reads the reflectivity of parts that are not metallic.
+ */
+void readSpecular(inout PbrSurface surface, TextureCoord texCoord) {
+    float strength = 1.0;
+#ifdef SPECULAR_FACTOR
+    strength = m_SpecularFactor;
+#endif
+#ifdef SPECULAR_FACTOR_MAP
+    strength *= texCoord.sample(m_SpecularFactorMap).a;
+#endif
+    float3 color = 1.0;
+#ifdef SPECULAR_COLOR
+    color = m_SpecularColor.rgb;
+#endif
+#ifdef SPECULAR_COLOR_MAP
+    color *= texCoord.sample(m_SpecularColorMap).rgb;
+#endif
+    float ratio = (getIor() - 1.0) / (getIor() + 1.0);
+    surface.dielectricSpecular = min(ratio * ratio * color, 1.0) * strength;
+    surface.dielectricGrazing = strength;
+}
+
+/**
+ * Reads the layers on the surface and other optional effects. Each is left out
+ * of the shader if its first parameter is not set.
+ */
+void readLayers(inout PbrSurface surface, TangentFrame frame, TextureCoord texCoord,
+        float scale) {
+#ifdef CLEARCOAT
+    surface.clearcoat = m_Clearcoat;
+#ifdef CLEARCOAT_MAP
+    surface.clearcoat *= texCoord.sample(m_ClearcoatMap).r;
+#endif
+    surface.clearcoatRoughness = m_ClearcoatRoughness;
+#ifdef CLEARCOAT_ROUGHNESS_MAP
+    surface.clearcoatRoughness *= texCoord.sample(m_ClearcoatRoughnessMap).g;
+#endif
+    surface.clearcoat = saturate(surface.clearcoat);
+    surface.clearcoatRoughness = clamp(surface.clearcoatRoughness, 1e-4, 1.0);
+#ifdef CLEARCOAT_NORMAL_MAP
+    surface.clearcoatNormal = readNormal(frame, texCoord.sample(m_ClearcoatNormalMap).xyz,
+            m_ClearcoatNormalScale);
+#endif
+#endif
+
+#ifdef SHEEN
+    surface.sheenColor = m_SheenColor.rgb;
+#ifdef SHEEN_COLOR_MAP
+    surface.sheenColor *= texCoord.sample(m_SheenColorMap).rgb;
+#endif
+    surface.sheenRoughness = m_SheenRoughness;
+#ifdef SHEEN_ROUGHNESS_MAP
+    surface.sheenRoughness *= texCoord.sample(m_SheenRoughnessMap).a;
+#endif
+    // Smoother fibers would only shine in single pixels.
+    surface.sheenRoughness = clamp(surface.sheenRoughness, 0.1, 1.0);
+#endif
+
+#ifdef ANISOTROPY
+    float2 direction = float2(cos(m_AnisotropyRotation), sin(m_AnisotropyRotation));
+    surface.anisotropy = m_AnisotropyStrength;
+#ifdef ANISOTROPY_MAP
+    float3 anisotropy = texCoord.sample(m_AnisotropyMap).rgb;
+    surface.anisotropy *= anisotropy.b;
+    float2 mapped = anisotropy.rg * 2.0 - 1.0;
+    direction = float2(direction.x * mapped.x - direction.y * mapped.y,
+            direction.y * mapped.x + direction.x * mapped.y);
+#endif
+    // The direction has to lie in the plane of the normal with its details.
+    float3 tangent = frame.tangent * direction.x + frame.bitangent * direction.y;
+    tangent -= surface.normal * dot(tangent, surface.normal);
+    float lengthSquared = dot(tangent, tangent);
+    if (!frame.isValid || lengthSquared < 1e-6) {
+        surface.anisotropy = 0.0;
+        tangent = getPerpendicular(surface.normal);
+        lengthSquared = dot(tangent, tangent);
+    }
+    surface.anisotropy = saturate(surface.anisotropy);
+    surface.anisotropyTangent = tangent * rsqrt(lengthSquared);
+    surface.anisotropyBitangent = cross(surface.normal, surface.anisotropyTangent);
+#endif
+
+#ifdef IRIDESCENCE
+    surface.iridescence = m_Iridescence;
+#ifdef IRIDESCENCE_MAP
+    surface.iridescence *= texCoord.sample(m_IridescenceMap).r;
+#endif
+    surface.iridescence = saturate(surface.iridescence);
+    surface.iridescenceIor = m_IridescenceIor;
+    surface.iridescenceThickness = m_IridescenceThicknessMax;
+#ifdef IRIDESCENCE_THICKNESS_MAP
+    surface.iridescenceThickness = lerp(m_IridescenceThicknessMin, m_IridescenceThicknessMax,
+            texCoord.sample(m_IridescenceThicknessMap).g);
+#endif
+#endif
+
+#ifdef DIFFUSE_TRANSMISSION
+    surface.diffuseTransmission = m_DiffuseTransmission;
+#ifdef DIFFUSE_TRANSMISSION_MAP
+    surface.diffuseTransmission *= texCoord.sample(m_DiffuseTransmissionMap).a;
+#endif
+    surface.diffuseTransmission = saturate(surface.diffuseTransmission);
+    surface.diffuseTransmissionColor = m_DiffuseTransmissionColor.rgb;
+#ifdef DIFFUSE_TRANSMISSION_COLOR_MAP
+    surface.diffuseTransmissionColor *= texCoord.sample(m_DiffuseTransmissionColorMap).rgb;
+#endif
+#endif
+
+#ifdef RETROREFLECTION
+    surface.retroreflection = m_Retroreflection;
+#ifdef RETROREFLECTION_MAP
+    surface.retroreflection *= texCoord.sample(m_RetroreflectionMap).r;
+#endif
+    surface.retroreflection = saturate(surface.retroreflection);
+#endif
+
+#ifdef TRANSMISSION
+    surface.transmission = m_Transmission;
+#ifdef TRANSMISSION_MAP
+    surface.transmission *= texCoord.sample(m_TransmissionMap).r;
+#endif
+    surface.transmission = saturate(surface.transmission);
+    surface.volume.thickness = m_Thickness * scale;
+#ifdef THICKNESS_MAP
+    surface.volume.thickness *= texCoord.sample(m_ThicknessMap).g;
+#endif
+    surface.volume.ior = getIor();
+    surface.volume.attenuationColor = m_AttenuationColor.rgb;
+    surface.volume.attenuationDistance = m_AttenuationDistance;
+    surface.volume.dispersion = m_Dispersion;
+#endif
+}
+
+float3 getPerpendicular(float3 v) {
+    return abs(v.z) < 0.9 ? float3(v.y, -v.x, 0.0) : float3(0.0, v.z, -v.y);
 }
 
 float getSunExposure(SurfaceInput input, TextureCoord texCoord) {
@@ -153,12 +356,22 @@ float3 getEmission(TextureCoord texCoord) {
  * @return false if the material leaves out this point
  */
 public bool evaluateSurface(SurfaceInput input, out PbrSurface surface, out float alpha) {
-    surface = PbrSurface(input.position, input.normal, g_CameraPosition);
+    float3 normal = input.normal;
+    float4 tangent = input.tangent;
+#if defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
+    if (!input.isFrontFace) {
+        // Turns the whole tangent frame around, so light comes from behind if
+        // the camera is on the other side.
+        normal = -normal;
+        tangent = -tangent;
+    }
+#endif
+    surface = PbrSurface(input.position, normal, g_CameraPosition);
 #ifdef EXPLICIT_GRADIENTS
     surface.normalDx = input.normalDx;
     surface.normalDy = input.normalDy;
 #endif
-    TangentFrame frame = TangentFrame(surface.geometryNormal, input.tangent);
+    TangentFrame frame = TangentFrame(surface.geometryNormal, tangent);
     TextureCoord texCoord = getSurfaceTexCoord(input, frame, surface.viewDirection);
     float4 baseColor = getBaseColor(input, texCoord);
     alpha = baseColor.a;
@@ -183,6 +396,13 @@ public bool evaluateSurface(SurfaceInput input, out PbrSurface surface, out floa
 #endif
     surface.albedo = baseColor.rgb;
     surface.metallic = saturate(metallic);
+    readSpecular(surface, texCoord);
+#ifdef TRANSMISSION
+    float scale = input.scale;
+#else
+    float scale = 1.0;
+#endif
+    readLayers(surface, frame, texCoord, scale);
 
 #ifdef SPECGLOSSPIPELINE
     float3 specular = m_Specular.rgb;
@@ -203,6 +423,7 @@ public bool evaluateSurface(SurfaceInput input, out PbrSurface surface, out floa
     surface.albedo *= 1.0 - saturate(max(max(specular.r, specular.g), specular.b));
     surface.metallic = 0.0;
     surface.dielectricSpecular = specular;
+    surface.dielectricGrazing = 1.0;
     surface.roughness = 1.0 - glossiness;
 #endif
     surface.roughness = clamp(surface.roughness, 1e-4, 1.0);
