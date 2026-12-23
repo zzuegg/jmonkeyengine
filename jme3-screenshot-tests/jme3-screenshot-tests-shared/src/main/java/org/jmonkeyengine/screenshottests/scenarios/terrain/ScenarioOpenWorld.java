@@ -214,6 +214,7 @@ public class ScenarioOpenWorld {
 
         Material material = new Material(assetManager, "Common/MatDefs/Terrain/PBRTerrain.j3md");
         material.setTexture("AlphaMap", createSplatMap(heights));
+        material.setBoolean("HideTiling", true);
         String[] names = {"Ground037", "Rock035", "Snow006", "Gravel015"};
         float[] sizes = {12f, 40f, 30f, 10f};
         for (int i = 0; i < names.length; i++) {
