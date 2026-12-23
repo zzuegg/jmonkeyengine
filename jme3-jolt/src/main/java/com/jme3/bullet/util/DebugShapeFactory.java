@@ -125,25 +125,21 @@ public class DebugShapeFactory {
         int numTriangles = shape.countDebugTriangles();
         FloatBuffer triangles = BufferUtils.createFloatBuffer(9 * numTriangles);
         shape.copyDebugTriangles(triangles);
-        com.github.stephengold.joltjni.Vec3 center = shape.getCenterOfMass();
 
         FloatBuffer lines = BufferUtils.createFloatBuffer(18 * numTriangles);
         for (int triangle = 0; triangle < numTriangles; ++triangle) {
             for (int corner = 0; corner < 3; ++corner) {
-                putCorner(triangles, triangle, corner, center, lines);
-                putCorner(triangles, triangle, (corner + 1) % 3, center, lines);
+                putCorner(triangles, triangle, corner, lines);
+                putCorner(triangles, triangle, (corner + 1) % 3, lines);
             }
         }
         lines.flip();
         return lines;
     }
 
-    private static void putCorner(FloatBuffer triangles, int triangle, int corner,
-            com.github.stephengold.joltjni.Vec3 center, FloatBuffer lines) {
+    private static void putCorner(FloatBuffer triangles, int triangle, int corner, FloatBuffer lines) {
         int index = 9 * triangle + 3 * corner;
-        lines.put(triangles.get(index) + center.getX());
-        lines.put(triangles.get(index + 1) + center.getY());
-        lines.put(triangles.get(index + 2) + center.getZ());
+        lines.put(triangles.get(index)).put(triangles.get(index + 1)).put(triangles.get(index + 2));
     }
 
     private static FloatBuffer createPlane(Plane plane) {

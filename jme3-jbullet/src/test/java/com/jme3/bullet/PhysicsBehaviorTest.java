@@ -32,6 +32,7 @@
 package com.jme3.bullet;
 
 import com.jme3.asset.DesktopAssetManager;
+import com.jme3.bounding.BoundingBox;
 import com.jme3.bullet.animation.DynamicAnimControl;
 import com.jme3.bullet.animation.RangeOfMotion;
 import com.jme3.bullet.collision.PhysicsCollisionObject;
@@ -61,6 +62,7 @@ import com.jme3.bullet.objects.PhysicsCharacter;
 import com.jme3.bullet.objects.PhysicsGhostObject;
 import com.jme3.bullet.objects.PhysicsRigidBody;
 import com.jme3.bullet.objects.PhysicsVehicle;
+import com.jme3.bullet.util.DebugShapeFactory;
 import com.jme3.export.Savable;
 import com.jme3.export.binary.BinaryExporter;
 import com.jme3.math.FastMath;
@@ -68,6 +70,7 @@ import com.jme3.math.Plane;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
+import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
 import com.jme3.scene.shape.Box;
 import java.util.List;
@@ -248,6 +251,23 @@ public class PhysicsBehaviorTest {
             step(120);
             assertEquals(1.01f, body.getPhysicsLocation().y, 0.04f, shape.getClass().getSimpleName());
             space.remove(body);
+        }
+    }
+
+    /**
+     * The wireframe must show where the shape is, even far from its origin.
+     */
+    @Test
+    public void testDebugShape() {
+        Mesh mesh = new Box(new Vector3f(1f, 2f, 3f), new Vector3f(2f, 4f, 6f));
+        CompoundCollisionShape compound = new CompoundCollisionShape();
+        compound.addChildShape(new BoxCollisionShape(new Vector3f(0.5f, 1f, 1.5f)), new Vector3f(1.5f, 3f, 4.5f));
+        CollisionShape[] shapes = {new HullCollisionShape(mesh), new MeshCollisionShape(mesh),
+            new GImpactCollisionShape(mesh), compound};
+        for (CollisionShape shape : shapes) {
+            BoundingBox bounds = (BoundingBox) DebugShapeFactory.getDebugShape(shape).getWorldBound();
+            assertVector(1.5f, 3f, 4.5f, bounds.getCenter(), 0.1f);
+            assertVector(0.5f, 1f, 1.5f, bounds.getExtent(null), 0.1f);
         }
     }
 
