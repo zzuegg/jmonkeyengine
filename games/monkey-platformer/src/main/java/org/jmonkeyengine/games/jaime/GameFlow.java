@@ -252,16 +252,16 @@ public final class GameFlow extends BaseAppState {
 
     @Override
     public void update(float tpf) {
-        fade(Math.min(tpf, .05f));
+        fade(Math.min(tpf, .2f));                          // the frame after loading is a long one
         if (input != null) {
             input.setCursorVisible(menus.isOpen() && !controls.isGamepad());
         }
         if (controls.take(Controls.Action.PAUSE)) {
             pause();
         }
-        if (menus.isOpen()) {
+        if (menus.isOpen() || next != null || loading) {
             controls.flush();
-        } else if (progress != null && next == null && !loading) {
+        } else if (progress != null) {
             progress.addSeconds(tpf);
             if (progress.getLanternCount() != savedLanterns) {
                 save();

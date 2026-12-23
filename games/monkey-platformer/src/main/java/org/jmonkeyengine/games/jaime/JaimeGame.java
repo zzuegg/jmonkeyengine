@@ -65,9 +65,6 @@ public final class JaimeGame extends SimpleApplication {
     @Override
     public void simpleInitApp() {
         inputManager.deleteMapping(INPUT_MAPPING_EXIT);          // Esc pauses
-        flyCam.setEnabled(false);
-        setDisplayFps(false);
-        setDisplayStatView(false);
         stateManager.attach(new GameUi());
         stateManager.attach(flow);
     }
