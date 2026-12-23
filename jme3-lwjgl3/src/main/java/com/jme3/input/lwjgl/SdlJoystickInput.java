@@ -8,11 +8,13 @@ import com.jme3.math.FastMath;
 import com.jme3.system.AppSettings;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -35,6 +37,8 @@ public class SdlJoystickInput implements JoyInput, SdlEventListener {
     private final AppSettings settings;
     // By SDL instance id, which SDL never uses twice.
     private final Map<Integer, SdlJoystick> joysticks = new HashMap<>();
+    // Button changes since the last update, so that quick taps aren't missed.
+    private final Queue<ButtonChange> buttonChanges = new ArrayDeque<>();
     private final Map<JoystickButton, Boolean> joyButtonPressed = new HashMap<>();
     private final Map<JoystickAxis, Float> joyAxisValues = new HashMap<>();
     private final int flags = SDL_INIT_GAMEPAD | SDL_INIT_JOYSTICK | SDL_INIT_HAPTIC | SDL_INIT_EVENTS;
@@ -216,6 +220,7 @@ public class SdlJoystickInput implements JoyInput, SdlEventListener {
         // clear all states associated with this joystick
         joyButtonPressed.entrySet().removeIf(e -> e.getKey().getJoystick() == joystick);
         joyAxisValues.entrySet().removeIf(e -> e.getKey().getJoystick() == joystick);
+        buttonChanges.removeIf(change -> change.button.getJoystick() == joystick);
         stopJoyRumble(joystick.getJoyId());
         joysticks.remove(deviceIndex);
 
@@ -239,6 +244,7 @@ public class SdlJoystickInput implements JoyInput, SdlEventListener {
         joysticks.clear();
         joyButtonPressed.clear();
         joyAxisValues.clear();
+        buttonChanges.clear();
         virtualJoystick = null;
         if (loadGamepads) {
             // load managed gamepads
@@ -331,12 +337,39 @@ public class SdlJoystickInput implements JoyInput, SdlEventListener {
         } else if (type == SDL_EVENT_JOYSTICK_REMOVED) {
             int which = evt.jdevice().which();
             onDeviceDisconnected(which);
+        } else if (type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || type == SDL_EVENT_GAMEPAD_BUTTON_UP) {
+            onButtonChanged(evt.gbutton().which(), true, Byte.toUnsignedInt(evt.gbutton().button()),
+                    evt.gbutton().down(), evt.gbutton().timestamp());
+        } else if (type == SDL_EVENT_JOYSTICK_BUTTON_DOWN || type == SDL_EVENT_JOYSTICK_BUTTON_UP) {
+            onButtonChanged(evt.jbutton().which(), false, Byte.toUnsignedInt(evt.jbutton().button()),
+                    evt.jbutton().down(), evt.jbutton().timestamp());
+        }
+    }
+
+    private void onButtonChanged(int deviceIndex, boolean isGamepad, int buttonIndex, boolean pressed, long time) {
+        SdlJoystick joystick = joysticks.get(deviceIndex);
+        if (joystick == null || joystick.isGamepad() != isGamepad) {
+            // SDL reports the buttons of a gamepad also as those of a joystick.
+            return;
+        }
+        for (JoystickButton button : joystick.getButtons()) {
+            if (button.getButtonId() == buttonIndex) {
+                buttonChanges.add(new ButtonChange(button, pressed, time));
+                return;
+            }
         }
     }
 
     private void handleInputEvents() {
         if (listener == null) {
+            buttonChanges.clear();
             return;
+        }
+
+        // The polling below then only finds what no event was seen for.
+        while (!buttonChanges.isEmpty()) {
+            ButtonChange change = buttonChanges.poll();
+            updateButton(change.button, change.pressed, change.time);
         }
 
         float rawValue, value;
@@ -646,11 +679,17 @@ public class SdlJoystickInput implements JoyInput, SdlEventListener {
     }
 
     private void updateButton(JoystickButton button, boolean pressed) {
+        updateButton(button, pressed, getInputTimeNanos());
+    }
+
+    private void updateButton(JoystickButton button, boolean pressed, long time) {
         if (button == null) return;
         Boolean old = joyButtonPressed.get(button);
         if (old == null || old != pressed) {
             joyButtonPressed.put(button, pressed);
-            listener.onJoyButtonEvent(new JoyButtonEvent(button, pressed));
+            JoyButtonEvent event = new JoyButtonEvent(button, pressed);
+            event.setTime(time);
+            listener.onJoyButtonEvent(event);
         }
     }
 
@@ -661,7 +700,9 @@ public class SdlJoystickInput implements JoyInput, SdlEventListener {
         float jitter = FastMath.clamp(Math.max(axis.getJitterThreshold(), globalJitterThreshold), 0f, 1f);
         if (old == null || FastMath.abs(old - value) > jitter) {
             joyAxisValues.put(axis, value);
-            listener.onJoyAxisEvent(new JoyAxisEvent(axis, value, rawValue));
+            JoyAxisEvent event = new JoyAxisEvent(axis, value, rawValue);
+            event.setTime(getInputTimeNanos());
+            listener.onJoyAxisEvent(event);
         }
     }
 
@@ -694,6 +735,19 @@ public class SdlJoystickInput implements JoyInput, SdlEventListener {
     @Override
     public long getInputTimeNanos() {
         return SDL_GetTicksNS();
+    }
+
+    private static class ButtonChange {
+
+        private final JoystickButton button;
+        private final boolean pressed;
+        private final long time;
+
+        ButtonChange(JoystickButton button, boolean pressed, long time) {
+            this.button = button;
+            this.pressed = pressed;
+            this.time = time;
+        }
     }
 
     private static class SdlJoystick extends AbstractJoystick {

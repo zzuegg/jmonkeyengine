@@ -77,6 +77,7 @@ import static org.lwjgl.sdl.SDLJoystick.SDL_OpenJoystick;
 import static org.lwjgl.sdl.SDLJoystick.SDL_SetJoystickVirtualAxis;
 import static org.lwjgl.sdl.SDLJoystick.SDL_SetJoystickVirtualButton;
 import static org.lwjgl.sdl.SDLJoystick.SDL_SetJoystickVirtualHat;
+import static org.lwjgl.sdl.SDLJoystick.SDL_UpdateJoysticks;
 
 /**
  * Tests {@link SdlJoystickInput} with the virtual devices of SDL.
@@ -166,6 +167,21 @@ public class SdlJoystickInputTest {
 
         assertTrue(received.contains("0:" + JoystickButton.BUTTON_XBOX_LT + "+"), received.toString());
         assertEquals("0:" + JoystickButton.BUTTON_XBOX_LT + "-", received.get(received.size() - 1));
+    }
+
+    @Test
+    public void tapWithinOneFrameIsReported() {
+        long device = open(attachGamepad());
+        start();
+
+        SDL_SetJoystickVirtualButton(device, SDL_GAMEPAD_BUTTON_SOUTH, true);
+        SDL_UpdateJoysticks();
+        SDL_SetJoystickVirtualButton(device, SDL_GAMEPAD_BUTTON_SOUTH, false);
+        frame();
+        SDL_CloseJoystick(device);
+
+        String id = "0:" + JoystickButton.BUTTON_XBOX_A;
+        assertEquals(Arrays.asList(id + "+", id + "-"), received);
     }
 
     @Test
