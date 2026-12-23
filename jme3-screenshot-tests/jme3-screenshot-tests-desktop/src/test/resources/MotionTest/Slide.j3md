@@ -1,0 +1,52 @@
+MaterialDef Slide {
+
+    // Moves everything by a distance that grows with the time.
+    MaterialParameters {
+        Vector3 Speed
+        Texture2D MotionDepth
+        Texture2D PreviousMatrices -LINEAR
+        Vector4Array MotionData
+
+        Boolean UseInstancing
+        Int NumberOfBones
+        Matrix4Array BoneMatrices
+    }
+
+    Technique {
+        VertexShader GLSL330 GLSL300 : MotionTest/Slide.vert
+        FragmentShader GLSL330 GLSL300 : MotionTest/Slide.frag
+
+        WorldParameters {
+            WorldMatrix
+            ViewProjectionMatrix
+            Time
+        }
+
+        Defines {
+            INSTANCING : UseInstancing
+            NUM_BONES : NumberOfBones
+        }
+    }
+
+    Technique MotionVectors {
+        VertexShader GLSL330 GLSL300 : MotionTest/Slide.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/MaterialMotion.frag
+
+        WorldParameters {
+            WorldMatrix
+            ViewProjectionMatrix
+            Time
+        }
+
+        Defines {
+            INSTANCING : UseInstancing
+            NUM_BONES : NumberOfBones
+            MOTION_VECTORS : MotionDepth
+        }
+
+        ForcedRenderState {
+            DepthTest Off
+            DepthWrite Off
+        }
+    }
+}

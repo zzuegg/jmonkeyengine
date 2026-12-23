@@ -1,0 +1,122 @@
+#ifndef __MOTION_VECTORS_LIB__
+#define __MOTION_VECTORS_LIB__
+
+/*
+ * For materials whose vertex shader moves vertices, for example in the wind. With a
+ * technique named "MotionVectors", they tell effects like temporal anti-aliasing how far
+ * their surface has moved since the previous frame. MotionVectors.java draws it. The
+ * material definition needs these parameters:
+ *
+ *   Texture2D MotionDepth
+ *   Texture2D PreviousMatrices -LINEAR
+ *   Vector4Array MotionData
+ *
+ * and this technique, with the usual vertex shader of the material:
+ *
+ *   Technique MotionVectors {
+ *       VertexShader GLSL330 GLSL300 : ...
+ *       FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/MaterialMotion.frag
+ *       WorldParameters {
+ *           ...
+ *       }
+ *       Defines {
+ *           MOTION_VECTORS : MotionDepth
+ *           ...
+ *       }
+ *       ForcedRenderState {
+ *           DepthTest Off
+ *           DepthWrite Off
+ *       }
+ *   }
+ *
+ * State FaceCull there, too, if the material doesn't use Back. The vertex shader computes
+ * where the vertex is in the world now, and where it was, in the same way:
+ *
+ *   #ifdef MOTION_VECTORS
+ *       vec3 before = MotionVectors_getPreviousWorld(vec4(inPosition, 1.0));
+ *       before = sway(before, MotionVectors_getPreviousTime());
+ *       MotionVectors_set(world, before);
+ *   #endif
+ *
+ * gl_Position must be computed exactly as in the technique that draws the picture.
+ * Objects that change their shape with morph targets can do the same.
+ */
+#ifdef MOTION_VECTORS
+
+/*
+ * 0 to 3: rows of the matrix from the world, relative to the camera, to the screen
+ * 4 to 7: the same in the previous frame. Both have no sub-pixel jitter
+ * 8 to 10: rows of the previous world matrix, relative to the previous camera
+ * 11: position of the camera, time of the previous frame
+ * 12: previous position of the camera
+ * 13: where the previous matrices of the instances and of the bones start
+ */
+uniform vec4 m_MotionData[14];
+uniform highp sampler2D m_PreviousMatrices;
+
+varying vec4 motionNow;
+varying vec4 motionBefore;
+
+vec3 MotionVectors_transform(int index, vec4 position) {
+    // Must match MotionVectors.java.
+    const int texelsPerRow = 1536;
+    vec3 result;
+    for (int row = 0; row < 3; row++) {
+        int texel = index * 3 + row;
+        result[row] = dot(texelFetch(m_PreviousMatrices, ivec2(texel % texelsPerRow, texel / texelsPerRow), 0), position);
+    }
+    return result;
+}
+
+/** Returns the value that g_Time had in the previous frame. */
+float MotionVectors_getPreviousTime() {
+    return m_MotionData[11].w;
+}
+
+/** Returns where a point of the mesh was in the world, before the shader moved it. */
+vec3 MotionVectors_getPreviousWorld(vec4 position) {
+    #ifdef INSTANCING
+        vec3 relative = MotionVectors_transform(int(m_MotionData[13].x + 0.5) + gl_InstanceID, position);
+    #else
+        vec3 relative = vec3(dot(m_MotionData[8], position), dot(m_MotionData[9], position), dot(m_MotionData[10], position));
+    #endif
+    return relative + m_MotionData[12].xyz;
+}
+
+#ifdef NUM_BONES
+/**
+ * Moves a point of the mesh to where the bones had it in the previous frame. Needs
+ * Skinning.glsllib before this one.
+ */
+void MotionVectors_skinPrevious(inout vec4 position) {
+    if (inHWBoneWeight.x != 0.0) {
+        vec3 result = vec3(0.0);
+        for (int i = 0; i < 4; i++) {
+            if (inHWBoneWeight[i] != 0.0) {
+                result += inHWBoneWeight[i]
+                        * MotionVectors_transform(int(m_MotionData[13].y + 0.5) + int(inHWBoneIndex[i]), position);
+            }
+        }
+        position = vec4(result, 1.0);
+    }
+}
+#endif
+
+vec4 MotionVectors_project(int first, vec4 position) {
+    return vec4(dot(m_MotionData[first], position), dot(m_MotionData[first + 1], position),
+            dot(m_MotionData[first + 2], position), dot(m_MotionData[first + 3], position));
+}
+
+/**
+ * Hands the movement over to the fragment shader.
+ *
+ * @param world where the vertex is in the world
+ * @param previousWorld where it was in the previous frame
+ */
+void MotionVectors_set(vec3 world, vec3 previousWorld) {
+    motionNow = MotionVectors_project(0, vec4(world - m_MotionData[11].xyz, 1.0));
+    motionBefore = MotionVectors_project(4, vec4(previousWorld - m_MotionData[12].xyz, 1.0));
+}
+
+#endif
+#endif
