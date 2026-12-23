@@ -34,7 +34,6 @@ package com.jme3.atmosphere;
 import com.jme3.asset.AssetManager;
 import com.jme3.material.Material;
 import com.jme3.math.Vector2f;
-import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
 
@@ -54,9 +53,7 @@ public class AerialPerspective {
 
     private final Atmosphere atmosphere;
     private final LutPass volume;
-    private final Vector3f rayCorner = new Vector3f();
-    private final Vector3f rayRight = new Vector3f();
-    private final Vector3f rayUp = new Vector3f();
+    private final ViewRays rays = new ViewRays();
     private final Vector2f sliceRange = new Vector2f(0f, 96f);
     private float maxDistance = 96f;
 
@@ -107,17 +104,7 @@ public class AerialPerspective {
     public void update(RenderManager renderManager, Camera camera) {
         atmosphere.updateTables(renderManager);
 
-        float near = camera.getFrustumNear();
-        boolean parallel = camera.isParallelProjection();
-        float scale = parallel ? 0f : 1f / near;
-        // Directions from the camera through the lower left corner of the view and along its edges.
-        Vector3f right = camera.getLeft().negate();
-        rayCorner.set(camera.getDirection());
-        rayCorner.addLocal(right.mult(camera.getFrustumLeft() * scale));
-        rayCorner.addLocal(camera.getUp().mult(camera.getFrustumBottom() * scale));
-        rayRight.set(right).multLocal((camera.getFrustumRight() - camera.getFrustumLeft()) * scale);
-        rayUp.set(camera.getUp()).multLocal((camera.getFrustumTop() - camera.getFrustumBottom()) * scale);
-
+        rays.set(camera);
         Material material = volume.getMaterial();
         atmosphere.getParameters().applyTo(material);
         float altitude = atmosphere.toAltitude(camera.getLocation().y);
@@ -153,9 +140,7 @@ public class AerialPerspective {
      * Passes the view rays to a material that rebuilds positions from depth.
      */
     void applyRaysTo(Material material) {
-        material.setVector3("RayCorner", rayCorner.clone());
-        material.setVector3("RayRight", rayRight.clone());
-        material.setVector3("RayUp", rayUp.clone());
+        rays.applyTo(material);
     }
 
     /**

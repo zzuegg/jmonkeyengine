@@ -187,6 +187,7 @@ com.jme3.scene.VertexBuffer
 com.jme3.scene.control.BillboardControl
 com.jme3.scene.control.CameraControl
 com.jme3.scene.control.LightControl
+com.jme3.scene.control.MaterialVariantControl
 com.jme3.scene.control.LodControl
 com.jme3.scene.control.UpdateControl
 com.jme3.scene.debug.Arrow

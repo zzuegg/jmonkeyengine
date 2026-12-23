@@ -1,0 +1,103 @@
+MaterialDef Foliage {
+
+    // Leaves, grass and petals as real geometry, moved by the wind and lit through.
+    // Vertex color: r bend, g flutter, b random phase and tint, a ambient occlusion.
+    MaterialParameters {
+        // Colors at the base and the tip of a leaf
+        Color BaseColor : 0.10 0.28 0.04 1.0
+        Color TipColor : 0.30 0.55 0.10 1.0
+        // Color of light that shines through
+        Color Transmission : 0.55 0.75 0.12 1.0
+        // Strength of the vein pattern
+        Float Veins : 0.5
+        Float Roughness : 0.6
+        Float TintVariation : 0.25
+        // xz direction times strength in metres, y speed
+        Vector3 Wind : 0.35 1.0 0.18
+        // A character that bends plants aside: position and radius
+        Vector4 PushAway
+        // Shrinks plants to nothing between these distances: start, end
+        Vector2 FadeDistance
+        Boolean UseInstancing
+        Boolean UseVertexColor : true
+    }
+
+    Technique {
+        LightMode SinglePassAndImageBased
+
+        VertexShader GLSL300 GLSL150 : MatDefs/Nature/Foliage.vert
+        FragmentShader GLSL300 GLSL150 : MatDefs/Nature/Foliage.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            CameraPosition
+            WorldMatrix
+            WorldNormalMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+            Time
+        }
+
+        Defines {
+            INSTANCING : UseInstancing
+            PUSH_AWAY : PushAway
+            FADE : FadeDistance
+        }
+
+        RenderState {
+            FaceCull Off
+        }
+    }
+
+    Technique PreShadow {
+        VertexShader GLSL300 GLSL150 : MatDefs/Nature/Foliage.vert
+        FragmentShader GLSL300 GLSL150 : Common/MatDefs/Shadow/PreShadow.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldMatrix
+            WorldNormalMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+            Time
+        }
+
+        Defines {
+            INSTANCING : UseInstancing
+            PUSH_AWAY : PushAway
+        }
+
+        ForcedRenderState {
+            FaceCull Off
+            DepthTest On
+            DepthWrite On
+            PolyOffset 5 3
+            ColorWrite Off
+        }
+    }
+
+    Technique PreNormalPass {
+        VertexShader GLSL300 GLSL150 : MatDefs/Nature/Foliage.vert
+        FragmentShader GLSL300 GLSL150 : MatDefs/Nature/FoliageNormal.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            CameraPosition
+            WorldMatrix
+            WorldNormalMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+            Time
+        }
+
+        Defines {
+            INSTANCING : UseInstancing
+            PUSH_AWAY : PushAway
+            FADE : FadeDistance
+        }
+
+        RenderState {
+            FaceCull Off
+        }
+    }
+}

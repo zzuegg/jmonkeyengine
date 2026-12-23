@@ -1,0 +1,8 @@
+Material Planks : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        ColorMap : Repeat Textures/Nature/Planks_Color.png
+        SurfaceMap : Repeat Textures/Nature/Planks_Surface.png
+        Tiling : 1.0
+        TintVariation : 0.22
+    }
+}

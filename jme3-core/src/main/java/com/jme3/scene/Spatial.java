@@ -34,6 +34,7 @@ package com.jme3.scene;
 import com.jme3.anim.util.HasLocalTransform;
 import com.jme3.asset.AssetKey;
 import com.jme3.asset.CloneableSmartAsset;
+import com.jme3.asset.ReloadableAsset;
 import com.jme3.bounding.BoundingVolume;
 import com.jme3.collision.Collidable;
 import com.jme3.export.*;
@@ -70,7 +71,7 @@ import java.util.logging.Logger;
  * @author Joshua Slack
  * @version $Revision: 4075 $, $Data$
  */
-public abstract class Spatial implements Savable, Cloneable, Collidable,
+public abstract class Spatial implements Savable, Cloneable, Collidable, ReloadableAsset,
         CloneableSmartAsset, JmeCloneable, HasLocalTransform {
     private static final Logger logger = Logger.getLogger(Spatial.class.getName());
 
@@ -1992,4 +1993,13 @@ public abstract class Spatial implements Savable, Cloneable, Collidable,
     }
 
     protected abstract void breadthFirstTraversal(SceneGraphVisitor visitor, Queue<Spatial> queue);
+
+    /**
+     * Takes over the changes in a model file. Must not be called directly, see
+     * {@link com.jme3.asset.AssetManager#setHotReload(boolean)}.
+     */
+    @Override
+    public void reloadFrom(Object previous, Object reloaded, RenderManager renderManager) {
+        new ModelReloader(renderManager).reload(this, (Spatial) previous, (Spatial) reloaded);
+    }
 }
