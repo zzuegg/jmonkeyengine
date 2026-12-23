@@ -29,6 +29,8 @@ uniform vec3 g_CameraPosition;
     uniform float m_AlphaDiscardThreshold;
 #endif
 
+uniform bool g_IsFirstLightPass;
+
 #ifdef USE_FOG
     #import "Common/ShaderLib/MaterialFog.glsllib"
 #endif
@@ -165,15 +167,17 @@ void main(){
     PBRLightingUtils_computeProbesContribution(surface);
 
     // Put it all together
-    gl_FragColor.rgb = vec3(0.0);
-    gl_FragColor.rgb += surface.bakedLightContribution;
-    gl_FragColor.rgb += surface.directLightContribution;
-    gl_FragColor.rgb += surface.envLightContribution;
-    gl_FragColor.rgb += surface.emission;
+    gl_FragColor.rgb = surface.directLightContribution;
+    // Additional passes accumulate only their batch of direct lights.
+    if (g_IsFirstLightPass) {
+        gl_FragColor.rgb += surface.bakedLightContribution;
+        gl_FragColor.rgb += surface.envLightContribution;
+        gl_FragColor.rgb += surface.emission;
+    }
     gl_FragColor.a = surface.alpha;  
     
     #ifdef USE_FOG
-        gl_FragColor = MaterialFog_calculateFogColor(vec4(gl_FragColor));
+        gl_FragColor = MaterialFog_calculateFogColor(vec4(gl_FragColor), g_IsFirstLightPass);
     #endif
     
    //outputs the final value of the selected layer as a color for debug purposes. 
