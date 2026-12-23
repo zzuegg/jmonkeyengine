@@ -1,0 +1,6 @@
+Material Nut : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.42 0.17 0.035 1.0
+        Roughness : 0.3
+    }
+}

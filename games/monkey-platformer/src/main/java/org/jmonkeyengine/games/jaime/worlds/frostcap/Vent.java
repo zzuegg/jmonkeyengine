@@ -3,7 +3,9 @@ package org.jmonkeyengine.games.jaime.worlds.frostcap;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
+import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
+import com.jme3.scene.shape.Cylinder;
 import com.jme3.scene.shape.Torus;
 import java.util.List;
 import org.jmonkeyengine.games.jaime.Session;
@@ -11,6 +13,7 @@ import org.jmonkeyengine.games.jaime.Sounds;
 import org.jmonkeyengine.games.jaime.entity.Entity;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
 import org.jmonkeyengine.games.jaime.world.Level;
+import org.jmonkeyengine.games.jaime.worlds.caldera.Jet;
 
 /**
  * A hole that blows steam. All holes with the same "pipe" share their pressure: when a snowball plugs one, the others
@@ -28,7 +31,7 @@ final class Vent extends Entity {
     private final String pipe;
     private final float height;
     private final float heat;
-    private final Geometry rim;
+    private final Jet steam;
     private Snowball plug;
     private float jet;
     private float wanted;
@@ -42,9 +45,18 @@ final class Vent extends Entity {
         height = m.number("height", 1.5f);
         heat = m.number("heat", .006f);
         jet = height;
-        rim = Shapes.of(session, "Rim", new Torus(24, 8, .12f, hole + .06f), new ColorRGBA(.45f, .33f, .26f, 1));
+        Geometry rim = new Geometry("Rim", Shapes.open(new Torus(28, 10, .13f, hole + .07f)));
+        rim.setMaterial(session.getAssets().loadMaterial("Materials/Frost/Sinter.j3m"));
+        rim.setShadowMode(ShadowMode.CastAndReceive);
+        Geometry throat = Shapes.of(session, "Throat", new Cylinder(2, 24, hole, .01f, true), new ColorRGBA(.03f, .035f, .045f, 1));
+        throat.rotate(FastMath.HALF_PI, 0, 0);
+        throat.setLocalTranslation(0, .03f, 0);
+        throat.setShadowMode(ShadowMode.Receive);
+        node.attachChild(throat);
         rim.rotate(FastMath.HALF_PI, 0, 0);
         node.attachChild(rim);
+        steam = new Jet(session.getAssets(), hole * .85f, hole * 1.5f, .5f, new ColorRGBA(.92f, .96f, 1, .42f), new ColorRGBA(1, 1, 1, .6f));
+        node.attachChild(steam.getNode());
         node.setLocalTranslation(at);
     }
 
@@ -165,6 +177,7 @@ final class Vent extends Entity {
 
     @Override
     public void show(Session session, float alpha, float tpf) {
+        steam.show(plug == null ? jet + .6f : .1f, 1, plug == null ? 1 : 0);
         puff += tpf * (plug == null ? 10 + jet * 2.4f : 3);
         while (puff > 1) {
             puff--;

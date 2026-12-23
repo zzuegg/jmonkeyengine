@@ -137,6 +137,7 @@ public final class Effects {
     public void ring(Vector3f at, float size, float life, ColorRGBA color) {
         Ring r = new Ring();
         r.geometry = new Geometry("Ring", new Quad(2, 2));
+        r.geometry.setShadowMode(RenderQueue.ShadowMode.Off);              // or the whole square would throw one
         Material m = new Material(assets, "Common/MatDefs/Misc/Unshaded.j3md");
         m.setTexture("ColorMap", assets.loadTexture("Effects/ring.png"));
         m.setColor("Color", color.clone());

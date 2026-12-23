@@ -93,13 +93,14 @@ Interaction.of(door)
 | Show and change a scene | `SceneView`, `SceneSelector`, `TransformGizmo`, `ViewGizmo` |
 | Fly through a scene | `SceneView`: hold the right button and use W A S D, Q and E |
 | Try the game's own 3D panels and clickable objects | `SceneView.setInput`, with the input of their `UiContext` |
+| Text with several looks, links, icons and keys in it | `RichText`, also letter by letter with `typeOut`, and in `Subtitles` |
 | Edit scripts and shaders | `CodeEditor` with a `Syntax`; `mark` shows messages of a compiler |
 | Take only sensible values | `TextInput.setCheck`, `NumberField` (which also calculates), `RangeSlider`, `TagField`, `Dropdown.setSearchable` |
 | Share what is selected | `Selection` |
 | Show and reorder the scene graph | `TreeView` with a `SceneMover` |
 | Change properties of one or several objects | `PropertyPanel` |
 | Choose assets | `AssetLibrary`, `AssetBrowser`, `AssetField` |
-| Edit many things of the same kind | `Table`, whose columns can be moved, hidden, pinned and edited |
+| Edit many things of the same kind | `Table`, whose columns can be moved, hidden, pinned and edited, and whose rows can be grouped (`Table.groupBy`) |
 | Connect things | `NodeGraph` |
 | Show numbers | `Chart`, `PieChart`, `HeatMap` |
 | Find out why a frame is slow | `PerformancePanel`, `ProfilePanel` |

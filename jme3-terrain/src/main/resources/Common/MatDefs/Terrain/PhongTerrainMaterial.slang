@@ -196,12 +196,13 @@ public float3 shade(PhongTerrainSurface surface, LightData light) {
 
 /**
  * Returns what the surface reflects of the ambient light and all lights that
- * the light mode SinglePass sends.
+ * the light mode SinglePass sends, or that Forward+ lighting has found.
  */
 public float3 shade(PhongTerrainSurface surface) {
     float3 color = shadeAmbient(surface);
-    for (int i = 0; i < getLightCount(); i++) {
-        color += shade(surface, getLightData(i));
+    LightRange lights = findViewLights(surface.position);
+    for (int i = 0; i < lights.count; i++) {
+        color += shade(surface, lights.getViewData(i));
     }
     return color;
 }

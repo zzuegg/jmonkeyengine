@@ -1,0 +1,14 @@
+Material Island : MatDefs/Nature/Ground.j3md {
+    MaterialParameters {
+        GrassColor : Repeat Textures/Nature/Grass_Color.png
+        GrassSurface : Repeat Textures/Nature/Grass_Surface.png
+        SandColor : Repeat Textures/Monastery/Gravel_Color.png
+        SandSurface : Repeat Textures/Monastery/Gravel_Surface.png
+        DirtColor : Repeat Textures/Monastery/Paving_Color.png
+        DirtSurface : Repeat Textures/Monastery/Paving_Surface.png
+        RockColor : Repeat Textures/Monastery/Karst_Color.png
+        RockSurface : Repeat Textures/Monastery/Karst_Surface.png
+        Tiling : 0.4 0.30 0.27 0.11
+        WetHeight : -100.0
+    }
+}

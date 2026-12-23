@@ -1,0 +1,7 @@
+Material Cloth : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : .035 .11 .30 1.0
+        SecondColor : .72 .52 .20 1.0
+        Roughness : .9
+    }
+}

@@ -3,6 +3,7 @@ import Common.ShaderLib.GBuffer;
 import Common.ShaderLib.PbrLighting;
 import Common.ShaderLib.TextureCoord;
 import Common.MatDefs.Light.PbrMaterial;
+import Common.MatDefs.Light.PbrGBuffer;
 
 // Writes the surface of the PBRLighting material into the G-buffer, for pixels
 // that VisibilityBuffer has filled.
@@ -35,15 +36,5 @@ GBufferOutput fragmentMain(float4 pixel : SV_Position) {
     float alpha;
     evaluateSurface(input, surface, alpha);
 
-    GBufferSurface result = GBufferSurface(surface.normal);
-#ifdef SPECGLOSSPIPELINE
-    result.setDiffuseAndSpecular(surface.getDiffuseColor(), surface.getSpecularColor());
-#else
-    result.baseColor = surface.albedo;
-    result.metallic = surface.metallic;
-#endif
-    result.occlusion = surface.occlusion;
-    result.emission = surface.emission + surface.bakedLight * surface.getDiffuseColor();
-    result.roughness = sqrt(saturate(getFilteredAlpha(surface)));
-    return packGBuffer(result, pixel.xy);
+    return packGBuffer(toGBuffer(surface), pixel.xy);
 }

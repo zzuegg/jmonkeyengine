@@ -97,6 +97,7 @@ public class UiElement extends Node implements Styleable {
 
     private UiRoot root;
     private boolean styleDirty = true;
+    private boolean skipsTransitions;
     private boolean deepStyleDirty = true;
     private boolean childStyleDirty = true;
     private boolean layoutDirty = true;
@@ -533,6 +534,24 @@ public class UiElement extends Node implements Styleable {
         return style.get(property);
     }
 
+    /** Tells whether the parent does not show this element for now. */
+    boolean isHeldBack() {
+        UiElement p = getParentElement();
+        return p != null && !p.shows(this);
+    }
+
+    /**
+     * Tells whether an element in this one can be seen and used. It keeps its
+     * room in any case. Elements that show their content bit by bit override
+     * this, and call {@link #requestPaint()} when the answer changes.
+     *
+     * @param child the element
+     * @return false to hide it
+     */
+    protected boolean shows(UiElement child) {
+        return true;
+    }
+
     /** Tells whether the element is surely not displayed. New styles can still show it. */
     boolean isKnownHidden() {
         return !styleDirty && !isDisplayed();
@@ -576,9 +595,28 @@ public class UiElement extends Node implements Styleable {
         }
     }
 
+    /**
+     * Makes the style changes that are waiting in this element and everything in
+     * it happen at once, without transitions, and ends those that are running. Call it after an element that
+     * exists already has been given something else to show, as the rows of a long
+     * list are, so that it does not look as if that had just changed.
+     */
+    public void skipTransitions() {
+        if (style.isAnimating()) {
+            // Ends those that are running.
+            requestStyle(false);
+        }
+        skipsTransitions |= styleDirty;
+        List<UiElement> list = getElements();
+        for (int i = 0; i < list.size(); i++) {
+            list.get(i).skipTransitions();
+        }
+    }
+
     /** Finds the styles of the elements in this subtree that need it. */
     void updateStyles(boolean force) {
         boolean deep = force || deepStyleDirty;
+        boolean skip = skipsTransitions;
         if (force || styleDirty) {
             ComputedStyle before = style;
             UiElement p = getParentElement();
@@ -586,7 +624,7 @@ public class UiElement extends Node implements Styleable {
             boolean fresh = before == ComputedStyle.INITIAL;
             Display shown = before.get(Styles.DISPLAY);
             Position position = before.get(Styles.POSITION);
-            StyleProperty.Effect effect = next.startFrom(fresh ? null : before);
+            StyleProperty.Effect effect = next.startFrom(fresh ? null : before, !skip);
             deep |= root.getContext().passesOnMore(next, before);
             style = next;
             if (next.isAnimating()) {
@@ -601,10 +639,12 @@ public class UiElement extends Node implements Styleable {
         }
         styleDirty = false;
         deepStyleDirty = false;
+        skipsTransitions = false;
         if (deep || childStyleDirty) {
             childStyleDirty = false;
             List<UiElement> list = getElements();
             for (int i = 0; i < list.size(); i++) {
+                list.get(i).skipsTransitions |= deep && skip;
                 list.get(i).updateStyles(deep);
             }
         }
@@ -1248,7 +1288,7 @@ public class UiElement extends Node implements Styleable {
      */
     void collect(PlaneBatch plane, Affine parentToPlane, float opacity, PlaneBatch.Clip outerClip) {
         // What hides the whole panel does not matter here, because it can change without notice.
-        if (!isDisplayed() || this != root && getLocalCullHint() == CullHint.Always) {
+        if (!isDisplayed() || this != root && getLocalCullHint() == CullHint.Always || isHeldBack()) {
             hideBatches();
             return;
         }
@@ -1333,7 +1373,7 @@ public class UiElement extends Node implements Styleable {
      * @return the element, or null if nothing there reacts to the pointer
      */
     UiElement pick(UiElement planeElement, float px, float py) {
-        if (!isDisplayed() || getCullHint() == CullHint.Always || this != planeElement && isTilted()
+        if (!isDisplayed() || isHeldBack() || getCullHint() == CullHint.Always || this != planeElement && isTilted()
                 || style.get(Styles.OPACITY) <= 0 || toPlane.isFlat()) {
             return null;
         }
