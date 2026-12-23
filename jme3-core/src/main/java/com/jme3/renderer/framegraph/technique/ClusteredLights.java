@@ -308,6 +308,25 @@ public final class ClusteredLights {
     }
 
     /**
+     * Puts lights into clusters and sets them on the material of a fullscreen pass, which
+     * reads them with {@code Common/ShaderLib/ClusteredLights.glsllib}. An alternative to
+     * {@link #update} and {@link #render}. Use separate instances for both.
+     *
+     * @param material the material, with the four parameters that the shader library
+     *     lists (not null)
+     * @param camera the camera (not null)
+     * @param lights the lights. Directional lights are part of all clusters. Ambient lights
+     *     and light probes are ignored. (not null)
+     */
+    public void apply(Material material, Camera camera, List<Light> lights) {
+        clusters.update(camera, lights, null);
+        material.setTexture(LIGHTS_PARAM, clusters.lightTexture.texture);
+        material.setTexture("ClusterIndices", clusters.indexTexture.texture);
+        material.setMatrix4("ClusterMatrix", clusters.viewToCluster);
+        material.setVector4("ClusterInfo", clusters.info);
+    }
+
+    /**
      * Frees the textures and forgets the scene.
      */
     public void cleanup() {

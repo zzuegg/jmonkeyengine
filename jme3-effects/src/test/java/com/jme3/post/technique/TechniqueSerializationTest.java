@@ -37,9 +37,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.DesktopAssetManager;
+import com.jme3.bounding.BoundingBox;
 import com.jme3.export.binary.BinaryExporter;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.PointLight;
+import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
@@ -91,7 +93,17 @@ class TechniqueSerializationTest {
         occlusion.setBentNormals(true);
         occlusion.setTemporal(false);
 
+        VolumetricLight fog = new VolumetricLight();
+        fog.setColor(ColorRGBA.Blue);
+        fog.setDensity(0.2f);
+        fog.setHeightFog(0.3f, -4f, 7f);
+        fog.setAnisotropy(-0.5f);
+        fog.setDistance(60f);
+        fog.setSeaLevel(-2f);
+        fog.setQuality(VolumetricLight.Quality.HIGH);
+
         FrameGraph graph = new FrameGraph(assetManager);
+        graph.setTechnique(RenderSlots.VOLUMETRICS, fog);
         graph.setTechnique(RenderSlots.SHADOWS, shadows);
         graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, tracedOcclusion, occlusion);
         graph.setTechnique(RenderSlots.EXPOSURE, autoExposure);
@@ -137,6 +149,40 @@ class TechniqueSerializationTest {
         assertEquals(GroundTruthAmbientOcclusion.Quality.HIGH, loadedOcclusion.getQuality());
         assertTrue(loadedOcclusion.isBentNormals());
         assertFalse(loadedOcclusion.isTemporal());
+        VolumetricLight loadedFog = loaded.getTechnique(VolumetricLight.class);
+        assertEquals(ColorRGBA.Blue, loadedFog.getColor());
+        assertEquals(0.2f, loadedFog.getDensity());
+        assertEquals(0.3f, loadedFog.getHeightFogDensity());
+        assertEquals(-4f, loadedFog.getHeightFogGround());
+        assertEquals(7f, loadedFog.getHeightFogFalloff());
+        assertEquals(-0.5f, loadedFog.getAnisotropy());
+        assertEquals(60f, loadedFog.getDistance());
+        assertEquals(-2f, loadedFog.getSeaLevel());
+        assertEquals(VolumetricLight.Quality.HIGH, loadedFog.getQuality());
         assertEquals(8, loaded.getTechnique(TemporalAntiAliasing.class).getFrames());
+    }
+
+    @Test
+    void savesFogVolume() {
+        FogVolume volume = new FogVolume("Mist", FogVolume.Shape.Sphere, new Vector3f(1f, 2f, 3f));
+        volume.setColor(ColorRGBA.Red);
+        volume.setDensity(-0.5f);
+        volume.setSoftness(0.7f);
+        volume.setLocalTranslation(4f, 5f, 6f);
+        FogVolume clone = (FogVolume) volume.clone();
+        FogVolume loaded = BinaryExporter.saveAndLoad(assetManager, volume);
+        volume.setExtent(Vector3f.UNIT_XYZ);
+        volume.setColor(ColorRGBA.Green);
+        for (FogVolume copy : new FogVolume[]{clone, loaded}) {
+            assertEquals(FogVolume.Shape.Sphere, copy.getShape());
+            assertEquals(new Vector3f(1f, 2f, 3f), copy.getExtent());
+            assertEquals(ColorRGBA.Red, copy.getColor());
+            assertEquals(-0.5f, copy.getDensity());
+            assertEquals(0.7f, copy.getSoftness());
+            copy.updateGeometricState();
+            BoundingBox bound = (BoundingBox) copy.getWorldBound();
+            assertEquals(new Vector3f(4f, 5f, 6f), bound.getCenter());
+            assertEquals(new Vector3f(1f, 2f, 3f), bound.getExtent(null));
+        }
     }
 }
