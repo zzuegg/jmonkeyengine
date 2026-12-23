@@ -5,8 +5,8 @@ MaterialDef Set Defines {
         Texture2D Map
     }
     Technique {
-        VertexShader GLSL100: Test.vert
-        FragmentShader GLSL100: Test.frag
+        VertexShader GLSL100: Common/MatDefs/Misc/Unshaded.vert
+        FragmentShader GLSL100: Common/MatDefs/Misc/Unshaded.frag
         Defines {
             STRENGTH : isSet(Strength)
             THRESHOLD : Threshold

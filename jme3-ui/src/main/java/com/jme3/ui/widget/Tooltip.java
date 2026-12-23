@@ -35,6 +35,7 @@ import com.jme3.math.Vector2f;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.UiRoot;
 import com.jme3.ui.style.Styles;
+import java.util.function.Supplier;
 
 /**
  * Explains an element while the pointer rests on it. Style sheets call it
@@ -45,15 +46,16 @@ public final class Tooltip extends Popup {
     private static final float DELAY = 0.45f;
 
     private final UiElement target;
+    private final Supplier<? extends UiElement> content;
     private UiRoot waitingIn;
     private Vector2f place;
     private float time;
 
-    private Tooltip(UiElement target, UiElement content) {
+    private Tooltip(UiElement target, Supplier<? extends UiElement> content) {
         this.target = target;
+        this.content = content;
         addType("tooltip");
         set(Styles.POINTER_EVENTS, Styles.PointerEvents.NONE);
-        add(content);
     }
 
     /**
@@ -73,6 +75,16 @@ public final class Tooltip extends Popup {
      * @param content what the tooltip shows
      */
     public static void attach(UiElement target, UiElement content) {
+        attach(target, () -> content);
+    }
+
+    /**
+     * Gives an element a tooltip whose content is made each time.
+     *
+     * @param target the element to explain
+     * @param content makes what the tooltip shows, or returns null to show none
+     */
+    public static void attach(UiElement target, Supplier<? extends UiElement> content) {
         Tooltip tip = new Tooltip(target, content);
         // Disabled elements get no events, but they need an explanation most.
         target.getInteraction().onState("hover", on -> {
@@ -124,8 +136,14 @@ public final class Tooltip extends Popup {
         }
         time += tpf;
         if (time >= DELAY) {
+            waitingIn.removeUpdating(this);
             waitingIn = null;
-            openAt(target, p.x + 10, p.y + 18);
+            detachAllChildren();
+            UiElement shown = content.get();
+            if (shown != null) {
+                add(shown);
+                openAt(target, p.x + 10, p.y + 18);
+            }
         }
     }
 }

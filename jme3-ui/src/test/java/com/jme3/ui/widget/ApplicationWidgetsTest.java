@@ -38,7 +38,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.jme3.asset.DesktopAssetManager;
 import com.jme3.input.KeyInput;
 import com.jme3.ui.TestPanel;
 import com.jme3.ui.UiElement;
@@ -72,7 +71,7 @@ public class ApplicationWidgetsTest {
     /** Makes a panel. */
     @BeforeEach
     public void setUp() {
-        panel = new TestPanel(new DesktopAssetManager(true), 1000, 700);
+        panel = new TestPanel(TestPanel.ASSETS, 1000, 700);
     }
 
     private Button button(String text) {

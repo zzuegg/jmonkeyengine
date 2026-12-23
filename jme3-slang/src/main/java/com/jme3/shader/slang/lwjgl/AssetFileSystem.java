@@ -31,17 +31,11 @@
  */
 package com.jme3.shader.slang.lwjgl;
 
-import com.jme3.asset.AssetInfo;
-import com.jme3.asset.AssetKey;
-import com.jme3.asset.AssetLoadException;
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.AssetNotFoundException;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
+import com.jme3.shader.slang.SlangSources;
 import java.lang.invoke.MethodHandles;
 import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.APIUtil;
 import org.lwjgl.system.Callback;
@@ -64,14 +58,16 @@ final class AssetFileSystem implements AutoCloseable {
 
     private final SlangLibrary library;
     private final AssetManager assetManager;
+    private final SlangSources files;
     private final CallbackI[] functions;
     private final PointerBuffer table;
     private final PointerBuffer object;
     private RuntimeException failure;
 
-    AssetFileSystem(SlangLibrary library, AssetManager assetManager) {
+    AssetFileSystem(SlangLibrary library, AssetManager assetManager, SlangSources files) {
         this.library = library;
         this.assetManager = assetManager;
+        this.files = files;
 
         ReferenceCount referenceCount = self -> 1; // lives until it is closed
         functions = new CallbackI[]{
@@ -156,29 +152,10 @@ final class AssetFileSystem implements AutoCloseable {
         if (path.endsWith(".slang-module")) {
             return null; // Slang looks for a compiled version of each import first.
         }
-        AssetKey<Object> key = new AssetKey<>(normalize(path));
-        if (key.getExtension().equals("slang")) {
-            // Through the loader, so that whoever watches the asset manager
-            // learns that the program depends on this file.
-            try {
-                return ((String) assetManager.loadAsset(key)).getBytes(StandardCharsets.UTF_8);
-            } catch (AssetNotFoundException ex) {
-                return null; // Slang tries several folders for each import.
-            }
-        }
-        AssetInfo info = assetManager.locateAsset(key);
-        if (info == null) {
-            return null;
-        }
-        try (InputStream in = info.openStream()) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
-            for (int length = in.read(buffer); length != -1; length = in.read(buffer)) {
-                out.write(buffer, 0, length);
-            }
-            return out.toByteArray();
-        } catch (IOException ex) {
-            throw new AssetLoadException("Failed to read " + path, ex);
+        try {
+            return files.load(assetManager, normalize(path));
+        } catch (AssetNotFoundException ex) {
+            return null; // Slang tries several folders for each import.
         }
     }
 
