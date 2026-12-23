@@ -85,6 +85,7 @@ final class RaceDisplay {
     private final Node parcel = new Node("Parcel");
     private final BitmapText fuse;
     /** Null without a heist. */
+    private final MeddlerDisplay meddler;
     private final HeistDisplay heist;
     private final Picture carried;
     private final Node map = new Node("Map");
@@ -150,6 +151,11 @@ final class RaceDisplay {
         abilityName = text(font, 26f, GOLD);
         abilityName.setText(player.ability.label);
         heist = race.heist() == null ? null : new HeistDisplay(assets, race, player, drivers, controls);
+        meddler = race.meddler() == null ? null
+                : new MeddlerDisplay(assets, race.meddler(), player, drivers, controls);
+        if (meddler != null) {
+            node.attachChild(meddler.node());
+        }
         carried = heist == null ? null : heist.picture(100f);
         buildMap();
         parcel.attachChild(picture("Interface/Items/" + ItemType.TICKING_PARCEL.name() + ".png", 96f, 96f));
@@ -342,6 +348,12 @@ final class RaceDisplay {
                 announce(heist.isOurs(event.kart) ? "A POINT FOR YOUR TEAM!" : "A POINT FOR THE RIVALS!",
                         colorOf(event.kart));
                 break;
+            case CARDS_DEALT:
+                meddler.dealt();
+                break;
+            case CARD_PLAYED:
+                meddler.played();
+                break;
             case PARCEL_SENT:
                 if (event.kart == player) {
                     show("PARCEL FOR YOU!");
@@ -474,13 +486,18 @@ final class RaceDisplay {
             heist.setTextScale(textScale);
             heist.update(tpf, width);
         }
+        if (meddler != null) {
+            meddler.setTextScale(textScale);
+            meddler.update(tpf, width);
+        }
 
         messageTime -= tpf;
         if (messageTime <= 0f && !nextMessages.isEmpty()) {
             show(nextMessages.poll());
         }
         message.setCullHint(messageTime > 0f ? CullHint.Never : CullHint.Always);
-        center(message, heist == null ? 520f : 572f, 1f);
+        boolean isLower = meddler != null && meddler.isBusy();
+        center(message, isLower ? 420f : heist == null ? 520f : 572f, 1f);
         message.setAlpha(FastMath.clamp(messageTime * 3f, 0f, 1f));
 
         countAge += tpf;
@@ -558,9 +575,10 @@ final class RaceDisplay {
             fuse.setLocalTranslation(108f, 82f, 1f);
             float grow = ticking.fuse < 6f ? 1.05f + 0.07f * FastMath.sin(clock * 14f) : 1f;
             parcel.setLocalScale(grow);
+            boolean isBesideCards = meddler != null && meddler.isBusy();
             // In a heist the middle belongs to the news and the pointer.
-            parcel.setLocalTranslation(heist == null ? width / 2f - 80f * grow : MARGIN,
-                    PAGE_HEIGHT - (heist == null ? 116f : 390f), 0f);
+            parcel.setLocalTranslation(heist == null && !isBesideCards ? width / 2f - 80f * grow : MARGIN,
+                    PAGE_HEIGHT - (heist == null ? isBesideCards ? 290f : 116f : 390f), 0f);
         }
     }
 

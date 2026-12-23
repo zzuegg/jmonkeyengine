@@ -440,7 +440,7 @@ public final class Menus extends BaseAppState {
         go.addClass("primary");
         UiElement choices = new UiElement().addClass("choices").add(go,
                 button("Single race", () -> chooseDriver(RaceSetup.Mode.RACE)),
-                button("Mango Heist", () -> chooseDriver(RaceSetup.Mode.HEIST)),
+                button("Special races", this::showSpecial),
                 button("Time trial", () -> chooseDriver(RaceSetup.Mode.TIME_TRIAL)),
                 button("Play online", () -> playOnline(false)),
                 button("Play with friends", () -> playOnline(true)),
@@ -454,6 +454,26 @@ public final class Menus extends BaseAppState {
             page.addClass("large");
         }
         open(page, null, go);
+    }
+
+    /** Races with rules of their own. */
+    private void showSpecial() {
+        backdrop.showRace();
+        Button heist = special("Mango Heist", RaceSetup.Mode.HEIST);
+        UiElement list = new UiElement().addClass("special").add(heist,
+                label("Two teams and one golden mango. Bring it over the line, or steal it by touching whoever has it.",
+                        "wrap"),
+                special("Meddler", RaceSetup.Mode.MEDDLER),
+                label("In each lap the last driver gets three cards, and the one they play changes the race for everybody.",
+                        "wrap"));
+        open(page("choice").add(label("Special races", "heading"), panel().add(list, row(button("Back", this::showTitle)))
+                .css("margin: 14px 0 0 0; align-self: start")), this::showTitle, heist);
+    }
+
+    private Button special(String name, RaceSetup.Mode kind) {
+        Button button = button(name, () -> chooseDriver(kind));
+        button.addClass("primary");
+        return button;
     }
 
     void showOptions(Runnable back) {
@@ -762,9 +782,11 @@ public final class Menus extends BaseAppState {
             buttons.add(button);
             list.add(button);
         }
-        UiElement facts = panel().add(name, idea, map.css("align-self: center"),
-                new UiElement().addClass("record").add(label("Best trial", "small"), trial),
-                new UiElement().addClass("record").add(label("Best lap", "small"), lap));
+        UiElement facts = panel().add(name, idea, map.css("align-self: center"));
+        if (mode == RaceSetup.Mode.RACE || mode == RaceSetup.Mode.TIME_TRIAL) {
+            facts.add(new UiElement().addClass("record").add(label("Best trial", "small"), trial),
+                    new UiElement().addClass("record").add(label("Best lap", "small"), lap));
+        }
         Consumer<Spatial> leaveTracks = next -> ((UiElement) next).on(EventType.FOCUS, event -> beside[0] = true);
         if (mode != RaceSetup.Mode.TIME_TRIAL) {
             UiElement levels = levels(() -> ui.getInput().setFocus(after[0], !pointing));
@@ -780,6 +802,7 @@ public final class Menus extends BaseAppState {
         facts.add(row(leave, go));
         UiElement content = page("choice").add(
                 label(mode == RaceSetup.Mode.RACE ? "Choose a track" : mode == RaceSetup.Mode.HEIST ? "Mango Heist"
+                        : mode == RaceSetup.Mode.MEDDLER ? "Meddler"
                         : "Time trial", "heading"),
                 row(list, facts).css("gap: 22px; align-items: start; margin: 14px 0 0 0"));
         open(content, back, null);
@@ -1072,6 +1095,9 @@ public final class Menus extends BaseAppState {
                 break;
             case "options":
                 showOptions(this::showTitle);
+                break;
+            case "special":
+                showSpecial();
                 break;
             case "controls":
                 showControls(this::showTitle);

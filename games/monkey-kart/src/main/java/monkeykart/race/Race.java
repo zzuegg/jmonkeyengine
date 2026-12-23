@@ -1194,7 +1194,7 @@ public final class Race {
         if (heist != null && heist.control(kart)) {
             return;
         }
-        if (meddler != null && meddler.control(kart)) {
+        if (meddler != null && kart.input.useItem && meddler.control(kart)) {
             return;
         }
         if (kart.item == null) {

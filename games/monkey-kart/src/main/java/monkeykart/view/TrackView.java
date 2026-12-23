@@ -65,6 +65,9 @@ public final class TrackView {
     /** Null if nothing burns. */
     private Material fire;
     private float tide;
+    private final Material ground;
+    private Material heaven;
+    private float wet;
 
     public TrackView(AssetManager assets, Track track) {
         this.assets = assets;
@@ -78,7 +81,7 @@ public final class TrackView {
                 .normalizeLocal());
         sun.setColor(light.mult(theme.sunBrightness));
 
-        Material ground = Blending.load(assets, theme.groundMaterial);
+        ground = Blending.load(assets, theme.groundMaterial);
         fog(ground);
         Node land = new Node("Land");
         for (Mesh mesh : terrain.buildMeshes()) {
@@ -125,6 +128,18 @@ public final class TrackView {
 
     public DirectionalLight sun() {
         return sun;
+    }
+
+    /** @param wet from 0 for the usual weather of this track to 1 for rain */
+    public void setWet(float wet) {
+        if (wet == this.wet) {
+            return;
+        }
+        this.wet = wet;
+        TrackDefinition.Theme theme = definition.theme;
+        sun.setColor(color(theme.sunColor).mult(theme.sunBrightness * (1f - 0.5f * wet)));
+        ground.setFloat("Wet", wet);
+        heaven.setFloat("Rain", wet);
     }
 
     private static ColorRGBA color(float[] c) {
@@ -682,6 +697,7 @@ public final class TrackView {
         TrackDefinition.Theme theme = definition.theme;
         Vector3f toSun = sun.getDirection().negate();
         Material material = Blending.load(assets, theme.skyMaterial);
+        heaven = material;
         material.setVector3("SunDirection", toSun);
         material.setColor("SunColor", light);
         Geometry dome = new Geometry("Sky", new Box(10f, 10f, 10f));

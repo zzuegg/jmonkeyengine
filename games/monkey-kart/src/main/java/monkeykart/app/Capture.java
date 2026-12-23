@@ -9,10 +9,12 @@ import java.io.File;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import monkeykart.MonkeyKart;
 import monkeykart.race.ItemType;
 import monkeykart.race.Kart;
+import monkeykart.race.Meddler;
 import monkeykart.track.TrackPosition;
 import monkeykart.view.Driver;
 
@@ -22,7 +24,7 @@ import monkeykart.view.Driver;
  *
  * <p>Options, as name=value: track, out (directory), size (1280x720), start (seconds into the
  * race), frames, every (saves each n-th frame), fps, view (chase, side, front, back, wide, above), seed,
- * mode (race, heist or trial), mango=1 (the player gets it), records (directory), driver, ability=1 (uses it at the start), item (its name, and after
+ * mode (race, heist, meddler or trial), card (the name of one that is played), mango=1 (the player gets it), records (directory), driver, ability=1 (uses it at the start), item (its name, and after
  * a colon the place of the kart that uses it), after (seconds from then to the first picture), at (road:fraction:side, where the kart is put), and page (title, driver,
  * track, cup, options, controls, pause, results, standings, podium) for the menus. The level goes from 0 to 1.
  */
@@ -52,7 +54,7 @@ public final class Capture {
         Driver driver = Driver.valueOf(options.getOrDefault("driver", "JAIME"));
         float level = Float.parseFloat(options.getOrDefault("level", "0.6"));
         RaceSetup setup = "trial".equals(options.get("mode")) ? RaceSetup.timeTrial(track, driver)
-                : RaceSetup.forPlayer("heist".equals(options.get("mode")) ? RaceSetup.Mode.HEIST : RaceSetup.Mode.RACE,
+                : RaceSetup.forPlayer(RaceSetup.Mode.valueOf(options.getOrDefault("mode", "race").toUpperCase(Locale.ROOT)),
                         track, driver, level, seed);
         Path records = options.containsKey("records") ? Path.of(options.get("records")) : null;
         RaceSetup demo = new RaceSetup(setup.mode, setup.track, setup.drivers, 0, level, seed);
@@ -96,6 +98,12 @@ public final class Capture {
                         state.race().moveTo(state.player(), mango.distance, mango.side);
                         state.skipTo(state.race().clock() + Float.parseFloat(options.getOrDefault("after", "0.1")));
                     }
+                    if (options.containsKey("card")) {
+                        state.race().meddler().play(Meddler.Card.valueOf(options.get("card")));
+                        if (options.containsKey("after")) {
+                            state.skipTo(state.race().clock() + Float.parseFloat(options.get("after")));
+                        }
+                    }
                     if (options.containsKey("item")) {
                         // The item and who uses it: the player, or whoever has a place in the race.
                         String[] item = options.get("item").split(":");
@@ -124,10 +132,10 @@ public final class Capture {
 
             private void count() {
                 frame++;
-                if (frame > 0 && (frame - 1) % every == 0) {
+                if (frame > 0 && (frame - 1) % every == 0 && (frame - 1) / every < frames) {
                     camera.takeScreenshot();
                 }
-                if (frame > frames) {
+                if (frame > (frames - 1) * every + 1) {
                     stop();
                 }
             }

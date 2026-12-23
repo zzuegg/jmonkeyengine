@@ -123,9 +123,15 @@ class MeddlerTest {
     void theComputerCanDriveWithEveryCard() {
         List<String> problems = new ArrayList<>();
         StringBuilder table = new StringBuilder();
-        for (String track : List.of("LagoonLoop", "DrumTemple", "CanopySwitchyard", "ClockworkCarnival")) {
+        List<String> tracks = List.of("LagoonLoop", "DrumTemple", "CanopySwitchyard", "ClockworkCarnival");
+        // All cards on all tracks take minutes: gradlew test -Pcards=all
+        boolean isAll = "all".equals(System.getProperty("kart.cards"));
+        for (String track : tracks) {
             float usual = 0f;
             for (int c = -1; c < Meddler.Card.values().length; c++) {
+                if (!isAll && c >= 0 && c % tracks.size() != tracks.indexOf(track)) {
+                    continue;
+                }
                 Race race = new Race((Track) ASSETS.loadAsset("Tracks/" + track + ".track"), 11L);
                 for (int i = 0; i < 8; i++) {
                     race.addKart(KartStats.BALANCED, Ability.values()[i]);
