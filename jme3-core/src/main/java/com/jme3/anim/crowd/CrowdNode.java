@@ -31,8 +31,12 @@
  */
 package com.jme3.anim.crowd;
 
+import com.jme3.anim.AnimClip;
 import com.jme3.anim.AnimComposer;
+import com.jme3.anim.AnimTrack;
+import com.jme3.anim.Armature;
 import com.jme3.anim.SkinningControl;
+import com.jme3.anim.TransformTrack;
 import com.jme3.animation.SkeletonControl;
 import com.jme3.export.InputCapsule;
 import com.jme3.export.JmeExporter;
@@ -151,6 +155,10 @@ public class CrowdNode extends GeometryGroupNode {
          * The members that show the baked clips at the moment.
          */
         final List<CrowdMember> bakedMembers = new ArrayList<>();
+        /**
+         * The result of {@link #hasMatchingClips()}, or null if unknown.
+         */
+        private Boolean isMatching;
 
         Character(Spatial spatial) {
             this.spatial = spatial;
@@ -158,6 +166,50 @@ public class CrowdNode extends GeometryGroupNode {
 
         boolean isBaked() {
             return !bakedMembers.isEmpty();
+        }
+
+        /**
+         * Tests whether the baked clips contain all armatures that the composer
+         * moves. Otherwise, the others would stand still.
+         */
+        boolean hasMatchingClips() {
+            if (isMatching == null) {
+                List<BakedClips.Skeleton> skeletons = new ArrayList<>(clips.getSkeletons());
+                isMatching = true;
+                for (CrowdMember member : members) {
+                    Armature armature = member.skinning.getArmature();
+                    if (!takeMatch(skeletons, armature) && isMoved(armature)) {
+                        isMatching = false;
+                    }
+                }
+                isMatching &= skeletons.size() < clips.getSkeletons().size();
+                if (!isMatching) {
+                    logger.log(Level.WARNING, "{0} can't play its baked clips, because they were baked "
+                            + "from a model with other armatures.", spatial);
+                }
+            }
+            return isMatching;
+        }
+
+        private static boolean takeMatch(List<BakedClips.Skeleton> skeletons, Armature armature) {
+            for (BakedClips.Skeleton skeleton : skeletons) {
+                if (skeleton.matches(armature)) {
+                    return skeletons.remove(skeleton);
+                }
+            }
+            return false;
+        }
+
+        private boolean isMoved(Armature armature) {
+            for (AnimClip clip : composer.getAnimClips()) {
+                for (AnimTrack<?> track : clip.getTracks()) {
+                    if (track instanceof TransformTrack
+                            && armature.getJointList().contains(((TransformTrack) track).getTarget())) {
+                        return true;
+                    }
+                }
+            }
+            return false;
         }
 
         void startBaked(int firstJoint) {
@@ -498,7 +550,8 @@ public class CrowdNode extends GeometryGroupNode {
      * <p>While the baked clips are used, the joints of the character stand
      * still, but the models attached to them move as usual. Transitions between
      * clips blend matrices, which is less exact than blending joints. Changes
-     * that anything but the composer makes to the joints are not visible. The
+     * that anything but the composer makes to the joints are not visible. What
+     * clips change beside joints, such as morph targets, still works. The
      * baked clips of a crowd are cloned with it, but not saved.
      *
      * @param character a character of this crowd
@@ -543,6 +596,7 @@ public class CrowdNode extends GeometryGroupNode {
         addBakedClips(clips);
         entry.clips = clips;
         entry.composer = composer;
+        entry.isMatching = null;
         entry.follower = new ClipFollower(composer, clips);
         return true;
     }
@@ -601,7 +655,7 @@ public class CrowdNode extends GeometryGroupNode {
         if (entry.follower == null) {
             return;
         }
-        boolean isPossible = entry.follower.update(tpf);
+        boolean isPossible = entry.follower.update(tpf) && entry.hasMatchingClips();
         if (isPossible && !entry.isBaked()) {
             entry.startBaked(bakedJoints.get(entry.clips));
         } else if (!isPossible && entry.isBaked()) {

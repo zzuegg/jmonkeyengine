@@ -35,6 +35,7 @@ import com.jme3.anim.AnimClip;
 import com.jme3.anim.AnimComposer;
 import com.jme3.anim.AnimLayer;
 import com.jme3.anim.AnimTrack;
+import com.jme3.anim.Joint;
 import com.jme3.anim.TransformTrack;
 import com.jme3.anim.tween.action.Action;
 import com.jme3.anim.tween.action.ClipAction;
@@ -219,7 +220,7 @@ final class ClipFollower {
     private static void apply(AnimClip source, double time, float weight) {
         Transform transform = new Transform();
         for (AnimTrack<?> track : source.getTracks()) {
-            if (track instanceof TransformTrack) {
+            if (track instanceof TransformTrack && ((TransformTrack) track).getTarget() instanceof Joint) {
                 HasLocalTransform target = ((TransformTrack) track).getTarget();
                 Transform local = target.getLocalTransform();
                 transform.set(local);

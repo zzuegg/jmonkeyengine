@@ -450,11 +450,12 @@ public class AnimComposer extends AbstractControl implements ParallelControl {
      * Selects whether running clips change the joints. A
      * {@link com.jme3.anim.crowd.CrowdNode} switches this off for characters
      * that it draws from baked clips. The times of the actions still advance,
-     * and actions other than {@link ClipAction} still run. The setting is
-     * neither cloned nor saved.
+     * and clips still change everything else, for example morph targets. Actions
+     * other than {@link ClipAction} run as usual. The setting is neither cloned
+     * nor saved.
      *
-     * @param clipsApplied true to apply the clips, false to only keep track of
-     * the time (default=true)
+     * @param clipsApplied true to apply the clips to the joints, false to leave
+     * the joints alone (default=true)
      */
     public void setClipsApplied(boolean clipsApplied) {
         this.clipsApplied = clipsApplied;

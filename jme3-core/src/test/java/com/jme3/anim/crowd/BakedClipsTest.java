@@ -37,6 +37,7 @@ import com.jme3.anim.AnimTrack;
 import com.jme3.anim.Armature;
 import com.jme3.anim.ArmatureMask;
 import com.jme3.anim.Joint;
+import com.jme3.anim.MorphTrack;
 import com.jme3.anim.SkinningControl;
 import com.jme3.anim.TransformTrack;
 import com.jme3.anim.tween.action.LinearBlendSpace;
@@ -47,11 +48,17 @@ import com.jme3.math.Matrix4f;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
+import com.jme3.scene.Geometry;
+import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
+import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.instancing.InstancedGeometry;
+import com.jme3.scene.mesh.MorphTarget;
 import com.jme3.system.JmeSystem;
+import com.jme3.util.BufferUtils;
 import java.nio.FloatBuffer;
+import java.util.Arrays;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -410,6 +417,91 @@ public class BakedClipsTest {
         assertNull(baked.getControl(AnimComposer.class).getCurrentAction());
         assertFalse(crowd.isBaked(baked));
         assertEquals(0f, getError(readShownPose(crowd, 0, clips), readShownPose(crowd, 1, clips)), 0.001f);
+    }
+
+    /**
+     * Adds a face with a morph target and a prop that a clip moves beside the
+     * joints.
+     */
+    private static void addOtherTracks(Node character) {
+        Mesh faceMesh = new Mesh();
+        faceMesh.setBuffer(VertexBuffer.Type.Position, 3, new float[9]);
+        MorphTarget target = new MorphTarget("smile");
+        target.setBuffer(VertexBuffer.Type.Position, BufferUtils.createFloatBuffer(9));
+        faceMesh.addMorphTarget(target);
+        Geometry face = new Geometry("face", faceMesh);
+        face.setMaterial(((Geometry) character.getChild(0)).getMaterial());
+        Node prop = new Node("prop");
+        character.attachChild(face);
+        character.attachChild(prop);
+
+        AnimClip clip = character.getControl(AnimComposer.class).getAnimClip("walk");
+        AnimTrack<?>[] tracks = Arrays.copyOf(clip.getTracks(), clip.getTracks().length + 2);
+        float[] times = {0f, 1.5f};
+        tracks[tracks.length - 2] = new MorphTrack(face, times, new float[]{0f, 1f}, 1);
+        tracks[tracks.length - 1] = new TransformTrack(prop, times,
+                new Vector3f[]{Vector3f.ZERO, new Vector3f(3f, 0f, 0f)}, null, null);
+        clip.setTracks(tracks);
+    }
+
+    @Test
+    public void testClipsStillMoveOtherThings() {
+        Node model = createModel();
+        addOtherTracks(model);
+        Node joints = (Node) model.clone();
+        Node baked = (Node) model.clone();
+        CrowdNode crowd = createCrowd(joints, baked);
+        assertTrue(crowd.setBakedClips(baked, BakedClips.bake(model, 60f)));
+        play(joints, "walk");
+        play(baked, "walk");
+        for (int frame = 0; frame < 120; frame++) {
+            update(crowd, 1);
+            float expected = ((Geometry) joints.getChild("face")).getMorphState()[0];
+            assertEquals(expected, ((Geometry) baked.getChild("face")).getMorphState()[0], "frame " + frame);
+            assertEquals(joints.getChild("prop").getLocalTranslation(),
+                    baked.getChild("prop").getLocalTranslation(), "frame " + frame);
+        }
+        assertTrue(crowd.isBaked(baked));
+        Quaternion before = getArmature(baked).getJoint(1).getLocalRotation().clone();
+        update(crowd, 10);
+        assertEquals(before, getArmature(baked).getJoint(1).getLocalRotation(), "the joints stand still");
+
+        Vector3f position = baked.getChild("prop").getLocalTranslation().clone();
+        crowd.removeCharacter(baked);
+        assertEquals(position, baked.getChild("prop").getLocalTranslation());
+    }
+
+    /**
+     * A second armature that the same composer moves, but that was not baked.
+     */
+    @Test
+    public void testArmatureWithoutBakedClips() {
+        Node model = createModel();
+        Node character = (Node) model.clone();
+        Node tail = CrowdNodeTest.createCharacter();
+        tail.removeControl(AnimComposer.class);
+        getArmature(tail).getJoint(0).setName("tail");
+        character.attachChild(tail);
+        CrowdNode crowd = createCrowd(character);
+        BakedClips clips = BakedClips.bake(model, 60f);
+
+        // The composer doesn't move it, so it doesn't matter.
+        assertTrue(crowd.setBakedClips(character, clips));
+        play(character, "walk");
+        update(crowd, 40);
+        assertTrue(crowd.isBaked(character));
+
+        crowd.setBakedClips(character, null);
+        AnimClip clip = character.getControl(AnimComposer.class).getAnimClip("walk");
+        AnimTrack<?>[] tracks = Arrays.copyOf(clip.getTracks(), clip.getTracks().length + 1);
+        tracks[tracks.length - 1] = createClip(getArmature(tail), "wag", 1.5f, 1f, 1).getTracks()[0];
+        clip.setTracks(tracks);
+        assertTrue(crowd.setBakedClips(character, clips));
+        update(crowd, 40);
+        assertFalse(crowd.isBaked(character));
+        Quaternion before = getArmature(tail).getJoint(0).getLocalRotation().clone();
+        update(crowd, 1);
+        assertNotEquals(before, getArmature(tail).getJoint(0).getLocalRotation(), "the tail still moves");
     }
 
     @Test

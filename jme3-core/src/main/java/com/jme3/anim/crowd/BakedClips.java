@@ -50,8 +50,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 /**
  * Animation clips of a model, sampled at a fixed rate into skinning matrices.
@@ -65,8 +63,6 @@ import java.util.logging.Logger;
  * for 60 joints take 3.5 MB at 30 samples per second.
  */
 public final class BakedClips {
-
-    private static final Logger logger = Logger.getLogger(BakedClips.class.getName());
 
     /**
      * Where to find the samples of a clip.
@@ -155,6 +151,8 @@ public final class BakedClips {
      *
      * <p>Joints that a clip doesn't move have the initial pose of the model
      * while the clip plays. An {@link AnimComposer} leaves them as they were.
+     * What a clip changes beside joints is not sampled, and still runs on the
+     * CPU.
      *
      * @param model a model with an {@link AnimComposer} and at least one
      * {@link SkinningControl} (not null, unaffected)
@@ -211,9 +209,6 @@ public final class BakedClips {
         for (AnimTrack<?> track : source.getTracks()) {
             if (track instanceof TransformTrack && ((TransformTrack) track).getTarget() instanceof Joint) {
                 tracks.add((TransformTrack) track);
-            } else {
-                logger.log(Level.WARNING, "The clip {0} moves more than joints. That part is not baked.",
-                        source.getName());
             }
         }
         Transform transform = new Transform();
