@@ -8,6 +8,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Random;
 import monkeykart.track.Surface;
+import monkeykart.track.Tile;
 import monkeykart.track.Track;
 import monkeykart.track.TrackDefinition;
 
@@ -22,6 +23,8 @@ public final class Race {
     private static final float ROLL_TIME = 1.4f;
     private static final float COCONUT_SPEED = 40f;
     private static final float PARROT_SPEED = 38f;
+    /** How much faster the music and everything that moves with it is on the last lap. */
+    private static final float LAST_LAP_PACE = 1.122f;
     private static final float DRUM_REACH = 14f;
 
     private final Track track;
@@ -39,6 +42,7 @@ public final class Race {
 
     private float clock = -COUNTDOWN;
     private float leftover;
+    private double beat;
     private int countdownShown = 4;
     private int finishers;
     /** The lap that the leader is in. */
@@ -150,6 +154,47 @@ public final class Race {
         return clock;
     }
 
+    /** @return the number of beats of the music since the start signal */
+    public float beat() {
+        return (float) beat;
+    }
+
+    /** @return beats in a second, or 0 on a track that does not move with the music */
+    public float beatRate() {
+        return track.definition().tempo / 60f * musicPace();
+    }
+
+    /** @return how fast the music plays */
+    public float musicPace() {
+        return stage >= track.definition().laps ? LAST_LAP_PACE : 1f;
+    }
+
+    /**
+     * Finds what there is to drive on now.
+     *
+     * @param height where the kart is, because a floor does not lift karts that have fallen below it
+     */
+    Surface surface(float distance, float side, float height) {
+        Tile tile = track.tileAt(distance, side);
+        if (tile != null) {
+            boolean above = height > track.roadHeight(distance, side) - 1.2f;
+            switch (tile.kind) {
+                case FLOOR:
+                    return above && tile.isOn(beat()) ? Surface.ROAD : Surface.NONE;
+                case LEDGE:
+                    return above ? Surface.SHOULDER : Surface.NONE;
+                case BOOST:
+                    if (tile.isOn(beat())) {
+                        return Surface.BOOST;
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+        return track.surface(distance, side);
+    }
+
     public boolean isRunning() {
         return clock >= 0f;
     }
@@ -184,6 +229,9 @@ public final class Race {
         } else if (countdownShown > 0) {
             countdownShown = 0;
             emit(RaceEvent.Type.GO, null, null, Vector3f.ZERO, 0f);
+        }
+        if (clock >= 0f) {
+            beat += beatRate() * STEP;
         }
         for (ComputerDriver driver : computers) {
             driver.update(STEP);
@@ -762,7 +810,7 @@ public final class Race {
         p.velocity.y -= 26f * STEP;
         advance(p);
         keepInside(p, 0.4f);
-        if (track.surface(p.place.distance, p.place.side) == Surface.NONE) {
+        if (surface(p.place.distance, p.place.side, p.position.y) == Surface.NONE) {
             p.gone = p.position.y < track.definition().rescueHeight;
             return;
         }
@@ -781,7 +829,7 @@ public final class Race {
             p.bounces++;
             emit(RaceEvent.Type.BOUNCE, null, p.type, p.position, p.bounces);
         }
-        if (track.surface(p.place.distance, p.place.side) == Surface.NONE) {
+        if (surface(p.place.distance, p.place.side, p.position.y) == Surface.NONE) {
             p.gone = p.position.y < track.definition().rescueHeight;
         } else {
             float ground = track.height(p.place.distance, p.place.side) + 0.35f;

@@ -3,6 +3,7 @@ package monkeykart.track;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
@@ -25,6 +26,8 @@ public final class Track {
     private static final float RAMP_EASE = 0.35f;
     /** The distance in metres in which a kart gets fast enough to jump a gap. */
     private static final float RUN_UP = 48f;
+    /** Room between a gap and the place where a kart is put down behind it. */
+    private static final float LANDING = 4f;
     /** Room between the numbers for the distances of different roads. */
     private static final float ROAD_MARGIN = 1000f;
     /** The distance from the main road over which a side road gets a height of its own. */
@@ -36,6 +39,7 @@ public final class Track {
     private final Road main;
     private final Road[] sideRoads;
     private final float length;
+    private final List<Tile> tiles = new ArrayList<>();
 
     public Track(TrackDefinition definition) {
         if (definition.road.size() < 4) {
@@ -58,6 +62,12 @@ public final class Track {
             sideRoads[r] = sideRoad(definition.sideRoads.get(r));
             sideRoads[r].base = base;
             base += sideRoads[r].length + ROAD_MARGIN;
+        }
+        for (TrackDefinition.Tiles group : definition.tiles) {
+            for (int i = 0; i < group.count; i++) {
+                float start = wrap(at(group.sideRoad, group.at) + group.offset + i * group.spacing);
+                tiles.add(new Tile(group, i, start, group.side * halfWidth(start)));
+            }
         }
     }
 
@@ -583,8 +593,25 @@ public final class Track {
         return (a + b) / 2f;
     }
 
+    /** @return the pieces of road that change with the beat */
+    public List<Tile> tiles() {
+        return Collections.unmodifiableList(tiles);
+    }
+
+    /** @return the tile at a place, or null */
+    public Tile tileAt(float distance, float side) {
+        for (Tile tile : tiles) {
+            float along = offset(tile.start, distance);
+            if (along >= 0f && along <= tile.length && Math.abs(side - tile.side) <= tile.width / 2f) {
+                return tile;
+            }
+        }
+        return null;
+    }
+
+    /** @return the surface without tiles, whose state depends on the race */
     public Surface surface(float distance, float side) {
-        if (inRange(definition.gaps, distance)) {
+        if (isGap(distance)) {
             return Surface.NONE;
         }
         float half = halfWidth(distance);
@@ -603,7 +630,7 @@ public final class Track {
 
     /** @return whether karts can leave the track here */
     public boolean isOpenEdge(float distance) {
-        return inRange(definition.openEdges, distance) || inRange(definition.gaps, distance);
+        return inRange(definition.openEdges, distance) || isGap(distance);
     }
 
     /** @return a number that changes with the shape of the roads, so that old times are not compared */
@@ -628,23 +655,49 @@ public final class Track {
             hash = 31 * hash + Objects.hash(group.kind, group.sideRoad, group.at, group.count,
                     group.spacing, group.side, group.range, group.fromLap);
         }
+        hash = 31 * hash + Float.hashCode(definition.tempo);
+        for (TrackDefinition.Tiles group : definition.tiles) {
+            hash = 31 * hash + Objects.hash(group.kind, group.sideRoad, group.at, group.count, group.spacing,
+                    group.offset, group.side, group.width, group.length, group.pattern, group.shift);
+        }
         return hash;
     }
 
     /** @return where a kart lost at a distance goes on: with room for a run-up if a gap follows */
     public float rescuePoint(float distance) {
-        for (TrackDefinition.Range gap : definition.gaps) {
-            float start = gap.from * length;
-            float room = ahead(distance, start);
-            if (room >= 0f && room < RUN_UP) {
-                return wrap(start - RUN_UP);
+        float room = 0f;
+        while (!isGap(distance + room)) {
+            room += 1f;
+            if (room > RUN_UP) {
+                return distance;
             }
         }
-        return distance;
+        // Not so far back that an earlier gap comes in between.
+        float back = room;
+        while (back < RUN_UP && !isGap(distance + room - back - LANDING)) {
+            back += 1f;
+        }
+        float result = distance + room - back;
+        return roadAt(distance) == 0 ? wrap(result) : Math.max(result, at(roadAt(distance), 0f));
     }
 
     public boolean isGap(float distance) {
-        return inRange(definition.gaps, distance);
+        if (inRange(definition.gaps, distance)) {
+            return true;
+        }
+        for (Tile tile : tiles) {
+            if (isPit(tile)) {
+                float along = offset(tile.start, distance);
+                if (along >= 0f && along < tile.length) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isPit(Tile tile) {
+        return tile.kind == Tile.Kind.FLOOR || tile.kind == Tile.Kind.LEDGE;
     }
 
     private boolean inRange(List<TrackDefinition.Range> ranges, float distance) {
