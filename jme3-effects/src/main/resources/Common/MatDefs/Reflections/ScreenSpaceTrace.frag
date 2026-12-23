@@ -58,6 +58,11 @@ float getDepth(float distance) {
     return (m.y - m.w * distance) / (m.z * distance - m.x);
 }
 
+/** Keeps broken colors, for example from normals without a length, out of the history. */
+vec3 makeFinite(vec3 color) {
+    return all(greaterThanEqual(color, vec3(0.0))) && all(lessThan(color, vec3(65000.0))) ? color : vec3(0.0);
+}
+
 vec3 getPosition(vec2 place, float depth) {
     vec4 world = m_InverseViewProjection * vec4(vec3(place, depth) * 2.0 - 1.0, 1.0);
     return world.xyz / world.w;
@@ -80,8 +85,34 @@ vec3 sampleVisibleNormal(vec3 view, float alpha, vec2 random) {
     return normalize(vec3(halfVector.xy * alpha, max(halfVector.z, 1e-6)));
 }
 
+/** See Surface.slang. */
+float getDeviation(ivec2 pixel, ivec2 step, ivec2 size, float depth) {
+    ivec2 far = pixel + 2 * step;
+    if (any(lessThan(far, ivec2(0))) || any(greaterThanEqual(far, size))) {
+        return 10.0;
+    }
+    return abs(2.0 * texelFetch(m_Depth, pixel + step, 0).r - texelFetch(m_Depth, far, 0).r - depth);
+}
+
+/** Returns the step to the neighbor that is most likely on the same surface. */
+vec3 getSlope(ivec2 pixel, ivec2 step, ivec2 size, vec3 center, float depth) {
+    bool useA = getDeviation(pixel, -step, size, depth) < getDeviation(pixel, step, size, depth);
+    ivec2 q = useA ? pixel - step : pixel + step;
+    vec3 other = getPosition((vec2(q) + 0.5) / vec2(size), texelFetch(m_Depth, q, 0).r);
+    return useA ? center - other : other - center;
+}
+
+/** Returns the normal without the details of normal maps. */
+vec3 getFlatNormal(ivec2 pixel, vec3 position, float depth, vec3 view) {
+    ivec2 size = textureSize(m_Depth, 0);
+    vec3 normal = normalize(cross(getSlope(pixel, ivec2(1, 0), size, position, depth),
+            getSlope(pixel, ivec2(0, 1), size, position, depth)));
+    normal = dot(normal, view) < 0.0 ? -normal : normal;
+    return dot(normal, normal) > 0.5 ? normal : view;
+}
+
 /** Returns a direction that a surface reflects light from, into the direction of the view. */
-vec3 sampleReflection(vec3 view, vec3 normal, float roughness, vec2 random) {
+vec3 sampleReflection(vec3 view, vec3 normal, vec3 flatNormal, float roughness, vec2 random) {
     float s = normal.z >= 0.0 ? 1.0 : -1.0;
     float a = -1.0 / (s + normal.z);
     float b = normal.x * normal.y * a;
@@ -91,7 +122,7 @@ vec3 sampleReflection(vec3 view, vec3 normal, float roughness, vec2 random) {
     vec3 microNormal = sampleVisibleNormal(normalize(local), roughness * roughness, random);
     vec3 direction = reflect(-view, tangent * microNormal.x + bitangent * microNormal.y + normal * microNormal.z);
     // Normal maps and rough surfaces can reflect into the surface.
-    direction -= normal * min(0.0, 2.0 * dot(direction, normal));
+    direction -= flatNormal * min(0.0, 2.0 * dot(direction, flatNormal));
     return normalize(direction);
 }
 
@@ -130,13 +161,27 @@ vec2 readRange(int level, ivec2 cell) {
     return texelFetch(m_DepthRange3, cell, 0).rg;
 }
 
-/** Tests if the front of a visible surface can be hit. */
-bool facesRay(ivec2 pixel, float distance, vec3 direction) {
+/**
+ * Tests if a ray can hit the front of a visible surface.
+ *
+ * @param plane the flat surface that the ray starts from
+ */
+bool canHit(ivec2 pixel, float distance, vec3 direction, vec4 plane) {
+    // A flat surface can't reflect itself. Its bumps are only painted on.
+    vec2 pixelSize = 1.0 / vec2(textureSize(m_Depth, 0));
+    vec2 place = (vec2(pixel) + 0.5) * pixelSize;
+    float depth = texelFetch(m_Depth, pixel, 0).r;
+    vec3 position = getPosition(place, depth);
+    float tolerance = 0.5 * length(getPosition(place + vec2(pixelSize.x, 0.0), depth) - position);
+    if (abs(dot(vec4(position, 1.0), plane)) < tolerance) {
+        return false;
+    }
     float lit = texelFetch(m_AmbientSpecular, pixel, 0).a;
     if (lit == 0.0 || abs(lit + m_DistanceShift - distance) > 0.01 * distance) {
         return true; // not in the G-buffer, so its normal is unknown
     }
-    return dot(GBuffer_unpackNormal(texelFetch(m_Normals, pixel, 0).rg), direction) < 0.0;
+    // Normals without a length are not finite, and don't stop the ray from hitting.
+    return !(dot(GBuffer_unpackNormal(texelFetch(m_Normals, pixel, 0).rg), direction) >= 0.0);
 }
 
 /**
@@ -145,19 +190,23 @@ bool facesRay(ivec2 pixel, float distance, vec3 direction) {
  *
  * @param way from the start to the end
  * @param direction the same in the world
+ * @param plane the flat surface at the start, in the world
  * @param hit where the line meets a surface
+ * @param isFree true if nothing was hit, and everything on the way could be seen
  */
-bool findHit(vec3 start, vec3 way, vec3 direction, out vec3 hit) {
+bool findHit(vec3 start, vec3 way, vec3 direction, vec4 plane, out vec3 hit, out bool isFree) {
     hit = vec3(0.0);
+    isFree = false;
     way.xy = mix(way.xy, vec2(1e-5), lessThan(abs(way.xy), vec2(1e-5)));
-    vec2 inverseWay = 1.0 / way.xy;
     ivec2 side = ivec2(step(0.0, way.xy));
+    // Ends where the picture ends.
+    vec2 ends = (vec2(side * textureSize(m_Depth, 0)) - start.xy) / way.xy;
+    way *= min(min(ends.x, ends.y), 1.0);
+    vec2 inverseWay = 1.0 / way.xy;
     // Moves a bit over the border between two squares.
     float skip = 0.01 / max(abs(way.x), abs(way.y));
-    ivec2 size = textureSize(m_Depth, 0);
-    // The end of the picture
-    vec2 ends = (vec2(side * size) - start.xy) * inverseWay;
-    float end = min(min(ends.x, ends.y), 1.0) - skip;
+    float end = 1.0 - skip;
+    bool wasBehind = false;
     int level = 0;
     float t = 0.0;
     for (int i = 0; i < m_MaxSteps && t < end; i++) {
@@ -170,7 +219,9 @@ bool findHit(vec3 start, vec3 way, vec3 direction, out vec3 hit) {
         float here = getDistance(start.z + way.z * t);
         float there = getDistance(start.z + way.z * exit);
         vec2 range = readRange(level, cell);
-        if (max(here, there) < range.x || min(here, there) > range.y * 1.005 + m_Thickness) {
+        bool isBehind = min(here, there) > range.y * 1.005 + m_Thickness;
+        if (isBehind || max(here, there) < range.x) {
+            wasBehind = wasBehind || isBehind;
             t = exit;
             // Larger squares only help at their beginning.
             ivec2 next = ivec2(start.xy + way.xy * (t + skip)) >> shift;
@@ -186,8 +237,9 @@ bool findHit(vec3 start, vec3 way, vec3 direction, out vec3 hit) {
             // In the smallest squares, one pixel is enough.
             ivec2 pixel = level == 0 ? cell : ivec2(start.xy + way.xy * mix(t, exit, 0.5));
             float surface = level == 0 ? range.x : readRange(0, pixel).x;
-            if (max(here, there) < surface || min(here, there) > surface * 1.005 + m_Thickness
-                    || !facesRay(pixel, surface, direction)) {
+            isBehind = min(here, there) > surface * 1.005 + m_Thickness;
+            if (isBehind || max(here, there) < surface || !canHit(pixel, surface, direction, plane)) {
+                wasBehind = wasBehind || isBehind;
                 t = exit;
                 continue;
             }
@@ -200,6 +252,7 @@ bool findHit(vec3 start, vec3 way, vec3 direction, out vec3 hit) {
             return true;
         }
     }
+    isFree = !wasBehind && t >= end;
     return false;
 }
 
@@ -210,11 +263,11 @@ float getBorderFade(vec2 place) {
 }
 
 vec3 readColor(vec2 place) {
-    return clamp(textureLod(m_SceneColor, place, 0.0).rgb, 0.0, 65000.0);
+    return makeFinite(textureLod(m_SceneColor, place, 0.0).rgb);
 }
 
-/** Returns what can be seen in a direction, and how sure that is in alpha. */
-vec4 trace(vec3 position, vec3 direction, out float distance) {
+/** Returns what can be seen in a direction from a flat surface, and how sure that is in alpha. */
+vec4 trace(vec3 position, vec3 direction, vec4 plane, out float distance) {
     distance = FAR;
     vec2 size = vec2(textureSize(m_Depth, 0));
     vec4 start = m_ViewProjection * vec4(position, 1.0);
@@ -230,14 +283,17 @@ vec4 trace(vec3 position, vec3 direction, out float distance) {
     }
     vec4 end = start + change * reach;
     vec3 from = (start.xyz / start.w * 0.5 + 0.5) * vec3(size, 1.0);
+    // The first square must be in the picture.
+    from.xy = clamp(from.xy, vec2(0.01), size - 0.01);
     vec3 to = (end.xyz / end.w * 0.5 + 0.5) * vec3(size, 1.0);
     vec3 hit;
-    if (findHit(from, to - from, direction, hit)) {
+    bool isFree;
+    if (findHit(from, to - from, direction, plane, hit, isFree)) {
         vec2 place = hit.xy / size;
         distance = min(length(getPosition(place, hit.z) - position), FAR);
         return vec4(readColor(place), getBorderFade(place));
     }
-    if (change.w > 0.0) {
+    if (isFree && change.w > 0.0) {
         // Where the ray would end after an endless way
         vec2 place = change.xy / change.w * 0.5 + 0.5;
         if (all(greaterThan(place, vec2(0.0))) && all(lessThan(place, vec2(1.0)))
@@ -261,17 +317,20 @@ void main() {
     vec3 position = getPosition(place, depth);
     float viewDistance = dot(position - m_CameraLocation, m_CameraForward);
     vec4 material = texelFetch(m_GBufferMaterial, pixel, 0);
-    vec2 packedNormal = texelFetch(m_Normals, pixel, 0).rg;
-    vec3 normal = GBuffer_unpackNormal(packedNormal);
+    vec3 view = normalize(getPosition(place, 0.0) - getPosition(place, 0.5));
+    vec3 flatNormal = getFlatNormal(pixel, position, depth, view);
+    vec3 normal = GBuffer_unpackNormal(texelFetch(m_Normals, pixel, 0).rg);
+    // Meshes can have normals without a length, which would spread through the history.
+    normal = dot(normal, normal) > 0.5 ? normal : flatNormal;
+    // The depth can't tell where a surface is only one pixel wide.
+    flatNormal = dot(flatNormal, normal) < 0.2 ? normal : flatNormal;
     float roughness = getRoughness(pixel, viewDistance, normal, material.g);
     // Objects that are not in the G-buffer can cover others that are.
     if (abs(ambient.a + m_DistanceShift - viewDistance) > 0.01 * viewDistance || roughness >= m_MaxRoughness) {
         return;
     }
-    outSurface = vec4(viewDistance, packedNormal, roughness);
-
-    vec3 view = normalize(getPosition(place, 0.0) - getPosition(place, 1.0));
-    vec3 direction = sampleReflection(view, normal, roughness, blueNoise(pixel));
+    outSurface = vec4(viewDistance, GBuffer_packNormal(normal), roughness);
+    vec3 direction = sampleReflection(view, normal, flatNormal, roughness, blueNoise(pixel));
 
     // What the light probes gave stays where the picture doesn't show what is reflected.
     vec3 baseColor = texelFetch(m_GBufferColor, pixel, 0).rgb;
@@ -282,7 +341,8 @@ void main() {
     float distance;
     vec2 pixelSize = 1.0 / vec2(textureSize(m_Depth, 0));
     float bias = 0.5 * length(getPosition(place + vec2(pixelSize.x, 0.0), depth) - position);
-    vec4 found = trace(position + normal * bias, direction, distance);
-    outReflection.rgb = mix(clamp(light, 0.0, 65000.0), found.rgb, found.a);
+    vec4 found = trace(position + flatNormal * bias, direction,
+            vec4(flatNormal, -dot(flatNormal, position)), distance);
+    outReflection.rgb = mix(makeFinite(light), found.rgb, found.a);
     outReflection.a = found.a > 0.5 ? distance : FAR;
 }

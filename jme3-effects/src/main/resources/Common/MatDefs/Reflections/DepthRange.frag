@@ -11,6 +11,8 @@ uniform sampler2D m_Source;
 
 /** The distance of the sky, which half floats can hold. */
 const float FARTHEST = 65000.0;
+/** Half floats can be off by this part. Rounded outwards, the range holds all distances. */
+const float ROUNDING = 1.0 / 1024.0;
 
 vec2 readRange(ivec2 pixel) {
     vec4 value = texelFetch(m_Source, pixel, 0);
@@ -19,7 +21,8 @@ vec2 readRange(ivec2 pixel) {
             return vec2(FARTHEST);
         }
         vec4 m = m_DepthToDistance;
-        return vec2(min((m.x * value.r + m.y) / (m.z * value.r + m.w), FARTHEST));
+        float distance = (m.x * value.r + m.y) / (m.z * value.r + m.w);
+        return min(distance * vec2(1.0 - ROUNDING, 1.0 + ROUNDING), FARTHEST);
     #else
         return value.rg;
     #endif
