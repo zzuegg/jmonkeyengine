@@ -86,9 +86,13 @@ System.out.println(graph.describe(viewPort));                         // after t
 | `REFLECTIONS` | `ScreenSpaceReflections`, `RayTracedReflections` |
 | `VOLUMETRICS` | `VolumetricLight`: fog with beams of light |
 | `ANTI_ALIASING` | `TemporalAntiAliasing`, which can also [upscale](#more-frames-per-second-with-upscaling) |
+| `DEPTH_OF_FIELD` | `DepthOfField`: blurs what is not in focus |
+| `MOTION_BLUR` | `MotionBlur`: blurs what moves |
 | `EXPOSURE` | `AutoExposure`: adapts to dark and bright places, like eyes do |
 | `BLOOM` | `MipBloom` (fast), `FftBloom` (with the streaks of a lens) |
+| `COLOR_GRADING` | `ColorGrading`: white balance, contrast, and colors for shadows and highlights |
 | `TONE_MAPPING` | `ToneMapping`, with the curves AGX, ACES, NEUTRAL and CLAMP |
+| `FINISHING` | `ColorLookup`: a look from a `.cube` file |
 
 [Worlds and effects](worlds.md) has the techniques for air, clouds, water, particles and decals.
 
@@ -170,6 +174,51 @@ rootNode.attachChild(mist);
 With `CascadedSunShadows` in the graph, the sun throws beams through windows and trees. `LampShadows` do the same for
 lamps, and `CloudShadowTechnique` for gaps between clouds. The fog ends 100 units from the
 camera, which `setDistance` changes. If there is an [ocean](worlds.md#ocean), call `fog.setSeaLevel(0f)`.
+
+### Depth of field and motion blur
+
+<!-- given: FrameGraph graph -->
+```java
+DepthOfField depthOfField = new DepthOfField(); // focuses on the center of the picture
+depthOfField.setFStop(0.5f);                    // smaller blurs more
+graph.setTechnique(RenderSlots.DEPTH_OF_FIELD, depthOfField);
+graph.setTechnique(RenderSlots.MOTION_BLUR, new MotionBlur());
+```
+
+The blur is that of a real camera, for a world in which a unit is a meter. Set the scale with `setUnitsPerMeter` if yours
+is different. For scenes that you direct yourself, set a fixed focus with `setFocusDistance`. When the camera jumps to
+another place, call `resetFocus()` on the depth of field and `reset()` on the motion blur, or the first picture there is
+smeared.
+
+Give players a switch for motion blur, because some feel sick from it: `motionBlur.setEnabled(false)`.
+`jme3test.post.TestCameraEffects` shows both.
+
+### Color grading
+
+<!-- given: FrameGraph graph -->
+```java
+ColorGrading grading = new ColorGrading();
+grading.setTemperature(8500f);                             // warmer, below 6500 is colder
+grading.setContrast(1.15f);
+grading.setShadows(new ColorRGBA(0.8f, 1f, 1.25f, 1f));    // blue shadows
+graph.setTechnique(RenderSlots.COLOR_GRADING, grading);
+```
+
+All settings can change in every frame, for example to fade to another mood. The contrast keeps middle gray, and takes
+`AutoExposure` into account. If you make the picture brighter with `ToneMapping.setExposure` instead, tell the grading
+with `setMiddleGray`: half of the default 0.18 for an exposure of 1.
+
+To use a look from a program for photos or videos, save it as a three-dimensional `.cube` file. It must be made for normal
+sRGB pictures, not for the logarithmic colors of film cameras:
+
+<!-- given: FrameGraph graph, AssetManager assetManager -->
+```java
+ColorLookup look = new ColorLookup(assetManager.loadTexture("Looks/Night.cube"));
+look.setStrength(0.7f);
+graph.setTechnique(RenderSlots.FINISHING, look);
+```
+
+`jme3test.post.TestCameraEffects` shows both.
 
 ### Ray tracing
 
@@ -302,5 +351,7 @@ part in fewer techniques:
   `TemporalAntiAliasing`.
 * Transparent objects get no `VolumetricLight` fog yet. They also show no reflections of these techniques, and can
   leave short trails with temporal anti-aliasing.
+* Depth of field and motion blur treat a transparent object like what is behind it. Where two things move in very
+  different directions close to each other, motion blur leaves out a part of the slower one.
 * `ToneMapping` needs gamma correction, which is on by default in the application settings.
 * A graph must only be changed on the render thread.
