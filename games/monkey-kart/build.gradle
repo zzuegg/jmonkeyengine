@@ -60,6 +60,7 @@ test {
     useJUnitPlatform()
     // Races online on all tracks, in real time: -Ponline=all
     systemProperty 'online.tracks', project.findProperty('online') ?: 'one'
+    systemProperty 'heist.games', project.findProperty('heist') ?: 1
 }
 
 // Films the game without a player, for reviewing how it looks. See Capture for the options.

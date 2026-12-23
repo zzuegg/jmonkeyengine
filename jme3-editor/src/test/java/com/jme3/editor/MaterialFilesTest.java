@@ -34,6 +34,7 @@ package com.jme3.editor;
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.TextureKey;
 import com.jme3.asset.plugins.FileLocator;
+import com.jme3.decal.Decal;
 import com.jme3.material.Material;
 import com.jme3.material.RenderState.BlendMode;
 import com.jme3.material.RenderState.FaceCullMode;
@@ -61,7 +62,9 @@ import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Checks that editing a j3m file changes nothing but what the user has changed. */
@@ -271,5 +274,25 @@ public class MaterialFilesTest {
         model.setTexture("BaseColorMap", texture);
         Material made = files.create("Pond.j3m", folder.resolve("Pond.j3m"), model);
         assertEquals("Textures/Terrain/Pond/Pond.jpg", made.<Texture>getParamValue("BaseColorMap").getKey().getName());
+    }
+
+    @Test
+    void decalsStayInTheSameOrder() throws IOException {
+        Files.writeString(folder.resolve("Hole.j3m"), "Material Hole : Common/MatDefs/Decal/Decal.j3md {\n"
+                + "    MaterialParameters {\n        Roughness : 0.3\n    }\n}\n");
+        Node scene = new Node("Scene");
+        Decal low = new Decal("Low", assetManager.loadMaterial("Hole.j3m"), 1, 1, 1);
+        scene.attachChild(low);
+        scene.attachChild(new Decal("Top", new Material(assetManager, Decal.MATERIAL), 1, 1, 1));
+        Node before = (Node) scene.clone(false);
+        files.edit(low.getMaterial());
+        files.update(scene, false);
+        assertNull(SceneComparison.compare(before, scene));
+        files.shownFor(low.getMaterial()).setFloat("Roughness", 0.6f);
+        files.update(scene, false);
+        assertEquals(0.6f, low.getMaterial().<Float>getParamValue("Roughness"));
+        assertTrue(files.isChanged(low.getMaterial()));
+        // A material for objects would go to everything that hangs on the decal.
+        assertThrows(IllegalArgumentException.class, () -> Materials.set(low, assetManager.loadMaterial("Wall.j3m")));
     }
 }

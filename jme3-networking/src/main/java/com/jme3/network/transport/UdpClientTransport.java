@@ -92,6 +92,10 @@ final class UdpClientTransport implements ClientCore.Listener {
         loop.start();
     }
 
+    boolean isConnected() {
+        return connection != null && closeReason == null && !closedHere;
+    }
+
     UdpSideChannel getSideChannel() {
         return sideChannel;
     }

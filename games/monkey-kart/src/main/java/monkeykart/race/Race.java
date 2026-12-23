@@ -74,6 +74,8 @@ public final class Race {
     private final float[] turnedAt;
     /** The one that is ticking, or null. */
     private Parcel parcel;
+    /** Null in an ordinary race. */
+    private Heist heist;
     private final List<Gong> gongs = new ArrayList<>();
     private final List<Turntable> turntables = new ArrayList<>();
     private boolean easy;
@@ -199,6 +201,22 @@ public final class Race {
         karts.add(kart);
         standings.add(kart);
         return kart;
+    }
+
+    /** Makes two teams fight for a mango, instead of a race. All karts must have been added. */
+    public Heist startHeist() {
+        heist = new Heist(this);
+        return heist;
+    }
+
+    /** @return the fight for the mango, or null in an ordinary race */
+    public Heist heist() {
+        return heist;
+    }
+
+    /** @return whether two karts are partners, which only exist in a heist */
+    boolean isTogether(Kart a, Kart b) {
+        return heist != null && Heist.isTogether(a, b);
     }
 
     /** Lets the computer drive a kart. */
@@ -378,6 +396,13 @@ public final class Race {
         collideKarts();
         if (parcel != null && parcel.step(this, STEP)) {
             parcel = null;
+        }
+        if (heist != null) {
+            int before = stage;
+            heist.step(STEP);
+            if (stage != before) {
+                openRoads = roadsOpenAt(Float.POSITIVE_INFINITY);
+            }
         }
         stepBoxes();
         stepMangoes();
@@ -627,6 +652,10 @@ public final class Race {
 
     /** Computer drivers get a little faster when behind the best human and slower when ahead. */
     float speedFactor(Kart kart) {
+        return heist != null && heist.carrier() == kart ? Heist.CARRIER_PACE * paceOf(kart) : paceOf(kart);
+    }
+
+    private float paceOf(Kart kart) {
         ComputerDriver driver = computerOf(kart);
         if (driver == null) {
             return 1f;
@@ -638,7 +667,7 @@ public final class Race {
             }
         }
         float pace = 0.875f + 0.125f * driver.skill();
-        if (best == Float.NEGATIVE_INFINITY) {
+        if (best == Float.NEGATIVE_INFINITY || heist != null) {
             return pace;
         }
         return pace + 0.06f * FastMath.clamp((best - kart.progress) / 120f, -1f, 1f);
@@ -727,31 +756,52 @@ public final class Race {
             kart.lapStart = clock();
         }
         kart.lap = lap;
-        if (lap > stage && lap <= track.definition().laps) {
-            for (int s = stage + 1; s <= lap; s++) {
-                stageStart[s] = clock();
-            }
-            stage = lap;
-            emit(RaceEvent.Type.STAGE, null, null, kart.position, stage);
-            if (!turntables.isEmpty()) {
-                emit(RaceEvent.Type.TURNED_AROUND, null, null, kart.position, stage % 2 == 1 ? 1f : -1f);
-            }
+        if (heist != null) {
+            return;
         }
+        enterStage(lap);
         if (lap > track.definition().laps) {
-            kart.finished = true;
-            kart.finishTime = clock();
-            kart.item = null;
-            kart.itemRoll = 0f;
-            kart.lantern = 0f;
-            finishers++;
-            kart.finishPlace = finishers;
-            emit(RaceEvent.Type.FINISH, kart, null, kart.position, finishers);
-            if (computerOf(kart) == null) {
-                addComputer(kart, 0.6f);
-            }
+            finish(kart);
         } else if (lap > 1) {
             emit(RaceEvent.Type.LAP, kart, null, kart.position, lap);
         }
+    }
+
+    /** Changes the track for the next lap of the leader, or after a point in a heist. */
+    void enterStage(int lap) {
+        if (lap <= stage || lap > track.definition().laps) {
+            return;
+        }
+        for (int s = stage + 1; s <= lap; s++) {
+            stageStart[s] = clock();
+        }
+        stage = lap;
+        emit(RaceEvent.Type.STAGE, null, null, Vector3f.ZERO, stage);
+        if (!turntables.isEmpty()) {
+            emit(RaceEvent.Type.TURNED_AROUND, null, null, Vector3f.ZERO, stage % 2 == 1 ? 1f : -1f);
+        }
+    }
+
+    private void finish(Kart kart) {
+        kart.finished = true;
+        kart.finishTime = clock();
+        kart.item = null;
+        kart.itemRoll = 0f;
+        kart.lantern = 0f;
+        finishers++;
+        kart.finishPlace = finishers;
+        emit(RaceEvent.Type.FINISH, kart, null, kart.position, finishers);
+        if (computerOf(kart) == null) {
+            addComputer(kart, 0.6f);
+        }
+    }
+
+    /** The winners first, and within a team those who brought the most. */
+    void endHeist(Heist over) {
+        List<Kart> order = new ArrayList<>(karts);
+        order.sort(Comparator.comparing((Kart kart) -> Heist.teamOf(kart) != over.winner())
+                .thenComparing(kart -> -over.deliveries(kart)));
+        order.forEach(this::finish);
     }
 
     private void rank() {
@@ -788,6 +838,9 @@ public final class Race {
         }
         if (parcel != null) {
             parcel.touch(this, a, b);
+        }
+        if (heist != null) {
+            heist.touch(a, b);
         }
         if (distance < 1e-3f) {
             ex = 1f;
@@ -938,7 +991,8 @@ public final class Race {
         Kart target = targetOf(kart);
         boolean needsTarget = kart.ability == Ability.TAIL_HOOK || kart.ability == Ability.HAT_TRICK
                 || kart.ability == Ability.SNATCH;
-        boolean blocked = kart.ability == Ability.QUICK_FIX && !canBuild(kart);
+        boolean blocked = kart.ability == Ability.QUICK_FIX && !canBuild(kart)
+                || heist != null && heist.carrier() == kart;
         if (kart.lantern < 1f || kart.abilityTime > 0f || blocked || needsTarget && target == null) {
             emit(RaceEvent.Type.ABILITY_REFUSED, kart, null, kart.position, 1f);
             return;
@@ -967,7 +1021,7 @@ public final class Race {
         }
         Kart best = null;
         for (Kart other : karts) {
-            if (other == kart || other.finished || other.rescueTime > 0f) {
+            if (other == kart || other.finished || other.rescueTime > 0f || isTogether(kart, other)) {
                 continue;
             }
             float gap = track.ahead(kart.place.distance, other.place.distance);
@@ -1023,7 +1077,7 @@ public final class Race {
                 for (Kart other : karts) {
                     temp.set(other.position).subtractLocal(kart.position);
                     float distance = temp.length();
-                    if (other != kart && distance < DRUM_REACH && other.rescueTime <= 0f
+                    if (other != kart && !isTogether(kart, other) && distance < DRUM_REACH && other.rescueTime <= 0f
                             && other.chargeTime <= 0f && !other.uses(Ability.NOSE_BALLOON)) {
                         temp.y = 0f;
                         temp.normalizeLocal().multLocal(13f * (1.15f - distance / DRUM_REACH));
@@ -1092,9 +1146,8 @@ public final class Race {
                     box.away = 3f;
                     kart.light(this, 0.06f);
                     emit(RaceEvent.Type.BOX_TAKEN, kart, null, box.position, 1f);
-                    if (kart.item == null && !kart.finished) {
-                        float standing = karts.size() < 2 ? 0f
-                                : (kart.rank - 1f) / (karts.size() - 1f);
+                    if (kart.item == null && !kart.finished && (heist == null || heist.carrier() != kart)) {
+                        float standing = standing(kart);
                         kart.item = ItemType.pick(standing, random.nextFloat());
                         kart.itemRoll = ROLL_TIME;
                     }
@@ -1104,6 +1157,15 @@ public final class Race {
         }
     }
 
+    /** @return how much a kart needs help from its items, from 0 to 1 */
+    private float standing(Kart kart) {
+        if (heist != null) {
+            int team = Heist.teamOf(kart);
+            return 0.5f + 0.2f * (heist.points(1 - team) - heist.points(team));
+        }
+        return karts.size() < 2 ? 0f : (kart.rank - 1f) / (karts.size() - 1f);
+    }
+
     private static boolean touchesBox(Kart kart, ItemBox box) {
         float ex = kart.position.x - box.position.x;
         float ez = kart.position.z - box.position.z;
@@ -1111,6 +1173,9 @@ public final class Race {
     }
 
     private void stepItem(Kart kart) {
+        if (heist != null && heist.control(kart)) {
+            return;
+        }
         if (kart.item == null) {
             return;
         }
@@ -1184,7 +1249,8 @@ public final class Race {
             float gap = track.ahead(kart.place.distance, other.place.distance);
             // Two parts of a track can lie close to each other.
             float distance = Math.max(Math.abs(gap), kart.position.distance(other.position));
-            if (other == kart || other.finished || other.rescueTime > 0f || other.gummed != null || distance > GUM_REACH) {
+            if (other == kart || other.finished || other.rescueTime > 0f || other.gummed != null || distance > GUM_REACH
+                    || isTogether(kart, other)) {
                 continue;
             }
             if (gap < 0f) {
@@ -1200,6 +1266,15 @@ public final class Race {
 
     /** @return the first kart that still drives, except for the one that sends the parcel */
     private Kart parcelTarget(Kart sender) {
+        if (heist != null) {
+            // To whoever has the mango, or else to the nearest opponent.
+            Kart carrier = heist.carrier();
+            if (carrier != null && !isTogether(sender, carrier)) {
+                return carrier;
+            }
+            return karts.stream().filter(kart -> !kart.finished && !isTogether(sender, kart)).min(Comparator
+                    .comparing(kart -> kart.position.distanceSquared(sender.position))).orElse(null);
+        }
         for (Kart kart : standings) {
             if (kart != sender && !kart.finished) {
                 return kart;
@@ -1222,7 +1297,7 @@ public final class Race {
                 break;
             case THUNDER_DRUM:
                 for (Kart other : karts) {
-                    if (other.rank < kart.rank && !other.finished
+                    if ((heist == null ? other.rank < kart.rank : !isTogether(kart, other)) && !other.finished
                             && other.chargeTime <= 0f && other.rescueTime <= 0f) {
                         if (other.shield) {
                             other.shield = false;
@@ -1264,6 +1339,10 @@ public final class Race {
         if (item == ItemType.PARROT && kart.rank > 1) {
             Kart next = standings.get(kart.rank - 2);
             target = next.finished ? null : next;
+        }
+        if (item == ItemType.PARROT && heist != null) {
+            Kart carrier = heist.carrier();
+            target = carrier == null || isTogether(kart, carrier) ? null : carrier;
         }
         Projectile p = new Projectile(item, kart, target);
         boolean back = item == ItemType.BANANA_PEEL ? !kart.input.lookBack : kart.input.lookBack;
@@ -1482,7 +1561,10 @@ public final class Race {
         boolean echo = p.type == ItemType.ECHO_MASK;
         for (Kart kart : karts) {
             boolean justLaunched = kart == p.owner && (p.age < 0.6f || echo);
-            if (justLaunched || kart.rescueTime > 0f) {
+            // Peels are for everybody, but nothing that flies hits a partner.
+            boolean isPartner = p.owner != null && kart != p.owner && p.type != ItemType.BANANA_PEEL
+                    && isTogether(kart, p.owner);
+            if (justLaunched || isPartner || kart.rescueTime > 0f) {
                 continue;
             }
             float ex = kart.position.x - p.position.x;
