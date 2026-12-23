@@ -5,8 +5,9 @@ import com.jme3.math.FastMath;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.style.Styles;
 import com.jme3.ui.widget.Label;
-import java.util.function.BooleanSupplier;
 import org.jmonkeyengine.games.jaime.Session;
+import org.jmonkeyengine.games.jaime.input.Action;
+import org.jmonkeyengine.games.jaime.input.Controls;
 import org.jmonkeyengine.games.jaime.player.Ability;
 import org.jmonkeyengine.games.jaime.player.Move;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
@@ -35,7 +36,7 @@ public final class Hud implements Session.Messages {
     private final Label talkName = new Label("");
     private final Label talkText = new Label("");
     private final Label talkKey = new Label("");
-    private final BooleanSupplier gamepad;
+    private final Controls controls;
     private boolean reducedMotion;
     private float messageTime = 99;
     private float messageLength;
@@ -49,9 +50,9 @@ public final class Hud implements Session.Messages {
     private float mangoPop;
     private float healthPop;
 
-    /** @param gamepad tells whether the player holds a gamepad, for the names of buttons */
-    public Hud(BooleanSupplier gamepad) {
-        this.gamepad = gamepad;
+    /** @param controls knows the names of the keys and buttons that the player uses */
+    public Hud(Controls controls) {
+        this.controls = controls;
         UiElement face = new UiElement().addClass("face").add(health);
         for (int i = 0; i < FIREFLIES; i++) {
             float angle = (-.1f - i * .2f) * FastMath.HALF_PI;
@@ -84,20 +85,12 @@ public final class Hud implements Session.Messages {
 
     @Override
     public void hint(String text) {
-        message("", withButtons(text), Math.max(4, 1.5f + text.length() * .06f));
-    }
-
-    /** Puts in the names that the buttons have on the device which the player holds. */
-    private String withButtons(String text) {
-        boolean pad = gamepad.getAsBoolean();
-        return text.replace("{move}", pad ? "Left stick" : "W, A, S, D").replace("{look}", pad ? "right stick" : "mouse")
-                .replace("{jump}", pad ? "A" : "Space").replace("{whip}", pad ? "X" : "Left mouse button")
-                .replace("{pound}", pad ? "LT" : "Shift").replace("{use}", pad ? "B" : "E").replace("{ability}", pad ? "Y" : "F");
+        message("", controls.explain(text), Math.max(4, 1.5f + text.length() * .06f));
     }
 
     @Override
     public void ability(Ability ability) {
-        message(nameOf(ability), withButtons(switch (ability) {
+        message(nameOf(ability), controls.explain(switch (ability) {
             case LANTERN_WINGS -> "Jump three times in a row, then hold {ability} to fly";
             case CHEST_DRUM -> "Press {ability} to drum. It wakes, breaks and shakes things";
             case ACORN_COPTER -> "Press {ability} to become tiny, and hold it in the air to hover";
@@ -180,18 +173,17 @@ public final class Hud implements Session.Messages {
     }
 
     private void speak(Session session) {
-        boolean pad = gamepad.getAsBoolean();
         boolean talking = session.getPartner() != null;
         talk.setShown(talking);
         if (talking) {
             talkName.setText(session.getPartner().getName());
             talkText.setText(session.getLine());
-            talkKey.setText(pad ? "B" : "E");
+            talkKey.setText(controls.nameOf(Action.INTERACT));
         }
         String offer = session.getOffer();
         prompt.setShown(offer != null);
         if (offer != null) {
-            promptKey.setText(pad ? "B" : "E");
+            promptKey.setText(controls.nameOf(Action.INTERACT));
             promptKey.setShown(session.canTakeOffer());
             promptText.setText(offer);
         }

@@ -125,7 +125,7 @@ final class PlantModel {
 
         List<List<Geometry>> groups = new ArrayList<>();
         for (Geometry geometry : geometries) {
-            geometry.setMesh(selectLod(geometry.getMesh(), meshLod));
+            geometry.setMesh(addIndex(selectLod(geometry.getMesh(), meshLod)));
             List<Geometry> group = null;
             for (List<Geometry> candidate : groups) {
                 if (canMerge(candidate.get(0), geometry)) {
@@ -207,6 +207,23 @@ final class PlantModel {
         result.bounds.setXExtent(radius);
         result.bounds.setYExtent(radius);
         result.bounds.setZExtent(radius);
+        return result;
+    }
+
+    /**
+     * Gives an index to a mesh that has none, because such meshes can't be merged.
+     */
+    private static Mesh addIndex(Mesh mesh) {
+        if (mesh.getBuffer(VertexBuffer.Type.Index) != null || mesh.getMode() == Mesh.Mode.Hybrid) {
+            return mesh;
+        }
+        int[] indices = new int[mesh.getVertexCount()];
+        for (int i = 0; i < indices.length; i++) {
+            indices[i] = i;
+        }
+        Mesh result = mesh.clone();
+        result.setBuffer(VertexBuffer.Type.Index, 3, indices);
+        result.updateCounts();
         return result;
     }
 
