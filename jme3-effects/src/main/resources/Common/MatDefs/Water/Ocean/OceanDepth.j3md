@@ -1,0 +1,25 @@
+MaterialDef Ocean Depth {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D SceneDepth -LINEAR
+        Texture2D SurfaceDistance -LINEAR
+        // As in Ocean.j3md
+        Vector3 RayCorner
+        Vector3 RayAcross
+        Vector3 RayUp
+        Vector2 NearFar
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL310 GLSL300 : Common/MatDefs/Post/Post.vert
+        FragmentShader GLSL330 GLSL310 GLSL300 : Common/MatDefs/Water/Ocean/OceanDepth.frag
+
+        WorldParameters {
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+        }
+    }
+}

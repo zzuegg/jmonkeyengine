@@ -137,14 +137,29 @@ public class AtmosphereModel {
      */
     public ColorRGBA getAverageIrradiance(float altitude, Vector3f sun, ColorRGBA store) {
         ColorRGBA result = getSkyIrradiance(altitude, sun, store);
-        ColorRGBA ground = getSkyIrradiance(0f, sun, null);
+        ColorRGBA ground = getGroundRadiance(sun, null);
+        // One half of the surroundings is sky and the other half is ground.
+        float half = 0.5f;
+        float pi = (float) Math.PI;
+        return result.set(half * (result.r + pi * ground.r), half * (result.g + pi * ground.g),
+                half * (result.b + pi * ground.b), 1f);
+    }
+
+    /**
+     * Calculates the light that the planet's ground reflects upwards.
+     *
+     * @param sun the direction towards the sun (length 1, unaffected)
+     * @param store storage for the result, or null for a new color
+     * @return the radiance (alpha is 1)
+     */
+    public ColorRGBA getGroundRadiance(Vector3f sun, ColorRGBA store) {
+        ColorRGBA result = getSkyIrradiance(0f, sun, store);
         ColorRGBA direct = getSunTransmittance(0f, sun.y, null);
         float cosine = Math.max(sun.y, 0f);
-        // One half of the surroundings is sky and the other half is ground.
-        return result.set(
-                0.5f * (result.r + (float) albedo[0] * (ground.r + cosine * direct.r)),
-                0.5f * (result.g + (float) albedo[1] * (ground.g + cosine * direct.g)),
-                0.5f * (result.b + (float) albedo[2] * (ground.b + cosine * direct.b)), 1f);
+        float scale = (float) (1.0 / Math.PI);
+        return result.set(scale * (float) albedo[0] * (result.r + cosine * direct.r),
+                scale * (float) albedo[1] * (result.g + cosine * direct.g),
+                scale * (float) albedo[2] * (result.b + cosine * direct.b), 1f);
     }
 
     /**

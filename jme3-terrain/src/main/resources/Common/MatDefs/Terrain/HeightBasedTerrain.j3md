@@ -12,6 +12,15 @@ MaterialDef Terrain {
     // terrainSize: the total size of the terrain (used for scaling the texture)
 
     MaterialParameters {
+        // Set by com.jme3.terrain.streaming.StreamingTerrain
+        Texture2D TerrainHeights
+        Vector4 TerrainPatch
+        Vector4 TerrainAtlas
+        Vector4 TerrainMorph
+        Vector4 TerrainCenter
+        Vector4 TerrainTexCoord
+        Vector4 TerrainOrigin
+
         Int BoundDrawBuffer
         Texture2D region1ColorMap
         Texture2D region2ColorMap
@@ -24,6 +33,32 @@ MaterialDef Terrain {
         Vector3 region2
         Vector3 region3
         Vector3 region4
+
+        // For shadows
+        Int FilterMode
+        Boolean HardwareShadows
+        Texture2D ShadowMap0
+        Texture2D ShadowMap1
+        Texture2D ShadowMap2
+        Texture2D ShadowMap3
+        // for point lights
+        Texture2D ShadowMap4
+        Texture2D ShadowMap5
+        Float ShadowIntensity
+        Vector4 Splits
+        Vector2 FadeInfo
+        Matrix4 LightViewProjectionMatrix0
+        Matrix4 LightViewProjectionMatrix1
+        Matrix4 LightViewProjectionMatrix2
+        Matrix4 LightViewProjectionMatrix3
+        // for point lights
+        Matrix4 LightViewProjectionMatrix4
+        Matrix4 LightViewProjectionMatrix5
+        Vector3 LightPos
+        Vector3 LightDir
+        Float PCFEdge
+        Float ShadowMapSize
+        Boolean BackfaceShadows : false
     }
 
     Technique {
@@ -37,7 +72,58 @@ MaterialDef Terrain {
         }
 
         Defines {
+            STREAMING_TERRAIN : TerrainHeights
             BOUND_DRAW_BUFFER: BoundDrawBuffer
+        }
+    }
+
+    Technique PreShadow {
+
+        VertexShader   GLSL300 GLSL150 GLSL100:   Common/MatDefs/Terrain/TerrainPreShadow.vert
+        FragmentShader GLSL300 GLSL150 GLSL100: Common/MatDefs/Shadow/PreShadow.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldViewMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+        }
+
+        Defines {
+            STREAMING_TERRAIN : TerrainHeights
+            BOUND_DRAW_BUFFER: BoundDrawBuffer
+        }
+    }
+
+
+    Technique PostShadow{
+        VertexShader     GLSL300 GLSL150 GLSL100:   Common/MatDefs/Terrain/TerrainPostShadow.vert
+        FragmentShader   GLSL300 GLSL150 GLSL100:   Common/MatDefs/Shadow/PostShadow.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+        }
+
+        Defines {
+            STREAMING_TERRAIN : TerrainHeights
+            BOUND_DRAW_BUFFER: BoundDrawBuffer
+            HARDWARE_SHADOWS : HardwareShadows
+            FILTER_MODE : FilterMode
+            PCFEDGE : PCFEdge
+            SHADOWMAP_SIZE : ShadowMapSize
+            FADE : FadeInfo
+            PSSM : Splits
+            POINTLIGHT : LightViewProjectionMatrix5
+            BACKFACE_SHADOWS: BackfaceShadows
+        }
+
+        ForcedRenderState {
+            Blend Modulate
+            DepthWrite Off   
+            PolyOffset -0.1 0  
         }
     }
 

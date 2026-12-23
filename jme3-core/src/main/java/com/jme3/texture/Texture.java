@@ -34,8 +34,10 @@ package com.jme3.texture;
 import com.jme3.asset.AssetKey;
 import com.jme3.asset.AssetNotFoundException;
 import com.jme3.asset.CloneableSmartAsset;
+import com.jme3.asset.ReloadableAsset;
 import com.jme3.asset.TextureKey;
 import com.jme3.export.*;
+import com.jme3.renderer.RenderManager;
 import com.jme3.util.PlaceholderAssets;
 import java.io.IOException;
 import java.util.logging.Level;
@@ -56,7 +58,7 @@ import java.util.logging.Logger;
  * @author Joshua Slack
  * @version $Id: Texture.java 4131 2009-03-19 20:15:28Z blaine.dev $
  */
-public abstract class Texture implements CloneableSmartAsset, Savable, Cloneable {
+public abstract class Texture implements CloneableSmartAsset, ReloadableAsset, Savable, Cloneable {
 
     public enum Type {
 
@@ -419,6 +421,28 @@ public abstract class Texture implements CloneableSmartAsset, Savable, Cloneable
 
         // Test if mipmap generation required.
         setMinFilter(getMinFilter());
+    }
+
+    /**
+     * Shows the new image. The image object stays the same, so that everything
+     * that uses it is updated.
+     */
+    @Override
+    public void reloadFrom(Object previous, Object reloaded, RenderManager renderManager) {
+        Texture newTexture = (Texture) reloaded;
+        if (newTexture.getType() != getType()) {
+            throw new IllegalArgumentException("The texture changed from " + getType() + " to "
+                    + newTexture.getType() + ", it must be loaded again");
+        }
+        if (image != null && image == ((Texture) previous).image) {
+            if (image.getId() != -1 && renderManager != null && image.getData() != newTexture.image.getData()) {
+                // It will be uploaded like a new image, including its mipmaps.
+                renderManager.getRenderer().deleteImage(image);
+            }
+            image.reloadFrom(newTexture.image);
+            // Test if mipmap generation is required
+            setMinFilter(getMinFilter());
+        }
     }
 
     /**
