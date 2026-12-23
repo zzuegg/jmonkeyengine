@@ -27,6 +27,10 @@ uniform mat4 m_ReflectionViewProjection;
 uniform mat4 m_ReflectionInverse;
 #endif
 
+#ifdef SUN_LIGHT_MAP
+    #import "Common/ShaderLib/SunLightMap.glsllib"
+#endif
+
 #ifdef SHADOWS
 const int SHADOW_CASCADES = 3;
 const int SHADOW_STEPS = 12;
@@ -152,6 +156,16 @@ float sunVisible() {
     return smoothstep(-0.05, 0.05, m_SunDirection.y);
 }
 
+// Share of the sunlight that gets through the clouds above a point
+float throughClouds(vec3 point) {
+    #ifdef SUN_LIGHT_MAP
+        vec3 fromEye = point - m_EyePosition;
+        return SunLightMap_getLight(fromEye, abs(fromEye.y) / max(length(fromEye), 1e-6));
+    #else
+        return 1.0;
+    #endif
+}
+
 #ifdef SHADOWS
 float shadowTap(int cascade, vec2 uv, float depth) {
     return textureLod(m_ShadowMap, vec3((uv.x + float(cascade)) / float(SHADOW_CASCADES), uv.y, depth), 0.0);
@@ -188,7 +202,7 @@ float sunlit(vec3 point, bool smoothly) {
         }
         light += remaining;
     #endif
-    return light;
+    return light * throughClouds(point);
 }
 
 #ifdef SHADOWS
@@ -225,11 +239,11 @@ float sunlitArea(vec2 entry, float width) {
 
 // Share of the sunlight that reaches a point below the surface
 float sunlitBelow(vec3 point) {
+    float light = throughClouds(point);
     #ifdef SHADOWS
-        return sunlitArea(entryToward(point), 0.0);
-    #else
-        return 1.0;
+        light *= sunlitArea(entryToward(point), 0.0);
     #endif
+    return light;
 }
 
 // Share of the sunlight that reaches the water along a stretch of the view ray,
@@ -250,7 +264,8 @@ float sunlitAlong(vec3 start, vec3 direction, float d) {
         }
         light /= float(SHADOW_STEPS);
     #endif
-    return light;
+    // Clouds are much larger than the distance that light gets through water.
+    return light * throughClouds(start);
 }
 
 // Light that the water scatters toward the eye over a stretch of the view ray.

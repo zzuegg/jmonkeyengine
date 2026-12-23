@@ -27,6 +27,7 @@ final class ShadowView {
     private final ShadowScreen screen;
     private final Node node = new Node("Solid shadows");
     private final Layer body;
+    private final Layer rim;
     private final Layer glow;
     private int shown = -1;
 
@@ -74,8 +75,10 @@ final class ShadowView {
     ShadowView(Props props, ShadowScreen screen) {
         this.screen = screen;
         body = new Layer("Night", props.material("SolidShadow"), RenderQueue.Bucket.Opaque);
+        rim = new Layer("Rim", props.material("ShadowRim"), RenderQueue.Bucket.Transparent);
         glow = new Layer("Afterglow", props.material("Afterglow"), RenderQueue.Bucket.Transparent);
         node.attachChild(body.geometry);
+        node.attachChild(rim.geometry);
         node.attachChild(glow.geometry);
     }
 
@@ -88,12 +91,13 @@ final class ShadowView {
             return;
         }
         shown = screen.getVersion();
-        int triangles = screen.getEdges().size() * 4;
+        int triangles = screen.getEdges().size() * 2;
         for (Shape s : screen.getPieces()) {
             triangles += s.size() - 2;
         }
         body.begin(triangles);
         glow.begin(screen.getEdges().size() * 2);
+        rim.begin(screen.getEdges().size() * screen.getPieces().size() * 6);
         float top = screen.getRise() + LIFT;
         for (Shape s : screen.getPieces()) {
             float[] p = s.points;
@@ -112,7 +116,7 @@ final class ShadowView {
             }
             float inX = -dy / length;
             float inY = dx / length;
-            strip(body, e, top + .004f, inX * RIM_WIDTH, inY * RIM_WIDTH, TOP);
+            rim(e, top + .004f, inX, inY);
             strip(glow, e, LIFT * .5f, -inX * GLOW_WIDTH, -inY * GLOW_WIDTH, GLOW);
             float foot = screen.getRise() > 0 ? 0 : -.12f;
             put(body, e.ax(), e.ay(), foot, 0, SIDE);
@@ -123,7 +127,31 @@ final class ShadowView {
             put(body, e.ax(), e.ay(), top, 1, SIDE);
         }
         body.end();
+        rim.end();
         glow.end();
+    }
+
+    /**
+     * The band inside of an edge, cut to the shadow. Bands overlap at corners, where the material shows the brighter one,
+     * so together they are as bright as the outline is near.
+     */
+    private void rim(ShadowScreen.Edge e, float height, float inX, float inY) {
+        float x = inX * RIM_WIDTH;
+        float y = inY * RIM_WIDTH;
+        Shape band = new Shape(e.ax(), e.ay(), e.bx(), e.by(), e.bx() + x, e.by() + y, e.ax() + x, e.ay() + y);
+        for (Shape piece : screen.getPieces()) {
+            Shape seen = band.and(piece);
+            if (seen == null) {
+                continue;
+            }
+            float[] p = seen.points;
+            for (int i = 2; i < p.length - 2; i += 2) {
+                for (int k : new int[]{0, i, i + 2}) {
+                    float away = (p[k] - e.ax()) * inX + (p[k + 1] - e.ay()) * inY;
+                    put(rim, p[k], p[k + 1], height, 1 - away / RIM_WIDTH, TOP);
+                }
+            }
+        }
     }
 
     /** A band along an edge that fades out sideways. */

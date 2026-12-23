@@ -1,0 +1,7 @@
+Material Lamp : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 1.0 0.55 0.18 1.0
+        Roughness : 0.8
+        Emissive : 1.0 0.42 0.09 2.2
+    }
+}

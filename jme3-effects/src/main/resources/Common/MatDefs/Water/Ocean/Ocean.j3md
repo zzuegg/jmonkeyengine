@@ -67,6 +67,9 @@ MaterialDef Ocean Shading {
         Vector3 ShadowUp
         Vector2 ShadowDepth
         Vector4Array ShadowCascades
+        // The light that gets through the clouds, see SunLightMap.glsllib
+        Texture2D SunLightMap -LINEAR
+        Vector4Array SunLightMapData
         Float SkyMapSize
         Float CausticsStrength
         // Grid points along each side of a cascade
@@ -88,6 +91,7 @@ MaterialDef Ocean Shading {
             REFLECT_OBJECTS : ReflectionMap
             ATMOSPHERE : AerialPerspectiveLut
             SHADOWS : ShadowMap
+            SUN_LIGHT_MAP : SunLightMap
         }
     }
 }

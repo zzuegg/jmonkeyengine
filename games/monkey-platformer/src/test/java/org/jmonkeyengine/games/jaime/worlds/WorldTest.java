@@ -22,7 +22,7 @@ class WorldTest {
     /** Whatever worlds are missing, those that are open hold enough lanterns for the next one. */
     @Test
     void nobodyGetsStuckWhenWorldsAreMissing() {
-        Map<World, Integer> holds = Map.of(World.LANTERN_HARBOR, 10, World.BIG_PINCH, 1);
+        Map<World, Integer> holds = Map.of(World.LANTERN_HARBOR, 10, World.BIG_PINCH, 1, World.MOON_STAGE, 1);
         for (int mask = 0; mask < 1 << World.values().length; mask++) {
             EnumSet<World> there = EnumSet.of(World.MANGO_COVE);
             for (World w : World.values()) {

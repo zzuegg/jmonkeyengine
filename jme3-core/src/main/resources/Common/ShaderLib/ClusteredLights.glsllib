@@ -74,14 +74,30 @@ int ClusteredLights_getIndex(ClusterRange range, int i) {
     return i < globalCount ? i : ClusteredLights_readIndex(range.first + i - globalCount);
 }
 
+/** Reads what LightClusters.java has written for a light or a shadow map. */
+void ClusteredLights_readRaw(int index, out vec4 data0, out vec4 data1, out vec4 data2) {
+    ivec2 texel = ivec2((index % CLUSTER_LIGHTS_PER_ROW) * 3, index / CLUSTER_LIGHTS_PER_ROW);
+    data0 = texelFetch(m_ClusterLights, texel, 0);
+    data1 = texelFetch(m_ClusterLights, texel + ivec2(1, 0), 0);
+    data2 = texelFetch(m_ClusterLights, texel + ivec2(2, 0), 0);
+}
+
 /**
  * Reads a light in the layout of g_LightData, in world space.
+ *
+ * @param shadowMap receives a number for LampShadows_getLight(), or 0 without shadows
  */
+void ClusteredLights_read(int index, out vec4 light0, out vec4 light1, out vec4 light2, out int shadowMap) {
+    ClusteredLights_readRaw(index, light0, light1, light2);
+    // Hundreds of the type hold the number of the shadow map.
+    float hundreds = floor(light0.w * 0.01);
+    light0.w -= hundreds * 100.0;
+    shadowMap = int(hundreds);
+}
+
 void ClusteredLights_read(int index, out vec4 light0, out vec4 light1, out vec4 light2) {
-    ivec2 texel = ivec2((index % CLUSTER_LIGHTS_PER_ROW) * 3, index / CLUSTER_LIGHTS_PER_ROW);
-    light0 = texelFetch(m_ClusterLights, texel, 0);
-    light1 = texelFetch(m_ClusterLights, texel + ivec2(1, 0), 0);
-    light2 = texelFetch(m_ClusterLights, texel + ivec2(2, 0), 0);
+    int shadowMap;
+    ClusteredLights_read(index, light0, light1, light2, shadowMap);
 }
 
 #endif

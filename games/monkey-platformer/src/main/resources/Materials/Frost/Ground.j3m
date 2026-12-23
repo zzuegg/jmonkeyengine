@@ -1,0 +1,13 @@
+Material Ground : MatDefs/Frost/Snowfield.j3md {
+    MaterialParameters {
+        GrassColor : Repeat Textures/Frost/Snow_Color.png
+        GrassSurface : Repeat Textures/Frost/Snow_Surface.png
+        SandColor : Repeat Textures/Frost/Sinter_Color.png
+        SandSurface : Repeat Textures/Frost/Sinter_Surface.png
+        DirtColor : Repeat Textures/Frost/Icy_Color.png
+        DirtSurface : Repeat Textures/Frost/Icy_Surface.png
+        RockColor : Repeat Textures/Frost/Slate_Color.png
+        RockSurface : Repeat Textures/Frost/Slate_Surface.png
+        Tiling : 0.14 0.16 0.20 0.13
+    }
+}

@@ -1,0 +1,9 @@
+Material Maple : MatDefs/Nature/Foliage.j3md {
+    MaterialParameters {
+        BaseColor : .40 .040 .010 1.0
+        TipColor : .72 .16 .025 1.0
+        Transmission : 1.0 .8 .5 1.0
+        Veins : 0.3
+        Wind : 0.24 1.0 0.12
+    }
+}

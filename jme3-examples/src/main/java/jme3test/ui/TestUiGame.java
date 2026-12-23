@@ -61,6 +61,7 @@ import com.jme3.ui.widget.Button;
 import com.jme3.ui.widget.Icon;
 import com.jme3.ui.widget.Label;
 import com.jme3.ui.widget.ProgressBar;
+import com.jme3.ui.widget.RichText;
 import com.jme3.ui.widget.Slider;
 import com.jme3.ui.widget.Switch;
 import com.jme3.ui.widget.Window;
@@ -145,7 +146,9 @@ public class TestUiGame extends SimpleApplication {
                 new Skill(ui, "undo", "3", 5, () -> putOut()));
         hud.add(skills);
         screen.add(hud, subtitles);
-        subtitles.show("Keeper", "Click the lanterns to light them, or press Q for magic.");
+        RichText hint = new RichText("Click the <color=#ffcc66>lanterns</color> to light them, or press "
+                + "<key name=\"Q\"/> for <b>magic</b>.").typeOut(45, null);
+        subtitles.show("Keeper", hint, 6);
         RadialMenu menu = new RadialMenu().option("light", "Light all", this::lightAll)
                 .option("plus", "Light one", this::lightNext).option("rotate", "Turn", () -> turning = !turning)
                 .option("undo", "Put out", this::putOut);

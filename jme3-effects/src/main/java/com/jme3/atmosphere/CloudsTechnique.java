@@ -76,6 +76,7 @@ public class CloudsTechnique extends RenderTechnique {
     private CloudParameters parameters;
     private float resolutionScale = 0.5f;
     private AssetManager assetManager;
+    private CloudNoise noise;
     /** A graph can serve several view ports, and each needs its own previous frames. */
     private final Map<ViewPort, View> views = new WeakHashMap<>();
 
@@ -169,6 +170,16 @@ public class CloudsTechnique extends RenderTechnique {
         }
     }
 
+    /**
+     * Returns the noise that all views share. It is rendered when it is needed.
+     */
+    CloudNoise getNoise(AssetManager assetManager) {
+        if (noise == null) {
+            noise = new CloudNoise(assetManager);
+        }
+        return noise;
+    }
+
     @Override
     public boolean isSupported(Renderer renderer) {
         return Clouds.isSupported(renderer);
@@ -183,7 +194,7 @@ public class CloudsTechnique extends RenderTechnique {
     protected void build(FrameGraphBuilder builder) {
         View view = views.computeIfAbsent(builder.getViewPort(), viewPort -> {
             View created = new View();
-            created.clouds = new Clouds(assetManager, atmosphere, parameters);
+            created.clouds = new Clouds(assetManager, atmosphere, parameters, getNoise(assetManager));
             created.aerialPerspective = new AerialPerspective(assetManager, atmosphere);
             created.aerialPerspective.setMaxDistance(Clouds.MAX_DISTANCE);
             created.material = new Material(assetManager, "Common/MatDefs/Atmosphere/CloudsComposite.j3md");

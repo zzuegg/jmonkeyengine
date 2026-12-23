@@ -4,6 +4,9 @@ import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
+import com.jme3.scene.Node;
+import com.jme3.scene.Spatial;
+import com.jme3.scene.Spatial.CullHint;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.Sounds;
 import org.jmonkeyengine.games.jaime.entity.Entity;
@@ -42,6 +45,11 @@ final class Owl extends Entity {
     private float pitch;
     private boolean robbed;
     private final float lowest;
+    private final Spatial head;
+    private final Spatial[] wings = new Spatial[2];
+    private float spread;                                      // 0 with folded wings, 1 with open ones
+    private float time;
+    private float headTurn;
 
     Owl(Session session, CanopyRules rules, Level.Marker m) {
         this.rules = rules;
@@ -56,6 +64,10 @@ final class Owl extends Entity {
         }
         at.set(perch);
         before.set(perch);
+        Node body = m.node() instanceof Node n ? n : new Node();
+        head = body.getChild("head");
+        wings[0] = body.getChild("wing0");
+        wings[1] = body.getChild("wing1");
     }
 
     private void set(Mood next) {
@@ -194,8 +206,24 @@ final class Owl extends Entity {
         marker.node().setLocalTranslation(new Vector3f().interpolateLocal(before, at, alpha));
         Quaternion turn = new Quaternion().fromAngleAxis(yaw, Vector3f.UNIT_Y);
         marker.node().setLocalRotation(turn.multLocal(new Quaternion().fromAngleAxis(pitch, Vector3f.UNIT_X)));
-        // the feet of a sitting owl are at its place; it looks bigger while its wings are open
-        float spread = mood == Mood.DIVING || mood == Mood.RETURNING ? 1.25f : 1;
-        marker.node().setLocalScale(spread, 1, 1);
+        // when she dives past the camera, nobody wants to see her from inside
+        boolean around = marker.node().getLocalTranslation().add(0, .6f, 0).distance(session.getCamera().getLocation()) < 1.5f;
+        marker.node().setCullHint(around ? CullHint.Always : CullHint.Inherit);
+        if (head == null) {
+            return;                                            // the grey owl of the test level has no parts
+        }
+        time += tpf;
+        spread += ((mood == Mood.DIVING || mood == Mood.RETURNING ? 1 : mood == Mood.DAZED ? .55f : 0) - spread) * (1 - (float) Math.exp(-9 * tpf));
+        float flap = mood == Mood.RETURNING ? .75f * FastMath.sin(time * 13) : mood == Mood.DIVING ? -.35f : 0;
+        for (int i = 0; i < 2; i++) {
+            float side = i == 0 ? 1 : -1;                      // folded, the wings hang down along the body and lie a little on its back
+            wings[i].setLocalRotation(new Quaternion().fromAngles(-.25f * (1 - spread), side * .35f * (1 - spread), side * (1.42f * (1 - spread) - flap * spread)));
+        }
+        Vector3f look = session.getPlayer().getPosition().subtract(at);
+        boolean curious = mood == Mood.WATCHING || mood == Mood.SITTING && look.length() < radius * 1.5f;
+        float wantedTurn = curious ? FastMath.clamp(FastMath.normalize(FastMath.atan2(look.x, look.z) - yaw, -FastMath.PI, FastMath.PI), -2, 2) : 0;
+        headTurn += (wantedTurn - headTurn) * (1 - (float) Math.exp(-5 * tpf));
+        float roll = mood == Mood.WATCHING ? .5f * FastMath.sin(moodTime * 5) : mood == Mood.DAZED ? .4f * FastMath.sin(time * 9) : 0;
+        head.setLocalRotation(new Quaternion().fromAngleAxis(headTurn, Vector3f.UNIT_Y).multLocal(new Quaternion().fromAngleAxis(roll, Vector3f.UNIT_Z)));
     }
 }

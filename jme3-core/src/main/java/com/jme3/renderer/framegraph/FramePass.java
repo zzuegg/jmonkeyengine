@@ -419,6 +419,11 @@ public final class FramePass {
         return new ArrayList<>(accesses);
     }
 
+    /** Tells whether the material given to {@link #fullscreen(Material)} has a parameter. */
+    boolean hasMaterialParam(String param) {
+        return material != null && material.getMaterialDef().getMaterialParam(param) != null;
+    }
+
     private void requireMaterialParam(String param) {
         if (material == null) {
             throw error("call fullscreen() before setting the parameter '" + param + "'");

@@ -149,10 +149,15 @@ MaterialDef Phong Lighting {
         Texture2D ClusterIndices -LINEAR
         Matrix4 ClusterMatrix
         Vector4 ClusterInfo
+        // Set by LampShadows, see LampShadows.glsllib
+        Texture2D LampShadowMap -LINEAR
 
         // Shadows of the sun, set by the frame graph
         Texture2D SunShadowMap -LINEAR
         Vector4Array SunShadowData
+        // The light of the sun that gets through the clouds, see SunLightMap.glsllib
+        Texture2D SunLightMap -LINEAR
+        Vector4Array SunLightMapData
     }
 
     Technique {
@@ -197,6 +202,8 @@ MaterialDef Phong Lighting {
             CLUSTERED_LIGHTS : ClusterLights
 
             SUN_SHADOWS : SunShadowMap
+            LAMP_SHADOWS : LampShadowMap
+            SUN_LIGHT_MAP : SunLightMap
         }
     }
 
@@ -253,6 +260,8 @@ MaterialDef Phong Lighting {
             CLUSTERED_LIGHTS : ClusterLights
 
             SUN_SHADOWS : SunShadowMap
+            LAMP_SHADOWS : LampShadowMap
+            SUN_LIGHT_MAP : SunLightMap
 
         }
     }
@@ -298,6 +307,7 @@ MaterialDef Phong Lighting {
             FOG_EXPSQ : ExpSqFog
 
             SUN_SHADOWS : SunShadowMap
+            SUN_LIGHT_MAP : SunLightMap
         }
     }
 
@@ -354,6 +364,7 @@ MaterialDef Phong Lighting {
             FOG_EXPSQ : ExpSqFog
 
             SUN_SHADOWS : SunShadowMap
+            SUN_LIGHT_MAP : SunLightMap
         }
     }
 

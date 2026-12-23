@@ -42,8 +42,10 @@ import com.jme3.renderer.Renderer;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameKeys;
+import com.jme3.renderer.framegraph.FramePass;
 import com.jme3.renderer.framegraph.FrameTexture;
 import com.jme3.renderer.framegraph.RenderTechnique;
+import com.jme3.renderer.framegraph.SunLightMap;
 import com.jme3.renderer.framegraph.TextureDesc;
 import com.jme3.texture.Image;
 import java.io.IOException;
@@ -199,8 +201,13 @@ public class AirShadowTechnique extends RenderTechnique {
         });
         FrameTexture shadow = builder.createTexture("AirShadow",
                 TextureDesc.screen(Image.Format.RGBA16F, AirShadow.SCALE).withLinearFilter(false));
-        builder.addPass("Find shadows in air").write(shadow).fullscreen(view.airShadow.getMaterial())
+        FramePass findPass = builder.addPass("Find shadows in air").write(shadow)
+                .fullscreen(view.airShadow.getMaterial())
                 .texture("DepthTexture", depth);
+        SunLightMap sunLightMap = builder.find(FrameKeys.SUN_LIGHT_MAP);
+        if (sunLightMap != null) {
+            sunLightMap.bind(findPass);
+        }
         FrameTexture result = builder.createTexture("SceneWithAirShadow",
                 TextureDesc.screen(builder.getColorFormat()));
         builder.addPass("Darken air").write(result).fullscreen(view.material)

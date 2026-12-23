@@ -1,0 +1,8 @@
+Material Needles : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.030 0.105 0.085 1.0
+        SecondColor : 0.80 0.88 0.96 1.0
+        Roughness : 0.8
+        TintVariation : 0.25
+    }
+}

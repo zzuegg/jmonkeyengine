@@ -46,6 +46,7 @@ import com.jme3.renderer.Caps;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
 import com.jme3.renderer.ViewPort;
+import com.jme3.renderer.framegraph.LampShadowMaps;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.PassExecutor;
 import com.jme3.renderer.queue.GeometryList;
@@ -184,6 +185,7 @@ public final class ClusteredLights {
     private Predicate<Geometry> opaqueFilter;
     /** The camera of the running pass. */
     private Camera camera;
+    private LampShadowMaps shadows;
     private boolean uploaded;
 
     /**
@@ -347,6 +349,19 @@ public final class ClusteredLights {
      * @param executor draws the objects (not null)
      */
     public void render(PassContext context, PassExecutor executor) {
+        render(context, null, executor);
+    }
+
+    /**
+     * Like {@link #render(PassContext, PassExecutor)}, with shadows of these lights. Also
+     * call {@link LampShadowMaps#bindToScene} for the pass. All passes of a frame must use
+     * the same shadows.
+     *
+     * @param context the context of the pass (not null)
+     * @param shadows the shadow maps, or null for none
+     * @param executor draws the objects (not null)
+     */
+    public void render(PassContext context, LampShadowMaps shadows, PassExecutor executor) {
         RenderManager manager = context.getRenderManager();
         LightFilter original = manager.getLightFilter();
         if (viewPort != context.getViewPort()) {
@@ -358,6 +373,7 @@ public final class ClusteredLights {
             return;
         }
         camera = context.getCamera();
+        this.shadows = shadows;
         filter.original = original;
         for (MatParamOverride override : overrides) {
             override.setEnabled(false);
@@ -373,13 +389,14 @@ public final class ClusteredLights {
             }
             filter.original = null;
             camera = null;
+            this.shadows = null;
         }
     }
 
     /** Only when an object needs them. */
     private void uploadClusters() {
         if (!uploaded) {
-            clusters.update(camera, lights, null);
+            clusters.update(camera, lights, null, shadows);
             uploaded = true;
         }
     }
@@ -396,7 +413,7 @@ public final class ClusteredLights {
      *     and light probes are ignored. (not null)
      */
     public void apply(Material material, Camera camera, List<Light> lights) {
-        clusters.update(camera, lights, null);
+        clusters.update(camera, lights, null, null);
         material.setTexture(LIGHTS_PARAM, clusters.lightTexture.texture);
         material.setTexture("ClusterIndices", clusters.indexTexture.texture);
         material.setMatrix4("ClusterMatrix", clusters.viewToCluster);

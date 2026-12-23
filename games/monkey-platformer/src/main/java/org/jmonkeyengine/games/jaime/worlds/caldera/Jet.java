@@ -14,7 +14,7 @@ import com.jme3.texture.Texture.WrapMode;
 import org.jmonkeyengine.games.jaime.Effects;
 
 /** A column of steam or hot air: two open shells, the inner one narrower and faster. It stands on the origin, 1 high. */
-final class Jet {
+public final class Jet {
 
     private static final int SIDES = 24;
 
@@ -26,7 +26,7 @@ final class Jet {
      * @param top the radius at the upper end
      * @param speed heights per second
      */
-    Jet(AssetManager assets, float foot, float top, float speed, ColorRGBA color, ColorRGBA footColor) {
+    public Jet(AssetManager assets, float foot, float top, float speed, ColorRGBA color, ColorRGBA footColor) {
         for (int i = 0; i < shells.length; i++) {
             float wide = i == 0 ? 1 : .62f;
             Geometry g = new Geometry("Steam", shell(foot * wide, top * wide));
@@ -78,12 +78,12 @@ final class Jet {
         return mesh;
     }
 
-    Node getNode() {
+    public Node getNode() {
         return node;
     }
 
     /** Adds light instead of covering what is behind, for hot air. */
-    Jet glowing() {
+    public Jet glowing() {
         for (Material m : shells) {
             Effects.addLight(m);
         }
@@ -91,7 +91,7 @@ final class Jet {
     }
 
     /** @param strength 0 hides it */
-    void show(float height, float width, float strength) {
+    public void show(float height, float width, float strength) {
         node.setLocalScale(width, Math.max(.01f, height), width);
         node.setCullHint(strength > .01f ? Node.CullHint.Inherit : Node.CullHint.Always);
         for (Material m : shells) {

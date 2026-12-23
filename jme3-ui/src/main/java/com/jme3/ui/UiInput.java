@@ -1315,7 +1315,7 @@ public class UiInput {
 
     private static void collectFocusable(Spatial s, List<Spatial> out) {
         if (s.getCullHint() == Spatial.CullHint.Always
-                || s instanceof UiElement && !((UiElement) s).isDisplayed()) {
+                || s instanceof UiElement && (!((UiElement) s).isDisplayed() || ((UiElement) s).isHeldBack())) {
             return;
         }
         if (isFocusable(s)) {

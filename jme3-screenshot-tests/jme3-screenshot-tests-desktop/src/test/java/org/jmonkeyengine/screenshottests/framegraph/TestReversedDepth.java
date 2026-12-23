@@ -40,6 +40,7 @@ import com.jme3.decal.Decal;
 import com.jme3.decal.DecalTechnique;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
+import com.jme3.light.PointLight;
 import com.jme3.material.Material;
 import com.jme3.material.RenderState;
 import com.jme3.math.ColorRGBA;
@@ -65,6 +66,7 @@ import com.jme3.renderer.framegraph.TextureDesc;
 import com.jme3.renderer.framegraph.technique.CascadedSunShadows;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
 import com.jme3.renderer.framegraph.technique.ForwardLighting;
+import com.jme3.renderer.framegraph.technique.LampShadows;
 import com.jme3.renderer.framegraph.technique.ProcessorTechnique;
 import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.scene.Geometry;
@@ -397,7 +399,8 @@ class TestReversedDepth {
         List<String> names = List.of("forward", "deferred", "parallel", "fog filter", "low resolution",
                 "without shadows", "shadows",
                 "sun shadows", "without occlusion", "ambient occlusion",
-                "deferred without decals", "deferred decals", "forward without decals", "forward decals");
+                "deferred without decals", "deferred decals", "forward without decals", "forward decals",
+                "without lamp shadows", "lamp shadows");
         List<Consumer<SimpleApplication>> changes = List.of(
                 app -> graph.setTechnique(RenderSlots.LIGHTING, new ForwardLighting()),
                 app -> graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting(), new ForwardLighting()),
@@ -450,7 +453,15 @@ class TestReversedDepth {
                     graph.setTechnique(RenderSlots.DECALS, null);
                     graph.setTechnique(RenderSlots.LIGHTING, new ForwardLighting());
                 },
-                app -> graph.setTechnique(RenderSlots.DECALS, new DecalTechnique()));
+                app -> graph.setTechnique(RenderSlots.DECALS, new DecalTechnique()),
+                app -> {
+                    graph.setTechnique(RenderSlots.DECALS, null);
+                    graph.setTechnique(RenderSlots.SHADOWS, null);
+                    graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting(), new ForwardLighting());
+                    app.getRootNode().addLight(new PointLight(new Vector3f(2.5f, 3f, 3f),
+                            ColorRGBA.White.mult(20f), 15f));
+                },
+                app -> graph.setTechnique(RenderSlots.SHADOWS, new LampShadows()));
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         for (Consumer<SimpleApplication> change : changes) {
             steps.add(app -> {
@@ -468,6 +479,7 @@ class TestReversedDepth {
         checkVisible(frames, names, "without occlusion", "ambient occlusion");
         checkVisible(frames, names, "deferred without decals", "deferred decals");
         checkVisible(frames, names, "forward without decals", "forward decals");
+        checkVisible(frames, names, "without lamp shadows", "lamp shadows");
     }
 
     private static void addDecals(SimpleApplication app) {

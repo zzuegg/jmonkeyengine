@@ -14,6 +14,7 @@ import Common.ShaderLib.ColorAdjust;
 import Common.ShaderLib.Lights;
 import Common.ShaderLib.Parallax;
 import Common.ShaderLib.SphereMap;
+import Common.ShaderLib.LampShadows;
 import Common.ShaderLib.SunShadows;
 import Common.ShaderLib.TangentFrame;
 import Common.ShaderLib.TextureCoord;
@@ -343,9 +344,14 @@ public float3 shade(PhongSurface surface) {
     LightRange lights = findViewLights(surface.position);
     for (int i = 0; i < lights.count; i++) {
         LightData light = lights.getViewData(i);
-        color += shade(surface, light.colorAndType.rgb,
-                getLightAmount(surface.position, surface.normal, light)
-                        * getSunLight(surface, light.colorAndType.w, light.position.xyz));
+        float2 amount = getLightAmount(surface.position, surface.normal, light)
+                * getSunLight(surface, light.colorAndType.w, light.position.xyz);
+        if (light.shadowMap > 0 && amount.x + amount.y > 0.0) {
+            float3x3 toView = float3x3(g_ViewMatrix);
+            amount *= getLampLight(light.shadowMap, mul(surface.position - light.position.xyz, toView),
+                    mul(surface.geometryNormal, toView), 0.0);
+        }
+        color += shade(surface, light.colorAndType.rgb, amount);
     }
     return color;
 }

@@ -1,0 +1,32 @@
+MaterialDef Petals {
+
+    // Petals in the wind around the camera. Positions are places in a box that repeats, from 0 to 1; the first texture
+    // coordinates are the corners of a petal from -1 to 1, the second ones its own phase and size, both from 0 to 1.
+    MaterialParameters {
+        Color Light : 1.0 0.62 0.70 1.0
+        Color Shade : 0.80 0.38 0.52 1.0
+        // Meters per second
+        Vector3 Breeze : 1.25 -0.42 0.65
+        // The size of the box in meters
+        Float Box : 26.0
+        Float Amount : 1.0
+    }
+
+    Technique {
+        VertexShader GLSL300 GLSL150 : MatDefs/Monastery/Petals.vert
+        FragmentShader GLSL300 GLSL150 : MatDefs/Monastery/Petals.frag
+
+        WorldParameters {
+            ViewProjectionMatrix
+            CameraPosition
+            Resolution
+            Time
+        }
+
+        RenderState {
+            Blend Alpha
+            DepthWrite Off
+            FaceCull Off
+        }
+    }
+}

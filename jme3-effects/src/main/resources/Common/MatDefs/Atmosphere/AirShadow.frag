@@ -8,6 +8,9 @@ precision highp sampler2D;
 #import "Common/ShaderLib/Depth.glsllib"
 #import "Common/MatDefs/Atmosphere/AerialPerspective.glsllib"
 #import "Common/MatDefs/Atmosphere/SunOcclusion.glsllib"
+#ifdef SUN_LIGHT_MAP
+    #import "Common/ShaderLib/SunLightMap.glsllib"
+#endif
 
 // Sums up the sunlight that air in the shadow of the scene would have scattered towards the
 // viewer. AirShadowComposite.frag takes it away again.
@@ -81,7 +84,11 @@ void main() {
         float f = float(i + 1) / float(STEPS);
         float t1 = end * f * f;
         vec3 light1 = AerialPerspective_sample(texCoord, t1).rgb;
-        float lit = SunOcclusion_sunlight(m_CameraPosition + ray * mix(t0, t1, jitter));
+        vec3 fromCamera = ray * mix(t0, t1, jitter);
+        float lit = SunOcclusion_sunlight(m_CameraPosition + fromCamera);
+        #ifdef SUN_LIGHT_MAP
+            lit *= SunLightMap_getLight(fromCamera);
+        #endif
         float visible = t1 > cloudStart ? cloudTransmittance : 1.0;
         lost += visible * (1.0 - lit) * max(light1 - light0, vec3(0.0));
         t0 = t1;
