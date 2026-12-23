@@ -34,6 +34,8 @@ package com.jme3.texture;
 import com.jme3.app.Application;
 import com.jme3.app.state.BaseAppState;
 import com.jme3.asset.AssetRequest;
+import com.jme3.effect.ParticleEmitter;
+import com.jme3.effect.gpu.GpuParticleEmitter;
 import com.jme3.material.MatParam;
 import com.jme3.material.MatParamOverride;
 import com.jme3.material.Material;
@@ -46,6 +48,8 @@ import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
+import com.jme3.scene.instancing.InstancedGeometry;
+import com.jme3.scene.instancing.InstancedNode;
 import com.jme3.util.BufferUtils;
 import java.lang.ref.WeakReference;
 import java.nio.ByteBuffer;
@@ -322,6 +326,10 @@ public class TextureStreamer extends BaseAppState {
             entry.visible = false;
             entry.desiredLevel = Integer.MAX_VALUE;
         }
+        // They draw reflections and maps into textures, for example.
+        for (ViewPort viewPort : renderManager.getPreViews()) {
+            search(viewPort);
+        }
         for (ViewPort viewPort : renderManager.getMainViews()) {
             search(viewPort);
         }
@@ -363,6 +371,10 @@ public class TextureStreamer extends BaseAppState {
             if (material == null || geometry.getMesh() == null) {
                 return;
             }
+            if (geometry instanceof InstancedGeometry && geometry.getParent() instanceof InstancedNode) {
+                // The node also has the instances as children, which are more accurate.
+                return;
+            }
             float pixelsPerUnit = -1f;
             for (MatParam param : material.getParams()) {
                 pixelsPerUnit = add(param.getValue(), geometry, camera, pixelsPerUnit);
@@ -392,8 +404,9 @@ public class TextureStreamer extends BaseAppState {
             pixelsPerUnit = TextureDetail.getPixelsPerUnit(geometry, camera);
         }
         int level = 0;
-        // Cube maps are not placed with texture coordinates.
-        if (texture.getType() != Texture.Type.CubeMap) {
+        // Cube maps are not placed with texture coordinates, and particles change their size.
+        if (texture.getType() != Texture.Type.CubeMap && !(geometry instanceof ParticleEmitter)
+                && !(geometry instanceof GpuParticleEmitter)) {
             Float density = texCoordsPerUnit.get(geometry.getMesh());
             if (density == null) {
                 density = TextureDetail.getTexCoordsPerUnit(geometry.getMesh());

@@ -31,13 +31,17 @@
  */
 package com.jme3.texture;
 
+import com.jme3.anim.crowd.JointBounds;
 import com.jme3.bounding.BoundingVolume;
+import com.jme3.material.MatParamOverride;
 import com.jme3.math.FastMath;
+import com.jme3.math.Matrix4f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.VertexBuffer;
+import com.jme3.scene.instancing.InstancedGeometry;
 import com.jme3.scene.mesh.IndexBuffer;
 import com.jme3.util.TempVars;
 import java.nio.FloatBuffer;
@@ -150,14 +154,33 @@ final class TextureDetail {
         return Float.POSITIVE_INFINITY;
     }
 
+    private static float getMaxScale(Geometry geometry) {
+        if (geometry instanceof InstancedGeometry) {
+            // The instances have their own transforms, which replace the one of the geometry.
+            return ((InstancedGeometry) geometry).getMaxInstanceScale();
+        }
+        float result = 1f;
+        if (!geometry.isIgnoreTransform()) {
+            Vector3f scale = geometry.getWorldScale();
+            result = Math.max(Math.abs(scale.x), Math.max(Math.abs(scale.y), Math.abs(scale.z)));
+        }
+        // Joints can scale too, for example if a mesh uses other units than its armature.
+        for (MatParamOverride override : geometry.getWorldMatParamOverrides()) {
+            if (override.isEnabled() && override.getValue() instanceof Matrix4f[]
+                    && override.getName().equals("BoneMatrices")) {
+                result *= JointBounds.getMaxScale((Matrix4f[]) override.getValue());
+            }
+        }
+        return result;
+    }
+
     /**
      * Calculates how large the geometry is on the screen.
      *
      * @return the largest number of pixels that one unit of the mesh can cover
      */
     static float getPixelsPerUnit(Geometry geometry, Camera camera) {
-        Vector3f scale = geometry.getWorldScale();
-        float maxScale = Math.max(Math.abs(scale.x), Math.max(Math.abs(scale.y), Math.abs(scale.z)));
+        float maxScale = getMaxScale(geometry);
         float pixels = camera.getHeight() * maxScale / Math.abs(camera.getFrustumTop() - camera.getFrustumBottom());
         if (camera.isParallelProjection()) {
             return pixels;

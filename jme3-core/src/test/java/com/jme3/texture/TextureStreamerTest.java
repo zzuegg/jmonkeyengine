@@ -40,9 +40,11 @@ import com.jme3.asset.DesktopAssetManager;
 import com.jme3.asset.TextureKey;
 import com.jme3.export.binary.BinaryExporter;
 import com.jme3.export.binary.BinaryImporter;
+import com.jme3.material.MatParamOverride;
 import com.jme3.material.Material;
 import com.jme3.material.MaterialDef;
 import com.jme3.math.FastMath;
+import com.jme3.math.Matrix4f;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
@@ -56,6 +58,9 @@ import com.jme3.renderer.opengl.GLFbo;
 import com.jme3.renderer.opengl.GLRenderer;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
+import com.jme3.scene.VertexBuffer;
+import com.jme3.scene.instancing.InstancedGeometry;
+import com.jme3.scene.instancing.InstancedNode;
 import com.jme3.scene.shape.Quad;
 import com.jme3.shader.VarType;
 import com.jme3.texture.image.ColorSpace;
@@ -69,6 +74,7 @@ import java.io.InputStream;
 import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -385,6 +391,72 @@ public class TextureStreamerTest {
         geometry.setLocalTranslation(-0.5f, -0.5f, -100f);
         finish();
         assertEquals(0, image.getFirstLevel());
+    }
+
+    @Test
+    public void testViewIntoTexture() throws Exception {
+        Texture texture = load("plain.ktx2", true);
+        Node mirrored = new Node("mirrored");
+        mirrored.attachChild(show(texture, 0.5f));
+        mirrored.updateGeometricState();
+        ViewPort preView = renderManager.createPreView("mirror", camera.clone());
+        preView.attachScene(mirrored);
+        finish();
+        assertEquals(0, texture.getImage().getFirstLevel());
+    }
+
+    @Test
+    public void testScaledInstances() throws Exception {
+        Texture texture = load("plain.ktx2", true);
+        Geometry small = show(texture, 100f);
+        small.getMaterial().getMaterialDef().addMaterialParam(VarType.Boolean, "UseInstancing", null);
+        small.getMaterial().setBoolean("UseInstancing", true);
+        Geometry large = small.clone();
+        InstancedNode instances = new InstancedNode("instances");
+        instances.attachChild(small);
+        instances.attachChild(large);
+        instances.instance();
+        rootNode.attachChild(instances);
+        finish();
+        assertEquals(3, texture.getImage().getFirstLevel());
+
+        large.setLocalScale(60f);
+        large.setLocalTranslation(-30f, -30f, -100f);
+        finish();
+        // 5 pixels for each unit, 60 times as large
+        assertEquals(0, texture.getImage().getFirstLevel());
+    }
+
+    @Test
+    public void testInstancesWithOwnData() {
+        Geometry square = show(load("plain.ktx2", true), 10f);
+        InstancedGeometry instanced = new InstancedGeometry("instanced");
+        instanced.setMesh(square.getMesh());
+        FloatBuffer data = BufferUtils.createFloatBuffer(2 * 16);
+        data.put(0, 1f).put(5, 1f).put(10, 1f);
+        data.put(16, 1f).put(21, 5f).put(26, 1f);
+        VertexBuffer transforms = new VertexBuffer(VertexBuffer.Type.InstanceData);
+        transforms.setInstanced(true);
+        transforms.setupData(VertexBuffer.Usage.Stream, 16, VertexBuffer.Format.Float, data);
+        instanced.setTransformUserInstanceData(transforms);
+        assertEquals(5f, instanced.getMaxInstanceScale(), 0.0001f);
+        rootNode.attachChild(instanced);
+        rootNode.updateGeometricState();
+        // The bounds are a point at the camera, so the near plane counts.
+        assertEquals(5f * 5000f, TextureDetail.getPixelsPerUnit(instanced, camera), 1f);
+    }
+
+    @Test
+    public void testScaledJoints() {
+        Geometry geometry = show(load("plain.ktx2", true), 10f);
+        rootNode.updateGeometricState();
+        assertEquals(50f, TextureDetail.getPixelsPerUnit(geometry, camera), 0.5f);
+        Matrix4f joint = new Matrix4f();
+        joint.setScale(100f, 100f, 100f);
+        geometry.addMatParamOverride(new MatParamOverride(VarType.Matrix4Array, "BoneMatrices",
+                new Matrix4f[]{new Matrix4f(), joint}));
+        rootNode.updateGeometricState();
+        assertEquals(5000f, TextureDetail.getPixelsPerUnit(geometry, camera), 50f);
     }
 
     @Test
