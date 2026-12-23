@@ -92,7 +92,7 @@ public final class Technique {
             return;
         }
 
-        paramDefines.set(defineId, type, value);
+        def.setParamDefine(paramDefines, defineId, type, value);
     }
     
     /**
@@ -118,7 +118,7 @@ public final class Technique {
             Integer defineId = def.getShaderParamDefineId(override.name);
             if (defineId != null) {
                 if (def.getDefineIdType(defineId) == override.type) {
-                    defineList.set(defineId, override.type, override.value);
+                    def.setParamDefine(defineList, defineId, override.type, override.value);
                 }
             }
         }
