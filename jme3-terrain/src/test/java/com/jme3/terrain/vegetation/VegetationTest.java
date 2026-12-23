@@ -42,8 +42,10 @@ import com.jme3.math.Matrix4f;
 import com.jme3.math.Matrix3f;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
+import com.jme3.math.Vector4f;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
+import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
@@ -716,8 +718,47 @@ public class VegetationTest extends BaseAWTTest {
             }
             Collections.sort(names);
             Assertions.assertEquals(Arrays.asList("Roughness", "VegetationCamera", "VegetationGust",
-                    "VegetationWind"), names);
+                    "VegetationPreviousGust", "VegetationPreviousWind", "VegetationWind"), names);
         }
+    }
+
+    /**
+     * Motion vectors need the wind of the last picture of the same view port.
+     */
+    @Test
+    public void testPreviousWind() {
+        Vegetation vegetation = createVegetation(new Slope(0f), createCamera());
+        vegetation.setExecutor(Runnable::run);
+        ViewPort always = new ViewPort("always", createCamera());
+        ViewPort sometimes = new ViewPort("sometimes", createCamera());
+        vegetation.updateLogicalState(1f);
+        vegetation.runControlRender(null, always);
+        Assertions.assertEquals(1f, getWindTime(vegetation, "VegetationPreviousWind"), 0.001f);
+        vegetation.runControlRender(null, sometimes);
+        vegetation.updateLogicalState(1f);
+        vegetation.runControlRender(null, always);
+        Assertions.assertEquals(1f, getWindTime(vegetation, "VegetationPreviousWind"), 0.001f);
+        vegetation.updateLogicalState(1f);
+        vegetation.runControlRender(null, always);
+        Assertions.assertEquals(2f, getWindTime(vegetation, "VegetationPreviousWind"), 0.001f);
+        vegetation.runControlRender(null, sometimes);
+        Assertions.assertEquals(1f, getWindTime(vegetation, "VegetationPreviousWind"), 0.001f);
+
+        // Without a camera, the plants stand still.
+        vegetation.setCamera(null);
+        vegetation.updateLogicalState(1f);
+        vegetation.runControlRender(null, always);
+        Assertions.assertEquals(3f, getWindTime(vegetation, "VegetationWind"), 0.001f);
+        Assertions.assertEquals(3f, getWindTime(vegetation, "VegetationPreviousWind"), 0.001f);
+    }
+
+    private static float getWindTime(Vegetation vegetation, String name) {
+        for (MatParamOverride override : vegetation.getLocalMatParamOverrides()) {
+            if (override.getName().equals(name)) {
+                return ((Vector4f) override.getValue()).w;
+            }
+        }
+        throw new AssertionError(name + " is missing");
     }
 
     @Test

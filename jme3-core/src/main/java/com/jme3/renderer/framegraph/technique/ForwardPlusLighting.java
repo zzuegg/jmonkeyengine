@@ -66,7 +66,7 @@ public class ForwardPlusLighting extends ForwardLighting {
     @Override
     protected void initialize(AssetManager assetManager, RenderManager renderManager) {
         this.renderManager = renderManager;
-        lights = new ClusteredLights();
+        lights = new ClusteredLights(assetManager);
     }
 
     @Override

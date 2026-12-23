@@ -1086,8 +1086,10 @@ public class GpuParticleEmitter extends Geometry {
     /**
      * Lights particles with the lights of the scene: ambient light, light
      * probes, and the strongest directional, point and spot lights. Particles
-     * do not receive shadows from the scene. See {@link #setSelfShadow(float)}
-     * for the shadow of particles on each other.
+     * receive the shadows of the sun if a frame graph has both
+     * {@link com.jme3.renderer.framegraph.technique.CascadedSunShadows} and
+     * {@link GpuParticlesTechnique}, and otherwise none from the scene. See
+     * {@link #setSelfShadow(float)} for the shadow of particles on each other.
      *
      * @param lit true to use lights, false for particles that glow
      */
@@ -1474,7 +1476,7 @@ public class GpuParticleEmitter extends Geometry {
         }
         updateSimulationSettings();
         Material material = simulation.getMaterial();
-        simulation.setDepth(collisionEnabled ? sceneDepth : null, depthSamples, camera, simToWorld());
+        simulation.setDepth(renderManager, collisionEnabled ? sceneDepth : null, depthSamples, camera, simToWorld());
 
         Vector3f carried = new Vector3f();
         if (inheritedVelocity != 0f && pendingTime > 0) {
@@ -1521,7 +1523,7 @@ public class GpuParticleEmitter extends Geometry {
         }
         updateSimulationSettings();
         Material material = simulation.getMaterial();
-        simulation.setDepth(null, 1, camera, simToWorld());
+        simulation.setDepth(renderManager, null, 1, camera, simToWorld());
         material.setVector3("InheritedVelocity", Vector3f.ZERO);
         material.setMatrix4("EmitterFrom", emitterFrom);
         material.setMatrix4("EmitterTo", emitterFrom);
@@ -1777,6 +1779,9 @@ public class GpuParticleEmitter extends Geometry {
                     if (probe == null && ((LightProbe) light).isReady()) {
                         probe = (LightProbe) light;
                     }
+                    break;
+                case Area:
+                    // Not supported
                     break;
                 default:
                     strongest.add(light);

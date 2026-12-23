@@ -1,0 +1,27 @@
+MaterialDef Depth Of Field Focus {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Depth
+        Texture2D Previous
+        Boolean PreviousValid
+        // Where to focus, and how far to look around that point, in texture coordinates
+        Vector2 Point
+        Vector2 Area
+        // How far to go towards the new focus in this frame, 0 to 1
+        Float Adaptation
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/DepthOfField/Focus.frag
+
+        WorldParameters {
+            DepthToDistance
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+        }
+    }
+}

@@ -45,7 +45,6 @@ import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
-import com.jme3.renderer.Caps;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.GBufferObjects;
 import com.jme3.renderer.framegraph.RenderSlots;
@@ -76,6 +75,7 @@ import com.jme3.util.SkyFactory;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import org.jmonkeyengine.screenshottests.testframework.ShaderLanguage;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -260,9 +260,9 @@ class TestDeferredTerrain {
         });
         List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
             if (!slang) {
-                app.getRenderer().getCaps().remove(Caps.Slang);
+                ShaderLanguage.useGlsl(app);
             } else {
-                Assumptions.assumeTrue(app.getRenderer().getCaps().contains(Caps.Slang));
+                Assumptions.assumeTrue(ShaderLanguage.hasSlang(app));
             }
             addLights(app);
             scene.accept(app);

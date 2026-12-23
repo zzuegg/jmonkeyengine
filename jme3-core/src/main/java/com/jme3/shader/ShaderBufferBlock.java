@@ -52,6 +52,7 @@ public class ShaderBufferBlock extends ShaderVariable {
     protected BufferObject bufferObject;
     protected WeakReference<BufferObject> bufferObjectRef;
     protected BufferType type;
+    private int declaredBinding = -1;
 
     /**
      * Set the new buffer object.
@@ -95,7 +96,28 @@ public class ShaderBufferBlock extends ShaderVariable {
      */
     public void reset() {
         location = -1;
+        declaredBinding = -1;
         updateNeeded = true;
+    }
+
+    /**
+     * Returns the binding point that the shader declares for this block. Only
+     * used for storage blocks in OpenGL ES, which can't change it.
+     *
+     * @return the index of the binding point, or -1 if it is not known yet
+     */
+    public int getDeclaredBinding() {
+        return declaredBinding;
+    }
+
+    /**
+     * Remembers the binding point that the shader declares for this block.
+     * For internal use only.
+     *
+     * @param declaredBinding the index of the binding point, or -1 if unknown
+     */
+    public void setDeclaredBinding(int declaredBinding) {
+        this.declaredBinding = declaredBinding;
     }
 
     /**

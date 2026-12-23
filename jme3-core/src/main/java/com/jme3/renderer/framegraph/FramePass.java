@@ -531,6 +531,28 @@ public final class FramePass {
         return this;
     }
 
+    /**
+     * Tests whether this pass draws the scene with or next to its depth buffer. Such a
+     * pass uses reversed depth if the graph does.
+     */
+    boolean drawsWithSceneDepth() {
+        if (isFullscreen()) {
+            return false;
+        }
+        boolean result = false;
+        boolean draws = false;
+        for (Access access : accesses) {
+            draws |= access.isTarget();
+            if (access.usage == Usage.DEPTH_TARGET && !access.texture.sceneDepth) {
+                // Such as a shadow map
+                return false;
+            }
+            result |= access.texture.sceneDepth;
+        }
+        // Without targets it draws to something of its own.
+        return result && draws;
+    }
+
     boolean isFullscreen() {
         return material != null;
     }

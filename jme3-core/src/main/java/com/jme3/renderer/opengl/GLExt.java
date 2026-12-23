@@ -44,6 +44,10 @@ import java.nio.IntBuffer;
  */
 public interface GLExt {
 
+    public static final int GL_LOWER_LEFT = 0x8CA1;
+    public static final int GL_NEGATIVE_ONE_TO_ONE = 0x935E;
+    public static final int GL_ZERO_TO_ONE = 0x935F;
+
     public static final int GL_ALREADY_SIGNALED = 0x911A;
     public static final int GL_COMPRESSED_R11_EAC = 0x9270;
     public static final int GL_COMPRESSED_SIGNED_R11_EAC = 0x9271;
@@ -352,6 +356,18 @@ public interface GLExt {
     }
 
     /**
+     * Queries the binding point that a shader declares for a storage block.
+     * OpenGL ES needs this, because it can't assign another one.
+     *
+     * @param program           the name of a program object
+     * @param storageBlockIndex the index of the active storage block within {@code program}
+     * @return the index of the binding point (&ge;0)
+     */
+    public default int glGetShaderStorageBlockBinding(int program, int storageBlockIndex) {
+        throw new UnsupportedOperationException("Shader storage buffer objects are not supported");
+    }
+
+    /**
      * Assigns a uniform block to a binding point.
      *
      * @param program             the name of a program object
@@ -383,6 +399,39 @@ public interface GLExt {
      */
     public default void glShaderStorageBlockBinding(int program, int storageBlockIndex, int storageBlockBinding) {
         throw new UnsupportedOperationException("Shader storage buffer objects are not supported");
+    }
+
+    /**
+     * Tests whether this binding provides {@link #glClipControl(int, int)} and
+     * {@link #glClearDepth(float)}. The driver has to support them as well.
+     *
+     * @return true if they can be called
+     */
+    public default boolean hasClipControl() {
+        return false;
+    }
+
+    /**
+     * <p><a target="_blank" href="http://docs.gl/gl4/glClipControl">Reference Page</a></p>
+     *
+     * Sets where the origin of the clip space is and which depths it contains.
+     *
+     * @param origin {@link #GL_LOWER_LEFT} or GL_UPPER_LEFT
+     * @param depth {@link #GL_NEGATIVE_ONE_TO_ONE} or {@link #GL_ZERO_TO_ONE}
+     */
+    public default void glClipControl(int origin, int depth) {
+        throw new UnsupportedOperationException("glClipControl is not available");
+    }
+
+    /**
+     * <p><a target="_blank" href="http://docs.gl/gl4/glClearDepth">Reference Page</a></p>
+     *
+     * Sets the value that clears the depth buffer.
+     *
+     * @param depth the value, from 0 to 1
+     */
+    public default void glClearDepth(float depth) {
+        throw new UnsupportedOperationException("glClearDepth is not available");
     }
 
     public default void glPushDebugGroup(int source, int id, String message) {

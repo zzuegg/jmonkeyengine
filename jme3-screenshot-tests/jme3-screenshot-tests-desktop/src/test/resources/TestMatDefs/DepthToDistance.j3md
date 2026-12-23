@@ -1,0 +1,17 @@
+MaterialDef Depth To Distance {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Depth
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : TestMatDefs/DepthToDistance.frag
+
+        WorldParameters {
+            ProjectionMatrix
+            DepthToDistance
+        }
+    }
+}

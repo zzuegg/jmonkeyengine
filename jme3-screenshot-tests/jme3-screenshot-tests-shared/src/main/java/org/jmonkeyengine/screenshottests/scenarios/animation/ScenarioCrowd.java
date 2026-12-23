@@ -48,7 +48,6 @@ import com.jme3.material.MatParamTexture;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
-import com.jme3.renderer.Caps;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
@@ -66,6 +65,7 @@ import java.util.Arrays;
 
 import org.jmonkeyengine.screenshottests.testframework.Scenario;
 import org.jmonkeyengine.screenshottests.testframework.ScreenshotTest;
+import org.jmonkeyengine.screenshottests.testframework.ShaderLanguage;
 
 /**
  * Animated characters drawn one by one and as a {@link CrowdNode} have to look
@@ -211,8 +211,8 @@ public class ScenarioCrowd {
 
             if (useSlang != null) {
                 if (!useSlang) {
-                    app.getRenderer().getCaps().remove(Caps.Slang);
-                } else if (!app.getRenderer().getCaps().contains(Caps.Slang)) {
+                    ShaderLanguage.useGlsl(app);
+                } else if (!ShaderLanguage.hasSlang(app)) {
                     throw new IllegalStateException("This renderer cannot use Slang.");
                 }
             }
