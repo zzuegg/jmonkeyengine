@@ -137,7 +137,7 @@ void main() {
     ClusterRange lights = ClusteredLights_find(view.xyz);
     wPosition = g_CameraPosition + fromCamera;
     if (data.shadingModel == GBUFFER_MODEL_PHONG) {
-        vec4 phong = vec4(computePhong(data, wPosition, -normalize(fromCamera), lights), 1.0);
+        vec4 phong = vec4(computePhong(data, wPosition, normalize(toCamera), lights), 1.0);
         #ifdef AMBIENT_SPECULAR
             // It doesn't reflect the surroundings.
             outColor = phong;

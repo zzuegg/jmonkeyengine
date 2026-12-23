@@ -97,6 +97,8 @@ public class GBufferObjects implements Predicate<Geometry> {
     private static final class Owner {
         final List<LightProbe> probes = new ArrayList<>();
         final List<Group> groups = new ArrayList<>(1);
+        /** Objects that light probes don't light. They go together with any of the groups. */
+        Group withoutProbes;
         LightList lights;
     }
 
@@ -110,6 +112,12 @@ public class GBufferObjects implements Predicate<Geometry> {
         Group(Owner owner, long probes) {
             this.owner = owner;
             this.probes = probes;
+        }
+
+        /** Counts all objects that can be lit together with this group. */
+        int getTotalSize() {
+            Group more = owner.withoutProbes;
+            return more == null || more == this ? size : size + more.size;
         }
     }
 
@@ -139,7 +147,6 @@ public class GBufferObjects implements Predicate<Geometry> {
         size = 0;
         boolean forced = renderManager.getForcedMaterial() != null || renderManager.getForcedTechnique() != null;
         GeometryList opaque = viewPort.getQueue().getList(Bucket.Opaque);
-        Group largest = null;
         TempVars vars = TempVars.get();
         try {
             for (int i = 0; i < opaque.size(); i++) {
@@ -148,22 +155,27 @@ public class GBufferObjects implements Predicate<Geometry> {
                 if (!forced && accepts(geometry)) {
                     group = findGroup(geometry, viewPort.getCamera(), vars);
                     group.size++;
-                    if (largest == null || group.size > largest.size) {
-                        largest = group;
-                    }
                 }
                 groupOfObject.add(group);
             }
         } finally {
             vars.release();
         }
+        Group largest = null;
+        for (int i = 0; i < groupOfObject.size(); i++) {
+            Group group = groupOfObject.get(i);
+            if (group != null && (largest == null || group.getTotalSize() > largest.getTotalSize())) {
+                largest = group;
+            }
+        }
         for (int i = 0; i < opaque.size(); i++) {
-            if (groupOfObject.get(i) != largest || largest == null) {
+            Group group = groupOfObject.get(i);
+            if (group == null || group != largest && group != largest.owner.withoutProbes) {
                 others.add(opaque.get(i));
             }
         }
         if (largest != null) {
-            size = largest.size;
+            size = largest.getTotalSize();
             LightList list = largest.owner.lights;
             for (int i = 0; i < list.size(); i++) {
                 if (list.get(i).isEnabled()) {
@@ -195,6 +207,12 @@ public class GBufferObjects implements Predicate<Geometry> {
                 }
             }
             owners.put(spatial, owner);
+        }
+        if (hasPhongColors(geometry.getMaterial())) {
+            if (owner.withoutProbes == null) {
+                owner.withoutProbes = new Group(owner, 0);
+            }
+            return owner.withoutProbes;
         }
         long probesOfObject = findProbes(geometry, owner.probes, vars);
         for (int i = 0; i < owner.groups.size(); i++) {
@@ -265,9 +283,14 @@ public class GBufferObjects implements Predicate<Geometry> {
                 return false;
             }
         }
-        return material.getMaterialDef().getMaterialParam("UseMaterialColors") == null
+        return !hasPhongColors(material)
                 || !Boolean.TRUE.equals(getValue(geometry, "UseMaterialColors"))
                 || canStoreAmbient(getValue(geometry, "Ambient"), getValue(geometry, "Diffuse"));
+    }
+
+    /** Tests for the light model of the Lighting material, which ignores light probes. */
+    private static boolean hasPhongColors(Material material) {
+        return material.getMaterialDef().getMaterialParam("UseMaterialColors") != null;
     }
 
     /**
