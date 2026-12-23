@@ -815,9 +815,42 @@ public class UiElement extends Node implements Styleable {
                     size);
             float px = !Float.isNaN(left) ? left : !Float.isNaN(right) ? w - right - size.x - mx : 0;
             float py = !Float.isNaN(top) ? top : !Float.isNaN(bottom) ? h - bottom - size.y - my : 0;
+            Vector2f place = e.placeFloating(px, py, size, w, h);
+            px = place.x;
+            py = place.y;
             e.arrange(bl + px + e.style.get(Styles.MARGIN_LEFT).resolve(w, 0),
                     bt + py + e.style.get(Styles.MARGIN_TOP).resolve(w, 0), size.x, size.y);
         }
+    }
+
+    /**
+     * Chooses the place of an element with the style "position: absolute". The
+     * size and everything that is not absolute are known at this point.
+     * Elements that follow others, such as menus, override this.
+     *
+     * @param left the left edge that the styles ask for
+     * @param top the top edge that the styles ask for
+     * @param size the size of this element
+     * @param areaWidth the width of the parent
+     * @param areaHeight the height of the parent
+     * @return the left and top edge to use
+     */
+    protected Vector2f placeFloating(float left, float top, Vector2f size, float areaWidth, float areaHeight) {
+        return new Vector2f(left, top);
+    }
+
+    /**
+     * Converts a point of this element to a point of another element of the
+     * same panel. Both must have been laid out.
+     *
+     * @param px the point, from the left
+     * @param py the point, from the top
+     * @param other the other element
+     * @return the point in the other element
+     */
+    public Vector2f convertPoint(float px, float py, UiElement other) {
+        Vector3f p = other.worldToLocal(localToWorld(new Vector3f(px, -py, 0), null), null);
+        return new Vector2f(p.x, -p.y);
     }
 
     /**

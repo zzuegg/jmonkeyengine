@@ -61,6 +61,7 @@ public class UiContext {
     private StyleResolver resolver;
     private boolean linearOutput;
     private int version;
+    private UiInput input = new UiInput();
 
     /**
      * Creates a context with the default style sheet.
@@ -95,6 +96,20 @@ public class UiContext {
     public static void registerLoaders(AssetManager assetManager) {
         assetManager.registerLoader(StyleSheet.Loader.class, "jss");
         assetManager.registerLoader(TrueTypeLoader.class, "ttf");
+    }
+
+    /**
+     * Returns the events and the focus that the panels share. Widgets use it to
+     * open menus and to move the focus.
+     *
+     * @return the input (not null)
+     */
+    public UiInput getInput() {
+        return input;
+    }
+
+    void setInput(UiInput input) {
+        this.input = input;
     }
 
     /**

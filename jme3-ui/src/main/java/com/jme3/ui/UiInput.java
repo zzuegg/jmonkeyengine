@@ -50,6 +50,7 @@ import com.jme3.ui.event.PointerEvent;
 import com.jme3.ui.event.TextEvent;
 import com.jme3.ui.event.UiAction;
 import com.jme3.ui.event.UiEvent;
+import com.jme3.ui.style.Styles;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -84,6 +85,54 @@ public class UiInput {
         private Vector3f contact;
     }
 
+    private static final class Overlay {
+        private final UiElement element;
+        private final Spatial owner;
+        private final Runnable dismiss;
+
+        private Overlay(UiElement element, Spatial owner, Runnable dismiss) {
+            this.element = element;
+            this.owner = owner;
+            this.dismiss = dismiss;
+        }
+    }
+
+    /**
+     * Holds the text that was copied.
+     */
+    public interface Clipboard {
+        /**
+         * Returns the text.
+         *
+         * @return the text (not null)
+         */
+        String getText();
+
+        /**
+         * Replaces the text.
+         *
+         * @param text the new text
+         */
+        void setText(String text);
+    }
+
+    private static final class LocalClipboard implements Clipboard {
+        private String text = "";
+
+        @Override
+        public String getText() {
+            return text;
+        }
+
+        @Override
+        public void setText(String text) {
+            this.text = text;
+        }
+    }
+
+    private final List<Overlay> overlays = new ArrayList<>();
+    private Clipboard clipboard = new LocalClipboard();
+    private List<Spatial> focusPath = new ArrayList<>();
     private final List<Layer> layers = new ArrayList<>();
     private final List<UiAction> actions = new ArrayList<>();
     private List<Spatial> hovered = new ArrayList<>();
@@ -154,7 +203,7 @@ public class UiInput {
      */
     public void setModal(Spatial modal) {
         this.modal = modal;
-        if (modal != null && focus != null && !isInside(focus, modal)) {
+        if (modal != null && focus != null && !belongsTo(focus, modal)) {
             setFocus(null, false);
         }
         update(0);
@@ -176,6 +225,99 @@ public class UiInput {
             }
         }
         return false;
+    }
+
+    private Overlay overlayOf(Spatial s) {
+        for (Overlay overlay : overlays) {
+            if (overlay.element == s) {
+                return overlay;
+            }
+        }
+        return null;
+    }
+
+    /** Like isInside, but an overlay counts as a part of what opened it. */
+    private boolean belongsTo(Spatial s, Spatial ancestor) {
+        Spatial p = s;
+        while (p != null) {
+            if (p == ancestor) {
+                return true;
+            }
+            Overlay overlay = overlayOf(p);
+            p = overlay == null ? p.getParent() : overlay.owner;
+        }
+        return false;
+    }
+
+    /**
+     * Adds an element that floats above the others, such as a menu. A press
+     * outside of it, or the escape key, dismisses it. While a modal element is
+     * shown, its overlays get input too.
+     *
+     * @param element the floating element
+     * @param owner the spatial that opened it, or null; a press on it does not
+     *     dismiss the overlay
+     * @param dismiss called to close it; has to call {@link
+     *     #removeOverlay(UiElement)}
+     */
+    public void addOverlay(UiElement element, Spatial owner, Runnable dismiss) {
+        removeOverlay(element);
+        overlays.add(new Overlay(element, owner, dismiss));
+    }
+
+    /**
+     * Ends what {@link #addOverlay} started.
+     *
+     * @param element the floating element
+     */
+    public void removeOverlay(UiElement element) {
+        overlays.removeIf(overlay -> overlay.element == element);
+    }
+
+    /** Closes the overlays that a press lies outside of. */
+    private boolean dismissOutside(Spatial target) {
+        boolean dismissed = false;
+        for (Overlay overlay : new ArrayList<>(overlays)) {
+            if (overlays.contains(overlay) && !belongsTo(target, overlay.element)
+                    && (overlay.owner == null || !isInside(target, overlay.owner))) {
+                overlay.dismiss.run();
+                dismissed = true;
+            }
+        }
+        return dismissed;
+    }
+
+    /**
+     * Returns the text that was copied.
+     *
+     * @return the clipboard (not null)
+     */
+    public Clipboard getClipboard() {
+        return clipboard;
+    }
+
+    /**
+     * Connects the clipboard of the operating system. Without one, copied text
+     * stays in this user interface.
+     *
+     * @param clipboard the clipboard (not null)
+     */
+    public void setClipboard(Clipboard clipboard) {
+        this.clipboard = clipboard;
+    }
+
+    /**
+     * Returns the pointer shape that the element under the pointer asks for
+     * with the "cursor" style.
+     *
+     * @return the name of the shape, for example "default" or "text"
+     */
+    public String getCursor() {
+        Spatial s = captured != null ? captured : over.spatial;
+        while (s != null && !(s instanceof UiElement)) {
+            s = s.getParent();
+        }
+        return s == null ? "default" : ((UiElement) s).getStyle(Styles.CURSOR);
     }
 
     /** Tells whether a spatial is still in one of the scenes. */
@@ -270,7 +412,7 @@ public class UiInput {
                     continue;
                 }
             }
-            if (found != null && (modal == null || isInside(found, modal))) {
+            if (found != null && (modal == null || belongsTo(found, modal))) {
                 target.spatial = found;
                 target.contact = result.getContactPoint();
                 distance = result.getDistance();
@@ -471,10 +613,14 @@ public class UiInput {
             return true;
         }
         setOver(find(lastX, lastY));
+        boolean dismissed = dismissOutside(over.spatial);
+        if (dismissed) {
+            setOver(find(lastX, lastY));
+        }
         Spatial target = over.spatial;
         if (target == null) {
             setFocus(null, false);
-            return false;
+            return dismissed;
         }
         boolean again = target == lastClicked && time - lastClickTime < MULTI_CLICK_TIME
                 && Math.abs(lastX - pressX) + Math.abs(lastY - pressY) < DRAG_DISTANCE;
@@ -632,7 +778,9 @@ public class UiInput {
         if (old != null) {
             setState(old, "focus", false);
             setState(old, "focus-visible", false);
-            for (Spatial s : pathOf(old)) {
+            List<Spatial> path = focusPath;
+            focusPath = new ArrayList<>();
+            for (Spatial s : path) {
                 setState(s, "focus-within", false);
             }
             Interaction.of(old).fire(EventType.BLUR, new UiEvent(old));
@@ -641,7 +789,8 @@ public class UiInput {
         if (spatial != null && focus == spatial) {
             setState(spatial, "focus", true);
             setState(spatial, "focus-visible", visible);
-            for (Spatial s : pathOf(spatial)) {
+            focusPath = pathOf(spatial);
+            for (Spatial s : focusPath) {
                 setState(s, "focus-within", true);
             }
             Interaction.of(spatial).fire(EventType.FOCUS, new UiEvent(spatial));
@@ -688,6 +837,10 @@ public class UiInput {
         UiEvent.dispatch(pressed ? EventType.KEY_DOWN : EventType.KEY_UP, event);
         if (event.isConsumed() || !pressed) {
             return event.isConsumed();
+        }
+        if (keyCode == KeyInput.KEY_ESCAPE && !overlays.isEmpty()) {
+            overlays.get(overlays.size() - 1).dismiss.run();
+            return true;
         }
         for (int i = actions.size() - 1; i >= 0; i--) {
             UiAction action = actions.get(i);
@@ -769,7 +922,10 @@ public class UiInput {
      */
     public boolean moveFocus(Move move) {
         List<Spatial> all = new ArrayList<>();
-        if (modal != null) {
+        Overlay top = overlays.isEmpty() ? null : overlays.get(overlays.size() - 1);
+        if (top != null && focus != null && isInside(focus, top.element)) {
+            collectFocusable(top.element, all);
+        } else if (modal != null) {
             collectFocusable(modal, all);
         } else if (focus != null) {
             collectFocusable(layerOf(focus).scene, all);

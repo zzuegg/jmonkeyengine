@@ -143,6 +143,7 @@ public class UiState extends BaseAppState {
     @Override
     protected void initialize(Application app) {
         context = new UiContext(app.getAssetManager());
+        context.setInput(input);
         context.setLinearOutput(app.getContext().getSettings().isGammaCorrection());
         screen = new UiRoot(context);
         screen.id("screen");
