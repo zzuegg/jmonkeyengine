@@ -158,7 +158,10 @@ public class LodControl extends AbstractControl implements Cloneable, JmeCloneab
         BoundingVolume bv = spatial.getWorldBound();
 
         Camera cam = vp.getCamera();
-        float atanNH = FastMath.atan(cam.getFrustumNear() * cam.getFrustumTop());
+        float near = cam.getFrustumNear();
+        // For a perspective camera, this is half of its vertical field of view.
+        float atanNH = FastMath.atan(cam.isParallelProjection()
+                ? near * cam.getFrustumTop() : cam.getFrustumTop() / near);
         float ratio = (FastMath.PI / (8f * atanNH));
         float newDistance = bv.distanceTo(vp.getCamera().getLocation()) / ratio;
         int level;
