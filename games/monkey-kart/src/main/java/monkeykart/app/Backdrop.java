@@ -159,7 +159,7 @@ final class Backdrop {
         race.clearEvents();
         scene.update(tpf, race.stage(), race.openRoads());
         scene.view().updateBridges(tpf, race.openRoads(), race.usedRoads());
-        view.update(tpf, progress);
+        view.update(tpf, progress * Race.STEP, progress * Race.STEP);
         if (driver == null) {
             film(tpf);
         } else {
@@ -183,7 +183,7 @@ final class Backdrop {
             race.useAbility(star);
         } else {
             // The others need a rival, or would drive off.
-            view.handle(new RaceEvent(RaceEvent.Type.ABILITY_USED, star, null, star.position, 0f));
+            view.handle(new RaceEvent(RaceEvent.Type.ABILITY_USED, star, null, star.position, 0f, false));
         }
     }
 

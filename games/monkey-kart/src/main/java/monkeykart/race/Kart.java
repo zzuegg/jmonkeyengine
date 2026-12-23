@@ -21,7 +21,8 @@ public final class Kart {
     static final float[] DRIFT_LEVELS = {0.7f, 1.5f, 2.5f};
     private static final float[] DRIFT_BOOSTS = {0.7f, 1.2f, 1.9f};
     private static final float GRAVITY = 26f;
-    private static final float SPIN_TIME = 1.1f;
+    /** How long a kart spins after a hit, in seconds. */
+    public static final float SPIN_TIME = 1.1f;
     /** How long a lost kart is out of sight. */
     private static final float LOST_TIME = 0.64f;
     /** How long it takes to lower a kart back onto the road, also when it is carried across the pit. */
@@ -162,6 +163,102 @@ public final class Kart {
         return abilityTime > 0f && ability.height > 0f;
     }
 
+    /** Writes everything down that decides how the kart goes on. */
+    public void save(Race race, KartState state) {
+        state.position.set(position);
+        state.velocity.set(velocity);
+        state.up.set(up);
+        state.carried.set(carried);
+        state.distance = place.distance;
+        state.side = place.side;
+        state.driftTime = driftTime;
+        state.steering = steering;
+        state.boostTime = boostTime;
+        state.spinTime = spinTime;
+        state.slowTime = slowTime;
+        state.chargeTime = chargeTime;
+        state.safeTime = safeTime;
+        state.rescueTime = rescueTime;
+        state.fellAt = fellAt;
+        state.pitEnd = pitEnd;
+        state.rescuePlace = rescuePlace;
+        state.lowerTime = lowerTime;
+        state.itemRoll = itemRoll;
+        state.lantern = lantern;
+        state.abilityTime = abilityTime;
+        state.draftTime = draftTime;
+        state.closeCallTime = closeCallTime;
+        state.gumTime = gumTime;
+        state.progress = progress;
+        state.drumPause = drumPause;
+        state.airTime = airTime;
+        state.lastSafeDistance = lastSafeDistance;
+        state.turnRate = turnRate;
+        state.yaw = yaw;
+        state.driftDirection = driftDirection;
+        state.driftLevel = driftLevel;
+        state.falls = falls;
+        state.lap = lap;
+        state.grounded = grounded;
+        state.shield = shield;
+        state.rescued = rescued;
+        state.driftHeld = driftHeld;
+        state.finished = finished;
+        state.surface = surface;
+        state.item = item;
+        state.hooked = hooked == null ? -1 : hooked.index;
+        state.gummed = gummed == null ? -1 : gummed.index;
+        state.ground = ground == null ? -1 : race.turntables().indexOf(ground);
+    }
+
+    /** Continues from a state that was saved. */
+    public void load(Race race, KartState state) {
+        position.set(state.position);
+        velocity.set(state.velocity);
+        up.set(state.up);
+        carried.set(state.carried);
+        place.distance = state.distance;
+        place.side = state.side;
+        driftTime = state.driftTime;
+        steering = state.steering;
+        boostTime = state.boostTime;
+        spinTime = state.spinTime;
+        slowTime = state.slowTime;
+        chargeTime = state.chargeTime;
+        safeTime = state.safeTime;
+        rescueTime = state.rescueTime;
+        fellAt = state.fellAt;
+        pitEnd = state.pitEnd;
+        rescuePlace = state.rescuePlace;
+        lowerTime = state.lowerTime;
+        itemRoll = state.itemRoll;
+        lantern = state.lantern;
+        abilityTime = state.abilityTime;
+        draftTime = state.draftTime;
+        closeCallTime = state.closeCallTime;
+        gumTime = state.gumTime;
+        progress = state.progress;
+        drumPause = state.drumPause;
+        airTime = state.airTime;
+        lastSafeDistance = state.lastSafeDistance;
+        turnRate = state.turnRate;
+        yaw = state.yaw;
+        driftDirection = state.driftDirection;
+        driftLevel = state.driftLevel;
+        falls = state.falls;
+        lap = state.lap;
+        grounded = state.grounded;
+        shield = state.shield;
+        rescued = state.rescued;
+        driftHeld = state.driftHeld;
+        finished = state.finished;
+        surface = state.surface;
+        item = state.item;
+        hooked = state.hooked < 0 ? null : race.karts().get(state.hooked);
+        gummed = state.gummed < 0 ? null : race.karts().get(state.gummed);
+        ground = state.ground < 0 ? null : race.turntables().get(state.ground);
+    }
+
     /** Fills the lantern. */
     void light(Race race, float share) {
         if (abilityTime > 0f || lantern >= 1f || finished) {
@@ -266,7 +363,9 @@ public final class Kart {
     void tearGum(Race race) {
         if (gummed != null) {
             race.emit(RaceEvent.Type.GUM_TORN, this, null, position, 1f);
-            gummed.gummed = null;
+            if (!race.isAlone()) {
+                gummed.gummed = null;
+            }
             gummed = null;
         }
     }
@@ -283,7 +382,7 @@ public final class Kart {
 
     void boost(Race race, float seconds) {
         boostAlone(race, seconds);
-        if (gummed != null && gummed.controllable()) {
+        if (gummed != null && gummed.controllable() && !race.isAlone()) {
             gummed.boostAlone(race, seconds);
         }
     }
@@ -513,7 +612,9 @@ public final class Kart {
         velocity.z = forward.z * ahead + right.z * slip;
 
         move(race, track, dt);
-        recent.record(this, dt);
+        if (!race.isReplaying()) {
+            recent.record(this, dt);
+        }
     }
 
     /**

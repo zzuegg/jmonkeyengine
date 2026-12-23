@@ -17,6 +17,7 @@ import com.jme3.ui.UiState;
 import java.io.File;
 import java.nio.file.Path;
 import java.util.List;
+import monkeykart.app.HeldControls;
 import monkeykart.app.Menus;
 import monkeykart.app.RaceSetup;
 import monkeykart.app.Records;
@@ -36,6 +37,7 @@ public class MonkeyKart extends SimpleApplication implements ActionListener {
 
     private final RaceSetup first;
     private final Path folder;
+    private final HeldControls held = new HeldControls();
     private Menus menus;
 
     /**
@@ -109,11 +111,13 @@ public class MonkeyKart extends SimpleApplication implements ActionListener {
             inputManager.deleteMapping(INPUT_MAPPING_EXIT);
         }
         UiState ui = new UiState();
-        menus = new Menus(ui, new Records(folder), tracks(), first);
+        menus = new Menus(ui, new Records(folder), tracks(), first, held);
         stateManager.attachAll(ui, menus, new SpeedReport(TITLE, Path.of(System.getProperty("user.home")), this::describePicture));
         inputManager.addMapping(PAUSE, new KeyTrigger(KeyInput.KEY_P), new KeyTrigger(KeyInput.KEY_ESCAPE));
         inputManager.addListener(this, PAUSE);
         // Before the menus, which take all buttons of a gamepad while they are open.
+        inputManager.addRawInputListener(held, START_PRIORITY + 1);
+        inputManager.addJoystickConnectionListener(held);
         inputManager.addRawInputListener(new RawInputListenerAdapter() {
             @Override
             public void onMouseMotionEvent(MouseMotionEvent event) {
@@ -156,6 +160,12 @@ public class MonkeyKart extends SimpleApplication implements ActionListener {
 
     protected final Menus menus() {
         return menus;
+    }
+
+    @Override
+    public void loseFocus() {
+        super.loseFocus();
+        held.clear();
     }
 
     @Override

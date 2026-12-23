@@ -48,9 +48,10 @@ public final class TextureDesc {
     private final boolean linearFilter;
     private final boolean repeat;
     private final boolean mipMaps;
+    private final int samples;
 
     private TextureDesc(Format format, float scale, int width, int height, boolean linearFilter, boolean repeat,
-            boolean mipMaps) {
+            boolean mipMaps, int samples) {
         this.format = Objects.requireNonNull(format, "format");
         this.scale = scale;
         this.width = width;
@@ -58,6 +59,7 @@ public final class TextureDesc {
         this.linearFilter = linearFilter;
         this.repeat = repeat;
         this.mipMaps = mipMaps;
+        this.samples = samples;
     }
 
     /**
@@ -82,7 +84,7 @@ public final class TextureDesc {
         if (!(scale > 0f)) {
             throw new IllegalArgumentException("scale must be greater than 0: " + scale);
         }
-        return new TextureDesc(format, scale, 0, 0, !format.isDepthFormat(), false, false);
+        return new TextureDesc(format, scale, 0, 0, !format.isDepthFormat(), false, false, 1);
     }
 
     /**
@@ -97,11 +99,11 @@ public final class TextureDesc {
         if (width < 1 || height < 1) {
             throw new IllegalArgumentException("size must be at least 1x1: " + width + "x" + height);
         }
-        return new TextureDesc(format, 0f, width, height, !format.isDepthFormat(), false, false);
+        return new TextureDesc(format, 0f, width, height, !format.isDepthFormat(), false, false, 1);
     }
 
     public TextureDesc withFormat(Format format) {
-        return new TextureDesc(format, scale, width, height, linearFilter, repeat, mipMaps);
+        return new TextureDesc(format, scale, width, height, linearFilter, repeat, mipMaps, samples);
     }
 
     /**
@@ -112,7 +114,7 @@ public final class TextureDesc {
      * @return a new description
      */
     public TextureDesc withLinearFilter(boolean linearFilter) {
-        return new TextureDesc(format, scale, width, height, linearFilter, repeat, mipMaps);
+        return new TextureDesc(format, scale, width, height, linearFilter, repeat, mipMaps, samples);
     }
 
     /**
@@ -122,7 +124,7 @@ public final class TextureDesc {
      * @return a new description
      */
     public TextureDesc withRepeat(boolean repeat) {
-        return new TextureDesc(format, scale, width, height, linearFilter, repeat, mipMaps);
+        return new TextureDesc(format, scale, width, height, linearFilter, repeat, mipMaps, samples);
     }
 
     /**
@@ -136,7 +138,22 @@ public final class TextureDesc {
         if (mipMaps && format.isDepthFormat()) {
             throw new IllegalArgumentException("Depth textures have no mip maps");
         }
-        return new TextureDesc(format, scale, width, height, linearFilter, repeat, mipMaps);
+        return new TextureDesc(format, scale, width, height, linearFilter, repeat, mipMaps, samples);
+    }
+
+    /**
+     * Sets how many samples each pixel has. Shaders read such a texture as
+     * {@code sampler2DMS}, without filters or mip maps.
+     *
+     * @param samples the number of samples (at least 1, default 1)
+     * @return a new description
+     * @see FrameGraphBuilder#getSamples()
+     */
+    public TextureDesc withSamples(int samples) {
+        if (samples < 1) {
+            throw new IllegalArgumentException("samples must be at least 1: " + samples);
+        }
+        return new TextureDesc(format, scale, width, height, linearFilter, repeat, mipMaps, samples);
     }
 
     public Format getFormat() {
@@ -155,6 +172,10 @@ public final class TextureDesc {
         return mipMaps;
     }
 
+    public int getSamples() {
+        return samples;
+    }
+
     /**
      * Turns a relative size into pixels.
      */
@@ -163,7 +184,7 @@ public final class TextureDesc {
             return this;
         }
         return new TextureDesc(format, 0f, Math.max(1, Math.round(screenWidth * scale)),
-                Math.max(1, Math.round(screenHeight * scale)), linearFilter, repeat, mipMaps);
+                Math.max(1, Math.round(screenHeight * scale)), linearFilter, repeat, mipMaps, samples);
     }
 
     /**
@@ -198,16 +219,18 @@ public final class TextureDesc {
         }
         TextureDesc d = (TextureDesc) o;
         return format == d.format && scale == d.scale && width == d.width && height == d.height
-                && linearFilter == d.linearFilter && repeat == d.repeat && mipMaps == d.mipMaps;
+                && linearFilter == d.linearFilter && repeat == d.repeat && mipMaps == d.mipMaps
+                && samples == d.samples;
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(format, scale, width, height, linearFilter, repeat, mipMaps);
+        return Objects.hash(format, scale, width, height, linearFilter, repeat, mipMaps, samples);
     }
 
     @Override
     public String toString() {
-        return (scale == 0f ? width + "x" + height : "screen*" + scale) + " " + format;
+        return (scale == 0f ? width + "x" + height : "screen*" + scale) + " " + format
+                + (samples > 1 ? " " + samples + " samples" : "");
     }
 }

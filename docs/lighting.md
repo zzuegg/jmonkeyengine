@@ -87,7 +87,7 @@ System.out.println(graph.describe(viewPort));                         // after t
 | `SUBSURFACE_SCATTERING` | `SubsurfaceScattering`: soft light in skin, wax and leaves |
 | `REFLECTIONS` | `ScreenSpaceReflections`, `RayTracedReflections` |
 | `VOLUMETRICS` | `VolumetricLight`: fog with beams of light |
-| `ANTI_ALIASING` | `TemporalAntiAliasing`, which can also [upscale](#more-frames-per-second-with-upscaling) |
+| `ANTI_ALIASING` | `TemporalAntiAliasing`, which can also [upscale](#more-frames-per-second-with-upscaling). See also [multisampling](#smooth-edges-without-blur) |
 | `DEPTH_OF_FIELD` | `DepthOfField`: blurs what is not in focus |
 | `MOTION_BLUR` | `MotionBlur`: blurs what moves |
 | `EXPOSURE` | `AutoExposure`: adapts to dark and bright places, like eyes do |
@@ -325,6 +325,21 @@ graph.setTechnique(RenderSlots.ANTI_ALIASING, new TemporalAntiAliasing());
 
 Pictures that stand still or move slowly look nearly like the full resolution. Fast movement is a bit softer, and very
 thin lines can get lost in it. Start with 0.67, and don't go below 0.5. On OpenGL ES, textures stay softer.
+
+### Smooth edges without blur
+
+Multisampling (MSAA) smooths the edges of objects, and leaves everything else as sharp as it is. In the graph it also works
+with a bright sky and tone mapping:
+
+<!-- given: FrameGraph graph -->
+```java
+graph.setSamples(4); // for each pixel
+```
+
+It is for `ForwardLighting` and `ForwardPlusLighting`. `DeferredLighting` ignores it, and so do phones. Small highlights
+and holes in textures, such as those of leaves, still flicker. `TemporalAntiAliasing` smooths these too, and both work
+together. The edges of transparent objects are only smooth if nothing before them changes or reads the picture, such as fog
+or water.
 
 ## Filters and shadow renderers that you already use
 

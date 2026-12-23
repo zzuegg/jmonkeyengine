@@ -1,0 +1,27 @@
+MaterialDef Resolve Samples {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        // One of them
+        Texture2D ColorSamples
+        Texture2D DepthSamples
+        Int Samples
+        // Whether bright light is compressed later
+        Boolean ToneMapped
+    }
+
+    Technique {
+        VertexShader   GLSL310 GLSL150 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL310 GLSL150 : Common/MatDefs/FrameGraph/ResolveSamples.frag
+
+        WorldParameters {
+            DepthToDistance
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            COLOR : ColorSamples
+            TONE_MAPPED : ToneMapped
+        }
+    }
+}

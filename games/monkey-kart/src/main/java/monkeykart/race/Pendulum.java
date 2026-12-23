@@ -89,4 +89,14 @@ public final class Pendulum extends Creature {
     void knock(Race race, Vector3f push) {
         // Far too heavy.
     }
+
+    @Override
+    public void load(CreatureState state) {
+        // The time says where it is.
+    }
+
+    @Override
+    void follow(Race race) {
+        place(race.clock());
+    }
 }

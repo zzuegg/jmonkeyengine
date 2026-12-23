@@ -161,4 +161,28 @@ public final class Toucan extends Creature {
         }
         race.emit(RaceEvent.Type.CREATURE_KNOCKED, null, null, position, 1f);
     }
+
+    @Override
+    public void save(CreatureState state) {
+        super.save(state);
+        state.velocity.set(velocity);
+        state.other.set(gourd);
+        state.mood = falling < 0f ? 0 : 1;
+        state.a = Math.max(0f, falling);
+        state.b = reload;
+        state.c = danger.distance;
+        state.d = danger.side;
+    }
+
+    @Override
+    public void load(CreatureState state) {
+        super.load(state);
+        velocity.set(state.velocity);
+        gourd.set(state.other);
+        falling = state.mood == 0 ? -1f : state.a;
+        reload = state.b;
+        danger.distance = track.wrap(state.c);
+        danger.side = state.d;
+        track.point(danger.distance, danger.side, mark);
+    }
 }
