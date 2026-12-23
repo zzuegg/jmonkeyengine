@@ -53,7 +53,7 @@ import com.jme3.texture.Image;
 
 /**
  * Shows 100,000 sparks that collide with the scene, fire that turns into
- * smoke, and lit smoke, all simulated by the graphics card.
+ * smoke, lit smoke, and trails, all simulated by the graphics card.
  */
 public class TestGpuParticles extends SimpleApplication {
 
@@ -90,6 +90,7 @@ public class TestGpuParticles extends SimpleApplication {
         rootNode.attachChild(sparks);
         rootNode.attachChild(createFire());
         rootNode.attachChild(createSmoke());
+        rootNode.attachChild(createTrails());
     }
 
     private void addBox(Vector3f center, Vector3f extent) {
@@ -165,6 +166,25 @@ public class TestGpuParticles extends SimpleApplication {
                 new ColorRGBA(0.7f, 0.7f, 0.72f, 0.2f), new ColorRGBA(0.7f, 0.7f, 0.7f, 0f)));
         emitter.setAdditive(0f);
         emitter.setLit(true);
+        return emitter;
+    }
+
+    private GpuParticleEmitter createTrails() {
+        GpuParticleEmitter emitter = new GpuParticleEmitter("trails", assetManager, 300);
+        emitter.setLocalTranslation(0f, 0.3f, -5f);
+        emitter.setShape(new EmitterSphereShape(new Vector3f(), 0.15f));
+        emitter.setLifetime(3f, 4.5f);
+        emitter.setParticlesPerSec(60f);
+        emitter.setInitialVelocity(new Vector3f(0f, 8f, 0f));
+        emitter.setVelocityVariation(0.45f);
+        emitter.setGravity(new Vector3f(0f, 5f, 0f));
+        emitter.setTurbulence(5f, 0.6f, 0.2f);
+        emitter.setCollisionEnabled(true);
+        emitter.setCollisionResponse(0.05f, 0.6f, 0.1f, 0f);
+        emitter.setSizeOverLife(ParticleCurve.constant(0.045f));
+        emitter.setColorOverLife(ParticleGradient.of(new ColorRGBA(0.5f, 1.3f, 2.2f, 0.9f),
+                new ColorRGBA(1.2f, 0.4f, 1.8f, 0.9f)));
+        emitter.setTrail(0.7f, 24);
         return emitter;
     }
 

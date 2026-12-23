@@ -38,6 +38,16 @@ uniform sampler2D m_Order;
 #ifdef STRETCH
 uniform float m_Stretch;
 #endif
+#ifdef TRAIL
+uniform sampler2D m_TrailPoints;
+uniform int m_TrailNewest;
+uniform vec2 m_TrailLength;
+uniform float m_TrailTimes[TRAIL + 1];
+uniform vec2 m_TrailEnd;
+#ifndef TEXTURE
+out float vTip; // 0 where the trail starts, 1 at the front of its round tip
+#endif
+#endif
 #ifdef FACE_NORMAL
 uniform vec3 m_FaceNormal;
 #endif
@@ -56,12 +66,12 @@ uniform vec4 m_LightPositions[NUM_LIGHTS];
 uniform vec4 m_LightSpots[NUM_LIGHTS];
 #endif
 // light = base + x * n.x + y * n.y + z * n.z, for a view space normal n
-flat out vec3 vLight;
-flat out vec3 vLightX;
-flat out vec3 vLightY;
-flat out vec3 vLightZ;
-flat out vec3 vRight;
-flat out vec3 vUp;
+PARTICLE_LIGHT out vec3 vLight;
+PARTICLE_LIGHT out vec3 vLightX;
+PARTICLE_LIGHT out vec3 vLightY;
+PARTICLE_LIGHT out vec3 vLightZ;
+PARTICLE_LIGHT out vec3 vRight;
+PARTICLE_LIGHT out vec3 vUp;
 
 void gatherLight(vec3 position) {
     vLight = m_Ambient[0].rgb;
@@ -92,6 +102,26 @@ void gatherLight(vec3 position) {
 }
 #endif
 
+#ifdef TRAIL
+// Finds where the particle was at one of the recorded times. Point 0 is now.
+bool trailPoint(int slot, int width, int point, vec4 a, float lifetime, out vec3 position) {
+    position = a.xyz;
+    if (point == 0) {
+        return true;
+    }
+    if (point > TRAIL || m_TrailTimes[point] < 0.0 || m_TrailTimes[point] > a.w) {
+        return false;
+    }
+    int tile = (m_TrailNewest - point + 1 + TRAIL) % TRAIL;
+    ivec2 size = textureSize(m_StateA, 0);
+    int columns = textureSize(m_TrailPoints, 0).x / size.x;
+    vec4 recorded = texelFetch(m_TrailPoints,
+            ivec2(tile % columns, tile / columns) * size + particleTexel(slot, width), 0);
+    position = recorded.xyz;
+    return recorded.w == lifetime;
+}
+#endif
+
 void hide() {
     // all corners at one point outside of the view: nothing is rasterized
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -101,6 +131,9 @@ void main() {
     vColor = vec4(0.0);
     vCorner = vec3(0.0);
     vViewZ = 0.0;
+#if defined(TRAIL) && !defined(TEXTURE)
+    vTip = 0.0;
+#endif
 #ifdef FLIPBOOK
     vTexCoord = vec4(0.0);
     vFrameBlend = 0.0;
@@ -111,6 +144,11 @@ void main() {
 
     int width = textureSize(m_StateA, 0).x;
     int index = gl_InstanceID * QUADS_PER_INSTANCE + int(inPosition.z);
+#ifdef TRAIL
+    // each quad is one segment of a trail
+    int segment = index % TRAIL;
+    index /= TRAIL;
+#endif
     if (index >= m_Count) {
         hide();
         return;
@@ -140,12 +178,71 @@ void main() {
     vColor = textureLod(m_Curves, vec2(curveX, 0.25), 0.0);
     vec4 shape = textureLod(m_Curves, vec2(curveX, 0.75), 0.0);
 
-    vec3 center = (g_WorldViewMatrix * vec4(a.xyz, 1.0)).xyz;
+    vec3 simCenter = a.xyz;
+#ifdef TRAIL
+    // Trails start at the birth of the particle, and are gone when it dies.
+    float trailLength = min(m_TrailLength.x, min(a.w, b.w - a.w));
+    float startTime = m_TrailTimes[segment];
+    vec3 start;
+    if (startTime < 0.0 || startTime >= trailLength
+            || !trailPoint(slot, width, segment, a, b.w, start)) {
+        hide();
+        return;
+    }
+    vec3 before;
+    vec3 end;
+    bool hasBefore = segment > 0 && trailPoint(slot, width, segment - 1, a, b.w, before);
+    float endTime = m_TrailTimes[segment + 1];
+    bool hasEnd = trailPoint(slot, width, segment + 1, a, b.w, end);
+    vec3 startTangent = segment == 0 ? b.xyz : (hasBefore ? before : start) - (hasEnd ? end : start);
+    vec3 endTangent;
+    if (hasEnd && endTime <= trailLength) {
+        vec3 after;
+        bool hasAfter = trailPoint(slot, width, segment + 2, a, b.w, after);
+        endTangent = start - (hasAfter ? after : end);
+    } else {
+        // the last segment is cut off, or reaches back to the birth between two points
+        // (the direction of a very short rest would be noise)
+        if (hasEnd) {
+            endTangent = start - end;
+            end = mix(start, end, (trailLength - startTime) / max(endTime - startTime, 1e-6));
+        } else if (trailLength - startTime <= 2.0 * m_TrailLength.y) {
+            vec3 velocity = hasBefore
+                    ? (before - start) / max(startTime - m_TrailTimes[segment - 1], 1e-6) : b.xyz;
+            endTangent = velocity;
+            end = start - velocity * (trailLength - startTime);
+        } else {
+            hide();
+            return;
+        }
+        endTime = trailLength;
+    }
+    bool atEnd = inPosition.y > 0.0;
+    simCenter = atEnd ? end : start;
+    vec3 tangent = atEnd ? endTangent : startTangent;
+    if (dot(tangent, tangent) < 1e-12) {
+        tangent = b.xyz;
+    }
+    float along = (atEnd ? endTime : startTime) / trailLength;
+#endif
+
+    vec3 center = (g_WorldViewMatrix * vec4(simCenter, 1.0)).xyz;
     float radius = shape.x * (1.0 + (traits.x * 2.0 - 1.0) * m_SizeVariation)
             * length(g_WorldViewMatrix[0].xyz);
+#ifdef TRAIL
+    // also thin right after the birth and before the death
+    radius *= mix(1.0, m_TrailEnd.x, along) * min(trailLength / (0.1 * m_TrailLength.x), 1.0);
+    vColor.a *= mix(1.0, m_TrailEnd.y, along);
+#endif
     float viewDistance = -center.z;
     bool parallel = g_ProjectionMatrix[3][3] == 1.0;
+#ifdef TRAIL
+    // all corners have to agree, the triangles are clipped if only one end is behind the camera
+    viewDistance = max(viewDistance, 1e-4);
+    if (shape.x <= 0.0) {
+#else
     if (radius <= 0.0 || vColor.a <= 0.0 || (!parallel && viewDistance <= 0.0)) {
+#endif
         hide();
         return;
     }
@@ -157,7 +254,14 @@ void main() {
     // Draw it larger and fainter instead, with the same total brightness.
     float pixels = radius * g_ProjectionMatrix[1][1] * 0.5 * g_Resolution.y / (parallel ? 1.0 : viewDistance);
     float shrink = min(pixels / max(m_MinPixelRadius, 1e-6), 1.0);
+#ifdef TRAIL
+    // also where the trail has no width left
+    radius = max(radius, radius > 0.0 ? radius / max(shrink, 1e-6)
+            : m_MinPixelRadius * (parallel ? 1.0 : viewDistance) * 2.0
+            / (g_ProjectionMatrix[1][1] * g_Resolution.y));
+#else
     radius /= max(shrink, 1e-6);
+#endif
 
     vec3 right = vec3(1.0, 0.0, 0.0);
     vec3 up = vec3(0.0, 1.0, 0.0);
@@ -166,13 +270,41 @@ void main() {
     right = normalize(cross(abs(normal.y) < 0.99 ? up : right, normal));
     up = cross(normal, right);
 #endif
+#ifdef TRAIL
+    vec3 forward = (g_WorldViewMatrix * vec4(tangent, 0.0)).xyz;
+  #ifdef FACE_NORMAL
+    vec3 across = cross(forward, normal);
+  #else
+    vec3 across = cross(parallel ? vec3(0.0, 0.0, -1.0) : center, forward);
+  #endif
+    if (dot(across, across) > 1e-16) {
+        up = normalize(forward);
+        right = normalize(across);
+    }
+    vColor.a *= shrink;
+    vec3 rotatedRight = right;
+    vec3 rotatedUp = up;
+    vec3 position = center + right * inPosition.x * radius;
+  #ifndef TEXTURE
+    if (segment == 0) {
+        float segmentLength = length((g_WorldViewMatrix * vec4(start - end, 0.0)).xyz);
+        if (atEnd) {
+            vTip = -segmentLength / max(radius, 1e-6);
+        } else {
+            vTip = 1.0;
+            position += up * radius;
+        }
+    }
+  #endif
+    vec2 corner = vec2(inPosition.x, along * 2.0 - 1.0);
+#else
     float angle = (m_RandomAngle ? traits.y * PARTICLE_TAU : 0.0)
             + m_RotateSpeed * (0.2 + (traits.z * 2.0 - 1.0) * 0.8) * a.w;
     float halfLength = radius;
 #ifdef STRETCH
     // the long side follows the velocity
     vec3 velocity = (g_WorldViewMatrix * vec4(b.xyz, 0.0)).xyz;
-    vec3 side = cross(velocity, parallel ? vec3(0.0, 0.0, -1.0) : center);
+    vec3 side = cross(parallel ? vec3(0.0, 0.0, -1.0) : center, velocity);
     if (dot(side, side) > 1e-12) {
         up = normalize(velocity);
         right = normalize(side);
@@ -190,9 +322,11 @@ void main() {
     vec3 rotatedUp = up * c - right * s;
 
     vec3 position = center + rotatedRight * inPosition.x * radius + rotatedUp * inPosition.y * halfLength;
+    vec2 corner = inPosition.xy;
+#endif
     gl_Position = g_ProjectionMatrix * vec4(position, 1.0);
     vViewZ = position.z;
-    vCorner = vec3(inPosition.xy, clamp(shape.y, 0.0, 1.0));
+    vCorner = vec3(corner, clamp(shape.y, 0.0, 1.0));
 
 #ifdef LIT
     gatherLight(center);
@@ -219,7 +353,10 @@ void main() {
         following = min(following, frames - 1.0);
     }
     // frames run from the top left of the picture
-    vec2 uv = inPosition.xy * 0.5 + 0.5;
+#ifdef TRAIL
+    corner = corner.yx;
+#endif
+    vec2 uv = corner * 0.5 + 0.5;
     vTexCoord.xy = (vec2(mod(current, m_Flipbook.x), m_Flipbook.y - 1.0 - floor(current / m_Flipbook.x)) + uv) / m_Flipbook.xy;
     vTexCoord.zw = (vec2(mod(following, m_Flipbook.x), m_Flipbook.y - 1.0 - floor(following / m_Flipbook.x)) + uv) / m_Flipbook.xy;
 #endif

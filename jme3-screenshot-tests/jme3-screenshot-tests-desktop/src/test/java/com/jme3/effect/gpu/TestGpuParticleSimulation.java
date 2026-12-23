@@ -157,6 +157,25 @@ public class TestGpuParticleSimulation {
             return values;
         }
 
+        /**
+         * Returns the first and the last column with light in it, as positions
+         * between the edges of the view (0 to 1), or null.
+         */
+        float[] litColumns() {
+            ByteBuffer data = BufferUtils.createByteBuffer(SIZE * SIZE * 4);
+            manager.getRenderer().readFrameBufferWithFormat(target, data, Image.Format.RGBA8);
+            manager.getRenderer().setFrameBuffer(null);
+            int first = SIZE;
+            int last = -1;
+            for (int i = 0; i < SIZE * SIZE; i++) {
+                if ((data.get(i * 4) & 255) > 8) {
+                    first = Math.min(first, i % SIZE);
+                    last = Math.max(last, i % SIZE);
+                }
+            }
+            return last < 0 ? null : new float[]{first / (float) SIZE, (last + 1) / (float) SIZE};
+        }
+
         int litPixels() {
             ByteBuffer data = BufferUtils.createByteBuffer(SIZE * SIZE * 4);
             manager.getRenderer().readFrameBufferWithFormat(target, data, Image.Format.RGBA8);
@@ -524,6 +543,53 @@ public class TestGpuParticleSimulation {
     }
 
     @Test
+    public void drawsTrailsOfTheRightLength() throws Exception {
+        run(world -> {
+            // the view is 10 units wide at the particles
+            world.camera.setParallelProjection(true);
+            world.camera.setFrustum(0.1f, 100f, -5f, 5f, 5f, -5f);
+            world.camera.setLocation(new Vector3f(0f, 0f, 10f));
+            world.camera.lookAt(Vector3f.ZERO, Vector3f.UNIT_Y);
+            for (int framesPerSecond : new int[]{12, 60, 240}) {
+                String message = framesPerSecond + " fps";
+                GpuParticleEmitter emitter = world.emitter(5);
+                emitter.setLocalTranslation(-4f, 0f, 0f);
+                emitter.setLifetime(2f, 2f);
+                emitter.setInitialVelocity(new Vector3f(4f, 0f, 0f));
+                emitter.setSizeOverLife(ParticleCurve.constant(0.3f));
+                emitter.setColorOverLife(ParticleGradient.of(ColorRGBA.White));
+                emitter.setTrail(0.5f, 8);
+                emitter.setTrailEnd(1f, 1f);
+                emitter.emitParticles(1);
+                world.frame(0f);
+                // twice, so that the second particle uses other slots and old points
+                for (int round = 0; round < 2; round++) {
+                    for (int i = 1; i < framesPerSecond * 2; i++) {
+                        world.frame(1f / framesPerSecond);
+                        float time = i / (float) framesPerSecond;
+                        float length = Math.min(0.5f, Math.min(time, 2f - time));
+                        float[] lit = world.litColumns();
+                        if (length < 0.05f) {
+                            continue;
+                        }
+                        assertNotNull(lit, message + ", time " + time);
+                        float head = -4f + 4f * time;
+                        // the round tip is in front of the particle, and has a faint edge
+                        assertEquals(Math.min(1f, (head + 0.27f) / 10f + 0.5f), lit[1], 0.02f,
+                                message + ", head at time " + time);
+                        assertEquals(Math.min(1f, (head - 4f * length) / 10f + 0.5f), lit[0], 0.02f,
+                                message + ", end at time " + time);
+                    }
+                    emitter.killAllParticles();
+                    emitter.emitParticles(1);
+                    world.frame(0f);
+                }
+                world.root.detachChild(emitter);
+            }
+        });
+    }
+
+    @Test
     public void survivesCopyAndSave() throws Exception {
         run(world -> {
             GpuParticleEmitter emitter = world.emitter(500);
@@ -533,8 +599,10 @@ public class TestGpuParticleSimulation {
             emitter.addForce(ParticleForce.vortex(new Vector3f(1f, 0f, 0f), Vector3f.UNIT_Y, 3f, 4f));
             emitter.setFlipbook(2, 2, 1f, 0f);
             emitter.setAdditive(0.5f);
+            emitter.setTrail(0.4f, 6);
             emitter.emitParticles(500);
             world.frame(0.1f);
+            world.frame(0.2f); // trails need time to grow
             assertTrue(world.litPixels() > 100);
 
             GpuParticleEmitter copy = (GpuParticleEmitter) emitter.clone();
@@ -543,6 +611,8 @@ public class TestGpuParticleSimulation {
             world.root.detachAllChildren();
             for (GpuParticleEmitter other : new GpuParticleEmitter[]{copy, loaded}) {
                 assertEquals(2f, other.getNormalVelocity());
+                assertEquals(0.4f, other.getTrailSeconds());
+                assertEquals(6, other.getTrailSegments());
                 assertEquals(500, other.getMaxNumParticles());
                 assertEquals(0.5f, other.getAdditiveOverLife().sample(0.3f));
                 world.root.attachChild(other);
@@ -550,6 +620,7 @@ public class TestGpuParticleSimulation {
                 assertEquals(0, world.litPixels(), "starts without particles");
                 other.emitParticles(500);
                 world.frame(0.1f);
+                world.frame(0.2f); // trails need time to grow
                 assertTrue(world.litPixels() > 100);
                 world.root.detachChild(other);
             }

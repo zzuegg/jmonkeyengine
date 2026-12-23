@@ -114,6 +114,7 @@ public class GpuParticleEmitter extends Geometry {
 
     private static final int MAX_LIGHTS = 8;
     private static final int MAX_FORCES = 8;
+    private static final int MAX_TRAIL_SEGMENTS = 64;
     private static final int CURVE_SAMPLES = 128;
     private static final int SHAPE_TABLE_SIZE = 128;
     private static final int TRAIL_BOXES = 8;
@@ -177,6 +178,8 @@ public class GpuParticleEmitter extends Geometry {
     private float softness = 0.5f;
     private boolean lit;
     private Sorting sorting = Sorting.Auto;
+    private float ribbonSeconds;
+    private int ribbonSegments;
     private int randomSeed = 1;
     private BoundingBox customBound;
 
@@ -264,6 +267,7 @@ public class GpuParticleEmitter extends Geometry {
         drawMaterial.setFloat("MinPixelRadius", 1.5f);
         drawMaterial.setFloat("NearFade", 0.5f);
         drawMaterial.setFloat("Translucency", 0.5f);
+        drawMaterial.setVector2("TrailEnd", new Vector2f(0f, 0f));
         setMaterial(drawMaterial);
         addControl(new EmitterControl());
     }
@@ -420,6 +424,7 @@ public class GpuParticleEmitter extends Geometry {
         pendingBurst = 0;
         if (ring != null) {
             ring.clear();
+            simulation.forgetTrail();
         }
         clearTrail();
     }
@@ -878,6 +883,64 @@ public class GpuParticleEmitter extends Geometry {
     }
 
     /**
+     * Draws a ribbon along the path of each particle instead of the particle,
+     * for example for tracers, magic or falling embers. A texture runs from the
+     * particle on its left side to the end of the trail on its right side.
+     * Without a texture, trails are soft and have a round tip.
+     * Trails grow after the birth of a particle and shrink before its death.
+     * Rotation and stretching have no effect on them.
+     * <p>
+     * The positions take 16 bytes of video memory for each segment of each
+     * particle.
+     *
+     * @param seconds how far back trails reach, or 0 for no trails
+     * @param segments the number of straight parts of a trail, from 2 to 64
+     * (ignored if there are no trails)
+     */
+    public void setTrail(float seconds, int segments) {
+        if (seconds > 0f) {
+            if (segments < 2 || segments > MAX_TRAIL_SEGMENTS) {
+                throw new IllegalArgumentException("The number of segments must be between 2 and "
+                        + MAX_TRAIL_SEGMENTS + ".");
+            }
+            if ((long) maxParticles * segments > 1 << 24) {
+                throw new IllegalArgumentException("Too many particles for trails with "
+                        + segments + " segments.");
+            }
+        }
+        ribbonSeconds = Math.max(seconds, 0f);
+        ribbonSegments = seconds > 0f ? segments : 0;
+    }
+
+    /**
+     * Returns how far back trails reach.
+     *
+     * @return the time in seconds, or 0 if there are no trails
+     */
+    public float getTrailSeconds() {
+        return ribbonSeconds;
+    }
+
+    /**
+     * Returns the number of straight parts of each trail.
+     *
+     * @return the number, or 0 if there are no trails
+     */
+    public int getTrailSegments() {
+        return ribbonSegments;
+    }
+
+    /**
+     * Changes how trails end. By default they get thinner and fade out.
+     *
+     * @param width the width at the end, compared to the size of the particle
+     * @param opacity the opacity at the end, compared to that of the particle
+     */
+    public void setTrailEnd(float width, float opacity) {
+        getMaterial().setVector2("TrailEnd", new Vector2f(width, opacity));
+    }
+
+    /**
      * Makes all particles face the same way instead of the camera.
      *
      * @param normal the direction to face, or null to face the camera
@@ -1217,6 +1280,7 @@ public class GpuParticleEmitter extends Geometry {
             shapeChanged = true;
         }
         Camera camera = viewPort.getCamera();
+        simulation.setTrailPoints(ribbonSegments);
 
         // Views without depth, for example reflections, are often drawn before
         // the main view. They must not use up the time that has passed, or
@@ -1249,6 +1313,7 @@ public class GpuParticleEmitter extends Geometry {
     private void simulate(RenderManager renderManager, Camera camera, Texture sceneDepth, int depthSamples) {
         if (ring.getCount() > 0 && simulation.isLost()) {
             ring.clear();
+            simulation.forgetTrail();
         }
         Matrix4f emitterTo = worldSpace
                 ? getWorldTransform().toTransformMatrix() : new Matrix4f();
@@ -1344,6 +1409,14 @@ public class GpuParticleEmitter extends Geometry {
             material.clearParam("Forces");
         }
         simulation.step(renderManager);
+        if (ribbonSegments > 0) {
+            // the oldest point is always at least as old as the end of the trail
+            simulation.recordTrail(renderManager, time, ribbonInterval());
+        }
+    }
+
+    private float ribbonInterval() {
+        return ribbonSeconds / (ribbonSegments - 1);
     }
 
     private static void interpolate(Matrix4f from, Matrix4f to, float amount, Matrix4f store) {
@@ -1456,7 +1529,16 @@ public class GpuParticleEmitter extends Geometry {
         material.setInt("Capacity", ring.getCapacity());
         material.setInt("First", ring.getFirst());
         material.setInt("Count", count);
-        ((GpuParticleMesh) getMesh()).setParticleCount(count);
+        ((GpuParticleMesh) getMesh()).setParticleCount(count * Math.max(1, ribbonSegments));
+        if (ribbonSegments > 0) {
+            material.setInt("TrailSegments", ribbonSegments);
+            material.setTexture("TrailPoints", simulation.getTrailPoints());
+            material.setInt("TrailNewest", simulation.getNewestTrailTile());
+            material.setVector2("TrailLength", new Vector2f(ribbonSeconds, ribbonInterval()));
+            material.setParam("TrailTimes", simulation.getTrailTimes(time));
+        } else {
+            clearTrailParams(material);
+        }
         if (sorted) {
             material.setTexture("Order", simulation.getOrder());
         } else {
@@ -1475,6 +1557,13 @@ public class GpuParticleEmitter extends Geometry {
             material.clearParam("NumSamplesDepth");
         }
         updateLights(camera, material);
+    }
+
+    private static void clearTrailParams(Material material) {
+        for (String name : new String[]{"TrailSegments", "TrailPoints", "TrailNewest", "TrailLength",
+            "TrailTimes"}) {
+            material.clearParam(name);
+        }
     }
 
     /**
@@ -1659,6 +1748,7 @@ public class GpuParticleEmitter extends Geometry {
                 "NumSamplesDepth", "Ambient", "NumLights", "LightColors", "LightPositions", "LightSpots"}) {
                 material.clearParam(name);
             }
+            clearTrailParams(material);
             material.setInt("Count", 0);
         }
     }
@@ -1708,6 +1798,8 @@ public class GpuParticleEmitter extends Geometry {
         oc.write(lit, "lit", false);
         oc.write(sorting, "sorting", Sorting.Auto);
         oc.write(randomSeed, "randomSeed", 1);
+        oc.write(ribbonSeconds, "trailSeconds", 0f);
+        oc.write(ribbonSegments, "trailSegments", 0);
         oc.write(customBound, "customBound", null);
     }
 
@@ -1751,6 +1843,8 @@ public class GpuParticleEmitter extends Geometry {
         lit = ic.readBoolean("lit", false);
         sorting = ic.readEnum("sorting", Sorting.class, Sorting.Auto);
         randomSeed = ic.readInt("randomSeed", 1);
+        ribbonSeconds = ic.readFloat("trailSeconds", 0f);
+        ribbonSegments = ic.readInt("trailSegments", 0);
         customBound = (BoundingBox) ic.readSavable("customBound", null);
         setMesh(new GpuParticleMesh());
         getMesh().setBound(new BoundingBox(new Vector3f(), 0f, 0f, 0f));
