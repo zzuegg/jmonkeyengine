@@ -689,6 +689,7 @@ public class PhysicsRigidBody extends PhysicsCollisionObject {
         capsule.write(getRestitution(), "restitution", 0);
         capsule.write(getAngularFactor(), "angularFactor", 1);
         capsule.write(kinematic, "kinematic", false);
+        capsule.write(isContactResponse(), "contactResponse", true);
 
         capsule.write(constructionInfo.linearDamping, "linearDamping", 0);
         capsule.write(constructionInfo.angularDamping, "angularDamping", 0);
@@ -735,8 +736,10 @@ public class PhysicsRigidBody extends PhysicsCollisionObject {
 
         setPhysicsLocation((Vector3f) capsule.readSavable("physicsLocation", new Vector3f()));
         setPhysicsRotation((Matrix3f) capsule.readSavable("physicsRotation", new Matrix3f()));
-        setLinearVelocity((Vector3f) capsule.readSavable("linearVelocity", new Vector3f()));
-        setAngularVelocity((Vector3f) capsule.readSavable("angularVelocity", new Vector3f()));
+        if (mass != 0f) { // Bullet rejects velocities on static bodies
+            setLinearVelocity((Vector3f) capsule.readSavable("linearVelocity", new Vector3f()));
+            setAngularVelocity((Vector3f) capsule.readSavable("angularVelocity", new Vector3f()));
+        }
 
         joints = capsule.readSavableArrayList("joints", null);
     }
