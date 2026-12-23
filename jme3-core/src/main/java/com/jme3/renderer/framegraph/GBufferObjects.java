@@ -69,6 +69,8 @@ import java.util.function.Predicate;
  * {@value #TECHNIQUE}, it is drawn without blending, and none of its material
  * parameters needs something that the G-buffer cannot hold. The technique lists such
  * parameters among its defines, with names that start with {@value #FORWARD_ONLY}.
+ * Of the Lighting material, objects whose ambient color is not a darker shade of their
+ * diffuse color are left out too.
  * <p>
  * In a scene graph, a light only lights the objects below the node it is attached
  * to, while a G-buffer has no nodes. Objects are therefore grouped by the lights they

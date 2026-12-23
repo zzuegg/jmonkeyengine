@@ -105,7 +105,8 @@ public final class FrameKeys {
     public static final FrameKey<FrameTexture> GBUFFER_MATERIAL = FrameKey.texture("GBufferMaterial");
     /**
      * Light that does not depend on the lights of the scene, from glowing surfaces
-     * and light maps. {@link Format#RGB111110F}.
+     * and light maps. {@link Format#RGB111110F}. Where the shading model is the one of
+     * the Lighting material, it is the specular color instead, which is no light.
      */
     public static final FrameKey<FrameTexture> GBUFFER_EMISSIVE = FrameKey.texture("GBufferEmissive");
     /**
