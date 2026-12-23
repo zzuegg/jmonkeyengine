@@ -62,6 +62,11 @@ Give `setTechnique` alternatives after the first technique, like `ForwardLightin
 that the computer supports. If it supports none, the slot stays empty. Only the `LIGHTING` slot then gets
 `ForwardLighting`, which works everywhere.
 
+The graph changes to an alternative without a message. If a picture isn't what you expect, ask after the first frame
+which technique is in use, for example with `graph.getTechnique(RenderSlots.SHADOWS)`. It returns the first
+technique of the slot, or null if none is supported, and `graph.describe(viewPort)` names all of them. Often only the
+[Slang compiler](slang-materials.md#turn-it-on) is missing.
+
 The slots have a fixed order, whatever the order of your calls is. Techniques within one slot run in the order in which
 you added them. You can change the graph while the game runs:
 
@@ -296,8 +301,8 @@ graph.setTechnique(RenderSlots.FINISHING, look);
 ### Ray tracing
 
 Ray traced techniques need the [Vulkan renderer](vulkan.md), the [Slang compiler](slang-materials.md#turn-it-on) and a
-graphics card that supports ray tracing, so always name an alternative. To see the picture that other players get, start with
-`-Djme.vulkan.rayTracing=false`.
+graphics card that supports ray tracing, so always name an alternative. To see the picture that other players get,
+start with `-Djme.vulkan.rayTracing=false`.
 
 <!-- given: FrameGraph graph, DirectionalLight sun, ProbeGlobalIllumination illumination -->
 ```java

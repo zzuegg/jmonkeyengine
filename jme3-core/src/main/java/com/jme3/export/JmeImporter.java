@@ -45,4 +45,18 @@ public interface JmeImporter extends AssetLoader {
      * @return Global version number for the file
      */
     public int getFormatVersion();
+
+    /**
+     * Returns an object that stands for the file that is being read. It is the
+     * same for everything in that file, and a different one for the next file,
+     * even if the importer is used again. Compare it with ==, and ask for it
+     * only in {@link Savable#read(JmeImporter)}. Hold it weakly, because it can
+     * be the importer itself.
+     *
+     * @return by default the importer, so an importer that doesn't override
+     *     this method has the same one for all its files (not null)
+     */
+    public default Object getLoadId() {
+        return this;
+    }
 }

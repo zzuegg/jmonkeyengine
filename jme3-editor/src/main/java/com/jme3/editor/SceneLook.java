@@ -32,6 +32,8 @@
 package com.jme3.editor;
 
 import com.jme3.asset.AssetManager;
+import com.jme3.decal.Decal;
+import com.jme3.decal.DecalTechnique;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.LightProbe;
@@ -49,6 +51,7 @@ import com.jme3.renderer.framegraph.technique.CascadedSunShadows;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
 import com.jme3.renderer.framegraph.technique.ForwardLighting;
 import com.jme3.renderer.framegraph.technique.LampShadows;
+import com.jme3.scene.Spatial;
 import java.util.List;
 import java.util.function.Supplier;
 
@@ -71,6 +74,8 @@ final class SceneLook {
     private final AmbientLight studioAmbient = new AmbientLight(new ColorRGBA(0.4f, 0.42f, 0.48f, 1));
     /** For scenes without a frame graph of their own. */
     private final FrameGraph usual;
+    /** Costs time even without any decals, so it is off then. */
+    private final List<DecalTechnique> usualDecals;
     /** Shows the plain colors of the materials. */
     private final FrameGraph plain;
     private FrameGraph graph;
@@ -83,6 +88,7 @@ final class SceneLook {
     private boolean modern = true;
     private boolean studio = true;
     private boolean studioShown;
+    private boolean playing;
 
     SceneLook(SceneDocument document, ViewPort viewPort, RenderManager renderManager, AssetManager assetManager,
             Supplier<LightProbe> skyMaker) {
@@ -95,6 +101,10 @@ final class SceneLook {
         viewPort.setBackgroundColor(new ColorRGBA(0.02f, 0.022f, 0.027f, 1));
         usual = create();
         plain = new FrameGraph(assetManager);
+        plain.setTechnique(RenderSlots.DECALS, new DecalTechnique());
+        usualDecals = List.of(usual.getTechnique(DecalTechnique.class), plain.getTechnique(DecalTechnique.class));
+        document.onChange(() -> findDecals(document.getRoot()));
+        findDecals(document.getRoot());
         plain.setTechnique(RenderSlots.TONE_MAPPING, new ToneMapping(ToneMapping.Curve.CLAMP));
         plain.setTechnique(RenderSlots.ANTI_ALIASING, new TemporalAntiAliasing());
         show(usual);
@@ -104,6 +114,7 @@ final class SceneLook {
     FrameGraph create() {
         FrameGraph result = new FrameGraph(assetManager);
         result.setTechnique(RenderSlots.LIGHTING, new DeferredLighting(), new ForwardLighting());
+        result.setTechnique(RenderSlots.DECALS, new DecalTechnique());
         result.setTechnique(RenderSlots.AMBIENT_OCCLUSION, new GroundTruthAmbientOcclusion());
         result.setTechnique(RenderSlots.SHADOWS, createSunShadows());
         result.addTechnique(RenderSlots.SHADOWS, new LampShadows());
@@ -121,6 +132,20 @@ final class SceneLook {
             sun.setName(NO_SUN);
         }
         return new CascadedSunShadows(sun);
+    }
+
+    /** Drawing them costs time, also if there are none. */
+    private void findDecals(Spatial scene) {
+        boolean[] found = new boolean[1];
+        scene.depthFirstTraversal(part -> found[0] |= part instanceof Decal);
+        usualDecals.forEach(technique -> technique.setEnabled(found[0]));
+    }
+
+    /** Tells whether decals can be seen. */
+    boolean showsDecals() {
+        FrameGraph own = document.getShownLighting();
+        DecalTechnique technique = own == null ? null : own.getTechnique(DecalTechnique.class);
+        return own == null || technique != null && technique.isEnabled();
     }
 
     private void show(FrameGraph next) {
@@ -219,6 +244,14 @@ final class SceneLook {
         if (wanted != studioShown) {
             studioShown = wanted;
             document.setStudioLights(wanted ? List.of(studioSun, studioAmbient, getStudioSky()) : List.of());
+        }
+        if (document.getStage() != document.getRoot()) {
+            // Controls of a game can add some at any time.
+            findDecals(document.getStage());
+            playing = true;
+        } else if (playing) {
+            findDecals(document.getRoot());
+            playing = false;
         }
         FrameGraph own = document.getShownLighting();
         FrameGraph next = !modern ? plain : own != null ? own : usual;

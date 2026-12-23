@@ -40,6 +40,7 @@ import java.security.interfaces.ECPublicKey;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -67,12 +68,18 @@ final class ServerCore implements TransportLoop.Handler, TransportConnection.Lis
 
     private static final Logger logger = Logger.getLogger(ServerCore.class.getName());
 
+    /** What a client hears while the server is paused. */
+    static final String BUSY = "The server is busy";
+    private static final int PAUSED = -1;
+
     private final TransportSettings settings;
     private final Listener listener;
     private final byte[] cookieSecret = Crypto.randomBytes(32);
     private final Map<Integer, Client> clients = new HashMap<>();
     private final Map<ByteBuffer, Client> clientsByRandom = new HashMap<>();
     private final Map<InetAddress, Integer> addresses = new HashMap<>();
+    /** How many places are taken, or PAUSED. Other threads may use it. */
+    private final AtomicInteger places = new AtomicInteger();
     private long time;
     private boolean closed;
 
@@ -121,6 +128,21 @@ final class ServerCore implements TransportLoop.Handler, TransportConnection.Lis
             return;
         }
 
+        if (places.getAndUpdate(count -> count == PAUSED ? PAUSED : count + 1) == PAUSED) {
+            send(link, source, Handshake.refuse(random, BUSY));
+            return;
+        }
+
+        try {
+            accept(data, random, fromAddress, source, link, now);
+        } finally {
+            // An invalid key takes no place
+            places.set(clients.size());
+        }
+    }
+
+    private void accept(byte[] data, byte[] random, int fromAddress, InetSocketAddress source,
+            TransportConnection.Link link, long now) throws GeneralSecurityException {
         int id;
         do {
             id = Crypto.RANDOM.nextInt();
@@ -134,7 +156,7 @@ final class ServerCore implements TransportLoop.Handler, TransportConnection.Lis
         Crypto.Keys keys = new Crypto.Keys(Crypto.agree(pair.getPrivate(), clientKey), transcript);
         byte[] signature = identity == null ? new byte[0] : identity.sign(Handshake.signedData(transcript));
 
-        client = new Client(ByteBuffer.wrap(random), source.getAddress(),
+        Client client = new Client(ByteBuffer.wrap(random), source.getAddress(),
                 Handshake.accept(random, id, serverKey, identityKey, signature, keys.confirmation), now);
         client.connection = new TransportConnection(id, keys.serverToClient(), keys.clientToServer(), source,
                 settings, this, now, 0);
@@ -166,6 +188,7 @@ final class ServerCore implements TransportLoop.Handler, TransportConnection.Lis
             if (client.connection.isFinished(now) && !client.verifying) {
                 i.remove();
                 clientsByRandom.remove(client.random);
+                places.decrementAndGet();
                 int left = addresses.get(client.address) - 1;
                 if (left == 0) {
                     addresses.remove(client.address);
@@ -232,6 +255,25 @@ final class ServerCore implements TransportLoop.Handler, TransportConnection.Lis
         connection.send(TransportConnection.CONTROL_CHANNEL, DeliveryMode.RELIABLE_ORDERED,
                 new byte[]{0}, 0, 1, now);
         listener.clientConnected(connection);
+    }
+
+    /**
+     * Refuses new clients from now on, but only if there is none, not even one
+     * that is still connecting. Can be called by any thread.
+     *
+     * @return true if it is paused
+     */
+    boolean pause() {
+        return places.compareAndSet(0, PAUSED) || places.get() == PAUSED;
+    }
+
+    /** Accepts clients again. Can be called by any thread. */
+    void resume() {
+        places.compareAndSet(PAUSED, 0);
+    }
+
+    boolean isPaused() {
+        return places.get() == PAUSED;
     }
 
     /** Returns the number of clients, including those that are still connecting. */

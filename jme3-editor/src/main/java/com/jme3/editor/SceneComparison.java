@@ -33,6 +33,7 @@ package com.jme3.editor;
 
 import com.jme3.anim.Joint;
 import com.jme3.animation.Bone;
+import com.jme3.decal.Decal;
 import com.jme3.export.JmeExporter;
 import com.jme3.export.OutputCapsule;
 import com.jme3.export.Savable;
@@ -58,6 +59,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -133,6 +135,8 @@ final class SceneComparison {
     private final Map<Savable, Savable> partners = new IdentityHashMap<>();
     /** Not a recursion, because joints and nodes can be nested deeply. */
     private final Deque<Pair> open = new ArrayDeque<>();
+    /** The numbers that tell which decals are newer, of both scenes. */
+    private final Map<String, List<long[]>> ages = new HashMap<>();
 
     private SceneComparison() {
     }
@@ -168,7 +172,13 @@ final class SceneComparison {
                     // Every update computes it again.
                     continue;
                 }
-                if (pair.first instanceof Geometry && "material".equals(field.getKey())
+                if (pair.first instanceof Decal
+                        && ("sequence".equals(field.getKey()) || "materialOrder".equals(field.getKey()))) {
+                    // Only the order of these numbers means something, and they are new after each loading.
+                    comparison.ages.computeIfAbsent(field.getKey(), key -> new ArrayList<>()).add(new long[] {(Long) field.getValue(), (Long) found.get(field.getKey())});
+                    continue;
+                }
+                if ((pair.first instanceof Geometry || pair.first instanceof Decal) && "material".equals(field.getKey())
                         && expected.get("materialName") != null) {
                     // Its file is loaded again, whatever the engine has put into it to draw it.
                     continue;
@@ -211,7 +221,19 @@ final class SceneComparison {
                 }
             }
         }
-        return difference;
+        return difference == null && !comparison.isSameOrder() ? "the order of the decals" : difference;
+    }
+
+    private boolean isSameOrder() {
+        for (List<long[]> numbers : ages.values()) {
+            numbers.sort((a, b) -> a[0] != b[0] ? Long.compare(a[0], b[0]) : Long.compare(a[1], b[1]));
+            for (int i = 1; i < numbers.size(); i++) {
+                if (numbers.get(i)[1] < numbers.get(i - 1)[1]) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     /** Leaves out what the node makes itself to draw the others, again after each loading. */

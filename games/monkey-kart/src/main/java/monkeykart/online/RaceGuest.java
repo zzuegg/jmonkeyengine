@@ -239,6 +239,10 @@ public final class RaceGuest extends OnlineGame {
         track = chosen;
         difficulty = in.readFloat();
         racing = in.readBoolean();
+        untilStart = in.readFloat();
+        if (!(untilStart >= -1f && untilStart <= QuickRace.PATIENCE)) {
+            throw new IOException("No time to start: " + untilStart);
+        }
         self = in.readByte();
         players.clear();
         readPlayers(in, players);
@@ -350,6 +354,7 @@ public final class RaceGuest extends OnlineGame {
         if (closed || failure != null) {
             return;
         }
+        countDown(seconds);
         if (!greeted && client.isConnected()) {
             greeted = true;
             client.send(new Message(Message.Kind.HELLO, out -> {

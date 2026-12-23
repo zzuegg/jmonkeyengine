@@ -355,7 +355,7 @@
                 vec3 n = normalize(surface.geometryNormal);
                 vec3 tangent = side * (wTangent.xyz - n * dot(wTangent.xyz, n));
                 float tangentLen2 = dot(tangent, tangent);
-                if (tangentLen2 > 1e-8) {
+                if (tangentLen2 > 1e-8 * dot(wTangent.xyz, wTangent.xyz)) {
                     vec3 tan = tangent * inversesqrt(tangentLen2);
                     vec3 bitangent = cross(n, tan);
                     float bitangentLen2 = dot(bitangent, bitangent);

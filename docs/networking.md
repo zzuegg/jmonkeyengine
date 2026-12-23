@@ -96,6 +96,42 @@ program ends, close first the server and then the directory, so that the router 
 | `PRIVATE` | players who type the code from `HostedGame.getCode()`, also in the local network |
 | `PUBLIC` | everybody |
 
+**Quick match.** Players who don't want to choose press one button, and `QuickMatch` brings them together. It joins
+somebody who waits. If nobody is there, it hosts a game after about three seconds, and if two players do that at once,
+one of them moves to the other:
+
+<!-- given: GameDirectory directory -->
+```java
+// The opener starts a server. It is only called if this player has to host.
+QuickMatch match = directory.quickMatch(() -> {
+    Server server = UdpNetwork.createServer("My Game", 1, 0, new TransportSettings());
+    server.start();
+    return server;
+}, new GameInfo("Quick race", 1, 8));
+
+// In each frame
+switch (match.update()) {
+    case SEARCHING:
+        break;
+    case HOST:                                    // perhaps still alone
+        Server server = match.getServer();
+        break;
+    case GUEST:                                   // close the own server, if there was one
+        Client client = match.getClient();        // start it once, as above
+        break;
+    case FAILED:
+        System.out.println(match.getFailure());
+        break;
+}
+
+// When the round begins, or nobody came within a minute
+match.settle();
+```
+
+The role changes from `HOST` to `GUEST` only while nobody has joined. If the host leaves before `settle()`, the search
+starts again. `reopen()` lets a host be found again between two rounds. A quick match only joins games of other quick
+matches with the same version, in the local network and on the internet.
+
 **Servers in the middle.** Relays of the open [Nostr](https://github.com/nostr-protocol/nips) network carry the list
 and help two players to connect. STUN servers tell players their own public address. After that, players talk
 directly, and the relays never see the game. The engine contains no addresses, because you should choose servers
@@ -105,7 +141,7 @@ enough. Without relays, only the local network is searched.
 **What others learn.** A public listing contains the texts of `GameInfo`, but no address. Everybody who joins learns the
 host's internet address, and the host learns theirs, as with every direct connection. A player who claims to be behind
 the same router also gets the host's address in the local network. Relays and STUN servers
-see the addresses of those who use them. So let the player choose before you host a public game. The texts in the list
+see the addresses of those who use them. So let the player choose before you host a public game or start a quick match. The texts in the list
 come from strangers: show them as text only.
 
 **Routers at home.** Most let players connect directly. A strict router, common with mobile providers, uses

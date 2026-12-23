@@ -27,6 +27,16 @@ Without the compiler, materials use their GLSL shaders. Most things look the sam
 `PBRLighting` leaves out some newer effects, such as clear coat and glass. `Caps.Slang` tells whether the compiler is
 available.
 
+## The first start takes longer
+
+Shaders are compiled when they are first used, on every renderer. When you start a game for the first time, the window
+can stay black for several seconds, and the log doesn't say why. The same happens after changes to shaders or the
+engine. Compiled Slang shaders are kept on disk, and with Vulkan all shaders are, so later starts are faster. With
+OpenGL and ANGLE, GLSL shaders are compiled at every start, unless the graphics driver keeps them.
+
+To hide this from players, show a loading screen first, and let the game draw the scene once behind it. Shaders of
+objects that the camera doesn't see yet are still compiled later, when they come into view.
+
 ## Write a material
 
 A material definition names Slang files like GLSL files. This is `MatDefs/Stripes.j3md`:

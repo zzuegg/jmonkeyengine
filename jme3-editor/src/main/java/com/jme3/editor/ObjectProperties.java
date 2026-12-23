@@ -33,6 +33,8 @@ package com.jme3.editor;
 
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.ModelKey;
+import com.jme3.decal.Decal;
+import com.jme3.decal.DecalLayers;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.AreaLight;
 import com.jme3.light.DirectionalLight;
@@ -46,6 +48,7 @@ import com.jme3.light.SpotLight;
 import com.jme3.material.MatParam;
 import com.jme3.material.Material;
 import com.jme3.math.FastMath;
+import com.jme3.math.Vector4f;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.AssetLinkNode;
@@ -61,6 +64,7 @@ import com.jme3.ui.widget.Dropdown;
 import com.jme3.ui.widget.Label;
 import com.jme3.ui.widget.TextField;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -82,8 +86,9 @@ final class ObjectProperties {
     private final SceneCommands commands;
     private Consumer<List<LightProbe>> baker;
     private final MaterialFiles materialFiles;
+    private final Map<Decal, Map<List<Integer>, Vector4f>> grids = new WeakHashMap<>();
     private Consumer<Material> editor;
-    private Consumer<List<Geometry>> materialSaver;
+    private Consumer<List<Spatial>> materialSaver;
     private Runnable fileSaver;
     private final AssetManager assetManager;
     private final PropertyPanel panel = new PropertyPanel();
@@ -108,7 +113,7 @@ final class ObjectProperties {
     }
 
     /** Sets what begins to edit the file of a material, what makes a new material file for objects, and what saves the material files that were edited. */
-    void setMaterialSaver(Consumer<Material> editor, Consumer<List<Geometry>> creator, Runnable saver) {
+    void setMaterialSaver(Consumer<Material> editor, Consumer<List<Spatial>> creator, Runnable saver) {
         this.editor = editor;
         materialSaver = creator;
         fileSaver = saver;
@@ -139,7 +144,7 @@ final class ObjectProperties {
         long hash = 17;
         for (Spatial item : document.getSelection().getItems()) {
             hash = hash * 31 + System.identityHashCode(item);
-            Material material = item instanceof Geometry ? ((Geometry) item).getMaterial() : null;
+            Material material = Materials.of(item);
             if (material != null) {
                 hash = hash * 31 + System.identityHashCode(material);
                 hash = hash * 31 + (material.getAssetName() == null ? 0 : material.getAssetName().hashCode());
@@ -193,7 +198,10 @@ final class ObjectProperties {
         panel.choice("Bucket", s::getLocalQueueBucket, (Bucket bucket) -> s.setQueueBucket(bucket));
         if (s instanceof Geometry) {
             geometry((Geometry) s, single);
+        } else if (s instanceof Decal) {
+            decal((Decal) s);
         }
+        material(s, single);
         userData(s, single);
         if (single && s.getNumControls() > 0) {
             panel.section("Controls");
@@ -214,7 +222,89 @@ final class ObjectProperties {
             panel.row("Triangles", new Label(String.format("%,d", mesh.getTriangleCount())));
             panel.row("Vertices", new Label(String.format("%,d", mesh.getVertexCount())));
         }
-        Material material = g.getMaterial();
+    }
+
+    private void decal(Decal d) {
+        panel.section("Projection");
+        panel.vector("Size", 0.01, d::getSize, v -> d.setSize(positive(v.x), positive(v.y), positive(v.z)));
+        panel.color("Color", d::getColor, d::setColor);
+        // The picture can be one of several in the same file.
+        panel.number("Columns", () -> columns(d), v -> grid(d, (int) v, rows(d))).setRange(1, 64).setDecimals(0).setStep(0.1);
+        panel.number("Rows", () -> rows(d), v -> grid(d, columns(d), (int) v)).setRange(1, 64).setDecimals(0).setStep(0.1);
+        panel.number("Picture", () -> index(d) + 1, v -> picture(d, (int) v - 1))
+                .setRange(1, 64 * 64).setDecimals(0).setStep(0.1);
+        panel.number("Order", d::getSortOrder, v -> d.setSortOrder((int) v)).setDecimals(0).setStep(0.1);
+        panel.number("Layer", d::getLayer, v -> d.setLayer((int) v)).setRange(0, DecalLayers.COUNT - 1).setDecimals(0).setStep(0.1);
+        // Each one stops at the other, because undo only brings back one of them.
+        panel.number("Fades from", () -> Math.toDegrees(d.getFadeStartAngle()), v -> {
+            float start = (float) Math.toRadians(v);
+            float end = d.getFadeEndAngle();
+            d.setAngleFade(start < end ? start : Math.max(0, end - 0.01f), end);
+        }).setRange(0, 180).setDecimals(1);
+        panel.number("Hidden from", () -> Math.toDegrees(d.getFadeEndAngle()), v -> {
+            float start = d.getFadeStartAngle();
+            float end = (float) Math.toRadians(v);
+            d.setAngleFade(start, end > start ? end : Math.min(FastMath.PI, start + 0.01f));
+        }).setRange(0, 180).setDecimals(1);
+        panel.number("Visible up to", d::getMaxDistance, v -> d.setMaxDistance((float) Math.max(0, v)));
+    }
+
+    private static float positive(float size) {
+        // Files can have smaller ones than anybody would choose.
+        return size > 0 ? size : 0.001f;
+    }
+
+    private static int columns(Decal d) {
+        return Math.max(1, Math.round(1 / Math.abs(d.getAtlasRect().z)));
+    }
+
+    private static int rows(Decal d) {
+        return Math.max(1, Math.round(1 / Math.abs(d.getAtlasRect().w)));
+    }
+
+    /** Counted from the upper left. */
+    private static int index(Decal d) {
+        int column = Math.round(d.getAtlasRect().x * columns(d));
+        int row = rows(d) - 1 - Math.round(d.getAtlasRect().y * rows(d));
+        return Math.max(0, row * columns(d) + column);
+    }
+
+    /** Divides the file in another way. Going back to one that was there before also brings back its picture. */
+    private void grid(Decal d, int columns, int rows) {
+        Map<List<Integer>, Vector4f> before = grids.computeIfAbsent(d, key -> new HashMap<>());
+        remember(d, before);
+        Vector4f known = before.get(List.of(columns, rows));
+        if (known != null) {
+            d.setAtlasRect(known.x, known.y, known.z, known.w);
+        } else {
+            tile(d, columns, rows, index(d));
+        }
+    }
+
+    /** Chooses a picture. Undo also brings back parts of the file that are not a picture of the grid. */
+    private void picture(Decal d, int index) {
+        Map<List<Integer>, Vector4f> before = grids.computeIfAbsent(d, key -> new HashMap<>());
+        remember(d, before);
+        Vector4f known = before.get(List.of(columns(d), rows(d), index));
+        if (known != null) {
+            d.setAtlasRect(known.x, known.y, known.z, known.w);
+        } else {
+            tile(d, columns(d), rows(d), index);
+        }
+    }
+
+    private static void remember(Decal d, Map<List<Integer>, Vector4f> before) {
+        Vector4f part = d.getAtlasRect().clone();
+        before.put(List.of(columns(d), rows(d)), part);
+        before.put(List.of(columns(d), rows(d), index(d)), part);
+    }
+
+    private static void tile(Decal d, int columns, int rows, int index) {
+        d.setAtlasTile(columns, rows, Math.max(0, Math.min(columns * rows - 1, index)));
+    }
+
+    private void material(Spatial item, boolean single) {
+        Material material = Materials.of(item);
         if (material == null) {
             return;
         }
@@ -223,7 +313,7 @@ final class ObjectProperties {
         // The material that was in the scene before can't be loaded again, so it is kept.
         Material[] own = {linked ? null : material};
         panel.asset("Material file", Asset.Kind.MATERIAL, () -> {
-            Material now = g.getMaterial();
+            Material now = Materials.of(item);
             if (now.getAssetName() == null) {
                 own[0] = now;
                 return "";
@@ -231,9 +321,9 @@ final class ObjectProperties {
             return now.getAssetName();
         }, name -> {
             if (name.isEmpty()) {
-                g.setMaterial(own[0] == null ? copyOf(g.getMaterial()) : own[0]);
+                Materials.set(item, own[0] == null ? copyOf(Materials.of(item)) : own[0]);
             } else {
-                load(g, name);
+                load(item, name);
             }
         });
         boolean edited = linked && materialFiles.isEdited(material);
@@ -253,21 +343,21 @@ final class ObjectProperties {
             // The engine always takes the file, so changes of this object alone would be gone after saving.
             Button copy = new Button("Edit a copy");
             copy.onClick(e -> {
-                Material before = g.getMaterial();
+                Material before = Materials.of(item);
                 Material after = copyOf(before);
-                document.getHistory().run("copy material", () -> g.setMaterial(after), () -> g.setMaterial(before));
+                document.getHistory().run("copy material", () -> Materials.set(item, after), () -> Materials.set(item, before));
             });
             panel.row(materialFiles.canEdit(material) ? "" : "Comes from a file", copy);
             return;
         }
         if (single && !linked) {
             Button create = new Button("Make a material file");
-            create.onClick(e -> materialSaver.accept(List.of(g)));
+            create.onClick(e -> materialSaver.accept(List.of(item)));
             panel.row("", create);
         }
         if (!linked || edited) {
             MaterialProperties parameters = new MaterialProperties(panel, assetManager, document.getHistory(), opened);
-            parameters.show(material, single);
+            parameters.show(materialFiles.shownFor(material), single);
         }
     }
 
@@ -277,9 +367,9 @@ final class ObjectProperties {
         return copy;
     }
 
-    private void load(Geometry g, String name) {
+    private void load(Spatial item, String name) {
         try {
-            g.setMaterial(assetManager.loadMaterial(name));
+            Materials.set(item, assetManager.loadMaterial(name));
         } catch (RuntimeException ex) {
             // A damaged file must not stop the editor. The field shows the old one again.
             LOGGER.log(Level.WARNING, "Cannot use the material " + name, ex);

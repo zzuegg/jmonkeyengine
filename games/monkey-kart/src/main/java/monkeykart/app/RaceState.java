@@ -212,6 +212,7 @@ public final class RaceState extends BaseAppState {
             updateTrial(tpf);
         }
         scene.update(tpf, race.stage(), race.openRoads());
+        scene.view().setBeat(race.beat() + timeAhead * race.beatRate());
         scene.view().updateBridges(tpf, race.openRoads(), race.usedRoads());
         view.update(tpf, ahead, timeAhead);
         chase.update(tpf, view.position(player));
