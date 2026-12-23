@@ -300,4 +300,19 @@ public class UiInputTest {
         gui.setCullHint(Spatial.CullHint.Always);
         assertFalse(input.pointerMoved(50, 290));
     }
+
+    @Test
+    public void testPanelsThatStartHiddenCanBeShown() {
+        gui.setCullHint(Spatial.CullHint.Always);
+        UiElement a = box("a");
+        update();
+        gui.setCullHint(Spatial.CullHint.Inherit);
+        assertTrue(input.pointerMoved(50, 290));
+        a.setCullHint(Spatial.CullHint.Always);
+        update();
+        assertEquals(0, root.getTriangleCount());
+        a.setCullHint(Spatial.CullHint.Inherit);
+        update();
+        assertTrue(root.getTriangleCount() > 0);
+    }
 }

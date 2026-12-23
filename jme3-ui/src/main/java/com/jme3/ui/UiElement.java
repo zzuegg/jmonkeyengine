@@ -1031,6 +1031,12 @@ public class UiElement extends Node implements Styleable {
         }
     }
 
+    @Override
+    public void setCullHint(CullHint hint) {
+        super.setCullHint(hint);
+        requestPaint();
+    }
+
     /**
      * Draws the element. By default this draws the box and then calls
      * {@link #paintContent(Painter)}.
@@ -1154,7 +1160,8 @@ public class UiElement extends Node implements Styleable {
      * @param outerClip the area that the parent is cut by, or null
      */
     void collect(PlaneBatch plane, Affine parentToPlane, float opacity, PlaneBatch.Clip outerClip) {
-        if (!isDisplayed() || getCullHint() == CullHint.Always) {
+        // What hides the whole panel does not matter here, because it can change without notice.
+        if (!isDisplayed() || this != root && getLocalCullHint() == CullHint.Always) {
             hideBatches();
             return;
         }
