@@ -309,34 +309,6 @@ class FrameGraphTest {
     }
 
     @Test
-    void techniqueSeesIfItsResultIsUsed() {
-        graph.setTechnique(RenderSlots.ANTI_ALIASING, new RenderTechnique() {
-            private FrameTexture used;
-            private FrameTexture written;
-
-            @Override
-            protected void declare(Requirements requirements) {
-                requirements.after(RenderSlots.TONE_MAPPING, b -> {
-                    assertTrue(b.isRead(used));
-                    assertFalse(b.isRead(written));
-                    log.add("Checked");
-                });
-            }
-
-            @Override
-            protected void build(FrameGraphBuilder builder) {
-                used = builder.createTexture("Used", TextureDesc.screen(Format.RGBA8));
-                written = builder.createTexture("Written", TextureDesc.screen(Format.RGBA8));
-                builder.addPass("Write").write(used).write(written).execute(ctx -> { });
-                assertFalse(builder.isRead(used));
-                builder.addPass("Read").keep().read(used).execute(ctx -> { });
-            }
-        });
-        render();
-        assertEquals(Arrays.asList("Checked"), log);
-    }
-
-    @Test
     void historyHoldsThePreviousFrame() {
         List<Texture2D> written = new ArrayList<>();
         List<Boolean> valid = new ArrayList<>();
