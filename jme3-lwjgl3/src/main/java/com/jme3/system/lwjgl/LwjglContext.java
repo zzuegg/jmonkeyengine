@@ -159,13 +159,14 @@ public abstract class LwjglContext implements JmeContext {
     protected abstract String getCurrentVideoDriver();
     
     /**
-     * Tests whether the settings select the Vulkan renderer, so that there is no
-     * OpenGL context.
+     * Tests whether the Vulkan renderer is used, so that there is no OpenGL
+     * context. The settings only decide this until the renderer is created.
      *
      * @return true for Vulkan, false for OpenGL
      */
     protected boolean isVulkan() {
-        return AppSettings.LWJGL_VULKAN.equals(settings.getRenderer());
+        return renderer != null ? renderer instanceof VulkanRenderer
+                : AppSettings.LWJGL_VULKAN.equals(settings.getRenderer());
     }
 
     /**

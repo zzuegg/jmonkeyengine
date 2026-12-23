@@ -81,6 +81,10 @@ final class VulkanFormat {
         this.aspect = aspect;
     }
 
+    boolean isSrgb() {
+        return format != linearFormat;
+    }
+
     boolean isDepth() {
         return (aspect & VK_IMAGE_ASPECT_DEPTH_BIT) != 0;
     }

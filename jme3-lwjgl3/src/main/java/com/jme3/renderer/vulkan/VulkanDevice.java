@@ -35,7 +35,11 @@ import com.jme3.renderer.RendererException;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.nio.LongBuffer;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -54,6 +58,7 @@ import org.lwjgl.vulkan.VkDeviceCreateInfo;
 import org.lwjgl.vulkan.VkDeviceQueueCreateInfo;
 import org.lwjgl.vulkan.VkExtensionProperties;
 import org.lwjgl.vulkan.VkFormatProperties;
+import org.lwjgl.vulkan.VkImageFormatProperties;
 import org.lwjgl.vulkan.VkInstance;
 import org.lwjgl.vulkan.VkInstanceCreateInfo;
 import org.lwjgl.vulkan.VkLayerProperties;
@@ -145,8 +150,11 @@ final class VulkanDevice {
     private final long debugMessenger;
     private final VkDebugUtilsMessengerCallbackEXT debugCallback;
     private final VkFormatProperties[] formatProperties = new VkFormatProperties[256];
+    private final Map<Integer, Integer> sampleCounts = new HashMap<>();
 
     VulkanDevice(VulkanSurface window, boolean debug) {
+        // Releases what was created when a later step fails.
+        Deque<Runnable> undo = new ArrayDeque<>();
         try (MemoryStack stack = stackPush()) {
             if (VK.getInstanceVersionSupported() < VK_API_VERSION_1_3) {
                 throw new RendererException("Vulkan 1.3 is required, but the Vulkan loader is older.");
@@ -177,10 +185,15 @@ final class VulkanDevice {
                     .ppEnabledLayerNames(validation ? stack.pointers(stack.UTF8(VALIDATION_LAYER)) : null);
             PointerBuffer pp = stack.mallocPointer(1);
             check(vkCreateInstance(instanceInfo, null, pp), "create the Vulkan instance");
-            instance = new VkInstance(pp.get(0), instanceInfo);
+            VkInstance created = new VkInstance(pp.get(0), instanceInfo);
+            undo.push(() -> vkDestroyInstance(created, null));
+            instance = created;
 
             if (debugUtils) {
-                debugCallback = VkDebugUtilsMessengerCallbackEXT.create(VulkanDevice::onDebugMessage);
+                VkDebugUtilsMessengerCallbackEXT callback
+                        = VkDebugUtilsMessengerCallbackEXT.create(VulkanDevice::onDebugMessage);
+                undo.push(callback::free);
+                debugCallback = callback;
                 VkDebugUtilsMessengerCreateInfoEXT messengerInfo = VkDebugUtilsMessengerCreateInfoEXT
                         .calloc(stack).sType$Default()
                         .messageSeverity(VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT
@@ -191,13 +204,19 @@ final class VulkanDevice {
                 LongBuffer lp = stack.mallocLong(1);
                 check(vkCreateDebugUtilsMessengerEXT(instance, messengerInfo, null, lp),
                         "create the debug messenger");
-                debugMessenger = lp.get(0);
+                long messenger = lp.get(0);
+                undo.push(() -> vkDestroyDebugUtilsMessengerEXT(created, messenger, null));
+                debugMessenger = messenger;
             } else {
                 debugCallback = null;
                 debugMessenger = 0L;
             }
 
-            surface = window.createSurface(instance);
+            long windowSurface = window.createSurface(instance);
+            if (windowSurface != 0L) {
+                undo.push(() -> vkDestroySurfaceKHR(created, windowSurface, null));
+            }
+            surface = windowSurface;
             int[] family = new int[1];
             physicalDevice = choosePhysicalDevice(stack, family);
             queueFamily = family[0];
@@ -259,11 +278,6 @@ final class VulkanDevice {
                 has.pNext(hasDivisor);
             }
             vkGetPhysicalDeviceFeatures2(physicalDevice, has);
-            if (!has13.dynamicRendering() || !has13.synchronization2()
-                    || !has12.timelineSemaphore() || !has12.hostQueryReset()) {
-                throw new RendererException("The Vulkan driver of " + deviceName
-                        + " lacks required Vulkan 1.3 features.");
-            }
 
             VkPhysicalDeviceFeatures f = has.features();
             wideLines = f.wideLines();
@@ -334,7 +348,9 @@ final class VulkanDevice {
                             .pQueuePriorities(stack.floats(1f)))
                     .ppEnabledExtensionNames(pointers(stack, enabled));
             check(vkCreateDevice(physicalDevice, deviceInfo, null, pp), "create the Vulkan device");
-            device = new VkDevice(pp.get(0), physicalDevice, deviceInfo, VK_API_VERSION_1_3);
+            VkDevice createdDevice = new VkDevice(pp.get(0), physicalDevice, deviceInfo, VK_API_VERSION_1_3);
+            undo.push(() -> vkDestroyDevice(createdDevice, null));
+            device = createdDevice;
             vkGetDeviceQueue(device, queueFamily, 0, pp);
             queue = new VkQueue(pp.get(0), device);
 
@@ -345,6 +361,9 @@ final class VulkanDevice {
                     .pVulkanFunctions(VmaVulkanFunctions.calloc(stack).set(instance, device));
             check(vmaCreateAllocator(allocatorInfo, pp), "create the memory allocator");
             allocator = pp.get(0);
+        } catch (RuntimeException | Error exception) {
+            undo.forEach(Runnable::run);
+            throw exception;
         }
     }
 
@@ -434,9 +453,11 @@ final class VulkanDevice {
             VkPhysicalDevice candidate = new VkPhysicalDevice(devices.get(i), instance);
             vkGetPhysicalDeviceProperties(candidate, properties);
             int queueIndex = findQueueFamily(stack, candidate);
-            if (properties.apiVersion() < VK_API_VERSION_1_3 || queueIndex < 0) {
-                rejected.append("\n * ").append(properties.deviceNameString())
-                        .append(", Vulkan ").append(versionString(properties.apiVersion()));
+            String problem = properties.apiVersion() < VK_API_VERSION_1_3 ? "too old"
+                    : queueIndex < 0 ? "can't draw to this window" : missingFeature(candidate);
+            if (problem != null) {
+                rejected.append("\n * ").append(properties.deviceNameString()).append(", Vulkan ")
+                        .append(versionString(properties.apiVersion())).append(": ").append(problem);
                 continue;
             }
             int score;
@@ -464,6 +485,24 @@ final class VulkanDevice {
                     + (rejected.length() > 0 ? " Rejected devices:" + rejected : ""));
         }
         return best;
+    }
+
+    /** @return the name of something required that a device with Vulkan 1.3 doesn't have, or null */
+    private String missingFeature(VkPhysicalDevice candidate) {
+        try (MemoryStack stack = stackPush()) {
+            if (surface != 0L && !deviceExtensions(stack, candidate).contains(VK_KHR_SWAPCHAIN_EXTENSION_NAME)) {
+                return VK_KHR_SWAPCHAIN_EXTENSION_NAME;
+            }
+            VkPhysicalDeviceVulkan13Features has13
+                    = VkPhysicalDeviceVulkan13Features.calloc(stack).sType$Default();
+            VkPhysicalDeviceVulkan12Features has12
+                    = VkPhysicalDeviceVulkan12Features.calloc(stack).sType$Default();
+            vkGetPhysicalDeviceFeatures2(candidate, VkPhysicalDeviceFeatures2.calloc(stack).sType$Default()
+                    .pNext(has13).pNext(has12));
+            return !has13.dynamicRendering() ? "dynamicRendering" : !has13.synchronization2() ? "synchronization2"
+                    : !has12.timelineSemaphore() ? "timelineSemaphore"
+                    : !has12.hostQueryReset() ? "hostQueryReset" : null;
+        }
     }
 
     private int findQueueFamily(MemoryStack outer, VkPhysicalDevice candidate) {
@@ -506,6 +545,21 @@ final class VulkanDevice {
 
     boolean supportsVertexFormat(int format) {
         return (properties(format).bufferFeatures() & VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT) != 0;
+    }
+
+    /** @return the numbers of samples that images of a format can have as an attachment, as VK_SAMPLE_COUNT_* */
+    int sampleCounts(VulkanFormat format) {
+        return sampleCounts.computeIfAbsent(format.linearFormat, key -> {
+            int usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT
+                    | (format.isDepth() ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
+                            : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
+            try (MemoryStack stack = stackPush()) {
+                VkImageFormatProperties properties = VkImageFormatProperties.calloc(stack);
+                int result = vkGetPhysicalDeviceImageFormatProperties(physicalDevice, format.linearFormat,
+                        VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL, usage, 0, properties);
+                return result == VK_SUCCESS ? properties.sampleCounts() : VK_SAMPLE_COUNT_1_BIT;
+            }
+        });
     }
 
     private VkFormatProperties properties(int format) {

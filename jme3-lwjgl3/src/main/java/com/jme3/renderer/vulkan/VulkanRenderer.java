@@ -123,21 +123,36 @@ public final class VulkanRenderer implements Renderer {
 
     private static final Logger logger = Logger.getLogger(VulkanRenderer.class.getName());
     private static final int UNITS = RenderContext.maxTextureUnits;
-    private static final int QUERY_COUNT = 1024;
+    /** The number of timestamps in each query pool. */
+    private static final int QUERY_COUNT = 256;
     /** Where the integer values start in the buffer for missing attributes. */
     private static final int DEFAULT_INTEGERS = 64;
 
     /** A vertex or index buffer on the GPU. */
     private static final class GeometryBuffer {
         final VulkanBuffer buffer;
-        /** True if the components were converted to 32-bit floats. */
-        final boolean converted;
         final int indexType;
+        /** True if the GPU can't read the components as floats itself. */
+        final boolean needsFloats;
+        /** The components as 32-bit floats, created when a shader reads them so. */
+        VulkanBuffer floats;
+        /** The components as 32-bit integers, for shaders that disagree about the sign. */
+        VulkanBuffer integers;
 
-        GeometryBuffer(VulkanBuffer buffer, boolean converted, int indexType) {
+        GeometryBuffer(VulkanBuffer buffer, int indexType, boolean needsFloats) {
             this.buffer = buffer;
-            this.converted = converted;
             this.indexType = indexType;
+            this.needsFloats = needsFloats;
+        }
+
+        void destroy() {
+            buffer.destroy();
+            if (floats != null) {
+                floats.destroy();
+            }
+            if (integers != null) {
+                integers.destroy();
+            }
         }
     }
 
@@ -253,6 +268,10 @@ public final class VulkanRenderer implements Renderer {
     private boolean rendering;
     private VulkanImage.Use renderingDepthUse;
     private boolean storageWritten;
+    /** True if the current pass used buffers that a shader may write later. */
+    private boolean buffersRead;
+    /** The same for everything before the current pass, since the last barrier. */
+    private boolean buffersReadBefore;
     private boolean dynamicStateDirty = true;
     private boolean pipelineDirty = true;
     private boolean resourcesDirty = true;
@@ -269,9 +288,12 @@ public final class VulkanRenderer implements Renderer {
     private final long[] recordedVertexOffsets = new long[VulkanPipelines.Key.MAX_INPUTS];
     private int recordedVertexCount;
     private long recordedIndexBuffer;
+    private VulkanImage[] usedImages = new VulkanImage[32];
+    private VulkanImage.Use[] imageUses = new VulkanImage.Use[32];
+    private int usedImageCount;
     private int recordedIndexType;
 
-    private long queryPool;
+    private final List<Long> queryPools = new ArrayList<>();
     private int nextQuery;
     private int activeQuery = -1;
 
@@ -505,8 +527,13 @@ public final class VulkanRenderer implements Renderer {
         if (device == null) {
             return;
         }
-        endRendering();
-        commands.submit(0L, 0L);
+        try {
+            endRendering();
+            commands.submit(0L, 0L);
+        } catch (RendererException exception) {
+            // Everything can still be released if the device was lost.
+            logger.log(Level.WARNING, "The last commands could not be completed", exception);
+        }
         device.waitIdle();
         objects.deleteAllObjects(this);
         currentFrameBuffer = null;
@@ -525,12 +552,12 @@ public final class VulkanRenderer implements Renderer {
             vkDestroySampler(device.device, sampler, null);
         }
         samplers.clear();
-        if (queryPool != 0L) {
-            vkDestroyQueryPool(device.device, queryPool, null);
-            queryPool = 0L;
-            nextQuery = 0;
-            activeQuery = -1;
+        for (long pool : queryPools) {
+            vkDestroyQueryPool(device.device, pool, null);
         }
+        queryPools.clear();
+        nextQuery = 0;
+        activeQuery = -1;
         defaultAttributes.destroy();
         emptyBuffer.destroy();
         pipelines.destroy();
@@ -829,6 +856,9 @@ public final class VulkanRenderer implements Renderer {
 
     private VulkanTarget target() {
         if (target == null) {
+            if (currentFrameBuffer != null && isOutdated(currentFrameBuffer)) {
+                updateFrameBuffer(currentFrameBuffer);
+            }
             target = currentFrameBuffer == null ? mainTarget() : targets.get(currentFrameBuffer.getId());
         }
         return target;
@@ -899,7 +929,7 @@ public final class VulkanRenderer implements Renderer {
             endRendering();
         }
         renderingDepthUse = depthUse;
-        flushStorageBarrier();
+        flushStorageBarrier(program != null && program.writesStorage);
 
         for (int i = 0; i < t.colors.size(); i++) {
             VulkanTarget.Attachment a = t.colors.get(i);
@@ -961,15 +991,29 @@ public final class VulkanRenderer implements Renderer {
             vkCmdEndRendering(commands.main());
             rendering = false;
         }
+        buffersReadBefore |= buffersRead;
+        buffersRead = false;
     }
 
     /** Makes the results of shader writes to buffers and images visible to what follows. */
     private void flushStorageBarrier() {
-        if (storageWritten) {
-            storageWritten = false;
+        flushStorageBarrier(false);
+    }
+
+    /**
+     * Makes the results of shader writes visible to what follows.
+     *
+     * @param writes true if buffers will be written, which has to wait until
+     * earlier shaders, also those of the previous frame, have read them
+     */
+    private void flushStorageBarrier(boolean writes) {
+        if (storageWritten || writes && (buffersRead || buffersReadBefore)) {
             VulkanCommands.memoryBarrier(commands.main(), VulkanCommands.ALL_SHADERS,
-                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                    storageWritten ? VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT : 0L, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
                     VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
+            storageWritten = false;
+            buffersRead = false;
+            buffersReadBefore = false;
         }
     }
 
@@ -1104,14 +1148,29 @@ public final class VulkanRenderer implements Renderer {
             }
         }
         VulkanImage image = createImage(format, VK_IMAGE_VIEW_TYPE_2D, fb.getWidth(), fb.getHeight(), 1, 1, 1,
-                supportedSamples(fb.getSamples(), depth), usage, true);
+                commonSamples(fb), usage, true);
         return new VulkanTarget.Attachment(image, null, buffer, 0, 0, srgb);
     }
 
-    private int supportedSamples(int requested, boolean depth) {
-        int supported = depth ? device.depthSampleCounts : device.colorSampleCounts;
+    /** Returns the number of samples that all attachments owned by the framebuffer support. */
+    private int commonSamples(FrameBuffer fb) {
+        int samples = Math.max(1, fb.getSamples());
+        for (int i = 0; samples > 1 && i < fb.getNumColorTargets(); i++) {
+            samples = supportedSamples(samples, fb.getColorTarget(i), fb.isSrgb());
+        }
+        return samples > 1 && fb.getDepthTarget() != null
+                ? supportedSamples(samples, fb.getDepthTarget(), false) : samples;
+    }
+
+    private int supportedSamples(int requested, RenderBuffer buffer, boolean srgb) {
+        VulkanFormat format = buffer.getTexture() != null ? null
+                : VulkanFormat.of(device, buffer.getFormat(), srgb);
+        return format == null ? requested : supportedSamples(requested, format);
+    }
+
+    private int supportedSamples(int requested, VulkanFormat format) {
         int samples = Integer.highestOneBit(Math.max(1, requested));
-        while (samples > 1 && (supported & samples) == 0) {
+        while (samples > 1 && (device.sampleCounts(format) & samples) == 0) {
             samples >>= 1;
         }
         return samples;
@@ -1141,7 +1200,7 @@ public final class VulkanRenderer implements Renderer {
         }
         VulkanTarget t = targets.remove(fb.getId());
         if (t != null) {
-            if (t == target) {
+            if (fb == currentFrameBuffer) {
                 endRendering();
                 target = null;
                 currentFrameBuffer = null;
@@ -1150,6 +1209,7 @@ public final class VulkanRenderer implements Renderer {
             }
             commands.whenUnused(() -> destroyOwnedImages(t));
         }
+        objects.unregisterObject(fb);
         fb.resetObject();
         statistics.onDeleteFrameBuffer();
     }
@@ -1207,40 +1267,134 @@ public final class VulkanRenderer implements Renderer {
             clamp(viewportY + viewportHeight, 0, t.height)};
     }
 
+    /**
+     * Copies between attachments. As in OpenGL, colors are only converted if the
+     * destination encodes what is drawn to it as sRGB.
+     */
     private void blit(VulkanTarget.Attachment src, int[] srcRect, VulkanTarget.Attachment dst, int[] dstRect) {
         VulkanImage source = src.image;
+        VulkanFormat from = source.format;
+        VulkanFormat to = dst.image.format;
         int level = src.level;
         int layer = src.layer;
-        boolean depth = source.format.isDepth();
-        if (depth && source.format.format != dst.image.format.format) {
-            throw new RendererException("Depth buffers can only be copied to the same format");
+        int slice = src.slice;
+        if (from.isDepth() && from.format != to.format) {
+            logger.log(Level.WARNING, "Depth buffers can only be copied to the same format.");
+            return;
         }
         if (dst.image.samples > 1) {
-            if (source.samples != dst.image.samples || source.format.linearFormat != dst.image.format.linearFormat) {
+            if (source.samples != dst.image.samples || from.linearFormat != to.linearFormat) {
                 throw new RendererException("Multisampled framebuffers can only be filled from a framebuffer"
                         + " with the same format and number of samples");
             }
             copyLevel(source, level, layer, dst.image, dst.level, dst.layer);
             return;
         }
+        boolean decode = dst.srgb && from.isSrgb();
+        boolean encode = dst.srgb && to.isSrgb();
+        boolean sameSize = srcRect[2] - srcRect[0] == dstRect[2] - dstRect[0]
+                && srcRect[3] - srcRect[1] == dstRect[3] - dstRect[1];
+        boolean raw = decode == encode && sameSize && from.linearFormat == to.linearFormat;
         if (source.samples > 1) {
+            if (raw && source.storedFormat == dst.image.storedFormat && dst.slice == 0
+                    && dst.image.viewType != VK_IMAGE_VIEW_TYPE_3D
+                    && isWhole(srcRect, source, level) && isWhole(dstRect, dst.image, dst.level)) {
+                resolve(src, dst.image, dst.level, dst.layer);
+                return;
+            }
             source = resolve(src);
             level = 0;
             layer = 0;
         }
+        if (source == dst.image && level == dst.level && layer == dst.layer) {
+            // Vulkan can't copy between slices of one level directly.
+            VulkanImage copy = temporaryImage(source, level, source.storedFormat);
+            copyRect(source, level, layer, slice, 0, 0, copy, 0, 0, 0, 0, 0, copy.width, copy.height);
+            source = copy;
+            level = 0;
+            slice = 0;
+        }
+        if (raw) {
+            copyRect(source, level, layer, slice, srcRect[0], srcRect[1], dst.image, dst.level, dst.layer, dst.slice,
+                    dstRect[0], dstRect[1], srcRect[2] - srcRect[0], srcRect[3] - srcRect[1]);
+            return;
+        }
+
+        int sourceFormat = decode ? from.format : from.linearFormat;
+        int targetFormat = encode ? to.format : to.linearFormat;
+        if (!device.supportsImage(sourceFormat, VK_FORMAT_FEATURE_BLIT_SRC_BIT)
+                || !device.supportsImage(targetFormat, VK_FORMAT_FEATURE_BLIT_DST_BIT)) {
+            throw new RendererException("The video hardware can't copy a framebuffer to one with another size"
+                    + " or format: " + dst.image.format.format);
+        }
+        if (source.storedFormat != sourceFormat) {
+            VulkanImage converted = temporaryImage(source, level, sourceFormat);
+            copyRect(source, level, layer, slice, 0, 0, converted, 0, 0, 0, 0, 0, converted.width, converted.height);
+            source = converted;
+            level = 0;
+            layer = 0;
+            slice = 0;
+        }
+        VulkanImage target = dst.image;
+        boolean indirect = target.storedFormat != targetFormat;
+        if (indirect) {
+            target = temporaryImage(target, dst.level, targetFormat);
+        }
+        int targetLevel = indirect ? 0 : dst.level;
+        int targetLayer = indirect ? 0 : dst.layer;
+        int targetSlice = indirect ? 0 : dst.slice;
         commands.transition(source, level, 1, layer, 1, VulkanImage.Use.CopySource, false);
-        commands.transition(dst.image, dst.level, 1, dst.layer, 1, VulkanImage.Use.CopyDestination, false);
+        commands.transition(target, targetLevel, 1, targetLayer, 1, VulkanImage.Use.CopyDestination, false);
         commands.flushBarriers();
         try (MemoryStack stack = stackPush()) {
             VkImageBlit.Buffer region = VkImageBlit.calloc(1, stack);
-            region.srcSubresource().set(source.format.aspect, level, layer, 1);
-            region.dstSubresource().set(source.format.aspect, dst.level, dst.layer, 1);
-            region.srcOffsets(0).set(srcRect[0], srcRect[1], 0);
-            region.srcOffsets(1).set(srcRect[2], srcRect[3], 1);
-            region.dstOffsets(0).set(dstRect[0], dstRect[1], 0);
-            region.dstOffsets(1).set(dstRect[2], dstRect[3], 1);
+            region.srcSubresource().set(from.aspect, level, layer, 1);
+            region.dstSubresource().set(from.aspect, targetLevel, targetLayer, 1);
+            region.srcOffsets(0).set(srcRect[0], srcRect[1], slice);
+            region.srcOffsets(1).set(srcRect[2], srcRect[3], slice + 1);
+            region.dstOffsets(0).set(dstRect[0], dstRect[1], targetSlice);
+            region.dstOffsets(1).set(dstRect[2], dstRect[3], targetSlice + 1);
             vkCmdBlitImage(commands.main(), source.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                    dst.image.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, region, VK_FILTER_NEAREST);
+                    target.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, region, VK_FILTER_NEAREST);
+        }
+        if (indirect) {
+            copyRect(target, 0, 0, 0, dstRect[0], dstRect[1], dst.image, dst.level, dst.layer, dst.slice,
+                    dstRect[0], dstRect[1], dstRect[2] - dstRect[0], dstRect[3] - dstRect[1]);
+        }
+    }
+
+    private static boolean isWhole(int[] rect, VulkanImage image, int level) {
+        return rect[0] == 0 && rect[1] == 0 && rect[2] == image.levelWidth(level)
+                && rect[3] == image.levelHeight(level);
+    }
+
+    /** Creates an image with the size of a level that lives for this frame only. */
+    private VulkanImage temporaryImage(VulkanImage like, int level, int storedFormat) {
+        VulkanImage result = createImage(like.format, storedFormat, VK_IMAGE_VIEW_TYPE_2D, like.levelWidth(level),
+                like.levelHeight(level), 1, 1, 1, 1, like.format.isDepth()
+                        ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, false);
+        commands.whenUnused(result::destroy);
+        return result;
+    }
+
+    /** Copies pixels without any conversion. */
+    private void copyRect(VulkanImage src, int srcLevel, int srcLayer, int srcSlice, int srcX, int srcY,
+            VulkanImage dst, int dstLevel, int dstLayer, int dstSlice, int dstX, int dstY, int width, int height) {
+        if (width <= 0 || height <= 0) {
+            return;
+        }
+        commands.transition(src, srcLevel, 1, srcLayer, 1, VulkanImage.Use.CopySource, false);
+        commands.transition(dst, dstLevel, 1, dstLayer, 1, VulkanImage.Use.CopyDestination, false);
+        commands.flushBarriers();
+        try (MemoryStack stack = stackPush()) {
+            VkImageCopy.Buffer region = VkImageCopy.calloc(1, stack);
+            region.srcSubresource().set(src.format.aspect, srcLevel, srcLayer, 1);
+            region.dstSubresource().set(dst.format.aspect, dstLevel, dstLayer, 1);
+            region.srcOffset().set(srcX, srcY, srcSlice);
+            region.dstOffset().set(dstX, dstY, dstSlice);
+            region.extent().set(width, height, 1);
+            vkCmdCopyImage(commands.main(), src.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                    dst.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, region);
         }
     }
 
@@ -1263,33 +1417,34 @@ public final class VulkanRenderer implements Renderer {
 
     /** Copies a multisampled attachment to a temporary image with one sample per pixel. */
     private VulkanImage resolve(VulkanTarget.Attachment src) {
+        VulkanImage result = temporaryImage(src.image, 0, src.image.storedFormat);
+        resolve(src, result, 0, 0);
+        return result;
+    }
+
+    private void resolve(VulkanTarget.Attachment src, VulkanImage dst, int level, int layer) {
         VulkanImage image = src.image;
-        boolean depth = image.format.isDepth();
-        VulkanImage result = createImage(image.format, VK_IMAGE_VIEW_TYPE_2D, image.width, image.height,
-                1, 1, 1, 1, depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : 0, false);
-        commands.whenUnused(result::destroy);
-        if (depth) {
-            resolveDepth(src, result);
-            return result;
+        if (image.format.isDepth()) {
+            resolveDepth(src, dst, level, layer);
+            return;
         }
         commands.transition(image, 0, 1, src.layer, 1, VulkanImage.Use.CopySource, false);
-        commands.transition(result, VulkanImage.Use.CopyDestination);
+        commands.transition(dst, level, 1, layer, 1, VulkanImage.Use.CopyDestination, false);
         commands.flushBarriers();
         try (MemoryStack stack = stackPush()) {
             VkImageResolve.Buffer region = VkImageResolve.calloc(1, stack);
             region.srcSubresource().set(VK_IMAGE_ASPECT_COLOR_BIT, 0, src.layer, 1);
-            region.dstSubresource().set(VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1);
+            region.dstSubresource().set(VK_IMAGE_ASPECT_COLOR_BIT, level, layer, 1);
             region.extent().set(image.width, image.height, 1);
             vkCmdResolveImage(commands.main(), image.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                    result.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, region);
+                    dst.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, region);
         }
-        return result;
     }
 
     /** Depth can't be resolved by a copy command, only at the end of a render pass. */
-    private void resolveDepth(VulkanTarget.Attachment src, VulkanImage dst) {
+    private void resolveDepth(VulkanTarget.Attachment src, VulkanImage dst, int level, int layer) {
         commands.transition(src.image, src.level, 1, src.layer, 1, VulkanImage.Use.DepthAttachment, false);
-        commands.transition(dst, VulkanImage.Use.DepthAttachment);
+        commands.transition(dst, level, 1, layer, 1, VulkanImage.Use.DepthAttachment, false);
         commands.flushBarriers();
         // Resolving counts as color output, which the barriers for depth attachments don't cover.
         VulkanCommands.memoryBarrier(commands.main(), VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT,
@@ -1299,7 +1454,7 @@ public final class VulkanRenderer implements Renderer {
             VkRenderingAttachmentInfo depth = VkRenderingAttachmentInfo.calloc(stack).sType$Default()
                     .imageView(src.view()).imageLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL)
                     .resolveMode(VK_RESOLVE_MODE_SAMPLE_ZERO_BIT)
-                    .resolveImageView(dst.attachmentView(0, 0, false))
+                    .resolveImageView(dst.attachmentView(level, layer, false))
                     .resolveImageLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL)
                     .loadOp(VK_ATTACHMENT_LOAD_OP_LOAD).storeOp(VK_ATTACHMENT_STORE_OP_STORE);
             VkRenderingInfo info = VkRenderingInfo.calloc(stack).sType$Default().layerCount(1)
@@ -1307,7 +1462,7 @@ public final class VulkanRenderer implements Renderer {
             if ((dst.format.aspect & VK_IMAGE_ASPECT_STENCIL_BIT) != 0) {
                 info.pStencilAttachment(depth);
             }
-            info.renderArea().extent().set(dst.width, dst.height);
+            info.renderArea().extent().set(dst.levelWidth(level), dst.levelHeight(level));
             vkCmdBeginRendering(commands.main(), info);
             vkCmdEndRendering(commands.main());
         }
@@ -1351,7 +1506,7 @@ public final class VulkanRenderer implements Renderer {
             VkBufferImageCopy.Buffer region = VkBufferImageCopy.calloc(1, stack)
                     .bufferRowLength(viewportWidth);
             region.imageSubresource().set(VK_IMAGE_ASPECT_COLOR_BIT, level, layer, 1);
-            region.imageOffset().set(viewportX, viewportY, 0);
+            region.imageOffset().set(viewportX, viewportY, attachment.slice);
             region.imageExtent().set(width, height, 1);
             vkCmdCopyImageToBuffer(commands.main(), image.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                     buffer.handle, region);
@@ -1372,7 +1527,16 @@ public final class VulkanRenderer implements Renderer {
      */
     private VulkanImage createImage(VulkanFormat format, int viewType, int width, int height, int depth,
             int levels, int layers, int samples, int usage, boolean clear) {
-        VulkanImage image = new VulkanImage(device, format, viewType, width, height, depth, levels, layers,
+        // Copies between render targets take the values as they are, as in OpenGL. Only the images that
+        // get mipmaps need the conversion.
+        boolean linear = (usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) != 0 && levels == 1;
+        return createImage(format, linear ? format.linearFormat : format.format, viewType, width, height, depth,
+                levels, layers, samples, usage, clear);
+    }
+
+    private VulkanImage createImage(VulkanFormat format, int storedFormat, int viewType, int width, int height,
+            int depth, int levels, int layers, int samples, int usage, boolean clear) {
+        VulkanImage image = new VulkanImage(device, format, storedFormat, viewType, width, height, depth, levels, layers,
                 samples, usage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT
                 | VK_IMAGE_USAGE_SAMPLED_BIT);
         if (clear && !format.compressed) {
@@ -1444,7 +1608,7 @@ public final class VulkanRenderer implements Renderer {
             throw new RendererException("Invalid texture: " + image
                     + "\nCubemap textures must contain 6 data units.");
         }
-        int samples = supportedSamples(image.getMultiSamples(), format.isDepth());
+        int samples = supportedSamples(image.getMultiSamples(), format);
         if (samples > 1 && (generate || image.hasMipmaps())) {
             throw new RendererException("Multisample textures do not support mipmaps");
         }
@@ -1560,6 +1724,13 @@ public final class VulkanRenderer implements Renderer {
                 resourcesDirty = true;
             }
         }
+        if (target != null && (target.isColor(old) || target.isDepth(old))) {
+            // The framebuffer has to use the new image from now on.
+            flushClears();
+            endRendering();
+            target = null;
+            pipelineDirty = true;
+        }
         commands.whenUnused(old::destroy);
     }
 
@@ -1667,7 +1838,7 @@ public final class VulkanRenderer implements Renderer {
     @Override
     public void modifyTexture(Texture tex, Image pixels, int x, int y) {
         VulkanImage gpu = updateImage(tex.getImage(), tex.getType(), 0);
-        VulkanFormat format = VulkanFormat.of(device, pixels.getFormat(), false);
+        VulkanFormat format = VulkanFormat.of(device, pixels.getFormat(), gpu.format.isSrgb());
         if (format == null || format.linearFormat != gpu.format.linearFormat || format.isDepth()) {
             throw new RendererException("Cannot copy " + pixels.getFormat() + " pixels to " + tex.getImage());
         }
@@ -1715,6 +1886,7 @@ public final class VulkanRenderer implements Renderer {
             }
             commands.whenUnused(gpu::destroy);
         }
+        objects.unregisterObject(image);
         image.resetObject();
         statistics.onDeleteTexture();
     }
@@ -1740,6 +1912,11 @@ public final class VulkanRenderer implements Renderer {
     public void setTextureImage(int unit, TextureImage tex) throws TextureUnitException {
         if (unit < 0 || unit >= UNITS) {
             throw new TextureUnitException();
+        }
+        VulkanFormat format = VulkanFormat.of(device, tex.getFormat(), false);
+        if (format == null || !device.supportsImage(format.linearFormat, VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT)) {
+            throw new RendererException("The video hardware can't write images of the format " + tex.getFormat()
+                    + " in shaders");
         }
         updateImage(tex.getImage(), tex.getTexture().getType(), VK_IMAGE_USAGE_STORAGE_BIT);
         tex.clearUpdateNeeded();
@@ -1837,8 +2014,9 @@ public final class VulkanRenderer implements Renderer {
                     : resource.baseType == SPVC_BASETYPE_INT32 ? Image.Format.RGB8I : Image.Format.RGB8;
             int layers = resource.viewType == VK_IMAGE_VIEW_TYPE_CUBE
                     || resource.viewType == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY ? 6 : 1;
-            image = createImage(VulkanFormat.of(device, format, false), resource.viewType, 1, 1, 1, 1, layers,
-                    resource.multisampled ? VK_SAMPLE_COUNT_4_BIT : VK_SAMPLE_COUNT_1_BIT,
+            VulkanFormat gpuFormat = VulkanFormat.of(device, format, false);
+            image = createImage(gpuFormat, resource.viewType, 1, 1, 1, 1, layers,
+                    resource.multisampled ? supportedSamples(4, gpuFormat) : 1,
                     resource.shadow ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
                             : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, true);
             placeholders.put(key, image);
@@ -1856,9 +2034,7 @@ public final class VulkanRenderer implements Renderer {
         long source = MemoryUtil.memAddress0(data);
         boolean index = vb.getBufferType() == VertexBuffer.Type.Index;
         boolean widen = index && vb.getFormat() == VertexBuffer.Format.UnsignedByte;
-        boolean convert = !index && vb.getBufferType() != VertexBuffer.Type.InterleavedData
-                && needsConversion(vb);
-        long size = (long) count * (widen ? 2 : convert ? 4 : data instanceof ByteBuffer ? 1
+        long size = (long) count * (widen ? 2 : data instanceof ByteBuffer ? 1
                 : vb.getFormat().getComponentSize());
 
         // A new buffer each time, because earlier draws of this frame still need the old contents.
@@ -1870,10 +2046,6 @@ public final class VulkanRenderer implements Renderer {
             for (int i = 0; i < count; i++) {
                 MemoryUtil.memPutShort(address + i * 2L, (short) (MemoryUtil.memGetByte(source + i) & 0xff));
             }
-        } else if (convert) {
-            for (int i = 0; i < count; i++) {
-                MemoryUtil.memPutFloat(address + i * 4L, component(vb, source, i));
-            }
         } else {
             MemoryUtil.memCopy(source, address, size);
         }
@@ -1883,12 +2055,57 @@ public final class VulkanRenderer implements Renderer {
             vb.setId(nextId++);
             objects.registerObject(vb);
         }
-        GeometryBuffer old = geometryBuffers.put(vb.getId(), new GeometryBuffer(buffer, convert,
-                vb.getFormat() == VertexBuffer.Format.UnsignedInt ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16));
+        GeometryBuffer old = geometryBuffers.put(vb.getId(), new GeometryBuffer(buffer,
+                vb.getFormat() == VertexBuffer.Format.UnsignedInt ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16,
+                !index && vb.getBufferType() != VertexBuffer.Type.InterleavedData && needsConversion(vb)));
         if (old != null) {
-            commands.whenUnused(old.buffer::destroy);
+            commands.whenUnused(old::destroy);
         }
         vb.clearUpdateNeeded();
+    }
+
+    /** Returns a buffer with the components converted to 32-bit floats or integers. */
+    private VulkanBuffer convertedBuffer(VertexBuffer vb, GeometryBuffer buffer, boolean integers) {
+        VulkanBuffer result = integers ? buffer.integers : buffer.floats;
+        if (result != null) {
+            return result;
+        }
+        Buffer data = vb.getData();
+        int count = data instanceof ByteBuffer ? data.limit() / vb.getFormat().getComponentSize() : data.limit();
+        long source = MemoryUtil.memAddress0(data);
+        long size = count * 4L;
+        result = new VulkanBuffer(device, size, VulkanBuffer.GEOMETRY_USAGE,
+                vb.getUsage() == VertexBuffer.Usage.Static ? VulkanBuffer.Memory.Device
+                        : VulkanBuffer.Memory.Upload);
+        long address = result.address != 0L ? result.address : commands.allocate(size, 16);
+        for (int i = 0; i < count; i++) {
+            if (integers) {
+                MemoryUtil.memPutInt(address + i * 4L, (int) component(vb, source, i));
+            } else {
+                MemoryUtil.memPutFloat(address + i * 4L, component(vb, source, i));
+            }
+        }
+        finishUpload(result, size);
+        if (integers) {
+            buffer.integers = result;
+        } else {
+            buffer.floats = result;
+        }
+        return result;
+    }
+
+    private static boolean isUnsigned(VertexBuffer.Format format) {
+        return format == VertexBuffer.Format.UnsignedByte || format == VertexBuffer.Format.UnsignedShort
+                || format == VertexBuffer.Format.UnsignedInt;
+    }
+
+    private static boolean isUnsigned(VulkanProgram.Input input) {
+        return input.baseType == SPVC_BASETYPE_UINT32;
+    }
+
+    private static boolean isSmallInteger(VertexBuffer.Format format) {
+        return format == VertexBuffer.Format.Byte || format == VertexBuffer.Format.UnsignedByte
+                || format == VertexBuffer.Format.Short || format == VertexBuffer.Format.UnsignedShort;
     }
 
     /** Completes filling a new buffer, whose data is in its own memory or in the last allocation. */
@@ -2002,8 +2219,9 @@ public final class VulkanRenderer implements Renderer {
         }
         GeometryBuffer buffer = geometryBuffers.remove(vb.getId());
         if (buffer != null) {
-            commands.whenUnused(buffer.buffer::destroy);
+            commands.whenUnused(buffer::destroy);
         }
+        objects.unregisterObject(vb);
         vb.resetObject();
     }
 
@@ -2086,6 +2304,7 @@ public final class VulkanRenderer implements Renderer {
             commands.whenUnused(buffer::destroy);
         }
         resourcesDirty = true;
+        objects.unregisterObject(bo);
         bo.resetObject();
     }
 
@@ -2162,12 +2381,14 @@ public final class VulkanRenderer implements Renderer {
             }
         }
         List<VulkanProgram.Stage> stages = new ArrayList<>();
+        Map<String, double[]> defaults = new HashMap<>();
         for (ShaderSource source : shader.getSources()) {
             boolean convertDepth = !device.depthClipControl && source.getType() == lastVertexStage;
             ByteBuffer code;
             byte[] bytes = source.getByteCode();
             if (bytes == null) {
                 code = compiler.compile(source, linearizeSrgbImages, convertDepth);
+                defaults.putAll(VulkanShaderCompiler.uniformDefaults(source));
             } else if (convertDepth) {
                 throw new RendererException("SPIR-V shaders need the Vulkan extension VK_EXT_depth_clip_control,"
                         + " which is not supported by " + device.deviceName);
@@ -2181,6 +2402,7 @@ public final class VulkanRenderer implements Renderer {
         stages.sort((a, b) -> Integer.compare(a.flag, b.flag));
 
         VulkanProgram created = new VulkanProgram(device, stages, shader.toString());
+        defaults.forEach(created::setDefault);
         if (shader.getId() == NativeObject.INVALID_ID) {
             shader.setId(nextId++);
             objects.registerObject(shader);
@@ -2220,6 +2442,7 @@ public final class VulkanRenderer implements Renderer {
             return;
         }
         releaseProgram(shader.getId());
+        objects.unregisterObject(shader);
         shader.resetObject();
         statistics.onDeleteShader();
     }
@@ -2249,6 +2472,9 @@ public final class VulkanRenderer implements Renderer {
         }
         gatherVertexBuffers(mesh, instanceData);
         prepareResources();
+        if (program.writesStorage && buffersReadBefore) {
+            endRendering();
+        }
         beginRendering(depthTest && depthWrite || stencilTest);
 
         VkCommandBuffer cmd = commands.main();
@@ -2396,14 +2622,22 @@ public final class VulkanRenderer implements Renderer {
                 vertexOffsets[i] = vb.getOffset();
                 int components = vb.getNumComponents();
                 int columnComponents = Math.min(4, components);
-                if (buffer.converted && !input.isInteger()) {
+                if (buffer.needsFloats && !input.isInteger()) {
+                    vertexHandles[i] = convertedBuffer(vb, buffer, false).handle;
                     format = vertexFormat(VertexBuffer.Format.Float, columnComponents, false, false);
                     stride = components * 4;
-                } else if (buffer.converted) {
-                    throw new RendererException("The mesh buffer " + vb.getBufferType()
-                            + " can't be read as integers");
+                } else if (input.isInteger() && isSmallInteger(vb.getFormat())
+                        && vb.getStride() == 0 && isUnsigned(vb.getFormat()) != isUnsigned(input)) {
+                    vertexHandles[i] = convertedBuffer(vb, buffer, true).handle;
+                    format = vertexFormat(isUnsigned(input) ? VertexBuffer.Format.UnsignedInt
+                            : VertexBuffer.Format.Int, columnComponents, false, true);
+                    stride = components * 4;
                 } else {
-                    format = vertexFormat(vb.getFormat(), columnComponents, vb.isNormalized(), input.isInteger());
+                    VertexBuffer.Format source = vb.getFormat();
+                    if (input.isInteger() && source.getComponentSize() == 4) {
+                        source = isUnsigned(input) ? VertexBuffer.Format.UnsignedInt : VertexBuffer.Format.Int;
+                    }
+                    format = vertexFormat(source, columnComponents, vb.isNormalized(), input.isInteger());
                     stride = vb.getStride() != 0 ? vb.getStride()
                             : components * vb.getFormat().getComponentSize();
                 }
@@ -2514,12 +2748,12 @@ public final class VulkanRenderer implements Renderer {
                 case Texture:
                     for (int element = 0; element < resource.count; element++) {
                         VulkanImage image = sampledImage(resource, element);
-                        prepareImage(image, sampledUse(image, t));
+                        addUse(image, sampledUse(image, t));
                     }
                     break;
                 case StorageImage:
                     for (int element = 0; element < resource.count; element++) {
-                        prepareImage(images.get(storageImage(resource, element).getImage().getId()),
+                        addUse(images.get(storageImage(resource, element).getImage().getId()),
                                 VulkanImage.Use.Storage);
                     }
                     break;
@@ -2527,6 +2761,29 @@ public final class VulkanRenderer implements Renderer {
                     resourceBuffer(resource); // uploads changes, which can't happen while rendering
             }
         }
+        for (int i = 0; i < usedImageCount; i++) {
+            prepareImage(usedImages[i], imageUses[i]);
+            usedImages[i] = null;
+        }
+        usedImageCount = 0;
+    }
+
+    /** Collects how the images are used, because the same image can be bound in several ways. */
+    private void addUse(VulkanImage image, VulkanImage.Use use) {
+        for (int i = 0; i < usedImageCount; i++) {
+            if (usedImages[i] == image) {
+                if (imageUses[i] != use) {
+                    imageUses[i] = VulkanImage.Use.Feedback;
+                }
+                return;
+            }
+        }
+        if (usedImageCount == usedImages.length) {
+            usedImages = Arrays.copyOf(usedImages, usedImageCount * 2);
+            imageUses = Arrays.copyOf(imageUses, usedImageCount * 2);
+        }
+        usedImages[usedImageCount] = image;
+        imageUses[usedImageCount++] = use;
     }
 
     /** Returns how an image is used that a shader samples while drawing to a target. */
@@ -2611,6 +2868,7 @@ public final class VulkanRenderer implements Renderer {
         resourcesDirty = false;
         recordedProgram = program;
         storageWritten |= program.writesStorage;
+        buffersRead |= program.usesBuffers;
     }
 
     /**
@@ -2752,7 +3010,7 @@ public final class VulkanRenderer implements Renderer {
         }
         flushClears();
         endRendering();
-        flushStorageBarrier();
+        flushStorageBarrier(program.writesStorage);
         prepareResources();
         commands.flushBarriers();
         VkCommandBuffer cmd = commands.main();
@@ -2835,25 +3093,30 @@ public final class VulkanRenderer implements Renderer {
 
     @Override
     public int[] generateProfilingTasks(int numTasks) {
-        if (queryPool == 0L) {
-            try (MemoryStack stack = stackPush()) {
-                LongBuffer lp = stack.mallocLong(1);
-                VulkanDevice.check(vkCreateQueryPool(device.device, VkQueryPoolCreateInfo.calloc(stack)
-                        .sType$Default().queryType(VK_QUERY_TYPE_TIMESTAMP).queryCount(QUERY_COUNT), null, lp),
-                        "create a query pool");
-                queryPool = lp.get(0);
-                vkResetQueryPool(device.device, queryPool, 0, QUERY_COUNT);
-            }
-        }
-        if (nextQuery + numTasks * 2 > QUERY_COUNT) {
-            throw new RendererException("Too many profiling tasks");
-        }
         int[] tasks = new int[numTasks];
         for (int i = 0; i < numTasks; i++) {
+            if (nextQuery == queryPools.size() * QUERY_COUNT) {
+                queryPools.add(createQueryPool());
+            }
             tasks[i] = nextQuery / 2 + 1; // OpenGL never uses zero either
             nextQuery += 2;
         }
         return tasks;
+    }
+
+    private long createQueryPool() {
+        try (MemoryStack stack = stackPush()) {
+            LongBuffer lp = stack.mallocLong(1);
+            VulkanDevice.check(vkCreateQueryPool(device.device, VkQueryPoolCreateInfo.calloc(stack)
+                    .sType$Default().queryType(VK_QUERY_TYPE_TIMESTAMP).queryCount(QUERY_COUNT), null, lp),
+                    "create a query pool");
+            vkResetQueryPool(device.device, lp.get(0), 0, QUERY_COUNT);
+            return lp.get(0);
+        }
+    }
+
+    private long queryPool(int query) {
+        return queryPools.get(query / QUERY_COUNT);
     }
 
     private static int firstQuery(int taskId) {
@@ -2864,16 +3127,17 @@ public final class VulkanRenderer implements Renderer {
     public void startProfiling(int taskId) {
         flushClears();
         activeQuery = firstQuery(taskId);
-        vkResetQueryPool(device.device, queryPool, activeQuery, 2);
-        vkCmdWriteTimestamp2(commands.main(), VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, queryPool, activeQuery);
+        vkResetQueryPool(device.device, queryPool(activeQuery), activeQuery % QUERY_COUNT, 2);
+        vkCmdWriteTimestamp2(commands.main(), VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                queryPool(activeQuery), activeQuery % QUERY_COUNT);
     }
 
     @Override
     public void stopProfiling() {
         if (activeQuery >= 0) {
             flushClears();
-            vkCmdWriteTimestamp2(commands.main(), VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, queryPool,
-                    activeQuery + 1);
+            vkCmdWriteTimestamp2(commands.main(), VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                    queryPool(activeQuery), activeQuery % QUERY_COUNT + 1);
             activeQuery = -1;
         }
     }
@@ -2882,7 +3146,8 @@ public final class VulkanRenderer implements Renderer {
     public long getProfilingTime(int taskId) {
         try (MemoryStack stack = stackPush()) {
             LongBuffer times = stack.mallocLong(2);
-            int result = vkGetQueryPoolResults(device.device, queryPool, firstQuery(taskId), 2, times, 8,
+            int result = vkGetQueryPoolResults(device.device, queryPool(firstQuery(taskId)),
+                    firstQuery(taskId) % QUERY_COUNT, 2, times, 8,
                     VK_QUERY_RESULT_64_BIT);
             return result == VK_SUCCESS ? (long) ((times.get(1) - times.get(0)) * device.timestampPeriod) : 0L;
         }
@@ -2891,7 +3156,8 @@ public final class VulkanRenderer implements Renderer {
     @Override
     public boolean isTaskResultAvailable(int taskId) {
         try (MemoryStack stack = stackPush()) {
-            return vkGetQueryPoolResults(device.device, queryPool, firstQuery(taskId), 2, stack.mallocLong(2), 8,
+            return vkGetQueryPoolResults(device.device, queryPool(firstQuery(taskId)),
+                    firstQuery(taskId) % QUERY_COUNT, 2, stack.mallocLong(2), 8,
                     VK_QUERY_RESULT_64_BIT) == VK_SUCCESS;
         }
     }

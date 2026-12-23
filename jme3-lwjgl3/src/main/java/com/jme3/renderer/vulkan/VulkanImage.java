@@ -39,6 +39,7 @@ import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.util.vma.VmaAllocationCreateInfo;
 import org.lwjgl.vulkan.VkImageCreateInfo;
+import org.lwjgl.vulkan.VkImageFormatListCreateInfo;
 import org.lwjgl.vulkan.VkImageViewCreateInfo;
 
 import static org.lwjgl.system.MemoryStack.stackPush;
@@ -95,6 +96,11 @@ final class VulkanImage {
 
     private final VulkanDevice device;
     final VulkanFormat format;
+    /**
+     * The format of the image itself, which decides if copies that scale or
+     * convert treat it as sRGB. Views can use the other variant.
+     */
+    final int storedFormat;
     final int width;
     final int height;
     final int depth;
@@ -113,10 +119,11 @@ final class VulkanImage {
     private Use commonUse = Use.Undefined;
     private Use[] uses;
 
-    VulkanImage(VulkanDevice device, VulkanFormat format, int viewType, int width, int height, int depth,
+    VulkanImage(VulkanDevice device, VulkanFormat format, int storedFormat, int viewType, int width, int height, int depth,
             int levels, int layers, int samples, int usage) {
         this.device = device;
         this.format = format;
+        this.storedFormat = storedFormat;
         this.viewType = viewType;
         this.width = width;
         this.height = height;
@@ -130,14 +137,21 @@ final class VulkanImage {
             if (viewType == VK_IMAGE_VIEW_TYPE_CUBE) {
                 flags |= VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
             }
+            VkImageCreateInfo info = VkImageCreateInfo.calloc(stack).sType$Default();
             if (format.format != format.linearFormat
                     && (usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_STORAGE_BIT)) != 0) {
                 flags |= VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT | VK_IMAGE_CREATE_EXTENDED_USAGE_BIT;
+                // Drivers can keep the image compressed if they know all formats.
+                info.pNext(VkImageFormatListCreateInfo.calloc(stack).sType$Default()
+                        .pViewFormats(stack.ints(format.format, format.linearFormat)));
             }
-            VkImageCreateInfo info = VkImageCreateInfo.calloc(stack).sType$Default()
+            if (viewType == VK_IMAGE_VIEW_TYPE_3D && (usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) != 0) {
+                flags |= VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT;
+            }
+            info
                     .flags(flags)
                     .imageType(viewType == VK_IMAGE_VIEW_TYPE_3D ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D)
-                    .format(format.format)
+                    .format(storedFormat)
                     .mipLevels(levels).arrayLayers(layers).samples(samples)
                     .tiling(VK_IMAGE_TILING_OPTIMAL).usage(usage);
             info.extent().set(width, height, depth);
@@ -180,6 +194,7 @@ final class VulkanImage {
 
     /**
      * @param srgb true to encode written colors as sRGB, if this is an sRGB image
+     * @param layer the array layer, or the slice of a 3D image
      * @return a view of one level and layer, for rendering
      */
     long attachmentView(int level, int layer, boolean srgb) {

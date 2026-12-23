@@ -47,6 +47,7 @@ import org.lwjgl.vulkan.VkDescriptorPoolCreateInfo;
 import org.lwjgl.vulkan.VkDescriptorPoolSize;
 import org.lwjgl.vulkan.VkDescriptorSetAllocateInfo;
 import org.lwjgl.vulkan.VkImageMemoryBarrier2;
+import org.lwjgl.vulkan.VkImageSubresourceRange;
 import org.lwjgl.vulkan.VkMemoryBarrier2;
 import org.lwjgl.vulkan.VkSemaphoreCreateInfo;
 import org.lwjgl.vulkan.VkSemaphoreSubmitInfo;
@@ -411,6 +412,17 @@ final class VulkanCommands {
 
     private void addBarrier(VulkanImage image, int level, int levels, int layer, int layers,
             VulkanImage.Use from, VulkanImage.Use to, boolean discard) {
+        // Barriers that are issued together have no order, so an image can't change twice.
+        for (int i = 0; i < barrierCount; i++) {
+            if (barriers.get(i).image() == image.handle) {
+                VkImageSubresourceRange range = barriers.get(i).subresourceRange();
+                if (level < range.baseMipLevel() + range.levelCount() && range.baseMipLevel() < level + levels
+                        && layer < range.baseArrayLayer() + range.layerCount()
+                        && range.baseArrayLayer() < layer + layers) {
+                    flushBarriers();
+                }
+            }
+        }
         if (barrierCount == MAX_BARRIERS) {
             flushBarriers();
         }

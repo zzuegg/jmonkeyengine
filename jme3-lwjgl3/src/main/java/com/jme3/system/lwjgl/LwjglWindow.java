@@ -95,6 +95,8 @@ import org.lwjgl.sdl.SDLStdinc;
 import org.lwjgl.system.Configuration;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.system.SharedLibrary;
+import org.lwjgl.vulkan.VK;
 import org.lwjgl.vulkan.VkInstance;
 
 import static org.lwjgl.sdl.SDLError.*;
@@ -325,6 +327,11 @@ public abstract class LwjglWindow extends LwjglContext implements Runnable {
         }
 
         SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
+        if (vulkan && JmeSystem.getPlatform().getOs() == Platform.Os.MacOS
+                && VK.getFunctionProvider() instanceof SharedLibrary) {
+            // Without a Vulkan SDK, only LWJGL knows where the bundled driver is.
+            SDL_Vulkan_LoadLibrary(((SharedLibrary) VK.getFunctionProvider()).getPath());
+        }
         if (!vulkan) {
             SDL_GL_ResetAttributes();
             configureGLAttributes(settings);
@@ -1291,6 +1298,13 @@ public abstract class LwjglWindow extends LwjglContext implements Runnable {
     }
 
     protected void restartContext() {
+        if (isVulkan() != AppSettings.LWJGL_VULKAN.equals(settings.getRenderer())) {
+            // The application and its scene processors keep the renderer object.
+            String current = isVulkan() ? AppSettings.LWJGL_VULKAN : AppSettings.LWJGL_OPENGL45;
+            LOGGER.log(Level.WARNING, "Changing the renderer from {0} to {1} needs a new start of the application.",
+                    new Object[]{current, settings.getRenderer()});
+            settings.setRenderer(current);
+        }
         try {
             destroyContext();
             createContext(settings);

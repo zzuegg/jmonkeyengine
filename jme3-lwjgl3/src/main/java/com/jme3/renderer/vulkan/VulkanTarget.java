@@ -36,6 +36,9 @@ import com.jme3.texture.Image;
 import java.util.ArrayList;
 import java.util.List;
 
+import static org.lwjgl.vulkan.VK13.VK_IMAGE_ASPECT_STENCIL_BIT;
+import static org.lwjgl.vulkan.VK13.VK_IMAGE_VIEW_TYPE_3D;
+
 /**
  * The images that a framebuffer renders to.
  */
@@ -49,6 +52,8 @@ final class VulkanTarget {
         final RenderBuffer renderBuffer;
         final int level;
         final int layer;
+        /** The slice of a 3D image, which has only one layer. */
+        final int slice;
         final boolean srgb;
 
         Attachment(VulkanImage image, Image source, RenderBuffer renderBuffer, int level, int layer,
@@ -57,12 +62,14 @@ final class VulkanTarget {
             this.source = source;
             this.renderBuffer = renderBuffer;
             this.level = level;
-            this.layer = layer;
+            boolean volume = image.viewType == VK_IMAGE_VIEW_TYPE_3D;
+            this.layer = volume ? 0 : layer;
+            this.slice = volume ? layer : 0;
             this.srgb = srgb;
         }
 
         long view() {
-            return image.attachmentView(level, layer, srgb);
+            return image.attachmentView(level, layer + slice, srgb);
         }
 
         int format() {
@@ -94,7 +101,7 @@ final class VulkanTarget {
 
     boolean hasStencil() {
         return depth != null && (depth.image.format.aspect
-                & org.lwjgl.vulkan.VK13.VK_IMAGE_ASPECT_STENCIL_BIT) != 0;
+                & VK_IMAGE_ASPECT_STENCIL_BIT) != 0;
     }
 
     boolean isColor(VulkanImage image) {

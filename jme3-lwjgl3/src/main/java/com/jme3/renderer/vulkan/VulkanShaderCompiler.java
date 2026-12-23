@@ -36,6 +36,8 @@ import com.jme3.shader.Shader.ShaderSource;
 import com.jme3.shader.Shader.ShaderType;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.lwjgl.system.MemoryUtil;
@@ -60,6 +62,11 @@ final class VulkanShaderCompiler {
     private static final Pattern FRAG_DATA = Pattern.compile("\\bgl_FragData\\b");
     private static final Pattern FRAG_COLOR = Pattern.compile("\\bgl_FragColor\\b");
     private static final Pattern MODERN_NAMES = Pattern.compile("#\\s*define\\s+texture2D\\b");
+
+    private static final Pattern COMMENT = Pattern.compile("//[^\\n]*|/\\*.*?\\*/", Pattern.DOTALL);
+    private static final Pattern INITIALIZED_UNIFORM = Pattern.compile(
+            "\\buniform\\s+(?:(?:lowp|mediump|highp)\\s+)?\\w+\\s+(\\w+)\\s*(?:\\[[^\\]]*\\]\\s*)?=([^;]*);");
+    private static final Pattern CONSTRUCTOR = Pattern.compile("\\w+\\s*\\(([^()]*)\\)");
 
     private final long compiler;
 
@@ -205,6 +212,40 @@ final class VulkanShaderCompiler {
             sb.append("#define shadow2D(s, c) vec4(texture(s, c))\n")
                     .append("#define shadow2DProj(s, c) vec4(textureProj(s, c))\n");
         }
+    }
+
+    /**
+     * Finds uniforms with an initial value, which Vulkan doesn't have.
+     *
+     * @return the components of each value, or null for values that are not simple constants
+     */
+    static Map<String, double[]> uniformDefaults(ShaderSource source) {
+        String code = COMMENT.matcher(source.getSource()).replaceAll(" ");
+        Map<String, double[]> result = new HashMap<>();
+        Matcher matcher = INITIALIZED_UNIFORM.matcher(code);
+        while (matcher.find()) {
+            result.put(matcher.group(1), constant(matcher.group(2).trim()));
+        }
+        return result;
+    }
+
+    private static double[] constant(String text) {
+        Matcher constructor = CONSTRUCTOR.matcher(text);
+        String[] parts = (constructor.matches() ? constructor.group(1) : text).split(",");
+        double[] result = new double[parts.length];
+        for (int i = 0; i < parts.length; i++) {
+            String part = parts[i].trim();
+            if (part.equals("true") || part.equals("false")) {
+                result[i] = part.equals("true") ? 1 : 0;
+            } else {
+                try {
+                    result[i] = Double.parseDouble(part.replaceFirst("[uU]$", ""));
+                } catch (NumberFormatException exception) {
+                    return null;
+                }
+            }
+        }
+        return result;
     }
 
     private static String numberLines(String code) {

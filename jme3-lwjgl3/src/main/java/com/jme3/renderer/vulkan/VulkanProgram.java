@@ -241,6 +241,8 @@ final class VulkanProgram {
     final List<Input> inputs = new ArrayList<>();
     final boolean compute;
     boolean writesStorage;
+    /** True if a buffer object is bound, which another shader may write. */
+    boolean usesBuffers;
     boolean uniformsDirty = true;
     boolean usesTextures;
 
@@ -293,6 +295,37 @@ final class VulkanProgram {
         }
     }
 
+    /**
+     * Sets the value that a uniform has until the application sets another one.
+     *
+     * @param values all components, or one for all of them, or for the diagonal of a matrix
+     */
+    void setDefault(String name, double[] values) {
+        List<Slot> targets = slots.get(name);
+        if (targets == null) {
+            return;
+        }
+        for (Slot slot : targets) {
+            int components = slot.columns * slot.vectorSize;
+            if (slot.arrayLength > 0 || values == null || values.length != 1 && values.length != components) {
+                throw new RendererException("The initial value of the uniform " + name + " is not a constant that"
+                        + " can be used with Vulkan. Set it in the material definition instead.");
+            }
+            for (int i = 0; i < components; i++) {
+                int column = i / slot.vectorSize;
+                int row = i % slot.vectorSize;
+                double value = values.length > 1 ? values[i] : slot.columns == 1 || column == row ? values[0] : 0;
+                long address = slot.block.data + slot.offset + column * (long) slot.matrixStride + row * 4L;
+                if (slot.baseType == SPVC_BASETYPE_FP32) {
+                    MemoryUtil.memPutFloat(address, (float) value);
+                } else {
+                    MemoryUtil.memPutInt(address, (int) (long) value);
+                }
+            }
+        }
+        uniformsDirty = true;
+    }
+
     // Linking
 
     private void link() {
@@ -312,9 +345,11 @@ final class VulkanProgram {
                     }
                     if (previousOutputs != null) {
                         assignLocations(previousCode, previousOutputs, stage.code,
-                                reflection.readVaryings(SPVC_RESOURCE_TYPE_STAGE_INPUT));
+                                reflection.readVaryings(SPVC_RESOURCE_TYPE_STAGE_INPUT,
+                                        stage.flag != VK_SHADER_STAGE_FRAGMENT_BIT));
                     }
-                    previousOutputs = reflection.readVaryings(SPVC_RESOURCE_TYPE_STAGE_OUTPUT);
+                    previousOutputs = reflection.readVaryings(SPVC_RESOURCE_TYPE_STAGE_OUTPUT,
+                            stage.flag == VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT);
                     previousCode = stage.code;
                     if (stage.flag == VK_SHADER_STAGE_FRAGMENT_BIT) {
                         for (Varying output : previousOutputs.values()) {
@@ -616,11 +651,16 @@ final class VulkanProgram {
             resources.add(resource);
             resourcesByName.put(resource.name, resource);
             usesTextures |= resource.kind == ResourceKind.Texture || resource.kind == ResourceKind.StorageImage;
+            usesBuffers |= resource.kind == ResourceKind.UniformBuffer || resource.kind == ResourceKind.StorageBuffer;
             writesStorage |= !resource.readOnly;
         }
 
-        /** Lists the inputs from the previous stage or the outputs to the next one. */
-        Map<String, Varying> readVaryings(int resourceType) {
+        /**
+         * Lists the inputs from the previous stage or the outputs to the next one.
+         *
+         * @param perVertex true if they are arrays with one element for each vertex
+         */
+        Map<String, Varying> readVaryings(int resourceType, boolean perVertex) {
             Map<String, Varying> result = new LinkedHashMap<>();
             try (MemoryStack stack = stackPush()) {
                 SpvcReflectedResource.Buffer variables = list(stack, resourceType);
@@ -628,8 +668,15 @@ final class VulkanProgram {
                     SpvcReflectedResource variable = variables.get(i);
                     long type = spvc_compiler_get_type_handle(compiler, variable.type_id());
                     if (!isBuiltIn(variable)) {
+                        int slots = locations(type);
+                        int dimensions = spvc_type_get_num_array_dimensions(type);
+                        if (perVertex && dimensions > 0
+                                && !spvc_compiler_has_decoration(compiler, variable.id(), SpvDecorationPatch)) {
+                            // All vertices share the same locations.
+                            slots /= Math.max(1, spvc_type_get_array_dimension(type, dimensions - 1));
+                        }
                         result.put(variable.nameString(), new Varying(
-                                decorationWord(variable.id(), SpvDecorationLocation), locations(type)));
+                                decorationWord(variable.id(), SpvDecorationLocation), slots));
                     }
                 }
             }
