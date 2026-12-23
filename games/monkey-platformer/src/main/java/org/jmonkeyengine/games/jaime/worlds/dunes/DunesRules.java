@@ -26,7 +26,8 @@ import org.jmonkeyengine.games.jaime.worlds.WorldRules;
  *
  * <p>Markers of this world:
  * <ul>
- * <li>caster: its geometries throw solid shadows. "light" is the lamp it belongs to, "sun" if missing
+ * <li>caster: its geometries throw solid shadows. "light" is the lamp it belongs to, "sun" if missing. With "period" and
+ * "circle", or "period" and a way "x", "y", "z", it flies like a {@link Kite}; such a one needs "collide" = false
  * <li>screen: where shadows become solid, "width" by "height" around the marker, facing its +Z; "rise", "sink", "light".
  * One that faces up is a lake that swallows whoever steps off the shadow
  * <li>lamp: "id", and a rail "x", "y", "z"
@@ -34,7 +35,8 @@ import org.jmonkeyengine.games.jaime.worlds.WorldRules;
  * <li>hourglass: lets "light" travel "from" one place "to" another and back, "seconds" each way
  * <li>eye: "group", "wants" shade or light. A gate or a lantern of the group opens when all eyes are content
  * <li>gate: "group", "height"
- * <li>cat, scarab: the creatures of this world
+ * <li>cat: with a "group", it has to be led to a cushion that is "x", "y", "z" away from it
+ * <li>scarab: walks "x", "z" and back
  * </ul>
  */
 public final class DunesRules extends WorldRules {
@@ -50,6 +52,8 @@ public final class DunesRules extends WorldRules {
     private final List<ShadowView> views = new ArrayList<>();
     private final List<MirrorScarab> scarabs = new ArrayList<>();
     private final Map<String, List<ShadeEye>> eyes = new HashMap<>();
+    private final List<Kite> kites = new ArrayList<>();
+    private final Set<Light> windy = new HashSet<>();        // lights whose casters move by themselves
     private final Set<String> open = new HashSet<>();
     private final Map<ShadowScreen, Integer> seen = new HashMap<>();
     private final Vector3f safe = new Vector3f();
@@ -88,7 +92,14 @@ public final class DunesRules extends WorldRules {
         findLamps(session);
         String light = m.text("light", SUN);
         switch (m.kind()) {
-            case "caster" -> casters.computeIfAbsent(light, k -> new ArrayList<>()).add(new Caster(m.node()));
+            case "caster" -> {
+                Caster caster = new Caster(m.node());
+                getCasters(light).add(caster);
+                if (Kite.isOne(m)) {
+                    kites.add(new Kite(m, caster));
+                    windy.add(getCourse(light).getLight());
+                }
+            }
             case "eye" -> {
                 ShadeEye eye = new ShadeEye(this, session, m, light);
                 eyes.computeIfAbsent(eye.getGroup(), k -> new ArrayList<>()).add(eye);
@@ -152,6 +163,9 @@ public final class DunesRules extends WorldRules {
         for (Course c : courses.values()) {
             c.step(dt);
         }
+        for (Kite k : kites) {
+            k.step(dt);
+        }
         shownNow.set(getCourse(SUN).getLight().get());
         refresh(session, dt);
         watchEyes(session);
@@ -167,7 +181,7 @@ public final class DunesRules extends WorldRules {
         }
         for (ShadowScreen screen : screens) {
             int version = screen.getLight().getVersion();
-            boolean changed = !Integer.valueOf(version).equals(seen.put(screen, version));
+            boolean changed = !Integer.valueOf(version).equals(seen.put(screen, version)) || windy.contains(screen.getLight());
             if (spotsMoved && screen.getLight() == getCourse(SUN).getLight()) {
                 screen.getSpots().clear();
                 for (MirrorScarab s : scarabs) {
@@ -250,16 +264,23 @@ public final class DunesRules extends WorldRules {
     @Override
     public void show(Session session, float alpha, float tpf) {
         views.forEach(ShadowView::update);
+        kites.forEach(k -> k.show(alpha));
         if (sunlight != null) {
             sunlight.setDirection(new Vector3f().interpolateLocal(shownBefore, shownNow, alpha).normalizeLocal());
         }
     }
 
-    /** Script words: "turn 0.6" holds the nearest dial and turns it there; "await 0.6" waits for the light to get there. */
+    /**
+     * Script words: "turn 0.6" holds the nearest dial and turns it there; "await 0.6" waits for the light to get there;
+     * "place x y z" puts him somewhere. */
     @Override
     public boolean follow(Session session, String[] words, InputFrame in) {
         float to = Float.parseFloat(words[1]);
         switch (words[0]) {
+            case "place" -> {
+                session.getPlayer().place(new Vector3f(to, Float.parseFloat(words[2]), Float.parseFloat(words[3])), 0);
+                return true;
+            }
             case "turn" -> {
                 if (held == null) {
                     in.interact = true;

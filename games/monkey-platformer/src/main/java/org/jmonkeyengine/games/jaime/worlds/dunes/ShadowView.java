@@ -16,8 +16,8 @@ import java.nio.FloatBuffer;
 /** Shows the solid shadows of one screen, with a glowing rim. */
 final class ShadowView {
 
-    private static final ColorRGBA NIGHT = new ColorRGBA(.035f, .02f, .11f, .93f);
-    private static final ColorRGBA SIDE = new ColorRGBA(.07f, .04f, .22f, .97f);
+    private static final ColorRGBA NIGHT = new ColorRGBA(.02f, .012f, .075f, 1);
+    private static final ColorRGBA SIDE = new ColorRGBA(.05f, .03f, .17f, 1);
     private static final ColorRGBA RIM = new ColorRGBA(.55f, .38f, 1.2f, 1);
     private static final float LIFT = .02f;
     private static final float RIM_WIDTH = .16f;

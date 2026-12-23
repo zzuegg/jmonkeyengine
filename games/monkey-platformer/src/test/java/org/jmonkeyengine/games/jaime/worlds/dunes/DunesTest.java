@@ -78,7 +78,37 @@ class DunesTest {
     void wholeLevel() {
         open();
         play(RUN, 150);
+        assertTrue(session.getEntities().stream().noneMatch(e -> e instanceof MirrorScarab), "the scarab is still there");
         assertTrue(session.getLanterns().contains("wall"), session.getPlayer().getPosition().toString());
+    }
+
+    /** A lamp that sinks throws longer shadows, and the cat comes for him and finds its cushion. */
+    @Test
+    void lampAndCat() {
+        open();
+        session.getPlayer().place(new Vector3f(56, .1f, -5.5f), 0);
+        play("wait .4; turn .95; wait 1; go 57 -2.6; go 59.6 -.5; wait 3; go 59.6 4; go 60 12.4; jump 60 19; wait 1", 60);
+        assertTrue(((DunesRules) session.getRules()).isOpen("cat"), "the cat is still awake");
+        assertTrue(session.getPlayer().getPosition().z > 16);
+    }
+
+    @Test
+    void kiteFerry() {
+        open();
+        session.getPlayer().place(new Vector3f(107, .1f, 0), 0);
+        DunesRules rules = (DunesRules) session.getRules();
+        rules.getCourse("sun").move(0);
+        Script script = new Script("wait .9; go 111.4 0; wait 10");
+        float far = 0;
+        for (int i = 0; i < 1200; i++) {
+            session.update(Session.STEP * 1.0001f, in -> script.play(session, 0, in), 0);
+            session.getScene().updateLogicalState(Session.STEP);
+            session.getScene().updateGeometricState();
+            if (session.getPlayer().isGrounded()) {
+                far = Math.max(far, session.getPlayer().getPosition().x);
+            }
+        }
+        assertTrue(far > 128, "only got to " + far);
     }
 
     private static ShadowScreen floor(Light light, List<Caster> casters) {

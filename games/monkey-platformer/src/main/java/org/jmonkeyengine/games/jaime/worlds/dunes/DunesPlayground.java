@@ -17,6 +17,7 @@ final class DunesPlayground {
     private static final ColorRGBA SAND = new ColorRGBA(.52f, .36f, .19f, 1);
     private static final ColorRGBA STONE = new ColorRGBA(.40f, .30f, .22f, 1);
     private static final ColorRGBA PALE = new ColorRGBA(.80f, .72f, .58f, 1);
+    private static final ColorRGBA GATE = new ColorRGBA(.10f, .28f, .32f, 1);
     private static final ColorRGBA LIGHT = new ColorRGBA(.95f, .72f, .30f, 1);
 
     private final AssetManager assets;
@@ -42,7 +43,7 @@ final class DunesPlayground {
         marker("dial", 0, 0, 2);
         marker("cat", 1.7f, 0, 13);
         mangoes(4.6f, 6.9f, -1.6f, 19.3f, 6);
-        marker("checkpoint", 3, 0, 23);
+        marker("checkpoint", 9, 0, 22);
 
         // 2. The gate: the eye sleeps only in the shade. A scarab guards the bank.
         bank(20.5f, 32, 34);
@@ -88,24 +89,50 @@ final class DunesPlayground {
         Node lantern = marker("lantern", 0, 9.2f, 74.6f);
         lantern.setUserData("id", "wall");
         lantern.setUserData("name", "Carried by the Sunset");
+        // 5. The lamp: lower it, and a small figure throws a shadow across the hall. The cat sleeps on its cushion.
+        solid(box(60, -2, -4, 8, 2, 4, SAND));
+        solid(box(60, -2, 19, 8, 2, 3, SAND));
+        lake("lamp lake", 60, 8, 16, 16).setUserData("light", "lamp");
+        Node lamp = marker("lamp", 60, 5, -4.5f);
+        lamp.setUserData("id", "lamp");
+        lamp.setUserData("y", -2.2f);
+        Node figure = caster("Figure", box(60, 1.2f, -1.4f, .45f, 1.2f, .25f, STONE));
+        figure.setUserData("light", "lamp");
+        marker("dial", 56, 0, -4).setUserData("light", "lamp");
+        Node cat = marker("cat", 60, 0, 8);
+        cat.setUserData("group", "cat");
+        cat.setUserData("z", -5.5f);
+
+        // 6. The kite: its shadow is a ferry.
+        solid(box(102, -2, 0, 8, 2, 8, SAND));
+        solid(box(138, -2, 0, 8, 2, 8, SAND));
+        lake("kite lake", 120, 0, 20, 16);
+        Node kite = caster("Kite", box(0, 0, 0, 1.6f, .05f, 1.6f, STONE));
+        kite.setLocalTranslation(104, 8, 0);
+        kite.setUserData("collide", false);
+        kite.setUserData("x", 26f);
+        kite.setUserData("period", 16f);
         return root;
     }
 
-    private static final ColorRGBA GATE = new ColorRGBA(.10f, .28f, .32f, 1);
+    private Node lake(String name, float x, float z, float width, float depth) {
+        Geometry surface = box(x, -.05f, z, width / 2, .02f, depth / 2, LIGHT);
+        surface.setUserData("collide", false);
+        surface.setName(name);
+        root.attachChild(surface);
+        Node screen = marker("screen", x, 0, z);
+        screen.setLocalRotation(new Quaternion().fromAngleAxis(-FastMath.HALF_PI, Vector3f.UNIT_X));
+        screen.setUserData("width", width);
+        screen.setUserData("height", depth);
+        return screen;
+    }
 
     private void bank(float from, float to, float width) {
         solid(box(0, -2, (from + to) / 2, width / 2, 2, (to - from) / 2, SAND));
     }
 
     private void lake(String name, float from, float to, float width) {
-        Geometry surface = box(0, -.05f, (from + to) / 2, width / 2, .02f, (to - from) / 2, LIGHT);
-        surface.setUserData("collide", false);
-        surface.setName(name);
-        root.attachChild(surface);
-        Node screen = marker("screen", 0, 0, (from + to) / 2);
-        screen.setLocalRotation(new Quaternion().fromAngleAxis(-FastMath.HALF_PI, Vector3f.UNIT_X));
-        screen.setUserData("width", width);
-        screen.setUserData("height", to - from);
+        lake(name, 0, (from + to) / 2, width, to - from);
     }
 
     private void mangoes(float x0, float z0, float x1, float z1, int count) {
@@ -115,11 +142,12 @@ final class DunesPlayground {
         }
     }
 
-    private void caster(String name, Geometry shape) {
+    private Node caster(String name, Geometry shape) {
         Node node = new Node(name);
         node.setUserData("kind", "caster");
         node.attachChild(shape);
         root.attachChild(node);
+        return node;
     }
 
     private void solid(Geometry g) {

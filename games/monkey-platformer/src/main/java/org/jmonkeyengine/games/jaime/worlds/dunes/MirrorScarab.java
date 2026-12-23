@@ -106,11 +106,15 @@ final class MirrorScarab extends Entity {
 
     private void touch(Session session, PlayerBody player, Vector3f p, float distance, boolean awake) {
         float up = p.y - position.y;
+        if (!awake && player.isAttacking() && distance < 1.7f && Math.abs(up) < 1) {
+            tip(session);
+            return;
+        }
         if (distance > 1.15f || up < -1 || up > 1.1f || !session.isPlaying()) {
             return;
         }
         boolean stomped = player.getVelocity().y < -1 && up > .4f;
-        if (!awake && (player.isAttacking() || stomped)) {
+        if (!awake && stomped) {
             tip(session);
         } else if (stomped) {
             session.getSounds().pitch(Sounds.Id.BONK, position, 1.6f);
