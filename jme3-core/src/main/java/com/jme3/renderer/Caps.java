@@ -806,75 +806,14 @@ public enum Caps {
                 continue;
             }
             if (source.getLanguage().startsWith("GLSL")) {
-                int ver = Integer.parseInt(source.getLanguage().substring(4));
-                switch (ver) {
-                    case 100:
-                        if (!caps.contains(Caps.GLSL100)) {
-                            return false;
-                        }
-                        // fall through
-                    case 110:
-                        if (!caps.contains(Caps.GLSL110)) {
-                            return false;
-                        }
-                        // fall through
-                    case 120:
-                        if (!caps.contains(Caps.GLSL120)) {
-                            return false;
-                        }
-                        // fall through
-                    case 130:
-                        if (!caps.contains(Caps.GLSL130)) {
-                            return false;
-                        }
-                        // fall through
-                    case 140:
-                        if (!caps.contains(Caps.GLSL140)) {
-                            return false;
-                        }
-                        // fall through
-                    case 150:
-                        if (!caps.contains(Caps.GLSL150)) {
-                            return false;
-                        }
-                        // fall through
-                    case 330:
-                        if (!caps.contains(Caps.GLSL330)) {
-                            return false;
-                        }
-                        // fall through
-                    case 400:
-                        if (!caps.contains(Caps.GLSL400)) {
-                            return false;
-                        }
-                        // fall through
-                    case 410:
-                        if (!caps.contains(Caps.GLSL410)) {
-                            return false;
-                        }
-                        // fall through
-                    case 420:
-                        if (!caps.contains(Caps.GLSL420)) {
-                            return false;
-                        }
-                        // fall through
-                    case 430:
-                        if (!caps.contains(Caps.GLSL430)) {
-                            return false;
-                        }
-                        // fall through
-                    case 440:
-                        if (!caps.contains(Caps.GLSL440)) {
-                            return false;
-                        }
-                        // fall through
-                    case 450:
-                        if (!caps.contains(Caps.GLSL450)) {
-                            return false;
-                        }
-                        // fall through
-                    default:
-                        return false;
+                Caps version;
+                try {
+                    version = Caps.valueOf(source.getLanguage());
+                } catch (IllegalArgumentException e) {
+                    return false; // a version the engine doesn't know
+                }
+                if (!caps.contains(version)) {
+                    return false;
                 }
             }
         }
