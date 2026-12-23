@@ -40,7 +40,14 @@ float4 fetch(int cascade, int2 texel) {
     int size = int(m_SunShadowData[3].w);
     int2 tiles = int2(count > 1 ? 2 : 1, count > 2 ? 2 : 1);
     int2 first = clamp(texel, int2(0, 0), int2(size - 2, size - 2)) + int2(cascade % 2, cascade / 2) * size;
+#ifdef JME_GLSL300
+    return float4(m_SunShadowMap.Load(int3(first + int2(0, 1), 0)).r,
+            m_SunShadowMap.Load(int3(first + int2(1, 1), 0)).r,
+            m_SunShadowMap.Load(int3(first + int2(1, 0), 0)).r,
+            m_SunShadowMap.Load(int3(first, 0)).r);
+#else
     return m_SunShadowMap.Gather((float2(first) + 1.0) / float2(tiles * size));
+#endif
 }
 
 float2 getTexel(int cascade, float3 position) {

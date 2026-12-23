@@ -35,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.light.AmbientLight;
+import com.jme3.light.AreaLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
 import com.jme3.light.PointLight;
@@ -45,10 +46,16 @@ import com.jme3.math.Matrix4f;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
+import com.jme3.renderer.framegraph.FrameTexture;
+import com.jme3.renderer.framegraph.LampShadowMaps;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 
 /**
  * Tests which lights end up in which part of the view.
@@ -91,6 +98,11 @@ class LightClustersTest {
             float angle = between(0.01f, 0.1f);
             return new SpotLight(position, direction(), 200f, ColorRGBA.White, angle, angle);
         }
+        if (i % 10 == 3) {
+            AreaLight area = new AreaLight(AreaLight.Shape.Rectangle, between(0.1f, 3f), 1f, position, ColorRGBA.White);
+            area.setRange(between(0.2f, 12f));
+            return area;
+        }
         float outer = between(0.1f, FastMath.HALF_PI);
         return new SpotLight(position, direction(), between(0.2f, 20f), ColorRGBA.White, outer * 0.5f, outer);
     }
@@ -99,6 +111,9 @@ class LightClustersTest {
     private static boolean reaches(Light light, Vector3f point) {
         if (light instanceof PointLight) {
             return ((PointLight) light).getPosition().distance(point) < ((PointLight) light).getRadius();
+        }
+        if (light instanceof AreaLight) {
+            return ((AreaLight) light).getPosition().distance(point) < ((AreaLight) light).getRange();
         }
         SpotLight spot = (SpotLight) light;
         Vector3f toPoint = point.subtract(spot.getPosition());
@@ -145,7 +160,7 @@ class LightClustersTest {
                     }
                     reached++;
                     Vector3f position = light instanceof PointLight ? ((PointLight) light).getPosition()
-                            : ((SpotLight) light).getPosition();
+                            : light instanceof AreaLight ? ((AreaLight) light).getPosition() : ((SpotLight) light).getPosition();
                     boolean isListed = false;
                     for (int index = 0; index < clusters.getGlobalCount(); index++) {
                         isListed |= positions[index * 12 + 4] == position.x && positions[index * 12 + 5] == position.y;
@@ -237,6 +252,53 @@ class LightClustersTest {
             assertEquals(count, found.length);
             for (int i = 0; i < count; i++) {
                 assertEquals(i, found[i]);
+            }
+        }
+    }
+
+    /** Shadows and area lights have records behind the lights, which the lights point to. */
+    @Test
+    void lightsPointToTheirOtherRecords() {
+        LightClusters clusters = new LightClusters();
+        Camera camera = new Camera(640, 360);
+        camera.setFrustumPerspective(60f, 16f / 9f, 0.1f, 100f);
+        for (int count : new int[]{3, 2000}) {
+            List<Light> lights = new ArrayList<>();
+            Map<Light, float[]> shadows = new IdentityHashMap<>();
+            for (int i = 0; i < count; i++) {
+                Vector3f position = camera.getDirection().mult(5f);
+                if (i % 3 == 0) {
+                    AreaLight area = new AreaLight(AreaLight.Shape.Disk, 1f, 2f * (i + 1), position, ColorRGBA.White);
+                    area.setRange(3f);
+                    lights.add(area);
+                } else {
+                    Light light = new PointLight(position, ColorRGBA.White, 3f);
+                    lights.add(light);
+                    if (i % 3 == 1) {
+                        float[] record = new float[LampShadowMaps.RECORD_LENGTH];
+                        record[0] = i;
+                        shadows.put(light, record);
+                    }
+                }
+            }
+            clusters.update(camera, lights, null, new LampShadowMaps(Mockito.mock(FrameTexture.class), shadows, Set.of()));
+            assertEquals(count, clusters.getLightCount());
+            float[] data = clusters.lightTexture.data;
+            for (int i = 0; i < count; i++) {
+                int type = (int) data[i * 12 + 3];
+                int record = type / 100 - 1;
+                assertEquals(i % 3 == 0 ? 5 : 1, type % 100);
+                if (i % 3 == 2) {
+                    assertEquals(-1, record);
+                    continue;
+                }
+                assertTrue(record >= count, "record " + record);
+                if (i % 3 == 1) {
+                    assertEquals(i, data[record * 12]);
+                } else {
+                    float length = new Vector3f(data[record * 12], data[record * 12 + 1], data[record * 12 + 2]).length();
+                    assertEquals(i + 1f, length, 1e-3f * length);
+                }
             }
         }
     }

@@ -5,6 +5,7 @@ precision highp sampler2D;
 #endif
 #import "Common/ShaderLib/GLSLCompat.glsllib"
 #import "Common/ShaderLib/MultiSample.glsllib"
+#import "Common/ShaderLib/Depth.glsllib"
 
 // Takes the light of AirShadow.frag away from the scene.
 
@@ -12,12 +13,10 @@ uniform COLORTEXTURE m_Texture;
 uniform DEPTHTEXTURE m_DepthTexture;
 // rgb: light that air in the shadow does not scatter, a: 1 / view depth of the surface
 uniform sampler2D m_AirShadow;
-// View depth = (x + y * depth) / (z + w * depth)
-uniform vec4 m_DepthToView;
 varying vec2 texCoord;
 
 vec3 takeAway(vec3 color, float depth) {
-    float viewDepth = (m_DepthToView.x + m_DepthToView.y * depth) / (m_DepthToView.z + m_DepthToView.w * depth);
+    float viewDepth = Depth_toDistance(depth);
     // Average an area of 4x4 pixels, which completes the dither pattern. It moves smoothly,
     // so it covers the outer ones of 5x5 pixels in part. Use those at a similar distance.
     ivec2 size = textureSize(m_AirShadow, 0);

@@ -5,6 +5,7 @@
 #import "Common/ShaderLib/GBuffer.glsllib"
 #define CLUSTERED_LIGHTS
 #import "Common/ShaderLib/ClusteredLights.glsllib"
+#import "Common/ShaderLib/AreaLights.glsllib"
 #import "Common/ShaderLib/DepthSurface.glsllib"
 #ifdef LAMP_SHADOWS
     #import "Common/ShaderLib/LampShadows.glsllib"
@@ -45,6 +46,10 @@ uniform sampler2D m_GBufferEmissive;
     vec4 shadowMask;
 #endif
 
+#ifdef GLOBAL_ILLUMINATION
+    #import "Common/ShaderLib/GlobalIllumination.glsllib"
+#endif
+
 uniform mat3 m_ViewToWorld;
 uniform vec3 g_CameraPosition;
 
@@ -79,17 +84,30 @@ void readLight(int index, vec3 normal, out vec4 light0, out vec4 light1, out vec
 }
 
 /** The light model of the Lighting material, see SPLighting.frag. */
-vec3 computePhong(GBufferSurface surface, vec3 position, vec3 viewDirection, ClusterRange lights) {
+vec3 computePhong(GBufferSurface surface, vec3 position, vec3 fromCamera, vec3 viewDirection, ClusterRange lights) {
     vec3 color = vec3(0.0);
+    float occlusion = surface.occlusion;
+    #ifdef AMBIENT_OCCLUSION
+        occlusion *= texture2D(m_AmbientOcclusion, texCoord).r;
+    #endif
     #ifdef USE_AMBIENT_LIGHT
-        float ambient = surface.occlusion;
-        #ifdef AMBIENT_OCCLUSION
-            ambient *= texture2D(m_AmbientOcclusion, texCoord).r;
-        #endif
-        color = surface.baseColor * g_AmbientLightColor.rgb * ambient;
+        color = surface.baseColor * g_AmbientLightColor.rgb * occlusion;
+    #endif
+    #ifdef GLOBAL_ILLUMINATION
+        vec4 bounced = GlobalIllumination_sampleRelative(fromCamera, surface.normal, viewDirection);
+        // The ambient light stands for the light that the grid knows better.
+        color = mix(color, bounced.rgb * surface.baseColor * occlusion, bounced.a);
     #endif
     float shininess = GBuffer_getShininess(surface);
     for (int i = 0; i < lights.count; i++) {
+        #ifdef AREA_LIGHTS
+            AreaLight area;
+            if (AreaLights_read(ClusteredLights_getIndex(lights, i), area)) {
+                color += AreaLights_shade(area, position, surface.normal, viewDirection, surface.baseColor,
+                        surface.emission, 0.0, surface.roughness);
+                continue;
+            }
+        #endif
         vec4 light0;
         vec4 light1;
         vec4 light2;
@@ -111,7 +129,7 @@ vec3 computePhong(GBufferSurface surface, vec3 position, vec3 viewDirection, Clu
 void main() {
     float depth = texture2D(m_Depth, texCoord).r;
     vec4 material = texture2D(m_GBufferMaterial, texCoord);
-    if (depth == 1.0 || material.w == 0.0) {
+    if (DepthSurface_isBackground(depth) || material.w == 0.0) {
         // Nothing was drawn here.
         discard;
     }
@@ -119,11 +137,10 @@ void main() {
             texture2D(m_Normals, texCoord).rg, material, texture2D(m_GBufferEmissive, texCoord).rgb);
 
     // Relative to the camera, to stay precise far from the origin of the world.
-    vec4 view = m_ClipToView * vec4(vec3(texCoord, depth) * 2.0 - 1.0, 1.0);
-    view.xyz /= view.w;
-    vec3 fromCamera = m_ViewToWorld * view.xyz;
+    vec3 view = DepthSurface_getViewPosition(texCoord, depth);
+    vec3 fromCamera = m_ViewToWorld * view;
     // All lines of sight are parallel with a parallel projection.
-    vec3 toCamera = m_ClipToView[2][3] == 0.0 ? m_ViewToWorld * vec3(0.0, 0.0, 1.0) : -fromCamera;
+    vec3 toCamera = g_ProjectionMatrix[2][3] == 0.0 ? m_ViewToWorld * vec3(0.0, 0.0, 1.0) : -fromCamera;
 
     #ifdef SHADOW_MASK
         shadowMask = texture2D(m_ShadowMask, texCoord);
@@ -131,13 +148,13 @@ void main() {
     #ifdef LAMP_SHADOWS
         ivec2 pixel = ivec2(gl_FragCoord.xy);
         vec3 right = DepthSurface_getViewPosition(texCoord + vec2(1.0, 0.0) / vec2(textureSize(m_Depth, 0)), depth);
-        meshNormal = DepthSurface_getNormal(pixel, depth, view.xyz, length(right - view.xyz), m_ViewToWorld,
+        meshNormal = DepthSurface_getNormal(pixel, depth, view, length(right - view), m_ViewToWorld,
                 data.normal, positionError);
     #endif
-    ClusterRange lights = ClusteredLights_find(view.xyz);
+    ClusterRange lights = ClusteredLights_find(view);
     wPosition = g_CameraPosition + fromCamera;
     if (data.shadingModel == GBUFFER_MODEL_PHONG) {
-        vec4 phong = vec4(computePhong(data, wPosition, normalize(toCamera), lights), 1.0);
+        vec4 phong = vec4(computePhong(data, wPosition, fromCamera, normalize(toCamera), lights), 1.0);
         #ifdef AMBIENT_SPECULAR
             // It doesn't reflect the surroundings.
             outColor = phong;
@@ -169,11 +186,39 @@ void main() {
         vec4 light0;
         vec4 light1;
         vec4 light2;
+        #ifdef AREA_LIGHTS
+            AreaLight area;
+            if (AreaLights_read(ClusteredLights_getIndex(lights, i), area)) {
+                surface.directLightContribution += AreaLights_shade(area, wPosition, surface.normal, surface.viewDir,
+                        surface.diffuseColor, surface.fZero, surface.roughness);
+                continue;
+            }
+        #endif
         readLight(ClusteredLights_getIndex(lights, i), surface.normal, light0, light1, light2);
         PBRLightingUtils_computeDirectLightContribution(light0, light1, light2, surface);
     }
 
+    #ifdef GLOBAL_ILLUMINATION
+        vec4 bounced = GlobalIllumination_sampleRelative(fromCamera, surface.normal, surface.viewDir);
+        vec3 bouncedLight = bounced.rgb * bounced.a * surface.diffuseColor * surface.ao;
+        // Light probes only light what the grid does not know, and keep their reflections.
+        surface.diffuseColor *= 1.0 - bounced.a;
+    #endif
     PBRLightingUtils_computeProbesContribution(surface);
+    #ifdef GLOBAL_ILLUMINATION
+        float probeShare = 1.0;
+        #if NB_PROBES >= 1
+            // Where less light arrives than at the light probe, there is less to reflect too.
+            vec3 probeLight = sphericalHarmonics(surface.normal, g_ShCoeffs);
+            #ifdef USE_AMBIENT_LIGHT
+                probeLight *= g_AmbientLightColor.rgb;
+            #endif
+            const vec3 LUMINANCE = vec3(0.2126, 0.7152, 0.0722);
+            float share = dot(bounced.rgb, LUMINANCE) / max(dot(probeLight, LUMINANCE), 1e-4);
+            probeShare = mix(1.0, clamp(share, 0.0, 1.0), bounced.a);
+        #endif
+        surface.envLightContribution = surface.envLightContribution * probeShare + bouncedLight;
+    #endif
     vec4 color = vec4(surface.directLightContribution + surface.envLightContribution + data.emission, 1.0);
     #ifdef AMBIENT_SPECULAR
         outColor = color;
@@ -181,6 +226,9 @@ void main() {
         surface.diffuseColor = vec3(0.0);
         surface.envLightContribution = vec3(0.0);
         PBRLightingUtils_computeProbesContribution(surface);
+        #ifdef GLOBAL_ILLUMINATION
+            surface.envLightContribution *= probeShare;
+        #endif
         outAmbientSpecular = vec4(surface.envLightContribution, -view.z);
     #else
         gl_FragColor = color;

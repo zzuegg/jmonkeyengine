@@ -36,6 +36,7 @@ public final class Hud implements Session.Messages {
     private final Label talkText = new Label("");
     private final Label talkKey = new Label("");
     private final BooleanSupplier gamepad;
+    private boolean reducedMotion;
     private float messageTime = 99;
     private float messageLength;
     private float shownGlow = 1;
@@ -107,6 +108,11 @@ public final class Hud implements Session.Messages {
         }), 7);
     }
 
+    /** @param reduced true if everything should appear at once, without moving */
+    public void setReducedMotion(boolean reduced) {
+        reducedMotion = reduced;
+    }
+
     public void message(String big, String small, float seconds) {
         title.setText(big);
         title.setShown(!big.isEmpty());
@@ -128,7 +134,7 @@ public final class Hud implements Session.Messages {
         messageTime += tpf;
         speak(session);
         float fade = Math.min(FastMath.clamp(messageTime / .25f, 0, 1), FastMath.clamp((messageLength - messageTime) / .4f, 0, 1));
-        show(message, fade);
+        show(message, reducedMotion ? (float) Math.ceil(fade) : fade);
 
         if (session.getMangoes() != shownMangoes) {
             mangoPop = shownMangoes < 0 ? 0 : 1;
@@ -145,6 +151,9 @@ public final class Hud implements Session.Messages {
             healthPop = shownHealth < 0 ? 0 : 1;
             shownHealth = parts;
             health.set(Styles.BACKGROUND_IMAGE, "Interface/health" + parts + ".png");
+        }
+        if (reducedMotion) {
+            mangoPop = healthPop = Math.min(.001f, mangoPop + healthPop);     // the icons go back to their size
         }
         mangoPop = settle(mangoIcon, mangoPop, .3f, 9 * tpf);
         healthPop = settle(health, healthPop, .25f, 6 * tpf);
@@ -167,7 +176,7 @@ public final class Hud implements Session.Messages {
             maskName.setText(shownMask == null ? "" : nameOf(shownMask));
         }
         maskTime -= tpf;
-        show(mask, FastMath.clamp(maskTime * 3, 0, 1));
+        show(mask, reducedMotion ? maskTime > 0 ? 1 : 0 : FastMath.clamp(maskTime * 3, 0, 1));
     }
 
     private void speak(Session session) {

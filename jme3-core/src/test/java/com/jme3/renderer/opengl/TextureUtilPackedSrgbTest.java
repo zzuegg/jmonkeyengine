@@ -1070,6 +1070,7 @@ public class TextureUtilPackedSrgbTest {
                     return null;
                 case "glIsEnabled":
                 case "supportsGpuTimerQuery":
+                case "hasClipControl":
                     return false;
                 default:
                     if (method.getReturnType() == void.class) {

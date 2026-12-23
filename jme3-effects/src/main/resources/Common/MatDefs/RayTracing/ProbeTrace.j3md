@@ -1,0 +1,27 @@
+MaterialDef Ray Traced Probes {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        AccelerationStructure Scene
+        ShaderStorageBufferObject HitObjects
+        ShaderStorageBufferObject HitGeometry
+        ShaderStorageBufferObject HitMaterials
+        ShaderStorageBufferObject HitNormals
+        TextureTable Textures
+        // The position of each probe, and its column + 1024 * row. Less than 0 for no probe.
+        Vector4Array Probes
+        // Columns and rows
+        Vector3 TargetSize
+        Float MaxDistance
+    }
+
+    Technique {
+        VertexShader   Slang : Common/MatDefs/RayTracing/ProbeTrace.slang
+        FragmentShader Slang : Common/MatDefs/RayTracing/ProbeTrace.slang
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            HAS_HIT_SURFACES : HitObjects
+        }
+    }
+}

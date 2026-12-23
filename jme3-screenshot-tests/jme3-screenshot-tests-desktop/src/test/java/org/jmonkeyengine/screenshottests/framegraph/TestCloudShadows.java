@@ -53,6 +53,9 @@ import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.framegraph.TextureDesc;
 import com.jme3.texture.Image;
+import com.jme3.light.DirectionalLight;
+import com.jme3.post.technique.VolumetricLight;
+import com.jme3.renderer.framegraph.technique.CascadedSunShadows;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -158,5 +161,57 @@ public class TestCloudShadows {
         assertEquals(0.0, difference, 0.05, message);
         assertEquals(0.0, brighter, 0.03, message);
         assertTrue(wrong <= 3, message);
+    }
+
+    /** Fog around the camera is as dark as the shadow of the cloud that it is in. */
+    @Test
+    public void cloudsDarkenTheFog() throws Exception {
+        Vector3f toSun = new Vector3f(0.3f, 0.8f, 0.4f).normalizeLocal();
+        Consumer<SimpleApplication> setup = app -> {
+            Atmosphere atmosphere = new Atmosphere(app.getAssetManager());
+            atmosphere.setSunDirection(toSun);
+            CloudsTechnique clouds = new CloudsTechnique(atmosphere);
+            clouds.getParameters().setCoverage(0.6f);
+            DirectionalLight sun = new DirectionalLight(toSun.negate(), ColorRGBA.White);
+            app.getRootNode().addLight(sun);
+            VolumetricLight fog = new VolumetricLight();
+            fog.setDensity(0.1f);
+            fog.setDistance(30f);
+            FrameGraph graph = new FrameGraph(app.getAssetManager());
+            graph.setTechnique(RenderSlots.SHADOWS, new CloudShadowTechnique(clouds));
+            graph.addTechnique(RenderSlots.SHADOWS, new CascadedSunShadows(sun));
+            graph.setTechnique(RenderSlots.VOLUMETRICS, fog);
+            graph.setTechnique(RenderSlots.FINISHING, new Probe());
+            app.getViewPort().setPipeline(graph);
+            app.getViewPort().setBackgroundColor(ColorRGBA.Black);
+        };
+        Random random = new Random(7);
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (int i = 0; i < 40; i++) {
+            steps.add(app -> {
+                app.getCamera().setLocation(new Vector3f(20000f * random.nextFloat(), 100f, 20000f * random.nextFloat()));
+                app.getCamera().lookAtDirection(Vector3f.UNIT_X, Vector3f.UNIT_Y);
+            });
+        }
+        List<HdrRenderer.Frame> frames = HdrRenderer.render(SIZE, SIZE, setup, steps);
+        // The brightness of fog without clouds
+        double full = 0;
+        for (HdrRenderer.Frame frame : frames) {
+            if (frame.get(0, 0, 1) > 0.5f) {
+                full = Math.max(full, frame.get(SIZE / 2, SIZE / 2, 0) / frame.get(0, 0, 1));
+            }
+        }
+        assertTrue(full > 0.01, "no fog: " + full);
+        double darkest = 1;
+        double difference = 0;
+        for (HdrRenderer.Frame frame : frames) {
+            double fog = frame.get(SIZE / 2, SIZE / 2, 0) / full;
+            darkest = Math.min(darkest, fog);
+            difference = Math.max(difference, Math.abs(fog - frame.get(0, 0, 1)));
+        }
+        String message = "darkest fog " + darkest + ", largest difference " + difference;
+        System.out.println(message);
+        assertTrue(darkest < 0.3, message);
+        assertTrue(difference < 0.1, message);
     }
 }

@@ -1,0 +1,25 @@
+MaterialDef Ordinary Depth {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Depth
+    }
+
+    Technique {
+        VertexShader   GLSL310 GLSL300 GLSL150 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL310 GLSL300 GLSL150 : Common/MatDefs/FrameGraph/OrdinaryDepth.frag
+
+        WorldParameters {
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+        }
+
+        RenderState {
+            DepthFunc Always
+            DepthTest On
+            DepthWrite On
+        }
+    }
+}

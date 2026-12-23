@@ -198,7 +198,6 @@ public class AirShadowTechnique extends RenderTechnique {
         // Without a target, so that it can render its own maps
         builder.addPass("Update air shadow").keep().execute(context -> {
             view.airShadow.update(context.getRenderManager(), context.getViewPort(), clouds, distance, seaLevel);
-            ViewRays.applyDepthTo(view.material, context.getViewPort().getCamera());
         });
         FrameTexture shadow = builder.createTexture("AirShadow",
                 TextureDesc.screen(Image.Format.RGBA16F, AirShadow.SCALE).withLinearFilter(false));

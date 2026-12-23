@@ -27,6 +27,7 @@ bool Vegetation_isBackSide(vec3 normal, vec3 toCamera) {
 
 #if defined(IMPOSTOR)
     #import "Common/MatDefs/Vegetation/ImpostorFrames.glsllib"
+    #import "Common/ShaderLib/Depth.glsllib"
     uniform sampler2D m_ImpostorColorMap;
     uniform sampler2D m_ImpostorSurfaceMap;
     uniform mat4 g_ViewProjectionMatrix;
@@ -120,9 +121,25 @@ bool Vegetation_isBackSide(vec3 normal, vec3 toCamera) {
         return wPosition - normalize(impostorRay) * (impostor.depth * impostorRadius);
     }
 
+    /**
+     * Returns whether this pass draws with reversed depth. Shadow maps are ordinary even if
+     * the depth of the scene is reversed, so compare with what the hardware calculated.
+     */
+    bool Impostor_isDepthReversed() {
+        if (!Depth_isReversed()) {
+            return false;
+        }
+        vec4 projected = g_ViewProjectionMatrix * vec4(wPosition, 1.0);
+        float depth = projected.z / projected.w;
+        return abs(gl_FragCoord.z - depth) < abs(gl_FragCoord.z - (0.5 * depth + 0.5));
+    }
+
     float Impostor_getDepth(vec3 position) {
         vec4 projected = g_ViewProjectionMatrix * vec4(position, 1.0);
         float depth = projected.z / projected.w;
+        if (Impostor_isDepthReversed()) {
+            return clamp(depth, 0.0, 1.0);
+        }
         // This assumes the usual depth range, because Vulkan has no gl_DepthRange.
         return clamp(0.5 * depth + 0.5, 0.0, 1.0);
     }

@@ -50,6 +50,7 @@ import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
+import com.jme3.renderer.Caps;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
@@ -74,6 +75,7 @@ import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.IntFunction;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -250,6 +252,37 @@ class TestMotionVectors {
                 return new Vector3f(time * 0.1f, time * -0.05f, 0f);
             };
         });
+    }
+
+    /**
+     * An integer depth format rounds the tiny values that reversed depth has far away.
+     */
+    private void checkFarAway(String name, Format format, String material) throws Exception {
+        check(name, 0f, app -> {
+            Assumptions.assumeTrue(app.getRenderer().getCaps().contains(Caps.ReversedDepth), "needs reversed depth");
+            graph.setReversedDepth(true);
+            graph.setDepthFormat(format);
+            app.getCamera().setFrustumPerspective(45f, (float) WIDTH / HEIGHT, 1f, 60000f);
+            Geometry geometry = quad(app);
+            if (material != null) {
+                geometry.setMaterial(new Material(app.getAssetManager(), material));
+                geometry.getMaterial().setVector3("Speed", Vector3f.ZERO);
+            }
+            geometry.setLocalScale(5000f);
+            app.getRootNode().attachChild(geometry);
+            return time -> {
+                geometry.setLocalTranslation(time * 500f - 2500f, time * -250f - 2500f, -20000f);
+                return new Vector3f(time * 500f, time * -250f, -20000f);
+            };
+        });
+    }
+
+    @Test
+    void movingObjectFarAwayWithReversedDepth() throws Exception {
+        checkFarAway("far object", Format.Depth, null);
+        checkFarAway("far object, 24 bits", Format.Depth24Stencil8, null);
+        checkFarAway("far object, own technique", Format.Depth, "MotionTest/Slide.j3md");
+        checkFarAway("far object, own technique, 24 bits", Format.Depth24Stencil8, "MotionTest/Slide.j3md");
     }
 
     @Test

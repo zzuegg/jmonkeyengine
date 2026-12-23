@@ -68,7 +68,7 @@ final class LightData {
     private float[] viewSpaceValues = new float[0];
 
     /**
-     * Collects the lights of one pass. Ambient lights and light probes are left out.
+     * Collects the lights of one pass. Ambient lights, light probes and area lights are left out.
      *
      * @param lightList the lights (not null)
      * @param startIndex the index of the first light
@@ -86,6 +86,7 @@ final class LightData {
             switch (light.getType()) {
                 case Ambient:
                 case Probe:
+                case Area:
                     continue;
                 case Directional:
                     putVector(offset + 4, ((DirectionalLight) light).getDirection(), -1f);

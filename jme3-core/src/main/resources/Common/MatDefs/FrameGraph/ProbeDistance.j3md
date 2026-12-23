@@ -1,0 +1,12 @@
+MaterialDef Probe Distance {
+
+    MaterialParameters {
+        Texture2D Distances
+        Float MaxDistance
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/FrameGraph/ProbeTile.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/ProbeDistance.frag
+    }
+}

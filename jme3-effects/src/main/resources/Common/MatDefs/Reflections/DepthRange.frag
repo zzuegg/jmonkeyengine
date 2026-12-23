@@ -6,7 +6,9 @@
 
 uniform sampler2D m_Source;
 #ifdef FROM_DEPTH
-    uniform vec4 m_DepthToDistance;
+    #import "Common/ShaderLib/Depth.glsllib"
+    /** From the distances of the camera to those of the reflections. */
+    uniform float m_DistanceShift;
 #endif
 
 /** The distance of the sky, which half floats can hold. */
@@ -17,11 +19,10 @@ const float ROUNDING = 1.0 / 1024.0;
 vec2 readRange(ivec2 pixel) {
     vec4 value = texelFetch(m_Source, pixel, 0);
     #ifdef FROM_DEPTH
-        if (value.r >= 1.0) {
+        if (Depth_isBackground(value.r)) {
             return vec2(FARTHEST);
         }
-        vec4 m = m_DepthToDistance;
-        float distance = (m.x * value.r + m.y) / (m.z * value.r + m.w);
+        float distance = Depth_toDistance(value.r) + m_DistanceShift;
         return min(distance * vec2(1.0 - ROUNDING, 1.0 + ROUNDING), FARTHEST);
     #else
         return value.rg;

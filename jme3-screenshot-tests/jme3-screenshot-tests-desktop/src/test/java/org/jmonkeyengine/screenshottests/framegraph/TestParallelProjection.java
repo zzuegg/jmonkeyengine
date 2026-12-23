@@ -41,7 +41,6 @@ import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
-import com.jme3.renderer.Caps;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
@@ -51,6 +50,7 @@ import com.jme3.scene.shape.Sphere;
 import com.jme3.texture.Texture;
 import com.jme3.util.mikktspace.MikktspaceTangentGenerator;
 import java.util.List;
+import org.jmonkeyengine.screenshottests.testframework.ShaderLanguage;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -101,7 +101,7 @@ class TestParallelProjection {
 
     private static void setUp(SimpleApplication app, Path path) {
         if (path == Path.GLSL || path == Path.GLSL_MULTI_PASS) {
-            app.getRenderer().getCaps().remove(Caps.Slang);
+            ShaderLanguage.useGlsl(app);
         }
         app.getRenderManager().setPreferredLightMode(path.name().endsWith("MULTI_PASS")
                 ? TechniqueDef.LightMode.MultiPass : TechniqueDef.LightMode.SinglePass);

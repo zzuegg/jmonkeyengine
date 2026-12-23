@@ -173,7 +173,6 @@ public class AirShadowFilter extends Filter {
     @Override
     protected void postFrame(RenderManager renderManager, ViewPort viewPort, FrameBuffer prevFilterBuffer,
             FrameBuffer sceneBuffer) {
-        ViewRays.applyDepthTo(material, viewPort.getCamera());
         if (viewPort.getCamera().isParallelProjection()) {
             Renderer renderer = renderManager.getRenderer();
             renderer.setFrameBuffer(shadowBuffer);
@@ -190,7 +189,7 @@ public class AirShadowFilter extends Filter {
         } else {
             shadowMaterial.clearParam("NumSamplesDepth");
         }
-        airShadow.render(renderManager, shadowBuffer);
+        airShadow.render(renderManager, shadowBuffer, viewPort.getCamera());
     }
 
     private static Clouds findClouds(ViewPort viewPort) {
