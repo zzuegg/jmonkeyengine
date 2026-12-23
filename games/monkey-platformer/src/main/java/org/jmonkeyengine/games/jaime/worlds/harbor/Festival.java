@@ -5,7 +5,6 @@ import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
-import com.jme3.renderer.Camera;
 import java.util.ArrayList;
 import java.util.List;
 import org.jmonkeyengine.games.jaime.Session;
@@ -18,18 +17,13 @@ import org.jmonkeyengine.games.shared.world.FogBankFilter;
 
 /**
  * The end of the game. Light runs through the harbor, every lantern that was found rises into the sky, and the night
- * that never ended becomes a morning. Plays by itself and tells the camera where to look.
+ * that never ended becomes a morning.
  */
-public final class Festival {
-
-    /** Where the camera flies while a text is shown. */
-    private record Shot(float seconds, Vector3f from, Vector3f to, Vector3f lookFrom, Vector3f lookTo, String text) {
-    }
+public final class Festival extends Story {
 
     private record Guest(Puppet puppet, boolean baron) {
     }
 
-    private static final float FADE = .8f;
     private static final float LIGHT_STARTS = 8.5f;
     private static final float LIGHT_SPEED = 9;
     private static final float LIGHT_REACH = 125;
@@ -47,7 +41,18 @@ public final class Festival {
     private static final ColorRGBA[] NIGHT_SKY = {new ColorRGBA(.018f, .035f, .11f, 1), new ColorRGBA(.13f, .17f, .30f, 1), new ColorRGBA(.05f, .07f, .12f, 1)};
     private static final ColorRGBA[] MORNING_SKY = {new ColorRGBA(.12f, .24f, .52f, 1), new ColorRGBA(1.05f, .52f, .26f, 1), new ColorRGBA(.30f, .20f, .20f, 1)};
 
-    private final List<Shot> shots = List.of(
+    private final List<Guest> guests = new ArrayList<>();
+    private List<Musician> band;
+    private LightField.Light wave;
+    private SkyLanterns sky;
+    private int found;
+    private double played;
+    private float beat;
+    private boolean lit;
+    private boolean bowed;
+
+    public Festival() {
+        super(
             new Shot(8, new Vector3f(-3.6f, 1.5f, 12.6f), new Vector3f(-1.6f, 1.6f, 11.8f), new Vector3f(0, 1.35f, 6), new Vector3f(0, 1.25f, 6),
                     "The circus has landed. Nobody was hurt, only a few hats."),
             new Shot(13, new Vector3f(-6, 9, 22), new Vector3f(-13, 21, 34), new Vector3f(3, 2, -26), new Vector3f(0, 0, -26),
@@ -61,20 +66,9 @@ public final class Festival {
             new Shot(13, new Vector3f(-3.4f, 1.6f, 12.4f), new Vector3f(1.2f, 1.5f, 11.4f), new Vector3f(0, 1.25f, 6), new Vector3f(0, 1.2f, 6),
                     "Baron Mandrill lights the lanterns now, and bows after every one."),
             new Shot(18, new Vector3f(0, 5, 26), new Vector3f(0, 24, 52), new Vector3f(0, 3, -10), new Vector3f(0, 15, -30), null));
+    }
 
-    private final List<Guest> guests = new ArrayList<>();
-    private final Vector3f at = new Vector3f();
-    private final Vector3f look = new Vector3f();
-    private List<Musician> band;
-    private LightField.Light wave;
-    private SkyLanterns sky;
-    private int found;
-    private double played;
-    private float time;
-    private float beat;
-    private boolean lit;
-    private boolean bowed;
-
+    @Override
     void start(Session session, LightField field, List<Musician> band) {
         this.band = band;
         played = session.getGame().getSeconds();
@@ -98,6 +92,7 @@ public final class Festival {
         session.getScene().attachChild(sky.getGeometry());
     }
 
+    @Override
     void step(Session session, float dt) {
         time += dt;
         if (time > LIGHT_STARTS) {
@@ -128,9 +123,10 @@ public final class Festival {
             int next = (int) (time / BEAT) * 3 % 7 % band.size();
             band.get(next).hop(session);
         }
-        sky.step(time - LANTERNS_START);
+        sky.step(time - LANTERNS_START, 0);
     }
 
+    @Override
     void show(DaylightState daylight, FogBankFilter fog) {
         float dawn = FastMath.saturate((time - DAWN_STARTS) / DAWN_TAKES);
         fog.setDensity(FastMath.interpolateLinear(dawn, .23f, .02f), .003f);
@@ -150,54 +146,13 @@ public final class Festival {
         return new ColorRGBA().interpolateLocal(NIGHT_SKY[part], MORNING_SKY[part], dawn);
     }
 
-    // ------------------------------------------------- for the camera and the text
-
-    /** Moves the camera to where it belongs now. */
-    public void look(Camera camera) {
-        float t = time;
-        Shot shot = shots.get(0);
-        for (Shot s : shots) {
-            shot = s;
-            if (t < s.seconds) {
-                break;
-            }
-            t -= s.seconds;
-        }
-        if (isOver()) {
-            t = shot.seconds;
-        }
-        float share = FastMath.saturate(t / shot.seconds);
-        share = share * share * (3 - 2 * share) * .6f + share * .4f;
-        camera.setLocation(at.interpolateLocal(shot.from, shot.to, share));
-        camera.lookAt(look.interpolateLocal(shot.lookFrom, shot.lookTo, share), Vector3f.UNIT_Y);
+    @Override
+    String fill(String text) {
+        return String.format(text, found);
     }
 
-    /** What is told now, or null when the last picture is reached. */
-    public String getText() {
-        float t = time;
-        for (Shot s : shots) {
-            if (t < s.seconds) {
-                return s.text == null ? null : String.format(s.text, found);
-            }
-            t -= s.seconds;
-        }
-        return null;
-    }
-
-    /** How clearly the text can be seen, from 0 to 1. */
-    public float getTextStrength() {
-        float t = time;
-        for (Shot s : shots) {
-            if (t < s.seconds) {
-                float in = FastMath.saturate((t - .5f) / FADE);
-                return s.text == null ? in : Math.min(in, FastMath.saturate((s.seconds - t) / FADE));
-            }
-            t -= s.seconds;
-        }
-        return 1;
-    }
-
-    /** What the player has reached, for the last picture. */
+    /** What the player has reached. */
+    @Override
     public String getResult() {
         int all = 0;
         for (World w : World.values()) {
@@ -205,17 +160,5 @@ public final class Festival {
         }
         int minutes = (int) (played / 60);
         return found + " of " + all + " lanterns in " + (minutes < 60 ? minutes + " min" : minutes / 60 + " h " + minutes % 60 + " min");
-    }
-
-    public boolean isOver() {
-        return time >= getLength();
-    }
-
-    public float getLength() {
-        float all = 0;
-        for (Shot s : shots) {
-            all += s.seconds;
-        }
-        return all;
     }
 }

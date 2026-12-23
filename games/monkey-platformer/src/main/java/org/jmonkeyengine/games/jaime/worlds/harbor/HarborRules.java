@@ -40,10 +40,10 @@ public final class HarborRules extends WorldRules {
     private static final float COLD = 7;
     /** A friend moves in once this many lanterns of the friend's world are home. */
     private static final int MOVES_IN = 5;
-    private static final Set<String> BEFORE_THE_END = Set.of("wickmoth", "hushling", "home", "conductor", "lantern", "mango", "ring", "chime");
+    private static final Set<String> NOT_IN_A_STORY = Set.of("wickmoth", "hushling", "home", "conductor", "lantern", "mango", "ring", "chime");
 
     private final boolean test;
-    private final Festival festival;
+    private final Story story;
     private final LightField field = new LightField();
     private final List<Stand> stands = new ArrayList<>();
     private final List<Stand> lit = new ArrayList<>();
@@ -66,14 +66,14 @@ public final class HarborRules extends WorldRules {
         this(test, null);
     }
 
-    /** The harbor at the end of the game. */
-    public HarborRules(Festival festival) {
-        this(false, festival);
+    /** The harbor in which a story is told. */
+    public HarborRules(Story story) {
+        this(false, story);
     }
 
-    private HarborRules(boolean test, Festival festival) {
+    private HarborRules(boolean test, Story story) {
         this.test = test;
-        this.festival = festival;
+        this.story = story;
     }
 
     @Override
@@ -109,10 +109,10 @@ public final class HarborRules extends WorldRules {
         this.daylight = daylight;
     }
 
-    /** At the end nobody is in danger, there is nothing left to do, and everyone is on the square. */
+    /** In a story nobody is in danger, and there is nothing to do. */
     @Override
     public boolean wants(Level.Marker marker) {
-        return festival == null || !BEFORE_THE_END.contains(marker.kind());
+        return story == null || !NOT_IN_A_STORY.contains(marker.kind());
     }
 
     @Override
@@ -180,8 +180,8 @@ public final class HarborRules extends WorldRules {
             last = lanterns.get(0).getStand();                 // he must not wake up in the dark
         }
         session.getEffects().setDaylight(.22f);
-        if (festival != null) {
-            festival.start(session, field, band);
+        if (story != null) {
+            story.start(session, field, band);
         }
     }
 
@@ -238,8 +238,8 @@ public final class HarborRules extends WorldRules {
 
     @Override
     public void step(Session session, float dt) {
-        if (festival != null) {
-            festival.step(session, dt);
+        if (story != null) {
+            story.step(session, dt);
             field.step(dt);
             return;
         }
@@ -353,8 +353,8 @@ public final class HarborRules extends WorldRules {
                 fog.update(field);
             }
         }
-        if (festival != null && daylight != null) {
-            festival.show(daylight, fog);
+        if (story != null && daylight != null) {
+            story.show(daylight, fog);
         }
     }
 

@@ -1675,6 +1675,17 @@ public final class PlayerBody {
         set(grounded ? Move.GROUND : Move.FALL);
     }
 
+    /** Nothing can hurt him for a moment. */
+    public void protect() {
+        safeTime = Math.max(safeTime, .3f);
+    }
+
+    /** Turns him a little towards a place while he stands. */
+    public void turnTo(Vector3f place, float dt) {
+        float diff = FastMath.normalize(FastMath.atan2(place.x - position.x, place.z - position.z) - facing, -FastMath.PI, FastMath.PI);
+        facing = FastMath.normalize(facing + FastMath.clamp(diff, -6 * dt, 6 * dt), -FastMath.PI, FastMath.PI);
+    }
+
     /** Puts him somewhere, at rest. */
     public void place(Vector3f where, float yaw) {
         position.set(where);

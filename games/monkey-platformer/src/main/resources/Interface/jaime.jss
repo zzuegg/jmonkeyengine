@@ -48,6 +48,7 @@ root {
 /* ----------------------------------------------------------- between worlds */
 
 #cover { position: absolute; inset: 0; z-index: 2000; align-items: center; justify-content: center; gap: 8px; background: #140a05; }
+#cover .big, #cover .small { white-space: nowrap; }
 #cover .big { font: "Interface/Fonts/JaimeTitle/JaimeTitle-Regular.ttf"; font-size: 76px; color: var(--accent); }
 #cover .small { font-size: 28px; color: var(--text-dim); }
 
@@ -103,8 +104,8 @@ button {
         box-shadow: 0 6px 0 rgba(45, 20, 5, 0.9), 0 0 26px rgba(255, 190, 70, 0.6);
     }
     &:pressed { scale: 0.97; background: #713913; }
-    &.primary { background: linear-gradient(180deg, #ffc24a, #ee9417); border-color: #6b3408; color: var(--on-accent); }
-    &.primary:hover { background: linear-gradient(180deg, #ffd06b, #f9a62c); border-color: #6b3408; }
+    /* yellow is only for the one that Enter or A chooses */
+    &.primary { border-color: #e0a044; }
     &.small { min-height: 40px; padding: 5px 16px 6px 16px; font-size: 19px; border-radius: 20px; }
 }
 

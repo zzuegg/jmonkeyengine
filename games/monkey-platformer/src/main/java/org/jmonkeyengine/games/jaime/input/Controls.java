@@ -24,9 +24,12 @@ import java.util.Set;
 public final class Controls implements RawInputListener {
 
     /** Everything a button can do. */
-    public enum Action { UP, DOWN, LEFT, RIGHT, JUMP, ATTACK, CROUCH, INTERACT, ABILITY, NEXT_MASK, PREVIOUS_MASK, CENTER, PAUSE, CONFIRM, BACK }
+    public enum Action { UP, DOWN, LEFT, RIGHT, JUMP, ATTACK, CROUCH, INTERACT, ABILITY, NEXT_MASK, PREVIOUS_MASK, CENTER, ZOOM, PAUSE, CONFIRM, BACK }
 
-    private static final float DEAD_ZONE = .22f;
+    /** Smaller values of a stick are only noise. */
+    public static final float DEAD_ZONE = .22f;
+    /** Nobody moves a mouse by less on purpose. */
+    public static final int MOUSE_MOVED = 3;
     private static final float MOUSE_SPEED = .0022f;
     private static final float STICK_SPEED = 2.9f;
 
@@ -77,6 +80,7 @@ public final class Controls implements RawInputListener {
         bind("pad " + JoystickButton.BUTTON_XBOX_LB, Action.PREVIOUS_MASK);
         bind("pad " + JoystickButton.BUTTON_XBOX_RB, Action.NEXT_MASK);
         bind("pad " + JoystickButton.BUTTON_XBOX_R3, Action.CENTER);
+        bind("pad " + JoystickButton.BUTTON_XBOX_L3, Action.ZOOM);
         bind("pad " + JoystickButton.BUTTON_XBOX_START, Action.PAUSE);
         bind("pad " + JoystickButton.BUTTON_XBOX_DPAD_UP, Action.UP);
         bind("pad " + JoystickButton.BUTTON_XBOX_DPAD_DOWN, Action.DOWN);
@@ -160,6 +164,11 @@ public final class Controls implements RawInputListener {
         return v * Math.abs(v);
     }
 
+    /** Tells what the player holds, for events that a menu keeps for itself and for a gamepad that is plugged in. */
+    public void setGamepad(boolean gamepad) {
+        this.gamepad = gamepad;
+    }
+
     public boolean isGamepad() {
         return gamepad;
     }
@@ -215,7 +224,7 @@ public final class Controls implements RawInputListener {
         mouseX += evt.getDX();
         mouseY += evt.getDY();
         wheel += evt.getDeltaWheel();
-        if (Math.abs(evt.getDX()) + Math.abs(evt.getDY()) > 3) {
+        if (Math.abs(evt.getDX()) + Math.abs(evt.getDY()) > MOUSE_MOVED) {
             gamepad = false;
         }
     }

@@ -65,6 +65,10 @@ public final class Session implements PlayerListener {
     public interface Messages {
         void lantern(String title);
 
+        /**
+         * Shows a few words. Buttons are written as {move}, {look}, {jump}, {whip}, {pound}, {use} and {ability}, and
+         * shown with the name that they have on the device of the player.
+         */
         void hint(String text);
 
         /** A friend has taught him something. */
@@ -81,6 +85,7 @@ public final class Session implements PlayerListener {
     private final Effects effects;
     private final Sounds sounds;
     private final Messages messages;
+    private final boolean inGame;                             // not in a level for tests
     private final PlayerBody player;
     private final PlayerView view;
     private final List<Entity> entities = new ArrayList<>();
@@ -132,6 +137,7 @@ public final class Session implements PlayerListener {
             Progress game, String levelName) {
         this.game = game;
         progress = game.getWorld(levelName);
+        inGame = World.of(levelName) != null;
         this.assets = assets;
         this.level = level;
         this.rules = rules;
@@ -274,6 +280,8 @@ public final class Session implements PlayerListener {
         if (partner != null) {
             boolean next = input.interact || input.jump || input.attack;
             input.clear();
+            player.protect();
+            player.turnTo(partner.getPlace(), STEP);
             if (next) {
                 line++;
                 if (line < partner.getLines().length) {
@@ -406,6 +414,24 @@ public final class Session implements PlayerListener {
         return won;
     }
 
+    /** After a lantern: which world opens next, and how many lanterns it still needs. */
+    private void tellGoal() {
+        if (!inGame) {
+            return;
+        }
+        int count = game.getLanternCount();
+        for (World world : World.available(assets)) {
+            int missing = getNeeded(world) - count;
+            if (missing == 0) {
+                messages.hint(world.getTitle() + " is open! Pause and choose \"Other worlds\" to go there.");
+                return;
+            } else if (missing > 0) {
+                messages.hint(missing + (missing == 1 ? " more lantern opens " : " more lanterns open ") + world.getTitle() + ".");
+                return;
+            }
+        }
+    }
+
     private void changeMask(int by) {
         List<Ability> known = new ArrayList<>(player.getAbilities());
         player.wear(known.get(Math.floorMod(known.indexOf(player.getAbility()) + by, known.size())));
@@ -418,6 +444,7 @@ public final class Session implements PlayerListener {
             scene.removeLight(found.getLight());
             found = null;
             player.release();
+            tellGoal();
         } else {
             wakeUp(true);
         }
