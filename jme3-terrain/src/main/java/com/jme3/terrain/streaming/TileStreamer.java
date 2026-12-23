@@ -65,6 +65,8 @@ final class TileStreamer {
     private static final float MARGIN = 0.001f;
 
     private final TerrainTileSource source;
+    private final TerrainWeightSource weightSource;
+    private final int numWeights;
     private final int tileSize;
     private final int patchSize;
     private final int numLevels;
@@ -104,24 +106,25 @@ final class TileStreamer {
 
     private static class LoadResult {
         final Tile tile;
-        final boolean found;
         final Throwable error;
 
-        LoadResult(Tile tile, boolean found, Throwable error) {
+        LoadResult(Tile tile, Throwable error) {
             this.tile = tile;
-            this.found = found;
             this.error = error;
         }
     }
 
     /**
+     * @param weightSource supplies the strength of the layers, or null
      * @param lodDistance the radius of a level, in patches of that level
      * @param maxTiles the number of tiles to keep in memory
      * @param maxLoads the number of tiles to load at the same time
      */
-    TileStreamer(TerrainTileSource source, int patchSize, float lodDistance, int maxTiles,
-            int maxLoads, Executor executor, TerrainEdits edits) {
+    TileStreamer(TerrainTileSource source, TerrainWeightSource weightSource, int patchSize,
+            float lodDistance, int maxTiles, int maxLoads, Executor executor, TerrainEdits edits) {
         this.source = source;
+        this.weightSource = weightSource;
+        this.numWeights = Tile.getNumWeights(weightSource);
         this.tileSize = source.getTileSize();
         this.patchSize = patchSize;
         this.numLevels = source.getNumLevels();
@@ -335,7 +338,7 @@ final class TileStreamer {
             if (result.error != null) {
                 logger.log(Level.WARNING, "Could not load terrain tile " + tile.key, result.error);
             }
-            if (result.found) {
+            if (tile.heightsFound && tile.weightsFound) {
                 tile.state = Tile.State.LOADED;
                 if (edits.apply(tile.key.level, tile.key.x, tile.key.z, tile.heights)) {
                     tile.updateBounds();
@@ -395,13 +398,33 @@ final class TileStreamer {
 
     private void interpolateAbsentTile(Tile tile) {
         TileKey key = tile.key;
-        // Without a parent there is nothing to interpolate, so leave a flat plain.
-        Arrays.fill(tile.heights, 0f);
+        Tile parent = null;
         if (key.level < numLevels - 1) {
-            Tile parent = getTile(key.level + 1, key.x >> 1, key.z >> 1);
+            parent = getTile(key.level + 1, key.x >> 1, key.z >> 1);
             if (parent == null) {
                 return;
             }
+        }
+        if (!tile.heightsFound) {
+            interpolateHeights(tile, parent);
+        }
+        if (!tile.weightsFound) {
+            int samples = tileSize * weightSource.getSamplesPerCell();
+            if (parent != null) {
+                Tile.interpolateWeights(key, parent.key, parent.weights, tile.weights, samples);
+            } else {
+                Tile.fillFirstLayer(tile.weights, samples);
+            }
+        }
+        edits.apply(key.level, key.x, key.z, tile.heights);
+        tile.updateBounds();
+        tile.state = Tile.State.LOADED;
+    }
+
+    private void interpolateHeights(Tile tile, Tile parent) {
+        // Without a parent there is nothing to interpolate, so leave a flat plain.
+        Arrays.fill(tile.heights, 0f);
+        if (parent != null) {
             tile.addInterpolated(parent.key, parent.heights, 1f);
 
             // Replace the coarse version of the edits, which the parent contains.
@@ -410,9 +433,6 @@ final class TileStreamer {
                 tile.addInterpolated(parent.key, parentEdits, -1f);
             }
         }
-        edits.apply(key.level, key.x, key.z, tile.heights);
-        tile.updateBounds();
-        tile.state = Tile.State.LOADED;
     }
 
     private void addRequest(int level, int x, int z, float urgency) {
@@ -451,7 +471,8 @@ final class TileStreamer {
                             getDistance(key.x * width, key.z * width, width));
                 }
             }
-            Tile tile = new Tile(new TileKey(requests[i]), slot, tileSize, patchSize, recycled);
+            Tile tile = new Tile(new TileKey(requests[i]), slot, tileSize, patchSize, numWeights,
+                    recycled);
             tile.lastNeeded = updateCount;
             tile.urgency = requestUrgency[i];
             slots[slot] = tile;
@@ -500,17 +521,25 @@ final class TileStreamer {
     }
 
     private void load(Tile tile) {
-        boolean found = false;
+        TileKey key = tile.key;
         Throwable error = null;
         try {
-            found = source.loadTile(tile.key.level, tile.key.x, tile.key.z, tile.heights);
-            if (found) {
+            tile.heightsFound = source.loadTile(key.level, key.x, key.z, tile.heights);
+            if (tile.heightsFound) {
                 tile.updateBounds();
             }
         } catch (Exception | LinkageError | OutOfMemoryError exception) {
-            found = false;
             error = exception;
         }
-        results.add(new LoadResult(tile, found, error));
+        tile.weightsFound = weightSource == null;
+        if (weightSource != null) {
+            try {
+                tile.weightsFound
+                        = weightSource.loadWeights(key.level, key.x, key.z, tile.weights);
+            } catch (Exception | LinkageError | OutOfMemoryError exception) {
+                error = exception;
+            }
+        }
+        results.add(new LoadResult(tile, error));
     }
 }

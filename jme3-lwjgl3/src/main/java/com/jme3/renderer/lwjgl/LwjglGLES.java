@@ -18,6 +18,7 @@ import org.lwjgl.opengles.GLES;
 import org.lwjgl.opengles.GLESCapabilities;
 import org.lwjgl.opengles.GLES20;
 import org.lwjgl.opengles.GLES30;
+import org.lwjgl.opengles.EXTClipControl;
 import org.lwjgl.opengles.EXTDisjointTimerQuery;
 import org.lwjgl.system.MemoryUtil;
 
@@ -706,6 +707,21 @@ public class LwjglGLES extends LwjglRender implements GL, GL2, GLES_30, GLExt, G
     @Override
     public void glShaderStorageBlockBinding(int program, int storageBlockIndex, int storageBlockBinding) {
         throw new UnsupportedOperationException("Shader storage buffer objects require OpenGL ES 3.1");
+    }
+
+    @Override
+    public boolean hasClipControl() {
+        return true;
+    }
+
+    @Override
+    public void glClipControl(int origin, int depth) {
+        EXTClipControl.glClipControlEXT(origin, depth);
+    }
+
+    @Override
+    public void glClearDepth(float depth) {
+        GLES20.glClearDepthf(depth);
     }
 
     @Override

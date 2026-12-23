@@ -40,9 +40,11 @@ import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Spatial;
+import com.jme3.terrain.streaming.StreamingTerrain;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.UnaryOperator;
 
 /**
  * One kind of plant or rock: what it looks like at each distance, and the rules for where it
@@ -484,6 +486,25 @@ public class VegetationType implements Savable, Cloneable {
             result *= maskInverted.get(i) ? 1f - value : value;
         }
         return result;
+    }
+
+    /**
+     * Lets masks take over the place of their terrain, on the thread that updates the scene.
+     */
+    void prepareMasks() {
+        for (VegetationMask mask : masks) {
+            if (mask instanceof TerrainLayerMask) {
+                ((TerrainLayerMask) mask).prepare();
+            }
+        }
+    }
+
+    /**
+     * Replaces the terrains that masks read.
+     */
+    void replaceTerrains(UnaryOperator<StreamingTerrain> replacement) {
+        masks.replaceAll(mask -> mask instanceof TerrainLayerMask
+                ? ((TerrainLayerMask) mask).replaceTerrain(replacement) : mask);
     }
 
     /**

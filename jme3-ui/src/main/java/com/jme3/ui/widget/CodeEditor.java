@@ -33,6 +33,7 @@ package com.jme3.ui.widget;
 import com.jme3.input.KeyInput;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector2f;
+import com.jme3.ui.Narrator;
 import com.jme3.ui.Painter;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.UiInput;
@@ -488,6 +489,21 @@ public class CodeEditor extends ValueElement<String> {
         Place run();
     }
 
+    @Override
+    protected String getSpokenValue(Narrator narrator) {
+        return document.getLine(caret.line);
+    }
+
+    @Override
+    protected boolean isSpokenByLetter() {
+        return true;
+    }
+
+    @Override
+    protected int getSpokenLine() {
+        return caret.line;
+    }
+
     private Place first() {
         return caret.compareTo(anchor) < 0 ? caret : anchor;
     }
@@ -907,10 +923,14 @@ public class CodeEditor extends ValueElement<String> {
             case KeyInput.KEY_LEFT:
             case KeyInput.KEY_RIGHT:
                 boolean right = e.getKeyCode() == KeyInput.KEY_RIGHT;
+                int line = caret.line;
                 if (caret.equals(anchor) || shift) {
                     moveTo(document.move(caret, right, word), shift);
                 } else {
                     moveTo(right ? last() : first(), false);
+                }
+                if (caret.line == line) {
+                    TextEditor.tellLetter(this, document.getLine(line), caret.column);
                 }
                 return true;
             case KeyInput.KEY_UP:

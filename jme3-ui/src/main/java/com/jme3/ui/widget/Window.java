@@ -32,6 +32,7 @@
 package com.jme3.ui.widget;
 
 import com.jme3.math.Vector2f;
+import com.jme3.ui.Narrator;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.UiInput;
 import com.jme3.ui.UiRoot;
@@ -157,6 +158,11 @@ public class Window extends UiElement {
      */
     public UiElement getContent() {
         return content;
+    }
+
+    @Override
+    protected String findSpokenName(Narrator narrator) {
+        return title.getText();
     }
 
     /**

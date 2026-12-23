@@ -91,7 +91,6 @@ final class LightClusters {
 
     private final Vector3f center = new Vector3f();
     private final Vector3f viewCenter = new Vector3f();
-    private final Matrix4f clipToView = new Matrix4f();
     private final Matrix4f viewToWorld = new Matrix4f();
     /** From the space of the camera to columns and rows times w, the distance, and w. */
     final Matrix4f viewToCluster = new Matrix4f();
@@ -123,7 +122,6 @@ final class LightClusters {
      * @param lampShadows the shadow maps of point and spot lights, or null
      */
     void update(Camera camera, List<Light> lights, Light[] shadowLights, LampShadowMaps lampShadows) {
-        camera.getProjectionMatrix().invert(clipToView);
         camera.getViewMatrix().invert(viewToWorld);
         updateSlices(camera);
         Matrix4f p = camera.getProjectionMatrix();
@@ -194,7 +192,6 @@ final class LightClusters {
         material.setTexture("ClusterIndices", indexTexture.texture);
         material.setMatrix4("ClusterMatrix", viewToCluster);
         material.setVector4("ClusterInfo", info);
-        material.setMatrix4("ClipToView", clipToView);
         material.setParam("ViewToWorld", viewToWorld.toRotationMatrix());
     }
 

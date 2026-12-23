@@ -1,3 +1,4 @@
+#import "Common/MatDefs/Terrain/TerrainWeights.glsllib"
 #ifndef __PBR_TERRAIN_UTILS_MODULE__
     #define __PBR_TERRAIN_UTILS_MODULE__
 
@@ -67,13 +68,13 @@
             alphaBlend_2 = vec4(0.0);
 
             #ifdef ALPHAMAP  
-                alphaBlend_0 = texture2D( m_AlphaMap, texCoord.xy );
+                alphaBlend_0 = TerrainWeights_read(m_AlphaMap, texCoord.xy);
             #endif
             #ifdef ALPHAMAP_1
-                alphaBlend_1 = texture2D( m_AlphaMap_1, texCoord.xy );
+                alphaBlend_1 = TerrainWeights_read(m_AlphaMap_1, texCoord.xy);
             #endif
             #ifdef ALPHAMAP_2
-                alphaBlend_2 = texture2D( m_AlphaMap_2, texCoord.xy );
+                alphaBlend_2 = TerrainWeights_read(m_AlphaMap_2, texCoord.xy);
             #endif            
         }
 

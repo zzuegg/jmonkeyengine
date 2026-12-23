@@ -39,6 +39,7 @@ import com.jme3.ui.event.KeyEvent;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.chrono.IsoChronology;
+import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
 import java.time.format.FormatStyle;
 import java.time.temporal.ChronoField;
@@ -212,6 +213,13 @@ public class DateField extends PartField<LocalDate> {
         }
         YearMonth of = YearMonth.of(year, month);
         return of.atDay(Math.min(day, of.lengthOfMonth()));
+    }
+
+    @Override
+    String describe(LocalDate value, Locale language) {
+        return DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)
+                .withLocale(language)
+                .format(value);
     }
 
     @Override

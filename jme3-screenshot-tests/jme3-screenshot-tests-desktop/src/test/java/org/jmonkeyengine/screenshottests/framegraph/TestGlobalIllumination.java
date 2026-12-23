@@ -73,6 +73,11 @@ class TestGlobalIllumination {
     private FrameGraph graph;
     private ProbeGlobalIllumination illumination;
 
+    /** For tests that find surfaces in another way. */
+    ProbeGlobalIllumination createIllumination() {
+        return new ProbeGlobalIllumination();
+    }
+
     /** A room with a hole in the roof, two colored walls and a block. */
     private static PathTracedBoxes createRoom() {
         return new PathTracedBoxes()
@@ -96,7 +101,7 @@ class TestGlobalIllumination {
         graph.setTechnique(RenderSlots.GEOMETRY, new GBufferGeometry());
         graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
         app.getViewPort().setPipeline(graph);
-        illumination = new ProbeGlobalIllumination();
+        illumination = createIllumination();
         illumination.setProbesPerFrame(320);
         illumination.setDrawCallsPerFrame(100000);
         illumination.setReactionTime(0f);
@@ -423,7 +428,7 @@ class TestGlobalIllumination {
         HdrRenderer.render(WIDTH, HEIGHT, app -> {
             app.setTimer(new SteadyTimer());
             setUp(app, scene, new Vector3f(0f, 1.8f, 14f), new Vector3f(-0.3f, 2.2f, 4f));
-            illumination = new ProbeGlobalIllumination();
+            illumination = createIllumination();
             graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, illumination);
         }, steps, frame -> {
             if (index[0]++ >= settle) {
@@ -491,7 +496,7 @@ class TestGlobalIllumination {
             wall.attachChild(new PathTracedBoxes().add(-0.15, 0, -1.5, 0.15, 3, 1.5, RED).createNode(app.getAssetManager()));
             // Below the node with the sun, because deferred lighting needs the same lights for all.
             ((Node) app.getRootNode().getChild("Boxes")).attachChild(wall);
-            illumination = new ProbeGlobalIllumination();
+            illumination = createIllumination();
             graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, illumination);
         }, steps, frame -> {
             if (index[0]++ >= settle) {
@@ -532,7 +537,7 @@ class TestGlobalIllumination {
     }
 
     /** Returns the mean difference as seen on a display. */
-    private static double getDifference(HdrRenderer.Frame a, HdrRenderer.Frame b) {
+    static double getDifference(HdrRenderer.Frame a, HdrRenderer.Frame b) {
         double sum = 0;
         for (int i = 0; i < a.rgba.length; i++) {
             if (i % 4 < 3) {

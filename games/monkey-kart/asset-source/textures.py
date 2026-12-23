@@ -244,6 +244,134 @@ def treetops(out):
     surface(out, "MossPlanks", colour, ndimage.gaussian_filter(height, .8, mode="wrap"), 2.6)
 
 
+def carnival(out):
+    """Boards, cobbles, the floors of carousels and gears, striped cloth, a clock face and the evening sky."""
+    rows = np.arange(SIZE)[:, None] / SIZE * np.ones((1, SIZE))
+    columns = rows.T
+    # Boards across the road with worn paint in two dusty colours.
+    count = 10
+    board = np.floor(rows * count).astype(int)
+    within = rows * count - board
+    gap = smooth(0, .035, within) * smooth(1, .965, within)
+    source = np.random.default_rng(41)
+    tone = source.uniform(.82, 1.12, count)[board]
+    grain = spectrum(3, 260, .85, stretch=(1, 9), seed=42)
+    wood = mix((.48, .34, .25), (.80, .62, .46), np.clip(grain * 1.1 - .05, 0, 1))
+    diamond = np.abs((columns * 2) % 1 - .5) + np.abs((rows * 2) % 1 - .5) < .5
+    paint = np.where(diamond[..., None], (.66, .40, .50), (.44, .46, .62))
+    worn = smooth(.42, .66, .55 * spectrum(3, 60, 1.0, seed=43) + .45 * grain)
+    colour = mix(paint * (.85 + .3 * grain)[..., None], wood, worn * .8) * tone[..., None]
+    height = np.clip(.62 * gap + .2 * grain + .1 * (1 - worn), 0, 1)
+    ground(out, "Boards", colour * (.35 + .65 * gap)[..., None], height, .62 + .25 * worn, 2.2)
+    # Rounded cobbles.
+    near, second, which = cells(420, 44)
+    edge = second - near
+    dome = np.sqrt(np.clip(edge * 1.5, 0, 1))
+    tone = np.random.default_rng(45).uniform(0, 1, 420)[which]
+    colour = mix(mix((.36, .34, .40), (.62, .55, .55), tone), (.15, .14, .15), 1 - smooth(.04, .2, edge))
+    fine = spectrum(20, 400, .7, seed=46)
+    ground(out, "Cobble", colour * (.8 + .4 * fine)[..., None], np.clip(.8 * dome + .2 * fine, 0, 1),
+           .75 - .15 * dome, 5)
+
+    # The round floors are drawn once over the whole disc.
+    size = 2048
+    y, x = np.mgrid[0:size, 0:size]
+    x = (x + .5) / size * 2 - 1
+    y = 1 - (y + .5) / size * 2
+    r = np.sqrt(x * x + y * y)
+    a = np.arctan2(y, x) / (2 * np.pi) % 1
+    grain = spectrum(3, 500, .85, stretch=(1, 8), size=size, seed=47)
+    blot = spectrum(3, 60, 1.0, size=size, seed=48)
+    sector = (a * 20).astype(int) % 2
+    colour = np.where(sector[..., None] == 1, (.80, .70, .54), (.52, .07, .09))
+    band = (r > .93) | ((r > .33) & (r < .37))
+    colour = np.where(band[..., None], (.10, .20, .36), colour)
+    for ring in (.93, .37, .33, .985):
+        colour = mix(colour, (.86, .60, .20), smooth(.007, .004, np.abs(r - ring)))
+    # A star in each sector.
+    turn = (a * 20) % 1 - .5
+    sx, sy = turn * 2 * np.pi / 20 * r, r - .83
+    angle = np.arctan2(sx, sy)
+    star = np.hypot(sx, sy) < .036 * (.72 + .28 * np.cos(5 * angle))
+    colour = np.where(star[..., None], np.where(sector[..., None] == 1, (.52, .07, .09), (.86, .66, .28)), colour)
+    # Boards that follow the circle.
+    ring_gap = smooth(0, .05, (r * 26) % 1) * smooth(1, .95, (r * 26) % 1)
+    worn = smooth(.55, .72, .6 * blot + .4 * grain)
+    colour = mix(colour * (.8 + .4 * grain)[..., None], (.36, .25, .18), worn * .7) * (.55 + .45 * ring_gap)[..., None]
+    surface(out, "CarouselFloor", colour, np.clip(.7 * ring_gap + .3 * grain, 0, 1), 3)
+
+    # A brass plate with turned grooves, spokes and rivets.
+    brushed = spectrum(8, 500, .5, size=size, seed=49)
+    spoke = np.abs(((a * 6) % 1) - .5) * 2 * np.pi / 6 * r
+    window = smooth(.10, .112, spoke) * smooth(.34, .35, r) * smooth(.72, .71, r)
+    groove = smooth(.004, .008, np.abs(r - .80)) * smooth(.004, .008, np.abs(r - .28))
+    height = np.clip(.8 - .5 * window - .25 * (1 - groove) + .05 * brushed, 0, 1)
+    rivets = np.zeros_like(r)
+    for n, ring in ((36, .76), (12, .22), (36, .88)):
+        turn = ((a * n) % 1 - .5) * 2 * np.pi / n
+        d = np.hypot(turn * ring, r - ring)
+        rivets = np.maximum(rivets, np.sqrt(np.clip(1 - (d / .011) ** 2, 0, 1)))
+    height = np.clip(height + .2 * rivets, 0, 1)
+    teal = (.09, .24, .27)
+    colour = mix(mix((.62, .40, .15), (.88, .62, .27), .3 + .5 * brushed), teal, window)
+    colour = mix(colour, (.20, .30, .24), smooth(.60, .78, blot) * .55)
+    colour *= (.5 + .5 * groove)[..., None]
+    surface(out, "GearPlate", colour, ndimage.gaussian_filter(height, 1.5), 6)
+
+    # Stripes from the top of tents and roofs downwards, u goes around.
+    seam = np.abs((columns * 2) % 1 - .5) * 2
+    fold = spectrum(2, 40, 1.4, stretch=(1, 5), seed=50)
+    weave = spectrum(200, 512, 0, seed=51)
+    red = smooth(.49, .51, (columns * 1) % 1)
+    for name, dark in (("StripesRed", (.66, .06, .07)), ("StripesBlue", (.05, .22, .42))):
+        colour = mix(dark, (.92, .84, .68), red) * (.75 + .35 * fold + .1 * weave)[..., None]
+        colour *= (.8 + .2 * smooth(1, .94, seam))[..., None]
+        surface(out, name, colour, .7 * fold + .1 * weave, 3)
+
+    # A clock face with twelve bananas instead of numbers.
+    image = Image.new("RGB", (SIZE, SIZE), (238, 214, 160))
+    draw = ImageDraw.Draw(image)
+    c = SIZE / 2
+    for radius, fill in ((511, (120, 74, 22)), (478, (240, 218, 168)), (470, (60, 34, 26)), (460, (244, 224, 176))):
+        draw.ellipse((c - radius, c - radius, c + radius, c + radius), fill=fill)
+    for i in range(60):
+        b = 2 * math.pi * i / 60
+        inner = 420 if i % 5 else 400
+        draw.line((c + inner * math.cos(b), c + inner * math.sin(b), c + 448 * math.cos(b), c + 448 * math.sin(b)),
+                  fill=(60, 34, 26), width=6 if i % 5 else 14)
+    for i in range(12):
+        b = 2 * math.pi * i / 12
+        cx, cy = c + 325 * math.cos(b), c + 325 * math.sin(b)
+        points = []
+        for t in np.linspace(-1, 1, 20):
+            points.append((62 * t, 22 - 30 * (1 - t * t) - 6))
+        for t in np.linspace(1, -1, 20):
+            points.append((62 * t, 22 - 62 * (1 - t * t) - 6))
+        ca, sa = math.cos(b + math.pi / 2), math.sin(b + math.pi / 2)
+        draw.polygon([(cx + px * ca - py * sa, cy + px * sa + py * ca) for px, py in points],
+                     fill=(214, 138, 20), outline=(60, 34, 26), width=6)
+    draw.ellipse((c - 120, c - 120, c + 120, c + 120), fill=(190, 60, 34), outline=(60, 34, 26), width=8)
+    save(f"{out}/Textures/Props/ClockFace.jpg", np.asarray(image) / 255, quality=92)
+
+    # The blue hour: a warm rim, deep blue above and the first stars.
+    w, h = 1024, 512
+    up = np.cos((np.arange(h)[:, None] + .5) / h * np.pi) * np.ones((1, w))
+    around = (np.arange(w)[None, :] + .5) / w * 2 * np.pi - np.pi
+    west = .5 + .5 * np.cos(around - 2.4)
+    low = np.exp(-np.maximum(up, 0) * 7)
+    middle = np.exp(-((up - .16) / .20) ** 2)
+    pixels = mix(np.ones((h, w, 3)) * (.10, .13, .40), (.95, .38, .32), low * (.25 + .75 * west))
+    pixels += (middle * (.35 + .4 * west))[..., None] * np.array((.36, .13, .42))
+    stars = np.random.default_rng(52)
+    for _ in range(900):
+        v, u = stars.uniform(0, .42), stars.uniform(0, 1)
+        if stars.uniform() < math.sin(v * math.pi):
+            pixels[int(v * h), int(u * w)] += stars.uniform(.3, 1) ** 3 * 1.6 * np.array((.85, .9, 1))
+    pixels[h // 2 + 1:] = pixels[h // 2]
+    pixels *= 1.35
+    write_hdr(f"{out}/Textures/Sky/Carnival.hdr", pixels)
+
+
 def props(out):
     rows = np.arange(SIZE)[:, None] / SIZE * np.ones((1, SIZE))
     columns = rows.T
@@ -483,6 +611,8 @@ if __name__ == "__main__":
         temple(out)
     if not only or "treetops" in only:
         treetops(out)
+    if not only or "carnival" in only:
+        carnival(out)
     if not only or "props" in only:
         props(out)
     if not only or "particles" in only:

@@ -37,6 +37,7 @@ import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
 import com.jme3.light.AmbientLight;
+import com.jme3.light.AreaLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
 import com.jme3.light.LightList;
@@ -638,7 +639,7 @@ public class ProbeGlobalIllumination extends RenderTechnique {
                         || candidate.getArea().getRadius() > probe.getArea().getRadius())) {
                     probe = candidate;
                 }
-            } else if (light != sun && getBrightness(light) > 0f) {
+            } else if (light != sun && getBrightness(light) > 0f && !(light instanceof AreaLight)) {
                 found.add(light);
             }
         }

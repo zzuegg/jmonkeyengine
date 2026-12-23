@@ -150,7 +150,7 @@ public class AssetTileSource implements TerrainTileSource {
     public boolean loadTile(int level, int x, int z, float[] heights) throws IOException {
         TerrainTile tile;
         try {
-            tile = assetManager.loadAsset(new TileAssetKey(folder + "/" + getFileName(level, x, z)));
+            tile = assetManager.loadAsset(new TileAssetKey<TerrainTile>(folder + "/" + getFileName(level, x, z)));
         } catch (AssetNotFoundException exception) {
             return false;
         }
@@ -186,7 +186,7 @@ public class AssetTileSource implements TerrainTileSource {
     /**
      * Keeps tiles out of the asset cache, since the terrain manages its own.
      */
-    private static class TileAssetKey extends AssetKey<TerrainTile> {
+    static class TileAssetKey<T> extends AssetKey<T> {
 
         TileAssetKey(String name) {
             super(name);

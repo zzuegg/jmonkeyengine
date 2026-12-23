@@ -5,7 +5,6 @@ MaterialDef Occlusion Denoise {
         Texture2D Texture
         Texture2D Distance
         Int Step
-        Matrix4 ClipToView
         // Only for a parallel projection
         Float DepthRange
         Float DepthError
@@ -21,6 +20,8 @@ MaterialDef Occlusion Denoise {
         FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/OcclusionDenoise.frag
 
         WorldParameters {
+            ProjectionMatrix
+            DepthToDistance
         }
 
         Defines {

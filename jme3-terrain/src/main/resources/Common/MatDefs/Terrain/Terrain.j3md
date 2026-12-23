@@ -9,6 +9,9 @@ MaterialDef Terrain {
         Vector4 TerrainCenter
         Vector4 TerrainTexCoord
         Vector4 TerrainOrigin
+        // only with a TerrainWeightSource
+        Vector4 TerrainWeightAtlas
+        Vector4 TerrainWeightSize
 
         Int BoundDrawBuffer
 
@@ -56,6 +59,7 @@ MaterialDef Terrain {
 
         Defines {
             STREAMING_TERRAIN : TerrainHeights
+            STREAMING_WEIGHTS : TerrainWeightSize
             BOUND_DRAW_BUFFER: BoundDrawBuffer
             TRI_PLANAR_MAPPING : useTriPlanarMapping
         }
@@ -71,6 +75,7 @@ MaterialDef Terrain {
 
         Defines {
             STREAMING_TERRAIN : TerrainHeights
+            STREAMING_WEIGHTS : TerrainWeightSize
             BOUND_DRAW_BUFFER: BoundDrawBuffer
             TRI_PLANAR_MAPPING : useTriPlanarMapping
         }
@@ -135,6 +140,7 @@ MaterialDef Terrain {
         FragmentShader   GLSL300 GLSL150 GLSL100:   Common/MatDefs/Shadow/PostShadow.frag
 
         WorldParameters {
+            DepthToDistance
             WorldViewProjectionMatrix
             WorldMatrix
             ViewProjectionMatrix

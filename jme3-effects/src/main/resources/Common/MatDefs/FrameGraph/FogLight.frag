@@ -1,6 +1,7 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
 #define CLUSTERED_LIGHTS
 #import "Common/ShaderLib/ClusteredLights.glsllib"
+#import "Common/ShaderLib/Depth.glsllib"
 #import "Common/ShaderLib/Lighting.glsllib"
 #import "Common/MatDefs/FrameGraph/FogCells.glsllib"
 #ifdef SUN_SHADOWS
@@ -14,7 +15,7 @@
 // Every frame looks at another place in the cells. FogBlend.frag averages them.
 
 uniform sampler2D m_Depth;
-uniform mat4 m_ClipToView;
+uniform mat4 g_ProjectionMatrix;
 uniform mat3 m_ViewToWorld;
 uniform vec3 g_CameraPosition;
 // Where in the cells to look, from 0 to 1
@@ -52,9 +53,9 @@ vec3 getPlace(ivec3 cell, vec3 offset) {
     vec3 place = vec3(cell) + offset;
     vec2 uv = place.xy / m_FogGridData[0].xy;
     float depth = texture2D(m_Depth, uv).r;
-    if (depth < 1.0) {
-        vec4 surface = m_ClipToView * vec4(vec3(uv, depth) * 2.0 - 1.0, 1.0);
-        float slice = FogGrid_getSlice(-surface.z / surface.w, m_FogGridData[1]) * m_FogGridData[0].z;
+    if (!Depth_isBackground(depth)) {
+        float distance = -Depth_toViewPosition(depth, uv, g_ProjectionMatrix).z;
+        float slice = FogGrid_getSlice(distance, m_FogGridData[1]) * m_FogGridData[0].z;
         // Far behind it can be the surroundings of something else that is visible.
         if (place.z > slice && place.z < slice + LEAK_SLICES) {
             place.z = max(slice - offset.z * 0.5, 0.0);

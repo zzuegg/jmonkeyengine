@@ -237,6 +237,8 @@ public class TreeView<T> extends UiElement {
             boolean leaf = childrenOf.apply(item).isEmpty();
             arrow.setState("leaf", leaf);
             arrow.setState("expanded", !leaf && expanded.contains(item));
+            setState("expanded", !leaf && expanded.contains(item));
+            setState("collapsed", !leaf && !expanded.contains(item));
             symbol.setShown(icon != null);
             if (icon != null) {
                 symbol.setSymbol(icon.apply(item));

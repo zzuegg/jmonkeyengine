@@ -148,6 +148,31 @@ public interface Renderer {
     public void setDepthRange(float start, float end);
 
     /**
+     * Makes everything that follows work with a depth buffer that is 1 at the near
+     * plane and 0 at the far plane. Together with a floating point depth buffer this
+     * is far more precise in the distance.
+     * <p>
+     * While this is on, shaders must write clip coordinates with a z of w at the near
+     * plane and 0 at the far plane. Everything else is converted: depth functions,
+     * polygon offsets, the depth range and the value that clears the depth buffer are
+     * still given as for an ordinary depth buffer. The stored depth is 1 minus the
+     * ordinary one.
+     * <p>
+     * Applications use {@link com.jme3.renderer.framegraph.FrameGraph#setReversedDepth(boolean)},
+     * or {@link RenderManager#setReversedDepth(boolean)}, which also takes care of the
+     * matrices.
+     *
+     * @param reversed true for a reversed depth buffer (default is false)
+     * @throws UnsupportedOperationException if this is turned on without
+     *     {@link Caps#ReversedDepth}
+     */
+    public default void setReversedDepth(boolean reversed) {
+        if (reversed) {
+            throw new UnsupportedOperationException("This renderer does not support a reversed depth buffer");
+        }
+    }
+
+    /**
      * Called when a new frame has been rendered.
      *
      * Currently, this will simply delete any OpenGL objects from the GPU
@@ -276,6 +301,15 @@ public interface Renderer {
      * @param format the image format to use when reading the frameBuffer.
      */
     public void readFrameBufferWithFormat(FrameBuffer fb, ByteBuffer byteBuf, Image.Format format);
+
+    /**
+     * Creates an object that reads pixels without waiting for the graphics card.
+     *
+     * @return a new reader, or null if this renderer does not support it
+     */
+    public default PixelReader createPixelReader() {
+        return null;
+    }
 
     /**
      * Deletes a framebuffer and all attached renderbuffers.
@@ -553,6 +587,29 @@ public interface Renderer {
     public int getDefaultAnisotropicFilter();
 
     /**
+     * Makes the video hardware choose more or less detailed mipmap levels for two-dimensional
+     * textures and texture arrays. Pictures that are put together from several frames with
+     * fewer pixels need the details that fit to the final size.
+     *
+     * <p>It changes neither textures that were drawn by the video hardware nor cube maps,
+     * because shaders choose their levels on purpose. OpenGL ES does not support it, and
+     * ignores the value.
+     *
+     * @param bias what is added to the level, from -4 (more details) to 3.9. Default: 0
+     */
+    public default void setTextureLodBias(float bias) {
+    }
+
+    /**
+     * Returns what is added to the mipmap level of textures.
+     *
+     * @return the value set with {@link #setTextureLodBias(float)}, or 0 if the renderer does not support it
+     */
+    public default float getTextureLodBias() {
+        return 0f;
+    }
+
+    /**
      * Determines the maximum allowed width for lines.
      *
      * @return the maximum width (in pixels)
@@ -706,6 +763,25 @@ public interface Renderer {
      */
     public default void drawIndirect(Mesh.Mode mode, BufferObject indices, BufferObject arguments, int offset) {
         throw new RendererException("Indirect drawing is not supported by this renderer");
+    }
+
+    /**
+     * Draws with the current render state and shader, which must have a mesh
+     * shader in place of the vertex shader. The number of work groups is taken
+     * from a buffer, where an earlier shader can write it.
+     * <p>
+     * The buffer holds three integers, the number of work groups along each
+     * axis. No axis can have more than 65535, and all together not more than
+     * 2<sup>22</sup>. If the shader has a task shader, this is the number of its
+     * work groups.
+     * <p>
+     * Requires {@link Caps#MeshShader}.
+     *
+     * @param arguments the buffer that holds the arguments (not null)
+     * @param offset where they start in the buffer, in bytes, a multiple of 4
+     */
+    public default void drawMeshTasksIndirect(BufferObject arguments, int offset) {
+        throw new RendererException("Mesh shaders are not supported by this renderer");
     }
 
     /**

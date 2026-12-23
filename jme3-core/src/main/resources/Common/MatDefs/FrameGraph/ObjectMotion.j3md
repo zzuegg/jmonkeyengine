@@ -3,6 +3,8 @@ MaterialDef Object Motion {
     MaterialParameters {
         Int BoundDrawBuffer
         Texture2D Depth
+        // The distance between two values that the depth buffer can hold, 0 for floating point
+        Float DepthStep
         Vector2 InverseResolution
         Matrix4 CurrentMatrix
         Matrix4 PreviousMatrix
@@ -28,6 +30,7 @@ MaterialDef Object Motion {
             WorldViewProjectionMatrix
             ViewProjectionMatrix
             ViewMatrix
+            DepthToDistance
         }
 
         Defines {

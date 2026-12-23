@@ -10,6 +10,9 @@ MaterialDef PBR Terrain {
         Vector4 TerrainCenter
         Vector4 TerrainTexCoord
         Vector4 TerrainOrigin
+        // only with a TerrainWeightSource
+        Vector4 TerrainWeightAtlas
+        Vector4 TerrainWeightSize
 
         Int BoundDrawBuffer
 
@@ -289,6 +292,7 @@ MaterialDef PBR Terrain {
 
         Defines {
             STREAMING_TERRAIN : TerrainHeights
+            STREAMING_WEIGHTS : TerrainWeightSize
             HIDE_TILING : HideTiling
             BOUND_DRAW_BUFFER: BoundDrawBuffer
 
@@ -407,6 +411,7 @@ MaterialDef PBR Terrain {
 
         Defines {
             STREAMING_TERRAIN : TerrainHeights
+            STREAMING_WEIGHTS : TerrainWeightSize
             HIDE_TILING : HideTiling
             BOUND_DRAW_BUFFER: BoundDrawBuffer
                 
@@ -517,6 +522,7 @@ MaterialDef PBR Terrain {
         Defines {
             EXCLUDED_DECAL_LAYERS : ExcludedDecalLayers
             STREAMING_TERRAIN : TerrainHeights
+            STREAMING_WEIGHTS : TerrainWeightSize
             HIDE_TILING : HideTiling
 
             TILELOCATION : TileLocation
@@ -610,6 +616,7 @@ MaterialDef PBR Terrain {
         Defines {
             EXCLUDED_DECAL_LAYERS : ExcludedDecalLayers
             STREAMING_TERRAIN : TerrainHeights
+            STREAMING_WEIGHTS : TerrainWeightSize
             HIDE_TILING : HideTiling
 
             TILELOCATION : TileLocation
@@ -695,6 +702,7 @@ MaterialDef PBR Terrain {
             BOUND_DRAW_BUFFER : BoundDrawBuffer
             EXCLUDED_DECAL_LAYERS : ExcludedDecalLayers
             STREAMING_TERRAIN : TerrainHeights
+            STREAMING_WEIGHTS : TerrainWeightSize
             USE_FIRST_LAYER_AS_TRANSPARENCY : UseFirstLayerAsTransparency
             ALPHAMAP : AlphaMap
             ALBEDOMAP_0 : AlbedoMap_0
@@ -720,6 +728,7 @@ MaterialDef PBR Terrain {
             BOUND_DRAW_BUFFER : BoundDrawBuffer
             EXCLUDED_DECAL_LAYERS : ExcludedDecalLayers
             STREAMING_TERRAIN : TerrainHeights
+            STREAMING_WEIGHTS : TerrainWeightSize
             USE_FIRST_LAYER_AS_TRANSPARENCY : UseFirstLayerAsTransparency
             ALPHAMAP : AlphaMap
             ALBEDOMAP_0 : AlbedoMap_0
@@ -812,6 +821,7 @@ MaterialDef PBR Terrain {
         FragmentShader   GLSL300 GLSL150 GLSL100:   Common/MatDefs/Shadow/PostShadow.frag
 
         WorldParameters {
+            DepthToDistance
             WorldViewProjectionMatrix
             WorldMatrix
             ViewProjectionMatrix

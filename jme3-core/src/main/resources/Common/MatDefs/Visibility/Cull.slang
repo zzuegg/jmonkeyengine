@@ -1,3 +1,4 @@
+import Common.ShaderLib.Depth;
 import Common.ShaderLib.Visibility;
 import Common.ShaderLib.World;
 
@@ -21,7 +22,7 @@ Sampler2D<float> m_DepthPyramid;
 
 uniform int m_BatchCount;
 uniform float4 m_FrustumPlanes[6];
-/** The camera that drew the depth pyramid. */
+/** The camera that drew the depth pyramid, for reversed depth if the pyramid has it. */
 uniform float4x4 m_PyramidViewProjection;
 uniform int m_PyramidLevels;
 /** The size in pixels of something as large as its distance. Negative without perspective. */
@@ -136,18 +137,21 @@ bool isHidden(float3 center, float radius) {
     }
     float2 low = 1;
     float2 high = 0;
-    float nearest = 1;
+    bool reversed = isDepthReversed();
+    float nearest = reversed ? 0 : 1;
     for (int i = 0; i < 8; i++) {
         float3 corner = center + radius * float3((i & 1) != 0 ? 1 : -1, (i & 2) != 0 ? 1 : -1,
                 (i & 4) != 0 ? 1 : -1);
         float4 clip = mul(m_PyramidViewProjection, float4(corner, 1));
-        if (clip.w <= 0 || clip.z < -clip.w) {
+        if (clip.w <= 0 || (reversed ? clip.z > clip.w : clip.z < -clip.w)) {
             return false; // reaches the camera
         }
-        float3 window = clip.xyz / clip.w * 0.5 + 0.5;
-        low = min(low, window.xy);
-        high = max(high, window.xy);
-        nearest = min(nearest, window.z);
+        float3 ndc = clip.xyz / clip.w;
+        float2 window = ndc.xy * 0.5 + 0.5;
+        low = min(low, window);
+        high = max(high, window);
+        float depth = reversed ? ndc.z : ndc.z * 0.5 + 0.5;
+        nearest = isDepthNearer(depth, nearest) ? depth : nearest;
     }
     low = saturate(low);
     high = saturate(high);
@@ -160,17 +164,25 @@ bool isHidden(float3 center, float radius) {
     int2 levelSize = max(int2(width, height) >> level, 1);
     int2 first = clamp(int2(low * levelSize), 0, levelSize - 1);
     int2 last = clamp(int2(high * levelSize), 0, levelSize - 1);
-    float farthest = 0;
+    float farthest = reversed ? 1 : 0;
     for (int y = first.y; y <= last.y; y++) {
         for (int x = first.x; x <= last.x; x++) {
-            farthest = max(farthest, m_DepthPyramid.Load(int3(x, y, level)));
+            float depth = m_DepthPyramid.Load(int3(x, y, level));
+            farthest = isDepthNearer(farthest, depth) ? depth : farthest;
         }
     }
-    return nearest > farthest;
+    return isDepthNearer(farthest, nearest);
 }
 
-void addVisible(VisibleMeshlet visible) {
+void addVisible(VisibleMeshlet visible, uint flags) {
     uint slot;
+#ifdef MESH_SHADERS
+    if ((flags & MASKED) != 0) {
+        InterlockedAdd(m_Arguments[COUNT_VISIBLE_MASKED], 1, slot);
+        m_VisibleMeshlets[m_Arguments[FIRST_MASKED_MESHLET] + slot] = visible;
+        return;
+    }
+#endif
     InterlockedAdd(m_Arguments[COUNT_VISIBLE], 1, slot);
     m_VisibleMeshlets[slot] = visible;
 }
@@ -189,7 +201,7 @@ void main(uint3 group : SV_GroupID, uint thread : SV_GroupIndex) {
     Instance instance = m_Instances[candidate.instance];
     float4 sphere = getWorldSphere(instance, instance.world, instance.pose, Meshlet(candidate.meshlet));
     if (!isHidden(sphere.xyz, sphere.w)) {
-        addVisible(candidate);
+        addVisible(candidate, instance.flags);
     }
 #else
     if (groupIndex >= m_BatchCount) {
@@ -218,6 +230,6 @@ void main(uint3 group : SV_GroupID, uint thread : SV_GroupIndex) {
         m_HiddenMeshlets[slot] = candidate;
         return;
     }
-    addVisible(candidate);
+    addVisible(candidate, instance.flags);
 #endif
 }

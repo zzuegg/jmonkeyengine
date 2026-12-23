@@ -18,7 +18,6 @@ MaterialDef Ray Traced Reflections {
         TextureCubeMap Sky
         Matrix3 SkyRotation
         Matrix4 ViewProjection
-        Matrix4 InverseViewProjection
         Vector3 CameraLocation
         Vector3 CameraForward
         Float DistanceShift
@@ -38,7 +37,10 @@ MaterialDef Ray Traced Reflections {
         FragmentShader Slang : Common/MatDefs/RayTracing/ReflectionTrace.slang
 
         WorldParameters {
+            ProjectionMatrix
+            ViewMatrix
             CameraPosition
+            DepthToDistance
         }
 
         Defines {
