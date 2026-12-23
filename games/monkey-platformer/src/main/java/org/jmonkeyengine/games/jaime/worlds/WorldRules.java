@@ -123,11 +123,6 @@ public class WorldRules {
         // nothing special
     }
 
-    /** True while he holds something of this world over his head. */
-    public boolean isCarrying() {
-        return false;
-    }
-
     /** How much further away than usual the camera should be, in metres, because something big is in front of him. */
     public float getCameraDistance() {
         return 0;
