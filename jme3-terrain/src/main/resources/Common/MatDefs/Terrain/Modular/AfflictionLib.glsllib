@@ -160,7 +160,7 @@
                 adjustedVar = mix(0.02, 0.53, afflictionVar);
             }
             else{
-                adjustedVar = 0;
+                adjustedVar = 0.0;
             }
 
         return adjustedVar;
@@ -334,10 +334,10 @@
 
                 vec3 locInTile = (wPosition - m_TileLocation);
 
-                 locInTile += vec3(m_TileWidth/2, 0, m_TileWidth/2);
+                 locInTile += vec3(m_TileWidth / 2.0, 0.0, m_TileWidth / 2.0);
 
                  xPos = (locInTile.x / m_TileWidth);
-                 zPos = 1 - (locInTile.z / m_TileWidth);
+                 zPos = 1.0 - (locInTile.z / m_TileWidth);
 
                 tileCoords = vec2(xPos, zPos);
 
