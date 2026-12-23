@@ -66,6 +66,7 @@ public final class Tooltip extends Popup {
      */
     public static void attach(UiElement target, String text) {
         attach(target, new Label(text));
+        target.getInteraction().setSpokenHint(text);
     }
 
     /**

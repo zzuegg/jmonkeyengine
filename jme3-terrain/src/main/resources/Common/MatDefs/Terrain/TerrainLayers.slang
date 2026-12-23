@@ -2,13 +2,16 @@
  * The layers of terrain materials: how strong each one is, and where it reads
  * its textures.
  *
- * Defines: ALPHAMAP, ALPHAMAP_1, ALPHAMAP_2, and those of HideTiling.slang.
+ * Defines: ALPHAMAP, ALPHAMAP_1, ALPHAMAP_2, STREAMING_WEIGHTS, and those of HideTiling.slang.
  */
 module TerrainLayers;
 
 import Common.ShaderLib.HideTiling;
 import Common.ShaderLib.TextureCoord;
 import Common.ShaderLib.TriPlanar;
+#ifdef STREAMING_WEIGHTS
+import Common.MatDefs.Terrain.StreamingTerrain;
+#endif
 
 // Each channel holds the strength of a layer.
 Sampler2D m_AlphaMap;
@@ -53,6 +56,14 @@ public struct LayerCoord {
     }
 }
 
+float4 readWeights(Sampler2D map, TextureCoord texCoord) {
+#ifdef STREAMING_WEIGHTS
+    return readTerrainWeights(map, texCoord.uv);
+#else
+    return texCoord.sample(map);
+#endif
+}
+
 /**
  * How strong each layer is. Without alpha maps, there is only the first one.
  */
@@ -67,13 +78,13 @@ public struct LayerWeights {
         weights[1] = 0;
         weights[2] = 0;
 #ifdef ALPHAMAP
-        weights[0] = saturate(texCoord.sample(m_AlphaMap));
+        weights[0] = saturate(readWeights(m_AlphaMap, texCoord));
 #endif
 #ifdef ALPHAMAP_1
-        weights[1] = saturate(texCoord.sample(m_AlphaMap_1));
+        weights[1] = saturate(readWeights(m_AlphaMap_1, texCoord));
 #endif
 #ifdef ALPHAMAP_2
-        weights[2] = saturate(texCoord.sample(m_AlphaMap_2));
+        weights[2] = saturate(readWeights(m_AlphaMap_2, texCoord));
 #endif
     }
 

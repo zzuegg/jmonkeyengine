@@ -32,6 +32,7 @@
 package com.jme3.ui.widget;
 
 import com.jme3.math.Vector2f;
+import com.jme3.ui.Narrator;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.event.EventType;
 import com.jme3.ui.event.PointerEvent;
@@ -47,6 +48,8 @@ import java.util.function.Predicate;
  */
 public abstract class TextInput extends ValueElement<String> {
 
+    /** The problem that a narrator has told. */
+    private String told;
     private final TextEditor editor;
     private String hint = "";
     private final Label placeholder = new Label("");
@@ -138,6 +141,7 @@ public abstract class TextInput extends ValueElement<String> {
         setState("invalid", message != null);
         if (message == null || message.isEmpty() || getRoot() == null) {
             problem.close();
+            told = null;
             return;
         }
         problem.detachAllChildren();
@@ -145,6 +149,10 @@ public abstract class TextInput extends ValueElement<String> {
         if (!problem.isOpen()) {
             problem.open(this, Popup.Side.BELOW);
         }
+        if (!message.equals(told)) {
+            announce(message, false);
+        }
+        told = message;
     }
 
     @Override
@@ -233,6 +241,22 @@ public abstract class TextInput extends ValueElement<String> {
     @Override
     protected boolean isEditing() {
         return hasState("focus");
+    }
+
+    @Override
+    protected String findSpokenName(Narrator narrator) {
+        String name = super.findSpokenName(narrator);
+        return name.isEmpty() ? hint : name;
+    }
+
+    @Override
+    protected String getSpokenValue(Narrator narrator) {
+        return editor.isPassword() ? "" : editor.getText();
+    }
+
+    @Override
+    protected boolean isSpokenByLetter() {
+        return true;
     }
 
     @Override

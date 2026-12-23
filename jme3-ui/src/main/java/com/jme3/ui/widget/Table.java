@@ -100,6 +100,10 @@ public class Table<T> extends UiElement {
     private final UiElement head = new UiElement("table-head");
     private final ColumnLayout columnLayout = new ColumnLayout();
     private final ListView<T> list;
+
+    /** What the widths of the columns are multiplied with, because of larger texts. */
+    private float widthScale = 1;
+
     private List<? extends T> source = List.of();
     private Column<T> sortColumn;
     private boolean descending;
@@ -179,6 +183,8 @@ public class Table<T> extends UiElement {
             name.setText(titleOf(group.key));
             info.setText(group.summary);
             arrow.setState("expanded", !closed.contains(group.key));
+            setState("expanded", !closed.contains(group.key));
+            setState("collapsed", closed.contains(group.key));
         }
     }
 
@@ -274,6 +280,19 @@ public class Table<T> extends UiElement {
 
     private static String titleOf(Object key) {
         return key == null || key.toString().isEmpty() ? "(none)" : key.toString();
+    }
+
+    @Override
+    protected void onStyleChanged() {
+        super.onStyleChanged();
+        if (getTextScale() != widthScale) {
+            for (Column<T> column : columns) {
+                column.width *= getTextScale() / widthScale;
+            }
+            widthScale = getTextScale();
+            requestLayout();
+            list.getContent().requestLayout();
+        }
     }
 
     private UiElement makeRow() {
@@ -385,7 +404,7 @@ public class Table<T> extends UiElement {
             BiConsumer<UiElement, ? super T> binder, Comparator<? super T> order) {
         Column<T> column = new Column<>();
         column.name = title;
-        column.width = width;
+        column.width = width * widthScale;
         column.maker = maker;
         column.binder = binder;
         column.order = order;
@@ -433,7 +452,7 @@ public class Table<T> extends UiElement {
     private void resize(Column<T> column, float start, PointerEvent e) {
         Vector2f p = e.getPoint(column.title);
         if (p != null) {
-            column.width = Math.max(MIN_WIDTH, p.x);
+            column.width = Math.max(MIN_WIDTH * widthScale, p.x);
             arrangeAgain();
         }
     }
@@ -551,7 +570,7 @@ public class Table<T> extends UiElement {
             sb.append(GROUPED).append(groupColumn.name).append('\n');
         }
         for (Column<T> column : order) {
-            sb.append(Math.round(column.width)).append(column.shown ? " shown" : " hidden")
+            sb.append(Math.round(column.width / widthScale)).append(column.shown ? " shown" : " hidden")
                     .append(column != sortColumn ? " - " : descending ? " down " : " up ").append(column.name)
                     .append('\n');
         }
@@ -579,7 +598,7 @@ public class Table<T> extends UiElement {
                 if (parts.length == 4 && column.name.equals(parts[3]) && parts[0].matches("\\d{1,5}")
                         && !known.contains(column)) {
                     known.add(column);
-                    column.width = Math.max(MIN_WIDTH, Integer.parseInt(parts[0]));
+                    column.width = Math.max(MIN_WIDTH, Integer.parseInt(parts[0])) * widthScale;
                     column.shown = !parts[1].equals("hidden");
                     if (column.order != null && !parts[2].equals("-")) {
                         sorted = column;

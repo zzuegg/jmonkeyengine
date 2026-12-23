@@ -101,8 +101,18 @@ public class Label extends UiElement {
         if (layout == null || layoutWidth != width || layoutStyle != s) {
             UiFont font = context.getFont(s.get(Styles.FONT));
             boolean ellipsis = s.get(Styles.TEXT_OVERFLOW) == TextOverflow.ELLIPSIS;
+            boolean wraps = s.get(Styles.WHITE_SPACE) == WhiteSpace.NORMAL;
             layout = new TextLayout(text, font, s.get(Styles.FONT_SIZE).getValue(), s.get(Styles.LINE_HEIGHT),
-                    s.get(Styles.LETTER_SPACING), width, s.get(Styles.WHITE_SPACE) == WhiteSpace.NORMAL, ellipsis);
+                    s.get(Styles.LETTER_SPACING), width, wraps, ellipsis);
+            if (layout.getLineCount() > 1 && wraps || ellipsis && layout.getWidth() > width - 2 * layout.getSize()) {
+                // Boxes are rounded to pixels, and the part of a pixel that is lost must not break a line.
+                TextLayout whole = new TextLayout(text, font, s.get(Styles.FONT_SIZE).getValue(),
+                        s.get(Styles.LINE_HEIGHT), s.get(Styles.LETTER_SPACING), Float.POSITIVE_INFINITY, wraps,
+                        ellipsis);
+                if (whole.getWidth() <= width + 1) {
+                    layout = whole;
+                }
+            }
             layoutWidth = width;
             layoutStyle = s;
         }

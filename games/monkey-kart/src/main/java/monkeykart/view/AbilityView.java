@@ -132,8 +132,8 @@ final class AbilityView {
     private void updateLantern(float tpf, Quaternion rotation) {
         // Hangs like a pendulum that the kart's acceleration pushes around.
         if (tpf > 0f) {
-            Vector3f push = kart.velocity.subtract(lastVelocity).divideLocal(tpf);
-            lastVelocity.set(kart.velocity);
+            Vector3f push = kart.worldVelocity(new Vector3f()).subtractLocal(lastVelocity).divideLocal(tpf);
+            kart.worldVelocity(lastVelocity);
             push.set(FastMath.clamp(push.x, -30f, 30f), 0f, FastMath.clamp(push.z, -30f, 30f));
             rotation.inverse().multLocal(push);
             swingForward.update(tpf, push.z * 1.1f);

@@ -366,6 +366,9 @@ public class Vegetation extends Node {
     }
 
     private VegetationGround createGround() {
+        for (VegetationType type : types) {
+            type.prepareMasks();
+        }
         if (customGround != null) {
             return customGround;
         }
@@ -591,11 +594,13 @@ public class Vegetation extends Node {
         children = getOtherChildren();
         super.cloneFields(cloner, original);
 
-        terrain = cloneTerrain(cloner);
+        terrain = cloneTerrain(cloner, terrain);
         List<VegetationType> originalTypes = types;
         types = new ArrayList<>();
         for (VegetationType type : originalTypes) {
-            types.add(type.clone());
+            VegetationType copy = type.clone();
+            copy.replaceTerrains(maskTerrain -> cloneTerrain(cloner, maskTerrain));
+            types.add(copy);
         }
         windDirection = windDirection.clone();
         terrainTranslation = new Vector3f();
@@ -610,7 +615,7 @@ public class Vegetation extends Node {
     /**
      * Returns the copy of the terrain if it is cloned as well, or else the terrain itself.
      */
-    private Terrain cloneTerrain(Cloner cloner) {
+    private static <T extends Terrain> T cloneTerrain(Cloner cloner, T terrain) {
         for (Spatial spatial = (Spatial) terrain; spatial != null; spatial = spatial.getParent()) {
             if (cloner.isCloned(spatial)) {
                 // The parent of everything that is cloned counts as cloned too, but as null.
