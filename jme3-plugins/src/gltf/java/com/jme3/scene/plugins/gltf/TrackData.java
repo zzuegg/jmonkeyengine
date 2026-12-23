@@ -31,6 +31,7 @@
  */
 package com.jme3.scene.plugins.gltf;
 
+import com.jme3.anim.interpolator.KeyframeInterpolation;
 import com.jme3.asset.AssetLoadException;
 import com.jme3.math.*;
 
@@ -55,122 +56,29 @@ public class TrackData {
     Vector3f[] scales;
     float[] weights;
 
+    // Tangents of the channels that use a cubic spline, null for the others.
+    Vector3f[] translationInTangents;
+    Vector3f[] translationOutTangents;
+    Quaternion[] rotationInTangents;
+    Quaternion[] rotationOutTangents;
+    Vector3f[] scaleInTangents;
+    Vector3f[] scaleOutTangents;
+    float[] weightInTangents;
+    float[] weightOutTangents;
+
+    /**
+     * Brings all channels to the same keyframe times, because a track has one
+     * array of times for all its transforms. Keyframes that a channel lacks are
+     * added on its curve, so the animation doesn't change.
+     */
     public void update() {
-
-        if (equalTimes(timeArrays)) {
-            times = timeArrays.get(0).times;
-        } else {
-            //Times array are different and contains different sampling times.
-            //We have to merge them because JME needs the 3 types of transforms for each keyFrame.
-
-            //extracting keyframes information
-            List<KeyFrame> keyFrames = new ArrayList<>();
-            TimeData timeData = timeArrays.get(0);
-            Type type = timeData.type;
-            float lastTime = -1f;
-            for (int i = 0; i < timeData.times.length; i++) {
-                float time = timeData.times[i];
-                //avoid some double keyframes that can have bad effects on interpolation
-                if (Float.floatToIntBits(time) == Float.floatToIntBits(lastTime)) {
-                    lastTime = time;
-                    continue;
-                }
-                lastTime = time;
-                KeyFrame keyFrame = new KeyFrame();
-                keyFrame.time = time;
-                setKeyFrameTransforms(type, keyFrame, timeData.times);
-                keyFrames.add(keyFrame);
-            }
-
-            for (int i = 1; i < timeArrays.size(); i++) {
-                timeData = timeArrays.get(i);
-                type = timeData.type;
-                for (float time : timeData.times) {
-                    for (int j = 0; j < keyFrames.size(); j++) {
-                        KeyFrame kf = keyFrames.get(j);
-                        if (Float.floatToIntBits(kf.time) != Float.floatToIntBits(time)) {
-                            if (time > kf.time) {
-                                if (j < keyFrames.size() - 1) {
-                                    // Keep searching for the insertion point.
-                                    continue;
-                                }
-                                kf = new KeyFrame();
-                                kf.time = time;
-                                // Add kf after the last keyframe in the list.
-                                keyFrames.add(kf);
-                            } else {
-                                kf = new KeyFrame();
-                                kf.time = time;
-                                keyFrames.add(j, kf);
-                                //we inserted a keyframe let's shift the counter.
-                                j++;
-                            }
-                        }
-                        setKeyFrameTransforms(type, kf, timeData.times);
-                        break;
-                    }
-                }
-            }
-            // populating transforms array from the keyframes, interpolating
-            times = new float[keyFrames.size()];
-
-            ensureArraysLength();
-
-            TransformIndices translationIndices = new TransformIndices();
-            TransformIndices rotationIndices = new TransformIndices();
-            TransformIndices scaleIndices = new TransformIndices();
-
-            for (int i = 0; i < keyFrames.size(); i++) {
-                KeyFrame kf = keyFrames.get(i);
-                //we need Interpolate between keyframes when transforms are sparse.
-                times[i] = kf.time;
-                if (translations != null) {
-                    populateTransform(Type.Translation, i, keyFrames, kf, translationIndices);
-                }
-                if (rotations != null) {
-                    populateTransform(Type.Rotation, i, keyFrames, kf, rotationIndices);
-                }
-                if (scales != null) {
-                    populateTransform(Type.Scale, i, keyFrames, kf, scaleIndices);
-                }
+        float[] merged = mergeTimes();
+        for (TimeData timeData : timeArrays) {
+            if (!Arrays.equals(merged, timeData.times)) {
+                resample(timeData, merged);
             }
         }
-
-        if (times[0] > 0) {
-            //Anim doesn't start at 0, JME can't handle that and will interpolate transforms linearly from 0 to the first frame of the anim.
-            //we need to add a frame at 0 that copies the first real frame
-
-            float[] newTimes = new float[times.length + 1];
-            newTimes[0] = 0f;
-            System.arraycopy(times, 0, newTimes, 1, times.length);
-            times = newTimes;
-
-            if (translations != null) {
-                Vector3f[] newTranslations = new Vector3f[translations.length + 1];
-                newTranslations[0] = translations[0];
-                System.arraycopy(translations, 0, newTranslations, 1, translations.length);
-                translations = newTranslations;
-            }
-            if (rotations != null) {
-                Quaternion[] newRotations = new Quaternion[rotations.length + 1];
-                newRotations[0] = rotations[0];
-                System.arraycopy(rotations, 0, newRotations, 1, rotations.length);
-                rotations = newRotations;
-            }
-            if (scales != null) {
-                Vector3f[] newScales = new Vector3f[scales.length + 1];
-                newScales[0] = scales[0];
-                System.arraycopy(scales, 0, newScales, 1, scales.length);
-                scales = newScales;
-            }
-            if (weights != null) {
-                int nbMorph = weights.length / (times.length - 1);
-                float[] newWeights = new float[weights.length + nbMorph];
-                System.arraycopy(weights, 0, newWeights, 0, nbMorph);
-                System.arraycopy(weights, 0, newWeights, nbMorph, weights.length);
-                weights = newWeights;
-            }
-        }
+        times = merged;
 
         checkTimesConsistency();
 
@@ -197,124 +105,12 @@ public class TrackData {
         checkTimesConsistency();
     }
 
-    private void populateTransform(Type type, int index, List<KeyFrame> keyFrames, KeyFrame currentKeyFrame, TransformIndices transformIndices) {
-        Object transform = getTransform(type, currentKeyFrame);
-        if (transform != null) {
-            getArray(type)[index] = transform;
-            transformIndices.last = index;
-        } else {
-            transformIndices.next = findNext(keyFrames, type, index);
-            if (transformIndices.next == -1) {
-                //no next let's use prev value.
-                if (transformIndices.last == -1) {
-                    //last Transform Index = -1 it means there are no transforms. nothing more to do
-                    return;
-                }
-                KeyFrame lastKeyFrame = keyFrames.get(transformIndices.last);
-                getArray(type)[index] = getTransform(type, lastKeyFrame);
-                return;
-            }
-            KeyFrame nextKeyFrame = keyFrames.get(transformIndices.next);
-            if (transformIndices.last == -1) {
-                //no previous transforms let's use the new one.
-                getArray(type)[index] = getTransform(type, nextKeyFrame);
-            } else {
-                //interpolation between the previous transform and the next one.
-                KeyFrame lastKeyFrame = keyFrames.get(transformIndices.last);
-                float ratio = (currentKeyFrame.time - lastKeyFrame.time)
-                        / (nextKeyFrame.time - lastKeyFrame.time);
-                interpolate(type, ratio, lastKeyFrame, nextKeyFrame, index);
-            }
-
-        }
-    }
-
-    private int findNext(List<KeyFrame> keyFrames, Type type, int fromIndex) {
-        for (int i = fromIndex + 1; i < keyFrames.size(); i++) {
-            KeyFrame kf = keyFrames.get(i);
-            switch (type) {
-                case Translation:
-                    if (kf.translation != null) {
-                        return i;
-                    }
-                    break;
-                case Rotation:
-                    if (kf.rotation != null) {
-                        return i;
-                    }
-                    break;
-                case Scale:
-                    if (kf.scale != null) {
-                        return i;
-                    }
-                    break;
-            }
-        }
-        return -1;
-    }
-
     public int getNbKeyFrames() {
         if (times != null) {
             return times.length;
         }
         return 0;
     }
-
-    private void interpolate(Type type, float ratio, KeyFrame lastKeyFrame, KeyFrame nextKeyFrame, int currentIndex) {
-        //TODO here we should interpolate differently according to the interpolation given in the gltf file.
-        switch (type) {
-            case Translation:
-                translations[currentIndex] = FastMath.interpolateLinear(ratio, lastKeyFrame.translation, nextKeyFrame.translation);
-                break;
-            case Rotation:
-                Quaternion rot = new Quaternion().set(lastKeyFrame.rotation);
-                rot.nlerp(nextKeyFrame.rotation, ratio);
-                rotations[currentIndex] = rot;
-                break;
-            case Scale:
-                scales[currentIndex] = FastMath.interpolateLinear(ratio, lastKeyFrame.scale, nextKeyFrame.scale);
-                break;
-        }
-    }
-
-    private Object[] getArray(Type type) {
-        switch (type) {
-            case Translation:
-                return translations;
-            case Rotation:
-                return rotations;
-            case Scale:
-                return scales;
-            default:
-                return translations;
-        }
-    }
-
-    private Object getTransform(Type type, KeyFrame kf) {
-        switch (type) {
-            case Translation:
-                return kf.translation;
-            case Rotation:
-                return kf.rotation;
-            case Scale:
-                return kf.scale;
-            default:
-                return kf.translation;
-        }
-    }
-
-    private void ensureArraysLength() {
-        if (translations != null && translations.length != times.length) {
-            translations = new Vector3f[times.length];
-        }
-        if (rotations != null && rotations.length != times.length) {
-            rotations = new Quaternion[times.length];
-        }
-        if (scales != null && scales.length != times.length) {
-            scales = new Vector3f[times.length];
-        }
-    }
-
 
     //JME assumes there are translation and rotation track every time, so we create them with identity transforms if they don't exist
     //TODO change this behavior in BoneTrack.
@@ -339,59 +135,273 @@ public class TrackData {
         }
     }
 
-    private void setKeyFrameTransforms(Type type, KeyFrame keyFrame, float[] transformTimes) {
-        int index = 0;
-        while (Float.floatToIntBits(transformTimes[index]) != Float.floatToIntBits(keyFrame.time)) {
-            index++;
+    /**
+     * Returns how the values of a channel are interpolated.
+     *
+     * @param type which channel
+     * @return the interpolation (not null)
+     */
+    KeyframeInterpolation getInterpolation(Type type) {
+        for (TimeData timeData : timeArrays) {
+            if (timeData.type == type) {
+                return timeData.interpolation;
+            }
         }
-        switch (type) {
+        return KeyframeInterpolation.Linear;
+    }
+
+    /**
+     * Collects the keyframe times of all channels. The result starts at 0,
+     * because playback does.
+     */
+    private float[] mergeTimes() {
+        float[] first = timeArrays.get(0).times;
+        boolean equal = first[0] <= 0f;
+        for (TimeData timeData : timeArrays) {
+            equal = equal && Arrays.equals(first, timeData.times);
+        }
+        if (equal) {
+            return first;
+        }
+
+        int total = 1;
+        for (TimeData timeData : timeArrays) {
+            total += timeData.times.length;
+        }
+        float[] all = new float[total]; // includes a keyframe at 0
+        int count = 1;
+        for (TimeData timeData : timeArrays) {
+            System.arraycopy(timeData.times, 0, all, count, timeData.times.length);
+            count += timeData.times.length;
+        }
+        Arrays.sort(all);
+
+        count = 0;
+        for (float time : all) {
+            if (count == 0 || time > all[count - 1]) {
+                all[count++] = time;
+            }
+        }
+        return Arrays.copyOf(all, count);
+    }
+
+    private void resample(TimeData timeData, float[] newTimes) {
+        Resampler resampler = new Resampler(timeData, newTimes);
+        switch (timeData.type) {
             case Translation:
-                keyFrame.translation = translations[index];
+                resampler.run(toFloats(translations), toFloats(translationInTangents),
+                        toFloats(translationOutTangents));
+                translations = toVectors(resampler.values);
+                translationInTangents = toVectors(resampler.inTangents);
+                translationOutTangents = toVectors(resampler.outTangents);
                 break;
             case Rotation:
-                keyFrame.rotation = rotations[index];
+                resampler.run(toFloats(rotations), toFloats(rotationInTangents),
+                        toFloats(rotationOutTangents));
+                rotations = toQuaternions(resampler.values);
+                rotationInTangents = toQuaternions(resampler.inTangents);
+                rotationOutTangents = toQuaternions(resampler.outTangents);
                 break;
             case Scale:
-                keyFrame.scale = scales[index];
+                resampler.run(toFloats(scales), toFloats(scaleInTangents), toFloats(scaleOutTangents));
+                scales = toVectors(resampler.values);
+                scaleInTangents = toVectors(resampler.inTangents);
+                scaleOutTangents = toVectors(resampler.outTangents);
+                break;
+            case Morph:
+                resampler.run(weights, weightInTangents, weightOutTangents);
+                weights = resampler.values;
+                weightInTangents = resampler.inTangents;
+                weightOutTangents = resampler.outTangents;
                 break;
         }
     }
 
-    private boolean equalTimes(List<TimeData> timeData) {
-        if (timeData.size() == 1) {
-            return true;
+    private static float[] toFloats(Vector3f[] vectors) {
+        if (vectors == null) {
+            return null;
         }
-        float[] times0 = timeData.get(0).times;
-        for (int i = 1; i < timeData.size(); i++) {
-            float[] timesI = timeData.get(i).times;
-            if (!Arrays.equals(times0, timesI)) {
-                return false;
-            }
+        float[] result = new float[vectors.length * 3];
+        for (int i = 0; i < vectors.length; i++) {
+            result[i * 3] = vectors[i].x;
+            result[i * 3 + 1] = vectors[i].y;
+            result[i * 3 + 2] = vectors[i].z;
         }
-        return true;
+        return result;
+    }
+
+    private static float[] toFloats(Quaternion[] quaternions) {
+        if (quaternions == null) {
+            return null;
+        }
+        float[] result = new float[quaternions.length * 4];
+        for (int i = 0; i < quaternions.length; i++) {
+            result[i * 4] = quaternions[i].getX();
+            result[i * 4 + 1] = quaternions[i].getY();
+            result[i * 4 + 2] = quaternions[i].getZ();
+            result[i * 4 + 3] = quaternions[i].getW();
+        }
+        return result;
+    }
+
+    private static Vector3f[] toVectors(float[] floats) {
+        if (floats == null) {
+            return null;
+        }
+        Vector3f[] result = new Vector3f[floats.length / 3];
+        for (int i = 0; i < result.length; i++) {
+            result[i] = new Vector3f(floats[i * 3], floats[i * 3 + 1], floats[i * 3 + 2]);
+        }
+        return result;
+    }
+
+    private static Quaternion[] toQuaternions(float[] floats) {
+        if (floats == null) {
+            return null;
+        }
+        Quaternion[] result = new Quaternion[floats.length / 4];
+        for (int i = 0; i < result.length; i++) {
+            result[i] = new Quaternion(floats[i * 4], floats[i * 4 + 1], floats[i * 4 + 2], floats[i * 4 + 3]);
+        }
+        return result;
     }
 
     static class TimeData {
 
         float[] times;
         Type type;
+        KeyframeInterpolation interpolation;
 
         public TimeData(float[] times, Type type) {
+            this(times, type, KeyframeInterpolation.Linear);
+        }
+
+        TimeData(float[] times, Type type, KeyframeInterpolation interpolation) {
             this.times = times;
             this.type = type;
+            this.interpolation = interpolation;
         }
     }
 
-    private class TransformIndices {
-        int last = -1;
-        int next = -1;
-    }
+    /**
+     * Evaluates the curve of one channel at new keyframe times, which include
+     * the old ones.
+     */
+    private static class Resampler {
 
-    private class KeyFrame {
-        float time;
-        Vector3f translation;
-        Quaternion rotation;
-        Vector3f scale;
-    }
+        private final float[] oldTimes;
+        private final float[] newTimes;
+        private final KeyframeInterpolation interpolation;
+        private final boolean rotation;
 
+        float[] values;
+        float[] inTangents;
+        float[] outTangents;
+
+        Resampler(TimeData timeData, float[] newTimes) {
+            this.oldTimes = timeData.times;
+            this.newTimes = newTimes;
+            this.interpolation = timeData.interpolation;
+            this.rotation = timeData.type == Type.Rotation;
+        }
+
+        void run(float[] oldValues, float[] oldIn, float[] oldOut) {
+            if (oldValues.length == 0 || oldValues.length % oldTimes.length != 0) {
+                throw new AssetLoadException("Inconsistent animation sampling ");
+            }
+            int size = oldValues.length / oldTimes.length;
+            boolean spline = interpolation == KeyframeInterpolation.CubicSpline;
+            values = new float[newTimes.length * size];
+            if (spline) {
+                inTangents = new float[values.length];
+                outTangents = new float[values.length];
+            }
+
+            int next = 0; // first old keyframe that isn't before the new time
+            for (int i = 0; i < newTimes.length; i++) {
+                float time = newTimes[i];
+                while (next < oldTimes.length && oldTimes[next] < time) {
+                    next++;
+                }
+                int to = i * size;
+                if (next == oldTimes.length || next == 0 || oldTimes[next] == time) {
+                    // On a keyframe, or held outside the curve.
+                    int key = Math.min(next, oldTimes.length - 1);
+                    System.arraycopy(oldValues, key * size, values, to, size);
+                    if (spline && oldTimes[key] == time) {
+                        // The curve is flat before its first and after its last keyframe.
+                        if (key > 0) {
+                            System.arraycopy(oldIn, key * size, inTangents, to, size);
+                        }
+                        if (key < oldTimes.length - 1) {
+                            System.arraycopy(oldOut, key * size, outTangents, to, size);
+                        }
+                    }
+                    continue;
+                }
+
+                int start = (next - 1) * size;
+                int end = next * size;
+                float interval = oldTimes[next] - oldTimes[next - 1];
+                float t = (time - oldTimes[next - 1]) / interval;
+                switch (interpolation) {
+                    case Step:
+                        System.arraycopy(oldValues, start, values, to, size);
+                        break;
+                    case CubicSpline:
+                        for (int c = 0; c < size; c++) {
+                            splitSpline(t, interval, oldValues[start + c], oldOut[start + c],
+                                    oldValues[end + c], oldIn[end + c], to + c);
+                        }
+                        break;
+                    default:
+                        blend(t, oldValues, start, end, to, size);
+                }
+            }
+        }
+
+        /**
+         * Adds a keyframe on a spline. The position and slope there are all
+         * that is needed for the 2 new parts to follow the original curve.
+         */
+        private void splitSpline(float t, float interval, float startValue, float startTangent,
+                float endValue, float endTangent, int to) {
+            float t2 = t * t;
+            float t3 = t2 * t;
+            values[to] = (2f * t3 - 3f * t2 + 1f) * startValue
+                    + (t3 - 2f * t2 + t) * interval * startTangent
+                    + (3f * t2 - 2f * t3) * endValue
+                    + (t3 - t2) * interval * endTangent;
+            float slope = 6f * (t2 - t) * (startValue - endValue) / interval
+                    + (3f * t2 - 4f * t + 1f) * startTangent
+                    + (3f * t2 - 2f * t) * endTangent;
+            inTangents[to] = slope;
+            outTangents[to] = slope;
+        }
+
+        private void blend(float t, float[] oldValues, int start, int end, int to, int size) {
+            float endFactor = t;
+            if (rotation) {
+                float dot = 0f;
+                for (int c = 0; c < size; c++) {
+                    dot += oldValues[start + c] * oldValues[end + c];
+                }
+                if (dot < 0f) {
+                    endFactor = -t; // take the shorter way around
+                }
+            }
+            float lengthSquared = 0f;
+            for (int c = 0; c < size; c++) {
+                float value = oldValues[start + c] * (1f - t) + oldValues[end + c] * endFactor;
+                values[to + c] = value;
+                lengthSquared += value * value;
+            }
+            if (rotation && lengthSquared > 0f) {
+                float factor = 1f / FastMath.sqrt(lengthSquared);
+                for (int c = 0; c < size; c++) {
+                    values[to + c] *= factor;
+                }
+            }
+        }
+    }
 }

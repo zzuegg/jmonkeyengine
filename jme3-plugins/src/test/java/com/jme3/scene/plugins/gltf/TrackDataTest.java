@@ -31,8 +31,12 @@
  */
 package com.jme3.scene.plugins.gltf;
 
+import com.jme3.anim.Joint;
+import com.jme3.anim.TransformTrack;
+import com.jme3.anim.interpolator.KeyframeInterpolation;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
+import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -65,5 +69,56 @@ public class TrackDataTest {
         Assertions.assertEquals(new Vector3f(2f, 0f, 0f), data.translations[1]);
         Assertions.assertEquals(rotation, data.rotations[0]);
         Assertions.assertEquals(scale, data.scales[0]);
+    }
+
+    /**
+     * Merging the times of a step and a spline channel must not change the
+     * curve of either.
+     */
+    @Test
+    public void testMergeKeepsCurves() {
+        float[] splineTimes = {0f, 1f, 3f};
+        Vector3f[] values = {new Vector3f(0f, 1f, 2f), new Vector3f(3f, -1f, 2f), new Vector3f(1f, 1f, 1f)};
+        Vector3f[] in = {new Vector3f(9f, 9f, 9f), new Vector3f(1f, 0f, -2f), new Vector3f(0f, 3f, 0f)};
+        Vector3f[] out = {new Vector3f(2f, 1f, 0f), new Vector3f(0f, -4f, 1f), new Vector3f(9f, 9f, 9f)};
+        TransformTrack reference = new TransformTrack(new Joint("reference"), splineTimes, values, null, null);
+        reference.setTranslationSpline(in, out);
+
+        float[] stepTimes = {0.5f, 1.7f, 2f, 4f};
+        Vector3f[] scales = {new Vector3f(1f, 1f, 1f), new Vector3f(2f, 2f, 2f), new Vector3f(3f, 3f, 3f),
+            new Vector3f(4f, 4f, 4f)};
+
+        TrackData data = new TrackData();
+        data.translations = values;
+        data.translationInTangents = in;
+        data.translationOutTangents = out;
+        data.timeArrays.add(new TrackData.TimeData(splineTimes, TrackData.Type.Translation,
+                KeyframeInterpolation.CubicSpline));
+        data.scales = scales;
+        data.timeArrays.add(new TrackData.TimeData(stepTimes, TrackData.Type.Scale, KeyframeInterpolation.Step));
+        // Weights at yet other times, on the same node.
+        data.weights = new float[]{0f, 10f, 2f, 20f};
+        data.timeArrays.add(new TrackData.TimeData(new float[]{0f, 2f}, TrackData.Type.Morph));
+        data.update();
+
+        Assertions.assertArrayEquals(new float[]{0f, 0.5f, 1f, 1.7f, 2f, 3f, 4f}, data.times);
+        TransformTrack merged = new TransformTrack(new Joint("merged"), data.times, data.translations, null,
+                data.scales);
+        merged.setTranslationSpline(data.translationInTangents, data.translationOutTangents);
+        merged.setScaleInterpolation(KeyframeInterpolation.Step);
+        Transform expected = new Transform();
+        Transform actual = new Transform();
+        for (float time = 0f; time < 4.5f; time += 0.03f) {
+            reference.getDataAtTime(time, expected);
+            merged.getDataAtTime(time, actual);
+            Assertions.assertEquals(0f,
+                    expected.getTranslation().distance(actual.getTranslation()), 1e-4f, "time " + time);
+            float scale = time < 1.7f ? 1f : time < 2f ? 2f : time < 4f ? 3f : 4f;
+            Assertions.assertEquals(scale, actual.getScale().x, "time " + time);
+        }
+
+        Assertions.assertEquals(data.times.length * 2, data.weights.length);
+        Assertions.assertEquals(1f, data.weights[4], 1e-6f);
+        Assertions.assertEquals(15f, data.weights[5], 1e-6f);
     }
 }
