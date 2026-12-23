@@ -144,6 +144,15 @@ class TestParallelProjection {
             ball.setLocalTranslation(i % 3 * 2f - 2f, 1f - i / 3 * 2f, 0f);
             root.attachChild(ball);
         }
+        // The material of the terrain also works on other objects.
+        Material material = new Material(assets, "Common/MatDefs/Terrain/TerrainLighting.j3md");
+        material.setTexture("DiffuseMap", assets.loadTexture("Common/Textures/MissingTexture.png"));
+        material.setFloat("DiffuseMap_0_scale", 1f);
+        material.setFloat("Shininess", 20f);
+        Geometry ground = new Geometry("Ground", new Sphere(48, 48, 0.6f));
+        ground.setMaterial(material);
+        ground.setLocalTranslation(0f, 0f, 1f);
+        root.attachChild(ground);
     }
 
     /** Shows the same area with both kinds of cameras. */
