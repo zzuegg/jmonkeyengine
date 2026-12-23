@@ -29,7 +29,9 @@
   "hillHeight": 9,
   "rimHeight": 30,
   "raised": true,
-  "terrainSeed": 31
+  "terrainSeed": 31,
+  "mistLayers": 5,
+  "mistHeight": 1.2
  },
  "road": [
   {
@@ -588,6 +590,85 @@
    "side": -1.15
   }
  ],
- "rows": [],
- "scenery": []
+ "rows": [
+  {
+   "model": "Models/Scenery/LampPost.glb",
+   "from": 0.03,
+   "to": 0.085,
+   "spacing": 24,
+   "beside": 0.9
+  },
+  {
+   "model": "Models/Scenery/LampPost.glb",
+   "from": 0.12,
+   "to": 0.4,
+   "spacing": 24,
+   "beside": 0.9
+  },
+  {
+   "model": "Models/Scenery/LampPost.glb",
+   "from": 0.46,
+   "to": 0.53,
+   "spacing": 24,
+   "beside": 0.9
+  },
+  {
+   "model": "Models/Scenery/LampPost.glb",
+   "from": 0.6,
+   "to": 0.95,
+   "spacing": 24,
+   "beside": 0.9
+  }
+ ],
+ "scenery": [
+  {
+   "model": "Models/Scenery/GiantTree.glb",
+   "count": 110,
+   "minDistance": 7,
+   "maxDistance": 130,
+   "minScale": 0.75,
+   "maxScale": 1.25,
+   "seed": 4
+  },
+  {
+   "model": "Models/Scenery/Bush.glb",
+   "visibleDistance": 110,
+   "count": 150,
+   "minDistance": 4,
+   "maxDistance": 60,
+   "minScale": 1.5,
+   "maxScale": 3.5,
+   "seed": 6
+  }
+ ],
+ "landmarks": [
+  {
+   "model": "Models/Scenery/HollowTree.glb",
+   "x": -0.5,
+   "y": 17.2,
+   "z": -103,
+   "angle": 0
+  },
+  {
+   "model": "Models/Scenery/VillageTree.glb",
+   "x": 86,
+   "y": 0,
+   "z": 60,
+   "angle": 200
+  },
+  {
+   "model": "Models/Scenery/VillageTree.glb",
+   "x": 100,
+   "y": -2,
+   "z": -85,
+   "angle": 40
+  },
+  {
+   "model": "Models/Scenery/VillageTree.glb",
+   "x": 232,
+   "y": 0,
+   "z": 80,
+   "angle": 120
+  }
+ ]
 }

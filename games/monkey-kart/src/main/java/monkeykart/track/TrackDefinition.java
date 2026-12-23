@@ -231,6 +231,9 @@ public final class TrackDefinition {
         public float rimHeight;
         /** Whether the roads are bridges high above the land instead of lying on it. */
         public boolean raised;
+        /** How many layers of mist hide the land, the highest one at mistHeight. */
+        public int mistLayers;
+        public float mistHeight;
         public long terrainSeed = 1;
     }
 }

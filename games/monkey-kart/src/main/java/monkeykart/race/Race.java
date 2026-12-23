@@ -84,6 +84,7 @@ public final class Race {
                 float distance = track.at(row.sideRoad, row.at) + i * row.spacing;
                 float side = (row.from + (row.to - row.from) * t) * track.halfWidth(distance);
                 Mango mango = new Mango();
+                mango.road = row.sideRoad;
                 track.point(distance, side, mango.position);
                 mango.position.y = track.roadHeight(distance, side) + 0.6f + row.arc * 4f * t * (1f - t);
                 mangoes.add(mango);
@@ -322,17 +323,16 @@ public final class Race {
         return Collections.unmodifiableList(gongs);
     }
 
-    /** @return whether a kart is on a side road or about to be */
-    public boolean isInUse(int road) {
-        if ((openRoads >> road - 1 & 1) != 0) {
-            return true;
-        }
+    /** @return one bit for each side road that is open or has a kart on it */
+    public int usedRoads() {
+        int used = openRoads;
         for (Kart kart : karts) {
-            if (track.roadAt(kart.place.distance) == road) {
-                return true;
+            int road = track.roadAt(kart.place.distance);
+            if (road > 0) {
+                used |= 1 << road - 1;
             }
         }
-        return false;
+        return used;
     }
 
     /** @return the lap that the leader is in, which some tracks change with */

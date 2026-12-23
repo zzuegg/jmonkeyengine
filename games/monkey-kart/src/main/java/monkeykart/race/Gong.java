@@ -29,6 +29,14 @@ public final class Gong {
         track.point(place.distance, place.side, position);
     }
 
+    public float distance() {
+        return place.distance;
+    }
+
+    public float side() {
+        return place.side;
+    }
+
     private boolean isAt(Track track, Vector3f point, TrackPosition other) {
         return track.roadAt(other.distance) == track.roadAt(place.distance)
                 && Math.abs(track.ahead(place.distance, other.distance)) < 0.8f

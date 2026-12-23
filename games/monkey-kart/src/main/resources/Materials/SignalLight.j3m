@@ -1,0 +1,11 @@
+Material SignalLight : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 0.05 0.05 0.05 1.0
+        Metallic : 0
+        Roughness : 0.4
+        UseVertexColor : true
+        Emissive : 0.10 1.0 0.20 1.0
+        EmissivePower : 1.0
+        EmissiveIntensity : 1.8
+    }
+}

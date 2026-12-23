@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import monkeykart.race.Creature;
 import monkeykart.race.Gadget;
+import monkeykart.race.Gong;
 import monkeykart.race.ItemBox;
 import monkeykart.race.ItemType;
 import monkeykart.race.Kart;
@@ -24,6 +25,7 @@ import monkeykart.race.Projectile;
 import monkeykart.race.Race;
 import monkeykart.race.RaceEvent;
 import monkeykart.track.Tile;
+import monkeykart.track.TrackDefinition;
 import org.jmonkeyengine.games.shared.monkey.Cast;
 
 /** Shows the moving things of a race. It only reads the race. */
@@ -42,6 +44,10 @@ public final class RaceView {
     private final Map<Gadget, Spatial> gadgets = new HashMap<>();
     private final List<CreatureView> creatures = new ArrayList<>();
     private final List<TileView> tiles = new ArrayList<>();
+    /** What bridges do with the things on them, by the number of the side road. */
+    private final Map<Integer, Sinking> bridges = new HashMap<>();
+    private final Map<Mango, Sinking> mangoBridges = new HashMap<>();
+    private final List<GongView> gongs = new ArrayList<>();
     private final Spatial gadgetModel;
     private float time;
 
@@ -54,6 +60,11 @@ public final class RaceView {
             Driver driver = drivers.get(kart.index);
             karts.add(new KartView(assets, models, effects, kart, driver, cast.get(driver.character), node));
         }
+        for (TrackDefinition.Switch pair : race.track().definition().switches) {
+            bridges.put(pair.first, new Sinking());
+            bridges.put(pair.second, new Sinking());
+        }
+        updateBridges(0f);
         Spatial box = models.load("Models/Items/ItemBox.glb");
         box.setShadowMode(ShadowMode.CastAndReceive);
         for (ItemBox itemBox : race.boxes()) {
@@ -66,6 +77,7 @@ public final class RaceView {
         for (Mango mango : race.mangoes()) {
             Spatial copy = fruit.clone(false);
             mangoes.put(mango, copy);
+            mangoBridges.put(mango, bridges.get(mango.road));
             node.attachChild(copy);
         }
         for (Creature creature : race.creatures()) {
@@ -76,6 +88,12 @@ public final class RaceView {
         for (Tile tile : race.track().tiles()) {
             TileView view = new TileView(assets, models, race.track(), tile);
             tiles.add(view);
+            node.attachChild(view.node());
+        }
+        for (Gong gong : race.gongs()) {
+            GongView view = new GongView(assets, models, race.track(), gong,
+                    bridges.get(race.track().roadAt(gong.distance())));
+            gongs.add(view);
             node.attachChild(view.node());
         }
         gadgetModel = models.load("Models/Items/QuickFix.glb");
@@ -138,6 +156,9 @@ public final class RaceView {
                 burst(event.position, 0.2f, event.value > 0f ? new ColorRGBA(1f, 0.55f, 0.1f, 1f)
                         : new ColorRGBA(0.7f, 0.6f, 0.45f, 1f));
                 break;
+            case GONG:
+                burst(event.position, 1.7f, new ColorRGBA(1f, 0.72f, 0.2f, 1f));
+                break;
             case WALL_HIT:
             case KART_HIT:
                 burst(event.position, 0.4f, new ColorRGBA(1f, 0.8f, 0.4f, 1f));
@@ -175,12 +196,16 @@ public final class RaceView {
                     box.position.z);
             model.setLocalRotation(new Quaternion().fromAngles(0.28f, phase, 0.18f));
         }
+        updateBridges(tpf);
         updateMangoes();
         for (CreatureView creature : creatures) {
             creature.update(race, tpf, time, ahead);
         }
         for (TileView tile : tiles) {
             tile.update(race.beat() + ahead * race.beatRate());
+        }
+        for (GongView gong : gongs) {
+            gong.update(tpf);
         }
         updateGadgets(tpf);
         updateProjectiles(tpf, ahead);
@@ -194,16 +219,24 @@ public final class RaceView {
         }
     }
 
+    private void updateBridges(float tpf) {
+        int used = race.usedRoads();
+        for (Map.Entry<Integer, Sinking> bridge : bridges.entrySet()) {
+            bridge.getValue().update(tpf, (used >> bridge.getKey() - 1 & 1) != 0);
+        }
+    }
+
     private void updateMangoes() {
         for (Map.Entry<Mango, Spatial> entry : mangoes.entrySet()) {
             Mango mango = entry.getKey();
             Spatial model = entry.getValue();
-            float size = FastMath.clamp(1f - mango.away * 3f, 0f, 1f);
+            Sinking bridge = mangoBridges.get(mango);
+            float size = bridge != null && bridge.isGone() ? 0f : FastMath.clamp(1f - mango.away * 3f, 0f, 1f);
             model.setCullHint(size > 0f ? Spatial.CullHint.Inherit : Spatial.CullHint.Always);
             float phase = time * 2.4f + mango.position.x * 0.4f + mango.position.z * 0.4f;
             model.setLocalScale(Math.max(0.01f, size) * 1.15f);
-            model.setLocalTranslation(mango.position.x, mango.position.y + 0.08f * FastMath.sin(phase),
-                    mango.position.z);
+            model.setLocalTranslation(mango.position.x, mango.position.y + 0.08f * FastMath.sin(phase)
+                    - (bridge == null ? 0f : bridge.depth()), mango.position.z);
             model.setLocalRotation(new Quaternion().fromAngles(0f, phase, 0f));
         }
     }

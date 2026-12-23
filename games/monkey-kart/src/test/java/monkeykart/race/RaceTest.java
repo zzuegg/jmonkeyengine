@@ -45,7 +45,7 @@ class RaceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"LagoonLoop", "DrumTemple"})
+    @ValueSource(strings = {"LagoonLoop", "DrumTemple", "CanopySwitchyard"})
     void computerDriversFinishTheRace(String name) {
         Track track = load(name);
         for (long seed = 1; seed <= 6; seed++) {
@@ -57,15 +57,17 @@ class RaceTest {
             }
             Map<RaceEvent.Type, Integer> seen = new EnumMap<>(RaceEvent.Type.class);
             float limit = track.definition().laps * track.length() / 13f;
+            int opened = 0;
             while (!race.isOver() && race.clock() < limit) {
                 race.step();
+                opened |= race.openRoads();
                 for (RaceEvent event : race.events()) {
                     seen.merge(event.type, 1, Integer::sum);
                 }
                 race.clearEvents();
             }
             for (int r = 1; r <= track.sideRoadCount(); r++) {
-                assertTrue((race.openRoads() >> r - 1 & 1) == 1, "side road " + r + " never opened");
+                assertTrue((opened >> r - 1 & 1) == 1, "side road " + r + " never opened");
             }
             StringBuilder report = new StringBuilder(name + " " + track.length() + " m, seed " + seed + ": " + seen);
             for (Kart kart : race.standings()) {

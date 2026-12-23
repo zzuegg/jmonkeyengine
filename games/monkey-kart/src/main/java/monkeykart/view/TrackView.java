@@ -7,6 +7,7 @@ import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
+import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
@@ -45,6 +46,8 @@ public final class TrackView {
     private final DirectionalLight sun = new DirectionalLight();
     /** The fences across the side roads that are not open yet, by the number of the road. */
     private final Map<Integer, Geometry> gates = new HashMap<>();
+    /** Holds what sinks into the mist when a side road is closed, by the number of the road. */
+    private final Map<Integer, Bridge> bridges = new HashMap<>();
     private final List<Patch> patches = new ArrayList<>();
     /** Null on tracks without water. */
     private Geometry water;
@@ -71,9 +74,19 @@ public final class TrackView {
         }
         node.attachChild(land);
         for (int road = 0; road <= track.sideRoadCount(); road++) {
-            buildRoad(ground, road);
-            buildKerbs(road);
-            buildBarriers(road);
+            Node parent = node;
+            if (isSwitched(road)) {
+                parent = new Node("Bridge");
+                node.attachChild(parent);
+                bridges.put(road, new Bridge(parent, buildLamp(road)));
+            }
+            if (theme.raised) {
+                new Deck(assets, track, terrain).build(road, parent);
+            } else {
+                buildRoad(ground, road);
+            }
+            buildKerbs(road, parent);
+            buildBarriers(road, parent);
             buildColumns(road);
             if (road > 0) {
                 buildSign(road);
@@ -85,6 +98,7 @@ public final class TrackView {
         scatterScenery();
         buildRows();
         buildLandmarks();
+        buildMist();
         buildArch();
     }
 
@@ -311,7 +325,7 @@ public final class TrackView {
     }
 
     /** Raised stripes along the bends. */
-    private void buildKerbs(int number) {
+    private void buildKerbs(int number, Node parent) {
         if (!isAsphalt(number)) {
             return;
         }
@@ -363,11 +377,11 @@ public final class TrackView {
             }
         }
         if (!data.isEmpty()) {
-            add(node, "Kerbs", data.build(true), material("Kerb"), ShadowMode.Receive);
+            add(parent, "Kerbs", data.build(true), material("Kerb"), ShadowMode.Receive);
         }
     }
 
-    private void buildBarriers(int number) {
+    private void buildBarriers(int number, Node parent) {
         Node barriers = new Node("Barriers");
         Material bamboo = material("Fence");
         float length = lengthOf(number);
@@ -428,11 +442,62 @@ public final class TrackView {
                 gates.put(r, add(node, "Gate", closed[r].build(true), bamboo, ShadowMode.CastAndReceive));
             }
         }
-        node.attachChild(barriers);
+        parent.attachChild(barriers);
     }
 
     private boolean isSwitched(int road) {
         return definition.switches.stream().anyMatch(pair -> pair.first == road || pair.second == road);
+    }
+
+    /** @return a lamp at the start of a side road that shows whether it is open */
+    private Material buildLamp(int number) {
+        float outside = Math.signum(definition.sideRoads.get(number - 1).fromSide);
+        float distance = track.at(number, 0f) + 9f;
+        Spatial lamp = new Models(assets).load("Models/Scenery/SignalLamp.glb");
+        Material light = Models.own(lamp, "SignalLight");
+        fogAll(lamp);
+        lamp.setLocalTranslation(surface(distance, outside * (track.barrier(distance) + 0.7f), 0f, new Vector3f()));
+        lamp.setLocalRotation(new Quaternion().lookAt(track.direction(distance, new Vector3f()), Vector3f.UNIT_Y));
+        lamp.setLocalScale(1.3f);
+        lamp.setShadowMode(ShadowMode.CastAndReceive);
+        node.attachChild(lamp);
+        return light;
+    }
+
+    /** A side road that comes and goes. */
+    private static final class Bridge {
+        static final ColorRGBA OPEN = new ColorRGBA(0.10f, 1f, 0.20f, 1f);
+        static final ColorRGBA CLOSED = new ColorRGBA(1f, 0.08f, 0.03f, 1f);
+
+        final Node node;
+        final Material lamp;
+        final Sinking sinking = new Sinking();
+
+        Bridge(Node node, Material lamp) {
+            this.node = node;
+            this.lamp = lamp;
+        }
+
+        void update(float tpf, boolean open, boolean inUse) {
+            sinking.update(tpf, inUse);
+            node.setLocalTranslation(0f, -sinking.depth(), 0f);
+            sinking.hide(node);
+            lamp.setColor("Emissive", open ? OPEN : CLOSED);
+        }
+    }
+
+    /** Layers of mist that hide the ground far below bridges. */
+    private void buildMist() {
+        TrackDefinition.Theme theme = definition.theme;
+        for (int i = 0; i < theme.mistLayers; i++) {
+            Material mist = Blending.load(assets, "Materials/Mist.j3m");
+            mist.setColor("FogColor", color(theme.fogColor));
+            mist.setFloat("FogDensity", theme.fogDensity);
+            float angle = 0.6f + i * 0.5f;
+            mist.setVector2("Wind", new Vector2f(FastMath.cos(angle), FastMath.sin(angle)).multLocal(1.2f + 0.3f * i));
+            Geometry layer = add(node, "Mist", terrain.buildLayer(theme.mistHeight - 1.7f * i), mist, ShadowMode.Off);
+            layer.setQueueBucket(Bucket.Transparent);
+        }
     }
 
     /** An arrow where the fence between the main road and a side road begins. */
@@ -482,6 +547,19 @@ public final class TrackView {
                         random.nextFloat() * FastMath.TWO_PI, (random.nextFloat() - 0.5f) * 0.12f));
                 node.attachChild(copy);
             }
+        }
+    }
+
+    /**
+     * Raises and sinks the bridges that gongs switch.
+     *
+     * @param openRoads one bit for each side road that is open
+     * @param usedRoads one bit for each side road that is open or has karts on it
+     */
+    public void updateBridges(float tpf, int openRoads, int usedRoads) {
+        for (Map.Entry<Integer, Bridge> entry : bridges.entrySet()) {
+            int bit = entry.getKey() - 1;
+            entry.getValue().update(tpf, (openRoads >> bit & 1) != 0, (usedRoads >> bit & 1) != 0);
         }
     }
 
@@ -566,7 +644,9 @@ public final class TrackView {
         for (TrackDefinition.Pad pad : definition.boostPads) {
             float start = track.at(pad.sideRoad, pad.at);
             float centre = pad.side * track.halfWidth(start);
-            node.attachChild(TileView.pad(track, glowing, start, centre, pad.width, pad.length));
+            Bridge bridge = bridges.get(pad.sideRoad);
+            (bridge == null ? node : bridge.node)
+                    .attachChild(TileView.pad(track, glowing, start, centre, pad.width, pad.length));
         }
     }
 
