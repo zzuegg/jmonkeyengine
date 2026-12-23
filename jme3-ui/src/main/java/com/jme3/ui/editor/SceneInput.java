@@ -162,6 +162,9 @@ final class SceneInput {
 
     /** Shares the copied text with the interface around the view. */
     void connect(UiInput outer) {
+        if (input == outer) {
+            throw new IllegalArgumentException("The scene needs its own input, not that of the panel around it.");
+        }
         input.setClipboard(outer.getClipboard());
     }
 

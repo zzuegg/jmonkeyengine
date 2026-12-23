@@ -34,6 +34,7 @@ package com.jme3.ui.editor;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.bounding.BoundingBox;
@@ -205,6 +206,12 @@ public class SceneViewTest {
         panel.clickAt(20, 20, 0);
         assertFalse(panel.getInput().isTextWanted());
         assertEquals("default", panel.getInput().getCursor());
+    }
+
+    @Test
+    public void sceneNeedsItsOwnInput() {
+        assertThrows(IllegalArgumentException.class, () -> view.setInput(panel.getInput()));
+        assertNull(view.getInput());
     }
 
     @Test

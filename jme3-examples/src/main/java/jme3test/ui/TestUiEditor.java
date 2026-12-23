@@ -181,7 +181,7 @@ public class TestUiEditor extends SimpleApplication {
     private void fill(UiState ui) {
         UiRoot screen = ui.getScreen();
         screen.css("background: var(--background)");
-        SceneView view = makeView(ui);
+        SceneView view = makeView();
         tree = new TreeView<Spatial>(s -> s instanceof Node ? ((Node) s).getChildren() : List.of(), Spatial::getName);
         tree.setIcons(s -> s instanceof Node ? "folder" : "cube").setRoots(List.of(level));
         tree.setMover(new SceneMover(history)).onSelect(selection::set);
@@ -217,7 +217,8 @@ public class TestUiEditor extends SimpleApplication {
         Label count = new Label("");
         selection.onChange(items -> count.setText(items.isEmpty() ? "" : items.size() + " selected"));
         screen.add(menus, tools, dock, status.add(count), messages);
-        status.setText("Drag the title of a panel to move it. Click objects to select them.");
+        status.setText("Drag the title of a panel to move it. Click objects to select them. Hold the right button and use "
+                + "W A S D to fly.");
         selection.onChange(this::showSelection);
         selection.set(level.getChild("Crate"));
     }
@@ -294,10 +295,8 @@ public class TestUiEditor extends SimpleApplication {
                 .map(Tab::getContent).findFirst().orElse(null));
     }
 
-    private SceneView makeView(UiState ui) {
+    private SceneView makeView() {
         SceneView view = new SceneView(renderManager, level, SAMPLES);
-        // Hold the right button and use W A S D to fly.
-        view.setInput(ui.getInput());
         gizmo = new TransformGizmo(view.getCamera());
         gizmo.setHistory(history);
         RadioGroup<Mode> modes = new RadioGroup<>(Mode.MOVE);

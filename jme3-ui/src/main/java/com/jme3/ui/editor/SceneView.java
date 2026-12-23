@@ -208,16 +208,18 @@ public class SceneView extends UiElement implements UiRoot.Updating {
      *
      * @param input the input of the panels in the scene, see {@link
      *     com.jme3.ui.UiContext#getInput()}, or any other one if there are none.
-     *     Nothing else must feed or update it. Null turns this off again
+     *     Nothing else must feed or update it, so it can't be that of the panel
+     *     around this view. Null turns this off again
      */
     public void setInput(UiInput input) {
+        SceneInput next = input == null ? null : new SceneInput(this, input);
+        if (next != null && getRoot() != null) {
+            next.connect(getRoot().getContext().getInput());
+        }
         if (this.input != null) {
             this.input.end();
         }
-        this.input = input == null ? null : new SceneInput(this, input);
-        if (input != null && getRoot() != null) {
-            this.input.connect(getRoot().getContext().getInput());
-        }
+        this.input = next;
     }
 
     /**
