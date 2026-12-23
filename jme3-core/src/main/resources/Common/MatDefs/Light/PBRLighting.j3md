@@ -3,6 +3,9 @@ MaterialDef PBR Lighting {
     MaterialParameters {
         Int BoundDrawBuffer
 
+        // The layers of decals that do not reach the object, one bit each. Set by DecalLayers.
+        Int ExcludedDecalLayers
+
         // Alpha threshold for fragment discarding
         Float AlphaDiscardThreshold (AlphaTestFallOff)
 
@@ -302,6 +305,7 @@ MaterialDef PBR Lighting {
         }
 
         Defines {
+            EXCLUDED_DECAL_LAYERS : ExcludedDecalLayers
             BASECOLORMAP : BaseColorMap
             NORMALMAP : NormalMap
             NORMALSCALE : NormalScale
@@ -343,6 +347,40 @@ MaterialDef PBR Lighting {
             FORWARD_ONLY_EXPOSURE : StaticSunIntensity
             FORWARD_ONLY_HORIZON_FADE : HorizonFade
             FORWARD_ONLY_DEBUG : DebugValuesMode
+        }
+    }
+
+    // Draws which layers of decals the object does not receive.
+    Technique DecalMask {
+
+        VertexShader   GLSL310 GLSL300 GLSL150 : Common/MatDefs/Shadow/PreShadow.vert
+        FragmentShader GLSL310 GLSL300 GLSL150 : Common/MatDefs/Decal/DecalMask.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldViewMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            EXCLUDED_DECAL_LAYERS : ExcludedDecalLayers
+            BASECOLORMAP : BaseColorMap
+            DISCARD_ALPHA : AlphaDiscardThreshold
+            NUM_BONES : NumberOfBones
+            INSTANCING : UseInstancing
+            JOINT_PALETTE : JointPalette
+            JOINT_PALETTE_MAP : JointPaletteMap
+            NUM_MORPH_TARGETS : NumberOfMorphTargets
+            NUM_TARGETS_BUFFERS : NumberOfTargetsBuffers
+        }
+
+        ForcedRenderState {
+            FaceCull Off
+            DepthTest On
+            DepthWrite Off
+            PolyOffset -1 -1
         }
     }
 

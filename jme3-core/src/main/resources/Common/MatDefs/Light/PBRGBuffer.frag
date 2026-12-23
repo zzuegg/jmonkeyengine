@@ -48,5 +48,8 @@ void main() {
         alpha = Specular_Anti_Aliasing(surface.normal, surface.normal, alpha, sigma, kappa);
     #endif
     result.roughness = sqrt(clamp(alpha, 0.0, 1.0));
+    #ifdef EXCLUDED_DECAL_LAYERS
+        result.excludedDecalLayers = float(EXCLUDED_DECAL_LAYERS);
+    #endif
     GBuffer_write(result);
 }
