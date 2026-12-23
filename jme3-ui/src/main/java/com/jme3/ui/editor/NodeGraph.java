@@ -34,6 +34,7 @@ package com.jme3.ui.editor;
 import com.jme3.input.KeyInput;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector2f;
+import com.jme3.math.Vector4f;
 import com.jme3.ui.Painter;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.event.EventType;
@@ -43,21 +44,27 @@ import com.jme3.ui.style.Length;
 import com.jme3.ui.style.Paint;
 import com.jme3.ui.style.Styles;
 import com.jme3.ui.widget.Label;
+import com.jme3.ui.widget.TextField;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 
 /**
  * Boxes that are connected by wires, for materials, effects, animations or
  * dialogs. The wheel zooms, and dragging with the middle button moves the view.
- * Style sheets call it "node-graph", and what is in it "graph-node",
- * "node-title", "port" and "socket".
+ * Boxes and wires can be selected, deleted, copied and pasted, and frames with a
+ * title hold boxes that belong together. Style sheets call it "node-graph", and
+ * what is in it "graph-node", "node-title", "port", "socket", "graph-frame" and
+ * "graph-overview".
  */
 public class NodeGraph extends UiElement {
 
@@ -299,10 +306,238 @@ public class NodeGraph extends UiElement {
         }
     }
 
+    /**
+     * An area with a title behind the boxes. What lies in it moves with it.
+     */
+    public static final class Frame extends UiElement {
+        private final Label label;
+        private NodeGraph graph;
+        private float placeX;
+        private float placeY;
+        private float sizeX;
+        private float sizeY;
+
+        /**
+         * Creates a frame.
+         *
+         * @param title the title, which the user can change with a double click
+         * @param x the left edge, in units of the graph
+         * @param y the top edge
+         * @param width the width
+         * @param height the height
+         */
+        public Frame(String title, float x, float y, float width, float height) {
+            super("graph-frame");
+            label = new Label(title);
+            set(Styles.POSITION, Styles.Position.ABSOLUTE);
+            // The graph behind it stays reachable.
+            set(Styles.POINTER_EVENTS, Styles.PointerEvents.NONE);
+            setPlace(x, y, width, height);
+            UiElement head = new UiElement("frame-title").add(label);
+            head.on(EventType.POINTER_DOWN, e -> inGraph(g -> g.pressFrame(this, e)));
+            head.on(EventType.DRAG_START, e -> inGraph(g -> g.startNodes(e)));
+            head.on(EventType.DRAG, e -> inGraph(g -> g.moveNodes(e)));
+            head.on(EventType.DRAG_END, e -> inGraph(g -> g.endNodes(true)));
+            head.on(EventType.POINTER_CANCEL, e -> inGraph(g -> g.endNodes(false)));
+            head.onClick(e -> {
+                e.consume();
+                if (e.getClickCount() == 2) {
+                    rename(head);
+                }
+            });
+            UiElement corner = new UiElement("frame-corner");
+            corner.css("position: absolute; right: 0; bottom: 0; size: 14px; cursor: nwse-resize; pointer-events: all");
+            corner.on(EventType.DRAG_START, e -> inGraph(g -> {
+                e.consume();
+                g.begin();
+            }));
+            corner.on(EventType.DRAG, e -> inGraph(g -> {
+                Vector2f at = e.getPoint(g);
+                if (at != null && e.getButton() == PointerEvent.PRIMARY) {
+                    e.consume();
+                    Vector2f to = g.toGraph(at);
+                    setPlace(placeX, placeY, Math.max(80, to.x - placeX), Math.max(50, to.y - placeY));
+                }
+            }));
+            corner.on(EventType.DRAG_END, e -> inGraph(g -> g.end("resize frame")));
+            corner.on(EventType.POINTER_CANCEL, e -> inGraph(g -> g.end("resize frame")));
+            add(head, corner);
+        }
+
+        private void inGraph(Consumer<NodeGraph> task) {
+            if (graph != null) {
+                task.accept(graph);
+            }
+        }
+
+        private void rename(UiElement head) {
+            TextField field = new TextField(label.getText());
+            label.removeFromParent();
+            head.add(field);
+            boolean[] done = new boolean[1];
+            Consumer<String> finish = text -> {
+                if (!done[0]) {
+                    done[0] = true;
+                    field.removeFromParent();
+                    head.add(label);
+                    inGraph(g -> g.change("rename frame", () -> label.setText(text)));
+                }
+            };
+            field.onSubmit(finish);
+            field.on(EventType.BLUR, e -> finish.accept(field.getValue()));
+            field.on(EventType.KEY_DOWN, e -> {
+                if (e.getKeyCode() == KeyInput.KEY_ESCAPE) {
+                    e.consume();
+                    finish.accept(label.getText());
+                }
+            });
+            field.requestFocus();
+            field.select(0, field.getValue().length());
+        }
+
+        /**
+         * Returns the title.
+         *
+         * @return the title
+         */
+        public String getTitle() {
+            return label.getText();
+        }
+
+        /**
+         * Moves and resizes the frame, but not what is in it.
+         *
+         * @param x the left edge, in units of the graph
+         * @param y the top edge
+         * @param width the width
+         * @param height the height
+         */
+        public void setPlace(float x, float y, float width, float height) {
+            placeX = x;
+            placeY = y;
+            sizeX = width;
+            sizeY = height;
+            set(Styles.LEFT, Length.px(x));
+            set(Styles.TOP, Length.px(y));
+            set(Styles.WIDTH, Length.px(width));
+            set(Styles.HEIGHT, Length.px(height));
+        }
+
+        /**
+         * Returns the place of the frame.
+         *
+         * @return the left and top edge, the width and the height
+         */
+        public Vector4f getPlace() {
+            return new Vector4f(placeX, placeY, sizeX, sizeY);
+        }
+
+        private boolean contains(GraphNode node) {
+            float x = node.placeX + node.getWidth() / 2;
+            float y = node.placeY + node.getHeight() / 2;
+            return x > placeX && y > placeY && x < placeX + sizeX && y < placeY + sizeY;
+        }
+    }
+
+    /** Everything that undo brings back. */
+    private static final class State {
+        private final List<GraphNode> nodes;
+        private final List<Wire> wires;
+        private final List<Frame> frames;
+        private final List<Object> places = new ArrayList<>();
+
+        State(NodeGraph graph) {
+            nodes = new ArrayList<>(graph.nodes);
+            wires = new ArrayList<>(graph.wires);
+            frames = new ArrayList<>(graph.frames);
+            nodes.forEach(node -> places.add(node.getPlace()));
+            frames.forEach(frame -> places.add(frame.getPlace()));
+            frames.forEach(frame -> places.add(frame.getTitle()));
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (!(other instanceof State)) {
+                return false;
+            }
+            State o = (State) other;
+            return nodes.equals(o.nodes) && wires.equals(o.wires) && frames.equals(o.frames) && places.equals(o.places);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(nodes, wires, frames, places);
+        }
+    }
+
+    /** Boxes, and wires between them as the indices of boxes and ports. */
+    private static final class Copy {
+        private final List<GraphNode> nodes = new ArrayList<>();
+        private final List<int[]> wires = new ArrayList<>();
+    }
+
+    /** Shows all boxes and the visible part in small. */
+    private final class Overview extends UiElement {
+        private float left;
+        private float top;
+        private float scale = 1;
+
+        Overview() {
+            super("graph-overview");
+            css("position: absolute; pointer-events: all");
+            for (EventType<PointerEvent> type : List.of(EventType.POINTER_DOWN, EventType.DRAG)) {
+                on(type, e -> {
+                    Vector2f p = e.getPoint(this);
+                    if (p != null && e.getButton() == PointerEvent.PRIMARY) {
+                        e.consume();
+                        float x = p.x / scale + left;
+                        float y = p.y / scale + top;
+                        setView(x - NodeGraph.this.getWidth() / zoom / 2, y - NodeGraph.this.getHeight() / zoom / 2,
+                                zoom);
+                    }
+                });
+            }
+            on(EventType.DRAG_START, PointerEvent::consume);
+            on(EventType.CLICK, PointerEvent::consume);
+        }
+
+        @Override
+        protected void paintContent(Painter painter) {
+            Vector4f all = bounds();
+            if (all == null) {
+                return;
+            }
+            scale = Math.min(getWidth() / (all.z + 120), getHeight() / (all.w + 120));
+            left = all.x + (all.z - getWidth() / scale) / 2;
+            top = all.y + (all.w - getHeight() / scale) / 2;
+            ColorRGBA color = getStyle(Styles.COLOR);
+            Paint frame = Paint.color(Scale.fade(color, 0.12f));
+            for (Frame f : frames) {
+                painter.rect((f.placeX - left) * scale, (f.placeY - top) * scale, f.sizeX * scale, f.sizeY * scale,
+                        frame);
+            }
+            for (GraphNode n : nodes) {
+                painter.roundRect((n.placeX - left) * scale, (n.placeY - top) * scale, n.getWidth() * scale,
+                        n.getHeight() * scale, 1.5f, Paint.color(Scale.fade(color, selection.contains(n) ? 1 : 0.5f)));
+            }
+            Vector2f from = toGraph(new Vector2f(0, 0));
+            float x = Math.max(0, (from.x - left) * scale);
+            float y = Math.max(0, (from.y - top) * scale);
+            float x1 = Math.min(getWidth(), (from.x + NodeGraph.this.getWidth() / zoom - left) * scale);
+            float y1 = Math.min(getHeight(), (from.y + NodeGraph.this.getHeight() / zoom - top) * scale);
+            if (x1 > x && y1 > y) {
+                painter.box(x, y, x1 - x, y1 - y, new float[4], Paint.NONE, new float[]{1, 1, 1, 1},
+                        Scale.fade(color, 0.8f));
+            }
+        }
+    }
+
     private final UiElement canvas = new UiElement("graph-canvas");
     private final List<GraphNode> nodes = new ArrayList<>();
     private final List<Wire> wires = new ArrayList<>();
+    private final List<Frame> frames = new ArrayList<>();
     private final Set<GraphNode> selection = new LinkedHashSet<>();
+    private final Set<Wire> selectedWires = new LinkedHashSet<>();
     private final List<Consumer<? super NodeGraph>> changeListeners = new ArrayList<>();
     private final List<Consumer<? super Set<GraphNode>>> selectListeners = new ArrayList<>();
     private BiPredicate<Port, Port> rule = (from, to) -> from.getType().equals(to.getType());
@@ -311,6 +546,15 @@ public class NodeGraph extends UiElement {
     private float zoom = 1;
     /** Where a drag of boxes began, and where they were. */
     private final Map<GraphNode, Vector2f> placesBefore = new LinkedHashMap<>();
+    /** The frame that is dragged with its boxes. */
+    private Frame movedFrame;
+    private Vector4f frameBefore;
+    private History history;
+    private State before;
+    private int busy;
+    private UnaryOperator<GraphNode> copier = NodeGraph::copyOf;
+    private Copy clipboard;
+    private Overview overview;
     private Vector2f grabbed;
     private Port wireFrom;
     private Vector2f wireEnd;
@@ -347,7 +591,18 @@ public class NodeGraph extends UiElement {
         on(EventType.POINTER_CANCEL, e -> endDrag());
         onClick(e -> {
             if (e.getTarget() == this) {
-                select(null, false);
+                boolean more = e.isHeld(KeyEvent.SHIFT) || e.isHeld(KeyEvent.CTRL);
+                Wire wire = wireAt(e.getPoint(this));
+                if (!more) {
+                    selectedWires.clear();
+                }
+                if (wire != null && !selectedWires.remove(wire)) {
+                    selectedWires.add(wire);
+                }
+                if (!more) {
+                    selectAndTell(new LinkedHashSet<>());
+                }
+                wireLayer.requestPaint();
             }
         });
         on(EventType.KEY_DOWN, this::key);
@@ -371,7 +626,264 @@ public class NodeGraph extends UiElement {
         return this;
     }
 
+    /**
+     * Adds a frame behind all boxes.
+     *
+     * @param frame the frame
+     * @return this graph
+     */
+    public NodeGraph add(Frame frame) {
+        if (frame.graph != null) {
+            frame.graph.remove(frame);
+        }
+        frame.graph = this;
+        frames.add(frame);
+        canvas.attachChildAt(frame, 0);
+        return this;
+    }
+
+    /**
+     * Takes a frame out. The boxes in it stay.
+     *
+     * @param frame the frame
+     */
+    public void remove(Frame frame) {
+        if (frames.remove(frame)) {
+            frame.graph = null;
+            frame.removeFromParent();
+            changed();
+        }
+    }
+
+    /**
+     * Returns the frames.
+     *
+     * @return an unmodifiable list
+     */
+    public List<Frame> getFrames() {
+        return Collections.unmodifiableList(frames);
+    }
+
+    /**
+     * Remembers what the user does so that it can be undone.
+     *
+     * @param history remembers the changes, or null
+     * @return this graph
+     */
+    public NodeGraph setHistory(History history) {
+        this.history = history;
+        return this;
+    }
+
+    /**
+     * Chooses how boxes are copied. At first, a copy has the same title and
+     * ports. Applications whose boxes hold more copy that too.
+     *
+     * @param copier gets a box and returns a new one, or null if it can't be
+     *     copied; the ports must have the same order
+     * @return this graph
+     */
+    public NodeGraph setCopier(UnaryOperator<GraphNode> copier) {
+        this.copier = copier;
+        return this;
+    }
+
+    /**
+     * Shows the whole graph in small in a corner. The user can move the view
+     * there.
+     *
+     * @param shown true to show it
+     * @return this graph
+     */
+    public NodeGraph setOverview(boolean shown) {
+        if (shown && overview == null) {
+            overview = new Overview();
+            add(overview);
+        } else if (!shown && overview != null) {
+            overview.removeFromParent();
+            overview = null;
+        }
+        return this;
+    }
+
+    private static GraphNode copyOf(GraphNode node) {
+        GraphNode copy = new GraphNode(node.title, node.placeX, node.placeY);
+        for (Port port : node.portList) {
+            copy.port(port.name, port.output, port.type, port.color);
+        }
+        return copy;
+    }
+
+    // --------------------------------------------------------------- changes
+
+    /** Starts something that the user can undo at once. */
+    private void begin() {
+        if (busy++ == 0) {
+            before = new State(this);
+        }
+    }
+
+    private void end(String name) {
+        if (busy == 0 || --busy > 0) {
+            return;
+        }
+        State after = new State(this);
+        if (!after.equals(before)) {
+            if (history != null) {
+                history.changed(name, null, before, after, this::restore);
+                history.finish();
+            }
+            tellChanged();
+        }
+        before = null;
+    }
+
+    private void change(String name, Runnable change) {
+        begin();
+        try {
+            change.run();
+        } finally {
+            end(name);
+        }
+    }
+
+    private void restore(State state) {
+        busy++;
+        for (GraphNode node : new ArrayList<>(nodes)) {
+            if (!state.nodes.contains(node)) {
+                remove(node);
+            }
+        }
+        for (Frame frame : new ArrayList<>(frames)) {
+            if (!state.frames.contains(frame)) {
+                remove(frame);
+            }
+        }
+        int i = 0;
+        for (GraphNode node : state.nodes) {
+            if (node.graph != this) {
+                add(node);
+                node.setState("selected", false);
+            }
+            Vector2f place = (Vector2f) state.places.get(i++);
+            node.moveTo(place.x, place.y);
+        }
+        nodes.clear();
+        nodes.addAll(state.nodes);
+        for (Frame frame : state.frames) {
+            if (frame.graph != this) {
+                add(frame);
+            }
+            Vector4f place = (Vector4f) state.places.get(i++);
+            frame.setPlace(place.x, place.y, place.z, place.w);
+        }
+        frames.clear();
+        frames.addAll(state.frames);
+        for (Frame frame : frames) {
+            frame.label.setText((String) state.places.get(i++));
+        }
+        wires.clear();
+        wires.addAll(state.wires);
+        selectedWires.retainAll(wires);
+        busy--;
+        tellChanged();
+    }
+
+    /**
+     * Copies the selected boxes and the wires between them, for
+     * {@link #paste()}.
+     */
+    public void copy() {
+        List<GraphNode> chosen = new ArrayList<>(nodes);
+        chosen.retainAll(selection);
+        Copy copy = copy(chosen);
+        if (!copy.nodes.isEmpty()) {
+            clipboard = copy;
+        }
+    }
+
+    private Copy copy(Collection<GraphNode> originals) {
+        Copy copy = new Copy();
+        List<GraphNode> sources = new ArrayList<>();
+        for (GraphNode node : originals) {
+            GraphNode twin = copier.apply(node);
+            if (twin != null) {
+                twin.moveTo(node.placeX, node.placeY);
+                sources.add(node);
+                copy.nodes.add(twin);
+            }
+        }
+        if (clipboard != null && originals == clipboard.nodes) {
+            // Copies are in no graph, so their wires are only listed.
+            copy.wires.addAll(clipboard.wires);
+        }
+        for (Wire wire : wires) {
+            int from = sources.indexOf(wire.from.node);
+            int to = sources.indexOf(wire.to.node);
+            if (from >= 0 && to >= 0) {
+                copy.wires.add(new int[]{from, wire.from.node.portList.indexOf(wire.from), to,
+                    wire.to.node.portList.indexOf(wire.to)});
+            }
+        }
+        return copy;
+    }
+
+    /**
+     * Adds what was copied, a little beside the original or the last copy, and
+     * selects it.
+     */
+    public void paste() {
+        if (clipboard == null) {
+            return;
+        }
+        // Each time new boxes, and the next ones go farther.
+        clipboard.nodes.forEach(node -> node.moveTo(node.placeX + GRID, node.placeY + GRID));
+        Copy copy = copy(clipboard.nodes);
+        change("paste", () -> {
+            copy.nodes.forEach(this::add);
+            for (int[] w : copy.wires) {
+                connect(copy.nodes.get(w[0]).portList.get(w[1]), copy.nodes.get(w[2]).portList.get(w[3]));
+            }
+        });
+        selectAndTell(new LinkedHashSet<>(copy.nodes));
+    }
+
+    /**
+     * Takes the selected boxes and wires out.
+     */
+    public void deleteSelected() {
+        change("delete", () -> {
+            new ArrayList<>(selectedWires).forEach(this::disconnect);
+            getSelection().forEach(this::remove);
+        });
+        selectedWires.clear();
+        tellSelected();
+    }
+
+    /**
+     * Puts a frame around the selected boxes.
+     *
+     * @param title the title
+     */
+    public void frameSelected(String title) {
+        Vector4f around = bounds(selection, List.of());
+        if (around != null) {
+            change("add frame", () -> add(new Frame(title, around.x - 16, around.y - 42, around.z + 32,
+                    around.w + 58)));
+        }
+    }
+
+    private void pressFrame(Frame frame, PointerEvent e) {
+        if (e.getButton() == PointerEvent.PRIMARY) {
+            movedFrame = frame;
+            Set<GraphNode> inside = new LinkedHashSet<>();
+            nodes.stream().filter(frame::contains).forEach(inside::add);
+            selectAndTell(inside);
+        }
+    }
+
     private void pressNode(GraphNode node, PointerEvent e) {
+        movedFrame = null;
         if (e.getButton() == PointerEvent.PRIMARY && !selection.contains(node)) {
             select(node, e.isHeld(KeyEvent.SHIFT) || e.isHeld(KeyEvent.CTRL));
         }
@@ -381,8 +893,10 @@ public class NodeGraph extends UiElement {
         Vector2f p = e.getPoint(this);
         if (e.getButton() == PointerEvent.PRIMARY && p != null) {
             e.consume();
+            begin();
             grabbed = toGraph(p);
             placesBefore.clear();
+            frameBefore = movedFrame == null ? null : movedFrame.getPlace();
             for (GraphNode n : selection) {
                 placesBefore.put(n, n.getPlace());
             }
@@ -396,6 +910,10 @@ public class NodeGraph extends UiElement {
             Vector2f p = toGraph(at);
             for (Map.Entry<GraphNode, Vector2f> before : placesBefore.entrySet()) {
                 before.getKey().moveTo(before.getValue().x + p.x - grabbed.x, before.getValue().y + p.y - grabbed.y);
+            }
+            if (frameBefore != null) {
+                movedFrame.setPlace(frameBefore.x + p.x - grabbed.x, frameBefore.y + p.y - grabbed.y, frameBefore.z,
+                        frameBefore.w);
             }
             wireLayer.requestPaint();
         }
@@ -411,10 +929,13 @@ public class NodeGraph extends UiElement {
                 before.getKey().moveTo(before.getValue().x, before.getValue().y);
             }
         }
-        wireLayer.requestPaint();
-        if (keep) {
-            changed();
+        if (!keep && frameBefore != null) {
+            movedFrame.setPlace(frameBefore.x, frameBefore.y, frameBefore.z, frameBefore.w);
         }
+        movedFrame = null;
+        frameBefore = null;
+        wireLayer.requestPaint();
+        end("move");
     }
 
     /**
@@ -425,6 +946,7 @@ public class NodeGraph extends UiElement {
     public void remove(GraphNode node) {
         if (nodes.remove(node)) {
             wires.removeIf(wire -> wire.from.node == node || wire.to.node == node);
+            selectedWires.retainAll(wires);
             selection.remove(node);
             placesBefore.remove(node);
             node.graph = null;
@@ -486,6 +1008,7 @@ public class NodeGraph extends UiElement {
      */
     public void disconnect(Wire wire) {
         if (wires.remove(wire)) {
+            selectedWires.remove(wire);
             changed();
         }
     }
@@ -517,7 +1040,16 @@ public class NodeGraph extends UiElement {
     }
 
     private void changed() {
+        if (busy == 0) {
+            tellChanged();
+        }
+    }
+
+    private void tellChanged() {
         wireLayer.requestPaint();
+        if (overview != null) {
+            overview.requestPaint();
+        }
         for (Consumer<? super NodeGraph> listener : new ArrayList<>(changeListeners)) {
             listener.accept(this);
         }
@@ -542,11 +1074,27 @@ public class NodeGraph extends UiElement {
             // The box goes in front of the others.
             node.toFront();
         }
-        setSelection(next);
+        if (!more) {
+            selectedWires.clear();
+        }
+        selectAndTell(next);
+    }
+
+    private void selectAndTell(Set<GraphNode> next) {
+        if (!next.equals(selection)) {
+            setSelection(next);
+            tellSelected();
+        }
+    }
+
+    private void tellSelected() {
+        for (Consumer<? super Set<GraphNode>> listener : new ArrayList<>(selectListeners)) {
+            listener.accept(getSelection());
+        }
     }
 
     /**
-     * Selects boxes.
+     * Selects boxes. Listeners are not told.
      *
      * @param next the boxes to select
      */
@@ -559,8 +1107,9 @@ public class NodeGraph extends UiElement {
         for (GraphNode n : nodes) {
             n.setState("selected", selection.contains(n));
         }
-        for (Consumer<? super Set<GraphNode>> listener : new ArrayList<>(selectListeners)) {
-            listener.accept(getSelection());
+        wireLayer.requestPaint();
+        if (overview != null) {
+            overview.requestPaint();
         }
     }
 
@@ -585,14 +1134,32 @@ public class NodeGraph extends UiElement {
         canvas.set(Styles.TRANSLATE_X, panX);
         canvas.set(Styles.TRANSLATE_Y, panY);
         requestPaint();
+        if (overview != null) {
+            overview.requestPaint();
+        }
     }
 
     /**
      * Shows all boxes.
      */
     public void showAll() {
-        if (nodes.isEmpty() || getWidth() <= 0) {
+        Vector4f all = bounds();
+        if (all == null || getWidth() <= 0) {
             return;
+        }
+        float border = 40;
+        float fit = Math.min(1, Math.min(getWidth() / (all.z + border * 2), getHeight() / (all.w + border * 2)));
+        setView(all.x + (all.z - getWidth() / fit) * 0.5f, all.y + (all.w - getHeight() / fit) * 0.5f, fit);
+    }
+
+    private Vector4f bounds() {
+        return bounds(nodes, frames);
+    }
+
+    /** Returns the left and top edge, the width and the height, or null if there is nothing. */
+    private static Vector4f bounds(Collection<GraphNode> nodes, Collection<Frame> frames) {
+        if (nodes.isEmpty() && frames.isEmpty()) {
+            return null;
         }
         Vector2f min = new Vector2f(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY);
         Vector2f max = new Vector2f(Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY);
@@ -600,10 +1167,11 @@ public class NodeGraph extends UiElement {
             min.set(Math.min(min.x, n.placeX), Math.min(min.y, n.placeY));
             max.set(Math.max(max.x, n.placeX + n.getWidth()), Math.max(max.y, n.placeY + n.getHeight()));
         }
-        float border = 40;
-        float fit = Math.min(1, Math.min(getWidth() / (max.x - min.x + border * 2),
-                getHeight() / (max.y - min.y + border * 2)));
-        setView((min.x + max.x - getWidth() / fit) * 0.5f, (min.y + max.y - getHeight() / fit) * 0.5f, fit);
+        for (Frame f : frames) {
+            min.set(Math.min(min.x, f.placeX), Math.min(min.y, f.placeY));
+            max.set(Math.max(max.x, f.placeX + f.sizeX), Math.max(max.y, f.placeY + f.sizeY));
+        }
+        return new Vector4f(min.x, min.y, max.x - min.x, max.y - min.y);
     }
 
     private void wheel(PointerEvent e) {
@@ -624,6 +1192,7 @@ public class NodeGraph extends UiElement {
             return;
         }
         e.consume();
+        begin();
         wireFrom = port;
         if (!port.output) {
             // Dragging away from an input takes the wire that is there.
@@ -647,6 +1216,9 @@ public class NodeGraph extends UiElement {
     }
 
     private void endWire() {
+        if (wireFrom != null) {
+            end("connect");
+        }
         wireFrom = null;
         wireEnd = null;
         wireLayer.requestPaint();
@@ -696,7 +1268,7 @@ public class NodeGraph extends UiElement {
                 inside.add(n);
             }
         }
-        setSelection(inside);
+        selectAndTell(inside);
     }
 
     private void endDrag() {
@@ -705,18 +1277,41 @@ public class NodeGraph extends UiElement {
     }
 
     private void key(KeyEvent e) {
-        if (e.getKeyCode() == KeyInput.KEY_DELETE || e.getKeyCode() == KeyInput.KEY_BACK) {
-            e.consume();
-            for (GraphNode node : getSelection()) {
-                remove(node);
+        if (e.isCommand()) {
+            switch (e.getKeyCode()) {
+                case KeyInput.KEY_A:
+                    selectAndTell(new LinkedHashSet<>(nodes));
+                    break;
+                case KeyInput.KEY_C:
+                    copy();
+                    break;
+                case KeyInput.KEY_X:
+                    copy();
+                    deleteSelected();
+                    break;
+                case KeyInput.KEY_V:
+                    paste();
+                    break;
+                case KeyInput.KEY_D:
+                    Copy old = clipboard;
+                    copy();
+                    paste();
+                    clipboard = old;
+                    break;
+                case KeyInput.KEY_G:
+                    frameSelected("Group");
+                    break;
+                default:
+                    return;
             }
-        } else if (e.getKeyCode() == KeyInput.KEY_A && e.isCommand()) {
-            e.consume();
-            setSelection(new LinkedHashSet<>(nodes));
+        } else if (e.getKeyCode() == KeyInput.KEY_DELETE || e.getKeyCode() == KeyInput.KEY_BACK) {
+            deleteSelected();
         } else if (e.getKeyCode() == KeyInput.KEY_HOME) {
-            e.consume();
             showAll();
+        } else {
+            return;
         }
+        e.consume();
     }
 
     // --------------------------------------------------------------- drawing
@@ -756,7 +1351,11 @@ public class NodeGraph extends UiElement {
         for (Wire wire : wires) {
             Vector2f a = centerOf(wire.from);
             Vector2f b = centerOf(wire.to);
-            boolean lit = selection.contains(wire.from.node) || selection.contains(wire.to.node);
+            boolean chosen = selectedWires.contains(wire);
+            if (chosen) {
+                curve(p, a, b, 7, getStyle(Styles.SELECTION_COLOR), 1);
+            }
+            boolean lit = chosen || selection.contains(wire.from.node) || selection.contains(wire.to.node);
             curve(p, a, b, lit ? 3 : 2, wire.from.color, lit || selection.isEmpty() ? 1 : 0.55f);
         }
         if (wireFrom != null && wireEnd != null) {
@@ -765,8 +1364,48 @@ public class NodeGraph extends UiElement {
         }
     }
 
+    private static float bend(Vector2f a, Vector2f b) {
+        return Math.max(30, Math.min(160, Math.abs(b.x - a.x) * 0.5f + Math.abs(b.y - a.y) * 0.1f));
+    }
+
+    private Wire wireAt(Vector2f point) {
+        if (point == null) {
+            return null;
+        }
+        Vector2f p = toGraph(point);
+        Wire best = null;
+        float closest = 7 / zoom;
+        for (Wire wire : wires) {
+            Vector2f a = centerOf(wire.from);
+            Vector2f b = centerOf(wire.to);
+            float bend = bend(a, b);
+            Vector2f last = a;
+            for (int i = 1; i <= 24; i++) {
+                float t = i / 24f;
+                float u = 1 - t;
+                float x = u * u * u * a.x + 3 * u * u * t * (a.x + bend) + 3 * u * t * t * (b.x - bend) + t * t * t * b.x;
+                float y = u * u * (u + 3 * t) * a.y + t * t * (t + 3 * u) * b.y;
+                Vector2f next = new Vector2f(x, y);
+                float d = distance(p, last, next);
+                if (d < closest) {
+                    closest = d;
+                    best = wire;
+                }
+                last = next;
+            }
+        }
+        return best;
+    }
+
+    private static float distance(Vector2f p, Vector2f a, Vector2f b) {
+        Vector2f along = b.subtract(a);
+        float length = along.lengthSquared();
+        float t = length == 0 ? 0 : Math.max(0, Math.min(1, p.subtract(a).dot(along) / length));
+        return p.distance(a.add(along.mult(t)));
+    }
+
     private static void curve(Painter p, Vector2f a, Vector2f b, float width, ColorRGBA c, float opacity) {
-        float bend = Math.max(30, Math.min(160, Math.abs(b.x - a.x) * 0.5f + Math.abs(b.y - a.y) * 0.1f));
+        float bend = bend(a, b);
         p.curve(a.x, a.y, a.x + bend, a.y, b.x - bend, b.y, b.x, b.y, width,
                 new ColorRGBA(c.r, c.g, c.b, c.a * opacity));
     }
