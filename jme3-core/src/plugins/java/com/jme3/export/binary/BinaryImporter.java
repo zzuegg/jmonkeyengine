@@ -41,6 +41,7 @@ import java.net.URL;
 import java.nio.ByteOrder;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.concurrent.CancellationException;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -438,6 +439,9 @@ public final class BinaryImporter implements JmeImporter {
 
             return out;
 
+        } catch (CancellationException e) {
+            // The model is no longer needed, see AssetRequest.cancel()
+            throw e;
         } catch (Exception e) {
             logger.logp(Level.SEVERE, this.getClass().toString(), "readObject(int id)", "Exception", e);
             return null;

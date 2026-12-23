@@ -1,0 +1,189 @@
+/*
+ * Copyright (c) 2026 jMonkeyEngine
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are
+ * met:
+ *
+ * * Redistributions of source code must retain the above copyright
+ *   notice, this list of conditions and the following disclaimer.
+ *
+ * * Redistributions in binary form must reproduce the above copyright
+ *   notice, this list of conditions and the following disclaimer in the
+ *   documentation and/or other materials provided with the distribution.
+ *
+ * * Neither the name of 'jMonkeyEngine' nor the names of its contributors
+ *   may be used to endorse or promote products derived from this software
+ *   without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+ * TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+ * LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+ * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+package com.jme3.renderer.framegraph.technique;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.jme3.light.AmbientLight;
+import com.jme3.light.DirectionalLight;
+import com.jme3.light.Light;
+import com.jme3.light.PointLight;
+import com.jme3.light.SpotLight;
+import com.jme3.math.ColorRGBA;
+import com.jme3.math.FastMath;
+import com.jme3.math.Vector2f;
+import com.jme3.math.Vector3f;
+import com.jme3.renderer.Camera;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Tests which lights end up in which part of the view.
+ */
+class LightClustersTest {
+
+    private final Random random = new Random(42);
+
+    private float between(float min, float max) {
+        return min + random.nextFloat() * (max - min);
+    }
+
+    private Vector3f direction() {
+        return new Vector3f(between(-1f, 1f), between(-1f, 1f), between(-1f, 1f)).normalizeLocal();
+    }
+
+    private Camera randomCamera(int i) {
+        Camera camera = new Camera(640, 360);
+        if (i % 3 == 0) {
+            camera.setParallelProjection(true);
+            camera.setFrustum(-20f, 60f, -16f, 12f, 9f, -7f);
+        } else if (i % 3 == 1) {
+            camera.setFrustumPerspective(between(20f, 110f), 16f / 9f, 0.05f, between(50f, 2000f));
+        } else {
+            // Not symmetric, as for a part of a screen or for virtual reality.
+            camera.setFrustum(0.5f, 100f, -0.2f, 0.9f, 0.6f, -0.1f);
+        }
+        camera.setLocation(new Vector3f(between(-10f, 10f), between(-10f, 10f), between(-10f, 10f)));
+        camera.lookAtDirection(direction(), Vector3f.UNIT_Y);
+        return camera;
+    }
+
+    private Light randomLight(int i) {
+        Vector3f position = new Vector3f(between(-25f, 25f), between(-25f, 25f), between(-25f, 25f));
+        if (i % 2 == 0) {
+            return new PointLight(position, ColorRGBA.White, between(0.2f, 12f));
+        }
+        float outer = between(0.1f, FastMath.HALF_PI);
+        return new SpotLight(position, direction(), between(0.2f, 20f), ColorRGBA.White, outer * 0.5f, outer);
+    }
+
+    /** Returns whether a light reaches a point, the same way as the shader. */
+    private static boolean reaches(Light light, Vector3f point) {
+        if (light instanceof PointLight) {
+            return ((PointLight) light).getPosition().distance(point) < ((PointLight) light).getRadius();
+        }
+        SpotLight spot = (SpotLight) light;
+        Vector3f toPoint = point.subtract(spot.getPosition());
+        return toPoint.length() < spot.getSpotRange()
+                && toPoint.normalize().dot(spot.getDirection()) > FastMath.cos(spot.getSpotOuterAngle());
+    }
+
+    @Test
+    void findsEveryLightThatReachesAPoint() {
+        LightClusters clusters = new LightClusters();
+        int reached = 0;
+        int listed = 0;
+        for (int view = 0; view < 30; view++) {
+            Camera camera = randomCamera(view);
+            List<Light> lights = new ArrayList<>();
+            for (int i = 0; i < 150; i++) {
+                lights.add(randomLight(i));
+            }
+            clusters.update(camera, lights, null);
+            assertEquals(0, clusters.getGlobalCount());
+            // Lights out of sight are left out, so the positions are compared.
+            float[] positions = clusters.getLightData();
+            for (int i = 0; i < 2000; i++) {
+                float x = random.nextFloat();
+                float y = random.nextFloat();
+                Vector3f point = camera.getWorldCoordinates(new Vector2f(x * 640, y * 360),
+                        (float) Math.pow(random.nextFloat(), 0.2));
+                float distance = -camera.getViewMatrix().mult(point).z;
+                if (distance > 60f) {
+                    continue;
+                }
+                int[] found = clusters.getLights((int) Math.min(x * LightClusters.COLUMNS, LightClusters.COLUMNS - 1),
+                        (int) Math.min(y * LightClusters.ROWS, LightClusters.ROWS - 1), clusters.getSlice(distance));
+                listed += found.length;
+                for (Light light : lights) {
+                    if (!reaches(light, point)) {
+                        continue;
+                    }
+                    reached++;
+                    Vector3f position = light instanceof PointLight ? ((PointLight) light).getPosition()
+                            : ((SpotLight) light).getPosition();
+                    boolean isListed = false;
+                    for (int index : found) {
+                        isListed |= positions[index * 12 + 4] == position.x && positions[index * 12 + 5] == position.y;
+                    }
+                    assertTrue(isListed, "view " + view + ": " + light + " does not reach " + point
+                            + " at a distance of " + distance);
+                }
+            }
+        }
+        assertTrue(reached > 1000, "only " + reached + " points are lit");
+        // The lists should not hold many more lights than needed.
+        assertTrue(listed < reached * 12, listed + " lights are listed for " + reached);
+    }
+
+    @Test
+    void lightsWithoutRangeComeFirst() {
+        LightClusters clusters = new LightClusters();
+        Camera camera = new Camera(640, 360);
+        camera.setFrustumPerspective(45f, 16f / 9f, 0.1f, 100f);
+        camera.lookAtDirection(new Vector3f(0f, 0f, -1f), Vector3f.UNIT_Y);
+        PointLight near = new PointLight(new Vector3f(0f, 0f, -5f), ColorRGBA.White, 1f);
+        PointLight behind = new PointLight(new Vector3f(0f, 0f, 5f), ColorRGBA.White, 1f);
+        PointLight unlimited = new PointLight(new Vector3f(1f, 2f, 3f), ColorRGBA.White, 0f);
+        DirectionalLight sun = new DirectionalLight(new Vector3f(0f, -1f, 0f));
+        clusters.update(camera, List.of(near, behind, unlimited, new AmbientLight(), sun), new Light[]{near, sun});
+        assertEquals(2, clusters.getGlobalCount());
+        assertEquals(3, clusters.getLightCount());
+        float[] data = clusters.getLightData();
+        assertEquals(Light.Type.Point.getId(), data[3]);
+        assertEquals(Light.Type.Directional.getId() + 20, data[12 + 3]);
+        assertEquals(Light.Type.Point.getId() + 10, data[24 + 3]);
+    }
+
+    @Test
+    void growsWithTheNumberOfLights() {
+        LightClusters clusters = new LightClusters();
+        Camera camera = new Camera(640, 360);
+        camera.setFrustumPerspective(60f, 16f / 9f, 0.1f, 100f);
+        for (int count : new int[]{1, 3000, 0, 600}) {
+            List<Light> lights = new ArrayList<>();
+            for (int i = 0; i < count; i++) {
+                lights.add(new PointLight(camera.getDirection().mult(5f), ColorRGBA.White, 3f));
+            }
+            clusters.update(camera, lights, null);
+            assertEquals(count, clusters.getLightCount());
+            int[] found = clusters.getLights(LightClusters.COLUMNS / 2, LightClusters.ROWS / 2, clusters.getSlice(5f));
+            assertEquals(count, found.length);
+            for (int i = 0; i < count; i++) {
+                assertEquals(i, found[i]);
+            }
+        }
+    }
+}
