@@ -32,7 +32,6 @@
 package com.jme3.anim.interpolator;
 
 import com.jme3.math.*;
-import com.jme3.util.TempVars;
 
 import static com.jme3.anim.interpolator.FrameInterpolator.TrackDataReader;
 import static com.jme3.anim.interpolator.FrameInterpolator.TrackTimeReader;
@@ -43,30 +42,18 @@ import static com.jme3.anim.interpolator.FrameInterpolator.TrackTimeReader;
 public class AnimInterpolators {
 
     // The interpolators are shared by all threads, so they must not have any
-    // state that changes during interpolation.
-
-    /**
-     * Temporary quaternions of each thread, for SQuad.
-     */
-    private static final ThreadLocal<Quaternion[]> SQUAD_QUATERNIONS = ThreadLocal.withInitial(() -> {
-        Quaternion[] quaternions = new Quaternion[6];
-        for (int i = 0; i < quaternions.length; i++) {
-            quaternions[i] = new Quaternion();
-        }
-        return quaternions;
-    });
+    // state that changes during interpolation. Temporary values are kept in the
+    // reader, which belongs to a single FrameInterpolator.
 
     //Rotation interpolators
 
     public static final AnimInterpolator<Quaternion> NLerp = new AnimInterpolator<Quaternion>() {
         @Override
         public Quaternion interpolate(float t, int currentIndex, TrackDataReader<Quaternion> data, TrackTimeReader times, Quaternion store) {
-            TempVars vars = TempVars.get();
-            Quaternion next = vars.quat1;
+            Quaternion next = data.tempQuaternions[0];
             data.getEntryClamp(currentIndex, store);
             data.getEntryClamp(currentIndex + 1, next);
             store.nlerp(next, t);
-            vars.release();
             return store;
         }
     };
@@ -74,13 +61,11 @@ public class AnimInterpolators {
     public static final AnimInterpolator<Quaternion> SLerp = new AnimInterpolator<Quaternion>() {
         @Override
         public Quaternion interpolate(float t, int currentIndex, TrackDataReader<Quaternion> data, TrackTimeReader times, Quaternion store) {
-            TempVars vars = TempVars.get();
-            Quaternion next = vars.quat1;
+            Quaternion next = data.tempQuaternions[0];
             data.getEntryClamp(currentIndex, store);
             data.getEntryClamp(currentIndex + 1, next);
             //MathUtils.slerpNoInvert(store, next, t, store);
             MathUtils.slerp(store, next, t, store);
-            vars.release();
             return store;
         }
     };
@@ -88,7 +73,7 @@ public class AnimInterpolators {
     public static final AnimInterpolator<Quaternion> SQuad = new AnimInterpolator<Quaternion>() {
         @Override
         public Quaternion interpolate(float t, int currentIndex, TrackDataReader<Quaternion> data, TrackTimeReader times, Quaternion store) {
-            Quaternion[] quaternions = SQUAD_QUATERNIONS.get();
+            Quaternion[] quaternions = data.tempQuaternions;
             Quaternion q0 = quaternions[0];
             Quaternion q1 = quaternions[1];
             Quaternion q2 = quaternions[2];
@@ -108,12 +93,10 @@ public class AnimInterpolators {
     public static final AnimInterpolator<Vector3f> LinearVec3f = new AnimInterpolator<Vector3f>() {
         @Override
         public Vector3f interpolate(float t, int currentIndex, TrackDataReader<Vector3f> data, TrackTimeReader times, Vector3f store) {
-            TempVars vars = TempVars.get();
-            Vector3f next = vars.vect1;
+            Vector3f next = data.tempVectors[0];
             data.getEntryClamp(currentIndex, store);
             data.getEntryClamp(currentIndex + 1, next);
             store.interpolateLocal(next, t);
-            vars.release();
             return store;
         }
     };
@@ -134,18 +117,16 @@ public class AnimInterpolators {
 
         @Override
         public Vector3f interpolate(float t, int currentIndex, TrackDataReader<Vector3f> data, TrackTimeReader times, Vector3f store) {
-            TempVars vars = TempVars.get();
-            Vector3f p0 = vars.vect1;
-            Vector3f p1 = vars.vect2;
-            Vector3f p2 = vars.vect3;
-            Vector3f p3 = vars.vect4;
+            Vector3f p0 = data.tempVectors[0];
+            Vector3f p1 = data.tempVectors[1];
+            Vector3f p2 = data.tempVectors[2];
+            Vector3f p3 = data.tempVectors[3];
             data.getEntryModSkip(currentIndex - 1, p0);
             data.getEntryModSkip(currentIndex, p1);
             data.getEntryModSkip(currentIndex + 1, p2);
             data.getEntryModSkip(currentIndex + 2, p3);
 
             FastMath.interpolateCatmullRom(t, tension, p0, p1, p2, p3, store);
-            vars.release();
             return store;
         }
     }
