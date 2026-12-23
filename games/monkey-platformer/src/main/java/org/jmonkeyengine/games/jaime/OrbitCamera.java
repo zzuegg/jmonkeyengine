@@ -157,7 +157,7 @@ public final class OrbitCamera {
     }
 
     private void turnToSight(float tpf) {
-        boolean wanted = sightWanted && handled > .8f;
+        boolean wanted = sightWanted && follows && handled > .8f;
         sightWanted = false;
         if (wanted) {
             float x = sight.x - focus.x;
