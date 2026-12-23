@@ -9,31 +9,18 @@ works with Vulkan, OpenGL and OpenGL ES. The engine's own materials, such as `PB
 Add the compiler and its native library for each desktop platform of your game:
 
 ```groovy
-def jmeVersion = '3.10.0-SNAPSHOT'
 dependencies {
     runtimeOnly "org.jmonkeyengine:jme3-slang:$jmeVersion"
-    ['linux-x64', 'linux-arm64', 'windows-x64', 'windows-arm64', 'macos-x64', 'macos-arm64'].each {
-        runtimeOnly "org.jmonkeyengine:jme3-slang:$jmeVersion:natives-$it"
+    ['linux-x64', 'linux-arm64', 'windows-x64', 'windows-arm64', 'macos-x64', 'macos-arm64'].each { platform ->
+        runtimeOnly("org.jmonkeyengine:jme3-slang:$jmeVersion") {
+            capabilities { requireFeature("natives-$platform") }
+        }
     }
 }
 ```
 
-This works when the engine was installed in your local Maven repository. If your game builds the engine from its
-source with `includeBuild`, Gradle can't find the native libraries that way. Take them from the build instead:
-
-```groovy
-def jmeVersion = '3.10.0-SNAPSHOT'
-def engine = gradle.includedBuild('jmonkeyengine') // the name of the folder
-dependencies {
-    runtimeOnly "org.jmonkeyengine:jme3-slang:$jmeVersion"
-    ['linux-x64', 'linux-arm64', 'windows-x64', 'windows-arm64', 'macos-x64', 'macos-arm64'].each {
-        def natives = files("$engine.projectDir/jme3-slang/build/libs/jme3-slang-$jmeVersion-natives-${it}.jar")
-        runtimeOnly natives.builtBy(engine.task(":jme3-slang:slangNativesJar-$it"))
-    }
-}
-```
-
-`jmeVersion` has to be the version that the engine's build prints, such as `3.10.0-SNAPSHOT`.
+This needs Gradle 8.11 or newer. In Maven, and in older versions of Gradle, the platform is the classifier, such as
+`natives-linux-x64`.
 
 Without the compiler, materials use their GLSL shaders. Most things look the same then, but the GLSL version of
 `PBRLighting` leaves out some newer effects, such as clear coat and glass. `Caps.Slang` tells whether the compiler is

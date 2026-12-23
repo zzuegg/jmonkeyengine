@@ -1,0 +1,251 @@
+# Worlds and effects
+
+Large landscapes with plants, sky, clouds and sea, and effects such as particles and decals. The parts work alone or
+together. `TerrainQuad`, `WaterFilter`, `SkyFactory` and `ParticleEmitter` are still there and unchanged.
+
+Most effects here exist twice: as a technique for the [frame graph](lighting.md), and as a filter for a
+`FilterPostProcessor`. Use the technique if you have a graph, because some features only work there.
+
+## Land, sea and sky
+
+```java
+public class WorldGame extends SimpleApplication {
+
+    private StreamingTerrain terrain;
+
+    public static void main(String[] args) {
+        new WorldGame().start();
+    }
+
+    @Override
+    public void simpleInitApp() {
+        flyCam.setMoveSpeed(50f);
+        cam.setFrustumPerspective(60f, cam.getAspect(), 0.5f, 30000f);
+        cam.setLocation(new Vector3f(0f, 60f, 0f));
+
+        // Sky: moves the sun, and lights the scene to match
+        DirectionalLight sun = new DirectionalLight();
+        rootNode.addLight(sun);
+        AtmosphereState sky = new AtmosphereState(assetManager, sun);
+        EnvironmentProbeControl probe = new EnvironmentProbeControl(assetManager, 128);
+        rootNode.addControl(probe);
+        sky.setSkyProbe(probe);
+        sky.setSunAngles(2f, 0.6f);
+        stateManager.attach(sky);
+
+        // Endless land, made up while the camera moves
+        terrain = new StreamingTerrain("Land", new NoiseTileSource(128, 6, 3, 900f, 160f));
+        terrain.setMaterial(createGround());
+        terrain.setTextureRepeat(128f);
+        terrain.setCamera(cam);
+        terrain.setShadowMode(RenderQueue.ShadowMode.CastAndReceive);
+        rootNode.attachChild(terrain);
+
+        Ocean ocean = new Ocean();
+        ocean.setAtmosphere(sky.getAtmosphere());
+        ocean.getWaves().getSpectrum().setWindSpeed(6f);
+
+        CloudsTechnique clouds = new CloudsTechnique(sky.getAtmosphere());
+        FrameGraph graph = new FrameGraph(assetManager);
+        graph.setTechnique(RenderSlots.SHADOWS, new CloudShadowTechnique(clouds));
+        graph.addTechnique(RenderSlots.SHADOWS, new CascadedSunShadows(sun));
+        graph.setTechnique(RenderSlots.ATMOSPHERE, new AerialPerspectiveTechnique(sky.getAtmosphere()));
+        graph.setTechnique(RenderSlots.CLOUDS, clouds);
+        graph.setTechnique(RenderSlots.WATER, new OceanTechnique(ocean));
+        graph.setTechnique(RenderSlots.EXPOSURE, new AutoExposure());
+        graph.setTechnique(RenderSlots.TONE_MAPPING, new ToneMapping());
+        viewPort.setPipeline(graph);
+    }
+
+    private Material createGround() {
+        Material material = new Material(assetManager, "Common/MatDefs/Terrain/PBRTerrain.j3md");
+        Texture color = assetManager.loadTexture("Textures/Terrain/PBR/Ground037_1K_Color.png");
+        color.setWrap(Texture.WrapMode.Repeat);
+        material.setTexture("AlbedoMap_0", color);
+        material.setFloat("AlbedoMap_0_scale", 32f);
+        material.setFloat("Roughness_0", 1f);
+        material.setFloat("Metallic_0", 0f);
+        material.setBoolean("HideTiling", true);
+        return material;
+    }
+
+    @Override
+    public void simpleUpdate(float tpf) {
+        // Keep the camera above the ground. The height is not known before the first tiles arrive.
+        Vector3f location = cam.getLocation();
+        float ground = terrain.getHeight(new Vector2f(location.x, location.z));
+        if (!Float.isNaN(ground) && location.y < ground + 2f) {
+            cam.setLocation(location.setY(ground + 2f));
+        }
+    }
+}
+```
+
+The land starts to load when the game starts, so the first frames show only sea and sky.
+
+## Terrain
+
+`StreamingTerrain` keeps only the surroundings of the camera in memory. The rest comes from a source:
+
+| Source | Use |
+|---|---|
+| `NoiseTileSource` | Endless land from a number |
+| `HeightMapTileSource` | A height map that is in memory |
+| `AssetTileSource` | A folder of tiles in your assets, for large worlds |
+| Your own `TerrainTileSource` | Anything else. It is called from background threads |
+
+`AssetTileSource.save` writes the folder, for example from a height map:
+
+```java
+import com.jme3.terrain.streaming.*;
+import java.io.File;
+import java.io.IOException;
+
+public class SaveIsland {
+
+    static void save(float[] heights) throws IOException {
+        TerrainTileSource source = new HeightMapTileSource(heights, 128); // tiles of 128 x 128
+        AssetTileSource.save(source, new File("assets/Terrains/Island"), 0.01f); // exact to 0.01
+    }
+}
+```
+
+Then load it with `new AssetTileSource(assetManager, "Terrains/Island")`.
+
+* The material definitions in `Common/MatDefs/Terrain` work. `HideTiling` hides that textures repeat.
+* Change the ground with `setHeight` and `adjustHeight`. The changes are saved with the terrain.
+* `collideWith` finds the ground for rays and bounding volumes, as far as it is loaded.
+* The painted textures (the alpha map) are not streamed. They are one texture for the whole terrain.
+
+## Grass, trees and rocks
+
+<!-- given: StreamingTerrain terrain, Spatial pine -->
+```java
+GrassTuft tuft = new GrassTuft();
+VegetationType grass = new VegetationType("grass");
+grass.addModel(tuft.create(assetManager, 3), 20f); // 3 segments for each blade, up to 20 units away
+grass.addModel(tuft.create(assetManager, 1), 90f);
+grass.setDensity(5f);                              // for each square unit
+grass.setHeightRange(2f, 500f, 5f);                // not in the sea
+grass.setSlopeRange(0f, 0.7f, 0.2f);
+grass.setThinningStart(0.2f);
+grass.setAlignment(VegetationType.Alignment.Shear);
+
+VegetationType trees = new VegetationType("trees");
+trees.addModel(pine, 80f);
+trees.setImpostor(new ImpostorBaker(assetManager).bake(renderManager, pine), 1500f); // flat pictures far away
+trees.setDensity(0.02f);
+trees.setHeightRange(5f, 120f, 20f);
+trees.setPatches(120f, 0.5f);                      // forests with clearings
+
+Vegetation vegetation = new Vegetation("Plants", assetManager, terrain);
+vegetation.addType(grass);
+vegetation.addType(trees);
+vegetation.setCamera(cam);
+rootNode.attachChild(vegetation);
+```
+
+Plants grow at the same places in every run. They work on a `TerrainQuad` too, but not on a `TerrainGrid`. After you
+have changed the ground, call `refresh` with the area. Baking an impostor takes time, so do it once and save it as
+`.j3o`.
+
+Nothing collides with plants. If the player should bump into trees, place those yourself.
+
+## Sky, air and clouds
+
+`AtmosphereState` draws the sky and sets the color of the sun. If your materials are `Lighting` instead of
+`PBRLighting`, call `setPhysicallyBasedLight(false)`, and use `setSkyLight` with an `AmbientLight` instead of a probe.
+
+The sky is much brighter than a screen, so it needs tone mapping.
+
+| Effect | Technique | Filter |
+|---|---|---|
+| Distant things fade into the air | `AerialPerspectiveTechnique` | `AerialPerspectiveFilter` |
+| Clouds | `CloudsTechnique` | `CloudsFilter` |
+| Shafts of light behind mountains | `AirShadowTechnique` | `AirShadowFilter` |
+| Shadows of clouds | `CloudShadowTechnique` | none |
+
+`AirShadowTechnique` goes after the water: `graph.addTechnique(RenderSlots.WATER, new AirShadowTechnique(...))`. If
+the camera flies above the clouds, put `CloudsTechnique` into `RenderSlots.VOLUMETRICS`.
+
+<!-- given: AtmosphereState sky, CloudsTechnique clouds -->
+```java
+sky.getAtmosphere().getParameters().setHaze(4f); // 1 is a clear day
+clouds.getParameters().setCoverage(0.6f);
+```
+
+## Ocean
+
+One unit is one meter. Boats float on the waves, and the hull stays dry inside:
+
+<!-- given: Ocean ocean, Node boat -->
+```java
+OceanFloatControl floating = new OceanFloatControl(ocean.getWaves(), 5f, 2f); // length and width
+boat.addControl(floating);
+ocean.addDryVolume(HullVolume.attachTo(boat));
+ocean.setWaterType(WaterType.Tropical);
+ocean.setShadowDistance(200f); // shadows on the water, off by default
+```
+
+For a boat with physics, `ocean.getWaves().getHeight(x, z)` tells the height of the water. The camera can go below the
+surface. Without a frame graph, add `new OceanFilter(ocean)` before the other filters.
+
+## Particles
+
+`GpuParticleEmitter` creates and moves particles on the graphics card, so a hundred thousand are no work for the
+processor. It is an object of the scene like the old emitter:
+
+```java
+GpuParticleEmitter sparks = new GpuParticleEmitter("Sparks", assetManager, 20_000);
+sparks.setLifetime(1f, 3f);
+sparks.setParticlesPerSec(6_000f); // times the longest lifetime, this must fit into the 20,000
+sparks.setInitialVelocity(new Vector3f(0f, 8f, 0f));
+sparks.setVelocityVariation(0.3f);
+sparks.setGravity(new Vector3f(0f, 9.81f, 0f));
+sparks.setSizeOverLife(ParticleCurve.linear(0.05f, 0.01f));
+sparks.setColorOverLife(ParticleGradient.of(ColorRGBA.Yellow, ColorRGBA.Red));
+sparks.setCollisionEnabled(true);
+rootNode.attachChild(sparks);
+```
+
+As with `ParticleEmitter`, gravity that points up in numbers pulls particles down. `GpuParticleEmitter.fromParticleEmitter` converts an
+existing emitter.
+
+**Collisions and soft edges need the depth of the scene.** Put `new GpuParticlesTechnique()` into
+`RenderSlots.PARTICLES`, or add `new TranslucentBucketFilter(true)` to your `FilterPostProcessor`. Particles only
+collide with what is visible in the picture.
+
+`jme3test.effect.TestGpuParticles` has fire, smoke and trails.
+
+## Decals
+
+Bullet holes, dirt, footprints and signs. A decal is a box that puts a picture on everything inside it:
+
+<!-- given: FrameGraph graph, Texture picture, CollisionResult hit -->
+```java
+graph.setTechnique(RenderSlots.GEOMETRY, new GBufferGeometry());
+graph.setTechnique(RenderSlots.DECALS, new DecalTechnique());
+graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
+
+Material holes = new Material(assetManager, Decal.MATERIAL);
+holes.setTexture("ColorMap", picture);
+
+Decal hole = new Decal("Hole", holes, 0.2f, 0.2f, 0.1f);
+hole.placeOn(hit.getContactPoint(), hit.getContactNormal(), 0f);
+hole.setLifetime(60f, 5f); // disappears after a minute, and fades for 5 seconds
+rootNode.attachChild(hole);
+```
+
+Use one material for many decals, with their pictures in one texture (`setAtlasTile`). `DecalLayers.receiveNone` keeps
+them off a character. Without deferred lighting, or with `DecalFilter`, decals work too, but shadows may be missing on
+them.
+
+## Limits
+
+* Ocean, particles, clouds and vegetation need OpenGL 3.3, OpenGL ES 3.0 or Vulkan. `Clouds`, `Atmosphere` and
+  `GpuParticleEmitter` have a method `isSupported` to ask before you use them.
+* `VolumetricLight` fog, clouds and air do not know the depth of transparent objects.
+* The classes for physics have no shape for `StreamingTerrain` yet.
+* The sky has no moon and no stars.
+* Thin grass can shimmer without anti-aliasing.
+* There are no measurements on real graphics cards. Clouds, dense grass and the ocean are the parts to watch.
