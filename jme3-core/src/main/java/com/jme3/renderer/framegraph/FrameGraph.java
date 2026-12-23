@@ -38,6 +38,8 @@ import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
 import com.jme3.export.Savable;
 import com.jme3.material.Material;
+import com.jme3.post.FilterPostProcessor;
+import com.jme3.post.HDRRenderer;
 import com.jme3.post.SceneProcessor;
 import com.jme3.profile.AppProfiler;
 import com.jme3.profile.SpStep;
@@ -57,6 +59,9 @@ import com.jme3.renderer.pipeline.RenderPipeline;
 import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Spatial;
+import com.jme3.shadow.AbstractShadowRenderer;
+import com.jme3.shadow.BasicShadowRenderer;
+import com.jme3.shadow.PssmShadowRenderer;
 import com.jme3.texture.Image.Format;
 import com.jme3.util.SafeArrayList;
 import java.io.IOException;
@@ -711,7 +716,7 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
             p.postFrame(vp.getOutputFrameBuffer());
         }
         step(prof, VpStep.ProcEndRender, vp);
-        if (!processors.isEmpty()) {
+        if (isTranslucentLast(vp)) {
             rm.renderTranslucentQueue(vp);
         }
 
@@ -719,6 +724,28 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
         // Must not affect a later Renderer.copyFrameBuffer().
         renderer.clearClipRect();
         step(prof, VpStep.EndRender, vp);
+    }
+
+    /**
+     * Tells whether the translucent bucket is rendered after the scene processors, because one of
+     * them draws over the finished picture: a {@link FilterPostProcessor}, a {@link HDRRenderer}
+     * or a shadow renderer. Others don't change where the bucket is rendered, such as one that
+     * takes a screenshot. A technique in {@link RenderSlots#TRANSPARENCY} renders it then, before tone
+     * mapping.
+     *
+     * @param viewPort the view port (not null)
+     * @return true if techniques must leave out the translucent bucket
+     */
+    public static boolean isTranslucentLast(ViewPort viewPort) {
+        for (SceneProcessor processor : viewPort.getProcessors()) {
+            if (processor instanceof FilterPostProcessor || processor instanceof HDRRenderer
+                    || processor instanceof AbstractShadowRenderer
+                    || processor instanceof PssmShadowRenderer
+                    || processor instanceof BasicShadowRenderer) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

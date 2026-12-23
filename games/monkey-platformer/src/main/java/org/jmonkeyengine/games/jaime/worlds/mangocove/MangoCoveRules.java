@@ -8,9 +8,17 @@ import org.jmonkeyengine.games.jaime.worlds.WorldRules;
 /** The first island, where crab shells are bowled, stacked and ridden. */
 public final class MangoCoveRules extends WorldRules {
 
+    private Lessons lessons;
+
     @Override
     public void start(Session session) {
+        lessons = new Lessons(session);
         session.getSounds().loop("shore", null, .10f, 0);
+    }
+
+    @Override
+    public void step(Session session, float dt) {
+        lessons.step(session, dt);
     }
 
     @Override

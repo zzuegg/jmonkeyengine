@@ -187,7 +187,8 @@ public VisiblePoint loadVisiblePoint(float2 pixel) {
     point.texCoord = at.mix(texCoords).xy;
     point.texCoordDx = at.mixDx(texCoords).xy;
     point.texCoordDy = at.mixDy(texCoords).xy;
-    point.isFrontFace = at.isFront;
+    // A negative scale swaps the front and back of triangles.
+    point.isFrontFace = at.isFront == (side > 0);
     point.color = colors[0] * at.value.x + colors[1] * at.value.y + colors[2] * at.value.z;
     return point;
 }

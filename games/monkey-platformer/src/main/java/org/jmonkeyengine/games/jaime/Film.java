@@ -42,7 +42,8 @@ public final class Film extends SimpleApplication {
 
     private static final int WARM_UP = 3;
 
-    /** The end of the game, instead of the name of a level. */
+    /** The beginning and the end of the game, instead of the name of a level. */
+    private static final String OPENING = "opening";
     private static final String ENDING = "ending";
 
     private final GameState state;
@@ -51,7 +52,8 @@ public final class Film extends SimpleApplication {
     private final int fps;
     private final File out;
     private int frame = -WARM_UP;
-    private boolean ending;
+    private final boolean opening;
+    private boolean telling;
     private final int every = Integer.getInteger("every", 1);
     private ByteBuffer pixels;
     private FrameBuffer drawn;
@@ -72,7 +74,8 @@ public final class Film extends SimpleApplication {
         this.out = out;
         frame -= (int) (Float.parseFloat(System.getProperty("skip", "0")) * fps);
         Script script = new Script(plan);
-        flow = level.equals(ENDING) ? new GameFlow(new Storage(out.toPath().resolve("game")), null, options -> { }) : null;
+        opening = level.equals(OPENING);
+        flow = opening || level.equals(ENDING) ? new GameFlow(new Storage(out.toPath().resolve("game")), null, options -> { }) : null;
         state = flow != null ? null : GameState.script(level, in -> script.play(state().getSession(), in));
     }
 
@@ -152,9 +155,9 @@ public final class Film extends SimpleApplication {
 
     @Override
     public void simpleUpdate(float tpf) {
-        if (flow != null && !ending) {
-            ending = true;
-            flow.showEnding(finished());
+        if (flow != null && !telling) {
+            telling = true;
+            flow.showStory(opening ? new Progress() : finished(), opening);
         }
     }
 

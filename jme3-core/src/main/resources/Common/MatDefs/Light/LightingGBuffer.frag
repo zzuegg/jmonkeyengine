@@ -23,6 +23,7 @@ varying vec4 DiffuseSum;
 varying vec3 SpecularSum;
 varying vec3 vPos;
 varying vec3 vNormal;
+varying float vMirrored;
 #if defined(NORMALMAP) || defined(PARALLAXMAP)
     varying vec4 vTangent;
 #endif
@@ -66,6 +67,8 @@ uniform float m_AlphaDiscardThreshold;
 #endif
 
 void main() {
+    // A negative scale swaps the front and back of triangles.
+    bool isFrontFace = gl_FrontFacing == (vMirrored > 0.0);
     vec3 normal = normalize(vNormal);
     #if defined(NORMALMAP) || defined(PARALLAXMAP)
         vec3 tangent = vTangent.xyz - normal * dot(vTangent.xyz, normal);
@@ -74,13 +77,13 @@ void main() {
         float tangentLength = length(tangent);
         tangent = tangentLength > 0.0001 * length(vTangent.xyz) ? tangent / tangentLength : vec3(0.0);
         mat3 tbnMat = mat3(tangent, cross(normal, tangent) * vTangent.w, normal);
-        if (!gl_FrontFacing) {
+        if (!isFrontFace) {
             tbnMat[2] = -tbnMat[2];
         }
         vec3 toCamera = ViewDirection_isParallel(g_ViewProjectionMatrix) ? vec3(0.0, 0.0, 1.0) : -vPos;
         vec3 tangentViewDir = normalize(toCamera * tbnMat);
     #endif
-    if (!gl_FrontFacing) {
+    if (!isFrontFace) {
         normal = -normal;
     }
 

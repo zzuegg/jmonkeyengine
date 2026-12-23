@@ -9,10 +9,10 @@ import monkeykart.view.Driver;
 /** What to race: the track, the drivers and who controls them. */
 public final class RaceSetup {
     /** What the race is about. */
-    public enum Mode { RACE, TIME_TRIAL }
+    public enum Mode { RACE, TIME_TRIAL, CUP }
 
     /** How many karts race. */
-    private static final int FIELD = 8;
+    static final int FIELD = 8;
 
     public final Mode mode;
     public final String track;
@@ -22,14 +22,34 @@ public final class RaceSetup {
     /** From 0 to 1. */
     public final float difficulty;
     public final long seed;
+    /** The computer drivers, the best first. */
+    private final List<Driver> strongestFirst;
 
     public RaceSetup(Mode mode, String track, List<Driver> drivers, int players, float difficulty, long seed) {
+        this(mode, track, drivers, players, difficulty, seed, reversed(drivers.subList(players, drivers.size())));
+    }
+
+    /** @param strongestFirst the drivers of the computer, the best one first, whatever their places at the start */
+    RaceSetup(Mode mode, String track, List<Driver> drivers, int players, float difficulty, long seed,
+            List<Driver> strongestFirst) {
         this.mode = mode;
         this.track = track;
         this.drivers = List.copyOf(drivers);
         this.players = players;
         this.difficulty = difficulty;
         this.seed = seed;
+        this.strongestFirst = List.copyOf(strongestFirst);
+    }
+
+    private static List<Driver> reversed(List<Driver> drivers) {
+        List<Driver> result = new ArrayList<>(drivers);
+        Collections.reverse(result);
+        return result;
+    }
+
+    /** @return how well the computer drives with a driver, about 0 to 1 */
+    float skill(Driver driver) {
+        return difficulty + 0.3f * (0.5f - strongestFirst.indexOf(driver) / (float) strongestFirst.size());
     }
 
     /** One player alone, against the clock. */

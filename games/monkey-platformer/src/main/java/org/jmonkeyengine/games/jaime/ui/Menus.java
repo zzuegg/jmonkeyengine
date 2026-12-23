@@ -8,6 +8,8 @@ import com.jme3.ui.widget.Label;
 import com.jme3.ui.widget.RadioGroup;
 import com.jme3.ui.widget.Slider;
 import com.jme3.ui.widget.Switch;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 import org.jmonkeyengine.games.jaime.GameFlow;
 import org.jmonkeyengine.games.jaime.input.Controls;
@@ -15,11 +17,14 @@ import org.jmonkeyengine.games.jaime.save.Options;
 import org.jmonkeyengine.games.jaime.save.Progress;
 import org.jmonkeyengine.games.jaime.save.Storage;
 import org.jmonkeyengine.games.jaime.worlds.World;
-import org.jmonkeyengine.games.jaime.worlds.harbor.Festival;
+import org.jmonkeyengine.games.jaime.worlds.harbor.Story;
 import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
 
 /** All menus of the game. One page is open at a time, and gets all input. Mouse, keys and gamepads all work. */
 public final class Menus {
+
+    /** How many worlds stand side by side in the menu. */
+    private static final int IN_A_ROW = 4;
 
     private final GameUi ui;
     private final GameFlow flow;
@@ -28,6 +33,9 @@ public final class Menus {
     private Label story;
     private UiElement finale;
     private Label result;
+    private List<Runnable> names = new ArrayList<>();          // write the names of buttons on the open page
+    private List<Runnable> nextNames = new ArrayList<>();      // the same for a page that is being made
+    private boolean shownPad;
 
     public Menus(GameUi ui, GameFlow flow, Controls controls) {
         this.ui = ui;
@@ -82,7 +90,9 @@ public final class Menus {
 
     /** @param back what to do when the player chooses no world */
     public void worlds(Progress progress, Runnable back) {
-        UiElement cards = new UiElement().addClass("cards");
+        UiElement map = new UiElement().addClass("map");
+        UiElement cards = null;
+        int count = 0;
         UiElement first = null;
         for (World world : flow.getWorlds()) {
             Progress.World found = progress.getWorld(world.getLevel());
@@ -92,13 +102,17 @@ public final class Menus {
                 int all = found.getLanternsInWorld();
                 card.add(lanterns(found.getLanterns().size() + (all > 0 ? "/" + all : "")), new Label(world.getMotto()).addClass("motto"));
             } else {
-                card.add(lanterns(Integer.toString(world.getLanterns(flow.getWorlds()))), new Label("Opens with this many lanterns").addClass("motto"));
+                card.add(lanterns(Integer.toString(world.getLanterns(flow.getWorlds()))), new Label("to open it").addClass("motto"));
                 card.setEnabled(false);
+            }
+            if (count++ % IN_A_ROW == 0) {
+                cards = new UiElement().addClass("cards");
+                map.add(cards);
             }
             cards.add(card);
             first = first == null || world.getLevel().equals(progress.getLastWorld()) ? card : first;
         }
-        open("shaded", back, first, panel("Where to?", cards, button("Back", back)), keys());
+        open("shaded", back, first, panel("Where to?", map, button("Back", back)), keys());
     }
 
     public void pause() {
@@ -121,31 +135,31 @@ public final class Menus {
                         button("Leave without saving", flow::showTitle))), keys());
     }
 
-    /** The texts of the end of the game, and a way out of it. */
-    public void ending(Runnable done) {
+    /** The texts of a story, and a way out of it. */
+    public void story(String button, Runnable done) {
         story = new Label("");
         result = new Label("");
         finale = new UiElement().addClass("finale").add(new Label("The End").addClass("end"), result.addClass("result"),
                 new Label("Thank you for playing!").addClass("thanks"), new Label("Made with jMonkeyEngine").addClass("engine"));
-        Button on = button("Go on", done);
+        Button on = button(button, done);
         open("story", null, on, story.addClass("told"), finale, on.addClass("small", "on"));
     }
 
-    /** Shows what the end of the game tells right now. */
-    public void tell(Festival festival) {
+    /** Shows what a story tells right now. */
+    public void tell(Story now) {
         if (story == null) {
             return;
         }
-        String text = festival.getText();
+        String text = now.getText();
         story.setShown(text != null);
         finale.setShown(text == null);
         if (text != null && !text.equals(story.getText())) {
             story.setText(text);
         }
         if (text == null && result.getText().isEmpty()) {
-            result.setText(festival.getResult());
+            result.setText(now.getResult());
         }
-        (text == null ? finale : story).set(Styles.OPACITY, festival.getTextStrength());
+        (text == null ? finale : story).set(Styles.OPACITY, now.getTextStrength());
     }
 
     private void options(Runnable back) {
@@ -174,12 +188,12 @@ public final class Menus {
             {"Jump", "Space", "A"}, {"Hit, throw", "Left button or J", "X"},
             {"Ability of the mask", "Right button or F", "Y"}, {"Change the mask", "Tab", "LB, RB"},
             {"Crouch; in the air: pound", "Shift or K", "LT, RT"}, {"Pick up, use", "E", "B"},
-            {"Camera behind Jaime", "Q", "Right stick, press"}, {"Closer, farther", "Wheel", "-"},
+            {"Camera behind Jaime", "Q", "Right stick, press"}, {"Closer, farther", "Wheel", "Left stick, press"},
         };
         UiElement list = new UiElement().addClass("controls");
         for (String[] row : rows) {
             list.add(new UiElement().addClass("control").add(new Label(row[0]),
-                    new Label(row[controls.isGamepad() ? 2 : 1]).addClass("key")));
+                    key(row[1], row[2]).addClass("key")));
         }
         list.add(new UiElement().addClass("control").add(new Label("Long jump"), new Label("Run, crouch, jump").addClass("key")),
                 new UiElement().addClass("control").add(new Label("High jump"), new Label("Crouch, jump").addClass("key")));
@@ -263,9 +277,23 @@ public final class Menus {
     }
 
     private UiElement keys(boolean back) {
-        boolean pad = controls.isGamepad();
-        UiElement keys = new UiElement().addClass("keys").add(new Label(pad ? "A  Choose" : "Enter  Choose"));
-        return back ? keys.add(new Label(pad ? "B  Back" : "Esc  Back")) : keys;
+        UiElement keys = new UiElement().addClass("keys").add(key("Enter  Choose", "A  Choose"));
+        return back ? keys.add(key("Esc  Back", "B  Back")) : keys;
+    }
+
+    /** A text about a button, which changes when the player takes the other device. */
+    private Label key(String keyboard, String pad) {
+        Label label = new Label(controls.isGamepad() ? pad : keyboard);
+        nextNames.add(() -> label.setText(controls.isGamepad() ? pad : keyboard));
+        return label;
+    }
+
+    /** Has to be called for every picture. */
+    public void update() {
+        if (controls.isGamepad() != shownPad) {
+            shownPad = controls.isGamepad();
+            names.forEach(Runnable::run);
+        }
     }
 
     private static String time(double seconds) {
@@ -277,6 +305,8 @@ public final class Menus {
 
     private void open(String kind, Runnable back, UiElement first, UiElement... parts) {
         close();
+        names = nextNames;
+        nextNames = new ArrayList<>();
         page = new UiElement().addClass("page", kind).add(parts);
         ui.getScreen().add(page);
         UiInput input = ui.getInput();

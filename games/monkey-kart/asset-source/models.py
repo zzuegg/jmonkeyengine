@@ -875,6 +875,21 @@ def mango():
     bake_occlusion([join("Mango", parts)], .3, .55)
 
 
+def trophy():
+    """The prize of the Mango Cup: a golden mango on a cup, 1.5 m high."""
+    parts = [turned([(0, 1.0), (.34, .98), (.40, 1.02), (.42, .98), (.36, .74), (.22, .52), (.09, .42), (.07, .30),
+                     (.12, .26), (.28, .22), (.30, .17)], "Gold", 40),
+             turned([(.30, .18), (.36, .16), (.38, 0)], "Wood", 40)]
+    for s in (-1, 1):
+        parts.append(tube(curve([(s * .37, 0, .90), (s * .60, 0, .94), (s * .62, 0, .72), (s * .32, 0, .62)], 6), .035, "Gold", 10))
+    fruit = ball(.27, "Gold", (0, 0, 1.20), (0, 20, 0), (.86, .80, 1.2), 28, 18)
+    parts.append(fruit)
+    parts.append(tube(curve([(.09, 0, 1.46), (.11, 0, 1.53), (.15, 0, 1.58)], 4), .024, "Bark", 8))
+    parts.append(leaves([blade((.12, 0, 1.52), (.9, .25, .30), (0, 0, 1), .32, .08, "", .35, 5),
+                         blade((.12, 0, 1.52), (-.7, .5, .35), (0, 0, 1), .24, .06, "", .35, 5)], "LeafLight"))
+    bake_occlusion([join("Trophy", parts)], .4, .55)
+
+
 def quick_fix():
     """Nana Orang's ramp: planks on a pair of bent springs, held by rope and good will."""
     parts = []
@@ -1688,6 +1703,7 @@ MODELS = {
     "Items/Drum": drum,
     "Items/Rhino": rhino,
     "Items/Mango": mango,
+    "Items/Trophy": trophy,
     "Items/QuickFix": quick_fix,
     "Items/Lantern": lantern,
     "Items/Ring": ring,
