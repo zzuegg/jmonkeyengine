@@ -1161,7 +1161,8 @@ public class GltfLoader implements AssetLoader {
 
     /**
      * Reads a texture that contains colors (sRGB) or other data (linear). If the file uses the same image for both,
-     * the second use gets a copy, because an image can only have one color space.
+     * the second use gets a copy, because an image can only have one color space. Colors also get a copy if the format
+     * of the image can't store them in sRGB.
      */
     Texture2D readTexture(JsonObject textureInfo, ColorSpace colorSpace) throws IOException {
         Texture2D texture = readTexture(textureInfo);
@@ -1170,19 +1171,26 @@ public class GltfLoader implements AssetLoader {
         }
         Image image = texture.getImage();
         ColorSpace firstColorSpace = imageColorSpaces.putIfAbsent(image, colorSpace);
-        if (firstColorSpace == null) {
-            if (colorSpace == ColorSpace.Linear) {
-                image.setColorSpace(colorSpace);
-            }
+        boolean unsuitableFormat = colorSpace == ColorSpace.sRGB && !GltfUtils.supportsSrgb(image.getFormat());
+        if (firstColorSpace == null && !unsuitableFormat) {
+            image.setColorSpace(colorSpace);
             return texture;
         }
-        if (firstColorSpace == colorSpace) {
+        if (firstColorSpace == colorSpace && !unsuitableFormat) {
             return texture;
         }
         Texture2D copy = convertedTextures.get(texture);
         if (copy == null) {
-            Image imageCopy = convertedImages.computeIfAbsent(image, Image::clone);
-            imageCopy.setColorSpace(colorSpace);
+            Image imageCopy = convertedImages.get(image);
+            if (imageCopy == null) {
+                if (unsuitableFormat) {
+                    imageCopy = GltfUtils.convertSrgbImage(image);
+                } else {
+                    imageCopy = image.clone();
+                    imageCopy.setColorSpace(colorSpace);
+                }
+                convertedImages.put(image, imageCopy);
+            }
             copy = (Texture2D) texture.clone();
             copy.setImage(imageCopy);
             convertedTextures.put(texture, copy);

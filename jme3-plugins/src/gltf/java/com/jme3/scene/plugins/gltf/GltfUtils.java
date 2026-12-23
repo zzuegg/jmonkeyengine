@@ -70,7 +70,9 @@ import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.mesh.IndexBuffer;
 import com.jme3.scene.mesh.MorphTarget;
 import com.jme3.scene.plugins.gltf.GltfLoader.SkinBuffers;
+import com.jme3.texture.Image;
 import com.jme3.texture.Texture;
+import com.jme3.texture.image.ColorSpace;
 import com.jme3.util.ByteBufferUtils;
 import com.jme3.util.BufferUtils;
 import com.jme3.util.IntMap;
@@ -1063,6 +1065,83 @@ public class GltfUtils {
             mesh.generateBindPose();
         }
         mesh.updateCounts();
+    }
+
+    /**
+     * Tells whether the GPU can convert the colors of a format from sRGB. OpenGL ES can't for gray images, and no
+     * device can for floating point numbers, the format of images with 16 bits per channel.
+     */
+    static boolean supportsSrgb(Image.Format format) {
+        switch (format) {
+            case Luminance8:
+            case Luminance8Alpha8:
+            case Luminance16F:
+            case Luminance16FAlpha16F:
+            case RGB16F:
+            case RGBA16F:
+                return false;
+            default:
+                return true;
+        }
+    }
+
+    /**
+     * Copies an image with sRGB colors in a format that does not support them. Gray images with 8 bits become RGB, and
+     * floating point values become linear.
+     *
+     * @param image the image to copy (unaffected)
+     * @return a new image that is sampled in the right color space
+     */
+    static Image convertSrgbImage(Image image) {
+        Image.Format format = image.getFormat();
+        boolean gray = format == Image.Format.Luminance8 || format == Image.Format.Luminance8Alpha8;
+        boolean alpha = format == Image.Format.Luminance8Alpha8 || format == Image.Format.Luminance16FAlpha16F
+                || format == Image.Format.RGBA16F;
+        int channels = format.getBitsPerPixel() / (gray ? 8 : 16);
+
+        List<ByteBuffer> sources = image.getData();
+        ArrayList<ByteBuffer> results = new ArrayList<>(sources.size());
+        for (ByteBuffer source : sources) {
+            if (gray) {
+                ByteBuffer result = BufferUtils.createByteBuffer(source.limit() / channels * (channels + 2));
+                for (int i = 0; i < source.limit(); i += channels) {
+                    byte value = source.get(i);
+                    result.put(value).put(value).put(value);
+                    if (alpha) {
+                        result.put(source.get(i + 1));
+                    }
+                }
+                result.flip();
+                results.add(result);
+            } else {
+                ByteBuffer result = BufferUtils.createByteBuffer(source.limit());
+                ShortBuffer from = source.duplicate().rewind().order(source.order()).asShortBuffer();
+                ShortBuffer to = result.asShortBuffer();
+                for (int i = 0; i < from.limit(); i++) {
+                    short value = from.get(i);
+                    if (!alpha || i % channels != channels - 1) {
+                        double color = FastMath.convertHalfToFloat(value);
+                        // The exact sRGB curve, like the GPU
+                        color = color <= 0.04045 ? color / 12.92 : Math.pow((color + 0.055) / 1.055, 2.4);
+                        value = FastMath.convertFloatToHalf((float) color);
+                    }
+                    to.put(i, value);
+                }
+                results.add(result);
+            }
+        }
+        int[] sizes = image.getMipMapSizes();
+        if (gray) {
+            format = alpha ? Image.Format.RGBA8 : Image.Format.RGB8;
+            if (sizes != null) {
+                sizes = sizes.clone();
+                for (int i = 0; i < sizes.length; i++) {
+                    sizes[i] = sizes[i] / channels * (channels + 2);
+                }
+            }
+        }
+        return new Image(format, image.getWidth(), image.getHeight(), image.getDepth(), results, sizes,
+                gray ? ColorSpace.sRGB : ColorSpace.Linear);
     }
 
     public static void dumpMesh(Mesh m) {
