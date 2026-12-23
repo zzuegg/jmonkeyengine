@@ -20,6 +20,7 @@ repositories {
 
 dependencies {
     implementation project(':shared')
+    implementation "org.jmonkeyengine:jme3-ui:$jmeVersion"
     implementation 'com.google.code.gson:gson:2.15.0'
     runtimeOnly "org.jmonkeyengine:jme3-plugins-json-gson:$jmeVersion"
     runtimeOnly "org.jmonkeyengine:jme3-desktop:$jmeVersion"
@@ -69,4 +70,13 @@ tasks.register('flyThrough', JavaExec) {
     mainClass = 'org.jmonkeyengine.games.jaime.FlyThrough'
     jvmArgs = ['--enable-native-access=ALL-UNNAMED']
     args = (project.findProperty('fly') ?: '').tokenize()
+}
+
+// Goes through the menus with the keyboard and saves a picture of each.
+// Example: ../gradlew :monkey-platformer:menuReview -Pmenus="1280 720 build/menus"
+tasks.register('menuReview', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'org.jmonkeyengine.games.jaime.MenuReview'
+    jvmArgs = ['--enable-native-access=ALL-UNNAMED']
+    args = (project.findProperty('menus') ?: '').tokenize()
 }

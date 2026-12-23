@@ -823,8 +823,29 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
                 }
             }
         }
+        // The graph can come from a version of the engine that had fewer slots.
+        for (RenderSlot slot : RenderSlots.STANDARD) {
+            List<RenderSlot> present = getSlots();
+            if (!present.contains(slot)) {
+                slots.add(findPlace(present, slot), new Slot(slot));
+            }
+        }
         choicesChanged = true;
         invalidate();
+    }
+
+    /**
+     * Finds the index for a standard slot in a list without it, right after the standard
+     * slot that comes before it.
+     */
+    static int findPlace(List<RenderSlot> present, RenderSlot missing) {
+        for (int i = RenderSlots.STANDARD.indexOf(missing) - 1; i >= 0; i--) {
+            int index = present.indexOf(RenderSlots.STANDARD.get(i));
+            if (index >= 0) {
+                return index + 1;
+            }
+        }
+        return 0;
     }
 
     @Override

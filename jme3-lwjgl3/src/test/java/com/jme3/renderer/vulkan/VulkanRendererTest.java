@@ -57,6 +57,7 @@ import com.jme3.texture.TextureArray;
 import com.jme3.texture.TextureCubeMap;
 import com.jme3.texture.TextureImage;
 import com.jme3.texture.image.ColorSpace;
+import com.jme3.texture.TextureTable;
 import com.jme3.util.BufferUtils;
 import java.nio.Buffer;
 import java.nio.ByteBuffer;
@@ -714,6 +715,33 @@ public class VulkanRendererTest {
         }
     }
 
+    @Test
+    public void changedTexturesOfTablesDontAffectEarlierDraws() {
+        Assumptions.assumeTrue(renderer.getCaps().contains(Caps.BindlessTexture));
+        Shader shader = shader(ShaderType.Vertex, VERTEX, ShaderType.Fragment,
+                "#extension GL_EXT_nonuniform_qualifier : require\nuniform sampler2D m_Textures[];\n"
+                + "uniform int m_Number;\nout vec4 color;\n"
+                + "void main() { color = texelFetch(m_Textures[m_Number], ivec2(1), 0); }");
+        Image image = new Image(Format.RGBA8, 4, 4, BufferUtils.createByteBuffer(64), ColorSpace.Linear);
+        TextureTable table = new TextureTable();
+        table.add(new Texture2D(image));
+        shader.getUniform("m_Textures").setValue(VarType.TextureTable, table);
+        FrameBuffer first = frameBuffer(Format.RGBA8, 1);
+        for (int frame = 0; frame < 6; frame++) {
+            fill(image, 10 + frame * 20);
+            image.setUpdateNeeded();
+            drawToMain(shader, triangle());
+            renderer.copyFrameBuffer(null, first, true, false);
+            fill(image, 20 + frame * 20);
+            image.setUpdateNeeded();
+            drawToMain(shader, triangle());
+            assertPixel(10 + frame * 20, 0, 0, first);
+            assertPixel(20 + frame * 20, 0, 0, null);
+            renderer.postFrame();
+        }
+        table.dispose();
+    }
+
     private static void fill(Image image, int red) {
         ByteBuffer data = image.getData(0);
         for (int i = 0; i < data.capacity(); i += 4) {
@@ -929,6 +957,81 @@ public class VulkanRendererTest {
                 renderer.postFrame(); // the first ones all share a frame
             }
         }
+    }
+
+    @Test
+    public void texturesAreReadByNumber() {
+        Assumptions.assumeTrue(renderer.getCaps().contains(Caps.BindlessTexture));
+        Shader shader = shader(ShaderType.Vertex, VERTEX, ShaderType.Fragment,
+                "#extension GL_EXT_nonuniform_qualifier : require\n"
+                + "uniform sampler2D m_Textures[];\nuniform int m_Number;\nuniform sampler2D m_Other;\n"
+                + "out vec4 color;\nvoid main() {"
+                + " color = textureLod(m_Textures[nonuniformEXT(m_Number)], vec2(0.5), 0.0)"
+                + " + textureLod(m_Other, vec2(0.5), 0.0); }");
+        assertTexture(shader, 0, 0); // without any table
+
+        TextureTable table = new TextureTable();
+        assertTexture(shader, table, 0, 0);
+        Texture2D first = gray(10);
+        assertEquals(0, table.add(first));
+        assertEquals(1, table.add(gray(20)));
+        assertEquals(0, table.add(first));
+        assertTexture(shader, table, 0, 10);
+        assertTexture(shader, table, 1, 20);
+        // Added while the set is in use, and so many that there has to be a larger one
+        for (int i = 2; i < 200; i++) {
+            assertEquals(i, table.add(gray(i)));
+            if (i < 5) {
+                assertTexture(shader, table, i, i);
+            }
+        }
+        assertTexture(shader, table, 199, 199);
+        assertTexture(shader, table, 1, 20);
+
+        // Another texture at the same place, while earlier commands still use the old one
+        assertTrue(table.remove(first));
+        assertEquals(0, table.add(gray(77)));
+        assertTexture(shader, table, 0, 77);
+        // New contents, which need another image
+        Texture2D changing = gray(5);
+        int number = table.add(changing);
+        assertTexture(shader, table, number, 5);
+        changing.setImage(gray(6).getImage());
+        assertTexture(shader, table, number, 6);
+        renderer.deleteImage(changing.getImage());
+        assertTexture(shader, table, number, 6);
+
+        // Drawn by the GPU just before
+        Texture2D target = new Texture2D(8, 8, Format.RGBA8);
+        FrameBuffer frameBuffer = new FrameBuffer(8, 8, 1);
+        frameBuffer.addColorTarget(FrameBuffer.FrameBufferTarget.newTarget(target));
+        int drawn = table.add(target);
+        clear(frameBuffer, new ColorRGBA(100 / 255f, 100 / 255f, 100 / 255f, 1f));
+        assertTexture(shader, table, drawn, 100);
+
+        renderer.deleteTextureTable(table);
+        assertTexture(shader, table, 1, 20);
+        renderer.postFrame();
+        assertTexture(shader, table, 2, 2);
+        table.dispose();
+        renderer.postFrame();
+    }
+
+    private static Texture2D gray(int value) {
+        ByteBuffer data = BufferUtils.createByteBuffer(4);
+        data.put((byte) value).put((byte) value).put((byte) value).put((byte) 255).flip();
+        return new Texture2D(new Image(Format.RGBA8, 1, 1, data, ColorSpace.Linear));
+    }
+
+    private static void assertTexture(Shader shader, TextureTable table, int number, int gray) {
+        shader.getUniform("m_Textures").setValue(VarType.TextureTable, table);
+        assertTexture(shader, number, gray);
+    }
+
+    private static void assertTexture(Shader shader, int number, int gray) {
+        shader.getUniform("m_Number").setValue(VarType.Int, number);
+        drawToMain(shader, triangle());
+        assertPixel(gray, gray, gray, null);
     }
 
     /** Makes the screen red if a ray along the Z axis hits something, or else green. */
