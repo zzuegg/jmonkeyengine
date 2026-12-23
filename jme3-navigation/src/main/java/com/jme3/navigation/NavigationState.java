@@ -1007,5 +1007,6 @@ public class NavigationState extends BaseAppState {
     @Override
     protected void onDisable() {
         // Changes are collected until it is enabled again
+        crowd.pause();
     }
 }

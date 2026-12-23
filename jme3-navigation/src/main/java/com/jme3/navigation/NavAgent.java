@@ -103,7 +103,8 @@ public class NavAgent extends AbstractControl implements ParallelControl {
     }
 
     /**
-     * Sets what moves the agent. It isn't saved with the agent, so set it after loading one.
+     * Sets what moves the agent. It isn't saved with the agent, so set it after loading one. The
+     * agent keeps its goal.
      *
      * @param navigation the state (not null, alias created)
      */
@@ -113,7 +114,11 @@ public class NavAgent extends AbstractControl implements ParallelControl {
         }
         if (this.navigation != navigation) {
             this.navigation = navigation;
+            Vector3f goal = member.goal;
             member = new CrowdMember(this);
+            if (goal != null) {
+                member.requestGoal(goal);
+            }
         }
     }
 
@@ -131,7 +136,8 @@ public class NavAgent extends AbstractControl implements ParallelControl {
     /**
      * Sends the agent to a goal. It starts within some frames, and keeps going to its old goal
      * until then. If there is no way to the goal, it goes to the closest place that it can reach.
-     * To follow something that moves, call this again whenever it has moved.
+     * To follow something that moves, call this again whenever it has moved. Listeners hear about
+     * each arrival, also if the agent was there already.
      *
      * @param goal the goal in world space (not null, unaffected). It should be on the navigation
      *     mesh or close to it.
@@ -389,7 +395,8 @@ public class NavAgent extends AbstractControl implements ParallelControl {
     }
 
     /**
-     * Sets where the agent can go and what it prefers.
+     * Sets where the agent can go and what it prefers. If it stands where it can't go anymore, it is
+     * put on the closest ground that is allowed. If there is none nearby, it doesn't move.
      *
      * @param filter the areas and their costs (copied), or null for the shortest path
      */

@@ -38,7 +38,8 @@ import com.jme3.math.Vector3f;
  * How a {@link NavAgent} moves over a {@link NavLink}, for example along an arc. Choose it with
  * {@link NavAgent#setLinkMotion(String, NavLinkMotion)}.
  *
- * <p>Several agents can use the same motion at the same time, so it should have no state.
+ * <p>Several agents can use the same motion at the same time, and it is called from several threads.
+ * So it should have no state, and must not change the scene or the navigation mesh.
  */
 public interface NavLinkMotion {
 

@@ -100,6 +100,8 @@ final class Crowd {
     /** The horizon of agents that don't get on. */
     private static final float STUCK_HORIZON = 0.3f;
     private static final int GRAIN = 16;
+    /** At how many moments to check if two agents would meet on a link. */
+    private static final int LINK_SAMPLES = 12;
 
     /**
      * Something to do for one agent.
@@ -129,6 +131,7 @@ final class Crowd {
 
     // A grid of all agents: the agents of each bucket follow each other
     private float cellSize;
+    private float maxRadius;
     private int[] bucketStart = new int[1];
     private CrowdMember[] sorted = new CrowdMember[0];
     private int[] cellX = new int[0];
@@ -154,6 +157,9 @@ final class Crowd {
     void update(float tpf, ParallelExecutor executor) {
         this.executor = executor;
         collectMembers();
+        if (members.isEmpty()) {
+            sorted = new CrowdMember[0]; // so that they can be collected
+        }
         if (members.isEmpty() || !(tpf > 0f)) {
             return;
         }
@@ -178,19 +184,20 @@ final class Crowd {
         List<CrowdMember> added = new ArrayList<>();
         for (CrowdMember member = newMembers.poll(); member != null; member = newMembers.poll()) {
             member.missedUpdates = 0;
-            added.add(member);
+            if (takesPart(member)) {
+                added.add(member);
+            } else {
+                member.joined = false;
+            }
         }
         for (Iterator<CrowdMember> it = members.iterator(); it.hasNext();) {
             CrowdMember member = it.next();
             member.missedUpdates = member.updated ? 0 : member.missedUpdates + 1;
             member.updated = false;
-            if (member.missedUpdates > 1 || member.agent.member != member
-                    || member.agent.getMovedSpatial() == null) {
+            if (member.missedUpdates > 1 || !takesPart(member)) {
                 it.remove();
                 leaveLink(member);
-                member.velocityX = 0f;
-                member.velocityY = 0f;
-                member.velocityZ = 0f;
+                stop(member);
                 member.joined = false;
             }
         }
@@ -203,6 +210,26 @@ final class Crowd {
             }
             members.addAll(added);
             members.sort(Comparator.comparingLong(member -> member.id));
+        }
+    }
+
+    private static boolean takesPart(CrowdMember member) {
+        NavAgent agent = member.agent;
+        return agent.member == member && agent.isEnabled() && agent.getMovedSpatial() != null;
+    }
+
+    private static void stop(CrowdMember member) {
+        member.velocityX = 0f;
+        member.velocityY = 0f;
+        member.velocityZ = 0f;
+    }
+
+    /**
+     * Tells everybody who asks that all agents stand still, because nobody moves them for now.
+     */
+    void pause() {
+        for (CrowdMember member : members) {
+            stop(member);
         }
     }
 
@@ -223,6 +250,7 @@ final class Crowd {
             }
             return null;
         });
+        java.util.Arrays.fill(scratch.neighbors, null);
         scratches.add(scratch);
     }
 
@@ -259,9 +287,9 @@ final class Crowd {
     private void writeAgent(CrowdMember member, float tpf) {
         NavAgent agent = member.agent;
         Spatial spatial = agent.getMovedSpatial();
-        if (!agent.isMovingSpatial() || !member.placed || spatial == null
-                || agent.member != member) {
-            return;
+        if (!agent.isMovingSpatial() || !member.placed || !takesPart(member)
+                || member.missedUpdates > 0) {
+            return; // or a listener has just changed that
         }
         float directionX = member.velocityX;
         float directionZ = member.velocityZ;
@@ -289,7 +317,7 @@ final class Crowd {
     private void prepare(CrowdMember member, int version, float tpf, NavMeshQuery query) {
         QueryFilter filter = member.filter.getDetourFilter();
         member.timeSincePath += tpf;
-        boolean changed = member.checkedVersion != version;
+        boolean changed = member.checkedVersion != version || member.recheck;
         if (member.externalPosition != null) {
             Vector3f position = member.externalPosition;
             member.externalPosition = null;
@@ -299,27 +327,27 @@ final class Crowd {
             }
         } else if (!member.placed && changed) {
             place(member, new Vector3f(member.x, member.y, member.z), query, filter);
+            if (!member.placed && member.linkEscape != null) {
+                place(member, member.linkEscape, query, filter);
+            }
         }
+        member.linkEscape = null;
         if (!member.placed) {
             member.checkedVersion = version;
+            member.recheck = false;
             return;
         }
 
         if (changed && member.link == null) {
             member.checkedVersion = version;
+            member.recheck = false;
             if (!isValid(query, filter, member.path.get(0))) {
                 place(member, new Vector3f(member.x, member.y, member.z), query, filter);
                 if (!member.placed) {
                     return;
                 }
             }
-            for (int i = 1; i < member.path.size(); ++i) {
-                if (!isValid(query, filter, member.path.get(i))) {
-                    member.path.subList(i, member.path.size()).clear();
-                    member.pathWanted = member.goal != null;
-                    break;
-                }
-            }
+            cutPath(member, query, filter);
         }
         if (member.goal != null && !member.goalReachable && member.timeSincePath > 0.5f
                 && member.checkedPathVersion != version) {
@@ -329,6 +357,19 @@ final class Crowd {
             member.pathWanted = !moveTarget(member, query, filter);
         }
         member.goalChanged = false;
+    }
+
+    /**
+     * Forgets the part of a path that doesn't exist anymore.
+     */
+    private static void cutPath(CrowdMember member, NavMeshQuery query, QueryFilter filter) {
+        for (int i = 1; i < member.path.size(); ++i) {
+            if (!isValid(query, filter, member.path.get(i))) {
+                member.path.subList(i, member.path.size()).clear();
+                member.pathWanted = member.goal != null;
+                return;
+            }
+        }
     }
 
     private static boolean isValid(NavMeshQuery query, QueryFilter filter, long ref) {
@@ -353,9 +394,7 @@ final class Crowd {
             member.x = position.x;
             member.y = position.y;
             member.z = position.z;
-            member.velocityX = 0f;
-            member.velocityY = 0f;
-            member.velocityZ = 0f;
+            stop(member);
         } else {
             member.path.add(nearest.getNearestRef());
             setPosition(member, nearest.getNearestPos());
@@ -387,7 +426,15 @@ final class Crowd {
         move(member, position.x, position.z, query, filter);
         x = position.x - member.x;
         z = position.z - member.z;
-        if (x * x + z * z > 0.05f * 0.05f || Math.abs(position.y - member.y) > distance) {
+        boolean reached = x * x + z * z <= 0.05f * 0.05f
+                && Math.abs(position.y - member.y) <= distance;
+        if (!reached) {
+            // It may have been pushed off the navigation mesh. Then its edge is as close as it gets.
+            FindNearestPolyResult nearest = NavMesh.findNearest(query, position, distance, filter);
+            reached = nearest != null && distance(nearest.getNearestPos(),
+                    new float[] {member.x, member.y, member.z}) < 0.05f;
+        }
+        if (!reached) {
             member.x = oldX;
             member.y = oldY;
             member.z = oldZ;
@@ -492,9 +539,10 @@ final class Crowd {
             }
         }
         if (waiting.size() > PATHS_PER_FRAME) {
-            // Those without any path first, and then those whose path is the oldest
-            waiting.sort(Comparator.comparingInt((CrowdMember member) -> member.path.size() > 1
-                    ? 1 : 0).thenComparingDouble(member -> -member.timeSincePath));
+            // Those whose path is the oldest. Without any path it is more urgent, but others still
+            // get their turn.
+            waiting.sort(Comparator.comparingDouble(member -> -member.timeSincePath
+                    - (member.path.size() > 1 ? 0f : 1f)));
             waiting = waiting.subList(0, PATHS_PER_FRAME);
         }
         int version = navMesh.getVersion();
@@ -554,7 +602,7 @@ final class Crowd {
         forEach(members, (member, index, query, scratch) -> advance(member, time, query, scratch));
         updateLinks(time);
         for (CrowdMember member : new ArrayList<>(members)) {
-            if (member.linkFinished) {
+            if (member.linkFinished && member.link != null) {
                 NavLink link = member.link;
                 leaveLink(member, link);
             }
@@ -584,6 +632,13 @@ final class Crowd {
         if (!member.placed || member.link != null) {
             return;
         }
+        if (member.checkedVersion != navMesh.getVersion()) {
+            // Changed since the update began, or while it was on a link
+            if (!isValid(query, member.filter.getDetourFilter(), member.path.get(0))) {
+                return;
+            }
+            cutPath(member, query, member.filter.getDetourFilter());
+        }
         Vector3f preferred = scratch.vector.set(0f, 0f, 0f);
         boolean onTheWay = member.goal != null && !(member.pathWanted && member.path.size() == 1);
         findNeighbors(member, scratch);
@@ -599,6 +654,8 @@ final class Crowd {
         if (member.avoiding && scratch.numNeighbors > 0) {
             if (onTheWay && member.reachedByNeighbor(scratch.neighbors, scratch.numNeighbors)) {
                 member.arriving = true;
+                member.nextWishX = 0f;
+                member.nextWishZ = 0f;
                 preferred.set(0f, 0f, 0f);
             }
             if (!standing || isTouched(member, scratch)) {
@@ -695,7 +752,8 @@ final class Crowd {
         float speed = member.maxSpeed;
         if (toGoal) {
             if (distance <= Math.max(member.agent.getStopDistance(), 0.01f)) {
-                member.arriving = true;
+                // Otherwise, this is only where it was sent before
+                member.arriving = !member.pathWanted;
                 return;
             }
             // So that it can stop there
@@ -754,13 +812,14 @@ final class Crowd {
 
     private void buildGrid() {
         int count = members.size();
-        float range = 0.1f;
-        float maxRadius = 0f;
+        float sum = 0f;
+        maxRadius = 0f;
         for (CrowdMember member : members) {
             maxRadius = Math.max(maxRadius, member.radius);
-            range = Math.max(range, member.radius + member.maxSpeed * LOOK_AHEAD);
+            sum += member.radius + member.maxSpeed * LOOK_AHEAD;
         }
-        cellSize = range + maxRadius;
+        // The average, so that a single fast agent doesn't make it slow for everybody
+        cellSize = Math.max(0.1f, sum / count + maxRadius);
         int numBuckets = Integer.highestOneBit(Math.max(count, 8)) * 2;
         if (bucketStart.length != numBuckets + 1) {
             bucketStart = new int[numBuckets + 1];
@@ -771,6 +830,8 @@ final class Crowd {
             sorted = new CrowdMember[count];
             cellX = new int[count];
             cellZ = new int[count];
+        } else {
+            java.util.Arrays.fill(sorted, count, sorted.length, null);
         }
         for (CrowdMember member : members) {
             ++bucketStart[getBucket(getCell(member.x), getCell(member.z)) + 1];
@@ -807,23 +868,37 @@ final class Crowd {
         int x = getCell(member.x);
         int z = getCell(member.z);
         float reach = member.radius + member.maxSpeed * LOOK_AHEAD;
-        for (int cz = z - 1; cz <= z + 1; ++cz) {
-            for (int cx = x - 1; cx <= x + 1; ++cx) {
+        float cells = (float) Math.ceil((reach + maxRadius) / cellSize);
+        if ((2f * cells + 1f) * (2f * cells + 1f) > members.size() + 9) {
+            for (CrowdMember other : members) {
+                checkNeighbor(member, other, reach, scratch);
+            }
+            return;
+        }
+        int range = (int) cells;
+        for (int cz = z - range; cz <= z + range; ++cz) {
+            for (int cx = x - range; cx <= x + range; ++cx) {
                 int bucket = getBucket(cx, cz);
                 for (int i = bucketStart[bucket]; i < bucketStart[bucket + 1]; ++i) {
-                    CrowdMember other = sorted[i];
-                    if (cellX[i] != cx || cellZ[i] != cz || other == member || !other.placed) {
-                        continue;
-                    }
-                    float dx = other.x - member.x;
-                    float dz = other.z - member.z;
-                    float distance = FastMath.sqrt(dx * dx + dz * dz) - other.radius;
-                    if (distance < reach && other.y < member.y + member.height
-                            && member.y < other.y + other.height) {
-                        addNeighbor(scratch, other, distance);
+                    if (cellX[i] == cx && cellZ[i] == cz) {
+                        checkNeighbor(member, sorted[i], reach, scratch);
                     }
                 }
             }
+        }
+    }
+
+    private static void checkNeighbor(CrowdMember member, CrowdMember other, float reach,
+            Scratch scratch) {
+        if (other == member || !other.placed) {
+            return;
+        }
+        float dx = other.x - member.x;
+        float dz = other.z - member.z;
+        float distance = FastMath.sqrt(dx * dx + dz * dz) - other.radius;
+        if (distance < reach && other.y < member.y + member.height
+                && member.y < other.y + other.height) {
+            addNeighbor(scratch, other, distance);
         }
     }
 
@@ -895,6 +970,13 @@ final class Crowd {
             CrowdMember other = scratch.neighbors[i];
             float dx = other.x - member.x;
             float dz = other.z - member.z;
+            if (dx * dx + dz * dz < 1e-6f) {
+                // At the same place, so each goes its own way
+                float angle = (member.individuality + other.individuality) * FastMath.TWO_PI;
+                float small = member.id < other.id ? 1e-3f : -1e-3f;
+                dx = small * FastMath.cos(angle);
+                dz = small * FastMath.sin(angle);
+            }
             float radius = member.radius + other.radius;
             float otherWish = FastMath.sqrt(other.wishX * other.wishX + other.wishZ * other.wishZ);
             float horizon = HORIZON;
@@ -920,6 +1002,11 @@ final class Crowd {
                         oncoming = Math.max(oncoming, opposed * close);
                     }
                 }
+            } else if (wish > 0f && dx * preferred.x + dz * preferred.z > 0f) {
+                // It stands in the way and doesn't make room
+                float late = FastMath.saturate((member.stuckTime - SQUEEZE_TIME)
+                        / (MAX_STUCK_TIME - SQUEEZE_TIME));
+                radius *= 1f - late;
             }
             float share = 1f;
             if (other.avoiding && other.link == null) {
@@ -965,9 +1052,10 @@ final class Crowd {
             if (t > 0f && t < 1f) {
                 float normalX = walls[i * 6 + 4];
                 float normalZ = walls[i * 6 + 5];
-                float distance = Math.max(0f, x1 * normalX + z1 * normalZ);
-                if (distance < reach) {
-                    solver.addWall(normalX, normalZ, distance / WALL_HORIZON);
+                float distance = x1 * normalX + z1 * normalZ;
+                // If it is behind, it is the other side of something thin
+                if (distance < reach && distance > -0.05f * member.radius - 1e-3f) {
+                    solver.addWall(normalX, normalZ, Math.max(0f, distance) / WALL_HORIZON);
                 }
             }
         }
@@ -1059,25 +1147,33 @@ final class Crowd {
 
         float speed = FastMath.sqrt(member.nextVelocityX * member.nextVelocityX
                 + member.nextVelocityZ * member.nextVelocityZ);
-        boolean waiting = member.goal != null && !member.arrived && !member.linkWanted
+        boolean walking = member.wishX != 0f || member.wishZ != 0f;
+        boolean queueing = member.linkWanted
+                && (member.linkBlocked || member.linkBusy || member.atLink);
+        boolean waiting = member.goal != null && !member.arrived && !queueing && walking
                 && speed < 0.25f * member.maxSpeed;
         member.stuckTime = waiting ? Math.min(MAX_STUCK_TIME, member.stuckTime + time)
                 : Math.max(0f, member.stuckTime - 2f * time);
-        if (speed < 1e-3f) {
-            member.velocityX = 0f;
-            member.velocityY = 0f;
-            member.velocityZ = 0f;
+        if (speed < 1e-3f && !walking) {
+            stop(member);
             return;
         }
         float oldX = member.x;
         float oldY = member.y;
         float oldZ = member.z;
-        move(member, oldX + member.nextVelocityX * time, oldZ + member.nextVelocityZ * time, query,
-                member.filter.getDetourFilter());
-        // A wall may have stopped it
-        member.velocityX = (member.x - oldX) / time;
+        float newX = oldX + member.nextVelocityX * time;
+        float newZ = oldZ + member.nextVelocityZ * time;
+        move(member, newX, newZ, query, member.filter.getDetourFilter());
+        member.velocityX = member.nextVelocityX;
         member.velocityY = (member.y - oldY) / time;
-        member.velocityZ = (member.z - oldZ) / time;
+        member.velocityZ = member.nextVelocityZ;
+        float missing = Math.abs(newX - member.x) + Math.abs(newZ - member.z);
+        float rounding = 1e-6f * (Math.abs(newX) + Math.abs(newZ));
+        if (missing > 0.02f * speed * time + rounding) {
+            // A wall has stopped it
+            member.velocityX = (member.x - oldX) / time;
+            member.velocityZ = (member.z - oldZ) / time;
+        }
     }
 
     private static void advanceOnLink(CrowdMember member, float time, Scratch scratch) {
@@ -1115,6 +1211,8 @@ final class Crowd {
             } else {
                 member.linkWaitTime = 0f;
                 member.linkBlocked = false;
+                member.linkBusy = false;
+                member.exitWaitTime = 0f;
             }
         }
         if (waiting == null) {
@@ -1134,10 +1232,21 @@ final class Crowd {
         });
         for (CrowdMember member : waiting) {
             NavLink link = wanted.get(member);
-            if (link != null) {
-                member.linkBlocked = isLinkBlocked(member, link, waiting, wanted);
-                if (!member.linkBlocked && member.atLink && hasSpace(member, link)) {
-                    enterLink(member, link);
+            if (link == null || !member.linkWanted) {
+                continue; // a listener may have stopped it
+            }
+            member.linkBlocked = isLinkBlocked(member, link, waiting, wanted);
+            member.linkBusy = linkUsers.containsKey(link);
+            if (!member.linkBlocked && member.atLink) {
+                NavLinkMotion motion =
+                        member.agent.getLinkMotion(link, member.linkFrom, member.linkTo);
+                float duration = motion.getDuration(member.agent, member.linkFrom, member.linkTo);
+                if (!hasSpace(member, link, motion, duration)) {
+                    continue;
+                }
+                member.exitWaitTime += time;
+                if (member.exitWaitTime > MAX_LINK_WAIT || isExitFree(member)) {
+                    enterLink(member, link, motion, duration);
                 }
             }
         }
@@ -1188,20 +1297,54 @@ final class Crowd {
     }
 
     /**
-     * Returns whether those who went before are far enough away.
+     * Returns whether those who went before are far enough away, and stay so until they arrive.
      */
-    private boolean hasSpace(CrowdMember member, NavLink link) {
+    private boolean hasSpace(CrowdMember member, NavLink link, NavLinkMotion motion,
+            float duration) {
         for (CrowdMember user : linkUsers.getOrDefault(link, List.of())) {
-            float distance = (user.radius + member.radius) * 1.1f;
-            Vector3f place = new Vector3f(user.x, user.y, user.z);
-            if (place.distanceSquared(member.linkFrom) < distance * distance) {
+            float left = user.linkDuration - user.linkTime;
+            if (!(left > 0f)) {
+                continue; // about to leave it
+            }
+            for (int i = 0; i <= LINK_SAMPLES; ++i) {
+                float time = left * i / LINK_SAMPLES;
+                Vector3f other = i == LINK_SAMPLES ? user.linkTo : user.linkMotion.getPosition(
+                        user.linkFrom, user.linkTo, (user.linkTime + time) / user.linkDuration,
+                        new Vector3f());
+                Vector3f own = time >= duration ? member.linkTo : motion.getPosition(
+                        member.linkFrom, member.linkTo, time / duration, new Vector3f());
+                if (isTooClose(own, member, other, user)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static boolean isTooClose(Vector3f a, CrowdMember first, Vector3f b,
+            CrowdMember second) {
+        float distance = (first.radius + second.radius) * 1.05f;
+        float dx = a.x - b.x;
+        float dz = a.z - b.z;
+        return dx * dx + dz * dz < distance * distance && a.y < b.y + second.height
+                && b.y < a.y + first.height;
+    }
+
+    /**
+     * Returns whether nobody stands where a link ends.
+     */
+    private boolean isExitFree(CrowdMember member) {
+        for (CrowdMember other : members) {
+            if (other != member && other.placed && other.link == null && isTooClose(member.linkTo,
+                    member, new Vector3f(other.x, other.y, other.z), other)) {
                 return false;
             }
         }
         return true;
     }
 
-    private void enterLink(CrowdMember member, NavLink link) {
+    private void enterLink(CrowdMember member, NavLink link, NavLinkMotion motion,
+            float duration) {
         member.link = link;
         member.linkWanted = false;
         member.linkBlocked = false;
@@ -1209,9 +1352,9 @@ final class Crowd {
         member.linkTime = 0f;
         member.stuckTime = 0f;
         member.path.subList(0, member.linkIndex + 1).clear();
-        member.linkMotion = member.agent.getLinkMotion(link, member.linkFrom, member.linkTo);
-        member.linkDuration = member.linkMotion.getDuration(member.agent, member.linkFrom,
-                member.linkTo);
+        member.linkMotion = motion;
+        member.linkDuration = duration;
+        member.exitWaitTime = 0f;
         linkUsers.computeIfAbsent(link, key -> new ArrayList<>()).add(member);
         for (NavAgentListener listener : member.agent.getListeners()) {
             listener.linkStarted(member.agent, link);
@@ -1220,6 +1363,10 @@ final class Crowd {
 
     private void leaveLink(CrowdMember member) {
         if (member.link != null) {
+            Vector3f position = new Vector3f(member.x, member.y, member.z);
+            member.linkEscape = position.distanceSquared(member.linkFrom)
+                    < position.distanceSquared(member.linkTo) ? member.linkFrom.clone()
+                    : member.linkTo.clone();
             leaveLink(member, member.link);
             member.placed = false; // nobody knows where it is
         }
@@ -1230,6 +1377,7 @@ final class Crowd {
         member.linkMotion = null;
         member.linkFinished = false;
         member.wallsKnown = false;
+        member.recheck = true;
         List<CrowdMember> users = linkUsers.get(link);
         users.remove(member);
         if (users.isEmpty()) {

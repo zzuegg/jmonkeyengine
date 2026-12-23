@@ -509,4 +509,226 @@ public class NavAgentTest {
         loaded.setNavigation(state);
         assertEquals(state.getAgentRadius(), loaded.getRadius(), 0f);
     }
+
+    private static final Vector3f UPSTAIRS = new Vector3f(12f, 3f, 0f);
+
+    /** A block with a ladder at (4, 0, 0). */
+    private NavLink openLadder() {
+        Node scene = NavMeshTest.floor();
+        scene.attachChild(NavMeshTest.box(5f, 0f, -20f, 20f, 3f, 20f));
+        NavLink ladder = new NavLink("ladder", new Vector3f(4f, 0f, 0f),
+                new Vector3f(5.8f, 3f, 0f));
+        state.getNavMesh().addLink(ladder);
+        open(scene);
+        return ladder;
+    }
+
+    private void runUntilHalfUp(NavAgent agent) {
+        for (int i = 0; i < 600 && agent.getPosition().y < 1.2f; ++i) {
+            frame();
+        }
+        assertNotNull(agent.getLink());
+    }
+
+    @Test
+    public void testGoesOnAfterDisablingOnLadder() {
+        openLadder();
+        NavAgent agent = addAgent(2f, 0f, 0f);
+        agent.moveTo(UPSTAIRS);
+        runUntilHalfUp(agent);
+        agent.setEnabled(false);
+        frame();
+        assertNull(agent.getLink());
+        assertEquals(0f, agent.getVelocity().length(), 0f);
+        agent.setEnabled(true);
+        runUntilAllStand(20f);
+        NavMeshTest.assertClose(UPSTAIRS, agent.getPosition(), 0.15f);
+    }
+
+    @Test
+    public void testDisabledAgentLeavesSpatialAlone() {
+        open(NavMeshTest.floor());
+        NavAgent agent = addAgent(0f, 0f, 0f);
+        agent.moveTo(new Vector3f(9f, 0f, 0f));
+        for (int i = 0; i < 30; ++i) {
+            frame();
+        }
+        agent.setEnabled(false);
+        Vector3f seat = new Vector3f(1f, 1.2f, 0f);
+        agent.getSpatial().setLocalTranslation(seat);
+        for (int i = 0; i < 5; ++i) {
+            state.update(FRAME);
+            root.updateLogicalState(FRAME);
+        }
+        assertEquals(seat, agent.getSpatial().getLocalTranslation());
+
+        // The control is removed before the state has seen the agent
+        NavAgent shortLived = addAgent(3f, 0f, 0f);
+        root.updateLogicalState(FRAME);
+        shortLived.getSpatial().removeControl(shortLived);
+        state.update(FRAME);
+        assertEquals(0, state.getCrowd().size());
+    }
+
+    @Test
+    public void testNextLinkIsRemovedDuringLongFrames() {
+        Node scene = NavMeshTest.floor();
+        scene.attachChild(NavMeshTest.box(5f, 0f, -20f, 8f, 3f, 20f));
+        scene.attachChild(NavMeshTest.box(8f, 0f, -20f, 20f, 6f, 20f));
+        for (int i = 0; i < 6; ++i) {
+            NavMesh navMesh = state.getNavMesh();
+            if (i == 0) {
+                navMesh.addLink(new NavLink("first", new Vector3f(4f, 0f, 0f),
+                        new Vector3f(5.8f, 3f, 0f)));
+                open(scene);
+            }
+            NavLink second = new NavLink("second", new Vector3f(6.1f, 3f, 0f),
+                    new Vector3f(8.8f, 6f, 0f));
+            navMesh.addLink(second);
+            NavAgent agent = addAgent(3f - 0.07f * i, 0f, 0f);
+            agent.moveTo(new Vector3f(12f, 6f, 0f));
+            runUntilHalfUp(agent);
+            navMesh.removeLink(second);
+            for (int k = 0; k < 200; ++k) {
+                root.updateLogicalState(0.05f);
+                state.update(0.05f);
+            }
+            assertEquals(3f, agent.getPosition().y, 0.2f);
+            agent.getSpatial().removeFromParent();
+        }
+    }
+
+    @Test
+    public void testFilterChanges() {
+        open(NavMeshTest.floor());
+        NavAgent agent = addAgent(0f, 0f, 0f);
+        NavFilter filter = new NavFilter();
+        for (int area = 0; area <= NavArea.MAX; ++area) {
+            filter.setAllowed(area, false);
+        }
+        agent.setFilter(filter);
+        agent.moveTo(new Vector3f(5f, 0f, 0f));
+        for (int i = 0; i < 30; ++i) {
+            frame();
+        }
+        assertFalse(agent.isOnNavMesh());
+        agent.setFilter(null);
+        runUntilAllStand(5f);
+        NavMeshTest.assertClose(new Vector3f(5f, 0f, 0f), agent.getPosition(), 0.15f);
+    }
+
+    @Test
+    public void testSomebodyStandsAtTheLadder() {
+        openLadder();
+        NavAgent idle = addAgent(4f, 0f, 0f);
+        NavAgent stubborn = addAgent(3.6f, 0f, 0f);
+        stubborn.setAvoiding(false);
+        NavAgent agent = addAgent(-2f, 0f, 0f);
+        agent.moveTo(UPSTAIRS);
+        runUntilAllStand(30f);
+        NavMeshTest.assertClose(UPSTAIRS, agent.getPosition(), 0.15f);
+        assertTrue(idle.getPosition().y < 0.5f);
+    }
+
+    @Test
+    public void testBodiesDoNotTouchOnLadder() {
+        NavLink ladder = openLadder();
+        for (int i = 0; i < 6; ++i) {
+            NavAgent agent = addAgent(-3f, 0f, i * 1.2f - 3f);
+            agent.setMaxSpeed(i % 2 == 0 ? 2f : 5f);
+            agent.moveTo(new Vector3f(12f, 3f, i * 1.5f - 4f));
+        }
+        for (int i = 0; i < 3600 && agents.stream().anyMatch(NavAgent::isMoving); ++i) {
+            frame();
+            for (NavAgent a : agents) {
+                for (NavAgent b : agents) {
+                    if (a != b && a.getLink() == ladder && b.getLink() == ladder) {
+                        Vector3f gap = a.getPosition().subtract(b.getPosition());
+                        assertTrue(Math.abs(gap.y) > 0.9f * a.getHeight()
+                                || gap.setY(0f).length() > 1.8f * a.getRadius(), gap.toString());
+                    }
+                }
+            }
+        }
+        assertTrue(agents.stream().noneMatch(NavAgent::isMoving));
+    }
+
+    @Test
+    public void testSamePlace() {
+        open(NavMeshTest.floor());
+        NavAgent a = addAgent(0f, 0f, 0f);
+        NavAgent b = addAgent(0f, 0f, 0f);
+        for (int i = 0; i < 120; ++i) {
+            frame();
+        }
+        assertEquals(a.getRadius() + b.getRadius(), a.getPosition().distance(b.getPosition()),
+                0.05f);
+        assertTrue(a.getPosition().length() < 1f, a.getPosition().toString());
+        assertEquals(0f, a.getVelocity().length(), 0f);
+    }
+
+    @Test
+    public void testHighFrameRateFarAway() {
+        Node scene = new Node("Scene");
+        scene.attachChild(NavMeshTest.box(2990f, -1f, -10f, 3010f, 0f, 10f));
+        open(scene);
+        NavAgent agent = addAgent(2995f, 0f, 0f);
+        agent.moveTo(new Vector3f(3005f, 0f, 0f));
+        for (int i = 0; i < 1000; ++i) {
+            root.updateLogicalState(0.001f);
+            state.update(0.001f);
+        }
+        assertEquals(2998f, agent.getPosition().x, 0.2f);
+    }
+
+    @Test
+    public void testThinWallBehind() {
+        Node scene = NavMeshTest.floor();
+        scene.attachChild(NavMeshTest.box(-0.05f, 0f, -20f, 0.05f, 3f, 20f));
+        open(scene);
+        NavAgent agent = addAgent(-0.6f, 0f, 0f);
+        agent.setMaxSpeed(8f);
+        addAgent(-0.6f, 0f, 3f);
+        agent.moveTo(new Vector3f(-10f, 0f, 0f));
+        assertTrue(runUntilAllStand(5f) < 4f);
+    }
+
+    @Test
+    public void testFollowersKeepTheirDistance() {
+        open(NavMeshTest.floor());
+        for (int i = 0; i < 40; ++i) { // more than there are paths per frame
+            addAgent(i % 8 * 1.5f - 15f, 0f, i / 8 * 1.5f - 15f);
+        }
+        for (int i = 0; i < 900; ++i) {
+            for (NavAgent agent : agents) {
+                agent.moveTo(new Vector3f(-3f, 0f, -3f));
+            }
+            frame();
+        }
+        for (NavAgent a : agents) {
+            for (NavAgent b : agents) {
+                assertTrue(a == b || a.getPosition().distance(b.getPosition())
+                        > 0.85f * (a.getRadius() + b.getRadius()));
+            }
+        }
+    }
+
+    @Test
+    public void testVelocityWhilePaused() {
+        open(NavMeshTest.floor());
+        NavAgent agent = addAgent(0f, 0f, 0f);
+        agent.moveTo(new Vector3f(9f, 0f, 0f));
+        for (int i = 0; i < 30; ++i) {
+            frame();
+        }
+        assertTrue(agent.getVelocity().length() > 3f);
+        state.onDisable();
+        assertEquals(0f, agent.getVelocity().length(), 0f);
+        assertTrue(agent.isMoving());
+
+        NavigationState other = new NavigationState(state.getNavMesh());
+        agent.setNavigation(other);
+        assertEquals(new Vector3f(9f, 0f, 0f), agent.getGoal());
+        other.stop();
+    }
 }

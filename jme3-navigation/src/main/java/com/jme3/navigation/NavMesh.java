@@ -363,8 +363,10 @@ public class NavMesh implements Savable {
     }
 
     static boolean isLink(NavMeshQuery query, long polygonRef) {
-        return query.getAttachedNavMesh().getTile(
-                org.recast4j.detour.NavMesh.decodePolyIdTile(polygonRef)).data.header.layer != 0;
+        Result<Tupple2<MeshTile, Poly>> polygon =
+                query.getAttachedNavMesh().getTileAndPolyByRef(polygonRef);
+        // It may have been removed since the path was found
+        return polygon.succeeded() && polygon.result.first.data.header.layer != 0;
     }
 
     /**

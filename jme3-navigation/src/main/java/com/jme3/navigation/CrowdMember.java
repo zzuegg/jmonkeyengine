@@ -82,6 +82,8 @@ final class CrowdMember {
     Vector3f reachedGoal;
     boolean goalReachable = true;
     boolean goalChanged;
+    /** Whether to check its place and its path even if the navigation mesh is the same. */
+    boolean recheck;
     boolean pathWanted;
     float timeSincePath;
     /** The polygons to walk over. The first one is where it is, or where the current link ends. */
@@ -104,7 +106,13 @@ final class CrowdMember {
     boolean atLink;
     /** Whether it has to let others pass first. */
     boolean linkBlocked;
+    /** Whether others use the link at the moment. */
+    boolean linkBusy;
     float linkWaitTime;
+    /** For how long only somebody at the other end was in the way. */
+    float exitWaitTime;
+    /** The closest end of a link that it left halfway, or null. */
+    Vector3f linkEscape;
     NavLink link;
     NavLinkMotion linkMotion;
     boolean linkForward;
@@ -146,7 +154,9 @@ final class CrowdMember {
         }
         goal = newGoal.clone();
         goalChanged = true;
-        reachedGoal = null;
+        if (reachedGoal != null && reachedGoal.distanceSquared(goal) > radius * radius) {
+            reachedGoal = null; // otherwise it still stands there
+        }
         arrived = false;
     }
 
@@ -155,13 +165,15 @@ final class CrowdMember {
      * close as it gets.
      */
     boolean reachedByNeighbor(CrowdMember[] neighbors, int count) {
-        if (!goalReachable || pathWanted) {
+        if (!goalReachable || pathWanted && reachedGoal == null) {
             return false;
         }
         for (int i = 0; i < count; ++i) {
             CrowdMember other = neighbors[i];
             float touching = radius + other.radius;
-            if (other.goal != null) {
+            boolean standing = other.goal == null
+                    || other.reachedGoal != null && other.wishX == 0f && other.wishZ == 0f;
+            if (!standing) {
                 continue;
             }
             boolean sameGoal = other.reachedGoal != null
@@ -186,6 +198,7 @@ final class CrowdMember {
     void requestNewPath() {
         pathWanted = goal != null;
         wallsKnown = false;
+        recheck = true;
     }
 
     void requestStop() {
