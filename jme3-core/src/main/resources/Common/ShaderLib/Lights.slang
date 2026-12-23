@@ -48,6 +48,10 @@ public struct LightSample {
     public float3 direction;
     /** The part of the light that arrives, more than 1 near small lights. */
     public float attenuation;
+    /** From the light to the point. 0 for directional lights. */
+    public float3 fromLight;
+    /** A number for getLampLight(), or 0 without a shadow map. */
+    public int shadowMap;
 }
 
 public int getLightCount() {
@@ -68,6 +72,8 @@ public struct LightData {
     public float4 position;
     /** The direction of a spotlight and its packed angles, or 0. */
     public float4 spot;
+    /** A number for getLampLight(), or 0 without a shadow map. */
+    public int shadowMap;
 }
 
 /**
@@ -113,6 +119,8 @@ public LightSample sampleLight(LightData light, float3 position) {
         return result;
     }
 
+    result.fromLight = -toLight;
+    result.shadowMap = light.shadowMap;
     // position.w is 1 / radius, or 0 if the light has no end.
     float relative = distanceSquared * light.position.w * light.position.w;
     result.attenuation = saturate(1.0 - relative * relative) / max(distanceSquared, 1e-10);
@@ -147,6 +155,14 @@ int readClusterIndex(int i) {
     return int(m_ClusterIndices.Load(int3(i % CLUSTER_INDICES_PER_ROW,
             i / CLUSTER_INDICES_PER_ROW, 0)).r + 0.5);
 }
+
+/**
+ * Reads what LightClusters.java has written for a light or a shadow map.
+ */
+public float4 loadClusterLight(int index, int part) {
+    return m_ClusterLights.Load(int3((index % CLUSTER_LIGHTS_PER_ROW) * 3 + part,
+            index / CLUSTER_LIGHTS_PER_ROW, 0));
+}
 #endif
 
 /**
@@ -175,11 +191,13 @@ public struct LightRange {
             if (i >= globalCount) {
                 i = readClusterIndex(first + i - globalCount);
             }
-            int3 texel = int3((i % CLUSTER_LIGHTS_PER_ROW) * 3, i / CLUSTER_LIGHTS_PER_ROW, 0);
             LightData light;
-            light.colorAndType = m_ClusterLights.Load(texel);
-            light.position = m_ClusterLights.Load(texel + int3(1, 0, 0));
-            light.spot = m_ClusterLights.Load(texel + int3(2, 0, 0));
+            light.colorAndType = loadClusterLight(i, 0);
+            light.position = loadClusterLight(i, 1);
+            light.spot = loadClusterLight(i, 2);
+            // Hundreds of the type hold the number of the shadow map.
+            light.shadowMap = int(floor(light.colorAndType.w * 0.01));
+            light.colorAndType.w -= float(light.shadowMap) * 100.0;
             if (isView) {
                 light.position.xyz = mul(g_ViewMatrix, float4(light.position.xyz, 1)).xyz;
                 light.spot.xyz = mul(g_ViewMatrix, float4(light.spot.xyz, 0)).xyz;

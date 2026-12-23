@@ -1,0 +1,9 @@
+Material Stone : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        ColorMap : Repeat Textures/Monastery/Karst_Color.png
+        SurfaceMap : Repeat Textures/Monastery/Karst_Surface.png
+        Triplanar : true
+        Tiling : 0.5
+        TintVariation : 0.14
+    }
+}

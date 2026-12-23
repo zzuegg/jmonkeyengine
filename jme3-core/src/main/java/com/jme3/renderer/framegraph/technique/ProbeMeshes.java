@@ -52,7 +52,7 @@ final class ProbeMeshes {
      */
     void prepare(ProbeScene.Item item, PassContext context) {
         if (!item.deformed) {
-            ShadowCasters.updateDeformation(item.geometry, context.getRenderManager(), context.getViewPort());
+            CasterHistory.updateDeformation(item.geometry, context.getRenderManager(), context.getViewPort());
             item.deformed = true;
         }
         Geometry geometry = item.geometry;

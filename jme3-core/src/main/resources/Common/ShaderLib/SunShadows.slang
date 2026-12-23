@@ -6,6 +6,10 @@
 module SunShadows;
 
 #ifdef SUN_SHADOWS
+#ifdef SUN_LIGHT_MAP
+import Common.ShaderLib.SunLightMap;
+#endif
+
 Sampler2D m_SunShadowMap;
 /*
  * 0: right of the light, tangent of half the angle of the sun
@@ -158,14 +162,8 @@ float fadeOut(float light, float cameraDistance) {
     return lerp(1.0, light, clamp((m_SunShadowData[3].y - cameraDistance) * m_SunShadowData[3].z, 0.0, 1.0));
 }
 
-/**
- * Returns how much of the light of the sun reaches a surface, from 0 to 1.
- *
- * @param fromCamera the position relative to the camera, with the axes of the world
- * @param normal the normal of the mesh, without a normal map
- * @param error how far the position can be wrong, in world units
- */
-public float getSunLight(float3 fromCamera, float3 normal, float error) {
+// Without the clouds
+float getSunLightPastObjects(float3 fromCamera, float3 normal, float error) {
     float cameraDistance = length(fromCamera);
     int count = int(m_SunShadowData[3].x);
     if (count == 0 || cameraDistance >= m_SunShadowData[3].y) {
@@ -201,11 +199,23 @@ public float getSunLight(float3 fromCamera, float3 normal, float error) {
 }
 
 /**
- * Returns 1 if the sun reaches a point that is not on a surface, and 0 if not.
+ * Returns how much of the light of the sun reaches a surface, from 0 to 1.
  *
  * @param fromCamera the position relative to the camera, with the axes of the world
+ * @param normal the normal of the mesh, without a normal map
+ * @param error how far the position can be wrong, in world units
  */
-public float getSunLightInAir(float3 fromCamera) {
+public float getSunLight(float3 fromCamera, float3 normal, float error) {
+    float light = getSunLightPastObjects(fromCamera, normal, error);
+#ifdef SUN_LIGHT_MAP
+    light *= getLightThroughClouds(fromCamera,
+            abs(dot(normal, fromCamera)) / max(length(fromCamera), 1e-6));
+#endif
+    return light;
+}
+
+// Without the clouds
+float getSunLightPastObjects(float3 fromCamera) {
     float cameraDistance = length(fromCamera);
     float3 position = float3(dot(m_SunShadowData[0].xyz, fromCamera),
             dot(m_SunShadowData[1].xyz, fromCamera), dot(m_SunShadowData[2].xyz, fromCamera));
@@ -217,6 +227,20 @@ public float getSunLightInAir(float3 fromCamera) {
         }
     }
     return 1.0;
+}
+
+/**
+ * Returns how much of the light of the sun reaches a point that is not on a surface. Behind
+ * objects it is 0.
+ *
+ * @param fromCamera the position relative to the camera, with the axes of the world
+ */
+public float getSunLightInAir(float3 fromCamera) {
+    float light = getSunLightPastObjects(fromCamera);
+#ifdef SUN_LIGHT_MAP
+    light *= getLightThroughClouds(fromCamera);
+#endif
+    return light;
 }
 
 /**

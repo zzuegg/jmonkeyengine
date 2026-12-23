@@ -1,10 +1,19 @@
 package org.jmonkeyengine.games.jaime.worlds.frostcap;
 
+import com.jme3.effect.ParticleEmitter;
+import com.jme3.effect.ParticleMesh;
+import com.jme3.effect.shapes.EmitterBoxShape;
+import com.jme3.material.Material;
+import com.jme3.material.RenderState.BlendEquationAlpha;
+import com.jme3.material.RenderState.BlendMode;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
+import com.jme3.math.Vector4f;
+import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.scene.Geometry;
-import com.jme3.scene.shape.Box;
+import com.jme3.scene.shape.CenterQuad;
+import com.jme3.texture.Texture;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.entity.Entity;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
@@ -33,11 +42,52 @@ final class Kettle extends Entity {
         deep = m.number("deep", 3);
         heat = m.number("heat", .095f);
         round = m.number("round", 0) != 0;
-        if (m.number("shown", 1) != 0) {
-            Geometry surface = Shapes.of(session, "Boiling water", new Box(x, .02f, z), new ColorRGBA(.12f, .55f, .58f, .82f));
-            node.attachChild(surface);
-        }
+        Geometry surface = new Geometry("Boiling water", new CenterQuad(2 * x, 2 * z));
+        surface.rotate(-FastMath.HALF_PI, 0, 0);
+        Material water = new Material(session.getAssets(), "MatDefs/Frost/Spring.j3md");
+        Texture noise = session.getAssets().loadTexture("Textures/Caldera/LavaNoise.png");
+        noise.setWrap(Texture.WrapMode.Repeat);
+        noise.setMinFilter(Texture.MinFilter.Trilinear);
+        water.setTexture("Noise", noise);
+        water.setVector4("Area", new Vector4f(at.x, at.z, x, z));
+        water.setBoolean("Round", round);
+        water.setVector3("SunDirection", FrostRules.SUN);
+        surface.setMaterial(water);
+        surface.setQueueBucket(RenderQueue.Bucket.Transparent);
+        surface.setShadowMode(RenderQueue.ShadowMode.Off);
+        node.attachChild(surface);
+        node.attachChild(steam(session));
         node.setLocalTranslation(at);
+    }
+
+    /** Slow clouds that drift over the water. */
+    private ParticleEmitter steam(Session session) {
+        int count = (int) FastMath.clamp(x * z * .22f, 8, 60);
+        ParticleEmitter e = new ParticleEmitter("Steam", ParticleMesh.Type.Triangle, count);
+        Material m = new Material(session.getAssets(), "Common/MatDefs/Misc/Particle.j3md");
+        m.setTexture("Texture", session.getAssets().loadTexture("Effects/puff.png"));
+        m.getAdditionalRenderState().setBlendMode(BlendMode.Alpha);
+        m.getAdditionalRenderState().setBlendEquationAlpha(BlendEquationAlpha.Max);
+        e.setMaterial(m);
+        e.setStartColor(new ColorRGBA(.80f, .88f, .96f, .20f));
+        e.setEndColor(new ColorRGBA(.85f, .92f, 1, 0));
+        e.setStartSize(1.1f);
+        e.setEndSize(3.6f);
+        e.setLowLife(3);
+        e.setHighLife(6);
+        e.setParticlesPerSec(count / 4.5f);
+        e.setGravity(0, -.06f, 0);
+        e.setRandomAngle(true);
+        e.setRotateSpeed(.2f);
+        e.setShape(new EmitterBoxShape(new Vector3f(-x + 1, .1f, -z + 1), new Vector3f(x - 1, .5f, z - 1)));
+        e.getParticleInfluencer().setInitialVelocity(new Vector3f(.4f, .5f, .15f));
+        e.getParticleInfluencer().setVelocityVariation(.3f);
+        e.setShadowMode(RenderQueue.ShadowMode.Off);
+        return e;
+    }
+
+    Vector3f getPlace() {
+        return at;
     }
 
     float getSurface() {

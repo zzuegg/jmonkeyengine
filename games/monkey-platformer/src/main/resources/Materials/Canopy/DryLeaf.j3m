@@ -1,0 +1,8 @@
+Material DryLeaf : MatDefs/Nature/Foliage.j3md {
+    MaterialParameters {
+        BaseColor : 0.42 0.15 0.025 1.0
+        TipColor : 0.72 0.32 0.05 1.0
+        Transmission : 1.0 0.55 0.15 1.0
+        Wind : 0.0 1.0 0.0
+    }
+}

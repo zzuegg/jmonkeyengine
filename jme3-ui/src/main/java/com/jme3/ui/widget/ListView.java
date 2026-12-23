@@ -77,6 +77,20 @@ public class ListView<T> extends ScrollPane {
     private final Mark lead = new Mark();
     private final Mark pivot = new Mark();
     private T revealed;
+    /** For each heading the index of the item below it, in rising order. */
+    private int[] headings = {};
+    /** What each heading is for, so that it keeps its element when others come and go. */
+    private List<?> headingKeys = List.of();
+    private Supplier<? extends UiElement> headingMaker;
+    private BiConsumer<UiElement, Integer> headingBinder;
+    private final List<Heading> headingRows = new ArrayList<>();
+
+    private static final class Heading {
+        private UiElement element;
+        private int index = -1;
+        private Object key;
+        private boolean stale;
+    }
 
     private static final class Row {
         private UiElement element;
@@ -192,17 +206,85 @@ public class ListView<T> extends ScrollPane {
             // It keeps its item, so that a drag or text in it goes on.
             row.stale = true;
         }
+        for (Heading heading : headingRows) {
+            heading.stale = true;
+        }
         setContentHeight(getContentHeightOfRows());
         getContent().requestLayout();
     }
 
+    /**
+     * Sets what makes the headings between the items. The heading of the items at
+     * the top stays in view while they scroll.
+     *
+     * @param maker makes a heading
+     * @param binder shows a heading, whose index it gets
+     */
+    void setHeadings(Supplier<? extends UiElement> maker, BiConsumer<UiElement, Integer> binder) {
+        headingMaker = maker;
+        headingBinder = binder;
+    }
+
+    /**
+     * Shows other items, with a heading above each of the given indexes. Several
+     * can be at the same one. The keys tell the headings apart.
+     */
+    void setItems(List<? extends T> newItems, int[] newHeadings, List<?> keys) {
+        headingKeys = keys;
+        headings = newHeadings;
+        setItems(newItems);
+    }
+
     private float getContentHeightOfRows() {
-        return (items.size() + columns - 1) / columns * rowHeight;
+        return ((items.size() + columns - 1) / columns + headings.length) * rowHeight;
+    }
+
+    /** Returns the number of headings above an item. */
+    private int headingsAbove(int index) {
+        int from = 0;
+        int to = headings.length;
+        while (from < to) {
+            int middle = (from + to) >>> 1;
+            if (headings[middle] <= index) {
+                from = middle + 1;
+            } else {
+                to = middle;
+            }
+        }
+        return from;
+    }
+
+    /** Returns the number of headings in the rows before a row, which counts both. */
+    private int headingsBefore(int row) {
+        int from = 0;
+        int to = headings.length;
+        while (from < to) {
+            int middle = (from + to) >>> 1;
+            if (headings[middle] + middle < row) {
+                from = middle + 1;
+            } else {
+                to = middle;
+            }
+        }
+        return from;
     }
 
     /** Returns the top edge of an item. */
     private float topOf(int index) {
-        return index / columns * rowHeight;
+        return (index / columns + headingsAbove(index)) * rowHeight;
+    }
+
+    /** Glides just as far as it takes to show an item, and not below the heading that stays in view. */
+    private void revealRow(int index) {
+        float covered = headings.length > 0 ? rowHeight : 0;
+        reveal(getScroll(false), Math.max(0, topOf(index) - covered), 0, rowHeight + covered);
+    }
+
+    /** Goes to an item at once, if it can't be seen. */
+    void jumpToRow(int index, float left) {
+        float covered = headings.length > 0 ? rowHeight : 0;
+        float top = topOf(index);
+        jumpTo(left, Math.max(top + rowHeight - getViewHeight(), Math.min(top - covered, getScrollTop())));
     }
 
     private void countColumns(float width) {
@@ -355,7 +437,7 @@ public class ListView<T> extends ScrollPane {
         }
         int index = item.equals(lead.item) ? lead.find() : items.indexOf(item);
         if (index >= 0) {
-            reveal(getScroll(false), topOf(index), 0, rowHeight);
+            revealRow(index);
         }
     }
 
@@ -386,9 +468,11 @@ public class ListView<T> extends ScrollPane {
 
     /** Gives each visible item a row. */
     private void placeRows() {
-        int first = Math.max(0, (int) Math.floor(getScroll(true) / rowHeight)) * columns;
-        int last = Math.min(items.size(),
-                ((int) Math.floor((getScroll(true) + getViewHeight()) / rowHeight) + 1) * columns) - 1;
+        int firstRow = Math.max(0, (int) Math.floor(getScroll(true) / rowHeight));
+        int endRow = (int) Math.floor((getScroll(true) + getViewHeight()) / rowHeight) + 1;
+        placeHeadings(firstRow, endRow);
+        int first = (firstRow - headingsBefore(firstRow)) * columns;
+        int last = Math.min(items.size(), (endRow - headingsBefore(endRow)) * columns) - 1;
         int needed = Math.max(0, last - first + 1);
         while (rows.size() < needed) {
             Row row = makeRow();
@@ -444,6 +528,94 @@ public class ListView<T> extends ScrollPane {
         }
     }
 
+    /** Goes up to a heading if it is only in view because it stays there, for example when its items go. */
+    void jumpToHeading(int index) {
+        jumpTo(getScroll(false), Math.min(getScrollTop(), (headings[index] + index) * rowHeight));
+    }
+
+    private boolean hasFocus(Heading heading) {
+        return getRoot() != null
+                && getRoot().getContext().getInput().getFocus() == heading.element.getElements().get(0);
+    }
+
+    private void focusList() {
+        getRoot().getContext().getInput().setFocus(this, true);
+    }
+
+    /** Gives the headings in some rows an element each, and one to that of the first row. */
+    private void placeHeadings(int firstRow, int endRow) {
+        if (headings.length == 0 && headingRows.isEmpty()) {
+            return;
+        }
+        int first = Math.max(0, headingsBefore(firstRow + 1) - 1);
+        int needed = Math.max(0, Math.min(headings.length, headingsBefore(endRow)) - first);
+        List<Heading> free = new ArrayList<>(headingRows);
+        Heading[] byIndex = new Heading[needed];
+        for (int i = 0; i < needed; i++) {
+            for (Heading heading : free) {
+                if (heading.index >= 0 && Objects.equals(heading.key, headingKeys.get(first + i))) {
+                    byIndex[i] = heading;
+                    heading.stale |= heading.index != first + i;
+                    free.remove(heading);
+                    break;
+                }
+            }
+        }
+        for (Heading heading : free) {
+            // The keys must not turn the group that its element is for next.
+            if (heading.index >= 0 && hasFocus(heading)) {
+                focusList();
+            }
+            heading.index = -1;
+            heading.key = null;
+        }
+        for (int i = 0; i < needed; i++) {
+            if (byIndex[i] == null) {
+                if (free.isEmpty()) {
+                    Heading made = new Heading();
+                    made.element = new UiElement("list-heading").add(headingMaker.get());
+                    headingRows.add(made);
+                    getContent().add(made.element);
+                    free.add(made);
+                }
+                byIndex[i] = free.remove(free.size() - 1);
+                byIndex[i].stale = true;
+            }
+            Heading heading = byIndex[i];
+            if (heading.stale) {
+                heading.stale = false;
+                boolean other = heading.index < 0;
+                heading.index = first + i;
+                heading.key = headingKeys.get(first + i);
+                if (!heading.element.isShown()) {
+                    heading.element.setShown(true);
+                }
+                headingBinder.accept(heading.element.getElements().get(0), heading.index);
+                if (other) {
+                    heading.element.skipTransitions();
+                }
+            }
+        }
+        for (Heading heading : free) {
+            if (heading.element.isShown()) {
+                heading.element.setShown(false);
+            }
+        }
+        UiElement body = getContent();
+        for (int i = 0; i < needed; i++) {
+            int index = first + i;
+            float top = (headings[index] + index) * rowHeight;
+            if (i == 0) {
+                // The next heading pushes it away.
+                float next = index + 1 < headings.length ? (headings[index + 1] + index + 1) * rowHeight
+                        : Float.POSITIVE_INFINITY;
+                top = Math.max(top, Math.min(getScroll(true), next - rowHeight));
+            }
+            byIndex[i].element.arrange(body.getContentLeft() + getScroll(false), body.getContentTop() + top,
+                    getViewWidth(), rowHeight);
+        }
+    }
+
     private Row makeRow() {
         Row row = new Row();
         row.element = new UiElement("list-row").add(rowMaker.get());
@@ -474,6 +646,7 @@ public class ListView<T> extends ScrollPane {
 
     private void show(Row row, int index) {
         T item = items.get(index);
+        boolean other = !Objects.equals(row.item, item);
         row.index = index;
         row.item = item;
         row.stale = false;
@@ -483,6 +656,9 @@ public class ListView<T> extends ScrollPane {
         row.element.setState("selected", selected.contains(item));
         row.element.setState("odd", index % 2 != 0);
         binder.accept(row.element.getElements().get(0), item);
+        if (other) {
+            row.element.skipTransitions();
+        }
     }
 
     /**
@@ -545,19 +721,23 @@ public class ListView<T> extends ScrollPane {
     /** Selects an item as if the user had clicked it, and scrolls there. */
     void goTo(int index, int modifiers) {
         choose(index, modifiers);
-        reveal(getScroll(false), topOf(index), 0, rowHeight);
+        revealRow(index);
     }
 
     private void key(KeyEvent e) {
         // If the item is gone, its neighbors are still a good place to go on.
         int to = lead.find() >= 0 ? lead.index : Math.min(lead.index, items.size() - 1);
         int page = Math.max(1, (int) (getViewHeight() / rowHeight) - 1) * columns;
+        Heading from = null;
+        for (Heading heading : headingRows) {
+            from = heading.index >= 0 && hasFocus(heading) ? heading : from;
+        }
         switch (e.getKeyCode()) {
             case KeyInput.KEY_UP:
-                to -= to >= columns ? columns : 0;
+                to = from != null ? headings[from.index] - 1 : to - (to >= columns ? columns : 0);
                 break;
             case KeyInput.KEY_DOWN:
-                to += lead.index < 0 ? 1 : columns;
+                to = from != null ? headings[from.index] : to + (lead.index < 0 ? 1 : columns);
                 break;
             case KeyInput.KEY_LEFT:
             case KeyInput.KEY_RIGHT:
@@ -596,6 +776,10 @@ public class ListView<T> extends ScrollPane {
         }
         if (!items.isEmpty()) {
             e.consume();
+            if (from != null) {
+                // Return is for the item from now on.
+                focusList();
+            }
             goTo(Math.max(0, Math.min(items.size() - 1, to)), e.getModifiers() & KeyEvent.SHIFT);
         }
     }

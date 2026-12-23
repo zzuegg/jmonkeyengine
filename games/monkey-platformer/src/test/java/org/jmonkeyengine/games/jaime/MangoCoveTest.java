@@ -55,6 +55,12 @@ class MangoCoveTest {
     @Test
     void fewLightsReachEachObject() {
         TestIsland.session(level);
+        List<String> tooMany = overlit(level);
+        assertTrue(tooMany.isEmpty(), () -> "Too many lights: " + tooMany);
+    }
+
+    /** The objects that more lights reach than one pass can draw. */
+    static List<String> overlit(Level level) {
         Node scene = level.getScene();
         scene.addLight(new DirectionalLight());                // the sun
         scene.updateGeometricState();
@@ -70,6 +76,6 @@ class MangoCoveTest {
             }
         }
         vars.release();
-        assertTrue(tooMany.isEmpty(), () -> "Too many lights: " + tooMany);
+        return tooMany;
     }
 }

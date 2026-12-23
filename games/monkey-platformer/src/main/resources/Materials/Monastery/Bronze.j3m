@@ -1,0 +1,8 @@
+Material Bronze : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : .78 .50 .18 1.0
+        SecondColor : .22 .42 .36 1.0
+        Roughness : .34
+        Metallic : 1.0
+    }
+}

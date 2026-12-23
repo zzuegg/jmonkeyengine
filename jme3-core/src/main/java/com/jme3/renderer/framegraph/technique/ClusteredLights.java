@@ -46,8 +46,10 @@ import com.jme3.renderer.Caps;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
 import com.jme3.renderer.ViewPort;
+import com.jme3.renderer.framegraph.LampShadowMaps;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.PassExecutor;
+import com.jme3.renderer.framegraph.TextureUnits;
 import com.jme3.renderer.queue.GeometryList;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Geometry;
@@ -81,13 +83,14 @@ import java.util.function.Predicate;
  * <ul>
  * <li>Objects with other materials, and objects whose material has VertexLighting,
  * ColorRamp or EnvMap, which exist in Lighting.j3md.</li>
+ * <li>Objects with so many textures that the hardware has no room for two more, see
+ * {@link TextureUnits}.</li>
  * <li>Lights that belong to a node which does not contain all visible objects.</li>
  * <li>If a view port shows several scenes, the objects of all but the largest one.</li>
  * <li>All objects, if the render manager has a {@link LightFilter} other than
  * {@link DefaultLightFilter}, a forced material or a forced technique.</li>
  * </ul>
- * The two textures need two free texture units in the materials that take part. Made for
- * up to about a thousand lights: more work, but finding their clusters takes long.
+ * Made for up to about a thousand lights: more work, but finding their clusters takes long.
  */
 public final class ClusteredLights {
 
@@ -101,6 +104,8 @@ public final class ClusteredLights {
      * points that it does not reach.
      */
     private static final String[] EXCLUDED_PARAMS = {"VertexLighting", "ColorRamp", "EnvMap"};
+    /** The parameters that need a texture unit. */
+    private static final String[] TEXTURE_PARAMS = {LIGHTS_PARAM, "ClusterIndices"};
     private static final Bucket[] BUCKETS = {Bucket.Opaque, Bucket.Transparent, Bucket.Translucent};
 
     /** All objects with the same lights. */
@@ -171,7 +176,7 @@ public final class ClusteredLights {
     private final Filter filter = new Filter();
     private final MatParamOverride[] overrides = {
             new MatParamOverride(VarType.Texture2D, LIGHTS_PARAM, clusters.lightTexture.texture),
-            new MatParamOverride(VarType.Texture2D, "ClusterIndices", clusters.indexTexture.texture),
+            new MatParamOverride(VarType.Texture2D, TEXTURE_PARAMS[1], clusters.indexTexture.texture),
             new MatParamOverride(VarType.Matrix4, "ClusterMatrix", clusters.viewToCluster),
             new MatParamOverride(VarType.Vector4, "ClusterInfo", clusters.info)};
     private final Map<Spatial, Owner> owners = new IdentityHashMap<>();
@@ -184,6 +189,7 @@ public final class ClusteredLights {
     private Predicate<Geometry> opaqueFilter;
     /** The camera of the running pass. */
     private Camera camera;
+    private LampShadowMaps shadows;
     private boolean uploaded;
 
     /**
@@ -347,6 +353,19 @@ public final class ClusteredLights {
      * @param executor draws the objects (not null)
      */
     public void render(PassContext context, PassExecutor executor) {
+        render(context, null, executor);
+    }
+
+    /**
+     * Like {@link #render(PassContext, PassExecutor)}, with shadows of these lights. Also
+     * call {@link LampShadowMaps#bindToScene} for the pass. All passes of a frame must use
+     * the same shadows.
+     *
+     * @param context the context of the pass (not null)
+     * @param shadows the shadow maps, or null for none
+     * @param executor draws the objects (not null)
+     */
+    public void render(PassContext context, LampShadowMaps shadows, PassExecutor executor) {
         RenderManager manager = context.getRenderManager();
         LightFilter original = manager.getLightFilter();
         if (viewPort != context.getViewPort()) {
@@ -358,6 +377,7 @@ public final class ClusteredLights {
             return;
         }
         camera = context.getCamera();
+        this.shadows = shadows;
         filter.original = original;
         for (MatParamOverride override : overrides) {
             override.setEnabled(false);
@@ -373,13 +393,14 @@ public final class ClusteredLights {
             }
             filter.original = null;
             camera = null;
+            this.shadows = null;
         }
     }
 
     /** Only when an object needs them. */
     private void uploadClusters() {
         if (!uploaded) {
-            clusters.update(camera, lights, null);
+            clusters.update(camera, lights, null, shadows);
             uploaded = true;
         }
     }
@@ -396,7 +417,7 @@ public final class ClusteredLights {
      *     and light probes are ignored. (not null)
      */
     public void apply(Material material, Camera camera, List<Light> lights) {
-        clusters.update(camera, lights, null);
+        clusters.update(camera, lights, null, null);
         material.setTexture(LIGHTS_PARAM, clusters.lightTexture.texture);
         material.setTexture("ClusterIndices", clusters.indexTexture.texture);
         material.setMatrix4("ClusterMatrix", clusters.viewToCluster);
@@ -438,7 +459,7 @@ public final class ClusteredLights {
                 return false;
             }
         }
-        return true;
+        return TextureUnits.fit(geometry, renderManager, TEXTURE_PARAMS);
     }
 
     private Object getValue(Geometry geometry, String name) {

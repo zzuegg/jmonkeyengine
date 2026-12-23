@@ -60,6 +60,10 @@ final class CrowdPart {
      */
     boolean included;
     private final BoundingBox modelBound;
+    /**
+     * The box of the latest pose, while poses are blended.
+     */
+    private final BoundingBox latestBound;
     private BoundingVolume worldBound;
 
     CrowdPart(Geometry geometry, CrowdMember member) {
@@ -67,11 +71,13 @@ final class CrowdPart {
         this.member = member;
         this.mesh = geometry.getMesh();
         this.modelBound = member == null ? null : new BoundingBox();
+        this.latestBound = member == null ? null : new BoundingBox();
     }
 
     void updateModelBound() {
         if (!member.isBaked()) {
-            group.getJointBounds().computeBound(member.getSkinningMatrices(), modelBound);
+            group.getJointBounds().computeBound(member.getSkinningMatrices(), latestBound);
+            latestBound.clone(modelBound);
             return;
         }
         ClipFollower follower = member.getFollower();
@@ -79,6 +85,15 @@ final class CrowdPart {
         if (follower.getPreviousClip() != null) {
             modelBound.mergeLocal(group.getClipBound(member.getSkeleton(), follower.getPreviousClip()));
         }
+    }
+
+    /**
+     * Blending two poses can't move a vertex out of the box around both.
+     */
+    void blendModelBound() {
+        latestBound.clone(modelBound);
+        group.getJointBounds().computeBound(member.getSkinningMatrices(), latestBound);
+        modelBound.mergeLocal(latestBound);
     }
 
     BoundingVolume updateWorldBound() {

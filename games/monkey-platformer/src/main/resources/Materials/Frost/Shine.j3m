@@ -1,0 +1,6 @@
+Material Shine : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.92 0.92 0.90 1.0
+        Roughness : 0.25
+    }
+}

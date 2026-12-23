@@ -1,0 +1,11 @@
+Material Ice : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        ColorMap : Repeat Textures/Frost/ClearIce_Color.png
+        SurfaceMap : Repeat Textures/Frost/ClearIce_Surface.png
+        Triplanar : true
+        Tiling : 0.28
+        Roughness : 0.9
+        Emissive : 0.10 0.34 0.48 0.35
+        TintVariation : 0.15
+    }
+}

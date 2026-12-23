@@ -5,6 +5,13 @@
 #import "Common/ShaderLib/GBuffer.glsllib"
 #define CLUSTERED_LIGHTS
 #import "Common/ShaderLib/ClusteredLights.glsllib"
+#import "Common/ShaderLib/DepthSurface.glsllib"
+#ifdef LAMP_SHADOWS
+    #import "Common/ShaderLib/LampShadows.glsllib"
+    // The normal of the mesh, and how far the position can be wrong.
+    vec3 meshNormal;
+    float positionError;
+#endif
 
 #ifndef NB_PROBES
     #define NB_PROBES 0
@@ -27,7 +34,6 @@ uniform sampler2D m_GBufferColor;
 uniform sampler2D m_Normals;
 uniform sampler2D m_GBufferMaterial;
 uniform sampler2D m_GBufferEmissive;
-uniform sampler2D m_Depth;
 #ifdef AMBIENT_OCCLUSION
     uniform sampler2D m_AmbientOcclusion;
 #endif
@@ -43,7 +49,6 @@ uniform sampler2D m_Depth;
     #import "Common/ShaderLib/GlobalIllumination.glsllib"
 #endif
 
-uniform mat4 m_ClipToView;
 uniform mat3 m_ViewToWorld;
 uniform vec3 g_CameraPosition;
 
@@ -55,15 +60,24 @@ in vec2 texCoord;
     layout(location = 1) out vec4 outAmbientSpecular;
 #endif
 
-/** Reads a light, dimmed by its shadow. */
-void readLight(int index, out vec4 light0, out vec4 light1, out vec4 light2) {
-    ClusteredLights_read(index, light0, light1, light2);
+/** Reads a light, dimmed by its shadow on a surface with this normal at wPosition. */
+void readLight(int index, vec3 normal, out vec4 light0, out vec4 light1, out vec4 light2) {
+    int shadowMap;
+    ClusteredLights_read(index, light0, light1, light2, shadowMap);
     // Tens hold the channel of the shadow mask plus one, the rest is the type.
     float shadowChannel = floor(light0.w * 0.1);
     light0.w -= shadowChannel * 10.0;
     #ifdef SHADOW_MASK
         if (shadowChannel > 0.0) {
             light0.rgb *= shadowMask[int(shadowChannel) - 1];
+        }
+    #endif
+    #ifdef LAMP_SHADOWS
+        if (shadowMap > 0) {
+            vec3 fromLight = wPosition - light1.xyz;
+            // The light does not reach surfaces that are turned away or too far.
+            light0.rgb *= dot(fromLight, normal) >= 0.0 || length(fromLight) * light1.w >= 1.0 ? 0.0
+                    : LampShadows_getLight(shadowMap, fromLight, meshNormal, positionError);
         }
     #endif
 }
@@ -88,7 +102,7 @@ vec3 computePhong(GBufferSurface surface, vec3 position, vec3 fromCamera, vec3 v
         vec4 light0;
         vec4 light1;
         vec4 light2;
-        readLight(ClusteredLights_getIndex(lights, i), light0, light1, light2);
+        readLight(ClusteredLights_getIndex(lights, i), surface.normal, light0, light1, light2);
         vec4 lightDirection;
         vec3 toLight;
         lightComputeDir(position, light0.w, light1, lightDirection, toLight);
@@ -122,6 +136,12 @@ void main() {
 
     #ifdef SHADOW_MASK
         shadowMask = texture2D(m_ShadowMask, texCoord);
+    #endif
+    #ifdef LAMP_SHADOWS
+        ivec2 pixel = ivec2(gl_FragCoord.xy);
+        vec3 right = DepthSurface_getViewPosition(texCoord + vec2(1.0, 0.0) / vec2(textureSize(m_Depth, 0)), depth);
+        meshNormal = DepthSurface_getNormal(pixel, depth, view.xyz, length(right - view.xyz), m_ViewToWorld,
+                data.normal, positionError);
     #endif
     ClusterRange lights = ClusteredLights_find(view.xyz);
     wPosition = g_CameraPosition + fromCamera;
@@ -158,7 +178,7 @@ void main() {
         vec4 light0;
         vec4 light1;
         vec4 light2;
-        readLight(ClusteredLights_getIndex(lights, i), light0, light1, light2);
+        readLight(ClusteredLights_getIndex(lights, i), surface.normal, light0, light1, light2);
         PBRLightingUtils_computeDirectLightContribution(light0, light1, light2, surface);
     }
 
