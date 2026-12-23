@@ -44,23 +44,33 @@ import com.jme3.app.state.ScreenshotAppState;
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.DesktopAssetManager;
 import com.jme3.export.binary.BinaryExporter;
+import com.jme3.light.AreaLight;
 import com.jme3.light.LightList;
+import com.jme3.light.PointLight;
 import com.jme3.material.MatParamOverride;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.Vector3f;
+import com.jme3.math.Vector4f;
 import com.jme3.post.Filter;
 import com.jme3.post.FilterPostProcessor;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.Caps;
+import com.jme3.renderer.Limits;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.technique.BucketSky;
 import com.jme3.renderer.framegraph.technique.ForwardLighting;
+import com.jme3.renderer.framegraph.technique.ForwardPlusLighting;
+import com.jme3.renderer.framegraph.technique.ForwardTransparency;
 import com.jme3.renderer.framegraph.technique.ProcessorTechnique;
 import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.scene.Geometry;
+import com.jme3.scene.Mesh;
+import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
+import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.shape.Quad;
 import com.jme3.shader.VarType;
 import com.jme3.shadow.DirectionalLightShadowRenderer;
@@ -71,7 +81,11 @@ import com.jme3.texture.Texture2D;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -93,6 +107,7 @@ class FrameGraphTest {
         private float textureLodBias;
         private EnumSet<Caps> missing = EnumSet.of(Caps.Slang);
         private final List<int[]> viewPorts = new ArrayList<>();
+        private Consumer<Mesh> meshListener = mesh -> { };
 
         @Override
         public EnumSet<Caps> getCaps() {
@@ -118,6 +133,11 @@ class FrameGraphTest {
         @Override
         public void setFrameBuffer(FrameBuffer fb) {
             bound = fb;
+        }
+
+        @Override
+        public void renderMesh(Mesh mesh, int lod, int count, VertexBuffer[] instanceData) {
+            meshListener.accept(mesh);
         }
 
         @Override
@@ -179,6 +199,91 @@ class FrameGraphTest {
             });
             b.publish(FrameKeys.SCENE_COLOR, out);
         });
+    }
+
+    /** Which effects fit into the texture units of an object must not depend on what was drawn before. */
+    @Test
+    void forwardEffectsDoNotDependOnTheOrder() {
+        Texture2D texture = new Texture2D(1, 1, Format.RGBA8);
+        renderer.getLimits().put(Limits.FragmentTextureUnits, 16);
+        graph.setTechnique(RenderSlots.LIGHTING, new ForwardPlusLighting());
+        graph.setTechnique(RenderSlots.TRANSPARENCY, new ForwardTransparency());
+        graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, new TestTechnique(b -> {
+            FrameTexture[] textures = new FrameTexture[3];
+            for (int i = 0; i < textures.length; i++) {
+                FrameTexture result = b.createTexture("Grid " + i, COLOR);
+                b.addPass("Grid " + i).write(result).execute(context -> { });
+                textures[i] = result;
+            }
+            b.publish(FrameKeys.GLOBAL_ILLUMINATION, new IlluminationGrid(textures[0], textures[1],
+                    createVectors(IlluminationGrid.DATA_LENGTH)));
+            b.publish(FrameKeys.FOG_GRID, new FogGrid(textures[2], createVectors(FogGrid.DATA_LENGTH)));
+        }));
+        String[] maps = {"BaseColorMap", "MetallicMap", "RoughnessMap", "NormalMap", "EmissiveMap", "ParallaxMap",
+            "LightMap", "ClearcoatMap", "ClearcoatRoughnessMap", "ClearcoatNormalMap", "SheenColorMap",
+            "SheenRoughnessMap", "AnisotropyMap", "IridescenceMap", "IridescenceThicknessMap"};
+        Node scene = new Node("Scene");
+        scene.addLight(new PointLight(new Vector3f(0f, 0f, 2f), ColorRGBA.White, 50f));
+        scene.addLight(new AreaLight());
+        Geometry[] objects = new Geometry[2];
+        for (int i = 0; i < 2; i++) {
+            objects[i] = new Geometry("Object " + i, new Quad(1f, 1f));
+            objects[i].setQueueBucket(RenderQueue.Bucket.Transparent);
+            scene.attachChild(objects[i]);
+        }
+        viewPort.getCamera().setFrustumPerspective(45f, 320f / 240f, 0.1f, 100f);
+        viewPort.getCamera().setLocation(new Vector3f(0f, 0f, 10f));
+        viewPort.getCamera().lookAt(Vector3f.ZERO, Vector3f.UNIT_Y);
+        viewPort.attachScene(scene);
+        Map<Mesh, Set<String>> enabled = new HashMap<>();
+        renderer.meshListener = mesh -> {
+            Set<String> names = new TreeSet<>();
+            for (MatParamOverride override : renderManager.getForcedMatParams()) {
+                if (override.isEnabled() && override.getVarType() == VarType.Texture2D) {
+                    names.add(override.getName());
+                }
+            }
+            enabled.put(mesh, names);
+        };
+
+        for (int first = 0; first <= maps.length; first++) {
+            for (int second = 0; second <= maps.length; second++) {
+                int[] counts = {first, second};
+                for (int i = 0; i < 2; i++) {
+                    Material material = new Material(assetManager, "Common/MatDefs/Light/PBRLighting.j3md");
+                    for (int k = 0; k < counts[i]; k++) {
+                        material.setTexture(maps[k], texture);
+                    }
+                    objects[i].setMaterial(material);
+                }
+                List<Map<Mesh, Set<String>>> results = new ArrayList<>();
+                for (int i = 0; i < 2; i++) {
+                    // The distant one is drawn first.
+                    objects[i].setLocalTranslation(0f, 0f, -1f);
+                    objects[1 - i].setLocalTranslation(0f, 0f, 0f);
+                    scene.updateGeometricState();
+                    enabled.clear();
+                    render();
+                    results.add(new HashMap<>(enabled));
+                }
+                assertEquals(results.get(0), results.get(1), first + " and " + second + " textures");
+                Set<String> names = enabled.get(objects[0].getMesh());
+                assertTrue(first + names.size() <= 16, "too many textures: " + first + " and " + names);
+                if (first == 0) {
+                    assertEquals(Set.of("ClusterLights", "ClusterIndices", "AreaLightTable", "FogGrid",
+                            "IlluminationMap", "IlluminationDistance"), names);
+                } else if (first == 12) {
+                    // Fog is more important than bounced light.
+                    assertEquals(Set.of("ClusterLights", "ClusterIndices", "AreaLightTable", "FogGrid"), names);
+                }
+            }
+        }
+    }
+
+    private static Vector4f[] createVectors(int count) {
+        Vector4f[] result = new Vector4f[count];
+        Arrays.setAll(result, i -> new Vector4f());
+        return result;
     }
 
     private Material blitMaterial() {

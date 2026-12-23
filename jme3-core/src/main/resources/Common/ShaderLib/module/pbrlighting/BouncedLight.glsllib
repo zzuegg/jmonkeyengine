@@ -1,0 +1,33 @@
+#ifndef __BOUNCED_LIGHT_MODULE__
+#define __BOUNCED_LIGHT_MODULE__
+
+#import "Common/ShaderLib/GlobalIllumination.glsllib"
+
+/**
+ * Adds the light from the surroundings: bounced light where the grid of
+ * GlobalIllumination.glsllib knows it, and that of light probes elsewhere. Replaces
+ * PBRLightingUtils_computeProbesContribution, which must be enabled.
+ */
+void BouncedLight_computeContribution(inout PBRSurface surface) {
+    vec4 bounced = GlobalIllumination_sample(surface.position, surface.normal, surface.viewDir);
+    float probeShare = 1.0;
+    #if NB_PROBES >= 1
+        // Where less light arrives than at the light probe, there is less to reflect too.
+        vec3 probeLight = sphericalHarmonics(surface.normal, g_ShCoeffs);
+        #ifdef USE_AMBIENT_LIGHT
+            probeLight *= g_AmbientLightColor.rgb;
+        #endif
+        const vec3 LUMINANCE = vec3(0.2126, 0.7152, 0.0722);
+        float share = dot(bounced.rgb, LUMINANCE) / max(dot(probeLight, LUMINANCE), 1e-4);
+        probeShare = mix(1.0, clamp(share, 0.0, 1.0), bounced.a);
+    #endif
+    vec3 diffuseColor = surface.diffuseColor;
+    // Their diffuse light only comes where the grid knows nothing. The share is for reflections.
+    surface.diffuseColor *= (1.0 - bounced.a) / max(probeShare, 1e-4);
+    PBRLightingUtils_computeProbesContribution(surface);
+    surface.diffuseColor = diffuseColor;
+    surface.envLightContribution = surface.envLightContribution * probeShare
+            + bounced.rgb * bounced.a * diffuseColor * surface.ao;
+}
+
+#endif

@@ -85,6 +85,8 @@ public class ListView<T> extends ScrollPane {
     private final Mark lead = new Mark();
     private final Mark pivot = new Mark();
     private T revealed;
+    /** Told about the content of rows that no item needs now, or null. */
+    private Consumer<UiElement> hiddenListener;
     /** For each heading the index of the item below it, in rising order. */
     private int[] headings = {};
     /** What each heading is for, so that it keeps its element when others come and go. */
@@ -438,6 +440,24 @@ public class ListView<T> extends ScrollPane {
         select(selection, false);
     }
 
+    /** Calls back when a row is not needed any more, so that it can let go of its item. */
+    void onRowHidden(Consumer<UiElement> listener) {
+        hiddenListener = listener;
+    }
+
+    /** Lets go of all items but some, also of those that are selected but not in the list now. */
+    void forgetAllBut(Set<T> known) {
+        selected.retainAll(known);
+        for (Mark mark : List.of(lead, pivot)) {
+            if (!known.contains(mark.item)) {
+                mark.set(null, -1);
+            }
+        }
+        if (!known.contains(revealed)) {
+            revealed = null;
+        }
+    }
+
     private void select(Collection<? extends T> selection, boolean byUser) {
         Set<T> next = new HashSet<>(selection);
         if (next.equals(selected)) {
@@ -586,6 +606,9 @@ public class ListView<T> extends ScrollPane {
             row.item = null;
             if (row.element.isShown()) {
                 row.element.setShown(false);
+                if (hiddenListener != null) {
+                    hiddenListener.accept(row.element.getElements().get(0));
+                }
             }
         }
         float width = getContent().getContentWidth() / columns;
