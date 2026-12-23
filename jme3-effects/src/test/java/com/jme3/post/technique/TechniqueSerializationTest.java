@@ -46,6 +46,12 @@ import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
+import com.jme3.texture.Image;
+import com.jme3.texture.Texture3D;
+import com.jme3.texture.image.ColorSpace;
+import com.jme3.util.BufferUtils;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class TechniqueSerializationTest {
@@ -129,7 +135,22 @@ class TechniqueSerializationTest {
         motionBlur.setMaxLength(0.1f);
         motionBlur.setQuality(MotionBlur.Quality.HIGH);
 
+        ColorGrading grading = new ColorGrading();
+        grading.setTemperature(4000f);
+        grading.setTint(0.2f);
+        grading.setContrast(1.2f);
+        grading.setSaturation(0.8f);
+        grading.setMiddleGray(0.1f);
+        grading.setShadows(new ColorRGBA(0.5f, 0.6f, 0.7f, 1f));
+        grading.setMidtones(new ColorRGBA(1.1f, 1.2f, 1.3f, 1f));
+        grading.setHighlights(new ColorRGBA(2f, 1.9f, 1.8f, 1f));
+        ColorLookup lookup = new ColorLookup(new Texture3D(new Image(Image.Format.RGBA16F, 2, 2, 2,
+                new ArrayList<>(List.of(BufferUtils.createByteBuffer(2 * 2 * 2 * 8))), null, ColorSpace.Linear)));
+        lookup.setStrength(0.4f);
+
         FrameGraph graph = new FrameGraph(assetManager);
+        graph.setTechnique(RenderSlots.COLOR_GRADING, grading);
+        graph.setTechnique(RenderSlots.FINISHING, lookup);
         graph.setTechnique(RenderSlots.DEPTH_OF_FIELD, depthOfField);
         graph.setTechnique(RenderSlots.MOTION_BLUR, motionBlur);
         graph.setTechnique(RenderSlots.VOLUMETRICS, fog);
@@ -204,6 +225,18 @@ class TechniqueSerializationTest {
         assertEquals(0.02f, loadedMotionBlur.getExposureTime());
         assertEquals(0.1f, loadedMotionBlur.getMaxLength());
         assertEquals(MotionBlur.Quality.HIGH, loadedMotionBlur.getQuality());
+        ColorGrading loadedGrading = loaded.getTechnique(ColorGrading.class);
+        assertEquals(4000f, loadedGrading.getTemperature());
+        assertEquals(0.2f, loadedGrading.getTint());
+        assertEquals(1.2f, loadedGrading.getContrast());
+        assertEquals(0.8f, loadedGrading.getSaturation());
+        assertEquals(0.1f, loadedGrading.getMiddleGray());
+        assertEquals(new ColorRGBA(0.5f, 0.6f, 0.7f, 1f), loadedGrading.getShadows());
+        assertEquals(new ColorRGBA(1.1f, 1.2f, 1.3f, 1f), loadedGrading.getMidtones());
+        assertEquals(new ColorRGBA(2f, 1.9f, 1.8f, 1f), loadedGrading.getHighlights());
+        ColorLookup loadedLookup = loaded.getTechnique(ColorLookup.class);
+        assertEquals(0.4f, loadedLookup.getStrength());
+        assertEquals(2, loadedLookup.getTable().getImage().getDepth());
         DepthOfField loadedDepthOfField = loaded.getTechnique(DepthOfField.class);
         assertFalse(loadedDepthOfField.isAutoFocus());
         assertEquals(3f, loadedDepthOfField.getFocusDistance());

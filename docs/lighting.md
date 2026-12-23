@@ -90,7 +90,9 @@ System.out.println(graph.describe(viewPort));                         // after t
 | `MOTION_BLUR` | `MotionBlur`: blurs what moves |
 | `EXPOSURE` | `AutoExposure`: adapts to dark and bright places, like eyes do |
 | `BLOOM` | `MipBloom` (fast), `FftBloom` (with the streaks of a lens) |
+| `COLOR_GRADING` | `ColorGrading`: white balance, contrast, and colors for shadows and highlights |
 | `TONE_MAPPING` | `ToneMapping`, with the curves AGX, ACES, NEUTRAL and CLAMP |
+| `FINISHING` | `ColorLookup`: a look from a `.cube` file |
 
 [Worlds and effects](worlds.md) has the techniques for air, clouds, water, particles and decals.
 
@@ -189,6 +191,33 @@ another place, call `resetFocus()` on the depth of field and `reset()` on the mo
 smeared.
 
 Give players a switch for motion blur, because some feel sick from it: `motionBlur.setEnabled(false)`.
+`jme3test.post.TestCameraEffects` shows both.
+
+### Color grading
+
+<!-- given: FrameGraph graph -->
+```java
+ColorGrading grading = new ColorGrading();
+grading.setTemperature(8500f);                             // warmer, below 6500 is colder
+grading.setContrast(1.15f);
+grading.setShadows(new ColorRGBA(0.8f, 1f, 1.25f, 1f));    // blue shadows
+graph.setTechnique(RenderSlots.COLOR_GRADING, grading);
+```
+
+All settings can change in every frame, for example to fade to another mood. The contrast keeps middle gray, and takes
+`AutoExposure` into account. If you make the picture brighter with `ToneMapping.setExposure` instead, tell the grading
+with `setMiddleGray`: half of the default 0.18 for an exposure of 1.
+
+To use a look from a program for photos or videos, save it as a three-dimensional `.cube` file. It must be made for normal
+sRGB pictures, not for the logarithmic colors of film cameras:
+
+<!-- given: FrameGraph graph, AssetManager assetManager -->
+```java
+ColorLookup look = new ColorLookup(assetManager.loadTexture("Looks/Night.cube"));
+look.setStrength(0.7f);
+graph.setTechnique(RenderSlots.FINISHING, look);
+```
+
 `jme3test.post.TestCameraEffects` shows both.
 
 ### Ray tracing
