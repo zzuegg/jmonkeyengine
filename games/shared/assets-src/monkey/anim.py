@@ -12,6 +12,8 @@ A pose is a dict of floats; anything missing is 0 (or its DEFAULT). Angles are d
   air                     0: feet are placed in the world, 1: feet move with the hips
   tp tw tc                tail lift, sideways bend, curl
   drive                   1: seated in a kart, hands and seat are where Jaime's would be
+  grip                    1: the hands hold a vine at Rig.vine in front, at these places:
+  gSx gSy gSz             outwards from the vine in metres, height above the shoulders in arm lengths, forward in metres
   jaw lid low brow ba ear face: mouth open deg, upper/lower lid closed 0..1, brow height 0..1, brow angle, ear deg
 """
 import numpy as np
@@ -91,31 +93,50 @@ def nlerp(a, b, t):
     return c / np.linalg.norm(c)
 
 
+def reach(rig, r, x, s, target, pole):
+    """World rotations of the upper arm and forearm that bring the wrist to a point, with the elbow towards `pole`."""
+    u, f, h = "upperArm_" + s, "foreArm_" + s, "hand_" + s
+    a, b = rig.pos[f] - rig.pos[u], rig.pos[h] - rig.pos[f]
+    la, lb = np.linalg.norm(a), np.linalg.norm(b)
+    d = target - x[u]
+    n = np.clip(np.linalg.norm(d), abs(la - lb) + .02, (la + lb) * .995)
+    d = d / np.linalg.norm(d)
+    pole = pole - d * (pole @ d)
+    pole = pole / np.linalg.norm(pole)
+    ca = np.clip((la * la + n * n - lb * lb) / (2 * la * n), -1, 1)
+    up = d * ca + pole * np.sqrt(1 - ca * ca)
+    lo = d * n - up * la
+    fr = np.array([0, 0, 1.0])
+    return from_matrix(frame(up, -pole) @ frame(a, fr).T), from_matrix(frame(lo, -pole) @ frame(b, fr).T)
+
+
 def drive(pose, q, hips, rig, scale):
     """Puts the hands where Jaime holds the wheel, whatever the length of the arms."""
     jq, jh = _solve(pose, _REFERENCE)
     jr, jx = world(jq, jh, _REFERENCE)
     r, x = world(q, hips, rig)
-    fr = np.array([0, 0, 1.0])
     for s in "LR":
         u, f, h = "upperArm_" + s, "foreArm_" + s, "hand_" + s
-        a, b = rig.pos[f] - rig.pos[u], rig.pos[h] - rig.pos[f]
-        la, lb = np.linalg.norm(a), np.linalg.norm(b)
-        d = jx[h] / scale - x[u]
-        n = np.clip(np.linalg.norm(d), abs(la - lb) + .02, (la + lb) * .995)
-        d /= np.linalg.norm(d)
-        pole = (jx[f] - jx[u]) / np.linalg.norm(jx[f] - jx[u]) + (0, -.25, 0)
-        pole = pole - d * (pole @ d)
-        pole /= np.linalg.norm(pole)
-        ca = np.clip((la * la + n * n - lb * lb) / (2 * la * n), -1, 1)
-        up = d * ca + pole * np.sqrt(1 - ca * ca)
-        lo = d * n - up * la
-        ru = from_matrix(frame(up, -pole) @ frame(a, fr).T)
-        rf = from_matrix(frame(lo, -pole) @ frame(b, fr).T)
+        elbow = (jx[f] - jx[u]) / np.linalg.norm(jx[f] - jx[u]) + (0, -.25, 0)
+        ru, rf = reach(rig, r, x, s, jx[h] / scale, elbow)
         # a raised hand is a gesture and not on the wheel: there the character's own arm decides
         up = np.clip((jx[h][1] - jx[u][1] - .06) / .12, 0, 1)
         for n, new in ((u, mul(conj(r["shoulder_" + s]), ru)), (f, mul(conj(ru), rf)), (h, mul(conj(rf), jr[h]))):
             q[n] = nlerp(new, q[n], up)
+
+
+def grip(pose, q, hips, rig):
+    """Puts the hands on a vine that hangs in front of the character."""
+    r, x = world(q, hips, rig)
+    length = np.linalg.norm(rig.pos["foreArm_L"] - rig.pos["upperArm_L"]) + np.linalg.norm(rig.pos["hand_L"] - rig.pos["foreArm_L"])
+    middle = (x["upperArm_L"] + x["upperArm_R"]) / 2
+    for s, m in (("L", 1), ("R", -1)):
+        u, f = "upperArm_" + s, "foreArm_" + s
+        # the hand closes around the vine a little beyond the wrist
+        target = np.array((m * (.022 * rig.hand + pose.get("g%sx" % s, 0)), middle[1] + pose["g%sy" % s] * length,
+                           rig.vine - .045 * rig.hand + pose.get("g%sz" % s, 0)))
+        ru, rf = reach(rig, r, x, s, target, np.array((m * .9, -.55, -.25)))
+        q[u], q[f] = mul(conj(r["shoulder_" + s]), ru), mul(conj(ru), rf)
 
 
 def solve(pose, rig, kart_scale=1.0):
@@ -123,6 +144,8 @@ def solve(pose, rig, kart_scale=1.0):
     q, hips = _solve(pose, rig, kart_scale)
     if pose.get("drive") and rig is not _REFERENCE:
         drive(pose, q, hips, rig, kart_scale)
+    if pose.get("grip"):
+        grip(pose, q, hips, rig)
     return np.stack([q[n] / np.linalg.norm(q[n]) for n in NAMES]), hips
 
 

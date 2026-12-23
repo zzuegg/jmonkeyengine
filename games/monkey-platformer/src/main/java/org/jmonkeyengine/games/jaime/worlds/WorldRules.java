@@ -1,8 +1,11 @@
 package org.jmonkeyengine.games.jaime.worlds;
 
+import com.jme3.asset.AssetManager;
 import com.jme3.math.Vector3f;
+import com.jme3.scene.Node;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.entity.Entity;
+import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.world.Level;
 
 /**
@@ -19,6 +22,30 @@ public class WorldRules {
         return switch (level) {
             default -> NONE;
         };
+    }
+
+    /**
+     * Builds the level in code, for test levels.
+     *
+     * @param assets may be null, then the level has no materials and can only be simulated
+     * @return the scene, or null for a level that is a file
+     */
+    public Node scene(AssetManager assets) {
+        return null;
+    }
+
+    /** The music that plays when the level starts, or null if the rules play their own. */
+    public String music() {
+        return "Sounds/MangoCove.ogg";
+    }
+
+    /**
+     * One simulation step of a word in a script that {@link org.jmonkeyengine.games.jaime.Script} does not know.
+     *
+     * @return true when it is done
+     */
+    public boolean follow(Session session, String[] words, InputFrame in) {
+        throw new IllegalArgumentException(String.join(" ", words));
     }
 
     /**

@@ -9,6 +9,7 @@ import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.player.PlayerListener.Event;
 import org.jmonkeyengine.games.jaime.world.CollisionMesh;
 import org.jmonkeyengine.games.jaime.world.CollisionWorld;
+import org.jmonkeyengine.games.jaime.world.Hook;
 import org.jmonkeyengine.games.jaime.world.Vine;
 
 /**
@@ -35,8 +36,17 @@ public final class PlayerBody {
     private static final float FLOOR = FastMath.cos(50 * FastMath.DEG_TO_RAD);
     private static final float SWIM_DEPTH = .72f;
     private static final float DRUM_COST = .25f;
+    private static final float HOOK_COST = .06f;
+    private static final float ROPE = 3.6f;
     private static final float FLAP_COST = .10f;
     private static final float GLIDE_COST = .015f;             // per second
+    private static final float SMALL = .4f;                     // his size with the Acorn Copter
+    private static final float COPTER_COST = .16f;             // per second
+    private static final float BALLOON_COST = .14f;            // per second
+    private static final float RUSH_COST = .40f;               // per second
+    private static final float RUSH_SPEED = 15;
+    private static final float FIX_COST = .15f;
+    private static final float FIX_REACH = 2.4f;
     private static final float[] DRUM_HITS = {.25f, .45f, .60f};
 
     private static final CollisionWorld.ContactFilter WALLS = n -> n.y < FLOOR && n.y > -.35f;
@@ -83,6 +93,16 @@ public final class PlayerBody {
     private float flyLift;
     private int drumHits;
     private boolean launched;
+    private List<Hook> hooks = List.of();
+    private Hook hook;
+    private float rope;
+    private float size = 1;
+    private boolean rushing;                                    // stays true during jumps, so that he lands running
+    private boolean onWall;
+    private boolean onWater;
+    private List<Vector3f> scraps = List.of();
+    private boolean fixed;
+    private final Vector3f wind = new Vector3f();
 
     // the wanted direction in the world for this step
     private float wishX;
@@ -108,7 +128,10 @@ public final class PlayerBody {
         safeTime = Math.max(0, safeTime - dt);
         vineCooldown -= dt;
         controlLock -= dt;
-        if (grounded) {
+        if (rushing && (!in.abilityHeld || glow <= 0)) {
+            stopRushing();
+        }
+        if (grounded && move != Move.RUSH) {
             glow = Math.min(1, glow + .35f * dt);
         }
         float sin = FastMath.sin(cameraYaw);
@@ -135,9 +158,18 @@ public final class PlayerBody {
             climb(in, dt);
             return;
         } else if (move == Move.SWIM) {
-            swim(in, dt);
+            boolean out = ability == Ability.STRIPE_RUSH || ability == Ability.NOSE_BALLOON;
+            if (!in.ability || !out || !useAbility()) {
+                swim(in, dt);
+            }
         } else if (move == Move.DRUM) {
             drum(dt);
+        } else if (move == Move.FIX) {
+            fix(dt);
+        } else if (move == Move.RUSH) {
+            rush(in, dt);
+        } else if (move == Move.BALLOON) {
+            balloon(in, dt);
         } else if (in.ability && useAbility()) {
             if (!grounded) {
                 fall(dt);
@@ -146,16 +178,19 @@ public final class PlayerBody {
             walk(in, dt);
         } else if (move == Move.WINGS) {
             glide(in, dt);
+        } else if (move == Move.HOOKED) {
+            swing(in, dt);
         } else {
             fly(in, dt);
         }
+        applyWind(dt);
         if (move != Move.CLIMB) {
             advance(dt);
             if (move.isAirborne() || move == Move.WALL_SLIDE) {
                 tryVine();
             }
         }
-        if (move != Move.SWIM && position.y < seaLevel - SWIM_DEPTH && move != Move.SLEEP) {
+        if (move != Move.SWIM && position.y < seaLevel - SWIM_DEPTH * size && move != Move.SLEEP) {
             listener.onPlayer(Event.SPLASH, Math.min(1, -velocity.y / 14));
             leaveGround();
             velocity.y *= .35f;
@@ -232,7 +267,7 @@ public final class PlayerBody {
                     listener.onPlayer(Event.SKID, 1);
                     return;
                 }
-                steer(RUN_SPEED, dt);
+                steer(size < 1 ? 5.4f : RUN_SPEED, dt);
             }
         }
         if (jumpBuffer > 0) {
@@ -285,6 +320,14 @@ public final class PlayerBody {
 
     private void fly(InputFrame in, float dt) {
         airTime += dt;
+        if (move == Move.COPTER) {
+            hover(in, dt);
+            return;
+        }
+        if (size < 1 && in.jumpHeld && velocity.y < 0 && glow > .02f && airTime > COYOTE && move != Move.HURT && move != Move.POUND_START) {
+            set(Move.COPTER);
+            return;
+        }
         if (jumpBuffer > 0 && airTime < COYOTE && velocity.y <= 0 && move == Move.FALL) {
             chain = 1;
             jump(Move.JUMP, 11.9f, horizontalSpeed());
@@ -407,9 +450,349 @@ public final class PlayerBody {
                 set(Move.DRUM);
                 return true;
             }
-            default -> {
-                return false;
+            case TAIL_HOOK -> {
+                Hook next = findHook();
+                if (next == null || glow < HOOK_COST) {
+                    return false;
+                }
+                glow -= HOOK_COST;
+                hook = next;
+                boolean fromGround = grounded;
+                leaveGround();
+                chain = 0;
+                airSpinUsed = false;
+                rope = Math.max(ROPE, hands().distance(hook.position));
+                velocity.y = fromGround ? 5 : Math.max(velocity.y, -9);
+                set(Move.HOOKED);
+                listener.onPlayer(Event.HOOK, 1);
+                return true;
             }
+            case ACORN_COPTER -> {
+                if (move == Move.HURT) {
+                    return false;
+                }
+                if (size == 1) {
+                    size = SMALL;
+                    listener.onPlayer(Event.SHRINK, 1);
+                } else {
+                    grow();
+                }
+                return false;                                  // he changes size in the middle of what he does
+            }
+            case NOSE_BALLOON -> {
+                if (glow < .12f || move == Move.HURT || move == Move.JET && moveTime < .3f) {
+                    return false;
+                }
+                chain = 0;
+                velocity.y = grounded ? 1.5f : Math.max(velocity.y, -6);
+                leaveGround();
+                set(Move.BALLOON);
+                listener.onPlayer(Event.INFLATE, 1);
+                return true;
+            }
+            case STRIPE_RUSH -> {
+                if (glow < .1f || move == Move.HURT || move == Move.POUND_FALL || move == Move.POUND_START) {
+                    return false;
+                }
+                rushing = true;
+                faceWish();
+                startRush();
+                listener.onPlayer(Event.RUSH, 1);
+                return true;
+            }
+            case QUICK_FIX -> {
+                Vector3f scrap = findScrap();
+                if (!grounded || scrap == null || glow < FIX_COST) {
+                    return false;
+                }
+                glow -= FIX_COST;
+                fixed = false;
+                facing = FastMath.atan2(scrap.x - position.x, scrap.z - position.z);
+                velocity.set(0, 0, 0);
+                set(Move.FIX);
+                return true;
+            }
+            default -> throw new AssertionError(ability);
+        }
+    }
+
+    /** Where Quick Fix can build something. */
+    public void setScraps(List<Vector3f> scraps) {
+        this.scraps = scraps;
+    }
+
+    /** The scrap that Quick Fix would use now, or null. */
+    public Vector3f findScrap() {
+        Vector3f best = null;
+        if (ability == Ability.QUICK_FIX) {
+            for (Vector3f s : scraps) {
+                if (s.distance(position) < (best == null ? FIX_REACH : best.distance(position))) {
+                    best = s;
+                }
+            }
+        }
+        return best;
+    }
+
+    private void fix(float dt) {
+        brake(60, dt);
+        if (!fixed && moveTime > .5f) {
+            fixed = true;
+            listener.onPlayer(Event.FIX, 1);
+        }
+        if (moveTime > .7f) {
+            set(Move.GROUND);
+        }
+    }
+
+    /** Gets back to his own size if there is room for it. */
+    private boolean grow() {
+        if (size == 1) {
+            return true;
+        }
+        if (world.sphere(center.set(position).addLocal(0, HEAD, 0), RADIUS * .9f, n -> true, hit)
+                || world.ray(center.set(position).addLocal(0, RADIUS * SMALL, 0), Vector3f.UNIT_Y, HEAD + RADIUS, hit)) {
+            return false;
+        }
+        size = 1;
+        if (move == Move.COPTER) {
+            set(Move.FALL);
+        }
+        listener.onPlayer(Event.GROW, 1);
+        return true;
+    }
+
+    /** Hovers under the acorn cap: a short lift, and then a slow way down. */
+    private void hover(InputFrame in, float dt) {
+        glow = Math.max(0, glow - COPTER_COST * dt);
+        if (!in.jumpHeld || glow <= 0 || in.crouch) {
+            set(Move.FALL);
+            return;
+        }
+        float target = moveTime < .55f ? 2.4f : -1.2f;
+        velocity.y += (target - velocity.y) * Math.min(1, 7 * dt);
+        steerInAir(dt);
+    }
+
+    /** Floats up with a nose full of air, for as long as the button is held; then it shoots him backwards. */
+    private void balloon(InputFrame in, float dt) {
+        glow -= BALLOON_COST * dt;
+        if (glow <= 0 || !in.abilityHeld && moveTime > .25f) {
+            glow = Math.max(0, glow);
+            float force = Math.min(1, .45f + moveTime * .55f);
+            set(Move.JET);
+            airTime = COYOTE;
+            airSpinUsed = false;
+            controlLock = .35f;
+            velocity.set(-FastMath.sin(facing) * 13 * force, 4.5f + 3.5f * force, -FastMath.cos(facing) * 13 * force);
+            listener.onPlayer(Event.JET, force);
+            return;
+        }
+        velocity.y += (2.5f - velocity.y) * Math.min(1, 4 * dt);
+        velocity.x += (wishX * 3.4f - velocity.x) * Math.min(1, 3 * dt);
+        velocity.z += (wishZ * 3.4f - velocity.z) * Math.min(1, 3 * dt);
+        turnToWish(3.5f, dt);
+    }
+
+    private void startRush() {
+        onWall = false;
+        onWater = move == Move.SWIM;
+        if (onWater) {
+            position.y = seaLevel;
+            velocity.y = 0;
+        }
+        set(Move.RUSH);
+    }
+
+    private void stopRushing() {
+        rushing = false;
+        glow = Math.max(0, glow);
+        if (move == Move.RUSH) {
+            airTime = 0;
+            set(grounded ? Move.GROUND : Move.FALL);
+        }
+    }
+
+    /** Runs very fast: over the ground, over water, and along walls that he meets at an angle. */
+    private void rush(InputFrame in, float dt) {
+        glow -= RUSH_COST * dt;
+        float speed = Math.min(RUSH_SPEED, Math.max(horizontalSpeed(), 9) + 40 * dt);
+        if (onWall) {
+            // wallNormal follows the wall, also around bends
+            if (world.ray(center.set(position).addLocal(0, .6f, 0), wallNormal.negate(), RADIUS + .45f, hit) && Math.abs(hit.normal.y) < .3f) {
+                wallNormal.set(hit.normal.x, 0, hit.normal.z).normalizeLocal();
+            } else {
+                onWall = false;
+            }
+        }
+        if (onWall) {
+            float into = velocity.x * wallNormal.x + velocity.z * wallNormal.z;
+            float tx = velocity.x - wallNormal.x * into;
+            float tz = velocity.z - wallNormal.z * into;
+            float t = Math.max(.01f, FastMath.sqrt(tx * tx + tz * tz));
+            facing = FastMath.atan2(tx, tz);
+            if (jumpBuffer > 0) {
+                float vx = tx / t * 9 + wallNormal.x * 7.5f;
+                float vz = tz / t * 9 + wallNormal.z * 7.5f;
+                facing = FastMath.atan2(vx, vz);
+                jump(Move.WALL_JUMP, 12, 0);
+                velocity.x = vx;
+                velocity.z = vz;
+                controlLock = .2f;
+                return;
+            }
+            velocity.set(tx / t * speed - wallNormal.x, Math.max(velocity.y - 7 * dt, -2.5f), tz / t * speed - wallNormal.z);
+            return;
+        }
+        if (jumpBuffer > 0 && (grounded || onWater)) {
+            jump(Move.JUMP, 11.9f, speed);
+            return;
+        }
+        turnToWish(grounded || onWater ? 3.6f : 1.5f, dt);
+        velocity.x = FastMath.sin(facing) * speed;
+        velocity.z = FastMath.cos(facing) * speed;
+        if (!grounded) {
+            velocity.y = Math.max(velocity.y - 20 * dt, -MAX_FALL);
+            onWater = position.y + velocity.y * dt <= seaLevel && position.y > seaLevel - .5f;
+            if (onWater) {
+                position.y = seaLevel;
+                velocity.y = 0;
+            }
+        }
+    }
+
+    /** Moves the air around him in a direction, at a speed. Call it in every step in which it blows. */
+    public void blow(Vector3f direction, float speed) {
+        if (speed > wind.length()) {
+            wind.set(direction).multLocal(speed);
+        }
+    }
+
+    private void applyWind(float dt) {
+        float speed = wind.length();
+        if (speed > .1f && move != Move.CLIMB && move != Move.SLEEP && move != Move.CELEBRATE && move != Move.HOOKED) {
+            wind.divideLocal(speed);
+            float push = Math.max(0, speed - velocity.dot(wind)) * 6 * dt;
+            if (move == Move.WINGS) {
+                flyLift += wind.y * push;
+            } else if (!grounded) {
+                velocity.addLocal(wind.multLocal(push));
+            } else if (wind.y > .5f && speed > 6) {
+                leaveGround();
+                set(size < 1 ? Move.COPTER : Move.FALL);
+                velocity.y = 3;
+            } else {
+                velocity.x += wind.x * push * .4f;
+                velocity.z += wind.z * push * .4f;
+            }
+        }
+        wind.set(0, 0, 0);
+    }
+
+    /** Throws him with a velocity, as a spring does. */
+    public void throwAt(Vector3f speed) {
+        if (move == Move.SLEEP || move == Move.CELEBRATE) {
+            return;
+        }
+        leaveGround();
+        chain = 0;
+        airSpinUsed = false;
+        cutJump = true;
+        airTime = COYOTE;
+        velocity.set(speed);
+        if (horizontalSpeed() > 3) {
+            facing = FastMath.atan2(speed.x, speed.z);
+            controlLock = .25f;
+        }
+        set(Move.DOUBLE_JUMP);
+        listener.onPlayer(Event.BIG_JUMP, 1.5f);
+    }
+
+    /** 1, or less while the Acorn Copter makes him small. */
+    public float getSize() {
+        return size;
+    }
+
+    /** The direction away from the wall that he runs along, or null. */
+    public Vector3f getRushWall() {
+        return move == Move.RUSH && onWall ? wallNormal : null;
+    }
+
+    private Vector3f hands() {
+        return position.add(0, 1.05f, 0);
+    }
+
+    public void setHooks(List<Hook> hooks) {
+        this.hooks = hooks;
+    }
+
+    /** What he is hanging from, or null. */
+    public Hook getHook() {
+        return move == Move.HOOKED ? hook : null;
+    }
+
+    /** What the Tail Hook would catch now: the best one above him, in front of him and in sight. */
+    public Hook findHook() {
+        if (ability != Ability.TAIL_HOOK || move == Move.HOOKED || move == Move.SWIM || move == Move.CLIMB || move == Move.HURT) {
+            return null;
+        }
+        Hook best = null;
+        float bestScore = Float.MAX_VALUE;
+        Vector3f from = hands();
+        for (Hook h : hooks) {
+            Vector3f d = h.position.subtract(from);
+            float distance = d.length();
+            if (distance > h.reach || d.y < .8f || h == hook && moveTime < .5f) {
+                continue;
+            }
+            float ahead = d.x * FastMath.sin(facing) + d.z * FastMath.cos(facing);
+            if (ahead < -1) {
+                continue;
+            }
+            float score = distance - ahead * .6f;
+            if (score < bestScore && !world.ray(from, d.divideLocal(distance), distance - .4f, hit)) {
+                best = h;
+                bestScore = score;
+            }
+        }
+        return best;
+    }
+
+    /** Swings on the rope; the stick adds speed, and jumping lets go with some extra height. */
+    private void swing(InputFrame in, float dt) {
+        if (jumpBuffer > 0 && moveTime > .12f || in.crouch || in.ability) {
+            boolean leap = jumpBuffer > 0;
+            jumpBuffer = 0;
+            cutJump = true;
+            airTime = COYOTE;
+            set(leap ? Move.JUMP : Move.FALL);
+            if (leap) {
+                velocity.y = Math.max(velocity.y * .8f, 0) + 9.5f;
+                listener.onPlayer(Event.JUMP, 1);
+            }
+            return;
+        }
+        rope = Math.max(ROPE, rope - 7 * dt);
+        velocity.y -= 24 * dt;
+        // pushing along with the swing helps much more than pushing against it, so that holding the stick builds up speed
+        float along = wishX * velocity.x + wishZ * velocity.z;
+        float push = along < -.5f ? 3 : velocity.length() < 11 ? 18 : 0;
+        velocity.x += wishX * push * dt;
+        velocity.z += wishZ * push * dt;
+        velocity.multLocal(1 - .22f * dt);
+        Vector3f out = hands().subtractLocal(hook.position);
+        float length = out.length();
+        if (length > rope) {
+            out.divideLocal(length);
+            float away = velocity.dot(out);
+            // stops what stretches the rope, and pulls him back onto the circle within a few steps
+            float back = Math.min((length - rope) / dt * .3f, 12);
+            if (away > -back) {
+                velocity.subtractLocal(out.multLocal(away + back));
+            }
+        }
+        if (horizontalSpeed() > 1.5f) {
+            turnTo(FastMath.atan2(velocity.x, velocity.z), wish > .2f ? 6 : 0, dt);
         }
     }
 
@@ -488,7 +871,7 @@ public final class PlayerBody {
 
     /** Puts on another mask. Ignored for abilities that he has not learned. */
     public void wear(Ability next) {
-        if (abilities.contains(next)) {
+        if (abilities.contains(next) && (next == Ability.ACORN_COPTER || grow())) {
             ability = next;
         }
     }
@@ -523,7 +906,8 @@ public final class PlayerBody {
     }
 
     private boolean canWallJump() {
-        return move != Move.POUND_START && move != Move.POUND_FALL && move != Move.HURT && move != Move.DIVE && move != Move.WINGS;
+        return move != Move.POUND_START && move != Move.POUND_FALL && move != Move.HURT && move != Move.DIVE && move != Move.WINGS
+                && move != Move.HOOKED && move != Move.COPTER && move != Move.BALLOON && move != Move.JET && !rushing;
     }
 
     private void jump(Move kind, float up, float forward) {
@@ -532,7 +916,7 @@ public final class PlayerBody {
         set(kind);
         jumpBuffer = 0;
         cutJump = false;
-        velocity.y = up;
+        velocity.y = up * (size < 1 ? .8f : 1);
         velocity.x = FastMath.sin(facing) * forward;
         velocity.z = FastMath.cos(facing) * forward;
         if (from != null) {
@@ -627,7 +1011,7 @@ public final class PlayerBody {
     }
 
     private void swim(InputFrame in, float dt) {
-        float target = seaLevel - SWIM_DEPTH;
+        float target = seaLevel - SWIM_DEPTH * size;
         velocity.y += ((target - position.y) * 38 - velocity.y * 7) * dt;
         velocity.y = Math.max(velocity.y, -7);
         turnToWish(5, dt);
@@ -646,7 +1030,7 @@ public final class PlayerBody {
     private void advance(float dt) {
         float vx = velocity.x;
         float vz = velocity.z;
-        int steps = Math.max(1, (int) Math.ceil(velocity.length() * dt / .13f));
+        int steps = Math.max(1, (int) Math.ceil(velocity.length() * dt / (.13f * size)));
         float h = dt / steps;
         for (int i = 0; i < steps; i++) {
             position.addLocal(velocity.x * h, grounded ? 0 : velocity.y * h, velocity.z * h);
@@ -659,10 +1043,10 @@ public final class PlayerBody {
     }
 
     private void pushOut() {
-        float low = grounded ? RADIUS + STEP : RADIUS;
+        float low = (grounded ? RADIUS + STEP : RADIUS) * size;
         for (int i = 0; i < 4; i++) {
-            boolean moved = pushFromWall(low) | pushFromWall(HEAD);
-            if (world.sphere(center.set(position).addLocal(0, HEAD, 0), RADIUS, CEILINGS, hit)) {
+            boolean moved = pushFromWall(low) | pushFromWall(HEAD * size);
+            if (world.sphere(center.set(position).addLocal(0, HEAD * size, 0), RADIUS * size, CEILINGS, hit)) {
                 if (grounded) {
                     // a sloped ceiling pushes back instead of into the floor
                     float len = FastMath.sqrt(hit.normal.x * hit.normal.x + hit.normal.z * hit.normal.z);
@@ -685,7 +1069,7 @@ public final class PlayerBody {
     }
 
     private boolean pushFromWall(float height) {
-        if (!world.sphere(center.set(position).addLocal(0, height, 0), RADIUS, WALLS, hit) || hit.distance < 1e-4f) {
+        if (!world.sphere(center.set(position).addLocal(0, height, 0), RADIUS * size, WALLS, hit) || hit.distance < 1e-4f) {
             return false;
         }
         Vector3f n = hit.normal;
@@ -693,7 +1077,7 @@ public final class PlayerBody {
         float nx = n.x / len;
         float nz = n.z / len;
         // walls only push sideways, so that nobody is lifted by a steep slope while running into it
-        float push = Math.min(hit.distance / Math.max(len, .5f), RADIUS);
+        float push = Math.min(hit.distance / Math.max(len, .5f), RADIUS * size);
         position.addLocal(nx * push, 0, nz * push);
         float into = velocity.x * nx + velocity.z * nz;
         if (into < 0) {
@@ -708,12 +1092,25 @@ public final class PlayerBody {
                 }
                 flySpeed *= .97f;                              // scrapes along
                 turnTo(FastMath.atan2(velocity.x, velocity.z), .1f, 1);
+            } else if (rushing && (!grounded || into < -1.5f) && Math.abs(n.y) < .25f && into > -.86f * RUSH_SPEED && horizontalSpeed() > 4) {
+                wallNormal.set(nx, 0, nz);                    // runs along it
+                if (move != Move.RUSH || !onWall) {
+                    leaveGround();
+                    startRush();
+                    onWall = true;
+                    velocity.y = Math.max(velocity.y * .6f, 4.2f);
+                }
+            } else if (rushing && into < -.8f * RUSH_SPEED && move == Move.RUSH) {
+                velocity.set(nx * 4, 4, nz * 4);               // bonk
+                rushing = false;
+                leaveGround();
+                set(Move.FALL);
             } else if (!grounded && Math.abs(n.y) < .25f) {
                 wallNormal.set(nx, 0, nz);
                 if (canWallJump()) {
                     wallTime = 0;
                     boolean pressing = wish > .3f && (wishX * nx + wishZ * nz) < -.3f * wish;
-                    if (pressing && velocity.y < 0 && move != Move.WALL_SLIDE && move != Move.SWIM && height < HEAD) {
+                    if (pressing && velocity.y < 0 && move != Move.WALL_SLIDE && move != Move.SWIM && height < HEAD * size) {
                         set(Move.WALL_SLIDE);
                     }
                 }
@@ -730,11 +1127,11 @@ public final class PlayerBody {
     }
 
     private void findGround(float dt) {
-        if (move == Move.SWIM && position.y < seaLevel - SWIM_DEPTH + .1f && velocity.y < .5f) {
+        if (move == Move.SWIM && position.y < seaLevel - SWIM_DEPTH * size + .1f && velocity.y < .5f) {
             // in the water the bottom only stops him from sinking further
             if (world.ray(center.set(position).addLocal(0, .6f, 0), Vector3f.UNIT_Y.negate(), .6f, hit)) {
                 position.y += .6f - hit.distance;
-                if (seaLevel - position.y < SWIM_DEPTH - .1f && hit.normal.y > FLOOR) {
+                if (seaLevel - position.y < (SWIM_DEPTH - .1f) * size && hit.normal.y > FLOOR) {
                     land();
                 }
             }
@@ -743,8 +1140,8 @@ public final class PlayerBody {
         if (!grounded && velocity.y > .01f && move != Move.WINGS) {
             return;
         }
-        float above = .5f;
-        float below = grounded ? .36f : .02f + Math.max(0, -velocity.y) * dt;
+        float above = .5f * size;
+        float below = grounded ? .36f * size : .02f + Math.max(0, -velocity.y) * dt;
         if (world.ray(center.set(position).addLocal(0, above, 0), DOWN, above + below, hit) && hit.normal.y >= FLOOR) {
             position.y += above - hit.distance;
             groundNormal.set(hit.normal);
@@ -755,7 +1152,7 @@ public final class PlayerBody {
             return;
         }
         // nothing right below, but he may stand on an edge
-        if (world.sphere(center.set(position).addLocal(0, RADIUS, 0), RADIUS + .02f, FLOORS, hit)) {
+        if (world.sphere(center.set(position).addLocal(0, RADIUS * size, 0), RADIUS * size + .02f, FLOORS, hit)) {
             position.y += Math.max(0, hit.distance - .02f) / hit.normal.y;
             groundNormal.set(0, 1, 0);
             ground = hit.mesh;
@@ -765,7 +1162,9 @@ public final class PlayerBody {
         } else if (grounded) {
             leaveGround();
             velocity.y = 0;
-            if (move != Move.SPIN && move != Move.SLEEP && move != Move.CELEBRATE) {
+            if (move == Move.RUSH) {
+                velocity.y = 1;
+            } else if (move != Move.SPIN && move != Move.SLEEP && move != Move.CELEBRATE) {
                 set(Move.FALL);
             } else if (move == Move.SPIN) {
                 set(Move.AIR_SPIN);
@@ -791,6 +1190,7 @@ public final class PlayerBody {
             }
             case SLEEP, CELEBRATE -> {
             }
+            case RUSH -> onWall = false;
             case POUND_FALL -> {
                 set(Move.POUND_LAND);
                 listener.onPlayer(Event.POUND_HIT, 1);
@@ -804,6 +1204,9 @@ public final class PlayerBody {
                     chain = 0;
                 }
                 set(Move.GROUND);
+                if (rushing) {
+                    startRush();
+                }
                 listener.onPlayer(impact > 20 ? Event.HARD_LAND : Event.LAND, Math.min(1, impact / 20));
             }
         }
@@ -879,6 +1282,8 @@ public final class PlayerBody {
         airTime = 1;
         chain = 0;
         launched = false;
+        rushing = false;
+        size = 1;
         set(Move.FALL);
     }
 
@@ -923,7 +1328,7 @@ public final class PlayerBody {
     /** True while his body itself is a weapon. */
     public boolean isAttacking() {
         return switch (move) {
-            case SPIN, AIR_SPIN, DIVE, SLIDE, POUND_FALL -> true;
+            case SPIN, AIR_SPIN, RUSH, DIVE, SLIDE, POUND_FALL -> true;
             case POUND_LAND -> moveTime < .1f;
             default -> false;
         };

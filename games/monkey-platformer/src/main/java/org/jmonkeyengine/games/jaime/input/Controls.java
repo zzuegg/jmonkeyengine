@@ -112,6 +112,7 @@ public final class Controls implements RawInputListener {
         out.nextMask = (pressed.remove(Action.NEXT_MASK) ? 1 : 0) - (pressed.remove(Action.PREVIOUS_MASK) ? 1 : 0);
         out.jumpHeld = held(Action.JUMP);
         out.crouchHeld = held(Action.CROUCH);
+        out.abilityHeld = held(Action.ABILITY);
     }
 
     public boolean held(Action action) {

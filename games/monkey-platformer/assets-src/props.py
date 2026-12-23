@@ -215,6 +215,118 @@ def skyring():
     m.save()
 
 
+def hookring():
+    """What the Tail Hook holds on to: a brass ring with two feathers."""
+    m = Model("HookRing")
+    m.node("HookRing")
+    brass = material("#f0b83c", .25, 1, glow=("#ff9a30", .12))
+    standing = lambda p: torus((0, 0, 0), .24, .042)(p[:, [0, 2, 1]])
+    m.part("HookRing", standing, (-.32, -.32, -.08), (.32, .32, .08), .012, 1200, brass)
+    m.part("HookRing", ellipsoid((0, .30, 0), (.07, .06, .07)), (-.1, .2, -.1), (.1, .4, .1), .01, 200, material("#c8321e", .4))
+    for s in (1, -1):
+        far = (s * .13, -.62, .02)
+        m.part("HookRing", leaf((s * .05, -.24, 0), far, .05, .006, .02), (min(0, far[0]) - .08, -.66, -.1), (max(0, far[0]) + .08, -.2, .1), .008, 160,
+               material("#d9402c" if s > 0 else "#2f9c95", .6))
+    m.save()
+
+
+def gadgets():
+    """The heap of scrap and what Quick Fix makes from it: one node each, all working upwards."""
+    m = Model("Gadgets")
+    steel, brass, red = material("#9aa4ad", .35, 1), material("#e8b84a", .3, 1), material("#d9402c", .45)
+    wood, blue = material("#8a5a34", .7), material("#2f7fb0", .45)
+    base = smooth(.02, cylinder((0, 0, 0), (0, .10, 0), .62), cylinder((0, .08, 0), (0, .16, 0), .50))
+
+    m.node("Pile")
+    rng = np.random.default_rng(11)
+    heap = []
+    for i in range(9):
+        t, r = rng.uniform(0, 6.28), rng.uniform(.05, .42)
+        c = (np.cos(t) * r, .10 + .30 * (1 - r / .45), np.sin(t) * r)
+        heap.append(box(c, tuple(rng.uniform(.05, .17, 3)), .02, rot(*rng.uniform(-1, 1, 3))))
+    m.part("Pile", union(*heap[:5]), (-.75, -.05, -.75), (.75, .75, .75), .02, 900, wood)
+    m.part("Pile", union(*heap[5:]), (-.75, -.05, -.75), (.75, .75, .75), .02, 700, blue)
+    def gear(p):
+        r, a = np.hypot(p[:, 0], p[:, 2]), np.arctan2(p[:, 0], p[:, 2])
+        return np.maximum(np.maximum(r - .24 - .035 * np.clip(3 * np.sin(a * 9), -1, 1), .08 - r), np.abs(p[:, 1]) - .035) * .7
+    for at, tilt in (((.30, .30, .22), (1.1, 0, .3)), ((-.28, .34, -.05), (.2, .4, -.9)), ((.02, .56, -.10), (.5, 0, .2))):
+        turn = rot(*tilt)
+        lo, hi = np.array(at) - .3, np.array(at) + .3
+        m.part("Pile", lambda p, turn=turn, at=at: gear((p - np.array(at)) @ turn), tuple(lo), tuple(hi), .012, 700, brass)
+
+    m.node("Spring")
+    m.part("Spring", base, (-.7, -.05, -.7), (.7, .25, .7), .02, 700, steel)
+    coil = path([(np.cos(t) * .30, .16 + .50 * t / (8 * np.pi), np.sin(t) * .30) for t in np.linspace(0, 8 * np.pi, 81)], [.038] * 81)
+    m.part("Spring", coil, (-.38, .08, -.38), (.38, .74, .38), .014, 2600, brass)
+    m.part("Spring", smooth(.02, cylinder((0, .66, 0), (0, .74, 0), .56), torus((0, .70, 0), .55, .045)), (-.7, .55, -.7), (.7, .85, .7), .018, 1100, red)
+
+    m.node("Fan")
+    m.part("Fan", base, (-.7, -.05, -.7), (.7, .25, .7), .02, 700, steel)
+    m.part("Fan", cylinder((0, .1, 0), (0, .34, 0), .09), (-.15, .05, -.15), (.15, .4, .15), .012, 200, steel)
+    m.part("Fan", torus((0, .42, 0), .66, .05), (-.8, .3, -.8), (.8, .54, .8), .02, 1200, red)
+    for i in range(4):
+        t = i * np.pi / 2 + .4
+        a, b = (np.cos(t) * .56, .10, np.sin(t) * .56), (np.cos(t) * .66, .42, np.sin(t) * .66)
+        m.part("Fan", cone(a, b, .035, .03), tuple(np.minimum(a, b) - .06), tuple(np.maximum(a, b) + .06), .014, 100, steel)
+    m.node("Blades", (0, .42, 0), "Fan")
+    for i in range(5):
+        t = i * np.pi * .4
+        blade = lambda p, t=t: ellipsoid((.33, 0, 0), (.27, .022, .13))(p @ rot(0, t, 0) @ rot(.45, 0, 0))
+        m.part("Blades", blade, (-.62, -.12, -.62), (.62, .12, .62), .016, 260, brass)
+    m.part("Blades", ellipsoid((0, .01, 0), (.12, .10, .12)), (-.15, -.12, -.15), (.15, .15, .15), .014, 260, steel)
+
+    m.node("Magnet")
+    m.part("Magnet", base, (-.7, -.05, -.7), (.7, .25, .7), .02, 700, steel)
+    arc = [(-.32, 1.02, 0), (-.32, .56, 0), *[(-.32 * np.cos(t), .56 - .32 * np.sin(t), 0) for t in np.linspace(.3, np.pi - .3, 9)], (.32, .56, 0), (.32, 1.02, 0)]
+    shape = path(arc, [.115] * len(arc))
+    m.part("Magnet", intersect(shape, below(.86)), (-.5, .05, -.2), (.5, 1.2, .2), .018, 1300, red)
+    m.part("Magnet", both(cylinder((.32, .85, 0), (.32, 1.10, 0), .118)), (-.5, .8, -.2), (.5, 1.2, .2), .016, 500, material("#eef2f5", .2, 1))
+    m.save()
+
+
+def metalcrate():
+    """1.4 m of riveted steel for the magnet."""
+    m = Model("MetalCrate")
+    m.node("MetalCrate")
+    h = .7
+    inner = box((0, 0, 0), (h - .05,) * 3, .03)
+    m.part("MetalCrate", inner, (-.75,) * 3, (.75,) * 3, .05, 400, material("#5f7f93", .45, .9))
+    bars = [box(tuple(c), tuple(s), .025) for k in range(3) for a in (1, -1) for b in (1, -1)
+            for c, s in [([0 if i == k else (h - .07) * (a if i == (k + 1) % 3 else b) for i in range(3)], [h if i == k else .07 for i in range(3)])]]
+    m.part("MetalCrate", union(*bars), (-.75,) * 3, (.75,) * 3, .025, 3000, material("#e0a33a", .35, .9))
+    rivets = [sphere([(h if i == k else (h - .07) * (a if i == (k + 1) % 3 else b)) * (s if i == k else 1) for i in range(3)], .035)
+              for k in range(3) for s in (1, -1) for a in (1, -1) for b in (1, -1)]
+    m.part("MetalCrate", union(*rivets), (-.8,) * 3, (.8,) * 3, .02, 1400, material("#dfe6ea", .3, 1))
+    m.save()
+
+
+def noseballoon():
+    """Jaime's nose, full of air. Its origin is where it grows from the face."""
+    m = Model("NoseBalloon")
+    m.node("NoseBalloon")
+    f = smooth(.12, ellipsoid((0, .02, .46), (.46, .44, .42)), cone((0, 0, -.02), (0, 0, .16), .07, .13))
+    f2 = cut(f, both(ellipsoid((.10, -.40, .52), (.05, .06, .07))), k=.03)
+    m.part("NoseBalloon", f2, (-.55, -.5, -.12), (.55, .55, .95), .025, 2600, material("#ffffff", .28),
+           lambda p, n: linear("#e0835e") * (1 - .25 * smoothstep(.1, .8, p[:, 2]))[:, None] + linear("#ffc09a") * (.25 * smoothstep(.1, .8, p[:, 2]))[:, None])
+    m.save()
+
+
+def acorncap():
+    """An acorn cap with two maple seed wings that spin."""
+    m = Model("AcornCap")
+    m.node("AcornCap")
+    scales = lambda p: .010 * np.sin(p[:, 1] * 55) * np.cos(np.arctan2(p[:, 0], p[:, 2]) * 14)
+    dome = ellipsoid((0, 0, 0), (.30, .22, .29))
+    m.part("AcornCap", lambda p: np.maximum(dome(p) + scales(p), -.02 - p[:, 1]), (-.36, -.06, -.36), (.36, .27, .36), .014, 1800, material("#7a4f28", .8))
+    m.part("AcornCap", torus((0, -.01, 0), .285, .03), (-.36, -.06, -.36), (.36, .05, .36), .014, 600, material("#94642f", .7))
+    m.part("AcornCap", cone((0, .2, 0), (0, .34, 0), .03, .022), (-.06, .15, -.06), (.06, .38, .06), .01, 120, material("#5a3a1c", .8))
+    m.node("Rotor", (0, .33, 0), "AcornCap")
+    for s in (1, -1):
+        far = (s * .62, .05, s * .04)
+        m.part("Rotor", leaf((0, 0, 0), far, .11, .008, .02), (min(0, far[0]) - .1, -.12, -.2), (max(0, far[0]) + .1, .2, .2), .012, 500, material("#c9d86a", .5))
+    m.save()
+
+
 def totem():
     """A sleeping stone face with a crown; the eyes are a node of their own that the game opens."""
     m = Model("Totem")
@@ -325,6 +437,6 @@ def vine():
     m.save()
 
 
-ALL = dict(mango=mango, lantern=lantern, crab=crab, torch=torch, vine=vine, glowflower=glowflower, wings=wings, skyring=skyring, totem=totem, windchime=windchime)
+ALL = dict(mango=mango, lantern=lantern, crab=crab, torch=torch, vine=vine, glowflower=glowflower, wings=wings, skyring=skyring, totem=totem, hookring=hookring, gadgets=gadgets, metalcrate=metalcrate, noseballoon=noseballoon, acorncap=acorncap, windchime=windchime)
 for name in sys.argv[1:] or ALL:
     ALL[name]()

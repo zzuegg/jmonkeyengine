@@ -80,6 +80,15 @@ public final class Playground {
             totem.setUserData("order", i + 1);
             totem.setLocalRotation(new Quaternion().fromAngleAxis(FastMath.PI, Vector3f.UNIT_Y));
         }
+        for (int i = 0; i < 4; i++) {
+            marker(new Node("Hook"), "hook", -26, 6.5f, 2 + i * 8);
+        }
+        marker(new Node("Scrap"), "scrap", 24, 0, -30);
+        marker(new Node("Scrap"), "scrap", 30, 0, -30);
+        marker(new Node("Metal"), "metal", 30, .7f, -22);
+        box(30, 3, -36, 2, 3, 2, stone);                                                       // the crate helps up here
+        box(-40, 3, 10, .3f, 3, 14, stone);                                                   // a wall to run along
+        box(-34, 2.5f, -8, 2, 2, 2, stone);                                                   // a gap for a small monkey
         marker(new Node("Bandit"), "bandit", 16, 0, -18);
         marker(new Node("Chime"), "chime", 6, 1.2f, -2);
         lantern("echo", "Three stone sleepers", "echo", 35, 1.2f, 16);

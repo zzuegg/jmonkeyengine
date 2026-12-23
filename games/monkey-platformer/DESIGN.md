@@ -93,10 +93,22 @@ needs an ability from a later world.
 | Snapvine | Rooted plant that snaps at nearby feet | Bait it, then whip its stem |
 | Howler | Its howl pushes Jaime away in a cone | Go around, or pound to interrupt |
 | Puffer | Swims, inflates into a floating platform | Avoid when round; use as a step |
-| Ember imp, Frost imp | Hop in groups and leave burning or icy ground | Tail whip clears the group |
 | Wind-up acrobat | Clockwork monkey copying Jaime's jumps | Trick it into jumping off |
-
 | Hushling | Wisp of fog that hides things and puts friends to sleep | Any light, so also the Lantern Wings |
+
+Every world also has at least two enemies of its own that play with its central idea. The idea is always one way to beat them, and
+they take part in at least one puzzle:
+
+| World | Its own enemies |
+| --- | --- |
+| Mango Cove | Bowler crab: catches a shell and bowls it back faster. Magpie crab: steals the top of a shell tower |
+| Canopy City | Soldier ant: tiny and harmless to big Jaime, an armoured giant to small Jaime. Owl: hunts only what is small |
+| Sunken Temple | Drip jelly: hangs in the pools on the ceiling and rains down when the water turns. Archerfish: spits columns of water that can be swum up |
+| Ember Caldera | Ember imp: hops only on the beat; a new tempo trips it up. Metronome golem: swings between two places, safe to ride between beats |
+| Frostcap Springs | Frost imp: rolls a snowball of its own, which a bigger one swallows. Hot porcupine: melts snowballs, freezes when hit by a small one |
+| Clockwork Carnival | Wind-up acrobat: copies the jumps of Jaime or of his double. Ticket inspector: catches whoever moves twice the same way |
+| Shifting Dunes | Shade cat: walks only in shadow, so the sun strands it. Mirror scarab: throws the light where shadows are needed |
+| Cloud Monastery | Kite rider: flies along the painted wind, also into others. Storm goat: butts Jaime off, unless a gust turns it around |
 
 Friendly: the seven mask owners above, the villagers of the harbor and the snow monkeys. All of them also drive in the kart game.
 
