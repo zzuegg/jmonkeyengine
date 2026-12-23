@@ -12,7 +12,7 @@ To try it, run the examples with `./gradlew :jme3-examples:run -Pphysics=jolt`.
 
 ## What is better
 
-* It is several times faster, and uses all processors. Rebuilding meshes and many moving bodies are cheap.
+* It is several times faster, and uses all processors.
 * Stacks of bodies come to rest, instead of trembling.
 * A kinematic body, such as an animated arm, pushes what it hits. Characters push light bodies too.
 * `CharacterControl` moves smoothly at every frame rate.
