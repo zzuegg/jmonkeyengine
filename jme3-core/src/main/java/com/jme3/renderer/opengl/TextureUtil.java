@@ -60,6 +60,7 @@ public final class TextureUtil {
     private final GLExt glext;
     private GLImageFormat[][] formats;
     private boolean supportUnpackRowLength;
+    private boolean opengles;
     private ByteBuffer packedPixelBuffer;
     
     public TextureUtil(GL gl, GL2 gl2, GLExt glext) {
@@ -70,6 +71,7 @@ public final class TextureUtil {
     
     public void initialize(EnumSet<Caps> caps) {
         supportUnpackRowLength = caps.contains(Caps.UnpackRowLength);
+        opengles = caps.contains(Caps.OpenGLES20);
         this.formats = GLImageFormats.getFormatsForCaps(caps);
         if (logger.isLoggable(Level.FINE)) {
             StringBuilder sb = new StringBuilder();
@@ -169,6 +171,26 @@ public final class TextureUtil {
         }
     }
     
+    /**
+     * Lets the GPU create the mipmaps of the bound texture.
+     */
+    void generateMipmaps(GLFbo glfbo, int target, Format format, boolean srgb) {
+        GLImageFormat glFormat = getImageFormat(format, srgb);
+        // ANGLE takes single pixels instead of averages if the texture has a swizzle,
+        // which makes the texture flicker in the distance.
+        boolean hideSwizzle = opengles && glFormat != null && glFormat.swizzleRequired;
+        if (hideSwizzle) {
+            gl.glTexParameteri(target, GL3.GL_TEXTURE_SWIZZLE_R, GL.GL_RED);
+            gl.glTexParameteri(target, GL3.GL_TEXTURE_SWIZZLE_G, GL.GL_GREEN);
+            gl.glTexParameteri(target, GL3.GL_TEXTURE_SWIZZLE_B, GL.GL_BLUE);
+            gl.glTexParameteri(target, GL3.GL_TEXTURE_SWIZZLE_A, GL.GL_ALPHA);
+        }
+        glfbo.glGenerateMipmapEXT(target);
+        if (hideSwizzle) {
+            setupTextureSwizzle(target, format);
+        }
+    }
+
     private static boolean requiresPackedExpansion(Format format, GLImageFormat glFormat) {
         return glFormat.dataType == GL.GL_UNSIGNED_BYTE
                 && (format == Format.RGB565 || format == Format.RGB5A1);
