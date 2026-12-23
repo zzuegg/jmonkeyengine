@@ -69,18 +69,30 @@ final class VulkanBuffer {
         Readback
     }
 
+    /** A number that is never reused, unlike the handle. */
+    final long id;
     private final VulkanDevice device;
     private final long allocator;
     private final long allocation;
     final long handle;
     final long size;
+    final int usage;
+    final Memory memory;
     /** The CPU address of the memory, or 0 if it can't be mapped. */
     final long address;
+    /** The {@link VulkanCommands#recordingId()} when the main commands used the buffer last. */
+    long usedIn = -1;
+    /** Another number each time the {@link VulkanBufferPool} hands out the buffer for new data. */
+    long contentId;
     private long deviceAddress;
 
     VulkanBuffer(VulkanDevice device, long size, int usage, Memory memory) {
+        this.id = device.nextId();
+        this.contentId = id;
         this.allocator = device.allocator;
         this.size = Math.max(size, 4);
+        this.usage = usage;
+        this.memory = memory;
         this.device = device;
         if (device.rayQuery && (usage & (VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT)) != 0) {
             // Rays may be traced against whatever can be drawn.
