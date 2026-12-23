@@ -50,6 +50,12 @@ public final class TextLayout {
             + "\uff09\u3011\u3009\u300b\u3015\u30fc\u3005\u3041\u3043\u3045\u3047\u3049\u3063\u3083"
             + "\u3085\u3087\u30a1\u30a3\u30a5\u30a7\u30a9\u30c3\u30e3\u30e5\u30e7";
 
+    /** Stands for a picture or another box in the text. */
+    static final char OBJECT = '\ufffc';
+    /** What stays together with a box behind it, and with one before it. */
+    private static final String BEFORE_OBJECT = "([{\u00a0\u201c\"";
+    private static final String AFTER_OBJECT = ")]}\u00a0\u201d\",.;:!?\u2026\u3001\u3002\uff0c\uff01\uff1f";
+
     private static final int ZERO_WIDTH_JOINER = 0x200D;
 
     private final UiFont font;
@@ -64,6 +70,7 @@ public final class TextLayout {
     private float[] glyphX = new float[16];
     private float[] glyphY = new float[16];
     private int[] glyphLine = new int[16];
+    private int[] glyphChar = new int[16];
     private int glyphCount;
 
     /**
@@ -156,7 +163,7 @@ public final class TextLayout {
         } else {
             int from = start;
             while (from < end) {
-                int to = findBreak(advances, start, from, end, maxWidth);
+                int to = findBreak(text, advances, start, from, end, maxWidth, spacing);
                 int visibleEnd = to;
                 while (visibleEnd > from && isSpace(text.charAt(visibleEnd - 1))) {
                     visibleEnd--;
@@ -167,13 +174,18 @@ public final class TextLayout {
         }
     }
 
-    /** Returns the index after the last char that fits into a line. */
-    private int findBreak(float[] advances, int start, int from, int end, float maxWidth) {
+    /**
+     * Returns the index after the last char that fits into a line.
+     *
+     * @param advances the space for each char from start on, and -1 for those that belong to the one before
+     */
+    static int findBreak(CharSequence text, float[] advances, int start, int from, int end, float maxWidth,
+            float spacing) {
         float x = 0;
         int best = -1;
         int i = from;
         while (i < end) {
-            int c = text.codePointAt(i);
+            int c = Character.codePointAt(text, i);
             int next = i + 1;
             while (next < end && advances[next - start] < 0) {
                 next++;
@@ -184,12 +196,17 @@ public final class TextLayout {
             if (ideograph && i > from && NOT_FIRST.indexOf(c) < 0) {
                 best = i;
             }
+            boolean object = c == OBJECT;
+            if (object && i > from && BEFORE_OBJECT.indexOf(text.charAt(i - 1)) < 0) {
+                best = i;
+            }
             // Spaces may hang over the edge, because nobody sees them.
             if (!space && i > from && x + advance - spacing > maxWidth + 0.01f) {
                 return best > from ? best : i;
             }
             x += advance;
-            if (space || c == '-' || ideograph && next < end && NOT_FIRST.indexOf(text.charAt(next)) < 0) {
+            if (space || c == '-' || ideograph && next < end && NOT_FIRST.indexOf(text.charAt(next)) < 0
+                    || object && next < end && AFTER_OBJECT.indexOf(text.charAt(next)) < 0) {
                 best = next;
             }
             i = next;
@@ -197,7 +214,7 @@ public final class TextLayout {
         return end;
     }
 
-    private static boolean isSpace(int c) {
+    static boolean isSpace(int c) {
         return c == ' ' || c == '\t' || c == 0x200B;
     }
 
@@ -250,7 +267,7 @@ public final class TextLayout {
             for (next = g; next < line.getGlyphCount() && from + line.getCharIndex(next) == start; next++) {
                 Glyph glyph = line.getGlyph(next);
                 if (glyph.isVisible()) {
-                    addGlyph(glyph, line.getX(next) * size + added, line.getY(next) * size);
+                    addGlyph(glyph, line.getX(next) * size + added, line.getY(next) * size, start);
                 }
                 advance += line.getAdvance(next) * size;
             }
@@ -331,16 +348,18 @@ public final class TextLayout {
                 && (codePoint < 0x1f3fb || codePoint > 0x1f3ff); // skin tones
     }
 
-    private void addGlyph(Glyph glyph, float x, float y) {
+    private void addGlyph(Glyph glyph, float x, float y, int charIndex) {
         if (glyphCount == glyphs.length) {
             glyphs = Arrays.copyOf(glyphs, glyphCount * 2);
             glyphX = Arrays.copyOf(glyphX, glyphCount * 2);
             glyphY = Arrays.copyOf(glyphY, glyphCount * 2);
             glyphLine = Arrays.copyOf(glyphLine, glyphCount * 2);
+            glyphChar = Arrays.copyOf(glyphChar, glyphCount * 2);
         }
         glyphs[glyphCount] = glyph;
         glyphX[glyphCount] = x;
         glyphY[glyphCount] = y;
+        glyphChar[glyphCount] = charIndex;
         glyphLine[glyphCount++] = lineCount - 1;
     }
 
@@ -475,6 +494,16 @@ public final class TextLayout {
      */
     public Glyph getGlyph(int index) {
         return glyphs[index];
+    }
+
+    /**
+     * Returns the text that a glyph stands for.
+     *
+     * @param index the index of the glyph
+     * @return the index of its first char
+     */
+    public int getGlyphChar(int index) {
+        return glyphChar[index];
     }
 
     /**
