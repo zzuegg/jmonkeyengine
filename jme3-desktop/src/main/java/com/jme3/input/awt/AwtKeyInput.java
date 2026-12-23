@@ -121,14 +121,13 @@ public class AwtKeyInput implements KeyInput, KeyListener {
     public void keyPressed(KeyEvent evt) {
         int code = convertAwtKey(evt.getKeyCode());
         
-        // Check if key was already pressed
-        if (!keyStateSet.get(code)){
-            keyStateSet.set(code);
-            KeyInputEvent keyEvent = new KeyInputEvent(code, evt.getKeyChar(), true, false);
-            keyEvent.setTime(getInputTimeNanos());
-            synchronized (eventQueue){
-                eventQueue.add(keyEvent);
-            }            
+        // If the key was already pressed, the event is repeated.
+        boolean repeating = keyStateSet.get(code);
+        keyStateSet.set(code);
+        KeyInputEvent keyEvent = new KeyInputEvent(code, evt.getKeyChar(), true, repeating);
+        keyEvent.setTime(getInputTimeNanos());
+        synchronized (eventQueue){
+            eventQueue.add(keyEvent);
         }
     }
 
