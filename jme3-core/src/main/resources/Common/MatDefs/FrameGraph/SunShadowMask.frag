@@ -1,10 +1,10 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
 #import "Common/ShaderLib/GBuffer.glsllib"
 #import "Common/ShaderLib/SunShadows.glsllib"
+#import "Common/ShaderLib/DepthSurface.glsllib"
 
 // Computes how much of the sun reaches the surfaces in the G-buffer.
 
-uniform sampler2D m_Depth;
 uniform sampler2D m_Normals;
 #ifdef PREVIOUS_MASK
     uniform sampler2D m_PreviousMask;
@@ -14,54 +14,11 @@ uniform sampler2D m_Normals;
     uniform sampler2D m_GBufferMaterial;
 #endif
 uniform int m_Channel;
-uniform mat4 m_ClipToView;
 uniform mat4 m_ViewToWorld;
 uniform mat4 m_ViewToClip;
 uniform float m_ContactShadowLength;
 
 const int CONTACT_STEPS = 16;
-// Of a depth buffer with 24 bits.
-const float DEPTH_STEP = 1.0 / 16777216.0;
-
-ivec2 size;
-
-float getDepth(ivec2 pixel) {
-    return texelFetch(m_Depth, clamp(pixel, ivec2(0), size - 1), 0).r;
-}
-
-bool isBackground(float depth) {
-    return depth == 1.0;
-}
-
-vec3 getViewPosition(vec2 pixel, float depth) {
-    vec4 view = m_ClipToView * vec4(vec3(pixel / vec2(size), depth) * 2.0 - 1.0, 1.0);
-    return view.xyz / view.w;
-}
-
-vec3 getViewPosition(ivec2 pixel) {
-    return getViewPosition(vec2(pixel) + 0.5, getDepth(pixel));
-}
-
-/**
- * Returns how far the depth of two pixels is from continuing the depth of this one, which
- * is 0 if all are on the same flat surface.
- */
-float getBend(float depth, ivec2 pixel, ivec2 offset) {
-    ivec2 last = pixel + 2 * offset;
-    if (any(lessThan(last, ivec2(0))) || any(greaterThanEqual(last, size))) {
-        return 1e10;
-    }
-    return abs(depth - 2.0 * getDepth(pixel + offset) + getDepth(last));
-}
-
-/**
- * Returns how the position changes to the next pixel, from the side that is on the same
- * surface.
- */
-vec3 getChange(vec3 position, float depth, ivec2 pixel, ivec2 offset) {
-    return getBend(depth, pixel, offset) < getBend(depth, pixel, -offset)
-            ? getViewPosition(pixel + offset) - position : position - getViewPosition(pixel - offset);
-}
 
 /**
  * Follows a short ray to the sun through the depth of the scene.
@@ -80,6 +37,7 @@ float getContactLight(vec3 view, vec3 normal, float pixelSize, float error) {
     // About one pixel per step, so that the ray does not jump over anything.
     float len = min(m_ContactShadowLength, pixelSize * float(CONTACT_STEPS));
     vec3 start = view + normal * (pixelSize * 0.75 + error);
+    ivec2 size = textureSize(m_Depth, 0);
     float light = 1.0;
     for (int i = 1; i <= CONTACT_STEPS; i++) {
         float part = float(i) / float(CONTACT_STEPS);
@@ -90,11 +48,11 @@ float getContactLight(vec3 view, vec3 normal, float pixelSize, float error) {
             break;
         }
         ivec2 pixel = ivec2(coord * vec2(size));
-        float depth = getDepth(pixel);
-        if (isBackground(depth)) {
+        float depth = DepthSurface_getDepth(pixel);
+        if (DepthSurface_isBackground(depth)) {
             continue;
         }
-        float behind = getViewPosition(coord * vec2(size), depth).z - point.z;
+        float behind = DepthSurface_getViewPosition(coord, depth).z - point.z;
         // What is far in front of the ray does not touch it.
         float blocked = smoothstep(0.0, pixelSize, behind) * (1.0 - smoothstep(len, 2.0 * len, behind));
         light = min(light, 1.0 - blocked * (1.0 - part * part));
@@ -103,26 +61,18 @@ float getContactLight(vec3 view, vec3 normal, float pixelSize, float error) {
 }
 
 float getSunLight() {
-    size = textureSize(m_Depth, 0);
     ivec2 pixel = ivec2(gl_FragCoord.xy);
-    float depth = getDepth(pixel);
-    if (isBackground(depth)) {
+    float depth = DepthSurface_getDepth(pixel);
+    if (DepthSurface_isBackground(depth)) {
         return 1.0;
     }
-    vec3 view = getViewPosition(pixel);
-    vec3 normal = cross(getChange(view, depth, pixel, ivec2(1, 0)),
-            getChange(view, depth, pixel, ivec2(0, 1)));
-    // Not normalize(), because the values can be very small.
-    normal /= max(max(abs(normal.x), abs(normal.y)), max(abs(normal.z), 1e-30));
-    mat3 toWorld = mat3(m_ViewToWorld);
-    normal = toWorld * normalize(normal);
-    // Far away, steps in the depth buffer are too large to find the normal. Normal maps have
-    // little detail there, so the normal of the G-buffer is as good.
+    vec3 view = DepthSurface_getViewPosition(pixel);
     float distance = length(view);
     float pixelSize = distance * m_SunShadowData[8].y + m_SunShadowData[8].z;
-    float error = abs(getViewPosition(vec2(pixel) + 0.5, depth + DEPTH_STEP).z - view.z);
-    normal = normalize(mix(normal, GBuffer_unpackNormal(texelFetch(m_Normals, pixel, 0).rg),
-            smoothstep(0.01, 0.03, error / pixelSize)));
+    float error;
+    mat3 toWorld = mat3(m_ViewToWorld);
+    vec3 normal = DepthSurface_getNormal(pixel, depth, view, pixelSize, toWorld,
+            GBuffer_unpackNormal(texelFetch(m_Normals, pixel, 0).rg), error);
     vec3 fromCamera = toWorld * view;
     #ifdef SUBSURFACE
         vec4 material = texelFetch(m_GBufferMaterial, pixel, 0);

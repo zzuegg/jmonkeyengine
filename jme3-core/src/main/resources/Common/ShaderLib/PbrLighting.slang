@@ -10,7 +10,7 @@
  * Defines: those of Lights and LightProbes, SPECULAR_AA,
  * SPECULAR_AA_SCREEN_SPACE_VARIANCE, SPECULAR_AA_THRESHOLD, EXPOSUREMAP,
  * STATIC_SUN_INTENSITY, USE_VERTEX_COLORS_AS_SUN_INTENSITY,
- * BRIGHTEN_INDOOR_SHADOWS, SUN_SHADOWS and EXPLICIT_GRADIENTS, see TextureCoord.
+ * BRIGHTEN_INDOOR_SHADOWS, SUN_SHADOWS, LAMP_SHADOWS and EXPLICIT_GRADIENTS, see TextureCoord.
  * Terrain says EXPOSURE instead of INTENSITY. For the
  * optional parts of a surface: CLEARCOAT, SHEEN, ANISOTROPY, IRIDESCENCE,
  * DIFFUSE_TRANSMISSION, RETROREFLECTION and TRANSMISSION, for which see also
@@ -21,6 +21,7 @@ module PbrLighting;
 import Common.ShaderLib.PBR;
 import Common.ShaderLib.Lights;
 import Common.ShaderLib.LightProbes;
+import Common.ShaderLib.LampShadows;
 import Common.ShaderLib.SunShadows;
 import Common.ShaderLib.PbrLayers;
 #ifdef TRANSMISSION
@@ -503,6 +504,9 @@ public float3 shade(PbrSurface surface, out LightFromBehind behind) {
         LightSample light = lights.sample(i, surface.position);
         light.attenuation *= getSunLight(float(light.type), -light.direction, surface.position,
                 surface.geometryNormal);
+        if (light.attenuation > 0.0) {
+            light.color *= getLampLight(light.shadowMap, light.fromLight, surface.geometryNormal, 0.0);
+        }
         float3 reflected = shading.shadeLight(light.direction).combine(shading.belowClearcoat);
 #ifdef SUN_EXPOSURE
         if (light.type == LightType::Directional) {

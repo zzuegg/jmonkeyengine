@@ -42,6 +42,7 @@ import com.jme3.anim.Joint;
 import com.jme3.anim.SkinningControl;
 import com.jme3.anim.TransformTrack;
 import com.jme3.anim.crowd.BakedClips;
+import com.jme3.anim.crowd.CrowdLevel;
 import com.jme3.anim.crowd.CrowdNode;
 import com.jme3.app.SimpleApplication;
 import com.jme3.asset.AssetManager;
@@ -159,13 +160,21 @@ class TestMotionVectors {
      */
     private void check(String name, float background, Function<SimpleApplication, IntFunction<Vector3f>> scene)
             throws Exception {
+        check(name, background, 1, scene);
+    }
+
+    /**
+     * @param restFrames after how many frames without movement the motion vectors have to be 0
+     */
+    private void check(String name, float background, int restFrames,
+            Function<SimpleApplication, IntFunction<Vector3f>> scene) throws Exception {
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         List<IntFunction<Vector3f>> mover = new ArrayList<>();
         Vector3f[] places = new Vector3f[FRAMES];
-        // One more frame without movement at the end.
+        int runLength = FRAMES + restFrames;
         for (int run = 0; run < 2; run++) {
             RenderTechnique technique = run == 0 ? null : new ShowMotion();
-            for (int i = 0; i <= FRAMES; i++) {
+            for (int i = 0; i < runLength; i++) {
                 int time = i;
                 steps.add(app -> {
                     if (time == 0) {
@@ -188,7 +197,7 @@ class TestMotionVectors {
         }, steps);
         HdrRenderer.Frame picture = frames.get(FRAMES - 1);
         Vector3f moved = places[FRAMES - 1].subtract(places[FRAMES - 2]);
-        HdrRenderer.Frame motion = frames.get(2 * FRAMES);
+        HdrRenderer.Frame motion = frames.get(runLength + FRAMES - 1);
         double x = 0;
         double y = 0;
         double outside = 0;
@@ -223,7 +232,7 @@ class TestMotionVectors {
         if (!Float.isNaN(background)) {
             assertEquals(background, outside, 0.01, name + " background");
         }
-        HdrRenderer.Frame rest = frames.get(2 * FRAMES + 1);
+        HdrRenderer.Frame rest = frames.get(2 * runLength - 1);
         for (int i = 0; i < rest.rgba.length; i++) {
             if (i % 4 < 2) {
                 assertEquals(0f, rest.rgba[i] * WIDTH, 0.002f, name + " at rest");
@@ -442,6 +451,31 @@ class TestMotionVectors {
                     return new Vector3f(time * 0.1f, time * -0.05f, 0f);
                 };
             });
+        }
+    }
+
+    /** The poses are updated in every second frame only, but the motion has to be the same. */
+    @Test
+    void crowdsWithLevels() throws Exception {
+        for (CrowdNode.PaletteAccess access : new CrowdNode.PaletteAccess[]{
+            CrowdNode.PaletteAccess.Auto, CrowdNode.PaletteAccess.Texture}) {
+            CrowdNode crowd = new CrowdNode("Crowd");
+            Node[] character = new Node[1];
+            // The poses are shown late, so they come to rest late.
+            check("crowd with levels " + access, 0f, 4, app -> {
+                crowd.setPaletteAccess(access);
+                crowd.setLevels(app.getCamera(), new CrowdLevel(0f, 2, false));
+                character[0] = skinned(app);
+                app.getRootNode().attachChild(crowd);
+                assertTrue(crowd.addCharacter(character[0]));
+                return time -> {
+                    moveJoint(character[0], time * 0.2f, time * 0.1f);
+                    character[0].setLocalTranslation(0f, time * -0.1f, 0f);
+                    // Half of the weight belongs to the joint that moves.
+                    return new Vector3f(time * 0.1f, time * -0.05f, 0f);
+                };
+            });
+            assertEquals(2, crowd.getUpdateInterval(character[0]));
         }
     }
 

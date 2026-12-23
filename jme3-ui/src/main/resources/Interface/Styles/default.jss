@@ -416,6 +416,15 @@ table-grip { position: absolute; right: 0; top: 0; bottom: 0; width: 7px; pointe
     border-width: 0 1px 0 0; border-color: var(--line); cursor: ew-resize;
     &:hover { border-color: var(--accent); border-right-width: 2px; }
 }
+list-heading { z-index: 2; flex-direction: row; align-items: stretch; & > * { flex: 1; } }
+table-group { flex-direction: row; align-items: center; gap: 6px; padding: 0 8px; background: #20242c; cursor: pointer;
+    border-width: 0 0 1px 0; border-color: var(--line); white-space: nowrap;
+    font: "Interface/Fonts/Inter/Inter-Medium.ttf";
+    & .arrow { color: var(--text-dim); transition: rotate var(--quick) ease-out; }
+    & .arrow:expanded { rotate: 90deg; }
+    &:hover { background: #292e38; }
+    &:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+}
 table-cell { padding: 0 8px; justify-content: center; text-overflow: ellipsis; overflow: hidden; }
 table-cell > text-field { position: absolute; inset: 0; padding: 0 7px; border-radius: 0;
     justify-content: center; }

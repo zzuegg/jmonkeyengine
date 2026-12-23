@@ -172,6 +172,12 @@ public final class FrameKeys {
      */
     public static final FrameKey<FogGrid> FOG_GRID = FrameKey.of("FogGrid", FogGrid.class);
 
+    /**
+     * The shadow maps of point and spot lights.
+     */
+    public static final FrameKey<LampShadowMaps> LAMP_SHADOWS =
+            FrameKey.of("LampShadows", LampShadowMaps.class);
+
     private FrameKeys() {
     }
 }

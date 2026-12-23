@@ -48,6 +48,8 @@ import java.util.logging.Logger;
  */
 public final class StyleResolver {
 
+    /** Being here, it makes sure that the built-in properties exist before their number is asked for. */
+    private static final StyleProperty<Length> FONT_SIZE = Styles.FONT_SIZE;
     private static final Logger logger = Logger.getLogger(StyleResolver.class.getName());
     private static final int MAX_VARIABLE_DEPTH = 16;
 
@@ -242,7 +244,7 @@ public final class StyleResolver {
         float rootFontSize = (root == null ? Styles.FONT_SIZE.getInitial() : root.get(Styles.FONT_SIZE)).getValue();
         float parentSize = parent == null ? Styles.FONT_SIZE.getInitial().getValue()
                 : parent.get(Styles.FONT_SIZE).getValue();
-        int sizeIndex = Styles.FONT_SIZE.getIndex();
+        int sizeIndex = FONT_SIZE.getIndex();
         float em = parentSize;
         if (values[sizeIndex] != null) {
             viewportUsed |= ((Length) values[sizeIndex]).isOfViewport();
