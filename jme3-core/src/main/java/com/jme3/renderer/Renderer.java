@@ -303,6 +303,15 @@ public interface Renderer {
     public void readFrameBufferWithFormat(FrameBuffer fb, ByteBuffer byteBuf, Image.Format format);
 
     /**
+     * Creates an object that reads pixels without waiting for the graphics card.
+     *
+     * @return a new reader, or null if this renderer does not support it
+     */
+    public default PixelReader createPixelReader() {
+        return null;
+    }
+
+    /**
      * Deletes a framebuffer and all attached renderbuffers.
      *
      * @param fb the FrameBuffer to be deleted

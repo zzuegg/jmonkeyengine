@@ -3164,6 +3164,44 @@ public final class GLRenderer implements Renderer {
         readFrameBufferWithGLFormat(fb, byteBuf, glFormat.format, glFormat.dataType);
     }
 
+    @Override
+    public PixelReader createPixelReader() {
+        return caps.contains(Caps.OpenGL32) || caps.contains(Caps.OpenGLES30)
+                ? new GLPixelReader(this, gl, glext) : null;
+    }
+
+    /** Creates a buffer without contents, which is deleted together with the other objects. */
+    void createPixelBuffer(BufferObject buffer) {
+        intBuf1.clear();
+        gl.glGenBuffers(intBuf1);
+        buffer.setId(intBuf1.get(0));
+        objManager.registerObject(buffer);
+    }
+
+    /**
+     * Starts to copy all pixels of a frame buffer into a buffer.
+     *
+     * @param bufferId the buffer
+     * @param newSize the number of bytes that the buffer has to get first, or 0 if it is large
+     *     enough
+     */
+    void readPixels(FrameBuffer fb, Image.Format format, int bufferId, int newSize) {
+        GLImageFormat glFormat = texUtil.getImageFormatWithError(format, false);
+        FrameBuffer previous = context.boundFB;
+        setFrameBuffer(fb);
+        gl.glBindBuffer(GLExt.GL_PIXEL_PACK_BUFFER_ARB, bufferId);
+        try {
+            if (newSize > 0) {
+                gl.glBufferData(GLExt.GL_PIXEL_PACK_BUFFER_ARB, newSize, GL.GL_STREAM_READ);
+            }
+            gl.glReadPixels(0, 0, fb.getWidth(), fb.getHeight(), glFormat.format, glFormat.dataType, 0L);
+        } finally {
+            // Other reads would write into the buffer.
+            gl.glBindBuffer(GLExt.GL_PIXEL_PACK_BUFFER_ARB, 0);
+        }
+        setFrameBuffer(previous);
+    }
+
     private void deleteRenderBuffer(RenderBuffer rb) {
         int id = rb.getId();
         if (id == -1 || rb.getTexture() != null) {
