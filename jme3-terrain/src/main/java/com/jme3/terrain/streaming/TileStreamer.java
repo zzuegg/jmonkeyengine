@@ -40,6 +40,7 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -80,6 +81,8 @@ final class TileStreamer {
     private final List<Tile> pending = new ArrayList<>();
     private final Tile[] slots;
     private int numLoading;
+    /** Whether the executor had no room for a tile in this frame. */
+    private boolean rejected;
     private long updateCount;
 
     private final float[] fullRadius;
@@ -313,7 +316,7 @@ final class TileStreamer {
      * Returns whether no tile is on its way.
      */
     private boolean isIdle() {
-        if (numLoading > 0) {
+        if (numLoading > 0 || rejected) {
             return false;
         }
         for (Tile tile : tiles.values()) {
@@ -432,6 +435,7 @@ final class TileStreamer {
     }
 
     private void requestTiles() {
+        rejected = false;
         for (int i = 0; i < numRequests && numLoading < maxLoads; i++) {
             int slot = findFreeSlot(requestUrgency[i]);
             if (slot < 0) {
@@ -453,7 +457,16 @@ final class TileStreamer {
             slots[slot] = tile;
             tiles.put(tile.key, tile);
             numLoading++;
-            executor.execute(() -> load(tile));
+            try {
+                executor.execute(() -> load(tile));
+            } catch (RejectedExecutionException exception) {
+                // The executor is full, so ask again in the next frame.
+                rejected = true;
+                numLoading--;
+                slots[slot] = null;
+                tiles.remove(tile.key);
+                return;
+            }
         }
     }
 

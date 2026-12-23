@@ -53,6 +53,7 @@ import com.jme3.scene.shape.Sphere;
 import com.jme3.shader.VarType;
 import com.jme3.util.BufferUtils;
 import com.jme3.util.TangentBinormalGenerator;
+import java.nio.FloatBuffer;
 import java.util.function.Function;
 import org.jmonkeyengine.screenshottests.testframework.Scenario;
 import org.jmonkeyengine.screenshottests.testframework.ScreenshotTest;
@@ -64,7 +65,7 @@ abstract class MaterialFeatures extends BaseAppState {
 
     private static final int COLUMNS = 5;
 
-    private final String definition;
+    private String definition;
     private final boolean useSlang;
     private int count;
     protected AssetManager assetManager;
@@ -97,11 +98,7 @@ abstract class MaterialFeatures extends BaseAppState {
 
     @Override
     protected void initialize(Application app) {
-        if (!useSlang) {
-            app.getRenderer().getCaps().remove(Caps.Slang);
-        } else if (!app.getRenderer().getCaps().contains(Caps.Slang)) {
-            throw new IllegalStateException("This renderer cannot use Slang.");
-        }
+        selectLanguage(app, useSlang);
         assetManager = app.getAssetManager();
         root = ((SimpleApplication) app).getRootNode();
         app.getViewPort().setBackgroundColor(new ColorRGBA(0.1f, 0.1f, 0.15f, 1));
@@ -109,6 +106,24 @@ abstract class MaterialFeatures extends BaseAppState {
 
         int rows = (count + COLUMNS - 1) / COLUMNS;
         app.getCamera().setLocation(new Vector3f(3.75f, 0.5f - rows, 3 * rows));
+    }
+
+    /**
+     * Chooses the shaders that the materials of an application use.
+     */
+    static void selectLanguage(Application app, boolean useSlang) {
+        if (!useSlang) {
+            app.getRenderer().getCaps().remove(Caps.Slang);
+        } else if (!app.getRenderer().getCaps().contains(Caps.Slang)) {
+            throw new IllegalStateException("This renderer cannot use Slang.");
+        }
+    }
+
+    /**
+     * Changes the material definition of the objects that are added next.
+     */
+    protected void setDefinition(String definition) {
+        this.definition = definition;
     }
 
     /**
@@ -126,6 +141,20 @@ abstract class MaterialFeatures extends BaseAppState {
         return material;
     }
 
+    /**
+     * Adds a box with a tiny mesh that is scaled up, as large objects are.
+     */
+    protected Material addScaled() {
+        Material material = add();
+        FloatBuffer positions = getLast().getMesh().getFloatBuffer(VertexBuffer.Type.Position);
+        for (int i = 0; i < positions.limit(); i++) {
+            positions.put(i, positions.get(i) / 20000);
+        }
+        getLast().getMesh().updateBound();
+        getLast().setLocalScale(20000);
+        return material;
+    }
+
     protected Geometry getLast() {
         return (Geometry) root.getChild(root.getQuantity() - 1);
     }
@@ -135,7 +164,10 @@ abstract class MaterialFeatures extends BaseAppState {
         count++;
     }
 
-    private static Mesh createMesh() {
+    /**
+     * Creates a box with colors, tangents and two sets of texture coordinates.
+     */
+    static Mesh createMesh() {
         Mesh mesh = new Box(0.6f, 0.6f, 0.6f);
         int vertexCount = mesh.getVertexCount();
         float[] colors = new float[vertexCount * 4];
@@ -159,7 +191,16 @@ abstract class MaterialFeatures extends BaseAppState {
      */
     protected Material addSkinned() {
         Material material = add();
-        Mesh mesh = getLast().getMesh();
+        skin(getLast());
+        return material;
+    }
+
+    /**
+     * Moves a geometry by 3 bones.
+     */
+    static void skin(Geometry geometry) {
+        Material material = geometry.getMaterial();
+        Mesh mesh = geometry.getMesh();
         int vertexCount = mesh.getVertexCount();
         float[] weights = new float[vertexCount * 4];
         byte[] indices = new byte[vertexCount * 4];
@@ -182,7 +223,6 @@ abstract class MaterialFeatures extends BaseAppState {
                         .toRotationMatrix());
         material.setInt("NumberOfBones", bones.length);
         material.setParam("BoneMatrices", VarType.Matrix4Array, bones);
-        return material;
     }
 
     /**
@@ -193,7 +233,16 @@ abstract class MaterialFeatures extends BaseAppState {
      */
     protected Material addMorphed(int targetCount, int bufferCount) {
         Material material = add();
-        Mesh mesh = getLast().getMesh();
+        morph(getLast(), targetCount, bufferCount);
+        return material;
+    }
+
+    /**
+     * Moves a geometry by morph targets, see {@link #addMorphed(int, int)}.
+     */
+    static void morph(Geometry geometry, int targetCount, int bufferCount) {
+        Material material = geometry.getMaterial();
+        Mesh mesh = geometry.getMesh();
         float[] morphWeights = new float[targetCount];
         for (int buffer = 0; buffer < targetCount * bufferCount; buffer++) {
             float[] offsets = new float[mesh.getVertexCount() * 3];
@@ -209,18 +258,38 @@ abstract class MaterialFeatures extends BaseAppState {
         material.setInt("NumberOfMorphTargets", targetCount);
         material.setInt("NumberOfTargetsBuffers", bufferCount);
         material.setParam("MorphWeights", VarType.FloatArray, morphWeights);
-        return material;
     }
 
     /**
      * Adds spheres that are drawn as instances of one mesh.
      */
     protected Material addInstanced() {
+        return addInstanced(createSphere());
+    }
+
+    /**
+     * Adds instances of a mesh, which should have a size of about 0.6.
+     */
+    protected Material addInstanced(Mesh mesh) {
         Material material = new Material(assetManager, definition);
-        material.setBoolean("UseInstancing", true);
-        InstancedNode node = new InstancedNode("Instanced");
+        InstancedNode node = createInstances(mesh, material);
+        place(node);
+        root.attachChild(node);
+        return material;
+    }
+
+    static Mesh createSphere() {
         Mesh mesh = new Sphere(12, 12, 0.3f);
         TangentBinormalGenerator.generate(mesh);
+        return mesh;
+    }
+
+    /**
+     * Creates a node that draws 4 instances of a mesh.
+     */
+    static InstancedNode createInstances(Mesh mesh, Material material) {
+        material.setBoolean("UseInstancing", true);
+        InstancedNode node = new InstancedNode("Instanced");
         for (int i = 0; i < 4; i++) {
             Geometry geometry = new Geometry("Instance " + i, mesh);
             geometry.setMaterial(material);
@@ -229,10 +298,8 @@ abstract class MaterialFeatures extends BaseAppState {
             geometry.setLocalScale(1, 0.6f + 0.1f * i, 1);
             node.attachChild(geometry);
         }
-        place(node);
         node.instance();
-        root.attachChild(node);
-        return material;
+        return node;
     }
 
     @Override

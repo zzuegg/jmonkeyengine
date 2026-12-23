@@ -82,6 +82,10 @@ public abstract class CollisionShape implements Savable {
      * the objects that need to know when this shape changes
      */
     private Set<PhysicsCollisionObject> users;
+    /**
+     * the compound shapes whose native shapes contain the one of this shape
+     */
+    private Set<CollisionShape> parents;
 
     /**
      * No-argument constructor for serialization purposes only. Do not invoke
@@ -165,16 +169,34 @@ public abstract class CollisionShape implements Savable {
      */
     protected void onChanged() {
         List<PhysicsCollisionObject> notify;
+        List<CollisionShape> outdated;
         synchronized (this) {
             staticShape = null;
             movingShape = null;
             notify = users == null ? Collections.<PhysicsCollisionObject>emptyList() : new ArrayList<>(users);
+            outdated = parents == null ? Collections.<CollisionShape>emptyList() : new ArrayList<>(parents);
+            parents = null;
+        }
+        for (CollisionShape parent : outdated) {
+            parent.onChanged();
         }
         for (PhysicsCollisionObject user : notify) {
             if (user.getCollisionShape() == this) {
                 user.onShapeChanged();
             }
         }
+    }
+
+    /**
+     * Registers a shape whose native shape contains the one of this shape.
+     *
+     * @param parent the shape to update when this shape changes (not null)
+     */
+    synchronized void addParent(CollisionShape parent) {
+        if (parents == null) {
+            parents = Collections.newSetFromMap(new WeakHashMap<CollisionShape, Boolean>());
+        }
+        parents.add(parent);
     }
 
     /**

@@ -126,6 +126,8 @@ MaterialDef PBR Lighting {
         // For skinned instancing, set by com.jme3.anim.crowd.CrowdNode
         ShaderStorageBufferObject JointPalette
         Texture2D JointPaletteMap
+        ShaderStorageBufferObject BakedJoints
+        Texture2D BakedJointsMap
 
         // For Morph animation
         FloatArray MorphWeights
@@ -194,6 +196,8 @@ MaterialDef PBR Lighting {
             INSTANCING : UseInstancing
             JOINT_PALETTE : JointPalette
             JOINT_PALETTE_MAP : JointPaletteMap
+            BAKED_JOINTS : BakedJoints
+            BAKED_JOINTS_MAP : BakedJointsMap
             USE_PACKED_MR: MetallicRoughnessMap
             USE_PACKED_SG: SpecularGlossinessMap
             SPECULARMAP : SpecularMap
@@ -257,6 +261,8 @@ MaterialDef PBR Lighting {
             INSTANCING : UseInstancing
             JOINT_PALETTE : JointPalette
             JOINT_PALETTE_MAP : JointPaletteMap
+            BAKED_JOINTS : BakedJoints
+            BAKED_JOINTS_MAP : BakedJointsMap
             USE_PACKED_MR: MetallicRoughnessMap
             USE_PACKED_SG: SpecularGlossinessMap
             SPECULARMAP : SpecularMap
@@ -320,6 +326,8 @@ MaterialDef PBR Lighting {
             INSTANCING : UseInstancing
             JOINT_PALETTE : JointPalette
             JOINT_PALETTE_MAP : JointPaletteMap
+            BAKED_JOINTS : BakedJoints
+            BAKED_JOINTS_MAP : BakedJointsMap
             USE_PACKED_MR: MetallicRoughnessMap
             USE_PACKED_SG: SpecularGlossinessMap
             SPECULARMAP : SpecularMap
@@ -347,6 +355,33 @@ MaterialDef PBR Lighting {
     }
 
     Technique PreShadow {
+        VertexShader   Slang : Common/MatDefs/Shadow/PreShadow.slang
+        FragmentShader Slang : Common/MatDefs/Shadow/PreShadow.slang
+
+        Defines {
+            BOUND_DRAW_BUFFER: BoundDrawBuffer
+            DISCARD_ALPHA : AlphaDiscardThreshold
+            NUM_BONES : NumberOfBones
+            INSTANCING : UseInstancing
+            JOINT_PALETTE : JointPalette
+            JOINT_PALETTE_MAP : JointPaletteMap
+            BAKED_JOINTS : BakedJoints
+            BAKED_JOINTS_MAP : BakedJointsMap
+            NUM_MORPH_TARGETS: NumberOfMorphTargets
+            NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
+            BASECOLORMAP : BaseColorMap
+        }
+
+        ForcedRenderState {
+            FaceCull Off
+            DepthTest On
+            DepthWrite On
+            PolyOffset 5 3
+            ColorWrite Off
+        }
+    }
+
+    Technique PreShadow {
 
         VertexShader   GLSL300 GLSL150 GLSL100:   Common/MatDefs/Shadow/PreShadow.vert
         FragmentShader GLSL300 GLSL150 GLSL100: Common/MatDefs/Shadow/PreShadowPBR.frag
@@ -365,6 +400,8 @@ MaterialDef PBR Lighting {
             INSTANCING : UseInstancing
             JOINT_PALETTE : JointPalette
             JOINT_PALETTE_MAP : JointPaletteMap
+            BAKED_JOINTS : BakedJoints
+            BAKED_JOINTS_MAP : BakedJointsMap
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
         }
@@ -379,6 +416,39 @@ MaterialDef PBR Lighting {
 
     }
 
+
+    Technique PostShadow {
+        VertexShader   Slang : Common/MatDefs/Shadow/PostShadow.slang
+        FragmentShader Slang : Common/MatDefs/Shadow/PostShadow.slang
+
+        Defines {
+            BOUND_DRAW_BUFFER: BoundDrawBuffer
+            HARDWARE_SHADOWS : HardwareShadows
+            FILTER_MODE : FilterMode
+            PCFEDGE : PCFEdge
+            DISCARD_ALPHA : AlphaDiscardThreshold
+            SHADOWMAP_SIZE : ShadowMapSize
+            FADE : FadeInfo
+            PSSM : Splits
+            POINTLIGHT : LightViewProjectionMatrix5
+            NUM_BONES : NumberOfBones
+            INSTANCING : UseInstancing
+            JOINT_PALETTE : JointPalette
+            JOINT_PALETTE_MAP : JointPaletteMap
+            BAKED_JOINTS : BakedJoints
+            BAKED_JOINTS_MAP : BakedJointsMap
+            BACKFACE_SHADOWS: BackfaceShadows
+            NUM_MORPH_TARGETS: NumberOfMorphTargets
+            NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
+            BASECOLORMAP : BaseColorMap
+        }
+
+        ForcedRenderState {
+            Blend Modulate
+            DepthWrite Off
+            PolyOffset -0.1 0
+        }
+    }
 
     Technique PostShadow {
         VertexShader   GLSL310 GLSL300 GLSL150 GLSL100:   Common/MatDefs/Shadow/PostShadow.vert
@@ -405,6 +475,8 @@ MaterialDef PBR Lighting {
             INSTANCING : UseInstancing
             JOINT_PALETTE : JointPalette
             JOINT_PALETTE_MAP : JointPaletteMap
+            BAKED_JOINTS : BakedJoints
+            BAKED_JOINTS_MAP : BakedJointsMap
             BACKFACE_SHADOWS: BackfaceShadows
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
@@ -414,6 +486,25 @@ MaterialDef PBR Lighting {
             Blend Modulate
             DepthWrite Off                 
             PolyOffset -0.1 0
+        }
+    }
+
+    Technique PreNormalPass {
+        VertexShader   Slang : Common/MatDefs/SSAO/normal.slang
+        FragmentShader Slang : Common/MatDefs/SSAO/normal.slang
+
+        Defines {
+            BOUND_DRAW_BUFFER: BoundDrawBuffer
+            DISCARD_ALPHA : AlphaDiscardThreshold
+            NUM_BONES : NumberOfBones
+            INSTANCING : UseInstancing
+            JOINT_PALETTE : JointPalette
+            JOINT_PALETTE_MAP : JointPaletteMap
+            BAKED_JOINTS : BakedJoints
+            BAKED_JOINTS_MAP : BakedJointsMap
+            NUM_MORPH_TARGETS: NumberOfMorphTargets
+            NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
+            BASECOLORMAP : BaseColorMap
         }
     }
 
@@ -437,10 +528,31 @@ MaterialDef PBR Lighting {
             INSTANCING : UseInstancing
             JOINT_PALETTE : JointPalette
             JOINT_PALETTE_MAP : JointPaletteMap
+            BAKED_JOINTS : BakedJoints
+            BAKED_JOINTS_MAP : BakedJointsMap
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
         }
 
+    }
+
+    Technique Glow {
+        VertexShader   Slang : Common/MatDefs/Light/Glow.slang
+        FragmentShader Slang : Common/MatDefs/Light/Glow.slang
+
+        Defines {
+            HAS_EMISSIVEMAP : EmissiveMap
+            HAS_EMISSIVECOLOR : Emissive
+            BOUND_DRAW_BUFFER: BoundDrawBuffer
+            NUM_BONES : NumberOfBones
+            INSTANCING : UseInstancing
+            JOINT_PALETTE : JointPalette
+            JOINT_PALETTE_MAP : JointPaletteMap
+            BAKED_JOINTS : BakedJoints
+            BAKED_JOINTS_MAP : BakedJointsMap
+            NUM_MORPH_TARGETS: NumberOfMorphTargets
+            NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
+        }
     }
 
     Technique Glow {
@@ -463,6 +575,8 @@ MaterialDef PBR Lighting {
             INSTANCING : UseInstancing
             JOINT_PALETTE : JointPalette
             JOINT_PALETTE_MAP : JointPaletteMap
+            BAKED_JOINTS : BakedJoints
+            BAKED_JOINTS_MAP : BakedJointsMap
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
         }

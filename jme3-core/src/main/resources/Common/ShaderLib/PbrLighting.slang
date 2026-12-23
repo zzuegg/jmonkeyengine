@@ -9,8 +9,8 @@
  *
  * Defines: those of Lights and LightProbes, SPECULAR_AA,
  * SPECULAR_AA_SCREEN_SPACE_VARIANCE, SPECULAR_AA_THRESHOLD, EXPOSUREMAP,
- * STATIC_SUN_INTENSITY, USE_VERTEX_COLORS_AS_SUN_INTENSITY and
- * BRIGHTEN_INDOOR_SHADOWS.
+ * STATIC_SUN_INTENSITY, USE_VERTEX_COLORS_AS_SUN_INTENSITY,
+ * BRIGHTEN_INDOOR_SHADOWS and EXPLICIT_GRADIENTS, see TextureCoord.
  */
 module PbrLighting;
 
@@ -22,9 +22,6 @@ import Common.ShaderLib.LightProbes;
 #define SUN_EXPOSURE
 #endif
 
-// Lights that do not fit into one pass are added in more passes. Emission and
-// indirect light belong to the first one.
-uniform bool g_IsFirstLightPass;
 #ifdef SPECULAR_AA_SCREEN_SPACE_VARIANCE
 uniform float m_SpecularAASigma;
 #endif
@@ -43,6 +40,12 @@ public struct PbrSurface {
     public float3 geometryNormal;
     /** The normal with the details of a normal map. */
     public float3 normal;
+#ifdef EXPLICIT_GRADIENTS
+    /** The change of the normal to the next pixel on the right. */
+    public float3 normalDx;
+    /** The change of the normal to the next pixel above. */
+    public float3 normalDy;
+#endif
 
     public float3 albedo;
     public float metallic;
@@ -61,6 +64,10 @@ public struct PbrSurface {
         this.position = position;
         this.geometryNormal = normalize(normal);
         this.normal = geometryNormal;
+#ifdef EXPLICIT_GRADIENTS
+        normalDx = 0.0;
+        normalDy = 0.0;
+#endif
         this.viewDirection = normalize(cameraPosition - position);
         albedo = 1.0;
         metallic = 0.0;
@@ -108,7 +115,14 @@ public float3 shade(PbrSurface surface) {
 #else
     float threshold = 0.18;
 #endif
-    alpha = antiAliasSpecular(surface.normal, alpha, strength, threshold);
+#ifdef EXPLICIT_GRADIENTS
+    float3 dx = surface.normalDx;
+    float3 dy = surface.normalDy;
+#else
+    float3 dx = ddx(surface.normal);
+    float3 dy = ddy(surface.normal);
+#endif
+    alpha = antiAliasSpecular(dx, dy, alpha, strength, threshold);
 #endif
 
     float3 result = 0.0;

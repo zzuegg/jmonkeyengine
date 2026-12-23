@@ -97,6 +97,10 @@ public class SerializerMessageProtocol implements MessageProtocol {
             return (Message)Serializer.readClassAndObject(bytes);
         } catch( IOException e ) {
             throw new RuntimeException("Error deserializing object, class ID:" + bytes.getShort(0), e);   
+        } catch( StackOverflowError e ) {
+            // Only crafted data nests objects this deep.  An Error would stop the
+            // thread that serves all of the other connections, too.
+            throw new RuntimeException("Error deserializing object, nested too deep, class ID:" + bytes.getShort(0));
         }         
     }
       

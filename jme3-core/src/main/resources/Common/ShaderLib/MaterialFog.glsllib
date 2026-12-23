@@ -41,19 +41,30 @@
             uniform float m_ExpSqFog;        
         #endif        
 
-        vec4 MaterialFog_calculateFogColor(in vec4 fragColor){
+        vec4 MaterialFog_applyFog(in vec4 fragColor, in vec4 fogColor){
             #ifdef FOG_LINEAR
-                fragColor = getFogLinear(fragColor, m_FogColor, m_LinearFog.x, m_LinearFog.y, fogDistance);
+                fragColor = getFogLinear(fragColor, fogColor, m_LinearFog.x, m_LinearFog.y, fogDistance);
             #endif
             #ifdef FOG_EXP
-                fragColor = getFogExp(fragColor, m_FogColor, m_ExpFog, fogDistance);
+                fragColor = getFogExp(fragColor, fogColor, m_ExpFog, fogDistance);
             #endif
             #ifdef FOG_EXPSQ
-                fragColor = getFogExpSquare(fragColor, m_FogColor, m_ExpSqFog, fogDistance);
+                fragColor = getFogExpSquare(fragColor, fogColor, m_ExpSqFog, fogDistance);
             #endif
 
             return fragColor;
-        }          
+        }
+
+        vec4 MaterialFog_calculateFogColor(in vec4 fragColor){
+            return MaterialFog_applyFog(fragColor, m_FogColor);
+        }
+
+        // Passes that add more lights must fade to black, because the first pass
+        // has drawn the fog already.
+        vec4 MaterialFog_calculateFogColor(in vec4 fragColor, in bool isFirstLightPass){
+            return MaterialFog_applyFog(fragColor,
+                    isFirstLightPass ? m_FogColor : vec4(0.0, 0.0, 0.0, m_FogColor.a));
+        }
 
     #endif   
 #endif

@@ -36,6 +36,10 @@ void main(){
     wNormal  = normalize(TransformWorldNormal(normal));
     
     lPosition = StreamingTerrain_LocalPosition(modelSpacePos.xyz);     
+    #if defined(HIDE_TILING) && !defined(STREAMING_TERRAIN)
+        // The patches of a TerrainQuad each begin at 0, but the pattern must continue across them.
+        lPosition.xz += g_WorldMatrix[3].xz / length(g_WorldMatrix[0].xyz);
+    #endif
     
     #ifdef USE_FOG
         fogDistance = distance(g_CameraPosition, (g_WorldMatrix * modelSpacePos).xyz);

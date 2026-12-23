@@ -35,6 +35,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.atmosphere.AerialPerspectiveFilter;
 import com.jme3.atmosphere.AerialPerspectiveTechnique;
+import com.jme3.atmosphere.AirShadowFilter;
+import com.jme3.atmosphere.AirShadowTechnique;
 import com.jme3.atmosphere.Atmosphere;
 import com.jme3.atmosphere.AtmosphereState;
 import com.jme3.atmosphere.CloudParameters;
@@ -49,6 +51,7 @@ import com.jme3.post.FilterPostProcessor;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
+import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.shape.Sphere;
 import com.jme3.system.AppSettings;
@@ -79,10 +82,12 @@ public class TestAtmosphereFrameGraph {
 
         private final CompletableFuture<byte[][]> result = new CompletableFuture<>();
         private final CountDownLatch finished = new CountDownLatch(1);
-        private final byte[][] images = new byte[3][];
+        private final byte[][] images = new byte[4][];
         private final CloudParameters parameters = new CloudParameters();
         private AtmosphereState sky;
         private FilterPostProcessor filters;
+        private AirShadowTechnique airShadow;
+        private FrameGraph graph;
         private FrameBuffer output;
         private int frame;
 
@@ -97,11 +102,13 @@ public class TestAtmosphereFrameGraph {
             cam.lookAtDirection(new Vector3f(0.5f, -0.2f, -1f), Vector3f.UNIT_Y);
 
             sky = new AtmosphereState(assetManager, null);
-            sky.setSunAngles(1f, 40f * FastMath.DEG_TO_RAD);
+            // Behind the hills, which then cast shadows into the air
+            sky.setSunAngles(20f * FastMath.DEG_TO_RAD, 5f * FastMath.DEG_TO_RAD);
+            sky.getAtmosphere().getParameters().setHaze(20f);
             // Without tone mapping, so that nothing is clipped
-            sky.getAtmosphere().setSunIlluminance(new ColorRGBA(3f, 3f, 3f, 1f));
+            sky.getAtmosphere().setSunIlluminance(new ColorRGBA(8f, 8f, 8f, 1f));
             stateManager.attach(sky);
-            parameters.setCoverage(0.7f);
+            parameters.setCoverage(0.5f);
             parameters.setWind(new Vector2f());
 
             Material material = new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md");
@@ -109,7 +116,8 @@ public class TestAtmosphereFrameGraph {
             for (int i = 0; i < 3; i++) {
                 Geometry hill = new Geometry("Hill " + i, new Sphere(24, 32, 2500f));
                 hill.setMaterial(material);
-                hill.setLocalTranslation(3000f * i, 1500f, -7000f - 6000f * i);
+                hill.setShadowMode(RenderQueue.ShadowMode.Cast);
+                hill.setLocalTranslation(3000f * i, 3500f, -7000f - 6000f * i);
                 rootNode.attachChild(hill);
             }
         }
@@ -122,14 +130,19 @@ public class TestAtmosphereFrameGraph {
                 filters.setFrameBufferFormat(Image.Format.RGBA16F);
                 filters.addFilter(new AerialPerspectiveFilter(atmosphere));
                 filters.addFilter(new CloudsFilter(atmosphere, parameters));
+                filters.addFilter(new AirShadowFilter(atmosphere));
                 viewPort.addProcessor(filters);
             } else if (frame == FRAMES) {
                 viewPort.removeProcessor(filters);
-                FrameGraph graph = new FrameGraph(assetManager);
+                graph = new FrameGraph(assetManager);
+                airShadow = new AirShadowTechnique(atmosphere);
                 graph.setTechnique(RenderSlots.ATMOSPHERE, new AerialPerspectiveTechnique(atmosphere));
                 graph.setTechnique(RenderSlots.CLOUDS, new CloudsTechnique(atmosphere, parameters));
+                graph.setTechnique(RenderSlots.WATER, airShadow);
                 viewPort.setPipeline(graph);
             } else if (frame == 2 * FRAMES) {
+                graph.removeTechnique(airShadow);
+            } else if (frame == 3 * FRAMES) {
                 viewPort.setPipeline(new FrameGraph(assetManager));
             }
         }
@@ -173,9 +186,15 @@ public class TestAtmosphereFrameGraph {
         byte[][] images = app.result.get(1, TimeUnit.SECONDS);
 
         float same = difference(images[0], images[1]);
-        float without = difference(images[0], images[2]);
-        assertTrue(without > 5f, "The effects are hardly visible: " + without);
+        float without = difference(images[0], images[3]);
+        float shadows = mean(images[2]) - mean(images[1]);
+        assertTrue(without > 3f, "The effects are hardly visible: " + without);
+        assertTrue(shadows > 1f, "Air behind the hills is too bright by " + shadows + " of 255 only");
         assertTrue(same < 0.2f, "The frame graph differs by " + same + " of 255");
+    }
+
+    private static float mean(byte[] image) {
+        return difference(image, new byte[image.length]);
     }
 
     private static float difference(byte[] a, byte[] b) {
