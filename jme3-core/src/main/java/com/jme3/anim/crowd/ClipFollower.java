@@ -38,6 +38,7 @@ import com.jme3.anim.AnimTrack;
 import com.jme3.anim.Joint;
 import com.jme3.anim.TransformTrack;
 import com.jme3.anim.tween.action.Action;
+import com.jme3.anim.tween.action.BlendableAction;
 import com.jme3.anim.tween.action.ClipAction;
 import com.jme3.anim.util.HasLocalTransform;
 import com.jme3.math.Transform;
@@ -215,6 +216,10 @@ final class ClipFollower {
             apply(shown.previousSource, shown.previousTime, 1f);
         }
         apply(shown.source, shown.getShownTime(), 1f - shown.previousWeight);
+        Action currentAction = composer.getLayer(AnimComposer.DEFAULT_LAYER).getCurrentAction();
+        if (currentAction instanceof BlendableAction) {
+            ((BlendableAction) currentAction).clearSkipped();
+        }
     }
 
     private static void apply(AnimClip source, double time, float weight) {

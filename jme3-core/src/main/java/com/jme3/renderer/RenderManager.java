@@ -643,6 +643,16 @@ public class RenderManager {
     }
 
     /**
+     * Returns the value of the world parameter Time in this frame. It is the same for
+     * everything that is drawn in one frame.
+     *
+     * @return the time in seconds
+     */
+    public float getShaderTime() {
+        return uniformBindingManager.getTime();
+    }
+
+    /**
      * Sets an AppProfiler hook that will be called back for
      * specific steps within a single update frame.  Value defaults
      * to null.
