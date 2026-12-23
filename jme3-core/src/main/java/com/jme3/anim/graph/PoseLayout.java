@@ -44,7 +44,6 @@ import com.jme3.math.Transform;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Spatial;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -68,7 +67,7 @@ public final class PoseLayout {
     private final Transform transform = new Transform();
     final float[] restTransforms;
     final float[] restMorphWeights;
-    private final AnimatedProperty[] properties;
+    private final List<PropertySlot> slots = new ArrayList<>();
     private final int[] propertyOffsets;
     private final float[] propertyScratch;
     final float[] restPropertyValues;
@@ -84,7 +83,7 @@ public final class PoseLayout {
      * @param clips the animations that will be played (not null)
      */
     public PoseLayout(Armature armature, Collection<AnimClip> clips) {
-        this(armature, clips, new IdentityHashMap<>(), new IdentityHashMap<>(), new ArrayList<>());
+        this(armature, clips, new IdentityHashMap<>(), new IdentityHashMap<>());
     }
 
     /**
@@ -94,11 +93,9 @@ public final class PoseLayout {
      * missing get added.
      * @param restWeights the weights of morph targets at rest. Geometries that
      * are missing get added.
-     * @param restProperties the properties at rest. Those that are missing get
-     * added.
      */
     PoseLayout(Armature armature, Collection<AnimClip> clips, Map<HasLocalTransform, Transform> restSpatials,
-            Map<Geometry, float[]> restWeights, List<RestProperty> restProperties) {
+            Map<Geometry, float[]> restWeights) {
         List<HasLocalTransform> targetList = new ArrayList<>();
         if (armature != null) {
             for (Joint joint : armature.getJointList()) {
@@ -107,7 +104,6 @@ public final class PoseLayout {
             }
         }
         List<Geometry> geometryList = new ArrayList<>();
-        List<RestProperty> propertyList = new ArrayList<>();
         for (AnimClip clip : clips) {
             for (AnimTrack<?> track : clip.getTracks()) {
                 if (track instanceof TransformTrack) {
@@ -123,15 +119,7 @@ public final class PoseLayout {
                         geometryList.add(geometry);
                     }
                 } else if (track instanceof PropertyTrack) {
-                    PropertyTrack propertyTrack = (PropertyTrack) track;
-                    RestProperty rest = find(restProperties, propertyTrack.getTarget());
-                    if (rest == null) {
-                        rest = new RestProperty(propertyTrack);
-                        restProperties.add(rest);
-                    }
-                    if (!propertyList.contains(rest)) {
-                        propertyList.add(rest);
-                    }
+                    PropertySlot.addSlots((PropertyTrack) track, slots);
                 }
             }
         }
@@ -168,49 +156,16 @@ public final class PoseLayout {
             System.arraycopy(morphScratch[i], 0, restMorphWeights, morphOffsets[i], morphScratch[i].length);
         }
 
-        properties = new AnimatedProperty[propertyList.size()];
-        propertyOffsets = new int[properties.length + 1];
+        propertyOffsets = new int[slots.size() + 1];
         int largest = 0;
-        for (int i = 0; i < properties.length; ++i) {
-            RestProperty rest = propertyList.get(i);
-            properties[i] = rest.property;
-            propertyOffsets[i + 1] = propertyOffsets[i] + rest.value.length;
-            largest = Math.max(largest, rest.value.length);
+        for (int i = 0; i < slots.size(); ++i) {
+            int size = slots.get(i).getComponentCount();
+            propertyOffsets[i + 1] = propertyOffsets[i] + size;
+            largest = Math.max(largest, size);
         }
         propertyScratch = new float[largest];
-        restPropertyValues = new float[propertyOffsets[properties.length]];
-        for (int i = 0; i < properties.length; ++i) {
-            float[] value = propertyList.get(i).value;
-            System.arraycopy(value, 0, restPropertyValues, propertyOffsets[i], value.length);
-        }
-    }
-
-    /**
-     * How a property was before its first animation.
-     */
-    static final class RestProperty {
-        final AnimatedProperty property;
-        final float[] value;
-
-        RestProperty(PropertyTrack track) {
-            property = track.getTarget();
-            value = Arrays.copyOf(track.getValues(), property.getComponentCount());
-            property.getValue(value);
-        }
-
-        RestProperty(AnimatedProperty property, float[] value) {
-            this.property = property;
-            this.value = value;
-        }
-    }
-
-    private static RestProperty find(List<RestProperty> list, AnimatedProperty property) {
-        for (RestProperty rest : list) {
-            if (rest.property.isSameProperty(property)) {
-                return rest;
-            }
-        }
-        return null;
+        restPropertyValues = new float[propertyOffsets[slots.size()]];
+        copyRestProperties();
     }
 
     private static int[] sortParentsFirst(int[] parents) {
@@ -326,7 +281,7 @@ public final class PoseLayout {
      * @return the count (&ge;0)
      */
     public int getPropertyCount() {
-        return properties.length;
+        return slots.size();
     }
 
     /**
@@ -336,22 +291,41 @@ public final class PoseLayout {
      * @return the pre-existing instance (not null)
      */
     public AnimatedProperty getProperty(int index) {
-        return properties[index];
+        return slots.get(index).getProperty();
     }
 
     /**
      * Finds the index of an animated property.
      *
-     * @param property the property, or one that changes the same thing
+     * @param property the property, or one that changes the same thing. If it
+     * changes several things, use the results of
+     * {@link AnimatedProperty#split()}.
      * @return the index, or -1 if the property isn't in this layout
      */
     public int indexOfProperty(AnimatedProperty property) {
-        for (int i = 0; i < properties.length; ++i) {
-            if (properties[i].isSameProperty(property)) {
-                return i;
-            }
+        PropertySlot slot = PropertySlot.find(slots, property);
+        return slot == null ? -1 : slots.indexOf(slot);
+    }
+
+    List<PropertySlot> getPropertySlots() {
+        return slots;
+    }
+
+    /**
+     * Notices what the game has changed since the last update.
+     */
+    void updateRestProperties() {
+        for (PropertySlot slot : slots) {
+            slot.updateRest();
         }
-        return -1;
+        copyRestProperties();
+    }
+
+    private void copyRestProperties() {
+        for (int i = 0; i < slots.size(); ++i) {
+            float[] rest = slots.get(i).getRest();
+            System.arraycopy(rest, 0, restPropertyValues, propertyOffsets[i], rest.length);
+        }
     }
 
     /**
@@ -363,7 +337,8 @@ public final class PoseLayout {
     }
 
     /**
-     * Sets the local transforms, morph weights and properties of the model.
+     * Sets the local transforms and morph weights of the model, and those
+     * properties that the pose animates.
      *
      * @param pose the desired pose, with this layout (not null, unaffected)
      */
@@ -376,9 +351,13 @@ public final class PoseLayout {
             System.arraycopy(pose.morphWeights, morphOffsets[i], weights, 0, weights.length);
             morphGeometries[i].setMorphState(weights);
         }
-        for (int i = 0; i < properties.length; ++i) {
-            pose.getPropertyValue(i, propertyScratch);
-            properties[i].setValue(propertyScratch);
+        for (int i = 0; i < slots.size(); ++i) {
+            if (pose.propertyWeights[i] > 0f) {
+                pose.getPropertyValue(i, propertyScratch);
+                slots.get(i).apply(propertyScratch);
+            } else {
+                slots.get(i).restore();
+            }
         }
     }
 }

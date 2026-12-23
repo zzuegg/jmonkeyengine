@@ -105,8 +105,8 @@ public class KeyframeReducer {
     /**
      * Removes keyframes from the tracks of joints, morph targets and
      * properties such as colors. Tracks of spatials, whose size isn't known
-     * here, tracks with steps, splines or their own interpolator, and tracks of
-     * properties that switch are left alone.
+     * here, and tracks with steps, splines or their own interpolator are left
+     * alone.
      *
      * @param clip the clip to change (not null, modified)
      * @return how many keyframes were removed
@@ -209,18 +209,16 @@ public class KeyframeReducer {
         float[] times = track.getTimes();
         float[] values = track.getValues();
         int size = track.getTarget().getComponentCount();
-        if (times.length < 2 || !track.getTarget().isLinear()
-                || track.getInterpolation() != KeyframeInterpolation.Linear) {
+        if (times.length < 2 || track.getInterpolation() != KeyframeInterpolation.Linear) {
             return 0;
         }
-        // The components of a color share the range, so that its hue stays.
-        float min = values[0];
-        float max = values[0];
-        for (float value : values) {
-            min = Math.min(min, value);
-            max = Math.max(max, value);
+        // Red, green and blue share the range, so that the hue stays.
+        float[] errors = new float[size];
+        Arrays.fill(errors, 0, Math.min(size, 3), weightTolerance * getRange(values, size, 0, Math.min(size, 3)));
+        for (int i = 3; i < size; ++i) {
+            errors[i] = weightTolerance * getRange(values, size, i, i + 1);
         }
-        boolean[] kept = findNeeded(times, values, size, weightTolerance * (max - min));
+        boolean[] kept = findNeeded(times, values, size, errors);
         int count = count(kept);
         if (count < times.length) {
             track.setKeyframes(select(times, kept, 1), select(values, kept, size));
@@ -228,12 +226,25 @@ public class KeyframeReducer {
         return times.length - count;
     }
 
-    private static boolean[] findNeeded(float[] times, float[] values, int size, float largestError) {
+    /**
+     * Calculates how far some components are from their first value at most.
+     */
+    private static float getRange(float[] values, int size, int from, int to) {
+        float result = 0f;
+        for (int i = 0; i < values.length; i += size) {
+            for (int k = from; k < to; ++k) {
+                result = Math.max(result, Math.abs(values[i + k] - values[k]));
+            }
+        }
+        return result;
+    }
+
+    private static boolean[] findNeeded(float[] times, float[] values, int size, float... largestErrors) {
         return findNeeded(times, (start, end, index, blend) -> {
             for (int i = 0; i < size; ++i) {
                 float a = values[start * size + i];
                 float b = values[end * size + i];
-                if (Math.abs(a + (b - a) * blend - values[index * size + i]) > largestError) {
+                if (Math.abs(a + (b - a) * blend - values[index * size + i]) > largestErrors[i % largestErrors.length]) {
                     return false;
                 }
             }

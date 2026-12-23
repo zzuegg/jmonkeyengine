@@ -167,13 +167,21 @@ public class MaterialProperty implements AnimatedProperty {
     }
 
     @Override
+    public AnimatedProperty[] split() {
+        AnimatedProperty[] result = new AnimatedProperty[materials.length];
+        for (int i = 0; i < result.length; ++i) {
+            result[i] = new MaterialProperty(parameter, componentCount, materials[i]);
+        }
+        return result;
+    }
+
+    @Override
     public boolean isSameProperty(AnimatedProperty other) {
         if (!(other instanceof MaterialProperty)) {
             return false;
         }
         MaterialProperty property = (MaterialProperty) other;
-        if (property.componentCount != componentCount || property.materials.length != materials.length
-                || !property.parameter.equals(parameter)) {
+        if (property.materials.length != materials.length || !property.parameter.equals(parameter)) {
             return false;
         }
         for (int i = 0; i < materials.length; ++i) {
