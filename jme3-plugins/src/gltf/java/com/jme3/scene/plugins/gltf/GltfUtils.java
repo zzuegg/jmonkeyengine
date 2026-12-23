@@ -887,6 +887,12 @@ public class GltfUtils {
         System.err.println("");
     }
 
+    /**
+     * Finds the lowest node that contains all spatials.
+     *
+     * @param spatials the spatials. Those without a parent are ignored.
+     * @return the node, or null if there is none
+     */
     public static Spatial findCommonAncestor(List<Spatial> spatials) {
         Map<Spatial, List<Spatial>> flatParents = new HashMap<>();
 
@@ -897,7 +903,12 @@ public class GltfUtils {
                 parents.add(0, parent);
                 parent = parent.getParent();
             }
-            flatParents.put(spatial, parents);
+            if (!parents.isEmpty()) {
+                flatParents.put(spatial, parents);
+            }
+        }
+        if (flatParents.isEmpty()) {
+            return null;
         }
 
         int index = 0;
@@ -906,9 +917,6 @@ public class GltfUtils {
         while (true) {
             for (Spatial spatial : flatParents.keySet()) {
                 List<Spatial> parents = flatParents.get(spatial);
-                if (parents.isEmpty()) {
-                    continue;
-                }
                 if (index == parents.size()) {
                     //we reached the end of a spatial hierarchy let's return;
                     return lastCommonParent;

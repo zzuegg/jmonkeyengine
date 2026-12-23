@@ -56,6 +56,7 @@ import java.util.List;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /**
  * Tests how the glTF loader reads scenes and nodes, using small models that are defined in the tests.
@@ -132,6 +133,33 @@ public class GltfSceneTest {
                 + "{\"translation\":[7,8,9],\"mesh\":0,\"skin\":0},"
                 + "{\"translation\":[1,0,0],\"scale\":[2,2,2],\"children\":[3]},{\"translation\":[0,1,0]}", "[3]"));
         assertSkinOrigins(scene, new Vector3f(0, 2, -1));
+    }
+
+    /**
+     * An animation can move only nodes below several joints, but none of the joints.
+     */
+    @Test
+    @Timeout(10)
+    public void animatesOnlyNodesBelowJoints() {
+        String channel = "{\"sampler\":0,\"target\":{\"path\":\"translation\",\"node\":";
+        Node scene = (Node) load("\"scene\":0,\"scenes\":[{\"nodes\":[0,1]}],\"nodes\":[{\"skin\":0,\"mesh\":0},"
+                + "{\"name\":\"joint\",\"children\":[2,3]},{\"name\":\"attached1\"},"
+                + "{\"name\":\"joint2\",\"children\":[4]},{\"name\":\"attached2\"}],"
+                + "\"skins\":[{\"joints\":[1,3]}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0}}]}],"
+                + "\"animations\":[{\"name\":\"move\",\"channels\":[" + channel + "2}}," + channel + "4}}],"
+                + "\"samplers\":[{\"input\":1,\"output\":0}]}],"
+                + "\"accessors\":[{\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"},"
+                + "{\"componentType\":5126,\"count\":3,\"type\":\"SCALAR\"}]");
+        List<AnimComposer> composers = new ArrayList<>();
+        scene.depthFirstTraversal(spatial -> {
+            if (spatial.getControl(AnimComposer.class) != null) {
+                composers.add(spatial.getControl(AnimComposer.class));
+            }
+        });
+        Assertions.assertEquals(1, composers.size());
+        Assertions.assertNotNull(composers.get(0).getAnimClip("move"));
+        Assertions.assertNotNull(scene.getChild("attached1"));
+        Assertions.assertNotNull(scene.getChild("attached2"));
     }
 
     /**

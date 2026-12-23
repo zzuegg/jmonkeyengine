@@ -64,12 +64,14 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -1312,6 +1314,11 @@ public class GltfLoader implements AssetLoader {
             }
         }
 
+        if (skinIndex == -1 && spatials.size() > 1) {
+            // Nodes below joints are not part of the scene yet. They will be below the spatial of their skin.
+            skinIndex = findSkinOfAttachedSpatials(spatials);
+        }
+
         // Check each bone to see if its local pose is different from its bind pose.
         // If it is, we ensure that the bone has an animation track,
         // else the JME way of applying anim transforms will apply the bind pose to those bones,
@@ -1372,6 +1379,27 @@ public class GltfLoader implements AssetLoader {
                 }
             }
         }
+    }
+
+    /**
+     * @return the index of a skin that has one of the spatials below its joints, or -1 if there is none
+     */
+    private int findSkinOfAttachedSpatials(List<Spatial> spatials) {
+        Set<Spatial> roots = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Spatial spatial : spatials) {
+            Spatial root = spatial;
+            while (root.getParent() != null) {
+                root = root.getParent();
+            }
+            roots.add(root);
+        }
+        for (int i = 0; i < nodes.size(); i++) {
+            JointWrapper wrapper = fetchFromCache("nodes", i, JointWrapper.class);
+            if (wrapper != null && !Collections.disjoint(roots, wrapper.attachedSpatials)) {
+                return wrapper.skinIndex;
+            }
+        }
+        return -1;
     }
 
     public Texture2D readSampler(int samplerIndex, Texture2D texture) throws IOException {
