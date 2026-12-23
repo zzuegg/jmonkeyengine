@@ -203,19 +203,19 @@ def clips(c, fire):
                     hair1_r=3 * sin(6 * pi * u), hair2_r=6 * sin(6 * pi * u - .9), hair3_r=9 * sin(6 * pi * u - 1.8), hair2_q=-.05 * sin(8 * pi * u))
     c.clip("Idle", (2.4, idle), True)
 
-    down = pose(body_q=.30, body_Y=-.030, body_p=10, top_p=-6, arm_S_p=48, arm_S_r=16, fore_S_p=-30, lid_S_p=-24, brow_S_r=-14, jaw_p=2, tail1_p=-20)
-    up = pose(body_q=-.20, body_Y=.045, body_p=-8, top_p=-6, foot_S_Y=.050, foot_S_Z=-.050, foot_S_p=48, arm_S_p=-70, arm_S_r=50, fore_S_p=-10, lid_S_p=-52, brow_S_r=10, jaw_p=24, tail1_p=24, tail2_p=14)
-    over = pose(body_q=-.04, body_Y=.050, body_p=4, foot_S_Y=.085, foot_S_Z=.030, foot_S_p=-14, arm_S_p=-40, arm_S_r=80, fore_S_r=-10, lid_S_p=-52, brow_S_r=10, jaw_p=26, tail1_p=-6)
+    down = pose(body_q=.30, body_Y=-.030, body_p=10, top_p=-6, arm_S_p=48, arm_S_r=16, fore_S_p=-30, lid_S_p=-24, brow_S_r=14, jaw_p=2, tail1_p=-20)
+    up = pose(body_q=-.20, body_Y=.045, body_p=-8, top_p=-6, foot_S_Y=.050, foot_S_Z=-.050, foot_S_p=48, arm_S_p=-70, arm_S_r=50, fore_S_p=-10, lid_S_p=-52, brow_S_r=-10, jaw_p=24, tail1_p=24, tail2_p=14)
+    over = pose(body_q=-.04, body_Y=.050, body_p=4, foot_S_Y=.085, foot_S_Z=.030, foot_S_p=-14, arm_S_p=-40, arm_S_r=80, fore_S_r=-10, lid_S_p=-52, brow_S_r=-10, jaw_p=26, tail1_p=-6)
     land = pose(body_q=.34, body_Y=-.036, body_p=8, arm_S_p=20, arm_S_r=52, lid_S_p=-20, lidLow_S_p=12, jaw_p=6, tail1_p=-24)
     c.clip("Hop", keys((0, stand), (.08, down), (.17, up), (.33, over), (.44, dict(up, body_q=-.10, foot_L_Y=.02, foot_R_Y=.02, foot_L_p=10, foot_R_p=10, body_Y=.02)), (.50, land), (.60, pose(body_q=-.05)), (.70, stand)))
 
     # curls up and sits still, with its eyes shut
-    ball = pose(body_q=.16, body_Y=-.030, body_p=14, top_p=8, arm_S_p=-66, arm_S_y=-38, arm_S_r=10, fore_S_y=-60, fore_S_p=-30, lid_S_p=16, lidLow_S_p=14, brow_S_r=-16, jaw_p=-3, hair1_q=.28, hair2_q=.12, hair3_q=.12, tail1_y=40, tail2_y=40, tail3_y=30)
+    ball = pose(body_q=.16, body_Y=-.030, body_p=14, top_p=8, arm_S_p=-66, arm_S_y=-38, arm_S_r=10, fore_S_y=-60, fore_S_p=-30, lid_S_p=16, lidLow_S_p=14, brow_S_r=16, jaw_p=-3, hair1_q=.28, hair2_q=.12, hair3_q=.12, tail1_y=40, tail2_y=40, tail3_y=30)
     c.clip("Curl", keys((0, stand), (.05, pose(body_q=-.10, lid_S_p=-52, arm_S_r=40)), (.14, ball), (.20, dict(ball, body_q=.20)), (.28, ball)))
     c.clip("Uncurl", keys((0, ball), (.08, dict(ball, body_q=.26)), (.18, pose(body_q=-.16, arm_S_r=60, lid_S_p=-52, jaw_p=20, top_p=-10)), (.32, stand)))
 
     # over its own feet and onto its back
-    back = pose(body_p=-86, body_Y=.045, body_Z=-.10, body_q=.02, top_p=-4, foot_S_Y=.215, foot_S_Z=.040, foot_S_p=-80, arm_S_r=70, arm_S_p=-30, jaw_p=20, lid_S_p=-34, lidLow_S_p=16, brow_S_r=16, tail1_p=70, tail2_p=20)
+    back = pose(body_p=-86, body_Y=.045, body_Z=-.10, body_q=.02, top_p=-4, foot_S_Y=.215, foot_S_Z=.040, foot_S_p=-80, arm_S_r=70, arm_S_p=-30, jaw_p=20, lid_S_p=-34, lidLow_S_p=16, brow_S_r=-16, tail1_p=70, tail2_p=20)
     c.clip("Trip", keys((0, stand), (.08, pose(body_p=26, body_Y=.03, foot_L_Z=-.10, foot_L_p=30, foot_R_Z=.04, arm_S_p=-90, arm_S_r=30, lid_S_p=-52, jaw_p=28)),
                         (.20, pose(body_p=-40, body_Y=.12, foot_S_Y=.14, foot_S_Z=.09, foot_S_p=-50, arm_S_r=95, arm_S_p=-50, lid_S_p=-52, jaw_p=30, tail1_p=30)),
                         (.32, dict(back, body_q=.0, body_Y=.02)), (.42, dict(back, body_Y=.080)), (.52, back)))
@@ -232,15 +232,15 @@ def clips(c, fire):
     c.clip("Dizzy", (1.2, dizzy), True)
     c.clip("GetUp", keys((0, dizzy(0)), (.12, dict(back, body_p=-108, foot_L_Y=.30, foot_R_Y=.30, foot_L_Z=-.02, foot_R_Z=-.02, body_q=.12)), (.30, pose(body_p=-10, body_Y=.12, body_q=-.18, foot_S_Y=.09, foot_S_p=20, arm_S_r=80, lid_S_p=-52)), (.42, land), (.56, stand)))
 
-    crouch = pose(body_q=.26, body_Y=-.025, body_Z=-.05, body_p=-16, top_p=8, arm_S_p=70, arm_S_r=30, fore_S_p=-60, lid_S_p=-18, brow_S_r=-22, jaw_p=4, tail1_p=-26)
-    pounce = pose(body_q=-.22, body_Y=.070, body_Z=.13, body_p=34, top_p=-30, foot_S_Y=.05, foot_S_Z=-.06, foot_S_p=60, arm_S_p=-104, arm_S_r=26, fore_S_p=-8, hand_S_p=-30, lid_S_p=-46, brow_S_r=-22, jaw_p=36, tail1_p=34)
-    swipe = pose(body_q=.24, body_Y=-.02, body_Z=.12, body_p=26, top_p=-18, foot_S_Z=.06, arm_S_p=-20, arm_S_y=-20, arm_S_r=4, fore_S_p=-30, hand_S_p=20, lid_S_p=-26, brow_S_r=-22, jaw_p=8, tail1_p=10)
+    crouch = pose(body_q=.26, body_Y=-.025, body_Z=-.05, body_p=-16, top_p=8, arm_S_p=70, arm_S_r=30, fore_S_p=-60, lid_S_p=-18, brow_S_r=22, jaw_p=4, tail1_p=-26)
+    pounce = pose(body_q=-.22, body_Y=.070, body_Z=.13, body_p=34, top_p=-30, foot_S_Y=.05, foot_S_Z=-.06, foot_S_p=60, arm_S_p=-104, arm_S_r=26, fore_S_p=-8, hand_S_p=-30, lid_S_p=-46, brow_S_r=22, jaw_p=36, tail1_p=34)
+    swipe = pose(body_q=.24, body_Y=-.02, body_Z=.12, body_p=26, top_p=-18, foot_S_Z=.06, arm_S_p=-20, arm_S_y=-20, arm_S_r=4, fore_S_p=-30, hand_S_p=20, lid_S_p=-26, brow_S_r=22, jaw_p=8, tail1_p=10)
     c.clip("Attack", keys((0, stand), (.20, crouch), (.30, dict(crouch, body_q=.32)), (.40, pounce), (.52, swipe), (.62, swipe), (.85, stand)))
 
     # leans against something as high as itself and pushes it along
     def push(t):
         a = 2 * pi * t / .6
-        p = pose(body_p=20, body_q=.05 + .05 * sin(2 * a), body_Y=-.01, body_Z=.02, body_r=5 * sin(a), top_p=-16, arm_S_p=-84, arm_S_r=4, fore_S_p=-14, hand_S_p=-46, lid_S_p=-22, lidLow_S_p=14, brow_S_r=-16, jaw_p=4 + 3 * sin(2 * a), tail1_y=14 * sin(a), tail2_y=12 * sin(a - .8))
+        p = pose(body_p=20, body_q=.05 + .05 * sin(2 * a), body_Y=-.01, body_Z=.02, body_r=5 * sin(a), top_p=-16, arm_S_p=-84, arm_S_r=4, fore_S_p=-14, hand_S_p=-46, lid_S_p=-22, lidLow_S_p=14, brow_S_r=16, jaw_p=4 + 3 * sin(2 * a), tail1_y=14 * sin(a), tail2_y=12 * sin(a - .8))
         for s, k in (("L", 0), ("R", pi)):
             w = a + k
             p.update({"foot_%s_Z" % s: .075 * cos(w) - .035, "foot_%s_Y" % s: .055 * max(0, -sin(w)), "foot_%s_p" % s: 22 * max(0, -sin(w - .5))})

@@ -5,7 +5,10 @@ import com.jme3.asset.AssetInfo;
 import com.jme3.asset.AssetKey;
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.AssetNotFoundException;
+import com.jme3.bounding.BoundingBox;
 import com.jme3.math.ColorRGBA;
+import com.jme3.scene.Geometry;
+import com.jme3.scene.SceneGraphVisitorAdapter;
 import com.jme3.scene.Spatial;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -67,6 +70,8 @@ public final class Cast {
 
     /** One character or creature. */
     public static final class Member {
+        private static final float REACH = 1.4f;
+
         private String name;
         private String title;
         private String model;
@@ -87,7 +92,22 @@ public final class Cast {
          * @return a new copy, standing on the origin and facing +Z
          */
         public Spatial loadModel(AssetManager assetManager) {
-            return assetManager.loadModel(model);
+            Spatial loaded = assetManager.loadModel(model);
+            // Culling goes by the pose at rest. A part that an animation moves far away, such as a raised claw, would
+            // vanish at the edge of the screen, so every part counts as big as the whole
+            // model with its limbs stretched out.
+            loaded.updateGeometricState();
+            BoundingBox whole = (BoundingBox) loaded.getWorldBound().clone();
+            whole.setXExtent(whole.getXExtent() * REACH);
+            whole.setYExtent(whole.getYExtent() * REACH);
+            whole.setZExtent(whole.getZExtent() * REACH);
+            loaded.depthFirstTraversal(new SceneGraphVisitorAdapter() {
+                @Override
+                public void visit(Geometry g) {
+                    g.setModelBound(whole.clone());
+                }
+            });
+            return loaded;
         }
 
         /**

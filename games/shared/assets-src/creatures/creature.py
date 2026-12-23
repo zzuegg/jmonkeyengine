@@ -5,19 +5,22 @@ forward. Joints have an identity rest rotation. Only the left side is listed; jo
 mirrored.
 
 A pose is a dict of floats, "<joint>_<what>": p, y, r turn the joint in degrees (pitch forward, yaw left, roll), X, Y, Z
-move it in metres, k scales it (0 is no change), and q squashes it: .3 is 30% lower and wider in turn. The right side
+move it, k scales it (0 is no change), and q squashes it: .3 is 30% lower and wider in turn. The right side
 does the mirror image, so the same numbers on both sides are symmetrical.
+
+A creature may be modelled in any unit; `size` is how many metres a unit has.
 """
 import json
 import os
 import sys
 from types import SimpleNamespace
 import numpy as np
+from scipy.spatial.transform import Rotation
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "../monkey"))
 import textures                                                                      # noqa: E402
-from anim import conj, euler, mul, turn                                              # noqa: E402
+from anim import conj, euler, frame, mul, turn                                              # noqa: E402
 from build import MATERIALS, Export, box_uv, f4                                      # noqa: E402
 from sdf import *                                                                    # noqa: E402
 from shapes import Monkey, rgb                                                       # noqa: E402
@@ -29,8 +32,10 @@ MONKEY = "../../Monkey/"
 class Creature(Export):
     """One model file. Add joints first, then parts, then clips."""
 
-    def __init__(self, name, title, joints, radius):
-        super().__init__(SimpleNamespace(size=1.0), MONKEY)
+    def __init__(self, name, title, joints, radius, size=1.0, called=None):
+        """called: joint -> the name that games see, where it differs."""
+        super().__init__(SimpleNamespace(size=size), MONKEY)
+        self.size = size
         self.name, self.title, self.radius = name, title, radius
         self.names, self.parent, self.pos = [], {}, {}
         for n, parent, at in joints:
@@ -42,10 +47,12 @@ class Creature(Export):
         self.at = {n: i for i, n in enumerate(self.names)}
         for n in self.names:
             a = self.parent[n]
-            self.nodes.append(dict(name=n, translation=[float(c) for c in self.pos[n] - (self.pos[a] if a else 0)]))
+            self.nodes.append(dict(name=(called or {}).get(n, n), translation=[float(c) for c in (self.pos[n] - (self.pos[a] if a else 0)) * size]))
             if a:
                 self.nodes[self.at[a]].setdefault("children", []).append(self.at[n])
         self.parts, self.clips, self.springs, self.solid = [], {}, [], []
+        self.limbs = []                                  # (first joint, second joint, end, the way the middle bends)
+        self.groups = {}                                 # name of a node -> names of the parts or groups in it
         self.extra = {}                                  # material name -> what to add to its glTF description
         self.files = {}
 
@@ -78,12 +85,12 @@ class Creature(Export):
             steps += [lambda p, a=pts[i], d=d: ramp(-width, width, (p - a) @ d), joints[i]]
         return self.blend(*steps)
 
-    def add(self, name, material, shape, weights, color, step=.004, triangles=1200, shade=.3, solid=True, uv=None, box=((-1.2, -.1, -1.2), (1.2, 1.6, 1.2)), reach=.07):
-        """color: a hex string or a function of points and normals. uv: a function of points, or None for the material's own."""
+    def add(self, name, material, shape, weights, color, step=.004, triangles=1200, shade=.3, solid=True, uv=None, box=((-1.2, -.1, -1.2), (1.2, 1.6, 1.2)), reach=.07, around=None):
+        """around: what shades the part, when that is not everything solid. color: a hex string or a function of points and normals. uv: a function of points, or None for the material's own."""
         if solid and callable(shape):
             self.solid.append(both(shape) if name.endswith("_L") else shape)
         self.parts.append(SimpleNamespace(name=name, material=material, shape=shape, weights=self.on(weights) if isinstance(weights, str) else weights,
-                                          color=color, step=step, triangles=triangles, shade=shade, uv=uv, box=box, reach=reach))
+                                          color=color, step=step, triangles=triangles, shade=shade, uv=uv, box=box, reach=reach, around=around))
 
     def eye(self, at, r, texture, joint="eye", lids="lid", lid_color=None, material="Skin", part="Eye"):
         """Eyeballs that look along +Z and lids that turn around them."""
@@ -144,7 +151,53 @@ class Creature(Export):
             x.append(self.pos[n] - (self.pos[a] if a else 0) + o)
             f = g("q")
             s.append(V(1 / np.sqrt(1 - f), 1 - f, 1 / np.sqrt(1 - f)) * (1 + g("k")))
-        return np.array(r), np.array(x), np.array(s)
+        r, x, s = np.array(r), np.array(x), np.array(s)
+        if self.limbs:
+            self.bend(pose, r, x, s)
+        return r, x, s
+
+    def limb(self, first, second, end, pole, tip=None):
+        """Two joints that bring a third place to where the pose says: "<end>_X", _Y and _Z are measured from its place at
+        rest, on the ground when "<end>_w" is 1 and on the body when it is 0. A joint at the end keeps its own turn there."""
+        for m in ("_L", "_R"):
+            k = V(-1 if m == "_R" else 1, 1, 1)
+            at = self.pos[end + m] if tip is None else V(*tip) * k
+            self.limbs.append((first + m, second + m, end + m, V(*pole) * k, at))
+
+    def bend(self, pose, r, x, s):
+        root = r[0].copy(), x[0].copy(), s[0].copy()
+        r[0], x[0], s[0] = (0, 0, 0, 1.0), 0, 1          # the whole creature may shrink or turn; its limbs do not notice
+        for a, b, end, pole, rest in self.limbs:
+            R, X = self.world(r, x, s)
+            carrier = self.parent[a]
+            m = V(-1 if end.endswith("_R") else 1, 1, 1)
+            g = lambda c: pose.get(end + "_" + c, 0.0)
+            place = rest + V(g("X"), g("Y"), g("Z")) * m
+            free = X[carrier] + turn(R[carrier], place - self.pos[carrier])
+            w = g("w")
+            target = place * w + free * (1 - w)
+            u, v = self.pos[b] - self.pos[a], rest - self.pos[b]
+            lu, lv = np.linalg.norm(u), np.linalg.norm(v)
+            d = target - X[a]
+            n = np.clip(np.linalg.norm(d), abs(lu - lv) + .01, (lu + lv) * .998)
+            d = d / np.linalg.norm(d)
+            out = turn(R[carrier], pole)
+            out = out - d * (out @ d)
+            out = out / np.linalg.norm(out)
+            c = np.clip((lu * lu + n * n - lv * lv) / (2 * lu * n), -1, 1)
+            up = d * c + out * np.sqrt(1 - c * c)
+            low = d * n - up * lu
+            side = np.cross(u, v)                        # both bones turn about the axis in which the limb is bent at rest
+            face = np.cross(up, low)
+            ru = quaternion(frame(up, face) @ frame(u, side).T)
+            rv = quaternion(frame(low, face) @ frame(v, side).T)
+            r[self.at[a]], r[self.at[b]] = mul(conj(R[carrier]), ru), mul(conj(ru), rv)
+            if end in self.at:
+                i = self.at[end]
+                x[i] = rest - self.pos[b]                # it is where the limb ends, even when the limb is too short
+                hold = mul(R[carrier], r[i]) * (1 - w) + r[i] * w * np.sign(mul(R[carrier], r[i]) @ r[i] + 1e-9)
+                r[i] = mul(conj(rv), hold / np.linalg.norm(hold))
+        r[0], x[0], s[0] = root
 
     def world(self, r, x, s):
         """World positions and rotations, with the scale of the parents."""
@@ -216,7 +269,7 @@ class Creature(Export):
                 if needed:                               # every clip has the same tracks, so that blending leaves nothing behind
                     d = values[:, j]
                     still = np.abs(d - d[0]).max() < 1e-5
-                    samplers.append(dict(input=ends if still else clock, output=g.add(f4(d[[0, -1]] if still else d), kind), interpolation="LINEAR"))
+                    samplers.append(dict(input=ends if still else clock, output=g.add(f4((d[[0, -1]] if still else d) * (self.size if kind == "VEC3" and path_ == "translation" else 1)), kind), interpolation="LINEAR"))
                     channels.append(dict(sampler=len(samplers) - 1, target=dict(node=j, path=path_)))
         return dict(name=name, samplers=samplers, channels=channels)
 
@@ -227,7 +280,7 @@ class Creature(Export):
         os.makedirs(folder, exist_ok=True)
         g, solid = self.g, union(*self.solid)
         for p in self.parts:
-            self.write_part(p, solid)
+            self.write_part(p, getattr(p, "around", None) or solid)
         for m in self.materials:
             for k, v in self.extra.get(m["name"], {}).items():
                 m[k] = v if not isinstance(v, str) else self.texture(v)
@@ -238,12 +291,16 @@ class Creature(Export):
             if i["uri"] == "eye_color.png":
                 i["uri"] = "%s_eye.png" % self.name
         inverse = np.tile(np.eye(4), (len(self.names), 1, 1))
-        inverse[:, 3, :3] = [-self.pos[n] for n in self.names]
+        inverse[:, 3, :3] = [-self.pos[n] * self.size for n in self.names]
         skin = dict(name=self.name, skeleton=0, joints=list(range(len(self.names))), inverseBindMatrices=g.add(f4(inverse.reshape(-1, 16)), "MAT4"))
         self.tracks = {k: self.track(*c) for k, c in self.clips.items()}
         animations = [self.animation(k) for k in self.clips]
         nodes = self.nodes
-        nodes.append(dict(name=self.name, children=[0] + list(range(len(self.names), len(nodes)))))
+        for group, inside in self.groups.items():
+            find = lambda n: next(i for i in range(len(nodes) - 1, -1, -1) if nodes[i]["name"] == n)
+            nodes.append(dict(name=group, children=[find(n) for n in inside]))
+        inner = {c for n in nodes[len(self.names):] for c in n.get("children", [])}
+        nodes.append(dict(name=self.name, children=[0] + [i for i in range(len(self.names), len(nodes)) if i not in inner]))
         doc = dict(asset=dict(version="2.0", generator="games/shared/assets-src/creatures", copyright="jMonkeyEngine showcase games, BSD-3-Clause"),
                    scene=0, scenes=[dict(name=self.name, nodes=[len(nodes) - 1])], nodes=nodes, meshes=self.meshes, skins=[skin], materials=self.materials,
                    images=self.images, textures=self.textures, samplers=[dict(magFilter=9729, minFilter=9987, wrapS=10497, wrapT=10497)], animations=animations,
@@ -257,6 +314,10 @@ class Creature(Export):
         print("%-10s %6d triangles %8d bytes  height %.2f" % (self.name, self.triangles, len(g.bin), self.high[1]), flush=True)
         return dict(name=self.name, title=self.title, model="Models/Creatures/%s/%s.gltf" % (os.path.basename(folder), self.name), height=round(float(self.high[1]), 3), radius=self.radius,
                     kartScale=1, vineDistance=0, color="#ffffff", clipSpeed=1)
+
+
+def quaternion(m):
+    return Rotation.from_matrix(m).as_quat()
 
 
 def ramp(a, b, x):
