@@ -571,6 +571,7 @@ MaterialDef Phong Lighting {
             BACKFACE_SHADOWS: BackfaceShadows
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
+            VERTEX_LIGHTING : VertexLighting
             DIFFUSEMAP : DiffuseMap
         }
 
@@ -612,6 +613,7 @@ MaterialDef Phong Lighting {
             BACKFACE_SHADOWS: BackfaceShadows
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
+            VERTEX_LIGHTING : VertexLighting
         }
 
         ForcedRenderState {

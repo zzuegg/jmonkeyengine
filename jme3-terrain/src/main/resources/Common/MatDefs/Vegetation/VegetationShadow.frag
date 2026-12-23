@@ -30,8 +30,9 @@ void main() {
         }
     #endif
 
-    // Light shines through leaves, so their back can be in the shadow too.
-    #if !defined(BACKFACE_SHADOWS) && !defined(TRANSLUCENCY) && !defined(BLADES)
+    // Light shines through leaves, so their back can be in the shadow too. The two sides of
+    // leaves that are cut out of a texture are often mixed up.
+    #if !defined(BACKFACE_SHADOWS) && !defined(TRANSLUCENCY) && !defined(BLADES) && !defined(VEGETATION_ALPHA)
         float facing = nDotL;
         #if !defined(IMPOSTOR) && !defined(FIXED_NORMALS)
             // The light on the back is that of a surface that faces the other way.

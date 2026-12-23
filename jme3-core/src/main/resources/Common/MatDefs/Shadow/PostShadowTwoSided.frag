@@ -1,3 +1,5 @@
-// The shadows of materials that light the back of a surface like that of one that faces the other way.
-#define TWO_SIDED
+// The shadows of Lighting, which lights the back of a surface like that of one that faces the other way.
+#ifndef VERTEX_LIGHTING
+    #define TWO_SIDED
+#endif
 #import "Common/MatDefs/Shadow/PostShadow.glsllib"

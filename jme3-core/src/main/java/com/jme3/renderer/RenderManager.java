@@ -949,7 +949,8 @@ public class RenderManager {
                 || materialState.getFaceCullMode() == forcedState.getFaceCullMode()) {
             return forcedState;
         }
-        if (materialState.isApplyDepthWrite() && !materialState.isDepthWrite()) {
+        if (materialState.getFaceCullMode() == RenderState.FaceCullMode.Off
+                && materialState.isApplyDepthWrite() && !materialState.isDepthWrite()) {
             // Nothing hides the far side of the object, so a pass that blends would count twice.
             return forcedState;
         }

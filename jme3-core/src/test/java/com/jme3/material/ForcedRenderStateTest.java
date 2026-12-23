@@ -89,6 +89,8 @@ public class ForcedRenderStateTest {
         geometry.getMaterial().getAdditionalRenderState().setFaceCullMode(FaceCullMode.Off);
         geometry.getMaterial().getAdditionalRenderState().setDepthWrite(false);
         assertEquals(FaceCullMode.Back, render("PostShadow"));
+        geometry.getMaterial().getAdditionalRenderState().setFaceCullMode(FaceCullMode.Front);
+        assertEquals(FaceCullMode.Front, render("PostShadow"));
     }
 
     @Test

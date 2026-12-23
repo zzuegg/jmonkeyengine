@@ -53,7 +53,8 @@ VertexOutput vertexMain(VertexInput input, VertexTransform transform, CutoutVert
 
 float4 getShadowColor(Varyings input, float4 pixel, bool isBack) {
     input.cutout.discardNotAbove();
-#ifndef BACKFACE_SHADOWS
+    // Light shines through thin surfaces, so shadows are visible on both sides.
+#if !defined(BACKFACE_SHADOWS) && !defined(DIFFUSE_TRANSMISSION)
     if ((isBack ? -input.facing : input.facing) > 0) {
         discard;
     }
@@ -68,11 +69,11 @@ float4 fragmentMain(Varyings input, float4 pixel : SV_Position) : SV_Target {
     return getShadowColor(input, pixel, false);
 }
 
-/** For materials that light the back of a surface like that of one that faces the other way. */
+/** For Lighting, which lights the back of a surface like that of one that faces the other way. */
 [shader("fragment")]
 float4 twoSidedFragmentMain(Varyings input, float4 pixel : SV_Position,
         bool isFrontFace : SV_IsFrontFace) : SV_Target {
-#ifndef BACKFACE_SHADOWS
+#if !defined(BACKFACE_SHADOWS) && !defined(VERTEX_LIGHTING)
     return getShadowColor(input, pixel, isFrontFace == (input.mirrored != 0));
 #else
     return getShadowColor(input, pixel, false);
@@ -83,7 +84,7 @@ float4 twoSidedFragmentMain(Varyings input, float4 pixel : SV_Position,
 [shader("fragment")]
 float4 pbrFragmentMain(Varyings input, float4 pixel : SV_Position,
         bool isFrontFace : SV_IsFrontFace) : SV_Target {
-#if !defined(BACKFACE_SHADOWS) && (defined(TWO_SIDED) || defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION))
+#if !defined(BACKFACE_SHADOWS) && (defined(TWO_SIDED) || defined(TRANSMISSION))
     return getShadowColor(input, pixel, isFrontFace == (input.mirrored != 0));
 #else
     return getShadowColor(input, pixel, false);
