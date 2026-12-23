@@ -1,0 +1,109 @@
+// Internal passes of com.jme3.effect.gpu.GpuParticleEmitter
+MaterialDef GPU Particle Simulation {
+
+    MaterialParameters {
+        Texture2D StateA -LINEAR
+        Texture2D StateB -LINEAR
+        Texture2D ShapePoints -LINEAR
+        Texture2D ShapeNormals -LINEAR
+
+        Int Capacity
+        Float TimeStep
+        Int Seed
+
+        // slots [SpawnStart, SpawnStart + SpawnCount) are emitted, wrapping at Capacity.
+        // The first SpawnStream of them are spread over the time step.
+        Int SpawnStart
+        Int SpawnCount
+        Int SpawnStream
+        // age of the first streamed one at the end of the step, and seconds between them
+        Float SpawnFirstAge
+        Float SpawnInterval
+
+        Matrix4 EmitterFrom
+        Matrix4 EmitterTo
+        Vector2 Lifetime
+        Vector3 Velocity
+        Float VelocityVariation
+        Float NormalVelocity
+        Vector3 InheritedVelocity
+
+        Vector3 Gravity
+        Vector3 Wind
+        Float Drag
+        // strength, frequency, scroll speed, time
+        Vector4 Turbulence
+        // per force: (position, strength), (axis, radius)
+        Vector4Array Forces
+        Int NumForces
+
+        Texture2D DepthTexture -LINEAR
+        Int NumSamplesDepth
+        Matrix4 SimToClip
+        Matrix4 ClipToSim
+        Vector3 SimCamera
+        // radius, bounce, friction, thickness
+        Vector4 Collision
+        // life lost per hit, as a part of the lifetime
+        Float CollisionLifeLoss
+
+        Texture2D Order -LINEAR
+        Int First
+        Int Count
+        Vector4 DepthPlane
+        Int SortBlock
+        Int SortStep
+        Int SortLevels
+    }
+
+    Technique Simulate {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Effect/GpuParticlePass.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Effect/GpuParticleSim.frag
+        WorldParameters {
+        }
+        Defines {
+            FORCES : NumForces
+            TURBULENCE : Turbulence
+            COLLISION : DepthTexture
+            DEPTH_SAMPLES : NumSamplesDepth
+        }
+        RenderState {
+            Blend Off
+            DepthTest Off
+            DepthWrite Off
+            FaceCull Off
+        }
+    }
+
+    Technique SortKeys {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Effect/GpuParticlePass.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Effect/GpuParticleSort.frag
+        WorldParameters {
+        }
+        Defines {
+            WRITE_KEYS : StateA
+        }
+        RenderState {
+            Blend Off
+            DepthTest Off
+            DepthWrite Off
+            FaceCull Off
+        }
+    }
+
+    Technique Sort {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Effect/GpuParticlePass.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Effect/GpuParticleSort.frag
+        WorldParameters {
+        }
+        Defines {
+            LEVELS : SortLevels
+        }
+        RenderState {
+            Blend Off
+            DepthTest Off
+            DepthWrite Off
+            FaceCull Off
+        }
+    }
+}
