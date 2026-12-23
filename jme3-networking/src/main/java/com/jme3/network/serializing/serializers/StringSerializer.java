@@ -107,6 +107,10 @@ public class StringSerializer extends Serializer {
         }
         if (length == -1) throw new IOException("Could not read String: Invalid length identifier.");
 
+        if (length < 0 || length > data.remaining()) {
+            throw new IOException("Could not read String: Invalid length: " + length);
+        }
+
         byte[] buffer = new byte[length];
         data.get(buffer);
         return new String(buffer, "UTF-8");
