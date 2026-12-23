@@ -35,9 +35,12 @@ import com.jme3.app.SimpleApplication;
 import com.jme3.asset.AssetManager;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
+import com.jme3.material.Material;
+import com.jme3.material.RenderState;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
+import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.meshopt.ModelOptimizer;
 import com.jme3.renderer.framegraph.FrameGraph;
@@ -52,8 +55,14 @@ import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
 import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.shape.Box;
+import com.jme3.scene.shape.Quad;
 import com.jme3.scene.shape.Torus;
+import com.jme3.texture.Image;
+import com.jme3.texture.Texture;
+import com.jme3.texture.Texture2D;
+import com.jme3.texture.image.ColorSpace;
 import com.jme3.util.BufferUtils;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -155,6 +164,80 @@ class TestVisibilityBuffer {
         requireSupport(app, technique);
         graph.setTechnique(RenderSlots.GEOMETRY, technique);
         graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
+    }
+
+    /** Plants bushes whose leaves are holes in a texture. */
+    private static void plantBushes(AssetManager assets, Node root) {
+        int size = 64;
+        ByteBuffer pixels = BufferUtils.createByteBuffer(size * size * 4);
+        for (int y = 0; y < size; y++) {
+            for (int x = 0; x < size; x++) {
+                float distance = FastMath.sqrt(FastMath.sqr(x % 32 - 15.5f) + FastMath.sqr(y % 32 - 15.5f));
+                pixels.put((byte) (60 + x)).put((byte) (140 + y)).put((byte) 40)
+                        .put((byte) FastMath.clamp(128f + (12f - distance) * 40f, 0f, 255f));
+            }
+        }
+        pixels.flip();
+        Texture2D leaves = new Texture2D(new Image(Image.Format.RGBA8, size, size, pixels, ColorSpace.sRGB));
+        leaves.setMinFilter(Texture.MinFilter.Trilinear);
+        leaves.setWrap(Texture.WrapMode.Repeat);
+        Mesh quad = new Quad(3f, 3f);
+        quad.scaleTextureCoordinates(new Vector2f(2f, 2f));
+        float[] colors = {1f, 1f, 1f, 0.6f, 1f, 1f, 1f, 0.6f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f};
+        Mesh fading = quad.clone();
+        fading.setBuffer(VertexBuffer.Type.Color, 4, colors);
+        for (int i = 0; i < 40; i++) {
+            Geometry bush = TestDeferredLighting.pbr(assets, new Geometry("Bush", i % 4 == 0 ? fading : quad),
+                    new ColorRGBA(1f, 1f, 1f, i % 3 == 0 ? 0.8f : 1f), 0f, 0.8f);
+            Material material = bush.getMaterial();
+            material.setTexture("BaseColorMap", leaves);
+            material.setFloat("AlphaDiscardThreshold", 0.5f);
+            material.setBoolean("UseVertexColor", i % 4 == 0);
+            material.getAdditionalRenderState().setFaceCullMode(RenderState.FaceCullMode.Off);
+            bush.setLocalRotation(new Quaternion().fromAngleAxis(i * 1.3f, Vector3f.UNIT_Y));
+            TestDeferredLighting.place(root, bush, i % 8 * 5f - 17.5f, -2f, i / 8 * 5f - 7.5f);
+        }
+    }
+
+    @Test
+    void leavesHaveHoles() throws Exception {
+        List<List<HdrRenderer.Frame>> results = new ArrayList<>();
+        VisibilityBuffer buffer = new VisibilityBuffer();
+        VisibilityCounters counters = new VisibilityCounters(buffer);
+        for (RenderTechnique technique : List.of(new GBufferGeometry(), buffer)) {
+            List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+            for (int i = 0; i < 7; i++) {
+                float angle = i < 4 ? 0.02f * i : 2f + 0.02f * i;
+                boolean count = technique == buffer && i == 6;
+                steps.add(app -> {
+                    app.getCamera().setLocation(new Vector3f(FastMath.sin(angle) * 22f, 12f,
+                            FastMath.cos(angle) * 14f));
+                    app.getCamera().lookAt(Vector3f.ZERO, Vector3f.UNIT_Y);
+                    if (count) {
+                        ((FrameGraph) app.getViewPort().getPipeline()).setTechnique(RenderSlots.FINISHING, counters);
+                    }
+                });
+            }
+            results.add(HdrRenderer.render(WIDTH, HEIGHT, app -> {
+                setUpTown(app, technique, new ArrayList<>(), false);
+                plantBushes(app.getAssetManager(), app.getRootNode());
+            }, steps));
+        }
+        StringBuilder problems = new StringBuilder();
+        for (int i = 0; i < 6; i++) {
+            if (i % 5 == 0) {
+                results.get(0).get(i).save("visibility-leaves-" + i + "-expected", 1f);
+                results.get(1).get(i).save("visibility-leaves-" + i, 1f);
+            }
+            TestDeferredLighting.compare("visibility-leaves-" + i, results.get(0).get(i), results.get(1).get(i),
+                    0.002, problems);
+        }
+        assertTrue(problems.length() == 0, problems.toString());
+        counters.read(x -> results.get(1).get(6).get(x, 0, 0));
+        System.out.println("visibility counters with leaves: " + counters);
+        if (counters.supportsHoles) {
+            assertTrue(counters.trianglesWithHoles > 40, "leaves are drawn as usual: " + counters);
+        }
     }
 
     private static List<HdrRenderer.Frame> renderTown(RenderTechnique technique, boolean optimize)

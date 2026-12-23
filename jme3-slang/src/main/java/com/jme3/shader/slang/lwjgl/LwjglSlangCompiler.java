@@ -108,18 +108,19 @@ public class LwjglSlangCompiler implements SlangCompiler {
             throw new AssetLoadException("The Slang compiler cannot run on this platform.");
         }
 
-        Map<ShaderType, byte[]> modules;
+        List<Stage> stages;
         try (Compilation compilation = new Compilation(assetManager, key)) {
-            modules = compilation.run();
+            stages = compilation.run();
         }
 
         String language = key.getTargetLanguage();
         List<ShaderSource> sources = new ArrayList<>();
         Map<String, UniformBlockLayout> blocks = new LinkedHashMap<>();
-        for (Map.Entry<ShaderType, byte[]> entry : modules.entrySet()) {
-            ShaderSource source = new ShaderSource(entry.getKey());
-            source.setName(key.getStages().get(entry.getKey()));
-            byte[] module = SpirvAttributes.simplify(entry.getValue());
+        for (Stage stage : stages) {
+            ShaderSource source = new ShaderSource(stage.type);
+            source.setName(stage.path);
+            source.setGroup(stage.group);
+            byte[] module = SpirvAttributes.simplify(stage.module);
             try (SpirvReader reader = new SpirvReader(source.getName(), module)) {
                 for (UniformBlockLayout block : reader.readUniformBlocks()) {
                     blocks.merge(block.getName(), block, LwjglSlangCompiler::merge);
@@ -151,6 +152,22 @@ public class LwjglSlangCompiler implements SlangCompiler {
     }
 
     /**
+     * One entry point of a program.
+     */
+    private static final class Stage {
+        final ShaderType type;
+        final int group;
+        final String path;
+        byte[] module;
+
+        Stage(ShaderType type, int group, String path) {
+            this.type = type;
+            this.group = group;
+            this.path = path;
+        }
+    }
+
+    /**
      * The native objects of one compilation.
      */
     private final class Compilation implements AutoCloseable {
@@ -178,20 +195,29 @@ public class LwjglSlangCompiler implements SlangCompiler {
             stack.pop();
         }
 
-        Map<ShaderType, byte[]> run() {
+        List<Stage> run() {
+            List<Stage> stages = new ArrayList<>();
+            for (Map.Entry<ShaderType, String> entry : key.getStages().entrySet()) {
+                String[] paths = SlangKey.splitPaths(entry.getValue());
+                for (int i = 0; i < paths.length; i++) {
+                    if (paths[i] != null) {
+                        stages.add(new Stage(entry.getKey(), i, paths[i]));
+                    }
+                }
+            }
             long session = createSession();
 
             Map<String, Long> modules = new LinkedHashMap<>();
-            for (String stagePath : key.getStages().values()) {
-                String file = SlangKey.getFile(stagePath);
+            for (Stage stage : stages) {
+                String file = SlangKey.getFile(stage.path);
                 if (!modules.containsKey(file)) {
                     modules.put(file, loadModule(session, file));
                 }
             }
             List<Long> components = new ArrayList<>(modules.values());
-            for (Map.Entry<ShaderType, String> stage : key.getStages().entrySet()) {
-                long module = modules.get(SlangKey.getFile(stage.getValue()));
-                components.add(findEntryPoint(module, stage.getKey(), stage.getValue()));
+            for (Stage stage : stages) {
+                long module = modules.get(SlangKey.getFile(stage.path));
+                components.add(findEntryPoint(module, stage.type, stage.path));
             }
 
             PointerBuffer array = stack.mallocPointer(components.size());
@@ -205,15 +231,11 @@ public class LwjglSlangCompiler implements SlangCompiler {
             check(SlangLibrary.link(composite, address(out), address(diagnostics)));
             long program = own(out.get(0));
 
-            Map<ShaderType, byte[]> result = new LinkedHashMap<>();
-            int index = 0;
-            for (ShaderType type : key.getStages().keySet()) {
-                check(SlangLibrary.getEntryPointCode(program, index, address(out),
-                        address(diagnostics)));
-                result.put(type, SlangLibrary.readBlob(own(out.get(0))));
-                index++;
+            for (int i = 0; i < stages.size(); i++) {
+                check(SlangLibrary.getEntryPointCode(program, i, address(out), address(diagnostics)));
+                stages.get(i).module = SlangLibrary.readBlob(own(out.get(0)));
             }
-            return result;
+            return stages;
         }
 
         private long createSession() {

@@ -47,7 +47,10 @@ import java.util.Objects;
  *
  * <p>A stage is named by the path of its .slang file. The file must define one
  * entry point for that stage, or the path must name the function, as in
- * "Shaders/Water.slang#foamFragment".
+ * "Shaders/Water.slang#foamFragment". Ray tracing shaders can have several
+ * stages of the same type, whose paths are separated by commas. Their order gives
+ * them the numbers that rays use to find them, see {@link ShaderSource#setGroup(int)}.
+ * A "-" leaves out a number.
  */
 public class SlangKey extends AssetKey<SlangProgram> {
 
@@ -65,10 +68,38 @@ public class SlangKey extends AssetKey<SlangProgram> {
      *     such as "GLSL330"
      */
     public SlangKey(Map<ShaderType, String> stages, String defines, String targetLanguage) {
-        super(getFile(stages.values().iterator().next()));
+        super(getFile(getFirstPath(stages)));
         this.stages = new EnumMap<>(stages);
         this.defines = defines;
         this.targetLanguage = targetLanguage;
+    }
+
+    private static String getFirstPath(Map<ShaderType, String> stages) {
+        for (String paths : stages.values()) {
+            for (String path : splitPaths(paths)) {
+                if (path != null) {
+                    return path;
+                }
+            }
+        }
+        throw new IllegalArgumentException("There are no shaders");
+    }
+
+    /**
+     * Splits the paths of all stages of one type.
+     *
+     * @param stagePaths the paths, separated by commas (not null)
+     * @return the path for each number, null for those that are left out (not null)
+     */
+    public static String[] splitPaths(String stagePaths) {
+        String[] paths = stagePaths.split(",");
+        for (int i = 0; i < paths.length; i++) {
+            paths[i] = paths[i].trim();
+            if (paths[i].equals("-")) {
+                paths[i] = null;
+            }
+        }
+        return paths;
     }
 
     /**

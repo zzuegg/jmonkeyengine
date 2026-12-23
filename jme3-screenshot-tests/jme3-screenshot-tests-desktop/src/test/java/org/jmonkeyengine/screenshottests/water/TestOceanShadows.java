@@ -36,6 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.app.SimpleApplication;
 import com.jme3.app.state.AppState;
+import com.jme3.bounding.BoundingBox;
 import com.jme3.light.DirectionalLight;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
@@ -79,6 +80,11 @@ class TestOceanShadows {
     };
     private static final Vector3f LIGHT = new Vector3f(1f, -1f, -0.5f);
 
+    /**
+     * The sun is 7 degrees above the horizon.
+     */
+    private static final Vector3f LOW_LIGHT = new Vector3f(0f, -0.125f, 1f);
+
     private static class App extends SimpleApplication {
         private final CompletableFuture<Void> result = new CompletableFuture<>();
         private final Vector3f place = new Vector3f(1234.5f, SEA_LEVEL, -987.6f);
@@ -91,8 +97,15 @@ class TestOceanShadows {
         private Thread renderThread;
         private int frame;
 
-        App() {
+        private final boolean mountain;
+
+        /**
+         * @param mountain true for a low sun behind a distant mountain, false for
+         * a few boxes close to the water
+         */
+        App(boolean mountain) {
             super(new AppState[0]);
+            this.mountain = mountain;
         }
 
         @Override
@@ -106,9 +119,28 @@ class TestOceanShadows {
             cam.setLocation(place.add(0f, 80f, 0f));
             cam.lookAtDirection(new Vector3f(0f, -1f, 0f), Vector3f.UNIT_Z);
 
-            rootNode.addLight(new DirectionalLight(LIGHT.normalize(), ColorRGBA.White.mult(4f)));
+            // Like the bounds of a sky
+            Geometry endless = new Geometry("endless", new Box(1f, 1f, 1f));
+            endless.setMesh(endless.getMesh().clone());
+            endless.setModelBound(new BoundingBox(Vector3f.ZERO, Float.POSITIVE_INFINITY,
+                    Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY));
+            endless.setMaterial(new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md"));
+            endless.setShadowMode(RenderQueue.ShadowMode.Off);
+            endless.setLocalTranslation(place.add(0f, 200f, 0f));
+            rootNode.attachChild(endless);
+
+            Vector3f light = mountain ? LOW_LIGHT : LIGHT;
+            rootNode.addLight(new DirectionalLight(light.normalize(), ColorRGBA.White.mult(4f)));
             Material material = new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md");
-            for (Vector3f object : OBJECTS) {
+            if (mountain) {
+                // Its shadow ends 800 units in front of it, at 0.
+                Geometry box = new Geometry("mountain", new Box(1000f, 100f, 100f));
+                box.setMaterial(material);
+                box.setLocalTranslation(place.add(0f, 0f, -900f));
+                box.setShadowMode(RenderQueue.ShadowMode.CastAndReceive);
+                rootNode.attachChild(box);
+            }
+            for (Vector3f object : mountain ? new Vector3f[0] : OBJECTS) {
                 Geometry box = new Geometry("box", new Box(1.5f, 0.5f, 1.5f));
                 box.setMaterial(material);
                 box.setLocalTranslation(place.add(object));
@@ -129,7 +161,7 @@ class TestOceanShadows {
 
         @Override
         public void simpleUpdate(float tpf) {
-            ocean.setShadowDistance(frame < FRAMES ? 0f : 120f);
+            ocean.setShadowDistance(frame < FRAMES ? 0f : mountain ? 2000f : 120f);
             if (frame >= 2 * FRAMES) {
                 rootNode.setShadowMode(RenderQueue.ShadowMode.Off);
                 rootNode.getChildren().forEach(box -> box.setShadowMode(RenderQueue.ShadowMode.Receive));
@@ -164,8 +196,11 @@ class TestOceanShadows {
          * Returns the mean brightness around the middle of an object's shadow.
          */
         private float around(int[] image, Vector3f object, float shift) {
-            Vector3f middle = place.add(object).add(LIGHT.mult(object.y));
-            Vector3f pixel = cam.getScreenCoordinates(middle.add(0f, 0f, shift));
+            return around(image, place.add(object).add(LIGHT.mult(object.y)).add(0f, 0f, shift));
+        }
+
+        private float around(int[] image, Vector3f middle) {
+            Vector3f pixel = cam.getScreenCoordinates(middle);
             float sum = 0f;
             for (int y = -2; y <= 2; y++) {
                 for (int x = -2; x <= 2; x++) {
@@ -184,13 +219,49 @@ class TestOceanShadows {
 
     @Test
     void shadowsAreWhereTheSunIsHidden() throws Exception {
+        App app = run(false);
+        for (Vector3f object : OBJECTS) {
+            float sunny = app.around(app.images[0], object, 0f);
+            float shaded = app.around(app.images[1], object, 0f);
+            assertTrue(shaded < 0.7f * sunny, "shadow of " + object + ": " + shaded + " instead of " + sunny);
+            // The shadow is 3 units wide.
+            for (float shift : new float[]{-4f, 4f}) {
+                assertEquals(app.around(app.images[0], object, shift),
+                        app.around(app.images[1], object, shift), 6f, "next to the shadow of " + object);
+            }
+        }
+        checkWithoutCasters(app);
+    }
+
+    @Test
+    void distantMountainHidesTheLowSun() throws Exception {
+        App app = run(true);
+        for (float x : new float[]{-20f, 0f, 20f}) {
+            Vector3f inShadow = app.place.add(x, 0f, -20f);
+            float sunny = app.around(app.images[0], inShadow);
+            float shaded = app.around(app.images[1], inShadow);
+            assertTrue(shaded < 0.7f * sunny, "shadow at " + inShadow + ": " + shaded + " instead of " + sunny);
+            Vector3f inSun = app.place.add(x, 0f, 20f);
+            assertEquals(app.around(app.images[0], inSun), app.around(app.images[1], inSun), 6f,
+                    "in front of the shadow at " + inSun);
+        }
+        checkWithoutCasters(app);
+    }
+
+    private static void checkWithoutCasters(App app) {
+        for (int i = 0; i < app.images[0].length; i++) {
+            assertEquals(app.images[0][i], app.images[2][i], 3, "without anything that casts a shadow");
+        }
+    }
+
+    private static App run(boolean mountain) throws Exception {
         AppSettings settings = new AppSettings(true);
         settings.setResolution(SIZE, SIZE);
         settings.setAudioRenderer(null);
         settings.setUseInput(false);
         settings.setRenderer(System.getProperty(ScreenshotTest.RENDERER_SYSTEM_PROPERTY,
                 AppSettings.LWJGL_OPENGL45));
-        App app = new App();
+        App app = new App(mountain);
         app.setSettings(settings);
         app.setShowSettings(false);
         app.setDisplayStatView(false);
@@ -204,19 +275,6 @@ class TestOceanShadows {
                 app.renderThread.join(TimeUnit.SECONDS.toMillis(10));
             }
         }
-
-        for (Vector3f object : OBJECTS) {
-            float sunny = app.around(app.images[0], object, 0f);
-            float shaded = app.around(app.images[1], object, 0f);
-            assertTrue(shaded < 0.7f * sunny, "shadow of " + object + ": " + shaded + " instead of " + sunny);
-            // The shadow is 3 units wide.
-            for (float shift : new float[]{-4f, 4f}) {
-                assertEquals(app.around(app.images[0], object, shift),
-                        app.around(app.images[1], object, shift), 6f, "next to the shadow of " + object);
-            }
-        }
-        for (int i = 0; i < app.images[0].length; i++) {
-            assertEquals(app.images[0][i], app.images[2][i], 3, "without anything that casts a shadow");
-        }
+        return app;
     }
 }

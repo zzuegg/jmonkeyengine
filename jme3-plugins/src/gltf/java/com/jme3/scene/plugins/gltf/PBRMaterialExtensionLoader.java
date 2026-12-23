@@ -33,9 +33,12 @@ package com.jme3.scene.plugins.gltf;
 
 import com.jme3.material.MatParam;
 import com.jme3.material.Material;
+import com.jme3.material.RenderState;
+import com.jme3.material.RenderState.BlendMode;
 import com.jme3.math.ColorRGBA;
 import com.jme3.plugins.json.JsonElement;
 import com.jme3.plugins.json.JsonObject;
+import com.jme3.renderer.framegraph.technique.OpaqueScene;
 import com.jme3.shader.VarType;
 import com.jme3.texture.image.ColorSpace;
 import java.io.IOException;
@@ -58,10 +61,13 @@ import static com.jme3.scene.plugins.gltf.GltfMaterialData.MATERIAL_EXTENSION_PA
  * <p>All values are stored in the {@link GltfMaterialData}, with the default from the specification if the file
  * doesn't set them. {@link PBRLightingMaterialFactory} passes them on to the material parameters that the
  * material definition declares, and ignores the others. Textures are only loaded if they are used.
+ * Materials with transmission are drawn in the transparent bucket.
  */
 public class PBRMaterialExtensionLoader implements ExtensionLoader {
 
     private static final Logger logger = Logger.getLogger(PBRMaterialExtensionLoader.class.getName());
+
+    static final String TRANSMISSION = "Transmission";
 
     private static final Map<String, List<Property>> EXTENSIONS = new LinkedHashMap<>();
 
@@ -74,7 +80,7 @@ public class PBRMaterialExtensionLoader implements ExtensionLoader {
                 new Property(Kind.NormalTexture, "clearcoatNormalTexture", "ClearcoatNormalMap", null),
                 new Property(Kind.NormalScale, "clearcoatNormalTexture", "ClearcoatNormalScale", 1f)));
         EXTENSIONS.put("KHR_materials_transmission", Arrays.asList(
-                number("transmissionFactor", "Transmission", 0f),
+                number("transmissionFactor", TRANSMISSION, 0f),
                 texture("transmissionTexture", "TransmissionMap")));
         EXTENSIONS.put("KHR_materials_ior", Arrays.asList(
                 number("ior", "Ior", 1.5f)));
@@ -284,5 +290,36 @@ public class PBRMaterialExtensionLoader implements ExtensionLoader {
                 }
             }
         }
+        MatParam transmission = material.getParam(TRANSMISSION);
+        if (transmission != null && transmission.getVarType() == VarType.Float) {
+            if ((Float) transmission.getValue() > 0f) {
+                setUpGlass(material);
+            } else {
+                // The shaders expect the blend mode of glass if the parameter is set.
+                material.clearParam(TRANSMISSION);
+            }
+        }
+    }
+
+    /**
+     * Lets a material with transmission show what is behind it: a frame graph gives it a picture of that, and
+     * without a frame graph it is blended. Its geometries belong in the transparent bucket.
+     */
+    static void setUpGlass(Material material) {
+        RenderState state = material.getAdditionalRenderState();
+        if (state.getBlendMode() == BlendMode.Off && material.getParam("AlphaDiscardThreshold") == null
+                && material.getParamValue("BaseColor") instanceof ColorRGBA) {
+            // Opaque materials ignore alpha, but glass is blended.
+            ColorRGBA color = material.<ColorRGBA>getParamValue("BaseColor").clone();
+            color.a = 1f;
+            material.setColor("BaseColor", color);
+        }
+        if (material.getParam(TRANSMISSION) == null) {
+            material.setFloat(TRANSMISSION, 0f);
+        }
+        if (material.getMaterialDef().getMaterialParam(OpaqueScene.USE_PARAM) != null) {
+            material.setBoolean(OpaqueScene.USE_PARAM, true);
+        }
+        state.setBlendMode(BlendMode.PremultAlpha);
     }
 }
