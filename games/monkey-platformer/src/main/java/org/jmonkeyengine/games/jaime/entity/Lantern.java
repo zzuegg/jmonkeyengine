@@ -1,11 +1,14 @@
 package org.jmonkeyengine.games.jaime.entity;
 
 import com.jme3.light.PointLight;
+import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
+import com.jme3.scene.Geometry;
+import com.jme3.scene.SceneGraphVisitorAdapter;
 import com.jme3.scene.Spatial;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.Sounds;
@@ -18,6 +21,7 @@ public final class Lantern extends Entity {
     private final String id;
     private final String title;
     private final String group;
+    private final boolean known;
     private boolean hidden;
     private final Vector3f home;
     private final PointLight light;
@@ -31,14 +35,31 @@ public final class Lantern extends Entity {
         this.title = title;
         home = at.clone();
         Spatial model = session.getAssets().loadModel("Models/Lantern/Lantern.gltf");
+        known = session.isFound(id);
+        if (known) {
+            putOut(model);
+        }
         model.setShadowMode(ShadowMode.Cast);
         node.attachChild(model);
         node.setLocalTranslation(at);
         light = new PointLight(at, LIGHT, 7);
         hidden = group != null;
-        if (!hidden) {
+        if (!hidden && !known) {
             session.getScene().addLight(light);
         }
+    }
+
+    /** One that was found on an earlier visit is only a pale memory of itself. It can be found again. */
+    private static void putOut(Spatial model) {
+        model.breadthFirstTraversal(new SceneGraphVisitorAdapter() {
+            @Override
+            public void visit(Geometry geometry) {
+                Material pale = geometry.getMaterial().clone();
+                pale.setColor("BaseColor", new ColorRGBA(.45f, .75f, 1, 1));
+                pale.setColor("Emissive", new ColorRGBA(.05f, .12f, .2f, 1));
+                geometry.setMaterial(pale);
+            }
+        });
     }
 
     @Override
@@ -49,7 +70,9 @@ public final class Lantern extends Entity {
                 return;
             }
             hidden = false;
-            session.getScene().addLight(light);           // not before, because every light costs time
+            if (!known) {
+                session.getScene().addLight(light);       // not before, because every light costs time
+            }
             time = 0;
             session.getSounds().play(Sounds.Id.CHECKPOINT, session.getPlayer().getPosition());
             session.getEffects().sparks(home, 40, 5, new ColorRGBA(1, .7f, .3f, 1));

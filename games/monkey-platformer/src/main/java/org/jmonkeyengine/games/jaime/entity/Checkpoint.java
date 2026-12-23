@@ -41,9 +41,9 @@ public final class Checkpoint extends Entity {
             Vector3f top = at.add(0, 1.30f, 0);
             flame = session.getEffects().flame(top, 1);
             light = new PointLight(top.add(0, .4f, 0), new ColorRGBA(1, .5f, .18f, 1).multLocal(4), 6);
-            session.getScene().addLight(light);
             session.getEffects().sparks(top, 14, 3, new ColorRGBA(1, .6f, .2f, 1));
             session.getSounds().play(Sounds.Id.CHECKPOINT, top);
+            session.getScene().addLight(light);                // last, because the sparks need an up to date scene
         }
     }
 
