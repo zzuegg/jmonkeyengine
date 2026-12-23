@@ -63,7 +63,8 @@ that the computer supports. If it supports none, the slot stays empty. Only the 
 `ForwardLighting`, which works everywhere.
 
 The graph changes to an alternative without a message. If a picture isn't what you expect, ask after the first frame
-which technique is in use, for example with `graph.getTechnique(RenderSlots.SHADOWS)`. Often only the
+which technique is in use, for example with `graph.getTechnique(RenderSlots.SHADOWS)`. It returns the first
+technique of the slot, or null if none is supported, and `graph.describe(viewPort)` names all of them. Often only the
 [Slang compiler](slang-materials.md#turn-it-on) is missing.
 
 The slots have a fixed order, whatever the order of your calls is. Techniques within one slot run in the order in which
