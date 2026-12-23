@@ -95,6 +95,7 @@ public final class Session implements PlayerListener {
     private float accumulator;
     private float time;
     private final Progress game;
+    private List<World> worlds;                                 // those that exist, once somebody asks
     private final Progress.World progress;
     private int mangoes;
     private int lanternsInLevel;
@@ -364,7 +365,15 @@ public final class Session implements PlayerListener {
 
     /** True if he has found enough lanterns for a world. */
     public boolean isOpen(World world) {
-        return game.getLanternCount() >= world.getLanterns();
+        return game.getLanternCount() >= getNeeded(world);
+    }
+
+    /** How many lanterns a world needs to open. */
+    public int getNeeded(World world) {
+        if (worlds == null) {
+            worlds = World.available(assets);
+        }
+        return world.getLanterns(worlds);
     }
 
     public boolean wasVisited(World world) {
