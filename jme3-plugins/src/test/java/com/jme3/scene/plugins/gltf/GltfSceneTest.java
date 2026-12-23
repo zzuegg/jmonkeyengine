@@ -34,6 +34,7 @@ package com.jme3.scene.plugins.gltf;
 import com.jme3.asset.AssetManager;
 import com.jme3.light.Light;
 import com.jme3.math.ColorRGBA;
+import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.system.JmeSystem;
 import java.io.ByteArrayInputStream;
@@ -63,6 +64,26 @@ public class GltfSceneTest {
     public void readsLightsOfEachFile() {
         assertLightColor(ColorRGBA.Red, load(lightScene("1,0,0")));
         assertLightColor(ColorRGBA.Green, load(lightScene("0,1,0")));
+    }
+
+    /**
+     * Only the default scene is visible, also if the file contains scenes without nodes.
+     */
+    @Test
+    public void showsDefaultSceneAfterEmptyScene() {
+        Spatial scenes = load("\"scene\":1,\"scenes\":[{\"name\":\"empty\"},{\"name\":\"a\",\"nodes\":[0]},"
+                + "{\"name\":\"b\",\"nodes\":[1]}],\"nodes\":[{},{}]");
+        Assertions.assertEquals(Spatial.CullHint.Inherit, ((Node) scenes).getChild("a").getLocalCullHint());
+        Assertions.assertEquals(Spatial.CullHint.Always, ((Node) scenes).getChild("b").getLocalCullHint());
+    }
+
+    /**
+     * A file may contain only scenes without nodes.
+     */
+    @Test
+    public void loadsEmptyScene() {
+        Spatial scene = load("\"scene\":0,\"scenes\":[{\"name\":\"empty\"}]");
+        Assertions.assertEquals(0, scene.getVertexCount());
     }
 
     private static String lightScene(String color) {
