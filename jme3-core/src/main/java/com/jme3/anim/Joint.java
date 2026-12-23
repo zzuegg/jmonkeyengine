@@ -494,8 +494,8 @@ public class Joint implements Savable, JmeCloneable, HasLocalTransform {
         inverseModelBindMatrix = (Matrix4f) input.readSavable("inverseModelBindMatrix", inverseModelBindMatrix);
 
         ArrayList<Joint> childList = input.readSavableArrayList("children", null);
-        for (int i = childList.size() - 1; i >= 0; i--) {
-            this.addChild(childList.get(i));
+        for (Joint child : childList) {
+            this.addChild(child);
         }
     }
 
