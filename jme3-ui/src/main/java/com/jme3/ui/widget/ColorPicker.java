@@ -66,7 +66,7 @@ public class ColorPicker extends ValueElement<ColorRGBA> {
     private boolean own;
 
     /** Reports where the pointer is while it is held, from 0 to 1. */
-    private static class Area extends UiElement {
+    private class Area extends UiElement {
         private final BiConsumer<Area, Painter> drawing;
         private boolean held;
 
@@ -85,14 +85,20 @@ public class ColorPicker extends ValueElement<ColorRGBA> {
                     Vector2f p = e.getPoint(this);
                     if (e.getButton() == PointerEvent.PRIMARY && p != null) {
                         e.consume();
-                        held = true;
+                        if (!held) {
+                            held = true;
+                            finishEdit();
+                        }
                         chosen.accept(FastMath.clamp(p.x / getWidth(), 0, 1),
                                 FastMath.clamp(p.y / getHeight(), 0, 1));
                     }
                 });
             }
             on(EventType.POINTER_UP, e -> held = false);
-            on(EventType.POINTER_CANCEL, e -> held = false);
+            on(EventType.POINTER_CANCEL, e -> {
+                held = false;
+                revert();
+            });
             on(EventType.DRAG, PointerEvent::consume);
         }
 

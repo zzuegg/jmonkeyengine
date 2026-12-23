@@ -111,6 +111,62 @@ public final class Icons {
     public static final char CAMERA = 0xe01f;
     /** A floppy disk. */
     public static final char SAVE = 0xe020;
+    /** A picture of mountains. */
+    public static final char IMAGE = 0xe021;
+    /** A ball with a highlight. */
+    public static final char MATERIAL = 0xe022;
+    /** A loudspeaker. */
+    public static final char SOUND = 0xe023;
+    /** The letter A. */
+    public static final char LETTER = 0xe024;
+    /** Two arrows in a circle. */
+    public static final char REFRESH = 0xe025;
+    /** A triangle that points left at a bar. */
+    public static final char SKIP_START = 0xe026;
+    /** A triangle that points right at a bar. */
+    public static final char SKIP_END = 0xe027;
+    /** Two arrows around a box, for loops. */
+    public static final char REPEAT = 0xe028;
+    /** A diamond. */
+    public static final char KEYFRAME = 0xe029;
+    /** A curve between two points. */
+    public static final char CURVE = 0xe02a;
+    /** A cross in a circle. */
+    public static final char ERROR = 0xe02b;
+    /** A check mark in a circle. */
+    public static final char SUCCESS = 0xe02c;
+    /** A question mark in a circle. */
+    public static final char HELP = 0xe02d;
+    /** Two sheets of paper. */
+    public static final char COPY = 0xe02e;
+    /** A clipboard. */
+    public static final char PASTE = 0xe02f;
+    /** Two links of a chain. */
+    public static final char LINK = 0xe030;
+    /** A horseshoe magnet, for snapping. */
+    public static final char MAGNET = 0xe031;
+    /** A globe. */
+    public static final char GLOBE = 0xe032;
+    /** Four squares. */
+    public static final char GRID = 0xe033;
+    /** Lines with dots in front. */
+    public static final char LIST = 0xe034;
+    /** The corners of a frame. */
+    public static final char MAXIMIZE = 0xe035;
+    /** An arrow that points up. */
+    public static final char ARROW_UP = 0xe036;
+    /** An arrow that points down. */
+    public static final char ARROW_DOWN = 0xe037;
+    /** An arrow that points left. */
+    public static final char ARROW_LEFT = 0xe038;
+    /** An arrow that points right. */
+    public static final char ARROW_RIGHT = 0xe039;
+    /** A star. */
+    public static final char STAR = 0xe03a;
+    /** A keyboard. */
+    public static final char KEYBOARD = 0xe03b;
+    /** A gamepad. */
+    public static final char GAMEPAD = 0xe03c;
 
     private static final Map<String, Character> BY_NAME = new HashMap<>();
 
@@ -148,6 +204,34 @@ public final class Icons {
         BY_NAME.put("light", LIGHT);
         BY_NAME.put("camera", CAMERA);
         BY_NAME.put("save", SAVE);
+        BY_NAME.put("image", IMAGE);
+        BY_NAME.put("material", MATERIAL);
+        BY_NAME.put("sound", SOUND);
+        BY_NAME.put("letter", LETTER);
+        BY_NAME.put("refresh", REFRESH);
+        BY_NAME.put("skip-start", SKIP_START);
+        BY_NAME.put("skip-end", SKIP_END);
+        BY_NAME.put("repeat", REPEAT);
+        BY_NAME.put("keyframe", KEYFRAME);
+        BY_NAME.put("curve", CURVE);
+        BY_NAME.put("error", ERROR);
+        BY_NAME.put("success", SUCCESS);
+        BY_NAME.put("help", HELP);
+        BY_NAME.put("copy", COPY);
+        BY_NAME.put("paste", PASTE);
+        BY_NAME.put("link", LINK);
+        BY_NAME.put("magnet", MAGNET);
+        BY_NAME.put("globe", GLOBE);
+        BY_NAME.put("grid", GRID);
+        BY_NAME.put("list", LIST);
+        BY_NAME.put("maximize", MAXIMIZE);
+        BY_NAME.put("arrow-up", ARROW_UP);
+        BY_NAME.put("arrow-down", ARROW_DOWN);
+        BY_NAME.put("arrow-left", ARROW_LEFT);
+        BY_NAME.put("arrow-right", ARROW_RIGHT);
+        BY_NAME.put("star", STAR);
+        BY_NAME.put("keyboard", KEYBOARD);
+        BY_NAME.put("gamepad", GAMEPAD);
     }
 
     private Icons() {

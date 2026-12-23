@@ -4,7 +4,7 @@ A 3D platformer made with jMonkeyEngine. [DESIGN.md](DESIGN.md) describes the wh
 level, Mango Cove, and a test level, the playground, with all the moves.
 
     cd games
-    ../gradlew :monkey-platformer:run                      # play on the island
+    ../gradlew :monkey-platformer:run                      # play
     ../gradlew :monkey-platformer:run --args=playground    # play in the playground
     ../gradlew :monkey-platformer:test                     # movement tests, no graphics needed
     ../gradlew :monkey-platformer:film -Pfilm="playground 34 640 360 20 build/film"   # a scripted run as pictures

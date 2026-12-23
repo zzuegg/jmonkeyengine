@@ -191,8 +191,11 @@ public class Window extends UiElement {
             return;
         }
         modalIn = root.getContext().getInput();
-        shade.css("position: absolute; inset: 0; z-index: 900");
-        set(Styles.Z_INDEX, 901f);
+        // A window that is opened from another one covers that too.
+        long below = root.getElements().stream().filter(e -> e instanceof Shade).count();
+        shade.css("position: absolute; inset: 0");
+        shade.set(Styles.Z_INDEX, 900f + below * 2);
+        set(Styles.Z_INDEX, 901f + below * 2);
         root.add(shade, this);
         modalIn.addModal(this, this::close);
     }

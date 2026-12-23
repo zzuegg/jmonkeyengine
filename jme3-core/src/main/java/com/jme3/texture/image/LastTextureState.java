@@ -48,6 +48,14 @@ public final class LastTextureState {
     public boolean minFilterMipmapsAvailable;
     public int anisoFilter;
     public Texture.ShadowCompareMode shadowCompareMode;
+    /**
+     * The largest mipmap level of the texture on the GPU.
+     */
+    public int firstLevel;
+    /**
+     * The smallest level of detail, relative to firstLevel.
+     */
+    public float minLod;
     
     public LastTextureState() {
         reset();
@@ -65,5 +73,7 @@ public final class LastTextureState {
         // The default in OpenGL is OFF, so we avoid setting this per texture
         // if it's not used.
         shadowCompareMode = Texture.ShadowCompareMode.Off;
+        firstLevel = 0;
+        minLod = 0f;
     }
 }
