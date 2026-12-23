@@ -76,7 +76,7 @@ public final class DefaultLightFilter implements LightFilter {
      * @param filteredLightList receives the lights that affect the object (not null)
      */
     public void filterLights(Geometry geometry, LightList worldLights, LightList filteredLightList) {
-        TempVars vars = TempVars.get();
+        TempVars vars = null; // only for the lights that need it, because most don't
         try {
             for (int i = 0; i < worldLights.size(); i++) {
                 Light light = worldLights.get(i);
@@ -84,6 +84,10 @@ public final class DefaultLightFilter implements LightFilter {
                 // If this light is not enabled it will be ignored.
                 if (!light.isEnabled()) {
                     continue;
+                }
+
+                if (vars == null && (light.frustumCheckNeeded || !isTestSimple(light))) {
+                    vars = TempVars.get();
                 }
 
                 if (light.frustumCheckNeeded) {
@@ -121,8 +125,19 @@ public final class DefaultLightFilter implements LightFilter {
             probeBlendStrategy.populateProbes(geometry, filteredLightList);
 
         } finally {
-            vars.release();
+            if (vars != null) {
+                vars.release();
+            }
         }
+    }
+
+    /**
+     * Tests whether the light can be tested against the bounds of an object
+     * without temporary variables. Lights defined by applications might use them.
+     */
+    private static boolean isTestSimple(Light light) {
+        Class<?> type = light.getClass();
+        return type == DirectionalLight.class || type == AmbientLight.class || type == PointLight.class;
     }
 
     public void setLightProbeBlendingStrategy(LightProbeBlendingStrategy strategy) {

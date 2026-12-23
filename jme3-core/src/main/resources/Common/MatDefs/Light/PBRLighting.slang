@@ -79,13 +79,13 @@ VertexOutput vertexMain(VertexInput input, VertexTransform transform) {
     output.varyings.sunIntensity = input.inColor.r;
 #endif
 #if defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
+    output.varyings.isMirrored = transform.isMirrored() ? 1 : 0;
+#endif
+#ifdef TRANSMISSION
     float3 origin = transform.toWorld(float3(0.0));
     float3 axisX = transform.toWorld(float3(1.0, 0.0, 0.0)) - origin;
     float3 axisY = transform.toWorld(float3(0.0, 1.0, 0.0)) - origin;
     float3 axisZ = transform.toWorld(float3(0.0, 0.0, 1.0)) - origin;
-    output.varyings.isMirrored = dot(cross(axisX, axisY), axisZ) < 0.0 ? 1 : 0;
-#endif
-#ifdef TRANSMISSION
     output.varyings.scale = length(axisX + axisY + axisZ) / sqrt(3.0);
 #endif
     return output;
