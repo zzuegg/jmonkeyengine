@@ -16,6 +16,7 @@ import org.jmonkeyengine.games.jaime.entity.Checkpoint;
 import org.jmonkeyengine.games.jaime.entity.Crab;
 import org.jmonkeyengine.games.jaime.entity.Entity;
 import org.jmonkeyengine.games.jaime.entity.GlowFlower;
+import org.jmonkeyengine.games.jaime.entity.HookView;
 import org.jmonkeyengine.games.jaime.entity.Lantern;
 import org.jmonkeyengine.games.jaime.entity.Mango;
 import org.jmonkeyengine.games.jaime.entity.SkyRing;
@@ -29,6 +30,7 @@ import org.jmonkeyengine.games.jaime.player.PlayerBody;
 import org.jmonkeyengine.games.jaime.player.PlayerListener;
 import org.jmonkeyengine.games.jaime.player.PlayerView;
 import org.jmonkeyengine.games.jaime.world.CollisionWorld;
+import org.jmonkeyengine.games.jaime.world.Hook;
 import org.jmonkeyengine.games.jaime.world.Level;
 import org.jmonkeyengine.games.jaime.world.Vine;
 import org.jmonkeyengine.games.jaime.worlds.WorldRules;
@@ -97,8 +99,10 @@ public final class Session implements PlayerListener {
         scene.attachChild(sounds.getNode());
         player = new PlayerBody(level.getWorld(), level.getVines(), this);
         player.setSeaLevel(level.getSeaLevel());
+        player.setHooks(level.getHooks());
         player.learn(Ability.LANTERN_WINGS);
         player.learn(Ability.CHEST_DRUM);
+        player.learn(Ability.TAIL_HOOK);
         player.place(level.getSpawn(), level.getSpawnYaw());
         previous.set(player.getPosition());
         view = new PlayerView(assets, camera);
@@ -106,6 +110,9 @@ public final class Session implements PlayerListener {
         scene.attachChild(view.getNode());
         for (Vine vine : level.getVines()) {
             add(new VineView(this, vine));
+        }
+        for (Hook hook : level.getHooks()) {
+            add(new HookView(this, hook));
         }
         int number = 0;
         for (Level.Marker m : level.getMarkers()) {
@@ -315,6 +322,7 @@ public final class Session implements PlayerListener {
                 effects.sparks(at.add(0, .6f, 0), 6, 1.5f, FIREFLIES);
             }
             case WINGS_CLOSE -> effects.sparks(at.add(0, .7f, 0), 12, 3, FIREFLIES);
+            case HOOK -> sounds.play(Sounds.Id.VINE, at, 1, .1f);
             case DRUM_HIT -> sounds.play(Sounds.Id.BONK, at, .6f, .02f);
             case DRUM -> {
                 sounds.play(Sounds.Id.POUND_HIT, at, 1.2f, .02f);

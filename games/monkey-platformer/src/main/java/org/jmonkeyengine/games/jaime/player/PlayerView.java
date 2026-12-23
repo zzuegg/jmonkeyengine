@@ -16,6 +16,8 @@ import com.jme3.renderer.Camera;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import java.util.List;
+import org.jmonkeyengine.games.jaime.world.Hook;
+import org.jmonkeyengine.games.jaime.world.Playground;
 import org.jmonkeyengine.games.shared.monkey.Fur;
 
 /** Shows Jaime: picks the animation for what the body does, and adds leaning and a soft step up. */
@@ -41,6 +43,7 @@ public final class PlayerView {
     private final Spatial wings;
     private final Spatial[] wing = new Spatial[2];
     private float wingsOpen;
+    private final Spatial rope;
     private float flap;
     private float flapTime;
     private String playing = "";
@@ -91,6 +94,8 @@ public final class PlayerView {
         wing[0] = ((Node) wings).getChild("WingL");
         wing[1] = ((Node) wings).getChild("WingR");
         lean.attachChild(wings);
+        rope = Playground.rope(assets, 1);
+        node.attachChild(rope);
         node.attachChild(lean);
     }
 
@@ -170,6 +175,14 @@ public final class PlayerView {
             pitchTarget = -body.getFlyPitch();
             rollTarget = FastMath.clamp(-body.getFlyTurn() * .5f, -.9f, .9f);
         }
+        Hook hook = body.getHook();
+        if (hook != null) {
+            // hangs along the rope
+            Vector3f up = hook.position.subtract(body.getPosition()).normalizeLocal();
+            pitchTarget = FastMath.atan2(up.x * FastMath.sin(yaw) + up.z * FastMath.cos(yaw), up.y);
+            rollTarget = -FastMath.atan2(up.x * FastMath.cos(yaw) - up.z * FastMath.sin(yaw), up.y);
+        }
+        showRope(hook);
         showWings(body.getMove() == Move.WINGS, tpf);
         float k = 1 - (float) Math.exp(-10 * tpf);
         roll += (rollTarget - roll) * k;
@@ -180,6 +193,17 @@ public final class PlayerView {
         blink += tpf;
         boolean visible = !body.isSafe() || body.getMove() == Move.HURT || blink % .16f < .10f;
         model.setCullHint(visible ? Spatial.CullHint.Inherit : Spatial.CullHint.Always);
+    }
+
+    private void showRope(Hook hook) {
+        rope.setCullHint(hook == null ? Spatial.CullHint.Always : Spatial.CullHint.Inherit);
+        if (hook != null) {
+            Vector3f from = lean.localToWorld(new Vector3f(0, 1.05f, .05f), null);
+            Vector3f to = node.worldToLocal(hook.position, null).subtractLocal(node.worldToLocal(from, null));
+            rope.setLocalTranslation(node.worldToLocal(from, null).addLocal(to.mult(.5f)));
+            rope.setLocalScale(1, 1, to.length());
+            rope.setLocalRotation(new Quaternion().lookAt(to, Vector3f.UNIT_Y));
+        }
     }
 
     private void showWings(boolean open, float tpf) {
@@ -221,6 +245,7 @@ public final class PlayerView {
                 play("Swim", .2f);
                 setSpeed(.45f + speed / 4.6f * .75f);
             }
+            case HOOKED -> play("Swing", .12f);
             case FALL -> play("Fall", .22f);
             case CROUCH -> play("Crouch", .10f);
             case WALL_SLIDE -> play("WallSlide", .06f);

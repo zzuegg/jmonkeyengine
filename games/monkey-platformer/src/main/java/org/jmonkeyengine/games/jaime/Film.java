@@ -122,6 +122,20 @@ public final class Film extends SimpleApplication {
                     in.ability = presses++ == 1;
                     yield presses > 60;
                 }
+                case "swing" -> {                                    // swing x z: catches a hook and jumps off towards a place
+                    body.wear(Ability.TAIL_HOOK);
+                    if (body.getMove() == Move.HOOKED) {
+                        go(in, body, f(w, 1), f(w, 2), 1);
+                        float dx = f(w, 1) - body.getPosition().x;
+                        float dz = f(w, 2) - body.getPosition().z;
+                        Vector3f v = body.getVelocity();
+                        in.jump = body.getMoveTime() > .5f && v.y > 2.5f && v.x * dx + v.z * dz > 0;
+                        yield in.jump;
+                    }
+                    go(in, body, f(w, 1), f(w, 2), 1);
+                    in.ability = presses++ % 4 == 1;
+                    yield false;
+                }
                 case "pound" -> {
                     in.jump = presses == 0;
                     in.jumpHeld = true;

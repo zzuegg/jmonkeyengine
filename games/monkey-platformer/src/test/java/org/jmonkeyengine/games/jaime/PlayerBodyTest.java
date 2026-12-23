@@ -339,4 +339,25 @@ class PlayerBodyTest {
         assertTrue(drums >= 4, "drums " + drums);
         assertEquals(Move.GROUND, body.getMove());
     }
+
+    @Test
+    void swingsFromHookToHook() {
+        body.learn(Ability.TAIL_HOOK);
+        body.setHooks(level.getHooks());
+        at(-26, 0, -4, 0);
+        for (int i = 0; i < 4; i++) {
+            in.moveY = 1;
+            assertTrue(runUntil(120, () -> {
+                in.ability = body.findHook() != null;
+                return body.getMove() == Move.HOOKED;
+            }), "hook " + i + " " + state());
+            in.ability = false;
+            float z = body.getHook().position.z;
+            assertEquals(2 + i * 8, z, .01f, "caught hook " + i);
+            assertTrue(runUntil(240, () -> body.getMoveTime() > .4f && body.getVelocity().y > 2.5f && body.getVelocity().z > 3), state());
+            assertTrue(body.getPosition().y > .3f, state());
+            in.jump = true;
+            step();
+        }
+    }
 }

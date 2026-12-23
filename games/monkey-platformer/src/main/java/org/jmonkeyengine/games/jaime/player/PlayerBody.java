@@ -9,6 +9,7 @@ import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.player.PlayerListener.Event;
 import org.jmonkeyengine.games.jaime.world.CollisionMesh;
 import org.jmonkeyengine.games.jaime.world.CollisionWorld;
+import org.jmonkeyengine.games.jaime.world.Hook;
 import org.jmonkeyengine.games.jaime.world.Vine;
 
 /**
@@ -35,6 +36,8 @@ public final class PlayerBody {
     private static final float FLOOR = FastMath.cos(50 * FastMath.DEG_TO_RAD);
     private static final float SWIM_DEPTH = .72f;
     private static final float DRUM_COST = .25f;
+    private static final float HOOK_COST = .06f;
+    private static final float ROPE = 3.6f;
     private static final float FLAP_COST = .10f;
     private static final float GLIDE_COST = .015f;             // per second
     private static final float[] DRUM_HITS = {.25f, .45f, .60f};
@@ -83,6 +86,9 @@ public final class PlayerBody {
     private float flyLift;
     private int drumHits;
     private boolean launched;
+    private List<Hook> hooks = List.of();
+    private Hook hook;
+    private float rope;
 
     // the wanted direction in the world for this step
     private float wishX;
@@ -146,6 +152,8 @@ public final class PlayerBody {
             walk(in, dt);
         } else if (move == Move.WINGS) {
             glide(in, dt);
+        } else if (move == Move.HOOKED) {
+            swing(in, dt);
         } else {
             fly(in, dt);
         }
@@ -407,9 +415,104 @@ public final class PlayerBody {
                 set(Move.DRUM);
                 return true;
             }
+            case TAIL_HOOK -> {
+                Hook next = findHook();
+                if (next == null || glow < HOOK_COST) {
+                    return false;
+                }
+                glow -= HOOK_COST;
+                hook = next;
+                boolean fromGround = grounded;
+                leaveGround();
+                chain = 0;
+                airSpinUsed = false;
+                rope = Math.max(ROPE, hands().distance(hook.position));
+                velocity.y = fromGround ? 5 : Math.max(velocity.y, -9);
+                set(Move.HOOKED);
+                listener.onPlayer(Event.HOOK, 1);
+                return true;
+            }
             default -> {
                 return false;
             }
+        }
+    }
+
+    private Vector3f hands() {
+        return position.add(0, 1.05f, 0);
+    }
+
+    public void setHooks(List<Hook> hooks) {
+        this.hooks = hooks;
+    }
+
+    /** What he is hanging from, or null. */
+    public Hook getHook() {
+        return move == Move.HOOKED ? hook : null;
+    }
+
+    /** What the Tail Hook would catch now: the best one above him, in front of him and in sight. */
+    public Hook findHook() {
+        if (ability != Ability.TAIL_HOOK || move == Move.HOOKED || move == Move.SWIM || move == Move.CLIMB || move == Move.HURT) {
+            return null;
+        }
+        Hook best = null;
+        float bestScore = Float.MAX_VALUE;
+        Vector3f from = hands();
+        for (Hook h : hooks) {
+            Vector3f d = h.position.subtract(from);
+            float distance = d.length();
+            if (distance > h.reach || d.y < .8f || h == hook && moveTime < .5f) {
+                continue;
+            }
+            float ahead = d.x * FastMath.sin(facing) + d.z * FastMath.cos(facing);
+            if (ahead < -1) {
+                continue;
+            }
+            float score = distance - ahead * .6f;
+            if (score < bestScore && !world.ray(from, d.divideLocal(distance), distance - .4f, hit)) {
+                best = h;
+                bestScore = score;
+            }
+        }
+        return best;
+    }
+
+    /** Swings on the rope; the stick adds speed, and jumping lets go with some extra height. */
+    private void swing(InputFrame in, float dt) {
+        if (jumpBuffer > 0 && moveTime > .12f || in.crouch || in.ability) {
+            boolean leap = jumpBuffer > 0;
+            jumpBuffer = 0;
+            cutJump = true;
+            airTime = COYOTE;
+            set(leap ? Move.JUMP : Move.FALL);
+            if (leap) {
+                velocity.y = Math.max(velocity.y * .8f, 0) + 9.5f;
+                listener.onPlayer(Event.JUMP, 1);
+            }
+            return;
+        }
+        rope = Math.max(ROPE, rope - 7 * dt);
+        velocity.y -= 24 * dt;
+        // pushing along with the swing helps much more than pushing against it, so that holding the stick builds up speed
+        float along = wishX * velocity.x + wishZ * velocity.z;
+        float push = along < -.5f ? 3 : velocity.length() < 11 ? 18 : 0;
+        velocity.x += wishX * push * dt;
+        velocity.z += wishZ * push * dt;
+        velocity.multLocal(1 - .22f * dt);
+        Vector3f out = hands().subtractLocal(hook.position);
+        float length = out.length();
+        if (length > rope) {
+            out.divideLocal(length);
+            float away = velocity.dot(out);
+            // stops what stretches the rope, and pulls him back onto the circle within a few steps
+            float back = Math.min((length - rope) / dt * .3f, 12);
+            if (away > -back) {
+                velocity.subtractLocal(out.multLocal(away + back));
+            }
+        }
+        if (horizontalSpeed() > 1.5f) {
+            turnTo(FastMath.atan2(velocity.x, velocity.z), wish > .2f ? 6 : 0, dt);
         }
     }
 
@@ -523,7 +626,8 @@ public final class PlayerBody {
     }
 
     private boolean canWallJump() {
-        return move != Move.POUND_START && move != Move.POUND_FALL && move != Move.HURT && move != Move.DIVE && move != Move.WINGS;
+        return move != Move.POUND_START && move != Move.POUND_FALL && move != Move.HURT && move != Move.DIVE && move != Move.WINGS
+                && move != Move.HOOKED;
     }
 
     private void jump(Move kind, float up, float forward) {

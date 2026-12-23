@@ -215,6 +215,21 @@ def skyring():
     m.save()
 
 
+def hookring():
+    """What the Tail Hook holds on to: a brass ring with two feathers."""
+    m = Model("HookRing")
+    m.node("HookRing")
+    brass = material("#f0b83c", .25, 1, glow=("#ff9a30", .12))
+    standing = lambda p: torus((0, 0, 0), .24, .042)(p[:, [0, 2, 1]])
+    m.part("HookRing", standing, (-.32, -.32, -.08), (.32, .32, .08), .012, 1200, brass)
+    m.part("HookRing", ellipsoid((0, .30, 0), (.07, .06, .07)), (-.1, .2, -.1), (.1, .4, .1), .01, 200, material("#c8321e", .4))
+    for s in (1, -1):
+        far = (s * .13, -.62, .02)
+        m.part("HookRing", leaf((s * .05, -.24, 0), far, .05, .006, .02), (min(0, far[0]) - .08, -.66, -.1), (max(0, far[0]) + .08, -.2, .1), .008, 160,
+               material("#d9402c" if s > 0 else "#2f9c95", .6))
+    m.save()
+
+
 def totem():
     """A sleeping stone face with a crown; the eyes are a node of their own that the game opens."""
     m = Model("Totem")
@@ -325,6 +340,6 @@ def vine():
     m.save()
 
 
-ALL = dict(mango=mango, lantern=lantern, crab=crab, torch=torch, vine=vine, glowflower=glowflower, wings=wings, skyring=skyring, totem=totem, windchime=windchime)
+ALL = dict(mango=mango, lantern=lantern, crab=crab, torch=torch, vine=vine, glowflower=glowflower, wings=wings, skyring=skyring, totem=totem, hookring=hookring, windchime=windchime)
 for name in sys.argv[1:] or ALL:
     ALL[name]()
